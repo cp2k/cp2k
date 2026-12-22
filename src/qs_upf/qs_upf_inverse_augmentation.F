@@ -431,21 +431,25 @@ CONTAINS
 !> \param cell_response Cartesian lattice-vector response.
 !> \param vdensity_response Response of the unweighted potential at each moving grid row.
 !> \param vgradient_response Response of the Cartesian conjugate potentials at each grid row.
+!> \param projector_operator Original-Q operator used for the derivative of the projector coefficients.
 !> \param response Original-Q projector operator response, overwritten and reduced once.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_augmentation_fourier_response(frame, augmentation, vdensity, vgradient, &
                                                            atom_response, cell_response, vdensity_response, &
-                                                           vgradient_response, response)
+                                                           vgradient_response, projector_operator, response)
       TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
       TYPE(qs_upf_inverse_augmentation_type), &
          INTENT(INOUT)                                   :: augmentation
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: vdensity, vgradient(3)
       REAL(dp), INTENT(IN)                               :: atom_response(:, :), cell_response(3, 3)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: vdensity_response, vgradient_response(3)
-      COMPLEX(dp), INTENT(OUT)                           :: response(:, :)
+      COMPLEX(dp), INTENT(OUT)                           :: projector_operator(:, :), response(:, :)
 
       INTEGER                                            :: atom, axis, center, first, ikind, info, &
                                                             last, second
+      LOGICAL                                            :: active(0:3), active_response(0:3), &
+                                                            cell_moves, gradient_moves(3), &
+                                                            need_response
       REAL(dp)                                           :: cell_inverse(3, 3), displacement(3), &
                                                             strain(3, 3), volume_response
       REAL(dp), ALLOCATABLE :: derivative(:, :, :), g_response(:, :), matrix(:, :), &
@@ -456,65 +460,90 @@ CONTAINS
       CALL check_fourier_grid(frame, vdensity%pw_grid)
       CPASSERT(ALL(SHAPE(atom_response) == SHAPE(frame%positions)))
       CPASSERT(ALL(SHAPE(response) == SIZE(frame%coefficients, 1)))
+      CPASSERT(ALL(SHAPE(projector_operator) == SHAPE(response)))
       CPASSERT(ASSOCIATED(vdensity_response%pw_grid, vdensity%pw_grid))
       cell_inverse = frame%cell
       CALL invmat(cell_inverse, info)
       CPASSERT(info == 0)
       strain = MATMUL(cell_response, cell_inverse)
       volume_response = strain(1, 1) + strain(2, 2) + strain(3, 3)
-      ALLOCATE (g_response(3, SIZE(vdensity%pw_grid%g, 2)))
-      g_response(:, :) = -MATMUL(TRANSPOSE(strain), vdensity%pw_grid%g)
+      cell_moves = ANY(strain /= 0.0_dp)
       CALL potential_g%create(vdensity%pw_grid)
       CALL response_g%create(vdensity%pw_grid)
-      CALL derivative_g%create(vdensity%pw_grid)
-      CALL work_r%create(vdensity%pw_grid)
-      CALL fourier_potential(vdensity, vgradient, potential_g)
-      CALL fourier_potential(vdensity_response, vgradient_response, response_g)
-      ! Differentiate -div(vgradient) itself. Its real-grid projection is the same as in the adjoint.
-      DO axis = 1, 3
-         CALL pw_transfer(vgradient(axis), derivative_g)
-         derivative_g%array = derivative_g%array*CMPLX(0.0_dp, -g_response(axis, :), dp)
-         CALL pw_transfer(derivative_g, work_r)
-         CALL pw_transfer(work_r, derivative_g)
-         response_g%array = response_g%array + derivative_g%array
-      END DO
+      CALL fourier_potential(vdensity, vgradient, potential_g, active)
+      CALL fourier_potential(vdensity_response, vgradient_response, response_g, active_response)
+      ! Only a moving reciprocal vector contributes to the derivative of -div(vgradient).
+      gradient_moves = active(1:3) .AND. ANY(strain /= 0.0_dp, DIM=1)
+      need_response = ANY(active_response) .OR. ANY(gradient_moves)
+      IF (ANY(gradient_moves)) THEN
+         ALLOCATE (g_response(3, SIZE(vdensity%pw_grid%g, 2)))
+         g_response(:, :) = -MATMUL(TRANSPOSE(strain), vdensity%pw_grid%g)
+         CALL derivative_g%create(vdensity%pw_grid)
+         CALL work_r%create(vdensity%pw_grid)
+         DO axis = 1, 3
+            IF (.NOT. gradient_moves(axis)) CYCLE
+            CALL pw_transfer(vgradient(axis), derivative_g)
+            derivative_g%array = derivative_g%array*CMPLX(0.0_dp, -g_response(axis, :), dp)
+            CALL pw_transfer(derivative_g, work_r)
+            CALL pw_transfer(work_r, derivative_g)
+            response_g%array = response_g%array + derivative_g%array
+         END DO
+         CALL derivative_g%release()
+         CALL work_r%release()
+      END IF
       ALLOCATE (multiplicity(SIZE(potential_g%array)))
       multiplicity = 1.0_dp
       IF (vdensity%pw_grid%grid_span == HALFSPACE) THEN
          multiplicity = 2.0_dp
          IF (vdensity%pw_grid%have_g0) multiplicity(1) = 1.0_dp
       END IF
+      projector_operator = CMPLX(0.0_dp, 0.0_dp, dp)
       response = CMPLX(0.0_dp, 0.0_dp, dp)
       DO center = 1, SIZE(frame%center_atoms) - frame%nc_centers
          atom = frame%center_atoms(center)
          ikind = frame%center_kinds(center)
          first = frame%projector_first(center)
          last = frame%projector_last(center)
-         ALLOCATE (matrix(last - first + 1, last - first + 1), &
-                   potential_matrix(last - first + 1, last - first + 1), &
-                   derivative(last - first + 1, last - first + 1, 3), &
-                   strain_matrix(last - first + 1, last - first + 1, 3, 3))
-         CALL uspp_augmentation_prepare_fourier(augmentation%kinds(ikind), vdensity%pw_grid%g)
-         CALL augmentation_grid_integrate(augmentation%kinds(ikind), vdensity%pw_grid, &
-                                       frame%positions(:, atom), potential_g%array, multiplicity, matrix, derivative, strain_matrix)
-         CALL augmentation_grid_integrate(augmentation%kinds(ikind), vdensity%pw_grid, &
-                                          frame%positions(:, atom), response_g%array, multiplicity, potential_matrix)
          displacement = atom_response(:, atom) - MATMUL(strain, frame%positions(:, atom))
-         matrix(:, :) = volume_response*matrix + potential_matrix
+         CALL uspp_augmentation_prepare_fourier(augmentation%kinds(ikind), vdensity%pw_grid%g)
+         ALLOCATE (matrix(last - first + 1, last - first + 1))
+         matrix = 0.0_dp
+         IF (ANY(active)) THEN
+            ! Unallocated arrays omit the corresponding optional kernel derivatives.
+            IF (ANY(displacement /= 0.0_dp)) ALLOCATE (derivative(last - first + 1, last - first + 1, 3))
+            IF (cell_moves) ALLOCATE (strain_matrix(last - first + 1, last - first + 1, 3, 3))
+            CALL augmentation_grid_integrate(augmentation%kinds(ikind), vdensity%pw_grid, &
+                                             frame%positions(:, atom), potential_g%array, multiplicity, matrix, &
+                                             derivative, strain_matrix)
+            projector_operator(first:last, first:last) = matrix
+            matrix(:, :) = volume_response*matrix
+         END IF
+         IF (need_response) THEN
+            ALLOCATE (potential_matrix(last - first + 1, last - first + 1))
+            CALL augmentation_grid_integrate(augmentation%kinds(ikind), vdensity%pw_grid, &
+                                             frame%positions(:, atom), response_g%array, multiplicity, potential_matrix)
+            matrix(:, :) = matrix + potential_matrix
+            DEALLOCATE (potential_matrix)
+         END IF
          DO axis = 1, 3
-            matrix(:, :) = matrix + displacement(axis)*derivative(:, :, axis)
-            DO second = 1, 3
-               matrix(:, :) = matrix + strain(axis, second)*strain_matrix(:, :, axis, second)
-            END DO
+            IF (ALLOCATED(derivative)) matrix(:, :) = matrix + displacement(axis)*derivative(:, :, axis)
+            IF (ALLOCATED(strain_matrix)) THEN
+               DO second = 1, 3
+                  matrix(:, :) = matrix + strain(axis, second)*strain_matrix(:, :, axis, second)
+               END DO
+            END IF
          END DO
          response(first:last, first:last) = matrix
-         DEALLOCATE (matrix, potential_matrix, derivative, strain_matrix)
+         IF (ALLOCATED(derivative)) DEALLOCATE (derivative)
+         IF (ALLOCATED(strain_matrix)) DEALLOCATE (strain_matrix)
+         DEALLOCATE (matrix)
       END DO
-      IF (vdensity%pw_grid%para%mode /= PW_MODE_LOCAL) CALL frame%point_comm%sum(response)
+      IF (vdensity%pw_grid%para%mode /= PW_MODE_LOCAL) THEN
+         CALL frame%point_comm%sum(projector_operator)
+         CALL frame%point_comm%sum(response)
+      END IF
       CALL potential_g%release()
       CALL response_g%release()
-      CALL derivative_g%release()
-      CALL work_r%release()
    END SUBROUTINE qs_upf_inverse_augmentation_fourier_response
 
 ! **************************************************************************************************
@@ -522,21 +551,41 @@ CONTAINS
 !> \param vdensity ...
 !> \param vgradient ...
 !> \param potential_g Allocated matching Fourier field, overwritten.
+!> \param active Optional detection of nonzero scalar and gradient fields for geometry derivatives.
 ! **************************************************************************************************
-   SUBROUTINE fourier_potential(vdensity, vgradient, potential_g)
+   SUBROUTINE fourier_potential(vdensity, vgradient, potential_g, active)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: vdensity, vgradient(3)
       TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: potential_g
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: active(0:3)
 
-      INTEGER                                            :: axis, orders(3)
+      INTEGER                                            :: axis, nonzero(0:3), orders(3)
       TYPE(pw_c1d_gs_type)                               :: derivative_g
       TYPE(pw_r3d_rs_type)                               :: work_r
 
       CPASSERT(ASSOCIATED(potential_g%pw_grid, vdensity%pw_grid))
-      CALL derivative_g%create(vdensity%pw_grid)
-      CALL work_r%create(vdensity%pw_grid)
-      CALL pw_transfer(vdensity, potential_g)
       DO axis = 1, 3
          CPASSERT(ASSOCIATED(vgradient(axis)%pw_grid, vdensity%pw_grid))
+      END DO
+      nonzero = 1
+      IF (PRESENT(active)) THEN
+         nonzero(0) = MERGE(1, 0, ANY(vdensity%array /= 0.0_dp))
+         DO axis = 1, 3
+            nonzero(axis) = MERGE(1, 0, ANY(vgradient(axis)%array /= 0.0_dp))
+         END DO
+         ! All ranks must perform the same FFTs, including those with an empty slab.
+         IF (vdensity%pw_grid%para%mode /= PW_MODE_LOCAL) CALL vdensity%pw_grid%para%group%max(nonzero)
+         active = nonzero /= 0
+      END IF
+      IF (nonzero(0) /= 0) THEN
+         CALL pw_transfer(vdensity, potential_g)
+      ELSE
+         potential_g%array = CMPLX(0.0_dp, 0.0_dp, dp)
+      END IF
+      IF (ALL(nonzero(1:3) == 0)) RETURN
+      CALL derivative_g%create(vdensity%pw_grid)
+      CALL work_r%create(vdensity%pw_grid)
+      DO axis = 1, 3
+         IF (nonzero(axis) == 0) CYCLE
          orders = 0
          orders(axis) = 1
          CALL pw_transfer(vgradient(axis), derivative_g)

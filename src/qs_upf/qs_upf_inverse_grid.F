@@ -732,10 +732,9 @@ CONTAINS
                                               atom_response, cell_response, coefficients_response, weights_response, dvt)
          operator_response(:, :) = operator_response + kinetic_response
       END IF
-      CALL qs_upf_inverse_augmentation_fourier_integrate(frame%ao, augmentation, vdensity, vgradient, projected)
       CALL qs_upf_inverse_augmentation_fourier_response(frame%ao, augmentation, vdensity, vgradient, atom_response, &
                                                         cell_response, vdensity_response, vgradient_response, &
-                                                        projected_response)
+                                                        projected, projected_response)
       IF (PRESENT(projector_operator)) THEN
          CPASSERT(ALL(SHAPE(projector_operator) == [nproj, nproj]))
          projected(:, :) = projected + projector_operator
