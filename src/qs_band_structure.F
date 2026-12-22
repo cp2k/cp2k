@@ -22,7 +22,6 @@ MODULE qs_band_structure
    USE cp_files,                        ONLY: close_file,&
                                               open_file
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
-   USE cp_parser_methods,               ONLY: read_float_object
    USE dft_plus_u,                      ONLY: plus_u_kp_prepare,&
                                               tensorial_kp_projectors
    USE hfx_ri_rs_kp,                    ONLY: hfx_matrices_at_band_kpoints
@@ -33,18 +32,14 @@ MODULE qs_band_structure
                                               section_vals_val_get
    USE kinds,                           ONLY: default_string_length,&
                                               dp,&
-                                              int_8,&
-                                              max_line_length
+                                              int_8
    USE kpoint_methods,                  ONLY: kpoint_env_initialize,&
                                               kpoint_init_cell_index,&
                                               kpoint_initialize_mo_set,&
                                               kpoint_initialize_mos
-   USE kpoint_types,                    ONLY: get_kpoint_info,&
-                                              kpoint_create,&
-                                              kpoint_env_type,&
-                                              kpoint_release,&
-                                              kpoint_sym_create,&
-                                              kpoint_type
+   USE kpoint_types,                    ONLY: &
+        bs_build_kpath, get_kpoint_info, kpoint_create, kpoint_env_type, kpoint_release, &
+        kpoint_star_type, kpoint_sym_create, kpoint_type, same_band_point
    USE kpoint_unfolding,                ONLY: unfolding_env_release,&
                                               unfolding_env_type,&
                                               unfolding_finish_set,&
@@ -52,24 +47,28 @@ MODULE qs_band_structure
                                               unfolding_process_batch,&
                                               unfolding_setup
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: twopi
    USE message_passing,                 ONLY: mp_para_env_type
-   USE physcon,                         ONLY: angstrom,&
-                                              evolt
+   USE physcon,                         ONLY: evolt
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_env_release,&
                                               qs_environment_type
    USE qs_gamma2kp,                     ONLY: create_kp_from_gamma
-   USE qs_mo_types,                     ONLY: get_mo_set
+   USE qs_kpoint_operators,             ONLY: kpoint_operator_copy_native,&
+                                              kpoint_slot_ks,&
+                                              kpoint_slot_s
+   USE qs_ks_types,                     ONLY: get_ks_env
+   USE qs_mo_types,                     ONLY: get_mo_set,&
+                                              set_mo_set
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_scf_diagonalization,          ONLY: diag_kp_smat,&
                                               do_general_diag_kp
    USE qs_scf_types,                    ONLY: qs_scf_env_type
+   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE scf_control_types,               ONLY: scf_control_type
    USE soc_spinor_output,               ONLY: write_spinor_bands
    USE soc_total_energy,                ONLY: abort_if_soc_settings_not_implemented,&
                                               spinors_of_scf_orbitals
-   USE string_utilities,                ONLY: uppercase
 
 !$ USE omp_lib, ONLY: omp_get_max_threads
 #include "./base/base_uses.f90"
@@ -118,6 +117,9 @@ CONTAINS
          ELSE
             BLOCK
                TYPE(qs_environment_type), POINTER :: qs_env_kp
+               IF (qs_upf_inverse_scf_active(qs_env%ks_env)) THEN
+                  CPABORT("Band structure requires SCF k points for original USPP or PAW.")
+               END IF
                CALL create_kp_from_gamma(qs_env, qs_env_kp)
                CALL do_calculate_band_structure(qs_env_kp)
                CALL qs_env_release(qs_env_kp)
@@ -247,102 +249,6 @@ CONTAINS
       IF (filename /= "" .AND. para_env%is_source()) CALL close_file(bs_data_unit)
 
    END SUBROUTINE do_calculate_band_structure
-
-! **************************************************************************************************
-!> \brief Read one KPOINT_SET, convert its special points to b-vector units and interpolate
-!>        the k-point line between them
-!> \param kpset KPOINT_SET section
-!> \param i_rep repetition of the KPOINT_SET section
-!> \param cart_hmat lattice of the CART_* units (columns are the lattice vectors, Bohr)
-!> \param unit_nr output unit for the k-point set summary
-!> \param kspecial (3, n_ptr) special points in b-vector units
-!> \param spname (n_ptr) special point names
-!> \param kpgeneral (3, npoints) k-points of the line in b-vector units
-! **************************************************************************************************
-   SUBROUTINE bs_build_kpath(kpset, i_rep, cart_hmat, unit_nr, kspecial, spname, kpgeneral)
-      TYPE(section_vals_type), POINTER                   :: kpset
-      INTEGER, INTENT(IN)                                :: i_rep
-      REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN)         :: cart_hmat
-      INTEGER, INTENT(IN)                                :: unit_nr
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: kspecial
-      CHARACTER(LEN=default_string_length), &
-         ALLOCATABLE, DIMENSION(:), INTENT(OUT)          :: spname
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: kpgeneral
-
-      CHARACTER(LEN=default_string_length)               :: ustr
-      CHARACTER(LEN=default_string_length), &
-         DIMENSION(:), POINTER                           :: strptr
-      CHARACTER(LEN=max_line_length)                     :: error_message
-      INTEGER                                            :: i, ik, ikk, ip, n_ptr, npline, npoints
-      REAL(KIND=dp), DIMENSION(3)                        :: kpptr
-
-      CALL section_vals_val_get(kpset, "NPOINTS", i_rep_section=i_rep, i_val=npline)
-      CALL section_vals_val_get(kpset, "UNITS", i_rep_section=i_rep, c_val=ustr)
-      CALL uppercase(ustr)
-      CALL section_vals_val_get(kpset, "SPECIAL_POINT", i_rep_section=i_rep, n_rep_val=n_ptr)
-      ALLOCATE (kspecial(3, n_ptr))
-      ALLOCATE (spname(n_ptr))
-      DO ip = 1, n_ptr
-         CALL section_vals_val_get(kpset, "SPECIAL_POINT", i_rep_section=i_rep, i_rep_val=ip, c_vals=strptr)
-         IF (SIZE(strptr(:), 1) == 4) THEN
-            spname(ip) = strptr(1)
-            DO i = 1, 3
-               CALL read_float_object(strptr(i + 1), kpptr(i), error_message)
-               IF (LEN_TRIM(error_message) > 0) CPABORT(TRIM(error_message))
-            END DO
-         ELSE IF (SIZE(strptr(:), 1) == 3) THEN
-            spname(ip) = "not specified"
-            DO i = 1, 3
-               CALL read_float_object(strptr(i), kpptr(i), error_message)
-               IF (LEN_TRIM(error_message) > 0) CPABORT(TRIM(error_message))
-            END DO
-         ELSE
-            CPABORT("Input SPECIAL_POINT invalid")
-         END IF
-         SELECT CASE (ustr)
-         CASE ("B_VECTOR")
-            kspecial(1:3, ip) = kpptr(1:3)
-         CASE ("CART_ANGSTROM")
-            kspecial(1:3, ip) = (kpptr(1)*cart_hmat(1, 1:3) + &
-                                 kpptr(2)*cart_hmat(2, 1:3) + &
-                                 kpptr(3)*cart_hmat(3, 1:3))/twopi*angstrom
-         CASE ("CART_BOHR")
-            kspecial(1:3, ip) = (kpptr(1)*cart_hmat(1, 1:3) + &
-                                 kpptr(2)*cart_hmat(2, 1:3) + &
-                                 kpptr(3)*cart_hmat(3, 1:3))/twopi
-         CASE DEFAULT
-            CPABORT("Unknown unit <"//TRIM(ustr)//"> specified for k-point definition")
-         END SELECT
-      END DO
-      npoints = (n_ptr - 1)*npline + 1
-      CPASSERT(npoints >= 1)
-
-      ALLOCATE (kpgeneral(3, npoints))
-      kpgeneral(1:3, 1) = kspecial(1:3, 1)
-      ikk = 1
-      DO ik = 2, n_ptr
-         DO ip = 1, npline
-            ikk = ikk + 1
-            kpgeneral(1:3, ikk) = kspecial(1:3, ik - 1) + &
-                                  REAL(ip, KIND=dp)/REAL(npline, KIND=dp)* &
-                                  (kspecial(1:3, ik) - kspecial(1:3, ik - 1))
-         END DO
-      END DO
-
-      IF (unit_nr > 0) THEN
-         WRITE (UNIT=unit_nr, FMT="(T2,A,I4,T71,I10)") &
-            "KPOINTS| Number of k-points in set ", i_rep, npoints
-         WRITE (UNIT=unit_nr, FMT="(T2,A)") &
-            "KPOINTS| In units of b-vector [2pi/Bohr]"
-         DO ip = 1, n_ptr
-            WRITE (UNIT=unit_nr, FMT="(T2,A,I5,1X,A11,3(1X,F12.6))") &
-               "KPOINTS| Special point ", ip, ADJUSTL(TRIM(spname(ip))), kspecial(1:3, ip)
-         END DO
-      END IF
-
-   END SUBROUTINE bs_build_kpath
 
 ! **************************************************************************************************
 !> \brief Write the header of one k-point set (its special points) to the band structure file
@@ -680,8 +586,10 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN), OPTIONAL  :: kp_shift
       LOGICAL, INTENT(IN), OPTIONAL                      :: gamma_centered, alloc_dm
 
-      INTEGER                                            :: ik, ispin
-      LOGICAL                                            :: diis_step
+      COMPLEX(dp), POINTER                               :: physical_metric(:, :, :, :)
+      INTEGER                                            :: ik, ispin, nao, nphysical
+      INTEGER, ALLOCATABLE                               :: physical_indices(:), source_indices(:)
+      LOGICAL                                            :: diis_step, original_upf
       REAL(dp), POINTER                                  :: potential(:, :)
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_cfm_type), ALLOCATABLE                     :: hfx_matrix(:, :)
@@ -692,22 +600,44 @@ CONTAINS
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: upf
       TYPE(scf_control_type), POINTER                    :: scf_control
 
       CALL calculate_kpoints_for_bs(kpoint, scheme, group_size_ext, mp_grid, kpgeneral, &
                                     kp_shift, gamma_centered)
 
+      original_upf = qs_upf_inverse_scf_active(qs_env%ks_env)
+      CALL get_qs_env(qs_env, matrix_ks_kp=matrix_ks, matrix_metric_kp=matrix_s, &
+                      scf_env=scf_env, scf_control=scf_control, kpoints=scf_kpoints)
+      IF (original_upf) THEN
+         CPASSERT(ASSOCIATED(scf_kpoints))
+         CALL get_ks_env(qs_env%ks_env, upf_inverse=upf)
+         CALL match_scf_kpoints(scf_kpoints, kpoint, upf%bloch%star, source_indices, physical_indices)
+      END IF
+
       CALL get_qs_env(qs_env=qs_env, para_env=para_env, blacs_env=blacs_env)
       CALL kpoint_env_initialize(kpoint, para_env, blacs_env)
 
-      CALL kpoint_initialize_mos(kpoint, qs_env%mos, nadd, alloc_dm=alloc_dm)
+      ! The inverse-UPF operators use the target AO density-matrix layout.
+      IF (original_upf) THEN
+         CALL kpoint_initialize_mos(kpoint, qs_env%mos, nadd, alloc_dm=.TRUE.)
+      ELSE
+         CALL kpoint_initialize_mos(kpoint, qs_env%mos, nadd, alloc_dm=alloc_dm)
+      END IF
       CALL kpoint_initialize_mo_set(kpoint)
 
       CALL get_qs_env(qs_env, sab_kp=sab_nl, dft_control=dft_control)
       CALL kpoint_init_cell_index(kpoint, sab_nl, para_env, dft_control%nimages)
 
-      CALL get_qs_env(qs_env, matrix_ks_kp=matrix_ks, matrix_s_kp=matrix_s, &
-                      scf_env=scf_env, scf_control=scf_control, kpoints=scf_kpoints)
+      IF (original_upf) THEN
+         nao = SIZE(upf%metric_k, 1)
+         nphysical = SIZE(upf%metric_k, 3)
+         physical_metric(1:nao, 1:nao, 1:nphysical, 1:1) => upf%metric_k
+         CALL kpoint_operator_copy_native(scf_kpoints, kpoint, source_indices, matrix_s, kpoint_slot_s, &
+                                          physical_indices, physical_metric)
+         CALL kpoint_operator_copy_native(scf_kpoints, kpoint, source_indices, matrix_ks, kpoint_slot_ks, &
+                                          physical_indices, upf%ks_k)
+      END IF
       NULLIFY (potential)
       IF (ASSOCIATED(scf_kpoints)) THEN
          IF (ALLOCATED(scf_kpoints%hubbard_v)) THEN
@@ -731,6 +661,7 @@ CONTAINS
       CALL do_general_diag_kp(matrix_ks_bands, matrix_s, kpoint, scf_env, scf_control, .FALSE., &
                               diis_step, &
                               potential=potential, hfx_matrix=hfx_matrix)
+      IF (original_upf) CALL copy_scf_occupations(scf_kpoints, kpoint, source_indices)
       IF (ALLOCATED(hfx_matrix)) THEN
          CALL dbcsr_deallocate_matrix_set(matrix_ks_bands)
          DO ispin = 1, SIZE(hfx_matrix, 2)
@@ -742,6 +673,88 @@ CONTAINS
       END IF
 
    END SUBROUTINE calculate_kp_orbitals
+
+! **************************************************************************************************
+!> \brief Match SCF representatives and physical symmetry partners.
+!> \param scf ...
+!> \param output ...
+!> \param star Explicit k points of the reduced SCF calculation.
+!> \param indices SCF occupation indices, signed for time-reversed operators.
+!> \param physical_indices Index of an explicit symmetry partner, zero for a representative.
+! **************************************************************************************************
+   SUBROUTINE match_scf_kpoints(scf, output, star, indices, physical_indices)
+      TYPE(kpoint_type), INTENT(IN)                      :: scf, output
+      TYPE(kpoint_star_type), INTENT(IN)                 :: star
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: indices(:), physical_indices(:)
+
+      INTEGER                                            :: ik, j
+
+      ALLOCATE (indices(output%nkp), physical_indices(output%nkp), SOURCE=0)
+      DO ik = 1, output%nkp
+         DO j = 1, scf%nkp
+            IF (same_band_point(output%xkp(:, ik), scf%xkp(:, j))) THEN
+               indices(ik) = j
+               EXIT
+            END IF
+         END DO
+         IF (indices(ik) /= 0) CYCLE
+         DO j = 1, SIZE(star%vectors, 2)
+            IF (same_band_point(output%xkp(:, ik), star%vectors(:, j))) THEN
+               indices(ik) = star%representative(j)
+               physical_indices(ik) = j
+               EXIT
+            END IF
+         END DO
+         IF (indices(ik) /= 0) CYCLE
+         IF (scf%inversion_symmetry_only .AND. .NOT. scf%full_grid) THEN
+            DO j = 1, scf%nkp
+               IF (same_band_point(output%xkp(:, ik), -scf%xkp(:, j))) THEN
+                  indices(ik) = -j
+                  EXIT
+               END IF
+            END DO
+         END IF
+         IF (indices(ik) == 0) CPABORT("USPP or PAW post-SCF k points must belong to the SCF mesh.")
+      END DO
+   END SUBROUTINE match_scf_kpoints
+
+! **************************************************************************************************
+!> \brief Preserve SCF occupations and chemical potentials when sampling its eigenstates.
+!> \param scf ...
+!> \param output ...
+!> \param indices ...
+! **************************************************************************************************
+   SUBROUTINE copy_scf_occupations(scf, output, indices)
+      TYPE(kpoint_type), INTENT(IN)                      :: scf, output
+      INTEGER, INTENT(IN)                                :: indices(:)
+
+      INTEGER                                            :: dst, ik, ispin, nmo, src
+      REAL(dp), ALLOCATABLE                              :: values(:)
+      TYPE(kpoint_env_type), POINTER                     :: kp
+
+      DO ispin = 1, SIZE(output%kp_env(1)%mos)
+         CALL get_mo_set(output%kp_env(1)%mos(ispin), nmo=nmo)
+         ALLOCATE (values(1 + nmo))
+         DO ik = 1, SIZE(indices)
+            src = ABS(indices(ik)) - scf%kp_range(1) + 1
+            dst = ik - output%kp_range(1) + 1
+            values = 0.0_dp
+            IF (src > 0 .AND. src <= SIZE(scf%kp_env) .AND. scf%para_env_kp%is_source()) THEN
+               kp => scf%kp_env(src)
+               nmo = MIN(SIZE(values) - 1, kp%mos(ispin)%nmo)
+               values(1:nmo) = kp%mos(ispin)%occupation_numbers(1:nmo)
+               values(SIZE(values)) = kp%mos(ispin)%mu
+            END IF
+            CALL scf%para_env%sum(values)
+            IF (dst > 0 .AND. dst <= SIZE(output%kp_env)) THEN
+               kp => output%kp_env(dst)
+               kp%mos(ispin)%occupation_numbers(:) = values(1:SIZE(values) - 1)
+               CALL set_mo_set(kp%mos(ispin), mu=values(SIZE(values)))
+            END IF
+         END DO
+         DEALLOCATE (values)
+      END DO
+   END SUBROUTINE copy_scf_occupations
 
 ! **************************************************************************************************
 !> \brief ...

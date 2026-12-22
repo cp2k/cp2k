@@ -15,7 +15,8 @@
 !>        requires private destinations and scratch. Release before the host environment.
 ! **************************************************************************************************
 MODULE qs_kpoint_operators
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+   USE cp_cfm_types,                    ONLY: cp_cfm_copy_general,&
+                                              cp_cfm_create,&
                                               cp_cfm_release,&
                                               cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_init_p,&
@@ -44,6 +45,7 @@ MODULE qs_kpoint_operators
                                               kpoint_native_operator_type,&
                                               kpoint_ot_operator_type,&
                                               kpoint_type
+   USE mathconstants,                   ONLY: z_zero
    USE message_passing,                 ONLY: mp_para_env_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
 
@@ -59,7 +61,7 @@ MODULE qs_kpoint_operators
    PUBLIC :: kpoint_operator_context_create, kpoint_operator_context_release
    PUBLIC :: kpoint_operator_start, kpoint_operator_finish
    PUBLIC :: kpoint_operator_get, kpoint_operator_prepare
-   PUBLIC :: kpoint_operator_evaluate
+   PUBLIC :: kpoint_operator_evaluate, kpoint_operator_copy_native
    PUBLIC :: kpoint_operator_set_native, kpoint_operator_clear_native, kpoint_operator_has_native
    PUBLIC :: kpoint_operator_batch_size, kpoint_operator_evaluate_batch
    PUBLIC :: kpoint_operator_store, kpoint_operator_get_local, kpoint_operator_get_all
@@ -1142,5 +1144,82 @@ CONTAINS
       END SUBROUTINE store_slot
 
    END SUBROUTINE kpoint_operator_store
+
+! **************************************************************************************************
+!> \brief Transfer complete operators between k-point groups on a common communicator.
+!> \param source_mesh ...
+!> \param target_mesh ...
+!> \param source_indices SCF index for each target k point, negative for time reversal
+!> \param rsmat operator identity shared by both meshes
+!> \param slot ...
+!> \param physical_indices Optional nonzero indices of explicit symmetry partners
+!> \param physical Optional complete operators indexed by physical point and source row
+! **************************************************************************************************
+   SUBROUTINE kpoint_operator_copy_native(source_mesh, target_mesh, source_indices, rsmat, slot, &
+                                          physical_indices, physical)
+      TYPE(kpoint_type), POINTER                         :: source_mesh, target_mesh
+      INTEGER, INTENT(IN)                                :: source_indices(:)
+      TYPE(dbcsr_p_type), POINTER                        :: rsmat(:, :)
+      INTEGER, INTENT(IN)                                :: slot
+      INTEGER, INTENT(IN), OPTIONAL                      :: physical_indices(:)
+      COMPLEX(dp), INTENT(IN), OPTIONAL                  :: physical(:, :, :, :)
+
+      INTEGER                                            :: col, dst, ik, local_row, point, row, src
+      TYPE(cp_cfm_type)                                  :: destination, source
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: matrices(:, :)
+      TYPE(cp_fm_struct_type), POINTER                   :: layout
+
+      CPASSERT(ASSOCIATED(source_mesh%para_env, target_mesh%para_env))
+      CPASSERT(SIZE(source_indices) == target_mesh%nkp)
+      CPASSERT(kpoint_operator_native_match(source_mesh, rsmat) == slot)
+      CPASSERT(PRESENT(physical_indices) .EQV. PRESENT(physical))
+      IF (PRESENT(physical_indices)) THEN
+         CPASSERT(SIZE(physical_indices) == SIZE(source_indices))
+         CPASSERT(SIZE(physical, 4) == SIZE(rsmat, 1))
+      END IF
+      ALLOCATE (matrices(SIZE(target_mesh%kp_env), SIZE(rsmat, 1)))
+      DO row = 1, SIZE(matrices, 2)
+         DO dst = 1, SIZE(matrices, 1)
+            layout => target_mesh%kp_env(dst)%density_struct
+            CALL cp_cfm_create(matrices(dst, row), layout)
+         END DO
+         DO ik = 1, SIZE(source_indices)
+            src = ABS(source_indices(ik)) - source_mesh%kp_range(1) + 1
+            dst = ik - target_mesh%kp_range(1) + 1
+            IF (PRESENT(physical_indices)) THEN
+               point = physical_indices(ik)
+               IF (point > 0) THEN
+                  IF (dst > 0 .AND. dst <= SIZE(matrices, 1)) THEN
+                     layout => matrices(dst, row)%matrix_struct
+                     matrices(dst, row)%local_data = z_zero
+                     DO col = 1, SIZE(layout%col_indices)
+                        DO local_row = 1, SIZE(layout%row_indices)
+                           matrices(dst, row)%local_data(local_row, col) = &
+                              physical(layout%row_indices(local_row), layout%col_indices(col), point, row)
+                        END DO
+                     END DO
+                  END IF
+                  CYCLE
+               END IF
+            END IF
+            source = cp_cfm_type()
+            destination = cp_cfm_type()
+            IF (src > 0 .AND. src <= SIZE(source_mesh%kp_env)) THEN
+               source = source_mesh%native_operators(slot)%matrices(src, row)
+            END IF
+            IF (dst > 0 .AND. dst <= SIZE(matrices, 1)) destination = matrices(dst, row)
+            CALL cp_cfm_copy_general(source, destination, source_mesh%para_env)
+            IF (source_indices(ik) < 0 .AND. ASSOCIATED(destination%local_data)) THEN
+               destination%local_data(:, :) = CONJG(destination%local_data)
+            END IF
+         END DO
+      END DO
+      CALL kpoint_operator_set_native(target_mesh, rsmat, slot, matrices)
+      DO row = 1, SIZE(matrices, 2)
+         DO dst = 1, SIZE(matrices, 1)
+            CALL cp_cfm_release(matrices(dst, row))
+         END DO
+      END DO
+   END SUBROUTINE kpoint_operator_copy_native
 
 END MODULE qs_kpoint_operators
