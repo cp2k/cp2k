@@ -1,0 +1,131 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT water_nh3_restr_ext
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+! The atoms do not interact: the total energy is the sum of K*(d - d0)**2 over the distances d of all groups,
+! each with the distances d0 of its own section
+&MOTION
+  &CONSTRAINT
+    &G3X3
+      ATOMS 1 2 3
+      DISTANCES [angstrom] 0.95 0.95 1.50
+      INTERMOLECULAR
+      &RESTRAINT
+        K 0.1
+      &END RESTRAINT
+    &END G3X3
+    &G3X3
+      ATOMS 4 5 6
+      DISTANCES [angstrom] 1.05 1.05 1.60
+      INTERMOLECULAR
+      &RESTRAINT
+        K 0.1
+      &END RESTRAINT
+    &END G3X3
+    &G4X6
+      ATOMS 7 8 9 10
+      DISTANCES [angstrom] 1.00 1.00 1.00 1.60 1.60 1.60
+      INTERMOLECULAR
+      &RESTRAINT
+        K 0.1
+      &END RESTRAINT
+    &END G4X6
+    &G4X6
+      ATOMS 11 12 13 14
+      DISTANCES [angstrom] 1.10 1.10 1.10 1.70 1.70 1.70
+      INTERMOLECULAR
+      &RESTRAINT
+        K 0.1
+      &END RESTRAINT
+    &END G4X6
+  &END CONSTRAINT
+&END MOTION
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM H
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM N
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM O
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS H H
+          EPSILON 0.0
+          RCUT 5.0
+          SIGMA 1.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS H N
+          EPSILON 0.0
+          RCUT 5.0
+          SIGMA 1.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS H O
+          EPSILON 0.0
+          RCUT 5.0
+          SIGMA 1.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS N N
+          EPSILON 0.0
+          RCUT 5.0
+          SIGMA 1.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS N O
+          EPSILON 0.0
+          RCUT 5.0
+          SIGMA 1.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS O O
+          EPSILON 0.0
+          RCUT 5.0
+          SIGMA 1.0
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 12.0 12.0 12.0
+    &END CELL
+    &COORD
+      O 3.0 3.0 3.0
+      H 4.0 3.0 3.0
+      H 3.0 4.0 3.0
+      O 8.0 3.0 3.0
+      H 9.0 3.0 3.0
+      H 8.0 4.0 3.0
+      N 3.0 8.0 3.0
+      H 4.0 8.0 3.0
+      H 3.0 9.0 3.0
+      H 3.0 8.0 4.0
+      N 8.0 8.0 3.0
+      H 9.0 8.0 3.0
+      H 8.0 9.0 3.0
+      H 8.0 8.0 4.0
+    &END COORD
+    &TOPOLOGY
+      CONNECTIVITY OFF
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL

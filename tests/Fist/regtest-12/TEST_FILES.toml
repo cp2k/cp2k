@@ -33,6 +33,9 @@
 "nh3_r4x6_ext.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = -0.448319509376E+00}]
 "water_3_g3x3_ext.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = 0.385661810330E-02}]
 "water_3_rg3x3_ext.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = 0.113447756830E-02}]
+"water_nh3_restr_ext.inp"  = [{matcher = "M011", tol = 1.0E-12, ref = 0.153715550556707}]
+# Two groups in one molecule
+"hydrazine_2_restr.inp"    = [{matcher = "M011", tol = 1.0E-12, ref = 0.438677333708363}]
 # more mixing
 "H2OFe-5_75-3.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = -0.468442186412E+01}]
 "H2OFe-5_75-4.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = -0.463709905128E+01}]

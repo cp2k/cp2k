@@ -445,9 +445,9 @@ CONTAINS
          rab = NORM2(r0_12)
          rac = NORM2(r0_13)
          rbc = NORM2(r0_23)
-         tab = rab - g3x3_list(ng3x3)%dab
-         tac = rac - g3x3_list(ng3x3)%dac
-         tbc = rbc - g3x3_list(ng3x3)%dbc
+         tab = rab - g3x3_list(iconst)%dab
+         tac = rac - g3x3_list(iconst)%dac
+         tbc = rbc - g3x3_list(iconst)%dbc
          k = g3x3_list(iconst)%restraint%k0
          ! Update Energy
          energy = energy + k*(tab**2 + tac**2 + tbc**2)
@@ -515,12 +515,12 @@ CONTAINS
          rbd = NORM2(r0_24)
          rcd = NORM2(r0_34)
 
-         tab = rab - g4x6_list(ng4x6)%dab
-         tac = rac - g4x6_list(ng4x6)%dac
-         tad = rad - g4x6_list(ng4x6)%dad
-         tbc = rbc - g4x6_list(ng4x6)%dbc
-         tbd = rbd - g4x6_list(ng4x6)%dbd
-         tcd = rcd - g4x6_list(ng4x6)%dcd
+         tab = rab - g4x6_list(iconst)%dab
+         tac = rac - g4x6_list(iconst)%dac
+         tad = rad - g4x6_list(iconst)%dad
+         tbc = rbc - g4x6_list(iconst)%dbc
+         tbd = rbd - g4x6_list(iconst)%dbd
+         tcd = rcd - g4x6_list(iconst)%dcd
 
          k = g4x6_list(iconst)%restraint%k0
          ! Update Energy

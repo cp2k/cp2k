@@ -1,0 +1,116 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT hydrazine_2_restr
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&MOTION
+  &CONSTRAINT
+    &G3X3
+      ATOMS 1 2 3
+      DISTANCES [angstrom] 1.00 1.00 1.60
+      MOLECULE 1
+      &RESTRAINT
+        K 5.0
+      &END RESTRAINT
+    &END G3X3
+    &G3X3
+      ATOMS 4 5 6
+      DISTANCES [angstrom] 1.10 1.10 1.76
+      MOLECULE 1
+      &RESTRAINT
+        K 5.0
+      &END RESTRAINT
+    &END G3X3
+  &END CONSTRAINT
+&END MOTION
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &BEND
+        ATOMS NH N NH
+        K 0.05
+        KIND HARMONIC
+        THETA0 [deg] 106.0
+      &END BEND
+      &BEND
+        ATOMS NH N N
+        K 0.05
+        KIND HARMONIC
+        THETA0 [deg] 109.0
+      &END BEND
+      &BOND
+        ATOMS N NH
+        K 0.2
+        KIND HARMONIC
+        R0 [angstrom] 1.04
+      &END BOND
+      &BOND
+        ATOMS N N
+        K 0.2
+        KIND HARMONIC
+        R0 [angstrom] 1.45
+      &END BOND
+      &CHARGE
+        ATOM N
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM NH
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS N N
+          EPSILON [K_e] 300.0
+          RCUT [angstrom] 7.0
+          SIGMA [angstrom] 3.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS N NH
+          EPSILON [K_e] 0.0
+          RCUT [angstrom] 7.0
+          SIGMA [angstrom] 2.5
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS NH NH
+          EPSILON [K_e] 0.0
+          RCUT [angstrom] 7.0
+          SIGMA [angstrom] 2.5
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 20.0 16.0 16.0
+    &END CELL
+    &COORD
+      N 4.0000 6.0000 6.0000
+      NH 3.3733 5.1700 6.0000
+      NH 3.3733 6.8300 6.0000
+      N 5.4500 6.0000 6.0000
+      NH 6.0766 6.0000 6.8300
+      NH 6.0766 6.0000 5.1700
+    &END COORD
+    &KIND N
+      ELEMENT N
+    &END KIND
+    &KIND NH
+      ELEMENT H
+    &END KIND
+    &TOPOLOGY
+      CONNECTIVITY GENERATE
+      &GENERATE
+        CREATE_MOLECULES T
+      &END GENERATE
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL
