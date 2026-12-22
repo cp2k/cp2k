@@ -12,6 +12,7 @@
 "h2o_apt_pbc.inp"          = [{matcher = "M096", tol = 1e-06, ref = -0.938707}]
 "h2o_apt_pbc_loc.inp"      = [{matcher = "M096", tol = 1e-06, ref = -0.938770}]
 "h2o_aat.inp"              = [{matcher = "M100", tol = 1e-06, ref = -0.857427}]
+"h2_dimer_aat_filter.inp"  = [{matcher = "M100", tol = 1e-06, ref = 0.184160}]
 "h2o_apt_fdiff.inp"        = [{matcher = "M127", tol = 1e-04, ref = 0.0009336267}]
 "h2o_apt_r2scan_fdiff.inp" = [{matcher = "M127", tol = 1e-04, ref = -0.0020178207}]
 #EOF

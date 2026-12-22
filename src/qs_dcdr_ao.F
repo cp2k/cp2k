@@ -698,7 +698,7 @@ CONTAINS
 
          NULLIFY (k_block)
          CALL dbcsr_get_block_p(matrix, irow, icol, k_block, found)
-         CPASSERT(found)
+         IF (.NOT. found) CYCLE  ! removed by EPS_FILTER_MATRIX, stays zero
 
          IF (direction_Or) THEN
             IF (jatom /= lambda) k_block(:, :) = 0._dp

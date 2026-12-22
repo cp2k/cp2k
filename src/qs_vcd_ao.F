@@ -24,6 +24,7 @@ MODULE qs_vcd_ao
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_desymmetrize, dbcsr_finalize, dbcsr_get_block_p, &
         dbcsr_get_info, dbcsr_init_p, dbcsr_p_type, dbcsr_scale, dbcsr_set, dbcsr_work_create
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE external_potential_types,        ONLY: get_potential,&
@@ -970,6 +971,8 @@ CONTAINS
       REAL(KIND=dp)                                      :: edisp
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_rvxc, matrix_rvxc_desymm
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_orb
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: v_rspace, v_tau_rspace
@@ -986,7 +989,8 @@ CONTAINS
                       pw_env=pw_env, &
                       input=input, &
                       v_hartree_rspace=v_hartree_rspace, &
-                      energy=energy)
+                      energy=energy, &
+                      sab_orb=sab_orb)
 
       CALL pw_env_get(pw_env, auxbas_pw_pool=auxbas_pw_pool)
 
@@ -1003,6 +1007,8 @@ CONTAINS
             CALL dbcsr_set(matrix_rvxc_desymm(ispin, idir)%matrix, 0._dp)
 
             CALL dbcsr_copy(matrix_rvxc(ispin, idir)%matrix, matrix_ks(ispin)%matrix)
+            ! The Kohn-Sham matrix lacks the blocks removed by EPS_FILTER_MATRIX.
+            CALL cp_dbcsr_alloc_block_from_nbl(matrix_rvxc(ispin, idir)%matrix, sab_orb)
             CALL dbcsr_set(matrix_rvxc(ispin, idir)%matrix, 0.0_dp)
          END DO
       END DO

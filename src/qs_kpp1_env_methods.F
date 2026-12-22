@@ -21,6 +21,7 @@ MODULE qs_kpp1_env_methods
                                               dbcsr_copy,&
                                               dbcsr_p_type,&
                                               dbcsr_set
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set
    USE cp_log_handling,                 ONLY: cp_to_string
    USE hartree_local_methods,           ONLY: Vh_1c_gg_integrals
@@ -57,6 +58,7 @@ MODULE qs_kpp1_env_methods
                                               integrate_v_rspace_one_center
    USE qs_kpp1_env_types,               ONLY: qs_kpp1_env_type
    USE qs_ks_atom,                      ONLY: update_ks_atom
+   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_p_env_types,                  ONLY: qs_p_env_type
    USE qs_rho0_ggrid,                   ONLY: integrate_vhg0_rspace
    USE qs_rho_atom_types,               ONLY: rho_atom_type
@@ -389,6 +391,8 @@ CONTAINS
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_orb
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(qs_rho_type), POINTER                         :: rho
       TYPE(section_vals_type), POINTER                   :: admm_xc_section
@@ -396,7 +400,7 @@ CONTAINS
 ! ------------------------------------------------------------------
 
       CALL get_qs_env(qs_env, pw_env=pw_env, matrix_s=matrix_s, &
-                      admm_env=admm_env, dft_control=dft_control)
+                      admm_env=admm_env, dft_control=dft_control, sab_orb=sab_orb)
 
       nspins = dft_control%nspins
 
@@ -406,6 +410,8 @@ CONTAINS
             ALLOCATE (kpp1_env%v_ao(ispin)%matrix)
             CALL dbcsr_copy(kpp1_env%v_ao(ispin)%matrix, matrix_s(1)%matrix, &
                             name="kpp1%v_ao-"//ADJUSTL(cp_to_string(ispin)))
+            ! The overlap matrix lacks the blocks removed by EPS_FILTER_MATRIX.
+            CALL cp_dbcsr_alloc_block_from_nbl(kpp1_env%v_ao(ispin)%matrix, sab_orb)
          END DO
       END IF
 

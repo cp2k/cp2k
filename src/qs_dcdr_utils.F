@@ -931,8 +931,6 @@ CONTAINS
       DO ispin = 1, nspins
          CALL dbcsr_init_p(dcdr_env%hamiltonian1(ispin)%matrix)
          CALL dbcsr_init_p(dcdr_env%perturbed_dm_correction(ispin)%matrix)
-         CALL dbcsr_init_p(dcdr_env%matrix_apply_op_constant(ispin)%matrix)
-         CALL dbcsr_copy(dcdr_env%matrix_apply_op_constant(ispin)%matrix, matrix_ks(1)%matrix)
          CALL dbcsr_copy(dcdr_env%perturbed_dm_correction(ispin)%matrix, matrix_ks(1)%matrix)
       END DO
 
@@ -942,6 +940,9 @@ CONTAINS
       CALL dbcsr_init_p(dcdr_env%matrix_t1(1)%matrix)
 
       CALL dbcsr_copy(dcdr_env%matrix_s1(1)%matrix, matrix_s(1)%matrix)
+      ! The overlap matrix lacks the blocks removed by EPS_FILTER_MATRIX; the integral matrices copied
+      ! from matrix_s1(1) need them.
+      CALL cp_dbcsr_alloc_block_from_nbl(dcdr_env%matrix_s1(1)%matrix, sab_orb)
       CALL dbcsr_copy(dcdr_env%matrix_t1(1)%matrix, dcdr_env%matrix_t(1)%matrix)
 
       DO i = 2, 4
@@ -952,8 +953,10 @@ CONTAINS
          CALL dbcsr_copy(dcdr_env%matrix_t1(i)%matrix, dcdr_env%matrix_nosym_temp(1)%matrix)
       END DO
 
-      ! j=1...3: derivative wrt nucleus A, 4...6: wrt nucleus B
       DO ispin = 1, nspins
+         CALL dbcsr_init_p(dcdr_env%matrix_apply_op_constant(ispin)%matrix)
+         CALL dbcsr_copy(dcdr_env%matrix_apply_op_constant(ispin)%matrix, dcdr_env%matrix_s1(1)%matrix)
+         ! j=1...3: derivative wrt nucleus A, 4...6: wrt nucleus B
          DO j = 1, 6
             CALL dbcsr_init_p(dcdr_env%matrix_vhxc_perturbed_basis(ispin, j)%matrix)
             CALL dbcsr_copy(dcdr_env%matrix_vhxc_perturbed_basis(ispin, j)%matrix, dcdr_env%matrix_s1(1)%matrix)

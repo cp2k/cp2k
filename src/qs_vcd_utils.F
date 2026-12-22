@@ -334,7 +334,7 @@ CONTAINS
             CALL dbcsr_init_p(vcd_env%matrix_rrcom(i, j)%matrix)
             CALL dbcsr_copy(vcd_env%matrix_rrcom(i, j)%matrix, vcd_env%dcdr_env%matrix_nosym_temp(1)%matrix)
             CALL dbcsr_init_p(vcd_env%matrix_dcom(i, j)%matrix)
-            CALL dbcsr_copy(vcd_env%matrix_dcom(i, j)%matrix, matrix_ks(1)%matrix)
+            CALL dbcsr_copy(vcd_env%matrix_dcom(i, j)%matrix, vcd_env%dcdr_env%matrix_s1(1)%matrix)
             CALL dbcsr_set(vcd_env%matrix_dcom(i, j)%matrix, 0._dp)
 
             CALL dbcsr_init_p(vcd_env%matrix_r_rxvr(i, j)%matrix)
