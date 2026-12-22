@@ -274,7 +274,7 @@ static inline void __attribute__((always_inline)) ortho_cxy_to_grid_low(
  * \brief Collocates coefficients C_xy onto the grid for orthorhombic case.
  * \author Ole Schuett
  ******************************************************************************/
-static inline void ortho_cxy_to_grid(
+static inline void __attribute__((always_inline)) ortho_cxy_to_grid(
     const int lp, const int kg1, const int kg2, const int cmax,
     const double pol[3][lp + 1][2 * cmax + 1], const int map[3][2 * cmax + 1],
     const int sections[3][2 * cmax + 1], const int npts_local[3],
@@ -296,21 +296,9 @@ static inline void ortho_cxy_to_grid(
 
     memset(cx, 0, cx_size * sizeof(double));
 
-    // Generate separate branches for low values of lp gives up to 30% speedup.
-    if (lp <= GRID_MAX_LP_OPTIMIZED) {
-      GRID_PRAGMA_UNROLL(GRID_MAX_LP_OPTIMIZED + 1)
-      for (int ilp = 0; ilp <= GRID_MAX_LP_OPTIMIZED; ilp++) {
-        if (lp == ilp) {
-          ortho_cxy_to_grid_low(ilp, j1, j2, kg1, kg2, jg1, jg2, cmax, pol, map,
-                                sections, npts_local, sphere_bounds_iter, cx,
-                                cxy, grid);
-        }
-      }
-    } else {
-      ortho_cxy_to_grid_low(lp, j1, j2, kg1, kg2, jg1, jg2, cmax, pol, map,
-                            sections, npts_local, sphere_bounds_iter, cx, cxy,
-                            grid);
-    }
+    ortho_cxy_to_grid_low(lp, j1, j2, kg1, kg2, jg1, jg2, cmax, pol, map,
+                          sections, npts_local, sphere_bounds_iter, cx, cxy,
+                          grid);
   }
 }
 
@@ -482,12 +470,24 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
 #if (GRID_DO_COLLOCATE)
     // collocate
     ortho_cxyz_to_cxy(lp, k1, k2, cmax, pol, cxyz, cxy);
-    ortho_cxy_to_grid(lp, kg1, kg2, cmax, pol, map, sections, npts_local,
-                      sphere_bounds_iter, cxy, grid);
-#else
+#endif
+
+    // Specialize the entire row loop once per pair of planes.
+    if (lp <= GRID_MAX_LP_OPTIMIZED) {
+      GRID_PRAGMA_UNROLL(GRID_MAX_LP_OPTIMIZED + 1)
+      for (int ilp = 0; ilp <= GRID_MAX_LP_OPTIMIZED; ilp++) {
+        if (lp == ilp) {
+          ortho_cxy_to_grid(ilp, kg1, kg2, cmax, pol, map, sections, npts_local,
+                            sphere_bounds_iter, cxy, grid);
+        }
+      }
+    } else {
+      ortho_cxy_to_grid(lp, kg1, kg2, cmax, pol, map, sections, npts_local,
+                        sphere_bounds_iter, cxy, grid);
+    }
+
+#if (!GRID_DO_COLLOCATE)
     // integrate
-    ortho_cxy_to_grid(lp, kg1, kg2, cmax, pol, map, sections, npts_local,
-                      sphere_bounds_iter, cxy, grid);
     ortho_cxyz_to_cxy(lp, k1, k2, cmax, pol, cxyz, cxy);
 #endif
   }
