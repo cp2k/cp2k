@@ -3052,7 +3052,7 @@ CONTAINS
 !> \param exit_inner_loop ...
 !> \param inner_loop_converged ...
 !> \param output_unit ...
-!> \param u_changed Whether a Lowdin k-point U step requires restarting the SCF history.
+!> \param u_changed Whether a U step (U_RAMPING) requires restarting the SCF history.
 ! **************************************************************************************************
    SUBROUTINE qs_scf_check_inner_exit(qs_env, scf_env, scf_control, should_stop, just_energy, &
                                       exit_inner_loop, inner_loop_converged, output_unit, u_changed)
@@ -3064,11 +3064,11 @@ CONTAINS
       INTEGER                                            :: output_unit
       LOGICAL, INTENT(OUT)                               :: u_changed
 
-      INTEGER                                            :: ikind
+      INTEGER                                            :: ikind, l_u
       LOGICAL                                            :: davidson_tightening, u_pending, &
                                                             update_validated
       REAL(KIND=dp)                                      :: eps_u, ramp, target_u, u
-      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
 
       inner_loop_converged = .FALSE.
@@ -3084,25 +3084,24 @@ CONTAINS
 
       CALL external_control(should_stop, "SCF", target_time=qs_env%target_time, &
                             start_time=qs_env%start_time)
-      CALL get_qs_env(qs_env, kpoints=kpoints, qs_kind_set=qs_kinds)
-      IF (ASSOCIATED(kpoints)) THEN
-         IF (ALLOCATED(kpoints%hubbard_q)) THEN
-            DO ikind = 1, SIZE(qs_kinds)
-               CALL get_qs_kind(qs_kinds(ikind), u_minus_j=u, u_minus_j_target=target_u, &
-                                u_ramping=ramp, eps_u_ramping=eps_u)
-               IF (ramp <= 0.0_dp .OR. u == target_u) CYCLE
-               u_pending = .TRUE.
-               IF (should_stop .OR. just_energy .OR. scf_env%iter_count >= scf_control%max_scf) CYCLE
-               IF (scf_control%use_ot .AND. .NOT. qs_scf_kp_search_endpoint(scf_env%iter_method)) CYCLE
-               IF (scf_env%iter_delta > eps_u .OR. .NOT. update_validated) CYCLE
-               ! Keep U fixed throughout trial energies and force evaluations.
-               u = MIN(u + ramp, target_u)
-               CALL set_qs_kind(qs_kinds(ikind), u_minus_j=u)
-               u_changed = .TRUE.
-               IF (output_unit > 0) WRITE (output_unit, '(T3,A,I0,A,F10.6,A)') &
-                  "DFT+U ramping: kind ", ikind, ", U(eff) = ", u*evolt, " eV"
-            END DO
-         END IF
+      CALL get_qs_env(qs_env, dft_control=dft_control, qs_kind_set=qs_kinds)
+      IF (dft_control%dft_plus_u) THEN
+         DO ikind = 1, SIZE(qs_kinds)
+            CALL get_qs_kind(qs_kinds(ikind), l_of_dft_plus_u=l_u, u_minus_j=u, &
+                             u_minus_j_target=target_u, u_ramping=ramp, eps_u_ramping=eps_u)
+            IF (l_u < 0 .OR. ramp <= 0.0_dp .OR. u == target_u) CYCLE
+            u_pending = .TRUE.
+            IF (should_stop .OR. just_energy) CYCLE
+            IF (scf_control%use_ot .AND. .NOT. qs_scf_kp_search_endpoint(scf_env%iter_method)) CYCLE
+            IF (scf_env%iter_delta > eps_u .OR. .NOT. update_validated) CYCLE
+            ! Keep U fixed throughout trial energies and force evaluations.
+            ! Each step of U in or after iteration MAX_SCF adds one iteration with the new U.
+            u = MIN(u + ramp, target_u)
+            CALL set_qs_kind(qs_kinds(ikind), u_minus_j=u)
+            u_changed = .TRUE.
+            IF (output_unit > 0) WRITE (output_unit, '(T3,A,I0,A,F10.6,A)') &
+               "DFT+U ramping: kind ", ikind, ", U(eff) = ", u*evolt, " eV"
+         END DO
       END IF
       IF (u_changed) RETURN
       IF (scf_env%iter_delta < scf_control%eps_scf .AND. update_validated .AND. .NOT. u_pending) THEN

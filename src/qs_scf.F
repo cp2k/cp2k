@@ -160,7 +160,8 @@ MODULE qs_scf
    USE qs_fod,                          ONLY: qs_fod_validate
    USE qs_integrate_potential,          ONLY: integrate_v_rspace
    USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              qs_kind_type
+                                              qs_kind_type,&
+                                              set_qs_kind
    USE qs_kpoint_density_state,         ONLY: kpoint_density_state_accept,&
                                               kpoint_density_state_active,&
                                               kpoint_density_state_restore
@@ -295,12 +296,15 @@ CONTAINS
       LOGICAL, INTENT(OUT), OPTIONAL                     :: has_converged
       INTEGER, INTENT(OUT), OPTIONAL                     :: total_scf_steps
 
-      INTEGER                                            :: ihistory, max_scf_tmp, tsteps
-      LOGICAL                                            :: converged, outer_scf_loop, should_stop
+      INTEGER                                            :: ihistory, ikind, max_scf_tmp, tsteps
+      LOGICAL                                            :: converged, init_u_ramping_each_scf, &
+                                                            outer_scf_loop, should_stop
       LOGICAL, SAVE                                      :: first_step_flag = .TRUE.
+      REAL(KIND=dp)                                      :: target_u, u_ramping
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: gradient_history, variable_history
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
       TYPE(scf_control_type), POINTER                    :: scf_control
       TYPE(section_vals_type), POINTER                   :: dft_section, input, scf_section
@@ -323,6 +327,21 @@ CONTAINS
 
          dft_section => section_vals_get_subs_vals(input, "DFT")
          scf_section => section_vals_get_subs_vals(dft_section, "SCF")
+
+         ! U_RAMPING starts with its first step in the first or, if requested, in each SCF.
+         ! DFTB, xTB and semi-empirical methods have no DFT+U.
+         IF (dft_control%dft_plus_u .AND. .NOT. (dft_control%qs_control%dftb .OR. &
+                                                 dft_control%qs_control%xtb .OR. &
+                                                 dft_control%qs_control%semi_empirical)) THEN
+            CALL get_qs_env(qs_env, qs_kind_set=qs_kind_set)
+            DO ikind = 1, SIZE(qs_kind_set)
+               CALL get_qs_kind(qs_kind_set(ikind), u_ramping=u_ramping, u_minus_j_target=target_u, &
+                                init_u_ramping_each_scf=init_u_ramping_each_scf)
+               IF (u_ramping > 0.0_dp .AND. (init_u_ramping_each_scf .OR. .NOT. ASSOCIATED(scf_env))) THEN
+                  CALL set_qs_kind(qs_kind_set(ikind), u_minus_j=MIN(u_ramping, target_u))
+               END IF
+            END DO
+         END IF
 
          IF (.NOT. ASSOCIATED(scf_env)) THEN
             CALL qs_scf_env_initialize(qs_env, scf_env)
@@ -471,7 +490,7 @@ CONTAINS
          internal_tblite_density_full_step, internal_tblite_mixer, just_energy, &
          ot_kp_subspace_refresh, ot_kp_subspace_refresh_pending, outer_loop_converged, rotated, &
          tblite_native_mixer, u_changed
-      REAL(dp), POINTER                                  :: subspace_density(:, :), &
+      REAL(dp), POINTER                                  :: hubbard_q(:, :), subspace_density(:, :), &
                                                             subspace_fock(:, :)
       REAL(KIND=dp)                                      :: adiis_raw_delta, adiis_step_delta, &
                                                             max_offdiag, t1, t2
@@ -914,9 +933,20 @@ CONTAINS
             IF (u_changed) THEN
                CALL qs_scf_inner_finalize(scf_env, qs_env, density_full_step, 0)
                IF (scf_env%mixing_method > 1) THEN
-                  CALL get_qs_env(qs_env, rho_atom_set=rho_atom)
-                  CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, para_env, &
-                                   rho_atom=rho_atom, auxiliary=kpoints%hubbard_q)
+                  NULLIFY (hubbard_q)
+                  IF (ASSOCIATED(kpoints)) THEN
+                     IF (ALLOCATED(kpoints%hubbard_q)) hubbard_q => kpoints%hubbard_q
+                  END IF
+                  scf_env%mixing_store%ncall = 0
+                  scf_env%mixing_store%ncall_p = 0
+                  IF (dft_control%qs_control%gapw) THEN
+                     CALL get_qs_env(qs_env, rho_atom_set=rho_atom)
+                     CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, para_env, &
+                                      rho_atom=rho_atom, auxiliary=hubbard_q)
+                  ELSE
+                     CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, para_env, &
+                                      auxiliary=hubbard_q)
+                  END IF
                END IF
                CALL init_scf_loop(scf_env, qs_env, scf_section, kp_ot_entry_reuse)
                energy_only = .FALSE.
@@ -1757,13 +1787,12 @@ CONTAINS
                          matrix_metric=matrix_s, &
                          matrix_ks=matrix_ks)
 
-         ! reortho the wavefunctions if we are having an outer scf and
-         ! this is not the first iteration
+         ! reortho the wavefunctions if the scf loop is restarted (outer scf or U ramping)
          ! this is useful to avoid the build-up of numerical noise
          ! however, we can not play this trick if restricted (don't mix non-equivalent orbs)
          IF (scf_control%do_outer_scf_reortho) THEN
-            IF (scf_control%outer_scf%have_scf .AND. .NOT. dft_control%restricted) THEN
-               IF (scf_env%outer_scf%iter_count > 0) THEN
+            IF (.NOT. dft_control%restricted) THEN
+               IF (entry_reason == kp_ot_entry_reuse) THEN
                   DO ispin = 1, dft_control%nspins
                      CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, nmo=nmo)
                      IF (has_unit_metric) THEN

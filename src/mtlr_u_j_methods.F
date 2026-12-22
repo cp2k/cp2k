@@ -141,6 +141,7 @@ CONTAINS
                ikind = targets(i)
                ASSOCIATE (hubbard => qs_kind_set(ikind)%dft_plus_u)
                   hubbard%u_minus_j = uj(1, i) - uj(2, i)
+                  hubbard%u_minus_j_target = hubbard%u_minus_j
                   hubbard%hund_j = uj(2, i)
                END ASSOCIATE
                IF (output_unit > 0) THEN

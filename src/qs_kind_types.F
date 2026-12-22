@@ -2287,11 +2287,7 @@ CONTAINS
             CALL section_vals_val_get(dft_plus_u_section, &
                                       keyword_name="INIT_U_RAMPING_EACH_SCF", &
                                       l_val=qs_kind%dft_plus_u%init_u_ramping_each_scf)
-            IF (qs_kind%dft_plus_u%u_ramping > 0.0_dp) THEN
-               qs_kind%dft_plus_u%u_minus_j = 0.0_dp
-            ELSE
-               qs_kind%dft_plus_u%u_minus_j = qs_kind%dft_plus_u%u_minus_j_target
-            END IF
+            qs_kind%dft_plus_u%u_minus_j = qs_kind%dft_plus_u%u_minus_j_target
             CALL section_vals_val_get(dft_plus_u_section, &
                                       keyword_name="EPS_U_RAMPING", &
                                       r_val=qs_kind%dft_plus_u%eps_u_ramping)

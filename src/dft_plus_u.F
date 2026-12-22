@@ -99,8 +99,7 @@ MODULE dft_plus_u
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               get_qs_kind_set,&
-                                              qs_kind_type,&
-                                              set_qs_kind
+                                              qs_kind_type
    USE qs_kpoint_operators,             ONLY: kpoint_operator_context_create,&
                                               kpoint_operator_context_release,&
                                               kpoint_operator_context_type,&
@@ -275,8 +274,8 @@ CONTAINS
       LOGICAL                                            :: debug, dft_plus_u_atom, do_kpoints, &
                                                             found, if_plus_j, just_energy, smear, mtlr_kind, target_atom
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: orb_occ
-      REAL(KIND=dp) :: eps_scf, eps_u_ramping, fspin, hund_j, occ, sij, &
-                       trq, trq2, trqxq_hund_j, u_minus_j, u_minus_j_target, u_ramping
+      REAL(KIND=dp) :: eps_scf, fspin, hund_j, occ, sij, &
+                       trq, trq2, trqxq_hund_j, u_minus_j, u_ramping
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigval, q_eigval
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: orbq, q_eigvec, q_matrix, q_opp_matrix, &
                                                             q_work, slam
@@ -531,9 +530,7 @@ CONTAINS
                              basis_set=orb_basis_set, &
                              u_minus_j=u_minus_j, &
                              hund_j=hund_j, &
-                             u_minus_j_target=u_minus_j_target, &
                              u_ramping=u_ramping, &
-                             eps_u_ramping=eps_u_ramping, &
                              orbitals=orbitals, &
                              eps_scf=eps_scf, &
                              max_scf=max_scf, &
@@ -544,12 +541,8 @@ CONTAINS
             IF (.NOT. dft_plus_u_atom) CYCLE
             IF (lu < 0) CYCLE
 
-            ! Apply U ramping if requested
+            ! Print U(eff) with U ramping
             IF ((ispin == 1) .AND. (u_ramping > 0.0_dp) .AND. .NOT. do_kpoints) THEN
-               IF (qs_env%scf_env%iter_delta <= eps_u_ramping) THEN
-                  u_minus_j = MIN(u_minus_j + u_ramping, u_minus_j_target)
-                  CALL set_qs_kind(qs_kind_set(ikind), u_minus_j=u_minus_j)
-               END IF
                IF (should_output .AND. (output_unit > 0)) THEN
                   WRITE (UNIT=output_unit, FMT="(T3,A,3X,A,F0.3,A)") &
                      "Kind name: "//TRIM(ADJUSTL(atomic_kind_name)), &
@@ -1941,8 +1934,8 @@ CONTAINS
       LOGICAL                                            :: debug, dft_plus_u_atom, found, &
                                                             just_energy, occupation_enforced, smear
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: is_plus_u_kind, orb_occ
-      REAL(KIND=dp)                                      :: eps_scf, eps_u_ramping, fspin, occ, trq, &
-                                                            trq2, u_minus_j, u_minus_j_target, &
+      REAL(KIND=dp)                                      :: eps_scf, fspin, occ, trq, &
+                                                            trq2, u_minus_j, &
                                                             u_ramping
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: q_eigval
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: q_eigvec, q_matrix, q_work
@@ -2145,9 +2138,7 @@ CONTAINS
                                 nsgf=nsgf_kind, &
                                 basis_set=orb_basis_set, &
                                 u_minus_j=u_minus_j, &
-                                u_minus_j_target=u_minus_j_target, &
                                 u_ramping=u_ramping, &
-                                eps_u_ramping=eps_u_ramping, &
                                 nelec=nelec, &
                                 orbitals=orbitals, &
                                 eps_scf=eps_scf, &
@@ -2159,12 +2150,8 @@ CONTAINS
                IF (.NOT. dft_plus_u_atom) CYCLE
                IF (lu < 0) CYCLE
 
-               ! Apply U ramping if requested
+               ! Print U(eff) with U ramping
                IF ((ispin == 1) .AND. (u_ramping > 0.0_dp)) THEN
-                  IF (qs_env%scf_env%iter_delta <= eps_u_ramping) THEN
-                     u_minus_j = MIN(u_minus_j + u_ramping, u_minus_j_target)
-                     CALL set_qs_kind(qs_kind_set(ikind), u_minus_j=u_minus_j)
-                  END IF
                   IF (should_output .AND. (output_unit > 0)) THEN
                      WRITE (UNIT=output_unit, FMT="(T3,A,3X,A,F0.3,A)") &
                         "Kind name: "//TRIM(ADJUSTL(atomic_kind_name)), &
@@ -2704,8 +2691,8 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, nshell
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf, l, last_sgf
       LOGICAL                                            :: dft_plus_u_atom, found, just_energy
-      REAL(KIND=dp)                                      :: eps_u_ramping, fspin, q, u_minus_j, &
-                                                            u_minus_j_target, u_ramping, v
+      REAL(KIND=dp)                                      :: fspin, q, u_minus_j, &
+                                                            u_ramping, v
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dEdq, trps
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: q_ii
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: h_block, p_block, s_block, w_block
@@ -2893,21 +2880,15 @@ CONTAINS
                              l_of_dft_plus_u=lu, &
                              basis_set=orb_basis_set, &
                              u_minus_j=u_minus_j, &
-                             u_minus_j_target=u_minus_j_target, &
-                             u_ramping=u_ramping, &
-                             eps_u_ramping=eps_u_ramping)
+                             u_ramping=u_ramping)
 
             ! Check, if this atom needs a DFT+U correction
             IF (.NOT. ASSOCIATED(orb_basis_set)) CYCLE
             IF (.NOT. dft_plus_u_atom) CYCLE
             IF (lu < 0) CYCLE
 
-            ! Apply U ramping if requested
+            ! Print U(eff) with U ramping
             IF ((ispin == 1) .AND. (u_ramping > 0.0_dp)) THEN
-               IF (qs_env%scf_env%iter_delta <= eps_u_ramping) THEN
-                  u_minus_j = MIN(u_minus_j + u_ramping, u_minus_j_target)
-                  CALL set_qs_kind(qs_kind_set(ikind), u_minus_j=u_minus_j)
-               END IF
                IF (should_output .AND. (output_unit > 0)) THEN
                   WRITE (UNIT=output_unit, FMT="(T3,A,3X,A,F0.3,A)") &
                      "Kind name: "//TRIM(ADJUSTL(atomic_kind_name)), &
@@ -3192,8 +3173,8 @@ CONTAINS
       LOGICAL                                            :: active, build_h, calculate_forces, &
                                                             found, mtlr_kind, print_occ, smear, &
                                                             target_atom
-      REAL(KIND=dp) :: atom_energy, eps_scf, eps_u_ramping, error, fspin, hund_j, &
-                       u_minus_j, u_minus_j_target, u_ramping, weight
+      REAL(KIND=dp) :: atom_energy, eps_scf, error, fspin, hund_j, &
+                       u_minus_j, u_ramping, weight
       REAL(KIND=dp), ALLOCATABLE :: diagonal(:), force_kernel(:, :), metric(:, :), metric_force_kernel(:, :), &
                                     metric_inv(:, :), q(:, :), q_opp(:, :), v(:, :), vhxc(:, :)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: ao_coef
@@ -3259,17 +3240,13 @@ CONTAINS
          DO ikind = 1, SIZE(qs_kind_set)
             CALL get_qs_kind(qs_kind_set(ikind), dft_plus_u_atom=active, l_of_dft_plus_u=lu, &
                              basis_set=orb_basis_set, u_minus_j=u_minus_j, hund_j=hund_j, &
-                             ao_coef=ao_coef, u_minus_j_target=u_minus_j_target, u_ramping=u_ramping, &
-                             eps_u_ramping=eps_u_ramping, orbitals=orbitals, eps_scf=eps_scf, &
+                             ao_coef=ao_coef, u_ramping=u_ramping, &
+                             orbitals=orbitals, eps_scf=eps_scf, &
                              max_scf=max_scf, smear=smear)
             IF (.NOT. active .OR. .NOT. ASSOCIATED(orb_basis_set) .OR. lu < 0) CYCLE
             CALL get_atomic_kind(atomic_kind_set(ikind), atom_list=atom_list, name=atomic_kind_name)
 
             IF (ispin == 1 .AND. u_ramping > 0.0_dp) THEN
-               IF (qs_env%scf_env%iter_delta <= eps_u_ramping) THEN
-                  u_minus_j = MIN(u_minus_j + u_ramping, u_minus_j_target)
-                  CALL set_qs_kind(qs_kind_set(ikind), u_minus_j=u_minus_j)
-               END IF
                IF (should_output .AND. output_unit > 0) THEN
                   WRITE (UNIT=output_unit, FMT="(T3,A,3X,A,F0.3,A)") &
                      "Kind name: "//TRIM(ADJUSTL(atomic_kind_name)), &

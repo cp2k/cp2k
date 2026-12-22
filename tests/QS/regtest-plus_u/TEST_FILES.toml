@@ -13,11 +13,13 @@
 "H2O-uks-otcg-lowdin_j.inp"        = [{matcher = "E_total", tol = 1e-09, ref = -17.044553516712700}]
 "H2O-uks-otcg-tensorial.inp"       = [{matcher = "E_total", tol = 1e-09, ref = -17.082190201923773}]
 # U ramping
-"H2O-rks-u_ramping.inp"            = [{matcher = "M024", tol = 1e-06, ref = 0.04020034565142}]
-"H2O-uks-u_ramping.inp"            = [{matcher = "M024", tol = 3e-07, ref = 0.04019862307592}]
+"H2O-rks-u_ramping.inp"            = [{matcher = "M024", tol = 1e-06, ref = 0.04020054525}]
+"H2O-uks-u_ramping.inp"            = [{matcher = "M024", tol = 3e-07, ref = 0.04019666363}]
+"H2O-rks-u_ramping_full_u.inp"     = [{matcher = "E_total", tol = 1e-08, ref = -17.139670790387}]
+"H2O-rks-u_ramping_pulay.inp"      = [{matcher = "E_total", tol = 1e-08, ref = -17.139672198404}]
 # U ramping with reset
 "H2O-rks-u_ramping_reset.inp"      = [{matcher = "M024", tol = 1e-06, ref = 0.0401997554993}]
-"H2O-uks-u_ramping_reset.inp"      = [{matcher = "M024", tol = 3e-07, ref = 0.04020024607812}]
+"H2O-uks-u_ramping_reset.inp"      = [{matcher = "M024", tol = 3e-07, ref = 0.04019857172}]
 # Tensorial forces
 "H2O-uks-otcg-tensorial_force.inp" = [
   {matcher = "M072", tol = 1e-06, ref = 3.204303036156E-04},
