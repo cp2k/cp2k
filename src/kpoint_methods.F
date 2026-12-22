@@ -2739,9 +2739,9 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nkp_grid(3)
       LOGICAL, INTENT(IN)                                :: use_fft
 
-      INTEGER                                            :: a, b, image, ispin, m, orientation, &
-                                                            shift(3), slot
-      LOGICAL                                            :: trans
+      INTEGER                                            :: a, b, ikp, image, ispin, k, m, &
+                                                            orientation, shift(3), slot
+      LOGICAL                                            :: contributes, trans
       REAL(KIND=dp), POINTER                             :: left_rot(:, :), right_rot(:, :), &
                                                             source_block(:, :), target_block(:, :)
 
@@ -2751,6 +2751,19 @@ CONTAINS
             IF (available(orientation, slot) == 0) CYCLE
             CALL kp_density_source_block(groups(slot), jobs(1:2, 1), symmetric, orientation, a, b, trans)
             CPASSERT(a > 0)
+            ! A globally present DBCSR block contributes locally only if the same
+            ! k-point and spin own both FM rows of a and FM columns of b.
+            contributes = .FALSE.
+            check_local: DO ispin = 1, SIZE(source, 2)
+               DO k = 1, SIZE(groups(slot)%ikp)
+                  ikp = groups(slot)%ikp(k)
+                  contributes = tiles(1, a, ikp, ispin) <= tiles(2, a, ikp, ispin) .AND. &
+                                tiles(3, b, ikp, ispin) <= tiles(4, b, ikp, ispin)
+                  IF (contributes) EXIT check_local
+               END DO
+            END DO check_local
+            IF (.NOT. contributes) CYCLE
+
             shift(:) = 0
             IF (.NOT. groups(slot)%op%identity) THEN
                shift(:) = groups(slot)%op%cell_shift(:, b) - groups(slot)%op%cell_shift(:, a)
@@ -2806,8 +2819,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_density_transform_regular_grid'
 
       INTEGER                                            :: compatible, element, first, handle, i, &
-                                                            ic, igroup, ikp, image, ispin, j, &
-                                                            kplocal, last, nc, ncol, nrow
+                                                            ic, igroup, ikp, image, ipencil, &
+                                                            ispin, j, kplocal, last, nc, ncol, nrow
       INTEGER, ALLOCATABLE                               :: blocks(:, :), factors(:, :)
       INTEGER, DIMENSION(14)                             :: layout, layout_max, layout_min
       INTEGER, DIMENSION(2)                              :: fft_range
@@ -2855,14 +2868,17 @@ CONTAINS
                              fft_range, fft_density)
          IF (kpoint%para_env_kp%num_pe == 1) THEN
             IF (.NOT. ALLOCATED(blocks)) THEN
-               ! Keep neighbor-list multiplicity and imaginary signs in the k-point layer.
+               ! Count how often each orientation of the image occurs in the neighbor list.
                ALLOCATE (blocks(3, plan%ngroup), factors(nc, plan%ngroup))
                DO igroup = 1, plan%ngroup
                   first = plan%group_start(igroup)
                   last = plan%group_start(igroup + 1) - 1
                   blocks(:, igroup) = [plan%row(first), plan%col(first), plan%image(first)]
                   factors(1, igroup) = last - first + 1
-                  IF (nc == 2) factors(2, igroup) = NINT(SUM(plan%symmetry_sign(first:last)))
+                  IF (nc == 2) THEN
+                     factors(2, igroup) = COUNT(plan%symmetry_sign(first:last) < 0.0_dp)
+                     factors(1, igroup) = factors(1, igroup) - factors(2, igroup)
+                  END IF
                END DO
             END IF
             CALL cp_array_to_dbcsr_blocks(fft_density, fft_range(1), fft_range(2), para_env, &
@@ -2885,13 +2901,18 @@ CONTAINS
                partial(ic)%local_data(:, :) = 0.0_dp
             END DO
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-!$OMP SHARED(partial, fft_density, fft_range, image, nc, nrow) PRIVATE(element, i, j, ic)
+!$OMP SHARED(partial, fft_density, fft_range, image, nc, nrow) PRIVATE(element, i, j, ipencil)
             DO element = fft_range(1), fft_range(2)
                i = MODULO(element - 1, nrow) + 1
                j = (element - 1)/nrow + 1
-               DO ic = 1, nc
-                  partial(ic)%local_data(i, j) = fft_density(element - fft_range(1) + 1, ic, image)
-               END DO
+               ipencil = element - fft_range(1) + 1
+               IF (nc == 1) THEN
+                  partial(1)%local_data(i, j) = fft_density(ipencil, 1, image)
+               ELSE
+                  ! Recover the even and odd components for the separate DBCSR matrices.
+                  partial(1)%local_data(i, j) = 0.5_dp*(fft_density(ipencil, 1, image) + fft_density(ipencil, 2, image))
+                  partial(2)%local_data(i, j) = 0.5_dp*(fft_density(ipencil, 1, image) - fft_density(ipencil, 2, image))
+               END IF
             END DO
 !$OMP END PARALLEL DO
 
@@ -2926,17 +2947,15 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Exchange k-distributed FM entries into batched FFT pencils.
-!>        Each inter-group rank transforms disjoint FM entries, not a full replicated
-!>        set of matrices. Real F(R) = A(R)+B(R), real F(-R) = A(R)-B(R), where A and B
-!>        are the weighted cosine/real and sine/imaginary sums needed by the DBCSR
-!>        storage convention. Original reduced-grid weights are used without doubling.
+!>        Each inter-group rank transforms disjoint FM entries with the original k weights.
+!>        Store Re F(R) and Re F(-R) in adjacent columns for each image.
 !> \param kpoint ...
 !> \param source group-local density matrices for one spin
 !> \param nrow number of valid local FM rows (excluding padding)
 !> \param ncol number of valid local FM columns
 !> \param nimg number of requested real-space images
 !> \param owned local FM element range assigned to this inter-group rank
-!> \param density owned real-space matrix pencils
+!> \param density real part of the weighted transform at R and, for complex input, at -R
 ! **************************************************************************************************
    SUBROUTINE kp_density_fft(kpoint, source, nrow, ncol, nimg, owned, density)
 
@@ -2944,27 +2963,29 @@ CONTAINS
       TYPE(kp_matrix_view_type), INTENT(IN)              :: source(:)
       INTEGER, INTENT(IN)                                :: nrow, ncol, nimg
       INTEGER, DIMENSION(2), INTENT(OUT)                 :: owned
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
-         INTENT(OUT)                                     :: density
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT), TARGET    :: density(:, :, :)
 
       INTEGER(KIND=int_8), PARAMETER                     :: max_bytes = 64_int_8*1024*1024
       INTEGER, PARAMETER                                 :: max_batch = 32
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:), &
          TARGET                                          :: recvbuf
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: values_rs
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:), &
          POINTER                                         :: sendbuf
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: values_k
-      INTEGER :: batch, count, element, fft_status, first, group, handle, i, ikp, j, last, &
-         local_k, mine, nc, nel, ngroup, nkp, nowned, offset, pos, width
-      INTEGER(KIND=int_8)                                :: count_limit, per_entry, tile_size
+      INTEGER                                            :: batch, count, fft_status, first, group, &
+                                                            handle, i, ikp, j, left, length, &
+                                                            local_k, mine, nc, nel, ngroup, nkp, &
+                                                            nowned, offset, pos, width
+      INTEGER(KIND=int_8)                                :: count_limit, exchange_bytes, fft_bytes, &
+                                                            tile_size
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: rcount, rdispl, scount, sdispl
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: cells, ranges
       INTEGER, DIMENSION(2)                              :: choice
       INTEGER, DIMENSION(3)                              :: nfft
       LOGICAL                                            :: compatible, fft_success, used_fft
+      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: values_rs(:, :, :)
       TYPE(k_grid_to_cell_work_type)                     :: fft_work_data
       TYPE(mp_para_env_type), POINTER                    :: inter
 
@@ -2999,13 +3020,14 @@ CONTAINS
       END DO
       owned = ranges(:, mine)
       nowned = MAX(0, owned(2) - owned(1) + 1)
-      ! A soft target for communication and FFT scratch, independent of the density output.
-      per_entry = 16_int_8*(INT(ngroup, int_8)*local_k + nkp + INT(nc, int_8)*nimg) + &
-                  48_int_8*PRODUCT(INT(nfft, int_8))
+      ! Use at most half the soft budget for the exchange. A single group packs
+      ! directly into recvbuf. The FFT may split each exchange into smaller panels.
+      exchange_bytes = 16_int_8*nkp
+      IF (ngroup > 1) exchange_bytes = exchange_bytes + 16_int_8*ngroup*local_k
       count_limit = MIN(INT(HUGE(0), int_8)/MAX(1_int_8, INT(nkp, int_8)), &
                         INT(HUGE(0), int_8)/MAX(1_int_8, INT(ngroup, int_8)*INT(local_k, int_8)), &
                         INT(HUGE(0), int_8)/MAX(1_int_8, INT(nc, int_8)*INT(nimg, int_8)))
-      width = INT(MIN(INT(max_batch, int_8), count_limit, MAX(1_int_8, max_bytes/per_entry)))
+      width = INT(MIN(INT(max_batch, int_8), count_limit, MAX(1_int_8, max_bytes/2/exchange_bytes)))
       choice = [MERGE(1, 0, tile_size <= HUGE(nel)), width]
       ! All ranks use the same pencil width, including ranks with empty FM tiles.
       IF (kpoint%blacs_env_all%para_env%num_pe > 1) CALL kpoint%blacs_env_all%para_env%min(choice)
@@ -3013,12 +3035,13 @@ CONTAINS
          CPABORT("Inverse FFT tile exceeds the integer MPI count range")
       END IF
       width = choice(2)
+      fft_bytes = MAX(1_int_8, max_bytes - width*exchange_bytes)
 
       CALL timeset("kp_density_fft", handle)
       ALLOCATE (density(nowned, nc, nimg))
       ALLOCATE (cells(3, nc*nimg))
-      cells(:, 1:nimg) = kpoint%index_to_cell(:, 1:nimg)
-      IF (nc == 2) cells(:, nimg + 1:) = -cells(:, 1:nimg)
+      cells(:, 1::nc) = kpoint%index_to_cell(:, 1:nimg)
+      IF (nc == 2) cells(:, 2::2) = -cells(:, 1::2)
       ALLOCATE (scount(ngroup), sdispl(ngroup), rcount(ngroup), rdispl(ngroup))
       ALLOCATE (recvbuf(MAX(1, width*nkp)))
       IF (ngroup == 1) THEN
@@ -3026,8 +3049,8 @@ CONTAINS
       ELSE
          ALLOCATE (sendbuf(MAX(1, width*ngroup*local_k)))
       END IF
-      ALLOCATE (values_rs(width, 1, nc*nimg))
       IF (nowned > 0) THEN
+         values_rs(1:nowned, 1:1, 1:nc*nimg) => density
          CALL k_grid_to_cell_prepare(fft_work_data, kpoint%xkp, kpoint%nkp_grid, cells, &
                                      weights=kpoint%wkp, allow_incomplete=.TRUE.)
       END IF
@@ -3037,55 +3060,53 @@ CONTAINS
          offset = 0
          DO group = 1, ngroup
             first = ranges(1, group) + batch - 1
-            last = MIN(first + width - 1, ranges(2, group))
-            scount(group) = MAX(0, last - first + 1)*local_k
+            scount(group) = MAX(0, MIN(width, ranges(2, group) - first + 1))*local_k
             sdispl(group) = offset
             offset = offset + scount(group)
             rcount(group) = count*(kpoint%kp_dist(2, group) - kpoint%kp_dist(1, group) + 1)
             rdispl(group) = count*(kpoint%kp_dist(1, group) - 1)
-            ! Pack elements in k-major order; displacements already encode the
-            ! unequal k ranges, so neither counts nor indices need an exchange.
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-!$OMP SHARED(source, sendbuf, sdispl, group, first, last, nc, nrow, local_k) &
-!$OMP PRIVATE(ikp, element, i, j, pos)
-            DO ikp = 1, local_k
-               DO element = first, last
-                  i = MODULO(element - 1, nrow) + 1
-                  j = (element - 1)/nrow + 1
-                  pos = sdispl(group) + (ikp - 1)*(last - first + 1) + element - first + 1
+         END DO
+         ! Read each k-point in column segments, skipping FM padding. Each
+         ! destination receives its pencils in k-major order.
+!$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(STATIC) &
+!$OMP SHARED(source, sendbuf, scount, sdispl, ranges, batch, width, nc, nrow, local_k, ngroup) &
+!$OMP PRIVATE(first, i, j, pos, left, length)
+         DO ikp = 1, local_k
+            DO group = 1, ngroup
+               IF (scount(group) == 0) CYCLE
+               first = ranges(1, group) + batch - 1
+               left = MIN(width, ranges(2, group) - first + 1)
+               pos = sdispl(group) + (ikp - 1)*left + 1
+               i = MODULO(first - 1, nrow) + 1
+               j = (first - 1)/nrow + 1
+               DO WHILE (left > 0)
+                  length = MIN(left, nrow - i + 1)
                   IF (ASSOCIATED(source(ikp)%z)) THEN
-                     sendbuf(pos) = source(ikp)%z(i, j)
+                     sendbuf(pos:pos + length - 1) = source(ikp)%z(i:i + length - 1, j)
                   ELSE IF (nc == 2) THEN
-                     sendbuf(pos) = CMPLX(source(ikp)%re(i, j), source(ikp)%im(i, j), dp)
+                     sendbuf(pos:pos + length - 1) = CMPLX(source(ikp)%re(i:i + length - 1, j), &
+                                                           source(ikp)%im(i:i + length - 1, j), dp)
                   ELSE
-                     sendbuf(pos) = CMPLX(source(ikp)%re(i, j), 0.0_dp, dp)
+                     sendbuf(pos:pos + length - 1) = CMPLX(source(ikp)%re(i:i + length - 1, j), 0.0_dp, dp)
                   END IF
+                  pos = pos + length
+                  left = left - length
+                  i = 1
+                  j = j + 1
                END DO
             END DO
-!$OMP END PARALLEL DO
          END DO
+!$OMP END PARALLEL DO
          IF (ngroup > 1) CALL inter%alltoall(sendbuf, scount, sdispl, recvbuf, rcount, rdispl)
          used_fft = .TRUE.
          IF (count > 0) THEN
             values_k(1:count, 1:1, 1:nkp) => recvbuf(1:count*nkp)
-            ! Keep fft_tools pool/planner access outside OpenMP worker regions.
-            CALL k_grid_to_cell_execute(fft_work_data, values_k, values_rs(1:count, :, :), &
+            CALL k_grid_to_cell_execute(fft_work_data, values_k, values_real=values_rs(batch:batch + count - 1, :, :), &
+                                        max_workspace_bytes=fft_bytes, &
                                         used_fft=used_fft, require_fft=.TRUE., &
                                         allow_direct_fallback=.FALSE.)
          END IF
          fft_success = fft_success .AND. used_fft
-         IF (count == 0) CYCLE
-         IF (.NOT. used_fft) CYCLE
-         DO i = 1, nimg
-            IF (nc == 1) THEN
-               density(batch:batch + count - 1, 1, i) = REAL(values_rs(1:count, 1, i), dp)
-            ELSE
-               density(batch:batch + count - 1, 1, i) = 0.5_dp* &
-                                                        REAL(values_rs(1:count, 1, i) + values_rs(1:count, 1, nimg + i), dp)
-               density(batch:batch + count - 1, 2, i) = 0.5_dp* &
-                                                        REAL(values_rs(1:count, 1, i) - values_rs(1:count, 1, nimg + i), dp)
-            END IF
-         END DO
       END DO
       fft_status = MERGE(1, 0, fft_success)
       CALL kpoint%blacs_env_all%para_env%min(fft_status)
