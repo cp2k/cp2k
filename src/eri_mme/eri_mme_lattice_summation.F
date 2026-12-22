@@ -13,27 +13,28 @@
 ! **************************************************************************************************
 
 MODULE eri_mme_lattice_summation
-   #:include "eri_mme_unroll.fypp"
 
-   USE ao_util, ONLY: exp_radius
-   USE eri_mme_gaussian, ONLY: create_gaussian_overlap_dist_to_hermite, &
-                               create_hermite_to_cartesian, &
-                               eri_mme_coulomb, eri_mme_yukawa, &
-                               eri_mme_longrange
-   USE kinds, ONLY: dp, &
-                    int_8
-   USE mathconstants, ONLY: gaussi, &
-                            pi, &
-                            twopi
-   USE orbital_pointers, ONLY: coset, &
-                               indco, &
-                               ncoset
+   USE ao_util,                         ONLY: exp_radius
+   USE eri_mme_gaussian,                ONLY: create_gaussian_overlap_dist_to_hermite,&
+                                              create_hermite_to_cartesian,&
+                                              eri_mme_coulomb,&
+                                              eri_mme_longrange,&
+                                              eri_mme_yukawa
+   USE kinds,                           ONLY: dp,&
+                                              int_8
+   USE mathconstants,                   ONLY: gaussi,&
+                                              pi,&
+                                              twopi
+   USE orbital_pointers,                ONLY: coset,&
+                                              indco,&
+                                              ncoset
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
+   INTEGER, PARAMETER, PRIVATE :: l_stack = 5
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_lattice_summation'
@@ -147,6 +148,14 @@ CONTAINS
          alpha_R = 1.0_dp/((zeta + zetb + zetc)/((zeta + zetb)*zetc) + 4.0_dp*a_mm)
          R_rads_3(1) = exp_radius(la_max + lb_max, zeta*zetb/(zeta + zetb), sum_precision, 1.0_dp, R_res)
          R_rads_3(2) = exp_radius(la_max + lb_max + lc_max, alpha_R, sum_precision, 1.0_dp, R_res)
+         ! Ensure lower-order (l=0) Gaussian terms are not dropped when steep r^l peaks fall below sum_precision.
+         ! For r >= 1, r^l >= 1 so exp_radius(l) >= exp_radius(0) already holds.
+         IF (la_max + lb_max > 0 .AND. R_rads_3(1) < 1.0_dp .AND. sum_precision < 1.0_dp) THEN
+            R_rads_3(1) = MAX(R_rads_3(1), SQRT(-LOG(sum_precision)*(zeta + zetb)/(zeta*zetb)))
+         END IF
+         IF (la_max + lb_max + lc_max > 0 .AND. R_rads_3(2) < 1.0_dp .AND. sum_precision < 1.0_dp) THEN
+            R_rads_3(2) = MAX(R_rads_3(2), SQRT(-LOG(sum_precision)/alpha_R))
+         END IF
       END IF
 
    END SUBROUTINE eri_mme_3c_get_rads
@@ -409,7 +418,8 @@ CONTAINS
 !> \param G_c ...
 !> \param G_rad ...
 !> \param vol ...
-!> \param coulomb ...
+!> \param potential ...
+!> \param pot_par ...
 !> \note  MMME Method is not very efficient for non-orthorhombic cells
 ! **************************************************************************************************
    PURE SUBROUTINE pgf_sum_2c_gspace_3d(S_G, l_max, R, alpha, h_inv, G_c, G_rad, vol, potential, pot_par)
@@ -670,17 +680,21 @@ CONTAINS
 
       S_G(:) = 0.0_dp
       IF (0 < G_min) THEN
-         k0 = G_min; k1 = 0
+         k0 = G_min
+         k1 = 0
       ELSE IF (G_c < 0) THEN
-         k0 = 0; k1 = G_c
+         k0 = 0
+         k1 = G_c
       ELSE ! Gmin <= 0 /\ 0 <= Gc
          S_G(0) = prefac
-         k0 = 1; k1 = -1
+         k0 = 1
+         k1 = -1
       END IF
       ! positive range
       IF (0 < k0) THEN
          DO k = k0, G_c
-            G = k*dG; exp_tot = EXP(-alpha*G**2)*prefac
+            G = k*dG
+            exp_tot = EXP(-alpha*G**2)*prefac
             DO l = 0, l_max
                S_G(l) = S_G(l) + G**(l - delta_l)*exp_tot
             END DO
@@ -689,7 +703,8 @@ CONTAINS
       ! negative range
       IF (k1 < 0) THEN
          DO k = G_min, k1
-            G = k*dG; exp_tot = EXP(-alpha*G**2)*prefac
+            G = k*dG
+            exp_tot = EXP(-alpha*G**2)*prefac
             DO l = 0, l_max
                S_G(l) = S_G(l) + ABS(G)**(l - delta_l)*exp_tot
             END DO
@@ -728,69 +743,111 @@ CONTAINS
 !> \param zetc ...
 !> \param a_mm ...
 !> \param lgth ...
-!> \param G_bounds_1 ...
-!> \param R_bounds_2 ...
 !> \param R_bounds_3 ...
-!> \param method ...
-!> \param method_out ...
-!> \param order ...
 ! **************************************************************************************************
    SUBROUTINE pgf_sum_3c_1d(S_G, RA, RB, RC, zeta, zetb, zetc, a_mm, lgth, R_bounds_3)
       REAL(KIND=dp), DIMENSION(0:, 0:, 0:), INTENT(OUT)  :: S_G
-      REAL(KIND=dp), INTENT(IN)                          :: RA, RB, RC, zeta, zetb, zetc, a_mm, &
-                                                            lgth
+      REAL(KIND=dp), INTENT(IN)                          :: RA, RB, RC, zeta, zetb, zetc, a_mm, lgth
       REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: R_bounds_3
 
-      INTEGER                                            :: l_max, m_max, n_max
-      INTEGER                                            :: nR1, nR2
-      INTEGER                                            :: prop_exp
+      INTEGER                                            :: l_max, l_tot_max, m_max, n_max, rr1, &
+                                                            rr1_l, rr1_r, rr2, rr2_0, rr2_l, rr2_r
+      LOGICAL                                            :: prop_exp, use_prop, use_prop_base
+      REAL(KIND=dp) :: acc, alpha, alpha_E, d1, dR, exp0, exp2_2RdR, exp2_Rsq, exp_2dRsq, &
+                       exp_dRsq, exp_step, h00, inv_zetp, R, R1, R_offset, R_tmp, rr1_delta, &
+                       rr2_delta, s0
 
       l_max = UBOUND(S_G, 1)
       m_max = UBOUND(S_G, 2)
       n_max = UBOUND(S_G, 3)
-
-      nR1 = 2*FLOOR(R_bounds_3(1)) + 1
-      nR2 = 2*FLOOR(R_bounds_3(2)) + 1
-
-      IF (nR1*nR2 > 1 + nR1*2) THEN
-         prop_exp = 1
-      ELSE
-         prop_exp = 0
+      dR = lgth
+      rr1_delta = (RA - RB)/dR
+      rr1_l = CEILING(-R_bounds_3(1) + rr1_delta)
+      rr1_r = FLOOR(R_bounds_3(1) + rr1_delta)
+      IF (rr1_l > rr1_r) THEN
+         S_G(0:l_max, 0:m_max, 0:n_max) = 0.0_dp
+         RETURN
       END IF
 
-      IF (MAXVAL([l_max, m_max, n_max]) > ${lmax_unroll}$) THEN
-         CALL pgf_sum_3c_rspace_1d_generic(S_G, RA, RB, RC, zeta, zetb, zetc, a_mm, lgth, R_bounds_3)
-      ELSE
-         #:for l_max in range(0,lmax_unroll+1)
-            IF (l_max == ${l_max}$) THEN
-               #:for m_max in range(0,lmax_unroll+1)
-                  IF (m_max == ${m_max}$) THEN
-                     #:for n_max in range(0, lmax_unroll+1)
-                        IF (n_max == ${n_max}$) THEN
-                           #:for prop_exp in range(0,2)
-                              IF (prop_exp == ${prop_exp}$) THEN
-                                 CALL pgf_sum_3c_rspace_1d_${l_max}$_${m_max}$_${n_max}$_exp_${prop_exp}$ (S_G, RA, RB, RC, &
-                                                                                           zeta, zetb, zetc, a_mm, lgth, R_bounds_3)
-                                 RETURN
-                              END IF
-                           #:endfor
-                        END IF
-                     #:endfor
-                  END IF
-               #:endfor
+      l_tot_max = l_max + m_max + n_max
+      prop_exp = (R_bounds_3(2) >= 2.0_dp) .OR. &
+                 (R_bounds_3(2) >= 1.0_dp .AND. R_bounds_3(1) >= 1.0_dp)
+
+      IF (l_tot_max == 0) THEN
+         inv_zetp = 1.0_dp/(zeta + zetb)
+         alpha_E = zeta*(zetb*inv_zetp)
+         alpha = 1.0_dp/((zeta + zetb + zetc)/((zeta + zetb)*zetc) + 4.0_dp*a_mm)
+         R_offset = MERGE(0.5_dp*((RC - RA) + (RC - RB)), &
+                          (zeta*(RC - RA) + zetb*(RC - RB))/(zeta + zetb), ABS(zeta - zetb) <= 0.0_dp)
+         h00 = SQRT(alpha/pi)
+         exp_dRsq = 0.0_dp
+         exp_2dRsq = 0.0_dp
+         use_prop_base = prop_exp .AND. (2.0_dp*alpha*dR*dR < 600.0_dp)
+         IF (use_prop_base) THEN
+            exp_dRsq = EXP(-alpha*dR*dR)
+            exp_2dRsq = exp_dRsq*exp_dRsq
+         END IF
+         s0 = 0.0_dp
+         DO rr1 = rr1_l, rr1_r
+            R1 = rr1*dR
+            R_tmp = R_offset + R1*zeta/(zeta + zetb)
+            rr2_delta = -R_tmp/dR
+            rr2_l = CEILING(-R_bounds_3(2) + rr2_delta)
+            rr2_r = FLOOR(R_bounds_3(2) + rr2_delta)
+            IF (rr2_l > rr2_r) CYCLE
+            use_prop = use_prop_base .AND. (rr2_r - rr2_l >= 2)
+            IF (use_prop) THEN
+               rr2_0 = NINT(rr2_delta)
+               R = R_tmp + rr2_0*dR
+               exp2_2RdR = EXP(-2.0_dp*alpha*R*dR)
+               exp0 = EXP(-alpha*R*R)
+               acc = exp0
+               exp_step = exp_dRsq*exp2_2RdR
+               exp2_Rsq = exp0
+               DO rr2 = rr2_0 + 1, rr2_r
+                  exp2_Rsq = exp2_Rsq*exp_step
+                  exp_step = exp_step*exp_2dRsq
+                  acc = acc + exp2_Rsq
+               END DO
+               exp_step = exp_dRsq/exp2_2RdR
+               exp2_Rsq = exp0
+               DO rr2 = rr2_0 - 1, rr2_l, -1
+                  exp2_Rsq = exp2_Rsq*exp_step
+                  exp_step = exp_step*exp_2dRsq
+                  acc = acc + exp2_Rsq
+               END DO
+            ELSE
+               R = R_tmp + rr2_l*dR
+               acc = EXP(-alpha*R*R)
+               DO rr2 = rr2_l + 1, rr2_r
+                  R = R_tmp + rr2*dR
+                  acc = acc + EXP(-alpha*R*R)
+               END DO
             END IF
-         #:endfor
+            d1 = RA - RB - R1
+            s0 = s0 + EXP(-alpha_E*d1*d1)*(h00*acc)
+         END DO
+         S_G(0, 0, 0) = s0*SQRT(alpha_E/pi)
+         RETURN
       END IF
 
+      IF (l_tot_max <= 3) THEN
+         CALL pgf_sum_3c_rspace_1d_3(S_G, l_max, m_max, n_max, RA, RB, RC, zeta, zetb, zetc, &
+                                     a_mm, lgth, R_bounds_3, rr1_l, rr1_r, prop_exp)
+      ELSE IF (l_tot_max <= 7 .AND. m_max <= 4 .AND. n_max <= 4) THEN
+         CALL pgf_sum_3c_rspace_1d_7(S_G, l_max, m_max, n_max, RA, RB, RC, zeta, zetb, zetc, &
+                                     a_mm, lgth, R_bounds_3, rr1_l, rr1_r, prop_exp)
+      ELSE IF (MAX(l_max, m_max, n_max) <= l_stack) THEN
+         CALL pgf_sum_3c_rspace_1d_15(S_G, l_max, m_max, n_max, RA, RB, RC, zeta, zetb, zetc, &
+                                      a_mm, lgth, R_bounds_3, rr1_l, rr1_r, prop_exp)
+      ELSE
+         CALL pgf_sum_3c_rspace_1d_general(S_G, l_max, m_max, n_max, RA, RB, RC, zeta, zetb, zetc, &
+                                           a_mm, lgth, R_bounds_3, rr1_l, rr1_r, prop_exp)
+      END IF
    END SUBROUTINE pgf_sum_3c_1d
 
 ! **************************************************************************************************
 !> \brief Roughly estimated number of floating point operations
-!> \param ns_G1 ...
-!> \param ns_G2 ...
-!> \param l ...
-!> \param m ...
-!> \param n ...
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION nsum_3c_gspace_1d()
@@ -803,9 +860,6 @@ CONTAINS
 !> \brief Roughly estimated number of floating point operations
 !> \param ns_G ...
 !> \param ns_R ...
-!> \param l ...
-!> \param m ...
-!> \param n ...
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION nsum_product_3c_gspace_1d(ns_G, ns_R)
@@ -819,9 +873,6 @@ CONTAINS
 !> \brief Roughly estimated number of floating point operations
 !> \param ns_R1 ...
 !> \param ns_R2 ...
-!> \param l ...
-!> \param m ...
-!> \param n ...
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION nsum_3c_rspace_1d(ns_R1, ns_R2)
@@ -831,11 +882,73 @@ CONTAINS
       nsum_3c_rspace_1d = NINT(MIN((4 + ns_R1*2), ns_R1*(ns_R2 + 1)), KIND=int_8)
    END FUNCTION nsum_3c_rspace_1d
 
+   #:def init_3c_params()
+      lm_max = l_max + m_max
+      l_tot_max = lm_max + n_max
+      dR = lgth
+      inv_zetp = 1.0_dp/(zeta + zetb)
+      za = zeta*inv_zetp
+      zb = zetb*inv_zetp
+      alpha_E = zeta*zb
+      two_alpha_E = 2.0_dp*alpha_E
+      alpha = 1.0_dp/((zeta + zetb + zetc)/((zeta + zetb)*zetc) + 4.0_dp*a_mm)
+      a2 = 2.0_dp*alpha
+      R_offset = MERGE(0.5_dp*((RC - RA) + (RC - RB)), &
+                       (zeta*(RC - RA) + zetb*(RC - RB))/(zeta + zetb), ABS(zeta - zetb) <= 0.0_dp)
+      h00 = SQRT(alpha/pi)
+      exp_dRsq = 0.0_dp
+      exp_2dRsq = 0.0_dp
+      use_prop_base = prop_exp .AND. (a2*dR*dR < 600.0_dp)
+      IF (use_prop_base) THEN
+         exp_dRsq = EXP(-alpha*dR*dR)
+         exp_2dRsq = exp_dRsq*exp_dRsq
+      END IF
+   #:enddef
+
+   #:def accum_moments(p_cap, init)
+      po = pe*R
+      #:for pp in range(p_cap + 1)
+         #:if pp > 0
+            pe = pe*R2
+            po = po*R2
+         #:endif
+         Se(${pp}$) = ${"" if init else f"Se({pp}) + "}$pe
+         So(${pp}$) = ${"" if init else f"So({pp}) + "}$po
+      #:endfor
+   #:enddef
+
+   #:def binomial_store(m, n)
+      #:set pf = "-prefac" if (n % 2 == 1) else "prefac"
+      #:set c = 1
+      #:set h = ""
+      #:set t = ""
+      #:for j in range(m + 1)
+         #:set p = m - j
+         #:set term = ("" if j == 0 else (" - " if j % 2 == 1 else " + ")) + &
+            ("" if c == 1 else f"{c}.0_dp*") + &
+            ("" if p == 0 else ("zb*" if p == 1 else f"zb**{p}*")) + f"Mmat({n + p}, {j})"
+         #:set h = h + term if j < 3 else h
+         #:set t = t + term if j >= 3 else t
+         #:set c = c*(m - j)//(j + 1)
+      #:endfor
+      #:if t == ""
+         S_R(l, ${m}$, ${n}$) = ${pf}$*(${h}$)
+      #:else
+         S_R(l, ${m}$, ${n}$) = ${pf}$*(${h}$ &
+                                        ${t}$)
+      #:endif
+   #:enddef
+
+   #:for ltot_cap, lm_cap, m_cap, n_cap, w_cap in [(3, 3, 3, 3, 3), (7, 7, 4, 4, 7), (15, 10, 5, 5, 10)]
+      #:set p_cap = ltot_cap // 2
 ! **************************************************************************************************
-!> \brief Helper routine: compute SQRT(alpha/pi) (-1)^n sum_(R, R') sum_{t=0}^{l+m} E(t,l,m) H(RC - P(R) - R', t + n, alpha)
-!> with alpha = 1.0_dp/((a + b + c)/((a + b)*c) + 4.0_dp*a_mm),
-!> P(R) = (a*(RA + R) + b*RB)/(a + b)
+!> \brief Fixed-width 1D 3-center r-space lattice sum (l_max + m_max + n_max <= ${ltot_cap}$).
+!>        Uses parity-packed Hermite-to-Cartesian transforms and an in-place separable operator
+!>        recurrence (z_a*U + K)^l (z_b*U - K)^m on M(u, k) = sum_{R1} H_k(d1) S_{t2}(u; R1).
 !> \param S_R ...
+!> \param l_max ...
+!> \param m_max ...
+!> \param n_max ...
 !> \param RA ...
 !> \param RB ...
 !> \param RC ...
@@ -845,288 +958,372 @@ CONTAINS
 !> \param a_mm ...
 !> \param lgth ...
 !> \param R_c ...
+!> \param rr1_l ...
+!> \param rr1_r ...
+!> \param prop_exp ...
 ! **************************************************************************************************
-   PURE SUBROUTINE pgf_sum_3c_rspace_1d_generic(S_R, RA, RB, RC, zeta, zetb, zetc, a_mm, lgth, R_c)
+      PURE SUBROUTINE pgf_sum_3c_rspace_1d_${ltot_cap}$ (S_R, l_max, m_max, n_max, RA, RB, RC, zeta, &
+                                                         zetb, zetc, a_mm, lgth, R_c, rr1_l, rr1_r, &
+                                                         prop_exp)
+         REAL(KIND=dp), DIMENSION(0:, 0:, 0:), INTENT(OUT)  :: S_R
+         INTEGER, INTENT(IN)                                :: l_max, m_max, n_max
+         REAL(KIND=dp), INTENT(IN)                          :: RA, RB, RC, zeta, zetb, zetc, a_mm, lgth
+         REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: R_c
+         INTEGER, INTENT(IN)                                :: rr1_l, rr1_r
+         LOGICAL, INTENT(IN)                                :: prop_exp
+
+         INTEGER                                            :: k, l, lm_max, l_tot_max, rr1, rr2, &
+                                                               rr2_0, rr2_l, rr2_r
+         #:if ltot_cap > 3
+            INTEGER                                            :: m
+         #:endif
+         LOGICAL                                            :: any_hit, use_prop, use_prop_base
+         REAL(KIND=dp) :: a2, alpha, alpha_E, c2, d1, dR, exp0, exp2_2RdR, exp2_Rsq, exp_2dRsq, &
+                          exp_dRsq, exp_step, h00, inv_zetp, pe, po, prefac, R, R0, R1, R2, &
+                          R_offset, R_tmp, rr2_delta, two_alpha_E, za, zb
+         REAL(KIND=dp) :: H(0:${lm_cap}$), h2c_e(0:${p_cap}$, 0:${p_cap}$), &
+                          h2c_o(0:${p_cap}$, 0:${p_cap}$), Mmat(0:${ltot_cap + 1}$, 0:${lm_cap}$), &
+                          S_t2(0:${ltot_cap}$), Se(0:${p_cap}$), So(0:${p_cap}$)
+         #:if ltot_cap > 3
+            REAL(KIND=dp)                                      :: W(0:${w_cap + 1}$, 0:${m_cap}$)
+         #:endif
+
+         $:init_3c_params()
+         h2c_e(0, 0) = h00
+         h2c_o(0, 0) = a2*h00
+         #:for pp in range(1, p_cap + 1)
+            h2c_e(0, ${pp}$) = -h2c_o(0, ${pp - 1}$)
+            #:for jj in range(1, pp)
+               h2c_e(${jj}$, ${pp}$) = -${2*jj + 1}$.0_dp*h2c_o(${jj}$, ${pp - 1}$) + a2*h2c_o(${jj - 1}$, ${pp - 1}$)
+            #:endfor
+            h2c_e(${pp}$, ${pp}$) = a2*h2c_o(${pp - 1}$, ${pp - 1}$)
+            #:for jj in range(0, pp)
+               h2c_o(${jj}$, ${pp}$) = -${2*jj + 2}$.0_dp*h2c_e(${jj + 1}$, ${pp}$) + a2*h2c_e(${jj}$, ${pp}$)
+            #:endfor
+            h2c_o(${pp}$, ${pp}$) = a2*h2c_e(${pp}$, ${pp}$)
+         #:endfor
+
+         any_hit = .FALSE.
+         DO rr1 = rr1_l, rr1_r
+            R1 = rr1*dR
+            R_tmp = R_offset + R1*zeta/(zeta + zetb)
+            rr2_delta = -R_tmp/dR
+            rr2_l = CEILING(-R_c(2) + rr2_delta)
+            rr2_r = FLOOR(R_c(2) + rr2_delta)
+            IF (rr2_l > rr2_r) CYCLE
+
+            use_prop = use_prop_base .AND. (rr2_r - rr2_l >= 2)
+            IF (use_prop) THEN
+               rr2_0 = NINT(rr2_delta)
+               R0 = R_tmp + rr2_0*dR
+               R = R0
+               R2 = R*R
+               exp2_2RdR = EXP(-a2*R*dR)
+               exp0 = EXP(-alpha*R2)
+               pe = exp0
+               $:accum_moments(p_cap, True)
+               exp_step = exp_dRsq*exp2_2RdR
+               exp2_Rsq = exp0
+               DO rr2 = rr2_0 + 1, rr2_r
+                  exp2_Rsq = exp2_Rsq*exp_step
+                  exp_step = exp_step*exp_2dRsq
+                  R = R + dR
+                  R2 = R*R
+                  pe = exp2_Rsq
+                  $:accum_moments(p_cap, False)
+               END DO
+               R = R0
+               exp_step = exp_dRsq/exp2_2RdR
+               exp2_Rsq = exp0
+               DO rr2 = rr2_0 - 1, rr2_l, -1
+                  exp2_Rsq = exp2_Rsq*exp_step
+                  exp_step = exp_step*exp_2dRsq
+                  R = R - dR
+                  R2 = R*R
+                  pe = exp2_Rsq
+                  $:accum_moments(p_cap, False)
+               END DO
+            ELSE
+               R = R_tmp + rr2_l*dR
+               R2 = R*R
+               pe = EXP(-alpha*R2)
+               $:accum_moments(p_cap, True)
+               DO rr2 = rr2_l + 1, rr2_r
+                  R = R_tmp + rr2*dR
+                  R2 = R*R
+                  pe = EXP(-alpha*R2)
+                  $:accum_moments(p_cap, False)
+               END DO
+            END IF
+
+            S_t2(0) = h2c_e(0, 0)*Se(0)
+            S_t2(1) = h2c_o(0, 0)*So(0)
+            #:for pp in range(1, p_cap + 1)
+               S_t2(${2*pp}$) = ${" + ".join([f"h2c_e({jj}, {pp})*Se({jj})" for jj in range(pp + 1)])}$
+               S_t2(${2*pp + 1}$) = ${" + ".join([f"h2c_o({jj}, {pp})*So({jj})" for jj in range(pp + 1)])}$
+            #:endfor
+
+            d1 = RA - RB - R1
+            H(0) = EXP(-alpha_E*d1*d1)
+            IF (lm_max >= 1) THEN
+               c2 = -two_alpha_E*d1
+               H(1) = c2*H(0)
+               DO k = 1, lm_max - 1
+                  H(k + 1) = c2*H(k) - (two_alpha_E*REAL(k, KIND=dp))*H(k - 1)
+               END DO
+            END IF
+
+            IF (.NOT. any_hit) THEN
+               any_hit = .TRUE.
+               DO k = 0, lm_max
+                  Mmat(0:${ltot_cap}$, k) = H(k)*S_t2(0:${ltot_cap}$)
+                  Mmat(${ltot_cap + 1}$, k) = 0.0_dp
+               END DO
+            ELSE
+               DO k = 0, lm_max
+                  Mmat(0:${ltot_cap}$, k) = Mmat(0:${ltot_cap}$, k) + H(k)*S_t2(0:${ltot_cap}$)
+               END DO
+            END IF
+         END DO
+
+         IF (.NOT. any_hit) THEN
+            S_R(0:l_max, 0:m_max, 0:n_max) = 0.0_dp
+            RETURN
+         END IF
+
+         prefac = SQRT(alpha_E/pi)
+
+         #:if ltot_cap <= 7
+            IF (n_max == 0) THEN
+               DO l = 0, l_max
+                  S_R(l, 0, 0) = prefac*Mmat(0, 0)
+                  #:for mm in range(1, m_cap + 1)
+                     IF (m_max >= ${mm}$) THEN
+                        $:binomial_store(mm, 0)
+                     END IF
+                  #:endfor
+                  IF (l < l_max) THEN
+                     DO k = 0, lm_max - l - 1
+                        Mmat(0:${ltot_cap}$, k) = za*Mmat(1:${ltot_cap + 1}$, k) + Mmat(0:${ltot_cap}$, k + 1)
+                     END DO
+                  END IF
+               END DO
+               RETURN
+            END IF
+         #:endif
+
+         DO l = 0, l_max
+            S_R(l, 0, 0) = prefac*Mmat(0, 0)
+            #:for nn in range(1, n_cap + 1)
+               IF (n_max >= ${nn}$) S_R(l, 0, ${nn}$) = ${"-" if nn % 2 == 1 else ""}$prefac*Mmat(${nn}$, 0)
+            #:endfor
+            #:if ltot_cap == 3
+               IF (m_max >= 1) THEN
+                  $:binomial_store(1, 0)
+                  $:binomial_store(1, 1)
+                  IF (n_max >= 2) THEN
+                     $:binomial_store(1, 2)
+                  END IF
+               END IF
+               IF (m_max == 2) THEN
+                  $:binomial_store(2, 0)
+                  $:binomial_store(2, 1)
+               END IF
+            #:else
+               DO m = 1, m_max
+                  IF (m == 1) THEN
+                     DO k = 0, m_max - 1
+                        W(0:${w_cap}$, k) = zb*Mmat(1:${w_cap + 1}$, k) - Mmat(0:${w_cap}$, k + 1)
+                        W(${w_cap + 1}$, k) = 0.0_dp
+                     END DO
+                  ELSE
+                     DO k = 0, m_max - m
+                        W(0:${w_cap}$, k) = zb*W(1:${w_cap + 1}$, k) - W(0:${w_cap}$, k + 1)
+                     END DO
+                  END IF
+                  S_R(l, m, 0) = prefac*W(0, 0)
+                  #:for nn in range(1, n_cap + 1)
+                     IF (n_max >= ${nn}$) S_R(l, m, ${nn}$) = ${"-" if nn % 2 == 1 else ""}$prefac*W(${nn}$, 0)
+                  #:endfor
+               END DO
+            #:endif
+            IF (l < l_max) THEN
+               DO k = 0, lm_max - l - 1
+                  Mmat(0:${ltot_cap}$, k) = za*Mmat(1:${ltot_cap + 1}$, k) + Mmat(0:${ltot_cap}$, k + 1)
+               END DO
+            END IF
+         END DO
+      END SUBROUTINE pgf_sum_3c_rspace_1d_${ltot_cap}$
+   #:endfor
+
+! **************************************************************************************************
+!> \brief Heap-backed 1D 3-center r-space lattice sum fallback for arbitrary max(l, m, n) > l_stack.
+!>        Reuses eri_mme_gaussian::create_hermite_to_cartesian.
+!> \param S_R ...
+!> \param l_max ...
+!> \param m_max ...
+!> \param n_max ...
+!> \param RA ...
+!> \param RB ...
+!> \param RC ...
+!> \param zeta ...
+!> \param zetb ...
+!> \param zetc ...
+!> \param a_mm ...
+!> \param lgth ...
+!> \param R_c ...
+!> \param rr1_l ...
+!> \param rr1_r ...
+!> \param prop_exp ...
+! **************************************************************************************************
+   PURE SUBROUTINE pgf_sum_3c_rspace_1d_general(S_R, l_max, m_max, n_max, RA, RB, RC, zeta, zetb, &
+                                                zetc, a_mm, lgth, R_c, rr1_l, rr1_r, prop_exp)
       REAL(KIND=dp), DIMENSION(0:, 0:, 0:), INTENT(OUT)  :: S_R
+      INTEGER, INTENT(IN)                                :: l_max, m_max, n_max
       REAL(KIND=dp), INTENT(IN)                          :: RA, RB, RC, zeta, zetb, zetc, a_mm, lgth
       REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: R_c
+      INTEGER, INTENT(IN)                                :: rr1_l, rr1_r
+      LOGICAL, INTENT(IN)                                :: prop_exp
 
-      INTEGER                                            :: k, l, l_max, l_tot_max, ll, m, m_max, &
-                                                            mm, n, n_max, rr1, rr2, t
-      REAL(KIND=dp)                                      :: alpha, c1, c2, c3, dR, exp_tot, R, R1, &
-                                                            R2, R_offset, R_pow_t, R_tmp, &
-                                                            rr1_delta, rr2_delta
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: S_R_t
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: h_to_c
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: E
+      INTEGER                                            :: k, l, lm_max, l_tot_max, m, n, rr1, &
+                                                            rr2, rr2_0, rr2_l, rr2_r, t, u, u_m, &
+                                                            u_w
+      LOGICAL                                            :: any_hit, use_prop, use_prop_base
+      REAL(KIND=dp) :: a2, acc, alpha, alpha_E, c2, d1, dR, exp0, exp2_2RdR, exp2_Rsq, exp_2dRsq, &
+                       exp_dRsq, exp_step, h00, hk, inv_zetp, pe, po, prefac, R, R0, R1, R2, &
+                       R_offset, R_tmp, rr2_delta, sign_n, two_alpha_E, za, zb
+      REAL(KIND=dp), ALLOCATABLE                         :: H(:), h_to_c(:, :), Mmat(:, :), &
+                                                            S_t(:), S_t2(:), W(:, :)
 
-      dR = lgth
-      alpha = 1.0_dp/((zeta + zetb + zetc)/((zeta + zetb)*zetc) + 4.0_dp*a_mm)
-      l_max = UBOUND(S_R, 1)
-      m_max = UBOUND(S_R, 2)
-      n_max = UBOUND(S_R, 3)
-      l_tot_max = l_max + m_max + n_max
+      $:init_3c_params()
+      CALL create_hermite_to_cartesian(alpha, l_tot_max, h_to_c)
+      ALLOCATE (H(0:lm_max), S_t(0:l_tot_max), S_t2(0:l_tot_max), &
+                Mmat(0:l_tot_max, 0:lm_max), W(0:MAX(0, n_max + m_max - 1), 0:MAX(0, m_max - 1)))
 
-      ALLOCATE (S_R_t(0:l_max + m_max + n_max))
-      ALLOCATE (E(-1:l_max + m_max + 1, -1:l_max, -1:m_max))
-
-      S_R(:, :, :) = 0.0_dp
-
-      R_offset = RC - (zeta*RA + zetb*RB)/(zeta + zetb)
-
-      ! inline CALL create_hermite_to_cartesian(alpha, l_tot_max, h_to_c)
-      ALLOCATE (h_to_c(-1:l_tot_max + 1, 0:l_tot_max))
-      h_to_c(:, :) = 0.0_dp
-      h_to_c(0, 0) = 1.0_dp
-      DO l = 0, l_tot_max - 1
-         DO k = 0, l + 1
-            h_to_c(k, l + 1) = -(k + 1)*h_to_c(k + 1, l) + 2.0_dp*alpha*h_to_c(k - 1, l)
-         END DO
-      END DO
-
-      rr1_delta = (RA - RB)/dR
-      DO rr1 = CEILING(-R_c(1) + rr1_delta), FLOOR(R_c(1) + rr1_delta)
-         S_R_t(:) = 0.0_dp
+      any_hit = .FALSE.
+      DO rr1 = rr1_l, rr1_r
          R1 = rr1*dR
          R_tmp = R_offset + R1*zeta/(zeta + zetb)
          rr2_delta = -R_tmp/dR
-         DO rr2 = CEILING(-R_c(2) + rr2_delta), FLOOR(R_c(2) + rr2_delta)
-            R2 = rr2*dR
-            R = R_tmp + R2
-            exp_tot = EXP(-alpha*R**2) ! cost: exp_w flops
-            R_pow_t = 1.0_dp
-            DO t = 0, l_max + m_max + n_max
-               S_R_t(t) = S_R_t(t) + R_pow_t*exp_tot ! cost: 2 flops
-               R_pow_t = R_pow_t*R ! cost: 1 flop
+         rr2_l = CEILING(-R_c(2) + rr2_delta)
+         rr2_r = FLOOR(R_c(2) + rr2_delta)
+         IF (rr2_l > rr2_r) CYCLE
+         #:def accum_gen_moments()
+            R2 = R*R
+            po = pe*R
+            DO t = 0, l_tot_max - 1, 2
+               S_t(t) = S_t(t) + pe
+               S_t(t + 1) = S_t(t + 1) + po
+               pe = pe*R2
+               po = po*R2
             END DO
-         END DO
-
-         ! C --> H
-         S_R_t(:) = MATMUL(TRANSPOSE(h_to_c(0:l_max + m_max + n_max, 0:l_max + m_max + n_max)), S_R_t)*SQRT(alpha/pi)
-
-         ! H --> HH
-         !inline CALL create_gaussian_overlap_dist_to_hermite(l_max, m_max, zeta, zetb, RA-R1, RB, 2, E)
-
-         E(:, :, :) = 0.0_dp
-         E(0, 0, 0) = EXP(-zeta*zetb/(zeta + zetb)*(RA - R1 - RB)**2)
-
-         c1 = 1.0_dp/(zeta + zetb)
-         c2 = 2.0_dp*(zetb/(zeta + zetb))*(RB - (RA - R1))
-         c3 = 2.0_dp*(zeta/(zeta + zetb))*(RA - R1 - RB)
-
-         DO mm = 0, m_max - 1
-            DO ll = 0, l_max - 1
-               DO t = 0, ll + mm + 1
-                  E(t, ll + 1, mm) = zeta*(c1*E(t - 1, ll, mm) + &
-                                           c2*E(t, ll, mm) + &
-                                           2*(t + 1)*E(t + 1, ll, mm) - &
-                                           2*ll*E(t, ll - 1, mm))
-                  E(t, ll, mm + 1) = zetb*(c1*E(t - 1, ll, mm) + &
-                                           c3*E(t, ll, mm) + &
-                                           2*(t + 1)*E(t + 1, ll, mm) - &
-                                           2*mm*E(t, ll, mm - 1))
-               END DO
+            IF (MOD(l_tot_max, 2) == 0) S_t(l_tot_max) = S_t(l_tot_max) + pe
+         #:enddef
+         use_prop = use_prop_base .AND. (rr2_r - rr2_l >= 2)
+         S_t = 0.0_dp
+         IF (use_prop) THEN
+            rr2_0 = NINT(rr2_delta)
+            R0 = R_tmp + rr2_0*dR
+            R = R0
+            exp2_2RdR = EXP(-a2*R*dR)
+            exp0 = EXP(-alpha*R*R)
+            pe = exp0
+            $:accum_gen_moments()
+            exp_step = exp_dRsq*exp2_2RdR
+            exp2_Rsq = exp0
+            DO rr2 = rr2_0 + 1, rr2_r
+               exp2_Rsq = exp2_Rsq*exp_step
+               exp_step = exp_step*exp_2dRsq
+               R = R + dR
+               pe = exp2_Rsq
+               $:accum_gen_moments()
             END DO
-         END DO
-
-         DO ll = 0, l_max - 1
-            DO t = 0, ll + m_max + 1
-               E(t, ll + 1, m_max) = zeta*(c1*E(t - 1, ll, m_max) + &
-                                           c2*E(t, ll, m_max) + &
-                                           2*(t + 1)*E(t + 1, ll, m_max) - &
-                                           2*ll*E(t, ll - 1, m_max))
+            R = R0
+            exp_step = exp_dRsq/exp2_2RdR
+            exp2_Rsq = exp0
+            DO rr2 = rr2_0 - 1, rr2_l, -1
+               exp2_Rsq = exp2_Rsq*exp_step
+               exp_step = exp_step*exp_2dRsq
+               R = R - dR
+               pe = exp2_Rsq
+               $:accum_gen_moments()
             END DO
-         END DO
-
-         DO mm = 0, m_max - 1
-            DO t = 0, l_max + mm + 1
-               E(t, l_max, mm + 1) = zetb*(c1*E(t - 1, l_max, mm) + &
-                                           c3*E(t, l_max, mm) + &
-                                           2*(t + 1)*E(t + 1, l_max, mm) - &
-                                           2*mm*E(t, l_max, mm - 1))
+         ELSE
+            DO rr2 = rr2_l, rr2_r
+               R = R_tmp + rr2*dR
+               pe = EXP(-alpha*R*R)
+               $:accum_gen_moments()
             END DO
-         END DO
-
-         DO n = 0, n_max
-            DO m = 0, m_max
-               DO l = 0, l_max
-                  DO t = 0, l + m
-                     S_R(l, m, n) = S_R(l, m, n) + E(t, l, m)*(-1)**n*S_R_t(t + n) ! cost: 5 flops
-                  END DO
-               END DO
+         END IF
+         DO l = 0, l_tot_max
+            acc = h_to_c(l, l)*S_t(l)
+            DO k = l - 2, 0, -2
+               acc = acc + h_to_c(k, l)*S_t(k)
             END DO
+            S_t2(l) = h00*acc
          END DO
+         d1 = RA - RB - R1
+         H(0) = EXP(-alpha_E*d1*d1)
+         IF (lm_max >= 1) THEN
+            c2 = -two_alpha_E*d1
+            H(1) = c2*H(0)
+            DO k = 1, lm_max - 1
+               H(k + 1) = c2*H(k) - (two_alpha_E*REAL(k, KIND=dp))*H(k - 1)
+            END DO
+         END IF
+         IF (.NOT. any_hit) THEN
+            any_hit = .TRUE.
+            DO k = 0, lm_max
+               hk = H(k)
+               Mmat(0:l_tot_max - k, k) = hk*S_t2(0:l_tot_max - k)
+            END DO
+         ELSE
+            DO k = 0, lm_max
+               hk = H(k)
+               Mmat(0:l_tot_max - k, k) = Mmat(0:l_tot_max - k, k) + hk*S_t2(0:l_tot_max - k)
+            END DO
+         END IF
       END DO
+      IF (.NOT. any_hit) THEN
+         S_R(0:l_max, 0:m_max, 0:n_max) = 0.0_dp
+         RETURN
+      END IF
 
-      S_R = S_R*pi**(-0.5_dp)*((zeta + zetb)/(zeta*zetb))**(-0.5_dp)
-   END SUBROUTINE pgf_sum_3c_rspace_1d_generic
-
-! **************************************************************************************************
-!> \brief Helper routine: compute SQRT(alpha/pi) (-1)^n sum_(R, R') sum_{t=0}^{l+m} E(t,l,m) H(RC - P(R) - R', t + n, alpha)
-!> with alpha = 1.0_dp/((a + b + c)/((a + b)*c) + 4.0_dp*a_mm),
-!> P(R) = (a*(RA + R) + b*RB)/(a + b)
-!> \param S_R ...
-!> \param RA ...
-!> \param RB ...
-!> \param RC ...
-!> \param zeta ...
-!> \param zetb ...
-!> \param zetc ...
-!> \param a_mm ...
-!> \param lgth ...
-!> \param R_c ...
-! **************************************************************************************************
-   #:for prop_exp in range(0,2)
-      #:for l_max in range(0, lmax_unroll+1)
-         #:for m_max in range(0, lmax_unroll+1)
-            #:for n_max in range(0, lmax_unroll+1)
-               #:set l_tot_max = l_max + m_max + n_max
-               PURE SUBROUTINE pgf_sum_3c_rspace_1d_${l_max}$_${m_max}$_${n_max}$_exp_${prop_exp}$ ( &
-                  S_R, RA, RB, RC, zeta, zetb, zetc, a_mm, lgth, R_c)
-                  REAL(KIND=dp), DIMENSION(0:, 0:, 0:), INTENT(OUT)  :: S_R
-                  REAL(KIND=dp), INTENT(IN)                          :: RA, RB, RC, zeta, zetb, &
-                                                                        zetc, a_mm, lgth
-                  REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: R_c
-                  INTEGER                                            :: rr1, rr2, rr2_l, rr2_r, &
-                                                                        rr1_l, rr1_r
-                  REAL(KIND=dp)                                      :: alpha, alpha_E, dR, exp2_Rsq, R, R1, R_offset, &
-                                                                        R_pow_t, R_tmp, rr1_delta, rr2_delta
-
-                  #:if l_tot_max > 0
-                     REAL(KIND=dp)                                      :: c1, c2, c3
-                  #:endif
-                  REAL(KIND=dp) :: ${", ".join(["S_R_t_{}".format(t) for t in range(0,l_tot_max+1)])}$
-                  REAL(KIND=dp) :: ${", ".join(["S_R_t2_{}".format(t) for t in range(0,l_tot_max+1)])}$
-  REAL(KIND=dp) :: ${", ".join([", ".join(["h_to_c_{}_{}".format(l1,l2) for l1 in range(0,l2+1)]) for l2 in range(0,l_tot_max+1)])}$
-      REAL(KIND=dp) :: ${", ".join([", ".join([", ".join(["E_{}_{}_{}".format(t,l,m) for t in range(0,l+m+1)]) for l in range(0,l_max+1)]) for m in range(0,m_max+1)])}$
-
-                  #:if prop_exp
-                     REAL(KIND=dp) :: exp2_2RdR, exp_dRsq, exp_2dRsq !exp_E_dRsq, exp_E_2dRsq, exp_E_2RdR, exp_E_Rsq
-                  #:endif
-
-                  dR = lgth
-                  alpha = 1.0_dp/((zeta + zetb + zetc)/((zeta + zetb)*zetc) + 4.0_dp*a_mm)
-
-                  S_R(:, :, :) = 0.0_dp
-
-                  R_offset = RC - (zeta*RA + zetb*RB)/(zeta + zetb)
-
-                  h_to_c_0_0 = SQRT(alpha/pi)
-
-                  #:for l in range(0, l_tot_max)
-                     #:for k in range(0, l+2)
-                        #:if k<l or k>0
-                           h_to_c_${k}$_${l+1}$ = #{if k<l}#-${k+1}$*h_to_c_${k+1}$_${l}$#{endif}##{if k > 0}#+2*alpha*h_to_c_${k-1}$_${l}$#{endif}#
-                        #:else
-                           h_to_c_${k}$_${l+1}$ = 0.0_dp
-                        #:endif
-                     #:endfor
-                  #:endfor
-
-                  #:if prop_exp
-                     exp_dRsq = EXP(-alpha*dR*dR)
-                     exp_2dRsq = exp_dRsq*exp_dRsq
-                  #:endif
-
-                  rr1_delta = (RA - RB)/dR
-
-                  rr1_l = CEILING(-R_c(1) + rr1_delta)
-                  rr1_r = FLOOR(R_c(1) + rr1_delta)
-
-                  R1 = rr1_l*dR
-
-                  alpha_E = zeta*zetb/(zeta + zetb)
-
-                  DO rr1 = rr1_l, rr1_r
-                     #:for t in range(0, l_tot_max + 1)
-                        S_R_t_${t}$ = 0.0_dp
-                        S_R_t2_${t}$ = 0.0_dp
-                     #:endfor
-                     R_tmp = R_offset + R1*zeta/(zeta + zetb)
-                     rr2_delta = -R_tmp/dR
-
-                     rr2_l = CEILING(-R_c(2) + rr2_delta)
-                     rr2_r = FLOOR(R_c(2) + rr2_delta)
-
-                     R = R_tmp + (rr2_l)*dR
-
-                     #:if prop_exp
-                        exp2_2RdR = EXP(-2*alpha*R*dR)
-                        exp2_Rsq = EXP(-alpha*R*R)
-                     #:endif
-
-                     DO rr2 = rr2_l, rr2_r
-                        R_pow_t = 1.0_dp
-                        #:if not prop_exp
-                           exp2_Rsq = EXP(-alpha*R*R)
-                        #:endif
-                        #:for t in range(0, l_tot_max + 1)
-                           S_R_t_${t}$ = S_R_t_${t}$+R_pow_t*exp2_Rsq
-                           #:if t<l_tot_max
-                              R_pow_t = R_pow_t*R
-                           #:endif
-                        #:endfor
-
-                        #:if prop_exp
-                           exp2_Rsq = exp2_Rsq*exp_dRsq*exp2_2RdR
-                           exp2_2RdR = exp2_2RdR*exp_2dRsq
-                        #:endif
-                        R = R + dR
-                     END DO
-
-                     ! C --> H
-                     #:for l in range(0, l_tot_max+1)
-                        #:for k in range(0, l+1)
-                           S_R_t2_${l}$ = S_R_t2_${l}$+h_to_c_${k}$_${l}$*S_R_t_${k}$
-                        #:endfor
-                     #:endfor
-
-                     ! H --> HH
-                     E_0_0_0 = EXP(-alpha_E*(RA - RB - R1)*(RA - RB - R1))
-
-                     #:if l_tot_max > 0
-                        c1 = 1.0_dp/(zeta + zetb)
-                        c2 = 2.0_dp*(zetb/(zeta + zetb))*(RB - (RA - R1))
-                        c3 = 2.0_dp*(zeta/(zeta + zetb))*(RA - R1 - RB)
-                     #:endif
-
-                     #:for m in range(0,m_max+1)
-                        #:for l in range(0,l_max+1)
-                           #:for t in range(0,l+m+2)
-                              #:if l < l_max
-                                 E_${t}$_${l+1}$_${m}$ = zeta*(#{if t>0}#c1*E_${t-1}$_${l}$_${m}$#{endif}# &
-                                 #{if t<=l+m}# +c2*E_${t}$_${l}$_${m}$&#{endif}#
-                                 #{if t<l+m}# +${2*(t+1)}$*E_${t+1}$_${l}$_${m}$ &#{endif}#
-                                 #{if l>0 and t<=l-1+m}#-${2*l}$*E_${t}$_${l-1}$_${m}$#{endif}#)
-                              #:endif
-                              #:if m < m_max
-                                 E_${t}$_${l}$_${m+1}$ = zetb*(#{if t>0}#c1*E_${t-1}$_${l}$_${m}$#{endif}# &
-                                 #{if t<=l+m}#+c3*E_${t}$_${l}$_${m}$&#{endif}#
-                                 #{if t<l+m}#+${2*(t+1)}$*E_${t+1}$_${l}$_${m}$&#{endif}#
-                                 #{if m>0 and t<=m-1+l}#-${2*m}$*E_${t}$_${l}$_${m-1}$#{endif}#)
-                              #:endif
-                           #:endfor
-                        #:endfor
-                     #:endfor
-
-                     #:for n in range(0, n_max+1)
-                        #:for m in range(0, m_max+1)
-                           #:for l in range(0, l_max+1)
-                              #:for t in range(0, l+m+1)
-              S_R(${l}$, ${m}$, ${n}$) = S_R(${l}$, ${m}$, ${n}$) + E_${t}$_${l}$_${m}$*(${(-1)**n}$)*S_R_t2_${t+n}$ ! cost: 5 flops
-                              #:endfor
-                           #:endfor
-                        #:endfor
-                     #:endfor
-                     R1 = R1 + dR
-                  END DO
-
-                  S_R = S_R*pi**(-0.5_dp)*((zeta + zetb)/(zeta*zetb))**(-0.5_dp)
-               END SUBROUTINE pgf_sum_3c_rspace_1d_${l_max}$_${m_max}$_${n_max}$_exp_${prop_exp}$
-            #:endfor
-         #:endfor
-      #:endfor
-   #:endfor
+      prefac = SQRT(alpha_E/pi)
+      DO l = 0, l_max
+         sign_n = prefac
+         DO n = 0, n_max
+            S_R(l, 0, n) = sign_n*Mmat(n, 0)
+            sign_n = -sign_n
+         END DO
+         DO m = 1, m_max
+            u_w = n_max + m_max - m
+            IF (m == 1) THEN
+               DO k = 0, m_max - 1
+                  u = u_w - k
+                  W(0:u, k) = zb*Mmat(1:u + 1, k) - Mmat(0:u, k + 1)
+               END DO
+            ELSE
+               DO k = 0, m_max - m
+                  u = u_w - k
+                  W(0:u, k) = zb*W(1:u + 1, k) - W(0:u, k + 1)
+               END DO
+            END IF
+            sign_n = prefac
+            DO n = 0, n_max
+               S_R(l, m, n) = sign_n*W(n, 0)
+               sign_n = -sign_n
+            END DO
+         END DO
+         IF (l < l_max) THEN
+            u_m = l_tot_max - l - 1
+            DO k = 0, lm_max - l - 1
+               u = u_m - k
+               Mmat(0:u, k) = za*Mmat(1:u + 1, k) + Mmat(0:u, k + 1)
+            END DO
+         END IF
+      END DO
+   END SUBROUTINE pgf_sum_3c_rspace_1d_general
 
 ! **************************************************************************************************
 !> \brief As pgf_sum_3c_1d but 3d sum required for non-orthorhombic cells
