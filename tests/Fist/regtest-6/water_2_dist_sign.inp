@@ -1,0 +1,117 @@
+&GLOBAL
+  PROJECT water_2_dist_sign
+  RUN_TYPE MD
+&END GLOBAL
+
+&MOTION
+  &CONSTRAINT
+    SHAKE_TOLERANCE 1.0E-9
+    &COLLECTIVE
+      COLVAR 1
+      INTERMOLECULAR
+    &END COLLECTIVE
+    &COLLECTIVE
+      COLVAR 2
+      INTERMOLECULAR
+      TARGET [angstrom] -2.1
+      &RESTRAINT
+        K 0.05
+      &END RESTRAINT
+    &END COLLECTIVE
+  &END CONSTRAINT
+  &MD
+    ENSEMBLE NVE
+    STEPS 10
+    TEMPERATURE 100
+    TIMESTEP 0.5
+  &END MD
+&END MOTION
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &BEND
+        ATOMS H O H
+        K 0.05
+        KIND HARMONIC
+        THETA0 [deg] 104.5
+      &END BEND
+      &BOND
+        ATOMS O H
+        K 0.2
+        KIND HARMONIC
+        R0 [angstrom] 0.9572
+      &END BOND
+      &CHARGE
+        ATOM O
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM H
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS O O
+          EPSILON [K_e] 78.0
+          RCUT [angstrom] 5.5
+          SIGMA [angstrom] 3.15
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS O H
+          EPSILON [K_e] 0.0
+          RCUT [angstrom] 5.5
+          SIGMA [angstrom] 2.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS H H
+          EPSILON [K_e] 0.0
+          RCUT [angstrom] 5.5
+          SIGMA [angstrom] 2.0
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      A 12.0000000000 0.0000000000 0.0000000000
+      B 0.0000000000 12.0000000000 0.0000000000
+      C 0.0000000000 0.0000000000 12.0000000000
+    &END CELL
+    # both variables are negative
+    &COLVAR
+      &DISTANCE
+        ATOMS 1 4
+        AXIS X
+        SIGN
+      &END DISTANCE
+    &END COLVAR
+    &COLVAR
+      &DISTANCE
+        ATOMS 1 4
+        AXIS Z
+        SIGN
+      &END DISTANCE
+    &END COLVAR
+    &COORD
+      O 4.0000000000 5.0000000000 4.5000000000
+      H 4.5579493106 5.6809515597 4.8768020968
+      H 3.1348788057 5.1629962546 4.8768020968
+      O 6.1000000000 3.2000000000 6.3000000000
+      H 5.4970571703 3.6825252934 6.8662257194
+      H 6.4704947264 2.5224275888 6.8662257194
+    &END COORD
+    &TOPOLOGY
+      CONNECTIVITY GENERATE
+      &GENERATE
+        CREATE_MOLECULES T
+      &END GENERATE
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL

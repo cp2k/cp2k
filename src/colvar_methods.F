@@ -2941,23 +2941,26 @@ CONTAINS
       r12 = SQRT(xij(1)**2 + xij(2)**2 + xij(3)**2)
 
       IF (colvar%dist_param%sign_d) THEN
+         ! The derivative of a coordinate difference is the unit vector of the axis, whatever the sign of the difference
+         fi(:) = 0.0_dp
          SELECT CASE (colvar%dist_param%axis_id)
          CASE (do_clv_x)
             colvar%ss = xij(1)
+            fi(1) = 1.0_dp
          CASE (do_clv_y)
             colvar%ss = xij(2)
+            fi(2) = 1.0_dp
          CASE (do_clv_z)
             colvar%ss = xij(3)
+            fi(3) = 1.0_dp
          CASE DEFAULT
-            !do_clv_xyz
+            CPABORT("DISTANCE: SIGN needs a single axis (AXIS X, Y or Z).")
          END SELECT
-
       ELSE
          colvar%ss = r12
+         fi(:) = xij/r12
       END IF
-
-      fi(:) = xij/r12
-      fj(:) = -xij/r12
+      fj(:) = -fi
 
       CALL put_derivative(colvar, 1, fi)
       CALL put_derivative(colvar, 2, fj)

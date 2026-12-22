@@ -36,6 +36,7 @@
 "uo2_buckmorse_nve.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.507683890563E+02}]
 # colvar dist xyz component test
 "water_3_dist_xyz.inp"      = [{matcher = "M002", tol = 1.0E-14, ref = 0.367836190353E-03}]
+"water_2_dist_sign.inp"     = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = 0.181079672355E-01}]
 "argon_ext.inp"             = [{matcher = "M002", tol = 1.0E-14, ref = 0.184419373617E-01}]
 # nve thermal region temperature function
 "argon_tfunc.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -0.220132511592E+00}]
