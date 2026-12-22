@@ -42,7 +42,8 @@ MODULE kpoint_coulomb_2c
                                               kpoint_type
    USE local_gemm_api,                  ONLY: LOCAL_GEMM_PU_GPU,&
                                               local_gemm_ctxt_type,&
-                                              local_gemm_ewald_available
+                                              local_gemm_ewald_available,&
+                                              local_zfactor
    USE mathconstants,                   ONLY: euler,&
                                               fourpi,&
                                               gaussi,&
@@ -2141,11 +2142,13 @@ CONTAINS
       TYPE(atom_transform), ALLOCATABLE                  :: transforms(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(fourier_kind_type), ALLOCATABLE               :: kinds(:)
+      TYPE(local_zfactor)                                :: factor
+      TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(particle_type), POINTER                       :: particles(:)
 
       CALL timeset(routineN, handle)
 
-      CALL get_qs_env(qs_env, cell=cell, particle_set=particles)
+      CALL get_qs_env(qs_env, cell=cell, particle_set=particles, para_env=para_env)
       CALL get_basis_sizes(qs_env, n_atom, basis_type, bf_start, bf_end, n_bf)
       ndim = COUNT(cell%perd /= 0)
       strained(:) = cell%perd /= 0
@@ -2177,6 +2180,8 @@ CONTAINS
          IF (ikp > kpoints%nkp) CYCLE
          IF (weights(ikp_local) == 0.0_dp) CYCLE
          IF (ndim == 3) THEN
+            ! Small cells have too few waves per k point to amortize the upload.
+            IF (n_opt >= 1024) CALL factor%upload(gamma_k(:, :, ikp_local), para_env%num_pe)
             g = 0
             DO
                CALL next_ewald_batch(cell, kpoints%xkp(:, ikp), omega, cutoff, without_q_plus_G_zero, &
@@ -2193,8 +2198,9 @@ CONTAINS
                                                   waves(:, 1:n_batch), factors(1:n_batch), &
                                                   kinds, transforms, bf_start, bf_end, max_prim, &
                                                   lmax, dE_dR_sum, strained, &
-                                                  factor_derivatives(:, 1:n_batch), virial_sum)
+                                                  factor_derivatives(:, 1:n_batch), virial_sum, factor)
             END DO
+            CALL factor%release()
          ELSE
             q = 0.0_dp
             q(1:ndim) = kpoints%xkp(axis(1:ndim), ikp)
@@ -2226,7 +2232,7 @@ CONTAINS
                                                         kinds, transforms, bf_start, bf_end, &
                                                         max_prim, lmax, dE_dR_sum, strained, &
                                                         term_derivatives(:, first:first + n_batch - 1), &
-                                                        virial_sum)
+                                                        virial_sum, factor)
                   END DO
                END DO
             END DO
@@ -2257,10 +2263,11 @@ CONTAINS
 !> \param factor_derivatives dc/d|p_per|² and dc/d ln Ω of each term, with the component p_per of
 !>        p along the periodic directions and the volume Ω (area A, length L)
 !> \param virial_sum -dE/dε, added to
+!> \param factor optional device copy of gamma for all batches of this k point
 ! **************************************************************************************************
    SUBROUTINE add_ewald_batch_forces_stress(gamma, weight, waves, factors, kinds, transforms, &
                                             bf_start, bf_end, max_prim, lmax, dE_dR_sum, strained, &
-                                            factor_derivatives, virial_sum)
+                                            factor_derivatives, virial_sum, factor)
       COMPLEX(KIND=dp), INTENT(IN)                       :: gamma(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: weight, waves(:, :), factors(:)
       TYPE(fourier_kind_type), INTENT(IN)                :: kinds(:)
@@ -2270,6 +2277,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: strained(3)
       REAL(KIND=dp), INTENT(IN)                          :: factor_derivatives(:, :)
       REAL(KIND=dp), INTENT(INOUT)                       :: virial_sum(3, 3)
+      TYPE(local_zfactor), INTENT(INOUT)                 :: factor
 
       COMPLEX(KIND=dp), ALLOCATABLE :: f_opt(:, :), fourier_basis(:, :), fourier_p(:, :, :), &
          gamma_f(:, :), gamma_f_opt(:, :), moments(:, :), primitive(:, :)
@@ -2294,12 +2302,10 @@ CONTAINS
       IF (ALLOCATED(transforms)) THEN
          ALLOCATE (f_opt(n_opt, n_batch), gamma_f_opt(n_opt, n_batch))
          CALL transform_panel(transforms, n_batch, fourier_basis, f_opt, expand=.FALSE.)
-         CALL zgemm('N', 'N', n_opt, n_batch, n_opt, z_one, gamma, n_opt, f_opt, n_opt, z_zero, &
-                    gamma_f_opt, n_opt)
+         CALL factor%multiply(gamma, f_opt, gamma_f_opt)
          CALL transform_panel(transforms, n_batch, gamma_f_opt, gamma_f, expand=.TRUE.)
       ELSE
-         CALL zgemm('N', 'N', n_bf, n_batch, n_bf, z_one, gamma, n_bf, fourier_basis, n_bf, z_zero, &
-                    gamma_f, n_bf)
+         CALL factor%multiply(gamma, fourier_basis, gamma_f)
       END IF
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) REDUCTION(+:batch_virial, batch_dE_dR) &
 !$OMP    SHARED(n_batch, waves, factors, factor_derivatives, weight, fourier_basis, fourier_p, &
