@@ -416,13 +416,14 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: natom, rst_unit
       LOGICAL, INTENT(OUT)                               :: natom_mismatch
 
+      CHARACTER(LEN=default_path_length)                 :: file_name
       INTEGER                                            :: ic, ikp, image, ios, ispin, nao, &
                                                             nao_read, natom_read, ni, nimages, &
                                                             nset_max, nshell_max, nspin, &
                                                             nspin_read, version_read
       INTEGER, DIMENSION(3)                              :: cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: natom_match
+      LOGICAL                                            :: has_kpoint_header, natom_match
       REAL(KIND=dp), DIMENSION(2, SIZE(denmat, 1))       :: kts_mu
 
       CPASSERT(ASSOCIATED(denmat))
@@ -437,11 +438,21 @@ CONTAINS
 
       IF (para_env%is_source()) THEN
          READ (rst_unit) version_read
-         IF (version_read /= version .AND. version_read /= native_version) THEN
-            CALL cp_abort(__LOCATION__, &
-                          " READ RESTART : Version of restart file not supported")
+         has_kpoint_header = (version_read == version .OR. version_read == native_version)
+         IF (has_kpoint_header) THEN
+            ! A Gamma-point file starts with its number of atoms. If that number equals a version
+            ! number of the k-point file, the second record of the Gamma-point file is too short.
+            READ (rst_unit, IOSTAT=ios) natom_read, nao_read, nset_max, nshell_max
+            has_kpoint_header = (ios == 0)
          END IF
-         READ (rst_unit) natom_read, nao_read, nset_max, nshell_max
+         IF (.NOT. has_kpoint_header) THEN
+            INQUIRE (UNIT=rst_unit, NAME=file_name)
+            CALL cp_abort(__LOCATION__, &
+                          "The restart file "//TRIM(file_name)//" does not start with the "// &
+                          "header of a k-point restart file of a supported version. A "// &
+                          "wavefunction file written by a Gamma-point run (*.wfn) cannot be "// &
+                          "read by a k-point run.")
+         END IF
          natom_match = (natom_read == natom)
          IF (natom_match) THEN
             IF (nao_read /= nao) THEN
