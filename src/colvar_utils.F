@@ -574,7 +574,8 @@ CONTAINS
 
       natoms = SIZE(particles)
       IF (colvar%type_id == coord_colvar_id) THEN
-         IF (colvar%coord_param%use_kinds_from .OR. colvar%coord_param%use_kinds_to) THEN
+         IF (colvar%coord_param%use_kinds_from .OR. colvar%coord_param%use_kinds_to .OR. &
+             colvar%coord_param%use_kinds_to_b) THEN
             ! Atoms from
             IF (colvar%coord_param%use_kinds_from) THEN
                colvar%coord_param%use_kinds_from = .FALSE.

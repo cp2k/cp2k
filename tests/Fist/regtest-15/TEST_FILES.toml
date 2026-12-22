@@ -14,4 +14,6 @@
 "mtd_test0_cuthill.inp"     = [{matcher = "M002", tol = 8e-10, ref = -0.0087614863493099999}]
 "mtd_test0_hillslow.inp"    = [{matcher = "M002", tol = 1E-11, ref = -0.0097527193334199999}]
 "mtd_test0_cuthillslow.inp" = [{matcher = "M002", tol = 1E-11, ref = -0.0098079474489199993}]
+# COORDINATION with KINDS_TO_B as the only KINDS keyword
+"colvar_kinds_to_b.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = 0.023850121233748}]
 #EOF
