@@ -27,6 +27,9 @@
 "acn-2.inp"                  = []
 "H2OFe-5_75-2.inp"           = []
 "I3.inp"                     = [{matcher = "M002", tol = 1.0E-14, ref = 0.130398739829E+02}]
-#TIP4P
-"water_tip4p.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.111390529409E-01}]
+#TIP4P: energy, and x component of the force on atom 5 (oxygen of the second molecule) at the last MD step
+"water_tip4p.inp"            = [
+  {matcher = "M002", tol = 1.0E-14, ref = -0.111390529409E-01},
+  {matcher = "Atomic_force_5_x", tol = 1.0E-7, ref = 1.52566872E-02},
+]
 #EOF

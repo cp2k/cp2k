@@ -14,11 +14,9 @@
 MODULE constraint_vsite
    USE cp_subsys_types,                 ONLY: cp_subsys_get,&
                                               cp_subsys_type
-   USE distribution_1d_types,           ONLY: distribution_1d_type
    USE force_env_types,                 ONLY: force_env_get,&
                                               force_env_type
    USE kinds,                           ONLY: dp
-   USE molecule_kind_list_types,        ONLY: molecule_kind_list_type
    USE molecule_kind_types,             ONLY: get_molecule_kind,&
                                               molecule_kind_type,&
                                               vsite_constraint_type
@@ -52,14 +50,10 @@ CONTAINS
    SUBROUTINE vsite_force_control(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      INTEGER                                            :: i, ikind, imol, nconstraint, nkind, &
-                                                            nmol_per_kind, nvsitecon
+      INTEGER                                            :: imol, nconstraint, nvsitecon
       LOGICAL                                            :: do_ext_constraint
       TYPE(cp_subsys_type), POINTER                      :: subsys
-      TYPE(distribution_1d_type), POINTER                :: local_molecules, local_particles
       TYPE(global_constraint_type), POINTER              :: gci
-      TYPE(molecule_kind_list_type), POINTER             :: molecule_kinds
-      TYPE(molecule_kind_type), DIMENSION(:), POINTER    :: molecule_kind_set
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind
       TYPE(molecule_list_type), POINTER                  :: molecules
       TYPE(molecule_type), DIMENSION(:), POINTER         :: molecule_set
@@ -67,38 +61,31 @@ CONTAINS
       TYPE(particle_list_type), POINTER                  :: particles
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      NULLIFY (gci, subsys, local_molecules, local_particles, &
-               molecule_kinds)
+      NULLIFY (gci, subsys)
 
       CALL force_env_get(force_env=force_env, subsys=subsys)
 
-      CALL cp_subsys_get(subsys=subsys, local_particles=local_particles, &
-                         particles=particles, local_molecules=local_molecules, &
-                         molecule_kinds=molecule_kinds, gci=gci, molecules=molecules)
+      CALL cp_subsys_get(subsys=subsys, particles=particles, gci=gci, molecules=molecules)
 
-      molecule_kind_set => molecule_kinds%els
       molecule_set => molecules%els
       particle_set => particles%els
-      nkind = SIZE(molecule_kind_set)
       ! Intermolecular Virtual Site Constraints
       do_ext_constraint = .FALSE.
       IF (ASSOCIATED(gci)) THEN
          do_ext_constraint = (gci%ntot /= 0)
       END IF
       ! Intramolecular Virtual Site Constraints
-      MOL: DO ikind = 1, nkind
-         nmol_per_kind = local_molecules%n_el(ikind)
-         DO imol = 1, nmol_per_kind
-            i = local_molecules%list(ikind)%array(imol)
-            molecule => molecule_set(i)
-            molecule_kind => molecule%molecule_kind
-            CALL get_molecule_kind(molecule_kind, nconstraint=nconstraint, nvsite=nvsitecon)
-            IF (nconstraint == 0) CYCLE
-            IF (nvsitecon /= 0) THEN
-               CALL force_vsite_int(molecule, particle_set)
-            END IF
-         END DO
-      END DO MOL
+      ! Every MPI rank has its own copy of the forces on all atoms. Each rank treats all molecules,
+      ! not only the molecules assigned to it, so that all copies hold the same forces.
+      DO imol = 1, SIZE(molecule_set)
+         molecule => molecule_set(imol)
+         molecule_kind => molecule%molecule_kind
+         CALL get_molecule_kind(molecule_kind, nconstraint=nconstraint, nvsite=nvsitecon)
+         IF (nconstraint == 0) CYCLE
+         IF (nvsitecon /= 0) THEN
+            CALL force_vsite_int(molecule, particle_set)
+         END IF
+      END DO
       ! Intermolecular Virtual Site Constraints
       IF (do_ext_constraint) THEN
          IF (gci%nvsite /= 0) THEN
