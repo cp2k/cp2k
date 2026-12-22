@@ -66,6 +66,13 @@ pattern = '^\s*2\s+[A-Z][a-z]?\s+2\s+\S+\s+\S+\s+\S+\s+([-+0-9.EeDd]+)\s*$'
 column  = 1
 regex   = true
 
+# Hirshfeld net charge of atom 1, last column (3 numbers per atom without spin, 5 with spin polarisation)
+[Hirshfeld_net_charge_atom_1]
+class   = 'GenericMatcher'
+pattern = '^\s*1\s+[A-Z][a-z]?\s+\d+(?:\s+\S+){2}(?:\s+\S+\s+\S+)?\s+([-+]?[0-9]+\.[0-9]+)\s*$'
+column  = 1
+regex   = true
+
 [FOD_orbital_sum]
 class   = 'GenericMatcher'
 pattern = 'FOD| N_FOD (orbital sum)'

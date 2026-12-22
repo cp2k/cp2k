@@ -51,6 +51,9 @@ MODULE hirshfeld_methods
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
+   USE qs_rho0_types,                   ONLY: get_rho0_mpole,&
+                                              mpole_rho_atom,&
+                                              rho0_mpole_type
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
    USE realspace_grid_types,            ONLY: realspace_grid_desc_type,&
@@ -64,6 +67,10 @@ MODULE hirshfeld_methods
    PRIVATE
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hirshfeld_methods'
+
+   ! SELF_CONSISTENT T: the iterations end when the root mean square change of the weights N_A is below this number of
+   ! electrons
+   REAL(KIND=dp), PARAMETER, PRIVATE :: converged_weight_change = 1.0e-4_dp
 
    PUBLIC :: create_shape_function, comp_hirshfeld_charges, &
              comp_hirshfeld_i_charges, write_hirshfeld_charges, &
@@ -273,14 +280,19 @@ CONTAINS
       TYPE(hirshfeld_type), POINTER                      :: hirshfeld_env
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: charges
 
-      INTEGER                                            :: is
-      LOGICAL                                            :: rho_r_valid
+      INTEGER                                            :: iatom, ikind, is
+      LOGICAL                                            :: paw_atom, rho_r_valid
       REAL(KIND=dp)                                      :: tnfun
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(mpole_rho_atom), DIMENSION(:), POINTER        :: mp_rho
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
       TYPE(pw_r3d_rs_type)                               :: rhonorm
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_rho_type), POINTER                         :: rho
+      TYPE(rho0_mpole_type), POINTER                     :: rho0_mpole
 
       NULLIFY (rho_r)
       ! normalization function on grid
@@ -305,6 +317,18 @@ CONTAINS
          charges(:, is) = charges(:, is)*hirshfeld_env%charges(:)
       END DO
       CALL auxbas_pw_pool%give_back_pw(rhonorm)
+
+      CALL get_qs_env(qs_env, dft_control=dft_control)
+      IF (dft_control%qs_control%gapw) THEN
+         ! rho_r is the soft density: add the electrons of (hard - soft) density of each PAW atom
+         CALL get_qs_env(qs_env, particle_set=particle_set, qs_kind_set=qs_kind_set, rho0_mpole=rho0_mpole)
+         CALL get_rho0_mpole(rho0_mpole, mp_rho=mp_rho)
+         DO iatom = 1, SIZE(charges, 1)
+            CALL get_atomic_kind(particle_set(iatom)%atomic_kind, kind_number=ikind)
+            CALL get_qs_kind(qs_kind_set(ikind), paw_atom=paw_atom)
+            IF (paw_atom) charges(iatom, :) = charges(iatom, :) + mp_rho(iatom)%q0(1:SIZE(charges, 2))
+         END DO
+      END IF
 
    END SUBROUTINE comp_hirshfeld_charges
 ! **************************************************************************************************
@@ -359,67 +383,42 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ounit
 
       INTEGER, PARAMETER                                 :: maxloop = 100
-      REAL(KIND=dp), PARAMETER                           :: maxres = 1.0e-2_dp
 
       CHARACTER(LEN=3)                                   :: yesno
-      INTEGER                                            :: iat, iloop, is, natom
-      LOGICAL                                            :: rho_r_valid
-      REAL(KIND=dp)                                      :: res, tnfun
-      TYPE(pw_env_type), POINTER                         :: pw_env
-      TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
-      TYPE(pw_r3d_rs_type)                               :: rhonorm
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
-      TYPE(qs_rho_type), POINTER                         :: rho
+      INTEGER                                            :: iatom, ikind, iloop
+      REAL(KIND=dp)                                      :: res, zeff
+      REAL(KIND=dp), DIMENSION(SIZE(charges, 1))         :: weights
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
-      NULLIFY (rho_r)
-
-      natom = SIZE(charges, 1)
+      CALL get_qs_env(qs_env, particle_set=particle_set, qs_kind_set=qs_kind_set)
 
       IF (ounit > 0) WRITE (ounit, "(/,T2,A)") "Hirshfeld charge iterations: Residuals ..."
       !
-      CALL get_qs_env(qs_env=qs_env, pw_env=pw_env, rho=rho)
-      CALL qs_rho_get(rho, rho_r=rho_r, rho_r_valid=rho_r_valid)
-      CALL pw_env_get(pw_env=pw_env, auxbas_pw_pool=auxbas_pw_pool)
-      CALL auxbas_pw_pool%create_pw(rhonorm)
-      !
       DO iloop = 1, maxloop
 
-         ! normalization function on grid
-         CALL calculate_hirshfeld_normalization(qs_env, hirshfeld_env)
-         ! check normalization
-         tnfun = pw_integrate_function(hirshfeld_env%fnorm)
-         tnfun = ABS(tnfun - SUM(hirshfeld_env%charges))
-         ! loop over spins
-         DO is = 1, SIZE(rho_r)
-            IF (rho_r_valid) THEN
-               CALL hfun_scale(rhonorm%array, rho_r(is)%array, &
-                               hirshfeld_env%fnorm%array)
-            ELSE
-               CPABORT("We need rho in real space")
-            END IF
-            CALL hirshfeld_integration(qs_env, hirshfeld_env, rhonorm, charges(:, is))
-            charges(:, is) = charges(:, is)*hirshfeld_env%charges(:)
+         CALL comp_hirshfeld_charges(qs_env, hirshfeld_env, charges)
+         ! in GAPW the population of an atom can be negative (hard - soft density), its weight cannot
+         weights = MAX(SUM(charges, DIM=2), 0.0_dp)
+         ! a ghost atom has no weight, whatever the reference charges at the start are
+         DO iatom = 1, SIZE(weights)
+            CALL get_atomic_kind(particle_set(iatom)%atomic_kind, kind_number=ikind)
+            CALL get_qs_kind(qs_kind_set(ikind), zeff=zeff)
+            IF (zeff <= 0.0_dp) weights(iatom) = 0.0_dp
          END DO
          ! residual
-         res = 0.0_dp
-         DO iat = 1, natom
-            res = res + (SUM(charges(iat, :)) - hirshfeld_env%charges(iat))**2
-         END DO
-         res = SQRT(res/REAL(natom, KIND=dp))
+         res = NORM2(weights - hirshfeld_env%charges)/SQRT(REAL(SIZE(weights), KIND=dp))
          IF (ounit > 0) THEN
             yesno = "NO "
             IF (MOD(iloop, 10) == 0) yesno = "YES"
-            WRITE (ounit, FMT="(F8.3)", ADVANCE=yesno) res
+            WRITE (ounit, FMT="(F8.5)", ADVANCE=yesno) res
          END IF
          ! update
-         DO iat = 1, natom
-            hirshfeld_env%charges(iat) = SUM(charges(iat, :))
-         END DO
-         IF (res < maxres) EXIT
+         hirshfeld_env%charges(:) = weights
+         IF (res < converged_weight_change) EXIT
 
       END DO
-      !
-      CALL auxbas_pw_pool%give_back_pw(rhonorm)
+      IF (res >= converged_weight_change) CPWARN("The Hirshfeld charge iterations did not converge.")
 
    END SUBROUTINE comp_hirshfeld_i_charges
 

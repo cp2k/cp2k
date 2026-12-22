@@ -1442,8 +1442,10 @@ CONTAINS
                                        print_level=medium_print_level, filename="__STD_OUT__", &
                                        common_iter_levels=1)
       CALL keyword_create(keyword, __LOCATION__, name="SELF_CONSISTENT", &
-                          description="Calculate charges from the Hirscheld-I (self_consistent) method."// &
-                          " This scales only the full shape function, not the added charge as in the original scheme.", &
+                          description="Repeat the analysis with the electron number of each atom from the previous "// &
+                          "iteration as its reference charge until the electron numbers no longer change. "// &
+                          "This only scales the shape function of each atom. It is not the Hirshfeld-I method of "// &
+                          "Bultinck, which also uses the densities of ions.", &
                           usage="SELF_CONSISTENT yes", repeats=.FALSE., n_var=1, &
                           default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(print_key, keyword)

@@ -205,9 +205,7 @@ MODULE qs_scf_post_gpw
                                               calculate_projected_dos_kp
    USE qs_quadratic_pseudospectrum,     ONLY: qs_scf_post_quadratic
    USE qs_resp,                         ONLY: resp_fit
-   USE qs_rho0_types,                   ONLY: get_rho0_mpole,&
-                                              mpole_rho_atom,&
-                                              rho0_mpole_type
+   USE qs_rho0_types,                   ONLY: rho0_mpole_type
    USE qs_rho_atom_types,               ONLY: rho_atom_type
    USE qs_rho_methods,                  ONLY: qs_rho_update_rho
    USE qs_rho_types,                    ONLY: qs_rho_get,&
@@ -3704,21 +3702,18 @@ CONTAINS
       INTEGER                                            :: i, iat, ikind, natom, nkind, nspin, &
                                                             radius_type, refc, shapef
       INTEGER, DIMENSION(:), POINTER                     :: atom_list
-      LOGICAL                                            :: do_radius, do_sc, paw_atom
+      LOGICAL                                            :: do_radius, do_sc
       REAL(KIND=dp)                                      :: zeff
       REAL(KIND=dp), DIMENSION(:), POINTER               :: radii
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: charges
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_p, matrix_s
-      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(hirshfeld_type), POINTER                      :: hirshfeld_env
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(mpole_rho_atom), DIMENSION(:), POINTER        :: mp_rho
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_rho_type), POINTER                         :: rho
-      TYPE(rho0_mpole_type), POINTER                     :: rho0_mpole
 
       NULLIFY (hirshfeld_env)
       NULLIFY (radii)
@@ -3783,20 +3778,7 @@ CONTAINS
          ! Hirshfeld charges
          CALL comp_hirshfeld_charges(qs_env, hirshfeld_env, charges)
       END IF
-      CALL get_qs_env(qs_env, particle_set=particle_set, dft_control=dft_control)
-      IF (dft_control%qs_control%gapw) THEN
-         ! GAPW: add core charges (rho_hard - rho_soft)
-         CALL get_qs_env(qs_env, rho0_mpole=rho0_mpole)
-         CALL get_rho0_mpole(rho0_mpole, mp_rho=mp_rho)
-         DO iat = 1, natom
-            atomic_kind => particle_set(iat)%atomic_kind
-            CALL get_atomic_kind(atomic_kind, kind_number=ikind)
-            CALL get_qs_kind(qs_kind_set(ikind), paw_atom=paw_atom)
-            IF (paw_atom) THEN
-               charges(iat, 1:nspin) = charges(iat, 1:nspin) + mp_rho(iat)%q0(1:nspin)
-            END IF
-         END DO
-      END IF
+      CALL get_qs_env(qs_env, particle_set=particle_set)
       !
       IF (unit_nr > 0) THEN
          CALL write_hirshfeld_charges(charges, hirshfeld_env, particle_set, &
