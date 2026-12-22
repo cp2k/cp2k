@@ -69,7 +69,6 @@ MODULE qs_density_mixing_types
       INTEGER                                           :: vector_next = 1, vector_count = 0, vector_iteration = -1
    INTEGER                                           :: ig_max = -1, ncall = -1, ncall_p(2) = -1, nbuffer = -1, n_simple_mix = -1, &
                                                            nskip_mixing = -1, p_metric_method = -1
-      INTEGER, POINTER, DIMENSION(:)                    :: ig_global_index => NULL()
       LOGICAL                                           :: gmix_p = .FALSE.
       LOGICAL, POINTER, DIMENSION(:)                    :: paw => NULL()
       CHARACTER(LEN=15)                                 :: iter_method = ""
@@ -86,7 +85,6 @@ MODULE qs_density_mixing_types
       REAL(KIND=dp), DIMENSION(:), POINTER              :: kerker_factor_mag => NULL()
       REAL(KIND=dp), DIMENSION(:), POINTER              :: special_metric => NULL()
       REAL(KIND=dp), DIMENSION(:, :), POINTER           :: weight => NULL()
-      REAL(KIND=dp), DIMENSION(:, :), POINTER           :: norm_res_buffer => NULL()
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER        :: fmat => NULL(), gmat => NULL(), pulay_matrix => NULL(), smat => NULL()
       !
       INTEGER                                           :: nat_local = -1, max_shell = -1
@@ -193,8 +191,6 @@ CONTAINS
       NULLIFY (mixing_store%drho_buffer)
       NULLIFY (mixing_store%rhoin_buffer)
       NULLIFY (mixing_store%res_buffer)
-      NULLIFY (mixing_store%norm_res_buffer)
-      NULLIFY (mixing_store%ig_global_index)
       NULLIFY (mixing_store%paw)
       NULLIFY (mixing_store%cpc_h_in)
       NULLIFY (mixing_store%cpc_s_in)
@@ -247,6 +243,8 @@ CONTAINS
          CALL section_vals_val_get(mixing_section, "REGULARIZATION", r_val=mixing_store%reg_par)
          CALL section_vals_val_get(mixing_section, "MAX_STEP", r_val=mixing_store%sigma_max)
          CALL section_vals_val_get(mixing_section, "R_FACTOR", r_val=mixing_store%r_step)
+         ! NBUFFER previous steps and the present step
+         mixing_store%nbuffer = mixing_store%nbuffer + 1
       CASE (new_pulay_mixing_nr)
          CALL section_vals_val_get(mixing_section, "PULAY_ALPHA", r_val=mixing_store%pulay_alpha)
          CALL section_vals_val_get(mixing_section, "PULAY_BETA", r_val=mixing_store%pulay_beta)
@@ -390,14 +388,6 @@ CONTAINS
             END DO
          END DO
          DEALLOCATE (mixing_store%res_buffer)
-      END IF
-
-      IF (ASSOCIATED(mixing_store%norm_res_buffer)) THEN
-         DEALLOCATE (mixing_store%norm_res_buffer)
-      END IF
-
-      IF (ASSOCIATED(mixing_store%ig_global_index)) THEN
-         DEALLOCATE (mixing_store%ig_global_index)
       END IF
 
       IF (ASSOCIATED(mixing_store%drho_buffer)) THEN
@@ -822,7 +812,7 @@ CONTAINS
                           repeats=.FALSE., &
                           n_var=1, &
                           type_of_var=real_t, &
-                          default_r_val=0.1_dp, &
+                          default_r_val=0.4_dp, &
                           usage="MAX_STEP .2")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -831,11 +821,15 @@ CONTAINS
                           name="R_FACTOR", &
                           description="Control factor for the magnitude of the "// &
                           "unpredicted step size in the update by the "// &
-                          "multisecant mixing scheme", &
+                          "multisecant mixing scheme: the step size is at most R_FACTOR times "// &
+                          "the norm of the predicted step divided by the norm of the residual. "// &
+                          "With 0.0 the step size is MAX_STEP. With small values the density "// &
+                          "changes little from step to step, so that EPS_SCF can be reached "// &
+                          "before the density is converged.", &
                           repeats=.FALSE., &
                           n_var=1, &
                           type_of_var=real_t, &
-                          default_r_val=0.05_dp, &
+                          default_r_val=0.0_dp, &
                           usage="R_FACTOR .12")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

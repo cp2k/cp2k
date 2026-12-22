@@ -370,12 +370,6 @@ CONTAINS
 
          !   *** allocate multisecant buffer ***
          IF (mixing_method == multisecant_mixing_nr) THEN
-            IF (.NOT. ASSOCIATED(mixing_store%norm_res_buffer)) THEN
-               ALLOCATE (mixing_store%norm_res_buffer(nbuffer, nspins))
-            END IF
-         END IF
-
-         IF (mixing_method == multisecant_mixing_nr) THEN
             IF (.NOT. ASSOCIATED(mixing_store%rhoin_buffer)) THEN
                ALLOCATE (mixing_store%rhoin_buffer(nbuffer, nspins))
                DO ispin = 1, nspins
@@ -465,8 +459,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mixing_init'
 
-      INTEGER :: handle, iat, ib, icoef1, icoef2, ig, ig1, ig_count, iproc, ispin, n1, n2, natom, &
-         nbuffer, ncoef_h1, ncoef_h2, ncoef_s1, ncoef_s2, ng, nimg, nspin, nvec
+      INTEGER                                            :: handle, iat, ib, icoef1, icoef2, ig, &
+                                                            ig1, ispin, n1, n2, natom, nbuffer, &
+                                                            ncoef_h1, ncoef_h2, ncoef_s1, &
+                                                            ncoef_s2, ng, nimg, nspin, nvec
       REAL(dp)                                           :: bconst, beta, cpc_h_tmp, cpc_s_tmp, &
                                                             fdamp, g2max, g2min, kmin, qk, qkappa, &
                                                             qm
@@ -723,20 +719,6 @@ CONTAINS
          IF (rho_g(1)%pw_grid%have_g0) mixing_store%p_metric(1) = bconst
          ! Keep the original G cutoff; auxiliary coordinates have unit metric.
          IF (nvec > ng) mixing_store%p_metric(mixing_store%ig_max + 1:ng) = 0.0_dp
-      ELSE IF (mixing_method == multisecant_mixing_nr) THEN
-         IF (ASSOCIATED(mixing_store%ig_global_index)) DEALLOCATE (mixing_store%ig_global_index)
-         ALLOCATE (mixing_store%ig_global_index(nvec))
-         mixing_store%ig_global_index = 0
-         ig_count = 0
-         DO iproc = 0, para_env%num_pe - 1
-            IF (para_env%mepos == iproc) THEN
-               DO ig = 1, nvec
-                  ig_count = ig_count + 1
-                  mixing_store%ig_global_index(ig) = ig_count
-               END DO
-            END IF
-            CALL para_env%bcast(ig_count, iproc)
-         END DO
       END IF
 
       IF (nvec > ng) mixing_store%ig_max = nvec
