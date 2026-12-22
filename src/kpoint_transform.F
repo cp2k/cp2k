@@ -124,6 +124,8 @@ MODULE kpoint_transform
       INTEGER, ALLOCATABLE :: row_size(:), col_size(:), first(:)
       INTEGER, ALLOCATABLE :: send_entry(:), send_first(:), scount(:, :), rcount(:, :), &
                               sdisp(:, :), rdisp(:, :), send_element(:)
+      ! Single-rank groups: the values of all ranks cut into nearly equally long pieces, one per rank
+      INTEGER, ALLOCATABLE :: piece_size(:), piece_first(:)
    END TYPE rskp_route_type
 
    ! One source row: backend payload plus the source identity used by adapters.
@@ -1042,7 +1044,7 @@ CONTAINS
       INTEGER(KIND=int_8)                                :: nr(2), ns(2), storage
       INTEGER(KIND=int_8), ALLOCATABLE                   :: recv_size(:, :), send_size(:, :)
       INTEGER, ALLOCATABLE :: identities(:, :), owner(:), position(:, :), proc_col(:), &
-         proc_row(:), send_metadata(:, :), value_count(:), value_start(:)
+         proc_row(:), rank_first(:), send_metadata(:, :), value_count(:), value_start(:)
       INTEGER, POINTER                                   :: col_size(:), row_size(:)
       LOGICAL, ALLOCATABLE                               :: needed(:)
 
@@ -1204,6 +1206,37 @@ CONTAINS
          CALL world%alltoall(send_metadata, 8*route%scount(1, :), 8*route%sdisp(1, :), &
                              route%entry, 8*route%rcount(1, :), 8*route%rdisp(1, :))
          IF (.NOT. route%world_target) CALL inter%bcast(route%entry, 0)
+      END IF
+      IF (world%num_pe > 1 .AND. .NOT. route%world_target .AND. SIZE(owner) == 1) THEN
+         ! Every rank needs the values of all ranks. A rank owns whole blocks of atom pairs, so
+         ! in a cell with few atoms a few ranks own all values. rskp_capture therefore first gives
+         ! every rank a nearly equally long piece of all values and then lets all ranks exchange
+         ! their pieces. The value counts and offsets of the route become the ones of the first step.
+         ALLOCATE (route%piece_size(0:world%num_pe - 1), route%piece_first(0:world%num_pe), &
+                   rank_first(0:world%num_pe))
+         ! These three arrays and the buffer for one piece in rskp_capture
+         route%storage = route%storage + 12_int_8*world%num_pe + 8_int_8 + &
+                         8_int_8*(nr(2)/world%num_pe + 1_int_8)
+         rank_first(:world%num_pe - 1) = route%rdisp(2, :)
+         rank_first(world%num_pe) = route%nvalue
+         DO rank = 0, world%num_pe
+            route%piece_first(rank) = INT(nr(2)*rank/world%num_pe)
+         END DO
+         route%piece_size(:) = route%piece_first(1:) - route%piece_first(:world%num_pe - 1)
+         DO rank = 0, world%num_pe - 1
+            ! scount: values of this rank that lie in the piece of rank
+            ! rcount: values of rank that lie in the piece of this rank
+            route%scount(2, rank) = MAX(0, MIN(rank_first(world%mepos + 1), &
+                                               route%piece_first(rank + 1)) - &
+                                        MAX(rank_first(world%mepos), route%piece_first(rank)))
+            route%rcount(2, rank) = MAX(0, MIN(rank_first(rank + 1), &
+                                               route%piece_first(world%mepos + 1)) - &
+                                        MAX(rank_first(rank), route%piece_first(world%mepos)))
+         END DO
+         DO rank = 1, world%num_pe - 1
+            route%sdisp(2, rank) = route%sdisp(2, rank - 1) + route%scount(2, rank - 1)
+            route%rdisp(2, rank) = route%rdisp(2, rank - 1) + route%rcount(2, rank - 1)
+         END DO
       END IF
       route%matrix_struct => matrix_struct
       CALL cp_fm_struct_retain(route%matrix_struct)
@@ -1463,7 +1496,7 @@ CONTAINS
                                                             ncol, nrow, odd, panels(4), pos, row
       LOGICAL                                            :: found
       REAL(KIND=dp)                                      :: sense
-      REAL(KIND=dp), ALLOCATABLE                         :: received(:), send_values(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: piece(:), received(:), send_values(:)
       REAL(KIND=dp), POINTER                             :: block(:, :)
       TYPE(mp_para_env_type), POINTER                    :: inter, world
 
@@ -1529,9 +1562,14 @@ CONTAINS
             END DO
          END DO
 !$OMP END PARALLEL DO
-         IF (world%num_pe == 1 .OR. &
-             (.NOT. route%world_target .AND. route%group%num_pe == 1)) THEN
-            CALL world%allgatherv(send_values, received, route%rcount(2, :), route%rdisp(2, :))
+         IF (ALLOCATED(route%piece_size)) THEN
+            ! Every rank gets its piece of all values, then all ranks exchange their pieces
+            ! (see rskp_route_create).
+            ALLOCATE (piece(route%piece_size(world%mepos)))
+            CALL world%alltoall(send_values, route%scount(2, :), route%sdisp(2, :), &
+                                piece, route%rcount(2, :), route%rdisp(2, :))
+            CALL world%allgatherv(piece, received, route%piece_size, &
+                                  route%piece_first(:world%num_pe - 1))
          ELSE
             CALL world%alltoall(send_values, route%scount(2, :), route%sdisp(2, :), &
                                 received, route%rcount(2, :), route%rdisp(2, :))
