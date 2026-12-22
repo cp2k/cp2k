@@ -38,8 +38,7 @@ MODULE integrator_utils
                                               md_environment_type
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
-   USE molecule_kind_types,             ONLY: local_fixd_constraint_type,&
-                                              molecule_kind_type
+   USE molecule_kind_types,             ONLY: molecule_kind_type
    USE molecule_types,                  ONLY: get_molecule,&
                                               global_constraint_type,&
                                               molecule_type
@@ -76,6 +75,7 @@ MODULE integrator_utils
       REAL(KIND=dp), POINTER, DIMENSION(:, :) :: shell_vel => NULL()
       REAL(KIND=dp), POINTER, DIMENSION(:, :) :: core_pos => NULL()
       REAL(KIND=dp), POINTER, DIMENSION(:, :) :: core_vel => NULL()
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :) :: zero_if_fixed
       REAL(KIND=dp) :: max_vel = 0.0_dp, max_vel_sc = 0.0_dp
       REAL(KIND=dp) :: max_dvel = 0.0_dp, max_dvel_sc = 0.0_dp
       REAL(KIND=dp) :: max_dr = 0.0_dp, max_dsc = 0.0_dp
@@ -1113,14 +1113,13 @@ CONTAINS
 !> \param shell_adiabatic ...
 !> \param dt ...
 !> \param u ...
-!> \param lfixd_list ...
 !> \par History
 !>      none
 !> \author MI (February 2008)
 ! **************************************************************************************************
    SUBROUTINE vv_first(tmp, atomic_kind_set, local_particles, particle_set, &
                        core_particle_set, shell_particle_set, nparticle_kind, &
-                       shell_adiabatic, dt, u, lfixd_list)
+                       shell_adiabatic, dt, u)
 
       TYPE(tmp_variables_type), POINTER                  :: tmp
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -1131,8 +1130,6 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: shell_adiabatic
       REAL(KIND=dp)                                      :: dt
       REAL(KIND=dp), DIMENSION(3, 3), OPTIONAL           :: u
-      TYPE(local_fixd_constraint_type), DIMENSION(:), &
-         OPTIONAL                                        :: lfixd_list
 
       INTEGER                                            :: iparticle, iparticle_kind, &
                                                             iparticle_local, nparticle_local, &
@@ -1223,6 +1220,14 @@ CONTAINS
                         core_particle_set(shell_index)%r(:)*tmp%scale_r(:)*tmp%scale_r(:) + &
                         tmp%scale_r(:)*tmp%poly_r(:)*dt*tmp%core_vel(:, shell_index)
 
+                     ! keep the fixed coordinates
+                     IF (ALLOCATED(tmp%zero_if_fixed)) THEN
+                        WHERE (tmp%zero_if_fixed(:, iparticle) == 0.0_dp)
+                           tmp%shell_pos(:, shell_index) = shell_particle_set(shell_index)%r(:)
+                           tmp%core_pos(:, shell_index) = core_particle_set(shell_index)%r(:)
+                        END WHERE
+                     END IF
+
                      tmp%vel(:, iparticle) = fac_masss*tmp%shell_vel(:, shell_index) + &
                                              fac_massc*tmp%core_vel(:, shell_index)
                      tmp%pos(:, iparticle) = fac_masss*tmp%shell_pos(:, shell_index) + &
@@ -1290,13 +1295,11 @@ CONTAINS
                         particle_set(iparticle)%r(3)*tmp%scale_r(3)*tmp%scale_r(3) + &
                         tmp%scale_r(3)*tmp%poly_r(3)*dt*tmp%vel(3, iparticle)
 
-                     ! overwrite positions of frozen particles
-                     IF (PRESENT(lfixd_list)) THEN
-                        IF (ANY(lfixd_list(:)%ifixd_index == iparticle)) THEN
-                           tmp%pos(1, iparticle) = particle_set(iparticle)%r(1)
-                           tmp%pos(2, iparticle) = particle_set(iparticle)%r(2)
-                           tmp%pos(3, iparticle) = particle_set(iparticle)%r(3)
-                        END IF
+                     ! keep the fixed coordinates
+                     IF (ALLOCATED(tmp%zero_if_fixed)) THEN
+                        WHERE (tmp%zero_if_fixed(:, iparticle) == 0.0_dp)
+                           tmp%pos(:, iparticle) = particle_set(iparticle)%r(:)
+                        END WHERE
                      END IF
 
                      tmp%max_vel = MAX(tmp%max_vel, &
