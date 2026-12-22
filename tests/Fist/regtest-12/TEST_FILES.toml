@@ -17,6 +17,7 @@
 "ethene_colv3.inp"         = [{matcher = "M002", tol = 8e-10, ref = 0.0044422066059699996}]
 "nh3_4x6_fixd.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = -0.614486476805E+00}]
 "nh3_4x6_inter.inp"        = [{matcher = "M002", tol = 1.0E-14, ref = -0.493375816381}]
+"nh3_4x6_distance.inp"     = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = -0.482982617594}]
 "water_3_g3x3_fxd.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.151680542408E-03}]
 "water_3_g3x3_fxd_all.inp" = [{matcher = "M002", tol = 1.0E-14, ref = -0.000145425832146}]
 "nh3_4x6_fixd_all.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.616339765115}]
@@ -30,7 +31,7 @@
 # Intermolecular constraints
 "water_3_dist_inter.inp"   = [{matcher = "M002", tol = 6e-12, ref = 0.313590831335E-02}]
 "water_3_dist_inter2.inp"  = [{matcher = "M002", tol = 1e-11, ref = -0.00015041643107799999}]
-"water_3_dist_mix.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = 0.237036295788E-02}]
+"water_3_dist_mix.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = 0.256296266880E-02}]
 # Intermolecular restraints
 "H2O-constr_1_ext.inp"     = [{matcher = "M002", tol = 1e-11, ref = -0.215250233163E-04}]
 "H2O-restraint_1_ext.inp"  = [{matcher = "M002", tol = 1.0E-14, ref = 0.302410439733E-02}]

@@ -12,6 +12,7 @@
 MODULE constraint_3x3
 
    USE constraint_fxd,                  ONLY: solve_multiplier_equations
+   USE constraint_util,                 ONLY: check_distance
    USE kinds,                           ONLY: dp
    USE molecule_kind_types,             ONLY: g3x3_constraint_type,&
                                               get_molecule_kind,&
@@ -33,11 +34,45 @@ MODULE constraint_3x3
              shake_3x3_ext, &
              rattle_3x3_ext, &
              shake_roll_3x3_ext, &
-             rattle_roll_3x3_ext
+             rattle_roll_3x3_ext, &
+             check_3x3
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'constraint_3x3'
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Evaluate the position or velocity residuals of the constraints
+!> \param g3x3_list ...
+!> \param first_atom ...
+!> \param particle_set ...
+!> \param imass ...
+!> \param max_sigma ...
+!> \param pos ...
+!> \param vel ...
+!> \param veps ...
+! **************************************************************************************************
+   SUBROUTINE check_3x3(g3x3_list, first_atom, particle_set, imass, max_sigma, pos, vel, veps)
+      TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
+      INTEGER, INTENT(IN)                                :: first_atom
+      TYPE(particle_type), POINTER                       :: particle_set(:)
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: imass
+      REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: pos(:, :), vel(:, :), veps(:, :)
+
+      INTEGER                                            :: atoms(3), iconst
+
+      DO iconst = 1, SIZE(g3x3_list)
+         IF (g3x3_list(iconst)%restraint%active) CYCLE
+         atoms = first_atom - 1 + [g3x3_list(iconst)%a, g3x3_list(iconst)%b, g3x3_list(iconst)%c]
+         CALL check_distance(atoms(1), atoms(2), g3x3_list(iconst)%dab, &
+                             particle_set, imass, max_sigma, pos=pos, vel=vel, veps=veps)
+         CALL check_distance(atoms(1), atoms(3), g3x3_list(iconst)%dac, &
+                             particle_set, imass, max_sigma, pos=pos, vel=vel, veps=veps)
+         CALL check_distance(atoms(2), atoms(3), g3x3_list(iconst)%dbc, &
+                             particle_set, imass, max_sigma, pos=pos, vel=vel, veps=veps)
+      END DO
+   END SUBROUTINE check_3x3
 
 ! **************************************************************************************************
 !> \brief ...
@@ -121,18 +156,20 @@ CONTAINS
 !> \param vel ...
 !> \param r_rattle ...
 !> \param dt ...
+!> \param irattle ...
 !> \param veps ...
 !> \param imass ...
 !> \par History
 !>      none
 ! **************************************************************************************************
-   SUBROUTINE rattle_roll_3x3_int(molecule, particle_set, vel, r_rattle, dt, veps, imass)
+   SUBROUTINE rattle_roll_3x3_int(molecule, particle_set, vel, r_rattle, dt, irattle, veps, imass)
 
       TYPE(molecule_type), POINTER                       :: molecule
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_rattle
       REAL(KIND=dp), INTENT(IN)                          :: dt
+      INTEGER, INTENT(IN)                                :: irattle
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: veps, imass
 
       INTEGER                                            :: first_atom
@@ -145,7 +182,7 @@ CONTAINS
       CALL get_molecule(molecule, first_atom=first_atom, lg3x3=lg3x3)
       ! Real Rattle
       CALL rattle_roll_3x3_low(g3x3_list, lg3x3, first_atom, &
-                               particle_set, vel, r_rattle, dt, veps, imass)
+                               particle_set, vel, r_rattle, dt, irattle, veps, imass)
 
    END SUBROUTINE rattle_roll_3x3_int
 
@@ -155,16 +192,18 @@ CONTAINS
 !> \param particle_set ...
 !> \param vel ...
 !> \param dt ...
+!> \param irattle ...
 !> \param imass ...
 !> \par History
 !>      none
 ! **************************************************************************************************
-   SUBROUTINE rattle_3x3_int(molecule, particle_set, vel, dt, imass)
+   SUBROUTINE rattle_3x3_int(molecule, particle_set, vel, dt, irattle, imass)
 
       TYPE(molecule_type), POINTER                       :: molecule
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: dt
+      INTEGER, INTENT(IN)                                :: irattle
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: imass
 
       INTEGER                                            :: first_atom
@@ -177,7 +216,7 @@ CONTAINS
       CALL get_molecule(molecule, first_atom=first_atom, lg3x3=lg3x3)
       ! Real Rattle
       CALL rattle_3x3_low(g3x3_list, lg3x3, first_atom, &
-                          particle_set, vel, dt, imass)
+                          particle_set, vel, dt, irattle, imass)
 
    END SUBROUTINE rattle_3x3_int
 
@@ -263,18 +302,20 @@ CONTAINS
 !> \param vel ...
 !> \param r_rattle ...
 !> \param dt ...
+!> \param irattle ...
 !> \param veps ...
 !> \param imass ...
 !> \par History
 !>      none
 ! **************************************************************************************************
-   SUBROUTINE rattle_roll_3x3_ext(gci, particle_set, vel, r_rattle, dt, veps, imass)
+   SUBROUTINE rattle_roll_3x3_ext(gci, particle_set, vel, r_rattle, dt, irattle, veps, imass)
 
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_rattle
       REAL(KIND=dp), INTENT(IN)                          :: dt
+      INTEGER, INTENT(IN)                                :: irattle
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: veps, imass
 
       INTEGER                                            :: first_atom
@@ -286,7 +327,7 @@ CONTAINS
       lg3x3 => gci%lg3x3
       ! Real Rattle
       CALL rattle_roll_3x3_low(g3x3_list, lg3x3, first_atom, &
-                               particle_set, vel, r_rattle, dt, veps, imass)
+                               particle_set, vel, r_rattle, dt, irattle, veps, imass)
 
    END SUBROUTINE rattle_roll_3x3_ext
 
@@ -296,16 +337,18 @@ CONTAINS
 !> \param particle_set ...
 !> \param vel ...
 !> \param dt ...
+!> \param irattle ...
 !> \param imass ...
 !> \par History
 !>      none
 ! **************************************************************************************************
-   SUBROUTINE rattle_3x3_ext(gci, particle_set, vel, dt, imass)
+   SUBROUTINE rattle_3x3_ext(gci, particle_set, vel, dt, irattle, imass)
 
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: dt
+      INTEGER, INTENT(IN)                                :: irattle
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: imass
 
       INTEGER                                            :: first_atom
@@ -317,7 +360,7 @@ CONTAINS
       lg3x3 => gci%lg3x3
       ! Real Rattle
       CALL rattle_3x3_low(g3x3_list, lg3x3, first_atom, &
-                          particle_set, vel, dt, imass)
+                          particle_set, vel, dt, irattle, imass)
 
    END SUBROUTINE rattle_3x3_ext
 
@@ -354,7 +397,7 @@ CONTAINS
                                                             r0_12, r0_13, r0_23, r1, r12, r13, r2, &
                                                             r23, r3, v1, v2, v3, vec
       REAL(KIND=dp), DIMENSION(3, 1)                     :: bvec
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: amat, atemp
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: amat
 
       dtsqby2 = dt*dt*.5_dp
       idtsq = 1.0_dp/dt/dt
@@ -368,39 +411,37 @@ CONTAINS
          imass2(:) = imass(:, index_b)
          imass3(:) = imass(:, index_c)
          IF (ishake == 1) THEN
-            r0_12(:) = pos(:, index_a) - pos(:, index_b)
-            r0_13(:) = pos(:, index_a) - pos(:, index_c)
-            r0_23(:) = pos(:, index_b) - pos(:, index_c)
+            lg3x3(iconst)%lambda_old = 0.0_dp
             lg3x3(iconst)%fa = -2.0_dp*(lg3x3(iconst)%ra_old - &
                                         lg3x3(iconst)%rb_old)
             lg3x3(iconst)%fb = -2.0_dp*(lg3x3(iconst)%ra_old - &
                                         lg3x3(iconst)%rc_old)
             lg3x3(iconst)%fc = -2.0_dp*(lg3x3(iconst)%rb_old - &
                                         lg3x3(iconst)%rc_old)
-            ! construct matrix
-            amat(1, 1) = DOT_PRODUCT((imass1 + imass2)*r0_12, lg3x3(iconst)%fa)
-            amat(1, 2) = DOT_PRODUCT(imass1*r0_12, lg3x3(iconst)%fb)
-            amat(1, 3) = -DOT_PRODUCT(imass2*r0_12, lg3x3(iconst)%fc)
-            amat(2, 1) = DOT_PRODUCT(imass1*r0_13, lg3x3(iconst)%fa)
-            amat(2, 2) = DOT_PRODUCT((imass1 + imass3)*r0_13, lg3x3(iconst)%fb)
-            amat(2, 3) = DOT_PRODUCT(imass3*r0_13, lg3x3(iconst)%fc)
-            amat(3, 1) = -DOT_PRODUCT(imass2*r0_23, lg3x3(iconst)%fa)
-            amat(3, 2) = DOT_PRODUCT(imass3*r0_23, lg3x3(iconst)%fb)
-            amat(3, 3) = DOT_PRODUCT((imass3 + imass2)*r0_23, lg3x3(iconst)%fc)
-            ! Store values
-            lg3x3(iconst)%r0_12 = r0_12
-            lg3x3(iconst)%r0_13 = r0_13
-            lg3x3(iconst)%r0_23 = r0_23
-            lg3x3(iconst)%amat = amat
-            lg3x3(iconst)%lambda_old = 0.0_dp
-            lg3x3(iconst)%del_lambda = 0.0_dp
-         ELSE
-            ! Retrieve values
-            r0_12 = lg3x3(iconst)%r0_12
-            r0_13 = lg3x3(iconst)%r0_13
-            r0_23 = lg3x3(iconst)%r0_23
-            amat = lg3x3(iconst)%amat
          END IF
+         ! Positions without the constraint forces applied so far (other constraints can move the atoms between two iterations)
+         fc1 = lg3x3(iconst)%lambda_old(1)*lg3x3(iconst)%fa + &
+               lg3x3(iconst)%lambda_old(2)*lg3x3(iconst)%fb
+         fc2 = -lg3x3(iconst)%lambda_old(1)*lg3x3(iconst)%fa + &
+               lg3x3(iconst)%lambda_old(3)*lg3x3(iconst)%fc
+         fc3 = -lg3x3(iconst)%lambda_old(2)*lg3x3(iconst)%fb - &
+               lg3x3(iconst)%lambda_old(3)*lg3x3(iconst)%fc
+         r1(:) = pos(:, index_a) - imass1*dtsqby2*fc1
+         r2(:) = pos(:, index_b) - imass2*dtsqby2*fc2
+         r3(:) = pos(:, index_c) - imass3*dtsqby2*fc3
+         r0_12(:) = r1 - r2
+         r0_13(:) = r1 - r3
+         r0_23(:) = r2 - r3
+         ! construct matrix
+         amat(1, 1) = DOT_PRODUCT((imass1 + imass2)*r0_12, lg3x3(iconst)%fa)
+         amat(1, 2) = DOT_PRODUCT(imass1*r0_12, lg3x3(iconst)%fb)
+         amat(1, 3) = -DOT_PRODUCT(imass2*r0_12, lg3x3(iconst)%fc)
+         amat(2, 1) = DOT_PRODUCT(imass1*r0_13, lg3x3(iconst)%fa)
+         amat(2, 2) = DOT_PRODUCT((imass1 + imass3)*r0_13, lg3x3(iconst)%fb)
+         amat(2, 3) = DOT_PRODUCT(imass3*r0_13, lg3x3(iconst)%fc)
+         amat(3, 1) = -DOT_PRODUCT(imass2*r0_23, lg3x3(iconst)%fa)
+         amat(3, 2) = DOT_PRODUCT(imass3*r0_23, lg3x3(iconst)%fb)
+         amat(3, 3) = DOT_PRODUCT((imass3 + imass2)*r0_23, lg3x3(iconst)%fc)
          ! Iterate until convergence
          vec = lg3x3(iconst)%lambda(1)*lg3x3(iconst)%fa*(imass1 + imass2) + &
                lg3x3(iconst)%lambda(2)*imass1*lg3x3(iconst)%fb - &
@@ -419,8 +460,7 @@ CONTAINS
                       - dtsqby2*dtsqby2*DOT_PRODUCT(vec, vec) - DOT_PRODUCT(r0_23, r0_23)
          bvec = bvec*idtsq
          ! get lambda
-         atemp = amat
-         CALL solve_multiplier_equations(atemp, bvec, atom_fixed=MINVAL([imass1, imass2, imass3]) == 0.0_dp)
+         CALL solve_multiplier_equations(amat, bvec, atom_fixed=MINVAL([imass1, imass2, imass3]) == 0.0_dp)
          lg3x3(iconst)%lambda(:) = bvec(:, 1)
          lg3x3(iconst)%del_lambda(:) = lg3x3(iconst)%lambda(:) - &
                                        lg3x3(iconst)%lambda_old(:)
@@ -501,7 +541,7 @@ CONTAINS
                                                             r0_13, r0_23, r1, r12, r13, r2, r23, &
                                                             r3, v1, v2, v3, vec
       REAL(KIND=dp), DIMENSION(3, 1)                     :: bvec
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: amat, atemp
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: amat
 
       dtsqby2 = dt*dt*.5_dp
       idtsq = 1.0_dp/dt/dt
@@ -515,49 +555,42 @@ CONTAINS
          imass2(:) = imass(:, index_b)
          imass3(:) = imass(:, index_c)
          IF (ishake == 1) THEN
-            r0_12(:) = pos(:, index_a) - pos(:, index_b)
-            r0_13(:) = pos(:, index_a) - pos(:, index_c)
-            r0_23(:) = pos(:, index_b) - pos(:, index_c)
+            lg3x3(iconst)%lambda_old = 0.0_dp
             lg3x3(iconst)%fa = -2.0_dp*(lg3x3(iconst)%ra_old - &
                                         lg3x3(iconst)%rb_old)
             lg3x3(iconst)%fb = -2.0_dp*(lg3x3(iconst)%ra_old - &
                                         lg3x3(iconst)%rc_old)
             lg3x3(iconst)%fc = -2.0_dp*(lg3x3(iconst)%rb_old - &
                                         lg3x3(iconst)%rc_old)
-            ! rotate fconst:
-            f_roll1 = MATMUL(r_shake, lg3x3(iconst)%fa)
-            f_roll2 = MATMUL(r_shake, lg3x3(iconst)%fb)
-            f_roll3 = MATMUL(r_shake, lg3x3(iconst)%fc)
-            ! construct matrix
-            amat(1, 1) = DOT_PRODUCT((imass1 + imass2)*r0_12, f_roll1)
-            amat(1, 2) = DOT_PRODUCT(imass1*r0_12, f_roll2)
-            amat(1, 3) = -DOT_PRODUCT(imass2*r0_12, f_roll3)
-            amat(2, 1) = DOT_PRODUCT(imass1*r0_13, f_roll1)
-            amat(2, 2) = DOT_PRODUCT((imass1 + imass3)*r0_13, f_roll2)
-            amat(2, 3) = DOT_PRODUCT(imass3*r0_13, f_roll3)
-            amat(3, 1) = -DOT_PRODUCT(imass2*r0_23, f_roll1)
-            amat(3, 2) = DOT_PRODUCT(imass3*r0_23, f_roll2)
-            amat(3, 3) = DOT_PRODUCT((imass3 + imass2)*r0_23, f_roll3)
-            ! Store values
-            lg3x3(iconst)%r0_12 = r0_12
-            lg3x3(iconst)%r0_13 = r0_13
-            lg3x3(iconst)%r0_23 = r0_23
-            lg3x3(iconst)%f_roll1 = f_roll1
-            lg3x3(iconst)%f_roll2 = f_roll2
-            lg3x3(iconst)%f_roll3 = f_roll3
-            lg3x3(iconst)%amat = amat
-            lg3x3(iconst)%lambda_old = 0.0_dp
-            lg3x3(iconst)%del_lambda = 0.0_dp
-         ELSE
-            ! Retrieve values
-            r0_12 = lg3x3(iconst)%r0_12
-            r0_13 = lg3x3(iconst)%r0_13
-            r0_23 = lg3x3(iconst)%r0_23
-            f_roll1 = lg3x3(iconst)%f_roll1
-            f_roll2 = lg3x3(iconst)%f_roll2
-            f_roll3 = lg3x3(iconst)%f_roll3
-            amat = lg3x3(iconst)%amat
          END IF
+         ! rotate fconst:
+         f_roll1 = MATMUL(r_shake, lg3x3(iconst)%fa)
+         f_roll2 = MATMUL(r_shake, lg3x3(iconst)%fb)
+         f_roll3 = MATMUL(r_shake, lg3x3(iconst)%fc)
+
+         ! Positions without the constraint forces applied so far (other constraints can move the atoms between two iterations)
+         fc1 = lg3x3(iconst)%lambda_old(1)*lg3x3(iconst)%fa + &
+               lg3x3(iconst)%lambda_old(2)*lg3x3(iconst)%fb
+         fc2 = -lg3x3(iconst)%lambda_old(1)*lg3x3(iconst)%fa + &
+               lg3x3(iconst)%lambda_old(3)*lg3x3(iconst)%fc
+         fc3 = -lg3x3(iconst)%lambda_old(2)*lg3x3(iconst)%fb - &
+               lg3x3(iconst)%lambda_old(3)*lg3x3(iconst)%fc
+         r1(:) = pos(:, index_a) - imass1*dtsqby2*MATMUL(r_shake, fc1)
+         r2(:) = pos(:, index_b) - imass2*dtsqby2*MATMUL(r_shake, fc2)
+         r3(:) = pos(:, index_c) - imass3*dtsqby2*MATMUL(r_shake, fc3)
+         r0_12(:) = r1 - r2
+         r0_13(:) = r1 - r3
+         r0_23(:) = r2 - r3
+         ! construct matrix
+         amat(1, 1) = DOT_PRODUCT((imass1 + imass2)*r0_12, f_roll1)
+         amat(1, 2) = DOT_PRODUCT(imass1*r0_12, f_roll2)
+         amat(1, 3) = -DOT_PRODUCT(imass2*r0_12, f_roll3)
+         amat(2, 1) = DOT_PRODUCT(imass1*r0_13, f_roll1)
+         amat(2, 2) = DOT_PRODUCT((imass1 + imass3)*r0_13, f_roll2)
+         amat(2, 3) = DOT_PRODUCT(imass3*r0_13, f_roll3)
+         amat(3, 1) = -DOT_PRODUCT(imass2*r0_23, f_roll1)
+         amat(3, 2) = DOT_PRODUCT(imass3*r0_23, f_roll2)
+         amat(3, 3) = DOT_PRODUCT((imass3 + imass2)*r0_23, f_roll3)
          ! Iterate until convergence
          vec = lg3x3(iconst)%lambda(1)*f_roll1*(imass1 + imass2) + &
                lg3x3(iconst)%lambda(2)*imass1*f_roll2 - &
@@ -577,8 +610,7 @@ CONTAINS
          bvec = bvec*idtsq
 
          ! get lambda
-         atemp = amat
-         CALL solve_multiplier_equations(atemp, bvec, atom_fixed=MINVAL([imass1, imass2, imass3]) == 0.0_dp)
+         CALL solve_multiplier_equations(amat, bvec, atom_fixed=MINVAL([imass1, imass2, imass3]) == 0.0_dp)
          lg3x3(iconst)%lambda(:) = bvec(:, 1)
          lg3x3(iconst)%del_lambda(:) = lg3x3(iconst)%lambda(:) - &
                                        lg3x3(iconst)%lambda_old(:)
@@ -632,13 +664,14 @@ CONTAINS
 !> \param vel ...
 !> \param r_rattle ...
 !> \param dt ...
+!> \param irattle ...
 !> \param veps ...
 !> \param imass ...
 !> \par History
 !>      none
 ! **************************************************************************************************
    SUBROUTINE rattle_roll_3x3_low(g3x3_list, lg3x3, first_atom, &
-                                  particle_set, vel, r_rattle, dt, veps, imass)
+                                  particle_set, vel, r_rattle, dt, irattle, veps, imass)
       TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
       TYPE(local_g3x3_constraint_type), POINTER          :: lg3x3(:)
       INTEGER, INTENT(IN)                                :: first_atom
@@ -646,6 +679,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_rattle
       REAL(KIND=dp), INTENT(IN)                          :: dt
+      INTEGER, INTENT(IN)                                :: irattle
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: veps, imass
 
       INTEGER                                            :: iconst, index_a, index_b, index_c
@@ -700,7 +734,8 @@ CONTAINS
          ! get lambda
          CALL solve_multiplier_equations(amat, bvec, atom_fixed=MINVAL([imass1, imass2, imass3]) == 0.0_dp)
          lambda(:) = bvec(:, 1)
-         lg3x3(iconst)%lambda(:) = lambda
+         IF (irattle == 1) lg3x3(iconst)%lambda(:) = 0.0_dp
+         lg3x3(iconst)%lambda(:) = lg3x3(iconst)%lambda(:) + lambda
 
          fc1 = lambda(1)*f_roll1 + &
                lambda(2)*f_roll2
@@ -722,12 +757,13 @@ CONTAINS
 !> \param particle_set ...
 !> \param vel ...
 !> \param dt ...
+!> \param irattle ...
 !> \param imass ...
 !> \par History
 !>      none
 ! **************************************************************************************************
    SUBROUTINE rattle_3x3_low(g3x3_list, lg3x3, first_atom, &
-                             particle_set, vel, dt, imass)
+                             particle_set, vel, dt, irattle, imass)
 
       TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
       TYPE(local_g3x3_constraint_type), POINTER          :: lg3x3(:)
@@ -735,12 +771,13 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: dt
+      INTEGER, INTENT(IN)                                :: irattle
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: imass
 
       INTEGER                                            :: iconst, index_a, index_b, index_c
       REAL(KIND=dp)                                      :: dtby2, idt
       REAL(KIND=dp), DIMENSION(3)                        :: fc1, fc2, fc3, imass1, imass2, imass3, &
-                                                            r12, r13, r23, v12, v13, v23
+                                                            lambda, r12, r13, r23, v12, v13, v23
       REAL(KIND=dp), DIMENSION(3, 1)                     :: bvec
       REAL(KIND=dp), DIMENSION(3, 3)                     :: amat
 
@@ -782,14 +819,16 @@ CONTAINS
 
          ! get lambda
          CALL solve_multiplier_equations(amat, bvec, atom_fixed=MINVAL([imass1, imass2, imass3]) == 0.0_dp)
-         lg3x3(iconst)%lambda(:) = bvec(:, 1)
+         lambda(:) = bvec(:, 1)
+         IF (irattle == 1) lg3x3(iconst)%lambda(:) = 0.0_dp
+         lg3x3(iconst)%lambda(:) = lg3x3(iconst)%lambda(:) + lambda
 
-         fc1 = lg3x3(iconst)%lambda(1)*lg3x3(iconst)%fa + &
-               lg3x3(iconst)%lambda(2)*lg3x3(iconst)%fb
-         fc2 = -lg3x3(iconst)%lambda(1)*lg3x3(iconst)%fa + &
-               lg3x3(iconst)%lambda(3)*lg3x3(iconst)%fc
-         fc3 = -lg3x3(iconst)%lambda(2)*lg3x3(iconst)%fb - &
-               lg3x3(iconst)%lambda(3)*lg3x3(iconst)%fc
+         fc1 = lambda(1)*lg3x3(iconst)%fa + &
+               lambda(2)*lg3x3(iconst)%fb
+         fc2 = -lambda(1)*lg3x3(iconst)%fa + &
+               lambda(3)*lg3x3(iconst)%fc
+         fc3 = -lambda(2)*lg3x3(iconst)%fb - &
+               lambda(3)*lg3x3(iconst)%fc
          vel(:, index_a) = vel(:, index_a) + imass1*dtby2*fc1(:)
          vel(:, index_b) = vel(:, index_b) + imass2*dtby2*fc2(:)
          vel(:, index_c) = vel(:, index_c) + imass3*dtby2*fc3(:)

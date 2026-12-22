@@ -51,22 +51,15 @@ MODULE molecule_types
       REAL(KIND=dp), DIMENSION(3)                        :: fa = 0.0_dp, &
                                                             fb = 0.0_dp, &
                                                             fc = 0.0_dp, &
-                                                            f_roll1 = 0.0_dp, &
-                                                            f_roll2 = 0.0_dp, &
-                                                            f_roll3 = 0.0_dp, &
                                                             ra_old = 0.0_dp, &
                                                             rb_old = 0.0_dp, &
                                                             rc_old = 0.0_dp, &
-                                                            r0_12 = 0.0_dp, &
-                                                            r0_13 = 0.0_dp, &
-                                                            r0_23 = 0.0_dp, &
                                                             va = 0.0_dp, &
                                                             vb = 0.0_dp, &
                                                             vc = 0.0_dp, &
                                                             del_lambda = 0.0_dp, &
                                                             lambda = 0.0_dp, &
                                                             lambda_old = 0.0_dp
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: amat = 0.0_dp
    END TYPE local_g3x3_constraint_type
 
    TYPE local_g4x6_constraint_type
@@ -78,12 +71,6 @@ MODULE molecule_types
                                                             fd = 0.0_dp, &
                                                             fe = 0.0_dp, &
                                                             ff = 0.0_dp, &
-                                                            f_roll1 = 0.0_dp, &
-                                                            f_roll2 = 0.0_dp, &
-                                                            f_roll3 = 0.0_dp, &
-                                                            f_roll4 = 0.0_dp, &
-                                                            f_roll5 = 0.0_dp, &
-                                                            f_roll6 = 0.0_dp, &
                                                             ra_old = 0.0_dp, &
                                                             rb_old = 0.0_dp, &
                                                             rc_old = 0.0_dp, &
@@ -95,17 +82,10 @@ MODULE molecule_types
                                                             vc = 0.0_dp, &
                                                             vd = 0.0_dp, &
                                                             ve = 0.0_dp, &
-                                                            vf = 0.0_dp, &
-                                                            r0_12 = 0.0_dp, &
-                                                            r0_13 = 0.0_dp, &
-                                                            r0_14 = 0.0_dp, &
-                                                            r0_23 = 0.0_dp, &
-                                                            r0_24 = 0.0_dp, &
-                                                            r0_34 = 0.0_dp
+                                                            vf = 0.0_dp
       REAL(KIND=dp), DIMENSION(6)                        :: del_lambda = 0.0_dp, &
                                                             lambda = 0.0_dp, &
                                                             lambda_old = 0.0_dp
-      REAL(KIND=dp), DIMENSION(6, 6)                     :: amat = 0.0_dp
    END TYPE local_g4x6_constraint_type
 
    TYPE local_states_type

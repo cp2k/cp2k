@@ -37,6 +37,7 @@ MODULE constraint_util
    PRIVATE
    PUBLIC :: getold, &
              pv_constraint, &
+             check_distance, &
              check_tol, &
              get_roll_matrix, &
              restore_temporary_set, &
@@ -452,6 +453,46 @@ CONTAINS
       END DO
 
    END SUBROUTINE pv_colv_eval
+
+! **************************************************************************************************
+!> \brief Evaluate the residual of a constrained distance between two atoms: of the squared distance if the positions
+!>        are given, of the velocity along the bond if the velocities are given
+!> \param index_a ...
+!> \param index_b ...
+!> \param distance ...
+!> \param particle_set ...
+!> \param imass inverse masses, zero for fixed components
+!> \param max_sigma ...
+!> \param pos ...
+!> \param vel ...
+!> \param veps velocity of the cell
+! **************************************************************************************************
+   PURE SUBROUTINE check_distance(index_a, index_b, distance, particle_set, imass, max_sigma, pos, vel, veps)
+      INTEGER, INTENT(IN)                                :: index_a, index_b
+      REAL(KIND=dp), INTENT(IN)                          :: distance
+      TYPE(particle_type), DIMENSION(:), INTENT(IN)      :: particle_set
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: imass
+      REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
+         OPTIONAL                                        :: pos, vel, veps
+
+      REAL(KIND=dp), DIMENSION(3)                        :: r12, v12
+
+      IF (PRESENT(pos)) THEN
+         ! The distance between two fixed atoms cannot be changed
+         IF (ALL(imass(:, index_a) + imass(:, index_b) == 0.0_dp)) RETURN
+         r12 = pos(:, index_a) - pos(:, index_b)
+         max_sigma = MAX(max_sigma, ABS(DOT_PRODUCT(r12, r12) - distance*distance))
+      ELSE
+         r12 = particle_set(index_a)%r - particle_set(index_b)%r
+         ! Nor its velocity if the bond points along fixed components
+         IF (ALL((imass(:, index_a) + imass(:, index_b))*r12 == 0.0_dp)) RETURN
+         v12 = vel(:, index_a) - vel(:, index_b)
+         IF (PRESENT(veps)) v12 = v12 + MATMUL(veps, r12)
+         max_sigma = MAX(max_sigma, ABS(DOT_PRODUCT(r12, v12))/NORM2(r12))
+      END IF
+
+   END SUBROUTINE check_distance
 
 ! **************************************************************************************************
 !> \brief ...

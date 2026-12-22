@@ -12,22 +12,12 @@
 MODULE constraint
    USE cell_types,                      ONLY: cell_type
    USE colvar_types,                    ONLY: colvar_counters
-   USE constraint_3x3,                  ONLY: rattle_3x3_ext,&
-                                              rattle_3x3_int,&
-                                              rattle_roll_3x3_ext,&
-                                              rattle_roll_3x3_int,&
-                                              shake_3x3_ext,&
-                                              shake_3x3_int,&
-                                              shake_roll_3x3_ext,&
-                                              shake_roll_3x3_int
-   USE constraint_4x6,                  ONLY: rattle_4x6_ext,&
-                                              rattle_4x6_int,&
-                                              rattle_roll_4x6_ext,&
-                                              rattle_roll_4x6_int,&
-                                              shake_4x6_ext,&
-                                              shake_4x6_int,&
-                                              shake_roll_4x6_ext,&
-                                              shake_roll_4x6_int
+   USE constraint_3x3,                  ONLY: &
+        check_3x3, rattle_3x3_ext, rattle_3x3_int, rattle_roll_3x3_ext, rattle_roll_3x3_int, &
+        shake_3x3_ext, shake_3x3_int, shake_roll_3x3_ext, shake_roll_3x3_int
+   USE constraint_4x6,                  ONLY: &
+        check_4x6, rattle_4x6_ext, rattle_4x6_int, rattle_roll_4x6_ext, rattle_roll_4x6_int, &
+        shake_4x6_ext, shake_4x6_int, shake_roll_4x6_ext, shake_roll_4x6_int
    USE constraint_clv,                  ONLY: &
         check_colv_int, rattle_colv_ext, rattle_colv_int, rattle_roll_colv_ext, &
         rattle_roll_colv_int, shake_colv_ext, shake_colv_int, shake_roll_colv_ext, &
@@ -52,10 +42,13 @@ MODULE constraint
    USE memory_utilities,                ONLY: reallocate
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
-   USE molecule_kind_types,             ONLY: get_molecule_kind,&
+   USE molecule_kind_types,             ONLY: g3x3_constraint_type,&
+                                              g4x6_constraint_type,&
+                                              get_molecule_kind,&
                                               get_molecule_kind_set,&
                                               molecule_kind_type
-   USE molecule_types,                  ONLY: global_constraint_type,&
+   USE molecule_types,                  ONLY: get_molecule,&
+                                              global_constraint_type,&
                                               molecule_type
    USE particle_types,                  ONLY: particle_type
    USE simpar_types,                    ONLY: simpar_type
@@ -151,7 +144,8 @@ CONTAINS
                                       ng3x3=n3x3con, ng4x6=n4x6con, &
                                       nconstraint=nconstraint, nvsite=nvsitecon)
                IF (nconstraint == 0) CYCLE
-               ishake_int = MERGE(0, 1, ishake_ext == 1 .OR. .NOT. gci%joint_colvar_checks)
+               ! In a later pass, the constraint forces of the earlier passes are already applied
+               ishake_int = MERGE(0, 1, ishake_ext == 1)
                int_max_sigma = -1.0E+10_dp
                Shake_Intra_Loop: DO WHILE ((ABS(int_max_sigma) >= shake_tol) .AND. (ishake_int <= Max_Shake_Iter))
                   int_max_sigma = 0.0_dp
@@ -202,10 +196,8 @@ CONTAINS
             IF (gci%nvsite /= 0) THEN
                CALL shake_vsite_ext(gci, pos)
             END IF
-            IF (gci%joint_colvar_checks) THEN
-               CALL check_local_colvars(local_molecules, molecule_set, particle_set, cell, group, imass, &
-                                        max_sigma, pos=pos)
-            END IF
+            CALL check_all_constraints(gci, local_molecules, molecule_set, particle_set, cell, group, imass, &
+                                       max_sigma, pos=pos)
             CALL restore_temporary_set(particle_set, local_particles, pos=pos, vel=vel)
          END IF
          CALL shake_ext_info(log_unit, ishake_ext, max_sigma)
@@ -271,6 +263,9 @@ CONTAINS
       irattle_ext = 0
       max_sigma = -1.0E+10_dp
       Rattle_Inter_Loop: DO WHILE (ABS(max_sigma) >= rattle_tol)
+         IF (irattle_ext == Max_Roll_Iter) THEN
+            CPABORT("RATTLE does not converge. Do the constraints contradict each other?")
+         END IF
          max_sigma = 0.0_dp
          irattle_ext = irattle_ext + 1
          ! Intramolecular Constraints
@@ -283,18 +278,19 @@ CONTAINS
                CALL get_molecule_kind(molecule_kind, ncolv=ncolv, ng3x3=n3x3con, &
                                       ng4x6=n4x6con, nconstraint=nconstraint)
                IF (nconstraint == 0) CYCLE
-               irattle_int = MERGE(0, 1, irattle_ext == 1 .OR. .NOT. gci%joint_colvar_checks)
+               ! In a later pass, the constraint forces of the earlier passes are already applied
+               irattle_int = MERGE(0, 1, irattle_ext == 1)
                int_max_sigma = -1.0E+10_dp
                Rattle_Intra_Loop: DO WHILE (ABS(int_max_sigma) >= rattle_tol)
                   int_max_sigma = 0.0_dp
                   irattle_int = irattle_int + 1
                   ! 3x3
                   IF (n3x3con /= 0) THEN
-                     CALL rattle_3x3_int(molecule, particle_set, vel, dt, imass)
+                     CALL rattle_3x3_int(molecule, particle_set, vel, dt, irattle_int, imass)
                   END IF
                   ! 4x6
                   IF (n4x6con /= 0) THEN
-                     CALL rattle_4x6_int(molecule, particle_set, vel, dt, imass)
+                     CALL rattle_4x6_int(molecule, particle_set, vel, dt, irattle_int, imass)
                   END IF
                   ! Collective Variables
                   IF (ncolv%ntot /= 0) THEN
@@ -311,21 +307,19 @@ CONTAINS
             CALL update_temporary_set(group, vel=vel)
             ! 3x3
             IF (gci%ng3x3 /= 0) THEN
-               CALL rattle_3x3_ext(gci, particle_set, vel, dt, imass)
+               CALL rattle_3x3_ext(gci, particle_set, vel, dt, irattle_ext, imass)
             END IF
             ! 4x6
             IF (gci%ng4x6 /= 0) THEN
-               CALL rattle_4x6_ext(gci, particle_set, vel, dt, imass)
+               CALL rattle_4x6_ext(gci, particle_set, vel, dt, irattle_ext, imass)
             END IF
             ! Collective Variables
             IF (gci%ncolv%ntot /= 0) THEN
                CALL rattle_colv_ext(gci, particle_set, vel, dt, &
                                     irattle_ext, cell, imass, max_sigma)
             END IF
-            IF (gci%joint_colvar_checks) THEN
-               CALL check_local_colvars(local_molecules, molecule_set, particle_set, cell, group, imass, &
-                                        max_sigma, vel=vel)
-            END IF
+            CALL check_all_constraints(gci, local_molecules, molecule_set, particle_set, cell, group, imass, &
+                                       max_sigma, vel=vel)
             CALL restore_temporary_set(particle_set, local_particles, vel=vel)
          END IF
          CALL rattle_ext_info(log_unit, irattle_ext, max_sigma)
@@ -422,7 +416,8 @@ CONTAINS
                                       ng3x3=n3x3con, ng4x6=n4x6con, &
                                       nconstraint=nconstraint, nvsite=nvsitecon)
                IF (nconstraint == 0) CYCLE
-               ishake_int = MERGE(0, 1, ishake_ext == 1 .OR. .NOT. gci%joint_colvar_checks)
+               ! In a later pass, the constraint forces of the earlier passes are already applied
+               ishake_int = MERGE(0, 1, ishake_ext == 1)
                int_max_sigma = -1.0E+10_dp
                Shake_Roll_Intra_Loop: DO WHILE (ABS(int_max_sigma) >= shake_tol)
                   IF (ishake_int == Max_Roll_Iter) CPABORT(roll_not_converged)
@@ -474,10 +469,8 @@ CONTAINS
             IF (gci%nvsite /= 0) THEN
                CPABORT("Virtual Site Constraint/Restraint not implemented for SHAKE_ROLL!")
             END IF
-            IF (gci%joint_colvar_checks) THEN
-               CALL check_local_colvars(local_molecules, molecule_set, particle_set, cell, group, imass, &
-                                        max_sigma, pos=pos)
-            END IF
+            CALL check_all_constraints(gci, local_molecules, molecule_set, particle_set, cell, group, imass, &
+                                       max_sigma, pos=pos)
             CALL restore_temporary_set(particle_set, local_particles, pos=pos, vel=vel)
          END IF
          CALL shake_ext_info(log_unit, ishake_ext, max_sigma)
@@ -577,7 +570,8 @@ CONTAINS
                                       nconstraint=nconstraint)
                IF (nconstraint == 0) CYCLE
                int_max_sigma = -1.0E+10_dp
-               irattle_int = MERGE(0, 1, irattle_ext == 1 .OR. .NOT. gci%joint_colvar_checks)
+               ! In a later pass, the constraint forces of the earlier passes are already applied
+               irattle_int = MERGE(0, 1, irattle_ext == 1)
                Rattle_Roll_Intramolecular: DO WHILE (ABS(int_max_sigma) >= rattle_tol)
                   IF (irattle_int == Max_Roll_Iter) CPABORT(roll_not_converged)
                   int_max_sigma = 0.0_dp
@@ -585,12 +579,12 @@ CONTAINS
                   ! 3x3
                   IF (n3x3con /= 0) THEN
                      CALL rattle_roll_3x3_int(molecule, particle_set, vel, r_rattle, dt, &
-                                              veps, imass)
+                                              irattle_int, veps, imass)
                   END IF
                   ! 4x6
                   IF (n4x6con /= 0) THEN
                      CALL rattle_roll_4x6_int(molecule, particle_set, vel, r_rattle, dt, &
-                                              veps, imass)
+                                              irattle_int, veps, imass)
                   END IF
                   ! Collective Variables
                   IF (ncolv%ntot /= 0) THEN
@@ -608,22 +602,20 @@ CONTAINS
             ! 3x3
             IF (gci%ng3x3 /= 0) THEN
                CALL rattle_roll_3x3_ext(gci, particle_set, vel, r_rattle, dt, &
-                                        veps, imass)
+                                        irattle_ext, veps, imass)
             END IF
             ! 4x6
             IF (gci%ng4x6 /= 0) THEN
                CALL rattle_roll_4x6_ext(gci, particle_set, vel, r_rattle, dt, &
-                                        veps, imass)
+                                        irattle_ext, veps, imass)
             END IF
             ! Collective Variables
             IF (gci%ncolv%ntot /= 0) THEN
                CALL rattle_roll_colv_ext(gci, particle_set, vel, r_rattle, dt, &
                                          irattle_ext, veps, cell, imass, max_sigma)
             END IF
-            IF (gci%joint_colvar_checks) THEN
-               CALL check_local_colvars(local_molecules, molecule_set, particle_set, cell, para_env, imass, &
-                                        max_sigma, vel=vel, rmat=r_rattle, veps=veps)
-            END IF
+            CALL check_all_constraints(gci, local_molecules, molecule_set, particle_set, cell, para_env, imass, &
+                                       max_sigma, vel=vel, rmat=r_rattle, veps=veps)
             CALL restore_temporary_set(particle_set, local_particles, vel=vel)
          END IF
          CALL rattle_ext_info(log_unit, irattle_ext, max_sigma)
@@ -635,7 +627,9 @@ CONTAINS
    END SUBROUTINE rattle_roll_control
 
 ! **************************************************************************************************
-!> \brief Recheck local collective variables after global constraint corrections.
+!> \brief Evaluate the position or velocity residuals of all constraints: a constraint between molecules moves atoms
+!>        whose constraints inside the molecule were already fulfilled
+!> \param gci ...
 !> \param local_molecules ...
 !> \param molecule_set ...
 !> \param particle_set ...
@@ -648,8 +642,9 @@ CONTAINS
 !> \param rmat ...
 !> \param veps ...
 ! **************************************************************************************************
-   SUBROUTINE check_local_colvars(local_molecules, molecule_set, particle_set, cell, group, imass, &
-                                  max_sigma, pos, vel, rmat, veps)
+   SUBROUTINE check_all_constraints(gci, local_molecules, molecule_set, particle_set, cell, group, imass, &
+                                    max_sigma, pos, vel, rmat, veps)
+      TYPE(global_constraint_type), POINTER              :: gci
       TYPE(distribution_1d_type), POINTER                :: local_molecules
       TYPE(molecule_type), POINTER                       :: molecule_set(:)
       TYPE(particle_type), POINTER                       :: particle_set(:)
@@ -660,20 +655,34 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: pos(:, :), vel(:, :), rmat(:, :), &
                                                             veps(:, :)
 
-      INTEGER                                            :: i, ikind, imol
+      INTEGER                                            :: first_atom, i, ikind, imol, ng3x3, ng4x6
+      TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
+      TYPE(g4x6_constraint_type), POINTER                :: g4x6_list(:)
       TYPE(molecule_type), POINTER                       :: molecule
 
-      ! Global corrections can invalidate already-converged local collective variables.
       DO ikind = 1, SIZE(local_molecules%n_el)
          DO imol = 1, local_molecules%n_el(ikind)
             i = local_molecules%list(ikind)%array(imol)
             molecule => molecule_set(i)
+            CALL get_molecule(molecule, first_atom=first_atom)
+            CALL get_molecule_kind(molecule%molecule_kind, ng3x3=ng3x3, ng4x6=ng4x6, &
+                                   g3x3_list=g3x3_list, g4x6_list=g4x6_list)
+            IF (ng3x3 /= 0) CALL check_3x3(g3x3_list, first_atom, particle_set, imass, max_sigma, &
+                                           pos=pos, vel=vel, veps=veps)
+            IF (ng4x6 /= 0) CALL check_4x6(g4x6_list, first_atom, particle_set, imass, max_sigma, &
+                                           pos=pos, vel=vel, veps=veps)
             CALL check_colv_int(molecule, particle_set, cell, imass, max_sigma, pos=pos, vel=vel, &
                                 rmat=rmat, veps=veps)
          END DO
       END DO
+      ! The collective variables between molecules are evaluated after their own correction, which is the last one
+      IF (gci%ng3x3 /= 0) CALL check_3x3(gci%g3x3_list, 1, particle_set, imass, max_sigma, &
+                                         pos=pos, vel=vel, veps=veps)
+      IF (gci%ng4x6 /= 0) CALL check_4x6(gci%g4x6_list, 1, particle_set, imass, max_sigma, &
+                                         pos=pos, vel=vel, veps=veps)
+      ! All MPI ranks have to leave the loop over the constraints between molecules in the same iteration
       CALL group%max(max_sigma)
-   END SUBROUTINE check_local_colvars
+   END SUBROUTINE check_all_constraints
 
 ! **************************************************************************************************
 !> \brief ...
