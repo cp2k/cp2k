@@ -1413,8 +1413,6 @@ elif [[ -n "${AMDGPU_TARGET}" ]]; then
   CMAKE_CUDA_FLAGS+=" -DCMAKE_HIP_ARCHITECTURES=${AMDGPU_TARGET}"
   CMAKE_CUDA_FLAGS+=" -DCMAKE_HIP_COMPILER=${ROCM_PATH}/llvm/bin/clang++"
   CMAKE_CUDA_FLAGS+=" -DCMAKE_PREFIX_PATH=${ROCM_PATH}"
-  # ELPA is built without ROCm support for the time being (see build_deps.sh)
-  CMAKE_CUDA_FLAGS+=" -DCP2K_ENABLE_ELPA_GPU=OFF"
   CMAKE_CUDA_FLAGS+=" ${CMAKE_FEATURE_FLAGS_GPU}"
   CMAKE_CUDA_FLAGS="$(unique_cmake_flags "${CMAKE_CUDA_FLAGS}")"
   echo -e "\nCMAKE_CUDA_FLAGS    = ${CMAKE_CUDA_FLAGS}"
