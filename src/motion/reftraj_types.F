@@ -104,10 +104,12 @@ CONTAINS
       NULLIFY (reftraj%info%traj_parser)
       NULLIFY (reftraj%info%cell_parser)
 
-      ! Initialize parser for trajectory
+      ! Initialize parser for trajectory. Every line of an xyz frame counts: the comment line may be
+      ! empty, start with a comment character of the CP2K input or contain its preprocessor characters
       CALL section_vals_val_get(reftraj_section, "TRAJ_FILE_NAME", c_val=filename)
       ALLOCATE (reftraj%info%traj_parser)
-      CALL parser_create(reftraj%info%traj_parser, filename, para_env=para_env)
+      CALL parser_create(reftraj%info%traj_parser, filename, para_env=para_env, &
+                         parse_white_lines=.TRUE., apply_preprocessing=.FALSE.)
 
       CALL section_vals_val_get(reftraj_section, "VARIABLE_VOLUME", l_val=reftraj%info%variable_volume)
       IF (reftraj%info%variable_volume) THEN

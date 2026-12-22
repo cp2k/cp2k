@@ -1,0 +1,70 @@
+#CPQA INCLUDE reftraj-xyz-comment.xyz
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT reftraj_xyz_comment
+  RUN_TYPE MD
+&END GLOBAL
+
+&MOTION
+  &MD
+    ENSEMBLE REFTRAJ
+    STEPS 5
+    &REFTRAJ
+      EVAL ENERGY_FORCES
+      STRIDE 2
+      TRAJ_FILE_NAME reftraj-xyz-comment.xyz
+    &END REFTRAJ
+  &END MD
+&END MOTION
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM Ar
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM Kr
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS Ar Ar
+          EPSILON 119.8
+          RCUT 8.4
+          SIGMA 3.405
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Kr Kr
+          EPSILON 171.0
+          RCUT 8.4
+          SIGMA 3.60
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Ar Kr
+          EPSILON 143.0
+          RCUT 8.4
+          SIGMA 3.50
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 20.0 20.0 20.0
+      PERIODIC NONE
+    &END CELL
+    &COORD
+      Ar 10.000000 10.000000 10.000000
+      Kr 13.400000 10.000000 10.000000
+      Ar 11.700000 12.900000 10.100000
+    &END COORD
+  &END SUBSYS
+&END FORCE_EVAL

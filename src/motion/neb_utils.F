@@ -249,7 +249,8 @@ CONTAINS
                CALL section_vals_val_get(replica_section, "COORD_FILE_NAME", &
                                          i_rep_section=i_rep, c_val=filename)
                CPASSERT(TRIM(filename) /= "")
-               CALL parser_create(parser, filename, para_env=para_env, parse_white_lines=.TRUE.)
+               CALL parser_create(parser, filename, para_env=para_env, parse_white_lines=.TRUE., &
+                                  apply_preprocessing=.FALSE.)
                CALL parser_get_next_line(parser, 1)
                ! Start parser
                CALL parser_get_object(parser, natom)

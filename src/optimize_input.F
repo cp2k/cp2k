@@ -46,6 +46,7 @@ MODULE optimize_input
    USE physcon,                         ONLY: bohr
    USE powell,                          ONLY: opt_state_type,&
                                               powell_optimize
+   USE reftraj_util,                    ONLY: read_natom_of_xyz_frame
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -509,8 +510,8 @@ CONTAINS
       CHARACTER(LEN=default_path_length)                 :: filename
       CHARACTER(LEN=default_string_length)               :: AA
       INTEGER                                            :: cell_itimes, handle, i, iframe, &
-                                                            n_frames, n_frames_current, nread, &
-                                                            trj_itimes
+                                                            n_frames, n_frames_current, &
+                                                            natom_of_frame, nread, trj_itimes
       LOGICAL                                            :: at_end, test_ok
       REAL(KIND=dp)                                      :: cell_time, trj_epot, trj_time, vec(3), &
                                                             vol
@@ -528,11 +529,14 @@ CONTAINS
       IF (filename == "") THEN
          CPABORT("The reference trajectory file name is empty")
       END IF
-      CALL parser_create(local_parser, filename, para_env=para_env)
+      ! Every line of an xyz frame counts: the title line may be empty, start with a comment
+      ! character of the CP2K input or contain its preprocessor characters
+      CALL parser_create(local_parser, filename, para_env=para_env, &
+                         parse_white_lines=.TRUE., apply_preprocessing=.FALSE.)
       DO
-         CALL parser_read_line(local_parser, 1, at_end=at_end)
+         CALL read_natom_of_xyz_frame(local_parser, natom_of_frame, at_end=at_end)
          IF (at_end) EXIT
-         READ (local_parser%input_line, FMT="(I8)") nread
+         nread = natom_of_frame
          n_frames = n_frames + 1
 
          IF (n_frames > n_frames_current) THEN

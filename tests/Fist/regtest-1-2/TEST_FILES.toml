@@ -5,6 +5,9 @@
   {matcher = "TextPresent", text = "ATOMIC FORCES", file = "reftraj_output_index-reftraj-force-1_120.xyz"},
   {matcher = "TextPresent", text = "ATOMIC FORCES", file = "reftraj_output_index-reftraj-force-1_145.xyz"}
 ]
+# xyz trajectory with an empty comment line, comment lines starting with # and ! or containing @ and $,
+# and blank lines between frames; frames 1, 3 and 5 are read
+"reftraj-xyz-comment.inp"  = [{matcher = "M002", tol = 1.0E-14, ref = 0.500200308847E-02}]
 "water_3.inp"              = [{matcher = "M002", tol = 1.0E-14, ref = 0.247694666375E-02}]
 "water_3_g3x3.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = -0.146091283588E-03}]
 "water_3_dist.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = -0.146090953012E-03}]

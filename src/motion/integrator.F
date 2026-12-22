@@ -106,7 +106,9 @@ MODULE integrator
                                               REFTRAJ_WRAP_NONE,&
                                               REFTRAJ_WRAP_POSITIVE,&
                                               reftraj_type
-   USE reftraj_util,                    ONLY: compute_msd_reftraj
+   USE reftraj_util,                    ONLY: compute_msd_reftraj,&
+                                              read_natom_of_xyz_frame,&
+                                              skip_xyz_frames
    USE rt_propagation_methods,          ONLY: propagation_step,&
                                               rtp_localize
    USE rt_propagation_output,           ONLY: rt_prop_output
@@ -1707,10 +1709,18 @@ CONTAINS
       nparticle = particles%n_els
       particle_set => particles%els
 
+      ! Skip according the stride both Trajectory and Cell. This is done before a frame is read and
+      ! not after it, because the file may end with the last frame that is read
+      IF (.NOT. init) THEN
+         CALL skip_xyz_frames(reftraj_env%info%traj_parser, reftraj_env%info%stride - 1)
+         IF (reftraj_env%info%variable_volume) THEN
+            CALL parser_get_next_line(reftraj_env%info%cell_parser, (reftraj_env%info%stride - 1))
+         END IF
+      END IF
+
       ! SnapShots read from an external file (parsers calls are buffered! please
       ! don't put any additional MPI call!) [tlaino]
-      CALL parser_read_line(reftraj_env%info%traj_parser, 1)
-      READ (reftraj_env%info%traj_parser%input_line, FMT="(I8)") nread
+      CALL read_natom_of_xyz_frame(reftraj_env%info%traj_parser, nread)
       CALL parser_read_line(reftraj_env%info%traj_parser, 1)
       ! Use the same parser for FORCE_EVAL/SUBSYS/CELL which allows for extxyz
       ! Escape values for undetected cases is HUGE(0)
@@ -1902,12 +1912,6 @@ CONTAINS
       ! Compute MSD with respect to a reference configuration
       IF (reftraj_env%info%msd) THEN
          CALL compute_msd_reftraj(reftraj_env, md_env, particle_set)
-      END IF
-
-      ! Skip according the stride both Trajectory and Cell (if possible)
-      CALL parser_get_next_line(reftraj_env%info%traj_parser, (reftraj_env%info%stride - 1)*(nparticle + 2))
-      IF (reftraj_env%info%variable_volume) THEN
-         CALL parser_get_next_line(reftraj_env%info%cell_parser, (reftraj_env%info%stride - 1))
       END IF
    END SUBROUTINE reftraj
 

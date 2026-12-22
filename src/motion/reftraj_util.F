@@ -24,7 +24,10 @@ MODULE reftraj_util
                                               cp_to_string
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr
-   USE cp_parser_methods,               ONLY: parser_get_next_line
+   USE cp_parser_methods,               ONLY: parser_get_next_line,&
+                                              parser_location,&
+                                              parser_read_line
+   USE cp_parser_types,                 ONLY: cp_parser_type
    USE cp_subsys_types,                 ONLY: cp_subsys_get,&
                                               cp_subsys_type
    USE cp_units,                        ONLY: cp_unit_to_cp2k
@@ -34,7 +37,8 @@ MODULE reftraj_util
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
-   USE kinds,                           ONLY: default_path_length,&
+   USE kinds,                           ONLY: default_blank_character,&
+                                              default_path_length,&
                                               default_string_length,&
                                               dp,&
                                               max_line_length
@@ -65,7 +69,8 @@ MODULE reftraj_util
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'reftraj_util'
 
-   PUBLIC ::   initialize_reftraj, compute_msd_reftraj, write_output_reftraj
+   PUBLIC ::   initialize_reftraj, compute_msd_reftraj, write_output_reftraj, &
+             read_natom_of_xyz_frame, skip_xyz_frames
 
 CONTAINS
 
@@ -84,7 +89,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: reftraj_section
       TYPE(md_environment_type), POINTER                 :: md_env
 
-      INTEGER                                            :: natom, nline_to_skip, nskip
+      INTEGER                                            :: natom, nskip
       LOGICAL                                            :: my_end
       TYPE(cp_subsys_type), POINTER                      :: subsys
       TYPE(force_env_type), POINTER                      :: force_env
@@ -101,15 +106,11 @@ CONTAINS
       natom = particles%n_els
 
       my_end = .FALSE.
-      nline_to_skip = 0
 
       nskip = reftraj%info%first_snapshot - 1
       CPASSERT(nskip >= 0)
 
-      IF (nskip > 0) THEN
-         nline_to_skip = (natom + 2)*nskip
-         CALL parser_get_next_line(reftraj%info%traj_parser, nline_to_skip, at_end=my_end)
-      END IF
+      CALL skip_xyz_frames(reftraj%info%traj_parser, nskip, at_end=my_end)
 
       reftraj%isnap = nskip
       IF (my_end) THEN
@@ -142,6 +143,68 @@ CONTAINS
       END IF
 
    END SUBROUTINE initialize_reftraj
+
+! **************************************************************************************************
+!> \brief Reads the number of atoms of the next frame of an xyz file. Blank lines in front of the
+!>        frame are not part of the xyz format, but are skipped.
+!> \param xyz_parser parser of the xyz file, created with parse_white_lines=.TRUE.
+!> \param natom number of atoms of the frame
+!> \param at_end the file ends in front of the frame; without this argument the run aborts there
+! **************************************************************************************************
+   SUBROUTINE read_natom_of_xyz_frame(xyz_parser, natom, at_end)
+      TYPE(cp_parser_type), INTENT(INOUT)                :: xyz_parser
+      INTEGER, INTENT(OUT)                               :: natom
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: at_end
+
+      CHARACTER(LEN=*), PARAMETER :: &
+         blank_characters = default_blank_character(1)//default_blank_character(2)
+
+      INTEGER                                            :: read_status
+
+      natom = 0
+      DO
+         CALL parser_read_line(xyz_parser, 1, at_end=at_end)
+         IF (PRESENT(at_end)) THEN
+            IF (at_end) RETURN
+         END IF
+         IF (VERIFY(xyz_parser%input_line, blank_characters) > 0) EXIT
+      END DO
+      READ (xyz_parser%input_line, FMT="(I8)", IOSTAT=read_status) natom
+      IF (read_status /= 0) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Expected the number of atoms of a frame of the xyz file, found <"// &
+                       TRIM(xyz_parser%input_line)//">"//TRIM(parser_location(xyz_parser)))
+      END IF
+
+   END SUBROUTINE read_natom_of_xyz_frame
+
+! **************************************************************************************************
+!> \brief Skips frames of an xyz file
+!> \param xyz_parser parser of the xyz file, created with parse_white_lines=.TRUE.
+!> \param nframe number of frames to skip
+!> \param at_end the file ends within these frames; without this argument the run aborts there
+! **************************************************************************************************
+   SUBROUTINE skip_xyz_frames(xyz_parser, nframe, at_end)
+      TYPE(cp_parser_type), INTENT(INOUT)                :: xyz_parser
+      INTEGER, INTENT(IN)                                :: nframe
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: at_end
+
+      INTEGER                                            :: iframe, natom
+
+      IF (PRESENT(at_end)) at_end = .FALSE.
+      DO iframe = 1, nframe
+         CALL read_natom_of_xyz_frame(xyz_parser, natom, at_end=at_end)
+         IF (PRESENT(at_end)) THEN
+            IF (at_end) RETURN
+         END IF
+         ! Comment line and atom lines of the frame
+         CALL parser_get_next_line(xyz_parser, natom + 1, at_end=at_end)
+         IF (PRESENT(at_end)) THEN
+            IF (at_end) RETURN
+         END IF
+      END DO
+
+   END SUBROUTINE skip_xyz_frames
 
 ! **************************************************************************************************
 !> \brief ...

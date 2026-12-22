@@ -78,7 +78,7 @@ CONTAINS
       END IF
 
       CALL parser_create(parser, topology%coord_file_name, para_env=para_env, &
-                         parse_white_lines=.TRUE.)
+                         parse_white_lines=.TRUE., apply_preprocessing=.FALSE.)
 
       ! Element is assigned on the basis of the atm_name
       topology%aa_element = .TRUE.
