@@ -1397,6 +1397,7 @@ CONTAINS
       TYPE(local_rho_type), POINTER                      :: local_rho_set_scf, local_rho_set_p
 
       INTEGER                                            :: i_img, ispin, natom, nimages, nspins
+      LOGICAL                                            :: pv_calculate
       REAL(KIND=dp)                                      :: energy_hartree_1c, exc1
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s, one_centre_matrix
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -1404,10 +1405,11 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb
+      TYPE(virial_type), POINTER                         :: virial
 
       NULLIFY (hartree_local, one_centre_matrix)
       CALL get_qs_env(qs_env, dft_control=dft_control, matrix_s_kp=matrix_s, natom=natom, &
-                      para_env=para_env, sab_orb=sab_orb)
+                      para_env=para_env, sab_orb=sab_orb, virial=virial)
       nimages = dft_control%nimages
       nspins = dft_control%nspins
 
@@ -1418,9 +1420,14 @@ CONTAINS
       IF (dft_control%qs_control%gapw) THEN
          CALL hartree_local_create(hartree_local)
          CALL init_coulomb_local(hartree_local, natom)
+         ! charged cell: with pv_calculate, the strain derivative of the interaction of n_P with the
+         ! neutralising background is added to the virial
+         pv_calculate = virial%pv_calculate
+         virial%pv_calculate = virial%pv_availability .AND. (.NOT. virial%pv_numer)
          CALL Vh_1c_gg_integrals(qs_env, energy_hartree_1c, hartree_local%ecoul_1c, &
                                  local_rho_set_p, para_env, tddft=.TRUE., &
                                  local_rho_set_2nd=local_rho_set_scf, core_2nd=.FALSE.)
+         virial%pv_calculate = pv_calculate
          CALL hartree_local_release(hartree_local)
 
          ! displaced compensation charges of n_P in v_H[n]

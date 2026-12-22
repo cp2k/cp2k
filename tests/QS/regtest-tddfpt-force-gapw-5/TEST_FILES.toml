@@ -7,4 +7,10 @@
 "ft1.inp"  = []
 "ft2.inp"  = []
 "ft3.inp"  = []
+# ft4: charged periodic cell (H₃O⁺ in a uniform neutralising background): the forces contain the interaction of the
+# one-centre part of the response density with the background
+"ft4.inp"  = [
+  {matcher = "Atomic_force_1_x", tol = 1e-5, ref = 9.95795674E-02},
+  {matcher = "Atomic_force_1_y", tol = 1e-5, ref = 9.57409809E-02}
+]
 #EOF

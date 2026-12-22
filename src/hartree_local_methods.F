@@ -202,7 +202,8 @@ CONTAINS
 !> \param para_env ...
 !> \param tddft ...
 !> \param local_rho_set_2nd ...
-!> \param core_2nd ...
+!> \param core_2nd .FALSE.: the potential is that of the SCF density, with the nuclear charges and the
+!>        neutralising background; .TRUE.: potential of a response density, without both
 !> \par History
 !>      05.2012 JGH refactoring
 !> \author ??
@@ -280,13 +281,6 @@ CONTAINS
       CALL pw_env_get(pw_env, poisson_env=poisson_env)
       my_periodic = (poisson_env%method == pw_poisson_periodic)
 
-      ! The compensating uniform charge is fixed by the electron number, not
-      ! by the approximate hard/soft quadrature. A planar countercharge makes
-      ! the full Poisson problem neutral. At fixed charge the correction is
-      ! linear in the density, so it contributes no TDDFT Hartree kernel.
-      back_ch = 0.0_dp
-      IF (my_periodic .AND. .NOT. dft_control%do_pcc .AND. .NOT. tddft) back_ch = dft_control%charge
-
       ! rhoz_set is not accessed in TDDFT
       CALL get_local_rho(local_rho_set, rho_atom_set, rho0_atom_set, rho0_mpole, rhoz_set, &
                          rhoz_cneo_set) ! for integral space
@@ -305,6 +299,15 @@ CONTAINS
       core_charge = .NOT. tddft  ! for forces mixed version
       my_core_2nd = .TRUE.
       IF (PRESENT(core_2nd)) my_core_2nd = .NOT. core_2nd   ! if my_core_2nd true, include core charge
+
+      ! The compensating uniform charge is fixed by the electron number, not
+      ! by the approximate hard/soft quadrature. A planar countercharge makes
+      ! the full Poisson problem neutral. At fixed charge the correction is
+      ! linear in the density: it belongs to the potential of the SCF density
+      ! (with core charge), also when this potential acts on a response density.
+      ! The potential of a response density has no background term.
+      back_ch = 0.0_dp
+      IF (my_periodic .AND. .NOT. dft_control%do_pcc .AND. my_core_2nd) back_ch = dft_control%charge
 
       ! The aim of the following code was to return immediately if the subroutine
       ! was called for triplet excited states in spin-restricted case. This check
@@ -581,7 +584,7 @@ CONTAINS
                ! Besides the OCE coefficient derivatives, E_background has an
                ! explicit 1/volume dependence. At fixed local radial functions
                ! its contribution to -dE/d(strain) is E_background times I.
-               IF (virial%pv_calculate .AND. .NOT. tddft) THEN
+               IF (virial%pv_calculate) THEN
                   DO iso = 1, 3
                      virial%pv_virial(iso, iso) = virial%pv_virial(iso, iso) + background_energy + background_nuc
                      virial%pv_ehartree(iso, iso) = virial%pv_ehartree(iso, iso) + background_energy + background_nuc

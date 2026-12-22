@@ -1704,7 +1704,7 @@ CONTAINS
             !
             IF (debug_forces) fodeb(1:3) = force(1)%g0s_Vh_elec(1:3, 1)
             CALL Vh_1c_gg_integrals(qs_env, hartree_t, hartree_local_t%ecoul_1c, local_rho_set_gs, para_env, tddft=.FALSE., &
-                                    local_rho_set_2nd=local_rho_set_t, core_2nd=.TRUE.) ! n^core for GS potential
+                                    local_rho_set_2nd=local_rho_set_t, core_2nd=.TRUE.) ! response potential: no n^core
             CALL integrate_vhg0_rspace(qs_env, v_hartree_rspace_t, para_env, calculate_forces=.TRUE., &
                                        local_rho_set=local_rho_set_gs, local_rho_set_2nd=local_rho_set_t)
             IF (debug_forces) THEN

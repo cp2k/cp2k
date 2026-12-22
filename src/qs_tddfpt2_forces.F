@@ -986,7 +986,7 @@ CONTAINS
       CALL pw_scale(v_hartree_rspace, v_hartree_rspace%pw_grid%dvol)
       IF (gapw) THEN
          CALL Vh_1c_gg_integrals(qs_env, thartree, hartree_local%ecoul_1c, &
-                                 local_rho_set, para_env, tddft=.TRUE.)
+                                 local_rho_set, para_env, tddft=.TRUE., core_2nd=.TRUE.)
          CALL integrate_vhg0_rspace(qs_env, v_hartree_rspace, para_env, &
                                     calculate_forces=.FALSE., &
                                     local_rho_set=local_rho_set)

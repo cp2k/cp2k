@@ -87,4 +87,10 @@
   {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -2.41250617E-03},
   {matcher = "M031", tol = 1e-5, ref = -1.05824543830E+05}
 ]
+# 12: charged all-electron cell (Li⁺ with GAPW, uniform neutralising background): the stress contains the interaction of
+# the one-centre part of the relaxed density with the background; 3e-8 Ha.
+"12_RIRS_RPA_PBE_Li_cation_all_electron_GAPW_stress.inp"                       = [
+  {matcher = "M011", tol = 1e-6, ref = -7.130126015673},
+  {matcher = "M031", tol = 1e-5, ref = -1.43956662397E+05}
+]
 #EOF
