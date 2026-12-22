@@ -28,6 +28,11 @@ PROGRAM semilocal_ecp_unittest
 
    IMPLICIT NONE
    INTEGER, PARAMETER :: degree = 5, np = 2
+   ! Largest accepted deviation of the semilocal ECP integrals from the two-centre
+   ! overlaps. The last case, with the potential exponents 1.0e-5 and 1.0e6, loses
+   ! digits by cancellation and reaches 3e-12 to 1.3e-11, depending on the compiler.
+   REAL(dp), PARAMETER :: overlap_tolerance = 1.0e-11_dp, &
+                          overlap_tolerance_wide_potential_exponents = 1.0e-10_dp
    REAL(dp), PARAMETER :: zero(3) = 0.0_dp
    TYPE(ecp_plan), TARGET :: plan
    TYPE(ecp_center) :: center
@@ -37,7 +42,7 @@ PROGRAM semilocal_ecp_unittest
    TYPE(gto_basis_set_type), TARGET :: basis
    TYPE(ecp_work) :: worker
    INTEGER :: i, j, ld
-   REAL(dp) :: rab(3), error, atom_energy
+   REAL(dp) :: rab(3), error, atom_energy, tolerance
    REAL(dp), ALLOCATABLE :: reference(:, :), sab(:, :), work(:, :, :)
 
    CALL cp2k_init()
@@ -88,6 +93,7 @@ PROGRAM semilocal_ecp_unittest
    density = 0.0_dp
    density(1, 1) = 0.5_dp
    DO i = 0, 4
+      tolerance = overlap_tolerance
       rab = i*[0.75_dp, -0.5_dp, 0.25_dp]
       IF (i == 3) THEN
          basis%zet(:, 1) = [1.0e-5_dp, 1.0e6_dp]
@@ -97,6 +103,7 @@ PROGRAM semilocal_ecp_unittest
          pot%bpot(2, :) = 1.0e6_dp
          basis%zet(:, 1) = [0.25_dp, 4.0_dp]
          CALL ecp_init(plan, pot, degree + 1, 1.0e-15_dp)
+         tolerance = overlap_tolerance_wide_potential_exponents
       END IF
       center = ecp_center()
       h = 0.0_dp
@@ -116,10 +123,10 @@ PROGRAM semilocal_ecp_unittest
       IF (.NOT. ALL(ieee_is_finite(h))) ERROR STOP "Non-finite semilocal ECP integral"
       error = MAXVAL(ABS(h - reference)/MAX(1.0_dp, ABS(reference)))
       WRITE (*, '(A,ES12.4)') "Semilocal ECP overlap error: ", error
-      IF (error > 1.0e-11_dp) ERROR STOP "Semilocal ECP overlap mismatch"
+      IF (error > tolerance) ERROR STOP "Semilocal ECP overlap mismatch"
       IF (.NOT. ALL(ieee_is_finite(reverse))) ERROR STOP "Non-finite swapped ECP integral"
       error = MAXVAL(ABS(TRANSPOSE(reverse) - reference)/MAX(1.0_dp, ABS(reference)))
-      IF (error > 1.0e-11_dp) ERROR STOP "Semilocal ECP transpose mismatch"
+      IF (error > tolerance) ERROR STOP "Semilocal ECP transpose mismatch"
       IF (ABS(atom_energy - 2*reference(1, 1)) > 1.0e-11_dp) ERROR STOP "Semilocal ECP density mismatch"
       IF (MAXVAL(ABS(center%sites(2)%gradient - 4*basis%zet(1, 1)*reference(1, 2:4))) > 1.0e-11_dp) THEN
          ERROR STOP "Semilocal ECP adjoint mismatch"
