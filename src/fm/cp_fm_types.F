@@ -444,8 +444,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief fills a matrix with random numbers
 !> \param matrix : to be initialized
-!> \param ncol : numbers of cols to fill
-!> \param start_col : starting at coll number
+!> \param ncol : number of columns to fill, by default all remaining columns
+!> \param start_col : first column to fill, by default 1
 !> \author Joost VandeVondele
 !> \note
 !>      the value of a_ij is independent of the number of cpus
@@ -481,7 +481,7 @@ CONTAINS
 
       my_start_col = 1
       IF (PRESENT(start_col)) my_start_col = start_col
-      my_ncol = matrix%matrix_struct%ncol_global
+      my_ncol = ncol_global - my_start_col + 1
       IF (PRESENT(ncol)) my_ncol = ncol
 
       IF (ncol_global < (my_start_col + my_ncol - 1)) THEN
@@ -490,7 +490,7 @@ CONTAINS
 
       ALLOCATE (buff(nrow_global))
 
-      ! each global row has its own substream, in order to reach the stream for the local col,
+      ! each global col has its own substream, in order to reach the stream for the local col,
       ! we just reset to the next substream
       ! following this, we fill the full buff with random numbers, and pick those we need
       icol_global = 0
@@ -501,6 +501,7 @@ CONTAINS
             icol_global = icol_global + 1
             IF (icol_global == col_indices(icol_local)) EXIT
          END DO
+         IF (icol_global < my_start_col .OR. icol_global >= my_start_col + my_ncol) CYCLE
          CALL rng%fill(buff)
          DO irow_local = 1, nrow_local
             local_data(irow_local, icol_local) = buff(row_indices(irow_local))
