@@ -12,7 +12,14 @@
 MODULE thermostat_utils
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind
-   USE cell_types,                      ONLY: cell_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              use_perd_x,&
+                                              use_perd_xy,&
+                                              use_perd_xyz,&
+                                              use_perd_xz,&
+                                              use_perd_y,&
+                                              use_perd_yz,&
+                                              use_perd_z
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
                                               cp_logger_type,&
@@ -40,16 +47,14 @@ MODULE thermostat_utils
    USE kinds,                           ONLY: default_string_length,&
                                               dp
    USE machine,                         ONLY: m_flush
+   USE mathlib,                         ONLY: unit_matrix,&
+                                              vector_product
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
-   USE molecule_kind_types,             ONLY: get_molecule_kind,&
-                                              get_molecule_kind_set,&
-                                              molecule_kind_type,&
-                                              write_colvar_constraint,&
-                                              write_fixd_constraint,&
-                                              write_g3x3_constraint,&
-                                              write_g4x6_constraint,&
-                                              write_vsite_constraint
+   USE molecule_kind_types,             ONLY: &
+        fixd_constraint_type, get_molecule_kind, get_molecule_kind_set, molecule_kind_type, &
+        write_colvar_constraint, write_fixd_constraint, write_g3x3_constraint, &
+        write_g4x6_constraint, write_vsite_constraint
    USE molecule_list_types,             ONLY: molecule_list_type
    USE molecule_types,                  ONLY: get_molecule,&
                                               global_constraint_type,&
@@ -110,14 +115,16 @@ CONTAINS
       TYPE(particle_list_type), POINTER                  :: particles
       TYPE(global_constraint_type), POINTER              :: gci
 
-      INTEGER                                            :: natom, nconstraint_ext, nconstraint_int, &
+      INTEGER                                            :: natom, nconstraint_ext, &
+                                                            nconstraint_fixd, nconstraint_int, &
                                                             nrestraints_int, rot_dof, &
                                                             roto_trasl_dof
 
 ! Retrieve information on number of atoms, constraints (external and internal)
 
       CALL get_molecule_kind_set(molecule_kind_set=molecule_kind_set, &
-                                 natom=natom, nconstraint=nconstraint_int, nrestraints=nrestraints_int)
+                                 natom=natom, nconstraint=nconstraint_int, &
+                                 nconstraint_fixd=nconstraint_fixd, nrestraints=nrestraints_int)
 
       ! Compute degrees of freedom
       CALL rot_ana(particles%els, dof=roto_trasl_dof, rot_dof=rot_dof, &
@@ -125,6 +132,10 @@ CONTAINS
                    mass_weighted=.TRUE., natoms=natom)
 
       roto_trasl_dof = roto_trasl_dof - MIN(SUM(cell%perd(1:3)), rot_dof)
+      IF (nconstraint_fixd > 0) THEN
+         roto_trasl_dof = number_of_conserved_rigid_motions(molecule_kind_set, particles%els, &
+                                                            cell, natom, nconstraint_fixd)
+      END IF
 
       ! Saving this value of simpar preliminar to the real count of constraints..
       simpar%nfree_rot_transl = roto_trasl_dof
@@ -168,15 +179,17 @@ CONTAINS
       TYPE(qmmm_env_type), POINTER                       :: qmmm_env
 
       INTEGER                                            :: ic, iw, natom, nconstraint_ext, &
-                                                            nconstraint_int, nrestraints_int, &
-                                                            rot_dof, roto_trasl_dof
+                                                            nconstraint_fixd, nconstraint_int, &
+                                                            nrestraints_int, rot_dof, &
+                                                            roto_trasl_dof
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CPASSERT(ASSOCIATED(gci))
 
       ! Retrieve information on number of atoms, constraints (external and internal)
       CALL get_molecule_kind_set(molecule_kind_set=molecule_kind_set, &
-                                 natom=natom, nconstraint=nconstraint_int, nrestraints=nrestraints_int)
+                                 natom=natom, nconstraint=nconstraint_int, &
+                                 nconstraint_fixd=nconstraint_fixd, nrestraints=nrestraints_int)
 
       ! Compute degrees of freedom
       CALL rot_ana(particles%els, dof=roto_trasl_dof, rot_dof=rot_dof, &
@@ -184,6 +197,10 @@ CONTAINS
                    mass_weighted=.TRUE., natoms=natom)
 
       roto_trasl_dof = roto_trasl_dof - MIN(SUM(cell%perd(1:3)), rot_dof)
+      IF (nconstraint_fixd > 0) THEN
+         roto_trasl_dof = number_of_conserved_rigid_motions(molecule_kind_set, particles%els, &
+                                                            cell, natom, nconstraint_fixd)
+      END IF
 
       ! Collect info about thermostats
       CALL setup_thermostat_info(thermostats%thermostat_info_part, molecule_kind_set, &
@@ -244,6 +261,136 @@ CONTAINS
                                         "PROGRAM_RUN_INFO")
 
    END SUBROUTINE compute_degrees_of_freedom
+
+! **************************************************************************************************
+!> \brief Number of translations and rotations of the whole system whose momentum is conserved
+!>        although some atoms are fixed. An atom at r moves with the velocity
+!>
+!>           v = t + ω x r
+!>
+!>        in a rigid motion with the translation t and the rotation ω. The momentum of this motion
+!>        is conserved if v is zero along every fixed direction i of an atom, at r and at every
+!>        place that the atom can reach along its free directions j:
+!>
+!>           e_i*t + (r x e_i)*ω = 0   and   (e_j x e_i)*ω = 0
+!>
+!>        Rotations also have to leave the periodic cell vectors a unchanged:
+!>
+!>           (a x e_i)*ω = 0
+!>
+!>        N independent conditions leave 6-N motions. The motions that move no atom at all (rotation
+!>        about a line that no atom can leave) are not counted. They fulfil the conditions of all
+!>        directions i, fixed or not.
+!> \param molecule_kind_set contains the lists of the fixed atoms; restrained atoms are skipped
+!> \param particles ...
+!> \param cell ...
+!> \param natom ...
+!> \param nconstraint_fixd number of fixed coordinates
+!> \return ...
+! **************************************************************************************************
+   FUNCTION number_of_conserved_rigid_motions(molecule_kind_set, particles, cell, natom, &
+                                              nconstraint_fixd) RESULT(n_conserved)
+      TYPE(molecule_kind_type), DIMENSION(:), INTENT(IN) :: molecule_kind_set
+      TYPE(particle_type), DIMENSION(:), INTENT(IN)      :: particles
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      INTEGER, INTENT(IN)                                :: natom, nconstraint_fixd
+      INTEGER                                            :: n_conserved
+
+      INTEGER                                            :: i, iatom, iatom_origin, ifixd, ikind, j, &
+                                                            n_all, n_fixed, natom_in_lists
+      LOGICAL, DIMENSION(3)                              :: is_fixed
+      REAL(KIND=dp), DIMENSION(3)                        :: r
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: e
+      REAL(KIND=dp), DIMENSION(6)                        :: condition
+      REAL(KIND=dp), DIMENSION(6, 6)                     :: conditions_all, conditions_fixed
+      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
+
+      CALL unit_matrix(e)
+      n_all = 0
+      n_fixed = 0
+      condition = 0.0_dp
+      DO j = 1, 3
+         IF (cell%perd(j) == 0) CYCLE
+         DO i = 1, 3
+            condition(4:6) = vector_product(cell%hmat(:, j), e(:, i))
+            CALL add_if_linearly_independent(condition, conditions_all, n_all)
+            CALL add_if_linearly_independent(condition, conditions_fixed, n_fixed)
+         END DO
+      END DO
+
+      iatom_origin = 0
+      natom_in_lists = 0
+      DO ikind = 1, SIZE(molecule_kind_set)
+         CALL get_molecule_kind(molecule_kind_set(ikind), fixd_list=fixd_list)
+         IF (.NOT. ASSOCIATED(fixd_list)) CYCLE
+         DO ifixd = 1, SIZE(fixd_list)
+            IF (fixd_list(ifixd)%restraint%active) CYCLE
+            natom_in_lists = natom_in_lists + 1
+            ASSOCIATE (itype => fixd_list(ifixd)%itype)
+               is_fixed(1) = ANY(itype == [use_perd_x, use_perd_xy, use_perd_xz, use_perd_xyz])
+               is_fixed(2) = ANY(itype == [use_perd_y, use_perd_xy, use_perd_yz, use_perd_xyz])
+               is_fixed(3) = ANY(itype == [use_perd_z, use_perd_xz, use_perd_yz, use_perd_xyz])
+            END ASSOCIATE
+            iatom = fixd_list(ifixd)%fixd
+            IF (iatom_origin == 0) iatom_origin = iatom
+            ! Position without the free directions, which have their own conditions
+            r = MERGE(particles(iatom)%r - particles(iatom_origin)%r, 0.0_dp, is_fixed)
+            ! j = 0: position r of the atom; j > 0: free direction j of the atom
+            DO j = 0, 3
+               IF (j > 0) THEN
+                  IF (is_fixed(j)) CYCLE
+                  r = e(:, j)
+               END IF
+               DO i = 1, 3
+                  condition(1:3) = MERGE(e(:, i), 0.0_dp, j == 0)
+                  condition(4:6) = vector_product(r, e(:, i))
+                  CALL add_if_linearly_independent(condition, conditions_all, n_all)
+                  IF (.NOT. is_fixed(i)) CYCLE
+                  CALL add_if_linearly_independent(condition, conditions_fixed, n_fixed)
+               END DO
+            END DO
+         END DO
+      END DO
+      ! An atom without a fixed direction can reach every place: every rigid motion moves it
+      IF (natom_in_lists < natom) n_all = 6
+
+      ! A rigid motion keeps all distances: with two or more atoms at least one free coordinate
+      ! remains (e.g. the distance of one free atom from one fixed atom)
+      n_conserved = MAX(0, MIN(n_all - n_fixed, 3*natom - nconstraint_fixd - MIN(1, natom - 1)))
+
+   END FUNCTION number_of_conserved_rigid_motions
+
+! **************************************************************************************************
+!> \brief Add a vector to a set of orthonormal vectors if it is linearly independent of them
+!> \param vector ...
+!> \param orthonormal_vectors ...
+!> \param n number of orthonormal vectors
+! **************************************************************************************************
+   SUBROUTINE add_if_linearly_independent(vector, orthonormal_vectors, n)
+      REAL(KIND=dp), DIMENSION(6), INTENT(IN)            :: vector
+      REAL(KIND=dp), DIMENSION(6, 6), INTENT(INOUT)      :: orthonormal_vectors
+      INTEGER, INTENT(INOUT)                             :: n
+
+      REAL(KIND=dp), PARAMETER                           :: eps_independent = 1.0E-6_dp
+
+      INTEGER                                            :: i, ipass
+      REAL(KIND=dp), DIMENSION(6)                        :: rest
+
+      IF (n == 6) RETURN
+      rest = vector
+      ! The second pass removes the rounding errors of the first one
+      DO ipass = 1, 2
+         DO i = 1, n
+            rest = rest - DOT_PRODUCT(orthonormal_vectors(:, i), rest)*orthonormal_vectors(:, i)
+         END DO
+      END DO
+      ! Atoms closer to a line than about 1.0E-6 times its length count as lying on this line
+      IF (NORM2(rest) > eps_independent*NORM2(vector)) THEN
+         n = n + 1
+         orthonormal_vectors(:, n) = rest/NORM2(rest)
+      END IF
+
+   END SUBROUTINE add_if_linearly_independent
 
 ! **************************************************************************************************
 !> \brief ...

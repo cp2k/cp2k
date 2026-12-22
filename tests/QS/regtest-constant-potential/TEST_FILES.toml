@@ -2,7 +2,7 @@
 # cp-mixing: constant-potential NVT MD, dual-endpoint charge mixing (MIXED), 1 step
 # cp-report-only: "&ELECTRONS F" report-only mode, NVE MD, 1 step
 # cp-kpoint-report-only: report-only mode with Gamma-only k-points, OT + ADDED_MOS, NVE MD, 1 step
-"cp-mixing.inp"             = [{matcher = "M011", tol = 1e-06, ref = -8.574865457339111}]
+"cp-mixing.inp"             = [{matcher = "M011", tol = 1e-06, ref = -8.574788289992918}]
 "cp-report-only.inp"        = [{matcher = "M011", tol = 1e-06, ref = -8.595401128606952}]
 "cp-kpoint-report-only.inp" = [{matcher = "M011", tol = 1e-06, ref = -7.7886114956}]
 #EOF
