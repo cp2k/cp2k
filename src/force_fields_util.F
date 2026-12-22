@@ -787,6 +787,8 @@ CONTAINS
                   IF (bad1(ibend) == 0) THEN
                      counter = counter + 1
                      new_bend_kind_set(counter) = bend_kind_set(ibend)
+                     ! The coefficients now belong to the new set and must not be released with the old one
+                     NULLIFY (bend_kind_set(ibend)%legendre%coeffs)
                   END IF
                END DO
                counter = 0
