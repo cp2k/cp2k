@@ -43,13 +43,12 @@ MODULE ri_rs_kp_forces_stress
    USE ri_rs_kp_compute_Z_lP,                ONLY: solve_adjoint_Z_lP_q
    USE ri_rs_kp_compute_d_lP,                ONLY: cells_R_of_d_lP
    USE ri_rs_kp_compute_d_lP_analytic,       ONLY: &
-        block_with_exchanged_ao_atoms, cell_bounds, contracted_ri_coefficients, &
-        crystal_space_group, d_lP_chunk_rows, decode_integral_block, &
-        distinct_integral_blocks_of_orbit, flops_of_integral_block, function_ranges_of_l_blocks, &
-        message_chunk_GB, order_ao_products_by_rows_needing_them, rank_group_size_for_ri_columns, &
+        cell_bounds, contracted_ri_coefficients, crystal_space_group, d_lP_chunk_rows, &
+        decode_integral_block, distinct_integral_blocks_of_orbit, flops_of_integral_block, &
+        function_ranges_of_l_blocks, inverse_operations, message_chunk_GB, &
+        order_ao_products_by_rows_needing_them, rank_group_size_for_ri_columns, &
         reference_ri_sets_of_block, reference_ri_sets_of_rank_in_group, &
-        rotate_solid_harmonic_index, screening_fraction, unique_integral_block, &
-        unique_integral_blocks_of_rank_group
+        rotate_solid_harmonic_index, screening_fraction, unique_integral_blocks_of_rank_group
    USE ri_rs_kp_compute_d_lP_numeric,        ONLY: compute_d_lP_cutoffs,&
                                                    contract_selected_ri_potentials,&
                                                    d_lP_integration_accuracy,&
@@ -1026,9 +1025,9 @@ CONTAINS
       INTEGER(KIND=int_8)                                :: n_done, n_done_now, n_rows_orbit
       INTEGER(KIND=int_8), ALLOCATABLE                   :: owned_unique_block_indices(:)
       INTEGER(KIND=int_8), POINTER                       :: unique_block_indices(:)
-      INTEGER, ALLOCATABLE :: active_lookup(:, :, :), largest_first(:), n_owned_of_rank(:), &
-         own_functions(:, :), position_a(:), position_b(:), segment_image(:, :), &
-         segment_n_rows(:), shifts_nu(:, :)
+      INTEGER, ALLOCATABLE :: active_lookup(:, :, :), inverse(:), largest_first(:), &
+         n_owned_of_rank(:), own_functions(:, :), position_a(:), position_b(:), &
+         segment_image(:, :), segment_n_rows(:), shifts_nu(:, :)
       REAL(dp)                                           :: center(3), column_GB, &
                                                             integral_buffer_GB, start_time, &
                                                             thread_buffers_GB, threshold
@@ -1241,8 +1240,9 @@ CONTAINS
                 '(T2,A,T72,I9)') 'd_lP derivative symmetry-unique blocks of rank 0:', &
             n_owned_unique_blocks
       END IF
+      CALL inverse_operations(space_group, inverse)
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) SHARED(ri_rs_kp, space_group, &
-      !$OMP        owned_unique_block_indices, n_owned_unique_blocks, integral_context, &
+      !$OMP        inverse, owned_unique_block_indices, n_owned_unique_blocks, integral_context, &
       !$OMP integral_workspace, derivative_workspace, grid, threshold, prefactor, &
       !$OMP dE_dR_thread, virial_thread, n_done, &
       !$OMP        next_progress, start_time, positions_in_rank_group, largest_first, &
@@ -1250,7 +1250,7 @@ CONTAINS
       DO i = 1, n_owned_unique_blocks
          i_unique_block = largest_first(i)
          thread = omp_get_thread_num()
-         CALL add_forces_stress_of_orbit(ri_rs_kp, space_group, owned_unique_block_indices(i_unique_block), &
+         CALL add_forces_stress_of_orbit(ri_rs_kp, space_group, inverse, owned_unique_block_indices(i_unique_block), &
                                          positions_in_rank_group(i_unique_block), integral_context, &
                                          integral_workspace(thread), derivative_workspace(thread), grid, &
                                          threshold, prefactor, pair_weight_buffer, dE_dR_thread, virial_thread)
@@ -1568,7 +1568,8 @@ CONTAINS
 !>        exchanged AO pair when both orders map to the unique block by the same rotation.
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
 !> \param space_group space group of the crystal (crystal_space_group)
-!> \param unique_block_index packed index of the symmetry-unique block (unique_integral_block)
+!> \param inverse Inverse space-group operations.
+!> \param unique_block_index Packed index of the symmetry-unique block.
 !> \param position_in_rank_group position of the block in its rank group, in [0, 1)
 !>        (unique_integral_blocks_of_rank_group)
 !> \param integral_context context of the three-centre integrals (μ ν|p) in the reference RI basis
@@ -1585,11 +1586,12 @@ CONTAINS
 !> \param dE_dR_thread dE/dR_A of every thread of the rank, indexed (direction, atom, thread)
 !> \param virial_thread virial of every thread of the rank
 ! **************************************************************************************************
-   SUBROUTINE add_forces_stress_of_orbit(ri_rs_kp, space_group, unique_block_index, position_in_rank_group, &
+   SUBROUTINE add_forces_stress_of_orbit(ri_rs_kp, space_group, inverse, unique_block_index, position_in_rank_group, &
                                          integral_context, integral_workspace, derivative_workspace, grid, &
                                          threshold, prefactor, pair_weight_buffer, dE_dR_thread, virial_thread)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(space_group_type), INTENT(IN)                 :: space_group
+      INTEGER, INTENT(IN)                                :: inverse(:)
       INTEGER(KIND=int_8), INTENT(IN)                    :: unique_block_index
       REAL(KIND=dp), INTENT(IN)                          :: position_in_rank_group
       TYPE(three_centre_context_type), INTENT(IN)        :: integral_context
@@ -1602,8 +1604,8 @@ CONTAINS
 
       INTEGER :: block_functions(2), block_sets(2), exchanged_op, first_column, i_operation, &
          i_orbit_block, i_shell, j_shell, kind_c, n_der, n_orbit_blocks, unique(9)
-      INTEGER(int_8)                                     :: code
-      INTEGER, ALLOCATABLE                               :: der_index(:), orbit_block(:, :)
+      INTEGER, ALLOCATABLE                               :: der_index(:), maps(:, :), &
+                                                            orbit_block(:, :)
       LOGICAL                                            :: screened
       REAL(dp)                                           :: block_max, block_prefactor
       REAL(dp), ALLOCATABLE                              :: deriv(:, :), pair_bound(:), &
@@ -1636,16 +1638,14 @@ CONTAINS
          END DO
       END ASSOCIATE
 
-      CALL distinct_integral_blocks_of_orbit(space_group, unique_block_index, n_orbit_blocks, orbit_block)
+      CALL distinct_integral_blocks_of_orbit(space_group, unique_block_index, n_orbit_blocks, orbit_block, inverse, maps)
       DO i_orbit_block = 1, n_orbit_blocks
          ! A negative operation exchanges the AO centres before rotating. Its partner uses the
          ! same rows and B(T) in the same frame, with R and S interchanged. If two different
          ! rotations map the two orders to the unique block, keep both as in the full sum.
-         CALL unique_integral_block(space_group, orbit_block(:, i_orbit_block), code, i_operation)
-         CPASSERT(code == unique_block_index)
+         i_operation = maps(1, i_orbit_block)
          IF (i_operation < 0) CYCLE
-         CALL unique_integral_block(space_group, block_with_exchanged_ao_atoms(orbit_block(:, i_orbit_block)), &
-                                    code, exchanged_op)
+         exchanged_op = maps(2, i_orbit_block)
          block_prefactor = MERGE(2.0_dp, 1.0_dp, exchanged_op < 0)*prefactor
          !$OMP TASK DEFAULT(NONE) FIRSTPRIVATE(i_orbit_block, i_operation, block_prefactor) &
          !$OMP SHARED(ri_rs_kp, space_group, orbit_block, grid, first_column, block_sets, &
@@ -2710,7 +2710,7 @@ CONTAINS
 !>        of two spheres).
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
 !> \param space_group space group of the crystal (crystal_space_group)
-!> \param unique_block_index packed index of the symmetry-unique block (unique_integral_block)
+!> \param unique_block_index packed index of the symmetry-unique block
 !> \param grid image pairs, cell lookup tables and RI cutoffs
 !> \return estimated number of grid rows
 ! **************************************************************************************************

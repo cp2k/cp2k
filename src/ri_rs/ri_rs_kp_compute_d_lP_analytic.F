@@ -113,7 +113,7 @@ MODULE ri_rs_kp_compute_d_lP_analytic
 
    PUBLIC :: compute_d_lP_R_analytic
 
-   PUBLIC :: block_with_exchanged_ao_atoms, &
+   PUBLIC :: inverse_operations, &
              cell_bounds, &
              flops_of_integral_block, &
              contracted_ri_coefficients, &
@@ -130,7 +130,6 @@ MODULE ri_rs_kp_compute_d_lP_analytic
              reference_ri_sets_of_rank_in_group, &
              rotate_solid_harmonic_index, &
              screening_fraction, &
-             unique_integral_block, &
              unique_integral_blocks_of_rank, &
              unique_integral_blocks_of_rank_group
 
@@ -194,7 +193,7 @@ CONTAINS
                                                             n_unique
       INTEGER(int_8), ALLOCATABLE                        :: codes(:), codes_of_rank_group(:)
       INTEGER(KIND=omp_lock_kind), ALLOCATABLE           :: locks(:)
-      INTEGER, ALLOCATABLE :: ao_first(:), cell_of_T(:, :, :), image_of(:, :, :, :), &
+      INTEGER, ALLOCATABLE :: ao_first(:), cell_of_T(:, :, :), image_of(:, :, :, :), inverse(:), &
          kept_block(:, :), kept_pair(:), largest_first(:), pair_atoms_and_cell(:, :), ri_first(:), &
          row_bounds(:), row_of(:, :)
       LOGICAL                                            :: auto_select, rpa_derivative
@@ -519,9 +518,10 @@ CONTAINS
             t_loop - start_time, ' s'
          FLUSH (ri_rs_kp%ri_rs%unit_nr)
       END IF
+      CALL inverse_operations(group, inverse)
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
       !$OMP SHARED(ri_rs_kp, ctx, ws, batch, group, rotation, projection, codes_of_rank_group, pairs, pair_code, &
-      !$OMP images, row_of, ao_norm, &
+      !$OMP inverse, images, row_of, ao_norm, &
       !$OMP grid_points, cell_of_T, cell_shift, map, ri_centers, cutoffs, ri_bound, ri_envelope, ri_first, &
       !$OMP atom_position, threshold, U_atom, max_column_sum_abs_U, accumulator_rows, locks, accumulator, &
       !$OMP n_slots, n_done, n_unique_of_rank_group, next_progress, t_loop, largest_first) &
@@ -529,7 +529,7 @@ CONTAINS
       !$OMP REDUCTION(+:n_blocks, n_integral_evaluations, n_blocks_contracted)
       DO i_block = 1, n_unique_of_rank_group
          i_thread = omp_get_thread_num()
-         CALL contract_orbit_of_unique_block(ri_rs_kp, ctx, ws(i_thread), group, rotation, &
+         CALL contract_orbit_of_unique_block(ri_rs_kp, ctx, ws(i_thread), group, inverse, rotation, &
                                              projection(:, i_thread), &
                                              codes_of_rank_group(largest_first(i_block)), pairs, pair_code, images, &
                                              row_of, ao_norm, grid_points, cell_of_T, cell_shift, map%slot, ri_centers, cutoffs, &
@@ -898,6 +898,7 @@ CONTAINS
 !> \param ctx Data of the three-centre integrals shared by all threads.
 !> \param ws Integral workspace of the calling thread.
 !> \param group Space group of the crystal.
+!> \param inverse Index of each inverse space-group operation.
 !> \param rotation Adjoint rotations for the symmetry operations.
 !> \param projection Thread-local transposed AUTO_RI contractions in the unique frame.
 !> \param code Code of the symmetry-unique block.
@@ -928,7 +929,7 @@ CONTAINS
 !> \param n_integral_evaluations Unique blocks whose integrals were computed.
 !> \param n_blocks_contracted Blocks that were added to d_lP at one grid row or more.
 ! **************************************************************************************************
-   SUBROUTINE contract_orbit_of_unique_block(ri_rs_kp, ctx, ws, group, rotation, projection, code, pairs, pair_code, &
+   SUBROUTINE contract_orbit_of_unique_block(ri_rs_kp, ctx, ws, group, inverse, rotation, projection, code, pairs, pair_code, &
                                              images, row_of, ao_norm, &
                                              grid_points, cell_of_T, cell_shift, slot_of_T, ri_centers, cutoffs, ri_bound, &
                                              ri_envelope, ri_first, atom_position, threshold, U_atom, &
@@ -939,6 +940,7 @@ CONTAINS
       TYPE(three_centre_context_type), INTENT(IN)        :: ctx
       TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
       TYPE(space_group_type), INTENT(IN)                 :: group
+      INTEGER, INTENT(IN)                                :: inverse(:)
       TYPE(rotation_type), INTENT(IN)                    :: rotation(:)
       TYPE(ri_projection_type), INTENT(INOUT)            :: projection(:)
       INTEGER(int_8), INTENT(IN)                         :: code
@@ -967,11 +969,9 @@ CONTAINS
       INTEGER                                            :: i, i_l_block_a, i_l_block_b, &
                                                             i_l_block_c, n_ab, n_kept, n_P, n_ref, &
                                                             op, slot, unique(9)
-      INTEGER(int_8)                                     :: code_of_kept_block, n_rows
-      INTEGER, ALLOCATABLE                               :: kept_block(:, :), kept_pair(:), &
-                                                            l_block_range_a(:, :), &
-                                                            l_block_range_b(:, :), &
-                                                            l_block_range_c(:, :)
+      INTEGER(int_8)                                     :: n_rows
+      INTEGER, ALLOCATABLE :: kept_block(:, :), kept_op(:), kept_pair(:), l_block_range_a(:, :), &
+         l_block_range_b(:, :), l_block_range_c(:, :)
       LOGICAL                                            :: s_only, screened
       REAL(dp)                                           :: max_norm_of_l_block_triple
       REAL(dp), ALLOCATABLE :: max_ao_product_of_kept_block(:), U_transposed(:, :)
@@ -982,7 +982,7 @@ CONTAINS
       unique = decode_integral_block(group, code)
       CALL kept_blocks_of_orbit(ri_rs_kp, group, code, pairs, pair_code, cell_of_T, cell_shift, ri_centers, &
                                 cutoffs, ri_bound, ri_envelope, ri_first, atom_position, threshold, n_kept, kept_block, &
-                                kept_pair, max_ao_product_of_kept_block, n_rows)
+                                kept_pair, max_ao_product_of_kept_block, n_rows, inverse, kept_op)
       IF (n_kept == 0) RETURN
 
       basis_a => ri_rs_kp%ri_rs%basis_set_AO(ri_rs_kp%ri_rs%particle_set(unique(1))%atomic_kind% &
@@ -1025,8 +1025,7 @@ CONTAINS
       ALLOCATE (transformed(n_ab*SIZE(U_atom, 2)))
       DO i = 1, n_kept
          ASSOCIATE (block => kept_block(:, i), ri_atom => kept_block(6, i))
-            CALL unique_integral_block(group, block, code_of_kept_block, op)
-            CPASSERT(code_of_kept_block == code)
+            op = kept_op(i)
             n_blocks = n_blocks + 1
             IF (max_ao_product_of_kept_block(i)*max_column_sum_abs_U(ri_atom)*max_norm_of_l_block_triple <= threshold) CYCLE
             ! (μ' ν'|P) = Σ_pp' D(p', p) (μ' ν'|p') U_pP(c) for the RI atom c of the block
@@ -1229,7 +1228,7 @@ CONTAINS
 !> integrals, the AO values of the rows are rotated into the frame of the unique block, ϕ'_μ' = Σ_μ D(μ', μ) ϕ_μ
 !> (contract_row_batch).
 !> \param sph_rot_adjoint Adjoint rotation of the solid harmonics, unallocated for a translation.
-!> \param op Operation that maps the unique block onto this block (unique_integral_block).
+!> \param op Signed operation mapping this block to its representative.
 !> \param basis_unique_1 AO basis of the first atom of the unique block.
 !> \param basis_unique_2 AO basis of the second atom of the unique block.
 !> \param l_block_range_1 Shell boundaries of the first atom of the unique block.
@@ -1585,25 +1584,27 @@ CONTAINS
    END FUNCTION maps_crystal
 
 ! **************************************************************************************************
-!> \brief Code of the symmetry-unique block of (a 0, b S'|c T') and the operation g with
-!> unique block = g(block), or g(block with exchanged AO atoms) for op = -g.
+!> \brief A rotation and the image of one atom fix an operation modulo lattice translations.
 !> \param group Space group of the crystal.
-!> \param block (a, b, S', c, T')
-!> \param code Smallest block code over the orbit of the block.
-!> \param op g, or -g with the exchange of the AO atoms.
+!> \param inverse Operation undoing each group element.
 ! **************************************************************************************************
-   PURE SUBROUTINE unique_integral_block(group, block, code, op)
+   SUBROUTINE inverse_operations(group, inverse)
       TYPE(space_group_type), INTENT(IN)                 :: group
-      INTEGER, INTENT(IN)                                :: block(9)
-      INTEGER(int_8), INTENT(OUT)                        :: code
-      INTEGER, INTENT(OUT)                               :: op
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: inverse(:)
 
-      INTEGER                                            :: n_ops, ops(2*group%n_op)
+      INTEGER                                            :: g, h
 
-      CALL minimal_pair_operations(group, block(1), block(2), ops, n_ops)
-      CALL minimal_block_code(group, block, ops(:n_ops), code, op)
-
-   END SUBROUTINE unique_integral_block
+      ALLOCATE (inverse(group%n_op))
+      DO g = 1, group%n_op
+         DO h = 1, group%n_op
+            IF (group%atom_map(group%atom_map(1, g), h) /= 1) CYCLE
+            IF (ALL(MATMUL(group%frac_rot(:, :, h), group%frac_rot(:, :, g)) == &
+                    group%frac_rot(:, :, group%identity))) EXIT
+         END DO
+         CPASSERT(h <= group%n_op)
+         inverse(g) = h
+      END DO
+   END SUBROUTINE inverse_operations
 
 ! **************************************************************************************************
 !> \brief Keep all operations minimizing the leading two digits of the block code, in orbit order.
@@ -2584,14 +2585,18 @@ CONTAINS
 !> \param code Code of the symmetry-unique block.
 !> \param n_orbit_blocks Number of distinct blocks.
 !> \param orbit_block The blocks, orbit_block(:, 1:n_orbit_blocks).
+!> \param inverse Inverse operations for callers requiring return maps.
+!> \param maps First operation back to the representative before and after AO exchange.
 ! **************************************************************************************************
-   SUBROUTINE distinct_integral_blocks_of_orbit(group, code, n_orbit_blocks, orbit_block)
+   SUBROUTINE distinct_integral_blocks_of_orbit(group, code, n_orbit_blocks, orbit_block, inverse, maps)
       TYPE(space_group_type), INTENT(IN)                 :: group
       INTEGER(int_8), INTENT(IN)                         :: code
       INTEGER, INTENT(OUT)                               :: n_orbit_blocks
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: orbit_block(:, :)
+      INTEGER, INTENT(IN), OPTIONAL                      :: inverse(:)
+      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: maps(:, :)
 
-      INTEGER                                            :: g, i, n, sgn, unique(9)
+      INTEGER                                            :: first, g, i, j, n, op, sgn, unique(9)
       INTEGER, DIMENSION(9, 2*group%n_op)                :: transformed
       INTEGER, DIMENSION(2*group%n_op)                   :: order
       INTEGER(int_8), DIMENSION(2*group%n_op)            :: transformed_code
@@ -2608,13 +2613,30 @@ CONTAINS
       END DO
       CALL sort(transformed_code, n, order)
       ALLOCATE (orbit_block(9, n))
+      IF (PRESENT(maps)) ALLOCATE (maps(2, n))
       n_orbit_blocks = 0
+      first = 1
       DO i = 1, n
-         IF (i > 1) THEN
-            IF (transformed_code(i) == transformed_code(i - 1)) CYCLE
+         IF (i < n) THEN
+            IF (transformed_code(i) == transformed_code(i + 1)) CYCLE
          END IF
          n_orbit_blocks = n_orbit_blocks + 1
-         orbit_block(:, n_orbit_blocks) = transformed(:, order(i))
+         orbit_block(:, n_orbit_blocks) = transformed(:, order(first))
+         IF (PRESENT(maps)) THEN
+            ! Exchange commutes with the group action. Among equal images take
+            ! the earliest inverse of each sign, independent of the sort order.
+            maps(:, n_orbit_blocks) = HUGE(0)
+            DO j = first, i
+               g = order(j)
+               op = 1 + (g - 1)/group%n_op
+               maps(op, n_orbit_blocks) = MIN(maps(op, n_orbit_blocks), inverse(g - (op - 1)*group%n_op))
+            END DO
+            ASSOCIATE (direct => maps(1, n_orbit_blocks), exchanged => maps(2, n_orbit_blocks))
+               IF (direct == HUGE(0)) direct = -exchanged
+               IF (exchanged == HUGE(0)) exchanged = -direct
+            END ASSOCIATE
+         END IF
+         first = i + 1
       END DO
 
    END SUBROUTINE distinct_integral_blocks_of_orbit
@@ -2642,10 +2664,12 @@ CONTAINS
 !> \param kept_pair Index in pairs of the pair (a 0, b S') of each kept block.
 !> \param max_ao_product_of_kept_block Largest AO product of the segments needing each kept block.
 !> \param n_rows Grid rows of these segments, summed over the kept blocks.
+!> \param inverse Inverse space-group operations.
+!> \param kept_op Signed return operation of each kept block.
 ! **************************************************************************************************
    SUBROUTINE kept_blocks_of_orbit(ri_rs_kp, group, code, pairs, pair_code, cell_of_T, cell_shift, ri_centers, &
                                    cutoffs, ri_bound, ri_envelope, ri_first, atom_position, threshold, n_kept, &
-                                   kept_block, kept_pair, max_ao_product_of_kept_block, n_rows)
+                                   kept_block, kept_pair, max_ao_product_of_kept_block, n_rows, inverse, kept_op)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(space_group_type), INTENT(IN)                 :: group
       INTEGER(int_8), INTENT(IN)                         :: code
@@ -2660,15 +2684,22 @@ CONTAINS
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: kept_block(:, :), kept_pair(:)
       REAL(dp), ALLOCATABLE, INTENT(OUT) :: max_ao_product_of_kept_block(:)
       INTEGER(int_8), INTENT(OUT)                        :: n_rows
+      INTEGER, INTENT(IN), OPTIONAL                      :: inverse(:)
+      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: kept_op(:)
 
       INTEGER                                            :: hi, i, i_pair, lo, n_orbit_blocks, &
                                                             n_seg_needing
       INTEGER(int_8)                                     :: key
-      INTEGER, ALLOCATABLE                               :: cell_T_of_seg(:), orbit_block(:, :), &
-                                                            seg_needing(:)
+      INTEGER, ALLOCATABLE                               :: cell_T_of_seg(:), maps(:, :), &
+                                                            orbit_block(:, :), seg_needing(:)
       REAL(dp)                                           :: envelope_bound_of_orbit, max_ao_product
 
-      CALL distinct_integral_blocks_of_orbit(group, code, n_orbit_blocks, orbit_block)
+      IF (PRESENT(kept_op)) THEN
+         CALL distinct_integral_blocks_of_orbit(group, code, n_orbit_blocks, orbit_block, inverse, maps)
+         ALLOCATE (kept_op(n_orbit_blocks))
+      ELSE
+         CALL distinct_integral_blocks_of_orbit(group, code, n_orbit_blocks, orbit_block)
+      END IF
       ALLOCATE (kept_block(9, n_orbit_blocks), kept_pair(n_orbit_blocks), max_ao_product_of_kept_block(n_orbit_blocks))
       n_kept = 0
       n_rows = 0
@@ -2707,6 +2738,7 @@ CONTAINS
             n_kept = n_kept + 1
             kept_block(:, n_kept) = block
             kept_pair(n_kept) = i_pair
+            IF (PRESENT(kept_op)) kept_op(n_kept) = maps(1, i)
             max_ao_product_of_kept_block(n_kept) = max_ao_product
             n_rows = n_rows + SUM(pairs(i_pair)%seg_n_rows(seg_needing(1:n_seg_needing)))
          END ASSOCIATE
