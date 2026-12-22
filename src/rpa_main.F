@@ -105,9 +105,8 @@ MODULE rpa_main
                                               rotate_bse_slab,&
                                               static_cohsex_qp_energies
    USE rpa_im_time,                     ONLY: compute_mat_P_omega
-   USE rpa_im_time_force_methods,       ONLY: calc_laplace_loop_forces,&
+   USE rpa_im_time_force_methods,       ONLY: calc_im_time_loop_forces,&
                                               calc_post_loop_forces,&
-                                              calc_rpa_loop_forces,&
                                               init_im_time_forces,&
                                               keep_initial_quad
    USE rpa_im_time_force_types,         ONLY: im_time_force_release,&
@@ -1110,8 +1109,7 @@ CONTAINS
          DIMENSION(:, :, :, :)                           :: vec_Sigma_c_gw
       INTEGER :: count_ev_sc_GW, cut_memory, group_size_P, gw_corr_lev_tot, handle, handle3, i, &
          ikp_local, ispin, iter_evGW, iter_sc_GW0, j, jquad, min_bsize, mm_style, nkp, &
-         nkp_self_energy, nmo, nspins, num_3c_repl, num_cells_dm, num_fit_points, Pspin, Qspin, &
-         size_P
+         nkp_self_energy, nmo, nspins, num_3c_repl, num_cells_dm, num_fit_points, size_P
       INTEGER(int_8)                                     :: dbcsr_nflop
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: index_to_cell_3c
       INTEGER, ALLOCATABLE, DIMENSION(:, :, :)           :: cell_to_index_3c
@@ -1683,50 +1681,14 @@ CONTAINS
             mp2_env%ri_rpa%ener_exchange = E_exchange
          END IF
 
-         IF (calc_forces .AND. do_ri_sos_laplace_mp2 .AND. do_im_time) THEN
-            IF (my_open_shell) THEN
-               Pspin = 1
-               Qspin = 2
-               CALL calc_laplace_loop_forces(force_data, mat_P_omega(:, 1, :), t_3c_M, t_3c_O(1, 1), &
-                                             t_3c_O_compressed(1, 1, :), t_3c_O_ind(1, 1, :), mo_coeff, homo, &
-                                             starts_array_mc, ends_array_mc, starts_array_mc_block, &
-                                             ends_array_mc_block, nmo, Eigenval(:, 1, :), &
-                                             time_frequency_grid, &
-                                             cut_memory, Pspin, Qspin, my_open_shell, &
-                                             unit_nr, dbcsr_time, dbcsr_nflop, mp2_env, qs_env)
-               Pspin = 2
-               Qspin = 1
-               CALL calc_laplace_loop_forces(force_data, mat_P_omega(:, 1, :), t_3c_M, t_3c_O(1, 1), &
-                                             t_3c_O_compressed(1, 1, :), t_3c_O_ind(1, 1, :), mo_coeff, homo, &
-                                             starts_array_mc, ends_array_mc, starts_array_mc_block, &
-                                             ends_array_mc_block, nmo, Eigenval(:, 1, :), &
-                                             time_frequency_grid, &
-                                             cut_memory, Pspin, Qspin, my_open_shell, &
-                                             unit_nr, dbcsr_time, dbcsr_nflop, mp2_env, qs_env)
-
-            ELSE
-               Pspin = 1
-               Qspin = 1
-               CALL calc_laplace_loop_forces(force_data, mat_P_omega(:, 1, :), t_3c_M, t_3c_O(1, 1), &
-                                             t_3c_O_compressed(1, 1, :), t_3c_O_ind(1, 1, :), mo_coeff, homo, &
-                                             starts_array_mc, ends_array_mc, starts_array_mc_block, &
-                                             ends_array_mc_block, nmo, Eigenval(:, 1, :), &
-                                             time_frequency_grid, &
-                                             cut_memory, Pspin, Qspin, my_open_shell, &
-                                             unit_nr, dbcsr_time, dbcsr_nflop, mp2_env, qs_env)
-            END IF
-            CALL calc_post_loop_forces(force_data, unit_nr, qs_env)
-         END IF !laplace SOS-MP2
-
-         IF (calc_forces .AND. do_im_time .AND. .NOT. do_ri_sos_laplace_mp2) THEN
+         IF (calc_forces .AND. do_im_time) THEN
             DO ispin = 1, nspins
-               CALL calc_rpa_loop_forces(force_data, mat_P_omega(:, 1, :), t_3c_M, t_3c_O(1, 1), &
-                                         t_3c_O_compressed(1, 1, :), t_3c_O_ind(1, 1, :), mo_coeff, homo, &
-                                         starts_array_mc, ends_array_mc, starts_array_mc_block, &
-                                         ends_array_mc_block, nmo, Eigenval(:, 1, :), &
-                                         e_fermi(ispin), time_frequency_grid, cut_memory, ispin, my_open_shell, &
-                                         unit_nr, dbcsr_time, &
-                                         dbcsr_nflop, mp2_env, qs_env)
+               CALL calc_im_time_loop_forces(force_data, mat_P_omega(:, 1, :), t_3c_M, t_3c_O(1, 1), &
+                                             t_3c_O_compressed(1, 1, :), t_3c_O_ind(1, 1, :), mo_coeff, homo, &
+                                             starts_array_mc, ends_array_mc, starts_array_mc_block, &
+                                             ends_array_mc_block, nmo, Eigenval(:, 1, :), &
+                                             e_fermi(ispin), time_frequency_grid, cut_memory, ispin, do_ri_sos_laplace_mp2, &
+                                             unit_nr, dbcsr_time, dbcsr_nflop, mp2_env, qs_env)
             END DO
             CALL calc_post_loop_forces(force_data, unit_nr, qs_env)
          END IF

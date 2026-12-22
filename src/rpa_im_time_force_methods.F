@@ -178,8 +178,8 @@ MODULE rpa_im_time_force_methods
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_im_time_force_methods'
 
-   PUBLIC :: init_im_time_forces, calc_laplace_loop_forces, calc_post_loop_forces, &
-             keep_initial_quad, calc_rpa_loop_forces
+   PUBLIC :: init_im_time_forces, calc_im_time_loop_forces, calc_post_loop_forces, &
+             keep_initial_quad
 
 CONTAINS
 
@@ -633,9 +633,9 @@ CONTAINS
    END SUBROUTINE init_im_time_forces
 
 ! **************************************************************************************************
-!> \brief Updates the cubic-scaling SOS-Laplace-MP2 contribution to the forces at each quadrature point
+!> \brief Accumulate imaginary-time RPA or SOS-Laplace MP2 forces for one spin.
 !> \param force_data ...
-!> \param mat_P_omega ...
+!> \param mat_P_omega Polarizabilities in frequency (RPA) or time (SOS-Laplace MP2).
 !> \param t_3c_M ...
 !> \param t_3c_O ...
 !> \param t_3c_O_compressed ...
@@ -648,559 +648,25 @@ CONTAINS
 !> \param ends_array_mc_block ...
 !> \param nmo ...
 !> \param Eigenval ...
+!> \param e_fermi Fermi energy used to shift the RPA propagators.
 !> \param grid ...
 !> \param cut_memory ...
-!> \param Pspin ...
-!> \param Qspin ...
-!> \param open_shell ...
+!> \param ispin Spin contributing to the forces.
+!> \param do_laplace Use the opposite-spin Laplace response at each time point.
 !> \param unit_nr ...
 !> \param dbcsr_time ...
 !> \param dbcsr_nflop ...
 !> \param mp2_env ...
 !> \param qs_env ...
-!> \note In open-shell, we need to take Q from one spin, and everything from the other
 ! **************************************************************************************************
-   SUBROUTINE calc_laplace_loop_forces(force_data, mat_P_omega, t_3c_M, t_3c_O, t_3c_O_compressed, &
+   SUBROUTINE calc_im_time_loop_forces(force_data, mat_P_omega, t_3c_M, t_3c_O, t_3c_O_compressed, &
                                        t_3c_O_ind, fm_mo_coeff, homo, starts_array_mc, ends_array_mc, &
                                        starts_array_mc_block, ends_array_mc_block, &
-                                       nmo, Eigenval, grid, cut_memory, Pspin, Qspin, &
-                                       open_shell, unit_nr, dbcsr_time, dbcsr_nflop, mp2_env, qs_env)
+                                       nmo, Eigenval, e_fermi, grid, cut_memory, ispin, do_laplace, unit_nr, dbcsr_time, &
+                                       dbcsr_nflop, mp2_env, qs_env)
 
       TYPE(im_time_force_type), INTENT(INOUT)            :: force_data
-      TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(INOUT) :: mat_P_omega
-      TYPE(dbt_type), INTENT(INOUT)                      :: t_3c_M, t_3c_O
-      TYPE(hfx_compression_type), DIMENSION(:)           :: t_3c_O_compressed
-      TYPE(block_ind_type), DIMENSION(:), INTENT(INOUT)  :: t_3c_O_ind
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: fm_mo_coeff
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: homo, starts_array_mc, ends_array_mc, &
-                                                            starts_array_mc_block, &
-                                                            ends_array_mc_block
-      INTEGER, INTENT(IN)                                :: nmo
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: Eigenval
-      TYPE(time_frequency_grid_type), INTENT(IN)         :: grid
-      INTEGER, INTENT(IN)                                :: cut_memory, Pspin, Qspin
-      LOGICAL, INTENT(IN)                                :: open_shell
-      INTEGER, INTENT(IN)                                :: unit_nr
-      REAL(dp), INTENT(INOUT)                            :: dbcsr_time
-      INTEGER(int_8), INTENT(INOUT)                      :: dbcsr_nflop
-      TYPE(mp2_type)                                     :: mp2_env
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_laplace_loop_forces'
-
-      INTEGER :: dummy_int, handle, handle2, i_mem, i_xyz, ibasis, ispin, j_xyz, jquad, k_xyz, &
-         n_mem_RI, n_rep, natom, nkind, nspins, num_integ_points, unit_nr_dbcsr
-      INTEGER(int_8)                                     :: flop, nze, nze_ddint, nze_der_AO, &
-                                                            nze_der_RI, nze_KQK
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, batch_blk_end, &
-                                                            batch_blk_start, batch_end_RI, &
-                                                            batch_start_RI, kind_of, mc_ranges, &
-                                                            mc_ranges_RI
-      INTEGER, DIMENSION(:, :), POINTER                  :: dummy_ptr
-      LOGICAL                                            :: memory_info, use_virial
-      REAL(dp)                                           :: eps_filter, eps_pgf_orb, &
-                                                            eps_pgf_orb_old, fac, occ, occ_ddint, &
-                                                            occ_der_AO, occ_der_RI, occ_KQK, &
-                                                            omega, pref, t1, t2, tau
-      REAL(dp), DIMENSION(3, 3)                          :: work_virial, work_virial_ovlp
-      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(coulomb_operator_type)                        :: identity_pot
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, matrix_s
-      TYPE(dbcsr_p_type), DIMENSION(:, :, :), POINTER    :: propagator
-      TYPE(dbcsr_type)                                   :: dbcsr_work1, dbcsr_work2, dbcsr_work3, &
-                                                            exp_occ, exp_virt, R_occ, R_virt, &
-                                                            virial_ovlp, Y_1, Y_2
-      TYPE(dbt_type) :: t_2c_AO, t_2c_RI, t_2c_RI_2, t_2c_tmp, t_3c_0, t_3c_1, t_3c_3, t_3c_4, &
-         t_3c_5, t_3c_6, t_3c_7, t_3c_8, t_3c_help_1, t_3c_help_2, t_3c_ints, t_3c_sparse, &
-         t_3c_work, t_dm_occ, t_dm_virt, t_KQKT, t_M_occ, t_M_virt, t_Q, t_R_occ, t_R_virt
-      TYPE(dbt_type), ALLOCATABLE, DIMENSION(:)          :: t_P
-      TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(gto_basis_set_p_type), ALLOCATABLE, &
-         DIMENSION(:), TARGET                            :: basis_set_ao, basis_set_ri_aux
-      TYPE(gto_basis_set_type), POINTER                  :: orb_basis, ri_basis
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
-      TYPE(section_vals_type), POINTER                   :: qs_section
-      TYPE(virial_type), POINTER                         :: virial
-
-      NULLIFY (matrix_s, dummy_ptr, atomic_kind_set, force, matrix_s, matrix_ks)
-      NULLIFY (dft_control, virial, particle_set, cell, para_env, orb_basis, ri_basis, qs_section)
-      NULLIFY (qs_kind_set)
-
-      CALL timeset(routineN, handle)
-
-      num_integ_points = SIZE(grid%imaginary_time)
-
-      NULLIFY (propagator)
-
-      CALL get_qs_env(qs_env, matrix_s=matrix_s, natom=natom, atomic_kind_set=atomic_kind_set, &
-                      force=force, matrix_ks=matrix_ks, dft_control=dft_control, virial=virial, &
-                      particle_set=particle_set, cell=cell, para_env=para_env, nkind=nkind, &
-                      qs_kind_set=qs_kind_set)
-      eps_filter = mp2_env%ri_rpa_im_time%eps_filter
-      nspins = dft_control%nspins
-
-      memory_info = mp2_env%ri_rpa_im_time%memory_info
-      IF (memory_info) THEN
-         unit_nr_dbcsr = unit_nr
-      ELSE
-         unit_nr_dbcsr = 0
-      END IF
-
-      use_virial = virial%pv_availability .AND. (.NOT. virial%pv_numer)
-
-      IF (use_virial) virial%pv_calculate = .TRUE.
-
-      IF (use_virial) THEN
-         qs_section => section_vals_get_subs_vals(qs_env%input, "DFT%QS")
-         CALL section_vals_val_get(qs_section, "EPS_PGF_ORB", n_rep_val=n_rep)
-         IF (n_rep /= 0) THEN
-            CALL section_vals_val_get(qs_section, "EPS_PGF_ORB", r_val=eps_pgf_orb)
-         ELSE
-            CALL section_vals_val_get(qs_section, "EPS_DEFAULT", r_val=eps_pgf_orb)
-            eps_pgf_orb = SQRT(eps_pgf_orb)
-         END IF
-         eps_pgf_orb_old = dft_control%qs_control%eps_pgf_orb
-
-         ALLOCATE (basis_set_ri_aux(nkind), basis_set_ao(nkind))
-         CALL basis_set_list_setup(basis_set_ri_aux, "RI_AUX", qs_kind_set)
-         CALL basis_set_list_setup(basis_set_ao, "ORB", qs_kind_set)
-
-         DO ibasis = 1, SIZE(basis_set_ao)
-            orb_basis => basis_set_ao(ibasis)%gto_basis_set
-            CALL init_interaction_radii_orb_basis(orb_basis, eps_pgf_orb)
-            ri_basis => basis_set_ri_aux(ibasis)%gto_basis_set
-            CALL init_interaction_radii_orb_basis(ri_basis, eps_pgf_orb)
-         END DO
-      END IF
-
-      !We follow the general logic of the compute_mat_P_omega routine
-      ALLOCATE (t_P(nspins))
-      CALL dbt_create(force_data%t_2c_K, t_2c_RI)
-      CALL dbt_create(force_data%t_2c_K, t_2c_RI_2)
-      CALL dbt_create(force_data%t_2c_der_ovlp(1), t_2c_AO)
-
-      CALL get_atomic_kind_set(atomic_kind_set, kind_of=kind_of, atom_of_kind=atom_of_kind)
-
-      ! Always do the batching of the MO on mu and sigma, such that it is consistent between
-      ! the occupied and the virtual quantities
-      ALLOCATE (mc_ranges(cut_memory + 1))
-      mc_ranges(:cut_memory) = starts_array_mc_block(:)
-      mc_ranges(cut_memory + 1) = ends_array_mc_block(cut_memory) + 1
-
-      ! Also need some batching on the RI, because it loses sparsity at some point
-      n_mem_RI = cut_memory
-      CALL create_tensor_batches(force_data%bsizes_RI_split, n_mem_RI, batch_start_RI, batch_end_RI, &
-                                 batch_blk_start, batch_blk_end)
-      ALLOCATE (mc_ranges_RI(n_mem_RI + 1))
-      mc_ranges_RI(1:n_mem_RI) = batch_blk_start(1:n_mem_RI)
-      mc_ranges_RI(n_mem_RI + 1) = batch_blk_end(n_mem_RI) + 1
-      DEALLOCATE (batch_blk_start, batch_blk_end)
-
-      !Pre-allocate all required tensors and matrices
-      DO ispin = 1, nspins
-         CALL dbt_create(t_2c_RI, t_P(ispin))
-      END DO
-      CALL dbt_create(t_2c_RI, t_Q)
-      CALL dbt_create(t_2c_RI, t_KQKT)
-      CALL dbt_create(t_2c_AO, t_dm_occ)
-      CALL dbt_create(t_2c_AO, t_dm_virt)
-
-      !note: t_3c_O and t_3c_M have different mappings (map_1d, map_2d)
-      CALL dbt_create(t_3c_O, t_M_occ)
-      CALL dbt_create(t_3c_O, t_M_virt)
-      CALL dbt_create(t_3c_O, t_3c_0)
-
-      CALL dbt_create(t_3c_O, t_3c_1)
-      CALL dbt_create(t_3c_O, t_3c_3)
-      CALL dbt_create(t_3c_O, t_3c_4)
-      CALL dbt_create(t_3c_O, t_3c_5)
-      CALL dbt_create(t_3c_M, t_3c_6)
-      CALL dbt_create(t_3c_M, t_3c_7)
-      CALL dbt_create(t_3c_M, t_3c_8)
-      CALL dbt_create(t_3c_M, t_3c_sparse)
-      CALL dbt_create(t_3c_O, t_3c_help_1)
-      CALL dbt_create(t_3c_O, t_3c_help_2)
-      CALL dbt_create(t_2c_AO, t_R_occ)
-      CALL dbt_create(t_2c_AO, t_R_virt)
-      CALL dbt_create(t_3c_M, t_3c_ints)
-      CALL dbt_create(t_3c_M, t_3c_work)
-
-      !Pre-define the sparsity of t_3c_4 as a function of the derivatives
-      occ_der_AO = 0; nze_der_AO = 0
-      occ_der_RI = 0; nze_der_RI = 0
-      DO i_xyz = 1, 3
-         DO i_mem = 1, cut_memory
-            CALL decompress_tensor(force_data%t_3c_der_RI(i_xyz), force_data%t_3c_der_RI_ind(i_mem, i_xyz)%ind, &
-                                   force_data%t_3c_der_RI_comp(i_mem, i_xyz), mp2_env%ri_rpa_im_time%eps_compress)
-            CALL get_tensor_occupancy(force_data%t_3c_der_RI(i_xyz), nze, occ)
-            occ_der_RI = occ_der_RI + occ
-            nze_der_RI = nze_der_RI + nze
-            CALL dbt_copy(force_data%t_3c_der_RI(i_xyz), t_3c_sparse, summation=.TRUE., move_data=.TRUE.)
-
-            CALL decompress_tensor(force_data%t_3c_der_AO(i_xyz), force_data%t_3c_der_AO_ind(i_mem, i_xyz)%ind, &
-                                   force_data%t_3c_der_AO_comp(i_mem, i_xyz), mp2_env%ri_rpa_im_time%eps_compress)
-            CALL get_tensor_occupancy(force_data%t_3c_der_AO(i_xyz), nze, occ)
-            occ_der_AO = occ_der_AO + occ
-            nze_der_AO = nze_der_AO + nze
-            CALL dbt_copy(force_data%t_3c_der_AO(i_xyz), t_3c_sparse, order=[1, 3, 2], summation=.TRUE.)
-            CALL dbt_copy(force_data%t_3c_der_AO(i_xyz), t_3c_sparse, summation=.TRUE., move_data=.TRUE.)
-         END DO
-      END DO
-      occ_der_RI = occ_der_RI/3.0_dp
-      occ_der_AO = occ_der_AO/3.0_dp
-      nze_der_RI = nze_der_RI/3
-      nze_der_AO = nze_der_AO/3
-
-      CALL dbcsr_create(R_occ, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_create(R_virt, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_create(dbcsr_work1, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_create(dbcsr_work2, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_create(dbcsr_work3, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_create(exp_occ, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_create(exp_virt, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
-      IF (use_virial) CALL dbcsr_create(virial_ovlp, template=dbcsr_work1)
-
-      CALL dbt_batched_contract_init(t_3c_0, batch_range_2=mc_ranges, batch_range_3=mc_ranges)
-      CALL dbt_batched_contract_init(t_3c_1, batch_range_2=mc_ranges, batch_range_3=mc_ranges)
-      CALL dbt_batched_contract_init(t_3c_3, batch_range_1=mc_ranges_RI, batch_range_2=mc_ranges)
-      CALL dbt_batched_contract_init(t_M_occ, batch_range_1=mc_ranges_RI, batch_range_2=mc_ranges)
-      CALL dbt_batched_contract_init(t_M_virt, batch_range_1=mc_ranges_RI, batch_range_2=mc_ranges)
-
-      CALL dbt_batched_contract_init(t_3c_ints, batch_range_1=mc_ranges_RI, batch_range_2=mc_ranges)
-      CALL dbt_batched_contract_init(t_3c_work, batch_range_1=mc_ranges_RI, batch_range_2=mc_ranges)
-
-      CALL dbt_batched_contract_init(t_3c_4, batch_range_1=mc_ranges_RI, batch_range_2=mc_ranges, &
-                                     batch_range_3=mc_ranges)
-      CALL dbt_batched_contract_init(t_3c_5, batch_range_1=mc_ranges_RI, batch_range_2=mc_ranges, &
-                                     batch_range_3=mc_ranges)
-      CALL dbt_batched_contract_init(t_3c_6, batch_range_1=mc_ranges_RI, batch_range_2=mc_ranges, &
-                                     batch_range_3=mc_ranges)
-      CALL dbt_batched_contract_init(t_3c_7, batch_range_1=mc_ranges_RI, batch_range_2=mc_ranges, &
-                                     batch_range_3=mc_ranges)
-      CALL dbt_batched_contract_init(t_3c_8, batch_range_1=mc_ranges_RI, batch_range_2=mc_ranges, &
-                                     batch_range_3=mc_ranges)
-      CALL dbt_batched_contract_init(t_3c_sparse, batch_range_1=mc_ranges_RI, batch_range_2=mc_ranges, &
-                                     batch_range_3=mc_ranges)
-
-      work_virial = 0.0_dp
-      work_virial_ovlp = 0.0_dp
-      DO jquad = 1, num_integ_points
-         tau = grid%imaginary_time(jquad)
-         omega = grid%time_weights_at_zero_frequency(jquad)
-         fac = -2.0_dp*omega*mp2_env%scale_S
-         IF (open_shell) fac = 0.5_dp*fac
-         occ_ddint = 0; nze_ddint = 0
-
-         CALL para_env%sync()
-         t1 = m_walltime()
-
-         !Deal with the force contributions where there is no explicit 3-center quantities, i.e. the
-         !forces due to the metric and potential derivatives
-         DO ispin = 1, nspins
-            CALL dbt_create(mat_P_omega(jquad, ispin)%matrix, t_2c_tmp)
-            CALL dbt_copy_matrix_to_tensor(mat_P_omega(jquad, ispin)%matrix, t_2c_tmp)
-            CALL dbt_copy(t_2c_tmp, t_P(ispin), move_data=.TRUE.)
-            CALL dbt_filter(t_P(ispin), eps_filter)
-            CALL dbt_destroy(t_2c_tmp)
-         END DO
-
-         !Q = K^T*P*K, open-shell: Q is from one spin, everything else from the other
-         CALL dbt_contract(1.0_dp, t_P(Qspin), force_data%t_2c_K, 0.0_dp, t_2c_RI, &
-                           contract_1=[2], notcontract_1=[1], &
-                           contract_2=[1], notcontract_2=[2], &
-                           map_1=[1], map_2=[2], filter_eps=eps_filter, &
-                           flop=flop, unit_nr=unit_nr_dbcsr)
-         dbcsr_nflop = dbcsr_nflop + flop
-         CALL dbt_contract(1.0_dp, force_data%t_2c_K, t_2c_RI, 0.0_dp, t_Q, &
-                           contract_1=[1], notcontract_1=[2], &
-                           contract_2=[1], notcontract_2=[2], &
-                           map_1=[1], map_2=[2], filter_eps=eps_filter, &
-                           flop=flop, unit_nr=unit_nr_dbcsr)
-         dbcsr_nflop = dbcsr_nflop + flop
-         CALL dbt_clear(t_2c_RI)
-
-         CALL perform_2c_ops(force, t_KQKT, force_data, fac, t_Q, t_P(Pspin), t_2c_RI, t_2c_RI_2, &
-                             use_virial, atom_of_kind, kind_of, eps_filter, dbcsr_nflop, unit_nr_dbcsr)
-         CALL get_tensor_occupancy(t_KQKT, nze_KQK, occ_KQK)
-
-         !Calculate the pseudo-density matrix in tensor form. There are a few useless arguments for SOS-MP2
-         CALL compute_mat_dm_global(grid, nmo, fm_mo_coeff(Pspin), homo(Pspin), propagator, &
-                                    matrix_s, Pspin, Eigenval(:, Pspin), 0.0_dp, eps_filter, &
-                                    mp2_env%ri_rpa_im_time%memory_info, unit_nr, &
-                                    jquad, .FALSE., .FALSE., qs_env, dummy_int, dummy_ptr, para_env)
-
-         CALL dbt_create(propagator(propagator_sector_occupied, jquad, 1)%matrix, t_2c_tmp)
-         CALL dbt_copy_matrix_to_tensor(propagator(propagator_sector_occupied, jquad, 1)%matrix, t_2c_tmp)
-         CALL dbt_copy(t_2c_tmp, t_dm_occ, move_data=.TRUE.)
-         CALL dbt_filter(t_dm_occ, eps_filter)
-         CALL dbt_destroy(t_2c_tmp)
-
-         CALL dbt_create(propagator(propagator_sector_virtual, jquad, 1)%matrix, t_2c_tmp)
-         CALL dbt_copy_matrix_to_tensor(propagator(propagator_sector_virtual, jquad, 1)%matrix, t_2c_tmp)
-         CALL dbt_copy(t_2c_tmp, t_dm_virt, move_data=.TRUE.)
-         CALL dbt_filter(t_dm_virt, eps_filter)
-         CALL dbt_destroy(t_2c_tmp)
-
-         !Deal with the 3-center quantities.
-         CALL perform_3c_ops(force, t_R_occ, t_R_virt, force_data, fac, cut_memory, n_mem_RI, &
-                             t_KQKT, t_dm_occ, t_dm_virt, t_3c_O, t_3c_M, t_M_occ, t_M_virt, t_3c_0, t_3c_1, &
-                             t_3c_3, t_3c_4, t_3c_5, t_3c_6, t_3c_7, t_3c_8, t_3c_sparse, t_3c_help_1, t_3c_help_2, &
-                             t_3c_ints, t_3c_work, starts_array_mc, ends_array_mc, batch_start_RI, &
-                             batch_end_RI, t_3c_O_compressed, t_3c_O_ind, use_virial, &
-                             atom_of_kind, kind_of, eps_filter, occ_ddint, nze_ddint, dbcsr_nflop, &
-                             unit_nr_dbcsr, mp2_env)
-
-         CALL timeset(routineN//"_dbcsr", handle2)
-         !We go back to DBCSR matrices from now on
-         !Note: R matrices are in fact symmetric, but use a normal type for convenience
-         CALL dbt_create(matrix_s(1)%matrix, t_2c_tmp)
-         CALL dbt_copy(t_R_occ, t_2c_tmp, move_data=.TRUE.)
-         CALL dbt_copy_tensor_to_matrix(t_2c_tmp, R_occ)
-
-         CALL dbt_copy(t_R_virt, t_2c_tmp, move_data=.TRUE.)
-         CALL dbt_copy_tensor_to_matrix(t_2c_tmp, R_virt)
-
-         !Iteratively calculate the Y1 and Y2 matrices
-         CALL dbcsr_multiply('N', 'N', tau, force_data%P_occ(Pspin)%matrix, &
-                             matrix_ks(Pspin)%matrix, 0.0_dp, dbcsr_work1)
-         CALL build_Y_matrix(Y_1, dbcsr_work1, force_data%P_occ(Pspin)%matrix, R_virt, eps_filter)
-         CALL matrix_exponential(exp_occ, dbcsr_work1, 1.0_dp, 1.0_dp, eps_filter)
-
-         CALL dbcsr_multiply('N', 'N', -tau, force_data%P_virt(Pspin)%matrix, &
-                             matrix_ks(Pspin)%matrix, 0.0_dp, dbcsr_work1)
-         CALL build_Y_matrix(Y_2, dbcsr_work1, force_data%P_virt(Pspin)%matrix, R_occ, eps_filter)
-         CALL matrix_exponential(exp_virt, dbcsr_work1, 1.0_dp, 1.0_dp, eps_filter)
-
-         !The force contribution coming from [-S^-1*(e^-tau*P_virt*F)^T*R_occ*S^-1
-         !                                    +tau*S^-1*Y_2^T*F*S^-1] * der_S
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, R_occ, force_data%inv_ovlp, 0.0_dp, dbcsr_work1)
-         CALL dbcsr_multiply('T', 'N', 1.0_dp, exp_virt, dbcsr_work1, 0.0_dp, dbcsr_work3)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, force_data%inv_ovlp, dbcsr_work3, 0.0_dp, dbcsr_work2)
-
-         CALL dbcsr_multiply('N', 'T', tau, force_data%inv_ovlp, Y_2, 0.0_dp, dbcsr_work3)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, dbcsr_work3, matrix_ks(Pspin)%matrix, 0.0_dp, dbcsr_work1)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, dbcsr_work1, force_data%inv_ovlp, 0.0_dp, dbcsr_work3)
-
-         CALL dbcsr_add(dbcsr_work2, dbcsr_work3, 1.0_dp, -1.0_dp)
-
-         CALL dbt_copy_matrix_to_tensor(dbcsr_work2, t_2c_tmp)
-         CALL dbt_copy(t_2c_tmp, t_2c_AO, move_data=.TRUE.)
-
-         pref = -1.0_dp*fac
-         CALL get_2c_der_force(force, t_2c_AO, force_data%t_2c_der_ovlp, atom_of_kind, &
-                               kind_of, force_data%idx_to_at_AO, pref, do_ovlp=.TRUE.)
-
-         IF (use_virial) CALL dbcsr_add(virial_ovlp, dbcsr_work2, 1.0_dp, pref)
-
-         !The final contribution from Tr[(tau*Y_1*P_occ - tau*Y_2*P_virt) * der_F]
-         CALL dbcsr_multiply('N', 'N', tau*fac, Y_1, force_data%P_occ(Pspin)%matrix, 1.0_dp, &
-                             force_data%sum_YP_tau(Pspin)%matrix, retain_sparsity=.TRUE.)
-         CALL dbcsr_multiply('N', 'N', -tau*fac, Y_2, force_data%P_virt(Pspin)%matrix, 1.0_dp, &
-                             force_data%sum_YP_tau(Pspin)%matrix, retain_sparsity=.TRUE.)
-
-         !Build-up the RHS of the response equation.
-         pref = -omega*mp2_env%scale_S
-         CALL dbcsr_multiply('N', 'N', pref, R_virt, exp_occ, 1.0_dp, &
-                             force_data%sum_O_tau(Pspin)%matrix, retain_sparsity=.TRUE.)
-         CALL dbcsr_multiply('N', 'N', -pref, R_occ, exp_virt, 1.0_dp, &
-                             force_data%sum_O_tau(Pspin)%matrix, retain_sparsity=.TRUE.)
-         CALL dbcsr_multiply('N', 'N', pref*tau, matrix_ks(Pspin)%matrix, Y_1, 1.0_dp, &
-                             force_data%sum_O_tau(Pspin)%matrix, retain_sparsity=.TRUE.)
-         CALL dbcsr_multiply('N', 'N', pref*tau, matrix_ks(Pspin)%matrix, Y_2, 1.0_dp, &
-                             force_data%sum_O_tau(Pspin)%matrix, retain_sparsity=.TRUE.)
-
-         CALL timestop(handle2)
-
-         !Print some info
-         CALL para_env%sync()
-         t2 = m_walltime()
-         dbcsr_time = dbcsr_time + t2 - t1
-
-         IF (unit_nr > 0) THEN
-            WRITE (unit_nr, '(/T3,A,1X,I3,A)') &
-               'RPA_LOW_SCALING_INFO| Info for time point', jquad, '    (gradients)'
-            WRITE (unit_nr, '(T6,A,T56,F25.6)') &
-               'Execution time (s):', t2 - t1
-            WRITE (unit_nr, '(T6,A,T63,ES7.1,1X,A1,1X,F7.3,A1)') &
-               'Occupancy of 3c AO derivs:', REAL(nze_der_AO, dp), '/', occ_der_AO*100, '%'
-            WRITE (unit_nr, '(T6,A,T63,ES7.1,1X,A1,1X,F7.3,A1)') &
-               'Occupancy of 3c RI derivs:', REAL(nze_der_RI, dp), '/', occ_der_RI*100, '%'
-            WRITE (unit_nr, '(T6,A,T63,ES7.1,1X,A1,1X,F7.3,A1)') &
-               'Occupancy of the Docc * Dvirt * 3c-int tensor', REAL(nze_ddint, dp), '/', occ_ddint*100, '%'
-            WRITE (unit_nr, '(T6,A,T63,ES7.1,1X,A1,1X,F7.3,A1)') &
-               'Occupancy of KQK^T 2c-tensor:', REAL(nze_KQK, dp), '/', occ_KQK*100, '%'
-            CALL m_flush(unit_nr)
-         END IF
-
-         !intermediate clean-up
-         CALL dbcsr_release(Y_1)
-         CALL dbcsr_release(Y_2)
-         CALL dbt_destroy(t_2c_tmp)
-      END DO !jquad
-
-      CALL dbt_batched_contract_finalize(t_3c_0)
-      CALL dbt_batched_contract_finalize(t_3c_1)
-      CALL dbt_batched_contract_finalize(t_3c_3)
-      CALL dbt_batched_contract_finalize(t_M_occ)
-      CALL dbt_batched_contract_finalize(t_M_virt)
-
-      CALL dbt_batched_contract_finalize(t_3c_ints)
-      CALL dbt_batched_contract_finalize(t_3c_work)
-
-      CALL dbt_batched_contract_finalize(t_3c_4)
-      CALL dbt_batched_contract_finalize(t_3c_5)
-      CALL dbt_batched_contract_finalize(t_3c_6)
-      CALL dbt_batched_contract_finalize(t_3c_7)
-      CALL dbt_batched_contract_finalize(t_3c_8)
-      CALL dbt_batched_contract_finalize(t_3c_sparse)
-
-      !Calculate the 2c and 3c contributions to the virial
-      IF (use_virial) THEN
-         CALL dbt_copy(force_data%t_3c_virial_split, force_data%t_3c_virial, move_data=.TRUE.)
-         CALL calc_3c_virial(work_virial, force_data%t_3c_virial, 1.0_dp, qs_env, force_data%nl_3c, &
-                             basis_set_ri_aux, basis_set_ao, basis_set_ao, mp2_env%ri_metric, &
-                             der_eps=mp2_env%ri_rpa_im_time%eps_filter, op_pos=1)
-
-         CALL calc_2c_virial(work_virial, force_data%RI_virial_met, 1.0_dp, qs_env, force_data%nl_2c_met, &
-                             basis_set_ri_aux, basis_set_ri_aux, mp2_env%ri_metric)
-         CALL dbcsr_clear(force_data%RI_virial_met)
-
-         IF (.NOT. force_data%do_periodic) THEN
-            CALL calc_2c_virial(work_virial, force_data%RI_virial_pot, 1.0_dp, qs_env, force_data%nl_2c_pot, &
-                                basis_set_ri_aux, basis_set_ri_aux, mp2_env%potential_parameter)
-            CALL dbcsr_clear(force_data%RI_virial_pot)
-         END IF
-
-         identity_pot%potential_type = do_potential_id
-         CALL calc_2c_virial(work_virial_ovlp, virial_ovlp, 1.0_dp, qs_env, force_data%nl_2c_ovlp, &
-                             basis_set_ao, basis_set_ao, identity_pot)
-         CALL dbcsr_release(virial_ovlp)
-
-         DO k_xyz = 1, 3
-            DO j_xyz = 1, 3
-               DO i_xyz = 1, 3
-                  virial%pv_mp2(i_xyz, j_xyz) = virial%pv_mp2(i_xyz, j_xyz) &
-                                                - work_virial(i_xyz, k_xyz)*cell%hmat(j_xyz, k_xyz)
-                  virial%pv_overlap(i_xyz, j_xyz) = virial%pv_overlap(i_xyz, j_xyz) &
-                                                    - work_virial_ovlp(i_xyz, k_xyz)*cell%hmat(j_xyz, k_xyz)
-                  virial%pv_virial(i_xyz, j_xyz) = virial%pv_virial(i_xyz, j_xyz) &
-                                                   - work_virial(i_xyz, k_xyz)*cell%hmat(j_xyz, k_xyz) &
-                                                   - work_virial_ovlp(i_xyz, k_xyz)*cell%hmat(j_xyz, k_xyz)
-               END DO
-            END DO
-         END DO
-      END IF
-
-      !Calculate the periodic contributions of (P|Q) to the force and the virial
-      work_virial = 0.0_dp
-      IF (force_data%do_periodic) THEN
-         IF (mp2_env%eri_method == do_eri_gpw) THEN
-            CALL get_2c_gpw_forces(force_data%G_PQ, force, work_virial, use_virial, mp2_env, qs_env)
-         ELSE IF (mp2_env%eri_method == do_eri_mme) THEN
-            CALL get_2c_mme_forces(force_data%G_PQ, force, mp2_env, qs_env)
-            IF (use_virial) CPABORT("Stress tensor not available with MME intrgrals")
-         ELSE
-            CPABORT("Periodic case not possible with OS integrals")
-         END IF
-         CALL dbcsr_clear(force_data%G_PQ)
-      END IF
-
-      IF (use_virial) THEN
-         virial%pv_mp2 = virial%pv_mp2 + work_virial
-         virial%pv_virial = virial%pv_virial + work_virial
-         virial%pv_calculate = .FALSE.
-
-         DO ibasis = 1, SIZE(basis_set_ao)
-            orb_basis => basis_set_ao(ibasis)%gto_basis_set
-            CALL init_interaction_radii_orb_basis(orb_basis, eps_pgf_orb_old)
-            ri_basis => basis_set_ri_aux(ibasis)%gto_basis_set
-            CALL init_interaction_radii_orb_basis(ri_basis, eps_pgf_orb_old)
-         END DO
-      END IF
-
-      !clean-up
-      IF (ASSOCIATED(dummy_ptr)) DEALLOCATE (dummy_ptr)
-      DO ispin = 1, nspins
-         CALL dbt_destroy(t_P(ispin))
-      END DO
-      CALL dbt_destroy(t_3c_0)
-      CALL dbt_destroy(t_3c_1)
-      CALL dbt_destroy(t_3c_3)
-      CALL dbt_destroy(t_3c_4)
-      CALL dbt_destroy(t_3c_5)
-      CALL dbt_destroy(t_3c_6)
-      CALL dbt_destroy(t_3c_7)
-      CALL dbt_destroy(t_3c_8)
-      CALL dbt_destroy(t_3c_sparse)
-      CALL dbt_destroy(t_3c_help_1)
-      CALL dbt_destroy(t_3c_help_2)
-      CALL dbt_destroy(t_3c_ints)
-      CALL dbt_destroy(t_3c_work)
-      CALL dbt_destroy(t_R_occ)
-      CALL dbt_destroy(t_R_virt)
-      CALL dbt_destroy(t_dm_occ)
-      CALL dbt_destroy(t_dm_virt)
-      CALL dbt_destroy(t_Q)
-      CALL dbt_destroy(t_KQKT)
-      CALL dbt_destroy(t_M_occ)
-      CALL dbt_destroy(t_M_virt)
-      CALL dbcsr_release(R_occ)
-      CALL dbcsr_release(R_virt)
-      CALL dbcsr_release(dbcsr_work1)
-      CALL dbcsr_release(dbcsr_work2)
-      CALL dbcsr_release(dbcsr_work3)
-      CALL dbcsr_release(exp_occ)
-      CALL dbcsr_release(exp_virt)
-
-      CALL dbt_destroy(t_2c_RI)
-      CALL dbt_destroy(t_2c_RI_2)
-      CALL dbt_destroy(t_2c_AO)
-      CALL dbcsr_deallocate_matrix_set(propagator)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE calc_laplace_loop_forces
-
-! **************************************************************************************************
-!> \brief Updates the cubic-scaling RPA contribution to the forces at each quadrature point. This
-!>        routine is adapted from the corresponding Laplace SOS-MP2 loop force one.
-!> \param force_data ...
-!> \param mat_P_omega ...
-!> \param t_3c_M ...
-!> \param t_3c_O ...
-!> \param t_3c_O_compressed ...
-!> \param t_3c_O_ind ...
-!> \param fm_mo_coeff real Gamma-point MO coefficients ...
-!> \param homo ...
-!> \param starts_array_mc ...
-!> \param ends_array_mc ...
-!> \param starts_array_mc_block ...
-!> \param ends_array_mc_block ...
-!> \param nmo ...
-!> \param Eigenval ...
-!> \param e_fermi ...
-!> \param grid ...
-!> \param cut_memory ...
-!> \param ispin ...
-!> \param open_shell ...
-!> \param unit_nr ...
-!> \param dbcsr_time ...
-!> \param dbcsr_nflop ...
-!> \param mp2_env ...
-!> \param qs_env ...
-! **************************************************************************************************
-   SUBROUTINE calc_rpa_loop_forces(force_data, mat_P_omega, t_3c_M, t_3c_O, t_3c_O_compressed, &
-                                   t_3c_O_ind, fm_mo_coeff, homo, starts_array_mc, ends_array_mc, &
-                                   starts_array_mc_block, ends_array_mc_block, &
-                                   nmo, Eigenval, e_fermi, grid, cut_memory, ispin, open_shell, unit_nr, dbcsr_time, &
-                                   dbcsr_nflop, mp2_env, qs_env)
-
-      TYPE(im_time_force_type), INTENT(INOUT)            :: force_data
-      TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(INOUT) :: mat_P_omega
+      TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(IN)    :: mat_P_omega
       TYPE(dbt_type), INTENT(INOUT)                      :: t_3c_M, t_3c_O
       TYPE(hfx_compression_type), DIMENSION(:)           :: t_3c_O_compressed
       TYPE(block_ind_type), DIMENSION(:), INTENT(INOUT)  :: t_3c_O_ind
@@ -1213,19 +679,19 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: e_fermi
       TYPE(time_frequency_grid_type), INTENT(IN)         :: grid
       INTEGER, INTENT(IN)                                :: cut_memory, ispin
-      LOGICAL, INTENT(IN)                                :: open_shell
+      LOGICAL, INTENT(IN)                                :: do_laplace
       INTEGER, INTENT(IN)                                :: unit_nr
       REAL(dp), INTENT(INOUT)                            :: dbcsr_time
       INTEGER(int_8), INTENT(INOUT)                      :: dbcsr_nflop
       TYPE(mp2_type)                                     :: mp2_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_rpa_loop_forces'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_im_time_loop_forces'
 
-      INTEGER :: dummy_int, handle, handle2, i_mem, i_xyz, ibasis, iquad, j_xyz, jquad, k_xyz, &
-         n_mem_RI, n_rep, natom, nkind, nspins, num_integ_points, unit_nr_dbcsr
-      INTEGER(int_8)                                     :: flop, nze, nze_ddint, nze_der_AO, &
-                                                            nze_der_RI, nze_KBK
+      INTEGER :: dummy_int, handle, handle2, i_mem, i_response, i_xyz, ibasis, iquad, j_xyz, &
+         jquad, k_xyz, n_mem_RI, n_rep, nkind, nspins, num_integ_points, unit_nr_dbcsr
+      INTEGER(int_8)                                     :: nze, nze_ddint, nze_der_AO, nze_der_RI, &
+                                                            nze_KBK
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, batch_blk_end, &
                                                             batch_blk_start, batch_end_RI, &
                                                             batch_start_RI, kind_of, mc_ranges, &
@@ -1233,7 +699,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :), POINTER                  :: dummy_ptr
       LOGICAL                                            :: memory_info, use_virial
       REAL(dp) :: eps_filter, eps_pgf_orb, eps_pgf_orb_old, fac, occ, occ_ddint, occ_der_AO, &
-         occ_der_RI, occ_KBK, pref, spin_fac, t1, t2, tau, weight
+         occ_der_RI, occ_KBK, pref, rhs_fac, shift, t1, t2, tau, weight
       REAL(dp), DIMENSION(3, 3)                          :: work_virial, work_virial_ovlp
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
@@ -1244,6 +710,8 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: dbcsr_work1, dbcsr_work2, dbcsr_work3, &
                                                             dbcsr_work_symm, exp_occ, exp_virt, &
                                                             R_occ, R_virt, virial_ovlp, Y_1, Y_2
+      TYPE(dbcsr_type), POINTER                          :: fock, polarization
+      TYPE(dbcsr_type), TARGET                           :: shifted_ks
       TYPE(dbt_type) :: t_2c_AO, t_2c_RI, t_2c_RI_2, t_2c_tmp, t_3c_0, t_3c_1, t_3c_3, t_3c_4, &
          t_3c_5, t_3c_6, t_3c_7, t_3c_8, t_3c_help_1, t_3c_help_2, t_3c_ints, t_3c_sparse, &
          t_3c_work, t_dm_occ, t_dm_virt, t_KBKT, t_M_occ, t_M_virt, t_P, t_R_occ, t_R_virt
@@ -1259,29 +727,21 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: qs_section
       TYPE(virial_type), POINTER                         :: virial
 
-      NULLIFY (matrix_s, dummy_ptr, atomic_kind_set, force, matrix_s, matrix_ks)
-      NULLIFY (dft_control, virial, particle_set, cell, blacs_env, para_env, orb_basis, ri_basis)
-      NULLIFY (qs_kind_set)
+      NULLIFY (matrix_s, dummy_ptr, atomic_kind_set, force, matrix_ks, mat_P_tau, propagator)
+      NULLIFY (dft_control, virial, particle_set, cell, blacs_env, para_env, orb_basis, ri_basis, qs_kind_set, qs_section)
 
       CALL timeset(routineN, handle)
 
       num_integ_points = SIZE(grid%imaginary_time)
+      nspins = SIZE(homo)
 
-      NULLIFY (propagator)
-
-      CALL get_qs_env(qs_env, matrix_s=matrix_s, natom=natom, atomic_kind_set=atomic_kind_set, &
+      CALL get_qs_env(qs_env, matrix_s=matrix_s, atomic_kind_set=atomic_kind_set, &
                       force=force, matrix_ks=matrix_ks, dft_control=dft_control, virial=virial, &
                       particle_set=particle_set, cell=cell, blacs_env=blacs_env, para_env=para_env, &
                       qs_kind_set=qs_kind_set, nkind=nkind)
       eps_filter = mp2_env%ri_rpa_im_time%eps_filter
-      nspins = dft_control%nspins
-
       memory_info = mp2_env%ri_rpa_im_time%memory_info
-      IF (memory_info) THEN
-         unit_nr_dbcsr = unit_nr
-      ELSE
-         unit_nr_dbcsr = 0
-      END IF
+      unit_nr_dbcsr = MERGE(unit_nr, 0, memory_info)
 
       use_virial = virial%pv_availability .AND. (.NOT. virial%pv_numer)
 
@@ -1358,81 +818,70 @@ CONTAINS
       CALL dbt_create(t_3c_M, t_3c_ints)
       CALL dbt_create(t_3c_M, t_3c_work)
 
-      !Before entring the loop, need to compute the 2c tensors B = (1 + Q(w))^-1 - 1, for each
-      !frequency grid point, before doing the transformation to the time grid
-      ALLOCATE (t_B(num_integ_points))
-      DO jquad = 1, num_integ_points
+      ! RPA accumulates all B(tau) from the frequency grid. Laplace needs only the current Q(tau).
+      ALLOCATE (t_B(MERGE(1, num_integ_points, do_laplace)))
+      DO jquad = 1, SIZE(t_B)
          CALL dbt_create(t_2c_RI, t_B(jquad))
       END DO
 
-      ALLOCATE (mat_P_tau(num_integ_points))
-      DO jquad = 1, num_integ_points
-         ALLOCATE (mat_P_tau(jquad)%matrix)
-         CALL dbcsr_create(mat_P_tau(jquad)%matrix, template=mat_P_omega(jquad, ispin)%matrix)
-      END DO
-
-      CALL dbcsr_create(dbcsr_work_symm, template=force_data%G_PQ, matrix_type=dbcsr_type_symmetric)
-      CALL dbt_create(dbcsr_work_symm, t_2c_tmp)
-
-      !loop over freqeuncies
-      DO iquad = 1, num_integ_points
-
-         !calculate (1 + Q(w))^-1 - 1 for the given freq.
-         !Always take spin alpha (get 2*alpha in closed shell, and alpha+beta in open-shell)
-         CALL dbcsr_copy(dbcsr_work_symm, mat_P_omega(iquad, 1)%matrix)
-         CALL dbt_copy_matrix_to_tensor(dbcsr_work_symm, t_2c_tmp)
-         CALL dbt_copy(t_2c_tmp, t_2c_RI, move_data=.TRUE.)
-
-         CALL dbt_contract(1.0_dp, t_2c_RI, force_data%t_2c_K, 0.0_dp, t_2c_RI_2, &
-                           contract_1=[2], notcontract_1=[1], &
-                           contract_2=[1], notcontract_2=[2], &
-                           map_1=[1], map_2=[2], filter_eps=eps_filter, &
-                           flop=flop, unit_nr=unit_nr_dbcsr)
-         dbcsr_nflop = dbcsr_nflop + flop
-         CALL dbt_contract(1.0_dp, force_data%t_2c_K, t_2c_RI_2, 0.0_dp, t_2c_RI, &
-                           contract_1=[1], notcontract_1=[2], &
-                           contract_2=[1], notcontract_2=[2], &
-                           map_1=[1], map_2=[2], filter_eps=eps_filter, &
-                           flop=flop, unit_nr=unit_nr_dbcsr)
-         CALL dbt_copy(t_2c_RI, t_2c_tmp, move_data=.TRUE.)
-         CALL dbt_copy_tensor_to_matrix(t_2c_tmp, dbcsr_work_symm)
-         CALL dbcsr_add_on_diag(dbcsr_work_symm, 1.0_dp)
-
-         CALL cp_dbcsr_cholesky_decompose(dbcsr_work_symm, para_env=para_env, blacs_env=blacs_env)
-         CALL cp_dbcsr_cholesky_invert(dbcsr_work_symm, para_env=para_env, blacs_env=blacs_env, uplo_to_full=.TRUE.)
-
-         CALL dbcsr_add_on_diag(dbcsr_work_symm, -1.0_dp)
-
+      IF (do_laplace) THEN
+         shift = 0.0_dp
+         fock => matrix_ks(ispin)%matrix
+      ELSE
+         ALLOCATE (mat_P_tau(num_integ_points))
          DO jquad = 1, num_integ_points
-
-            !the P matrix to time.
-            weight = grid%cosine_frequency_to_time(jquad, iquad)
-            IF (open_shell) THEN
-               IF (ispin == 1) THEN
-                  !mat_P_omega contains the sum of alpha and beta spin => we only want alpha
-                  CALL dbcsr_add(mat_P_tau(jquad)%matrix, mat_P_omega(iquad, 1)%matrix, 1.0_dp, weight)
-                  CALL dbcsr_add(mat_P_tau(jquad)%matrix, mat_P_omega(iquad, 2)%matrix, 1.0_dp, -weight)
-               ELSE
-                  CALL dbcsr_add(mat_P_tau(jquad)%matrix, mat_P_omega(iquad, 2)%matrix, 1.0_dp, weight)
-               END IF
-            ELSE
-               !factor 0.5 because originam matrix Q is scaled by 2 in RPA (spin)
-               weight = 0.5_dp*weight
-               CALL dbcsr_add(mat_P_tau(jquad)%matrix, mat_P_omega(iquad, 1)%matrix, 1.0_dp, weight)
-            END IF
-
-            ! The energy derivative uses the weighted adjoint of the forward transform.
-            weight = grid%cosine_time_to_frequency(iquad, jquad)* &
-                     grid%frequency_weights(iquad)
-            CALL dbt_copy_matrix_to_tensor(dbcsr_work_symm, t_2c_tmp)
-            CALL dbt_scale(t_2c_tmp, weight)
-            CALL dbt_copy(t_2c_tmp, t_B(jquad), summation=.TRUE., move_data=.TRUE.)
+            ALLOCATE (mat_P_tau(jquad)%matrix)
+            CALL dbcsr_create(mat_P_tau(jquad)%matrix, template=mat_P_omega(jquad, ispin)%matrix)
          END DO
-      END DO
-      CALL dbt_destroy(t_2c_tmp)
-      CALL dbcsr_release(dbcsr_work_symm)
-      CALL dbt_clear(t_2c_RI)
-      CALL dbt_clear(t_2c_RI_2)
+
+         CALL dbcsr_create(dbcsr_work_symm, template=force_data%G_PQ, matrix_type=dbcsr_type_symmetric)
+         CALL dbt_create(dbcsr_work_symm, t_2c_tmp)
+
+         DO iquad = 1, num_integ_points
+            ! The first spin channel holds the total polarizability for Q = K^T P K.
+            CALL dbcsr_copy(dbcsr_work_symm, mat_P_omega(iquad, 1)%matrix)
+            CALL dbt_copy_matrix_to_tensor(dbcsr_work_symm, t_2c_tmp)
+            CALL dbt_copy(t_2c_tmp, t_P, move_data=.TRUE.)
+            CALL project_polarizability(t_P, force_data%t_2c_K, t_2c_RI_2, t_2c_RI, &
+                                        eps_filter, dbcsr_nflop, unit_nr_dbcsr)
+            CALL dbt_clear(t_P)
+
+            ! B(omega) = (1 + Q(omega))^-1 - 1
+            CALL dbt_copy(t_2c_RI, t_2c_tmp, move_data=.TRUE.)
+            CALL dbt_copy_tensor_to_matrix(t_2c_tmp, dbcsr_work_symm)
+            CALL dbcsr_add_on_diag(dbcsr_work_symm, 1.0_dp)
+
+            CALL cp_dbcsr_cholesky_decompose(dbcsr_work_symm, para_env=para_env, blacs_env=blacs_env)
+            CALL cp_dbcsr_cholesky_invert(dbcsr_work_symm, para_env=para_env, blacs_env=blacs_env, uplo_to_full=.TRUE.)
+
+            CALL dbcsr_add_on_diag(dbcsr_work_symm, -1.0_dp)
+
+            DO jquad = 1, num_integ_points
+               ! Recover the polarizability of this spin in the time domain.
+               weight = grid%cosine_frequency_to_time(jquad, iquad)
+               IF (nspins == 1) weight = 0.5_dp*weight
+               CALL dbcsr_add(mat_P_tau(jquad)%matrix, mat_P_omega(iquad, ispin)%matrix, 1.0_dp, weight)
+               IF (nspins == 2 .AND. ispin == 1) THEN
+                  CALL dbcsr_add(mat_P_tau(jquad)%matrix, mat_P_omega(iquad, 2)%matrix, 1.0_dp, -weight)
+               END IF
+
+               ! The energy derivative uses the weighted adjoint of the forward transform.
+               weight = grid%cosine_time_to_frequency(iquad, jquad)* &
+                        grid%frequency_weights(iquad)
+               CALL dbt_copy_matrix_to_tensor(dbcsr_work_symm, t_2c_tmp)
+               CALL dbt_scale(t_2c_tmp, weight)
+               CALL dbt_copy(t_2c_tmp, t_B(jquad), summation=.TRUE., move_data=.TRUE.)
+            END DO
+         END DO
+         CALL dbt_destroy(t_2c_tmp)
+         CALL dbcsr_release(dbcsr_work_symm)
+
+         shift = e_fermi
+         CALL dbcsr_create(shifted_ks, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_symmetric)
+         CALL dbcsr_copy(shifted_ks, matrix_ks(ispin)%matrix)
+         CALL dbcsr_add(shifted_ks, matrix_s(1)%matrix, 1.0_dp, -shift)
+         fock => shifted_ks
+      END IF
 
       !Pre-define the sparsity of t_3c_4 as a function of the derivatives
       occ_der_AO = 0; nze_der_AO = 0
@@ -1462,7 +911,6 @@ CONTAINS
 
       CALL dbcsr_create(R_occ, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
       CALL dbcsr_create(R_virt, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_create(dbcsr_work_symm, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_symmetric)
       CALL dbcsr_create(dbcsr_work1, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
       CALL dbcsr_create(dbcsr_work2, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
       CALL dbcsr_create(dbcsr_work3, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
@@ -1492,35 +940,56 @@ CONTAINS
       CALL dbt_batched_contract_init(t_3c_sparse, batch_range_1=mc_ranges_RI, batch_range_2=mc_ranges, &
                                      batch_range_3=mc_ranges)
 
-      fac = 1.0_dp/fourpi*mp2_env%ri_rpa%scale_rpa
-      IF (open_shell) fac = 0.5_dp*fac
-
       work_virial = 0.0_dp
       work_virial_ovlp = 0.0_dp
       DO jquad = 1, num_integ_points
          tau = grid%imaginary_time(jquad)
+         IF (do_laplace) THEN
+            fac = -2.0_dp*grid%time_weights_at_zero_frequency(jquad)*mp2_env%scale_S
+            i_response = 1
+            polarization => mat_P_omega(jquad, nspins + 1 - ispin)%matrix
+         ELSE
+            fac = 1.0_dp/fourpi*mp2_env%ri_rpa%scale_rpa
+            i_response = jquad
+            polarization => mat_P_tau(jquad)%matrix
+         END IF
+         ! Only the force prefactor includes the closed-shell spin degeneracy.
+         rhs_fac = 0.5_dp*fac
+         IF (nspins == 2) fac = rhs_fac
          occ_ddint = 0; nze_ddint = 0
 
          CALL para_env%sync()
          t1 = m_walltime()
 
-         !Deal with the force contributions where there is no explicit 3-center quantities, i.e. the
-         !forces due to the metric and potential derivatives
-         CALL dbt_create(mat_P_tau(jquad)%matrix, t_2c_tmp)
-         CALL dbt_copy_matrix_to_tensor(mat_P_tau(jquad)%matrix, t_2c_tmp)
+         CALL dbt_create(polarization, t_2c_tmp)
+         CALL dbt_copy_matrix_to_tensor(polarization, t_2c_tmp)
          CALL dbt_copy(t_2c_tmp, t_P, move_data=.TRUE.)
          CALL dbt_filter(t_P, eps_filter)
          CALL dbt_destroy(t_2c_tmp)
 
-         CALL perform_2c_ops(force, t_KBKT, force_data, fac, t_B(jquad), t_P, t_2c_RI, t_2c_RI_2, &
+         IF (do_laplace) THEN
+            ! SOS-MP2 uses Q of the opposite spin and P of the current spin.
+            CALL project_polarizability(t_P, force_data%t_2c_K, t_2c_RI, t_B(i_response), &
+                                        eps_filter, dbcsr_nflop, unit_nr_dbcsr)
+            IF (nspins == 2) THEN
+               CALL dbt_create(mat_P_omega(jquad, ispin)%matrix, t_2c_tmp)
+               CALL dbt_copy_matrix_to_tensor(mat_P_omega(jquad, ispin)%matrix, t_2c_tmp)
+               CALL dbt_copy(t_2c_tmp, t_P, move_data=.TRUE.)
+               CALL dbt_filter(t_P, eps_filter)
+               CALL dbt_destroy(t_2c_tmp)
+            END IF
+         END IF
+
+         ! Metric and potential derivatives
+         CALL perform_2c_ops(force, t_KBKT, force_data, fac, t_B(i_response), t_P, t_2c_RI, t_2c_RI_2, &
                              use_virial, atom_of_kind, kind_of, eps_filter, dbcsr_nflop, unit_nr_dbcsr)
          CALL get_tensor_occupancy(t_KBKT, nze_KBK, occ_KBK)
 
-         !Calculate the pseudo-density matrix in tensor form. There are a few useless arguments for SOS-MP2
+         ! Calculate the pseudo-density matrices in tensor form.
          CALL compute_mat_dm_global(grid, nmo, fm_mo_coeff(ispin), homo(ispin), propagator, &
-                                    matrix_s, ispin, Eigenval(:, ispin), e_fermi, eps_filter, &
-                                    mp2_env%ri_rpa_im_time%memory_info, unit_nr, &
-                                    jquad, .FALSE., .FALSE., qs_env, dummy_int, dummy_ptr, para_env)
+                                    matrix_s, ispin, Eigenval(:, ispin), shift, eps_filter, &
+                                    memory_info, unit_nr, jquad, .FALSE., .FALSE., &
+                                    qs_env, dummy_int, dummy_ptr, para_env)
 
          CALL dbt_create(propagator(propagator_sector_occupied, jquad, 1)%matrix, t_2c_tmp)
          CALL dbt_copy_matrix_to_tensor(propagator(propagator_sector_occupied, jquad, 1)%matrix, t_2c_tmp)
@@ -1554,36 +1023,32 @@ CONTAINS
          CALL dbt_copy_tensor_to_matrix(t_2c_tmp, R_virt)
 
          !Iteratively calculate the Y1 and Y2 matrices
-         CALL dbcsr_copy(dbcsr_work_symm, matrix_ks(ispin)%matrix)
-         CALL dbcsr_add(dbcsr_work_symm, matrix_s(1)%matrix, 1.0_dp, -e_fermi)
-         CALL dbcsr_multiply('N', 'N', tau, force_data%P_occ(ispin)%matrix, &
-                             dbcsr_work_symm, 0.0_dp, dbcsr_work1)
+         CALL dbcsr_multiply('N', 'N', tau, force_data%P_occ(ispin)%matrix, fock, 0.0_dp, dbcsr_work1)
          CALL build_Y_matrix(Y_1, dbcsr_work1, force_data%P_occ(ispin)%matrix, R_virt, eps_filter)
          CALL matrix_exponential(exp_occ, dbcsr_work1, 1.0_dp, 1.0_dp, eps_filter)
 
-         CALL dbcsr_multiply('N', 'N', -tau, force_data%P_virt(ispin)%matrix, &
-                             dbcsr_work_symm, 0.0_dp, dbcsr_work1)
+         CALL dbcsr_multiply('N', 'N', -tau, force_data%P_virt(ispin)%matrix, fock, 0.0_dp, dbcsr_work1)
          CALL build_Y_matrix(Y_2, dbcsr_work1, force_data%P_virt(ispin)%matrix, R_occ, eps_filter)
          CALL matrix_exponential(exp_virt, dbcsr_work1, 1.0_dp, 1.0_dp, eps_filter)
 
-         !The force contribution coming from [-S^-1*(e^-tau*P_virt*F)^T*R_occ*S^-1
-         !                                    +tau*S^-1*Y_2^T*F*S^-1] * der_S
-         !as well as -tau*e_fermi*Y_1*P^occ + tau*e_fermi*Y_2*P^virt
+         ! Overlap derivative, including the derivative of the Fermi shift for RPA.
          CALL dbcsr_multiply('N', 'N', 1.0_dp, R_occ, force_data%inv_ovlp, 0.0_dp, dbcsr_work1)
          CALL dbcsr_multiply('T', 'N', 1.0_dp, exp_virt, dbcsr_work1, 0.0_dp, dbcsr_work3)
          CALL dbcsr_multiply('N', 'N', 1.0_dp, force_data%inv_ovlp, dbcsr_work3, 0.0_dp, dbcsr_work2)
 
          CALL dbcsr_multiply('N', 'T', tau, force_data%inv_ovlp, Y_2, 0.0_dp, dbcsr_work3)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, dbcsr_work3, dbcsr_work_symm, 0.0_dp, dbcsr_work1)
+         CALL dbcsr_multiply('N', 'N', 1.0_dp, dbcsr_work3, fock, 0.0_dp, dbcsr_work1)
          CALL dbcsr_multiply('N', 'N', -1.0_dp, dbcsr_work1, force_data%inv_ovlp, 1.0_dp, dbcsr_work2)
 
-         CALL dbcsr_multiply('N', 'T', tau*e_fermi, force_data%P_occ(ispin)%matrix, Y_1, 1.0_dp, dbcsr_work2)
-         CALL dbcsr_multiply('N', 'T', -tau*e_fermi, force_data%P_virt(ispin)%matrix, Y_2, 1.0_dp, dbcsr_work2)
+         IF (.NOT. do_laplace) THEN
+            CALL dbcsr_multiply('N', 'T', tau*shift, force_data%P_occ(ispin)%matrix, Y_1, 1.0_dp, dbcsr_work2)
+            CALL dbcsr_multiply('N', 'T', -tau*shift, force_data%P_virt(ispin)%matrix, Y_2, 1.0_dp, dbcsr_work2)
+         END IF
 
          CALL dbt_copy_matrix_to_tensor(dbcsr_work2, t_2c_tmp)
          CALL dbt_copy(t_2c_tmp, t_2c_AO, move_data=.TRUE.)
 
-         pref = -1.0_dp*fac
+         pref = -fac
          CALL get_2c_der_force(force, t_2c_AO, force_data%t_2c_der_ovlp, atom_of_kind, &
                                kind_of, force_data%idx_to_at_AO, pref, do_ovlp=.TRUE.)
 
@@ -1595,16 +1060,14 @@ CONTAINS
          CALL dbcsr_multiply('N', 'N', -fac*tau, Y_2, force_data%P_virt(ispin)%matrix, 1.0_dp, &
                              force_data%sum_YP_tau(ispin)%matrix, retain_sparsity=.TRUE.)
 
-         spin_fac = 0.5_dp*fac
-         IF (open_shell) spin_fac = 2.0_dp*spin_fac
-         !Build-up the RHS of the response equation.
-         CALL dbcsr_multiply('N', 'N', 1.0_dp*spin_fac, R_virt, exp_occ, 1.0_dp, &
+         ! Accumulate the right-hand side of the response equation.
+         CALL dbcsr_multiply('N', 'N', rhs_fac, R_virt, exp_occ, 1.0_dp, &
                              force_data%sum_O_tau(ispin)%matrix, retain_sparsity=.TRUE.)
-         CALL dbcsr_multiply('N', 'N', -1.0_dp*spin_fac, R_occ, exp_virt, 1.0_dp, &
+         CALL dbcsr_multiply('N', 'N', -rhs_fac, R_occ, exp_virt, 1.0_dp, &
                              force_data%sum_O_tau(ispin)%matrix, retain_sparsity=.TRUE.)
-         CALL dbcsr_multiply('N', 'N', tau*spin_fac, dbcsr_work_symm, Y_1, 1.0_dp, &
+         CALL dbcsr_multiply('N', 'N', tau*rhs_fac, fock, Y_1, 1.0_dp, &
                              force_data%sum_O_tau(ispin)%matrix, retain_sparsity=.TRUE.)
-         CALL dbcsr_multiply('N', 'N', tau*spin_fac, dbcsr_work_symm, Y_2, 1.0_dp, &
+         CALL dbcsr_multiply('N', 'N', tau*rhs_fac, fock, Y_2, 1.0_dp, &
                              force_data%sum_O_tau(ispin)%matrix, retain_sparsity=.TRUE.)
 
          CALL timestop(handle2)
@@ -1719,7 +1182,7 @@ CONTAINS
 
       !clean-up
       IF (ASSOCIATED(dummy_ptr)) DEALLOCATE (dummy_ptr)
-      DO jquad = 1, num_integ_points
+      DO jquad = 1, SIZE(t_B)
          CALL dbt_destroy(t_B(jquad))
       END DO
       CALL dbt_destroy(t_P)
@@ -1745,7 +1208,7 @@ CONTAINS
       CALL dbt_destroy(t_M_virt)
       CALL dbcsr_release(R_occ)
       CALL dbcsr_release(R_virt)
-      CALL dbcsr_release(dbcsr_work_symm)
+      IF (.NOT. do_laplace) CALL dbcsr_release(shifted_ks)
       CALL dbcsr_release(dbcsr_work1)
       CALL dbcsr_release(dbcsr_work2)
       CALL dbcsr_release(dbcsr_work3)
@@ -1756,15 +1219,48 @@ CONTAINS
       CALL dbt_destroy(t_2c_RI_2)
       CALL dbt_destroy(t_2c_AO)
       CALL dbcsr_deallocate_matrix_set(propagator)
-      CALL dbcsr_deallocate_matrix_set(mat_P_tau)
+      IF (.NOT. do_laplace) CALL dbcsr_deallocate_matrix_set(mat_P_tau)
 
       CALL timestop(handle)
 
-   END SUBROUTINE calc_rpa_loop_forces
+   END SUBROUTINE calc_im_time_loop_forces
 
 ! **************************************************************************************************
-!> \brief This subroutines performs the 2c tensor operations that are common accros low-scaling RPA
-!>        and SOS-MP2, including forces and virial
+!> \brief Project the polarizability Q = K^T P K, filtering after each contraction.
+!> \param t_P Polarizability in the auxiliary basis
+!> \param t_K Two-center transformation
+!> \param t_work Workspace for P K
+!> \param t_Q Projected polarizability
+!> \param eps_filter Block screening threshold
+!> \param dbcsr_nflop Accumulated contraction work
+!> \param unit_nr_dbcsr DBCSR output unit
+! **************************************************************************************************
+   SUBROUTINE project_polarizability(t_P, t_K, t_work, t_Q, eps_filter, dbcsr_nflop, unit_nr_dbcsr)
+      TYPE(dbt_type), INTENT(INOUT)                      :: t_P, t_K, t_work, t_Q
+      REAL(dp), INTENT(IN)                               :: eps_filter
+      INTEGER(int_8), INTENT(INOUT)                      :: dbcsr_nflop
+      INTEGER, INTENT(IN)                                :: unit_nr_dbcsr
+
+      INTEGER(int_8)                                     :: flop
+
+      CALL dbt_contract(1.0_dp, t_P, t_K, 0.0_dp, t_work, &
+                        contract_1=[2], notcontract_1=[1], &
+                        contract_2=[1], notcontract_2=[2], &
+                        map_1=[1], map_2=[2], filter_eps=eps_filter, &
+                        flop=flop, unit_nr=unit_nr_dbcsr)
+      dbcsr_nflop = dbcsr_nflop + flop
+      CALL dbt_contract(1.0_dp, t_K, t_work, 0.0_dp, t_Q, &
+                        contract_1=[1], notcontract_1=[2], &
+                        contract_2=[1], notcontract_2=[2], &
+                        map_1=[1], map_2=[2], filter_eps=eps_filter, &
+                        flop=flop, unit_nr=unit_nr_dbcsr)
+      dbcsr_nflop = dbcsr_nflop + flop
+      CALL dbt_clear(t_work)
+
+   END SUBROUTINE project_polarizability
+
+! **************************************************************************************************
+!> \brief Accumulate two-center force and virial contributions for RPA and SOS-MP2.
 !> \param force ...
 !> \param t_KBKT returns the 2c tensor product of K*B*K^T
 !> \param force_data ...
@@ -2179,9 +1675,7 @@ CONTAINS
    END SUBROUTINE perform_3c_ops
 
 ! **************************************************************************************************
-!> \brief All the forces that can be calculated after the loop on the Laplace quaradture, using
-!>        terms collected during the said loop. This inludes the z-vector equation and its reponse
-!>        forces, as well as the force coming from the trace with the derivative of the KS matrix
+!> \brief Compute the response and Kohn-Sham derivative forces after time integration.
 !> \param force_data ...
 !> \param unit_nr ...
 !> \param qs_env ...
