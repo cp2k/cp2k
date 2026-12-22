@@ -79,6 +79,14 @@ exec /opt/cp2k/install/bin/launch cp2k.psmp "\$@"
 EndOfMessage
 chmod +x /opt/conda/envs/cp2k/bin/cp2k.psmp
 
+# Check that user ubuntu can run CP2K, since a failing CP2K run does not show up in the report
+echo -e "\n========== Checking CP2K =========="
+if ! $AS_UBUNTU_USER /opt/conda/envs/cp2k/bin/cp2k.psmp --version; then
+  echo -e "\nSummary: CP2K cannot be run by user ubuntu."
+  echo -e "Status: FAILED\n"
+  exit 0
+fi
+
 echo -e "\n========== Running AiiDA-CP2K Tests =========="
 set +e # disable error trapping for remainder of script
 (
@@ -90,6 +98,19 @@ set +e # disable error trapping for remainder of script
 )
 
 EXIT_CODE=$?
+
+# Show the end of the CP2K output and the error output of each incomplete CP2K run
+if ((EXIT_CODE)); then
+  echo -e "\n========== Incomplete CP2K Runs =========="
+  find /tmp -name aiida.out -print0 2> /dev/null | while IFS= read -r -d '' output_file; do
+    if ! grep -q "PROGRAM STOPPED IN" "${output_file}"; then
+      echo -e "\n---------- ${output_file} ----------"
+      tail -n 20 "${output_file}"
+      stderr_file="$(dirname "${output_file}")/_scheduler-stderr.txt"
+      [[ -s "${stderr_file}" ]] && tail -n 20 "${stderr_file}"
+    fi
+  done
+fi
 
 AIIDA_COMMIT=$(git rev-parse --short HEAD)
 
