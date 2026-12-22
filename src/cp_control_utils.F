@@ -38,6 +38,7 @@ MODULE cp_control_utils
                                               cp_unit_to_cp2k
    USE eeq_input,                       ONLY: read_eeq_param
    USE force_fields_input,              ONLY: read_gp_section
+   USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE input_constants,                 ONLY: &
         admm1_type, admm2_type, admmp_type, admmq_type, admms_type, constant_env, custom_env, &
         do_admm_aux_exch_func_bee, do_admm_aux_exch_func_bee_libxc, do_admm_aux_exch_func_default, &
@@ -82,6 +83,7 @@ MODULE cp_control_utils
                                               default_string_length,&
                                               dp
    USE mathconstants,                   ONLY: fourpi
+   USE mathlib,                         ONLY: det_3x3
    USE pair_potential_types,            ONLY: pair_potential_reallocate
    USE periodic_table,                  ONLY: get_ptable_info
    USE qs_cdft_utils,                   ONLY: read_cdft_control_section
@@ -1246,6 +1248,25 @@ CONTAINS
 
       CALL section_vals_val_get(qs_section, "USPP_METHOD", i_val=qs_control%uspp_method)
       CALL section_vals_val_get(qs_section, "UPF_INVERSE_COMPACT", l_val=qs_control%upf_inverse_compact)
+      CALL section_vals_val_get(qs_section, "UPF_INVERSE_HIGH_ORDER", l_val=qs_control%upf_inverse_high_order)
+      CALL section_vals_val_get(qs_section, "UPF_ANGULAR_REFERENCE_CELL", explicit=explicit)
+      IF (explicit) THEN
+         CALL section_vals_val_get(qs_section, "UPF_ANGULAR_REFERENCE_CELL", r_vals=scal)
+         ASSOCIATE (reference => qs_control%upf_angular_reference_cell)
+            reference = RESHAPE(scal, [3, 3])
+            IF (.NOT. ALL(ieee_is_finite(reference))) CPABORT("Invalid UPF angular reference lattice")
+            IF (PRESENT(cell)) THEN
+               IF (ASSOCIATED(cell)) THEN
+                  DO j = 1, 3
+                     CALL cell_transform_input_cartesian(cell, reference(:, j))
+                  END DO
+               END IF
+            END IF
+            IF (det_3x3(reference) <= 0.0_dp) THEN
+               CPABORT("The UPF angular reference lattice must have positive volume")
+            END IF
+         END ASSOCIATE
+      END IF
 
       !Method
       CALL section_vals_val_get(qs_section, "METHOD", i_val=qs_control%method_id)

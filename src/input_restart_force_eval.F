@@ -93,7 +93,7 @@ CONTAINS
                                                             nforce_eval
       INTEGER, DIMENSION(:), POINTER                     :: i_force_eval
       LOGICAL                                            :: is_present, multiple_subsys, &
-                                                            skip_vel_section
+                                                            skip_vel_section, use_ref_cell
       REAL(KIND=dp), DIMENSION(:), POINTER               :: work
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_subsys_type), POINTER                      :: subsys
@@ -122,6 +122,20 @@ CONTAINS
                                                     i_rep_section=i_force_eval(iforce_eval))
       CALL update_subsys(subsys_section, force_env, skip_vel_section, &
                          write_binary_restart_file)
+
+      ! Without CELL_REF the deformed cell alone cannot recover the original projector quadrature.
+      IF (ASSOCIATED(force_env%qs_env)) THEN
+         CALL get_qs_env(force_env%qs_env, cell=cell, use_ref_cell=use_ref_cell, dft_control=dft_control)
+         ASSOCIATE (reference => dft_control%qs_control%upf_angular_reference_cell)
+            IF (ANY(reference /= 0.0_dp) .AND. (cell%input_cell_canonicalized .OR. &
+                                                (.NOT. use_ref_cell .AND. ANY(reference /= cell%hmat)))) THEN
+               dft_section => section_vals_get_subs_vals3(force_env_sections, "DFT", i_rep_section=i_force_eval(iforce_eval))
+               ALLOCATE (work(9))
+               work = RESHAPE(reference, [9])
+               CALL section_vals_val_set(dft_section, "QS%UPF_ANGULAR_REFERENCE_CELL", r_vals_ptr=work)
+            END IF
+         END ASSOCIATE
+      END IF
 
       ! For RESPA we need to update all subsystems
       IF (PRESENT(respa)) THEN

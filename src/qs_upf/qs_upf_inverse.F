@@ -99,10 +99,6 @@ CONTAINS
       CPASSERT(ASSOCIATED(kinds) .AND. ASSOCIATED(particles) .AND. ASSOCIATED(cell))
       CPASSERT(ASSOCIATED(uspp))
 
-      IF (ALL(control%qs_control%upf_angular_reference_cell == 0.0_dp)) THEN
-         control%qs_control%upf_angular_reference_cell = cell%hmat
-         IF (ASSOCIATED(cell_ref)) control%qs_control%upf_angular_reference_cell = cell_ref%hmat
-      END IF
       average_nc = .FALSE.
       IF (control%qs_control%uspp_method == uspp_method_inverse_1c) THEN
          DO ikind = 1, SIZE(kinds)
@@ -113,6 +109,10 @@ CONTAINS
          END DO
       END IF
       IF (control%qs_control%uspp_method == uspp_method_inverse .OR. average_nc) THEN
+         IF (ALL(control%qs_control%upf_angular_reference_cell == 0.0_dp)) THEN
+            control%qs_control%upf_angular_reference_cell = cell%hmat
+            IF (ASSOCIATED(cell_ref)) control%qs_control%upf_angular_reference_cell = cell_ref%hmat
+         END IF
          CALL crys_sym_lattice_rotations(control%qs_control%upf_angular_reference_cell, rotations)
       END IF
       CALL qs_upf_inverse_prepare(kinds, particles, cell, uspp, points, weights, images, reduced_k, comm, &

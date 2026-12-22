@@ -41,6 +41,13 @@
   {matcher = "M031", tol = 1e-7, ref = 250155.303782},
 ]
 
+# Higher-order transfer without moving the compact primitives to the atomic grids.
+"H2_USPP_HIGH_ORDER.inp" = [
+  {matcher = "M011", tol = 1e-10, ref = -2.147537432878264},
+  {matcher = "Atomic_force_1_z", tol = 1e-7, ref = -0.0221375220},
+  {matcher = "M031", tol = 1e-7, ref = 248720.071117},
+]
+
 # Tight and diffuse primitives in the same contracted basis.
 "H2_USPP_COMPACT.inp" = [
   {matcher = "M011", tol = 1e-10, ref = -2.149767813704040},
