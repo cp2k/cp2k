@@ -19,8 +19,7 @@ apt-get -o Acquire::Retries=3 install -qq --no-install-recommends \
   plocate \
   sudo \
   git \
-  ssh \
-  mpich
+  ssh
 rm -rf /var/lib/apt/lists/*
 
 # Create and activate a virtual environment for Python packages.
@@ -41,6 +40,10 @@ cd /opt/aiida-cp2k/
 # CP2K always enables extended FFT lengths now. Keep the band-structure test,
 # but drop its removed input keyword until aiidateam/aiida-cp2k#233 is merged.
 sed -i '/"EXTENDED_FFT_LENGTHS": True,/d' examples/single_calculations/example_bands.py
+# The band-structure test requires the energy levels at the GAMMA point within 1e-7 eV,
+# although the SCF is converged only with EPS_SCF 1e-4. Allow deviations of up to 1e-5 eV.
+sed -i 's/ - expected_gamma_kpoint)) < 1e-7:/ - expected_gamma_kpoint)) < 1e-5:/' \
+  examples/single_calculations/example_bands.py
 # For compatibility of Python 3.14
 # pip3 install './[dev]'
 pip3 install .
@@ -66,11 +69,13 @@ ln -s /bin/true /usr/bin/aiida-pseudo
 
 # setup code
 mkdir -p /opt/conda/envs/cp2k/bin/
+# The AiiDA tests run as user ubuntu, thus the launch script of the CP2K installation, which
+# sets up the environment for the CP2K binary, has to be executable for all users
+chmod 755 /opt/cp2k/install/bin/launch
 cat > /opt/conda/envs/cp2k/bin/cp2k.psmp << EndOfMessage
 #!/bin/bash -e
 export OMP_NUM_THREADS=2
-source /opt/cp2k-toolchain/install/setup
-/opt/cp2k/build/bin/cp2k.ssmp "\$@"
+exec /opt/cp2k/install/bin/launch cp2k.psmp "\$@"
 EndOfMessage
 chmod +x /opt/conda/envs/cp2k/bin/cp2k.psmp
 
@@ -79,7 +84,9 @@ set +e # disable error trapping for remainder of script
 (
   set -e         # abort on error
   ulimit -t 1800 # abort after 30 minutes
-  $AS_UBUNTU_USER /opt/venv/bin/py.test -k "not example_sirius"
+  # The MD restart test relies on CP2K exceeding a walltime of 14 seconds within 8 MD steps,
+  # which is not the case on faster machines, thus it is skipped
+  $AS_UBUNTU_USER /opt/venv/bin/py.test -k "not example_sirius and not example_base_md_restart"
 )
 
 EXIT_CODE=$?

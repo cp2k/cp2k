@@ -316,6 +316,16 @@ def main() -> None:
             )
         )
 
+    with OutputFile(f"Dockerfile.test_spack_aiida", args.check) as f:
+        f.write(
+            install_cp2k_spack(
+                version="psmp",
+                mpi_mode="mpich",
+                image_tag=f.image_tag,
+                test_type="aiida",
+            )
+        )
+
     with OutputFile(f"Dockerfile.test_spack_conventions", args.check) as f:
         f.write(
             install_cp2k_spack(
@@ -400,7 +410,7 @@ def main() -> None:
     with OutputFile(f"Dockerfile.test_precommit", args.check) as f:
         f.write(precommit())
 
-    for name in "aiida", "i-pi", "phonopy":
+    for name in "i-pi", "phonopy":
         with OutputFile(f"Dockerfile.test_{name}", args.check) as f:
             f.write(install_deps_toolchain(mpi_mode="no"))
             f.write(test_3rd_party(name))
@@ -1044,9 +1054,9 @@ def install_cp2k_spack(
     if mpi_mode == "openmpi":
         use_externals = ""
     # Remove the CMake build tree within the build step to keep the images small. Regression images
-    # copy only the installation, ASE images need only the installation, and convention images keep
-    # only the issue lists used by install/bin/summarize_issues.
-    if test_type in ("ase", "build", "regression"):
+    # copy only the installation, AiiDA and ASE images need only the installation, and convention
+    # images keep only the issue lists used by install/bin/summarize_issues.
+    if test_type in ("aiida", "ase", "build", "regression"):
         cleanup = " && rm -rf ./build"
     elif test_type == "conventions":
         cleanup = " && find ./build -type f ! -name '*.issues' -delete"
@@ -1194,6 +1204,12 @@ COPY --from=build_cp2k /workspace /workspace
 
 # Keep the report of the coverage test run
 COPY --from=build_cp2k /mnt/report.log /mnt/report.log
+"""
+    elif test_type == "aiida":
+        output += rf"""
+# Run AiiDA-CP2K plugin tests in the final container image
+COPY ./tools/docker/scripts/test_aiida.sh ./tools/docker/scripts/
+RUN ./tools/docker/scripts/test_aiida.sh 2>&1 | tee /mnt/report.log
 """
     elif test_type == "ase":
         output += rf"""
