@@ -29,12 +29,12 @@
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.51211743E+00}
 ]
 "test07.inp" = [
-  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.101792E+01},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.55939759E+00}
+  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 1.0129114},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.55951769}
 ]
 "test08.inp" = [
-  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.103120E+01},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.53475506E+00}
+  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 1.0262308},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.53423072}
 ]
 "test09.inp" = [
   {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 1.0123884},
@@ -61,12 +61,12 @@
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.54042715E+00}
 ]
 "test15.inp" = [
-  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.109231E+01},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.55908674E+00}
+  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 1.0874791},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.55795952}
 ]
 "test16.inp" = [
-  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.106367E+01},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.58252267E+00}
+  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 1.0587739},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.58137475}
 ]
 "test17.inp" = [
   {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.170669E+01},
@@ -89,11 +89,16 @@
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.54227698E+00}
 ]
 "test22.inp" = [
-  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.109138E+01},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.58373940E+00}
+  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 1.0865703},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.58298859}
 ]
 "test23.inp" = [
-  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.109296E+01},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.55800647E+00}
+  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 1.0881096},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.55719623}
+]
+# hydrogen molecule with the adiabatic long-range Becke 88 functional; the numerical kernel gives 0.5414281
+"test24.inp" = [
+  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.54142901},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.49784057}
 ]
 #EOF

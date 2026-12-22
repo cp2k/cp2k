@@ -244,8 +244,8 @@ CONTAINS
 !>      01.2008 created [mguidon]
 !> \author Manuel Guidon
 !> \note
-!>      - Just took the lsd code and scaled rho and ndrho by 1/2 (e_0 with 2.0)
-!>      - Derivatives higher than 1 not tested
+!>      - Just took the lsd code and scaled rho and ndrho by 1/2 (e_0 with 2.0,
+!>        second derivatives with 0.5, third derivatives with 0.25)
 ! **************************************************************************************************
    SUBROUTINE xb88_lr_lda_calc(rho, norm_drho, &
                                e_0, e_rho, e_ndrho, e_rho_rho, e_ndrho_rho, &
@@ -484,7 +484,7 @@ CONTAINS
 
                e_rho_rho(ii) = e_rho_rho(ii) + (-0.6666666672e0_dp*t36*t95 - 0.4444444448e0_dp*t64*t207 - &
                                                 0.1666666668e0_dp*t211*t213 - 0.6666666672e0_dp*t68*t216 - 0.3333333336e0_dp &
-                                                *t68*t259 - 0.2222222224e0_dp*t24*t98*t358)*sx
+                                                *t68*t259 - 0.2222222224e0_dp*t24*t98*t358)*sx*0.5_dp
 
                t365 = t27*t200
                t368 = t94*t172
@@ -541,7 +541,7 @@ CONTAINS
                e_ndrho_rho(ii) = e_ndrho_rho(ii) + (-0.3333333336e0_dp*t36*t173 - 0.2222222224e0_dp*t64*t365 - &
                                                     0.1666666668e0_dp*t211*t60*t368 - 0.3333333336e0_dp*t68*t372 &
                                                     - 0.3333333336e0_dp*t68*t405 - 0.3333333336e0_dp*t68*t408 - 0.2222222224e0_dp &
-                                                    *t24*t98*t496)*sx
+                                                    *t24*t98*t496)*sx*0.5_dp
 
                t501 = t172**2
                t502 = t60*t501
@@ -582,7 +582,7 @@ CONTAINS
 
                e_ndrho_ndrho(ii) = e_ndrho_ndrho(ii) + (-0.1666666668e0_dp*t211*t502 - 0.6666666672e0_dp*t68*t505 &
                                                         - 0.3333333336e0_dp*t68*t530 - 0.2222222224e0_dp*t24*t98*t590) &
-                                   *sx
+                                   *sx*0.5_dp
 
             END IF
             IF (grad_deriv >= 3) THEN
@@ -652,7 +652,7 @@ CONTAINS
                       t601*t94 - 0.1000000001e1_dp*t68*t207*t258 - 0.3333333336e0_dp* &
                       t68*t60*t677 - 0.2222222224e0_dp*t24*t98*t842
 
-               e_rho_rho_rho(ii) = e_rho_rho_rho(ii) + t846*sx
+               e_rho_rho_rho(ii) = e_rho_rho_rho(ii) + t846*sx*0.25_dp
 
                t857 = t27*t496
                t860 = t212*t172
@@ -719,7 +719,7 @@ CONTAINS
                        t258 - 0.3333333336e0_dp*t68*t60*t933 - 0.3333333336e0_dp*t68* &
                        t601*t172 - 0.2222222224e0_dp*t24*t98*(t1009 + t1141)
 
-               e_ndrho_rho_rho(ii) = e_ndrho_rho_rho(ii) + t1146*sx
+               e_ndrho_rho_rho(ii) = e_ndrho_rho_rho(ii) + t1146*sx*0.25_dp
 
                t1153 = t27*t590
                t1156 = t94*t501
@@ -778,7 +778,7 @@ CONTAINS
                        t172 - 0.3333333336e0_dp*t68*t207*t529 - 0.2222222224e0_dp*t24* &
                        t98*t1400
 
-               e_ndrho_ndrho_rho(ii) = e_ndrho_ndrho_rho(ii) + t1404*sx
+               e_ndrho_ndrho_rho(ii) = e_ndrho_ndrho_rho(ii) + t1404*sx*0.25_dp
 
                t1405 = t501*t172
                t1412 = t172*t529
@@ -809,7 +809,7 @@ CONTAINS
                                            0.5000000004e0_dp*t211*t365*t501 - 0.5000000004e0_dp*t211*t60*t1412 - 0.1000000001e1_dp &
                                                              *t68*t1153*t172 - 0.1000000001e1_dp*t68*t365*t529 - 0.3333333336e0_dp &
                                                                     *t68*t60*t1449 - 0.2222222224e0_dp*t24*t98*t1553) &
-                                         *sx
+                                         *sx*0.25_dp
 
             END IF
          END IF
@@ -1007,8 +1007,6 @@ CONTAINS
 !> \par History
 !>      01.2008 created [mguidon]
 !> \author Manuel Guidon
-!> \note
-!>      - Derivatives higher than one not tested
 ! **************************************************************************************************
    SUBROUTINE xb88_lr_lsd_calc(rho_spin, norm_drho_spin, e_0, &
                                e_rho_spin, e_ndrho_spin, e_rho_rho_spin, e_ndrho_rho_spin, &
