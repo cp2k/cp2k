@@ -341,7 +341,6 @@ CONTAINS
       TYPE(md_ener_type), INTENT(INOUT)                  :: md_ener
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      INTEGER                                            :: nfree
       TYPE(cell_type), POINTER                           :: box
       TYPE(npt_info_type), POINTER                       :: npt(:, :)
       TYPE(simpar_type), POINTER                         :: simpar
@@ -353,8 +352,7 @@ CONTAINS
                       thermostat_shell=thermostat_shell)
       CALL get_baro_energies(box, simpar, npt, md_ener%baro_kin, &
                              md_ener%baro_pot)
-      nfree = SIZE(npt, 1)*SIZE(npt, 2)
-      md_ener%temp_baro = 2.0_dp*md_ener%baro_kin/nfree
+      md_ener%temp_baro = 2.0_dp*md_ener%baro_kin/simpar%nfree_barostat
 
       md_ener%constant = md_ener%ekin + md_ener%epot + md_ener%ekin_shell &
                          + md_ener%baro_kin + md_ener%baro_pot
@@ -380,7 +378,6 @@ CONTAINS
       TYPE(md_ener_type), INTENT(INOUT)                  :: md_ener
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      INTEGER                                            :: nfree
       TYPE(cell_type), POINTER                           :: box
       TYPE(npt_info_type), POINTER                       :: npt(:, :)
       TYPE(simpar_type), POINTER                         :: simpar
@@ -395,8 +392,7 @@ CONTAINS
       CALL get_thermostat_energies(thermostat_baro, md_ener%thermostat_baro_pot, &
                                    md_ener%thermostat_baro_kin, para_env)
       CALL get_baro_energies(box, simpar, npt, md_ener%baro_kin, md_ener%baro_pot)
-      nfree = SIZE(npt, 1)*SIZE(npt, 2)
-      md_ener%temp_baro = 2.0_dp*md_ener%baro_kin/nfree
+      md_ener%temp_baro = 2.0_dp*md_ener%baro_kin/simpar%nfree_barostat
 
       md_ener%constant = md_ener%ekin + md_ener%epot + md_ener%ekin_shell &
                          + md_ener%thermostat_part_kin + md_ener%thermostat_part_pot &

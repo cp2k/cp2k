@@ -12,6 +12,8 @@
 !>         reorganization of the original routines/modules
 ! **************************************************************************************************
 MODULE simpar_methods
+   USE barostat_types,                  ONLY: cell_axis_is_free,&
+                                              number_of_independent_barostat_velocities
    USE bibliography,                    ONLY: Evans1983,&
                                               Kuhne2007,&
                                               Minary2003,&
@@ -287,6 +289,7 @@ CONTAINS
       TYPE(simpar_type), POINTER                         :: simpar
       TYPE(section_vals_type), POINTER                   :: motion_section, md_section
 
+      INTEGER                                            :: virial_components
       LOGICAL                                            :: explicit
       TYPE(section_vals_type), POINTER                   :: tmp_section
 
@@ -355,6 +358,10 @@ CONTAINS
          tmp_section => section_vals_get_subs_vals(md_section, "BAROSTAT")
          CALL section_vals_val_get(tmp_section, "PRESSURE", r_val=simpar%p_ext)
          CALL section_vals_val_get(tmp_section, "TIMECON", r_val=simpar%tau_cell)
+         CALL section_vals_val_get(tmp_section, "VIRIAL", i_val=virial_components)
+         simpar%cell_axis_is_free = cell_axis_is_free(virial_components)
+         simpar%nfree_barostat = number_of_independent_barostat_velocities(simpar%ensemble, &
+                                                                           simpar%cell_axis_is_free)
       END SELECT
 
       ! RESPA

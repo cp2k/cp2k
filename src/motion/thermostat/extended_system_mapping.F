@@ -88,10 +88,11 @@ CONTAINS
 
          ALLOCATE (nhc%nvt(nhc%nhc_len, nhc%loc_num_nhc))
          ! Now that we know how many there are stick this into nhc % nkt
-         ! (number of degrees of freedom times k_B T )
+         ! (number of degrees of freedom times k_B T ), counting only the independent ones of
+         ! the elements of the velocity tensor of the barostat
          DO i = 1, nhc%loc_num_nhc
-            nhc%nvt(1, i)%nkt = simpar%temp_ext*number
-            nhc%nvt(1, i)%degrees_of_freedom = number
+            nhc%nvt(1, i)%nkt = simpar%temp_ext*simpar%nfree_barostat
+            nhc%nvt(1, i)%degrees_of_freedom = simpar%nfree_barostat
             IF (debug_isotropic_limit) THEN
                nhc%nvt(1, i)%nkt = simpar%temp_ext
             END IF

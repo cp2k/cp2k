@@ -45,7 +45,9 @@ MODULE barostat_types
 
    PRIVATE
    PUBLIC :: barostat_type, &
+             cell_axis_is_free, &
              create_barostat_type, &
+             number_of_independent_barostat_velocities, &
              release_barostat_type
 
 ! **************************************************************************************************
@@ -61,6 +63,61 @@ MODULE barostat_types
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'barostat_types'
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Cartesian axes along which the keyword VIRIAL lets a flexible cell change.
+!> \param virial_components value of the keyword VIRIAL
+!> \return for each of the axes x, y, z: .TRUE. if the cell can change along it
+! **************************************************************************************************
+   PURE FUNCTION cell_axis_is_free(virial_components) RESULT(axis_is_free)
+      INTEGER, INTENT(IN)                                :: virial_components
+      LOGICAL, DIMENSION(3)                              :: axis_is_free
+
+      SELECT CASE (virial_components)
+      CASE (do_clv_x)
+         axis_is_free = [.TRUE., .FALSE., .FALSE.]
+      CASE (do_clv_y)
+         axis_is_free = [.FALSE., .TRUE., .FALSE.]
+      CASE (do_clv_z)
+         axis_is_free = [.FALSE., .FALSE., .TRUE.]
+      CASE (do_clv_xy)
+         axis_is_free = [.TRUE., .TRUE., .FALSE.]
+      CASE (do_clv_xz)
+         axis_is_free = [.TRUE., .FALSE., .TRUE.]
+      CASE (do_clv_yz)
+         axis_is_free = [.FALSE., .TRUE., .TRUE.]
+      CASE DEFAULT
+         ! do_clv_xyz
+         axis_is_free = .TRUE.
+      END SELECT
+
+   END FUNCTION cell_axis_is_free
+
+! **************************************************************************************************
+!> \brief Number of independent velocities of the barostat; in equilibrium each of them has the
+!>        average kinetic energy k_B*T/2. The velocity tensor of a flexible cell is symmetric (the
+!>        cell does not rotate), so d free Cartesian axes give d*(d+1)/2 independent elements.
+!> \param ensemble MD ensemble
+!> \param axis_is_free for each of the axes x, y, z: .TRUE. if the cell can change along it
+!> \return number of independent velocities of the barostat
+! **************************************************************************************************
+   PURE FUNCTION number_of_independent_barostat_velocities(ensemble, axis_is_free) RESULT(n_velocities)
+      INTEGER, INTENT(IN)                                :: ensemble
+      LOGICAL, DIMENSION(3), INTENT(IN)                  :: axis_is_free
+      INTEGER                                            :: n_velocities
+
+      INTEGER                                            :: n_free_axes
+
+      SELECT CASE (ensemble)
+      CASE (npt_f_ensemble, npe_f_ensemble)
+         n_free_axes = COUNT(axis_is_free)
+         n_velocities = n_free_axes*(n_free_axes + 1)/2
+      CASE DEFAULT
+         ! one velocity of the volume or of one cell length
+         n_velocities = 1
+      END SELECT
+
+   END FUNCTION number_of_independent_barostat_velocities
 
 ! **************************************************************************************************
 !> \brief ...

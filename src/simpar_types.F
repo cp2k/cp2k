@@ -59,6 +59,10 @@ MODULE simpar_types
       LOGICAL        :: angvel_zero = .FALSE.
       LOGICAL        :: variable_dt = .FALSE.
       INTEGER        :: nfree = -1, nfree_rot_transl = -1
+      ! number of independent velocities of the barostat
+      INTEGER        :: nfree_barostat = -1
+      ! Cartesian axes along which the keyword VIRIAL of the barostat lets the cell change
+      LOGICAL        :: cell_axis_is_free(3) = .TRUE.
       INTEGER        :: info_constraint = -1
       INTEGER        :: lagrange_multipliers = -1
       REAL(KIND=dp) :: tau_cell = -1.0_dp

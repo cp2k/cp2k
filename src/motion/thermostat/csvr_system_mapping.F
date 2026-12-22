@@ -77,10 +77,11 @@ CONTAINS
          CALL csvr_thermo_create(csvr)
 
          ! Now that we know how many there are stick this into csvr%nkt
-         ! (number of degrees of freedom times k_B T )
+         ! (number of degrees of freedom times k_B T ), counting only the independent ones of
+         ! the ndeg elements of the velocity tensor of the barostat
          DO i = 1, csvr%loc_num_csvr
-            csvr%nvt(i)%nkt = simpar%temp_baro_ext*ndeg
-            csvr%nvt(i)%degrees_of_freedom = ndeg
+            csvr%nvt(i)%nkt = simpar%temp_baro_ext*simpar%nfree_barostat
+            csvr%nvt(i)%degrees_of_freedom = simpar%nfree_barostat
             IF (debug_isotropic_limit) THEN
                csvr%nvt(i)%nkt = simpar%temp_baro_ext
                csvr%nvt(i)%degrees_of_freedom = 1

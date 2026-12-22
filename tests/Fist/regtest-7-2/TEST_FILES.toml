@@ -22,23 +22,23 @@
 "UO2-switch2binary_restart-2.inp"           = [{matcher = "M011", tol = 1.0E-14, ref = -77.379440574247923}]
 "UO2-switch2binary_restart-3.inp"           = [{matcher = "M011", tol = 1.0E-14, ref = -77.372160495540030}]
 # Binary restart for shell thermostats
-"UO2-2x2x2-binary_restart-cs-5.inp"         = [{matcher = "M011", tol = 9e-10, ref = -118.42118409576369}]
-"UO2-2x2x2-binary_restart-cs-6.inp"         = [{matcher = "M011", tol = 3e-09, ref = -118.4376017176632}]
-"UO2-2x2x2-binary_restart-cs-7.inp"         = [{matcher = "M011", tol = 4e-09, ref = -118.43697118292448}]
-"UO2-2x2x2-binary_restart-cs-8.inp"         = [{matcher = "M011", tol = 5e-09, ref = -118.44029468960565}]
+"UO2-2x2x2-binary_restart-cs-5.inp"         = [{matcher = "M011", tol = 9e-10, ref = -118.4226062456415}]
+"UO2-2x2x2-binary_restart-cs-6.inp"         = [{matcher = "M011", tol = 3e-09, ref = -118.43780352153624}]
+"UO2-2x2x2-binary_restart-cs-7.inp"         = [{matcher = "M011", tol = 4e-09, ref = -118.43807840045395}]
+"UO2-2x2x2-binary_restart-cs-8.inp"         = [{matcher = "M011", tol = 5e-09, ref = -118.44069285691938}]
 # Non-harmonic core-shell spring potential
 "UO2-2x2x2-non-harm-cs.inp"                 = [{matcher = "M011", tol = 1.0E-14, ref = -118.471207246616927}]
 # GENPOT: Enable units for parameter values
 "UO2-2x2x2-genpot_units.inp"                = [{matcher = "M011", tol = 1.0E-14, ref = -77.4610964321297}]
 # Switch ensemble with binary restart file
-"UO2-2x2x2-binary_restart-npt-nve-1.inp"    = [{matcher = "M011", tol = 1.0E-14, ref = -77.447361627232752}]
-"UO2-2x2x2-binary_restart-npt-nve-2.inp"    = [{matcher = "M011", tol = 1.0E-14, ref = -77.423550550309457}]
-"UO2-2x2x2-binary_restart-npt-nve-cs-1.inp" = [{matcher = "M011", tol = 1.0E-14, ref = -118.496676418722132}]
-"UO2-2x2x2-binary_restart-npt-nve-cs-2.inp" = [{matcher = "M011", tol = 1.0E-14, ref = -118.46820095021982}]
+"UO2-2x2x2-binary_restart-npt-nve-1.inp"    = [{matcher = "M011", tol = 1.0E-14, ref = -77.4484688106366}]
+"UO2-2x2x2-binary_restart-npt-nve-2.inp"    = [{matcher = "M011", tol = 1.0E-14, ref = -77.42465898349624}]
+"UO2-2x2x2-binary_restart-npt-nve-cs-1.inp" = [{matcher = "M011", tol = 1.0E-14, ref = -118.49727295117236}]
+"UO2-2x2x2-binary_restart-npt-nve-cs-2.inp" = [{matcher = "M011", tol = 1.0E-14, ref = -118.46894788505358}]
 "UO2-2x2x2-binary_restart-nve-npt-1.inp"    = [{matcher = "M011", tol = 1.0E-14, ref = -77.451043466455289}]
-"UO2-2x2x2-binary_restart-nve-npt-2.inp"    = [{matcher = "M011", tol = 1.0E-14, ref = -77.422933585101291}]
+"UO2-2x2x2-binary_restart-nve-npt-2.inp"    = [{matcher = "M011", tol = 1.0E-14, ref = -77.42405321901839}]
 "UO2-2x2x2-binary_restart-nve-npt-cs-1.inp" = [{matcher = "M011", tol = 1.0E-14, ref = -118.508379553618425}]
-"UO2-2x2x2-binary_restart-nve-npt-cs-2.inp" = [{matcher = "M011", tol = 1.0E-14, ref = -118.506726020459837}]
+"UO2-2x2x2-binary_restart-nve-npt-cs-2.inp" = [{matcher = "M011", tol = 1.0E-14, ref = -118.50816726327275}]
 # Cascade section
 "UO2-2x2x2-cascade-1.inp"                   = [{matcher = "M011", tol = 5e-13, ref = -77.223324647986928}]
 # Enable binary restart with core-shell potential from a non-core-shell potential and vice versa
@@ -48,9 +48,9 @@
 "UO2-2x2x2-nocs2cs-nvt-1.inp"               = [{matcher = "M011", tol = 1.0E-14, ref = -77.451036391549238}]
 "UO2-2x2x2-nocs2cs-nvt-2.inp"               = [{matcher = "M011", tol = 1.0E-14, ref = -118.463066793266336}]
 "UO2-2x2x2-nocs2cs-nvt-3.inp"               = [{matcher = "M011", tol = 1.0E-14, ref = -77.402157165972909}]
-"UO2-2x2x2-nocs2cs-npt-1.inp"               = [{matcher = "M011", tol = 1.0E-14, ref = -77.447361627232752}]
-"UO2-2x2x2-nocs2cs-npt-2.inp"               = [{matcher = "M011", tol = 1.0E-14, ref = -118.46847542262037}]
-"UO2-2x2x2-nocs2cs-npt-3.inp"               = [{matcher = "M011", tol = 1.0E-14, ref = -77.40061412039333}]
+"UO2-2x2x2-nocs2cs-npt-1.inp"               = [{matcher = "M011", tol = 1.0E-14, ref = -77.4484688106366}]
+"UO2-2x2x2-nocs2cs-npt-2.inp"               = [{matcher = "M011", tol = 1.0E-14, ref = -118.46894274002}]
+"UO2-2x2x2-nocs2cs-npt-3.inp"               = [{matcher = "M011", tol = 1.0E-14, ref = -77.40147267011821}]
 "UO2-2x2x2-nocs2cs-nvt2nve-1.inp"           = [{matcher = "M011", tol = 1.0E-14, ref = -77.451036391549238}]
 "UO2-2x2x2-nocs2cs-nvt2nve-2.inp"           = [{matcher = "M011", tol = 1.0E-14, ref = -118.463067373915493}]
 "UO2-2x2x2-nocs2cs-nvt2nve-3.inp"           = [{matcher = "M011", tol = 1.0E-14, ref = -77.402162598499288}]
@@ -66,7 +66,7 @@
 "UO2-4x4x4-cs-fixd.inp"                     = [{matcher = "M043", tol = 3.0E-05, ref = 2.171441E-03}]
 "UO2-4x4x4-cs-fixd-restart.inp"             = [{matcher = "M044", tol = 1.0E-05, ref = 6.681947E-03}]
 "UO2-4x4x4-cs-fixd-nvt.inp"                 = [{matcher = "M054", tol = 1.0E-05, ref = 0.04097184}]
-"UO2-4x4x4-cs-fixd-npt.inp"                 = [{matcher = "M054", tol = 1.0E-05, ref = 0.04599766}]
+"UO2-4x4x4-cs-fixd-npt.inp"                 = [{matcher = "M054", tol = 1.0E-05, ref = 0.04525809}]
 # Test UO2 force fields with generic input
 "UO2-Morelon-5x5x5-cell_opt.inp"            = [{matcher = "M011", tol = 1.0E-12, ref = -1210.562919201563318}]
 #EOF

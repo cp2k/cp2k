@@ -8,8 +8,8 @@
 # Shell model NPT
 "uo2_shell_npti_b.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -0.118474601750E+03}]
 "uo2_shell_npti.inp"             = [{matcher = "M002", tol = 1.0E-14, ref = -0.118479980258E+03}]
-"uo2_shell_npt300.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -0.118480543474E+03}]
-"uo2_shell_npt_msd.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -0.118500766505E+03}]
+"uo2_shell_npt300.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -118.48078584}]
+"uo2_shell_npt_msd.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -118.500886858}]
 "uo2_nvt-1.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.148187064345E+02}]
 "uo2_nvt.inp"                    = [{matcher = "M002", tol = 1.0E-14, ref = -0.148123953364E+02}]
 "uo2_nvt_0.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.400382176035E+00}]
@@ -32,21 +32,21 @@
 "uo2_shell_nvt_shCSVR_NOSE.inp"  = [{matcher = "M002", tol = 1.0E-14, ref = -0.118490839488E+03}]
 "uo2_shell_nvt_shCSVR_R.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.118434129293E+03}]
 #npe ensemble
-"uo2_shell_npe_1.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118520483143E+03}]
-"uo2_shell_npe_2.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118483192177E+03}]
-"uo2_shell_npe_2res.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = -118.44761098}]
-"uo2_shell_npe_3.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118512674801E+03}]
-"uo2_shell_npe_4.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118512945670E+03}]
+"uo2_shell_npe_1.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -118.520598033}]
+"uo2_shell_npe_2.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -118.483312107}]
+"uo2_shell_npe_2res.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = -118.448034348}]
+"uo2_shell_npe_3.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -118.512788487}]
+"uo2_shell_npe_4.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -118.512967663}]
 "uo2_shell_npe_5.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118481755547E+03}]
-"uo2_shell_npe_6.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118483273824E+03}]
+"uo2_shell_npe_6.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -118.483389063}]
 #Variable time step
 "uo2_shell_nve_vdt.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -0.118528714746E+03}]
 "uo2_shell_nve_vdt_r.inp"        = [{matcher = "M002", tol = 1.0E-14, ref = -0.118525319398E+03}]
-"uo2_shell_npt_vdt.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -0.118264970082E+03}]
-"uo2_shell_npt_vdt_2.inp"        = [{matcher = "M002", tol = 1.0E-14, ref = -0.117998080269E+03}]
+"uo2_shell_npt_vdt.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -118.265566782}]
+"uo2_shell_npt_vdt_2.inp"        = [{matcher = "M002", tol = 1.0E-14, ref = -118.000125884}]
 #Check on shell-core distance
 "uo2_shell_nve_dsc.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -0.117674419927E+03}]
-"uo2_shell_npt_dsc.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -0.118068232937E+03}]
+"uo2_shell_npt_dsc.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -118.067741296}]
 #ZBL repulsive term for core-core and shell-core interactions
 "uo2_shell_nve_zbl.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -0.118482305743E+03}]
 # thermal regions

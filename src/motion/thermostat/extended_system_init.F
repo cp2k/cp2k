@@ -140,6 +140,10 @@ CONTAINS
                DO j = 1, SIZE(npt_info, 2)
                   ind = ind + 1
                   npt_info(i, j)%v = buffer(ind)
+                  ! The keyword VIRIAL keeps only the elements of the free Cartesian axes
+                  IF (.NOT. (simpar%cell_axis_is_free(i) .AND. simpar%cell_axis_is_free(j))) THEN
+                     npt_info(i, j)%v = 0.0_dp
+                  END IF
                END DO
             END DO
             CALL section_vals_val_get(work_section, "MASS%_DEFAULT_KEYWORD_", r_vals=buffer)
@@ -152,8 +156,9 @@ CONTAINS
             END DO
          ELSE
             CALL init_barostat_variables(npt_info, simpar%tau_cell, temp, &
-                                         simpar%nfree, simpar%ensemble, simpar%cmass, &
-                                         globenv)
+                                         simpar%nfree, simpar%nfree_barostat, &
+                                         simpar%cell_axis_is_free, simpar%ensemble, &
+                                         simpar%cmass, globenv)
          END IF
 
       END IF
@@ -833,6 +838,8 @@ CONTAINS
 !> \param tau_cell ...
 !> \param temp_ext ...
 !> \param nfree ...
+!> \param nfree_barostat number of independent velocities of the barostat
+!> \param cell_axis_is_free Cartesian axes along which the keyword VIRIAL lets the cell change
 !> \param ensemble ...
 !> \param cmass ...
 !> \param globenv ...
@@ -840,19 +847,21 @@ CONTAINS
 !> \par History
 !>      none
 ! **************************************************************************************************
-   SUBROUTINE init_barostat_variables(npt, tau_cell, temp_ext, nfree, ensemble, &
-                                      cmass, globenv)
+   SUBROUTINE init_barostat_variables(npt, tau_cell, temp_ext, nfree, nfree_barostat, &
+                                      cell_axis_is_free, ensemble, cmass, globenv)
 
       TYPE(npt_info_type), DIMENSION(:, :), &
          INTENT(INOUT)                                   :: npt
       REAL(KIND=dp), INTENT(IN)                          :: tau_cell, temp_ext
-      INTEGER, INTENT(IN)                                :: nfree, ensemble
+      INTEGER, INTENT(IN)                                :: nfree, nfree_barostat
+      LOGICAL, DIMENSION(3), INTENT(IN)                  :: cell_axis_is_free
+      INTEGER, INTENT(IN)                                :: ensemble
       REAL(KIND=dp), INTENT(IN)                          :: cmass
       TYPE(global_environment_type), POINTER             :: globenv
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'init_barostat_variables'
 
-      INTEGER                                            :: handle, i, j, number
+      INTEGER                                            :: handle, i, j
       REAL(KIND=dp)                                      :: akin, temp, v
 
       CALL timeset(routineN, handle)
@@ -880,6 +889,8 @@ CONTAINS
       DO i = 1, SIZE(npt, 1)
          DO j = i, SIZE(npt, 2)
             v = globenv%gaussian_rng_stream%next()
+            ! The keyword VIRIAL keeps only the elements of the free Cartesian axes
+            IF (.NOT. (cell_axis_is_free(i) .AND. cell_axis_is_free(j))) v = 0.0_dp
             ! Symmetrizing the initial barostat velocities to ensure
             ! no rotation of the cell under NPT_F
             npt(j, i)%v = v
@@ -894,13 +905,9 @@ CONTAINS
          END DO
       END DO
 
-      number = SIZE(npt, 1)*SIZE(npt, 2)
-
       ! scale velocities to get the correct initial temperature
-      IF (number /= 0) THEN
-         temp = 2.0_dp*akin/REAL(number, KIND=dp)
-         IF (temp > 0.0_dp) temp = SQRT(temp_ext/temp)
-      END IF
+      temp = 2.0_dp*akin/REAL(nfree_barostat, KIND=dp)
+      IF (temp > 0.0_dp) temp = SQRT(temp_ext/temp)
       DO i = 1, SIZE(npt, 1)
          DO j = i, SIZE(npt, 2)
             npt(j, i)%v = temp*npt(j, i)%v

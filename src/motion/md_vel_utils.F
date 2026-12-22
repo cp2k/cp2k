@@ -1791,7 +1791,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: temp_expected, temp_tol
       INTEGER, INTENT(IN)                                :: iw
 
-      INTEGER                                            :: i, j, nfree
+      INTEGER                                            :: i, j
       REAL(KIND=dp)                                      :: ekin_old, scale, temp_old
       TYPE(npt_info_type), POINTER                       :: npt(:, :)
       TYPE(simpar_type), POINTER                         :: simpar
@@ -1818,8 +1818,7 @@ CONTAINS
                END DO
             END DO
          END IF
-         nfree = SIZE(npt, 1)*SIZE(npt, 2)
-         md_ener%temp_baro = 2.0_dp*md_ener%baro_kin/REAL(nfree, dp)*kelvin
+         md_ener%temp_baro = 2.0_dp*md_ener%baro_kin/REAL(simpar%nfree_barostat, dp)*kelvin
          IF (iw > 0) THEN
             WRITE (UNIT=iw, FMT='(/,T2,A)') &
                'MD_VEL| Temperature of barostat motion scaled to requested temperature'

@@ -38,8 +38,8 @@
 # over the step size, and it was measured to move by 5e-8 between gcc-13/Linux
 # and gcc-15/macOS.
 "H2O-64_C-NNP_MD-NpT.inp"            = [
-  {matcher = "M002", tol = 1.0E-14, ref = 0.375126784023E+04},
-  {matcher = "M_PRESSURE", tol = 1.0E-8, ref = 7.913385731135E+03},
+  {matcher = "M002", tol = 1.0E-14, ref = 3751.26783824},
+  {matcher = "M_PRESSURE", tol = 1.0E-8, ref = 7947.178649973},
 ]
 "H2O-64_C-NNP_MD-NpT-numeric.inp"    = [
   {matcher = "M002", tol = 1.0E-14, ref = 0.375124841615E+04},
@@ -70,8 +70,8 @@
 # stress aggregation. Each &FORCE_EVAL carries its own STRESS_TENSOR because
 # pv_availability is not inherited from the MIXED level.
 "H2O-64_MIXED_C-NNP-FIST_MD-NpT.inp" = [
-  {matcher = "M002", tol = 1.0E-14, ref = 0.372936358260E+04},
-  {matcher = "M_PRESSURE", tol = 1.0E-8, ref = -1.299133163874E+05},
+  {matcher = "M002", tol = 1.0E-14, ref = 3729.36339995},
+  {matcher = "M_PRESSURE", tol = 1.0E-8, ref = -129898.1864028},
 ]
 
 # Shadow-mode validation of the GPU code path (&NNP VALIDATE). On a machine
@@ -98,6 +98,6 @@
 # 5.0e-13 over 11 evaluations.
 "H2O-64_C-NNP_MD-NpT-validate.inp"   = [
   {matcher = "M002", tol = 1.0E-9, ref = 0.375126784023E+04},
-  {matcher = "M_PRESSURE", tol = 1.0E-5, ref = 7.913385731135E+03},
+  {matcher = "M_PRESSURE", tol = 1.0E-5, ref = 7947.178649973},
 ]
 #EOF

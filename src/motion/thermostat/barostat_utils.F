@@ -107,7 +107,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: itimes
       REAL(KIND=dp), INTENT(IN)                          :: time
 
-      INTEGER                                            :: baro, nfree
+      INTEGER                                            :: baro
       LOGICAL                                            :: new_file
       REAL(KIND=dp)                                      :: baro_kin, baro_pot, temp
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -119,8 +119,7 @@ CONTAINS
          baro = cp_print_key_unit_nr(logger, barostat%section, "PRINT%ENERGY", &
                                      extension=".bener", file_position=my_pos, file_action=my_act, is_new_file=new_file)
          CALL get_baro_energies(cell, simpar, barostat%npt, baro_kin, baro_pot)
-         nfree = SIZE(barostat%npt, 1)*SIZE(barostat%npt, 2)
-         temp = 2.0_dp*baro_kin/REAL(nfree, dp)*kelvin
+         temp = 2.0_dp*baro_kin/REAL(simpar%nfree_barostat, dp)*kelvin
          IF (baro > 0) THEN
             IF (new_file) THEN
                WRITE (baro, '("#",3X,A,10X,A,8X,3(5X,A,5X),3X,A)') "Step Nr.", "Time[fs]", "Kin.[a.u.]", &
