@@ -235,6 +235,9 @@ def main() -> None:
                 base_image="nvidia/cuda:12.9.1-devel-ubuntu24.04",
                 gcc_version=13,
                 gpu_model="A40",
+                # The shared LeakSanitizer recurses in TLS lookup with CUDA LibTorch.
+                # Export the static runtime's interceptors to shared libraries.
+                ldflags="-static-liblsan -rdynamic",
                 testopts=f"{testopts} --maxtasks 8 --ompthreads 1 --timeout 400",
                 image_tag=f.image_tag,
             )
@@ -1035,6 +1038,7 @@ def install_cp2k_spack(
     gpu_model: str = "none",
     feature_flags: str = "",
     build_flags: str = "",
+    ldflags: str = "",
     testopts: str = "",
     image_tag: str = "",
     test_type: str = "regression",
@@ -1073,6 +1077,7 @@ def install_cp2k_spack(
         revision = "ARG GIT_COMMIT_SHA\nENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}\n\n"
     else:
         revision = ""
+    link_env = f'LDFLAGS="{ldflags}" ' if ldflags else ""
     # Assemble docker file
     output = (
         install_base_image(
@@ -1118,7 +1123,7 @@ COPY ./tests ./tests
 COPY ./tools/build_utils ./tools/build_utils
 COPY ./tools/conventions ./tools/conventions
 
-{revision}RUN {report_log}./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{build_flags}{cleanup}
+{revision}RUN {report_log}{link_env}./make_cp2k.sh -cv {version} {gcc_version_flag} -gpu {gpu_model} -j${{NUM_PROCS}} -mpi {mpi_mode} {feature_flags}{build_flags}{cleanup}
 """
     )
     if test_type == "build":
