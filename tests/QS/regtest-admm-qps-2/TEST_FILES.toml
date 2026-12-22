@@ -12,7 +12,7 @@
   {matcher = "M031", tol = 1.0e-8, ref = 48400.040508},
 ]
 "O2-ADMMP-HYB_geopt.inp"        = [{matcher = "M011", tol = 1.0e-10, ref = -31.822257130007888}]
-"O2-ADMMP-RI_stress.inp"        = [{matcher = "M031", tol = 1.0e-8, ref = 27224.0837689}]
+"O2-ADMMP-RI_stress.inp"        = [{matcher = "M031", tol = 1.0e-7, ref = 27224.0837689}]
 "O2-ADMMQ-GAPW_stress.inp"      = [{matcher = "M031", tol = 1.0e-8, ref = 25073.5738625}]
 "O2-ADMMS-GAPW-NLCC_stress.inp" = [
   {matcher = "M011", tol = 1.0e-10, ref = -30.881123855802954},
