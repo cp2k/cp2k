@@ -130,6 +130,7 @@ CONTAINS
                         DO ico = istart_co, iend_co
                            irow = (ipgf - 1)*n_cart_total + ico
                            weight = basis%sphi(irow, isgf)
+                           IF (weight == 0.0_dp) CYCLE
                            lx = indco(1, ico)
                            ly = indco(2, ico)
                            lz = indco(3, ico)
