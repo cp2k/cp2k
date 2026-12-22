@@ -48,6 +48,8 @@
   {matcher = "M011", tol = 1.0E-12, ref = 11.438543511364513},
   {matcher = "FIST_atom_1_force_x", tol = 1.0E-8, ref = -9.43710789E-02},
 ]
+#external potential that couples X, Y and Z: analytical against numerical forces
+"extern_pot-xyz-debug.inp"  = []
 #Siepmann-Sprik potential test
 "siepmann_sprik_top.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = -0.138487875314E-01}]
 "siepmann_sprik_fcc.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = -0.561022623398E-02}]
