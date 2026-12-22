@@ -11,8 +11,6 @@
 !>      10.2021 created [Frederick Stein]
 ! **************************************************************************************************
 MODULE rpa_grad
-   USE cp_array_utils,                  ONLY: cp_1d_r_cp_type,&
-                                              cp_3d_r_cp_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_redistribution,         ONLY: cp_array_to_dbcsr_slices
    USE cp_fm_basic_linalg,              ONLY: cp_fm_add_on_diag,&
@@ -710,8 +708,8 @@ CONTAINS
    END SUBROUTINE calc_P_sos_mp2
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param mat_S_1D ...
+!> \brief Exchange (P,a,i) blocks along each orbital axis and accumulate the two RPA density blocks.
+!> \param mat_S_3D ...
 !> \param mat_work_iaP_3D ...
 !> \param gd_homo ...
 !> \param gd_virtual ...
@@ -727,33 +725,32 @@ CONTAINS
 !> \param unit_nr ...
 !> \param mp2_env ...
 ! **************************************************************************************************
-   SUBROUTINE calc_P_rpa(mat_S_1D, mat_work_iaP_3D, gd_homo, gd_virtual, grid, mepos, &
+   SUBROUTINE calc_P_rpa(mat_S_3D, mat_work_iaP_3D, gd_homo, gd_virtual, grid, mepos, &
                          fm_struct_S, P_ij, P_ab, weight, omega, Eigenval, homo, unit_nr, mp2_env)
-      REAL(KIND=dp), DIMENSION(*), INTENT(INOUT), TARGET :: mat_S_1D
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: mat_work_iaP_3D
-      TYPE(group_dist_d1_type), INTENT(IN)               :: gd_homo, gd_virtual
+      REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT)           :: mat_S_3D(:, :, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT), TARGET   :: mat_work_iaP_3D(:, :, :)
+      TYPE(group_dist_d1_type), INTENT(IN), TARGET       :: gd_homo, gd_virtual
       INTEGER, DIMENSION(2), INTENT(IN)                  :: grid, mepos
       TYPE(cp_fm_struct_type), INTENT(IN), POINTER       :: fm_struct_S
-      REAL(KIND=dp), DIMENSION(:, :)                     :: P_ij, P_ab
+      REAL(KIND=dp), INTENT(INOUT)                       :: P_ij(:, :), P_ab(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: weight, omega
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: Eigenval
       INTEGER, INTENT(IN)                                :: homo, unit_nr
       TYPE(mp2_type), INTENT(INOUT)                      :: mp2_env
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_P_rpa'
+      CHARACTER(LEN=7), PARAMETER :: comm_name(2) = ["_comm_a", "_comm_i"]
+      INTEGER, PARAMETER                                 :: tag = 47
 
-      INTEGER :: completed, handle, handle2, my_a_end, my_a_size, my_a_start, my_i_end, my_i_size, &
-         my_i_start, my_P_size, my_prow, number_of_parallel_channels, proc_a_recv, proc_a_send, &
-         proc_i_recv, proc_i_send, proc_recv, proc_send, proc_shift, recv_a_end, recv_a_size, &
-         recv_a_start, recv_i_end, recv_i_size, recv_i_start, tag
-      INTEGER(KIND=int_8)                                :: mem, number_of_elements_per_blk
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: procs_recv
-      INTEGER, DIMENSION(:, :), POINTER                  :: blacs2mpi
-      REAL(KIND=dp)                                      :: mem_per_block, mem_real
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: buffer_compens_1D
-      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: mat_S_3D
-      TYPE(cp_1d_r_cp_type), ALLOCATABLE, DIMENSION(:)   :: buffer_1D
-      TYPE(cp_3d_r_cp_type), ALLOCATABLE, DIMENSION(:)   :: buffer_3D
+      INTEGER :: axis, base, channels, dst, first, handle, handle2, last, my_a_end, my_a_size, &
+         my_a_start, my_i_end, my_i_size, my_i_start, my_P_size, my_prow, nsteps, peer, shift, &
+         slot, stride, widths(2)
+      INTEGER(KIND=int_8)                                :: block_size, column_size, mem
+      INTEGER, ALLOCATABLE                               :: source(:)
+      INTEGER, POINTER                                   :: blacs2mpi(:, :)
+      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: buffer(:, :), buffer_compens_1D(:)
+      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: work(:, :, :)
+      TYPE(group_dist_d1_type), POINTER                  :: dist
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(mp_request_type), ALLOCATABLE, DIMENSION(:)   :: recv_requests, send_requests
 
@@ -765,246 +762,104 @@ CONTAINS
          CALL mp2_env%local_gemm_ctx%set_op_threshold_gpu(spla_threshold)
       END IF
 
-      tag = 47
-
       my_P_size = SIZE(mat_work_iaP_3D, 1)
-
-      CALL cp_fm_struct_get(fm_struct_S, para_env=para_env)
       CALL fm_struct_S%context%get(my_process_row=my_prow, blacs2mpi=blacs2mpi, para_env=para_env)
-
       CALL get_group_dist(gd_virtual, mepos(1), my_a_start, my_a_end, my_a_size)
       CALL get_group_dist(gd_homo, mepos(2), my_i_start, my_i_end, my_i_size)
 
-      ! We have to remap the indices because mp_sendrecv requires a 3D array (because of mat_work_iaP_3D)
-      ! and dgemm requires 2D arrays
-      ! Fortran 2008 does allow pointer remapping independently of the ranks but GCC 7 does not properly support it
-      mat_S_3D(1:my_P_size, 1:my_a_size, 1:my_i_size) => mat_S_1D(1:INT(my_P_size, int_8)*my_a_size*my_i_size)
-
-      number_of_elements_per_blk = MAX(INT(maxsize(gd_homo), KIND=int_8)*my_a_size, &
-                                       INT(maxsize(gd_virtual), KIND=int_8)*my_i_size)*my_P_size
-
-      ! Determine the available memory and estimate the number of possible parallel communication channels
+      ! Size each channel for the larger of the two possible receive blocks.
+      block_size = MAX(INT(maxsize(gd_homo), int_8)*my_a_size, INT(maxsize(gd_virtual), int_8)*my_i_size)*my_P_size
       CALL m_memory(mem)
-      mem_real = REAL(mem, KIND=dp)
-      mem_per_block = REAL(number_of_elements_per_blk, KIND=dp)*8.0_dp
-      number_of_parallel_channels = MAX(1, MIN(MAXVAL(grid) - 1, FLOOR(mem_real/mem_per_block)))
-      CALL para_env%min(number_of_parallel_channels)
-      IF (mp2_env%ri_grad%max_parallel_comm > 0) THEN
-         number_of_parallel_channels = MIN(number_of_parallel_channels, mp2_env%ri_grad%max_parallel_comm)
-      END IF
-
+      channels = MAX(1, INT(MIN(INT(MAXVAL(grid) - 1, int_8), mem/MAX(1_int_8, 8*block_size))))
+      CALL para_env%min(channels)
+      IF (mp2_env%ri_grad%max_parallel_comm > 0) channels = MIN(channels, mp2_env%ri_grad%max_parallel_comm)
       IF (unit_nr > 0) THEN
-         WRITE (unit_nr, '(T3,A,T75,I6)') 'GRAD_INFO| Number of parallel communication channels:', number_of_parallel_channels
+         WRITE (unit_nr, '(T3,A,T75,I6)') 'GRAD_INFO| Number of parallel communication channels:', channels
          CALL m_flush(unit_nr)
       END IF
-      CALL para_env%sync()
-
-      ALLOCATE (buffer_1D(number_of_parallel_channels))
-      DO proc_shift = 1, number_of_parallel_channels
-         ALLOCATE (buffer_1D(proc_shift)%array(number_of_elements_per_blk))
-      END DO
-
-      ALLOCATE (buffer_3D(number_of_parallel_channels))
-
-      ! Allocate buffers for vector version of kahan summation
+      IF (MAXVAL(grid) > 1) ALLOCATE (buffer(block_size, channels))
+      IF (channels > 1) ALLOCATE (source(channels), recv_requests(channels), send_requests(MAXVAL(grid) - 1))
       IF (mp2_env%ri_grad%dot_blksize >= blksize_threshold) THEN
          ALLOCATE (buffer_compens_1D(2*MAX(my_a_size*maxsize(gd_virtual), my_i_size*maxsize(gd_homo))))
       END IF
 
-      IF (number_of_parallel_channels > 1) THEN
-         ALLOCATE (procs_recv(number_of_parallel_channels))
-         ALLOCATE (recv_requests(number_of_parallel_channels))
-         ALLOCATE (send_requests(MAXVAL(grid) - 1))
-      END IF
-
-      IF (number_of_parallel_channels > 1 .AND. grid(1) > 1) THEN
-         CALL timeset(routineN//"_comm_a", handle2)
-         recv_requests(:) = mp_request_null
-         procs_recv(:) = -1
-         DO proc_shift = 1, MIN(grid(1) - 1, number_of_parallel_channels)
-            proc_a_recv = MODULO(mepos(1) - proc_shift, grid(1))
-            proc_recv = mepos(2)*grid(1) + proc_a_recv
-
-            CALL get_group_dist(gd_virtual, proc_a_recv, recv_a_start, recv_a_end, recv_a_size)
-
-            buffer_3D(proc_shift)%array(1:my_P_size, 1:recv_a_size, 1:my_i_size) => &
-               buffer_1D(proc_shift)%array(1:INT(my_P_size, KIND=int_8)*recv_a_size*my_i_size)
-
-            CALL para_env%irecv(buffer_3D(proc_shift)%array, blacs2mpi(my_prow, proc_recv), &
-                                recv_requests(proc_shift), tag)
-
-            procs_recv(proc_shift) = proc_a_recv
-         END DO
-
-         send_requests(:) = mp_request_null
-         DO proc_shift = 1, grid(1) - 1
-            proc_a_send = MODULO(mepos(1) + proc_shift, grid(1))
-            proc_send = mepos(2)*grid(1) + proc_a_send
-
-            CALL para_env%isend(mat_work_iaP_3D, blacs2mpi(my_prow, proc_send), &
-                                send_requests(proc_shift), tag)
-         END DO
-         CALL timestop(handle2)
-      END IF
-
-      CALL calc_P_rpa_a(P_ab(:, my_a_start:my_a_end), &
-                        mat_S_3D, mat_work_iaP_3D, &
-                        mp2_env%ri_grad%dot_blksize, buffer_compens_1D, mp2_env%local_gemm_ctx, &
-                        Eigenval(homo + my_a_start:homo + my_a_end), Eigenval(my_i_start:my_i_end), &
-                        Eigenval(homo + my_a_start:homo + my_a_end), omega, weight)
-
-      DO proc_shift = 1, grid(1) - 1
-         CALL timeset(routineN//"_comm_a", handle2)
-         IF (number_of_parallel_channels > 1) THEN
-            CALL mp_waitany(recv_requests, completed)
-
-            CALL get_group_dist(gd_virtual, procs_recv(completed), recv_a_start, recv_a_end, recv_a_size)
+      ! The virtual coordinate varies fastest among the BLACS process columns.
+      ! Vary only the axis being exchanged, keeping the contracted axis local.
+      DO axis = 1, 2
+         IF (axis == 1) THEN
+            dist => gd_virtual
+            base = mepos(2)*grid(1)
+            stride = 1
          ELSE
-            proc_a_send = MODULO(mepos(1) + proc_shift, grid(1))
-            proc_a_recv = MODULO(mepos(1) - proc_shift, grid(1))
-
-            proc_send = mepos(2)*grid(1) + proc_a_send
-            proc_recv = mepos(2)*grid(1) + proc_a_recv
-
-            CALL get_group_dist(gd_virtual, proc_a_recv, recv_a_start, recv_a_end, recv_a_size)
-
-            buffer_3D(1)%array(1:my_P_size, 1:recv_a_size, 1:my_i_size) => &
-               buffer_1D(1)%array(1:INT(my_P_size, KIND=int_8)*recv_a_size*my_i_size)
-
-            CALL para_env%sendrecv(mat_work_iaP_3D, blacs2mpi(my_prow, proc_send), &
-                                   buffer_3D(1)%array, blacs2mpi(my_prow, proc_recv), tag)
-            completed = 1
+            dist => gd_homo
+            base = mepos(1)
+            stride = grid(1)
          END IF
-         CALL timestop(handle2)
-
-         CALL calc_P_rpa_a(P_ab(:, recv_a_start:recv_a_end), &
-                           mat_S_3D, buffer_3D(completed)%array, &
-                           mp2_env%ri_grad%dot_blksize, buffer_compens_1D, mp2_env%local_gemm_ctx, &
-                           Eigenval(homo + my_a_start:homo + my_a_end), Eigenval(my_i_start:my_i_end), &
-                           Eigenval(homo + recv_a_start:homo + recv_a_end), omega, weight)
-
-         IF (number_of_parallel_channels > 1 .AND. number_of_parallel_channels + proc_shift < grid(1)) THEN
-            proc_a_recv = MODULO(mepos(1) - proc_shift - number_of_parallel_channels, grid(1))
-            proc_recv = mepos(2)*grid(1) + proc_a_recv
-
-            CALL get_group_dist(gd_virtual, proc_a_recv, recv_a_start, recv_a_end, recv_a_size)
-
-            buffer_3D(completed)%array(1:my_P_size, 1:recv_a_size, 1:my_i_size) => &
-               buffer_1D(completed)%array(1:INT(my_P_size, KIND=int_8)*recv_a_size*my_i_size)
-
-            CALL para_env%irecv(buffer_3D(completed)%array, blacs2mpi(my_prow, proc_recv), &
-                                recv_requests(completed), tag)
-
-            procs_recv(completed) = proc_a_recv
+         widths = [my_a_size, my_i_size]
+         column_size = INT(my_P_size, int_8)*widths(3 - axis)
+         nsteps = grid(axis) - 1
+         IF (channels > 1 .AND. nsteps > 0) THEN
+            CALL timeset(routineN//comm_name(axis), handle2)
+            recv_requests(:) = mp_request_null
+            DO slot = 1, MIN(nsteps, channels)
+               peer = MODULO(mepos(axis) - slot, grid(axis))
+               source(slot) = peer
+               CALL para_env%irecv(buffer(:column_size*dist%sizes(peer), slot), blacs2mpi(my_prow, base + peer*stride), &
+                                   recv_requests(slot), tag)
+            END DO
+            DO shift = 1, nsteps
+               dst = base + MODULO(mepos(axis) + shift, grid(axis))*stride
+               CALL para_env%isend(mat_work_iaP_3D, blacs2mpi(my_prow, dst), send_requests(shift), tag)
+            END DO
+            CALL timestop(handle2)
          END IF
-      END DO
 
-      IF (number_of_parallel_channels > 1 .AND. grid(1) > 1) THEN
-         CALL mp_waitall(send_requests)
-      END IF
+         DO shift = 0, nsteps
+            IF (shift == 0) THEN
+               peer = mepos(axis)
+               work => mat_work_iaP_3D
+            ELSE
+               CALL timeset(routineN//comm_name(axis), handle2)
+               IF (channels > 1) THEN
+                  CALL mp_waitany(recv_requests, slot)
+                  peer = source(slot)
+               ELSE
+                  slot = 1
+                  peer = MODULO(mepos(axis) - shift, grid(axis))
+               END IF
+               widths(axis) = dist%sizes(peer)
+               work(1:my_P_size, 1:widths(1), 1:widths(2)) => buffer(:column_size*widths(axis), slot)
+               IF (channels == 1) THEN
+                  dst = base + MODULO(mepos(axis) + shift, grid(axis))*stride
+                  CALL para_env%sendrecv(mat_work_iaP_3D, blacs2mpi(my_prow, dst), work, &
+                                         blacs2mpi(my_prow, base + peer*stride), tag)
+               END IF
+               CALL timestop(handle2)
+            END IF
 
-      IF (number_of_parallel_channels > 1 .AND. grid(2) > 1) THEN
-         recv_requests(:) = mp_request_null
-         procs_recv(:) = -1
-         DO proc_shift = 1, MIN(grid(2) - 1, number_of_parallel_channels)
-            proc_i_recv = MODULO(mepos(2) - proc_shift, grid(2))
-            proc_recv = proc_i_recv*grid(1) + mepos(1)
+            CALL get_group_dist(dist, peer, first, last)
+            IF (axis == 1) THEN
+               CALL calc_P_rpa_a(P_ab(:, first:last), mat_S_3D, work, mp2_env%ri_grad%dot_blksize, &
+                                 buffer_compens_1D, mp2_env%local_gemm_ctx, Eigenval(homo + my_a_start:homo + my_a_end), &
+                                 Eigenval(my_i_start:my_i_end), Eigenval(homo + first:homo + last), omega, weight)
+            ELSE
+               CALL calc_P_rpa_i(P_ij(:, first:last), mat_S_3D, work, mp2_env%ri_grad%dot_blksize, &
+                                 buffer_compens_1D, mp2_env%local_gemm_ctx, Eigenval(homo + my_a_start:homo + my_a_end), &
+                                 Eigenval(my_i_start:my_i_end), Eigenval(first:last), omega, weight)
+            END IF
 
-            CALL get_group_dist(gd_homo, proc_i_recv, recv_i_start, recv_i_end, recv_i_size)
-
-            buffer_3D(proc_shift)%array(1:my_P_size, 1:my_a_size, 1:recv_i_size) => &
-               buffer_1D(proc_shift)%array(1:INT(my_P_size, KIND=int_8)*my_a_size*recv_i_size)
-
-            CALL para_env%irecv(buffer_3D(proc_shift)%array, blacs2mpi(my_prow, proc_recv), &
-                                recv_requests(proc_shift), tag)
-
-            procs_recv(proc_shift) = proc_i_recv
+            ! Refill only the slot whose contraction has completed.
+            IF (channels > 1 .AND. shift > 0 .AND. shift + channels <= nsteps) THEN
+               peer = MODULO(mepos(axis) - shift - channels, grid(axis))
+               source(slot) = peer
+               CALL para_env%irecv(buffer(:column_size*dist%sizes(peer), slot), blacs2mpi(my_prow, base + peer*stride), &
+                                   recv_requests(slot), tag)
+            END IF
          END DO
-
-         send_requests(:) = mp_request_null
-         DO proc_shift = 1, grid(2) - 1
-            proc_i_send = MODULO(mepos(2) + proc_shift, grid(2))
-            proc_send = proc_i_send*grid(1) + mepos(1)
-
-            CALL para_env%isend(mat_work_iaP_3D, blacs2mpi(my_prow, proc_send), &
-                                send_requests(proc_shift), tag)
-         END DO
-      END IF
-
-      CALL calc_P_rpa_i(P_ij(:, my_i_start:my_i_end), &
-                        mat_S_3D, mat_work_iaP_3D, &
-                        mp2_env%ri_grad%dot_blksize, buffer_compens_1D, mp2_env%local_gemm_ctx, &
-                        Eigenval(homo + my_a_start:homo + my_a_end), Eigenval(my_i_start:my_i_end), &
-                        Eigenval(my_i_start:my_i_end), omega, weight)
-
-      DO proc_shift = 1, grid(2) - 1
-         CALL timeset(routineN//"_comm_i", handle2)
-         IF (number_of_parallel_channels > 1) THEN
-            CALL mp_waitany(recv_requests, completed)
-
-            CALL get_group_dist(gd_homo, procs_recv(completed), recv_i_start, recv_i_end, recv_i_size)
-         ELSE
-            proc_i_send = MODULO(mepos(2) + proc_shift, grid(2))
-            proc_i_recv = MODULO(mepos(2) - proc_shift, grid(2))
-
-            proc_send = proc_i_send*grid(1) + mepos(1)
-            proc_recv = proc_i_recv*grid(1) + mepos(1)
-
-            CALL get_group_dist(gd_homo, proc_i_recv, recv_i_start, recv_i_end, recv_i_size)
-
-            buffer_3D(1)%array(1:my_P_size, 1:my_a_size, 1:recv_i_size) => &
-               buffer_1D(1)%array(1:INT(my_P_size, KIND=int_8)*my_a_size*recv_i_size)
-
-            CALL para_env%sendrecv(mat_work_iaP_3D, blacs2mpi(my_prow, proc_send), &
-                                   buffer_3D(1)%array, blacs2mpi(my_prow, proc_recv), tag)
-            completed = 1
-         END IF
-         CALL timestop(handle2)
-
-         CALL calc_P_rpa_i(P_ij(:, recv_i_start:recv_i_end), &
-                           mat_S_3D, buffer_3D(completed)%array, &
-                           mp2_env%ri_grad%dot_blksize, buffer_compens_1D, mp2_env%local_gemm_ctx, &
-                           Eigenval(homo + my_a_start:homo + my_a_end), Eigenval(my_i_start:my_i_end), &
-                           Eigenval(recv_i_start:recv_i_end), omega, weight)
-
-         IF (number_of_parallel_channels > 1 .AND. number_of_parallel_channels + proc_shift < grid(2)) THEN
-            proc_i_recv = MODULO(mepos(2) - proc_shift - number_of_parallel_channels, grid(2))
-            proc_recv = proc_i_recv*grid(1) + mepos(1)
-
-            CALL get_group_dist(gd_homo, proc_i_recv, recv_i_start, recv_a_end, recv_i_size)
-
-            buffer_3D(completed)%array(1:my_P_size, 1:my_a_size, 1:recv_i_size) => &
-               buffer_1D(completed)%array(1:INT(my_P_size, KIND=int_8)*my_a_size*recv_i_size)
-
-            CALL para_env%irecv(buffer_3D(completed)%array, blacs2mpi(my_prow, proc_recv), &
-                                recv_requests(completed), tag)
-
-            procs_recv(completed) = proc_i_recv
-         END IF
+         IF (channels > 1 .AND. nsteps > 0) CALL mp_waitall(send_requests(:nsteps))
       END DO
 
-      IF (number_of_parallel_channels > 1 .AND. grid(2) > 1) THEN
-         CALL mp_waitall(send_requests)
-      END IF
-
-      IF (number_of_parallel_channels > 1) THEN
-         DEALLOCATE (procs_recv)
-         DEALLOCATE (recv_requests)
-         DEALLOCATE (send_requests)
-      END IF
-
-      IF (mp2_env%ri_grad%dot_blksize >= blksize_threshold) THEN
-         ! release memory allocated by local_gemm when run on GPU. local_gemm_ctx is null on cpu only runs
-         CALL mp2_env%local_gemm_ctx%destroy()
-         DEALLOCATE (buffer_compens_1D)
-      END IF
-
-      DO proc_shift = 1, number_of_parallel_channels
-         NULLIFY (buffer_3D(proc_shift)%array)
-         DEALLOCATE (buffer_1D(proc_shift)%array)
-      END DO
-      DEALLOCATE (buffer_3D, buffer_1D)
-
+      IF (mp2_env%ri_grad%dot_blksize >= blksize_threshold) CALL mp2_env%local_gemm_ctx%destroy()
       CALL timestop(handle)
 
    END SUBROUTINE calc_P_rpa
