@@ -34,8 +34,7 @@ MODULE rpa_im_time_force_methods
         dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, dbcsr_type_symmetric
    USE cp_dbcsr_cholesky,               ONLY: cp_dbcsr_cholesky_decompose,&
                                               cp_dbcsr_cholesky_invert
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_add_on_diag,&
-                                              dbcsr_frobenius_norm
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_add_on_diag
    USE cp_dbcsr_diag,                   ONLY: cp_dbcsr_power
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
@@ -890,6 +889,9 @@ CONTAINS
       CALL dbcsr_create(exp_occ, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
       CALL dbcsr_create(exp_virt, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
 
+      CALL dbcsr_create(Y_1, template=dbcsr_work1)
+      CALL dbcsr_create(Y_2, template=dbcsr_work1)
+
       ! The AO and RI batch ranges are common to all spins and time points.
       CALL dbt_batched_contract_init(t_3c_0, batch_range_2=mc_ranges, batch_range_3=mc_ranges)
       CALL dbt_batched_contract_init(t_3c_1, batch_range_2=mc_ranges, batch_range_3=mc_ranges)
@@ -1025,14 +1027,14 @@ CONTAINS
             CALL dbt_copy(t_R_virt, t_2c_tmp, move_data=.TRUE.)
             CALL dbt_copy_tensor_to_matrix(t_2c_tmp, R_virt)
 
-            !Iteratively calculate the Y1 and Y2 matrices
+            ! Each propagator and its derivative in the direction P*R share the same squarings.
             CALL dbcsr_multiply('N', 'N', tau, force_data%P_occ(ispin)%matrix, fock, 0.0_dp, dbcsr_work1)
-            CALL build_Y_matrix(Y_1, dbcsr_work1, force_data%P_occ(ispin)%matrix, R_virt, eps_filter)
-            CALL matrix_exponential(exp_occ, dbcsr_work1, 1.0_dp, 1.0_dp, eps_filter)
+            CALL dbcsr_multiply('N', 'N', 1.0_dp, force_data%P_occ(ispin)%matrix, R_virt, 0.0_dp, Y_1, filter_eps=eps_filter)
+            CALL matrix_exponential(exp_occ, dbcsr_work1, 1.0_dp, 1.0_dp, eps_filter, frechet=Y_1)
 
             CALL dbcsr_multiply('N', 'N', -tau, force_data%P_virt(ispin)%matrix, fock, 0.0_dp, dbcsr_work1)
-            CALL build_Y_matrix(Y_2, dbcsr_work1, force_data%P_virt(ispin)%matrix, R_occ, eps_filter)
-            CALL matrix_exponential(exp_virt, dbcsr_work1, 1.0_dp, 1.0_dp, eps_filter)
+            CALL dbcsr_multiply('N', 'N', 1.0_dp, force_data%P_virt(ispin)%matrix, R_occ, 0.0_dp, Y_2, filter_eps=eps_filter)
+            CALL matrix_exponential(exp_virt, dbcsr_work1, 1.0_dp, 1.0_dp, eps_filter, frechet=Y_2)
 
             ! Sum the overlap derivative over time before contracting it with dS.
             CALL dbcsr_multiply('N', 'N', 1.0_dp, R_occ, force_data%inv_ovlp, 0.0_dp, dbcsr_work1)
@@ -1084,8 +1086,6 @@ CONTAINS
             END IF
 
             !intermediate clean-up
-            CALL dbcsr_release(Y_1)
-            CALL dbcsr_release(Y_2)
             CALL dbt_destroy(t_2c_tmp)
 
          END DO !jquad
@@ -1226,6 +1226,8 @@ CONTAINS
       CALL dbcsr_release(dbcsr_work2)
       CALL dbcsr_release(exp_occ)
       CALL dbcsr_release(exp_virt)
+      CALL dbcsr_release(Y_1)
+      CALL dbcsr_release(Y_2)
 
       CALL dbt_destroy(t_2c_RI)
       CALL dbt_destroy(t_2c_RI_2)
@@ -3332,106 +3334,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE update_im_time_forces
-
-! **************************************************************************************************
-!> \brief Evaluate the Frechet derivative of exp(A) in the direction P R.
-!>        At each scale k, replace PR by E_k PR + PR E_k with E_k = exp(A/2^k).
-!>        The final series uses A/2^n and PR/2^n.
-!> \param Y Response matrix
-!> \param A Scaled occupied or virtual generator
-!> \param P Density matrix of the same sector
-!> \param R Response of the complementary sector
-!> \param filter_eps DBCSR multiplication filter threshold
-! **************************************************************************************************
-   SUBROUTINE build_Y_matrix(Y, A, P, R, filter_eps)
-
-      TYPE(dbcsr_type), INTENT(OUT)                      :: Y
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: A, P, R
-      REAL(dp), INTENT(IN)                               :: filter_eps
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_Y_matrix'
-      REAL(dp), PARAMETER                                :: threshold = 1.0E-16_dp
-
-      INTEGER                                            :: handle, i, j, k, last_shared, level, n
-      REAL(dp)                                           :: norm_scalar
-      TYPE(dbcsr_type)                                   :: A2n, exp_base, exp_k, PR(2), Yk(2)
-
-      CALL timeset(routineN, handle)
-
-      ! The Y series requires ||A/2^n|| < 1, including at exact powers of two.
-      norm_scalar = dbcsr_frobenius_norm(A)
-      n = MAX(1, EXPONENT(norm_scalar))
-
-      ! For ||A/2^k|| > 1, matrix_exponential starts from the same scaled
-      ! Taylor series. Keep the smallest such exponential and square it back
-      ! to each requested level, preserving the order of the filtered products.
-      last_shared = 0
-      DO WHILE (norm_scalar > 2.0_dp**(last_shared + 1))
-         last_shared = last_shared + 1
-      END DO
-      IF (last_shared > 1) THEN
-         CALL dbcsr_create(exp_base, template=A, matrix_type=dbcsr_type_no_symmetry)
-         CALL matrix_exponential(exp_base, A, 1.0_dp, 0.5_dp**last_shared, threshold, matrix_norm=norm_scalar)
-      END IF
-
-      DO i = 1, 2
-         CALL dbcsr_create(PR(i), template=A, matrix_type=dbcsr_type_no_symmetry)
-      END DO
-      CALL dbcsr_multiply('N', 'N', 1.0_dp, P, R, 0.0_dp, PR(1), filter_eps=filter_eps)
-      CALL dbcsr_create(exp_k, template=A, matrix_type=dbcsr_type_no_symmetry)
-      i = 1
-      DO k = 1, n
-         j = 3 - i
-         ! PR(j) is free to hold the intermediate squares until the update below.
-         IF (last_shared > 1 .AND. k <= last_shared) THEN
-            CALL dbcsr_copy(exp_k, exp_base)
-            DO level = k + 1, last_shared
-               CALL dbcsr_multiply('N', 'N', 1.0_dp, exp_k, exp_k, 0.0_dp, PR(j), filter_eps=threshold)
-               CALL dbcsr_copy(exp_k, PR(j))
-            END DO
-         ELSE
-            CALL matrix_exponential(exp_k, A, 1.0_dp, 0.5_dp**k, threshold, matrix_norm=norm_scalar)
-         END IF
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, exp_k, PR(i), 0.0_dp, PR(j), filter_eps=filter_eps)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, PR(i), exp_k, 1.0_dp, PR(j), filter_eps=filter_eps)
-         i = j
-      END DO
-      CALL dbcsr_release(exp_k)
-      IF (last_shared > 1) CALL dbcsr_release(exp_base)
-
-      CALL dbcsr_create(A2n, template=A, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_copy(A2n, A)
-      CALL dbcsr_scale(A2n, 0.5_dp**n)
-      CALL dbcsr_create(Y, template=A, matrix_type=dbcsr_type_no_symmetry)
-      DO j = 1, 2
-         CALL dbcsr_create(Yk(j), template=A, matrix_type=dbcsr_type_no_symmetry)
-      END DO
-
-      ! Alternate the previous and current terms in both series.
-      CALL dbcsr_scale(PR(i), 0.5_dp**n)
-      CALL dbcsr_copy(Yk(i), PR(i))
-      CALL dbcsr_copy(Y, PR(i))
-      k = 1
-      DO
-         k = k + 1
-         j = 3 - i
-         CALL dbcsr_multiply('N', 'N', 1.0_dp/REAL(k, dp), A2n, Yk(i), 0.0_dp, Yk(j), filter_eps=filter_eps)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp/REAL(k, dp), PR(i), A2n, 0.0_dp, PR(j), filter_eps=filter_eps)
-         CALL dbcsr_add(Yk(j), PR(j), 1.0_dp, 1.0_dp)
-         CALL dbcsr_add(Y, Yk(j), 1.0_dp, 1.0_dp)
-         IF (dbcsr_frobenius_norm(Yk(j)) < threshold) EXIT
-         i = j
-      END DO
-
-      DO i = 1, 2
-         CALL dbcsr_release(PR(i))
-         CALL dbcsr_release(Yk(i))
-      END DO
-      CALL dbcsr_release(A2n)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE build_Y_matrix
 
 ! **************************************************************************************************
 !> \brief Overwrites the "optimal" Laplace quadrature with the one kept for the present energy range

@@ -2100,42 +2100,43 @@ CONTAINS
    END SUBROUTINE matrix_sqrt_proot
 
 ! **************************************************************************************************
-!> \brief Compute omega*exp(alpha*matrix) by scaling and squaring.
+!> \brief Compute omega*exp(alpha*matrix) and optionally its Frechet derivative.
 !> \param matrix_exp Result matrix
 !> \param matrix Input matrix
 !> \param omega Output scale factor
 !> \param alpha Input scale factor
 !> \param threshold DBCSR multiplication filter threshold
-!> \param matrix_norm Optional Frobenius norm of the unscaled input matrix.
+!> \param frechet On entry, the direction D in general storage. On exit, the
+!>        derivative with respect to t at t=0 for matrix + t*D.
 ! **************************************************************************************************
-   SUBROUTINE matrix_exponential(matrix_exp, matrix, omega, alpha, threshold, matrix_norm)
+   SUBROUTINE matrix_exponential(matrix_exp, matrix, omega, alpha, threshold, frechet)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_exp, matrix
       REAL(KIND=dp), INTENT(IN)                          :: omega, alpha, threshold
-      REAL(dp), INTENT(IN), OPTIONAL                     :: matrix_norm
+      TYPE(dbcsr_type), INTENT(INOUT), OPTIONAL          :: frechet
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'matrix_exponential'
-      REAL(dp), PARAMETER                                :: tol = 1.E-17_dp
+      REAL(dp), PARAMETER                                :: deriv_tol = 1.E-16_dp, tol = 1.E-17_dp
 
       INTEGER                                            :: current, handle, i, k, next
-      REAL(dp)                                           :: norm_A, norm_term
-      TYPE(dbcsr_type)                                   :: C, power(2), series(2)
+      REAL(dp)                                           :: exp_filter, norm_A, norm_term, scale
+      TYPE(dbcsr_type)                                   :: C, dterm(2), power(2), series(2)
 
       CALL timeset(routineN, handle)
 
       ! Scale C = alpha*A/2^k until its Frobenius norm is at most one.
-      IF (PRESENT(matrix_norm)) THEN
-         norm_A = matrix_norm
-      ELSE
-         norm_A = dbcsr_frobenius_norm(matrix)
-      END IF
+      norm_A = dbcsr_frobenius_norm(matrix)
       k = 1
       DO WHILE (ABS(alpha)*norm_A/2.0_dp**k > 1.0_dp)
          k = k + 1
       END DO
+      scale = alpha*0.5_dp**k
+      ! Intermediate exponentials enter both sides of the derivative recurrence.
+      exp_filter = threshold
+      IF (PRESENT(frechet)) exp_filter = MIN(threshold, deriv_tol)
 
       CALL dbcsr_create(C, template=matrix, matrix_type=dbcsr_type_no_symmetry)
       CALL dbcsr_copy(C, matrix)
-      CALL dbcsr_scale(C, alpha_scalar=alpha/2.0_dp**k)
+      CALL dbcsr_scale(C, alpha_scalar=scale)
       DO i = 1, 2
          CALL dbcsr_create(power(i), template=matrix, matrix_type=dbcsr_type_no_symmetry)
       END DO
@@ -2146,33 +2147,68 @@ CONTAINS
 
       ! Alternate output buffers so the next multiply can use the last power directly.
       current = 1
-      i = 1
-      DO
-         i = i + 1
+      DO i = 2, UBOUND(ifac, 1)
          next = 3 - current
-         CALL dbcsr_multiply("N", "N", 1.0_dp, power(current), C, 0.0_dp, power(next), filter_eps=threshold)
+         CALL dbcsr_multiply("N", "N", 1.0_dp, power(current), C, 0.0_dp, power(next), filter_eps=exp_filter)
          CALL dbcsr_add(series(1), power(next), 1.0_dp, ifac(i))
          norm_term = ifac(i)*dbcsr_frobenius_norm(power(next))
          IF (norm_term < tol*norm_A .OR. norm_term <= 0.0_dp) EXIT
          current = next
       END DO
+
+      IF (PRESENT(frechet)) THEN
+         ! Differentiate the Taylor series at C in the unscaled direction D.
+         ! At order i, power holds D*C^(i-1)/i! and dterm holds d(C^i)/i!.
+         DO i = 1, 2
+            CALL dbcsr_create(dterm(i), template=frechet)
+         END DO
+         CALL dbcsr_copy(power(1), frechet)
+         CALL dbcsr_copy(dterm(1), frechet)
+         current = 1
+         i = 1
+         DO
+            i = i + 1
+            next = 3 - current
+            CALL dbcsr_multiply("N", "N", 1.0_dp/REAL(i, dp), C, dterm(current), 0.0_dp, dterm(next), filter_eps=threshold)
+            CALL dbcsr_multiply("N", "N", 1.0_dp/REAL(i, dp), power(current), C, 0.0_dp, power(next), filter_eps=threshold)
+            CALL dbcsr_add(dterm(next), power(next), 1.0_dp, 1.0_dp)
+            CALL dbcsr_add(frechet, dterm(next), 1.0_dp, 1.0_dp)
+            ! A single derivative term can vanish by cancellation.
+            IF (dbcsr_frobenius_norm(dterm(next)) < deriv_tol) THEN
+               IF (dbcsr_frobenius_norm(power(next)) < deriv_tol) EXIT
+            END IF
+            current = next
+         END DO
+         CALL dbcsr_copy(dterm(1), frechet)
+      END IF
       CALL dbcsr_release(C)
       DO i = 1, 2
          CALL dbcsr_release(power(i))
       END DO
 
-      ! Undo the scaling by repeated squaring.
+      ! Differentiate each square before replacing E by E^2. Delay the chain
+      ! rule factor alpha/2^k so that filtering retains small derivative blocks.
       CALL dbcsr_create(series(2), template=matrix, matrix_type=dbcsr_type_no_symmetry)
       current = 1
       DO i = 1, k
          next = 3 - current
-         CALL dbcsr_multiply("N", "N", 1.0_dp, series(current), series(current), 0.0_dp, series(next), filter_eps=threshold)
+         IF (PRESENT(frechet)) THEN
+            CALL dbcsr_multiply("N", "N", 1.0_dp, series(current), dterm(current), 0.0_dp, dterm(next), filter_eps=threshold)
+            CALL dbcsr_multiply("N", "N", 1.0_dp, dterm(current), series(current), 1.0_dp, dterm(next), filter_eps=threshold)
+         END IF
+         IF (i == k) exp_filter = threshold
+         CALL dbcsr_multiply("N", "N", 1.0_dp, series(current), series(current), 0.0_dp, series(next), filter_eps=exp_filter)
          current = next
       END DO
       CALL dbcsr_copy(matrix_exp, series(current))
       CALL dbcsr_scale(matrix_exp, alpha_scalar=omega)
+      IF (PRESENT(frechet)) THEN
+         CALL dbcsr_copy(frechet, dterm(current))
+         CALL dbcsr_scale(frechet, alpha_scalar=omega*scale)
+      END IF
       DO i = 1, 2
          CALL dbcsr_release(series(i))
+         IF (PRESENT(frechet)) CALL dbcsr_release(dterm(i))
       END DO
 
       CALL timestop(handle)
