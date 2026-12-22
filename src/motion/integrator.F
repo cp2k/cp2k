@@ -468,7 +468,7 @@ CONTAINS
 
       ! Update virial
       IF (simpar%constraint) CALL pv_constraint(gci, local_molecules, molecule_set, &
-                                                molecule_kind_set, particle_set, virial, para_env)
+                                                molecule_kind_set, particle_set, cell, virial, para_env)
 
       CALL virial_evaluate(atomic_kind_set, particle_set, local_particles, &
                            virial, para_env)
@@ -696,7 +696,7 @@ CONTAINS
 
       ! Update virial
       IF (simpar%constraint) CALL pv_constraint(gci, local_molecules, &
-                                                molecule_set, molecule_kind_set, particle_set, virial, para_env)
+                                                molecule_set, molecule_kind_set, particle_set, cell, virial, para_env)
 
       CALL virial_evaluate(atomic_kind_set, particle_set, &
                            local_particles, virial, para_env)
@@ -1024,7 +1024,7 @@ CONTAINS
 
       ! Update constraint virial
       IF (simpar%constraint) CALL pv_constraint(gci, local_molecules, &
-                                                molecule_set, molecule_kind_set, particle_set, virial, para_env)
+                                                molecule_set, molecule_kind_set, particle_set, cell, virial, para_env)
 
       !     **  Evaluate Virial
       CALL virial_evaluate(atomic_kind_set, particle_set, &
@@ -1315,7 +1315,7 @@ CONTAINS
 
       ! Update constraint virial
       IF (simpar%constraint) CALL pv_constraint(gci, local_molecules, &
-                                                molecule_set, molecule_kind_set, particle_set, virial, para_env)
+                                                molecule_set, molecule_kind_set, particle_set, cell, virial, para_env)
 
       !     **  Evaluate Virial
       CALL virial_evaluate(atomic_kind_set, particle_set, &
@@ -1500,7 +1500,7 @@ CONTAINS
 
          CALL update_pv(gci, simpar, atomic_kind_set, particle_set, &
                         local_molecules, molecule_set, molecule_kind_set, &
-                        local_particles, kin, pv_kin, virial, para_env)
+                        local_particles, kin, pv_kin, cell, virial, para_env)
          CALL update_veps(cell, npt, simpar, pv_kin, kin, virial, infree)
 
          tmp%arg_r(1) = (0.5_dp*npt(1, 1)%v*dt)* &
@@ -1541,7 +1541,7 @@ CONTAINS
 
          IF (simpar%constraint) CALL shake_roll_control(gci, local_molecules, &
                                                       molecule_set, molecule_kind_set, particle_set, tmp%pos, tmp%vel, dt, simpar, &
-                                                        roll_tol, iroll, vector_r, vector_v, para_env, cell=cell, &
+                                                        roll_tol, iroll, vector_r, vector_v, tmp%scale_r, para_env, cell=cell, &
                                                         local_particles=local_particles)
       END DO SR
 
@@ -1595,7 +1595,7 @@ CONTAINS
 
          CALL update_pv(gci, simpar, atomic_kind_set, tmp%vel, particle_set, &
                         local_molecules, molecule_set, molecule_kind_set, &
-                        local_particles, kin, pv_kin, virial, para_env)
+                        local_particles, kin, pv_kin, cell, virial, para_env)
          CALL update_veps(cell, npt, simpar, pv_kin, kin, virial, infree)
       END DO RR
 
@@ -1640,7 +1640,7 @@ CONTAINS
 
       ! Update constraint virial
       IF (simpar%constraint) CALL pv_constraint(gci, local_molecules, &
-                                                molecule_set, molecule_kind_set, particle_set, virial, para_env)
+                                                molecule_set, molecule_kind_set, particle_set, cell, virial, para_env)
 
       CALL virial_evaluate(atomic_kind_set, particle_set, &
                            local_particles, virial, para_env)
@@ -2035,7 +2035,7 @@ CONTAINS
          END IF
          CALL update_pv(gci, simpar, atomic_kind_set, particle_set, &
                         local_molecules, molecule_set, molecule_kind_set, &
-                        local_particles, kin, pv_kin, virial, para_env)
+                        local_particles, kin, pv_kin, cell, virial, para_env)
          CALL update_veps(cell, npt, simpar, pv_kin, kin, virial, infree)
 
          tmp%arg_r(1) = (0.5_dp*npt(1, 1)%v*dt)* &
@@ -2082,7 +2082,7 @@ CONTAINS
 
          IF (simpar%constraint) CALL shake_roll_control(gci, local_molecules, &
                                                       molecule_set, molecule_kind_set, particle_set, tmp%pos, tmp%vel, dt, simpar, &
-                                                        roll_tol, iroll, vector_r, vector_v, para_env, cell=cell, &
+                                                        roll_tol, iroll, vector_r, vector_v, tmp%scale_r, para_env, cell=cell, &
                                                         local_particles=local_particles)
       END DO SR
 
@@ -2126,7 +2126,7 @@ CONTAINS
 
          CALL update_pv(gci, simpar, atomic_kind_set, tmp%vel, particle_set, &
                         local_molecules, molecule_set, molecule_kind_set, &
-                        local_particles, kin, pv_kin, virial, para_env)
+                        local_particles, kin, pv_kin, cell, virial, para_env)
          CALL update_veps(cell, npt, simpar, pv_kin, kin, virial, infree)
       END DO RR
 
@@ -2138,7 +2138,7 @@ CONTAINS
 
       ! Update constraint virial
       IF (simpar%constraint) CALL pv_constraint(gci, local_molecules, &
-                                                molecule_set, molecule_kind_set, particle_set, virial, para_env)
+                                                molecule_set, molecule_kind_set, particle_set, cell, virial, para_env)
 
       CALL virial_evaluate(atomic_kind_set, particle_set, &
                            local_particles, virial, para_env)
@@ -2284,7 +2284,7 @@ CONTAINS
          END IF
          CALL update_pv(gci, simpar, atomic_kind_set, particle_set, &
                         local_molecules, molecule_set, molecule_kind_set, &
-                        local_particles, kin, pv_kin, virial, para_env)
+                        local_particles, kin, pv_kin, cell, virial, para_env)
          CALL update_veps(cell, npt, simpar, pv_kin, kin, virial, infree)
 
          ! perform damping on the barostat momentum
@@ -2328,7 +2328,7 @@ CONTAINS
 
          IF (simpar%constraint) CALL shake_roll_control(gci, local_molecules, &
                                                       molecule_set, molecule_kind_set, particle_set, tmp%pos, tmp%vel, dt, simpar, &
-                                                        roll_tol, iroll, vector_r, vector_v, para_env, cell=cell, &
+                                                        roll_tol, iroll, vector_r, vector_v, tmp%scale_r, para_env, cell=cell, &
                                                         local_particles=local_particles)
       END DO SR
 
@@ -2374,7 +2374,7 @@ CONTAINS
 
          CALL update_pv(gci, simpar, atomic_kind_set, tmp%vel, particle_set, &
                         local_molecules, molecule_set, molecule_kind_set, &
-                        local_particles, kin, pv_kin, virial, para_env)
+                        local_particles, kin, pv_kin, cell, virial, para_env)
          CALL update_veps(cell, npt, simpar, pv_kin, kin, virial, infree)
 
          ! perform damping on the barostat momentum
@@ -2394,7 +2394,7 @@ CONTAINS
 
       ! Update constraint virial
       IF (simpar%constraint) CALL pv_constraint(gci, local_molecules, &
-                                                molecule_set, molecule_kind_set, particle_set, virial, para_env)
+                                                molecule_set, molecule_kind_set, particle_set, cell, virial, para_env)
 
       CALL virial_evaluate(atomic_kind_set, particle_set, &
                            local_particles, virial, para_env)
@@ -2559,7 +2559,7 @@ CONTAINS
          END IF
          CALL update_pv(gci, simpar, atomic_kind_set, particle_set, &
                         local_molecules, molecule_set, molecule_kind_set, &
-                        local_particles, kin, pv_kin, virial, para_env)
+                        local_particles, kin, pv_kin, cell, virial, para_env)
          CALL update_veps(cell, npt, simpar, pv_kin, kin, virial, infree, &
                           virial_components=barostat%virial_components)
 
@@ -2597,7 +2597,7 @@ CONTAINS
 
          IF (simpar%constraint) CALL shake_roll_control(gci, local_molecules, &
                                                         molecule_set, molecule_kind_set, particle_set, tmp%pos, tmp%vel, dt, &
-                                                        simpar, roll_tol, iroll, vector_r, vector_v, &
+                                                        simpar, roll_tol, iroll, vector_r, vector_v, tmp%scale_r, &
                                                         para_env, u=tmp%u, cell=cell, &
                                                         local_particles=local_particles)
       END DO SR
@@ -2654,7 +2654,7 @@ CONTAINS
 
          CALL update_pv(gci, simpar, atomic_kind_set, tmp%vel, particle_set, &
                         local_molecules, molecule_set, molecule_kind_set, &
-                        local_particles, kin, pv_kin, virial, para_env)
+                        local_particles, kin, pv_kin, cell, virial, para_env)
          CALL update_veps(cell, npt, simpar, pv_kin, kin, virial, infree, &
                           virial_components=barostat%virial_components)
       END DO RR
@@ -2702,7 +2702,7 @@ CONTAINS
       ! Update constraint virial
       IF (simpar%constraint) THEN
          CALL pv_constraint(gci, local_molecules, molecule_set, &
-                            molecule_kind_set, particle_set, virial, para_env)
+                            molecule_kind_set, particle_set, cell, virial, para_env)
       END IF
 
       CALL virial_evaluate(atomic_kind_set, particle_set, &

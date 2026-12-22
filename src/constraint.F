@@ -10,7 +10,10 @@
 !>      Teodoro Laino [tlaino] 2007 - Extension to Intermolecular constraints
 ! **************************************************************************************************
 MODULE constraint
-   USE cell_types,                      ONLY: cell_type
+   USE cell_methods,                    ONLY: init_cell
+   USE cell_types,                      ONLY: cell_clone,&
+                                              cell_release,&
+                                              cell_type
    USE colvar_types,                    ONLY: colvar_counters
    USE constraint_3x3,                  ONLY: &
         check_3x3, rattle_3x3_ext, rattle_3x3_int, rattle_roll_3x3_ext, rattle_roll_3x3_int, &
@@ -345,6 +348,7 @@ CONTAINS
 !> \param iroll ...
 !> \param vector_r ...
 !> \param vector_v ...
+!> \param scale_r the cell of the new positions is scaled by the square of these factors (in the coordinates of u)
 !> \param group ...
 !> \param u ...
 !> \param cell ...
@@ -354,7 +358,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE shake_roll_control(gci, local_molecules, molecule_set, &
                                  molecule_kind_set, particle_set, pos, vel, dt, simpar, roll_tol, iroll, &
-                                 vector_r, vector_v, group, u, cell, local_particles)
+                                 vector_r, vector_v, scale_r, group, u, cell, local_particles)
 
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(distribution_1d_type), POINTER                :: local_molecules
@@ -366,7 +370,7 @@ CONTAINS
       TYPE(simpar_type), INTENT(IN)                      :: simpar
       REAL(KIND=dp), INTENT(OUT)                         :: roll_tol
       INTEGER, INTENT(INOUT)                             :: iroll
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: vector_r, vector_v
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: vector_r, vector_v, scale_r
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: u
@@ -381,6 +385,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: int_max_sigma, max_sigma, shake_tol
       REAL(KIND=dp), DIMENSION(3, 3)                     :: r_shake, v_shake
       REAL(KIND=dp), DIMENSION(3, SIZE(pos, 2))          :: imass
+      TYPE(cell_type), POINTER                           :: new_cell
       TYPE(colvar_counters)                              :: ncolv
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind
       TYPE(molecule_type), POINTER                       :: molecule
@@ -398,6 +403,15 @@ CONTAINS
          CALL get_roll_matrix('SHAKE', r_shake, v_shake, vector_r, vector_v, u)
       END IF
       CALL get_inverse_masses(particle_set, molecule_kind_set, imass)
+      ! The new positions belong to the new cell, the collective variables need it for the nearest periodic images
+      ALLOCATE (new_cell)
+      CALL cell_clone(cell, new_cell)
+      IF (PRESENT(u)) new_cell%hmat = MATMUL(TRANSPOSE(u), new_cell%hmat)
+      DO i = 1, 3
+         new_cell%hmat(i, :) = new_cell%hmat(i, :)*scale_r(i)**2
+      END DO
+      IF (PRESENT(u)) new_cell%hmat = MATMUL(u, new_cell%hmat)
+      CALL init_cell(new_cell)
       do_ext_constraint = (gci%ntot /= 0)
       ishake_ext = 0
       max_sigma = -1.0E+10_dp
@@ -431,12 +445,12 @@ CONTAINS
                   ! 4x6
                   IF (n4x6con /= 0) THEN
                      CALL shake_roll_4x6_int(molecule, pos, vel, r_shake, &
-                                             dt, ishake_int, imass, int_max_sigma)
+                                             v_shake, dt, ishake_int, imass, int_max_sigma)
                   END IF
                   ! Collective Variables
                   IF (ncolv%ntot /= 0) THEN
                      CALL shake_roll_colv_int(molecule, particle_set, pos, vel, r_shake, &
-                                              v_shake, dt, ishake_int, cell, imass, int_max_sigma)
+                                              v_shake, dt, ishake_int, new_cell, imass, int_max_sigma)
                   END IF
                END DO Shake_Roll_Intra_Loop
                max_sigma = MAX(max_sigma, int_max_sigma)
@@ -458,18 +472,18 @@ CONTAINS
             ! 4x6
             IF (gci%ng4x6 /= 0) THEN
                CALL shake_roll_4x6_ext(gci, pos, vel, r_shake, &
-                                       dt, ishake_ext, imass, max_sigma)
+                                       v_shake, dt, ishake_ext, imass, max_sigma)
             END IF
             ! Collective Variables
             IF (gci%ncolv%ntot /= 0) THEN
                CALL shake_roll_colv_ext(gci, particle_set, pos, vel, r_shake, &
-                                        v_shake, dt, ishake_ext, cell, imass, max_sigma)
+                                        v_shake, dt, ishake_ext, new_cell, imass, max_sigma)
             END IF
             ! Virtual Site
             IF (gci%nvsite /= 0) THEN
                CPABORT("Virtual Site Constraint/Restraint not implemented for SHAKE_ROLL!")
             END IF
-            CALL check_all_constraints(gci, local_molecules, molecule_set, particle_set, cell, group, imass, &
+            CALL check_all_constraints(gci, local_molecules, molecule_set, particle_set, new_cell, group, imass, &
                                        max_sigma, pos=pos)
             CALL restore_temporary_set(particle_set, local_particles, pos=pos, vel=vel)
          END IF
@@ -478,6 +492,7 @@ CONTAINS
       CALL dump_lagrange_mult(dump_lm, lagrange_mult, local_molecules, molecule_set, gci, &
                               molecule_kind_set, group, "S")
       CALL check_tol(roll_tol, iroll, 'SHAKE', r_shake)
+      CALL cell_release(new_cell)
       CALL timestop(handle)
 
    END SUBROUTINE shake_roll_control
@@ -615,7 +630,7 @@ CONTAINS
                                          irattle_ext, veps, cell, imass, max_sigma)
             END IF
             CALL check_all_constraints(gci, local_molecules, molecule_set, particle_set, cell, para_env, imass, &
-                                       max_sigma, vel=vel, rmat=r_rattle, veps=veps)
+                                       max_sigma, vel=vel, veps=veps)
             CALL restore_temporary_set(particle_set, local_particles, vel=vel)
          END IF
          CALL rattle_ext_info(log_unit, irattle_ext, max_sigma)
@@ -639,11 +654,10 @@ CONTAINS
 !> \param max_sigma ...
 !> \param pos ...
 !> \param vel ...
-!> \param rmat ...
 !> \param veps ...
 ! **************************************************************************************************
    SUBROUTINE check_all_constraints(gci, local_molecules, molecule_set, particle_set, cell, group, imass, &
-                                    max_sigma, pos, vel, rmat, veps)
+                                    max_sigma, pos, vel, veps)
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(distribution_1d_type), POINTER                :: local_molecules
       TYPE(molecule_type), POINTER                       :: molecule_set(:)
@@ -652,8 +666,7 @@ CONTAINS
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: imass
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: pos(:, :), vel(:, :), rmat(:, :), &
-                                                            veps(:, :)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: pos(:, :), vel(:, :), veps(:, :)
 
       INTEGER                                            :: first_atom, i, ikind, imol, ng3x3, ng4x6
       TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
@@ -672,7 +685,7 @@ CONTAINS
             IF (ng4x6 /= 0) CALL check_4x6(g4x6_list, first_atom, particle_set, imass, max_sigma, &
                                            pos=pos, vel=vel, veps=veps)
             CALL check_colv_int(molecule, particle_set, cell, imass, max_sigma, pos=pos, vel=vel, &
-                                rmat=rmat, veps=veps)
+                                veps=veps)
          END DO
       END DO
       ! The collective variables between molecules are evaluated after their own correction, which is the last one

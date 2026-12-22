@@ -10,7 +10,7 @@
 "ethene_colv1.inp"             = [{matcher = "M002", tol = 8e-10, ref = 0.0064656266809200004}]
 "ethene_colv1_npt.inp"         = [{matcher = "M002", tol = 4e-09, ref = 0.00171895688846}]
 "ethene_colv2.inp"             = [{matcher = "M002", tol = 3e-10, ref = 0.017674386846599999}]
-"ethene_colv2_npt.inp"         = [{matcher = "M002", tol = 3e-09, ref = 0.0039278397253399997}]
+"ethene_colv2_npt.inp"         = [{matcher = "M002", tol = 3e-09, ref = 0.392783962054E-02}]
 #
 # test restraints here
 # flexible partitioning

@@ -13,7 +13,8 @@
 ! **************************************************************************************************
 MODULE constraint_clv
    USE cell_types,                      ONLY: cell_type
-   USE colvar_methods,                  ONLY: colvar_eval_mol_f
+   USE colvar_methods,                  ONLY: colvar_eval_mol_f,&
+                                              get_colvar_image_positions
    USE colvar_types,                    ONLY: colvar_type,&
                                               diff_colvar
    USE input_section_types,             ONLY: section_vals_get,&
@@ -59,17 +60,15 @@ CONTAINS
 !> \param max_sigma ...
 !> \param pos ...
 !> \param vel ...
-!> \param rmat ...
 !> \param veps ...
 ! **************************************************************************************************
-   SUBROUTINE check_colv_int(molecule, particle_set, cell, imass, max_sigma, pos, vel, rmat, veps)
+   SUBROUTINE check_colv_int(molecule, particle_set, cell, imass, max_sigma, pos, vel, veps)
       TYPE(molecule_type), POINTER                       :: molecule
       TYPE(particle_type), POINTER                       :: particle_set(:)
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: imass
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: pos(:, :), vel(:, :), rmat(:, :), &
-                                                            veps(:, :)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: pos(:, :), vel(:, :), veps(:, :)
 
       INTEGER                                            :: iconst
       REAL(KIND=dp)                                      :: sigma
@@ -92,8 +91,8 @@ CONTAINS
             max_sigma = MAX(max_sigma, ABS(sigma))
          ELSE
             IF (velocity_is_fixed(lcolv(iconst)%colvar_old, imass)) CYCLE
-            sigma = rattle_con_eval(lcolv(iconst)%colvar_old, vel, roll=PRESENT(rmat), &
-                                    rmat=rmat, veps=veps, particles=particle_set) - &
+            sigma = rattle_con_eval(lcolv(iconst)%colvar_old, vel, veps=veps, &
+                                    particles=particle_set, cell=cell) - &
                     colv_list(iconst)%target_velocity
             max_sigma = MAX(max_sigma, rattle_colv_residual(sigma, colv_list(iconst)))
          END IF
@@ -885,13 +884,13 @@ CONTAINS
             ! Update velocities
             CALL update_con_colv(vel, dtby2, lcolv(iconst), &
                                  lambda=lcolv(iconst)%lambda, &
-                                 imass=imass)
+                                 roll=.TRUE., rmat=r_rattle, imass=imass)
          END DO
       ELSE
          DO iconst = 1, SIZE(colv_list)
             IF (colv_list(iconst)%restraint%active) CYCLE
             lcolv(iconst)%sigma = rattle_con_eval(lcolv(iconst)%colvar_old, vel, &
-                                                  roll=.TRUE., veps=veps, rmat=r_rattle, particles=particle_set) - &
+                                                  veps=veps, particles=particle_set, cell=cell) - &
                                   colv_list(iconst)%target_velocity
             fdotf_sum = eval_Jac_colvar(lcolv(iconst)%colvar_old, &
                                         lcolv(iconst)%colvar_old, roll=.TRUE., &
@@ -910,7 +909,7 @@ CONTAINS
          IF (colv_list(iconst)%restraint%active) CYCLE
          IF (velocity_is_fixed(lcolv(iconst)%colvar_old, imass)) CYCLE
          lcolv(iconst)%sigma = rattle_con_eval(lcolv(iconst)%colvar_old, vel, &
-                                               roll=.TRUE., veps=veps, rmat=r_rattle, particles=particle_set) - &
+                                               veps=veps, particles=particle_set, cell=cell) - &
                                colv_list(iconst)%target_velocity
          max_sigma = MAX(rattle_colv_residual(lcolv(iconst)%sigma, colv_list(iconst)), max_sigma)
       END DO
@@ -1065,53 +1064,41 @@ CONTAINS
    END FUNCTION eval_Jac_colvar
 
 ! **************************************************************************************************
-!> \brief Evaluates the constraint for the rattle scheme
+!> \brief Evaluates the constraint for the rattle scheme: the velocity of the collective variable
 !> \param colvar ...
 !> \param vel ...
-!> \param roll ...
-!> \param veps ...
-!> \param rmat ...
+!> \param veps velocity of the cell
 !> \param particles ...
+!> \param cell ...
 !> \return ...
 !> \par History
 !>      Teodoro Laino [teo] created 04.2006
 !> \author Teodoro Laino [tlaino]
 ! **************************************************************************************************
-   FUNCTION rattle_con_eval(colvar, vel, roll, veps, rmat, particles) RESULT(res)
+   FUNCTION rattle_con_eval(colvar, vel, veps, particles, cell) RESULT(res)
       TYPE(colvar_type), POINTER                         :: colvar
       REAL(KIND=dp), INTENT(IN)                          :: vel(:, :)
-      LOGICAL, INTENT(IN), OPTIONAL                      :: roll
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
-         OPTIONAL                                        :: veps, rmat
+         OPTIONAL                                        :: veps
       TYPE(particle_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: particles
+      TYPE(cell_type), OPTIONAL, POINTER                 :: cell
       REAL(KIND=dp)                                      :: res
 
-      INTEGER                                            :: iatm, ind
-      LOGICAL                                            :: my_roll
-      REAL(KIND=dp), DIMENSION(3)                        :: f_roll, pos, v_roll
+      INTEGER                                            :: iatm
+      REAL(KIND=dp), DIMENSION(3)                        :: v
+      REAL(KIND=dp), DIMENSION(3, SIZE(colvar%i_atom))   :: pos
 
-      my_roll = .FALSE.
-      IF (PRESENT(roll)) THEN
-         my_roll = roll
-         IF (my_roll) THEN
-            CPASSERT(PRESENT(rmat))
-            CPASSERT(PRESENT(veps))
-            CPASSERT(PRESENT(particles))
-         END IF
+      IF (PRESENT(veps)) THEN
+         CPASSERT(PRESENT(particles))
+         CPASSERT(PRESENT(cell))
+         CALL get_colvar_image_positions(colvar, cell, particles, pos)
       END IF
       res = 0.0_dp
       DO iatm = 1, SIZE(colvar%i_atom)
-         ind = colvar%i_atom(iatm)
-         IF (my_roll) THEN
-            pos = particles(ind)%r
-            f_roll = MATMUL(rmat, colvar%dsdr(:, iatm))
-            v_roll = vel(:, ind) + MATMUL(veps, pos)
-         ELSE
-            f_roll = colvar%dsdr(:, iatm)
-            v_roll = vel(:, ind)
-         END IF
-         res = res + DOT_PRODUCT(f_roll, v_roll)
+         v = vel(:, colvar%i_atom(iatm))
+         IF (PRESENT(veps)) v = v + MATMUL(veps, pos(:, iatm))
+         res = res + DOT_PRODUCT(colvar%dsdr(:, iatm), v)
       END DO
 
    END FUNCTION rattle_con_eval

@@ -121,6 +121,7 @@ CONTAINS
 !> \param pos ...
 !> \param vel ...
 !> \param r_shake ...
+!> \param v_shake ...
 !> \param dt ...
 !> \param ishake ...
 !> \param imass ...
@@ -129,10 +130,10 @@ CONTAINS
 !>      none
 ! **************************************************************************************************
    SUBROUTINE shake_roll_4x6_int(molecule, pos, vel, r_shake, &
-                                 dt, ishake, imass, max_sigma)
+                                 v_shake, dt, ishake, imass, max_sigma)
       TYPE(molecule_type), POINTER                       :: molecule
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_shake
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_shake, v_shake
       REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: ishake
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: imass
@@ -148,7 +149,7 @@ CONTAINS
       CALL get_molecule(molecule, first_atom=first_atom, lg4x6=lg4x6)
       ! Real Shake
       CALL shake_roll_4x6_low(g4x6_list, lg4x6, ng4x6, first_atom, &
-                              pos, vel, r_shake, dt, ishake, imass, max_sigma)
+                              pos, vel, r_shake, v_shake, dt, ishake, imass, max_sigma)
 
    END SUBROUTINE shake_roll_4x6_int
 
@@ -263,6 +264,7 @@ CONTAINS
 !> \param pos ...
 !> \param vel ...
 !> \param r_shake ...
+!> \param v_shake ...
 !> \param dt ...
 !> \param ishake ...
 !> \param imass ...
@@ -271,11 +273,11 @@ CONTAINS
 !>      none
 ! **************************************************************************************************
    SUBROUTINE shake_roll_4x6_ext(gci, pos, vel, r_shake, &
-                                 dt, ishake, imass, max_sigma)
+                                 v_shake, dt, ishake, imass, max_sigma)
 
       TYPE(global_constraint_type), POINTER              :: gci
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_shake
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_shake, v_shake
       REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: ishake
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: imass
@@ -291,7 +293,7 @@ CONTAINS
       lg4x6 => gci%lg4x6
       ! Real Shake
       CALL shake_roll_4x6_low(g4x6_list, lg4x6, ng4x6, first_atom, &
-                              pos, vel, r_shake, dt, ishake, imass, max_sigma)
+                              pos, vel, r_shake, v_shake, dt, ishake, imass, max_sigma)
 
    END SUBROUTINE shake_roll_4x6_ext
 
@@ -616,6 +618,7 @@ CONTAINS
 !> \param pos ...
 !> \param vel ...
 !> \param r_shake ...
+!> \param v_shake ...
 !> \param dt ...
 !> \param ishake ...
 !> \param imass ...
@@ -624,12 +627,12 @@ CONTAINS
 !>      none
 ! **************************************************************************************************
    SUBROUTINE shake_roll_4x6_low(g4x6_list, lg4x6, ng4x6, first_atom, &
-                                 pos, vel, r_shake, dt, ishake, imass, max_sigma)
+                                 pos, vel, r_shake, v_shake, dt, ishake, imass, max_sigma)
       TYPE(g4x6_constraint_type), POINTER                :: g4x6_list(:)
       TYPE(local_g4x6_constraint_type), POINTER          :: lg4x6(:)
       INTEGER, INTENT(IN)                                :: ng4x6, first_atom
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_shake
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_shake, v_shake
       REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: ishake
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: imass
@@ -814,10 +817,10 @@ CONTAINS
          r2(:) = pos(:, index_b) + imass2*dtsqby2*MATMUL(r_shake, fc2)
          r3(:) = pos(:, index_c) + imass3*dtsqby2*MATMUL(r_shake, fc3)
          r4(:) = pos(:, index_d) + imass4*dtsqby2*MATMUL(r_shake, fc4)
-         v1(:) = vel(:, index_a) + imass1*dtby2*MATMUL(r_shake, fc1)
-         v2(:) = vel(:, index_b) + imass2*dtby2*MATMUL(r_shake, fc2)
-         v3(:) = vel(:, index_c) + imass3*dtby2*MATMUL(r_shake, fc3)
-         v4(:) = vel(:, index_d) + imass4*dtby2*MATMUL(r_shake, fc4)
+         v1(:) = vel(:, index_a) + imass1*dtby2*MATMUL(v_shake, fc1)
+         v2(:) = vel(:, index_b) + imass2*dtby2*MATMUL(v_shake, fc2)
+         v3(:) = vel(:, index_c) + imass3*dtby2*MATMUL(v_shake, fc3)
+         v4(:) = vel(:, index_d) + imass4*dtby2*MATMUL(v_shake, fc4)
 
          r12 = r1 - r2
          r13 = r1 - r3

@@ -17,7 +17,7 @@
 "ethene_colv3.inp"         = [{matcher = "M002", tol = 8e-10, ref = 0.0044422066059699996}]
 "nh3_4x6_fixd.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = -0.614486476805E+00}]
 "nh3_4x6_inter.inp"        = [{matcher = "M002", tol = 1.0E-14, ref = -0.493375816381}]
-"nh3_4x6_distance.inp"     = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = -0.482982617594}]
+"nh3_4x6_distance.inp"     = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = -0.482982586676}]
 "water_3_g3x3_fxd.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.151680542408E-03}]
 "water_3_g3x3_fxd_all.inp" = [{matcher = "M002", tol = 1.0E-14, ref = -0.000145425832146}]
 "nh3_4x6_fixd_all.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.616339765115}]

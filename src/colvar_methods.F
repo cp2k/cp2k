@@ -106,7 +106,8 @@ MODULE colvar_methods
 
    PUBLIC :: colvar_read, &
              colvar_eval_glob_f, &
-             colvar_eval_mol_f
+             colvar_eval_mol_f, &
+             get_colvar_image_positions
 
 CONTAINS
 
@@ -1943,6 +1944,64 @@ CONTAINS
       END IF
 
    END SUBROUTINE get_coordinates
+
+! **************************************************************************************************
+!> \brief Positions of the atoms of a collective variable (in the order of i_atom) in the periodic images between which
+!>        its distances are measured. The work of its forces when the cell changes depends on these positions.
+!> \param colvar ...
+!> \param cell ...
+!> \param particles ...
+!> \param pos ...
+! **************************************************************************************************
+   SUBROUTINE get_colvar_image_positions(colvar, cell, particles, pos)
+      TYPE(colvar_type), POINTER                         :: colvar
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particles
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: pos
+
+      INTEGER                                            :: iatom, ipoint, natom
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: points
+      REAL(KIND=dp), DIMENSION(3)                        :: previous, r, translation
+
+      DO iatom = 1, SIZE(colvar%i_atom)
+         pos(:, iatom) = particles(colvar%i_atom(iatom))%r
+      END DO
+      SELECT CASE (colvar%type_id)
+      CASE (dist_colvar_id)
+         ALLOCATE (points, SOURCE=[colvar%dist_param%i_at, colvar%dist_param%j_at])
+      CASE (angle_colvar_id)
+         ALLOCATE (points, SOURCE=colvar%angle_param%i_at_angle)
+      CASE (torsion_colvar_id)
+         ALLOCATE (points, SOURCE=colvar%torsion_param%i_at_tors)
+      CASE (dfunct_colvar_id)
+         IF (.NOT. colvar%dfunct_param%use_pbc) RETURN
+         ALLOCATE (points, SOURCE=colvar%dfunct_param%i_at_dfunct)
+      CASE DEFAULT
+         ! The positions are used as they are
+         RETURN
+      END SELECT
+
+      ! Each point in the image that the collective variable uses for its distance to the previous point.
+      ! The third point of a distance function starts the second distance.
+      iatom = 0
+      DO ipoint = 1, SIZE(points)
+         CALL get_coordinates(colvar, points(ipoint), r, particles)
+         IF (ipoint == 1 .OR. (ipoint == 3 .AND. colvar%type_id == dfunct_colvar_id)) THEN
+            translation = 0.0_dp
+         ELSE
+            translation = translation + MATMUL(cell%hmat, REAL(NINT(MATMUL(cell%h_inv, previous - r)), KIND=dp))
+         END IF
+         previous = r
+         natom = 1
+         IF (colvar%use_points) THEN
+            natom = 0
+            IF (ASSOCIATED(colvar%points(points(ipoint))%atoms)) natom = SIZE(colvar%points(points(ipoint))%atoms)
+         END IF
+         pos(:, iatom + 1:iatom + natom) = pos(:, iatom + 1:iatom + natom) + SPREAD(translation, 2, natom)
+         iatom = iatom + natom
+      END DO
+
+   END SUBROUTINE get_colvar_image_positions
 
 ! **************************************************************************************************
 !> \brief Get masses of atoms or of geometrical points

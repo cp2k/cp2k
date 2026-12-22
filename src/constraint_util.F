@@ -12,7 +12,8 @@
 ! **************************************************************************************************
 MODULE constraint_util
    USE cell_types,                      ONLY: cell_type
-   USE colvar_methods,                  ONLY: colvar_eval_mol_f
+   USE colvar_methods,                  ONLY: colvar_eval_mol_f,&
+                                              get_colvar_image_positions
    USE distribution_1d_types,           ONLY: distribution_1d_type
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_comm_type
@@ -182,19 +183,21 @@ CONTAINS
 !> \param molecule_set ...
 !> \param molecule_kind_set ...
 !> \param particle_set ...
+!> \param cell ...
 !> \param virial ...
 !> \param group ...
 !> \par History
 !>      none
 ! **************************************************************************************************
    SUBROUTINE pv_constraint(gci, local_molecules, molecule_set, molecule_kind_set, &
-                            particle_set, virial, group)
+                            particle_set, cell, virial, group)
 
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(distribution_1d_type), POINTER                :: local_molecules
       TYPE(molecule_type), POINTER                       :: molecule_set(:)
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind_set(:)
       TYPE(particle_type), POINTER                       :: particle_set(:)
+      TYPE(cell_type), POINTER                           :: cell
       TYPE(virial_type), INTENT(INOUT)                   :: virial
       CLASS(mp_comm_type), INTENT(IN)                    :: group
 
@@ -228,7 +231,7 @@ CONTAINS
             CALL get_molecule(molecule, first_atom=first_atom, lg3x3=lg3x3, &
                               lg4x6=lg4x6, lcolv=lcolv)
             CALL pv_constraint_low(ng3x3, ng4x6, g3x3_list, g4x6_list, colv_list, &
-                                   first_atom, lg3x3, lg4x6, lcolv, particle_set, pv)
+                                   first_atom, lg3x3, lg4x6, lcolv, particle_set, cell, pv)
          END DO
       END DO MOL
       CALL group%sum(pv)
@@ -243,7 +246,7 @@ CONTAINS
          lg3x3 => gci%lg3x3
          lg4x6 => gci%lg4x6
          CALL pv_constraint_low(ng3x3, ng4x6, g3x3_list, g4x6_list, colv_list, &
-                                1, lg3x3, lg4x6, lcolv, particle_set, pv)
+                                1, lg3x3, lg4x6, lcolv, particle_set, cell, pv)
       END IF
       ! Symmetrize PV
       pv(1, 2) = 0.5_dp*(pv(1, 2) + pv(2, 1))
@@ -269,12 +272,13 @@ CONTAINS
 !> \param lg4x6 ...
 !> \param lcolv ...
 !> \param particle_set ...
+!> \param cell ...
 !> \param pv ...
 !> \par History
 !>      none
 ! **************************************************************************************************
    SUBROUTINE pv_constraint_low(ng3x3, ng4x6, g3x3_list, g4x6_list, colv_list, &
-                                first_atom, lg3x3, lg4x6, lcolv, particle_set, pv)
+                                first_atom, lg3x3, lg4x6, lcolv, particle_set, cell, pv)
 
       INTEGER, INTENT(IN)                                :: ng3x3, ng4x6
       TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
@@ -285,6 +289,7 @@ CONTAINS
       TYPE(local_g4x6_constraint_type), POINTER          :: lg4x6(:)
       TYPE(local_colvar_constraint_type), POINTER        :: lcolv(:)
       TYPE(particle_type), POINTER                       :: particle_set(:)
+      TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv
 
       INTEGER                                            :: iconst, index_a, index_b, index_c, &
@@ -295,7 +300,7 @@ CONTAINS
       IF (ASSOCIATED(colv_list)) THEN
          ! Colvar Constraints
          DO iconst = 1, SIZE(colv_list)
-            CALL pv_colv_eval(pv, lcolv(iconst), particle_set)
+            CALL pv_colv_eval(pv, lcolv(iconst), particle_set, cell)
          END DO
       END IF
       ! 3x3
@@ -427,25 +432,29 @@ CONTAINS
 !> \param pv ...
 !> \param lcolv ...
 !> \param particle_set ...
+!> \param cell ...
 !> \par History
 !>      none
 ! **************************************************************************************************
-   SUBROUTINE pv_colv_eval(pv, lcolv, particle_set)
+   SUBROUTINE pv_colv_eval(pv, lcolv, particle_set, cell)
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv
       TYPE(local_colvar_constraint_type), INTENT(IN)     :: lcolv
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(cell_type), POINTER                           :: cell
 
-      INTEGER                                            :: i, iatm, ind, j
+      INTEGER                                            :: i, iatm, j
       REAL(KIND=dp)                                      :: lambda, tmp
       REAL(KIND=dp), DIMENSION(3)                        :: f
+      REAL(KIND=dp), &
+         DIMENSION(3, SIZE(lcolv%colvar_old%i_atom))     :: pos
 
+      CALL get_colvar_image_positions(lcolv%colvar_old, cell, particle_set, pos)
       DO iatm = 1, SIZE(lcolv%colvar_old%i_atom)
-         ind = lcolv%colvar_old%i_atom(iatm)
          f = -lcolv%colvar_old%dsdr(:, iatm)
          !  pv gets updated with FULL multiplier
          lambda = lcolv%lambda
          DO i = 1, 3
-            tmp = lambda*particle_set(ind)%r(i)
+            tmp = lambda*pos(i, iatm)
             DO j = 1, 3
                pv(j, i) = pv(j, i) + f(j)*tmp
             END DO
