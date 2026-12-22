@@ -1015,12 +1015,11 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE :: b(:, :), b_occ(:, :), beta(:, :, :), bloch_phase(:, :), &
          coeff_hard_occ(:, :, :), coeff_valence_occ(:, :, :), g_R(:, :, :), gamma_R(:, :, :), &
          occ_z(:, :), phase_back(:, :), phase_forward(:, :), phi_k(:, :, :), potential_R(:, :, :), &
-         psi(:, :), s(:, :, :), s_occ(:, :), t(:, :, :), t_R(:, :, :), u(:, :, :), y(:, :), &
-         z_own(:), z_send(:, :)
+         psi(:, :), s(:, :, :), s_occ(:, :), t(:, :, :), t_R(:, :, :), u(:, :, :), y(:, :), z(:, :)
       INTEGER :: c, cells_per_thread, first_block, first_l, handle, i_atom, i_cell, i_ch, i_kp, &
          i_local, i_R, image_shift(3), j_kp, k_per_thread, last_l, mesh(3), n, n_ao, n_batch, &
          n_block, n_cells_3c, n_cells_bvk, n_ch, n_comp, n_h, n_kp, n_kp_scf, n_occ, n_own, &
-         n_own_max, n_own_points, n_steep, n_threads, row, shift_parity(3)
+         n_own_points, n_steep, n_threads, row, shift_parity(3)
       INTEGER, ALLOCATABLE                               :: bvk_cells(:, :)
       LOGICAL                                            :: forces
       REAL(KIND=dp)                                      :: energy_scale, grid_frac(3), &
@@ -1103,12 +1102,10 @@ CONTAINS
          ALLOCATE (beta(n_batch, n_steep, n_kp_scf), gamma_R(n_batch, n_steep, n_cells_bvk), &
                    g_R(n_batch, n_comp, n_cells_bvk))
       END IF
-      ! z(k) ordered by the rank that owns k
-      n_own_max = (n_kp + env%num_pe - 1)/env%num_pe
-      ALLOCATE (z_send(n_ao*n_steep*n_own_max, env%num_pe), z_own(n_ao*n_steep*n_own_max))
+      ALLOCATE (z(n_ao*n_steep, n_kp))
       phi_cells = 0.0_dp
       potential_R = z_zero
-      z_send = z_zero
+      z = z_zero
       DO first_l = first_own_point, first_own_point + n_own_points - 1, n_batch
          last_l = MIN(first_own_point + n_own_points - 1, first_l + n_batch - 1)
          n = last_l - first_l + 1
@@ -1219,12 +1216,10 @@ CONTAINS
          END DO
          !$OMP END PARALLEL DO
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-         !$OMP SHARED(env, n_ao, n_batch, n_kp, n_steep, phi_k, s, z_send)
+         !$OMP SHARED(n_ao, n_batch, n_kp, n_steep, phi_k, s, z)
          DO i_kp = 1, n_kp
             CALL zgemm('C', 'N', n_ao, n_steep, n_batch, z_one, phi_k(:, :, i_kp), n_batch, &
-                       s(:, :, i_kp), n_batch, z_one, &
-                       z_send(1 + n_ao*n_steep*((i_kp - 1)/env%num_pe):, &
-                              MODULO(i_kp - 1, env%num_pe) + 1), n_ao)
+                       s(:, :, i_kp), n_batch, z_one, z(:, i_kp), n_ao)
          END DO
          !$OMP END PARALLEL DO
          IF (.NOT. forces) CYCLE
@@ -1278,19 +1273,23 @@ CONTAINS
          END DO
          !$OMP END PARALLEL DO
       END DO
-      CALL env%sum_scatter(z_send, z_own, [(n_ao*n_steep*n_own_max, i_local=1, env%num_pe)])
+      ! z(k) summed over the ranks onto the rank that owns k, one k-point per call: one sum over all
+      ! k-points can exceed 2^31 elements, and Open MPI then stops with MPI error 16
+      DO i_kp = 1, n_kp
+         CALL env%sum(z(:, i_kp), MODULO(i_kp - 1, env%num_pe))
+      END DO
 
       ! -2 Re Σ_μ C_μn(k)* [z1(k) Q^c C(k) + z2(k) C_h(k)]_μn
       ALLOCATE (b(n_steep, n_ao), y(n_ao, n_ao))
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
       !$OMP SHARED(env, hard_aos, multipole_own, n_ao, n_ch, n_own, n_steep, own_coeff) &
       !$OMP SHARED(matrices, sigma_valence_compensation) &
-      !$OMP SHARED(z_own) PRIVATE(b, i_kp, y)
+      !$OMP SHARED(z) PRIVATE(b, i_kp, y)
       DO i_local = 1, n_own
          i_kp = env%mepos + 1 + (i_local - 1)*env%num_pe
          b(1:n_ch, :) = multipole_own(:, :, i_local)
          b(n_ch + 1:, :) = own_coeff(hard_aos, :, i_local)
-         CALL zgemm('N', 'N', n_ao, n_ao, n_steep, z_one, z_own(1 + n_ao*n_steep*(i_local - 1):), &
+         CALL zgemm('N', 'N', n_ao, n_ao, n_steep, z_one, z(:, i_kp), &
                     n_ao, b, n_steep, &
                     z_zero, y, n_ao)
          sigma_valence_compensation(:, i_kp) = sigma_valence_compensation(:, i_kp) - &
@@ -1308,8 +1307,9 @@ CONTAINS
          ! dE/dQ(k) = -2s/N_k [C_occ C_occ† z1(k)]ᵀ
          ALLOCATE (occ_z(n_occ, n_ch))
          DO i_local = 1, n_own
+            i_kp = env%mepos + 1 + (i_local - 1)*env%num_pe
             CALL zgemm('C', 'N', n_occ, n_ch, n_ao, z_one, own_coeff(:, :, i_local), n_ao, &
-                       z_own(1 + n_ao*n_steep*(i_local - 1):), n_ao, z_zero, occ_z, n_occ)
+                       z(:, i_kp), n_ao, z_zero, occ_z, n_occ)
             multipole_adjoint(:, :, i_local) = multipole_adjoint(:, :, i_local) - 2.0_dp*energy_scale* &
                                                TRANSPOSE(MATMUL(own_coeff(:, 1:n_occ, i_local), occ_z))
          END DO
