@@ -239,6 +239,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_x
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(linres_control_type), POINTER                 :: linres_control
+      TYPE(mo_set_type)                                  :: mo_set
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
@@ -338,17 +339,21 @@ CONTAINS
       IF (linres_control%preconditioner_type /= ot_precond_none) THEN
          IF (p_env%new_preconditioner) THEN
             DO ispin = 1, nspins
+               ! With OT, make_preconditioner would replace mo_coeff by mo_coeff_b, the orbitals before
+               ! they were localized or rotated for the output
+               mo_set = mos(ispin)
+               mo_set%use_mo_coeff_b = .FALSE.
                IF (ASSOCIATED(matrix_t)) THEN
                   CALL make_preconditioner(p_env%preconditioner(ispin), &
                                            linres_control%preconditioner_type, ot_precond_solver_default, &
                                            matrix_ks(ispin)%matrix, matrix_s(1)%matrix, matrix_t(1)%matrix, &
-                                           mos(ispin), linres_control%energy_gap)
+                                           mo_set, linres_control%energy_gap)
                ELSE
                   NULLIFY (matrix_x)
                   CALL make_preconditioner(p_env%preconditioner(ispin), &
                                            linres_control%preconditioner_type, ot_precond_solver_default, &
                                            matrix_ks(ispin)%matrix, matrix_s(1)%matrix, matrix_x, &
-                                           mos(ispin), linres_control%energy_gap)
+                                           mo_set, linres_control%energy_gap)
                END IF
             END DO
             p_env%new_preconditioner = .FALSE.
