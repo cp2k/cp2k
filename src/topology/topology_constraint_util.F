@@ -496,7 +496,7 @@ CONTAINS
             ALLOCATE (g3x3_list(ng3x3))
             CALL setup_g3x3_list(g3x3_list, constr_x_glob, cons_info, ng3x3_restraint)
             ALLOCATE (lg3x3(ng3x3))
-            CALL setup_lg3x3(lg3x3, g3x3_list, first_atom, last_atom)
+            CALL setup_lg3x3(lg3x3, g3x3_list, 1, SIZE(particle_set))
             gci%g3x3_list => g3x3_list
             gci%lg3x3 => lg3x3
             gci%ng3x3 = ng3x3
@@ -549,7 +549,7 @@ CONTAINS
             ALLOCATE (g4x6_list(ng4x6))
             CALL setup_g4x6_list(g4x6_list, constr_x_glob, cons_info, ng4x6_restraint)
             ALLOCATE (lg4x6(ng4x6))
-            CALL setup_lg4x6(lg4x6, g4x6_list, first_atom, last_atom)
+            CALL setup_lg4x6(lg4x6, g4x6_list, 1, SIZE(particle_set))
             gci%g4x6_list => g4x6_list
             gci%lg4x6 => lg4x6
             gci%ng4x6 = ng4x6

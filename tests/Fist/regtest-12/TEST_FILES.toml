@@ -16,6 +16,7 @@
 # Constrained FIXED_ATOMS + other kinds of constraints
 "ethene_colv3.inp"         = [{matcher = "M002", tol = 8e-10, ref = 0.0044422066059699996}]
 "nh3_4x6_fixd.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = -0.614486476805E+00}]
+"nh3_4x6_inter.inp"        = [{matcher = "M002", tol = 1.0E-14, ref = -0.493375816381}]
 "water_3_g3x3_fxd.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.151680542408E-03}]
 #bug fix for nonbonded14
 "test_pair.inp"            = [{matcher = "M011", tol = 1.0E-14, ref = -0.138093943980071}]
