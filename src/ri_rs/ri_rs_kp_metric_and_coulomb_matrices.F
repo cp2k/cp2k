@@ -29,6 +29,7 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
                                               dbcsr_type,&
                                               dbcsr_type_no_symmetry
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+                                              copy_dbcsr_to_local,&
                                               cp_dbcsr_dist2d_to_dist
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
@@ -764,7 +765,11 @@ CONTAINS
       END IF
       DO icell = 1, ncells
          CALL cp_fm_create(fm_R(icell), matrix_struct)
-         CALL copy_dbcsr_to_fm(matrices(icell), fm_R(icell))
+         IF (para%num_pe == 1) THEN
+            CALL copy_dbcsr_to_local(matrices(icell), fm_R(icell)%local_data)
+         ELSE
+            CALL copy_dbcsr_to_fm(matrices(icell), fm_R(icell))
+         END IF
          CALL dbcsr_release(matrices(icell))
       END DO
       CALL dbcsr_distribution_release(distribution)
