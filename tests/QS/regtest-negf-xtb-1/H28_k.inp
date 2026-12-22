@@ -11,8 +11,9 @@
 # If 'FERMI_LEVEL' is not given, it is calculated automatically.
 # 'V_SHIFT' is used to give initial value.
 @SET Fermi_level   -0.38560885
-@SET V_shift        0.00005408
-@SET cutoff         300
+# V_shift is the converged value, so the search needs only a few steps.
+@SET V_shift        0.00110534
+@SET cutoff         100
 @SET added_mos      10
 @SET max_scf        1000
 @SET eps_scf        1e-8
