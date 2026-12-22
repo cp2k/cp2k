@@ -31,7 +31,7 @@ extern "C" {
 int64_t m_memory_current_c(void) {
 #if defined(__linux__) && !defined(__NO_STATM_ACCESS)
   char buf[128];
-  const int fd = open("/proc/self/statm", O_RDONLY | O_CLOEXEC);
+  const int fd = open("/proc/self/statm", O_RDONLY);
   if (fd < 0) {
     return 0;
   }
@@ -76,16 +76,23 @@ int64_t m_memory_current_c(void) {
  * \brief Peak resident set size [bytes] of the process since startup
  *        (high-water mark), or zero if unavailable.
  ******************************************************************************/
-int64_t m_memory_max_c(void) {
+int64_t m_memory_peak_c(void) {
 #if defined(__linux__) && !defined(__NO_STATM_ACCESS)
-  char buf[4096];
-  const int fd = open("/proc/self/status", O_RDONLY | O_CLOEXEC);
+  char buf[8192];
+  const int fd = open("/proc/self/status", O_RDONLY);
   if (fd >= 0) {
-    const ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    size_t total = 0;
+    while (total < sizeof(buf) - 1) {
+      const ssize_t n = read(fd, buf + total, sizeof(buf) - 1 - total);
+      if (n <= 0) {
+        break;
+      }
+      total += (size_t)n;
+    }
     close(fd);
-    if (n > 0) {
+    if (total > 0) {
       static const char vmhwm_key[] = "\nVmHWM:";
-      buf[n] = '\0';
+      buf[total] = '\0';
       const char *p = strstr(buf, vmhwm_key);
       if (p != NULL) {
         const char *val = p + sizeof(vmhwm_key) - 1;

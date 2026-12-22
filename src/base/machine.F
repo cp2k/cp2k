@@ -80,7 +80,7 @@ MODULE machine
 
    PUBLIC :: m_walltime, m_timestamp, m_hostnm, m_flush, &
              m_getcwd, m_getexe, m_getlog, m_getpid, m_procrun, m_abort, &
-             m_chdir, m_mov, m_unlink, m_memory, m_memory_max, m_memory_details, m_energy, &
+             m_chdir, m_mov, m_unlink, m_memory, m_memory_peak, m_memory_details, m_energy, &
              m_cpuinfo, m_cpuid_static, m_cpuid, m_cpuid_name, &
              m_cpuid_vlen, m_omp_get_stacksize, m_omp_trace_issues
 
@@ -121,10 +121,10 @@ MODULE machine
       !> \brief Returns the peak resident set size [bytes] of the process, or zero if unavailable.
       !> \return Peak resident set size in bytes.
       ! **********************************************************************************************
-      FUNCTION m_memory_max() BIND(C, name="m_memory_max_c")
+      FUNCTION m_memory_peak() BIND(C, name="m_memory_peak_c")
          IMPORT :: C_INT64_T
-         INTEGER(C_INT64_T) :: m_memory_max
-      END FUNCTION m_memory_max
+         INTEGER(C_INT64_T) :: m_memory_peak
+      END FUNCTION m_memory_peak
    END INTERFACE
 
    ! Flushing is enabled by default because without it crash reports can get lost.

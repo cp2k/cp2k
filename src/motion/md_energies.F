@@ -58,7 +58,7 @@ MODULE md_energies
                                               dp,&
                                               int_8
    USE machine,                         ONLY: m_flush,&
-                                              m_memory_max
+                                              m_memory_peak
    USE md_conserved_quantities,         ONLY: calc_nfree_qm,&
                                               compute_conserved_quantity
    USE md_ener_types,                   ONLY: md_ener_type,&
@@ -813,7 +813,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER(KIND=int_8)                                :: max_memory
 
-      max_memory = m_memory_max()
+      max_memory = m_memory_peak()
       CALL para_env%max(max_memory)
 
    END FUNCTION sample_memory
