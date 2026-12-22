@@ -81,8 +81,14 @@ COPY ./tools/conventions ./tools/conventions
 
 RUN ./make_cp2k.sh -cv psmp -gv 13 -gpu Mi300 -j${NUM_PROCS} -mpi mpich  && rm -rf ./build
 
-# Report the successful build
-RUN test -x ./install/bin/cp2k.psmp && printf "\nSummary: Compilation works fine.\nStatus: OK\n"
+# Report the successful build and check that only the GNU OpenMP runtime (libgomp) is linked
+RUN test -x ./install/bin/cp2k.psmp && \
+    { ldd ./install/bin/cp2k.psmp | grep -E "lib(g|i)?omp" || true; } && \
+    if ldd ./install/bin/cp2k.psmp | grep -q "libomp\.so"; then \
+      printf "\nSummary: cp2k.psmp links the LLVM OpenMP runtime (libomp) besides libgomp.\nStatus: FAILED\n"; \
+    else \
+      printf "\nSummary: Compilation works fine.\nStatus: OK\n"; \
+    fi
 
 # A command is needed to create a container (e.g. for docker create)
 CMD ["bash"]
