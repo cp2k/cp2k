@@ -116,7 +116,8 @@ CONTAINS
          CALL crys_sym_lattice_rotations(control%qs_control%upf_angular_reference_cell, rotations)
       END IF
       CALL qs_upf_inverse_prepare(kinds, particles, cell, uspp, points, weights, images, reduced_k, comm, &
-                                 frame, info, atom_local, direct, control%qs_control%gapw_control%quadrature, rotations, basis_type)
+                                  frame, info, atom_local, direct, control%qs_control%gapw_control%quadrature, &
+                                  rotations, basis_type, sample_direct=control%do_admm .OR. control%qs_control%gapw)
       frame%compact_gaussians = control%qs_control%upf_inverse_compact .AND. ALL(cell%perd == 1) .AND. .NOT. frame%direct
    END SUBROUTINE qs_upf_inverse_from_ks
 
@@ -141,9 +142,10 @@ CONTAINS
 !> \param quadrature Radial quadrature rule for the atom-centered integrals.
 !> \param rotations Optional reference-cell rotations used to average the angular quadrature.
 !> \param basis_type Gaussian basis for these columns. Defaults to ORB.
+!> \param sample_direct Retain explicit DIRECT grid fields when the caller needs them.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_prepare(kinds, particles, cell, uspp, points, weights, images, reduced_k, comm, &
-                                     frame, info, atom_local, direct, quadrature, rotations, basis_type)
+                                     frame, info, atom_local, direct, quadrature, rotations, basis_type, sample_direct)
       TYPE(qs_kind_type), INTENT(INOUT)                  :: kinds(:)
       TYPE(particle_type), INTENT(IN)                    :: particles(:)
       TYPE(cell_type), INTENT(IN)                        :: cell
@@ -158,6 +160,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: quadrature
       REAL(dp), INTENT(IN), OPTIONAL                     :: rotations(:, :, :)
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
+      LOGICAL, INTENT(IN), OPTIONAL                      :: sample_direct
 
       COMPLEX(dp), ALLOCATABLE                           :: coupling(:, :), overlaps(:, :)
       INTEGER                                            :: atom, axis, center, degree, first, &
@@ -205,15 +208,6 @@ CONTAINS
          nao = nao + basis%nsgf
          frame%ao_last(atom) = nao
          frame%positions(:, atom) = particles(atom)%r
-      END DO
-      ALLOCATE (frame%gaussian(npoint, nao), frame%gaussian_gradient(npoint, nao, 3), &
-                frame%soft(npoint, nao), frame%soft_gradient(npoint, nao, 3))
-      DO atom = 1, SIZE(particles)
-         first = frame%ao_first(atom)
-         last = frame%ao_last(atom)
-         CALL gaussian_basis_fields_periodic(frame%bases(atom)%gto_basis_set, points, frame%positions(:, atom), &
-                          frame%cell, images, reduced_k, frame%gaussian(:, first:last), frame%gaussian_gradient(:, first:last, :), &
-                                             cutoff_squared=4.0_dp*frame%bases(atom)%gto_basis_set%kind_radius**2)
       END DO
       ! The augmentation indices are also used by the density patches. Append
       ! only nonlocal NC centers, preserving the original augmentation order.
@@ -283,14 +277,12 @@ CONTAINS
          frame%projector_last(center) = nproj
       END DO
       IF (ALLOCATED(frame%defining_atom_grids)) CALL deallocate_lebedev_grids()
-      ALLOCATE (frame%beta(npoint, nproj), frame%delta(npoint, nproj), frame%delta_gradient(npoint, nproj, 3), &
-                frame%q(nproj, nproj), frame%radial_q(nproj, nproj), frame%dion(nproj, nproj), frame%coefficients(nproj, nao))
+      ALLOCATE (frame%q(nproj, nproj), frame%radial_q(nproj, nproj), frame%dion(nproj, nproj), frame%coefficients(nproj, nao))
       frame%q(:, :) = CMPLX(0.0_dp, 0.0_dp, dp)
       frame%radial_q(:, :) = CMPLX(0.0_dp, 0.0_dp, dp)
       frame%dion(:, :) = CMPLX(0.0_dp, 0.0_dp, dp)
       DO center = 1, ncenter
          ikind = frame%center_kinds(center)
-         atom = frame%center_atoms(center)
          first = frame%projector_first(center)
          last = frame%projector_last(center)
          IF (.NOT. nc_kind(ikind)) frame%radial_q(first:last, first:last) = uspp%augmentation(ikind)%q
@@ -306,10 +298,6 @@ CONTAINS
             END IF
          END ASSOCIATE
          frame%dion(first:last, first:last) = kinds(ikind)%sgp_potential%upf_projectors%d
-         CALL upf_radial_fields_periodic(frame%beta_cache(ikind), points, frame%positions(:, atom), &
-                                         frame%cell, images, reduced_k, frame%beta(:, first:last))
-         CALL upf_radial_fields_periodic(frame%delta_cache(ikind), points, frame%positions(:, atom), &
-                                  frame%cell, images, reduced_k, frame%delta(:, first:last), frame%delta_gradient(:, first:last, :))
       END DO
       IF (use_atomic) THEN
          IF (.NOT. frame%direct) CALL check_atomic_domains(frame, info)
@@ -325,6 +313,33 @@ CONTAINS
          IF (info /= 0) RETURN
          CALL upf_inverse_project(frame%inverse, overlaps, frame%coefficients)
       END IF
+      ! DIRECT uses Quickstep's Gaussian grid routines in GPW and GAPW_XC.
+      ! ADMM still needs orbital samples for the auxiliary and mixed overlaps.
+      IF (frame%direct .AND. PRESENT(sample_direct)) THEN
+         IF (.NOT. sample_direct) RETURN
+      END IF
+      ALLOCATE (frame%gaussian(npoint, nao), frame%gaussian_gradient(npoint, nao, 3), &
+                frame%soft(npoint, nao), frame%soft_gradient(npoint, nao, 3))
+      DO atom = 1, SIZE(particles)
+         first = frame%ao_first(atom)
+         last = frame%ao_last(atom)
+         CALL gaussian_basis_fields_periodic(frame%bases(atom)%gto_basis_set, points, frame%positions(:, atom), &
+                                             frame%cell, images, reduced_k, frame%gaussian(:, first:last), &
+                                             frame%gaussian_gradient(:, first:last, :), &
+                                             cutoff_squared=4.0_dp*frame%bases(atom)%gto_basis_set%kind_radius**2)
+      END DO
+      ALLOCATE (frame%beta(npoint, nproj), frame%delta(npoint, nproj), frame%delta_gradient(npoint, nproj, 3))
+      DO center = 1, ncenter
+         ikind = frame%center_kinds(center)
+         atom = frame%center_atoms(center)
+         first = frame%projector_first(center)
+         last = frame%projector_last(center)
+         CALL upf_radial_fields_periodic(frame%beta_cache(ikind), points, frame%positions(:, atom), &
+                                         frame%cell, images, reduced_k, frame%beta(:, first:last))
+         CALL upf_radial_fields_periodic(frame%delta_cache(ikind), points, frame%positions(:, atom), &
+                                         frame%cell, images, reduced_k, frame%delta(:, first:last), &
+                                         frame%delta_gradient(:, first:last, :))
+      END DO
       CALL upf_inverse_basis(frame%gaussian, frame%delta, frame%coefficients, frame%soft)
       DO axis = 1, 3
          CALL upf_inverse_basis(frame%gaussian_gradient(:, :, axis), frame%delta_gradient(:, :, axis), &
@@ -717,9 +732,11 @@ CONTAINS
       CPASSERT(ALL(SHAPE(atom_response) == SHAPE(frame%positions)))
       CPASSERT(SIZE(weights_response) == SIZE(frame%weights))
       npoint = SIZE(frame%weights)
-      nao = SIZE(frame%gaussian, 2)
+      nao = SIZE(frame%coefficients, 2)
       nproj = SIZE(frame%coefficients, 1)
       CPASSERT(ALL(SHAPE(coefficients_response) == [nproj, nao]))
+      CALL qs_upf_inverse_coefficients_response(frame, atom_response, cell_response, reduced_k_response, coefficients_response)
+      IF (.NOT. PRESENT(soft_response) .AND. .NOT. PRESENT(gradient_response)) RETURN
       IF (PRESENT(soft_response)) THEN
          CPASSERT(ALL(SHAPE(soft_response) == [npoint, nao]))
       END IF
@@ -784,7 +801,6 @@ CONTAINS
                                             reduced_k_response=reduced_k_response)
          END IF
       END DO
-      CALL qs_upf_inverse_coefficients_response(frame, atom_response, cell_response, reduced_k_response, coefficients_response)
       IF (ALLOCATED(frame%patch_center)) THEN
          CALL split_gaussians(frame, dchi, dgc, point_response, atom_response, cell_response, reduced_k_response)
          CALL split_reconstruction(frame, ddelta)

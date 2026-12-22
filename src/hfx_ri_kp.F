@@ -534,7 +534,8 @@ CONTAINS
          CALL get_kpoint_info(kpoints, index_to_cell=image_cells)
          IF (.NOT. ALLOCATED(inverse%exchange_k)) THEN
             ASSOCIATE (ao => qs_upf_exchange_ao(inverse%bloch))
-               ALLOCATE (inverse%exchange_k(SIZE(ao%soft, 2), SIZE(ao%soft, 2), SIZE(inverse%bloch%weights), nspins))
+               ALLOCATE (inverse%exchange_k(SIZE(ao%coefficients, 2), SIZE(ao%coefficients, 2), &
+                                            SIZE(inverse%bloch%weights), nspins))
             END ASSOCIATE
             inverse%exchange_k = CMPLX(0.0_dp, 0.0_dp, dp)
          END IF

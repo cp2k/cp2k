@@ -407,7 +407,7 @@ CONTAINS
       IF (use_fourier) THEN
          CPASSERT(PRESENT(augmentation))
       END IF
-      CPASSERT(ALL(SHAPE(p) == SIZE(frame%ao%soft, 2)))
+      CPASSERT(ALL(SHAPE(p) == SIZE(frame%ao%coefficients, 2)))
       n = SIZE(frame%ao%weights)
       ALLOCATE (rho(n), dn(n, 3), t(n))
       IF (frame%native_gaussian) THEN
@@ -516,7 +516,7 @@ CONTAINS
          CPASSERT(PRESENT(augmentation))
       END IF
       n = SIZE(frame%ao%weights)
-      nao = SIZE(frame%ao%soft, 2)
+      nao = SIZE(frame%ao%coefficients, 2)
       ALLOCATE (dn(n), dg(n, 3), dt(n), h(nao, nao))
       CALL pack_grid(frame, vdensity, dn)
       CALL pack_grid(frame, vtau, dt)
@@ -595,10 +595,10 @@ CONTAINS
       IF (PRESENT(right_frame)) right => right_frame
 
       CPASSERT((frame%ao%atom_local .OR. frame%ao%inverse%ready))
-      nao = SIZE(frame%ao%soft, 2)
+      nao = SIZE(frame%ao%coefficients, 2)
       nproj = SIZE(frame%ao%coefficients, 1)
       CPASSERT(ALL(SHAPE(projector_metric) == [nproj, nproj]))
-      ALLOCATE (metric(nao, SIZE(right%ao%soft, 2)))
+      ALLOCATE (metric(nao, SIZE(right%ao%coefficients, 2)))
       IF (frame%native_gaussian) THEN
          metric = 0.0_dp
       ELSE
@@ -670,11 +670,11 @@ CONTAINS
 
       CPASSERT((frame%ao%atom_local .OR. frame%ao%inverse%ready))
       n = SIZE(frame%ao%weights)
-      nao = SIZE(frame%ao%soft, 2)
+      nao = SIZE(frame%ao%coefficients, 2)
       nproj = SIZE(frame%ao%coefficients, 1)
       CPASSERT(ALL(SHAPE(projector_metric) == [nproj, nproj]))
       ALLOCATE (dn(n), dg(n, 3), dt(n), dvn(n), dvg(n, 3), dvt(n), points_response(3, n), weights_response(n), &
-                coefficients_response(nproj, nao), soft_response(n, nao), gradient_response(n, nao, 3), &
+                coefficients_response(nproj, nao), &
                 projected(nproj, nproj), projected_response(nproj, nproj), &
                 operator_response(nao, nao), metric_response(nao, nao))
       cell_inverse = frame%ao%cell
@@ -717,18 +717,21 @@ CONTAINS
             END DO
          END IF
       END IF
-      IF (ANY(dg /= 0.0_dp) .OR. ANY(dt /= 0.0_dp) .OR. ANY(dvg /= 0.0_dp) .OR. ANY(dvt /= 0.0_dp)) THEN
-         CALL qs_upf_inverse_response(frame%ao, points_response, atom_response, cell_response, reduced_k_response, &
-                                      weights_response, coefficients_response, soft_response, gradient_response)
-      ELSE
-         ! Scalar potentials and the metric require field responses, but no spatial Hessians.
-         gradient_response(:, :, :) = CMPLX(0.0_dp, 0.0_dp, dp)
-         CALL qs_upf_inverse_response(frame%ao, points_response, atom_response, cell_response, reduced_k_response, &
-                                      weights_response, coefficients_response, soft_response)
-      END IF
       IF (frame%native_gaussian) THEN
+         CALL qs_upf_inverse_response(frame%ao, points_response, atom_response, cell_response, reduced_k_response, &
+                                      weights_response, coefficients_response)
          operator_response = 0.0_dp
       ELSE
+         ALLOCATE (soft_response(n, nao), gradient_response(n, nao, 3))
+         IF (ANY(dg /= 0.0_dp) .OR. ANY(dt /= 0.0_dp) .OR. ANY(dvg /= 0.0_dp) .OR. ANY(dvt /= 0.0_dp)) THEN
+            CALL qs_upf_inverse_response(frame%ao, points_response, atom_response, cell_response, reduced_k_response, &
+                                         weights_response, coefficients_response, soft_response, gradient_response)
+         ELSE
+            ! Scalar potentials and the metric require field responses, but no spatial Hessians.
+            gradient_response(:, :, :) = CMPLX(0.0_dp, 0.0_dp, dp)
+            CALL qs_upf_inverse_response(frame%ao, points_response, atom_response, cell_response, reduced_k_response, &
+                                         weights_response, coefficients_response, soft_response)
+         END IF
          CALL upf_inverse_semilocal_response(frame%ao%soft, frame%ao%soft, &
                                              frame%ao%soft_gradient, frame%ao%soft_gradient, frame%ao%weights, dn, dg, dt, &
                                              soft_response, soft_response, gradient_response, gradient_response, &
