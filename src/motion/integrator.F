@@ -43,6 +43,7 @@ MODULE integrator
                                               release_local_fixd_list
    USE constraint_util,                 ONLY: getold,&
                                               pv_constraint
+   USE constraint_vsite,                ONLY: vsite_force_control
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type,&
@@ -130,7 +131,7 @@ MODULE integrator
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'integrator'
 
-   PUBLIC :: isokin, langevin, nve, nvt, npt_i, npt_f, nve_respa
+   PUBLIC :: isokin, langevin, nve, nvt, npt_i, npt_f, nve_respa, calc_respa_fast_force
    PUBLIC :: nph_uniaxial_damped, nph_uniaxial, nvt_adiabatic, reftraj
 
 CONTAINS
@@ -2719,6 +2720,46 @@ CONTAINS
    END SUBROUTINE npt_f
 
 ! **************************************************************************************************
+!> \brief Evaluates the fast force of multiple time stepping (RESPA) at the positions of the full force evaluation.
+!>        Only the full force evaluation reads the section CONSTRAINT: its virtual sites and fixed atoms are applied
+!>        to the fast force here.
+!> \param force_env full force evaluation, its forces are not changed
+! **************************************************************************************************
+   SUBROUTINE calc_respa_fast_force(force_env)
+
+      TYPE(force_env_type), POINTER                      :: force_env
+
+      INTEGER                                            :: iparticle
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: full_force
+      TYPE(cp_subsys_type), POINTER                      :: subsys, subsys_respa
+      TYPE(particle_list_type), POINTER                  :: particles, particles_respa
+
+      CALL force_env_get(force_env, subsys=subsys)
+      CALL cp_subsys_get(subsys, particles=particles)
+      CALL force_env_get(force_env%sub_force_env(1)%force_env, subsys=subsys_respa)
+      CALL cp_subsys_get(subsys_respa, particles=particles_respa)
+
+      DO iparticle = 1, particles%n_els
+         particles_respa%els(iparticle)%r = particles%els(iparticle)%r
+      END DO
+      CALL force_env_calc_energy_force(force_env%sub_force_env(1)%force_env)
+
+      ALLOCATE (full_force(3, particles%n_els))
+      DO iparticle = 1, particles%n_els
+         full_force(:, iparticle) = particles%els(iparticle)%f(:)
+         particles%els(iparticle)%f(:) = particles_respa%els(iparticle)%f(:)
+      END DO
+      CALL vsite_force_control(force_env)
+      CALL fix_atom_control(force_env)
+      DO iparticle = 1, particles%n_els
+         particles_respa%els(iparticle)%f(:) = particles%els(iparticle)%f(:)
+         particles%els(iparticle)%f(:) = full_force(:, iparticle)
+      END DO
+      DEALLOCATE (full_force)
+
+   END SUBROUTINE calc_respa_fast_force
+
+! **************************************************************************************************
 !> \brief RESPA integrator for nve ensemble for particle positions & momenta
 !> \param md_env ...
 !> \author FS
@@ -2801,6 +2842,7 @@ CONTAINS
       DO iparticle_kind = 1, nparticle_kind
          atomic_kind => atomic_kind_set(iparticle_kind)
          CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
+         IF (mass == 0.0_dp) CYCLE ! virtual sites are placed by the constraints
          dm = 0.5_dp*dt/mass
          nparticle_local = local_particles%n_el(iparticle_kind)
          DO iparticle_local = 1, nparticle_local
@@ -2819,6 +2861,7 @@ CONTAINS
          DO iparticle_kind = 1, nparticle_kind
             atomic_kind => atomic_kind_set(iparticle_kind)
             CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
+            IF (mass == 0.0_dp) CYCLE ! virtual sites are placed by the constraints
             dm = 0.5_dp*dt/(n_time_steps*mass)
             nparticle_local = local_particles%n_el(iparticle_kind)
             DO iparticle_local = 1, nparticle_local
@@ -2843,12 +2886,9 @@ CONTAINS
 
          ! Broadcast the new particle positions
          CALL update_particle_set(particle_set, para_env, pos=pos)
-         DO iparticle = 1, SIZE(particle_set)
-            particle_set_respa(iparticle)%r = particle_set(iparticle)%r
-         END DO
 
          ! Update forces
-         CALL force_env_calc_energy_force(force_env%sub_force_env(1)%force_env)
+         CALL calc_respa_fast_force(force_env)
 
          ! Metadynamics
          CALL metadyn_integrator(force_env, itimes, vel)
@@ -2857,6 +2897,7 @@ CONTAINS
          DO iparticle_kind = 1, nparticle_kind
             atomic_kind => atomic_kind_set(iparticle_kind)
             CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
+            IF (mass == 0.0_dp) CYCLE ! virtual sites are placed by the constraints
             dm = 0.5_dp*dt/(n_time_steps*mass)
             nparticle_local = local_particles%n_el(iparticle_kind)
             DO iparticle_local = 1, nparticle_local
@@ -2886,6 +2927,7 @@ CONTAINS
       DO iparticle_kind = 1, nparticle_kind
          atomic_kind => atomic_kind_set(iparticle_kind)
          CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
+         IF (mass == 0.0_dp) CYCLE ! virtual sites are placed by the constraints
          dm = 0.5_dp*dt/mass
          nparticle_local = local_particles%n_el(iparticle_kind)
          DO iparticle_local = 1, nparticle_local

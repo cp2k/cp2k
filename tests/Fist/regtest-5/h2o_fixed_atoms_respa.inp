@@ -1,0 +1,146 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT h2o_fixed_atoms_respa
+  RUN_TYPE MD
+&END GLOBAL
+
+&MOTION
+  &CONSTRAINT
+    &FIXED_ATOMS
+      COMPONENTS_TO_FIX XYZ
+      LIST 1
+    &END FIXED_ATOMS
+    &FIXED_ATOMS
+      COMPONENTS_TO_FIX Z
+      LIST 4..6
+    &END FIXED_ATOMS
+  &END CONSTRAINT
+  &MD
+    ENSEMBLE NVE
+    STEPS 8
+    TEMPERATURE 300
+    TIMESTEP 1.25
+    &RESPA
+      FREQUENCY 5
+    &END RESPA
+  &END MD
+&END MOTION
+
+&MULTIPLE_FORCE_EVALS
+  FORCE_EVAL_ORDER 1 2
+&END MULTIPLE_FORCE_EVALS
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &BEND
+        ATOMS H O H
+        K [kcalmol*rad^-2] 37.95
+        THETA0 [deg] 113.24
+      &END BEND
+      &BOND
+        ATOMS O H
+        K [kcalmol*angstrom^-2] 529.581
+        R0 [angstrom] 1.012
+      &END BOND
+      &CHARGE
+        ATOM O
+        CHARGE -0.82
+      &END CHARGE
+      &CHARGE
+        ATOM H
+        CHARGE 0.41
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS O O
+          EPSILON [kcalmol] 0.1554253
+          RCUT [angstrom] 6.0
+          SIGMA [angstrom] 3.165492
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS O H
+          EPSILON [kcalmol] 0.0
+          RCUT [angstrom] 6.0
+          SIGMA [angstrom] 3.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS H H
+          EPSILON [kcalmol] 0.0
+          RCUT [angstrom] 6.0
+          SIGMA [angstrom] 3.0
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 20.0 20.0 20.0
+    &END CELL
+    &COORD
+      O  3.000  3.000  3.000   H2O
+      H  3.957  3.000  3.000   H2O
+      H  2.760  3.927  3.000   H2O
+      O  5.850  3.100  3.000   H2O
+      H  6.150  2.650  3.790   H2O
+      H  6.150  2.650  2.210   H2O
+    &END COORD
+  &END SUBSYS
+&END FORCE_EVAL
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &BEND
+        ATOMS H O H
+        K [kcalmol*rad^-2] 37.95
+        THETA0 [deg] 113.24
+      &END BEND
+      &BOND
+        ATOMS O H
+        K [kcalmol*angstrom^-2] 529.581
+        R0 [angstrom] 1.012
+      &END BOND
+      &CHARGE
+        ATOM O
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM H
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS O O
+          EPSILON [kcalmol] 0.1554253
+          RCUT [angstrom] 6.0
+          SIGMA [angstrom] 3.165492
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS O H
+          EPSILON [kcalmol] 0.0
+          RCUT [angstrom] 6.0
+          SIGMA [angstrom] 3.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS H H
+          EPSILON [kcalmol] 0.0
+          RCUT [angstrom] 6.0
+          SIGMA [angstrom] 3.0
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+&END FORCE_EVAL

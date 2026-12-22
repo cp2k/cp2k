@@ -54,6 +54,7 @@ MODULE md_run
                                               section_vals_type,&
                                               section_vals_val_get,&
                                               section_vals_val_set
+   USE integrator,                      ONLY: calc_respa_fast_force
    USE kinds,                           ONLY: default_string_length,&
                                               dp
    USE machine,                         ONLY: m_flush,&
@@ -494,10 +495,7 @@ CONTAINS
             END IF
          END IF
 
-         IF (simpar%do_respa) THEN
-            CALL force_env_calc_energy_force(force_env%sub_force_env(1)%force_env, &
-                                             calc_force=.TRUE.)
-         END IF
+         IF (simpar%do_respa) CALL calc_respa_fast_force(force_env)
 
          CALL force_env_get(force_env, subsys=subsys)
 

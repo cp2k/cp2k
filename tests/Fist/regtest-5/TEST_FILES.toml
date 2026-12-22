@@ -32,4 +32,7 @@
   {matcher = "M002", tol = 1.0E-14, ref = -0.111390529409E-01},
   {matcher = "Atomic_force_5_x", tol = 1.0E-7, ref = 1.52566872E-02},
 ]
+# multiple time stepping (RESPA) with fixed atoms and with virtual sites
+"h2o_fixed_atoms_respa.inp"  = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = 0.724938033712E-02}]
+"water_tip4p_respa.inp"      = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = 0.185688604651E-02}]
 #EOF

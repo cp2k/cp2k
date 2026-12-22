@@ -2169,16 +2169,6 @@ CONTAINS
             CALL force_env_rattle(force_env, shake_tol=simpar%shake_tol, &
                                   log_unit=simpar%info_constraint, lagrange_mult=simpar%lagrange_multipliers, &
                                   dump_lm=simpar%dump_lm, reset=.TRUE.)
-            IF (simpar%do_respa) THEN
-               CALL force_env_calc_energy_force(force_env%sub_force_env(1)%force_env, &
-                                                calc_force=.TRUE.)
-               CALL force_env_shake(force_env%sub_force_env(1)%force_env, &
-                                    shake_tol=simpar%shake_tol, log_unit=simpar%info_constraint, &
-                                    lagrange_mult=simpar%lagrange_multipliers, dump_lm=simpar%dump_lm, compold=.TRUE.)
-               CALL force_env_rattle(force_env%sub_force_env(1)%force_env, &
-                                     shake_tol=simpar%shake_tol, log_unit=simpar%info_constraint, &
-                                     lagrange_mult=simpar%lagrange_multipliers, dump_lm=simpar%dump_lm, reset=.TRUE.)
-            END IF
             ! Reinitialize velocities rescaling properly after rattle
             subsys_section => section_vals_get_subs_vals(force_env_section, "SUBSYS")
             CALL update_subsys(subsys_section, force_env, .FALSE., write_binary_restart_file)
