@@ -6,11 +6,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_NAME}")/.." && pwd -P)"
 
-dbcsr_ver="8e8c7d4"
-dbcsr_sha256="30b5ae6a41d6547196110b74271b7baf923bb1e6b2986cefcf6c497d86c07861"
-# DBCSR's fypp submodule (tools/build_utils/fypp), fetched if the archive lacks it
-fypp_ver="b8dd58b"
-fypp_sha256="e4c007903d1457b7000d1b3d0546355b570f0f9d747416701ca015f5bbb215a9"
+dbcsr_ver="2.11.1"
+dbcsr_sha256="ad936ea6cb2276fbe97463d40b2424f4b0dddd1494f0c85c90657e867db50a65"
 source "${SCRIPT_DIR}"/common_vars.sh
 source "${SCRIPT_DIR}"/tool_kit.sh
 source "${SCRIPT_DIR}"/signal_trap.sh
@@ -30,27 +27,10 @@ case "${with_dbcsr}" in
     if verify_checksums "${install_lock_file}"; then
       echo "dbcsr-${dbcsr_ver} is already installed, skipping it."
     else
-      if [ -f "dbcsr-${dbcsr_ver}.tar.gz" ] && checksum "${dbcsr_sha256}" "dbcsr-${dbcsr_ver}.tar.gz"; then
-        echo "dbcsr-${dbcsr_ver}.tar.gz is found and checksum is right"
-      else
-        download_pkg_from_urlpath "${dbcsr_sha256}" "${dbcsr_ver}" \
-          https://codeload.github.com/cp2k/dbcsr/tar.gz "dbcsr-${dbcsr_ver}.tar.gz"
-      fi
+      retrieve_package "${dbcsr_sha256}" "dbcsr-${dbcsr_ver}.tar.gz"
       echo "Installing from scratch into ${pkg_install_dir}"
       [ -d dbcsr-${dbcsr_ver} ] && rm -rf dbcsr-${dbcsr_ver}
       tar -xzf dbcsr-${dbcsr_ver}.tar.gz
-      # Release tarballs contain fypp, GitHub archives lack the submodule.
-      if ! [ -f dbcsr-${dbcsr_ver}/tools/build_utils/fypp/bin/fypp ]; then
-        if [ -f "fypp-${fypp_ver}.tar.gz" ] && checksum "${fypp_sha256}" "fypp-${fypp_ver}.tar.gz"; then
-          echo "fypp-${fypp_ver}.tar.gz is found and checksum is right"
-        else
-          download_pkg_from_urlpath "${fypp_sha256}" "${fypp_ver}" \
-            https://codeload.github.com/aradi/fypp/tar.gz "fypp-${fypp_ver}.tar.gz"
-        fi
-        mkdir -p dbcsr-${dbcsr_ver}/tools/build_utils/fypp
-        tar -xzf fypp-${fypp_ver}.tar.gz --strip-components=1 \
-          -C dbcsr-${dbcsr_ver}/tools/build_utils/fypp
-      fi
       cd dbcsr-${dbcsr_ver}
       # DBCSR predates GB10 and B200. Build native device code while
       # reusing the closest available libsmm_acc parameters.
@@ -63,8 +43,6 @@ case "${with_dbcsr}" in
             "src/acc/libsmm_acc/parameters/parameters_${GPUVER}.json"
         fi
       fi
-      mkdir build-cpu
-      cd build-cpu
       CMAKE_OPTIONS="-DBUILD_TESTING=NO -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release -DCMAKE_VERBOSE_MAKEFILE=ON"
       CMAKE_OPTIONS="${CMAKE_OPTIONS} -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DUSE_OPENMP=ON -DWITH_EXAMPLES=NO"
       if [ "${with_libxs}" != "__DONTUSE__" ]; then
@@ -80,37 +58,32 @@ case "${with_dbcsr}" in
       fi
       # Use the bundled standalone fypp: CMake runs fypp with the Python found by
       # FindPython, which may lack the module of a system fypp (e.g. Homebrew).
-      CMAKE_OPTIONS="${CMAKE_OPTIONS} -DFYPP_EXECUTABLE=$(cd .. && pwd)/tools/build_utils/fypp/bin/fypp"
-      cmake \
+      CMAKE_OPTIONS="${CMAKE_OPTIONS} -DFYPP_EXECUTABLE=${PWD}/tools/build_utils/fypp/bin/fypp"
+      cmake -Bbuild-cpu \
         -DCMAKE_INSTALL_PREFIX=${pkg_install_dir} \
-        ${CMAKE_OPTIONS} .. \
-        > cmake.log 2>&1 || tail_excerpt cmake.log
-      make -j $(get_nprocs) install > make.log 2>&1 || tail_excerpt make.log
-      cd ..
+        ${CMAKE_OPTIONS} \
+        > cmake-cpu.log 2>&1 || tail_excerpt cmake-cpu.log
+      cmake --build build-cpu -t install -j $(get_nprocs) \
+        > build-cpu.log 2>&1 || tail_excerpt build-cpu.log
       if [ "${ENABLE_CUDA}" == "__TRUE__" ]; then
         echo "Installing from scratch into ${pkg_install_dir}-cuda"
-        mkdir build-cuda
-        cd build-cuda
-        CMAKE_OPTIONS="${CMAKE_OPTIONS} -DUSE_ACCEL=cuda"
-        CMAKE_OPTIONS="${CMAKE_OPTIONS} -DWITH_GPU=${GPUVER:-P100}"
-        cmake \
+        CMAKE_OPTIONS_CUDA="${CMAKE_OPTIONS} -DUSE_ACCEL=cuda -DWITH_GPU=${GPUVER:-P100}"
+        cmake -Bbuild-cuda \
           -DCMAKE_INSTALL_PREFIX=${pkg_install_dir}-cuda \
-          ${CMAKE_OPTIONS} .. \
-          > cmake.log 2>&1 || tail_excerpt cmake.log
-        make -j $(get_nprocs) install > make.log 2>&1 || tail_excerpt make.log
-        cd ..
+          ${CMAKE_OPTIONS_CUDA} \
+          > cmake-cuda.log 2>&1 || tail_excerpt cmake-cuda.log
+        cmake --build build-cuda -t install -j $(get_nprocs) \
+          > build-cuda.log 2>&1 || tail_excerpt build-cuda.log
       fi
       if [ "${ENABLE_HIP}" == "__TRUE__" ]; then
         echo "Installing from scratch into ${pkg_install_dir}-hip"
-        mkdir build-hip
-        cd build-hip
-        CMAKE_OPTIONS="${CMAKE_OPTIONS} -DUSE_ACCEL=hip -DWITH_GPU={GPUVER:-Mi250}"
-        cmake \
+        CMAKE_OPTIONS_HIP="${CMAKE_OPTIONS} -DUSE_ACCEL=hip -DWITH_GPU=${GPUVER:-Mi250}"
+        cmake -Bbuild-hip \
           -DCMAKE_INSTALL_PREFIX=${pkg_install_dir}-hip \
-          ${CMAKE_OPTIONS} .. \
-          > cmake.log 2>&1 || tail_excerpt cmake.log
-        make -j $(get_nprocs) install > make.log 2>&1 || tail_excerpt make.log
-        cd ..
+          ${CMAKE_OPTIONS_HIP} \
+          > cmake-hip.log 2>&1 || tail_excerpt cmake-hip.log
+        cmake --build build-hip -t install -j $(get_nprocs) \
+          > build-hip.log 2>&1 || tail_excerpt build-hip.log
       fi
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage9/$(basename ${SCRIPT_NAME})"
     fi
@@ -118,7 +91,6 @@ case "${with_dbcsr}" in
   __SYSTEM__)
     echo "==================== Finding DBCSR from system paths ===================="
     check_lib -ldbcsr "dbcsr"
-    pkg_install_dir="$(dirname $(dirname $(find_in_paths "libdbcsr.*" $LIB_PATHS)))"
     ;;
   __DONTUSE__)
     report_error "DBCSR is a required dependency of CP2K and cannot be disabled"
