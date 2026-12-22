@@ -13,6 +13,8 @@
 "H2O-NMR-9.inp"         = [{matcher = "M014", tol = 1.0E-03, ref = 0.604205E+02}]
 "H2O-NMR-10.inp"        = [{matcher = "M014", tol = 4.0E-03, ref = 0.605916E+02}]
 "H2O-NMR-12.inp"        = [{matcher = "M014", tol = 1.0E-03, ref = 0.606583E+02}]
+# non-orthogonal cell
+"H2O-NMR-13.inp"        = [{matcher = "M014", tol = 1.0E-03, ref = 0.296164E+03}]
 # linres as post sc
 "H2O-NMR-1-postene.inp" = [{matcher = "M014", tol = 4.0E-03, ref = 0.605916E+02}]
 "H2O-NMR-1-postgeo.inp" = [{matcher = "M014", tol = 5.0E-03, ref = 0.641761E+02}]

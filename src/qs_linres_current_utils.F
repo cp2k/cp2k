@@ -688,6 +688,11 @@ CONTAINS
          current_env%gauge_name = "R_AND_STEP_FUNCTION"
       CASE (current_gauge_atom)
          current_env%gauge_name = "ATOM"
+         IF (.NOT. cell%orthorhombic) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "The induced current with GAUGE ATOM is implemented only for orthorhombic cells with "// &
+                          "A, B, C along x, y, z. Use GAUGE R_AND_STEP_FUNCTION for other cells.")
+         END IF
       CASE DEFAULT
          CPABORT("Unknown gauge, try again...")
       END SELECT
@@ -821,7 +826,7 @@ CONTAINS
             DO istate = 1, SIZE(center_array, 2)
                DO i = 1, SIZE(selected_states_on_atom_list, 1)
                   iatom = selected_states_on_atom_list(i)
-                  r(:) = pbc(center_array(1:3, istate) - particle_set(iatom)%r(:), cell)
+                  r(:) = pbc(particle_set(iatom)%r(:), center_array(1:3, istate), cell)
                   ! SQRT(DOT_PRODUCT(r, r)) <= current_env%selected_states_atom_radius
                   IF ((DOT_PRODUCT(r, r)) <= (current_env%selected_states_atom_radius &
                                               *current_env%selected_states_atom_radius)) &

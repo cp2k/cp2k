@@ -588,6 +588,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_jrho_resp'
       INTEGER, PARAMETER                                 :: max_tasks = 2000
+      REAL(KIND=dp), PARAMETER                           :: equal_distance = 1.0E-8_dp
 
       CHARACTER(LEN=default_string_length)               :: basis_type
       INTEGER :: adbmdab_func, bcol, brow, buffer_size_recv, buffer_size_send, cindex, curr_tasks, &
@@ -604,8 +605,8 @@ CONTAINS
                                                             do_igaim, my_retain_rsgrid, my_soft
       REAL(dp), DIMENSION(:, :, :), POINTER              :: my_current, my_gauge, my_rho
       REAL(KIND=dp)                                      :: eps_rho_rspace, f, kind_radius_a, &
-                                                            kind_radius_b, Lxo2, Lyo2, Lzo2, &
-                                                            prefactor, radius, scale, scale2, zetp
+                                                            kind_radius_b, prefactor, radius, &
+                                                            scale, scale2, zetp
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: buf_send
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: buf_a, buf_b, buf_c, buf_d
       REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rb, rp
@@ -714,10 +715,6 @@ CONTAINS
                            maxsgf=maxsgf, &
                            maxsgf_set=maxsgf_set)
 
-      Lxo2 = SQRT(SUM(cell%hmat(:, 1)**2))/2.0_dp
-      Lyo2 = SQRT(SUM(cell%hmat(:, 2)**2))/2.0_dp
-      Lzo2 = SQRT(SUM(cell%hmat(:, 3)**2))/2.0_dp
-
       my_soft = .FALSE.
       IF (PRESENT(soft_valid)) my_soft = soft_valid
       IF (my_soft) THEN
@@ -809,9 +806,9 @@ CONTAINS
          sphi_b => basis_set_b%sphi
          zetb => basis_set_b%zet
 
-         IF (ABS(rab(1)) > Lxo2 .OR. ABS(rab(2)) > Lyo2 .OR. ABS(rab(3)) > Lzo2) THEN
-            CYCLE
-         END IF
+         ! only the nearest periodic image of atom b, or all images that are
+         ! equally far away (within equal_distance, in bohr)
+         IF (NORM2(rab) > NORM2(pbc(particle_set(iatom)%r, particle_set(jatom)%r, cell)) + equal_distance) CYCLE
 
          brow = iatom
          bcol = jatom

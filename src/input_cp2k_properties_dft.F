@@ -949,7 +949,9 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="CHI_PBC", &
-                          description="Calculate the succeptibility correction to the shift with PBC", &
+                          description="Calculate the susceptibility correction to the shift with PBC. If false, "// &
+                          "the correction can depend on the periodic image of the orbital centers and therefore on "// &
+                          "the choice of the lattice vectors. Set it to true for crystals.", &
                           usage="CHI_PBC T", &
                           default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
