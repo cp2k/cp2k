@@ -12,6 +12,7 @@
 !>      11.2007 Teodoro Laino [tlaino] - University of Zurich
 ! **************************************************************************************************
 MODULE metadynamics_utils
+   USE atomic_kind_types,               ONLY: get_atomic_kind_set
    USE cp_files,                        ONLY: close_file,&
                                               open_file
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
@@ -90,10 +91,11 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'metadyn_read'
 
       CHARACTER(LEN=default_path_length)                 :: walkers_file_name
-      INTEGER                                            :: handle, i, id_method, n_colvar, n_rep, &
-                                                            number_allocated_colvars
+      INTEGER                                            :: handle, i, id_method, ii, n_colvar, &
+                                                            n_rep, number_allocated_colvars
       INTEGER, DIMENSION(:), POINTER                     :: walkers_status
-      LOGICAL                                            :: check, explicit
+      LOGICAL                                            :: check, explicit, has_bias, &
+                                                            shell_adiabatic
       REAL(KIND=dp)                                      :: dt
       TYPE(cp_subsys_type), POINTER                      :: subsys
       TYPE(section_vals_type), POINTER                   :: md_section, metadyn_section, &
@@ -206,6 +208,7 @@ CONTAINS
 
          CALL section_vals_val_get(metadyn_section, "COLVAR_AVG_TEMPERATURE_RESTART", &
                                    r_val=meta_env%avg_temp)
+         CALL get_atomic_kind_set(subsys%atomic_kinds%els, shell_adiabatic=shell_adiabatic)
          ! Parsing Metavar Section
          DO i = 1, n_colvar
             CALL metavar_read(meta_env%metavar(i), meta_env%extended_lagrange, &
@@ -217,6 +220,21 @@ CONTAINS
                              "Specified COLVAR #("//TRIM(ADJUSTL(cp_to_string(meta_env%metavar(i)%icolvar)))//") "// &
                              "is larger than the maximum number of COLVARS defined in the SUBSYS ("// &
                              TRIM(ADJUSTL(cp_to_string(number_allocated_colvars)))//") !")
+            END IF
+            ! Core and shell of an atom have own forces and velocities, a bias on the atom would be ignored
+            has_bias = meta_env%do_hills .OR. meta_env%extended_lagrange
+            IF (meta_env%metavar(i)%do_wall) has_bias = has_bias .OR. ANY(meta_env%metavar(i)%walls(:)%id_type /= do_wall_none)
+            IF (shell_adiabatic .AND. has_bias) THEN
+               ASSOCIATE (colvar => subsys%colvar_p(meta_env%metavar(i)%icolvar)%colvar)
+                  DO ii = 1, colvar%n_atom_s
+                     IF (subsys%particles%els(colvar%i_atom(ii))%atomic_kind%shell_active) THEN
+                        CALL cp_abort(__LOCATION__, &
+                                      "Hills and walls of metadynamics have no effect on atoms of the core-shell model. "// &
+                                      "METAVAR #("//TRIM(ADJUSTL(cp_to_string(i)))//") contains such an atom: #("// &
+                                      TRIM(ADJUSTL(cp_to_string(colvar%i_atom(ii))))//").")
+                     END IF
+                  END DO
+               END ASSOCIATE
             END IF
          END DO
 
