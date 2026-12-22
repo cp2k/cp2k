@@ -593,7 +593,8 @@ CONTAINS
          DO l2 = l1, lmax
             DO la = l2 - l1, l2 + l1
                pmax(la) = MAX(pmax(la), zmax(l1) + zmax(l2))
-               pmin(la) = MIN(pmin(la), zmin(l1) + zmin(l2))
+               ! zmin(l) is HUGE for an l missing in the basis, and HUGE + HUGE would overflow
+               IF (MAX(zmin(l1), zmin(l2)) < HUGE(0.0_dp)) pmin(la) = MIN(pmin(la), zmin(l1) + zmin(l2))
                peff(la) = MAX(peff(la), zeff(l1) + zeff(l2))
             END DO
          END DO
