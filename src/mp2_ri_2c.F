@@ -789,10 +789,6 @@ CONTAINS
          DO ikp = 1, nkp
             CALL cp_cfm_create(cfm_matrix_M_kpoints(ikp), fm_matrix_L_struct)
          END DO
-      ELSE
-         ALLOCATE (fm_matrix_M_kpoints(1, 1))
-         CALL cp_fm_create(fm_matrix_M_kpoints(1, 1), fm_matrix_L_struct)
-         CALL cp_fm_set_all(fm_matrix_M_kpoints(1, 1), 0.0_dp)
       END IF
 
       NULLIFY (fm_struct)
@@ -831,12 +827,15 @@ CONTAINS
                            name='S_RI non_symm', matrix_type=dbcsr_type_no_symmetry)
 
          CALL dbcsr_desymmetrize(matrix_s_RI_aux_transl(1, 1)%matrix, matrix_s_RI_aux_desymm)
+         IF (.NOT. my_put_mat_KS_env) CALL dbcsr_deallocate_matrix_set(matrix_s_RI_aux_transl)
 
          CALL copy_dbcsr_to_fm(matrix_s_RI_aux_desymm, fm_matrix_S_global)
-
-         CALL cp_fm_copy_general(fm_matrix_S_global, fm_matrix_M_kpoints(1, 1), para_env)
-
          CALL dbcsr_deallocate_matrix(matrix_s_RI_aux_desymm)
+
+         ! Keep the destination out of the DBCSR redistribution workspace.
+         ALLOCATE (fm_matrix_M_kpoints(1, 1))
+         CALL cp_fm_create(fm_matrix_M_kpoints(1, 1), fm_matrix_L_struct)
+         CALL cp_fm_copy_general(fm_matrix_S_global, fm_matrix_M_kpoints(1, 1), para_env)
 
       END IF
 
@@ -853,7 +852,7 @@ CONTAINS
          CALL MOVE_ALLOC(fm_matrix_M_kpoints, fm_matrix_Minv_L_gamma)
       END IF
 
-      IF (.NOT. my_put_mat_KS_env) THEN
+      IF (do_kpoints .AND. .NOT. my_put_mat_KS_env) THEN
          CALL dbcsr_deallocate_matrix_set(matrix_s_RI_aux_transl)
       END IF
 
