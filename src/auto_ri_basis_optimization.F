@@ -391,9 +391,9 @@ CONTAINS
 !> \param n_mo number of states n of Eqs. (3)-(5)
 !> \param mo_coeff_Gamma C_μn of the spins (molecule, periodic cell without k-points)
 !> \param eigenval_Gamma ε_n, indexed (n, spin) (molecule, periodic cell without k-points)
-!> \param mo_coeff_kp C_μn(k) of the SCF k mesh, indexed (k, spin) (periodic cell with k-points)
+!> \param mo_coeff_kp C_μn(k) of the k mesh, indexed (k, spin) (periodic cell with k-points)
 !> \param eigenval_kp ε_n(k), indexed (n, k, spin) (periodic cell with k-points)
-!> \param kpoints SCF k mesh without symmetry reduction and its weights (periodic cell with k-points)
+!> \param kpoints k mesh without symmetry reduction and its weights (periodic cell with k-points)
 !> \param kT k_B T of the Fermi-Dirac occupations f_n(k); 0: occupations 1 or 0
 !> \param chemical_potential μ of every spin for Fermi-Dirac occupations
 !> \param ao_rows rows of mo_coeff_kp that belong to the AO functions of ri_rs, when the orbitals
@@ -513,7 +513,7 @@ CONTAINS
 !> \param n_occ number of occupied states of every spin
 !> \param kT k_B T of the Fermi-Dirac occupations f_n(k); 0: occupations 1 or 0
 !> \param chemical_potential μ of every spin for Fermi-Dirac occupations
-!> \param mo_coeff_kp C_μn(k) of the SCF k mesh, indexed (k, spin)
+!> \param mo_coeff_kp C_μn(k) of the k mesh, indexed (k, spin)
 !> \param mo_coeff_Gamma without k-points: the real C_μn of the Γ-point, indexed (spin)
 !> \param ao_rows rows of mo_coeff_kp that belong to the AO functions of ri_rs, when the orbitals
 !>        are given in a larger basis (default: all rows)
@@ -1612,7 +1612,7 @@ CONTAINS
    END SUBROUTINE store_AA_basis
 
 ! **************************************************************************************************
-!> \brief Sums the four AA density matrices of one atom A over the SCF k mesh (definitions at
+!> \brief Sums the four AA density matrices of one atom A over the k mesh (definitions at
 !>        compute_B_ij_AA_kaveraged); each rank adds its own k points, the sum lands on the rank that owns A.
 !> \param auto_ri AUTO_RI settings
 !> \param ri_rs ranks and atoms (ri_rs_set_basis_and_parallel_environment)
@@ -1817,7 +1817,7 @@ CONTAINS
 !> RI functions i, j with unit metric:  J_μν,i = Σ_P (μν|P) X_Pi,  X^T M X = I.
 !>
 !> Density matrices of atom A for each spin, from the orbitals C_μn(k) with energies ε_n(k) on the
-!> SCF k mesh (weights w_k, Σ_k w_k = 1), not on the band-structure path:
+!> k mesh (weights w_k, Σ_k w_k = 1), not on the band-structure path:
 !>   D_occ_energy_weighted   = Σ_k w_k Σ_n f_n(k) g_n(k) C_μn(k) C*_νn(k)
 !>   D_empty_energy_weighted = Σ_k w_k Σ_n (1 - f_n(k)) g_n(k) C_μn(k) C*_νn(k)
 !>   D_occ                   = Σ_k w_k Σ_n f_n(k) C_μn(k) C*_νn(k)

@@ -60,6 +60,7 @@ MODULE post_scf_bandstructure_utils
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit,&
                                               cp_to_string
    USE cp_parser_methods,               ONLY: read_float_object
+   USE cryssym,                         ONLY: full_grid_gen
    USE dft_plus_u,                      ONLY: plus_u_kp_apply,&
                                               plus_u_kp_prepare
    USE input_constants,                 ONLY: &
@@ -83,6 +84,7 @@ MODULE post_scf_bandstructure_utils
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_create,&
                                               kpoint_env_type,&
+                                              kpoint_release,&
                                               kpoint_type
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: gaussi,&
@@ -113,7 +115,8 @@ MODULE post_scf_bandstructure_utils
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
-   USE ri_rs_api,                       ONLY: full_k_mesh_of_scf
+   USE ri_rs_api,                       ONLY: eps_kpoint,&
+                                              full_k_mesh_of_scf
    USE rpa_gw_im_time_util,             ONLY: compute_weight_re_im,&
                                               get_atom_index_from_basis_function_index
    USE scf_control_types,               ONLY: scf_control_type
@@ -188,7 +191,7 @@ CONTAINS
 
       CASE (tensor_kp, ri_rs_kp)
 
-         CALL setup_kpoints_scf_desymm(qs_env, bs_env, bs_env%kpoints_scf_desymm, .TRUE.)
+         CALL setup_kpoints_scf_desymm(qs_env, bs_env, bs_env%kpoints_scf_desymm)
 
          CALL setup_kpoints_DOS_kp(bs_env, bs_env%kpoints_DOS)
 
@@ -293,6 +296,8 @@ CONTAINS
       bs_env%do_gw_ri_rs = bs_env%do_gw_ri_rs .AND. bs_env%do_gw
       CALL section_vals_val_get(gw_sec, "EVGW0%_SECTION_PARAMETERS_", l_val=do_evgw0)
       IF (do_evgw0) bs_env%gw_flavour = evGW0
+      ! decides on the k points of Σ, before the other GW keywords are read
+      CALL section_vals_val_get(gw_sec, "FROZEN_CORE_BELOW_VBM", r_val=bs_env%frozen_core_below_vbm)
       ! RI-RS RPA from WF_CORRELATION instead of GW from BANDSTRUCTURE%GW
       IF (bs_env%do_ri_rs_rpa) bs_env%do_gw_ri_rs = .TRUE.
 
@@ -607,9 +612,8 @@ CONTAINS
 !> \param qs_env ...
 !> \param bs_env ...
 !> \param kpoints ...
-!> \param do_print ...
 ! **************************************************************************************************
-   SUBROUTINE setup_kpoints_scf_desymm(qs_env, bs_env, kpoints, do_print)
+   SUBROUTINE setup_kpoints_scf_desymm(qs_env, bs_env, kpoints)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -620,8 +624,6 @@ CONTAINS
                                                             k_cell_z, nimages, nkp, u
       INTEGER, DIMENSION(3)                              :: cell_grid, cixd, nkp_grid
       TYPE(kpoint_type), POINTER                         :: kpoints_scf
-
-      LOGICAL:: do_print
 
       CALL timeset(routineN, handle)
 
@@ -642,8 +644,9 @@ CONTAINS
 
       bs_env%nkp_scf_desymm = nkp
       IF (bs_env%gw_implementation == ri_rs_kp) THEN
-         ! the actual SCF mesh, including MacDonald shifts on odd grids
-         CALL full_k_mesh_of_scf(kpoints_scf, kpoints)
+         ! GW: Γ-centred mesh of the size of the SCF mesh, so that q = 0 is a mesh point also for
+         ! even meshes; RPA keeps the SCF mesh, whose orbitals its forces need
+         CALL full_k_mesh_of_scf(kpoints_scf, kpoints, gamma_centred=.NOT. bs_env%do_ri_rs_rpa)
       ELSE
          NULLIFY (kpoints)
          CALL kpoint_create(kpoints)
@@ -687,7 +690,7 @@ CONTAINS
       END DO
 
       u = bs_env%unit_nr
-      IF (u > 0 .AND. do_print) THEN
+      IF (u > 0) THEN
          WRITE (u, FMT="(T2,A,I49)") "Number of cells for G, χ, W, Σ", nimages
       END IF
 
@@ -696,9 +699,15 @@ CONTAINS
    END SUBROUTINE setup_kpoints_scf_desymm
 
 ! **************************************************************************************************
-!> \brief ...
+!> \brief Band k-points: the regular k mesh in front of the band-structure path. RI-RS GW with band
+!>        points off the k mesh refines the mesh of G in Σ(k) = (1/N_q) Σ_q G(k-q) W(q): with
+!>        G on the k mesh refined by sigma_mesh_refinement in the periodic directions, Σ is
+!>        exact on the refined mesh, and the path between its points is interpolated from a
+!>        supercell sigma_mesh_refinement times larger. The points of the refined mesh follow
+!>        the k mesh (whose order χ and W use), then come the path k-points. For a slab the mesh
+!>        is always refined, since χ and V(q) of Σˣ also converge faster on it.
 !> \param bs_env ...
-!> \param kpoints ...
+!> \param kpoints band k-points, created here
 ! **************************************************************************************************
    SUBROUTINE setup_kpoints_DOS_kp(bs_env, kpoints)
 
@@ -706,27 +715,52 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_kpoints_DOS_kp'
+      INTEGER, PARAMETER                                 :: sigma_mesh_refinement = 2
 
-      INTEGER                                            :: handle, n_kp_in_line, n_special_kp, nkp, &
-                                                            nkp_only_bs, nkp_scf_desymm, u
+      INTEGER                                            :: handle, i_fine, ikp, n_kp_in_line, &
+                                                            n_special_kp, nkp, nkp_only_bs, &
+                                                            nkp_scf_desymm, nkp_sigma, u
+      INTEGER, DIMENSION(3)                              :: n_coarse, n_sigma
+      LOGICAL                                            :: path_off_mesh
+      REAL(KIND=dp), ALLOCATABLE                         :: xkp_fine(:, :)
+      TYPE(kpoint_type), POINTER                         :: path
+
+! Factor between the mesh of G in Σ and the k mesh in the periodic directions
 
       CALL timeset(routineN, handle)
 
       ! routine adapted from mp2_integrals.F
-      NULLIFY (kpoints)
+      NULLIFY (kpoints, path)
       CALL kpoint_create(kpoints)
 
       n_special_kp = bs_env%input_kp_bs_n_sp_pts
       n_kp_in_line = bs_env%input_kp_bs_npoints
       nkp_scf_desymm = bs_env%nkp_scf_desymm
+      n_coarse(:) = bs_env%kpoints_scf_desymm%nkp_grid
 
       IF (n_special_kp > 0) THEN
          nkp_only_bs = n_kp_in_line*(n_special_kp - 1) + 1
       ELSE
          nkp_only_bs = 0
       END IF
-      bs_env%nkp_only_DOS = nkp_scf_desymm
-      nkp = nkp_only_bs + bs_env%nkp_only_DOS
+      CALL kpoint_create(path)
+      ALLOCATE (path%xkp(3, nkp_only_bs), path%wkp(nkp_only_bs))
+      IF (n_special_kp > 0) CALL add_bandstructure_path_kpoints(path, bs_env, 0)
+      path_off_mesh = .FALSE.
+      DO ikp = 1, nkp_only_bs
+         IF (.NOT. on_k_mesh(path%xkp(:, ikp), n_coarse)) path_off_mesh = .TRUE.
+      END DO
+      n_sigma(:) = n_coarse
+      ! all-electron GW: the exchange with core functions sums over the k mesh, so G stays on it
+      IF (bs_env%gw_implementation == ri_rs_kp .AND. bs_env%do_gw .AND. &
+          .NOT. bs_env%do_ri_rs_rpa .AND. &
+          bs_env%frozen_core_below_vbm <= 0.0_dp .AND. &
+          (path_off_mesh .OR. ALL(bs_env%periodic == [1, 1, 0]))) THEN
+         WHERE (bs_env%periodic == 1) n_sigma = sigma_mesh_refinement*n_coarse
+      END IF
+      nkp_sigma = PRODUCT(n_sigma)
+      bs_env%nkp_only_DOS = nkp_sigma
+      nkp = nkp_only_bs + nkp_sigma
 
       ALLOCATE (kpoints%xkp(3, nkp))
       ALLOCATE (kpoints%wkp(nkp))
@@ -737,9 +771,32 @@ CONTAINS
       bs_env%nkp_only_bs = nkp_only_bs
 
       kpoints%xkp(1:3, 1:nkp_scf_desymm) = bs_env%kpoints_scf_desymm%xkp(1:3, 1:nkp_scf_desymm)
-      kpoints%wkp(1:nkp_scf_desymm) = 1.0_dp/REAL(nkp_scf_desymm, KIND=dp)
+      ! the points of the Γ-centred refined mesh that are not on the k mesh
+      ALLOCATE (xkp_fine(3, nkp_sigma))
+      CALL full_grid_gen(n_sigma, xkp_fine, shift=[0.0_dp, 0.0_dp, 0.0_dp], gamma_centered=.TRUE.)
+      ikp = nkp_scf_desymm
+      DO i_fine = 1, nkp_sigma
+         IF (on_k_mesh(xkp_fine(:, i_fine), n_coarse)) CYCLE
+         ikp = ikp + 1
+         kpoints%xkp(1:3, ikp) = xkp_fine(:, i_fine)
+      END DO
+      CPASSERT(ikp == nkp_sigma)
+      DEALLOCATE (xkp_fine)
+      kpoints%wkp(1:nkp_sigma) = 1.0_dp/REAL(nkp_sigma, KIND=dp)
+      IF (nkp_only_bs > 0) THEN
+         kpoints%xkp(1:3, nkp_sigma + 1:nkp) = path%xkp
+         kpoints%wkp(nkp_sigma + 1:nkp) = 0.0_dp
+      END IF
+      CALL kpoint_release(path)
 
-      IF (n_special_kp > 0) CALL add_bandstructure_path_kpoints(kpoints, bs_env, bs_env%nkp_only_DOS)
+      CALL kpoint_create(bs_env%kpoints_sigma_mesh)
+      bs_env%kpoints_sigma_mesh%kp_scheme = "GENERAL"
+      bs_env%kpoints_sigma_mesh%nkp_grid(1:3) = n_sigma
+      bs_env%kpoints_sigma_mesh%nkp = nkp_sigma
+      ALLOCATE (bs_env%kpoints_sigma_mesh%xkp(3, nkp_sigma), SOURCE=kpoints%xkp(1:3, 1:nkp_sigma))
+      ALLOCATE (bs_env%kpoints_sigma_mesh%wkp(nkp_sigma), SOURCE=kpoints%wkp(1:nkp_sigma))
+      bs_env%kpoints_G => bs_env%kpoints_scf_desymm
+      IF (ALL(bs_env%periodic == [1, 1, 0])) bs_env%kpoints_G => bs_env%kpoints_sigma_mesh
 
       IF (ASSOCIATED(kpoints%index_to_cell)) DEALLOCATE (kpoints%index_to_cell)
 
@@ -753,12 +810,30 @@ CONTAINS
             n_special_kp
          WRITE (u, FMT="(T2,1A,T72,I9)") "Number of k-points on the bandstructure path", nkp_only_bs
          WRITE (u, FMT="(T2,1A,T72,I9)") &
-            "SCF-mesh k-points included as additional targets", bs_env%nkp_only_DOS
+            "Number of k-points of the regular k mesh", nkp_scf_desymm
+         IF (nkp_sigma > nkp_scf_desymm) THEN
+            WRITE (u, FMT="(T2,1A,T69,3I4)") &
+               "Refined k mesh of the Green's function G", n_sigma
+         END IF
       END IF
 
       CALL timestop(handle)
 
    END SUBROUTINE setup_kpoints_DOS_kp
+
+! **************************************************************************************************
+!> \brief Whether a k-point lies on the Γ-centred mesh with nkp_grid points, k_i N_i integer.
+!> \param xkp k-point in units of the reciprocal lattice vectors
+!> \param nkp_grid mesh
+!> \return ...
+! **************************************************************************************************
+   PURE LOGICAL FUNCTION on_k_mesh(xkp, nkp_grid)
+      REAL(KIND=dp), INTENT(IN)                          :: xkp(3)
+      INTEGER, INTENT(IN)                                :: nkp_grid(3)
+
+      on_k_mesh = ALL(ABS(xkp*nkp_grid - ANINT(xkp*nkp_grid)) < eps_kpoint)
+
+   END FUNCTION on_k_mesh
 
 ! **************************************************************************************************
 !> \brief ...
@@ -810,7 +885,8 @@ CONTAINS
       CALL prepare_bandstructure_transform(transform, operators, kpoints_scf, bs_env)
       DEALLOCATE (operators)
 
-      ! nkp_bs_and_DOS contains desymmetrized k-point mesh from SCF and k-points from GW bandstructure
+      ! nkp_bs_and_DOS contains the k mesh of kpoints_sigma_mesh (that of kpoints_scf_desymm first)
+      ! and the k-points of the GW bandstructure
       nkp_bs_and_DOS = bs_env%nkp_bs_and_DOS
 
       ALLOCATE (bs_env%cfm_mo_coeff_kp(nkp_bs_and_DOS, bs_env%n_spin))

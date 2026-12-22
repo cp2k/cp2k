@@ -36,8 +36,11 @@ MODULE ri_rs_kp_X_ll_fft
    USE mathconstants,                   ONLY: twopi,&
                                               z_one,&
                                               z_zero
+   USE mathlib,                         ONLY: inv_3x3
    USE message_passing,                 ONLY: mp_para_env_type
-   USE ri_rs_kp_setup,                  ONLY: local_index_of_q_points_of_rank
+   USE ri_rs_kp_setup,                  ONLY: cells_of_k_mesh,&
+                                              index_of_cell_of_k_mesh,&
+                                              local_index_of_q_points_of_rank
    USE ri_rs_kp_types,                  ONLY: X_ll_fft_batch_type,&
                                               X_ll_fft_type,&
                                               ll_segment_type,&
@@ -60,7 +63,9 @@ MODULE ri_rs_kp_X_ll_fft
              X_ll_k_to_cells, columns_per_mpi_batch, X_ll_fft_create, project_ri_matrix_to_X_ll, &
              project_X_ll_to_ri_basis, unpack_ll_columns, ri_columns_per_batch, &
              X_ll_fft_batch_bytes, ll_indices, image_weights_of_ll, ll_images_at_k_points, &
-             fill_conjugate_ll, mpi_batches_of_ll, pack_ll_columns, send_receive_ll_batch
+             X_ll_at_q_from_shortest_images, X_ll_at_shortest_images_only, find_shortest_images, &
+             supercell_lattice_vectors, fill_conjugate_ll, mpi_batches_of_ll, pack_ll_columns, &
+             send_receive_ll_batch
 
    ! RI columns per column_batch of the projection of (r_l, r_l') onto the RI basis
    INTEGER, PARAMETER :: ri_columns_per_batch = 64
@@ -71,6 +76,10 @@ MODULE ri_rs_kp_X_ll_fft
    INTEGER, PARAMETER, PUBLIC :: ll_batch_cols = 32
    ! (r_l, r_l') per thread batch of the image sums of ll_images_at_k_points
    INTEGER, PARAMETER, PUBLIC :: ll_images_batch = 256
+   ! Two images are equally short when their lengths differ by less than eps_equal_image_length
+   ! times the shortest length (at least 1 bohr⁻¹ or 1 bohr), which also finds equal images in
+   ! cells given with six or seven digits (0.866025).
+   REAL(KIND=dp), PARAMETER, PUBLIC :: eps_equal_image_length = 1.0E-6_dp
 
    TYPE, EXTENDS(lattice_fft_real_sink_type) :: ll_extraction_type
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER :: panel(:) => NULL()
@@ -317,21 +326,25 @@ CONTAINS
 !> \param env (r_l, r_l') and reciprocal point owners
 !> \param first first FFT input column of the batch
 !> \param n_round number of FFT input columns of the batch
-!> \param owner_shift shift of cyclic source ownership (zero for k, one for q)
+!> \param owner_shift shift of cyclic source ownership (zero for k, one for q, 1 + N_q for
+!>        the q points next to the Γ-point behind the N_q mesh points)
 !> \param jobs native reciprocal indices to compute on this rank
 !> \param n_owned number of local jobs
 !> \param n_scheduled number of jobs over all ranks
 !> \param recv_counts ...
 !> \param recv_displs ...
+!> \param input_to_native native reciprocal index of every FFT input column
 ! **************************************************************************************************
    SUBROUTINE mpi_batches_of_ll(work, source, env, first, n_round, owner_shift, &
-                                jobs, n_owned, n_scheduled, recv_counts, recv_displs)
+                                jobs, n_owned, n_scheduled, recv_counts, recv_displs, &
+                                input_to_native)
       TYPE(X_ll_fft_type), INTENT(IN)                    :: work
       INTEGER, INTENT(IN)                                :: source(:)
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
       INTEGER, INTENT(IN)                                :: first, n_round, owner_shift
       INTEGER, INTENT(OUT)                               :: jobs(:), n_owned, n_scheduled, &
                                                             recv_counts(0:), recv_displs(0:)
+      INTEGER, INTENT(IN)                                :: input_to_native(:)
 
       INTEGER                                            :: block_first, block_size, i_input, &
                                                             i_rank, n_local, n_rank, packed, sender
@@ -348,7 +361,7 @@ CONTAINS
          DO i_input = block_first, block_first + block_size - 1
             IF (source(i_input) /= i_input) CYCLE
             packed = packed + 1
-            IF (sender == env%mepos) jobs(packed) = work%input_to_native(i_input)
+            IF (sender == env%mepos) jobs(packed) = input_to_native(i_input)
          END DO
          recv_counts(sender) = n_local*packed
          recv_displs(sender) = n_local*(block_first - first)
@@ -365,7 +378,8 @@ CONTAINS
 !> \param env (r_l, r_l') and reciprocal point owners
 !> \param first first FFT input column of the batch
 !> \param n_round number of FFT input columns of the batch
-!> \param owner_shift shift of cyclic source ownership (zero for k, one for q)
+!> \param owner_shift shift of cyclic source ownership (zero for k, one for q, 1 + N_q for
+!>        the q points next to the Γ-point behind the N_q mesh points)
 !> \param n_owned number of local jobs
 !> \param sent (r_l, r_l') packed by destination rank
 !> \param recv_counts ...
@@ -585,9 +599,13 @@ CONTAINS
 !> \param reuse earlier plan sharing FFT buffers and packed inputs. The plans run in sequence and
 !>        are released in reverse order.
 !> \param batch_output return the full mesh in the same rank blocks as the inverse FFT input
+!> \param k_mesh Γ-centred mesh of both transforms instead of the k mesh of ri_rs_kp (GW: the
+!>        refined mesh of G in Σ), with the cells R of cells_of_k_mesh
 ! **************************************************************************************************
    SUBROUTINE X_ll_fft_create(ri_rs_kp, i_batch, n_batches, env, plan, apply_cutoff, q_indices, &
-                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh, reuse, batch_output)
+                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh, reuse, &
+                              batch_output, &
+                              k_mesh)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       INTEGER, INTENT(IN)                                :: i_batch, n_batches
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
@@ -597,24 +615,24 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: inverse_on_q_mesh, forward_on_q_mesh
       TYPE(X_ll_fft_type), INTENT(IN), OPTIONAL          :: reuse
       LOGICAL, INTENT(IN), OPTIONAL                      :: batch_output
+      TYPE(kpoint_type), OPTIONAL, POINTER               :: k_mesh
 
-      INTEGER :: count, fft_count, first, first_col, half_shift(3), i, i_col, i_extract, i_first, &
-         i_rank, ibatch, icell, idir, ik, il, ilp, iq, isource, last_col, ll_first, ll_last, &
-         lower(3), n_extract, n_k, n_ll, n_rank, n_round, n_segments, ngrid, nmesh(3), &
-         partner_output, rank_end, reflected(3), row_first, row_last, width
+      INTEGER :: count, fft_count, first, first_col, half_shift(3), i, i_col, i_extract, i_rank, &
+         ibatch, icell, idir, ik, il, ilp, iq, isource, last_col, ll_first, ll_last, n_extract, &
+         n_further_q, n_k, n_ll, n_rank, n_segments, ngrid, nmesh(3), partner_output, rank_end, &
+         row_first, row_last, width
       INTEGER(KIND=int_8)                                :: first_ll, ll_before, n_ll_in_batch, &
                                                             n_ll_of_grid, nfft_grid, &
                                                             spectrum_columns
-      INTEGER, ALLOCATABLE :: extract_partner(:), extract_q(:), grid_linear(:), &
-         input_to_native(:), native_to_input(:), partner_linear(:), q_position(:)
-      INTEGER, POINTER                                   :: cells(:, :)
+      INTEGER, ALLOCATABLE :: cells(:, :), counts(:), extract_partner(:), extract_q(:), &
+         grid_linear(:), input_to_native(:), partner_linear(:), q_position(:)
       LOGICAL                                            :: tie(3), weighted
       REAL(KIND=dp)                                      :: cutoff_squared, hmat(3, 3), started, &
                                                             total_started
       REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :)
       TYPE(k_grid_to_cell_work_type), POINTER            :: forward
       TYPE(k_grid_to_cell_work_type), TARGET             :: forward_on_other_mesh
-      TYPE(kpoint_type), POINTER                         :: forward_mesh, kpoints
+      TYPE(kpoint_type), POINTER                         :: forward_mesh, kpoints, q_mesh
       TYPE(ri_rs_env), POINTER                           :: ri_rs
       TYPE(X_ll_fft_batch_type), POINTER                 :: batch
 
@@ -630,10 +648,16 @@ CONTAINS
       IF (PRESENT(forward_on_q_mesh)) THEN
          IF (forward_on_q_mesh) forward_mesh => ri_rs_kp%qpoints
       END IF
-      cells => ri_rs_kp%cells_R_of_k_mesh
+      q_mesh => ri_rs_kp%qpoints
+      IF (PRESENT(k_mesh)) THEN
+         CPASSERT(.NOT. (PRESENT(inverse_on_q_mesh) .OR. PRESENT(forward_on_q_mesh)))
+         kpoints => k_mesh
+         forward_mesh => k_mesh
+         q_mesh => k_mesh
+      END IF
       ngrid = ri_rs%n_grid_points
       nmesh = kpoints%nkp_grid
-      lower = -nmesh/2
+      ALLOCATE (cells, SOURCE=cells_of_k_mesh(nmesh))
       hmat(:, :) = ri_rs%cell%hmat
       n_k = kpoints%nkp
       n_rank = env%num_pe
@@ -690,21 +714,14 @@ CONTAINS
          IF (i_col < last_col) ll_first = ll_last + 1
       END DO
       plan%column_segments(last_col + 1) = n_segments + 1
-      ALLOCATE (input_to_native(n_k), native_to_input(n_k), plan%G_ll_source_k(n_k))
-      i_extract = 0
       ! Receive contiguous source-rank blocks; the inverse FFT owns the resulting k permutation.
-      DO i_first = 1, n_k, n_rank*plan%k_batch
-         n_round = MIN(n_rank*plan%k_batch, n_k - i_first + 1)
-         DO i_rank = 0, n_rank - 1
-            DO ik = i_first + i_rank, i_first + n_round - 1, n_rank
-               i_extract = i_extract + 1
-               input_to_native(i_extract) = ik
-               native_to_input(ik) = i_extract
-               plan%G_ll_source_k(i_extract) = i_extract
-            END DO
-         END DO
-      END DO
-      CPASSERT(i_extract == n_k)
+      CALL mesh_points_in_exchange_order([(.TRUE., ik=1, n_k)], n_rank, 1, input_to_native, &
+                                         counts, plan%k_batch)
+      n_further_q = 0
+      IF (PRESENT(index_of_minus_q)) n_further_q = SIZE(index_of_minus_q) - n_k
+      ALLOCATE (plan%native_to_input(n_k + n_further_q))
+      plan%native_to_input(input_to_native) = [(ik, ik=1, n_k)]
+      ALLOCATE (plan%G_ll_source_k, SOURCE=[(ik, ik=1, n_k)])
       ALLOCATE (plan%product_phase(SIZE(cells, 2)))
       IF (PRESENT(reuse)) THEN
          CALL k_grid_to_cell_prepare(plan%inverse, kpoints%xkp(:, input_to_native), nmesh, cells, &
@@ -729,12 +746,22 @@ CONTAINS
          CALL local_index_of_q_points_of_rank(index_of_minus_q, n_rank, plan%local_index_of_q)
          DO isource = 1, n_k
             ik = input_to_native(isource)
-            plan%q_source(isource) = native_to_input(MIN(ik, index_of_minus_q(ik)))
+            plan%q_source(isource) = plan%native_to_input(MIN(ik, index_of_minus_q(ik)))
+         END DO
+         ! further q points n_k + 1, n_k + 2, ...: the rank blocks of mpi_batches_of_ll
+         CALL mesh_points_in_exchange_order([(.TRUE., i=1, n_further_q)], n_rank, 1, &
+                                            plan%further_q_to_native, counts, plan%k_batch)
+         plan%further_q_to_native(:) = n_k + plan%further_q_to_native
+         plan%native_to_input(plan%further_q_to_native) = [(i, i=1, n_further_q)]
+         ALLOCATE (plan%further_q_source(n_further_q))
+         DO isource = 1, n_further_q
+            ik = plan%further_q_to_native(isource)
+            plan%further_q_source(isource) = plan%native_to_input(MIN(ik, index_of_minus_q(ik)))
          END DO
       END IF
       ! Half a mesh step of the q mesh: the summands e^{iq·R} X_ll'(R) Y_ll'(R) of the stencil
       ! products are then antiperiodic over the supercell, otherwise periodic
-      half_shift = MODULO(NINT(2.0_dp*REAL(nmesh, dp)*ri_rs_kp%qpoints%xkp(:, 1)), 2)
+      half_shift = MODULO(NINT(2.0_dp*REAL(nmesh, dp)*q_mesh%xkp(:, 1)), 2)
       ! Use the requested q order, or the inverse rank blocks for batched HFX back-projection.
       n_extract = n_k
       IF (PRESENT(q_indices)) THEN
@@ -748,7 +775,7 @@ CONTAINS
       DO iq = 1, n_extract
          ik = iq
          IF (PRESENT(q_indices)) ik = q_indices(iq)
-         isource = native_to_input(ik)
+         isource = plan%native_to_input(ik)
          IF (plan%output_batch > 1) isource = iq
          grid_linear(iq) = forward%k_slot(isource)
          partner_linear(iq) = forward%k_slot(forward%k_partner(isource))
@@ -758,12 +785,7 @@ CONTAINS
       ALLOCATE (plan%mirror_cell(SIZE(cells, 2)), plan%diagonal(n_ll))
       ALLOCATE (plan%image_shift(3, n_ll), plan%image_tie(3, n_ll), plan%displacement(3, n_ll))
       DO icell = 1, SIZE(cells, 2)
-         isource = 1 + cells(3, icell) - lower(3) + &
-                   nmesh(3)*(cells(2, icell) - lower(2) + nmesh(2)*(cells(1, icell) - lower(1)))
-         IF (isource /= icell) CPABORT('GW product needs canonical cells')
-         reflected = MODULO(-cells(:, icell) - lower, nmesh) + lower
-         plan%mirror_cell(icell) = 1 + reflected(3) - lower(3) + &
-                                   nmesh(3)*(reflected(2) - lower(2) + nmesh(2)*(reflected(1) - lower(1)))
+         plan%mirror_cell(icell) = index_of_cell_of_k_mesh(-cells(:, icell), nmesh)
       END DO
       ALLOCATE (fractional_grid(3, ngrid))
       fractional_grid(:, :) = MATMUL(ri_rs%cell%h_inv, ri_rs%grid_points)
@@ -1294,9 +1316,10 @@ CONTAINS
 !> \param para_env ...
 !> \param work shared geometry and exchange layout
 !> \param X_ll_q ...
+!> \param further_q X_ll_q at the further q points outside the q mesh instead of the q mesh
 ! **************************************************************************************************
    SUBROUTINE project_ri_matrix_to_X_ll(n_grid, n_RI, Z_q, interaction_q, itime, para_env, work, &
-                                        X_ll_q)
+                                        X_ll_q, further_q)
       INTEGER, INTENT(IN)                                :: n_grid, n_RI
       COMPLEX(KIND=dp), INTENT(IN)                       :: Z_q(n_grid, n_RI, *)
       TYPE(ri_matrix_of_q_type), INTENT(IN)              :: interaction_q(:)
@@ -1304,14 +1327,18 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(X_ll_fft_type), INTENT(IN)                    :: work
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT), TARGET  :: X_ll_q(:, :, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: further_q
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'project_ri_matrix_to_X_ll'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: column_batch(:, :), sent(:), &
                                                             X_columns(:, :), ZX(:, :, :)
       INTEGER :: first_col, handle, i_first, i_q, i_z, n_aux_cols, n_cols, n_ll, n_owned, n_q, &
-         n_q_local, n_rank, n_round, n_rows, n_scheduled, n_threads, ri_block, t
-      INTEGER, ALLOCATABLE                               :: jobs(:), recv_counts(:), recv_displs(:)
+         n_q_local, n_rank, n_round, n_rows, n_scheduled, n_threads, owner_shift, ri_block, t
+      INTEGER, ALLOCATABLE                               :: input_to_native(:), jobs(:), &
+                                                            q_source(:), recv_counts(:), &
+                                                            recv_displs(:)
+      LOGICAL                                            :: points_are_further_q
 
       CALL timeset(routineN, handle)
 
@@ -1321,6 +1348,19 @@ CONTAINS
       n_ll = SUM(work%ll_counts)
       CPASSERT(SIZE(X_ll_q, 1) == work%ll_counts(para_env%mepos))
       CPASSERT(ALLOCATED(work%q_source))
+      ! Rank MOD(q,P) owns q; the further points follow the mesh points
+      points_are_further_q = .FALSE.
+      IF (PRESENT(further_q)) points_are_further_q = further_q
+      IF (points_are_further_q) THEN
+         owner_shift = 1 + SIZE(work%q_source)
+         ALLOCATE (input_to_native, SOURCE=work%further_q_to_native)
+         ALLOCATE (q_source, SOURCE=work%further_q_source)
+      ELSE
+         owner_shift = 1
+         ALLOCATE (input_to_native, SOURCE=work%input_to_native)
+         ALLOCATE (q_source, SOURCE=work%q_source)
+      END IF
+      CPASSERT(SIZE(q_source) == n_q)
       n_rows = work%last_col - work%first_col + 1
       ALLOCATE (sent(MAX(1, n_ll*MIN(n_q_local, work%k_batch))), ZX(n_rows, n_RI, MIN(n_q_local, work%k_batch)), &
                 jobs(work%k_batch), recv_counts(0:n_rank - 1), recv_displs(0:n_rank - 1))
@@ -1331,8 +1371,9 @@ CONTAINS
 
       DO i_first = 1, n_q, n_rank*work%k_batch
          n_round = MIN(n_rank*work%k_batch, n_q - i_first + 1)
-         CALL mpi_batches_of_ll(work, work%q_source, para_env, i_first, n_round, 1, &
-                                jobs, n_owned, n_scheduled, recv_counts, recv_displs)
+         CALL mpi_batches_of_ll(work, q_source, para_env, i_first, n_round, owner_shift, &
+                                jobs, n_owned, n_scheduled, recv_counts, recv_displs, &
+                                input_to_native)
          IF (n_scheduled == 0) CYCLE
 
          !$OMP PARALLEL DEFAULT(NONE) IF(n_owned > 0) &
@@ -1367,10 +1408,10 @@ CONTAINS
          DEALLOCATE (column_batch, X_columns)
          !$OMP END PARALLEL
 
-         CALL send_receive_ll_batch(work, work%q_source, para_env, i_first, n_round, 1, &
+         CALL send_receive_ll_batch(work, q_source, para_env, i_first, n_round, owner_shift, &
                                     n_owned, sent, recv_counts, recv_displs, X_ll_q)
       END DO
-      CALL fill_conjugate_ll(work%q_source, X_ll_q)
+      CALL fill_conjugate_ll(q_source, X_ll_q)
 
       CALL timestop(handle)
 
@@ -1777,12 +1818,14 @@ CONTAINS
 !> \param image_weights weight of the cell c in direction i_dim, indexed
 !>        (c - first_image(i_dim) + 1, i_dim, tied), tied = 1 for a (r_l, r_l') with two equidistant
 !>        images in this direction, else 0
+!> \param k_mesh mesh of the supercell instead of the q mesh of ri_rs_kp (X_ll_fft_create)
 ! **************************************************************************************************
-   SUBROUTINE image_weights_of_ll(ri_rs_kp, env, first_image, last_image, image_weights)
+   SUBROUTINE image_weights_of_ll(ri_rs_kp, env, first_image, last_image, image_weights, k_mesh)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
       INTEGER, INTENT(OUT)                               :: first_image(3), last_image(3)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: image_weights(:, :, :)
+      TYPE(kpoint_type), OPTIONAL, POINTER               :: k_mesh
 
       INTEGER                                            :: i_dim, i_image, il, ilp, n_grid, &
                                                             nmesh(3), shift(3), tied, &
@@ -1791,7 +1834,10 @@ CONTAINS
       LOGICAL                                            :: tie(3)
       REAL(KIND=dp)                                      :: boundary(3)
       REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :)
+      TYPE(kpoint_type), POINTER                         :: q_mesh
 
+      q_mesh => ri_rs_kp%qpoints
+      IF (PRESENT(k_mesh)) q_mesh => k_mesh
       n_grid = ri_rs_kp%ri_rs%n_grid_points
       n_ll = INT(n_grid, int_8)*(n_grid + 1_int_8)/2
       first_ll = ll_boundary(n_ll, env%mepos, env%num_pe) + 1
@@ -1814,8 +1860,8 @@ CONTAINS
       CALL env%max(tied_directions)
       DEALLOCATE (fractional_grid)
 
-      nmesh = ri_rs_kp%qpoints%nkp_grid
-      boundary = 0.25_dp*(1.0_dp + COS(twopi*ri_rs_kp%qpoints%xkp(:, 1)*nmesh))
+      nmesh = q_mesh%nkp_grid
+      boundary = 0.25_dp*(1.0_dp + COS(twopi*q_mesh%xkp(:, 1)*nmesh))
       ! Leave out the end points with zero weight for both nearest images.
       first_image = -nmesh/2
       DO i_dim = 1, 3
@@ -1969,6 +2015,231 @@ CONTAINS
    END SUBROUTINE ll_images_at_k_points
 
 ! **************************************************************************************************
+!> \brief X_ll'(q) = Σ_R e^{2πiq·R} X_ll'(R) of the (r_l, r_l') of this rank at any q points, where
+!>        every cell R of the k mesh is replaced by its image R + N L with the shortest distance
+!>        |r_l - r_l' - R - N L|; equally short images share the weight. In contrast to
+!>        ll_images_at_k_points, the images fill the Wigner-Seitz cell of the supercell around
+!>        r_l - r_l' and keep the point symmetry.
+!> \param fft displacement r_l - r_l' of the (r_l, r_l') of this rank and the k mesh
+!> \param values_R X_ll'(R), indexed (ll', 1, cell)
+!> \param hmat cell matrix
+!> \param periodic periodic directions (1) of the cell
+!> \param xkp q points in units of the reciprocal lattice vectors
+!> \param values_q X_ll'(q), indexed (ll', 1, q)
+! **************************************************************************************************
+   SUBROUTINE X_ll_at_q_from_shortest_images(fft, values_R, hmat, periodic, xkp, values_q)
+      TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
+      REAL(KIND=dp), INTENT(IN)                          :: values_R(:, :, :), hmat(3, 3)
+      INTEGER, INTENT(IN)                                :: periodic(3)
+      REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: values_q(:, :, :)
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: phase_of_cell(:, :), &
+                                                            phase_of_image(:, :), sum_q(:)
+      INTEGER                                            :: i_image, i_ll, icell, iq, n_images, &
+                                                            n_shortest
+      INTEGER, ALLOCATABLE                               :: cells(:, :), image_cells(:, :)
+      LOGICAL, ALLOCATABLE                               :: is_shortest(:)
+      REAL(KIND=dp)                                      :: d(3), inscribed_radius, longest_d
+      REAL(KIND=dp), ALLOCATABLE                         :: cell_vectors(:, :), image_vectors(:, :)
+
+      CPASSERT(ALL(SHAPE(values_q) == [SIZE(values_R, 1), 1, SIZE(xkp, 2)]))
+      ALLOCATE (cells, SOURCE=cells_of_k_mesh(fft%nmesh))
+      ALLOCATE (cell_vectors(3, SIZE(cells, 2)))
+      cell_vectors(:, :) = MATMUL(hmat, REAL(cells, dp))
+      longest_d = MAXVAL(NORM2(cell_vectors, DIM=1)) + &
+                  MAXVAL([0.0_dp, NORM2(fft%displacement, DIM=1)])
+      CALL supercell_lattice_vectors(fft%nmesh, hmat, periodic, longest_d, image_cells, &
+                                     image_vectors, inscribed_radius)
+      n_images = SIZE(image_cells, 2)
+      ALLOCATE (phase_of_image(SIZE(xkp, 2), n_images), phase_of_cell(SIZE(xkp, 2), SIZE(cells, 2)))
+      DO i_image = 1, n_images
+         DO iq = 1, SIZE(xkp, 2)
+            phase_of_image(iq, i_image) = &
+               EXP(CMPLX(0.0_dp, twopi*DOT_PRODUCT(xkp(:, iq), REAL(image_cells(:, i_image), dp)), &
+                         dp))
+         END DO
+      END DO
+      DO icell = 1, SIZE(cells, 2)
+         DO iq = 1, SIZE(xkp, 2)
+            phase_of_cell(iq, icell) = &
+               EXP(CMPLX(0.0_dp, twopi*DOT_PRODUCT(xkp(:, iq), REAL(cells(:, icell), dp)), dp))
+         END DO
+      END DO
+
+      !$OMP PARALLEL DEFAULT(NONE) &
+      !$OMP SHARED(cell_vectors, fft, image_vectors, inscribed_radius, n_images, phase_of_cell, phase_of_image) &
+      !$OMP SHARED(values_q, values_R, xkp) &
+      !$OMP PRIVATE(d, i_image, i_ll, icell, is_shortest, n_shortest, sum_q)
+      ALLOCATE (is_shortest(n_images), sum_q(SIZE(xkp, 2)))
+      !$OMP DO SCHEDULE(STATIC)
+      DO i_ll = 1, SIZE(values_R, 1)
+         sum_q(:) = z_zero
+         DO icell = 1, SIZE(values_R, 3)
+            IF (values_R(i_ll, 1, icell) == 0.0_dp) CYCLE
+            d(:) = fft%displacement(:, i_ll) - cell_vectors(:, icell)
+            IF (NORM2(d) < inscribed_radius) THEN
+               sum_q(:) = sum_q + values_R(i_ll, 1, icell)*phase_of_cell(:, icell)
+               CYCLE
+            END IF
+            CALL find_shortest_images(d, image_vectors, is_shortest)
+            n_shortest = COUNT(is_shortest)
+            DO i_image = 1, n_images
+               IF (.NOT. is_shortest(i_image)) CYCLE
+               sum_q(:) = sum_q + values_R(i_ll, 1, icell)/REAL(n_shortest, dp)* &
+                          phase_of_cell(:, icell)*phase_of_image(:, i_image)
+            END DO
+         END DO
+         values_q(i_ll, 1, :) = sum_q
+      END DO
+      !$OMP END DO
+      DEALLOCATE (is_shortest, sum_q)
+      !$OMP END PARALLEL
+      DEALLOCATE (cell_vectors, cells, image_cells, image_vectors, phase_of_cell, phase_of_image)
+
+   END SUBROUTINE X_ll_at_q_from_shortest_images
+
+! **************************************************************************************************
+!> \brief X_ll'(R) of the k mesh on the cells R' of the larger supercell of a finer mesh: X_ll'(R)
+!>        is placed at the image R + N L with the shortest |r_l - r_l' - R - N L|, equally short
+!>        images share it, and X_ll'(R') is zero for all other cells. For a short-ranged X_ll',
+!>        which has decayed at the boundary of the supercell of the k mesh.
+!> \param fft displacement r_l - r_l' of the (r_l, r_l') of this rank and the k mesh
+!> \param nmesh_fine the finer mesh
+!> \param hmat cell matrix
+!> \param periodic periodic directions (1) of the cell
+!> \param values_R X_ll'(R), indexed (ll', 1, cell), on return X_ll'(R')
+! **************************************************************************************************
+   SUBROUTINE X_ll_at_shortest_images_only(fft, nmesh_fine, hmat, periodic, values_R)
+      TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
+      INTEGER, INTENT(IN)                                :: nmesh_fine(3)
+      REAL(KIND=dp), INTENT(IN)                          :: hmat(3, 3)
+      INTEGER, INTENT(IN)                                :: periodic(3)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: values_R(:, :, :)
+
+      INTEGER                                            :: i_image, i_ll, icell, n_images, &
+                                                            n_shortest, no_shift
+      INTEGER, ALLOCATABLE                               :: cells(:, :), fine_cell(:, :), &
+                                                            image_cells(:, :)
+      LOGICAL, ALLOCATABLE                               :: is_shortest(:)
+      REAL(KIND=dp)                                      :: d(3), inscribed_radius, longest_d
+      REAL(KIND=dp), ALLOCATABLE                         :: cell_vectors(:, :), image_vectors(:, :), &
+                                                            values_fine(:, :, :)
+
+      ALLOCATE (cells, SOURCE=cells_of_k_mesh(fft%nmesh))
+      ALLOCATE (cell_vectors(3, SIZE(cells, 2)))
+      cell_vectors(:, :) = MATMUL(hmat, REAL(cells, dp))
+      longest_d = MAXVAL(NORM2(cell_vectors, DIM=1)) + &
+                  MAXVAL([0.0_dp, NORM2(fft%displacement, DIM=1)])
+      CALL supercell_lattice_vectors(fft%nmesh, hmat, periodic, longest_d, image_cells, &
+                                     image_vectors, inscribed_radius)
+      n_images = SIZE(image_cells, 2)
+      no_shift = (n_images + 1)/2 ! L = 0
+      ! index of R + N L among the cells of the finer mesh
+      ALLOCATE (fine_cell(n_images, SIZE(cells, 2)))
+      DO icell = 1, SIZE(cells, 2)
+         DO i_image = 1, n_images
+            fine_cell(i_image, icell) = &
+               index_of_cell_of_k_mesh(cells(:, icell) + image_cells(:, i_image), nmesh_fine)
+         END DO
+      END DO
+
+      ALLOCATE (values_fine(SIZE(values_R, 1), 1, PRODUCT(nmesh_fine)), SOURCE=0.0_dp)
+      !$OMP PARALLEL DEFAULT(NONE) &
+      !$OMP SHARED(cell_vectors, fft, fine_cell, image_vectors, inscribed_radius, n_images, no_shift, values_fine) &
+      !$OMP SHARED(values_R) &
+      !$OMP PRIVATE(d, i_image, i_ll, icell, is_shortest, n_shortest)
+      ALLOCATE (is_shortest(n_images))
+      !$OMP DO SCHEDULE(STATIC)
+      DO i_ll = 1, SIZE(values_R, 1)
+         DO icell = 1, SIZE(values_R, 3)
+            d(:) = fft%displacement(:, i_ll) - cell_vectors(:, icell)
+            IF (NORM2(d) < inscribed_radius) THEN
+               values_fine(i_ll, 1, fine_cell(no_shift, icell)) = &
+                  values_fine(i_ll, 1, fine_cell(no_shift, icell)) + values_R(i_ll, 1, icell)
+               CYCLE
+            END IF
+            CALL find_shortest_images(d, image_vectors, is_shortest)
+            n_shortest = COUNT(is_shortest)
+            DO i_image = 1, n_images
+               IF (.NOT. is_shortest(i_image)) CYCLE
+               values_fine(i_ll, 1, fine_cell(i_image, icell)) = &
+                  values_fine(i_ll, 1, fine_cell(i_image, icell)) + &
+                  values_R(i_ll, 1, icell)/REAL(n_shortest, dp)
+            END DO
+         END DO
+      END DO
+      !$OMP END DO
+      DEALLOCATE (is_shortest)
+      !$OMP END PARALLEL
+      CALL MOVE_ALLOC(values_fine, values_R)
+      DEALLOCATE (cell_vectors, cells, fine_cell, image_cells, image_vectors)
+
+   END SUBROUTINE X_ll_at_shortest_images_only
+
+! **************************************************************************************************
+!> \brief The images d - N L of a vector d that are the shortest, several if equally short.
+!> \param d Cartesian vector
+!> \param image_vectors Cartesian N L of supercell_lattice_vectors
+!> \param is_shortest whether the image has the shortest length
+! **************************************************************************************************
+   PURE SUBROUTINE find_shortest_images(d, image_vectors, is_shortest)
+      REAL(KIND=dp), INTENT(IN)                          :: d(3), image_vectors(:, :)
+      LOGICAL, INTENT(OUT)                               :: is_shortest(:)
+
+      INTEGER                                            :: i_image
+      REAL(KIND=dp) :: length_squared(SIZE(is_shortest)), shortest
+
+      DO i_image = 1, SIZE(is_shortest)
+         length_squared(i_image) = SUM((d - image_vectors(:, i_image))**2)
+      END DO
+      shortest = SQRT(MINVAL(length_squared))
+      is_shortest(:) = length_squared <= (shortest + eps_equal_image_length* &
+                                          MAX(1.0_dp, shortest))**2
+
+   END SUBROUTINE find_shortest_images
+
+! **************************************************************************************************
+!> \brief All lattice vectors N L of the supercell of the k mesh among which the shortest image
+!>        d - N L of every vector d up to a given length is found.
+!> \param nmesh k mesh N1, N2, N3
+!> \param hmat cell matrix
+!> \param periodic periodic directions (1) of the cell
+!> \param longest_d largest length of d
+!> \param image_cells N L in units of the cell vectors
+!> \param image_vectors Cartesian N L
+!> \param inscribed_radius radius of the circle inscribed into the Wigner-Seitz cell of the
+!>        supercell: an image inside this circle is the only shortest one
+! **************************************************************************************************
+   SUBROUTINE supercell_lattice_vectors(nmesh, hmat, periodic, longest_d, image_cells, &
+                                        image_vectors, inscribed_radius)
+      INTEGER, INTENT(IN)                                :: nmesh(3)
+      REAL(KIND=dp), INTENT(IN)                          :: hmat(3, 3)
+      INTEGER, INTENT(IN)                                :: periodic(3)
+      REAL(KIND=dp), INTENT(IN)                          :: longest_d
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: image_cells(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: image_vectors(:, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: inscribed_radius
+
+      INTEGER                                            :: l_max(3)
+      REAL(KIND=dp)                                      :: longest, supercell(3, 3)
+      REAL(KIND=dp), ALLOCATABLE                         :: image_lengths(:)
+
+      supercell(:, :) = hmat*SPREAD(REAL(nmesh, dp), 1, 3)
+      ! the shortest |d - N L| is at most half of |N₁a₁| + |N₂a₂| + |N₃a₃|, so |N L| <= |d| + that
+      ! half, also in a skewed cell
+      longest = 0.5_dp*SUM(NORM2(supercell, DIM=1)*periodic) + longest_d
+      l_max(:) = CEILING(longest*NORM2(inv_3x3(supercell), DIM=2))*periodic
+      ! L with -l_max <= L <= l_max
+      ALLOCATE (image_cells, SOURCE=cells_of_k_mesh(2*l_max + 1))
+      image_cells(:, :) = image_cells*SPREAD(nmesh, 2, SIZE(image_cells, 2))
+      ALLOCATE (image_vectors, SOURCE=MATMUL(hmat, REAL(image_cells, dp)))
+      ALLOCATE (image_lengths, SOURCE=NORM2(image_vectors, DIM=1))
+      inscribed_radius = 0.5_dp*MINVAL(image_lengths, MASK=image_lengths > 0.0_dp)
+
+   END SUBROUTINE supercell_lattice_vectors
+
+! **************************************************************************************************
 !> \brief Order of the k or q points in the exchange of add_ll_matrices_times_vectors:
 !>        each exchange sends a block of needed points per rank. The owner of point i is
 !>        MODULO(i - owner_shift, n_rank). On its owner, the j-th received point is its j-th own
@@ -1976,7 +2247,7 @@ CONTAINS
 !> \param needed points that are exchanged
 !> \param n_rank number of MPI ranks that own the points
 !> \param owner_shift 0 for the q points of χ and W, MOD(q,P); 1 for the k points of ψ_nk,
-!>        MOD(k-1,P)
+!>        MOD(k-1,P), and to number any points from rank 0 on
 !> \param order needed points in exchange order
 !> \param counts counts(r), number of needed points of rank r
 !> \param batch_width points per rank in each exchange (default one)

@@ -140,7 +140,7 @@ CONTAINS
    END SUBROUTINE bloch_orbitals_on_grid
 
 ! **************************************************************************************************
-!> \brief Dense MO coefficients of the cyclically owned SCF k points (owner of k: MODULO(k-1, ranks)).
+!> \brief Dense MO coefficients of the cyclically owned k points (owner of k: MODULO(k-1, ranks)).
 !> Pack the local BLACS blocks by destination in bounded k-point batches. The common matrix
 !> structure supplies the row and column indices for unpacking each sender's block.
 !> \param para_env ranks that own the k points
