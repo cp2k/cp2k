@@ -59,13 +59,9 @@ MODULE admm_methods
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_info,&
-                                              cp_fm_release,&
-                                              cp_fm_set_all,&
-                                              cp_fm_set_element,&
-                                              cp_fm_to_fm,&
-                                              cp_fm_type
+   USE cp_fm_types,                     ONLY: &
+        cp_fm_create, cp_fm_get_info, cp_fm_get_submatrix, cp_fm_release, cp_fm_set_all, &
+        cp_fm_set_element, cp_fm_set_submatrix, cp_fm_to_fm, cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_p_file,&
@@ -106,7 +102,8 @@ MODULE admm_methods
                                               qs_force_type
    USE qs_gapw_densities,               ONLY: prepare_gapw_den
    USE qs_ks_atom,                      ONLY: update_ks_atom
-   USE qs_ks_types,                     ONLY: qs_ks_env_type
+   USE qs_ks_types,                     ONLY: get_ks_env,&
+                                              qs_ks_env_type
    USE qs_local_rho_types,              ONLY: local_rho_set_create,&
                                               local_rho_set_release,&
                                               local_rho_type
@@ -125,6 +122,9 @@ MODULE admm_methods
                                               qs_rho_set,&
                                               qs_rho_type
    USE qs_scf_types,                    ONLY: qs_scf_env_type
+   USE qs_upf_inverse_admm,             ONLY: qs_upf_admm_force
+   USE qs_upf_inverse_grid,             ONLY: qs_upf_inverse_grid_metric_dense
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE qs_vxc,                          ONLY: qs_vxc_create
    USE qs_vxc_atom,                     ONLY: calculate_vxc_atom
    USE task_list_types,                 ONLY: task_list_type
@@ -178,6 +178,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r_aux
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho, rho_aux_fit
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: upf
       TYPE(task_list_type), POINTER                      :: task_list
 
       CALL timeset(routineN, handle)
@@ -195,6 +196,7 @@ CONTAINS
                       para_env=para_env, &
                       s_mstruct_changed=s_mstruct_changed, &
                       rho=rho)
+      CALL get_ks_env(ks_env, upf_inverse=upf)
       CALL get_admm_env(admm_env, mos_aux_fit=mos_aux_fit, matrix_s_aux_fit=matrix_s_aux_fit, &
                         matrix_s_aux_fit_vs_orb=matrix_s_aux_fit_vs_orb, rho_aux_fit=rho_aux_fit)
 
@@ -216,7 +218,7 @@ CONTAINS
 
       ! fit mo coeffcients
       CALL admm_fit_mo_coeffs(admm_env, matrix_s_aux_fit, matrix_s_aux_fit_vs_orb, &
-                              mos, mos_aux_fit, s_mstruct_changed)
+                              mos, mos_aux_fit, s_mstruct_changed, upf)
 
       DO ispin = 1, dft_control%nspins
          IF (admm_env%block_dm) THEN
@@ -870,14 +872,17 @@ CONTAINS
 !> \param mos ...
 !> \param mos_aux_fit ...
 !> \param geometry_did_change ...
+!> \param upf Optional USPP or PAW state for the charge metric.
 ! **************************************************************************************************
    SUBROUTINE admm_fit_mo_coeffs(admm_env, matrix_s_aux_fit, matrix_s_mixed, &
-                                 mos, mos_aux_fit, geometry_did_change)
+                                 mos, mos_aux_fit, geometry_did_change, upf)
 
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s_aux_fit, matrix_s_mixed
       TYPE(mo_set_type), DIMENSION(:), INTENT(IN)        :: mos, mos_aux_fit
       LOGICAL, INTENT(IN)                                :: geometry_did_change
+      TYPE(qs_upf_inverse_scf_type), INTENT(IN), &
+         OPTIONAL                                        :: upf
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_fit_mo_coeffs'
 
@@ -886,7 +891,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       IF (geometry_did_change) THEN
-         CALL fit_mo_coeffs(admm_env, matrix_s_aux_fit, matrix_s_mixed)
+         CALL fit_mo_coeffs(admm_env, matrix_s_aux_fit, matrix_s_mixed, upf)
       END IF
 
       SELECT CASE (admm_env%purification_method)
@@ -906,13 +911,17 @@ CONTAINS
 !> \param admm_env ...
 !> \param matrix_s_aux_fit ...
 !> \param matrix_s_mixed ...
+!> \param upf Optional USPP or PAW state for the charge metric.
 ! **************************************************************************************************
-   SUBROUTINE fit_mo_coeffs(admm_env, matrix_s_aux_fit, matrix_s_mixed)
+   SUBROUTINE fit_mo_coeffs(admm_env, matrix_s_aux_fit, matrix_s_mixed, upf)
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s_aux_fit, matrix_s_mixed
+      TYPE(qs_upf_inverse_scf_type), INTENT(IN), &
+         OPTIONAL                                        :: upf
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fit_mo_coeffs'
 
+      COMPLEX(dp), ALLOCATABLE                           :: metric(:, :)
       INTEGER                                            :: handle, iatom, jatom, nao_aux_fit, &
                                                             nao_orb
       REAL(dp), DIMENSION(:, :), POINTER                 :: sparse_block
@@ -926,7 +935,14 @@ CONTAINS
 
       ! *** This part only depends on overlap matrices ==> needs only to be calculated if the geometry changed
 
-      IF (.NOT. admm_env%block_fit) THEN
+      IF (PRESENT(upf)) THEN
+         ASSOCIATE (aux => upf%auxiliary)
+            CALL qs_upf_inverse_grid_metric_dense(aux, aux%ao%radial_q, metric)
+            CALL cp_fm_set_submatrix(admm_env%S_inv, REAL(metric, dp))
+            CALL qs_upf_inverse_grid_metric_dense(aux, aux%ao%radial_q, metric, right_frame=upf%frame)
+            CALL cp_fm_set_submatrix(admm_env%Q, REAL(metric, dp))
+         END ASSOCIATE
+      ELSE IF (.NOT. admm_env%block_fit) THEN
          CALL copy_dbcsr_to_fm(matrix_s_aux_fit(1)%matrix, admm_env%S_inv)
       ELSE
          NULLIFY (matrix_s_tilde)
@@ -952,7 +968,7 @@ CONTAINS
       CALL cp_fm_uplo_to_full(admm_env%S_inv, admm_env%work_aux_aux)
       CALL cp_fm_to_fm(admm_env%S_inv, admm_env%S)
 
-      CALL copy_dbcsr_to_fm(matrix_s_mixed(1)%matrix, admm_env%Q)
+      IF (.NOT. PRESENT(upf)) CALL copy_dbcsr_to_fm(matrix_s_mixed(1)%matrix, admm_env%Q)
 
       !! Calculate S'_inverse
       CALL cp_fm_cholesky_decompose(admm_env%S_inv)
@@ -3177,6 +3193,7 @@ CONTAINS
       INTEGER                                            :: handle, ispin, iw, nao_aux_fit, nao_orb, &
                                                             natom, nmo
       LOGICAL                                            :: omit_headers
+      REAL(dp), ALLOCATABLE                              :: w_aux(:, :), w_mixed(:, :), work(:, :)
       REAL(KIND=dp)                                      :: gsi
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: admm_force
       TYPE(admm_type), POINTER                           :: admm_env
@@ -3195,6 +3212,7 @@ CONTAINS
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho_aux_fit
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: upf
 
       CALL timeset(routineN, handle)
 
@@ -3208,6 +3226,7 @@ CONTAINS
                       sab_orb=sab_orb, natom=natom, atomic_kind_set=atomic_kind_set, force=force, &
                       mos=mos, &
                       para_env=para_env)
+      CALL get_ks_env(ks_env, upf_inverse=upf)
       CALL get_admm_env(admm_env, matrix_s_aux_fit=matrix_s_aux_fit, rho_aux_fit=rho_aux_fit, &
                         matrix_s_aux_fit_vs_orb=matrix_s_aux_fit_vs_orb)
 
@@ -3229,6 +3248,10 @@ CONTAINS
          CPABORT("ADMM Forces only implemented without purification or for MO_DIAG.")
       END IF
 
+      IF (ASSOCIATED(upf)) THEN
+         ALLOCATE (w_aux(nao_aux_fit, nao_aux_fit), w_mixed(nao_aux_fit, nao_orb), SOURCE=0.0_dp)
+         ALLOCATE (work(nao_aux_fit, MAX(nao_aux_fit, nao_orb)))
+      END IF
       DO ispin = 1, dft_control%nspins
          CALL dbcsr_create(matrix_w_s(ispin), template=matrix_s_aux_fit(1)%matrix, &
                            name='W MATRIX AUX S', matrix_type=dbcsr_type_no_symmetry)
@@ -3302,6 +3325,13 @@ CONTAINS
          END IF
 
          ! *** copy to sparse matrix
+         ! The charge metric can couple distant centers. Retain the full projection derivatives.
+         IF (ALLOCATED(w_aux)) THEN
+            CALL cp_fm_get_submatrix(admm_env%work_aux_orb, work(:, :nao_orb))
+            w_mixed(:, :) = w_mixed - work(:, :nao_orb)
+            CALL cp_fm_get_submatrix(admm_env%work_aux_aux, work(:, :nao_aux_fit))
+            w_aux(:, :) = w_aux - work(:, :nao_aux_fit)
+         END IF
          CALL copy_fm_to_dbcsr(admm_env%work_aux_orb, matrix_w_q(ispin), keep_sparsity=.TRUE.)
 
          IF (.NOT. (admm_env%purification_method == do_admm_purify_none)) THEN
@@ -3361,10 +3391,14 @@ CONTAINS
 
       ALLOCATE (admm_force(3, natom))
       admm_force = 0.0_dp
-      CALL build_overlap_force(ks_env, admm_force, basis_type_a="AUX_FIT", basis_type_b="AUX_FIT", &
-                               sab_nl=admm_env%sab_aux_fit_asymm, matrix_p=matrix_w_s(1))
-      CALL build_overlap_force(ks_env, admm_force, basis_type_a="AUX_FIT", basis_type_b="ORB", &
-                               sab_nl=admm_env%sab_aux_fit_vs_orb, matrix_p=matrix_w_q(1))
+      IF (ALLOCATED(w_aux)) THEN
+         CALL qs_upf_admm_force(ks_env, w_aux, w_mixed, admm_force)
+      ELSE
+         CALL build_overlap_force(ks_env, admm_force, basis_type_a="AUX_FIT", basis_type_b="AUX_FIT", &
+                                  sab_nl=admm_env%sab_aux_fit_asymm, matrix_p=matrix_w_s(1))
+         CALL build_overlap_force(ks_env, admm_force, basis_type_a="AUX_FIT", basis_type_b="ORB", &
+                                  sab_nl=admm_env%sab_aux_fit_vs_orb, matrix_p=matrix_w_q(1))
+      END IF
       CALL dbcsr_release(matrix_w_s(1))
       CALL dbcsr_release(matrix_w_q(1))
 

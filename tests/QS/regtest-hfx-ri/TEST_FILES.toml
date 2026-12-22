@@ -8,6 +8,11 @@
 "CH3-ADMM.inp"                         = [{matcher = "E_total", tol = 3.0E-12, ref = -7.40024865658036}]
 "CH3-hfx-converged.inp"                = [{matcher = "E_total", tol = 1.0E-10, ref = -7.21317210062501}]
 "Ne-hybrid-periodic-shortrange.inp"    = [{matcher = "E_total", tol = 5.0E-11, ref = -772.9611324742208}]
+"H2-uspp-admm.inp"                     = [
+  {matcher = "M011", tol = 1.0e-10, ref = -1.420931809113573},
+  {matcher = "Atomic_force_1_z", tol = 1.0e-7, ref = -4.53307024e-2},
+  {matcher = "M031", tol = 1.0e-7, ref = 1.67521642773e5},
+]
 "H2-uspp-ri.inp"                       = [
   {matcher = "M011", tol = 1.0e-10, ref = -1.662226559444508},
   {matcher = "Atomic_force_1_z", tol = 1.0e-7, ref = 0.0172330450},

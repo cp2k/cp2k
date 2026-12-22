@@ -29,7 +29,11 @@ MODULE qs_upf_inverse_scf
    USE gth_local_fields,                ONLY: gth_local_fields_init,&
                                               gth_local_fields_type,&
                                               gth_local_fourier
-   USE input_constants,                 ONLY: sic_none,&
+   USE input_constants,                 ONLY: do_admm_aux_exch_func_none,&
+                                              do_admm_basis_projection,&
+                                              do_admm_exch_scaling_none,&
+                                              do_admm_purify_none,&
+                                              sic_none,&
                                               uspp_method_direct,&
                                               uspp_method_inverse,&
                                               uspp_method_inverse_1c
@@ -203,7 +207,23 @@ CONTAINS
       IF (control%drho_by_collocation) THEN
          CPABORT("Inverse SCF needs spectral XC gradients")
       END IF
-      IF (control%do_admm .OR. control%do_sccs .OR. control%qs_control%cdft .OR. &
+      IF (control%do_admm) THEN
+         ASSOCIATE (admm => control%admm_control)
+            IF (do_kpoints .OR. .NOT. control%do_admm_mo .OR. admm%method /= do_admm_basis_projection) THEN
+               CPABORT("USPP and PAW ADMM requires BASIS_PROJECTION at Gamma")
+            END IF
+            IF (admm%purification_method /= do_admm_purify_none) THEN
+               CPABORT("USPP and PAW ADMM requires ADMM_PURIFICATION_METHOD NONE")
+            END IF
+            IF (admm%scaling_model /= do_admm_exch_scaling_none) THEN
+               CPABORT("USPP and PAW ADMM requires EXCH_SCALING_MODEL NONE")
+            END IF
+            IF (admm%aux_exch_func /= do_admm_aux_exch_func_none) THEN
+               CPABORT("USPP and PAW ADMM requires EXCH_CORRECTION_FUNC NONE")
+            END IF
+         END ASSOCIATE
+      END IF
+      IF (control%do_sccs .OR. control%qs_control%cdft .OR. &
         control%qs_control%rigpw .OR. control%qs_control%lrigpw .OR. control%dft_plus_u .OR. control%sic_method_id /= sic_none) THEN
          CPABORT("Unsupported inverse SCF density consumer")
       END IF
@@ -321,6 +341,15 @@ CONTAINS
       IF (info /= 0) THEN
          CALL qs_upf_inverse_scf_release(state)
          RETURN
+      END IF
+      IF (control%do_admm) THEN
+         ALLOCATE (state%auxiliary)
+         CALL qs_upf_inverse_grid_prepare(ks_env, grid, images, [0.0_dp, 0.0_dp, 0.0_dp], state%auxiliary, &
+                                          info, atom_local, direct, 'AUX_FIT')
+         IF (info /= 0) THEN
+            CALL qs_upf_inverse_scf_release(state)
+            RETURN
+         END IF
       END IF
       CALL get_ks_env(ks_env, kinetic=kinetic)
       CALL qs_upf_inverse_matrix_gather(state%frame%ao, kinetic(1)%matrix, state%gaussian_kinetic)
@@ -1469,6 +1498,11 @@ CONTAINS
          ikind = atoms(atom)%atomic_kind%kind_number
          CALL get_qs_kind(kinds(ikind), basis_set=basis, basis_type='ORB')
          radius = basis%kind_radius
+         IF (control%do_admm) THEN
+            CALL get_qs_kind(kinds(ikind), basis_set=basis, basis_type='AUX_FIT')
+            IF (.NOT. ASSOCIATED(basis)) CPABORT("Missing AUX_FIT basis")
+            radius = MAX(radius, basis%kind_radius)
+         END IF
          IF (.NOT. kinds(ikind)%ghost) THEN
             radius = MAX(radius, radial_radius(ikind))
          END IF

@@ -123,6 +123,7 @@ MODULE qs_upf_inverse_types
       LOGICAL :: enabled = .FALSE.
       INTEGER :: density_evaluations = 0, operator_evaluations = 0
       TYPE(qs_upf_inverse_grid_type) :: frame
+      TYPE(qs_upf_inverse_grid_type), ALLOCATABLE :: auxiliary
       TYPE(qs_upf_inverse_augmentation_type) :: augmentation
       TYPE(kpoint_transitional_type) :: metric
       COMPLEX(dp), ALLOCATABLE :: gaussian_kinetic(:, :)
