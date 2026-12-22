@@ -47,6 +47,7 @@ MODULE mp2_integrals
         dbt_pgrid_type, dbt_put_block, dbt_reserve_blocks, dbt_scale, dbt_split_blocks, dbt_type
    USE group_dist_types,                ONLY: create_group_dist,&
                                               get_group_dist,&
+                                              group_dist_d0_type,&
                                               group_dist_d1_type
    USE hfx_types,                       ONLY: alloc_containers,&
                                               block_ind_type,&
@@ -258,15 +259,12 @@ CONTAINS
 
       INTEGER :: cm, cut_memory, cut_memory_int, eri_method, gw_corr_lev_total, handle, handle2, &
          handle4, i, i_counter, i_mem, ibasis, ispin, itmp(2), j, jcell, kcell, LLL, min_bsize, &
-         my_B_all_end, my_B_all_size, my_B_all_start, my_group_L_end, my_group_L_size, &
-         my_group_L_start, n_rep, natom, ngroup, nimg, nkind, nspins, potential_type, &
-         ri_metric_type
+         my_group_L_end, my_group_L_size, my_group_L_start, n_rep, natom, ngroup, nimg, nkind, &
+         nspins, potential_type, ri_metric_type
       INTEGER(int_8)                                     :: nze
       INTEGER, ALLOCATABLE, DIMENSION(:) :: dist_AO_1, dist_AO_2, dist_RI, &
-         ends_array_mc_block_int, ends_array_mc_int, my_B_occ_bse_end, my_B_occ_bse_size, &
-         my_B_occ_bse_start, my_B_size, my_B_virt_bse_end, my_B_virt_bse_size, &
-         my_B_virt_bse_start, my_B_virtual_end, my_B_virtual_start, sizes_AO, sizes_AO_split, &
-         sizes_RI, sizes_RI_split, starts_array_mc_block_int, starts_array_mc_int, virtual
+         ends_array_mc_block_int, ends_array_mc_int, sizes_AO, sizes_AO_split, sizes_RI, &
+         sizes_RI_split, starts_array_mc_block_int, starts_array_mc_int, virtual
       INTEGER, DIMENSION(2, 3)                           :: bounds
       INTEGER, DIMENSION(3)                              :: bounds_3c, pcoord, pdims, pdims_t3c, &
                                                             periodic
@@ -284,6 +282,9 @@ CONTAINS
       TYPE(dbt_type), ALLOCATABLE, DIMENSION(:, :)       :: t_3c_overl_int
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(distribution_3d_type)                         :: dist_3d
+      TYPE(group_dist_d0_type)                           :: my_B_all, my_B_occ_bse(SIZE(homo)), &
+                                                            my_B_virt_bse(SIZE(homo)), &
+                                                            my_B_virtual(SIZE(homo))
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_ao, basis_set_ri_aux
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis, ri_basis
       TYPE(intermediate_matrix_type), ALLOCATABLE, &
@@ -466,15 +467,13 @@ CONTAINS
       IF (.NOT. do_im_time) THEN
 
          ALLOCATE (gd_B_virtual(nspins), intermed_mat(nspins))
-         ALLOCATE (my_B_virtual_start(nspins), my_B_virtual_end(nspins), my_B_size(nspins))
          DO ispin = 1, nspins
 
             CALL create_intermediate_matrices(intermed_mat(ispin), mo_coeff_o(ispin)%matrix, virtual(ispin), homo(ispin), &
                                               TRIM(ADJUSTL(cp_to_string(ispin))), blacs_env_sub, para_env_sub, need_fm=.TRUE.)
 
             CALL create_group_dist(gd_B_virtual(ispin), para_env_sub%num_pe, virtual(ispin))
-            CALL get_group_dist(gd_B_virtual(ispin), para_env_sub%mepos, my_B_virtual_start(ispin), my_B_virtual_end(ispin), &
-                                my_B_size(ispin))
+            CALL get_group_dist(gd_B_virtual(ispin), para_env_sub%mepos, group_dist_ext=my_B_virtual(ispin))
 
          END DO
 
@@ -491,18 +490,15 @@ CONTAINS
             END DO
 
             CALL create_group_dist(gd_B_all, para_env_sub%num_pe, nmo)
-            CALL get_group_dist(gd_B_all, para_env_sub%mepos, my_B_all_start, my_B_all_end, my_B_all_size)
+            CALL get_group_dist(gd_B_all, para_env_sub%mepos, group_dist_ext=my_B_all)
 
             IF (do_bse) THEN
                ! virt x virt slab size bse_lev_virt(ispin) is per-spin, so gd_B_virt_bse is an array;
                ! the occupied count homo(ispin) is per-spin, so gd_B_occ_bse and the bse intermediates are arrays
                ALLOCATE (intermed_mat_bse_ab(nspins), intermed_mat_bse_ij(nspins), gd_B_occ_bse(nspins), gd_B_virt_bse(nspins))
-               ALLOCATE (my_B_occ_bse_start(nspins), my_B_occ_bse_end(nspins), my_B_occ_bse_size(nspins))
-               ALLOCATE (my_B_virt_bse_start(nspins), my_B_virt_bse_end(nspins), my_B_virt_bse_size(nspins))
                DO ispin = 1, nspins
                   CALL create_group_dist(gd_B_virt_bse(ispin), para_env_sub%num_pe, bse_lev_virt(ispin))
-                  CALL get_group_dist(gd_B_virt_bse(ispin), para_env_sub%mepos, my_B_virt_bse_start(ispin), &
-                                      my_B_virt_bse_end(ispin), my_B_virt_bse_size(ispin))
+                  CALL get_group_dist(gd_B_virt_bse(ispin), para_env_sub%mepos, group_dist_ext=my_B_virt_bse(ispin))
                   ! virt x virt matrices
                   CALL create_intermediate_matrices(intermed_mat_bse_ab(ispin), mo_coeff_v_bse(ispin)%matrix, &
                                                     bse_lev_virt(ispin), bse_lev_virt(ispin), &
@@ -518,8 +514,7 @@ CONTAINS
                                                     blacs_env_sub, para_env_sub, need_fm=.TRUE.)
 
                   CALL create_group_dist(gd_B_occ_bse(ispin), para_env_sub%num_pe, homo(ispin))
-                  CALL get_group_dist(gd_B_occ_bse(ispin), para_env_sub%mepos, my_B_occ_bse_start(ispin), &
-                                      my_B_occ_bse_end(ispin), my_B_occ_bse_size(ispin))
+                  CALL get_group_dist(gd_B_occ_bse(ispin), para_env_sub%mepos, group_dist_ext=my_B_occ_bse(ispin))
                END DO
 
             END IF
@@ -528,7 +523,7 @@ CONTAINS
          ! array that will store the (ia|K) integrals
          ALLOCATE (BIb_C(nspins))
          DO ispin = 1, nspins
-            ALLOCATE (BIb_C(ispin)%array(my_group_L_size, my_B_size(ispin), homo(ispin)))
+            ALLOCATE (BIb_C(ispin)%array(my_group_L_size, my_B_virtual(ispin)%sizes, homo(ispin)))
             BIb_C(ispin)%array = 0.0_dp
          END DO
 
@@ -537,7 +532,7 @@ CONTAINS
 
             ALLOCATE (BIb_C_gw(nspins))
             DO ispin = 1, nspins
-               ALLOCATE (BIb_C_gw(ispin)%array(my_group_L_size, my_B_all_size, gw_corr_lev_total))
+               ALLOCATE (BIb_C_gw(ispin)%array(my_group_L_size, my_B_all%sizes, gw_corr_lev_total))
                BIb_C_gw(ispin)%array = 0.0_dp
             END DO
 
@@ -547,10 +542,10 @@ CONTAINS
 
             ALLOCATE (BIb_C_bse_ij(nspins), BIb_C_bse_ab(nspins))
             DO ispin = 1, nspins
-               ALLOCATE (BIb_C_bse_ij(ispin)%array(my_group_L_size, my_B_occ_bse_size(ispin), homo(ispin)))
+               ALLOCATE (BIb_C_bse_ij(ispin)%array(my_group_L_size, my_B_occ_bse(ispin)%sizes, homo(ispin)))
                BIb_C_bse_ij(ispin)%array = 0.0_dp
 
-               ALLOCATE (BIb_C_bse_ab(ispin)%array(my_group_L_size, my_B_virt_bse_size(ispin), bse_lev_virt(ispin)))
+               ALLOCATE (BIb_C_bse_ab(ispin)%array(my_group_L_size, my_B_virt_bse(ispin)%sizes, bse_lev_virt(ispin)))
                BIb_C_bse_ab(ispin)%array = 0.0_dp
             END DO
 
@@ -592,7 +587,7 @@ CONTAINS
                                             BIb_C(ispin)%array(LLL, :, :), &
                                             mo_coeff_o(ispin)%matrix, mo_coeff_v(ispin)%matrix, &
                                             eps_filter, &
-                                            my_B_virtual_end(ispin), my_B_virtual_start(ispin))
+                                            my_B_virtual(ispin))
                END DO
                CALL contract_B_L(BIb_C(ispin)%array, my_Lrows, gd_B_virtual(ispin)%sizes, &
                                  gd_array%sizes, qs_env%mp2_env%eri_blksize, &
@@ -606,7 +601,7 @@ CONTAINS
                      CALL ao_to_mo_and_store_B(para_env_sub, mat_munu_local_L(LLL), intermed_mat_gw(ispin), &
                                                BIb_C_gw(ispin)%array(LLL, :, :), &
                                                mo_coeff_gw(ispin)%matrix, mo_coeff_all(ispin)%matrix, eps_filter, &
-                                               my_B_all_end, my_B_all_start)
+                                               my_B_all)
                   END DO
                   CALL contract_B_L(BIb_C_gw(ispin)%array, my_Lrows, gd_B_all%sizes, gd_array%sizes, qs_env%mp2_env%eri_blksize, &
                                     ngroup, color_sub, para_env, para_env_sub)
@@ -621,7 +616,7 @@ CONTAINS
                      CALL ao_to_mo_and_store_B(para_env_sub, mat_munu_local_L(LLL), intermed_mat_bse_ab(ispin), &
                                                BIb_C_bse_ab(ispin)%array(LLL, :, :), &
                                                mo_coeff_v_bse(ispin)%matrix, mo_coeff_v_bse(ispin)%matrix, eps_filter, &
-                                               my_B_all_end, my_B_all_start)
+                                               my_B_virt_bse(ispin))
                   END DO
                   CALL contract_B_L(BIb_C_bse_ab(ispin)%array, my_Lrows, gd_B_virt_bse(ispin)%sizes, gd_array%sizes, &
                                     qs_env%mp2_env%eri_blksize, ngroup, color_sub, para_env, para_env_sub)
@@ -631,7 +626,7 @@ CONTAINS
                      CALL ao_to_mo_and_store_B(para_env_sub, mat_munu_local_L(LLL), intermed_mat_bse_ij(ispin), &
                                                BIb_C_bse_ij(ispin)%array(LLL, :, :), &
                                                mo_coeff_o(ispin)%matrix, mo_coeff_o(ispin)%matrix, eps_filter, &
-                                               my_B_occ_bse_end(ispin), my_B_occ_bse_start(ispin))
+                                               my_B_occ_bse(ispin))
                   END DO
                   CALL contract_B_L(BIb_C_bse_ij(ispin)%array, my_Lrows, gd_B_occ_bse(ispin)%sizes, gd_array%sizes, &
                                     qs_env%mp2_env%eri_blksize, ngroup, color_sub, para_env, para_env_sub)
@@ -659,7 +654,7 @@ CONTAINS
                   CALL ao_to_mo_and_store_B(para_env_sub, mat_munu, intermed_mat(ispin), &
                                             BIb_C(ispin)%array(i_counter, :, :), &
                                             mo_coeff_o(ispin)%matrix, mo_coeff_v(ispin)%matrix, eps_filter, &
-                                            my_B_virtual_end(ispin), my_B_virtual_start(ispin))
+                                            my_B_virtual(ispin))
 
                END DO
 
@@ -669,7 +664,7 @@ CONTAINS
                      CALL ao_to_mo_and_store_B(para_env_sub, mat_munu, intermed_mat_gw(ispin), &
                                                BIb_C_gw(ispin)%array(i_counter, :, :), &
                                                mo_coeff_gw(ispin)%matrix, mo_coeff_all(ispin)%matrix, eps_filter, &
-                                               my_B_all_end, my_B_all_start)
+                                               my_B_all)
 
                   END DO
                END IF
@@ -1211,19 +1206,17 @@ CONTAINS
 !> \param mo_coeff_o ...
 !> \param mo_coeff_v ...
 !> \param eps_filter ...
-!> \param my_B_end ...
-!> \param my_B_start ...
+!> \param my_B MO columns owned by this rank
 ! **************************************************************************************************
    SUBROUTINE ao_to_mo_and_store_B(para_env, mat_munu, intermed_mat, BIb_jb, &
-                                   mo_coeff_o, mo_coeff_v, eps_filter, &
-                                   my_B_end, my_B_start)
+                                   mo_coeff_o, mo_coeff_v, eps_filter, my_B)
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       TYPE(dbcsr_p_type), INTENT(IN)                     :: mat_munu
       TYPE(intermediate_matrix_type), INTENT(INOUT)      :: intermed_mat
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: BIb_jb
       TYPE(dbcsr_type), POINTER                          :: mo_coeff_o, mo_coeff_v
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
-      INTEGER, INTENT(IN)                                :: my_B_end, my_B_start
+      TYPE(group_dist_d0_type), INTENT(IN)               :: my_B
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ao_to_mo_and_store_B'
 
@@ -1238,7 +1231,7 @@ CONTAINS
       CALL timestop(handle)
 
       CALL timeset(routineN//"_E_Ex_"//TRIM(intermed_mat%descr), handle)
-      CALL collect_mp2_integrals(para_env, intermed_mat, BIb_jb, my_B_start, my_B_end)
+      CALL collect_mp2_integrals(para_env, intermed_mat, BIb_jb, my_B)
       CALL timestop(handle)
    END SUBROUTINE ao_to_mo_and_store_B
 
@@ -1422,14 +1415,13 @@ CONTAINS
 !> \param para_env_sub Process group sharing the integral matrix
 !> \param intermed_mat Transformed integrals and their distributed full matrix
 !> \param BIb_jb Local slice of B, possibly strided in the RI tensor
-!> \param first_b First global column owned by this rank
-!> \param last_b Last global column owned by this rank
+!> \param my_B MO columns owned by this rank
 ! **************************************************************************************************
-   SUBROUTINE collect_mp2_integrals(para_env_sub, intermed_mat, BIb_jb, first_b, last_b)
+   SUBROUTINE collect_mp2_integrals(para_env_sub, intermed_mat, BIb_jb, my_B)
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env_sub
       TYPE(intermediate_matrix_type), INTENT(INOUT)      :: intermed_mat
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: BIb_jb
-      INTEGER, INTENT(IN)                                :: first_b, last_b
+      TYPE(group_dist_d0_type), INTENT(IN)               :: my_B
 
       INTEGER                                            :: b, i, j, ncol, nrow, proc_receive, &
                                                             proc_send, shift
@@ -1438,6 +1430,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, TARGET                 :: received(:, :)
       REAL(KIND=dp), POINTER                             :: block(:, :)
 
+      CPASSERT(SIZE(BIb_jb, 1) == my_B%sizes)
       CALL copy_dbcsr_to_fm(intermed_mat%matrix_ia_jb, intermed_mat%fm_BIb_jb)
       ASSOCIATE (local_indices => intermed_mat%local_col_row_info)
          ALLOCATE (indices(0:UBOUND(local_indices, 1), 2))
@@ -1463,9 +1456,9 @@ CONTAINS
 
             DO j = 1, indices(0, 2)
                b = indices(j, 2)
-               IF (b < first_b .OR. b > last_b) CYCLE
+               IF (b < my_B%starts .OR. b > my_B%ends) CYCLE
                DO i = 1, indices(0, 1)
-                  BIb_jb(b - first_b + 1, indices(i, 1)) = block(i, j)
+                  BIb_jb(b - my_B%starts + 1, indices(i, 1)) = block(i, j)
                END DO
             END DO
             IF (shift > 0) DEALLOCATE (received)

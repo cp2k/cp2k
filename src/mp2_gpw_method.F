@@ -21,6 +21,7 @@ MODULE mp2_gpw_method
         dbcsr_type
    USE group_dist_types,                ONLY: create_group_dist,&
                                               get_group_dist,&
+                                              group_dist_d0_type,&
                                               group_dist_d1_type,&
                                               release_group_dist
    USE kinds,                           ONLY: dp,&
@@ -118,19 +119,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp2_gpw_compute'
 
-      INTEGER :: a, a_group_counter, b, b_global, b_group_counter, col, col_offset, col_size, &
-         color_counter, EX_end, EX_end_send, EX_start, EX_start_send, group_counter, handle, &
-         handle2, handle3, i, i_counter, i_group_counter, index_proc_shift, ispin, j, max_b_size, &
-         max_batch_size_A, max_batch_size_I, my_A_batch_size, my_A_virtual_end, &
-         my_A_virtual_start, my_B_size, my_B_virtual_end, my_B_virtual_start, my_I_batch_size, &
-         my_I_occupied_end, my_I_occupied_start, my_q_position, ngroup, nspins, p, p_best, &
-         proc_receive, proc_send, q, q_best, row, row_offset, row_size, size_EX, size_EX_send
-      INTEGER :: sub_sub_color, wfn_calc, wfn_calc_best
+      INTEGER :: a, b, b_global, col, col_offset, col_size, exchange_color, handle, handle2, &
+         handle3, i, i_counter, index_proc_shift, ispin, j, max_batch_size_A, max_batch_size_I, &
+         my_p_position, my_q_position, ngroup, nspins, p, p_best, proc_receive, proc_send, q, &
+         q_best, row, row_offset, row_size, wfn_calc, wfn_calc_best
       INTEGER(KIND=int_8)                                :: mem
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: vector_B_sizes, &
-                                                            vector_batch_A_size_group, &
-                                                            vector_batch_I_size_group
-      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: color_array
       INTEGER, DIMENSION(SIZE(homo))                     :: virtual
       LOGICAL                                            :: do_alpha_beta
       REAL(KIND=dp)                                      :: cutoff_old, mem_min, mem_real, mem_try, &
@@ -141,6 +134,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: data_block
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(group_dist_d0_type)                           :: my_A, my_B, my_I, recv_I, send_I
       TYPE(group_dist_d1_type)                           :: gd_exchange
       TYPE(intermediate_matrix_type), &
          DIMENSION(SIZE(homo))                           :: intermed_mat
@@ -230,90 +224,26 @@ CONTAINS
             "MP2_GPW| max. batch size for the virtual states:", max_batch_size_A
       END IF
 
-      CALL get_vector_batch(vector_batch_I_size_group, p_best, max_batch_size_I, homo(1))
-      CALL get_vector_batch(vector_batch_A_size_group, q_best, max_batch_size_A, virtual(1))
+      ! Occupied groups run fastest in the p by q grid of (i,a) subgroups.
+      my_p_position = MODULO(color_sub, p_best)
+      my_q_position = color_sub/p_best
+      CALL create_group_dist(gd_exchange, p_best, homo(1))
+      CALL get_group_dist(gd_exchange, my_p_position, group_dist_ext=my_I)
+      CALL create_group_dist(my_A, q_best, virtual(1), my_q_position)
+      CALL collect_mo_columns(para_env_sub, nmo, my_I, mo_coeff_o(1)%matrix, my_Cocc)
+      CALL collect_mo_columns(para_env_sub, nmo, my_A, mo_coeff_v(1)%matrix, my_Cvirt)
 
-      !XXXXXXXXXXXXX inverse group distribution
-      group_counter = 0
-      a_group_counter = 0
-      my_A_virtual_start = 1
-      DO j = 0, q_best - 1
-         my_I_occupied_start = 1
-         i_group_counter = 0
-         DO i = 0, p_best - 1
-            group_counter = group_counter + 1
-            IF (color_sub == group_counter - 1) EXIT
-            my_I_occupied_start = my_I_occupied_start + vector_batch_I_size_group(i)
-            i_group_counter = i_group_counter + 1
-         END DO
-         my_q_position = j
-         IF (color_sub == group_counter - 1) EXIT
-         my_A_virtual_start = my_A_virtual_start + vector_batch_A_size_group(j)
-         a_group_counter = a_group_counter + 1
-      END DO
-      !XXXXXXXXXXXXX inverse group distribution
+      IF (calc_ex) THEN
+         CALL create_group_dist(my_B, para_env_sub%num_pe, virtual(1), para_env_sub%mepos)
+         ! Peers share (a,b). Order them by occupied group so their ranks index gd_exchange directly.
+         exchange_color = my_q_position*para_env_sub%num_pe + para_env_sub%mepos
+         CALL comm_exchange%from_split(para_env, exchange_color, key=my_p_position)
+      END IF
 
-      my_I_occupied_end = my_I_occupied_start + vector_batch_I_size_group(i_group_counter) - 1
-      my_I_batch_size = vector_batch_I_size_group(i_group_counter)
-      my_A_virtual_end = my_A_virtual_start + vector_batch_A_size_group(a_group_counter) - 1
-      my_A_batch_size = vector_batch_A_size_group(a_group_counter)
-
-      DEALLOCATE (vector_batch_I_size_group)
-      DEALLOCATE (vector_batch_A_size_group)
-
-      ! replicate on a local array on proc 0 the occupied and virtual wavevectior
-      ! needed for the calculation of the WF's by calculate_wavefunction
-      ! (external vector)
-      CALL grep_occ_virt_wavefunc(para_env_sub, nmo, &
-                                  my_I_occupied_start, my_I_occupied_end, my_I_batch_size, &
-                                  my_A_virtual_start, my_A_virtual_end, my_A_batch_size, &
-                                  mo_coeff_o(1)%matrix, mo_coeff_v(1)%matrix, my_Cocc, my_Cvirt)
-
-      ! divide the b states in the sub_group in such a way to create
-      ! b_start and b_end for each proc inside the sub_group
-      max_b_size = (virtual(1) + para_env_sub%num_pe - 1)/para_env_sub%num_pe
-      CALL get_vector_batch(vector_B_sizes, para_env_sub%num_pe, max_b_size, virtual(1))
-
-      ! now give to each proc its b_start and b_end
-      b_group_counter = 0
-      my_B_virtual_start = 1
-      DO j = 0, para_env_sub%num_pe - 1
-         b_group_counter = b_group_counter + 1
-         IF (b_group_counter - 1 == para_env_sub%mepos) EXIT
-         my_B_virtual_start = my_B_virtual_start + vector_B_sizes(j)
-      END DO
-      my_B_virtual_end = my_B_virtual_start + vector_B_sizes(para_env_sub%mepos) - 1
-      my_B_size = vector_B_sizes(para_env_sub%mepos)
-
-      DEALLOCATE (vector_B_sizes)
-
-      ! create an array containing a different "color" for each pair of
-      ! A_start and B_start, communication will take place only among
-      ! those proc that have the same A_start and B_start
-      ALLOCATE (color_array(0:para_env_sub%num_pe - 1, 0:q_best - 1))
-      color_array = 0
-      color_counter = 0
-      DO j = 0, q_best - 1
-         DO i = 0, para_env_sub%num_pe - 1
-            color_counter = color_counter + 1
-            color_array(i, j) = color_counter
-         END DO
-      END DO
-      sub_sub_color = color_array(para_env_sub%mepos, my_q_position)
-
-      DEALLOCATE (color_array)
-
-      ! now create a group that contains all the proc that have the same 2 virtual starting points
-      ! in this way it is possible to sum the common integrals needed for the full MP2 energy
-      CALL comm_exchange%from_split(para_env, sub_sub_color)
-
-      ! create an array containing the information for communication
-      CALL create_group_dist(gd_exchange, my_I_occupied_start, my_I_occupied_end, my_I_batch_size, comm_exchange)
-
-      ALLOCATE (psi_i(my_I_occupied_start:my_I_occupied_end))
-      DO i = my_I_occupied_start, my_I_occupied_end
+      ALLOCATE (psi_i(my_I%starts:my_I%ends))
+      DO i = my_I%starts, my_I%ends
          CALL auxbas_pw_pool%create_pw(psi_i(i))
-         CALL collocate_function(my_Cocc(:, i - my_I_occupied_start + 1), &
+         CALL collocate_function(my_Cocc(:, i - my_I%starts + 1), &
                                  psi_i(i), rho_g, atomic_kind_set, qs_kind_set, cell, particle_set, &
                                  pw_env_sub, dft_control%qs_control%eps_rho_rspace)
       END DO
@@ -323,20 +253,20 @@ CONTAINS
       Emp2_EX = 0.0_dp
       IF (do_alpha_beta) Emp2_AB = 0.0_dp
       IF (calc_ex) THEN
-         ALLOCATE (BIb_C(my_B_size, homo(1), my_I_batch_size))
+         ALLOCATE (BIb_C(my_B%sizes, homo(1), my_I%sizes))
       END IF
 
       CALL timeset(routineN//"_loop", handle2)
-      DO a = homo(1) + my_A_virtual_start, homo(1) + my_A_virtual_end
+      DO a = homo(1) + my_A%starts, homo(1) + my_A%ends
 
          IF (calc_ex) BIb_C = 0.0_dp
 
          ! psi_a
-         CALL collocate_function(my_Cvirt(:, a - (homo(1) + my_A_virtual_start) + 1), &
+         CALL collocate_function(my_Cvirt(:, a - (homo(1) + my_A%starts) + 1), &
                                  psi_a, rho_g, atomic_kind_set, qs_kind_set, cell, particle_set, &
                                  pw_env_sub, dft_control%qs_control%eps_rho_rspace)
          i_counter = 0
-         DO i = my_I_occupied_start, my_I_occupied_end
+         DO i = my_I%starts, my_I%ends
             i_counter = i_counter + 1
 
             ! potential
@@ -401,12 +331,9 @@ CONTAINS
             END IF
             CALL timestop(handle3)
 
-            ! now collect my local data from all the other members of the group
-            ! b_start, b_end
             IF (calc_ex) THEN
                CALL timeset(routineN//"_E_Ex_1", handle3)
-               CALL collect_mp2_integrals(para_env_sub, intermed_mat(1), BIb_C(:, :, i_counter), &
-                                          my_B_virtual_start, my_B_virtual_end)
+               CALL collect_mp2_integrals(para_env_sub, intermed_mat(1), BIb_C(:, :, i_counter), my_B)
                CALL timestop(handle3)
             END IF
 
@@ -417,12 +344,12 @@ CONTAINS
             ASSOCIATE (mepos_in_EX_group => comm_exchange%mepos, size_of_exchange_group => comm_exchange%num_pe)
                CALL timeset(routineN//"_E_Ex_2", handle3)
                ! calculate the contribution to MP2 energy for my local data
-               DO i = 1, my_I_batch_size
-                  DO j = my_I_occupied_start, my_I_occupied_end
-                     DO b = 1, my_B_size
-                        b_global = b - 1 + my_B_virtual_start
-                        Emp2_EX = Emp2_EX + BIb_C(b, j, i)*BIb_C(b, i + my_I_occupied_start - 1, j - my_I_occupied_start + 1) &
-                     /(Eigenval(a, 1) + Eigenval(homo(1) + b_global, 1) - Eigenval(i + my_I_occupied_start - 1, 1) - Eigenval(j, 1))
+               DO i = 1, my_I%sizes
+                  DO j = my_I%starts, my_I%ends
+                     DO b = 1, my_B%sizes
+                        b_global = b - 1 + my_B%starts
+                        Emp2_EX = Emp2_EX + BIb_C(b, j, i)*BIb_C(b, i + my_I%starts - 1, j - my_I%starts + 1) &
+                             /(Eigenval(a, 1) + Eigenval(homo(1) + b_global, 1) - Eigenval(i + my_I%starts - 1, 1) - Eigenval(j, 1))
                      END DO
                   END DO
                END DO
@@ -433,27 +360,23 @@ CONTAINS
                   proc_send = MODULO(mepos_in_EX_group + index_proc_shift, size_of_exchange_group)
                   proc_receive = MODULO(mepos_in_EX_group - index_proc_shift, size_of_exchange_group)
 
-                  CALL get_group_dist(gd_exchange, proc_receive, EX_start, EX_end, size_EX)
+                  CALL get_group_dist(gd_exchange, proc_receive, group_dist_ext=recv_I)
+                  CALL get_group_dist(gd_exchange, proc_send, group_dist_ext=send_I)
 
-                  ALLOCATE (BIb_EX(my_B_size, my_I_batch_size, size_EX))
-                  BIb_EX = 0.0_dp
-
-                  CALL get_group_dist(gd_exchange, proc_send, EX_start_send, EX_end_send, size_EX_send)
-
-                  ALLOCATE (BIb_send(my_B_size, size_EX_send, my_I_batch_size))
-                  BIb_send(1:my_B_size, 1:size_EX_send, 1:my_I_batch_size) = &
-                     BIb_C(1:my_B_size, EX_start_send:EX_end_send, 1:my_I_batch_size)
+                  ALLOCATE (BIb_EX(my_B%sizes, my_I%sizes, recv_I%sizes))
+                  ALLOCATE (BIb_send(my_B%sizes, send_I%sizes, my_I%sizes))
+                  BIb_send(:, :, :) = BIb_C(:, send_I%starts:send_I%ends, :)
 
                   ! send and receive the exchange array
                   CALL comm_exchange%sendrecv(BIb_send, proc_send, BIb_EX, proc_receive)
 
-                  DO i = 1, my_I_batch_size
-                     DO j = 1, size_EX
-                        DO b = 1, my_B_size
-                           b_global = b - 1 + my_B_virtual_start
-                           Emp2_EX = Emp2_EX + BIb_C(b, j + EX_start - 1, i)*BIb_EX(b, i, j) &
-                                     /(Eigenval(a, 1) + Eigenval(homo(1) + b_global, 1) - Eigenval(i + my_I_occupied_start - 1, 1) &
-                                       - Eigenval(j + EX_start - 1, 1))
+                  DO i = 1, my_I%sizes
+                     DO j = 1, recv_I%sizes
+                        DO b = 1, my_B%sizes
+                           b_global = b - 1 + my_B%starts
+                           Emp2_EX = Emp2_EX + BIb_C(b, j + recv_I%starts - 1, i)*BIb_EX(b, i, j) &
+                                     /(Eigenval(a, 1) + Eigenval(homo(1) + b_global, 1) - Eigenval(i + my_I%starts - 1, 1) &
+                                       - Eigenval(j + recv_I%starts - 1, 1))
                         END DO
                      END DO
                   END DO
@@ -477,16 +400,17 @@ CONTAINS
       DEALLOCATE (my_Cocc)
       DEALLOCATE (my_Cvirt)
 
-      IF (calc_ex) DEALLOCATE (BIb_C)
+      IF (calc_ex) THEN
+         DEALLOCATE (BIb_C)
+         CALL comm_exchange%free()
+      END IF
       CALL release_group_dist(gd_exchange)
-
-      CALL comm_exchange%free()
 
       DO ispin = 1, nspins
          CALL release_intermediate_matrices(intermed_mat(ispin))
       END DO
 
-      DO i = my_I_occupied_start, my_I_occupied_end
+      DO i = my_I%starts, my_I%ends
          CALL psi_i(i)%release()
       END DO
       DEALLOCATE (psi_i)
@@ -538,120 +462,48 @@ CONTAINS
    END SUBROUTINE estimate_memory_usage
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param vector_batch_I_size_group ...
-!> \param p_best ...
-!> \param max_batch_size_I ...
-!> \param homo ...
+!> \brief Gather the MO coefficient columns assigned to a subgroup.
+!> \param para_env_sub Process group sharing the orbitals
+!> \param dimen Number of MO coefficient rows
+!> \param columns Orbital range assigned to this subgroup
+!> \param mo_coeff Distributed occupied or virtual MO coefficients
+!> \param coefficients Selected columns replicated within the subgroup
 ! **************************************************************************************************
-   PURE SUBROUTINE get_vector_batch(vector_batch_I_size_group, p_best, max_batch_size_I, homo)
-      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: vector_batch_I_size_group
-      INTEGER, INTENT(IN)                                :: p_best, max_batch_size_I, homo
-
-      INTEGER                                            :: i, one
-
-      ALLOCATE (vector_batch_I_size_group(0:p_best - 1))
-
-      vector_batch_I_size_group = max_batch_size_I
-      IF (SUM(vector_batch_I_size_group) /= homo) THEN
-         one = 1
-         IF (SUM(vector_batch_I_size_group) > homo) one = -1
-         i = -1
-         DO
-            i = i + 1
-            vector_batch_I_size_group(i) = vector_batch_I_size_group(i) + one
-            IF (SUM(vector_batch_I_size_group) == homo) EXIT
-            IF (i == p_best - 1) i = -1
-         END DO
-      END IF
-
-   END SUBROUTINE get_vector_batch
-
-! **************************************************************************************************
-!> \brief ...
-!> \param para_env_sub ...
-!> \param dimen ...
-!> \param my_I_occupied_start ...
-!> \param my_I_occupied_end ...
-!> \param my_I_batch_size ...
-!> \param my_A_virtual_start ...
-!> \param my_A_virtual_end ...
-!> \param my_A_batch_size ...
-!> \param mo_coeff_o ...
-!> \param mo_coeff_v ...
-!> \param my_Cocc ...
-!> \param my_Cvirt ...
-! **************************************************************************************************
-   SUBROUTINE grep_occ_virt_wavefunc(para_env_sub, dimen, &
-                                     my_I_occupied_start, my_I_occupied_end, my_I_batch_size, &
-                                     my_A_virtual_start, my_A_virtual_end, my_A_batch_size, &
-                                     mo_coeff_o, mo_coeff_v, my_Cocc, my_Cvirt)
-
+   SUBROUTINE collect_mo_columns(para_env_sub, dimen, columns, mo_coeff, coefficients)
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env_sub
-      INTEGER, INTENT(IN) :: dimen, my_I_occupied_start, my_I_occupied_end, my_I_batch_size, &
-         my_A_virtual_start, my_A_virtual_end, my_A_batch_size
-      TYPE(dbcsr_type), POINTER                          :: mo_coeff_o, mo_coeff_v
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: my_Cocc, my_Cvirt
+      INTEGER, INTENT(IN)                                :: dimen
+      TYPE(group_dist_d0_type), INTENT(IN)               :: columns
+      TYPE(dbcsr_type), POINTER                          :: mo_coeff
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: coefficients(:, :)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'grep_occ_virt_wavefunc'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'collect_mo_columns'
 
-      INTEGER                                            :: col, col_offset, col_size, handle, i, &
-                                                            i_global, j, j_global, row, &
-                                                            row_offset, row_size
+      INTEGER                                            :: col, col_offset, col_size, first, &
+                                                            handle, j, last, row, row_offset, &
+                                                            row_size
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: data_block
       TYPE(dbcsr_iterator_type)                          :: iter
 
       CALL timeset(routineN, handle)
 
-      ALLOCATE (my_Cocc(dimen, my_I_batch_size))
-      my_Cocc = 0.0_dp
-
-      ALLOCATE (my_Cvirt(dimen, my_A_batch_size))
-      my_Cvirt = 0.0_dp
-
-      ! accumulate data from mo_coeff_o into Cocc
-      CALL dbcsr_iterator_start(iter, mo_coeff_o)
+      ALLOCATE (coefficients(dimen, columns%sizes))
+      coefficients = 0.0_dp
+      CALL dbcsr_iterator_start(iter, mo_coeff)
       DO WHILE (dbcsr_iterator_blocks_left(iter))
          CALL dbcsr_iterator_next_block(iter, row, col, data_block, &
                                         row_size=row_size, col_size=col_size, &
                                         row_offset=row_offset, col_offset=col_offset)
-         DO j = 1, col_size
-            j_global = col_offset + j - 1
-            IF (j_global >= my_I_occupied_start .AND. j_global <= my_I_occupied_end) THEN
-               DO i = 1, row_size
-                  i_global = row_offset + i - 1
-                  my_Cocc(i_global, j_global - my_I_occupied_start + 1) = data_block(i, j)
-               END DO
-            END IF
+         first = MAX(col_offset, columns%starts)
+         last = MIN(col_offset + col_size - 1, columns%ends)
+         DO j = first, last
+            coefficients(row_offset:row_offset + row_size - 1, j - columns%starts + 1) = &
+               data_block(:row_size, j - col_offset + 1)
          END DO
       END DO
       CALL dbcsr_iterator_stop(iter)
-
-      CALL para_env_sub%sum(my_Cocc)
-
-      ! accumulate data from mo_coeff_o into Cocc
-      CALL dbcsr_iterator_start(iter, mo_coeff_v)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, row, col, data_block, &
-                                        row_size=row_size, col_size=col_size, &
-                                        row_offset=row_offset, col_offset=col_offset)
-         DO j = 1, col_size
-            j_global = col_offset + j - 1
-            IF (j_global >= my_A_virtual_start .AND. j_global <= my_A_virtual_end) THEN
-               DO i = 1, row_size
-                  i_global = row_offset + i - 1
-                  my_Cvirt(i_global, j_global - my_A_virtual_start + 1) = data_block(i, j)
-               END DO
-            END IF
-         END DO
-      END DO
-      CALL dbcsr_iterator_stop(iter)
-
-      CALL para_env_sub%sum(my_Cvirt)
+      CALL para_env_sub%sum(coefficients)
 
       CALL timestop(handle)
-
-   END SUBROUTINE grep_occ_virt_wavefunc
+   END SUBROUTINE collect_mo_columns
 
 END MODULE mp2_gpw_method
