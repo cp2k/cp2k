@@ -17,6 +17,8 @@ MODULE mol_force
         do_ff_legendre, do_ff_mixed_bend_stretch, do_ff_mm2, do_ff_mm3, do_ff_mm4, do_ff_morse, &
         do_ff_opls, do_ff_quartic, legendre_data_type
    USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: pi,&
+                                              twopi
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -417,7 +419,7 @@ CONTAINS
 
       REAL(KIND=dp), PARAMETER                           :: f12 = 1.0_dp/2.0_dp
 
-      REAL(KIND=dp)                                      :: cosphi, phi
+      REAL(KIND=dp)                                      :: cosphi, dphi, phi
 
 ! define cosphi
 
@@ -426,20 +428,24 @@ CONTAINS
       IF (cosphi < -1.0_dp) cosphi = -1.0_dp
       phi = SIGN(ACOS(cosphi), DOT_PRODUCT(t12, tn))
 
+      ! angles that differ by 360 degrees are the same: use the difference between -180 and 180 degrees
+      dphi = phi - phi0
+      IF (ABS(dphi) > pi) dphi = dphi - twopi*ANINT(dphi/twopi)
+
       SELECT CASE (id_type)
       CASE (do_ff_charmm)
          ! compute energy
-         energy = k*(phi - phi0)**2
+         energy = k*dphi**2
 
          ! compute fscalar
-         fscalar = -2.0_dp*k*(phi - phi0)
+         fscalar = -2.0_dp*k*dphi
 
       CASE (do_ff_harmonic, do_ff_g87, do_ff_g96)
          ! compute energy
-         energy = f12*k*(phi - phi0)**2
+         energy = f12*k*dphi**2
 
          ! compute fscalar
-         fscalar = -k*(phi - phi0)
+         fscalar = -k*dphi
 
       CASE DEFAULT
          CPABORT("Unmatched improper kind")

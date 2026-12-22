@@ -1,0 +1,59 @@
+# The CHARMM parameter file gives the impropers H-H-C-C the reference angle 180 degrees:
+# small motions out of the plane lead to angles close to 180 and to -180 degrees
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT ethylene_improper_180
+  RUN_TYPE MD
+&END GLOBAL
+
+&MOTION
+  &MD
+    ENSEMBLE NVE
+    STEPS 10
+    TEMPERATURE 300
+    TIMESTEP 0.5
+  &END MD
+&END MOTION
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      PARMTYPE CHM
+      PARM_FILE_NAME ../sample_pot/par_all27_prot_lipid.pot
+      &CHARGE
+        ATOM C
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM HA
+        CHARGE 0.0
+      &END CHARGE
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 15.0 15.0 15.0
+    &END CELL
+    &COORD
+      C   -0.6675   0.0000   0.0000
+      C    0.6675   0.0000   0.0000
+      HA  -1.2175   0.9526   0.0000
+      HA  -1.2175  -0.9526   0.0000
+      HA   1.2175   0.9526   0.0000
+      HA   1.2175  -0.9526   0.0000
+    &END COORD
+    &KIND HA
+      ELEMENT H
+    &END KIND
+    &TOPOLOGY
+      CONNECTIVITY UPSF
+      CONN_FILE_NAME ../sample_psf/ethylene_improper_180.psf
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL
