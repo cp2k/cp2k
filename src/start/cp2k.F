@@ -357,10 +357,7 @@ PROGRAM cp2k
                      "to enable them."
                END IF
                WRITE (output_unit, "(T2,A)") "compiler options:"
-               DO i = 0, (l - 1)/68
-                  WRITE (output_unit, "(T4,A)") &
-                     compiler_options_string(i*68 + 1:MIN(l, (i + 1)*68))
-               END DO
+               WRITE (output_unit, "(T4,A)") compiler_options_string(:l)
                DEALLOCATE (compiler_options_string)
             END IF
          END IF
