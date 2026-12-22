@@ -120,6 +120,23 @@ CONTAINS
       plan => sink%fft
       IF (ASSOCIATED(sink%panel)) THEN
          input(1:fft_count, 1:INT(plan%nfft_grid)) => sink%panel
+         ! HFX worker panels contain pairs of real densities. Leave weights and odd tails to the general loop.
+         IF (.NOT. ALLOCATED(plan%weight) .AND. MODULO(nbatch, 2) == 0) THEN
+            DO icell = 1, SIZE(cell_slot)
+               slot = cell_slot(icell)
+               phase = 0.5_dp*cell_phase(icell)
+               input_phase = plan%product_phase(icell)
+               !$OMP SIMD PRIVATE(i_ll, raw, A, b)
+               DO i = 1, fft_count
+                  i_ll = INT(first) + 2*(i - 1)
+                  raw = phase*spectrum(i, slot)
+                  a = (sink%scale*REAL(raw, dp))*sink%multiply(i_ll, 1, icell)
+                  b = (sink%scale*AIMAG(raw))*sink%multiply(i_ll + 1, 1, icell)
+                  input(i, slot) = input_phase*CMPLX(a, b, dp)
+               END DO
+            END DO
+            RETURN
+         END IF
       ELSE IF (ASSOCIATED(plan)) THEN
          CPASSERT(MODULO(INT(first) - 1, plan%width) == 0)
          input(1:fft_count, 1:INT(plan%nfft_grid)) => plan%batches((INT(first) - 1)/plan%width + 1)%input
@@ -872,11 +889,13 @@ CONTAINS
       REAL(KIND=dp), CONTIGUOUS, INTENT(IN), OPTIONAL, &
          TARGET                                          :: multiply_R(:, :, :)
 
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'X_ll_fft_execute'
       INTEGER, PARAMETER                                 :: panel_alignment = 8
 
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: scratch(:)
-      INTEGER                                            :: ibatch, n_batches, n_extract, n_workers, &
-                                                            offset, panel_size, unit_nr, width
+      INTEGER                                            :: handle, ibatch, n_batches, n_extract, &
+                                                            n_workers, offset, panel_size, &
+                                                            unit_nr, width
       INTEGER(KIND=int_8)                                :: extract_reads, stencil_bytes
       LOGICAL                                            :: mask_cells
       REAL(KIND=dp)                                      :: elapsed, other_seconds, &
@@ -885,6 +904,7 @@ CONTAINS
       TYPE(lattice_fft_profile_type), ALLOCATABLE        :: profile
       TYPE(ll_extraction_type)                           :: sink
 
+      CALL timeset(routineN, handle)
       CPASSERT(ALLOCATED(plan%batches))
       CPASSERT(SIZE(cell_active) == SIZE(plan%inverse%cell_slot))
       CPASSERT(SIZE(values_k, 1) == plan%n_ll .AND. SIZE(values_k, 2) == 1)
@@ -996,6 +1016,7 @@ CONTAINS
       plan%profile = lattice_fft_profile_type()
       plan%setup_seconds = 0.0_dp
       plan%cache_hit = .TRUE.
+      CALL timestop(handle)
    END SUBROUTINE X_ll_fft_execute
 
 ! **************************************************************************************************
@@ -1464,6 +1485,8 @@ CONTAINS
       width = 1
       IF (PRESENT(batch_width)) width = batch_width
       CPASSERT(width > 0 .AND. width <= MAX(1, fft%k_batch))
+      ! On one rank the receive buffer aliases X_ll_q, so only the local offsets limit the batch.
+      IF (projected .AND. para_env%num_pe == 1) width = MAX(1, MIN(counts(0), HUGE(0)/MAX(1, SIZE(X_ll_q, 1))))
       ! When a large triangle limits the number of k points per exchange, split the AO columns too.
       n_jobs = MIN(width, counts(para_env%mepos))
       n_workers = 1

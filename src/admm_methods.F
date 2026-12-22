@@ -88,6 +88,7 @@ MODULE admm_methods
                                               get_kpoint_info,&
                                               kpoint_env_type,&
                                               kpoint_type
+   USE local_gemm_api,                  ONLY: local_gemm_pool_type
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_para_env_type
@@ -101,6 +102,14 @@ MODULE admm_methods
    USE qs_force_types,                  ONLY: add_qs_force,&
                                               qs_force_type
    USE qs_gapw_densities,               ONLY: prepare_gapw_den
+   USE qs_kpoint_operators,             ONLY: kpoint_operator_batch_size,&
+                                              kpoint_operator_context_create,&
+                                              kpoint_operator_context_release,&
+                                              kpoint_operator_context_type,&
+                                              kpoint_operator_evaluate,&
+                                              kpoint_operator_evaluate_batch,&
+                                              kpoint_operator_prepare,&
+                                              kpoint_slot_ks
    USE qs_ks_atom,                      ONLY: update_ks_atom
    USE qs_ks_types,                     ONLY: get_ks_env,&
                                               qs_ks_env_type
@@ -130,6 +139,8 @@ MODULE admm_methods
    USE qs_vxc_atom,                     ONLY: calculate_vxc_atom
    USE task_list_types,                 ONLY: task_list_type
    USE util,                            ONLY: sort
+
+!$ USE omp_lib, ONLY: omp_get_max_threads, omp_get_thread_num
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -2047,7 +2058,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_orbital_ks_images_kp'
 
-      INTEGER                                            :: handle, ik, ikp, img, irow, ispin, &
+      INTEGER                                            :: handle, ik, ikp, img, ispin, &
                                                             kplocal, nao_aux_fit, nao_orb, nspins
       INTEGER, DIMENSION(2)                              :: kp_range
       LOGICAL                                            :: use_real_wfn
@@ -2067,7 +2078,7 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_aux_fit, sab_kp
-      TYPE(rskp_prepared_transform_type)                 :: transform
+      TYPE(kpoint_operator_context_type)                 :: ctx
 
       CALL timeset(routineN, handle)
       NULLIFY (admm_env, dft_control, kpoints, matrix_s, sab_aux_fit, sab_kp, &
@@ -2095,64 +2106,58 @@ CONTAINS
       CALL cp_fm_struct_create(struct_orb_orb, context=kpoints%blacs_env, para_env=kpoints%para_env_kp, &
                                nrow_global=nao_orb, ncol_global=nao_orb)
 
+      CALL kpoint_operator_context_create(ctx, kpoints, nspin=nspins)
+      CALL kpoint_operator_prepare(ctx, matrix_ks_aux_fit, kpoint_slot_ks, target_struct=struct_aux_aux, sab_nl=sab_aux_fit)
       IF (use_real_wfn) THEN
          CALL cp_fm_create(work_aux_aux, struct_aux_aux)
          CALL cp_fm_create(work_aux_orb, struct_aux_orb)
          ALLOCATE (fm_ks(kplocal, 1, nspins))
-      ELSE
-         CALL cp_cfm_create(cwork_aux_orb, struct_aux_orb)
-         CALL cp_cfm_create(cK, struct_aux_aux)
-         ALLOCATE (cfm_ks(kplocal, nspins))
-      END IF
-
-      CALL rskp_transform_prepare(transform, matrix_ks_aux_fit, [(irow, irow=1, nspins)], sab_aux_fit, &
-                                  kpoints%cell_to_index, struct_aux_aux, &
-                                  kpoints%blacs_env_all%para_env, kpoints%para_env_kp, &
-                                  kpoints%para_env_inter_kp, kpoints%rskp_transform, kpoints%xkp, &
-                                  kpoints%nkp_grid, kpoints%kp_dist)
-
-      DO ik = kp_range(1), kp_range(2)
-         ikp = ik - kp_range(1) + 1
-         kp => kpoints%kp_aux_env(ikp)
-         DO ispin = 1, nspins
-            IF (use_real_wfn) THEN
+         DO ikp = 1, kplocal
+            kp => kpoints%kp_aux_env(ikp)
+            ik = kp_range(1) + ikp - 1
+            DO ispin = 1, nspins
                CALL cp_fm_create(fm_ks(ikp, 1, ispin), struct_orb_orb)
-               CALL rskp_transform_evaluate(transform, ispin, ik, kpoints%xkp, fm_re=work_aux_aux)
-
-               !! K*A
+               CALL kpoint_operator_evaluate(ctx, ispin, kpoint_slot_ks, ik, fm_re=work_aux_aux)
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, &
-                                  1.0_dp, work_aux_aux, kp%amat, 0.0_dp, &
-                                  work_aux_orb)
-               !! A^T*K*A
+                                  1.0_dp, work_aux_aux, kp%amat, 0.0_dp, work_aux_orb)
                CALL parallel_gemm('T', 'N', nao_orb, nao_orb, nao_aux_fit, &
-                                  factor, kp%amat, work_aux_orb, 0.0_dp, &
-                                  fm_ks(ikp, 1, ispin))
-            ELSE
-               CALL cp_cfm_create(cfm_ks(ikp, ispin), struct_orb_orb)
-               CALL rskp_transform_evaluate(transform, ispin, ik, kpoints%xkp, cfm=cK)
-               CALL add_admm_overlap_terms_at_k(admm_env, ispin, cK, kp%csmat)
-
-               CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, &
-                                  z_one, cK, kp%camat, z_zero, cwork_aux_orb)
-
-               CALL parallel_gemm('C', 'N', nao_orb, nao_orb, nao_aux_fit, &
-                                  factor*z_one, kp%camat, cwork_aux_orb, z_zero, cfm_ks(ikp, ispin))
-            END IF
+                                  factor, kp%amat, work_aux_orb, 0.0_dp, fm_ks(ikp, 1, ispin))
+            END DO
          END DO
-      END DO
-
-      CALL rskp_transform_release(transform)
-      CALL cp_fm_struct_release(struct_aux_aux)
-      CALL cp_fm_struct_release(struct_aux_orb)
-      CALL cp_fm_struct_release(struct_orb_orb)
-
-      IF (use_real_wfn) THEN
          CALL cp_fm_release(work_aux_aux)
          CALL cp_fm_release(work_aux_orb)
       ELSE
-         CALL cp_cfm_release(cK)
-         CALL cp_cfm_release(cwork_aux_orb)
+         ALLOCATE (cfm_ks(kplocal, nspins))
+         DO ispin = 1, nspins
+            DO ikp = 1, kplocal
+               CALL cp_cfm_create(cfm_ks(ikp, ispin), struct_orb_orb)
+            END DO
+         END DO
+         IF (kpoints%para_env_kp%num_pe == 1 .AND. kplocal > 1) THEN
+            CALL project_local_ks()
+         ELSE
+            CALL cp_cfm_create(cwork_aux_orb, struct_aux_orb)
+            CALL cp_cfm_create(cK, struct_aux_aux)
+            DO ikp = 1, kplocal
+               kp => kpoints%kp_aux_env(ikp)
+               ik = kp_range(1) + ikp - 1
+               DO ispin = 1, nspins
+                  CALL kpoint_operator_evaluate(ctx, ispin, kpoint_slot_ks, ik, cK)
+                  CALL add_admm_overlap_terms_at_k(admm_env, ispin, cK, kp%csmat)
+                  CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, &
+                                     z_one, cK, kp%camat, z_zero, cwork_aux_orb)
+                  CALL parallel_gemm('C', 'N', nao_orb, nao_orb, nao_aux_fit, &
+                                     factor*z_one, kp%camat, cwork_aux_orb, z_zero, cfm_ks(ikp, ispin))
+               END DO
+            END DO
+            CALL cp_cfm_release(cK)
+            CALL cp_cfm_release(cwork_aux_orb)
+         END IF
       END IF
+      CALL kpoint_operator_context_release(ctx)
+      CALL cp_fm_struct_release(struct_aux_aux)
+      CALL cp_fm_struct_release(struct_aux_orb)
+      CALL cp_fm_struct_release(struct_orb_orb)
 
       ! Filtering may have removed KS blocks. Reserve missing blocks without clearing existing ones.
       DO ispin = 1, nspins
@@ -2177,6 +2182,60 @@ CONTAINS
       CALL cp_cfm_release(cfm_ks)
 
       CALL timestop(handle)
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief Project independent k tiles as A(k)† X'(k) A(k) within a single-rank k-point group.
+! **************************************************************************************************
+      SUBROUTINE project_local_ks()
+         COMPLEX(KIND=dp), ALLOCATABLE                      :: work(:, :)
+         COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: tile(:, :, :)
+         INTEGER                                            :: first, j, k, lda, nbatch, nworkers, &
+                                                               spin, t, width
+         INTEGER(KIND=int_8)                                :: work_size
+         REAL(KIND=dp), ALLOCATABLE                         :: scratch(:)
+         TYPE(cp_cfm_type)                                  :: aux
+         TYPE(kpoint_env_type), POINTER                     :: point
+         TYPE(local_gemm_pool_type)                         :: pool
+
+         nworkers = 1
+!$       nworkers = omp_get_max_threads()
+         CALL kpoint_operator_batch_size(ctx, nworkers, 1, width, work_size)
+         CALL pool%prepare(nworkers)
+!$OMP PARALLEL DEFAULT(NONE) NUM_THREADS(nworkers) IF(nworkers > 1) &
+!$OMP SHARED(ctx,kpoints,kplocal,kp_range,nspins,admm_env,struct_aux_aux,cfm_ks,nao_aux_fit,nao_orb, &
+!$OMP        factor,pool,width,work_size) &
+!$OMP PRIVATE(aux,point,tile,work,scratch,first,spin,nbatch,j,k,t,lda)
+         t = 1
+!$       t = omp_get_thread_num() + 1
+         aux%matrix_struct => struct_aux_aux
+         ALLOCATE (tile(nao_aux_fit, nao_aux_fit, width), work(nao_aux_fit, nao_orb), scratch(work_size))
+!$OMP DO COLLAPSE(2) SCHEDULE(DYNAMIC, 1)
+         DO first = 1, kplocal, width
+            DO spin = 1, nspins
+               nbatch = MIN(width, kplocal - first + 1)
+               CALL kpoint_operator_evaluate_batch(ctx, spin, kpoint_slot_ks, kp_range(1) + first - 1, &
+                                                   tile(:, :, :nbatch), scratch)
+               DO j = 1, nbatch
+                  k = first + j - 1
+                  point => kpoints%kp_aux_env(k)
+                  aux%local_data => tile(:, :, j)
+                  CALL add_admm_overlap_terms_at_k(admm_env, spin, aux, point%csmat)
+                  lda = SIZE(point%camat%local_data, 1)
+                  CALL pool%worker(t)%gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, z_one, &
+                                           aux%local_data, nao_aux_fit, point%camat%local_data, lda, z_zero, work, nao_aux_fit)
+                  CALL pool%worker(t)%gemm('C', 'N', nao_orb, nao_orb, nao_aux_fit, factor*z_one, &
+                                           point%camat%local_data, lda, work, nao_aux_fit, &
+                                           z_zero, cfm_ks(k, spin)%local_data, nao_orb)
+               END DO
+            END DO
+         END DO
+!$OMP END DO
+         DEALLOCATE (tile, work, scratch)
+!$OMP END PARALLEL
+         CALL pool%release()
+      END SUBROUTINE project_local_ks
 
    END SUBROUTINE admm_orbital_ks_images_kp
 
