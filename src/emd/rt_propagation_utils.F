@@ -391,7 +391,7 @@ CONTAINS
       CASE (use_restart_wfn)
          CALL read_mo_set_from_restart(mo_array, qs_kind_set, particle_set, para_env, &
                                        id_nr=id_nr, multiplicity=dft_control%multiplicity, &
-                                       dft_section=dft_section)
+                                       dft_section=dft_section, stop_if_occupied_mos_truncated=.TRUE.)
          CALL set_uniform_occupation_mo_array(mo_array, nspin)
 
          ! localize before WFN_MIX, which then acts on the localized orbitals

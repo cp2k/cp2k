@@ -36,6 +36,12 @@
   {matcher = "E_total", tol = 1.0e-12, ref = -0.346503897955537},
   {matcher = "S2_estimate", tol = 1.0e-6, ref = 0.0}
 ]
+# Restart without smearing from a wavefunction file written with smearing.
+"H2O-smear-wfn.inp"              = [{matcher = "E_total", tol = 1.0e-11, ref = -17.122063965207591}]
+"H2O-smear-wfn-restart.inp"      = [{matcher = "E_total", tol = 1.0e-9, ref = -17.122063951100969}]
+# Spin-unrestricted restart with smearing from the wavefunction file of an anion with another multiplicity.
+"H2O-uks-anion-wfn.inp"          = [{matcher = "E_total", tol = 1.0e-9, ref = -16.717287921509570}]
+"H2O-uks-smear-wfn-restart.inp"  = [{matcher = "E_total", tol = 1.0e-9, ref = -17.122063908724954}]
 # testing of distributed rs grids
 "rsgrid-dist-1.inp"              = [{matcher = "E_total", tol = 3e-11, ref = -1.71460257718795}]
 #BSSE

@@ -101,6 +101,7 @@ CONTAINS
 
          CALL section_vals_val_get(proj_mo_section, "REF_ADD_LUMO", i_rep_section=i_rep, &
                                    i_val=proj_mo%ref_nlumo)
+         IF (proj_mo%ref_nlumo < 0) CPABORT("REF_ADD_LUMO must not be negative.")
 
          ! Relevent only in EMD
          IF (.NOT. rtp_control%fixed_ions) THEN
@@ -233,6 +234,8 @@ CONTAINS
          mo_ref_temp(ispin)%nao = mo_set%nao
          mo_ref_temp(ispin)%homo = mo_set%homo
          mo_ref_temp(ispin)%nelectron = mo_set%nelectron
+         ! read_mos_restart_low needs maxocc when it recalculates the occupation numbers
+         mo_ref_temp(ispin)%maxocc = mo_set%maxocc
          ALLOCATE (mo_ref_temp(ispin)%eigenvalues(mo_ref_temp(ispin)%nmo))
          ALLOCATE (mo_ref_temp(ispin)%occupation_numbers(mo_ref_temp(ispin)%nmo))
          NULLIFY (mo_set)
