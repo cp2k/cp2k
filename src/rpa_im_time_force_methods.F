@@ -30,8 +30,8 @@ MODULE rpa_im_time_force_methods
         dbcsr_distribution_new, dbcsr_distribution_release, dbcsr_distribution_type, &
         dbcsr_get_block_p, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
         dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, &
-        dbcsr_p_type, dbcsr_release, dbcsr_scale, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, &
-        dbcsr_type_no_symmetry, dbcsr_type_symmetric
+        dbcsr_p_type, dbcsr_release, dbcsr_scale, dbcsr_set, dbcsr_transposed, dbcsr_type, &
+        dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, dbcsr_type_symmetric
    USE cp_dbcsr_cholesky,               ONLY: cp_dbcsr_cholesky_decompose,&
                                               cp_dbcsr_cholesky_invert
    USE cp_dbcsr_contrib,                ONLY: dbcsr_add_on_diag,&
@@ -698,7 +698,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :), POINTER                  :: dummy_ptr
       LOGICAL                                            :: memory_info, use_virial
       REAL(dp) :: eps_filter, eps_pgf_orb, eps_pgf_orb_old, fac, occ, occ_ddint, occ_der_AO, &
-         occ_der_RI, occ_KBK, pref, rhs_fac, shift, t1, t2, tau, weight
+         occ_der_RI, occ_KBK, rhs_fac, shift, t1, t2, tau, weight
       REAL(dp), DIMENSION(3, 3)                          :: work_virial, work_virial_ovlp
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
@@ -706,11 +706,11 @@ CONTAINS
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_B_tau, matrix_ks, matrix_s
       TYPE(dbcsr_p_type), DIMENSION(:, :, :), POINTER    :: propagator
-      TYPE(dbcsr_type)                                   :: dbcsr_work1, dbcsr_work2, dbcsr_work3, &
-                                                            exp_occ, exp_virt, mat_B_omega, R_occ, &
-                                                            R_virt, virial_ovlp, Y_1, Y_2
-      TYPE(dbcsr_type), POINTER                          :: fock, polarization
-      TYPE(dbcsr_type), TARGET                           :: mat_P_tau, shifted_ks
+      TYPE(dbcsr_type)                                   :: dbcsr_work1, dbcsr_work2, exp_occ, &
+                                                            exp_virt, mat_B_omega, overlap, R_occ, &
+                                                            R_virt, Y_1, Y_2
+      TYPE(dbcsr_type), POINTER                          :: fock, polarization, sum_YP
+      TYPE(dbcsr_type), TARGET                           :: full_YP, mat_P_tau, shifted_ks
       TYPE(dbt_type) :: t_2c_AO, t_2c_RI, t_2c_RI_2, t_2c_tmp, t_3c_0, t_3c_1, t_3c_3, t_3c_4, &
          t_3c_5, t_3c_6, t_3c_7, t_3c_8, t_3c_help_1, t_3c_help_2, t_3c_ints, t_3c_sparse, &
          t_3c_work, t_B, t_dm_occ, t_dm_virt, t_KBKT, t_M_occ, t_M_virt, t_P, t_R_occ, t_R_virt
@@ -887,7 +887,6 @@ CONTAINS
       CALL dbcsr_create(R_virt, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
       CALL dbcsr_create(dbcsr_work1, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
       CALL dbcsr_create(dbcsr_work2, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_create(dbcsr_work3, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
       CALL dbcsr_create(exp_occ, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
       CALL dbcsr_create(exp_virt, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_no_symmetry)
 
@@ -915,10 +914,14 @@ CONTAINS
                                      batch_range_3=mc_ranges)
 
       DO ispin = 1, nspins
+         CALL dbcsr_create(overlap, template=dbcsr_work1)
          IF (do_laplace) THEN
+            sum_YP => force_data%sum_YP_tau(ispin)%matrix
             shift = 0.0_dp
             fock => matrix_ks(ispin)%matrix
          ELSE
+            CALL dbcsr_create(full_YP, template=dbcsr_work1)
+            sum_YP => full_YP
             shift = e_fermi(ispin)
             CALL dbcsr_create(shifted_ks, template=matrix_s(1)%matrix, matrix_type=dbcsr_type_symmetric)
             CALL dbcsr_copy(shifted_ks, matrix_ks(ispin)%matrix)
@@ -926,7 +929,6 @@ CONTAINS
             fock => shifted_ks
             CALL dbcsr_create(mat_P_tau, template=mat_P_omega(1, ispin)%matrix)
          END IF
-         IF (use_virial) CALL dbcsr_create(virial_ovlp, template=dbcsr_work1)
 
          work_virial = 0.0_dp
          work_virial_ovlp = 0.0_dp
@@ -1032,34 +1034,21 @@ CONTAINS
             CALL build_Y_matrix(Y_2, dbcsr_work1, force_data%P_virt(ispin)%matrix, R_occ, eps_filter)
             CALL matrix_exponential(exp_virt, dbcsr_work1, 1.0_dp, 1.0_dp, eps_filter)
 
-            ! Overlap derivative, including the derivative of the Fermi shift for RPA.
+            ! Sum the overlap derivative over time before contracting it with dS.
             CALL dbcsr_multiply('N', 'N', 1.0_dp, R_occ, force_data%inv_ovlp, 0.0_dp, dbcsr_work1)
-            CALL dbcsr_multiply('T', 'N', 1.0_dp, exp_virt, dbcsr_work1, 0.0_dp, dbcsr_work3)
-            CALL dbcsr_multiply('N', 'N', 1.0_dp, force_data%inv_ovlp, dbcsr_work3, 0.0_dp, dbcsr_work2)
+            CALL dbcsr_multiply('T', 'N', 1.0_dp, exp_virt, dbcsr_work1, 0.0_dp, dbcsr_work2)
+            CALL dbcsr_multiply('N', 'N', -fac, force_data%inv_ovlp, dbcsr_work2, 1.0_dp, overlap)
 
-            CALL dbcsr_multiply('N', 'T', tau, force_data%inv_ovlp, Y_2, 0.0_dp, dbcsr_work3)
-            CALL dbcsr_multiply('N', 'N', 1.0_dp, dbcsr_work3, fock, 0.0_dp, dbcsr_work1)
-            CALL dbcsr_multiply('N', 'N', -1.0_dp, dbcsr_work1, force_data%inv_ovlp, 1.0_dp, dbcsr_work2)
+            CALL dbcsr_multiply('N', 'T', tau, force_data%inv_ovlp, Y_2, 0.0_dp, dbcsr_work2)
+            CALL dbcsr_multiply('N', 'N', 1.0_dp, dbcsr_work2, fock, 0.0_dp, dbcsr_work1)
+            CALL dbcsr_multiply('N', 'N', fac, dbcsr_work1, force_data%inv_ovlp, 1.0_dp, overlap)
 
-            IF (.NOT. do_laplace) THEN
-               CALL dbcsr_multiply('N', 'T', tau*shift, force_data%P_occ(ispin)%matrix, Y_1, 1.0_dp, dbcsr_work2)
-               CALL dbcsr_multiply('N', 'T', -tau*shift, force_data%P_virt(ispin)%matrix, Y_2, 1.0_dp, dbcsr_work2)
-            END IF
-
-            CALL dbt_copy_matrix_to_tensor(dbcsr_work2, t_2c_tmp)
-            CALL dbt_copy(t_2c_tmp, t_2c_AO, move_data=.TRUE.)
-
-            pref = -fac
-            CALL get_2c_der_force(force, t_2c_AO, force_data%t_2c_der_ovlp, atom_of_kind, &
-                                  kind_of, force_data%idx_to_at_AO, pref, do_ovlp=.TRUE.)
-
-            IF (use_virial) CALL dbcsr_add(virial_ovlp, dbcsr_work2, 1.0_dp, pref)
-
-            !The final contribution from Tr[(tau*Y_1*P_occ - tau*Y_2*P_virt) * der_F]
+            ! D = sum_tau fac*tau*(Y_1 P_occ - Y_2 P_virt). RPA also needs D^T
+            ! for the Fermi shift, including blocks outside the overlap pattern.
             CALL dbcsr_multiply('N', 'N', fac*tau, Y_1, force_data%P_occ(ispin)%matrix, 1.0_dp, &
-                                force_data%sum_YP_tau(ispin)%matrix, retain_sparsity=.TRUE.)
+                                sum_YP, retain_sparsity=do_laplace)
             CALL dbcsr_multiply('N', 'N', -fac*tau, Y_2, force_data%P_virt(ispin)%matrix, 1.0_dp, &
-                                force_data%sum_YP_tau(ispin)%matrix, retain_sparsity=.TRUE.)
+                                sum_YP, retain_sparsity=do_laplace)
 
             ! Accumulate the right-hand side of the response equation.
             CALL dbcsr_multiply('N', 'N', rhs_fac, R_virt, exp_occ, 1.0_dp, &
@@ -1101,10 +1090,25 @@ CONTAINS
 
          END DO !jquad
          CALL dbcsr_deallocate_matrix_set(propagator)
+         CALL timeset(routineN//"_dbcsr", handle2)
+         t1 = m_walltime()
          IF (.NOT. do_laplace) THEN
             CALL dbcsr_release(shifted_ks)
             CALL dbcsr_release(mat_P_tau)
+            ! The Fermi shift is constant for this spin. Only the dF term is masked.
+            CALL dbcsr_copy(force_data%sum_YP_tau(ispin)%matrix, full_YP, keep_sparsity=.TRUE.)
+            CALL dbcsr_transposed(dbcsr_work1, full_YP)
+            CALL dbcsr_add(overlap, dbcsr_work1, 1.0_dp, -shift)
+            CALL dbcsr_release(full_YP)
          END IF
+         CALL dbt_create(matrix_s(1)%matrix, t_2c_tmp)
+         CALL dbt_copy_matrix_to_tensor(overlap, t_2c_tmp)
+         CALL dbt_copy(t_2c_tmp, t_2c_AO, move_data=.TRUE.)
+         CALL dbt_destroy(t_2c_tmp)
+         CALL get_2c_der_force(force, t_2c_AO, force_data%t_2c_der_ovlp, atom_of_kind, &
+                               kind_of, force_data%idx_to_at_AO, 1.0_dp, do_ovlp=.TRUE.)
+         dbcsr_time = dbcsr_time + (m_walltime() - t1)
+         CALL timestop(handle2)
 
          !Calculate the 2c and 3c contributions to the virial
          IF (use_virial) THEN
@@ -1124,9 +1128,8 @@ CONTAINS
             END IF
 
             identity_pot%potential_type = do_potential_id
-            CALL calc_2c_virial(work_virial_ovlp, virial_ovlp, 1.0_dp, qs_env, force_data%nl_2c_ovlp, &
+            CALL calc_2c_virial(work_virial_ovlp, overlap, 1.0_dp, qs_env, force_data%nl_2c_ovlp, &
                                 basis_set_ao, basis_set_ao, identity_pot)
-            CALL dbcsr_release(virial_ovlp)
 
             DO k_xyz = 1, 3
                DO j_xyz = 1, 3
@@ -1142,6 +1145,8 @@ CONTAINS
                END DO
             END DO
          END IF
+
+         CALL dbcsr_release(overlap)
 
          !Calculate the periodic contributions of (P|Q) to the force and the virial
          work_virial = 0.0_dp
@@ -1219,7 +1224,6 @@ CONTAINS
       CALL dbcsr_release(R_virt)
       CALL dbcsr_release(dbcsr_work1)
       CALL dbcsr_release(dbcsr_work2)
-      CALL dbcsr_release(dbcsr_work3)
       CALL dbcsr_release(exp_occ)
       CALL dbcsr_release(exp_virt)
 
