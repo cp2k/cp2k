@@ -23,7 +23,8 @@ MODULE ri_rs_kp_types
                                               int_8
    USE kpoint_lattice_fft,              ONLY: k_grid_to_cell_release,&
                                               k_grid_to_cell_work_type
-   USE kpoint_types,                    ONLY: kpoint_type
+   USE kpoint_types,                    ONLY: kpoint_release,&
+                                              kpoint_type
    USE local_gemm_api,                  ONLY: local_gemm_pool_type
    USE ri_rs_types,                     ONLY: ri_rs_env
 #include "../base/base_uses.f90"
@@ -52,6 +53,11 @@ MODULE ri_rs_kp_types
       ! All grid batches of this geometry reuse the same per-thread contexts.
       TYPE(local_gemm_pool_type)                :: gemm
       INTEGER                                   :: nkp = 0, n_ao = 0, n_RI = 0
+      ! Number of q points of Z(q) and V(q). In the order of qpoints%xkp: the nkp points of the q
+      ! mesh and, for GW of a slab, points next to the Γ-point (χ and W use the first n_q_chi_W
+      ! points) and the other points of a refined q mesh (then qpoints is owned here)
+      INTEGER                                   :: n_q = 0, n_q_chi_W = 0
+      LOGICAL                                   :: owns_qpoints = .FALSE.
       ! First and last AO and RI function of each atom
       INTEGER, ALLOCATABLE                      :: i_ao_start_from_atom(:), i_ao_end_from_atom(:), &
                                                    i_RI_start_from_atom(:), i_RI_end_from_atom(:)
@@ -115,6 +121,10 @@ MODULE ri_rs_kp_types
       INTEGER, ALLOCATABLE                   :: input_to_native(:), G_ll_source_k(:), &
                                                 ll_counts(:), ll_displs(:), column_segments(:)
       INTEGER, ALLOCATABLE                   :: q_source(:), local_index_of_q(:)
+      ! Column of every q point (native index), among those of the mesh or of the further q points
+      INTEGER, ALLOCATABLE                   :: native_to_input(:)
+      ! As input_to_native and q_source for the further q points outside the mesh
+      INTEGER, ALLOCATABLE                   :: further_q_to_native(:), further_q_source(:)
       TYPE(ll_segment_type), ALLOCATABLE     :: segments(:)
       LOGICAL, ALLOCATABLE                   :: diagonal(:)
       ! Signed stencil numerators with denominator 64. Unit weights need no array.
@@ -252,6 +262,7 @@ CONTAINS
       IF (.NOT. ASSOCIATED(ri_rs_kp)) RETURN
       CALL ri_rs_kp%gemm%release()
       IF (ALLOCATED(ri_rs_kp%metric_lattice)) CALL cp_fm_release(ri_rs_kp%metric_lattice)
+      IF (ri_rs_kp%owns_qpoints) CALL kpoint_release(ri_rs_kp%qpoints)
       DEALLOCATE (ri_rs_kp)
 
    END SUBROUTINE ri_rs_kp_release

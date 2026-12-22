@@ -112,7 +112,8 @@ CONTAINS
       DO i_first = 1, n_k, n_rank*k_batch
          n_round = MIN(n_rank*k_batch, n_k - i_first + 1)
          CALL mpi_batches_of_ll(plan, plan%G_ll_source_k, env, i_first, n_round, 0, &
-                                k_jobs, n_owned, n_scheduled, recv_counts, recv_displs)
+                                k_jobs, n_owned, n_scheduled, recv_counts, recv_displs, &
+                                plan%input_to_native)
          IF (n_scheduled > 0) THEN
             ! Scale at most one k point per thread, then distribute the blocks of grid columns
             ! independently so one owned k point can occupy the whole team.

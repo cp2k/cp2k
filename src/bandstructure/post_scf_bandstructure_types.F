@@ -208,6 +208,13 @@ MODULE post_scf_bandstructure_types
                                                       size_lattice_sum_V = -1
       TYPE(kpoint_type), POINTER                   :: kpoints_chi_eps_W => NULL(), &
                                                       kpoints_DOS => NULL()
+      ! RI-RS GW: k mesh of G in Σ(k) = (1/N_q) Σ_q G(k-q) W(q), the first nkp points of
+      ! kpoints_DOS. For slabs and when band points lie off the k mesh, the k mesh refined in the
+      ! periodic directions (setup_kpoints_DOS_kp), else the k mesh
+      TYPE(kpoint_type), POINTER                   :: kpoints_sigma_mesh => NULL()
+      ! k mesh of G in χ, of the head and the wings and of the chemical potential: slab: that of G
+      ! in Σ, otherwise the k mesh. Points to kpoints_sigma_mesh or kpoints_scf_desymm.
+      TYPE(kpoint_type), POINTER                   :: kpoints_G => NULL()
       INTEGER                                      :: input_kp_bs_npoints = -1, &
                                                       input_kp_bs_n_sp_pts = -1, &
                                                       nkp_bs_and_DOS = -1, &
@@ -483,6 +490,8 @@ CONTAINS
 
       CALL safe_kpoints_release(bs_env%kpoints_chi_eps_W)
       CALL safe_kpoints_release(bs_env%kpoints_DOS)
+      CALL safe_kpoints_release(bs_env%kpoints_sigma_mesh)
+      NULLIFY (bs_env%kpoints_G)
       CALL safe_kpoints_release(bs_env%kpoints_scf_desymm)
 
       IF (ALLOCATED(bs_env%xkp_special)) DEALLOCATE (bs_env%xkp_special)
