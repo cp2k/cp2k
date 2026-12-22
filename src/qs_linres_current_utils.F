@@ -43,7 +43,6 @@ MODULE qs_linres_current_utils
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_submatrix,&
                                               cp_fm_release,&
                                               cp_fm_set_all,&
                                               cp_fm_to_fm,&
@@ -144,7 +143,7 @@ CONTAINS
       REAL(dp)                                           :: dk(3), dkl(3), dl(3)
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: dkl_vec_ii, dkl_vec_iii
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: vecbuf_dklxp0
-      REAL(dp), ALLOCATABLE, DIMENSION(:, :, :)          :: orbital_fingerprint
+      REAL(dp), ALLOCATABLE, DIMENSION(:, :, :)          :: centers_and_solving_order
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_2d_i_p_type), DIMENSION(:), POINTER        :: center_list
       TYPE(cp_2d_r_p_type), DIMENSION(:), POINTER        :: centers_set
@@ -396,19 +395,15 @@ CONTAINS
          END DO ! ispin
          !
          ! The restart files of (dk-dl)xp contain only the states of center k of each response function. Their
-         ! residual cannot be computed, so they are used only for the orbitals and centers they were written with.
-         ! These are compared by the center of every orbital j, the sum over mu of mu/nao*C_mu,j, which changes
-         ! with the order and the sign of the orbitals, and the order in which the centers are solved.
-         ALLOCATE (orbital_fingerprint(5, max_states, nspins))
-         orbital_fingerprint(:, :, :) = 0.0_dp
+         ! residual cannot be computed, so they are used only for the orbitals they were written with, the same
+         ! center of every orbital (rows 1 to 3) and the same order in which the centers are solved (row 4).
+         ALLOCATE (centers_and_solving_order(4, max_states, nspins))
+         centers_and_solving_order(:, :, :) = 0.0_dp
          DO ispin = 1, nspins
             DO jcenter = 1, nbr_center(ispin)
                DO j = center_list(ispin)%array(1, jcenter), center_list(ispin)%array(1, jcenter + 1) - 1
                   jstate = center_list(ispin)%array(2, j)
-                  CALL cp_fm_get_submatrix(psi0_order(ispin), vecbuf_dklxp0, 1, jstate, nao, 1, transpose=.TRUE.)
-                  orbital_fingerprint(1:3, jstate, ispin) = centers_set(ispin)%array(1:3, jcenter)
-                  orbital_fingerprint(4, jstate, ispin) = &
-                     DOT_PRODUCT([(REAL(i, KIND=dp)/nao, i=1, nao)], vecbuf_dklxp0(1, :))
+                  centers_and_solving_order(1:3, jstate, ispin) = centers_set(ispin)%array(1:3, jcenter)
                END DO
             END DO
          END DO
@@ -416,12 +411,13 @@ CONTAINS
          DO idir = 1, 3
             IF (should_stop) EXIT
             DO ispin = 1, nspins
-               orbital_fingerprint(5, 1:nbr_center(ispin), ispin) = statetrueindex(idir, 1:nbr_center(ispin), ispin)
+               centers_and_solving_order(4, 1:nbr_center(ispin), ispin) = &
+                  statetrueindex(idir, 1:nbr_center(ispin), ispin)
             END DO
             first_center = 0
             IF (linres_control%linres_restart) THEN
                CALL linres_read_restart(qs_env, lr_section, psi1_D(:, idir), idir, "nmr_dxp-", ind=first_center, &
-                                        orbital_fingerprint=orbital_fingerprint)
+                                        orbitals=psi0_order, centers_and_solving_order=centers_and_solving_order)
             END IF
             IF (first_center == 0) THEN
                DO ispin = 1, nspins
@@ -540,7 +536,8 @@ CONTAINS
                   ! the next run does not solve the centers up to icenter again: all of them must be converged
                   IF (dxp_converged) THEN
                      CALL linres_write_restart(qs_env, lr_section, psi1_D(:, idir), idir, "nmr_dxp-", ind=icenter, &
-                                               orbital_fingerprint=orbital_fingerprint)
+                                               orbitals=psi0_order, &
+                                               centers_and_solving_order=centers_and_solving_order)
                   END IF
                ELSE
                   DO ispin = 1, nspins
@@ -567,7 +564,7 @@ CONTAINS
          ! clean up
          CALL cp_fm_release(fm_work_ii)
          CALL cp_fm_release(fm_work_iii)
-         DEALLOCATE (dkl_vec_ii, dkl_vec_iii, orbital_fingerprint, vecbuf_dklxp0)
+         DEALLOCATE (centers_and_solving_order, dkl_vec_ii, dkl_vec_iii, vecbuf_dklxp0)
 
       END IF
       !

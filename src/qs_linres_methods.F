@@ -826,17 +826,22 @@ CONTAINS
 !> \param ivec ...
 !> \param tag ...
 !> \param ind ...
-!> \param orbital_fingerprint numbers that identify the orbitals the response functions belong to
+!> \param orbitals the orbitals the response functions belong to
+!> \param centers_and_solving_order center of every orbital and order in which the centers are solved, needed
+!>                                  together with orbitals
 ! **************************************************************************************************
-   SUBROUTINE linres_write_restart(qs_env, linres_section, vec, ivec, tag, ind, orbital_fingerprint)
+   SUBROUTINE linres_write_restart(qs_env, linres_section, vec, ivec, tag, ind, orbitals, &
+                                   centers_and_solving_order)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: linres_section
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: vec
       INTEGER, INTENT(IN)                                :: ivec
       CHARACTER(LEN=*)                                   :: tag
       INTEGER, INTENT(IN), OPTIONAL                      :: ind
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN), &
+         OPTIONAL                                        :: orbitals
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
-         OPTIONAL                                        :: orbital_fingerprint
+         OPTIONAL                                        :: centers_and_solving_order
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'linres_write_restart'
 
@@ -927,7 +932,19 @@ CONTAINS
             END DO
          END DO
 
-         IF (PRESENT(orbital_fingerprint) .AND. rst_unit > 0) WRITE (rst_unit) linres_control%eps, orbital_fingerprint
+         IF (PRESENT(orbitals)) THEN
+            IF (rst_unit > 0) WRITE (rst_unit) linres_control%eps, centers_and_solving_order
+            DO ispin = 1, nspins
+               CALL cp_fm_get_info(orbitals(ispin), ncol_global=nmo)
+               DO i = 1, nmo, MAX(max_block, 1)
+                  i_block = MIN(max_block, nmo - i + 1)
+                  CALL cp_fm_get_submatrix(orbitals(ispin), vecbuffer, 1, i, nao, i_block)
+                  DO j = 1, i_block
+                     IF (rst_unit > 0) WRITE (rst_unit) vecbuffer(1:nao, j)
+                  END DO
+               END DO
+            END DO
+         END IF
 
          DEALLOCATE (vecbuffer)
 
@@ -947,17 +964,22 @@ CONTAINS
 !> \param ivec ...
 !> \param tag ...
 !> \param ind ...
-!> \param orbital_fingerprint numbers that identify the orbitals the response functions belong to
+!> \param orbitals the orbitals the response functions belong to
+!> \param centers_and_solving_order center of every orbital and order in which the centers are solved, needed
+!>                                  together with orbitals
 ! **************************************************************************************************
-   SUBROUTINE linres_read_restart(qs_env, linres_section, vec, ivec, tag, ind, orbital_fingerprint)
+   SUBROUTINE linres_read_restart(qs_env, linres_section, vec, ivec, tag, ind, orbitals, &
+                                  centers_and_solving_order)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: linres_section
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: vec
       INTEGER, INTENT(IN)                                :: ivec
       CHARACTER(LEN=*)                                   :: tag
       INTEGER, INTENT(INOUT), OPTIONAL                   :: ind
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN), &
+         OPTIONAL                                        :: orbitals
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
-         OPTIONAL                                        :: orbital_fingerprint
+         OPTIONAL                                        :: centers_and_solving_order
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'linres_read_restart'
 
@@ -967,7 +989,8 @@ CONTAINS
          max_block, n_rep_val, nao, nao_tmp, nmo, nmo_tmp, nspins, nspins_tmp, rst_unit
       LOGICAL                                            :: file_exists, file_is_valid
       REAL(KIND=dp)                                      :: eps_in_file
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: fingerprint_in_file
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: orbital_in_file
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: centers_and_order_in_file
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: vecbuffer
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -1097,17 +1120,33 @@ CONTAINS
                "LINRES| Restart file <"//TRIM(ADJUSTL(filename))//"> not found"
          END IF
 
-         IF (PRESENT(orbital_fingerprint)) THEN
+         IF (PRESENT(orbitals)) THEN
             ! use the file only for the same orbitals and if it was converged at least as well as requested now;
             ! files of older versions do not contain these data and are not used
             file_is_valid = .FALSE.
             IF (rst_unit > 0) THEN
-               ALLOCATE (fingerprint_in_file, MOLD=orbital_fingerprint)
-               READ (rst_unit, IOSTAT=iostat) eps_in_file, fingerprint_in_file
+               ALLOCATE (centers_and_order_in_file, MOLD=centers_and_solving_order)
+               ALLOCATE (orbital_in_file(nao))
+               READ (rst_unit, IOSTAT=iostat) eps_in_file, centers_and_order_in_file
                IF (iostat == 0) file_is_valid = eps_in_file <= linres_control%eps .AND. &
-                                                MAXVAL(ABS(orbital_fingerprint - fingerprint_in_file)) < &
+                                                MAXVAL(ABS(centers_and_solving_order - centers_and_order_in_file)) < &
                                                 SQRT(linres_control%eps)
             END IF
+            ! compare all coefficients: an orbital with the opposite sign has a response with the opposite sign
+            DO ispin = 1, nspins
+               CALL cp_fm_get_info(orbitals(ispin), ncol_global=nmo)
+               DO i = 1, nmo, MAX(max_block, 1)
+                  i_block = MIN(max_block, nmo - i + 1)
+                  CALL cp_fm_get_submatrix(orbitals(ispin), vecbuffer, 1, i, nao, i_block)
+                  DO j = 1, i_block
+                     IF (.NOT. file_is_valid) EXIT
+                     READ (rst_unit, IOSTAT=iostat) orbital_in_file
+                     file_is_valid = iostat == 0
+                     IF (file_is_valid) file_is_valid = MAXVAL(ABS(vecbuffer(1:nao, j) - orbital_in_file)) < &
+                                                        SQRT(linres_control%eps)
+                  END DO
+               END DO
+            END DO
             CALL para_env%bcast(file_is_valid)
             IF (.NOT. file_is_valid) THEN
                ind = 0
