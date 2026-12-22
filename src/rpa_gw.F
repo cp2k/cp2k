@@ -549,8 +549,8 @@ CONTAINS
          nm_global = col_indices(iiB)
 
          ! transform the index nm to n and m, formulae copied from Mauro's code
-         n_global = MAX(1, nm_global - 1)/nmo + 1
-         m_global = nm_global - (n_global - 1)*nmo
+         n_global = (nm_global - 1)/nmo + 1
+         m_global = MOD(nm_global - 1, nmo) + 1
          n_global = n_global + homo - gw_corr_lev_occ
 
          IF (m_global <= homo) THEN
@@ -1028,8 +1028,8 @@ CONTAINS
                                DOT_PRODUCT(fm_mat_S_gw_work%local_data(:, iiB), fm_mat_S_gw%local_data(:, iiB))
 
          ! transform the index nm of vec_W_gw back to n and m, formulae copied from Mauro's code
-         n_global = MAX(1, nm_global - 1)/nmo + 1
-         m_global = nm_global - (n_global - 1)*nmo
+         n_global = (nm_global - 1)/nmo + 1
+         m_global = MOD(nm_global - 1, nmo) + 1
          n_global = n_global + homo - gw_corr_lev_occ
 
          ! compute self-energy for imaginary frequencies

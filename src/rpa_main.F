@@ -2359,8 +2359,8 @@ CONTAINS
       DO iiB = 1, ncol_local
          i_global = col_indices(iiB)
 
-         iocc = MAX(1, i_global - 1)/virtual + 1
-         avirt = i_global - (iocc - 1)*virtual
+         iocc = (i_global - 1)/virtual + 1
+         avirt = MOD(i_global - 1, virtual) + 1
          eigen_diff = Eigenval(avirt + homo) - Eigenval(iocc)
 
          D_ia(iiB) = eigen_diff
