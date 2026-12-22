@@ -3,38 +3,38 @@
 # e.g. 0 means do not compare anything, running is enough
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
-"extrap-1.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.297446569911116}]
-"extrap-2.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.297446819654532}]
-"extrap-3.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.297446819619516}]
-"extrap-4.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.297446710775304}]
-"extrap-5.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.297446819619502}]
-"extrap-6.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.297447053464602}]
-"extrap-7.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.297445272095779}]
-"extrap-8.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.297446777731238}]
-"extrap-9.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.297446819619495}]
+"extrap-1.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.2974506481029}]
+"extrap-2.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.29745089785757}]
+"extrap-3.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.29745089782256}]
+"extrap-4.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.29745105162627}]
+"extrap-5.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.29745089782256}]
+"extrap-6.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.29745113166692}]
+"extrap-7.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.29744935008234}]
+"extrap-8.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.29745085593549}]
+"extrap-9.inp"      = [{matcher = "E_total", tol = 7e-08, ref = -34.29745089782256}]
 "extrap-10.inp"     = [
-  {matcher = "E_total", tol = 7e-08, ref = -34.284610963062491},
-  {matcher = "gext", tol = 1e-08, ref = 0.06364639578157036}
+  {matcher = "E_total", tol = 7e-08, ref = -34.28462230500975},
+  {matcher = "gext", tol = 1e-08, ref = 0.0636445052}
 ]
 "extrap-11.inp"     = [
-  {matcher = "E_total", tol = 7e-08, ref = -34.284610972800316},
-  {matcher = "gext", tol = 1e-08, ref = 0.07823668632083225}
+  {matcher = "E_total", tol = 7e-08, ref = -34.28462231458359},
+  {matcher = "gext", tol = 1e-08, ref = 0.0782352861}
 ]
-"extrap-1-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.037891375210037}]
-"extrap-2-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.037891355615457}]
-"extrap-3-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.037891355667090}]
-"extrap-4-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.037891355665508}]
-"extrap-5-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.037891355667090}]
-"extrap-6-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.037891239250060}]
-"extrap-7-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.037891355666268}]
-"extrap-8-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.037891566935699}]
-"extrap-9-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.037891355667090}]
+"extrap-1-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.0379293607708}]
+"extrap-2-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.03792934109762}]
+"extrap-3-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.03792934114936}]
+"extrap-4-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.03792934115917}]
+"extrap-5-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.03792934114936}]
+"extrap-6-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.03792922481468}]
+"extrap-7-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.0379293411485}]
+"extrap-8-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.03792955250699}]
+"extrap-9-far.inp"  = [{matcher = "E_total", tol = 4e-07, ref = -34.03792934114936}]
 "extrap-10-far.inp" = [
-  {matcher = "E_total", tol = 4e-07, ref = -34.308769775850045},
-  {matcher = "gext", tol = 1e-08, ref = 0.03205333687000141}
+  {matcher = "E_total", tol = 4e-07, ref = -34.30878783458343},
+  {matcher = "gext", tol = 1e-08, ref = 0.0320503814}
 ]
 "extrap-11-far.inp" = [
-  {matcher = "E_total", tol = 4e-07, ref = -34.308769788217262},
-  {matcher = "gext", tol = 1e-08, ref = 0.08557711072465082}
+  {matcher = "E_total", tol = 4e-07, ref = -34.30878784695532},
+  {matcher = "gext", tol = 1e-08, ref = 0.0855732015}
 ]
 #EOF

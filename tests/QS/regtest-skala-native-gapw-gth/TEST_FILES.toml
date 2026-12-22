@@ -24,11 +24,11 @@
   {matcher = "E_total", tol = 5e-7, ref = -0.9591836689543},
   {matcher = "M072", tol = 1e-4, ref = 0.0994203422},
   {matcher = "M031", tol = 1e-4, ref = -108520.678546},
-  {matcher = "SKALA_GAPW_composite_electrons", tol = 1e-8, ref = 2.0136143815629532},
+  {matcher = "SKALA_GAPW_composite_electrons", tol = 1e-8, ref = 2.0136144048210207},
 ]
 "H2_MIXED_AE_GTH_NATIVE_SKALA_PAW.inp"              = [
   {matcher = "E_total", tol = 5e-7, ref = -0.94796125282637},
   {matcher = "M072", tol = 1e-4, ref = 0.0135415966},
   {matcher = "M031", tol = 1e-4, ref = -129385.294918},
-  {matcher = "SKALA_GAPW_composite_electrons", tol = 1e-8, ref = 2.0136557091855978},
+  {matcher = "SKALA_GAPW_composite_electrons", tol = 1e-8, ref = 2.0136557323351596},
 ]

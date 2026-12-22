@@ -26,8 +26,7 @@ MODULE task_list_methods
    USE cp_log_handling,                 ONLY: cp_logger_get_default_unit_nr
    USE cube_utils,                      ONLY: compute_cube_center,&
                                               cube_info_type,&
-                                              return_cube,&
-                                              return_cube_nonortho
+                                              return_cube_cutoff
    USE gaussian_gridlevels,             ONLY: gaussian_gridlevel,&
                                               gridlevel_info_type
    USE grid_api,                        ONLY: grid_create_basis_set,&
@@ -784,7 +783,6 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: ra(3), rab(3), rab2, eps
 
       INTEGER                                            :: extent(3)
-      INTEGER, DIMENSION(:), POINTER                     :: sphere_bounds
       REAL(KIND=dp)                                      :: cutoff, f, prefactor, rb(3), zetp
       REAL(KIND=dp), DIMENSION(3)                        :: rp
 
@@ -804,10 +802,9 @@ CONTAINS
       cube_center(:) = MODULO(cube_center(:), rs_desc%npts(:))
       cube_center(:) = cube_center(:) + rs_desc%lb(:)
 
-      IF (rs_desc%orthorhombic) THEN
-         CALL return_cube(cube_info, radius, lb_cube, ub_cube, sphere_bounds)
-      ELSE
-         CALL return_cube_nonortho(cube_info, radius, lb_cube, ub_cube, rp)
+      ! the cube the grid library visits, which rs_find_node has to fit into a local grid
+      CALL return_cube_cutoff(cube_info, radius, rp, lb_cube, ub_cube)
+      IF (.NOT. rs_desc%orthorhombic) THEN
          !? unclear if extent is computed correctly.
          extent(:) = ub_cube(:) - lb_cube(:)
          lb_cube(:) = -extent(:)/2 - 1

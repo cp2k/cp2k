@@ -24,7 +24,7 @@
 ]
 "05_RIRS_HSE06_HI_soc_forces_stress.inp"      = [
   {matcher = "M011", tol = 1e-8, ref = -12.00467627},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0125154312},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0125156989},
   {matcher = "M031", tol = 1e-4, ref = 14944.82499}
 ]
 "06_RIRS_MIX_CL_Si_forces_stress.inp"         = [
@@ -42,9 +42,9 @@
   {matcher = "M031", tol = 1e-4, ref = -168361.2025}
 ]
 "09_RIRS_HF_HI_soc_forces_stress.inp"         = [
-  {matcher = "M011", tol = 1e-8, ref = -11.72229475},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0158826985},
-  {matcher = "M031", tol = 1e-4, ref = -5179.09292}
+  {matcher = "M011", tol = 1e-8, ref = -11.72229457095632},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0158830366},
+  {matcher = "M031", tol = 1e-4, ref = -5178.18544973}
 ]
 "10_RIRS_HF_Si_rebuild_auto_ri.inp"           = [{matcher = "M011", tol = 1e-8, ref = -7.582070912}]
 "11_RIRS_HF_He_overlap_eigenvalue.inp"        = [{matcher = "M011", tol = 1e-8, ref = -2.808120619}]

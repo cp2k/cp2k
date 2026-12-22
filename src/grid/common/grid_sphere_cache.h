@@ -8,6 +8,38 @@
 #ifndef GRID_SPHERE_CACHE_H
 #define GRID_SPHERE_CACHE_H
 
+#include <math.h>
+
+#if defined(__CUDACC__) || defined(__HIPCC__)
+#define GRID_SPHERE_HOST_DEVICE __host__ __device__
+#else
+#define GRID_SPHERE_HOST_DEVICE
+#endif
+
+// Number of steps per grid spacing in which the cutoff radius is discretized.
+#define GRID_SPHERE_STEPS 8
+
+/*******************************************************************************
+ * \brief Discretized cutoff radius of an orthorhombic task in steps of
+ *        drmin / GRID_SPHERE_STEPS: the radius plus half the smallest grid
+ *        spacing drmin, rounded up. The task contributes to the grid points
+ *        within this radius of the grid cell that holds its center. The margin
+ *        of 1/2 to 5/8 grid spacing replaces the former rounding up to whole
+ *        spacings, a margin anywhere between zero and one spacing.
+ ******************************************************************************/
+GRID_SPHERE_HOST_DEVICE static inline int
+grid_sphere_index(const double radius, const double drmin) {
+  return (int)ceil((radius + 0.5 * drmin) * GRID_SPHERE_STEPS / drmin);
+}
+
+/*******************************************************************************
+ * \brief Cutoff radius of the given discretization index.
+ ******************************************************************************/
+GRID_SPHERE_HOST_DEVICE static inline double
+grid_sphere_radius(const int index, const double drmin) {
+  return index * drmin / GRID_SPHERE_STEPS;
+}
+
 /*******************************************************************************
  * \brief Struct holding the sphere cache for one grid as specified by dr[3].
  * \author Ole Schuett

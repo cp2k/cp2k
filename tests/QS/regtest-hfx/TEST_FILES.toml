@@ -1,8 +1,8 @@
 # runs are executed in the same order as in this file
 # the second field tells which test should be run in order to compare with the last available output
 # see regtest/TEST_FILES
-"H2O-hfx-1.inp"                    = [{matcher = "E_total", tol = 1.0E-14, ref = -75.88215405089232}]
-"H2O-hfx-2.inp"                    = [{matcher = "E_total", tol = 1.0E-14, ref = -75.88215405089235}]
+"H2O-hfx-1.inp"                    = [{matcher = "E_total", tol = 1.0E-14, ref = -75.88215405089556}]
+"H2O-hfx-2.inp"                    = [{matcher = "E_total", tol = 1.0E-14, ref = -75.88215405089555}]
 "H2O-hfx-3.inp"                    = [{matcher = "E_total", tol = 6e-14, ref = -75.94816659625211}]
 "CH-hfx-md.inp"                    = [{matcher = "M002", tol = 4e-11, ref = -0.382647034597E+02}]
 "CH-hfx-md-2.inp"                  = [{matcher = "M002", tol = 4e-11, ref = -38.26470346}]
@@ -12,23 +12,23 @@
 "4H2O-disk.inp"                    = [{matcher = "E_total", tol = 5e-13, ref = -303.0074785909804}]
 "4H2O-mix-disk-ram.inp"            = [{matcher = "E_total", tol = 5e-13, ref = -303.0074785909675}]
 "4H2O-mix-disk-ram-on-the-fly.inp" = [{matcher = "E_total", tol = 5e-13, ref = -303.00747859096680}]
-"H2-hfx-rtp.inp"                   = [{matcher = "E_total", tol = 3e-13, ref = -0.76693532081765}]
-"H2-hfx-emd.inp"                   = [{matcher = "M002", tol = 1.0E-14, ref = -0.766935659110E+00}]
+"H2-hfx-rtp.inp"                   = [{matcher = "E_total", tol = 3e-13, ref = -0.76693532082641}]
+"H2-hfx-emd.inp"                   = [{matcher = "M002", tol = 1.0E-14, ref = -0.766935659118}]
 "H2O-hfx-emd.inp"                  = [{matcher = "M002", tol = 2E-11, ref = -16.875928042}]
 "H2O-hfx-emd-restart.inp"          = [{matcher = "M002", tol = 2E-11, ref = -16.875928042}]
 "H2O-hfx-emd-ngs.inp"              = [{matcher = "M002", tol = 2E-11, ref = -15.8581093292}]
-"H2O-hfx-atprop.inp"               = [{matcher = "E_total", tol = 8e-14, ref = -16.95511512920621}]
+"H2O-hfx-atprop.inp"               = [{matcher = "E_total", tol = 8e-14, ref = -16.95511512921029}]
 "H2O-hfx-ls-emd.inp"               = [{matcher = "M002", tol = 1.0E-14, ref = -16.8398027926}]
 "H2O-hfx-ls-rtp.inp"               = [{matcher = "E_total", tol = 1.0e-12, ref = -16.83980778496808}]
 "H2O-hfx-ls-rtp-bch.inp"           = [{matcher = "E_total", tol = 1.0e-12, ref = -16.83980778496808}]
 "H2O-hfx-ls-emd-bch.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -0.168398023991E+02}]
 "H2O-hfx-ls-emd-ngs.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -16.7860791144}]
 #
-"H2-full.inp"                      = [{matcher = "E_total", tol = 1.0E-13, ref = -8.52236909126551}]
-"H2-ADMM-full.inp"                 = [{matcher = "E_total", tol = 1.0E-13, ref = -8.85571255294169}]
+"H2-full.inp"                      = [{matcher = "E_total", tol = 1.0E-13, ref = -8.52236909122694}]
+"H2-ADMM-full.inp"                 = [{matcher = "E_total", tol = 1.0E-13, ref = -8.85571255290937}]
 # Hartree-Fock in a uniform electric field given with DFT%EXTERNAL_POTENTIAL
 "H2O-HF-extpot.inp"                = [
-  {matcher = "E_total", tol = 1.0E-10, ref = -16.85433207176},
+  {matcher = "E_total", tol = 1.0E-10, ref = -16.85433207361898},
   {matcher = "Atomic_force_1_z", tol = 1.0E-6, ref = -0.162879129}
 ]
 #EOF

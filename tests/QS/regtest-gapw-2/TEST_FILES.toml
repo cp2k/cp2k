@@ -5,13 +5,13 @@
 #      for details see cp2k/tools/do_regtest
 # tests GAPW GTH and ALL
 # High-spin restricted open Kohn-Sham
-"Li-ROKS.inp"              = [{matcher = "E_total", tol = 3e-14, ref = -7.3389104099412403}]
-"NO2-ROKS.inp"             = [{matcher = "E_total", tol = 1.0E-14, ref = -203.77833573496676}]
+"Li-ROKS.inp"              = [{matcher = "E_total", tol = 3e-14, ref = -7.33891041052821}]
+"NO2-ROKS.inp"             = [{matcher = "E_total", tol = 1.0E-14, ref = -203.77833573354093}]
 # Level-shifting for ROKS
-"C-levelshift.inp"         = [{matcher = "E_total", tol = 3e-13, ref = -37.44694657853449}]
+"C-levelshift.inp"         = [{matcher = "E_total", tol = 3e-13, ref = -37.44694658385981}]
 # Check restart for nmo = 0
-"H2-pbe-restart-run.inp"   = [{matcher = "E_total", tol = 6e-13, ref = -0.60698327541571}]
-"H2-pbe-restart-rerun.inp" = [{matcher = "E_total", tol = 7e-13, ref = -0.60698327541577}]
+"H2-pbe-restart-run.inp"   = [{matcher = "E_total", tol = 6e-13, ref = -0.606983275431}]
+"H2-pbe-restart-rerun.inp" = [{matcher = "E_total", tol = 7e-13, ref = -0.60698327543106}]
 # All-electron potential of an element beyond Kr
 "Sr-all-electron.inp"      = [{matcher = "E_total", tol = 1.0E-10, ref = -3123.622211478683}]
 #EOF

@@ -14,6 +14,7 @@
 
 #include "../common/grid_common.h"
 #include "../common/grid_library.h"
+#include "../common/grid_sphere_cache.h"
 
 #if (GRID_DO_COLLOCATE)
 #define GRID_CONST_WHEN_COLLOCATE const
@@ -234,9 +235,10 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
     roffset[i] = rp[i] - ((double)cubecenter[i]) * dh[i][i];
   }
 
-  // Historically, the radius gets discretized to make sphere bounds cacheable.
+  // The radius is discretized, which makes sphere bounds cacheable.
   const double drmin = fmin(dh[0][0], fmin(dh[1][1], dh[2][2]));
-  const double disr_radius = drmin * fmax(1.0, ceil(radius / drmin));
+  const double disr_radius =
+      grid_sphere_radius(grid_sphere_index(radius, drmin), drmin);
 
   // Cube bounds.
   int lb_cube[3], ub_cube[3];
