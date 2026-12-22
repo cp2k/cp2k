@@ -1,6 +1,6 @@
 # Shell model NVE
-"uo2_shell_nve.inp"              = [{matcher = "M002", tol = 1.0E-14, ref = -0.118520798627E+03}]
-"uo2_shell_nve_r.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118527186788E+03}]
+"uo2_shell_nve.inp"              = [{matcher = "M002", tol = 1.0E-14, ref = -0.118475965038E+03}]
+"uo2_shell_nve_r.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118435523127E+03}]
 # Shell model NVT
 "uo2_shell_nvt.inp"              = [{matcher = "M002", tol = 1.0E-14, ref = -0.118491617892E+03}]
 "uo2_shell_nvt_res.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -0.118452233677E+03}]
@@ -13,10 +13,10 @@
 "uo2_nvt-1.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.148187064345E+02}]
 "uo2_nvt.inp"                    = [{matcher = "M002", tol = 1.0E-14, ref = -0.148123953364E+02}]
 "uo2_nvt_0.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.400382176035E+00}]
-"uo2_nvt_1.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.709095213213E+01}]
-"uo2_nvt_2.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.708697516574E+01}]
-"uo2_nvt_3.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.707933127356E+01}]
-"uo2_nvt_4.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.708325654905E+01}]
+"uo2_nvt_1.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.710243704802E+01}]
+"uo2_nvt_2.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.709832948700E+01}]
+"uo2_nvt_3.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.709031411761E+01}]
+"uo2_nvt_4.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.709437985546E+01}]
 "uo2_shell_nvt_shnose.inp"       = [{matcher = "M002", tol = 1.0E-14, ref = -0.118490839488E+03}]
 "uo2_shell_nvt_shnose_r.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.118456979583E+03}]
 "uo2_shell_nvt_shnose_b.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.118480159371E+03}]
@@ -32,7 +32,7 @@
 "uo2_shell_nvt_shCSVR_NOSE.inp"  = [{matcher = "M002", tol = 1.0E-14, ref = -0.118490839488E+03}]
 "uo2_shell_nvt_shCSVR_R.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.118434129293E+03}]
 #npe ensemble
-"uo2_shell_npe_1.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118520483143E+03}]
+"uo2_shell_npe_1.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118479365579E+03}]
 "uo2_shell_npe_2.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118483192177E+03}]
 "uo2_shell_npe_2res.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = -118.44761098}]
 "uo2_shell_npe_3.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118512674801E+03}]
@@ -40,8 +40,8 @@
 "uo2_shell_npe_5.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118481755547E+03}]
 "uo2_shell_npe_6.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.118483273824E+03}]
 #Variable time step
-"uo2_shell_nve_vdt.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -0.118528714746E+03}]
-"uo2_shell_nve_vdt_r.inp"        = [{matcher = "M002", tol = 1.0E-14, ref = -0.118525319398E+03}]
+"uo2_shell_nve_vdt.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -0.118160731435E+03}]
+"uo2_shell_nve_vdt_r.inp"        = [{matcher = "M002", tol = 1.0E-14, ref = -0.118011163537E+03}]
 "uo2_shell_npt_vdt.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -0.118264970082E+03}]
 "uo2_shell_npt_vdt_2.inp"        = [{matcher = "M002", tol = 1.0E-14, ref = -0.117998080269E+03}]
 #Check on shell-core distance
@@ -67,4 +67,7 @@
 "UO2-2x2x2-coord-3.inp"          = [{matcher = "M011", tol = 1.0E-14, ref = -77.461096471996257}]
 "UO2-2x2x2-coord-scaled-1.inp"   = [{matcher = "M011", tol = 4e-14, ref = -77.461096482422832}]
 "uo2_rhombo_spme.inp"            = [{matcher = "M011", tol = 1.0E-14, ref = -2.420650985604885}]
+# Start from vibrational modes, the second run reads the file of the first
+"uo2_shell_vib_modes.inp"        = [{matcher = "Vib_freq", tol = 1.0E-06, ref = 1167.65361}]
+"uo2_shell_nve_vib_init.inp"     = [{matcher = "M070", tol = 1.0E-02, ref = 207.287059}]
 #EOF

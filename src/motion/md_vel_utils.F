@@ -1048,13 +1048,16 @@ CONTAINS
          ! particles have moved, and for core-shell model this means
          ! the cores and shells must also move by the same amount. The
          ! shell positions will then be optimised if needed
-         shell_index = particles(iatom)%shell_index
-         IF (shell_index /= 0) THEN
-            core_particles(shell_index)%r(:) = core_particles(shell_index)%r(:) + &
-                                               dr(:, iatom)
-            shell_particles(shell_index)%r(:) = shell_particles(shell_index)%r(:) + &
-                                                dr(:, iatom)
-         END IF
+         DO iatom = 1, natoms
+            shell_index = particles(iatom)%shell_index
+            IF (shell_index /= 0) THEN
+               core_particles(shell_index)%r(:) = core_particles(shell_index)%r(:) + &
+                                                  dr(:, iatom)
+               shell_particles(shell_index)%r(:) = shell_particles(shell_index)%r(:) + &
+                                                   dr(:, iatom)
+            END IF
+         END DO
+         CALL clone_core_shell_vel(particles, shell_particles, core_particles)
          CALL optimize_shell_core(force_env, &
                                   particles, &
                                   shell_particles, &
@@ -1249,6 +1252,7 @@ CONTAINS
       ! Initialize the core and the shell velocity. Atom velocities are just
       ! copied so that the initial relative core-shell velocity is zero.
       IF (shell_present) THEN
+         CALL clone_core_shell_vel(part, shell_part, core_part)
          CALL optimize_shell_core(force_env, part, shell_part, core_part, globenv)
       END IF
    END SUBROUTINE generate_velocities

@@ -1,0 +1,56 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT uo2_shell_nve_vib_init
+  RUN_TYPE MD
+&END GLOBAL
+
+&MOTION
+  &MD
+    ENSEMBLE NVE
+    INITIALIZATION_METHOD VIBRATIONAL
+    STEPS 1
+    TEMPERATURE 300
+    TIMESTEP 0.1
+    &INITIAL_VIBRATION
+      PHASE 0.1
+      VIB_EIGS_FILE_NAME uo2_shell_vib_modes-VIBRATIONS-1.eig
+    &END INITIAL_VIBRATION
+  &END MD
+&END MOTION
+
+&FORCE_EVAL
+  METHOD Fist
+  &MM
+    @INCLUDE pmeis_forcefield.inc
+    &POISSON
+      &EWALD
+        ALPHA .44
+        EWALD_TYPE spme
+        GMAX 32
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 5.468 5.468 5.468
+    &END CELL
+    &COORD
+      SCALED
+      U 0.000 0.000 0.000
+      U 0.010 0.500 0.500
+      U 0.500 0.005 0.500
+      U 0.500 0.500 0.000
+      O 0.250 0.250 0.250
+      O 0.750 0.250 0.260
+      O 0.250 0.750 0.250
+      O 0.750 0.755 0.250
+      O 0.250 0.250 0.750
+      O 0.745 0.250 0.750
+      O 0.250 0.750 0.745
+      O 0.750 0.750 0.750
+    &END COORD
+    &TOPOLOGY
+      CONNECTIVITY OFF
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL

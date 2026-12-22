@@ -154,12 +154,6 @@ CONTAINS
             tmp%shell_vel(1:3, i) = tmp%vel(1:3, iat)
             tmp%core_vel(1:3, i) = tmp%vel(1:3, iat)
          END DO
-      ELSE
-         DO i = 1, nshell
-            iat = shell_particle_set(i)%atom_index
-            shell_particle_set(i)%v(1:3) = particle_set(iat)%v(1:3)
-            core_particle_set(i)%v(1:3) = particle_set(iat)%v(1:3)
-         END DO
       END IF
 
       CALL timestop(handle)
