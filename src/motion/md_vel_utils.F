@@ -69,7 +69,6 @@ MODULE md_vel_utils
    USE molecule_kind_types,             ONLY: fixd_constraint_type,&
                                               get_molecule_kind,&
                                               get_molecule_kind_set,&
-                                              molecule_kind_type,&
                                               vsite_constraint_type
    USE molecule_list_types,             ONLY: molecule_list_type
    USE molecule_types,                  ONLY: get_molecule,&
@@ -97,6 +96,30 @@ MODULE md_vel_utils
              setup_velocities
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief For every atom the components of its position that are fixed by FIXED_ATOMS
+!> \param molecule_kinds ...
+!> \param is_fixed use_perd_none for a free atom, otherwise the fixed components; restrained atoms are free
+! **************************************************************************************************
+   SUBROUTINE get_fixed_components(molecule_kinds, is_fixed)
+      TYPE(molecule_kind_list_type), INTENT(IN)          :: molecule_kinds
+      INTEGER, DIMENSION(:), INTENT(OUT)                 :: is_fixed
+
+      INTEGER                                            :: ifixd, imolecule_kind
+      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
+
+      is_fixed = use_perd_none
+      DO imolecule_kind = 1, molecule_kinds%n_els
+         CALL get_molecule_kind(molecule_kind=molecule_kinds%els(imolecule_kind), fixd_list=fixd_list)
+         IF (ASSOCIATED(fixd_list)) THEN
+            DO ifixd = 1, SIZE(fixd_list)
+               IF (.NOT. fixd_list(ifixd)%restraint%active) is_fixed(fixd_list(ifixd)%fixd) = fixd_list(ifixd)%itype
+            END DO
+         END IF
+      END DO
+
+   END SUBROUTINE get_fixed_components
 
 ! **************************************************************************************************
 !> \brief compute center of mass position
@@ -564,8 +587,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_velocities'
 
-      INTEGER                                            :: handle, i, ifixd, imolecule_kind, iw, &
-                                                            natoms
+      INTEGER                                            :: handle, i, iw, natoms
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: is_fixed
       LOGICAL                                            :: success
       REAL(KIND=dp)                                      :: ecom, ekin, mass, mass_tot, temp, tmp_r1
@@ -573,17 +595,13 @@ CONTAINS
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
-      TYPE(molecule_kind_type), DIMENSION(:), POINTER    :: molecule_kind_set
-      TYPE(molecule_kind_type), POINTER                  :: molecule_kind
       TYPE(section_vals_type), POINTER                   :: md_section, root_section, vib_section
 
       CALL timeset(routineN, handle)
 
       ! Initializing parameters
       natoms = SIZE(part)
-      NULLIFY (atomic_kind, fixd_list, logger, molecule_kind)
-      NULLIFY (molecule_kind_set)
+      NULLIFY (atomic_kind, logger)
 
       ! Logging
       logger => cp_get_default_logger()
@@ -591,18 +609,7 @@ CONTAINS
 
       ! Build a list of all fixed atoms (if any)
       ALLOCATE (is_fixed(natoms))
-
-      is_fixed = use_perd_none
-      molecule_kind_set => molecule_kinds%els
-      DO imolecule_kind = 1, molecule_kinds%n_els
-         molecule_kind => molecule_kind_set(imolecule_kind)
-         CALL get_molecule_kind(molecule_kind=molecule_kind, fixd_list=fixd_list)
-         IF (ASSOCIATED(fixd_list)) THEN
-            DO ifixd = 1, SIZE(fixd_list)
-               IF (.NOT. fixd_list(ifixd)%restraint%active) is_fixed(fixd_list(ifixd)%fixd) = fixd_list(ifixd)%itype
-            END DO
-         END IF
-      END DO
+      CALL get_fixed_components(molecule_kinds, is_fixed)
 
       ! Compute the total mass when needed
       IF (simpar%ensemble == nph_uniaxial_ensemble .OR. &
@@ -1380,12 +1387,16 @@ CONTAINS
 
       INTEGER                                            :: atom, handle, iatom, ikind, natom, &
                                                             shell_index
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: is_fixed
       INTEGER, DIMENSION(:), POINTER                     :: atom_list
       LOGICAL                                            :: is_shell
-      REAL(KIND=dp)                                      :: ekin_old, imass_c, imass_s, mass, v2
-      REAL(KIND=dp), DIMENSION(3)                        :: tmp, v
+      LOGICAL, ALLOCATABLE, DIMENSION(:, :)              :: is_free
+      REAL(KIND=dp)                                      :: ekin_old, imass_c, imass_s, mass, &
+                                                            mass_all, v2
+      REAL(KIND=dp), DIMENSION(3)                        :: mass_free, tmp, v, v_free
       TYPE(atomic_kind_list_type), POINTER               :: atomic_kinds
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
+      TYPE(molecule_kind_list_type), POINTER             :: molecule_kinds
       TYPE(particle_list_type), POINTER                  :: core_particles, particles, &
                                                             shell_particles
       TYPE(shell_kind_type), POINTER                     :: shell
@@ -1395,9 +1406,30 @@ CONTAINS
 
       CALL cp_subsys_get(subsys, &
                          atomic_kinds=atomic_kinds, &
+                         molecule_kinds=molecule_kinds, &
                          particles=particles, &
                          shell_particles=shell_particles, &
                          core_particles=core_particles)
+
+      ALLOCATE (is_fixed(particles%n_els), is_free(3, particles%n_els))
+      CALL get_fixed_components(molecule_kinds, is_fixed)
+      is_free(1, :) = is_fixed == use_perd_none .OR. is_fixed == use_perd_y .OR. &
+                      is_fixed == use_perd_z .OR. is_fixed == use_perd_yz
+      is_free(2, :) = is_fixed == use_perd_none .OR. is_fixed == use_perd_x .OR. &
+                      is_fixed == use_perd_z .OR. is_fixed == use_perd_xz
+      is_free(3, :) = is_fixed == use_perd_none .OR. is_fixed == use_perd_x .OR. &
+                      is_fixed == use_perd_y .OR. is_fixed == use_perd_xy
+
+      ! Fixed components do not move: the free ones have to carry the whole change of the momentum
+      mass_all = 0.0_dp
+      mass_free = 0.0_dp
+      DO atom = 1, particles%n_els
+         CALL get_atomic_kind(atomic_kind=particles%els(atom)%atomic_kind, mass=mass)
+         mass_all = mass_all + mass
+         WHERE (is_free(:, atom)) mass_free = mass_free + mass
+      END DO
+      v_free = 0.0_dp
+      WHERE (mass_free > 0.0_dp) v_free = vsubtract*(mass_all/mass_free)
 
       ekin_old = md_ener%ekin
       ! Possibly subtract a quantity from all velocities
@@ -1406,20 +1438,22 @@ CONTAINS
          CALL get_atomic_kind(atomic_kind=atomic_kind, atom_list=atom_list, &
                               natom=natom, mass=mass, shell_active=is_shell, shell=shell)
          IF (is_shell) THEN
-            tmp = 0.5_dp*vsubtract*mass
+            tmp = 0.5_dp*v_free*mass
             imass_s = 1.0_dp/shell%mass_shell
             imass_c = 1.0_dp/shell%mass_core
             DO iatom = 1, natom
                atom = atom_list(iatom)
                shell_index = particles%els(atom)%shell_index
-               shell_particles%els(shell_index)%v = shell_particles%els(shell_index)%v - tmp*imass_s
-               core_particles%els(shell_index)%v = core_particles%els(shell_index)%v - tmp*imass_c
-               particles%els(atom)%v = particles%els(atom)%v - vsubtract
+               WHERE (is_free(:, atom))
+                  shell_particles%els(shell_index)%v = shell_particles%els(shell_index)%v - tmp*imass_s
+                  core_particles%els(shell_index)%v = core_particles%els(shell_index)%v - tmp*imass_c
+                  particles%els(atom)%v = particles%els(atom)%v - v_free
+               END WHERE
             END DO
          ELSE
             DO iatom = 1, natom
                atom = atom_list(iatom)
-               particles%els(atom)%v = particles%els(atom)%v - vsubtract
+               WHERE (is_free(:, atom)) particles%els(atom)%v = particles%els(atom)%v - v_free
             END DO
          END IF
       END DO
@@ -1983,17 +2017,14 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'angvel_control'
 
-      INTEGER                                            :: handle, ifixd, imolecule_kind, iw, natoms
+      INTEGER                                            :: handle, iw, natoms
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: is_fixed
       LOGICAL                                            :: explicit
       REAL(KIND=dp)                                      :: angvel_tol, rcom(3), temp_old, vang(3), &
                                                             vang_new(3)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_subsys_type), POINTER                      :: subsys
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
       TYPE(molecule_kind_list_type), POINTER             :: molecule_kinds
-      TYPE(molecule_kind_type), DIMENSION(:), POINTER    :: molecule_kind_set
-      TYPE(molecule_kind_type), POINTER                  :: molecule_kind
       TYPE(particle_list_type), POINTER                  :: particles
 
       CALL timeset(routineN, handle)
@@ -2015,20 +2046,7 @@ CONTAINS
             natoms = SIZE(particles%els)
             ! Build a list of all fixed atoms (if any)
             ALLOCATE (is_fixed(natoms))
-
-            is_fixed = use_perd_none
-            molecule_kind_set => molecule_kinds%els
-            DO imolecule_kind = 1, molecule_kinds%n_els
-               molecule_kind => molecule_kind_set(imolecule_kind)
-               CALL get_molecule_kind(molecule_kind=molecule_kind, fixd_list=fixd_list)
-               IF (ASSOCIATED(fixd_list)) THEN
-                  DO ifixd = 1, SIZE(fixd_list)
-                     IF (.NOT. fixd_list(ifixd)%restraint%active) THEN
-                        is_fixed(fixd_list(ifixd)%fixd) = fixd_list(ifixd)%itype
-                     END IF
-                  END DO
-               END IF
-            END DO
+            CALL get_fixed_components(molecule_kinds, is_fixed)
 
             ! If requested and the system is not periodic, subtract the angular velocity
             CALL compute_rcom(particles%els, is_fixed, rcom)
@@ -2290,8 +2308,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_cascade'
 
       CHARACTER(LEN=2*default_string_length)             :: line
-      INTEGER                                            :: handle, iatom, ifixd, imolecule_kind, &
-                                                            iparticle, iw, natom, nparticle
+      INTEGER                                            :: handle, iatom, iparticle, iw, natom, &
+                                                            nparticle
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_index, is_fixed
       LOGICAL                                            :: init_cascade, is_ok, no_read_error
       REAL(KIND=dp)                                      :: ecom, ekin, energy, norm, temp, &
@@ -2302,9 +2320,6 @@ CONTAINS
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_sll_val_type), POINTER                     :: atom_list
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
-      TYPE(molecule_kind_type), DIMENSION(:), POINTER    :: molecule_kind_set
-      TYPE(molecule_kind_type), POINTER                  :: molecule_kind
       TYPE(section_vals_type), POINTER                   :: atom_list_section, cascade_section, &
                                                             print_section
       TYPE(val_type), POINTER                            :: val
@@ -2315,9 +2330,6 @@ CONTAINS
       NULLIFY (atom_list_section)
       NULLIFY (atomic_kind)
       NULLIFY (cascade_section)
-      NULLIFY (fixd_list)
-      NULLIFY (molecule_kind)
-      NULLIFY (molecule_kind_set)
       NULLIFY (logger)
       NULLIFY (val)
 
@@ -2431,17 +2443,7 @@ CONTAINS
          IF (iw > 0) THEN
             ! Build a list of all fixed atoms (if any)
             ALLOCATE (is_fixed(nparticle))
-            is_fixed = use_perd_none
-            molecule_kind_set => molecule_kinds%els
-            DO imolecule_kind = 1, molecule_kinds%n_els
-               molecule_kind => molecule_kind_set(imolecule_kind)
-               CALL get_molecule_kind(molecule_kind=molecule_kind, fixd_list=fixd_list)
-               IF (ASSOCIATED(fixd_list)) THEN
-                  DO ifixd = 1, SIZE(fixd_list)
-                     IF (.NOT. fixd_list(ifixd)%restraint%active) is_fixed(fixd_list(ifixd)%fixd) = fixd_list(ifixd)%itype
-                  END DO
-               END IF
-            END DO
+            CALL get_fixed_components(molecule_kinds, is_fixed)
             ! Compute vcom, ecom and ekin for printout
             CALL compute_vcom(particle_set, is_fixed, vcom, ecom)
             ekin = compute_ekin(particle_set) - ecom

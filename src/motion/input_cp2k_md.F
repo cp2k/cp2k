@@ -193,6 +193,8 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="COMVEL_TOL", &
                           description="The maximum accepted velocity of the center of mass. "// &
+                          "A larger velocity is subtracted from the velocities of the atoms. With FIXED_ATOMS, only the "// &
+                          "free components change, such that their total momentum becomes zero. "// &
                           "With Shell-Model, comvel may drift if MD%THERMOSTAT%REGION /= GLOBAL ", &
                           usage="COMVEL_TOL 0.1", type_of_var=real_t, n_var=1, unit_str="bohr*au_t^-1")
       CALL section_add_keyword(section, keyword)
