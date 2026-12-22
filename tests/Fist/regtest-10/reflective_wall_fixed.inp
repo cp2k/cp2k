@@ -1,0 +1,97 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT reflective_wall_fixed
+  RUN_TYPE MD
+&END GLOBAL
+
+&MOTION
+  &CONSTRAINT
+    &FIXED_ATOMS
+      COMPONENTS_TO_FIX Y
+      LIST 1
+    &END FIXED_ATOMS
+  &END CONSTRAINT
+  &FREE_ENERGY
+    &METADYN
+      DO_HILLS F
+      &METAVAR
+        COLVAR 1
+        SCALE 0.1
+        &WALL
+          POSITION [angstrom] 2.85
+          TYPE REFLECTIVE
+          &REFLECTIVE
+            DIRECTION WALL_PLUS
+          &END REFLECTIVE
+        &END WALL
+      &END METAVAR
+    &END METADYN
+  &END FREE_ENERGY
+  &MD
+    ENSEMBLE NVE
+    STEPS 10
+    TIMESTEP 1.0
+  &END MD
+&END MOTION
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM Na
+        CHARGE 1.0
+      &END CHARGE
+      &CHARGE
+        ATOM Cl
+        CHARGE -1.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS Na Na
+          EPSILON [kcalmol] 0.0
+          RCUT [angstrom] 9.0
+          SIGMA [angstrom] 1.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Na Cl
+          EPSILON [kcalmol] 1.0
+          RCUT [angstrom] 9.0
+          SIGMA [angstrom] 2.6
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Cl Cl
+          EPSILON [kcalmol] 0.0
+          RCUT [angstrom] 9.0
+          SIGMA [angstrom] 1.0
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 20.0 20.0 20.0
+    &END CELL
+    &COLVAR
+      &DISTANCE
+        ATOMS 1 2
+      &END DISTANCE
+    &END COLVAR
+    &COORD
+      Na 0.0 0.0 0.0
+      Cl 2.0 2.0 0.0
+    &END COORD
+    &TOPOLOGY
+      CONN_FILE_FORMAT OFF
+    &END TOPOLOGY
+    &VELOCITY
+      0.0003 0.0 0.0
+      0.0010 0.0 0.0
+    &END VELOCITY
+  &END SUBSYS
+&END FORCE_EVAL
