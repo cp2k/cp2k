@@ -139,10 +139,11 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_sgf, last_sgf
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: list_cubes, row_blk_sizes
       INTEGER, DIMENSION(:, :, :), POINTER               :: statetrueindex
-      LOGICAL                                            :: append_cube, should_stop
+      LOGICAL                                            :: append_cube, dxp_converged, should_stop
       REAL(dp)                                           :: dk(3), dkl(3), dl(3)
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: dkl_vec_ii, dkl_vec_iii
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: vecbuf_dklxp0
+      REAL(dp), ALLOCATABLE, DIMENSION(:, :, :)          :: centers_and_solving_order
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_2d_i_p_type), DIMENSION(:), POINTER        :: center_list
       TYPE(cp_2d_r_p_type), DIMENSION(:), POINTER        :: centers_set
@@ -393,14 +394,35 @@ CONTAINS
             CALL cp_fm_struct_release(tmp_fm_struct)
          END DO ! ispin
          !
+         ! The restart files of (dk-dl)xp contain only the states of center k of each response function. Their
+         ! residual cannot be computed, so they are used only for the orbitals they were written with, the same
+         ! center of every orbital (rows 1 to 3) and the same order in which the centers are solved (row 4).
+         ALLOCATE (centers_and_solving_order(4, max_states, nspins))
+         centers_and_solving_order(:, :, :) = 0.0_dp
+         DO ispin = 1, nspins
+            DO jcenter = 1, nbr_center(ispin)
+               DO j = center_list(ispin)%array(1, jcenter), center_list(ispin)%array(1, jcenter + 1) - 1
+                  jstate = center_list(ispin)%array(2, j)
+                  centers_and_solving_order(1:3, jstate, ispin) = centers_set(ispin)%array(1:3, jcenter)
+               END DO
+            END DO
+         END DO
+         !
          DO idir = 1, 3
             IF (should_stop) EXIT
             DO ispin = 1, nspins
-               CALL cp_fm_set_all(psi1_D(ispin, idir), 0.0_dp)
+               centers_and_solving_order(4, 1:nbr_center(ispin), ispin) = &
+                  statetrueindex(idir, 1:nbr_center(ispin), ispin)
             END DO
             first_center = 0
             IF (linres_control%linres_restart) THEN
-               CALL linres_read_restart(qs_env, lr_section, psi1_D(:, idir), idir, "nmr_dxp-", ind=first_center)
+               CALL linres_read_restart(qs_env, lr_section, psi1_D(:, idir), idir, "nmr_dxp-", ind=first_center, &
+                                        orbitals=psi0_order, centers_and_solving_order=centers_and_solving_order)
+            END IF
+            IF (first_center == 0) THEN
+               DO ispin = 1, nspins
+                  CALL cp_fm_set_all(psi1_D(ispin, idir), 0.0_dp)
+               END DO
             END IF
             IF (first_center > 0) THEN
                IF (output_unit > 0) THEN
@@ -410,6 +432,7 @@ CONTAINS
                END IF
             END IF
             !
+            dxp_converged = .TRUE.
             ! here we run over the max number of states, then we need
             ! to be careful with overflow while doing uks calculations.
             DO icenter = 1, max_nbr_center
@@ -487,6 +510,7 @@ CONTAINS
                   !
                   ! Optimize the response wavefunctions
                   CALL linres_solver(p_env, qs_env, psi1, h1_psi0, psi0_order, output_unit, should_stop)
+                  dxp_converged = dxp_converged .AND. linres_control%converged
                   !
                   IF (output_unit > 0) THEN
                      WRITE (output_unit, "(T10,A,/)")&
@@ -509,13 +533,17 @@ CONTAINS
                      current_env%full_done(idir*ispin, icenter) = .TRUE.
                   END DO ! ispin
                   !
+                  ! the next run does not solve the centers up to icenter again: all of them must be converged
+                  IF (dxp_converged) THEN
+                     CALL linres_write_restart(qs_env, lr_section, psi1_D(:, idir), idir, "nmr_dxp-", ind=icenter, &
+                                               orbitals=psi0_order, &
+                                               centers_and_solving_order=centers_and_solving_order)
+                  END IF
                ELSE
                   DO ispin = 1, nspins
                      current_env%full_done(idir*ispin, icenter) = .TRUE.
                   END DO ! ispin
                END IF
-               CALL linres_write_restart(qs_env, lr_section, psi1_D(:, idir), idir, "nmr_dxp-", ind=icenter)
-
             END DO ! center
             !
             ! print response functions
@@ -536,7 +564,7 @@ CONTAINS
          ! clean up
          CALL cp_fm_release(fm_work_ii)
          CALL cp_fm_release(fm_work_iii)
-         DEALLOCATE (dkl_vec_ii, dkl_vec_iii, vecbuf_dklxp0)
+         DEALLOCATE (centers_and_solving_order, dkl_vec_ii, dkl_vec_iii, vecbuf_dklxp0)
 
       END IF
       !

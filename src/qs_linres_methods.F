@@ -826,14 +826,22 @@ CONTAINS
 !> \param ivec ...
 !> \param tag ...
 !> \param ind ...
+!> \param orbitals the orbitals the response functions belong to
+!> \param centers_and_solving_order center of every orbital and order in which the centers are solved, needed
+!>                                  together with orbitals
 ! **************************************************************************************************
-   SUBROUTINE linres_write_restart(qs_env, linres_section, vec, ivec, tag, ind)
+   SUBROUTINE linres_write_restart(qs_env, linres_section, vec, ivec, tag, ind, orbitals, &
+                                   centers_and_solving_order)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: linres_section
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: vec
       INTEGER, INTENT(IN)                                :: ivec
       CHARACTER(LEN=*)                                   :: tag
       INTEGER, INTENT(IN), OPTIONAL                      :: ind
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN), &
+         OPTIONAL                                        :: orbitals
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
+         OPTIONAL                                        :: centers_and_solving_order
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'linres_write_restart'
 
@@ -845,11 +853,12 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: vecbuffer
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(linres_control_type), POINTER                 :: linres_control
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: print_key
 
-      NULLIFY (logger, mo_coeff, mos, para_env, print_key, vecbuffer)
+      NULLIFY (linres_control, logger, mo_coeff, mos, para_env, print_key, vecbuffer)
 
       CALL timeset(routineN, handle)
 
@@ -863,6 +872,7 @@ CONTAINS
                                        "PRINT%PROGRAM_RUN_INFO", extension=".Log")
 
          CALL get_qs_env(qs_env=qs_env, &
+                         linres_control=linres_control, &
                          mos=mos, &
                          para_env=para_env)
 
@@ -922,6 +932,20 @@ CONTAINS
             END DO
          END DO
 
+         IF (PRESENT(orbitals)) THEN
+            IF (rst_unit > 0) WRITE (rst_unit) linres_control%eps, centers_and_solving_order
+            DO ispin = 1, nspins
+               CALL cp_fm_get_info(orbitals(ispin), ncol_global=nmo)
+               DO i = 1, nmo, MAX(max_block, 1)
+                  i_block = MIN(max_block, nmo - i + 1)
+                  CALL cp_fm_get_submatrix(orbitals(ispin), vecbuffer, 1, i, nao, i_block)
+                  DO j = 1, i_block
+                     IF (rst_unit > 0) WRITE (rst_unit) vecbuffer(1:nao, j)
+                  END DO
+               END DO
+            END DO
+         END IF
+
          DEALLOCATE (vecbuffer)
 
          CALL cp_print_key_finished_output(rst_unit, logger, linres_section, &
@@ -940,14 +964,22 @@ CONTAINS
 !> \param ivec ...
 !> \param tag ...
 !> \param ind ...
+!> \param orbitals the orbitals the response functions belong to
+!> \param centers_and_solving_order center of every orbital and order in which the centers are solved, needed
+!>                                  together with orbitals
 ! **************************************************************************************************
-   SUBROUTINE linres_read_restart(qs_env, linres_section, vec, ivec, tag, ind)
+   SUBROUTINE linres_read_restart(qs_env, linres_section, vec, ivec, tag, ind, orbitals, &
+                                  centers_and_solving_order)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: linres_section
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: vec
       INTEGER, INTENT(IN)                                :: ivec
       CHARACTER(LEN=*)                                   :: tag
       INTEGER, INTENT(INOUT), OPTIONAL                   :: ind
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN), &
+         OPTIONAL                                        :: orbitals
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
+         OPTIONAL                                        :: centers_and_solving_order
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'linres_read_restart'
 
@@ -955,10 +987,14 @@ CONTAINS
       CHARACTER(LEN=default_string_length)               :: my_middle
       INTEGER :: handle, i, i_block, ia, ie, iostat, iounit, ispin, iv, iv1, ivec_tmp, j, &
          max_block, n_rep_val, nao, nao_tmp, nmo, nmo_tmp, nspins, nspins_tmp, rst_unit
-      LOGICAL                                            :: file_exists
+      LOGICAL                                            :: file_exists, file_is_valid
+      REAL(KIND=dp)                                      :: eps_in_file
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: orbital_in_file
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: centers_and_order_in_file
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: vecbuffer
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(linres_control_type), POINTER                 :: linres_control
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: print_key
@@ -967,13 +1003,14 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (mos, para_env, logger, print_key, vecbuffer)
+      NULLIFY (linres_control, mos, para_env, logger, print_key, vecbuffer)
       logger => cp_get_default_logger()
 
       iounit = cp_print_key_unit_nr(logger, linres_section, &
                                     "PRINT%PROGRAM_RUN_INFO", extension=".Log")
 
       CALL get_qs_env(qs_env=qs_env, &
+                      linres_control=linres_control, &
                       para_env=para_env, &
                       mos=mos)
 
@@ -1052,13 +1089,12 @@ CONTAINS
             CALL para_env%bcast(nao_tmp)
 
             ! check that the number nao, nmo and nspins are
-            ! the same as in the current mos
+            ! the same as in the current response functions
             IF (nspins_tmp /= nspins) CPABORT("nspins not consistent")
             IF (nao_tmp /= nao) CPABORT("nao not consistent")
             !
             DO ispin = 1, nspins
-               CALL get_mo_set(mos(ispin), mo_coeff=mo_coeff)
-               CALL cp_fm_get_info(mo_coeff, ncol_global=nmo)
+               CALL cp_fm_get_info(vec(ispin), ncol_global=nmo)
                !
                IF (rst_unit > 0) READ (rst_unit) nmo_tmp
                CALL para_env%bcast(nmo_tmp)
@@ -1082,6 +1118,41 @@ CONTAINS
          IF (iostat /= 0) THEN
             IF (iounit > 0) WRITE (iounit, "(T2,A)") &
                "LINRES| Restart file <"//TRIM(ADJUSTL(filename))//"> not found"
+         END IF
+
+         IF (PRESENT(orbitals)) THEN
+            ! use the file only for the same orbitals and if it was converged at least as well as requested now;
+            ! files of older versions do not contain these data and are not used
+            file_is_valid = .FALSE.
+            IF (rst_unit > 0) THEN
+               ALLOCATE (centers_and_order_in_file, MOLD=centers_and_solving_order)
+               ALLOCATE (orbital_in_file(nao))
+               READ (rst_unit, IOSTAT=iostat) eps_in_file, centers_and_order_in_file
+               IF (iostat == 0) file_is_valid = eps_in_file <= linres_control%eps .AND. &
+                                                MAXVAL(ABS(centers_and_solving_order - centers_and_order_in_file)) < &
+                                                SQRT(linres_control%eps)
+            END IF
+            ! compare all coefficients: an orbital with the opposite sign has a response with the opposite sign
+            DO ispin = 1, nspins
+               CALL cp_fm_get_info(orbitals(ispin), ncol_global=nmo)
+               DO i = 1, nmo, MAX(max_block, 1)
+                  i_block = MIN(max_block, nmo - i + 1)
+                  CALL cp_fm_get_submatrix(orbitals(ispin), vecbuffer, 1, i, nao, i_block)
+                  DO j = 1, i_block
+                     IF (.NOT. file_is_valid) EXIT
+                     READ (rst_unit, IOSTAT=iostat) orbital_in_file
+                     file_is_valid = iostat == 0
+                     IF (file_is_valid) file_is_valid = MAXVAL(ABS(vecbuffer(1:nao, j) - orbital_in_file)) < &
+                                                        SQRT(linres_control%eps)
+                  END DO
+               END DO
+            END DO
+            CALL para_env%bcast(file_is_valid)
+            IF (.NOT. file_is_valid) THEN
+               ind = 0
+               IF (iounit > 0) WRITE (iounit, "(T2,A)") &
+                  "LINRES| The file was written with other orbitals, centers or a larger EPS: it is not used"
+            END IF
          END IF
 
          DEALLOCATE (vecbuffer)

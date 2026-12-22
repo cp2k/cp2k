@@ -11,6 +11,7 @@
 "c2h2_list-1.inp"               = [{matcher = "M014", tol = 7e-04, ref = 287.94999999999999}]
 "no_list-1.inp"                 = [{matcher = "M014", tol = 1e-01, ref = 539.1900000000001}]
 "h2o-no2-selected-states-1.inp" = [{matcher = "M014", tol = 2e-03, ref = 431.54700000000001}]
+"h2o-no2-states-1_rst.inp"      = [{matcher = "M014", tol = 2e-03, ref = 0.453336E+03}]
 "h2o-no2-selected-states-2.inp" = [{matcher = "M014", tol = 2e-01, ref = 312.52100000000002}]
 "w2_3-selected-states-1.inp"    = [{matcher = "M014", tol = 9e-04, ref = 364.09399999999999}]
 "w2_3-selected-states-2.inp"    = [{matcher = "M014", tol = 2e-02, ref = 0.169809E+04}]
