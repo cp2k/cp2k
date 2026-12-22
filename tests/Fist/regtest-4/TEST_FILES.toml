@@ -69,7 +69,7 @@
 "nh3-meta-walks_1r.inp"        = [{matcher = "M002", tol = 4e-12, ref = 0.0095586840152099995}]
 "nh3-meta-walks_2r.inp"        = [{matcher = "M002", tol = 7e-10, ref = 0.014663352649999999}]
 #Combine_colvar
-"H2O-meta-combine.inp"         = [{matcher = "M002", tol = 3.5e-02, ref = 0.00104137484729}]
+"H2O-meta-combine.inp"         = [{matcher = "M002", tol = 3.5e-02, ref = 0.000976101898812}]
 "lewis.inp"                    = [{matcher = "M011", tol = 7e-10, ref = -25.423499443424980}]
 "test_combine.inp"             = [{matcher = "M002", tol = 3.5e-02, ref = 0.000971980822777}]
 

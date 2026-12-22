@@ -1,0 +1,49 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT extern_pot-xyz-debug
+  RUN_TYPE DEBUG
+&END GLOBAL
+
+# External potential in which X, Y and Z couple: analytical forces against finite differences of the energy
+&DEBUG
+  DEBUG_STRESS_TENSOR F
+&END DEBUG
+
+&FORCE_EVAL
+  METHOD FIST
+  &EXTERNAL_POTENTIAL
+    FUNCTION 0.01*X*Y*Z
+  &END EXTERNAL_POTENTIAL
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM Ar
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS Ar Ar
+          EPSILON 0.0
+          RCUT 8.4
+          SIGMA 3.405
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE none
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC [bohr] 60.0 60.0 60.0
+      PERIODIC NONE
+    &END CELL
+    &COORD
+      UNIT bohr
+      Ar -0.049 -2.482 0.140
+      Ar -3.236 1.301 -1.278
+    &END COORD
+  &END SUBSYS
+&END FORCE_EVAL
