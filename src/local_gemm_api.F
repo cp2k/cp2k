@@ -86,7 +86,78 @@ MODULE local_gemm_api
    #:endfor
    PUBLIC :: prepare_matrices
 
+   TYPE, PUBLIC :: local_zfactor
+      PRIVATE
+      TYPE(local_gemm_pool_type) :: pool
+      TYPE(local_zmatrix) :: matrix
+   CONTAINS
+      PROCEDURE :: upload => upload_zfactor
+      PROCEDURE :: multiply => multiply_zfactor
+      PROCEDURE :: release => release_zfactor
+   END TYPE
+
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Cache a fixed left operand if the per-rank device budget allows it.
+!> \param factor cached matrix and context
+!> \param a host operand
+!> \param ranks upper bound on the ranks sharing a device
+! **************************************************************************************************
+   SUBROUTINE upload_zfactor(factor, a, ranks)
+      CLASS(local_zfactor), INTENT(INOUT) :: factor
+      COMPLEX(dp), INTENT(IN), TARGET :: a(:, :)
+      INTEGER, INTENT(IN) :: ranks
+
+      CALL factor%release()
+      IF (.NOT. local_gemm_ewald_available()) RETURN
+      IF (SIZE(a, KIND=int_8) == 0 .OR. .NOT. IS_CONTIGUOUS(a)) RETURN
+      CPASSERT(ranks > 0)
+      CALL prepare_matrices(factor%pool, 1, ranks, [2*SIZE(a, KIND=int_8)], [1])
+      IF (factor%pool%backend < 0) RETURN
+      CALL factor%matrix%create(factor%pool, a)
+      CALL factor%matrix%upload(a)
+   END SUBROUTINE upload_zfactor
+
+! **************************************************************************************************
+!> \brief Multiply a host panel by a fixed left operand using its device copy when available.
+!> \param factor cache for this operand
+!> \param a original, unchanged host operand
+!> \param b input panel
+!> \param c output panel
+! **************************************************************************************************
+   SUBROUTINE multiply_zfactor(factor, a, b, c)
+      CLASS(local_zfactor), INTENT(INOUT) :: factor
+      COMPLEX(dp), INTENT(IN) :: a(:, :), b(:, :)
+      COMPLEX(dp), INTENT(OUT) :: c(:, :)
+      COMPLEX(dp), PARAMETER :: one = (1.0_dp, 0.0_dp), zero = (0.0_dp, 0.0_dp)
+      INTEGER :: m, n, k
+
+      m = SIZE(a, 1)
+      k = SIZE(a, 2)
+      n = SIZE(b, 2)
+      CPASSERT(SIZE(b, 1) == k .AND. SIZE(c, 1) == m .AND. SIZE(c, 2) == n)
+      IF (m == 0 .OR. n == 0) RETURN
+      IF (k == 0) THEN
+         c(:, :) = zero
+      ELSE IF (ASSOCIATED(factor%matrix%values)) THEN
+         CPASSERT(ALL(SHAPE(factor%matrix%values) == SHAPE(a)))
+         CALL factor%pool%worker(1)%gemm_z('N', 'N', m, n, k, one, factor%matrix%values, m, b, k, zero, c, m)
+      ELSE
+         CALL zgemm('N', 'N', m, n, k, one, a, m, b, k, zero, c, m)
+      END IF
+   END SUBROUTINE multiply_zfactor
+
+! **************************************************************************************************
+!> \brief Drop the device copy and its context.
+!> \param factor cache to release
+! **************************************************************************************************
+   SUBROUTINE release_zfactor(factor)
+      CLASS(local_zfactor), INTENT(INOUT) :: factor
+
+      CALL factor%matrix%free()
+      CALL factor%pool%release()
+   END SUBROUTINE release_zfactor
 
 ! **************************************************************************************************
 !> \brief Budget all live matrices before creating any buffer. Assume all ranks share the device.
