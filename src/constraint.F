@@ -10,8 +10,6 @@
 !>      Teodoro Laino [tlaino] 2007 - Extension to Intermolecular constraints
 ! **************************************************************************************************
 MODULE constraint
-   USE atomic_kind_types,               ONLY: atomic_kind_type,&
-                                              get_atomic_kind
    USE cell_types,                      ONLY: cell_type
    USE colvar_types,                    ONLY: colvar_counters
    USE constraint_3x3,                  ONLY: rattle_3x3_ext,&
@@ -35,6 +33,7 @@ MODULE constraint
         rattle_roll_colv_int, shake_colv_ext, shake_colv_int, shake_roll_colv_ext, &
         shake_roll_colv_int, shake_update_colv_ext, shake_update_colv_low, &
         shake_update_colv_targets
+   USE constraint_fxd,                  ONLY: get_inverse_masses
    USE constraint_util,                 ONLY: check_tol,&
                                               get_roll_matrix,&
                                               restore_temporary_set,&
@@ -116,24 +115,19 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'shake_control'
 
       INTEGER                                            :: handle, i, ikind, imol, ishake_ext, &
-                                                            ishake_int, k, n3x3con, n4x6con, &
+                                                            ishake_int, n3x3con, n4x6con, &
                                                             nconstraint, nkind, nmol_per_kind, &
                                                             nvsitecon
       LOGICAL                                            :: do_ext_constraint
-      REAL(KIND=dp)                                      :: int_max_sigma, mass, max_sigma
+      REAL(KIND=dp)                                      :: int_max_sigma, max_sigma
       REAL(KIND=dp), DIMENSION(SIZE(pos, 2))             :: imass
-      TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(colvar_counters)                              :: ncolv
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind
       TYPE(molecule_type), POINTER                       :: molecule
 
       CALL timeset(routineN, handle)
       nkind = SIZE(molecule_kind_set)
-      DO k = 1, SIZE(pos, 2)
-         atomic_kind => particle_set(k)%atomic_kind
-         CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
-         imass(k) = 1.0_dp/MAX(mass, EPSILON(0.0_dp))
-      END DO
+      CALL get_inverse_masses(particle_set, molecule_kind_set, imass)
       do_ext_constraint = (gci%ntot /= 0)
       ishake_ext = 0
       max_sigma = -1.0E+10_dp
@@ -203,7 +197,7 @@ CONTAINS
                CALL shake_vsite_ext(gci, pos)
             END IF
             IF (gci%joint_colvar_checks) THEN
-               CALL check_local_colvars(local_molecules, molecule_set, particle_set, cell, group, &
+               CALL check_local_colvars(local_molecules, molecule_set, particle_set, cell, group, imass, &
                                         max_sigma, pos=pos)
             END IF
             CALL restore_temporary_set(particle_set, local_particles, pos=pos, vel=vel)
@@ -255,23 +249,18 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rattle_control'
 
       INTEGER                                            :: handle, i, ikind, imol, irattle_ext, &
-                                                            irattle_int, k, n3x3con, n4x6con, &
+                                                            irattle_int, n3x3con, n4x6con, &
                                                             nconstraint, nkind, nmol_per_kind
       LOGICAL                                            :: do_ext_constraint
-      REAL(KIND=dp)                                      :: int_max_sigma, mass, max_sigma
+      REAL(KIND=dp)                                      :: int_max_sigma, max_sigma
       REAL(KIND=dp), DIMENSION(SIZE(vel, 2))             :: imass
-      TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(colvar_counters)                              :: ncolv
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind
       TYPE(molecule_type), POINTER                       :: molecule
 
       CALL timeset(routineN, handle)
       nkind = SIZE(molecule_kind_set)
-      DO k = 1, SIZE(vel, 2)
-         atomic_kind => particle_set(k)%atomic_kind
-         CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
-         imass(k) = 1.0_dp/MAX(mass, EPSILON(0.0_dp))
-      END DO
+      CALL get_inverse_masses(particle_set, molecule_kind_set, imass)
       do_ext_constraint = (gci%ntot /= 0)
       irattle_ext = 0
       max_sigma = -1.0E+10_dp
@@ -328,7 +317,7 @@ CONTAINS
                                     irattle_ext, cell, imass, max_sigma)
             END IF
             IF (gci%joint_colvar_checks) THEN
-               CALL check_local_colvars(local_molecules, molecule_set, particle_set, cell, group, &
+               CALL check_local_colvars(local_molecules, molecule_set, particle_set, cell, group, imass, &
                                         max_sigma, vel=vel)
             END IF
             CALL restore_temporary_set(particle_set, local_particles, vel=vel)
@@ -386,13 +375,12 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'shake_roll_control'
 
-      INTEGER :: handle, i, ikind, imol, ishake_ext, ishake_int, k, lagrange_mult, log_unit, &
-         n3x3con, n4x6con, nconstraint, nkind, nmol_per_kind, nvsitecon
+      INTEGER :: handle, i, ikind, imol, ishake_ext, ishake_int, lagrange_mult, log_unit, n3x3con, &
+         n4x6con, nconstraint, nkind, nmol_per_kind, nvsitecon
       LOGICAL                                            :: do_ext_constraint, dump_lm
-      REAL(KIND=dp)                                      :: int_max_sigma, mass, max_sigma, shake_tol
+      REAL(KIND=dp)                                      :: int_max_sigma, max_sigma, shake_tol
       REAL(KIND=dp), DIMENSION(3, 3)                     :: r_shake, v_shake
       REAL(KIND=dp), DIMENSION(SIZE(pos, 2))             :: imass
-      TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(colvar_counters)                              :: ncolv
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind
       TYPE(molecule_type), POINTER                       :: molecule
@@ -409,11 +397,7 @@ CONTAINS
       ELSE IF (simpar%ensemble == npt_f_ensemble) THEN
          CALL get_roll_matrix('SHAKE', r_shake, v_shake, vector_r, vector_v, u)
       END IF
-      DO k = 1, SIZE(pos, 2)
-         atomic_kind => particle_set(k)%atomic_kind
-         CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
-         imass(k) = 1.0_dp/MAX(mass, EPSILON(0.0_dp))
-      END DO
+      CALL get_inverse_masses(particle_set, molecule_kind_set, imass)
       do_ext_constraint = (gci%ntot /= 0)
       ishake_ext = 0
       max_sigma = -1.0E+10_dp
@@ -483,7 +467,7 @@ CONTAINS
                CPABORT("Virtual Site Constraint/Restraint not implemented for SHAKE_ROLL!")
             END IF
             IF (gci%joint_colvar_checks) THEN
-               CALL check_local_colvars(local_molecules, molecule_set, particle_set, cell, group, &
+               CALL check_local_colvars(local_molecules, molecule_set, particle_set, cell, group, imass, &
                                         max_sigma, pos=pos)
             END IF
             CALL restore_temporary_set(particle_set, local_particles, pos=pos, vel=vel)
@@ -542,14 +526,12 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'rattle_roll_control'
 
-      INTEGER :: handle, i, ikind, imol, irattle_ext, irattle_int, k, lagrange_mult, log_unit, &
+      INTEGER :: handle, i, ikind, imol, irattle_ext, irattle_int, lagrange_mult, log_unit, &
          n3x3con, n4x6con, nconstraint, nkind, nmol_per_kind
       LOGICAL                                            :: do_ext_constraint, dump_lm
-      REAL(KIND=dp)                                      :: int_max_sigma, mass, max_sigma, &
-                                                            rattle_tol
+      REAL(KIND=dp)                                      :: int_max_sigma, max_sigma, rattle_tol
       REAL(KIND=dp), DIMENSION(3, 3)                     :: r_rattle
       REAL(KIND=dp), DIMENSION(SIZE(vel, 2))             :: imass
-      TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(colvar_counters)                              :: ncolv
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind
       TYPE(molecule_type), POINTER                       :: molecule
@@ -567,11 +549,7 @@ CONTAINS
       ELSE IF (simpar%ensemble == npt_f_ensemble) THEN
          CALL get_roll_matrix('RATTLE', v_shake=r_rattle, vector_v=vector, u=u)
       END IF
-      DO k = 1, SIZE(vel, 2)
-         atomic_kind => particle_set(k)%atomic_kind
-         CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
-         imass(k) = 1.0_dp/MAX(mass, EPSILON(0.0_dp))
-      END DO
+      CALL get_inverse_masses(particle_set, molecule_kind_set, imass)
       do_ext_constraint = (gci%ntot /= 0)
       irattle_ext = 0
       max_sigma = -1.0E+10_dp
@@ -633,7 +611,7 @@ CONTAINS
                                          irattle_ext, veps, cell, imass, max_sigma)
             END IF
             IF (gci%joint_colvar_checks) THEN
-               CALL check_local_colvars(local_molecules, molecule_set, particle_set, cell, para_env, &
+               CALL check_local_colvars(local_molecules, molecule_set, particle_set, cell, para_env, imass, &
                                         max_sigma, vel=vel, rmat=r_rattle, veps=veps)
             END IF
             CALL restore_temporary_set(particle_set, local_particles, vel=vel)
@@ -653,19 +631,21 @@ CONTAINS
 !> \param particle_set ...
 !> \param cell ...
 !> \param group ...
+!> \param imass ...
 !> \param max_sigma ...
 !> \param pos ...
 !> \param vel ...
 !> \param rmat ...
 !> \param veps ...
 ! **************************************************************************************************
-   SUBROUTINE check_local_colvars(local_molecules, molecule_set, particle_set, cell, group, &
+   SUBROUTINE check_local_colvars(local_molecules, molecule_set, particle_set, cell, group, imass, &
                                   max_sigma, pos, vel, rmat, veps)
       TYPE(distribution_1d_type), POINTER                :: local_molecules
       TYPE(molecule_type), POINTER                       :: molecule_set(:)
       TYPE(particle_type), POINTER                       :: particle_set(:)
       TYPE(cell_type), POINTER                           :: cell
       CLASS(mp_comm_type), INTENT(IN)                    :: group
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: imass
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: pos(:, :), vel(:, :), rmat(:, :), &
                                                             veps(:, :)
@@ -678,7 +658,7 @@ CONTAINS
          DO imol = 1, local_molecules%n_el(ikind)
             i = local_molecules%list(ikind)%array(imol)
             molecule => molecule_set(i)
-            CALL check_colv_int(molecule, particle_set, cell, max_sigma, pos=pos, vel=vel, &
+            CALL check_colv_int(molecule, particle_set, cell, imass, max_sigma, pos=pos, vel=vel, &
                                 rmat=rmat, veps=veps)
          END DO
       END DO

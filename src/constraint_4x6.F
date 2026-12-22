@@ -13,9 +13,9 @@ MODULE constraint_4x6
 
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind
-   USE constraint_fxd,                  ONLY: check_fixed_atom_cns_g4x6
+   USE constraint_fxd,                  ONLY: check_fixed_atom_cns_g4x6,&
+                                              solve_multiplier_equations
    USE kinds,                           ONLY: dp
-   USE linear_systems,                  ONLY: solve_system
    USE molecule_kind_types,             ONLY: fixd_constraint_type,&
                                               g4x6_constraint_type,&
                                               get_molecule_kind,&
@@ -532,7 +532,7 @@ CONTAINS
 
          ! get lambda
          atemp = amat
-         CALL solve_system(atemp, 6, bvec)
+         CALL solve_multiplier_equations(atemp, bvec, atom_fixed=MIN(imass1, imass2, imass3, imass4) == 0.0_dp)
          lg4x6(iconst)%lambda(:) = bvec(:, 1)
          lg4x6(iconst)%del_lambda(:) = lg4x6(iconst)%lambda(:) - &
                                        lg4x6(iconst)%lambda_old(:)
@@ -564,25 +564,25 @@ CONTAINS
          r23 = r2 - r3
          r24 = r2 - r4
          r34 = r3 - r4
-         ! compute the tolerance:
+         ! compute the tolerance (the distance between two fixed atoms cannot be changed):
          sigma = DOT_PRODUCT(r12, r12) - g4x6_list(iconst)%dab* &
                  g4x6_list(iconst)%dab
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass1 + imass2 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r13, r13) - g4x6_list(iconst)%dac* &
                  g4x6_list(iconst)%dac
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass1 + imass3 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r14, r14) - g4x6_list(iconst)%dad* &
                  g4x6_list(iconst)%dad
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass1 + imass4 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r23, r23) - g4x6_list(iconst)%dbc* &
                  g4x6_list(iconst)%dbc
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass2 + imass3 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r24, r24) - g4x6_list(iconst)%dbd* &
                  g4x6_list(iconst)%dbd
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass2 + imass4 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r34, r34) - g4x6_list(iconst)%dcd* &
                  g4x6_list(iconst)%dcd
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass3 + imass4 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
 
          ! update positions with full multiplier
          pos(:, index_a) = r1(:)
@@ -816,7 +816,7 @@ CONTAINS
 
          ! get lambda
          atemp = amat
-         CALL solve_system(atemp, 6, bvec)
+         CALL solve_multiplier_equations(atemp, bvec, atom_fixed=MIN(imass1, imass2, imass3, imass4) == 0.0_dp)
          lg4x6(iconst)%lambda(:) = bvec(:, 1)
          lg4x6(iconst)%del_lambda(:) = lg4x6(iconst)%lambda(:) - &
                                        lg4x6(iconst)%lambda_old(:)
@@ -849,25 +849,25 @@ CONTAINS
          r14 = r1 - r4
          r24 = r2 - r4
          r34 = r3 - r4
-         ! compute the tolerance:
+         ! compute the tolerance (the distance between two fixed atoms cannot be changed):
          sigma = DOT_PRODUCT(r12, r12) - g4x6_list(iconst)%dab* &
                  g4x6_list(iconst)%dab
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass1 + imass2 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r13, r13) - g4x6_list(iconst)%dac* &
                  g4x6_list(iconst)%dac
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass1 + imass3 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r14, r14) - g4x6_list(iconst)%dad* &
                  g4x6_list(iconst)%dad
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass1 + imass4 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r23, r23) - g4x6_list(iconst)%dbc* &
                  g4x6_list(iconst)%dbc
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass2 + imass3 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r24, r24) - g4x6_list(iconst)%dbd* &
                  g4x6_list(iconst)%dbd
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass2 + imass4 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r34, r34) - g4x6_list(iconst)%dcd* &
                  g4x6_list(iconst)%dcd
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass3 + imass4 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
 
          ! update positions with full multiplier
          pos(:, index_a) = r1(:)
@@ -1011,7 +1011,7 @@ CONTAINS
          bvec = -bvec*2.0_dp*idt
 
          ! get lambda
-         CALL solve_system(amat, 6, bvec)
+         CALL solve_multiplier_equations(amat, bvec, atom_fixed=MIN(imass1, imass2, imass3, imass4) == 0.0_dp)
          lg4x6(iconst)%lambda(:) = bvec(:, 1)
 
          fc1 = lg4x6(iconst)%lambda(1)*lg4x6(iconst)%fa + &
@@ -1175,7 +1175,7 @@ CONTAINS
          bvec = -bvec*2.0_dp*idt
 
          ! get lambda
-         CALL solve_system(amat, 6, bvec)
+         CALL solve_multiplier_equations(amat, bvec, atom_fixed=MIN(imass1, imass2, imass3, imass4) == 0.0_dp)
          lambda(:) = bvec(:, 1)
          lg4x6(iconst)%lambda(:) = lambda
 

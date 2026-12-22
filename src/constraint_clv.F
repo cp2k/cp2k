@@ -56,16 +56,18 @@ CONTAINS
 !> \param molecule ...
 !> \param particle_set ...
 !> \param cell ...
+!> \param imass ...
 !> \param max_sigma ...
 !> \param pos ...
 !> \param vel ...
 !> \param rmat ...
 !> \param veps ...
 ! **************************************************************************************************
-   SUBROUTINE check_colv_int(molecule, particle_set, cell, max_sigma, pos, vel, rmat, veps)
+   SUBROUTINE check_colv_int(molecule, particle_set, cell, imass, max_sigma, pos, vel, rmat, veps)
       TYPE(molecule_type), POINTER                       :: molecule
       TYPE(particle_type), POINTER                       :: particle_set(:)
       TYPE(cell_type), POINTER                           :: cell
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: imass
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: pos(:, :), vel(:, :), rmat(:, :), &
                                                             veps(:, :)
@@ -84,6 +86,7 @@ CONTAINS
       CPASSERT(PRESENT(pos) .NEQV. PRESENT(vel))
       DO iconst = 1, SIZE(colv_list)
          IF (colv_list(iconst)%restraint%active) CYCLE
+         IF (colvar_is_fixed(lcolv(iconst)%colvar, imass)) CYCLE
          IF (PRESENT(pos)) THEN
             CALL colvar_eval_mol_f(lcolv(iconst)%colvar, cell, particles=particle_set, &
                                    pos=pos, fixd_list=fixd_list)
@@ -555,6 +558,7 @@ CONTAINS
             ! Update colvar
             CALL colvar_eval_mol_f(lcolv(iconst)%colvar, cell, particles=particle_set, &
                                    pos=pos, fixd_list=fixd_list)
+            IF (colvar_is_fixed(lcolv(iconst)%colvar, imass)) CYCLE
             lcolv(iconst)%sigma = diff_colvar(lcolv(iconst)%colvar, &
                                               colv_list(iconst)%expected_value)
             fdotf_sum = eval_Jac_colvar(lcolv(iconst)%colvar, &
@@ -577,6 +581,7 @@ CONTAINS
          IF (colv_list(iconst)%restraint%active) CYCLE
          CALL colvar_eval_mol_f(lcolv(iconst)%colvar, cell, particles=particle_set, &
                                 pos=pos, fixd_list=fixd_list)
+         IF (colvar_is_fixed(lcolv(iconst)%colvar, imass)) CYCLE
          lcolv(iconst)%sigma = diff_colvar(lcolv(iconst)%colvar, &
                                            colv_list(iconst)%expected_value)
          max_sigma = MAX(ABS(lcolv(iconst)%sigma), max_sigma)
@@ -739,6 +744,7 @@ CONTAINS
       ELSE
          DO iconst = 1, SIZE(colv_list)
             IF (colv_list(iconst)%restraint%active) CYCLE
+            IF (colvar_is_fixed(lcolv(iconst)%colvar_old, imass)) CYCLE
             lcolv(iconst)%sigma = rattle_con_eval(lcolv(iconst)%colvar_old, vel) - &
                                   colv_list(iconst)%target_velocity
             fdotf_sum = eval_Jac_colvar(lcolv(iconst)%colvar_old, &
@@ -755,6 +761,7 @@ CONTAINS
 
       DO iconst = 1, SIZE(colv_list)
          IF (colv_list(iconst)%restraint%active) CYCLE
+         IF (colvar_is_fixed(lcolv(iconst)%colvar_old, imass)) CYCLE
          lcolv(iconst)%sigma = rattle_con_eval(lcolv(iconst)%colvar_old, vel) - &
                                colv_list(iconst)%target_velocity
          max_sigma = MAX(rattle_colv_residual(lcolv(iconst)%sigma, colv_list(iconst)), max_sigma)
@@ -822,6 +829,7 @@ CONTAINS
             ! Update colvar
             CALL colvar_eval_mol_f(lcolv(iconst)%colvar, cell, particles=particle_set, &
                                    pos=pos, fixd_list=fixd_list)
+            IF (colvar_is_fixed(lcolv(iconst)%colvar, imass)) CYCLE
             lcolv(iconst)%sigma = diff_colvar(lcolv(iconst)%colvar, &
                                               colv_list(iconst)%expected_value)
             fdotf_sum = eval_Jac_colvar(lcolv(iconst)%colvar, &
@@ -845,6 +853,7 @@ CONTAINS
          IF (colv_list(iconst)%restraint%active) CYCLE
          CALL colvar_eval_mol_f(lcolv(iconst)%colvar, cell, particles=particle_set, &
                                 pos=pos, fixd_list=fixd_list)
+         IF (colvar_is_fixed(lcolv(iconst)%colvar, imass)) CYCLE
          lcolv(iconst)%sigma = diff_colvar(lcolv(iconst)%colvar, &
                                            colv_list(iconst)%expected_value)
          max_sigma = MAX(ABS(lcolv(iconst)%sigma), max_sigma)
@@ -906,6 +915,7 @@ CONTAINS
       ELSE
          DO iconst = 1, SIZE(colv_list)
             IF (colv_list(iconst)%restraint%active) CYCLE
+            IF (colvar_is_fixed(lcolv(iconst)%colvar_old, imass)) CYCLE
             lcolv(iconst)%sigma = rattle_con_eval(lcolv(iconst)%colvar_old, vel, &
                                                   roll=.TRUE., veps=veps, rmat=r_rattle, particles=particle_set) - &
                                   colv_list(iconst)%target_velocity
@@ -923,6 +933,7 @@ CONTAINS
       ! computing the constraint and value of the tolerance
       DO iconst = 1, SIZE(colv_list)
          IF (colv_list(iconst)%restraint%active) CYCLE
+         IF (colvar_is_fixed(lcolv(iconst)%colvar_old, imass)) CYCLE
          lcolv(iconst)%sigma = rattle_con_eval(lcolv(iconst)%colvar_old, vel, &
                                                roll=.TRUE., veps=veps, rmat=r_rattle, particles=particle_set) - &
                                colv_list(iconst)%target_velocity
@@ -930,6 +941,20 @@ CONTAINS
       END DO
 
    END SUBROUTINE rattle_roll_colv_low
+
+! **************************************************************************************************
+!> \brief Whether a collective variable depends on fixed atoms only: no constraint force can change it
+!> \param colvar ...
+!> \param imass inverse masses, zero for fixed atoms
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION colvar_is_fixed(colvar, imass) RESULT(is_fixed)
+      TYPE(colvar_type), INTENT(IN)                      :: colvar
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: imass
+      LOGICAL                                            :: is_fixed
+
+      is_fixed = ALL(imass(colvar%i_atom) == 0.0_dp)
+   END FUNCTION colvar_is_fixed
 
 ! **************************************************************************************************
 !> \brief Require absolute and relative rate convergence for moving targets.

@@ -13,9 +13,9 @@ MODULE constraint_3x3
 
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind
-   USE constraint_fxd,                  ONLY: check_fixed_atom_cns_g3x3
+   USE constraint_fxd,                  ONLY: check_fixed_atom_cns_g3x3,&
+                                              solve_multiplier_equations
    USE kinds,                           ONLY: dp
-   USE linear_systems,                  ONLY: solve_system
    USE molecule_kind_types,             ONLY: fixd_constraint_type,&
                                               g3x3_constraint_type,&
                                               get_molecule_kind,&
@@ -450,7 +450,7 @@ CONTAINS
          bvec = bvec*idtsq
          ! get lambda
          atemp = amat
-         CALL solve_system(atemp, 3, bvec)
+         CALL solve_multiplier_equations(atemp, bvec, atom_fixed=MIN(imass1, imass2, imass3) == 0.0_dp)
          lg3x3(iconst)%lambda(:) = bvec(:, 1)
          lg3x3(iconst)%del_lambda(:) = lg3x3(iconst)%lambda(:) - &
                                        lg3x3(iconst)%lambda_old(:)
@@ -471,16 +471,16 @@ CONTAINS
          r13 = r1 - r3
          r23 = r2 - r3
 
-         ! compute the tolerance:
+         ! compute the tolerance (the distance between two fixed atoms cannot be changed):
          sigma = DOT_PRODUCT(r12, r12) - g3x3_list(iconst)%dab* &
                  g3x3_list(iconst)%dab
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass1 + imass2 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r13, r13) - g3x3_list(iconst)%dac* &
                  g3x3_list(iconst)%dac
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass1 + imass3 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r23, r23) - g3x3_list(iconst)%dbc* &
                  g3x3_list(iconst)%dbc
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass2 + imass3 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          ! update positions with full multiplier
          pos(:, index_a) = r1(:)
          pos(:, index_b) = r2(:)
@@ -620,7 +620,7 @@ CONTAINS
 
          ! get lambda
          atemp = amat
-         CALL solve_system(atemp, 3, bvec)
+         CALL solve_multiplier_equations(atemp, bvec, atom_fixed=MIN(imass1, imass2, imass3) == 0.0_dp)
          lg3x3(iconst)%lambda(:) = bvec(:, 1)
          lg3x3(iconst)%del_lambda(:) = lg3x3(iconst)%lambda(:) - &
                                        lg3x3(iconst)%lambda_old(:)
@@ -642,16 +642,16 @@ CONTAINS
          r13 = r1 - r3
          r23 = r2 - r3
 
-         ! compute the tolerance:
+         ! compute the tolerance (the distance between two fixed atoms cannot be changed):
          sigma = DOT_PRODUCT(r12, r12) - g3x3_list(iconst)%dab* &
                  g3x3_list(iconst)%dab
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass1 + imass2 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r13, r13) - g3x3_list(iconst)%dac* &
                  g3x3_list(iconst)%dac
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass1 + imass3 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
          sigma = DOT_PRODUCT(r23, r23) - g3x3_list(iconst)%dbc* &
                  g3x3_list(iconst)%dbc
-         max_sigma = MAX(max_sigma, ABS(sigma))
+         IF (imass2 + imass3 > 0.0_dp) max_sigma = MAX(max_sigma, ABS(sigma))
 
          ! update positions with full multiplier
          pos(:, index_a) = r1(:)
@@ -751,7 +751,7 @@ CONTAINS
          bvec = -bvec*2.0_dp*idt
 
          ! get lambda
-         CALL solve_system(amat, 3, bvec)
+         CALL solve_multiplier_equations(amat, bvec, atom_fixed=MIN(imass1, imass2, imass3) == 0.0_dp)
          lambda(:) = bvec(:, 1)
          lg3x3(iconst)%lambda(:) = lambda
 
@@ -844,7 +844,7 @@ CONTAINS
          bvec = -bvec*2.0_dp*idt
 
          ! get lambda
-         CALL solve_system(amat, 3, bvec)
+         CALL solve_multiplier_equations(amat, bvec, atom_fixed=MIN(imass1, imass2, imass3) == 0.0_dp)
          lg3x3(iconst)%lambda(:) = bvec(:, 1)
 
          fc1 = lg3x3(iconst)%lambda(1)*lg3x3(iconst)%fa + &
