@@ -44,6 +44,8 @@
 "H2OFe-5_75-7.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = -0.506501402353E+01}]
 #target two different molecule name (same nature)
 "water_3_dist_2_restr.inp" = [{matcher = "M002", tol = 3e-12, ref = 0.705966204146E-03}]
+# restraint on POPULATION, forces against finite differences
+"colvar_pop_debug.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = 0.023850467960506}]
 # check charges of Ti in the dumped topology
 "interface.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.582242994901E+00}]
 # silent in parallel

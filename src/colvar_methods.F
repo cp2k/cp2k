@@ -5311,7 +5311,7 @@ CONTAINS
          END DO
 
          func = EXP(-(ncoord - n_0)**2/(2.0_dp*sigma*sigma))
-         dfunc = -func*(ncoord - n_0)/(sigma*sigma)
+         dfunc = -norm*func*(ncoord - n_0)/(sigma*sigma)
 
          population = population + norm*func
          DO jj = 1, n_atoms_to
