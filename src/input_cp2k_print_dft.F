@@ -1451,12 +1451,16 @@ CONTAINS
       CALL section_add_keyword(print_key, keyword)
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="SHAPE_FUNCTION", &
-                          description="Type of shape function used for Hirshfeld partitioning.", &
+                          description="Function of each atom that is used to divide the electron density "// &
+                          "among the atoms.", &
                           usage="SHAPE_FUNCTION {Gaussian,Density}", repeats=.FALSE., n_var=1, &
                           default_i_val=shape_function_gaussian, &
                           enum_c_vals=s2a("GAUSSIAN", "DENSITY"), &
-                          enum_desc=s2a("Single Gaussian with Colvalent radius", &
-                                        "Atomic density expanded in multiple Gaussians"), &
+                          enum_desc=s2a("One Gaussian per atom. Its default width is the covalent radius in Angstrom, "// &
+                                        "taken as a number in bohr. The charges depend strongly on this width and can "// &
+                                        "have the wrong sign, for example in ionic crystals.", &
+                                        "Density of the free neutral atom, as defined by Hirshfeld, expanded in "// &
+                                        "Gaussians."), &
                           enum_i_vals=[shape_function_gaussian, shape_function_density])
       CALL section_add_keyword(print_key, keyword)
       CALL keyword_release(keyword)

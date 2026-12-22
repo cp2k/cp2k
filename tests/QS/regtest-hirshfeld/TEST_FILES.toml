@@ -38,4 +38,5 @@
   {matcher = "E_total", tol = 4e-14, ref = -16.80055680381860},
   {matcher = "Hirshfeld_net_charge_atom_1", tol = 1e-2, ref = -0.137}
 ]
+"LiF_ae.inp"  = [{matcher = "Hirshfeld_net_charge_atom_1", tol = 3e-3, ref = 0.571}]
 #EOF

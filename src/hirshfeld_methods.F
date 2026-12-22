@@ -68,6 +68,20 @@ MODULE hirshfeld_methods
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hirshfeld_methods'
 
+   ! SHAPE_FUNCTION DENSITY: the free-atom density is fitted with n_fit_gaussians Gaussians with the exponents
+   ! min_shape_exponent*shape_exponent_ratio**i, i = 0, 1, ..., from the tail of the valence density to the core of a heavy
+   ! all-electron atom: with fewer Gaussians the errors of the fit in the core distort the valence density
+   INTEGER, PARAMETER, PRIVATE :: n_fit_gaussians = 40
+   REAL(KIND=dp), PARAMETER, PRIVATE :: min_shape_exponent = 0.05_dp ! bohr^-2
+   REAL(KIND=dp), PARAMETER, PRIVATE :: shape_exponent_ratio = 1.55_dp
+   ! The shape function uses the first n_shape_gaussians of them (exponents up to 86 bohr^-2). Steeper ones are negligible beyond
+   ! 0.5 bohr, but the real-space grid skips Gaussians whose radius is smaller than half the grid spacing, and the sum of the
+   ! others can then be negative at the nucleus. Without them the shape function of an all-electron atom does not integrate
+   ! to one, but near the nucleus the weight of the atom is close to one.
+   INTEGER, PARAMETER, PRIVATE :: n_shape_gaussians = 18
+   ! This Gaussian (exponent 55 bohr^-2) makes the shape function positive at the nucleus, where the fit can be negative
+   INTEGER, PARAMETER, PRIVATE :: nucleus_gaussian = 17
+
    ! SELF_CONSISTENT T: the iterations end when the root mean square change of the weights N_A is below this number of
    ! electrons
    REAL(KIND=dp), PARAMETER, PRIVATE :: converged_weight_change = 1.0e-4_dp
@@ -189,13 +203,12 @@ CONTAINS
       REAL(KIND=dp), OPTIONAL                            :: radius
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: radii_list
 
-      INTEGER, PARAMETER                                 :: ngto = 8
-
       CHARACTER(LEN=2)                                   :: esym
-      INTEGER                                            :: ikind, nkind
+      INTEGER                                            :: igto, ikind, nkind
       LOGICAL                                            :: found
       REAL(KIND=dp)                                      :: al, rco, zeff
-      REAL(KIND=dp), DIMENSION(ngto, 2)                  :: ppdens
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: coef, zet
+      REAL(KIND=dp), DIMENSION(n_fit_gaussians, 2)       :: ppdens
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(qs_kind_type), POINTER                        :: qs_kind
 
@@ -253,14 +266,19 @@ CONTAINS
          DO ikind = 1, nkind
             atomic_kind => atomic_kind_set(ikind)
             qs_kind => qs_kind_set(ikind)
-            CALL calculate_atomic_density(ppdens(:, :), atomic_kind, qs_kind, ngto, &
-                                          confine=.FALSE.)
-            hirshfeld_env%kind_shape_fn(ikind)%numexp = ngto
-            ALLOCATE (hirshfeld_env%kind_shape_fn(ikind)%zet(ngto))
-            ALLOCATE (hirshfeld_env%kind_shape_fn(ikind)%coef(ngto))
-            hirshfeld_env%kind_shape_fn(ikind)%zet(:) = ppdens(:, 1)
             CALL get_qs_kind(qs_kind, zeff=zeff)
-            hirshfeld_env%kind_shape_fn(ikind)%coef(:) = ppdens(:, 2)/zeff
+            IF (zeff <= 0.0_dp) CYCLE ! ghost atom: no density, numexp stays negative
+            ppdens(:, 1) = [(min_shape_exponent*shape_exponent_ratio**(igto - 1), igto=1, n_fit_gaussians)]
+            CALL calculate_atomic_density(ppdens(:, :), atomic_kind, qs_kind, n_fit_gaussians, &
+                                          optbasis=.FALSE., confine=.FALSE.)
+            ALLOCATE (zet(n_shape_gaussians), coef(n_shape_gaussians))
+            zet(:) = ppdens(1:n_shape_gaussians, 1)
+            coef(:) = ppdens(1:n_shape_gaussians, 2)/zeff
+            ! SUM(coef) is the value at the nucleus: change its sign if it is negative
+            IF (SUM(coef) < 0.0_dp) coef(nucleus_gaussian) = coef(nucleus_gaussian) - 2.0_dp*SUM(coef)
+            hirshfeld_env%kind_shape_fn(ikind)%numexp = n_shape_gaussians
+            hirshfeld_env%kind_shape_fn(ikind)%zet => zet
+            hirshfeld_env%kind_shape_fn(ikind)%coef => coef
          END DO
 
       CASE DEFAULT
