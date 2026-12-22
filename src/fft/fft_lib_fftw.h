@@ -59,6 +59,11 @@ bool fft_fftw_lib_use_mpi();
 bool fft_fftw_lib_has_guru_interface();
 
 /*******************************************************************************
+ * \brief Whether the FFTW library can export and import wisdom.
+ ******************************************************************************/
+bool fft_fftw_lib_has_wisdom();
+
+/*******************************************************************************
  * \brief Allocate buffer of type double.
  * \author Frederick Stein
  ******************************************************************************/

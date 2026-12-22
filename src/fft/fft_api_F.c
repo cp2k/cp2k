@@ -159,6 +159,11 @@ int fft_backend_in_use_F() {
 bool fft_has_guru_interface_F() { return fft_lib_has_guru_interface(); }
 
 /*******************************************************************************
+ * \brief Fortran interface for fft_lib_has_wisdom.
+ ******************************************************************************/
+bool fft_has_wisdom_F() { return fft_lib_has_wisdom(); }
+
+/*******************************************************************************
  * \brief Fortran interface for fft_register_1d_local.
  *
  * \param dir FFT direction: true for forward, false for backward.

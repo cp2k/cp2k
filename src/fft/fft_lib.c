@@ -167,6 +167,13 @@ bool fft_lib_has_guru_interface() {
 }
 
 /*******************************************************************************
+ * \brief Whether the library in use can export and import FFTW wisdom.
+ ******************************************************************************/
+bool fft_lib_has_wisdom() {
+  return fft_lib_choice == FFT_LIB_FFTW && fft_fftw_lib_has_wisdom();
+}
+
+/*******************************************************************************
  * \brief Allocate buffer of type double.
  * \param length Number of elements.
  * \param buffer Buffer pointer.

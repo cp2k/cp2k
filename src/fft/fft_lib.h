@@ -47,6 +47,11 @@ int fft_lib_backend_in_use();
 bool fft_lib_has_guru_interface();
 
 /*******************************************************************************
+ * \brief Whether the library in use can export and import FFTW wisdom.
+ ******************************************************************************/
+bool fft_lib_has_wisdom();
+
+/*******************************************************************************
  * \brief Allocate buffer of type double.
  * \author Frederick Stein
  ******************************************************************************/

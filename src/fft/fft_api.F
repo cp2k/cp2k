@@ -25,7 +25,7 @@ MODULE fft_api
 
    PUBLIC :: fft_library_init, fft_library_finalize
    PUBLIC :: fft_print_timing_report
-   PUBLIC :: fft_backend_in_use, fft_has_guru_interface
+   PUBLIC :: fft_backend_in_use, fft_has_guru_interface, fft_has_wisdom
    PUBLIC :: fft_allocate, fft_deallocate
    PUBLIC :: fft_register_1d_local, fft_register_2d_local, fft_register_3d_local
    PUBLIC :: fft_register_1d_local_inplace, fft_register_2d_local_inplace, &
@@ -265,6 +265,23 @@ CONTAINS
       fft_has_guru_interface = fft_has_guru_interface_c()
 
    END FUNCTION fft_has_guru_interface
+
+! **************************************************************************************************
+!> \brief Inquire whether the library in use can export and import FFTW wisdom
+!> \return true if wisdom can be exported and imported
+! **************************************************************************************************
+   LOGICAL FUNCTION fft_has_wisdom()
+
+      INTERFACE
+         LOGICAL(C_BOOL) FUNCTION fft_has_wisdom_c() &
+            BIND(C, name="fft_has_wisdom_F")
+            IMPORT :: C_BOOL
+         END FUNCTION fft_has_wisdom_c
+      END INTERFACE
+
+      fft_has_wisdom = fft_has_wisdom_c()
+
+   END FUNCTION fft_has_wisdom
 
    #:set maxdim = 3
    #:for dim in range(1, maxdim+1)

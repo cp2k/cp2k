@@ -8,7 +8,7 @@ PROGRAM fft_api_unittest
    USE fft_api,                         ONLY: &
         FFT_LIBRARY_BACKEND_DEFAULT, FFT_LIBRARY_BACKEND_FFTW, FFT_LIBRARY_FFTW_MODE_ESTIMATE, &
         fft_1d_local, fft_1d_local_inplace, fft_2d_local, fft_2d_local_inplace, fft_3d_local, &
-        fft_3d_local_inplace, fft_backend_in_use, fft_library_finalize, fft_library_init, &
+        fft_3d_local_inplace, fft_has_wisdom, fft_library_finalize, fft_library_init, &
         fft_register_1d_local, fft_register_1d_local_inplace, fft_register_2d_local, &
         fft_register_2d_local_inplace, fft_register_3d_local, fft_register_3d_local_inplace
    USE kinds,                           ONLY: dp
@@ -22,7 +22,7 @@ PROGRAM fft_api_unittest
 
    TYPE(mp_comm_type)                                  :: mp_comm
    INTEGER                                             :: errors, my_rank, status
-   LOGICAL                                             :: is_fftw
+   LOGICAL                                             :: has_wisdom
 
    CALL mp_world_init(mp_comm)
    my_rank = mp_comm%mepos
@@ -57,9 +57,13 @@ PROGRAM fft_api_unittest
    errors = errors + test_3d_c2c_inplace([8, 8, 8], .FALSE.)
    errors = errors + test_3d_c2c_inplace([7, 5, 3], .TRUE.)
 
-   is_fftw = (fft_backend_in_use() == FFT_LIBRARY_BACKEND_FFTW)
+   has_wisdom = fft_has_wisdom()
    CALL fft_library_finalize("")
-   IF (is_fftw) errors = errors + test_mpi_wisdom_merge()
+   IF (has_wisdom) THEN
+      errors = errors + test_mpi_wisdom_merge()
+   ELSE IF (my_rank == 0) THEN
+      WRITE (*, '(A)') "FFTW wisdom test skipped: the FFT backend in use cannot export FFTW wisdom"
+   END IF
    CALL mp_world_finalize()
 
    IF (my_rank == 0) THEN
