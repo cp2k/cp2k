@@ -405,12 +405,14 @@ CONTAINS
 !> \param vnew ...
 !> \param first_mode ...
 !> \param masses ...
+!> \param coordinate_is_fixed coordinates held by FIXED_ATOMS: their velocities stay zero
 !> \param piglet_therm ...
 ! **************************************************************************************************
-   SUBROUTINE pint_piglet_step(vold, vnew, first_mode, masses, piglet_therm)
+   SUBROUTINE pint_piglet_step(vold, vnew, first_mode, masses, coordinate_is_fixed, piglet_therm)
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: vold, vnew
       INTEGER, INTENT(IN)                                :: first_mode
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: masses
+      LOGICAL, DIMENSION(:), INTENT(IN)                  :: coordinate_is_fixed
       TYPE(piglet_therm_type), POINTER                   :: piglet_therm
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pint_piglet_step'
@@ -485,6 +487,10 @@ CONTAINS
       ! Copy the mass scales momenta to the outgoing velocities
       delta_ekin = 0.0_dp
       DO idim = 1, ndim
+         IF (coordinate_is_fixed(idim)) THEN
+            vnew(:, idim) = 0.0_dp
+            CYCLE
+         END IF
          DO ibead = 1, p
             vnew(ibead, idim) = piglet_therm%smalls(1, (ibead - 1)*ndim + idim)/piglet_therm%sqrtmass(ibead, idim)
             delta_ekin = delta_ekin + masses(ibead, idim)*( &

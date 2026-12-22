@@ -347,7 +347,9 @@ CONTAINS
                           "that fractional coordinates are constrained, not real space coordinates. In case "// &
                           "a restraint is specified the value of the TARGET is considered to be the value of the "// &
                           "coordinates at the beginning of the run or alternatively the corresponding value in the section: "// &
-                          "FIX_ATOM_RESTART.", n_keywords=3, n_subsections=0, repeats=.TRUE.)
+                          "FIX_ATOM_RESTART. In a path-integral run (RUN_TYPE PINT) all beads of an atom stay at one point "// &
+                          "in the constrained directions, which do not contribute to the kinetic energy.", &
+                          n_keywords=3, n_subsections=0, repeats=.TRUE.)
       NULLIFY (keyword)
 
       ! Section Parameter

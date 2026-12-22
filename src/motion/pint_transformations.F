@@ -113,6 +113,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL, TARGET                                :: f
 
+      INTEGER                                            :: idim
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: my_f, my_uf
 
       my_f => pint_env%f
@@ -129,6 +130,11 @@ CONTAINS
       END IF
 
       my_uf = my_uf/pint_env%mass_fict*pint_env%propagator%physpotscale
+
+      ! no acceleration of the coordinates held by FIXED_ATOMS
+      DO idim = 1, pint_env%ndim
+         IF (pint_env%coordinate_is_fixed(idim)) my_uf(:, idim) = 0.0_dp
+      END DO
    END SUBROUTINE pint_f2uf
 
 END MODULE pint_transformations

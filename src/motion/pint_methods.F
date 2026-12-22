@@ -29,6 +29,7 @@ MODULE pint_methods
    USE constraint,                      ONLY: rattle_control,&
                                               shake_control,&
                                               shake_update_targets
+   USE constraint_fxd,                  ONLY: fix_atom_control
    USE constraint_util,                 ONLY: getold
    USE cp_external_control,             ONLY: external_control
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
@@ -185,6 +186,7 @@ CONTAINS
                                                             ierr, ig, itmp, nrep, prep
       LOGICAL                                            :: explicit, ltmp
       REAL(KIND=dp)                                      :: dt, mass, omega
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: one_if_free
       TYPE(cp_subsys_type), POINTER                      :: subsys
       TYPE(f_env_type), POINTER                          :: f_env
       TYPE(global_constraint_type), POINTER              :: gci
@@ -443,6 +445,16 @@ CONTAINS
             pint_env%mass(idim) = mass
          END DO
       END DO
+
+      ! Find the coordinates held by FIXED_ATOMS: fix_atom_control sets them to zero for the local atoms
+      ALLOCATE (one_if_free(3, pint_env%ndim/3))
+      one_if_free(:, :) = 1.0_dp
+      CALL fix_atom_control(f_env%force_env, one_if_free)
+      CALL f_env%force_env%para_env%min(one_if_free)
+      ALLOCATE (pint_env%coordinate_is_fixed(pint_env%ndim))
+      pint_env%coordinate_is_fixed(:) = RESHAPE(one_if_free, [pint_env%ndim]) < 0.5_dp
+      pint_env%n_free_coordinates = COUNT(.NOT. pint_env%coordinate_is_fixed)
+      DEALLOCATE (one_if_free)
       CALL f_env_rm_defaults(f_env, ierr)
       CPASSERT(ierr == 0)
 
@@ -745,7 +757,8 @@ CONTAINS
          CALL section_vals_val_get(pint_section, "kT_CORRECTION", &
                                    l_val=ltmp)
          IF (ltmp) THEN
-            pint_env%kTcorr = 1.0_dp + REAL(3*pint_env%n_atoms_constraints, dp)/(REAL(pint_env%ndim, dp)*REAL(pint_env%p, dp))
+            pint_env%kTcorr = 1.0_dp + REAL(3*pint_env%n_atoms_constraints, dp)/ &
+                              (REAL(pint_env%n_free_coordinates, dp)*REAL(pint_env%p, dp))
          END IF
       END IF
 
@@ -775,6 +788,7 @@ CONTAINS
       END IF
 
       DEALLOCATE (pint_env%mass)
+      DEALLOCATE (pint_env%coordinate_is_fixed)
       DEALLOCATE (pint_env%e_pot_bead)
 
       DEALLOCATE (pint_env%x)
@@ -1059,6 +1073,9 @@ CONTAINS
 !>              ones if they are explicitly given in the input structure
 !>           4. apply Gaussian noise to the positions generated so far (if
 !>              requested)
+!>           5. put all beads of a coordinate held by FIXED_ATOMS at one
+!>              point: the position from FORCE_EVAL or the centroid of the
+!>              explicitly given beads
 ! **************************************************************************************************
    SUBROUTINE pint_init_x(pint_env)
 
@@ -1201,6 +1218,15 @@ CONTAINS
          END DO
          done_rand = .TRUE.
       END IF
+
+      DO idim = 1, pint_env%ndim
+         IF (.NOT. pint_env%coordinate_is_fixed(idim)) CYCLE
+         IF (done_init) THEN
+            pint_env%x(:, idim) = SUM(r_vals((idim - 1)*pint_env%p + 1:idim*pint_env%p))/REAL(pint_env%p, dp)
+         ELSE
+            pint_env%x(:, idim) = pint_env%replicas%r(idim, 1)
+         END IF
+      END DO
 
       WRITE (tmp, '(A)') "Bead positions initialization:"
       IF (done_init) THEN
@@ -1353,6 +1379,7 @@ CONTAINS
             DO ib = 1, pint_env%p
                DO ic = 1, 3
                   idim = 3*(ia - 1) + ic
+                  IF (pint_env%coordinate_is_fixed(idim)) CYCLE
                   pint_env%v(ib, idim) = r_vals(ic)*unit_conv
                END DO
             END DO
@@ -1373,7 +1400,7 @@ CONTAINS
             END DO
             ek = ek + 0.5_dp*pint_env%mass(idim)*rtmp
          END DO
-         actual_t = 2.0_dp*ek/pint_env%ndim
+         actual_t = 2.0_dp*ek/pint_env%n_free_coordinates
       ELSE
          ! ...using the temperature value from the input
          actual_t = pint_env%kT
@@ -1515,6 +1542,10 @@ CONTAINS
             CPWARN(msg)
          END IF
       END IF
+
+      DO idim = 1, pint_env%ndim
+         IF (pint_env%coordinate_is_fixed(idim)) pint_env%uv(:, idim) = 0.0_dp
+      END DO
 
       ! Apply constraints to the initial velocities
       IF (pint_env%simpar%constraint) THEN
@@ -1691,6 +1722,12 @@ CONTAINS
             END IF
          END IF
 
+         DO idim = 1, pint_env%ndim
+            IF (.NOT. pint_env%coordinate_is_fixed(idim)) CYCLE
+            pint_env%tx(:, :, idim) = 0.0_dp
+            pint_env%tv(:, :, idim) = 0.0_dp
+         END DO
+
       ELSE IF (pint_env%pimd_thermostat == thermostat_gle) THEN
          NULLIFY (input_section)
          input_section => section_vals_get_subs_vals(pint_env%input, &
@@ -1760,6 +1797,7 @@ CONTAINS
 
       IF (pint_env%nnos > 0) THEN
          DO idim = 1, SIZE(pint_env%uf_h, 2)
+            IF (pint_env%coordinate_is_fixed(idim)) CYCLE
             DO ib = 1, SIZE(pint_env%uf_h, 1)
                pint_env%tf(1, ib, idim) = (pint_env%mass_fict(ib, idim)* &
                                            pint_env%uv(ib, idim)**2 - pint_env%kT)/pint_env%Q(ib)
@@ -1767,6 +1805,7 @@ CONTAINS
          END DO
 
          DO idim = 1, pint_env%ndim
+            IF (pint_env%coordinate_is_fixed(idim)) CYCLE
             DO ib = 1, pint_env%p
                DO inos = 1, pint_env%nnos - 1
                   pint_env%tf(inos + 1, ib, idim) = pint_env%tv(inos, ib, idim)**2 - &
@@ -1867,9 +1906,9 @@ CONTAINS
          pint_env%t = pint_env%t + pint_env%dt
 
          IF (pint_env%t_tol > 0.0_dp) THEN
-            IF (ABS(2._dp*pint_env%e_kin_beads/(pint_env%p*pint_env%ndim) &
+            IF (ABS(2._dp*pint_env%e_kin_beads/(pint_env%p*pint_env%n_free_coordinates) &
                     - pint_env%kT) > pint_env%t_tol) THEN
-               scal = SQRT(pint_env%kT*(pint_env%p*pint_env%ndim)/(2.0_dp*pint_env%e_kin_beads))
+               scal = SQRT(pint_env%kT*(pint_env%p*pint_env%n_free_coordinates)/(2.0_dp*pint_env%e_kin_beads))
                pint_env%uv = scal*pint_env%uv
                CALL pint_init_f(pint_env, helium_env=helium_env)
             END IF
@@ -2241,6 +2280,7 @@ CONTAINS
                   tol = 0._dp
                   pint_env%uv_new = pint_env%uv_t/(1._dp + dti2*pint_env%tv(1, :, :))
                   DO idim = 1, pint_env%ndim
+                     IF (pint_env%coordinate_is_fixed(idim)) CYCLE
                      DO ib = 1, pint_env%p
                         pint_env%tf(1, ib, idim) = (pint_env%mass_fict(ib, idim)* &
                                                     pint_env%uv_new(ib, idim)**2 - pint_env%kT*pint_env%kTcorr)/ &
@@ -2266,6 +2306,7 @@ CONTAINS
                   END IF
 
                   DO idim = 1, pint_env%ndim
+                     IF (pint_env%coordinate_is_fixed(idim)) CYCLE
                      DO ib = 1, pint_env%p
                         DO inos = 1, pint_env%nnos - 1
                            pint_env%tv_new(inos, ib, idim) = &
@@ -2412,6 +2453,7 @@ CONTAINS
                                   vnew=pint_env%uv_t, &
                                   first_mode=pint_env%first_propagated_mode, &
                                   masses=pint_env%mass_fict, &
+                                  coordinate_is_fixed=pint_env%coordinate_is_fixed, &
                                   piglet_therm=pint_env%piglet_therm)
          CASE (thermostat_qtb)
             CALL pint_qtb_step(vold=pint_env%uv, &
@@ -2563,6 +2605,7 @@ CONTAINS
                                   vnew=pint_env%uv, &
                                   first_mode=pint_env%first_propagated_mode, &
                                   masses=pint_env%mass_fict, &
+                                  coordinate_is_fixed=pint_env%coordinate_is_fixed, &
                                   piglet_therm=pint_env%piglet_therm)
          CASE (thermostat_qtb)
             CALL pint_qtb_step(vold=pint_env%uv_t, &
@@ -2703,7 +2746,7 @@ CONTAINS
       END SELECT
 
       pint_env%energy(e_kin_thermo_id) = &
-         (0.5_dp*REAL(pint_env%p, dp)*REAL(pint_env%ndim, dp)*pint_env%kT - &
+         (0.5_dp*REAL(pint_env%p, dp)*REAL(pint_env%n_free_coordinates, dp)*pint_env%kT - &
           pint_env%e_pot_h)*pint_env%propagator%temp_sim2phys
 
       pint_env%energy(e_potential_id) = SUM(pint_env%e_pot_bead)
@@ -2859,7 +2902,7 @@ CONTAINS
             res = res + (pint_env%x(ib, idim) - xcentroid)*pint_env%f(ib, idim)
          END DO
       END DO
-      res = 0.5_dp*(REAL(pint_env%ndim, dp)* &
+      res = 0.5_dp*(REAL(pint_env%n_free_coordinates, dp)* &
                     (pint_env%kT*pint_env%propagator%temp_sim2phys) - res/REAL(pint_env%p, dp))
       pint_env%energy(e_kin_virial_id) = res
       IF (PRESENT(e_vir)) e_vir = res

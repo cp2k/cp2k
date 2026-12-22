@@ -527,7 +527,7 @@ CONTAINS
                ndof = ndof - 1
             END IF
             temp = cp_unit_from_cp2k(2.0_dp*pint_env%e_kin_beads/ &
-                                     REAL(ndof, dp)/REAL(pint_env%ndim, dp), &
+                                     REAL(ndof, dp)/REAL(MAX(1, pint_env%n_free_coordinates), dp), &
                                      "K")*pint_env%propagator%temp_sim2phys
 
             WRITE (unit_nr, "(I8,1X,F12.3,1X,5(F20.9,1X),F12.1)") &
