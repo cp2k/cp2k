@@ -27,6 +27,8 @@ MODULE qs_operators_ao
                                               dbcsr_p_type,&
                                               dbcsr_set,&
                                               dbcsr_type_antisymmetric
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
+                                              dbcsr_nbl_pattern_type
    USE kinds,                           ONLY: dp
    USE orbital_pointers,                ONLY: init_orbital_pointers,&
                                               ncoset
@@ -268,7 +270,7 @@ CONTAINS
 !> \brief   Calculation of the linear momentum matrix <mu|∂|nu> over
 !>          Cartesian Gaussian functions.
 !> \param qs_env ...
-!> \param matrix ...
+!> \param matrix blocks of the neighbor list that are missing are added
 !> \param minimum_image take into account only the first neighbors in the lists
 !> \date    27.02.2009
 !> \author  VW
@@ -299,6 +301,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgfa, rpgfb, sphi_a, sphi_b, zeta, zetb
       TYPE(block_p_type), ALLOCATABLE, DIMENSION(:)      :: integral
       TYPE(cell_type), POINTER                           :: cell
+      TYPE(dbcsr_nbl_pattern_type)                       :: sab_nl_blocks
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
       TYPE(gto_basis_set_type), POINTER                  :: basis_set_a, basis_set_b
       TYPE(neighbor_list_iterator_p_type), &
@@ -333,6 +336,12 @@ CONTAINS
       ELSE
          CALL get_qs_env(qs_env=qs_env, sab_all=sab_nl)
       END IF
+
+      ! Some callers create the matrices as copies of the overlap matrix,
+      ! which lacks the blocks removed by EPS_FILTER_MATRIX.
+      DO i = 1, 3
+         CALL cp_dbcsr_alloc_block_from_nbl(matrix(i)%matrix, sab_nl, sab_nl_blocks)
+      END DO
 !   *** Allocate work storage ***
 
       CALL get_qs_kind_set(qs_kind_set=qs_kind_set, &
