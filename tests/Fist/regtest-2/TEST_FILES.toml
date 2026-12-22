@@ -12,6 +12,14 @@
 "H2O-32_NPT_res_3.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.601709162862E+00}]
 "H2O-32_NPT_res_4.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.617383381810E+00}]
 "H2O-32_NPT_res_5.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.614523994245E+00}]
+# Thermostats without the subsection of their type (NVT: Nose-Hoover; NPT: AD_LANGEVIN and CSVR):
+# 10 steps, restart, 10 steps (_res) must give the conserved quantity of 20 steps in one run.
+"H2O-32_NVT_nosub_continuous.inp" = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = -0.338148587287E+00}]
+"H2O-32_NVT_nosub.inp"            = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = -0.341936214001E+00}]
+"H2O-32_NVT_nosub_res.inp"        = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = -0.338148587287E+00}]
+"H2O-32_NPT_nosub_continuous.inp" = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = -0.337473339222E+00}]
+"H2O-32_NPT_nosub.inp"            = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = -0.344304684161E+00}]
+"H2O-32_NPT_nosub_res.inp"        = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = -0.337473339222E+00}]
 "water_IPBV.inp"                  = [{matcher = "M002", tol = 1e-09, ref = -7.7442661855899999}]
 "water_IPBV_flex.inp"             = [{matcher = "M002", tol = 9e-10, ref = -6.42809999235}]
 "sod.inp"                         = [{matcher = "M002", tol = 1.0E-14, ref = 0.119421504330E+02}]
