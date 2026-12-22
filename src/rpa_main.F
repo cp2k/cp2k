@@ -1682,14 +1682,12 @@ CONTAINS
          END IF
 
          IF (calc_forces .AND. do_im_time) THEN
-            DO ispin = 1, nspins
-               CALL calc_im_time_loop_forces(force_data, mat_P_omega(:, 1, :), t_3c_M, t_3c_O(1, 1), &
-                                             t_3c_O_compressed(1, 1, :), t_3c_O_ind(1, 1, :), mo_coeff, homo, &
-                                             starts_array_mc, ends_array_mc, starts_array_mc_block, &
-                                             ends_array_mc_block, nmo, Eigenval(:, 1, :), &
-                                             e_fermi(ispin), time_frequency_grid, cut_memory, ispin, do_ri_sos_laplace_mp2, &
-                                             unit_nr, dbcsr_time, dbcsr_nflop, mp2_env, qs_env)
-            END DO
+            CALL calc_im_time_loop_forces(force_data, mat_P_omega(:, 1, :), t_3c_M, t_3c_O(1, 1), &
+                                          t_3c_O_compressed(1, 1, :), t_3c_O_ind(1, 1, :), mo_coeff, homo, &
+                                          starts_array_mc, ends_array_mc, starts_array_mc_block, &
+                                          ends_array_mc_block, nmo, Eigenval(:, 1, :), &
+                                          e_fermi, time_frequency_grid, cut_memory, do_ri_sos_laplace_mp2, &
+                                          unit_nr, dbcsr_time, dbcsr_nflop, mp2_env, qs_env)
             CALL calc_post_loop_forces(force_data, unit_nr, qs_env)
          END IF
 
