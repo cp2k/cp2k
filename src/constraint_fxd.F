@@ -35,8 +35,6 @@ MODULE constraint_fxd
                                               get_molecule_kind,&
                                               local_fixd_constraint_type,&
                                               molecule_kind_type
-   USE molecule_types,                  ONLY: local_g3x3_constraint_type,&
-                                              local_g4x6_constraint_type
    USE particle_list_types,             ONLY: particle_list_type
    USE particle_types,                  ONLY: particle_type
    USE util,                            ONLY: sort
@@ -46,8 +44,6 @@ MODULE constraint_fxd
 
    PRIVATE
    PUBLIC :: fix_atom_control, &
-             check_fixed_atom_cns_g3x3, &
-             check_fixed_atom_cns_g4x6, &
              check_fixed_atom_cns_colv, &
              get_inverse_masses, &
              solve_multiplier_equations, &
@@ -258,135 +254,6 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief ...
-!> \param imass1 ...
-!> \param imass2 ...
-!> \param imass3 ...
-!> \param index_a ...
-!> \param index_b ...
-!> \param index_c ...
-!> \param fixd_list ...
-!> \param lg3x3 ...
-!> \par History
-!>      none
-! **************************************************************************************************
-   SUBROUTINE check_fixed_atom_cns_g3x3(imass1, imass2, imass3, &
-                                        index_a, index_b, index_c, fixd_list, lg3x3)
-      REAL(KIND=dp), INTENT(INOUT)                       :: imass1, imass2, imass3
-      INTEGER, INTENT(IN)                                :: index_a, index_b, index_c
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
-      TYPE(local_g3x3_constraint_type)                   :: lg3x3
-
-      INTEGER                                            :: i
-
-      IF (lg3x3%init) THEN
-         imass1 = lg3x3%imass1
-         imass2 = lg3x3%imass2
-         imass3 = lg3x3%imass3
-      ELSE
-         IF (ASSOCIATED(fixd_list)) THEN
-            IF (SIZE(fixd_list) > 0) THEN
-               DO i = 1, SIZE(fixd_list)
-                  IF (fixd_list(i)%fixd == index_a) THEN
-                     IF (fixd_list(i)%itype /= use_perd_xyz) CYCLE
-                     IF (.NOT. fixd_list(i)%restraint%active) imass1 = 0.0_dp
-                     EXIT
-                  END IF
-               END DO
-               DO i = 1, SIZE(fixd_list)
-                  IF (fixd_list(i)%fixd == index_b) THEN
-                     IF (fixd_list(i)%itype /= use_perd_xyz) CYCLE
-                     IF (.NOT. fixd_list(i)%restraint%active) imass2 = 0.0_dp
-                     EXIT
-                  END IF
-               END DO
-               DO i = 1, SIZE(fixd_list)
-                  IF (fixd_list(i)%fixd == index_c) THEN
-                     IF (fixd_list(i)%itype /= use_perd_xyz) CYCLE
-                     IF (.NOT. fixd_list(i)%restraint%active) imass3 = 0.0_dp
-                     EXIT
-                  END IF
-               END DO
-            END IF
-         END IF
-         lg3x3%imass1 = imass1
-         lg3x3%imass2 = imass2
-         lg3x3%imass3 = imass3
-         lg3x3%init = .TRUE.
-      END IF
-   END SUBROUTINE check_fixed_atom_cns_g3x3
-
-! **************************************************************************************************
-!> \brief ...
-!> \param imass1 ...
-!> \param imass2 ...
-!> \param imass3 ...
-!> \param imass4 ...
-!> \param index_a ...
-!> \param index_b ...
-!> \param index_c ...
-!> \param index_d ...
-!> \param fixd_list ...
-!> \param lg4x6 ...
-!> \par History
-!>      none
-! **************************************************************************************************
-   SUBROUTINE check_fixed_atom_cns_g4x6(imass1, imass2, imass3, imass4, &
-                                        index_a, index_b, index_c, index_d, fixd_list, lg4x6)
-      REAL(KIND=dp), INTENT(INOUT)                       :: imass1, imass2, imass3, imass4
-      INTEGER, INTENT(IN)                                :: index_a, index_b, index_c, index_d
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
-      TYPE(local_g4x6_constraint_type)                   :: lg4x6
-
-      INTEGER                                            :: i
-
-      IF (lg4x6%init) THEN
-         imass1 = lg4x6%imass1
-         imass2 = lg4x6%imass2
-         imass3 = lg4x6%imass3
-         imass4 = lg4x6%imass4
-      ELSE
-         IF (ASSOCIATED(fixd_list)) THEN
-            IF (SIZE(fixd_list) > 0) THEN
-               DO i = 1, SIZE(fixd_list)
-                  IF (fixd_list(i)%fixd == index_a) THEN
-                     IF (fixd_list(i)%itype /= use_perd_xyz) CYCLE
-                     IF (.NOT. fixd_list(i)%restraint%active) imass1 = 0.0_dp
-                     EXIT
-                  END IF
-               END DO
-               DO i = 1, SIZE(fixd_list)
-                  IF (fixd_list(i)%fixd == index_b) THEN
-                     IF (fixd_list(i)%itype /= use_perd_xyz) CYCLE
-                     IF (.NOT. fixd_list(i)%restraint%active) imass2 = 0.0_dp
-                     EXIT
-                  END IF
-               END DO
-               DO i = 1, SIZE(fixd_list)
-                  IF (fixd_list(i)%fixd == index_c) THEN
-                     IF (fixd_list(i)%itype /= use_perd_xyz) CYCLE
-                     IF (.NOT. fixd_list(i)%restraint%active) imass3 = 0.0_dp
-                     EXIT
-                  END IF
-               END DO
-               DO i = 1, SIZE(fixd_list)
-                  IF (fixd_list(i)%fixd == index_d) THEN
-                     IF (fixd_list(i)%itype /= use_perd_xyz) CYCLE
-                     IF (.NOT. fixd_list(i)%restraint%active) imass4 = 0.0_dp
-                     EXIT
-                  END IF
-               END DO
-            END IF
-         END IF
-         lg4x6%imass1 = imass1
-         lg4x6%imass2 = imass2
-         lg4x6%imass3 = imass3
-         lg4x6%imass4 = imass4
-         lg4x6%init = .TRUE.
-      END IF
-   END SUBROUTINE check_fixed_atom_cns_g4x6
-
-! **************************************************************************************************
-!> \brief ...
 !> \param fixd_list ...
 !> \param colvar ...
 !> \par History
@@ -420,7 +287,8 @@ CONTAINS
    END SUBROUTINE check_fixed_atom_cns_colv
 
 ! **************************************************************************************************
-!> \brief Inverse masses of all atoms for SHAKE and RATTLE, zero for fixed atoms, which no constraint force moves
+!> \brief Inverse masses of all atoms for SHAKE and RATTLE, zero for the fixed components (x, y, z) of an atom, which
+!>        no constraint force moves
 !> \param particle_set ...
 !> \param molecule_kind_set ...
 !> \param imass ...
@@ -428,22 +296,37 @@ CONTAINS
    SUBROUTINE get_inverse_masses(particle_set, molecule_kind_set, imass)
       TYPE(particle_type), POINTER                       :: particle_set(:)
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind_set(:)
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: imass
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: imass
 
       INTEGER                                            :: i, ikind
       REAL(KIND=dp)                                      :: mass
       TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
 
-      DO i = 1, SIZE(imass)
+      DO i = 1, SIZE(imass, 2)
          CALL get_atomic_kind(atomic_kind=particle_set(i)%atomic_kind, mass=mass)
-         imass(i) = 1.0_dp/MAX(mass, EPSILON(0.0_dp))
+         imass(:, i) = 1.0_dp/MAX(mass, EPSILON(0.0_dp))
       END DO
       DO ikind = 1, SIZE(molecule_kind_set)
          CALL get_molecule_kind(molecule_kind_set(ikind), fixd_list=fixd_list)
          IF (.NOT. ASSOCIATED(fixd_list)) CYCLE
          DO i = 1, SIZE(fixd_list)
-            IF (fixd_list(i)%restraint%active .OR. fixd_list(i)%itype /= use_perd_xyz) CYCLE
-            imass(fixd_list(i)%fixd) = 0.0_dp
+            IF (fixd_list(i)%restraint%active) CYCLE
+            SELECT CASE (fixd_list(i)%itype)
+            CASE (use_perd_x)
+               imass(1, fixd_list(i)%fixd) = 0.0_dp
+            CASE (use_perd_y)
+               imass(2, fixd_list(i)%fixd) = 0.0_dp
+            CASE (use_perd_z)
+               imass(3, fixd_list(i)%fixd) = 0.0_dp
+            CASE (use_perd_xy)
+               imass([1, 2], fixd_list(i)%fixd) = 0.0_dp
+            CASE (use_perd_xz)
+               imass([1, 3], fixd_list(i)%fixd) = 0.0_dp
+            CASE (use_perd_yz)
+               imass([2, 3], fixd_list(i)%fixd) = 0.0_dp
+            CASE (use_perd_xyz)
+               imass(:, fixd_list(i)%fixd) = 0.0_dp
+            END SELECT
          END DO
       END DO
    END SUBROUTINE get_inverse_masses
@@ -454,7 +337,7 @@ CONTAINS
 !>        the remaining equations, in the least-squares sense if they contradict each other.
 !> \param amat matrix, overwritten
 !> \param bvec right-hand side on entry, multipliers on exit
-!> \param atom_fixed whether an atom of the molecule is fixed
+!> \param atom_fixed whether an atom of the molecule is fixed, completely or in some directions
 ! **************************************************************************************************
    SUBROUTINE solve_multiplier_equations(amat, bvec, atom_fixed)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: amat, bvec

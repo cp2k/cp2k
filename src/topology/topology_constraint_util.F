@@ -1197,7 +1197,6 @@ CONTAINS
       INTEGER                                            :: kk
 
       DO kk = 1, SIZE(lg3x3)
-         lg3x3(kk)%init = .FALSE.
          lg3x3(kk)%scale = 0.0_dp
          lg3x3(kk)%scale_old = 0.0_dp
          lg3x3(kk)%fa = 0.0_dp
@@ -1247,7 +1246,6 @@ CONTAINS
       INTEGER                                            :: kk
 
       DO kk = 1, SIZE(lg4x6)
-         lg4x6(kk)%init = .FALSE.
          lg4x6(kk)%scale = 0.0_dp
          lg4x6(kk)%scale_old = 0.0_dp
          lg4x6(kk)%fa = 0.0_dp

@@ -19,6 +19,8 @@
 "water_3_g3x3_fxd.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.151680542408E-03}]
 "water_3_g3x3_fxd_all.inp" = [{matcher = "M002", tol = 1.0E-14, ref = -0.000145425832146}]
 "nh3_4x6_fixd_all.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.616339765115}]
+"water_3_g3x3_fxd_z.inp"   = [{matcher = "M002", tol = 1.0E-14, ref = -0.000121855494622}]
+"nh3_4x6_fixd_z.inp"       = [{matcher = "M002", tol = 1.0E-14, ref = -0.611731046503}]
 #bug fix for nonbonded14
 "test_pair.inp"            = [{matcher = "M011", tol = 1.0E-14, ref = -0.138093943980071}]
 "test_ub1.inp"             = [{matcher = "M011", tol = 1.0E-14, ref = 3.217393655177664}]

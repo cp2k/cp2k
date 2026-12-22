@@ -17,7 +17,6 @@ MODULE constraint_util
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_comm_type
    USE molecule_kind_types,             ONLY: colvar_constraint_type,&
-                                              fixd_constraint_type,&
                                               g3x3_constraint_type,&
                                               g4x6_constraint_type,&
                                               get_molecule_kind,&
@@ -71,7 +70,6 @@ CONTAINS
       INTEGER                                            :: first_atom, i, ikind, imol, n3x3con, &
                                                             n4x6con, nkind, nmol_per_kind
       TYPE(colvar_constraint_type), POINTER              :: colv_list(:)
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
       TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
       TYPE(g4x6_constraint_type), POINTER                :: g4x6_list(:)
       TYPE(local_colvar_constraint_type), POINTER        :: lcolv(:)
@@ -81,7 +79,6 @@ CONTAINS
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind
       TYPE(molecule_type), POINTER                       :: molecule
 
-      NULLIFY (fixd_list)
       nkind = SIZE(molecule_kind_set)
       ! Intramolecular constraints
       MOL: DO ikind = 1, nkind
@@ -91,13 +88,12 @@ CONTAINS
             molecule => molecule_set(i)
             molecule_kind => molecule%molecule_kind
             CALL get_molecule_kind(molecule_kind, ng3x3=n3x3con, ng4x6=n4x6con, &
-                                   colv_list=colv_list, g3x3_list=g3x3_list, g4x6_list=g4x6_list, &
-                                   fixd_list=fixd_list)
+                                   colv_list=colv_list, g3x3_list=g3x3_list, g4x6_list=g4x6_list)
             CALL get_molecule(molecule, lci=lci)
             IF (.NOT. ASSOCIATED(lci)) CYCLE
             CALL get_molecule(molecule, first_atom=first_atom, &
                               lcolv=lcolv, lg3x3=lg3x3, lg4x6=lg4x6)
-            CALL getold_low(n3x3con, n4x6con, colv_list, g3x3_list, g4x6_list, fixd_list, &
+            CALL getold_low(n3x3con, n4x6con, colv_list, g3x3_list, g4x6_list, &
                             lcolv, lg3x3, lg4x6, first_atom, particle_set, cell)
          END DO
       END DO MOL
@@ -108,11 +104,10 @@ CONTAINS
          colv_list => gci%colv_list
          g3x3_list => gci%g3x3_list
          g4x6_list => gci%g4x6_list
-         fixd_list => gci%fixd_list
          lcolv => gci%lcolv
          lg3x3 => gci%lg3x3
          lg4x6 => gci%lg4x6
-         CALL getold_low(n3x3con, n4x6con, colv_list, g3x3_list, g4x6_list, fixd_list, &
+         CALL getold_low(n3x3con, n4x6con, colv_list, g3x3_list, g4x6_list, &
                          lcolv, lg3x3, lg4x6, 1, particle_set, cell)
       END IF
    END SUBROUTINE getold
@@ -124,7 +119,6 @@ CONTAINS
 !> \param colv_list ...
 !> \param g3x3_list ...
 !> \param g4x6_list ...
-!> \param fixd_list ...
 !> \param lcolv ...
 !> \param lg3x3 ...
 !> \param lg4x6 ...
@@ -134,14 +128,13 @@ CONTAINS
 !> \par History
 !>      none
 ! **************************************************************************************************
-   SUBROUTINE getold_low(n3x3con, n4x6con, colv_list, g3x3_list, g4x6_list, fixd_list, &
+   SUBROUTINE getold_low(n3x3con, n4x6con, colv_list, g3x3_list, g4x6_list, &
                          lcolv, lg3x3, lg4x6, first_atom, particle_set, cell)
 
       INTEGER, INTENT(IN)                                :: n3x3con, n4x6con
       TYPE(colvar_constraint_type), POINTER              :: colv_list(:)
       TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
       TYPE(g4x6_constraint_type), POINTER                :: g4x6_list(:)
-      TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
       TYPE(local_colvar_constraint_type), POINTER        :: lcolv(:)
       TYPE(local_g3x3_constraint_type), POINTER          :: lg3x3(:)
       TYPE(local_g4x6_constraint_type), POINTER          :: lg4x6(:)
@@ -155,7 +148,7 @@ CONTAINS
          ! Collective constraints
          DO iconst = 1, SIZE(colv_list)
             CALL colvar_eval_mol_f(lcolv(iconst)%colvar_old, cell, &
-                                   particles=particle_set, fixd_list=fixd_list)
+                                   particles=particle_set)
          END DO
       END IF
       ! 3x3 constraints

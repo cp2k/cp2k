@@ -46,11 +46,7 @@ MODULE molecule_types
    END TYPE local_colvar_constraint_type
 
    TYPE local_g3x3_constraint_type
-      LOGICAL                                            :: init = .FALSE.
       REAL(KIND=dp)                                      :: scale = 0.0_dp, &
-                                                            imass1 = 0.0_dp, &
-                                                            imass2 = 0.0_dp, &
-                                                            imass3 = 0.0_dp, &
                                                             scale_old = 0.0_dp
       REAL(KIND=dp), DIMENSION(3)                        :: fa = 0.0_dp, &
                                                             fb = 0.0_dp, &
@@ -74,13 +70,8 @@ MODULE molecule_types
    END TYPE local_g3x3_constraint_type
 
    TYPE local_g4x6_constraint_type
-      LOGICAL                                            :: init = .FALSE.
       REAL(KIND=dp)                                      :: scale = 0.0_dp, &
-                                                            scale_old = 0.0_dp, &
-                                                            imass1 = 0.0_dp, &
-                                                            imass2 = 0.0_dp, &
-                                                            imass3 = 0.0_dp, &
-                                                            imass4 = 0.0_dp
+                                                            scale_old = 0.0_dp
       REAL(KIND=dp), DIMENSION(3)                        :: fa = 0.0_dp, &
                                                             fb = 0.0_dp, &
                                                             fc = 0.0_dp, &

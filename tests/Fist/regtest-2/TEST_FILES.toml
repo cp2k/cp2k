@@ -8,6 +8,7 @@
 "H2O-32_SPME_res_4.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -0.608953026888E+00}]
 "H2O-32_NPT.inp"                  = [{matcher = "M002", tol = 1.0E-14, ref = -0.614523994245E+00}]
 "H2O-32_NVE_hbonds_fixed_O_H.inp" = [{matcher = "M002", tol = 1.0E-14, ref = -0.590144590332}]
+"H2O-32_NPT_hbonds_fixed_O.inp"   = [{matcher = "M002", tol = 1.0E-14, ref = -0.589273591490}]
 "H2O-32_NPT_res_1.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.597314905695E+00}]
 "H2O-32_NPT_res_2.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.588376552563E+00}]
 "H2O-32_NPT_res_3.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -0.601709162862E+00}]
