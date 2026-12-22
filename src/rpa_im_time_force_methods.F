@@ -3330,15 +3330,14 @@ CONTAINS
    END SUBROUTINE update_im_time_forces
 
 ! **************************************************************************************************
-!> \brief Iteratively builds the matrix Y = sum_k Y_k until convergence, where
-!>        Y_k = 1/k*2^n (A/2^n) Y_k-1 + 1/k!*2^n * PR(n) * (A/2^n)^(k-1)
-!>        n is chosen such that the norm of A is < 1 (and e^A converges fast)
-!>        PR(n) =  e^(A/2^n)*PR(n-1) + PR(n-1)*e^(A/2^n), PR(0) = P*R^T
-!> \param Y ...
-!> \param A ...
-!> \param P ...
-!> \param R ...
-!> \param filter_eps ...
+!> \brief Evaluate the Frechet derivative of exp(A) in the direction P R.
+!>        At each scale k, replace PR by E_k PR + PR E_k with E_k = exp(A/2^k).
+!>        The final series uses A/2^n and PR/2^n.
+!> \param Y Response matrix
+!> \param A Scaled occupied or virtual generator
+!> \param P Density matrix of the same sector
+!> \param R Response of the complementary sector
+!> \param filter_eps DBCSR multiplication filter threshold
 ! **************************************************************************************************
    SUBROUTINE build_Y_matrix(Y, A, P, R, filter_eps)
 
@@ -3347,72 +3346,84 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: filter_eps
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_Y_matrix'
+      REAL(dp), PARAMETER                                :: threshold = 1.0E-16_dp
 
-      INTEGER                                            :: handle, k, n
-      REAL(dp)                                           :: norm_scalar, threshold
-      TYPE(dbcsr_type)                                   :: A2n, exp_A2n, PRn, work, work2, Yk
+      INTEGER                                            :: handle, i, j, k, last_shared, level, n
+      REAL(dp)                                           :: norm_scalar
+      TYPE(dbcsr_type)                                   :: A2n, exp_base, exp_k, PR(2), Yk(2)
 
       CALL timeset(routineN, handle)
 
-      threshold = 1.0E-16_dp
-
-      !Find n such that norm(A) < 1 and we insure convergence of the exponential
+      ! The Y series requires ||A/2^n|| < 1, including at exact powers of two.
       norm_scalar = dbcsr_frobenius_norm(A)
+      n = MAX(1, EXPONENT(norm_scalar))
 
-      !checked: result invariant with value of n
-      n = 1
-      DO
-         IF ((norm_scalar/2.0_dp**n) < 1.0_dp) EXIT
-         n = n + 1
+      ! For ||A/2^k|| > 1, matrix_exponential starts from the same scaled
+      ! Taylor series. Keep the smallest such exponential and square it back
+      ! to each requested level, preserving the order of the filtered products.
+      last_shared = 0
+      DO WHILE (norm_scalar > 2.0_dp**(last_shared + 1))
+         last_shared = last_shared + 1
       END DO
+      IF (last_shared > 1) THEN
+         CALL dbcsr_create(exp_base, template=A, matrix_type=dbcsr_type_no_symmetry)
+         CALL matrix_exponential(exp_base, A, 1.0_dp, 0.5_dp**last_shared, threshold, matrix_norm=norm_scalar)
+      END IF
 
-      !Calculate PR(n) recursively
-      CALL dbcsr_create(PRn, template=A, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_create(work, template=A, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_multiply('N', 'N', 1.0_dp, P, R, 0.0_dp, work, filter_eps=filter_eps)
-      CALL dbcsr_create(exp_A2n, template=A, matrix_type=dbcsr_type_no_symmetry)
-
+      DO i = 1, 2
+         CALL dbcsr_create(PR(i), template=A, matrix_type=dbcsr_type_no_symmetry)
+      END DO
+      CALL dbcsr_multiply('N', 'N', 1.0_dp, P, R, 0.0_dp, PR(1), filter_eps=filter_eps)
+      CALL dbcsr_create(exp_k, template=A, matrix_type=dbcsr_type_no_symmetry)
+      i = 1
       DO k = 1, n
-         CALL matrix_exponential(exp_A2n, A, 1.0_dp, 0.5_dp**k, threshold)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, exp_A2n, work, 0.0_dp, PRn, filter_eps=filter_eps)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp, work, exp_A2n, 1.0_dp, PRn, filter_eps=filter_eps)
-         CALL dbcsr_copy(work, PRn)
+         j = 3 - i
+         ! PR(j) is free to hold the intermediate squares until the update below.
+         IF (last_shared > 1 .AND. k <= last_shared) THEN
+            CALL dbcsr_copy(exp_k, exp_base)
+            DO level = k + 1, last_shared
+               CALL dbcsr_multiply('N', 'N', 1.0_dp, exp_k, exp_k, 0.0_dp, PR(j), filter_eps=threshold)
+               CALL dbcsr_copy(exp_k, PR(j))
+            END DO
+         ELSE
+            CALL matrix_exponential(exp_k, A, 1.0_dp, 0.5_dp**k, threshold, matrix_norm=norm_scalar)
+         END IF
+         CALL dbcsr_multiply('N', 'N', 1.0_dp, exp_k, PR(i), 0.0_dp, PR(j), filter_eps=filter_eps)
+         CALL dbcsr_multiply('N', 'N', 1.0_dp, PR(i), exp_k, 1.0_dp, PR(j), filter_eps=filter_eps)
+         i = j
       END DO
-      CALL dbcsr_release(exp_A2n)
+      CALL dbcsr_release(exp_k)
+      IF (last_shared > 1) CALL dbcsr_release(exp_base)
 
-      !Calculate Y iteratively, until convergence
       CALL dbcsr_create(A2n, template=A, matrix_type=dbcsr_type_no_symmetry)
       CALL dbcsr_copy(A2n, A)
       CALL dbcsr_scale(A2n, 0.5_dp**n)
       CALL dbcsr_create(Y, template=A, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_create(Yk, template=A, matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_create(work2, template=A, matrix_type=dbcsr_type_no_symmetry)
+      DO j = 1, 2
+         CALL dbcsr_create(Yk(j), template=A, matrix_type=dbcsr_type_no_symmetry)
+      END DO
 
-      !k=1
-      CALL dbcsr_scale(PRn, 0.5_dp**n)
-      CALL dbcsr_copy(work, PRn)
-      CALL dbcsr_copy(work2, PRn)
-      CALL dbcsr_add(Y, PRn, 1.0_dp, 1.0_dp)
-
+      ! Alternate the previous and current terms in both series.
+      CALL dbcsr_scale(PR(i), 0.5_dp**n)
+      CALL dbcsr_copy(Yk(i), PR(i))
+      CALL dbcsr_copy(Y, PR(i))
       k = 1
       DO
          k = k + 1
-         CALL dbcsr_multiply('N', 'N', 1.0_dp/REAL(k, dp), A2n, work, 0.0_dp, Yk, filter_eps=filter_eps)
-         CALL dbcsr_multiply('N', 'N', 1.0_dp/REAL(k, dp), work2, A2n, 0.0_dp, PRn, filter_eps=filter_eps)
-
-         CALL dbcsr_add(Yk, PRn, 1.0_dp, 1.0_dp)
-         CALL dbcsr_add(Y, Yk, 1.0_dp, 1.0_dp)
-
-         IF (dbcsr_frobenius_norm(Yk) < threshold) EXIT
-         CALL dbcsr_copy(work, Yk)
-         CALL dbcsr_copy(work2, PRn)
+         j = 3 - i
+         CALL dbcsr_multiply('N', 'N', 1.0_dp/REAL(k, dp), A2n, Yk(i), 0.0_dp, Yk(j), filter_eps=filter_eps)
+         CALL dbcsr_multiply('N', 'N', 1.0_dp/REAL(k, dp), PR(i), A2n, 0.0_dp, PR(j), filter_eps=filter_eps)
+         CALL dbcsr_add(Yk(j), PR(j), 1.0_dp, 1.0_dp)
+         CALL dbcsr_add(Y, Yk(j), 1.0_dp, 1.0_dp)
+         IF (dbcsr_frobenius_norm(Yk(j)) < threshold) EXIT
+         i = j
       END DO
 
-      CALL dbcsr_release(work)
-      CALL dbcsr_release(work2)
-      CALL dbcsr_release(PRn)
+      DO i = 1, 2
+         CALL dbcsr_release(PR(i))
+         CALL dbcsr_release(Yk(i))
+      END DO
       CALL dbcsr_release(A2n)
-      CALL dbcsr_release(Yk)
 
       CALL timestop(handle)
 
