@@ -2614,33 +2614,33 @@ CONTAINS
          dsdxpn(3) = fmod*dt_dxpn(3)
          !
          dxpndxi(1, 1) = 0.0_dp
-         dxpndxi(1, 2) = 1.0_dp*xpkj1(3)
-         dxpndxi(1, 3) = -1.0_dp*xpkj1(2)
-         dxpndxi(2, 1) = -1.0_dp*xpkj1(3)
+         dxpndxi(1, 2) = 1.0_dp*xpkj2(3)
+         dxpndxi(1, 3) = -1.0_dp*xpkj2(2)
+         dxpndxi(2, 1) = -1.0_dp*xpkj2(3)
          dxpndxi(2, 2) = 0.0_dp
-         dxpndxi(2, 3) = 1.0_dp*xpkj1(1)
-         dxpndxi(3, 1) = 1.0_dp*xpkj1(2)
-         dxpndxi(3, 2) = -1.0_dp*xpkj1(1)
+         dxpndxi(2, 3) = 1.0_dp*xpkj2(1)
+         dxpndxi(3, 1) = 1.0_dp*xpkj2(2)
+         dxpndxi(3, 2) = -1.0_dp*xpkj2(1)
          dxpndxi(3, 3) = 0.0_dp
          !
          dxpndxj(1, 1) = 0.0_dp
-         dxpndxj(1, 2) = -1.0_dp*xpkj1(3) + xpij1(3)
-         dxpndxj(1, 3) = -1.0_dp*xpij1(2) + xpkj1(2)
-         dxpndxj(2, 1) = -1.0_dp*xpij1(3) + xpkj1(3)
+         dxpndxj(1, 2) = -1.0_dp*xpkj2(3) + xpij2(3)
+         dxpndxj(1, 3) = -1.0_dp*xpij2(2) + xpkj2(2)
+         dxpndxj(2, 1) = -1.0_dp*xpij2(3) + xpkj2(3)
          dxpndxj(2, 2) = 0.0_dp
-         dxpndxj(2, 3) = -1.0_dp*xpkj1(1) + xpij1(1)
-         dxpndxj(3, 1) = -1.0_dp*xpkj1(2) + xpij1(2)
-         dxpndxj(3, 2) = -1.0_dp*xpij1(1) + xpkj1(1)
+         dxpndxj(2, 3) = -1.0_dp*xpkj2(1) + xpij2(1)
+         dxpndxj(3, 1) = -1.0_dp*xpkj2(2) + xpij2(2)
+         dxpndxj(3, 2) = -1.0_dp*xpij2(1) + xpkj2(1)
          dxpndxj(3, 3) = 0.0_dp
          !
          dxpndxk(1, 1) = 0.0_dp
-         dxpndxk(1, 2) = -1.0_dp*xpij1(3)
-         dxpndxk(1, 3) = 1.0_dp*xpij1(2)
-         dxpndxk(2, 1) = 1.0_dp*xpij1(3)
+         dxpndxk(1, 2) = -1.0_dp*xpij2(3)
+         dxpndxk(1, 3) = 1.0_dp*xpij2(2)
+         dxpndxk(2, 1) = 1.0_dp*xpij2(3)
          dxpndxk(2, 2) = 0.0_dp
-         dxpndxk(2, 3) = -1.0_dp*xpij1(1)
-         dxpndxk(3, 1) = -1.0_dp*xpij1(2)
-         dxpndxk(3, 2) = 1.0_dp*xpij1(1)
+         dxpndxk(2, 3) = -1.0_dp*xpij2(1)
+         dxpndxk(3, 1) = -1.0_dp*xpij2(2)
+         dxpndxk(3, 2) = 1.0_dp*xpij2(1)
          dxpndxk(3, 3) = 0.0_dp
          !
          fi = MATMUL(dsdxpn, dxpndxi)

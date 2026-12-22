@@ -1,0 +1,99 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT colvar_pl_pl_angl_debug
+  RUN_TYPE DEBUG
+&END GLOBAL
+
+# Stops when the analytic forces differ from the finite differences
+&DEBUG
+  DEBUG_STRESS_TENSOR F
+  DX 1.0E-4
+&END DEBUG
+
+&MOTION
+  &CONSTRAINT
+    &COLLECTIVE
+      COLVAR 1
+      INTERMOLECULAR
+      TARGET 1.9938609969
+      &RESTRAINT
+        K 0.1
+      &END RESTRAINT
+    &END COLLECTIVE
+  &END CONSTRAINT
+&END MOTION
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM Ar
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM Ne
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS Ar Ar
+          EPSILON [K_e] 20.0
+          RCUT [angstrom] 6.0
+          SIGMA [angstrom] 2.8
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Ar Ne
+          EPSILON [K_e] 20.0
+          RCUT [angstrom] 6.0
+          SIGMA [angstrom] 2.8
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Ne Ne
+          EPSILON [K_e] 20.0
+          RCUT [angstrom] 6.0
+          SIGMA [angstrom] 2.8
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 14.0 14.0 14.0
+    &END CELL
+    &COLVAR
+      &ANGLE_PLANE_PLANE
+        &PLANE
+          ATOMS 1 2 3
+          DEF_TYPE ATOMS
+        &END PLANE
+        &PLANE
+          ATOMS 4 5 6
+          DEF_TYPE ATOMS
+        &END PLANE
+      &END ANGLE_PLANE_PLANE
+    &END COLVAR
+    &COORD
+      Ar 9.105 9.552 4.335
+      Ar 9.704 4.931 7.841
+      Ar 4.181 9.497 5.816
+      Ar 7.340 9.669 9.534
+      Ar 6.963 7.589 6.658
+      Ar 5.385 6.442 9.984
+      Ne 5.410 4.162 4.501
+      Ne 9.608 5.860 4.133
+      Ne 9.838 8.818 7.392
+      Ne 6.584 4.083 8.044
+      Ne 4.036 6.095 6.656
+      Ne 4.103 9.397 9.952
+    &END COORD
+    &TOPOLOGY
+      CONNECTIVITY OFF
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL

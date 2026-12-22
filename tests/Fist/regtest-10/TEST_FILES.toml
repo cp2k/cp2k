@@ -17,11 +17,13 @@
 ]
 #new colvar
 "c60_pl_pl_angl1_restr.inp"   = [{matcher = "M002", tol = 1.0E-14, ref = -0.148068455776E+02}]
-"c60_pl_pl_angl2_restr.inp"   = [{matcher = "M002", tol = 1.0E-14, ref = -0.147676373113E+02}]
+"c60_pl_pl_angl2_restr.inp"   = [{matcher = "M002", tol = 1.0E-14, ref = -0.147676567479E+02}]
 #METADYN LANGEVIN ON COLVARS
 "c60_meta_lagr.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -0.146982914564E+02}]
 #Reaction path Colvar
 "2gly_mtd_rp_dp_rmsd.inp"     = [{matcher = "M002", tol = 2e-11, ref = -0.286918916536E+00}]
 "2gly_mtd_rprmsd.inp"         = [{matcher = "M002", tol = 5e-11, ref = -0.283975150003}]
 "2gly_mtd_dprmsd.inp"         = [{matcher = "M002", tol = 7e-12, ref = -0.287254064957E+00}]
+# restraint on ANGLE_PLANE_PLANE, forces against finite differences
+"colvar_pl_pl_angl_debug.inp" = [{matcher = "M011", tol = 1.0E-12, ref = 0.023850467964696}]
 #EOF
