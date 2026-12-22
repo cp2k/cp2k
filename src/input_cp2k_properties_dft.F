@@ -3279,7 +3279,9 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="INVARIANT", type_of_var=enum_t, &
-                          description="CHERN evaluates the 2D class A half-signature. Z2 evaluates the "// &
+                          description="CHERN evaluates the 2D class A half-signature with E*S-H in the upper "// &
+                          "diagonal block and X-iY for the ordered plane. This reverses the sign relative "// &
+                          "to the former H-E*S convention. Z2 evaluates the "// &
                           "class AII Pfaffian sign (2D) or chiral-block determinant sign (3D); "// &
                           "requires SOC and TIME_REVERSAL.", &
                           enum_c_vals=s2a("CHERN", "Z2"), enum_i_vals=[0, 1], default_i_val=0)
