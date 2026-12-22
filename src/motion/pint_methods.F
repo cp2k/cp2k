@@ -457,6 +457,9 @@ CONTAINS
       DEALLOCATE (one_if_free)
       CALL f_env_rm_defaults(f_env, ierr)
       CPASSERT(ierr == 0)
+      IF (pint_env%n_free_coordinates == 0) THEN
+         CPABORT("PINT: FIXED_ATOMS fixes all coordinates of all atoms, nothing can move.")
+      END IF
 
       ALLOCATE (pint_env%Q(pint_env%p), &
                 pint_env%mass_beads(pint_env%p, pint_env%ndim), &
@@ -1413,8 +1416,9 @@ CONTAINS
                                 l_val=done_scale)
       IF (vels_present) THEN
          IF (done_scale) THEN
-            ! rescale the velocities to match the target temperature
-            rtmp = SQRT(target_t/actual_t)
+            ! rescale the velocities to match the target temperature, zero velocities stay zero
+            rtmp = 0.0_dp
+            IF (actual_t > 0.0_dp) rtmp = SQRT(target_t/actual_t)
             DO ia = 1, pint_env%ndim/3
                DO ib = 1, pint_env%p
                   DO ic = 1, 3
@@ -1530,7 +1534,7 @@ CONTAINS
       END IF
 
       IF ((.NOT. done_init) .AND. (.NOT. done_quench)) THEN
-         IF (vels_present .AND. done_scale) THEN
+         IF (vels_present .AND. done_scale .AND. actual_t > 0.0_dp) THEN
             WRITE (stmp1, '(F10.2)') actual_t*unit_conv
             WRITE (stmp2, '(F10.2)') target_t*unit_conv
             msg = "Scaled initial velocities from "//TRIM(ADJUSTL(stmp1))// &
@@ -1905,7 +1909,8 @@ CONTAINS
                          iter_nr=pint_env%iter)
          pint_env%t = pint_env%t + pint_env%dt
 
-         IF (pint_env%t_tol > 0.0_dp) THEN
+         ! zero velocities cannot be rescaled
+         IF (pint_env%t_tol > 0.0_dp .AND. pint_env%e_kin_beads > 0.0_dp) THEN
             IF (ABS(2._dp*pint_env%e_kin_beads/(pint_env%p*pint_env%n_free_coordinates) &
                     - pint_env%kT) > pint_env%t_tol) THEN
                scal = SQRT(pint_env%kT*(pint_env%p*pint_env%n_free_coordinates)/(2.0_dp*pint_env%e_kin_beads))
