@@ -109,7 +109,8 @@ MODULE post_scf_bandstructure_types
                                                          do_dos_pdos = .FALSE., &
                                                          do_floquet = .FALSE., &
                                                          do_spin_texture = .FALSE., &
-                                                         do_ri_rs_rpa = .FALSE.
+                                                         do_ri_rs_rpa = .FALSE., &
+                                                         do_ri_rs_mp2 = .FALSE.
 
       ! various eigenvalues computed in GW code, some depend on k-points
       ! and have therefore three dimensions (band index, k-point, spin)
@@ -190,6 +191,7 @@ MODULE post_scf_bandstructure_types
       INTEGER                                      :: n_frozen_core_bands = 0
       ! exponent (bohr^-2) separating core and valence functions per angular momentum l = 0, 1, ...
       REAL(KIND=dp), DIMENSION(0:19)               :: core_valence_exponent_threshold = 10.0_dp
+      LOGICAL                                      :: core_valence_threshold_explicit = .FALSE.
       ! electronic temperature k_B T (Hartree) of G, χ and the RPA energy: 0 for T = 0 (states below
       ! or above the Fermi level), else the temperature of the Fermi-Dirac smearing of the SCF
       REAL(KIND=dp)                                :: temperature = 0.0_dp

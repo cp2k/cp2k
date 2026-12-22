@@ -1161,6 +1161,7 @@ MODULE input_constants
                                                ri_mp2_laplace = 9, &
                                                mp2_ri_optimize_basis = 10, &
                                                ri_rs_rpa_method = 13, &
+                                               ri_rs_mp2_method = 14, &
                                                wfc_mm_style_gemm = 11, &
                                                wfc_mm_style_syrk = 12
 

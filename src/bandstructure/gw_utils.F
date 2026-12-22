@@ -208,14 +208,14 @@ CONTAINS
 !> \param qs_env ...
 !> \param bs_env Band-structure environment containing GW parameters.
 !> \param bs_sec BAND_STRUCTURE input section
-!> \param rpa_sec WF_CORRELATION%RI_RS_RPA section; when present, it holds the χ/ε keywords and
+!> \param corr_sec RI_RS_MP2 or RI_RS_RPA section; when present, it holds the χ/ε keywords and
 !>        qs_env stays complete for the following SCF steps
 ! **************************************************************************************************
-   SUBROUTINE create_and_init_bs_env_for_gw(qs_env, bs_env, bs_sec, rpa_sec)
+   SUBROUTINE create_and_init_bs_env_for_gw(qs_env, bs_env, bs_sec, corr_sec)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(section_vals_type), POINTER                   :: bs_sec
-      TYPE(section_vals_type), OPTIONAL, POINTER         :: rpa_sec
+      TYPE(section_vals_type), OPTIONAL, POINTER         :: corr_sec
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'create_and_init_bs_env_for_gw'
 
@@ -233,7 +233,7 @@ CONTAINS
 
       CALL set_electronic_temperature_and_chemical_potential(qs_env, bs_env)
 
-      CALL read_gw_input_parameters(qs_env, bs_env, bs_sec, rpa_sec)
+      CALL read_gw_input_parameters(qs_env, bs_env, bs_sec, corr_sec)
 
       ! GPW slab with the Γ-point W: the head and zone remainder of the 2D Γ-point correction
       ! enter Σ^c in the AO basis, not W, so W(iω = 0) of PROPERTIES%BSE lacks them
@@ -262,12 +262,10 @@ CONTAINS
 
       CALL get_RI_basis(qs_env, bs_env)
 
-      ! v^xc enters the quasiparticle energies only; the RPA without k-points does not need it
-      IF (.NOT. bs_env%do_ri_rs_rpa .OR. bs_env%gw_implementation == ri_rs_kp) THEN
-         CALL compute_V_xc(qs_env, bs_env)
-      END IF
+      ! Only quasiparticle energies need V_xc. Keep the converged KS matrix for MP2 and RPA.
+      IF (.NOT. PRESENT(corr_sec)) CALL compute_V_xc(qs_env, bs_env)
 
-      ! Release the panels Z_p Ṽ Zᵀ kept by the RI-RS HFX before the RI-RS GW / RPA
+      ! Release the panels Z_p Ṽ Zᵀ kept by the RI-RS HFX before the RI-RS post-SCF calculation
       IF (bs_env%do_gw_ri_rs) CALL hfx_ri_rs_gamma_release_kept_panels(qs_env)
 
       CALL init_interaction_radii(bs_env)
@@ -356,7 +354,7 @@ CONTAINS
                          cp_print_key_should_output(logger%iter_info, input, &
                                                     "DFT%PRINT%MO_CUBES") /= 0
       END IF
-      IF (.NOT. bs_env%do_ldos .AND. .NOT. PRESENT(rpa_sec) .AND. .NOT. keep_gapw_env .AND. &
+      IF (.NOT. bs_env%do_ldos .AND. .NOT. PRESENT(corr_sec) .AND. .NOT. keep_gapw_env .AND. &
           bs_env%rtp_method /= rtp_method_bse .AND. &
           bs_env%rtp_method /= rtp_method_bse_linearized) THEN
          CALL qs_env_part_release(qs_env)
@@ -446,14 +444,14 @@ CONTAINS
 !> \param qs_env ...
 !> \param bs_env ...
 !> \param bs_sec BAND_STRUCTURE input section
-!> \param rpa_sec WF_CORRELATION%RI_RS_RPA section; when present, its χ/ε keywords are read
+!> \param corr_sec RI_RS_MP2 or RI_RS_RPA section; when present, its χ/ε keywords are read
 !>        instead of those of BANDSTRUCTURE%GW
 ! **************************************************************************************************
-   SUBROUTINE read_gw_input_parameters(qs_env, bs_env, bs_sec, rpa_sec)
+   SUBROUTINE read_gw_input_parameters(qs_env, bs_env, bs_sec, corr_sec)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(section_vals_type), POINTER                   :: bs_sec
-      TYPE(section_vals_type), OPTIONAL, POINTER         :: rpa_sec
+      TYPE(section_vals_type), OPTIONAL, POINTER         :: corr_sec
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_gw_input_parameters'
 
@@ -469,8 +467,8 @@ CONTAINS
       NULLIFY (auto_ri_sec, chi_sec, cohsex_sec, evgw0_sec, gw_sec, input, ri_rs_sec)
       gw_sec => section_vals_get_subs_vals(bs_sec, "GW")
       chi_sec => gw_sec
-      IF (PRESENT(rpa_sec)) THEN
-         chi_sec => rpa_sec
+      IF (PRESENT(corr_sec)) THEN
+         chi_sec => corr_sec
          bs_env%minimax_energy_range_kept_in_input = .TRUE.
       END IF
       cohsex_sec => section_vals_get_subs_vals(gw_sec, "COHSEX")
@@ -510,7 +508,8 @@ CONTAINS
       CALL section_vals_val_get(cohsex_sec, "SCALE_OCC", r_val=bs_env%cohsex_scale_occ)
       CALL section_vals_val_get(cohsex_sec, "SCALE_VIRT", r_val=bs_env%cohsex_scale_virt)
       CALL section_vals_val_get(chi_sec, "FROZEN_CORE_BELOW_VBM", r_val=bs_env%frozen_core_below_vbm)
-      CALL section_vals_val_get(chi_sec, "SEPARATE_CORE_VALENCE_BASIS", r_vals=threshold_per_l)
+      CALL section_vals_val_get(chi_sec, "SEPARATE_CORE_VALENCE_BASIS", r_vals=threshold_per_l, &
+                                explicit=bs_env%core_valence_threshold_explicit)
       ! one value per l = 0, 1, ...; the last value holds for all higher l
       n_l = MIN(SIZE(threshold_per_l), SIZE(bs_env%core_valence_exponent_threshold))
       bs_env%core_valence_exponent_threshold(0:n_l - 1) = threshold_per_l(1:n_l)
@@ -521,11 +520,11 @@ CONTAINS
          bs_env%ri_rs%tikhonov = 1.0E-8_dp
       END IF
       CALL read_evgw0_input(bs_env, evgw0_sec, do_evgw0)
-      CALL read_auto_ri_input(bs_env%auto_ri, auto_ri_sec, PRESENT(rpa_sec))
+      CALL read_auto_ri_input(bs_env%auto_ri, auto_ri_sec, PRESENT(corr_sec))
       ! AUTO_RI depends on a subsequent RT-BSE (checked in check_gw_input)
       CALL get_qs_env(qs_env, input=input)
       rtbse_sec => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION%RTBSE")
-      CALL check_gw_input(bs_env, do_evgw0, gw_sec, rtbse_sec, auto_ri_sec, rpa_sec)
+      CALL check_gw_input(bs_env, do_evgw0, gw_sec, rtbse_sec, auto_ri_sec, corr_sec)
 
       CALL timestop(handle)
 
@@ -563,13 +562,13 @@ CONTAINS
 !> \param gw_sec GW section
 !> \param rtbse_sec REAL_TIME_PROPAGATION%RTBSE section, read when AUTO_RI precedes an RT-BSE
 !> \param auto_ri_sec RI_RS%AUTO_RI section
-!> \param rpa_sec WF_CORRELATION%RI_RS_RPA section, present for RI-RS RPA
+!> \param corr_sec RI_RS_MP2 or RI_RS_RPA section of WF_CORRELATION
 ! **************************************************************************************************
-   SUBROUTINE check_gw_input(bs_env, do_evgw0, gw_sec, rtbse_sec, auto_ri_sec, rpa_sec)
+   SUBROUTINE check_gw_input(bs_env, do_evgw0, gw_sec, rtbse_sec, auto_ri_sec, corr_sec)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       LOGICAL, INTENT(IN)                                :: do_evgw0
       TYPE(section_vals_type), POINTER                   :: gw_sec, rtbse_sec, auto_ri_sec
-      TYPE(section_vals_type), OPTIONAL, POINTER         :: rpa_sec
+      TYPE(section_vals_type), OPTIONAL, POINTER         :: corr_sec
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_gw_input'
       CHARACTER(LEN=21), DIMENSION(3), PARAMETER :: ac_keywords = [CHARACTER(LEN=21) :: &
@@ -709,22 +708,22 @@ CONTAINS
          END IF
       END IF
 
-      ! Keywords of the sections shared with GW that RI-RS RPA does not use
-      IF (PRESENT(rpa_sec)) THEN
+      ! GW keywords not used by RI-RS MP2 or RPA
+      IF (PRESENT(corr_sec)) THEN
          ! molecules: truncated Coulomb RI metric of radius CUTOFF_RADIUS_RI
-         CALL section_vals_val_get(rpa_sec, "CUTOFF_RADIUS_RI", explicit=explicit)
+         CALL section_vals_val_get(corr_sec, "CUTOFF_RADIUS_RI", explicit=explicit)
          IF (explicit .AND. bs_env%do_periodic) THEN
-            CALL cp_abort(__LOCATION__, "RI_RS_RPA: CUTOFF_RADIUS_RI is not used in periodic "// &
+            CALL cp_abort(__LOCATION__, "WF_CORRELATION: CUTOFF_RADIUS_RI is not used in periodic "// &
                           "cells, the RI metric is set by RI_CUTOFF_ATTENUATION")
          END IF
          CALL section_vals_val_get(auto_ri_sec, "OCC_EMPTY_FRONTIER_ORBITAL_WINDOW", explicit=explicit)
          IF (explicit) THEN
             CALL cp_abort(__LOCATION__, &
-                          "RI_RS_RPA: RI_RS%AUTO_RI%OCC_EMPTY_FRONTIER_ORBITAL_WINDOW "// &
+                          "WF_CORRELATION: RI_RS%AUTO_RI%OCC_EMPTY_FRONTIER_ORBITAL_WINDOW "// &
                           "is a GW keyword and cannot be set")
          END IF
          IF (bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp) THEN
-            CALL cp_abort(__LOCATION__, "RI_RS_RPA: RI_RS%CUTOFF_RADIUS_RL_W is a GW keyword "// &
+            CALL cp_abort(__LOCATION__, "WF_CORRELATION: RI_RS%CUTOFF_RADIUS_RL_W is a GW keyword "// &
                           "and must stay -1")
          END IF
       END IF
@@ -744,7 +743,7 @@ CONTAINS
 
       IF (bs_env%frozen_core_below_vbm > 0.0_dp .AND. &
           (bs_env%gw_implementation /= ri_rs_kp .OR. ANY(bs_env%periodic /= 1))) THEN
-         CPABORT("FROZEN_CORE_BELOW_VBM needs RI-RS GW or RPA with k-points in 3D")
+         CPABORT("FROZEN_CORE_BELOW_VBM needs RI-RS GW, MP2 or RPA with k-points in 3D")
       END IF
 
       CALL resolve_memory_per_proc(bs_env)
@@ -837,7 +836,9 @@ CONTAINS
          WRITE (u, '(T2,A)') ' '
          WRITE (u, '(T2,A)') REPEAT('-', 79)
          WRITE (u, '(T2,A,A78)') '-', '-'
-         IF (bs_env%do_ri_rs_rpa) THEN
+         IF (bs_env%do_ri_rs_mp2) THEN
+            WRITE (u, '(T2,A,A46,A32)') '-', 'MP2 CALCULATION', '-'
+         ELSE IF (bs_env%do_ri_rs_rpa) THEN
             WRITE (u, '(T2,A,A46,A32)') '-', 'RPA CALCULATION', '-'
          ELSE
             WRITE (u, '(T2,A,A46,A32)') '-', 'GW CALCULATION', '-'
@@ -847,7 +848,7 @@ CONTAINS
          WRITE (u, '(T2,A)') ' '
          WRITE (u, '(T2,A,I45)') 'Input: Number of time/freq. points', bs_env%num_time_freq_points
          ! the RPA has no self-energy: no fit, analytic continuation or Hedin shift
-         IF (.NOT. static_cohsex .AND. .NOT. bs_env%do_ri_rs_rpa) THEN
+         IF (.NOT. static_cohsex .AND. bs_env%do_gw) THEN
             WRITE (u, "(T2,A,F44.1,A)") 'Input: ω_max for fitting Σ(iω) (eV)', bs_env%freq_max_fit*evolt
             IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
                WRITE (u, "(T2,A,A51)") 'Input: Analytic continuation', 'NEVANLINNA'
@@ -857,7 +858,7 @@ CONTAINS
          END IF
          WRITE (u, '(T2,A,ES27.1)') 'Input: Filter threshold for sparse tensor operations', &
             bs_env%eps_filter
-         IF (.NOT. static_cohsex .AND. .NOT. bs_env%do_ri_rs_rpa) THEN
+         IF (.NOT. static_cohsex .AND. bs_env%do_gw) THEN
             WRITE (u, "(T2,A,L55)") 'Input: Apply Hedin shift', bs_env%do_hedin_shift
          END IF
          IF (bs_env%auto_memory_per_proc) THEN
@@ -911,7 +912,7 @@ CONTAINS
                                      bs_env%ri_rs%cutoff_radius_ri_ao)
       CALL print_cutoff_radius_input(unit_nr, 'G/W panel truncation radius', &
                                      bs_env%ri_rs%cutoff_radius_v_w)
-      IF (.NOT. bs_env%do_ri_rs_rpa) THEN
+      IF (bs_env%do_gw) THEN
          WRITE (unit_nr, '(T2,A,A62)') 'Input: GW flavour', TRIM(gw_flavour_label(bs_env))
       END IF
 
@@ -982,7 +983,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_AO_and_RI_basis_set'
 
-      INTEGER                                            :: handle, natom, nkind
+      INTEGER                                            :: handle, ikind, natom, nkind
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: ri_rs_basis_set_AO
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
@@ -1000,9 +1001,9 @@ CONTAINS
       CALL get_particle_set(particle_set, qs_kind_set, nsgf=bs_env%sizes_AO, &
                             basis=bs_env%basis_set_AO)
 
-      ! all-electron GW: the RI-RS grid, χ, W, Σᶜ and the RI-RS part of Σˣ use the valence basis, so
-      ! the RI basis fits products of valence functions only
-      IF (bs_env%frozen_core_below_vbm > 0.0_dp) THEN
+      ! MP2 freezes occupied bands without projecting out AOs unless explicitly requested.
+      IF (bs_env%frozen_core_below_vbm > 0.0_dp .AND. &
+          (.NOT. bs_env%do_ri_rs_mp2 .OR. bs_env%core_valence_threshold_explicit)) THEN
          CALL split_core_and_valence_basis_sets(bs_env, particle_set)
          ri_rs_basis_set_AO => bs_env%basis_set_AO_valence
       ELSE
@@ -1020,6 +1021,13 @@ CONTAINS
       END IF
 
       CALL basis_set_list_setup(bs_env%basis_set_RI, "RI_AUX", qs_kind_set)
+      IF (bs_env%do_ri_rs_mp2) THEN
+         DO ikind = 1, nkind
+            IF (.NOT. ASSOCIATED(bs_env%basis_set_RI(ikind)%gto_basis_set)) THEN
+               CPABORT("RI_RS_MP2 needs RI_RS%AUTO_RI or BASIS_SET RI_AUX in every KIND.")
+            END IF
+         END DO
+      END IF
       CALL get_particle_set(particle_set, qs_kind_set, nsgf=bs_env%sizes_RI, &
                             basis=bs_env%basis_set_RI)
 
@@ -1068,7 +1076,7 @@ CONTAINS
                                                                       basis%lmax(iset)))
             ASSOCIATE (zet => basis%zet(1:basis%npgf(iset), iset))
                IF (MINVAL(zet) <= threshold .AND. MAXVAL(zet) > threshold) THEN
-                  WRITE (message, '(A,I0,A,ES10.3,A)') 'GW%SEPARATE_CORE_VALENCE_BASIS: set ', &
+                  WRITE (message, '(A,I0,A,ES10.3,A)') 'SEPARATE_CORE_VALENCE_BASIS: set ', &
                      iset, &
                      ' of basis set '//TRIM(basis%name)//' has exponents below and above ', &
                      threshold, &
@@ -1084,7 +1092,7 @@ CONTAINS
          END DO
          IF (.NOT. ANY(is_valence_set)) THEN
             CALL cp_abort(__LOCATION__, &
-                          'GW%SEPARATE_CORE_VALENCE_BASIS: basis set '//TRIM(basis%name)// &
+                          'SEPARATE_CORE_VALENCE_BASIS: basis set '//TRIM(basis%name)// &
                           ' has no valence function.')
          END IF
 
@@ -1463,7 +1471,7 @@ CONTAINS
 
       u = bs_env%unit_nr
       IF (u > 0) THEN
-         IF (bs_env%do_periodic .AND. .NOT. bs_env%do_ri_rs_rpa) THEN
+         IF (bs_env%do_periodic .AND. bs_env%do_gw) THEN
             WRITE (u, FMT="(T2,2A,F21.1,A)") "Cutoff radius for the truncated Coulomb ", &
                "operator in Σ^x:", bs_env%trunc_coulomb%cutoff_radius*angstrom, " Å"
          ELSE IF (bs_env%do_periodic .AND. COUNT(bs_env%periodic /= 0) < 3) THEN
@@ -1484,7 +1492,7 @@ CONTAINS
             WRITE (u, FMT="(T2,A,ES38.1)") "Regularization parameter of minimax grids", &
                bs_env%regularization_minimax
          END IF
-         IF (bs_env%ac_method == gw_ac_nevanlinna .AND. .NOT. bs_env%do_ri_rs_rpa) THEN
+         IF (bs_env%ac_method == gw_ac_nevanlinna .AND. bs_env%do_gw) THEN
             WRITE (u, FMT="(T2,A,ES31.1)") "SVD cutoff of minimax weights for Σ(iτ) -> Σ(iω)", &
                nevanlinna_rcond_weights
          END IF
@@ -1593,7 +1601,7 @@ CONTAINS
          CPASSERT(bs_env%auto_ri%ready)
       ELSE IF (u > 0) THEN
          WRITE (u, FMT="(T2,A)") " "
-         IF (bs_env%do_ri_rs_rpa) THEN
+         IF (bs_env%do_ri_rs_rpa .OR. bs_env%do_ri_rs_mp2) THEN
             WRITE (u, FMT="(T2,2A,T75,I8)") "Number of auxiliary Gaussian basis functions ", &
                "for χ, ε", n_RI
          ELSE
@@ -4236,9 +4244,8 @@ CONTAINS
       ! superset covers each channel, so it is accurate; per-spin grids would only be more efficient).
       IF (bs_env%n_spin > 1) THEN
          CALL cp_hint(__LOCATION__, &
-                      "Open-shell GW uses one time-frequency grid spanning [min gap, max span] across both "// &
-                      "spin channels; raise NUM_TIME_FREQ_POINTS if QP convergence is marginal for "// &
-                      "strongly spin-asymmetric systems.")
+                      "Both spin channels share one time-frequency grid. For strongly spin-asymmetric "// &
+                      "systems, check convergence with respect to NUM_TIME_FREQ_POINTS.")
       END IF
 
       ! RPA: energy range with margin, the same for all geometries of a run and after a restart
@@ -4332,7 +4339,11 @@ CONTAINS
             ! differs from the HOMO-LUMO gap printed with the eigenvalues
             WRITE (u, '(T2,A,F53.2)') 'Min. SCF eigval diff. (eV)', E_min*evolt
          END IF
-         IF (bs_env%n_frozen_core_bands > 0) THEN
+         IF (bs_env%do_ri_rs_mp2 .AND. bs_env%frozen_core_below_vbm > 0.0_dp) THEN
+            WRITE (u, '(T2,A,T71,I10)') 'RI-RS-MP2| Frozen bands per spin:', bs_env%n_frozen_core_bands
+            WRITE (u, '(T2,A,T71,I10)') 'RI-RS-MP2| Correlated electrons per cell:', &
+               SUM(bs_env%n_electron(:bs_env%n_spin)) - 2*bs_env%n_frozen_core_bands
+         ELSE IF (bs_env%n_frozen_core_bands > 0) THEN
             WRITE (u, '(T2,A,T71,I10)') 'Core bands left out of G in χ and Σᶜ (frozen core)', &
                bs_env%n_frozen_core_bands
          END IF
@@ -4340,7 +4351,7 @@ CONTAINS
          WRITE (u, '(T2,A,F55.2)') 'E-Range for minimax grid', E_range
          ! static COHSEX evaluates Σ^c at ω = 0, without fit or analytic continuation; the RPA
          ! has no self-energy
-         IF (.NOT. static_cohsex .AND. .NOT. bs_env%do_ri_rs_rpa) THEN
+         IF (.NOT. static_cohsex .AND. bs_env%do_gw) THEN
             IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
                WRITE (u, '(T2,A,F37.2)') 'Max. energy of the fit Σ(iτ) -> Σ(iω) (eV)', &
                   nevanlinna_sigma_fit_scale*E_max*evolt

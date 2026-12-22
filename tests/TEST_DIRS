@@ -3,6 +3,8 @@
 # Directories have been reordered according the execution time needed for a gfortran pdbg run using 2 MPI tasks
 # in case a new directory is added just add it at the top of the list..
 # the order will be regularly checked and modified...
+QS/regtest-mp2-realspace-kp                                 libint
+QS/regtest-double-hybrid-rirs-kp                            libint libxc libdftd4
 QMMM/QS/regtest-mpi                                         parallel mpiranks>2
 QS/regtest-libgint                                          libGint libint offload_cuda
 MIMIC/regtest-qmmm                                          mimic mpiranks==4

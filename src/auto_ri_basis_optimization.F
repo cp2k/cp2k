@@ -152,9 +152,11 @@ CONTAINS
 !> \param unit_nr output unit
 !> \param ao_basis_set basis sets whose products the RI basis fits, instead of ao_basis_type of the
 !>        kinds (the valence basis of all-electron GW)
+!> \param local_pool if present, return the generated functions here instead of registering them
+!>        as RI_AUX for subsequent methods. User-specified RI_AUX stays on its kind.
 ! **************************************************************************************************
    SUBROUTINE create_auto_ri_reference_pool(qs_env, ao_basis_type, auto_ri, ri_metric, para_env, &
-                                            unit_nr, ao_basis_set)
+                                            unit_nr, ao_basis_set, local_pool)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: ao_basis_type
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
@@ -163,6 +165,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       TYPE(gto_basis_set_p_type), DIMENSION(:), &
          INTENT(IN), OPTIONAL                            :: ao_basis_set
+      TYPE(gto_basis_set_p_type), INTENT(OUT), OPTIONAL  :: local_pool(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'create_auto_ri_reference_pool'
 
@@ -270,7 +273,10 @@ CONTAINS
       END DO
 
       DO ikind = 1, nkind
-         IF (.NOT. ri_aux_given(ikind)) THEN
+         IF (ri_aux_given(ikind)) CYCLE
+         IF (PRESENT(local_pool)) THEN
+            local_pool(ikind)%gto_basis_set => pool_basis(ikind)%gto_basis_set
+         ELSE
             CALL add_basis_set_to_container(qs_kind_set(ikind)%basis_sets, &
                                             pool_basis(ikind)%gto_basis_set, "RI_AUX")
          END IF

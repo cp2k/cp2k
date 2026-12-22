@@ -44,7 +44,7 @@ MODULE input_cp2k_mp2
         wfc_mm_style_syrk, z_solver_cg, z_solver_pople, z_solver_richardson, z_solver_sd
    USE input_cp2k_hfx,                  ONLY: create_hfx_section
    USE input_cp2k_kpoints,              ONLY: create_kpoint_set_section
-   USE input_cp2k_ri_rs,                ONLY: create_ri_rs_rpa_section
+   USE input_cp2k_ri_rs,                ONLY: create_ri_rs_correlation_section
    USE input_keyword_types,             ONLY: keyword_create,&
                                               keyword_release,&
                                               keyword_type
@@ -84,8 +84,8 @@ CONTAINS
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="WF_CORRELATION", &
                           description="Controls wavefunction-based correlation methods such as MP2, "// &
-                          "RI-MP2, RI-SOS-MP2, RI-RPA, and GW inside RI-RPA.", &
-                          n_keywords=4, n_subsections=7, repeats=.TRUE., &
+                          "RI-MP2, RI-SOS-MP2, RI-RPA, GW inside RI-RPA, RI-RS MP2 and RI-RS RPA.", &
+                          n_keywords=7, n_subsections=11, repeats=.TRUE., &
                           citations=[DelBen2012, DelBen2013, DelBen2015, DelBen2015b, Rybkin2016, &
                                      Wilhelm2016a, Wilhelm2016b, Wilhelm2017, Wilhelm2018, Stein2022, &
                                      Stein2024, Bussy2023])
@@ -148,7 +148,7 @@ CONTAINS
          keyword, __LOCATION__, &
          name="SCALE_S", &
          description="Scaling factor of the singlet energy component (opposite spin, OS) of the "// &
-         "MP2, RI-MP2 and SOS-MP2 correlation energy. ", &
+         "MP2, RI-MP2, SOS-MP2 and RI-RS MP2 correlation energy.", &
          usage="SCALE_S  1.0", &
          default_r_val=1.0_dp)
       CALL section_add_keyword(section, keyword)
@@ -158,7 +158,7 @@ CONTAINS
          keyword, __LOCATION__, &
          name="SCALE_T", &
          description="Scaling factor of the triplet energy component (same spin, SS) of the MP2 "// &
-         "and RI-MP2 correlation energy.", &
+         "and RI-MP2 correlation energy. Set to zero for RI_RS_MP2.", &
          usage="SCALE_T  1.0", &
          default_r_val=1.0_dp)
       CALL section_add_keyword(section, keyword)
@@ -212,7 +212,11 @@ CONTAINS
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 
-      CALL create_ri_rs_rpa_section(subsection)
+      CALL create_ri_rs_correlation_section(subsection, "RI_RS_MP2")
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+      CALL create_ri_rs_correlation_section(subsection, "RI_RS_RPA")
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 

@@ -305,7 +305,8 @@ CONTAINS
          ! odd mesh the reciprocal part drops the singular G = 0 term, which the Γ-point correction integrates.
          V_q(:, :, :) = M_q
          CALL add_ewald_reciprocal(V_q, qs_env, local_q(:, first_local:first_local + n_batch_local - 1), &
-                                   'RI_AUX', ri_rs_kp%ri_rs%ri_metric%omega, contraction=contraction)
+                                   'RI_AUX', ri_rs_kp%ri_rs%ri_metric%omega, contraction=contraction, &
+                                   basis_sets=ri_rs_kp%ri_rs%basis_set_RI)
          ! v(r) = a/r + b erf(ω r)/r. The finite term -π b/(Ω ω²) of erf(ω r)/r at q + G = 0
          ! would make V(q = 0) indefinite for b > 0; it is added exactly to the energy of the
          ! 1/q² singularity (long_range_energy_at_q_zero_per_occupation in hfx_ri_rs_kp).
@@ -315,7 +316,7 @@ CONTAINS
             CALL add_ewald_reciprocal(V_long_range, qs_env, &
                                       local_q(:, first_local:first_local + n_batch_local - 1), &
                                       'RI_AUX', omega_long_range, without_q_plus_G_zero=.TRUE., &
-                                      contraction=contraction)
+                                      contraction=contraction, basis_sets=ri_rs_kp%ri_rs%basis_set_RI)
             V_q(:, :, :) = V_q + b_long_range*V_long_range
             DEALLOCATE (V_long_range)
          END IF

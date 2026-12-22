@@ -85,7 +85,8 @@ MODULE hfx_ri_rs_kp
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: do_potential_coulomb,&
                                               do_potential_mix_cl,&
-                                              do_potential_short
+                                              do_potential_short,&
+                                              ri_rs_mp2_method
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -1655,20 +1656,27 @@ CONTAINS
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
 
       CHARACTER(LEN=7)                                   :: ao_basis_type
+      INTEGER                                            :: nkind
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_ao
 
-      CALL get_qs_env(qs_env, para_env=para_env)
+      CALL get_qs_env(qs_env, para_env=para_env, nkind=nkind)
       CALL ao_basis_overlap_and_neighbor_list(qs_env, ao_basis_type, matrix_s, sab_ao)
+      ! HFX may fit AUX_FIT products or target a smaller basis than the post-SCF fit of ORB products.
+      IF (ASSOCIATED(qs_env%mp2_env)) THEN
+         IF (qs_env%mp2_env%method == ri_rs_mp2_method) ALLOCATE (ri_rs_hfx%local_ri_pool(nkind))
+      END IF
       CALL create_auto_ri_reference_pool(qs_env, TRIM(ao_basis_type), ri_rs_hfx%auto_ri, &
                                          ri_metric, para_env, &
-                                         cp_logger_get_default_io_unit(cp_get_default_logger()))
+                                         cp_logger_get_default_io_unit(cp_get_default_logger()), &
+                                         local_pool=ri_rs_hfx%local_ri_pool)
       CALL hfx_ri_rs_basis_and_parallel_environment(qs_env, TRIM(ao_basis_type), ri_metric, &
                                                     ri_rs_hfx%eps_filter, .TRUE., &
                                                     ri_rs_hfx%basis_set_AO, &
-                                                    ri_rs_hfx%basis_set_RI, ri_rs_hfx%ri_rs)
+                                                    ri_rs_hfx%basis_set_RI, ri_rs_hfx%ri_rs, &
+                                                    ri_rs_hfx%local_ri_pool)
 
    END SUBROUTINE ao_basis_and_ri_reference_basis
 

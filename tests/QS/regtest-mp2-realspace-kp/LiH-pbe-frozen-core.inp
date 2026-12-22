@@ -1,0 +1,77 @@
+&GLOBAL
+  PROJECT LiH-frozen-core
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_pob
+    POTENTIAL_FILE_NAME ALL_POTENTIALS
+    SORT_BASIS EXP
+    &KPOINTS
+      PARALLEL_GROUP_SIZE -1
+      SCHEME MONKHORST-PACK 2 2 2
+    &END KPOINTS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 40
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-10
+      EPS_PGF_ORB 1.0E-6
+      METHOD GAPW
+    &END QS
+    &SCF
+      ADDED_MOS -1
+      EPS_SCF 1.0E-8
+      MAX_SCF 60
+      &DIAGONALIZATION
+        UPDATE_METHOD ADIIS
+      &END DIAGONALIZATION
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &WF_CORRELATION
+        SCALE_T 0
+        &RI_RS_MP2
+          EPS_FILTER 1.0E-6
+          # Freeze Li 1s while keeping the contracted pob basis on the grid.
+          FROZEN_CORE_BELOW_VBM [eV] 20
+          NUM_TIME_FREQ_POINTS 12
+          &RI_RS
+            &AUTO_RI
+              RI_AO_RATIO 2
+            &END AUTO_RI
+            &GRID_OPTIMIZATION
+              MAX_ITER 20
+              RS_AO_RATIO 6
+            &END GRID_OPTIMIZATION
+          &END RI_RS
+        &END RI_RS_MP2
+      &END WF_CORRELATION
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 5.6 5.4 5.2
+    &END CELL
+    &COORD
+      Li 0.30 0.35 0.25
+      H  1.85 0.65 0.55
+    &END COORD
+    &KIND Li
+      BASIS_SET pob-DZVP
+      POTENTIAL ALL
+    &END KIND
+    &KIND H
+      BASIS_SET pob-DZVP
+      POTENTIAL ALL
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

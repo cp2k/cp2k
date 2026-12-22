@@ -7,7 +7,7 @@
 
 ! **************************************************************************************************
 !> \brief Input of the real-space resolution of the identity (RI-RS), shared by GW in
-!>        PROPERTIES%BANDSTRUCTURE%GW, RPA in DFT%XC%WF_CORRELATION%RI_RS_RPA and DFT%XC%HF
+!>        PROPERTIES%BANDSTRUCTURE%GW, MP2 and RPA in DFT%XC%WF_CORRELATION and DFT%XC%HF
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE input_cp2k_ri_rs
@@ -44,14 +44,14 @@ MODULE input_cp2k_ri_rs
              add_minimax_keywords, &
              add_restart_file_name_keyword, &
              add_ri_keywords, &
-             create_ri_rs_rpa_section, &
+             create_ri_rs_correlation_section, &
              create_ri_rs_section
 
 CONTAINS
 
 ! **************************************************************************************************
 !> \brief Adds the keywords of the frozen core of all-electron calculations
-!> \param section GW or RI_RS_RPA input section
+!> \param section GW, RI_RS_MP2 or RI_RS_RPA input section
 ! **************************************************************************************************
    SUBROUTINE add_frozen_core_keywords(section)
       TYPE(section_type), POINTER                        :: section
@@ -61,16 +61,13 @@ CONTAINS
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="FROZEN_CORE_BELOW_VBM", &
                           description="Energy that defines the core bands in all-electron "// &
-                          "RI-RS GW and RPA with k-points: every occupied band more than "// &
+                          "RI-RS GW, MP2 and RPA with k-points: every occupied band more than "// &
                           "this energy below the valence band maximum (the Fermi level with "// &
                           "SCF%SMEAR) at every k-point is a core band. Core bands are left out "// &
-                          "of the polarizability and the correlation self-energy and enter "// &
-                          "only the exchange self-energy and the exact-exchange energy. The AO "// &
-                          "basis is split into core and valence functions "// &
-                          "(SEPARATE_CORE_VALENCE_BASIS); the core functions never enter the "// &
-                          "RI-RS grid, and the exchange terms with a core function are "// &
-                          "computed with compensation Gaussians and atom-centred grids. Without "// &
-                          "core functions every AO function stays on the RI-RS grid. The default "// &
+                          "of the polarizability and correlation self-energy. RI_RS_MP2 keeps "// &
+                          "the full AO basis unless SEPARATE_CORE_VALENCE_BASIS is specified. "// &
+                          "GW and RPA split the AO basis by default and treat core exchange "// &
+                          "with compensation Gaussians and atom-centred grids. The default "// &
                           "-1 switches the frozen core off.", &
                           usage="FROZEN_CORE_BELOW_VBM [eV] 300", &
                           default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="eV"), &
@@ -82,10 +79,9 @@ CONTAINS
                           description="Gaussian exponent in bohr^-2 that splits the AO basis "// &
                           "into core functions (all exponents of a contracted "// &
                           "function above this value) and valence functions (all "// &
-                          "exponents at or below it). All-electron GW and RPA with "// &
-                          "FROZEN_CORE_BELOW_VBM need this split, because the "// &
-                          "real-space grid of RI-RS can only represent the "// &
-                          "valence functions. Give one value for all angular "// &
+                          "exponents at or below it). Used with FROZEN_CORE_BELOW_VBM. "// &
+                          "In RI_RS_MP2, set this keyword explicitly to exclude core functions "// &
+                          "from the RI-RS grid. Give one value for all angular "// &
                           "momenta or one value per angular momentum l = 0, 1, 2, "// &
                           "...; the last value holds for all higher l. A "// &
                           "contracted function with exponents on both sides stops "// &
@@ -100,7 +96,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Adds the keywords of the minimax imaginary-time and imaginary-frequency grids
-!> \param section GW or RI_RS_RPA input section
+!> \param section GW, RI_RS_MP2 or RI_RS_RPA input section
 ! **************************************************************************************************
    SUBROUTINE add_minimax_keywords(section)
       TYPE(section_type), POINTER                        :: section
@@ -134,7 +130,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Adds the keyword EPS_FILTER, the threshold of sparse matrix operations
-!> \param section GW or RI_RS_RPA input section
+!> \param section GW, RI_RS_MP2 or RI_RS_RPA input section
 ! **************************************************************************************************
    SUBROUTINE add_eps_filter_keyword(section)
       TYPE(section_type), POINTER                        :: section
@@ -161,8 +157,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Adds the keyword RESTART_FILE_NAME of the RI-RS grid and the AUTO_RI basis of the first
 !>        geometry of a run
-!> \param section RI_RS_RPA or DFT%XC%HF%RI_RS input section
-!> \param method RI_RS_RPA or HF_RI_RS, part of the name of the restart file
+!> \param section RI_RS_MP2, RI_RS_RPA or DFT%XC%HF%RI_RS input section
+!> \param method RI_RS_MP2, RI_RS_RPA or HF_RI_RS, part of the name of the restart file
 ! **************************************************************************************************
    SUBROUTINE add_restart_file_name_keyword(section, method)
       TYPE(section_type), POINTER                        :: section
@@ -195,7 +191,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Adds the keywords of the resolution of the identity: regularization and RI metric
-!> \param section GW or RI_RS_RPA input section
+!> \param section GW, RI_RS_MP2 or RI_RS_RPA input section
 ! **************************************************************************************************
    SUBROUTINE add_ri_keywords(section)
       TYPE(section_type), POINTER                        :: section
@@ -225,7 +221,7 @@ CONTAINS
                           "Coulomb operator. The larger the cutoff radius, the faster "// &
                           "converges the resolution of the identity (RI) with respect to the "// &
                           "RI basis set size. Larger cutoff radius means higher computational "// &
-                          "cost. Not used in periodic RI-RS RPA, GW and DFT%XC%HF%RI_RS, with "// &
+                          "cost. Not used in periodic RI-RS MP2, RPA, GW and DFT%XC%HF%RI_RS, with "// &
                           "k-points or Gamma-only, where RI_CUTOFF_ATTENUATION sets the RI "// &
                           "metric; DFT%XC%HF%RI_RS aborts there if CUTOFF_RADIUS_RI is set.", &
                           usage="CUTOFF_RADIUS_RI 3.0", &
@@ -260,9 +256,9 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="AUTO_RI", &
-                          description="Optimizes an RI basis for RI-RS RPA and GW, for molecules "// &
-                          "and for periodic systems with k-points or at the Gamma point, and for "// &
-                          "RI-RS Hartree-Fock exchange (DFT%XC%HF%RI_RS). The basis is fitted to "// &
+                          description="Optimizes an RI basis for RI-RS MP2 with k-points, RI-RS RPA and GW, "// &
+                          "and RI-RS Hartree-Fock exchange (DFT%XC%HF%RI_RS). CP2K generates "// &
+                          "the reference pool for kinds without BASIS_SET RI_AUX. The basis is fitted to "// &
                           "occupied-empty transitions and exchange products. In "// &
                           "DFT%XC%HF%RI_RS the orbitals are the natural orbitals "// &
                           "(eigenvectors) of the density matrix of the SCF guess; for N "// &
@@ -292,7 +288,7 @@ CONTAINS
                           "automatically: below the HOMO the maximum of this value and "// &
                           "RTBSE%ENERGY_CUTOFF_OCC is used, above the LUMO the maximum of this "// &
                           "value and RTBSE%ENERGY_CUTOFF_EMPTY; all orbitals are included when "// &
-                          "the RT-BSE cutoff is not set. GW only: RI_RS_RPA and "// &
+                          "the RT-BSE cutoff is not set. GW only: RI_RS_MP2, RI_RS_RPA and "// &
                           "DFT%XC%HF%RI_RS use the default.", &
                           default_r_val=cp_unit_to_cp2k(value=5.0_dp, unit_str="eV"), &
                           unit_str="eV", usage="OCC_EMPTY_FRONTIER_ORBITAL_WINDOW [eV] 5.0")
@@ -358,7 +354,7 @@ CONTAINS
                           name="_SECTION_PARAMETERS_", &
                           description="Enables RI-RS for GW or Hartree-Fock exchange. "// &
                           "The linearized RT-BSE with KERNEL_RI DEFAULT follows the GW setting. "// &
-                          "RI_RS_RPA always uses RI-RS and reads its settings here.", &
+                          "RI_RS_MP2 and RI_RS_RPA always use RI-RS and read their settings here.", &
                           usage="&RI_RS .TRUE.", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
@@ -370,7 +366,7 @@ CONTAINS
                           "the inversion of the grid-overlap matrix "// &
                           "$D$ in the RI-RS method. "// &
                           "See Equation (9) in \[Duchemin2019\]. A negative value selects "// &
-                          "the context-dependent default: 1.0E-6 for RI-RS RPA and "// &
+                          "the context-dependent default: 1.0E-6 for RI-RS MP2, RPA and "// &
                           "DFT%XC%HF%RI_RS with k-points, 1.0E-4 for periodic RI-RS GW with "// &
                           "k-points and 1.0E-8 otherwise.", &
                           usage="TIKHONOV 1.0E-8", &
@@ -439,7 +435,7 @@ CONTAINS
                           "This helps only for very large systems and requires knowing the distance "// &
                           "beyond which G(r,r') is zero. Expert keyword: keep the default -1 "// &
                           "(no cutoff) without such knowledge of the system. GW only: "// &
-                          "RI_RS_RPA requires -1 and DFT%XC%HF%RI_RS aborts if "// &
+                          "RI_RS_MP2 and RI_RS_RPA require -1 and DFT%XC%HF%RI_RS aborts if "// &
                           "CUTOFF_RADIUS_RL_W is set.", &
                           usage="CUTOFF_RADIUS_RL_W 20.0", &
                           default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="angstrom"), &
@@ -500,7 +496,7 @@ CONTAINS
          "For every atom A, the number of real-space grid points is $N_\mathbf{r}^A=\alpha\, "// &
          "N_\mathrm{AO}^A$, where $\alpha$ is RS_AO_RATIO and $N_\mathrm{AO}^A$ is the number of "// &
          "AO basis functions of atom A. A negative value is the default and sets $\alpha=7$, except "// &
-         "for periodic RPA, GW and DFT%XC%HF%RI_RS with k-points and the augmented MOLOPT "// &
+         "for periodic MP2, RPA, GW and DFT%XC%HF%RI_RS with k-points and the augmented MOLOPT "// &
          "basis sets, where $\alpha$ ranges from 7 to 14: the smaller the basis set, the "// &
          "larger $\alpha$. For forces and stress of RI_RS_RPA and DFT%XC%HF%RI_RS, the "// &
          "default is $\alpha=16$.", &
@@ -537,35 +533,45 @@ CONTAINS
    END SUBROUTINE create_ri_rs_grid_optimization_section
 
 ! **************************************************************************************************
-!> \brief Creates the RI-RS RPA section: RPA correlation energy and exact exchange of the SCF
-!>        orbitals with RI-RS, on the full k-point mesh of DFT%KPOINTS or at the Γ-point
-!> \param section RI_RS_RPA input section
+!> \brief RI-RS MP2 with k-points or RI-RS RPA with and without k-points
+!> \param section input section
+!> \param method RI_RS_MP2 or RI_RS_RPA
 ! **************************************************************************************************
-   SUBROUTINE create_ri_rs_rpa_section(section)
+   SUBROUTINE create_ri_rs_correlation_section(section, method)
       TYPE(section_type), POINTER                        :: section
+      CHARACTER(LEN=*), INTENT(IN)                       :: method
 
+      CHARACTER(LEN=:), ALLOCATABLE                      :: description
       TYPE(keyword_type), POINTER                        :: keyword
       TYPE(section_type), POINTER                        :: subsection
 
       CPASSERT(.NOT. ASSOCIATED(section))
-      CALL section_create(section, __LOCATION__, name="RI_RS_RPA", &
-                          description="RPA total energy computed with the real-space "// &
-                          "resolution of the identity (RI-RS): $E^\text{RPA} = E^\text{DFT} - "// &
-                          "E^\text{xc} + E^\text{EXX} + E_\text{c}^\text{RPA}$. The exact "// &
-                          "exchange energy $E^\text{EXX}$ and the RPA correlation energy "// &
-                          "$E_\text{c}^\text{RPA}$ are evaluated with the SCF orbitals on the "// &
-                          "k-point mesh of DFT%KPOINTS, or without DFT%KPOINTS for molecules and at "// &
-                          "the Gamma point of periodic cells (energies only). With "// &
-                          "SCF%SMEAR METHOD FERMI_DIRAC (metals), the RPA grand potential at the "// &
-                          "electronic temperature of the smearing is computed with the Fermi-Dirac "// &
-                          "occupations of all bands (energies only).", &
+      IF (method == "RI_RS_MP2") THEN
+         description = "Opposite-spin MP2 correlation energy with RI-RS and DFT%KPOINTS. "// &
+                       "Adds SCALE_S times the unscaled opposite-spin energy to the SCF energy. "// &
+                       "Set SCALE_T 0 explicitly. Supports RKS and UKS energy calculations with "// &
+                       "integer occupations. ADMM may be used for SCF exchange. Enable RI_RS%AUTO_RI "// &
+                       "to generate the auxiliary basis or supply BASIS_SET RI_AUX for each KIND."
+      ELSE
+         description = "RPA total energy computed with the real-space "// &
+                       "resolution of the identity (RI-RS): $E^\text{RPA} = E^\text{DFT} - "// &
+                       "E^\text{xc} + E^\text{EXX} + E_\text{c}^\text{RPA}$. The exact "// &
+                       "exchange energy $E^\text{EXX}$ and the RPA correlation energy "// &
+                       "$E_\text{c}^\text{RPA}$ are evaluated with the SCF orbitals on the "// &
+                       "k-point mesh of DFT%KPOINTS, or without DFT%KPOINTS for molecules and at "// &
+                       "the Gamma point of periodic cells (energies only). With "// &
+                       "SCF%SMEAR METHOD FERMI_DIRAC (metals), the RPA grand potential at the "// &
+                       "electronic temperature of the smearing is computed with the Fermi-Dirac "// &
+                       "occupations of all bands (energies only)."
+      END IF
+      CALL section_create(section, __LOCATION__, name=method, description=description, &
                           citations=[Duchemin2019, Duchemin2021, Kaltak2020, Tyagi2026b], &
                           n_keywords=10, n_subsections=1, repeats=.FALSE.)
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, &
                           name="_SECTION_PARAMETERS_", &
-                          description="Activates the RI-RS RPA calculation.", &
+                          description="Activates the "//method//" calculation.", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
@@ -577,13 +583,13 @@ CONTAINS
 
       CALL add_frozen_core_keywords(section)
 
-      CALL add_restart_file_name_keyword(section, "RI_RS_RPA")
+      CALL add_restart_file_name_keyword(section, method)
 
       NULLIFY (subsection)
       CALL create_ri_rs_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 
-   END SUBROUTINE create_ri_rs_rpa_section
+   END SUBROUTINE create_ri_rs_correlation_section
 
 END MODULE input_cp2k_ri_rs

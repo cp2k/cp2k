@@ -80,10 +80,11 @@ CONTAINS
 !> \param basis_set_AO AO basis sets of the kinds, allocated here
 !> \param basis_set_RI RI basis sets of the kinds, allocated here
 !> \param ri_rs RI-RS settings; cell, atoms, basis sets, ranks and output unit on exit
+!> \param local_pool reference functions generated for HFX only
 ! **************************************************************************************************
    SUBROUTINE hfx_ri_rs_basis_and_parallel_environment(qs_env, ao_basis_type, ri_metric, eps_filter, &
                                                        basis_specific_rs_ao_ratio, basis_set_AO, &
-                                                       basis_set_RI, ri_rs)
+                                                       basis_set_RI, ri_rs, local_pool)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: ao_basis_type
       TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
@@ -91,6 +92,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: basis_specific_rs_ao_ratio
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_AO, basis_set_RI
       TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
+      TYPE(gto_basis_set_p_type), INTENT(IN), OPTIONAL   :: local_pool(:)
 
       INTEGER                                            :: ikind, nkind, unit_nr
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -104,6 +106,9 @@ CONTAINS
       CALL basis_set_list_setup(basis_set_AO, ao_basis_type, qs_kind_set)
       CALL basis_set_list_setup(basis_set_RI, "RI_AUX", qs_kind_set)
       DO ikind = 1, nkind
+         IF (PRESENT(local_pool)) THEN
+            IF (ASSOCIATED(local_pool(ikind)%gto_basis_set)) basis_set_RI(ikind) = local_pool(ikind)
+         END IF
          IF (.NOT. ASSOCIATED(basis_set_RI(ikind)%gto_basis_set)) THEN
             CALL cp_abort(__LOCATION__, &
                           "DFT%XC%HF%RI_RS needs an RI basis: BASIS_SET RI_AUX in every KIND")
