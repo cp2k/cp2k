@@ -2871,8 +2871,6 @@ CONTAINS
                                                     molecule_kind_set, particle_set, vel, constraint_dt, simpar%shake_tol, &
                                                     simpar%info_constraint, simpar%lagrange_multipliers, &
                                                     simpar%dump_lm, cell, para_env, local_particles)
-
-         IF (simpar%annealing) vel(:, :) = vel(:, :)*simpar%f_annealing
       END DO
       DEALLOCATE (pos)
 
@@ -2895,6 +2893,8 @@ CONTAINS
             vel(3, iparticle) = vel(3, iparticle) + dm*(particle_set(iparticle)%f(3) - particle_set_respa(iparticle)%f(3))
          END DO
       END DO
+
+      IF (simpar%annealing) vel(:, :) = vel(:, :)*simpar%f_annealing
 
       IF (gci%joint_colvar_checks) CALL rattle_control(gci, local_molecules, molecule_set, &
                                                        molecule_kind_set, particle_set, vel, dt, simpar%shake_tol, &

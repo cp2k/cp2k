@@ -1,0 +1,119 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT argon_respa_annealing
+  RUN_TYPE MD
+&END GLOBAL
+
+&MOTION
+  &CONSTRAINT
+    &COLLECTIVE
+      COLVAR 1
+      INTERMOLECULAR
+      TARGET [angstrom] 4.0
+      TARGET_GROWTH 2.0E-4
+    &END COLLECTIVE
+  &END CONSTRAINT
+  &MD
+    ANNEALING 0.99
+    ENSEMBLE NVE
+    STEPS 20
+    TEMPERATURE 300
+    TIMESTEP 0.5
+    &RESPA
+      FREQUENCY 5
+    &END RESPA
+  &END MD
+&END MOTION
+
+&MULTIPLE_FORCE_EVALS
+  FORCE_EVAL_ORDER 1 2
+&END MULTIPLE_FORCE_EVALS
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM Ar
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS Ar Ar
+          EPSILON [kcalmol] 0.238
+          SIGMA [angstrom] 3.4
+          RCUT [angstrom] 5.9
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &COLVAR
+      &DISTANCE
+        ATOMS 1 2
+      &END DISTANCE
+    &END COLVAR
+    &CELL
+      ABC 12.0 12.0 12.0
+    &END CELL
+    &COORD
+      Ar 0.000 0.000 0.000
+      Ar 0.000 0.000 4.000
+      Ar 0.000 0.000 8.000
+      Ar 0.000 4.000 0.000
+      Ar 0.000 4.000 4.000
+      Ar 0.000 4.000 8.000
+      Ar 0.000 8.000 0.000
+      Ar 0.000 8.000 4.000
+      Ar 0.000 8.000 8.000
+      Ar 4.000 0.000 0.000
+      Ar 4.000 0.000 4.000
+      Ar 4.000 0.000 8.000
+      Ar 4.000 4.000 0.000
+      Ar 4.000 4.000 4.000
+      Ar 4.000 4.000 8.000
+      Ar 4.000 8.000 0.000
+      Ar 4.000 8.000 4.000
+      Ar 4.000 8.000 8.000
+      Ar 8.000 0.000 0.000
+      Ar 8.000 0.000 4.000
+      Ar 8.000 0.000 8.000
+      Ar 8.000 4.000 0.000
+      Ar 8.000 4.000 4.000
+      Ar 8.000 4.000 8.000
+      Ar 8.000 8.000 0.000
+      Ar 8.000 8.000 4.000
+      Ar 8.000 8.000 8.000
+    &END COORD
+  &END SUBSYS
+&END FORCE_EVAL
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM Ar
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS Ar Ar
+          EPSILON [kcalmol] 0.119
+          SIGMA [angstrom] 3.4
+          RCUT [angstrom] 5.9
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+&END FORCE_EVAL
