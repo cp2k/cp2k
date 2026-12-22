@@ -54,14 +54,16 @@ CONTAINS
 !> \param energy Frozen core-core exchange constant, summed over the selected HF contributions.
 !> \param potential Spin-independent core-valence projector operator, without an extra factor 1/2.
 !> \param comm Communicator sharing the PAW kinds and their original-data caches.
+!> \param bloch Use the signed exchange fraction from the k-point RI operator.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_paw_core_prepare(source, kind, exchange, nspins, energy, potential, comm)
+   SUBROUTINE qs_upf_inverse_paw_core_prepare(source, kind, exchange, nspins, energy, potential, comm, bloch)
       TYPE(sgp_potential_type), INTENT(IN)               :: source
       TYPE(paw_kind_type), INTENT(INOUT), TARGET         :: kind
       TYPE(hfx_type), INTENT(IN)                         :: exchange(:, :)
       INTEGER, INTENT(IN)                                :: nspins
       REAL(dp), INTENT(OUT)                              :: energy, potential(:, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
+      LOGICAL, INTENT(IN)                                :: bloch
 
       INTEGER                                            :: cache, contribution, interaction(2), term
       REAL(dp)                                           :: coefficient(2), fraction
@@ -77,8 +79,8 @@ CONTAINS
          ASSOCIATE (hf => exchange(contribution, 1))
             fraction = hf%general_parameter%fraction
             CPASSERT(ieee_is_finite(fraction))
-            ! Match the spin prefactor used by hfx_ri_update_ks and its Fock contraction.
-            IF (.NOT. MERGE(0.5_dp*fraction, fraction, nspins == 1) > EPSILON(0.0_dp)) CYCLE
+            ! Only the Gamma RI operator skips nonpositive spin-scaled fractions.
+            IF (.NOT. bloch .AND. MERGE(0.5_dp*fraction, fraction, nspins == 1) <= EPSILON(0.0_dp)) CYCLE
             coefficient = 0.0_dp
             interaction = 0
             SELECT CASE (hf%potential_parameter%potential_type)

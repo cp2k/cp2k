@@ -132,9 +132,10 @@ CONTAINS
 !> \param molecular ...
 !> \param dist_2d optionally a custom 2d distribution
 !> \param pot_to_rad which radius (1 for i, 2 for j) should be adapted to incorporate potential
+!> \param max_distance Optional upper bound on the pair distance in the fitting domain.
 ! **************************************************************************************************
    SUBROUTINE build_2c_neighbor_lists(ij_list, basis_i, basis_j, potential_parameter, name, qs_env, &
-                                      sym_ij, molecular, dist_2d, pot_to_rad)
+                                      sym_ij, molecular, dist_2d, pot_to_rad, max_distance)
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: ij_list
       TYPE(gto_basis_set_p_type), DIMENSION(:)           :: basis_i, basis_j
@@ -144,6 +145,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: sym_ij, molecular
       TYPE(distribution_2d_type), OPTIONAL, POINTER      :: dist_2d
       INTEGER, INTENT(IN), OPTIONAL                      :: pot_to_rad
+      REAL(dp), INTENT(IN), OPTIONAL                     :: max_distance
 
       INTEGER                                            :: ikind, nkind, pot_to_rad_prv
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: i_present, j_present
@@ -238,6 +240,11 @@ CONTAINS
 
       ALLOCATE (pair_radius(nkind, nkind), SOURCE=0.0_dp)
       CALL pair_radius_setup(i_present, j_present, i_radius, j_radius, pair_radius)
+      IF (PRESENT(max_distance)) THEN
+         ! The pair test is strict, whereas the RI fitting domain includes the boundary.
+         CPASSERT(max_distance >= 0.0_dp)
+         pair_radius = MIN(pair_radius, NEAREST(max_distance, 1.0_dp))
+      END IF
 
       ALLOCATE (atom2d(nkind))
 
@@ -266,11 +273,12 @@ CONTAINS
 !> \param molecular ??? not tested
 !> \param op_pos ...
 !> \param own_dist ...
+!> \param max_jk_distance Optional upper bound on the j-k fitting distance.
 ! **************************************************************************************************
    SUBROUTINE build_3c_neighbor_lists(ijk_list, basis_i, basis_j, basis_k, &
                                       dist_3d, potential_parameter, name, qs_env, &
                                       sym_ij, sym_jk, sym_ik, molecular, op_pos, &
-                                      own_dist)
+                                      own_dist, max_jk_distance)
       TYPE(neighbor_list_3c_type), INTENT(OUT)           :: ijk_list
       TYPE(gto_basis_set_p_type), DIMENSION(:)           :: basis_i, basis_j, basis_k
       TYPE(distribution_3d_type), INTENT(IN)             :: dist_3d
@@ -280,6 +288,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: sym_ij, sym_jk, sym_ik, molecular
       INTEGER, INTENT(IN), OPTIONAL                      :: op_pos
       LOGICAL, INTENT(IN), OPTIONAL                      :: own_dist
+      REAL(dp), INTENT(IN), OPTIONAL                     :: max_jk_distance
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_3c_neighbor_lists'
 
@@ -309,7 +318,7 @@ CONTAINS
 
       CALL build_2c_neighbor_lists(ijk_list%jk_list, basis_j, basis_k, pot_par_2, TRIM(name)//"_sub_2", &
                                    qs_env, sym_ij=.FALSE., molecular=molecular, &
-                                   dist_2d=dist_3d%dist_2d_2, pot_to_rad=2)
+                                   dist_2d=dist_3d%dist_2d_2, pot_to_rad=2, max_distance=max_jk_distance)
 
       ijk_list%sym = symmetric_none
 

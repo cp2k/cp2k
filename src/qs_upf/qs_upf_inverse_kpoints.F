@@ -12,12 +12,19 @@
 !>        It does not select a representation or replace the SCF operator provider.
 ! **************************************************************************************************
 MODULE qs_upf_inverse_kpoints
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_submatrix,&
                                               cp_cfm_release,&
                                               cp_cfm_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_get_info,&
-                                              dbcsr_p_type
+   USE cp_dbcsr_api,                    ONLY: dbcsr_clear,&
+                                              dbcsr_finalize,&
+                                              dbcsr_get_info,&
+                                              dbcsr_get_stored_coordinates,&
+                                              dbcsr_p_type,&
+                                              dbcsr_put_block,&
+                                              dbcsr_type
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_get_submatrix
    USE kinds,                           ONLY: dp
@@ -27,6 +34,9 @@ MODULE qs_upf_inverse_kpoints
    USE kpoint_types,                    ONLY: kpoint_env_type,&
                                               kpoint_star_type,&
                                               kpoint_type
+   USE mathconstants,                   ONLY: twopi
+   USE message_passing,                 ONLY: mp_comm_type
+   USE particle_types,                  ONLY: particle_type
    USE pw_grid_types,                   ONLY: pw_grid_type
    USE pw_types,                        ONLY: pw_r3d_rs_type
    USE qs_ks_types,                     ONLY: get_ks_env,&
@@ -36,7 +46,8 @@ MODULE qs_upf_inverse_kpoints
    USE qs_upf_inverse_grid,             ONLY: qs_upf_inverse_grid_collocate_dense,&
                                               qs_upf_inverse_grid_integrate_dense,&
                                               qs_upf_inverse_grid_metric_dense,&
-                                              qs_upf_inverse_grid_prepare
+                                              qs_upf_inverse_grid_prepare,&
+                                              qs_upf_inverse_matrix_gather
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_gaussian_release,&
                                               qs_upf_inverse_kpoints_type
    USE upf_inverse,                     ONLY: upf_inverse_kinetic_type
@@ -51,6 +62,7 @@ MODULE qs_upf_inverse_kpoints
    PUBLIC :: qs_upf_inverse_kpoints_integrate, qs_upf_inverse_kpoints_metric, &
              qs_upf_inverse_kpoints_distribute
    PUBLIC :: qs_upf_inverse_kpoints_release_operators
+   PUBLIC :: qs_upf_inverse_kpoints_images, qs_upf_inverse_kpoints_image_operator
 
 CONTAINS
 
@@ -74,12 +86,19 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: info
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_local, direct
 
-      INTEGER                                            :: ik
+      INTEGER                                            :: atom, ik
       INTEGER, POINTER                                   :: sizes(:)
+      TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_p_type), POINTER                        :: overlap(:, :)
       TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(particle_type), POINTER                       :: atoms(:)
 
-      CALL get_ks_env(ks_env, kpoints=kpoints, matrix_s_kp=overlap)
+      CALL get_ks_env(ks_env, kpoints=kpoints, matrix_s_kp=overlap, particle_set=atoms, cell=cell)
+      ! Orbital coefficients use the original coordinates. RI neighbor lists use folded atoms.
+      ALLOCATE (frame%native_cell_shifts(3, SIZE(atoms)))
+      DO atom = 1, SIZE(atoms)
+         frame%native_cell_shifts(:, atom) = NINT(MATMUL(cell%h_inv, atoms(atom)%r - pbc(atoms(atom)%r, cell)))
+      END DO
       CPASSERT(ASSOCIATED(kpoints))
       CPASSERT(kpoints%nkp > 0)
       CPASSERT(ASSOCIATED(kpoints%kp_env))
@@ -117,6 +136,7 @@ CONTAINS
       IF (ALLOCATED(frame%augmentation%kinds)) DEALLOCATE (frame%augmentation%kinds)
       IF (ALLOCATED(frame%reduced_k)) DEALLOCATE (frame%reduced_k)
       IF (ALLOCATED(frame%weights)) DEALLOCATE (frame%weights)
+      IF (ALLOCATED(frame%native_cell_shifts)) DEALLOCATE (frame%native_cell_shifts)
       CALL qs_upf_inverse_gaussian_release(frame%gaussian)
       frame%star = kpoint_star_type()
       NULLIFY (frame%kpoints)
@@ -186,6 +206,100 @@ CONTAINS
          CALL kpoint_star_density(frame%star, representatives, density)
       END IF
    END SUBROUTINE qs_upf_inverse_kpoints_density
+
+! **************************************************************************************************
+!> \brief Construct current real image densities for native RI exchange in the physical-cell gauge.
+!>        Gather the live Bloch density, including symmetry partners, without borrowing the stale
+!>        Gaussian image cache. Reconstruction can couple AO pairs outside the Gaussian neighbor list.
+!> \param frame ...
+!> \param spin ...
+!> \param images Integer translations of the original cell used by inverse transition integrals.
+!> \param matrices Existing nonsymmetric image matrices, overwritten with all owned AO blocks.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_kpoints_images(frame, spin, images, matrices)
+      TYPE(qs_upf_inverse_kpoints_type), INTENT(IN)      :: frame
+      INTEGER, INTENT(IN)                                :: spin, images(:, :)
+      TYPE(dbcsr_p_type), INTENT(INOUT)                  :: matrices(:)
+
+      COMPLEX(dp)                                        :: phase
+      COMPLEX(dp), ALLOCATABLE                           :: density(:, :, :)
+      INTEGER                                            :: a, b, first_a, first_b, image, k, &
+                                                            last_a, last_b, owner
+      REAL(dp)                                           :: angle
+      REAL(dp), ALLOCATABLE                              :: matrix(:, :)
+      TYPE(mp_comm_type)                                 :: comm
+
+      CPASSERT(SIZE(images, 1) == 3)
+      CPASSERT(SIZE(images, 2) == SIZE(matrices))
+      CALL qs_upf_inverse_kpoints_density(frame, spin, density)
+      ASSOCIATE (ao => frame%frames(1)%ao)
+         ALLOCATE (matrix(MAXVAL(ao%ao_last - ao%ao_first + 1), MAXVAL(ao%ao_last - ao%ao_first + 1)))
+         DO image = 1, SIZE(matrices)
+            CALL dbcsr_get_info(matrices(image)%matrix, group=comm)
+            CALL dbcsr_clear(matrices(image)%matrix)
+            DO b = 1, SIZE(ao%ao_first)
+               first_b = ao%ao_first(b)
+               last_b = ao%ao_last(b)
+               DO a = 1, SIZE(ao%ao_first)
+                  CALL dbcsr_get_stored_coordinates(matrices(image)%matrix, a, b, owner)
+                  IF (owner /= comm%mepos) CYCLE
+                  first_a = ao%ao_first(a)
+                  last_a = ao%ao_last(a)
+                  ASSOCIATE (block => matrix(1:last_a - first_a + 1, 1:last_b - first_b + 1))
+                     block = 0.0_dp
+                     DO k = 1, SIZE(frame%weights)
+                        angle = twopi*DOT_PRODUCT(frame%reduced_k(:, k), &
+                                                  REAL(images(:, image) + frame%native_cell_shifts(:, a) - &
+                                                       frame%native_cell_shifts(:, b), dp))
+                        phase = CMPLX(COS(angle), -SIN(angle), dp)
+                        block = block + frame%weights(k)*REAL(phase*density(first_a:last_a, first_b:last_b, k), dp)
+                     END DO
+                     CALL dbcsr_put_block(matrices(image)%matrix, a, b, block)
+                  END ASSOCIATE
+               END DO
+            END DO
+            CALL dbcsr_finalize(matrices(image)%matrix)
+         END DO
+      END ASSOCIATE
+   END SUBROUTINE qs_upf_inverse_kpoints_images
+
+! **************************************************************************************************
+!> \brief Return one real image operator's unweighted Bloch contributions, adjoint to image density.
+!> \param frame ...
+!> \param image Original-cell translation of the nonsymmetric image operator.
+!> \param matrix Real nonsymmetric image operator with native AO ownership.
+!> \param operators New full-contribution Bloch operators, without mesh weights.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_kpoints_image_operator(frame, image, matrix, operators)
+      TYPE(qs_upf_inverse_kpoints_type), INTENT(IN)      :: frame
+      INTEGER, INTENT(IN)                                :: image(3)
+      TYPE(dbcsr_type), INTENT(IN)                       :: matrix
+      COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: operators(:, :, :)
+
+      COMPLEX(dp), ALLOCATABLE                           :: dense(:, :)
+      INTEGER                                            :: a, b, first_a, first_b, k, last_a, last_b
+      REAL(dp)                                           :: angle
+
+      CALL check_live(frame)
+      CALL qs_upf_inverse_matrix_gather(frame%frames(1)%ao, matrix, dense)
+      ALLOCATE (operators(frame%nao, frame%nao, SIZE(frame%weights)))
+      ASSOCIATE (ao => frame%frames(1)%ao)
+      DO k = 1, SIZE(frame%weights)
+         DO b = 1, SIZE(frame%native_cell_shifts, 2)
+            first_b = ao%ao_first(b)
+            last_b = ao%ao_last(b)
+            DO a = 1, SIZE(frame%native_cell_shifts, 2)
+               first_a = ao%ao_first(a)
+               last_a = ao%ao_last(a)
+               angle = twopi*DOT_PRODUCT(frame%reduced_k(:, k), &
+                                         REAL(image + frame%native_cell_shifts(:, a) - frame%native_cell_shifts(:, b), dp))
+               operators(first_a:last_a, first_b:last_b, k) = &
+                  CMPLX(COS(angle), SIN(angle), dp)*dense(first_a:last_a, first_b:last_b)
+            END DO
+         END DO
+      END DO
+      END ASSOCIATE
+   END SUBROUTINE qs_upf_inverse_kpoints_image_operator
 
 ! **************************************************************************************************
 !> \brief Sum native k-point densities with their mesh weights exactly once.

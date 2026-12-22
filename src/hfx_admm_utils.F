@@ -957,8 +957,7 @@ CONTAINS
                                                             nimages, nspins
       LOGICAL                                            :: do_adiabatic_rescaling, &
                                                             s_mstruct_changed, use_virial
-      REAL(dp)                                           :: correction_factor, eh1, ehfx, eold
-      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: hf_energy
+      REAL(dp)                                           :: correction_factor, ehfx
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks_aux_fit_im, matrix_ks_im
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_h, matrix_ks_aux_fit_hfx_kp, &
                                                             matrix_ks_aux_fit_kp, matrix_ks_orb, &
@@ -1029,9 +1028,7 @@ CONTAINS
          END DO
       END DO
 
-      ALLOCATE (hf_energy(n_rep_hf))
-
-      eold = 0.0_dp
+      energy%ex = 0.0_dp
 
       DO irep = 1, n_rep_hf
 
@@ -1068,6 +1065,8 @@ CONTAINS
                                          correction_factor, hfx_sections, calculate_forces)
          END IF
 
+         energy%ex = energy%ex + ehfx
+
          IF (calculate_forces .AND. x_data(irep, 1)%do_hfx_ri) THEN
             !Scale auxiliary density matrix for ADMMP (see Merlot2014) with gsi(ispin) to scale force
             IF (dft_control%do_admm) THEN
@@ -1084,14 +1083,9 @@ CONTAINS
          END IF
 
          CALL pw_env_get(pw_env, auxbas_pw_pool=auxbas_pw_pool, poisson_env=poisson_env)
-         eh1 = ehfx - eold
-         CALL pw_hfx(qs_env, eh1, hfx_sections, poisson_env, auxbas_pw_pool, irep)
-         eold = ehfx
+         CALL pw_hfx(qs_env, ehfx, hfx_sections, poisson_env, auxbas_pw_pool, irep)
 
       END DO
-
-      ! *** Set the total HFX energy
-      energy%ex = ehfx
 
       ! *** Add Core-Hamiltonian-Matrix ***
       DO ispin = 1, nspins

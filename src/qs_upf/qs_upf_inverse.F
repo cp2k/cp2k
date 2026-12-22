@@ -55,6 +55,7 @@ MODULE qs_upf_inverse
    PUBLIC :: qs_upf_inverse_evaluate, qs_upf_inverse_coefficients_response, qs_upf_atom_kind_grid
    PUBLIC :: qs_upf_inverse_atomic_overlap
    PUBLIC :: qs_upf_inverse_atomic_operators
+   PUBLIC :: qs_upf_inverse_centered_pairs, centered_grid, centered_shell
 
 CONTAINS
 
@@ -183,6 +184,7 @@ CONTAINS
       npoint = SIZE(weights)
       frame%point_comm = comm
       frame%cell = cell%hmat
+      frame%periodicity = cell%perd
       frame%reduced_k = reduced_k
       ALLOCATE (frame%points, SOURCE=points)
       ALLOCATE (frame%weights, SOURCE=weights)
