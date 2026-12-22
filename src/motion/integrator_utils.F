@@ -749,7 +749,7 @@ CONTAINS
 
       ! assigning local variable
       SELECT CASE (simpar%ensemble)
-      CASE (npt_i_ensemble, npt_ia_ensemble)
+      CASE (npt_i_ensemble, npt_ia_ensemble, npe_i_ensemble)
          npt_loc(:, :)%v = 0.0_dp
          npt_loc(:, :)%mass = 0.0_dp
          npt_loc(1, 1)%v = npt(1, 1)%v
@@ -758,7 +758,7 @@ CONTAINS
          npt_loc(1, 1)%mass = npt(1, 1)%mass
          npt_loc(2, 2)%mass = npt(1, 1)%mass
          npt_loc(3, 3)%mass = npt(1, 1)%mass
-      CASE (npt_f_ensemble)
+      CASE (npt_f_ensemble, npe_f_ensemble)
          npt_loc = npt
       END SELECT
 
