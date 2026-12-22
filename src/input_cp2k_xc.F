@@ -41,6 +41,7 @@ MODULE input_cp2k_xc
                                               section_add_subsection,&
                                               section_create,&
                                               section_release,&
+                                              section_retain,&
                                               section_type
    USE input_val_types,                 ONLY: char_t,&
                                               integer_t,&
@@ -64,9 +65,37 @@ MODULE input_cp2k_xc
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_xc'
 
-   PUBLIC :: create_xc_section, create_xc_fun_section
+   PUBLIC :: create_xc_section, create_xc_fun_section, &
+             xc_section_cache_begin, xc_section_cache_end
+
+   INTEGER, SAVE                                :: xc_cache_depth = 0
+   TYPE(section_type), POINTER, SAVE            :: cached_xc_section => NULL()
+   TYPE(section_type), POINTER, SAVE            :: cached_xc_fun_section => NULL()
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Enable temporary sharing of immutable XC and XC_FUNCTIONAL section definitions
+!>        while constructing a root input tree. Must be paired with xc_section_cache_end.
+!> \note  Uses module-level SAVE state and is not thread-safe; intended only for serial
+!>        root input declaration construction.
+! **************************************************************************************************
+   SUBROUTINE xc_section_cache_begin()
+      xc_cache_depth = xc_cache_depth + 1
+   END SUBROUTINE xc_section_cache_begin
+
+! **************************************************************************************************
+!> \brief Release temporary references held by the XC section cache once the outermost
+!>        xc_section_cache_begin scope exits.
+! **************************************************************************************************
+   SUBROUTINE xc_section_cache_end()
+      CPASSERT(xc_cache_depth > 0)
+      xc_cache_depth = xc_cache_depth - 1
+      IF (xc_cache_depth == 0) THEN
+         CALL section_release(cached_xc_section)
+         CALL section_release(cached_xc_fun_section)
+      END IF
+   END SUBROUTINE xc_section_cache_end
 
 ! **************************************************************************************************
 !> \brief creates the structure of the section needed to select the xc functional
@@ -80,6 +109,11 @@ CONTAINS
       TYPE(section_type), POINTER                        :: subsection
 
       CPASSERT(.NOT. ASSOCIATED(section))
+      IF (xc_cache_depth > 0 .AND. ASSOCIATED(cached_xc_fun_section)) THEN
+         CALL section_retain(cached_xc_fun_section)
+         section => cached_xc_fun_section
+         RETURN
+      END IF
       CALL section_create(section, __LOCATION__, name="xc_functional", &
                           description="The eXchange-Correlation functional to use. In case of hybrid functionals, all scaling "// &
                           "parameters and potential types have to be specified in the HF section except from a few "// &
@@ -734,6 +768,11 @@ CONTAINS
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 
+      IF (xc_cache_depth > 0 .AND. .NOT. ASSOCIATED(cached_xc_fun_section)) THEN
+         CALL section_retain(section)
+         cached_xc_fun_section => section
+      END IF
+
    END SUBROUTINE create_xc_fun_section
 
 ! **************************************************************************************************
@@ -1335,6 +1374,11 @@ CONTAINS
       TYPE(section_type), POINTER                        :: subsection
 
       CPASSERT(.NOT. ASSOCIATED(section))
+      IF (xc_cache_depth > 0 .AND. ASSOCIATED(cached_xc_section)) THEN
+         CALL section_retain(cached_xc_section)
+         section => cached_xc_section
+         RETURN
+      END IF
       CALL section_create(section, __LOCATION__, name="xc", &
                           description="Parameters needed for the calculation of the eXchange and Correlation potential", &
                           n_keywords=6, n_subsections=2, repeats=.FALSE.)
@@ -1495,6 +1539,11 @@ CONTAINS
       CALL create_gcp_potential_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
+
+      IF (xc_cache_depth > 0 .AND. .NOT. ASSOCIATED(cached_xc_section)) THEN
+         CALL section_retain(section)
+         cached_xc_section => section
+      END IF
 
    END SUBROUTINE create_xc_section
 
