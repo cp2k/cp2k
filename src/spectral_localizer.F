@@ -286,8 +286,8 @@ CONTAINS
 !> \param gap Minimum absolute generalized eigenvalue, in energy units
 !> \param metric_ratio Smallest/largest overlap eigenvalue ratio
 !> \param status Same status convention as localizer_evaluate
-!> \note Adapted from Doll, Loring, Schulz-Baldes (2025), Eq. (1): minus eta times
-!>       their localizer, conjugated by diag(I,-I), to retain our (H,X,Y) orientation.
+!> \note Positive eta times the localizer of Doll, Loring, Schulz-Baldes (2025),
+!>       Eq. (1), with the Hamiltonian shifted by the probe energy.
 !>       A resolved finite-matrix signature is not a certificate of bulk convergence.
 ! **************************************************************************************************
    SUBROUTINE localizer_periodic_evaluate(h, s, cosine, sine, origin, energy, eta, aii, &
@@ -330,9 +330,9 @@ CONTAINS
          END DO
       END IF
       ALLOCATE (mass(n, n), shifted_sine(n, n, 2), l(2*n, 2*n))
-      mass(:, :) = h - energy*s
+      mass(:, :) = energy*s - h
       DO j = 1, 2
-         mass(:, :) = mass - eta*(s - COS(origin(j))*cosine(:, :, j) - SIN(origin(j))*sine(:, :, j))
+         mass(:, :) = mass + eta*(s - COS(origin(j))*cosine(:, :, j) - SIN(origin(j))*sine(:, :, j))
          shifted_sine(:, :, j) = eta*(COS(origin(j))*sine(:, :, j) - SIN(origin(j))*cosine(:, :, j))
       END DO
       l(:n, :n) = mass
@@ -399,7 +399,7 @@ CONTAINS
       END IF
 
       ALLOCATE (localizer(2*n, 2*n))
-      localizer(:n, :n) = h - energy*s
+      localizer(:n, :n) = energy*s - h
       localizer(n + 1:, n + 1:) = -localizer(:n, :n)
       localizer(:n, n + 1:) = kappa*((r(:, :, 1) - point(1)*s) - &
                                      CMPLX(0.0_dp, 1.0_dp, dp)*(r(:, :, 2) - point(2)*s))
@@ -526,8 +526,8 @@ CONTAINS
          IF (info /= 0) RETURN
          ! Fix the orientation against the positive atomic Hamiltonian in the SAME AO metric.
          a(:, :) = CMPLX(0.0_dp, 0.0_dp, dp)
-         a(:n, :n) = s
-         a(n + 1:, n + 1:) = -s
+         a(:n, :n) = -s
+         a(n + 1:, n + 1:) = s
          CALL localizer_aii_skew(a, skew, matrix_tol, residual, info)
          IF (info /= 0) RETURN
          IF (REAL(2*n, dp)*residual >= metric_min) RETURN

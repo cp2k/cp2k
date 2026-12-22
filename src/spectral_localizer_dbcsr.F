@@ -367,21 +367,22 @@ CONTAINS
          CPASSERT(energy == 0.0_dp)
          CALL dbcsr_get_info(shifted_hamiltonian%real_part, nblkrows_total=physical_blocks)
          CPASSERT(physical_blocks == nspin*blocks)
-         signs = RESHAPE([1.0_dp, 0.0_dp, 0.0_dp, -1.0_dp], [2, 2])
+         signs = RESHAPE([-1.0_dp, 0.0_dp, 0.0_dp, 1.0_dp], [2, 2])
          CALL add_real_blocks(shifted_hamiltonian%real_part, signs, localizer)
          CALL add_real_blocks(shifted_hamiltonian%imaginary_part, imaginary*signs, localizer)
       ELSE
-         CALL add_real_blocks(h, sz, localizer)
+         CALL add_real_blocks(h, -sz, localizer)
       END IF
       IF (PRESENT(periodic_cosines)) THEN
          CPASSERT(SIZE(periodic_cosines) == 2)
-         CALL add_real_blocks(s, -(energy + 2.0_dp*kappa)*sz, localizer)
-         CALL add_real_blocks(periodic_cosines(1)%matrix, kappa*(COS(point(1))*sz - SIN(point(1))*sx), localizer)
-         CALL add_real_blocks(periodic_cosines(2)%matrix, kappa*(COS(point(2))*sz - SIN(point(2))*sy), localizer)
-         CALL add_real_blocks(x, kappa*(SIN(point(1))*sz + COS(point(1))*sx), localizer)
-         CALL add_real_blocks(y, kappa*(SIN(point(2))*sz + COS(point(2))*sy), localizer)
+         ! Upper diagonal block: E*S - H + eta*(2*S - C1 - C2) in the shifted frame.
+         CALL add_real_blocks(s, (energy + 2.0_dp*kappa)*sz, localizer)
+         CALL add_real_blocks(periodic_cosines(1)%matrix, -kappa*(COS(point(1))*sz + SIN(point(1))*sx), localizer)
+         CALL add_real_blocks(periodic_cosines(2)%matrix, -kappa*(COS(point(2))*sz + SIN(point(2))*sy), localizer)
+         CALL add_real_blocks(x, kappa*(COS(point(1))*sx - SIN(point(1))*sz), localizer)
+         CALL add_real_blocks(y, kappa*(COS(point(2))*sy - SIN(point(2))*sz), localizer)
       ELSE
-         CALL add_real_blocks(s, -energy*sz - kappa*(point(1)*sx + point(2)*sy), localizer)
+         CALL add_real_blocks(s, energy*sz - kappa*(point(1)*sx + point(2)*sy), localizer)
          CALL add_real_blocks(x, kappa*sx, localizer)
          CALL add_real_blocks(y, kappa*sy, localizer)
       END IF
@@ -392,19 +393,19 @@ CONTAINS
          factors(2, 1) = imaginary
          factors(3, 4) = -imaginary
          factors(4, 3) = -imaginary
-         CALL add_real_blocks(soc(1, 1)%matrix, factors, localizer)
+         CALL add_real_blocks(soc(1, 1)%matrix, -factors, localizer)
          factors = 0.0_dp
          factors(1, 2) = -1.0_dp
          factors(2, 1) = 1.0_dp
          factors(3, 4) = 1.0_dp
          factors(4, 3) = -1.0_dp
-         CALL add_real_blocks(soc(2, 1)%matrix, factors, localizer)
+         CALL add_real_blocks(soc(2, 1)%matrix, -factors, localizer)
          factors = 0.0_dp
          factors(1, 1) = imaginary
          factors(2, 2) = -imaginary
          factors(3, 3) = -imaginary
          factors(4, 4) = imaginary
-         CALL add_real_blocks(soc(3, 1)%matrix, factors, localizer)
+         CALL add_real_blocks(soc(3, 1)%matrix, -factors, localizer)
       END IF
    END SUBROUTINE localizer_dbcsr_build
 
