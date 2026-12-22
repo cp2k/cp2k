@@ -429,7 +429,7 @@ CONTAINS
          work%first_pair(j + 1) = first
       END DO
       npair = work%first_pair(n + 1) - 1
-      ALLOCATE (work%pair_list(2, npair), work%P(n + npair), work%trace(npair))
+      ALLOCATE (work%pair_list(2, npair), work%P(n + npair), work%trace(MAX(n, npair)))
       work%P(:) = 0.0_dp
       IF (npair == 0) RETURN
       DO j = 1, n
@@ -674,53 +674,31 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_P_sos_mp2'
 
       INTEGER                                            :: avirt, col_global, col_local, handle, &
-                                                            handle2, iocc, my_a, my_i, ncol_local, &
-                                                            nrow_local
+                                                            handle2, iocc, ncol_local, nrow_local
       INTEGER, DIMENSION(:), POINTER                     :: col_indices
-      REAL(KIND=dp)                                      :: ddot, trace
+      REAL(KIND=dp)                                      :: trace
+      REAL(KIND=dp), EXTERNAL                            :: ddot
 
       CALL timeset(routineN, handle)
 
       CALL cp_fm_get_info(fm_mat_S, col_indices=col_indices, ncol_local=ncol_local, nrow_local=nrow_local)
 
-      CALL timeset(routineN//"_Pij_diag", handle2)
-      DO my_i = 1, homo
-         ! Collect the contributions of the matrix elements
-
-         trace = 0.0_dp
-
+      ! Each ia column contributes the same dot product to both diagonals.
+      CALL timeset(routineN//"_diag", handle2)
+      ASSOCIATE (occ => sos_mp2_work_occ, virt => sos_mp2_work_virt)
+         occ%trace(:homo) = 0.0_dp
+         virt%trace(:virtual) = 0.0_dp
          DO col_local = 1, ncol_local
             col_global = col_indices(col_local)
-
             iocc = (col_global - 1)/virtual + 1
-
-            IF (iocc == my_i) trace = trace + &
-                                     ddot(nrow_local, fm_mat_S%local_data(:, col_local), 1, fm_work_iaP%local_data(:, col_local), 1)
-         END DO
-
-         sos_mp2_work_occ%P(my_i) = sos_mp2_work_occ%P(my_i) - trace*omega*weight
-
-      END DO
-      CALL timestop(handle2)
-
-      CALL timeset(routineN//"_Pab_diag", handle2)
-      DO my_a = 1, virtual
-         ! Collect the contributions of the matrix elements
-
-         trace = 0.0_dp
-
-         DO col_local = 1, ncol_local
-            col_global = col_indices(col_local)
-
             avirt = MOD(col_global - 1, virtual) + 1
-
-            IF (avirt == my_a) trace = trace + &
-                                     ddot(nrow_local, fm_mat_S%local_data(:, col_local), 1, fm_work_iaP%local_data(:, col_local), 1)
+            trace = ddot(nrow_local, fm_mat_S%local_data(:, col_local), 1, fm_work_iaP%local_data(:, col_local), 1)
+            occ%trace(iocc) = occ%trace(iocc) + trace
+            virt%trace(avirt) = virt%trace(avirt) + trace
          END DO
-
-         sos_mp2_work_virt%P(my_a) = sos_mp2_work_virt%P(my_a) + trace*omega*weight
-
-      END DO
+         occ%P(:homo) = occ%P(:homo) - occ%trace(:homo)*omega*weight
+         virt%P(:virtual) = virt%P(:virtual) + virt%trace(:virtual)*omega*weight
+      END ASSOCIATE
       CALL timestop(handle2)
 
       CALL contract_sos_pairs(sos_mp2_work_occ, fm_work_iaP, fm_mat_S, Eigenval(:homo), omega, -weight, dot_blksize, 42)
@@ -1420,7 +1398,7 @@ CONTAINS
             values => buffer_recv
          END IF
 
-         work%trace(:) = 0.0_dp
+         work%trace(:npair) = 0.0_dp
          DO local = 1, SIZE(columns)
             col = columns(local)
             IF (work%stride == 1) THEN
@@ -1761,119 +1739,58 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'sos_mp2_grad_finalize'
 
-      INTEGER                                            :: ab_counter, handle, ij_counter, ispin, &
-                                                            itmp(2), my_a, my_b, my_B_end, &
-                                                            my_B_size, my_B_start, my_i, my_j, &
-                                                            nspins
-      REAL(KIND=dp)                                      :: my_scale
+      INTEGER                                            :: handle, ispin, limits(2)
+      REAL(KIND=dp)                                      :: scale
 
       CALL timeset(routineN, handle)
-
-      nspins = SIZE(sos_mp2_work_occ)
-      my_scale = mp2_env%scale_s
-
-      ! Sum P_ij and P_ab and redistribute them
-      DO ispin = 1, nspins
+      scale = mp2_env%scale_s
+      IF (SIZE(sos_mp2_work_occ) == 1) scale = 2.0_dp*scale
+      DO ispin = 1, SIZE(sos_mp2_work_occ)
          CALL para_env%sum(sos_mp2_work_occ(ispin)%P)
+         CALL unpack_sos_density(sos_mp2_work_occ(ispin), mp2_env%ri_grad%P_ij(ispin)%array, 1, homo(ispin), scale)
 
-         ALLOCATE (mp2_env%ri_grad%P_ij(ispin)%array(homo(ispin), homo(ispin)))
-         mp2_env%ri_grad%P_ij(ispin)%array = 0.0_dp
-         DO my_i = 1, homo(ispin)
-            mp2_env%ri_grad%P_ij(ispin)%array(my_i, my_i) = my_scale*sos_mp2_work_occ(ispin)%P(my_i)
-         END DO
-         DO ij_counter = 1, SIZE(sos_mp2_work_occ(ispin)%pair_list, 2)
-            my_i = sos_mp2_work_occ(ispin)%pair_list(1, ij_counter)
-            my_j = sos_mp2_work_occ(ispin)%pair_list(2, ij_counter)
-
-            mp2_env%ri_grad%P_ij(ispin)%array(my_i, my_j) = my_scale*sos_mp2_work_occ(ispin)%P(homo(ispin) + ij_counter)
-         END DO
-         DEALLOCATE (sos_mp2_work_occ(ispin)%P, sos_mp2_work_occ(ispin)%pair_list)
-
-         ! Symmetrize P_ij
-         mp2_env%ri_grad%P_ij(ispin)%array(:, :) = 0.5_dp*(mp2_env%ri_grad%P_ij(ispin)%array + &
-                                                           TRANSPOSE(mp2_env%ri_grad%P_ij(ispin)%array))
-
-         ! The first index of P_ab has to be distributed within the subgroups,
-         ! so sum it up first and add the required elements later
          CALL para_env%sum(sos_mp2_work_virt(ispin)%P)
-
-         itmp = get_limit(virtual(ispin), para_env_sub%num_pe, para_env_sub%mepos)
-         my_B_size = itmp(2) - itmp(1) + 1
-         my_B_start = itmp(1)
-         my_B_end = itmp(2)
-
-         ALLOCATE (mp2_env%ri_grad%P_ab(ispin)%array(my_B_size, virtual(ispin)))
-         mp2_env%ri_grad%P_ab(ispin)%array = 0.0_dp
-         DO my_a = itmp(1), itmp(2)
-            mp2_env%ri_grad%P_ab(ispin)%array(my_a - itmp(1) + 1, my_a) = my_scale*sos_mp2_work_virt(ispin)%P(my_a)
-         END DO
-         DO ab_counter = 1, SIZE(sos_mp2_work_virt(ispin)%pair_list, 2)
-            my_a = sos_mp2_work_virt(ispin)%pair_list(1, ab_counter)
-            my_b = sos_mp2_work_virt(ispin)%pair_list(2, ab_counter)
-
-            IF (my_a >= itmp(1) .AND. my_a <= itmp(2)) mp2_env%ri_grad%P_ab(ispin)%array(my_a - itmp(1) + 1, my_b) = &
-               my_scale*sos_mp2_work_virt(ispin)%P(virtual(ispin) + ab_counter)
-         END DO
-
-         DEALLOCATE (sos_mp2_work_virt(ispin)%P, sos_mp2_work_virt(ispin)%pair_list)
-
-         ! Symmetrize P_ab
-         IF (para_env_sub%num_pe > 1) THEN
-            BLOCK
-               INTEGER :: send_a_start, send_a_end, send_a_size, &
-                          recv_a_start, recv_a_end, recv_a_size, proc_shift, proc_send, proc_recv
-               REAL(KIND=dp), DIMENSION(:), ALLOCATABLE, TARGET :: buffer_send_1D
-               REAL(KIND=dp), DIMENSION(:, :), POINTER :: buffer_send
-               REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE :: buffer_recv
-               TYPE(group_dist_d1_type)                           :: gd_virtual_sub
-
-               CALL create_group_dist(gd_virtual_sub, para_env_sub%num_pe, virtual(ispin))
-
-               mp2_env%ri_grad%P_ab(ispin)%array(:, my_B_start:my_B_end) = &
-                  0.5_dp*(mp2_env%ri_grad%P_ab(ispin)%array(:, my_B_start:my_B_end) &
-                          + TRANSPOSE(mp2_env%ri_grad%P_ab(ispin)%array(:, my_B_start:my_B_end)))
-
-               ALLOCATE (buffer_send_1D(my_B_size*maxsize(gd_virtual_sub)))
-               ALLOCATE (buffer_recv(my_B_size, maxsize(gd_virtual_sub)))
-
-               DO proc_shift = 1, para_env_sub%num_pe - 1
-
-                  proc_send = MODULO(para_env_sub%mepos + proc_shift, para_env_sub%num_pe)
-                  proc_recv = MODULO(para_env_sub%mepos - proc_shift, para_env_sub%num_pe)
-
-                  CALL get_group_dist(gd_virtual_sub, proc_send, send_a_start, send_a_end, send_a_size)
-                  CALL get_group_dist(gd_virtual_sub, proc_recv, recv_a_start, recv_a_end, recv_a_size)
-
-                  buffer_send(1:send_a_size, 1:my_B_size) => buffer_send_1D(1:my_B_size*send_a_size)
-
-                  buffer_send(:send_a_size, :) = TRANSPOSE(mp2_env%ri_grad%P_ab(ispin)%array(:, send_a_start:send_a_end))
-                  CALL para_env_sub%sendrecv(buffer_send(:send_a_size, :), proc_send, &
-                                             buffer_recv(:, :recv_a_size), proc_recv)
-
-                  mp2_env%ri_grad%P_ab(ispin)%array(:, recv_a_start:recv_a_end) = &
-                     0.5_dp*(mp2_env%ri_grad%P_ab(ispin)%array(:, recv_a_start:recv_a_end) + buffer_recv(:, 1:recv_a_size))
-
-               END DO
-
-               DEALLOCATE (buffer_send_1D, buffer_recv)
-
-               CALL release_group_dist(gd_virtual_sub)
-            END BLOCK
-         ELSE
-            mp2_env%ri_grad%P_ab(ispin)%array(:, :) = 0.5_dp*(mp2_env%ri_grad%P_ab(ispin)%array + &
-                                                              TRANSPOSE(mp2_env%ri_grad%P_ab(ispin)%array))
-         END IF
-
+         limits = get_limit(virtual(ispin), para_env_sub%num_pe, para_env_sub%mepos)
+         CALL unpack_sos_density(sos_mp2_work_virt(ispin), mp2_env%ri_grad%P_ab(ispin)%array, limits(1), limits(2), scale)
       END DO
       DEALLOCATE (sos_mp2_work_occ, sos_mp2_work_virt)
-      IF (nspins == 1) THEN
-         mp2_env%ri_grad%P_ij(1)%array(:, :) = 2.0_dp*mp2_env%ri_grad%P_ij(1)%array
-         mp2_env%ri_grad%P_ab(1)%array(:, :) = 2.0_dp*mp2_env%ri_grad%P_ab(1)%array
-      END IF
-
       CALL timestop(handle)
-
    END SUBROUTINE sos_mp2_grad_finalize
+
+! **************************************************************************************************
+!> \brief Expand the reduced diagonal and ordered pairs directly into the requested rows.
+!> \param work Summed SOS-MP2 contributions for one spin and orbital space
+!> \param density Symmetric density block restricted to the local rows
+!> \param first First global row
+!> \param last Last global row
+!> \param scale SOS and spin factors
+! **************************************************************************************************
+   SUBROUTINE unpack_sos_density(work, density, first, last, scale)
+      TYPE(sos_mp2_grad_work_type), INTENT(IN)           :: work
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: density(:, :)
+      INTEGER, INTENT(IN)                                :: first, last
+      REAL(KIND=dp), INTENT(IN)                          :: scale
+
+      INTEGER                                            :: i, j, k, n
+      REAL(KIND=dp)                                      :: value
+
+      n = SIZE(work%first_pair) - 1
+      ALLOCATE (density(last - first + 1, n))
+      density(:, :) = 0.0_dp
+      DO i = first, last
+         density(i - first + 1, i) = scale*work%P(i)
+      END DO
+
+      ! Both (i,j) and (j,i) are available after the reduction, even for
+      ! distributed virtual rows. Each contributes half to both entries.
+      DO k = 1, SIZE(work%pair_list, 2)
+         i = work%pair_list(1, k)
+         j = work%pair_list(2, k)
+         value = 0.5_dp*scale*work%P(n + k)
+         IF (i >= first .AND. i <= last) density(i - first + 1, j) = density(i - first + 1, j) + value
+         IF (j >= first .AND. j <= last) density(j - first + 1, i) = density(j - first + 1, i) + value
+      END DO
+   END SUBROUTINE unpack_sos_density
 
 ! **************************************************************************************************
 !> \brief ...
