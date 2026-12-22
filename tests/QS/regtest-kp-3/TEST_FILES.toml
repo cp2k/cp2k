@@ -33,4 +33,8 @@
 ]
 "cc9.inp"                       = [{matcher = "M011", tol = 5.0E-10, ref = -45.270016601865670}]
 "he_kpoint_symmetry_openmp.inp" = [{matcher = "E_total", tol = 1e-10, ref = -11.23084551534152}]
+"O2_relax_multiplicity.inp"     = [
+  {matcher = "E_total", tol = 1.0E-10, ref = -31.85188662918005},
+  {matcher = "Integrated_spin_density", tol = 1.0E-07, ref = 1.9999980883}
+]
 #EOF
