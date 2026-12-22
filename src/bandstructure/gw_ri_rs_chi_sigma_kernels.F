@@ -101,8 +101,12 @@ CONTAINS
 
       n_panels = SIZE(pan_first)
       IF (bs_env%unit_nr > 0) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T74,I9)') &
-            'Number of batches for χ, Σ matrices', n_panels
+         IF (bs_env%do_ri_rs_rpa) THEN
+            WRITE (bs_env%unit_nr, '(T2,A,T73,I9)') 'Number of batches for χ matrices', n_panels
+         ELSE
+            WRITE (bs_env%unit_nr, '(T2,A,T74,I9)') &
+               'Number of batches for χ, Σ matrices', n_panels
+         END IF
          WRITE (bs_env%unit_nr, '(A)') ' '
          CALL m_flush(bs_env%unit_nr)
       END IF
@@ -156,9 +160,15 @@ CONTAINS
          IF (i_t == 1) THEN
             CALL print_matrix_occupation(bs_env%ri_rs%mat_Z_lP, 'Z_lP', bs_env%para_env, bs_env%unit_nr)
             IF (bs_env%unit_nr > 0) THEN
-               WRITE (bs_env%unit_nr, '(T2,A,T73,F7.2,A)') &
-                  'Percentage of non-zero matrix elements in G_ll'', χ_ll'', W_ll''', &
-                  first_grid_occ*100.0_dp, ' %'
+               IF (bs_env%do_ri_rs_rpa) THEN
+                  WRITE (bs_env%unit_nr, '(T2,A,T73,F7.2,A)') &
+                     'Percentage of non-zero matrix elements in G_ll'', χ_ll''', &
+                     first_grid_occ*100.0_dp, ' %'
+               ELSE
+                  WRITE (bs_env%unit_nr, '(T2,A,T73,F7.2,A)') &
+                     'Percentage of non-zero matrix elements in G_ll'', χ_ll'', W_ll''', &
+                     first_grid_occ*100.0_dp, ' %'
+               END IF
                CALL m_flush(bs_env%unit_nr)
             END IF
             CALL print_matrix_occupation(mat_chi_Gamma_tau(i_t)%matrix, 'χ_PQ', &

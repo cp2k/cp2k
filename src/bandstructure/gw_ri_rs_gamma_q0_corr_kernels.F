@@ -74,7 +74,6 @@ MODULE gw_ri_rs_Gamma_q0_corr_kernels
    PUBLIC :: q0_corr_tabulate, &
              q0_corr_classify_atoms, &
              q0_corr_cell_geometry, &
-             q0_corr_madelung_3d, &
              q0_corr_image_stencil, &
              q0_corr_pair_stencil, &
              q0_corr_head_element, &
@@ -125,75 +124,6 @@ CONTAINS
       CASE (q0_corr_bulk)
       END SELECT
    END FUNCTION q0_corr_active_dirs
-
-! **************************************************************************************************
-!> \brief Madelung constant ξ of a 3D lattice in the Ewald convention of V(q = 0) (no G = 0 term),
-!>
-!>          v_E(x) = Σ_L erfc(ω|x+L|)/|x+L| + (4π/Ω) Σ_{G≠0} e^{−G²/4ω²} cos(G·x)/G² − π/(Ωω²)
-!>          ξ      = lim_{x→0} [1/|x| − v_E(x)]
-!>                 = 2ω/√π − Σ_{L≠0} erfc(ω|L|)/|L| − (4π/Ω) Σ_{G≠0} e^{−G²/4ω²}/G² + π/(Ωω²),
-!>
-!>        independent of ω (here ω = √π/Ω^{1/3}).
-!> \param hmat cell matrix, columns are the lattice vectors (bohr)
-!> \return ξ (1/bohr = Hartree for unit charges)
-! **************************************************************************************************
-   FUNCTION q0_corr_madelung_3d(hmat) RESULT(xi)
-      REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN)         :: hmat
-      REAL(KIND=dp)                                      :: xi
-
-      REAL(KIND=dp), PARAMETER                           :: arg_max = 8.0_dp
-
-      INTEGER                                            :: i1, i2, i3
-      INTEGER, DIMENSION(3)                              :: n_g, n_l
-      REAL(KIND=dp)                                      :: g2, g_cut, l_cut, omega, r, sum_g, &
-                                                            sum_l, volume
-      REAL(KIND=dp), DIMENSION(3)                        :: g_vec, l_vec
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: b_mat, h_inv
-
-      volume = ABS(det_3x3(hmat))
-      h_inv = inv_3x3(hmat)
-      ! reciprocal vectors b_i = 2π (h⁻¹)_i,: (rows), b_i · a_j = 2π δ_ij
-      b_mat = twopi*TRANSPOSE(h_inv)
-      omega = SQRT(pi)/volume**(1.0_dp/3.0_dp)
-      ! erfc(ω L) < e^{−64} and e^{−G²/4ω²} < e^{−64} beyond these radii
-      l_cut = arg_max/omega
-      g_cut = 2.0_dp*omega*arg_max
-      DO i1 = 1, 3
-         ! lattice: |m_i| ≤ L / h_i with the cell height h_i = 2π/|b_i|
-         n_l(i1) = CEILING(l_cut*NORM2(b_mat(:, i1))/twopi) + 1
-         ! reciprocal: |m_i| = |G·a_i|/2π ≤ G |a_i|/2π
-         n_g(i1) = CEILING(g_cut*NORM2(hmat(:, i1))/twopi) + 1
-      END DO
-
-      sum_l = 0.0_dp
-      DO i1 = -n_l(1), n_l(1)
-         DO i2 = -n_l(2), n_l(2)
-            DO i3 = -n_l(3), n_l(3)
-               IF (i1 == 0 .AND. i2 == 0 .AND. i3 == 0) CYCLE
-               l_vec = i1*hmat(:, 1) + i2*hmat(:, 2) + i3*hmat(:, 3)
-               r = NORM2(l_vec)
-               IF (r > l_cut) CYCLE
-               sum_l = sum_l + ERFC(omega*r)/r
-            END DO
-         END DO
-      END DO
-
-      sum_g = 0.0_dp
-      DO i1 = -n_g(1), n_g(1)
-         DO i2 = -n_g(2), n_g(2)
-            DO i3 = -n_g(3), n_g(3)
-               IF (i1 == 0 .AND. i2 == 0 .AND. i3 == 0) CYCLE
-               g_vec = i1*b_mat(:, 1) + i2*b_mat(:, 2) + i3*b_mat(:, 3)
-               g2 = SUM(g_vec**2)
-               IF (g2 > g_cut**2) CYCLE
-               sum_g = sum_g + EXP(-g2/(4.0_dp*omega**2))/g2
-            END DO
-         END DO
-      END DO
-
-      xi = 2.0_dp*omega/SQRT(pi) - sum_l - fourpi/volume*sum_g + pi/(volume*omega**2)
-
-   END FUNCTION q0_corr_madelung_3d
 
 ! **************************************************************************************************
 !> \brief Measure and reciprocal vectors b_i (b_i · a_j = 2π δ_ij) of a periodic cell of any shape:
@@ -501,7 +431,7 @@ CONTAINS
 
       qc%wall_time = qc%wall_time + m_walltime() - start_time
       ! GPW slab: the correction is complete here
-      IF (qc%ao_head .AND. bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(T2,A,T59,A,F7.1,A)') &
+      IF (qc%ao_head .AND. bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(T2,A,T60,A,F7.1,A)') &
          'Computed Γ-point head for Σ^c (2D slab, AO basis),', 'Execution time', qc%wall_time, ' s'
 
       CALL timestop(handle)

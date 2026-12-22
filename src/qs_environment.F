@@ -708,7 +708,7 @@ CONTAINS
          END IF
          CALL hfx_create(qs_env%x_data, para_env, hfx_section, atomic_kind_set, &
                          qs_kind_set, particle_set, dft_control, my_cell, orb_basis=basis_type, &
-                         nelectron_total=nelectron_total, nkp_grid=nkp_grid)
+                         nelectron_total=nelectron_total, nkp_grid=nkp_grid, ri_rs_gamma_scf=.TRUE.)
       END IF
 
       mp2_section => section_vals_get_subs_vals(qs_env%input, "DFT%XC%WF_CORRELATION")
@@ -732,6 +732,13 @@ CONTAINS
             CALL compare_hfx_sections(hfx_section, rpa_hfx_section, is_identical, same_except_frac)
             IF (.NOT. (is_identical .OR. same_except_frac)) qs_env%mp2_env%ri_rpa%reuse_hfx = .FALSE.
             IF (dft_control%do_admm .AND. .NOT. do_admm_rpa) qs_env%mp2_env%ri_rpa%reuse_hfx = .FALSE.
+            ! RI-RS HFX without k-points is implemented for the SCF only
+            IF (qs_env%mp2_env%ri_rpa%reuse_hfx) THEN
+               IF (qs_env%x_data(1, 1)%do_hfx_ri_rs_gamma) THEN
+                  CALL cp_abort(__LOCATION__, "RI_RPA%HF with RI_RS without k-points is not "// &
+                                "implemented; use WF_CORRELATION%RI_RS_RPA for the RPA with RI-RS")
+               END IF
+            END IF
 
             IF (.NOT. qs_env%mp2_env%ri_rpa%reuse_hfx) THEN
                IF (do_admm_rpa) THEN

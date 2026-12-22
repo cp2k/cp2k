@@ -75,6 +75,8 @@ MODULE hfx_ri_rs_kp
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
                                               cp_to_string
+   USE hfx_ri_rs_common,                ONLY: auto_ri_rebuild_is_due,&
+                                              hfx_ri_rs_basis_and_parallel_environment
    USE hfx_ri_rs_kp_types,              ONLY: band_batch_bytes,&
                                               bloch_batch_bytes,&
                                               eps_density_matrix_eigenvalue,&
@@ -107,9 +109,6 @@ MODULE hfx_ri_rs_kp
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_force_types,                  ONLY: qs_force_type
-   USE qs_integral_utils,               ONLY: basis_set_list_setup
-   USE qs_interactions,                 ONLY: init_interaction_radii_orb_basis
-   USE qs_kind_types,                   ONLY: qs_kind_type
    USE qs_ks_types,                     ONLY: qs_ks_env_type
    USE qs_matrix_pools,                 ONLY: mpools_get,&
                                               qs_matrix_pools_type
@@ -122,7 +121,6 @@ MODULE hfx_ri_rs_kp
                                               neighbor_list_iterator_release,&
                                               neighbor_list_set_p_type
    USE qs_overlap,                      ONLY: build_overlap_force
-   USE qs_scf_types,                    ONLY: qs_scf_env_type
    USE ri_rs_api,                       ONLY: &
         X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_fft_release, X_ll_fft_type, &
         X_ll_k_to_cells, accumulate_exchange_phi_z, add_exchange_energy_singular_correction, &
@@ -137,9 +135,7 @@ MODULE hfx_ri_rs_kp
         ll_fft_and_coulomb_matrices, ll_images_at_k_points, mesh_points_in_exchange_order, &
         metric_and_coulomb_adjoints, min_screening_exponent, read_ri_rs_input, real_bytes, &
         ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
-        ri_rs_kp_create, ri_rs_set_basis_and_parallel_environment, set_ri_rs_kp_defaults, &
-        store_grid_and_auto_ri_of_first_geometry
-   USE scf_control_types,               ONLY: scf_control_type
+        ri_rs_kp_create, set_ri_rs_kp_defaults, store_grid_and_auto_ri_of_first_geometry
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
 
@@ -270,19 +266,14 @@ CONTAINS
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
       LOGICAL, INTENT(IN)                                :: calculate_forces
 
-      INTEGER                                            :: n_ks_builds, rebuild_interval, unit_nr
-      TYPE(qs_scf_env_type), POINTER                     :: scf_env
-      TYPE(scf_control_type), POINTER                    :: scf_control
+      INTEGER                                            :: n_ks_builds, unit_nr
 
       n_ks_builds = ri_rs_hfx%n_ks_builds
       ri_rs_hfx%n_ks_builds = n_ks_builds + 1
-      rebuild_interval = ri_rs_hfx%auto_ri_rebuild_interval
-      IF (rebuild_interval == 0 .OR. n_ks_builds == 0 .OR. calculate_forces) RETURN
-      IF (ri_rs_hfx%ri_rs%use_auto_ri_of_first_geometry) RETURN
-      IF (MODULO(n_ks_builds, rebuild_interval) /= 0) RETURN
-      CALL get_qs_env(qs_env, scf_env=scf_env, scf_control=scf_control)
-      IF (scf_env%iter_delta <= &
-          ri_rs_hfx%auto_ri_rebuild_eps_scf_factor*scf_control%eps_scf) RETURN
+      IF (.NOT. auto_ri_rebuild_is_due(qs_env, n_ks_builds, ri_rs_hfx%auto_ri_rebuild_interval, &
+                                       ri_rs_hfx%auto_ri_rebuild_eps_scf_factor, &
+                                       ri_rs_hfx%ri_rs%use_auto_ri_of_first_geometry, &
+                                       calculate_forces)) RETURN
 
       unit_nr = ri_rs_hfx%ri_rs%unit_nr
       IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T71,I10)') &
@@ -1664,29 +1655,20 @@ CONTAINS
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
 
       CHARACTER(LEN=7)                                   :: ao_basis_type
-      INTEGER                                            :: ikind, nkind, unit_nr
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_ao
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
-      CALL get_qs_env(qs_env, qs_kind_set=qs_kind_set, para_env=para_env, nkind=nkind)
+      CALL get_qs_env(qs_env, para_env=para_env)
       CALL ao_basis_overlap_and_neighbor_list(qs_env, ao_basis_type, matrix_s, sab_ao)
-      unit_nr = cp_logger_get_default_io_unit(cp_get_default_logger())
       CALL create_auto_ri_reference_pool(qs_env, TRIM(ao_basis_type), ri_rs_hfx%auto_ri, &
-                                         ri_metric, para_env, unit_nr)
-      ALLOCATE (ri_rs_hfx%basis_set_AO(nkind), ri_rs_hfx%basis_set_RI(nkind))
-      CALL basis_set_list_setup(ri_rs_hfx%basis_set_AO, TRIM(ao_basis_type), qs_kind_set)
-      CALL basis_set_list_setup(ri_rs_hfx%basis_set_RI, "RI_AUX", qs_kind_set)
-      ! radii of the RI basis functions for the screening of the metric and three-centre integrals
-      DO ikind = 1, nkind
-         CALL init_interaction_radii_orb_basis(ri_rs_hfx%basis_set_RI(ikind)%gto_basis_set, &
-                                               ri_rs_hfx%eps_filter)
-      END DO
-      CALL ri_rs_set_basis_and_parallel_environment(ri_rs_hfx%ri_rs, para_env, unit_nr, &
+                                         ri_metric, para_env, &
+                                         cp_logger_get_default_io_unit(cp_get_default_logger()))
+      CALL hfx_ri_rs_basis_and_parallel_environment(qs_env, TRIM(ao_basis_type), ri_metric, &
+                                                    ri_rs_hfx%eps_filter, .TRUE., &
                                                     ri_rs_hfx%basis_set_AO, &
-                                                    ri_rs_hfx%basis_set_RI, ri_metric, .TRUE.)
+                                                    ri_rs_hfx%basis_set_RI, ri_rs_hfx%ri_rs)
 
    END SUBROUTINE ao_basis_and_ri_reference_basis
 

@@ -1,0 +1,11 @@
+# Hartree-Fock exchange with RI-RS without k-points: molecules and periodic cells at the Gamma point
+"01_RIRS_HF_H2O_0D_COULOMB.inp"            = [{matcher = "M011", tol = 1e-8, ref = -16.910510858870438}]
+"02_RIRS_PBE0_OH_0D_UKS_MIX_CL.inp"        = [{matcher = "M011", tol = 1e-8, ref = -15.952492362018630}]
+"03_RIRS_HF_H2O_1D_SHORTRANGE.inp"         = [{matcher = "M011", tol = 1e-8, ref = -15.555200732432262}]
+"04_RIRS_HF_H2O_2D_TRUNCATED.inp"          = [{matcher = "M011", tol = 1e-8, ref = -16.872334641039906}]
+"05_RIRS_HF_He_3D_COULOMB.inp"             = [{matcher = "M011", tol = 1e-8, ref = -5.793885330946492}]
+"06_RIRS_PBE0_OH_3D_UKS_MIX_CL.inp"        = [{matcher = "M011", tol = 1e-8, ref = -15.953403490023875}]
+"07_RIRS_HF_He_3D_COULOMB_AUTO_RI.inp"     = [{matcher = "M011", tol = 1e-8, ref = -5.809937575908463}]
+"08_RIRS_PBE0_CH4_0D_ADMM_AUTO_RI.inp"     = [{matcher = "M011", tol = 1e-8, ref = -8.076282022505829}]
+"09_RIRS_HF_He_3D_SHORTRANGE.inp"          = [{matcher = "M011", tol = 1e-8, ref = -5.084070845489001}]
+"10_RIRS_HF_H2O_2D_SHORTRANGE_AUTO_RI.inp" = [{matcher = "M011", tol = 1e-8, ref = -15.553764793277157}]

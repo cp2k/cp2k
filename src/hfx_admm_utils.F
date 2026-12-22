@@ -67,6 +67,7 @@ MODULE hfx_admm_utils
                                               hfx_ri_update_ks
    USE hfx_ri_kp,                       ONLY: hfx_ri_update_forces_kp,&
                                               hfx_ri_update_ks_kp
+   USE hfx_ri_rs_gamma,                 ONLY: hfx_ri_rs_gamma_update_ks
    USE hfx_ri_rs_kp,                    ONLY: hfx_ri_rs_kp_update_ks
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
@@ -1165,7 +1166,7 @@ CONTAINS
       TYPE(qs_rho_type), POINTER                         :: rho_orb
       TYPE(rt_prop_type), POINTER                        :: rtp
       TYPE(section_vals_type), POINTER                   :: adiabatic_rescaling_section, &
-                                                            hfx_sections, input
+                                                            hfx_ri_rs_section, hfx_sections, input
       TYPE(virial_type), POINTER                         :: virial
 
       CALL timeset(routineN, handle)
@@ -1259,13 +1260,24 @@ CONTAINS
                                   mo_array, rho_ao_orb, &
                                   s_mstruct_changed, nspins, &
                                   x_data(irep, 1)%general_parameter%fraction)
-            IF (dft_control%do_admm) THEN
-               !for ADMMS, we need the exchange matrix k(d) for both spins
-               DO ispin = 1, nspins
-                  CALL dbcsr_copy(matrix_ks_aux_fit_hfx(ispin)%matrix, matrix_ks_orb(ispin, 1)%matrix, &
-                                  name="HF exch. part of matrix_ks_aux_fit for ADMMS")
-               END DO
+
+         ELSE IF (x_data(irep, 1)%do_hfx_ri_rs_gamma) THEN
+
+            ! RI-RS HFX of a molecule or at the Γ-point: exchange matrix and energy
+            IF (calculate_forces) THEN
+               CPABORT("Forces and stress of DFT%XC%HF%RI_RS without k-points are not implemented")
             END IF
+            IF (qs_env%run_rtp) CPABORT("DFT%XC%HF%RI_RS is not implemented for RTP/EMD")
+            IF (do_adiabatic_rescaling) THEN
+               CPABORT("DFT%XC%HF%RI_RS is not implemented with DFT%XC%ADIABATIC_RESCALING")
+            END IF
+            hfx_ri_rs_section => section_vals_get_subs_vals(hfx_sections, "RI_RS", &
+                                                            i_rep_section=irep)
+            CALL hfx_ri_rs_gamma_update_ks(qs_env, x_data(irep, 1)%ri_rs_hfx_gamma, hfx_ri_rs_section, &
+                                           x_data(irep, 1)%ri_rs_first_geometry, &
+                                           matrix_ks_orb, rho_ao_orb, ehfx, s_mstruct_changed, &
+                                           x_data(irep, 1)%general_parameter%fraction, &
+                                           x_data(irep, 1)%potential_parameter)
 
          ELSE
 
@@ -1274,6 +1286,15 @@ CONTAINS
                                           para_env, s_mstruct_changed, irep, distribute_fock_matrix, &
                                           ispin=ispin)
                ehfx = ehfx + eh1
+            END DO
+         END IF
+
+         IF ((x_data(irep, 1)%do_hfx_ri .OR. x_data(irep, 1)%do_hfx_ri_rs_gamma) .AND. &
+             dft_control%do_admm) THEN
+            !for ADMMS, we need the exchange matrix k(d) for both spins
+            DO ispin = 1, nspins
+               CALL dbcsr_copy(matrix_ks_aux_fit_hfx(ispin)%matrix, matrix_ks_orb(ispin, 1)%matrix, &
+                               name="HF exch. part of matrix_ks_aux_fit for ADMMS")
             END DO
          END IF
 

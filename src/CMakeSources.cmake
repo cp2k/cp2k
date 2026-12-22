@@ -282,6 +282,9 @@ list(
   hfx_pw_methods.F
   hfx_ri.F
   hfx_ri_kp.F
+  hfx_ri_rs_common.F
+  hfx_ri_rs_gamma.F
+  hfx_ri_rs_gamma_types.F
   hfx_ri_rs_kp.F
   hfx_ri_rs_kp_types.F
   hfx_screening_methods.F
@@ -992,6 +995,7 @@ list(
   bandstructure/post_scf_bandstructure_methods.F
   bandstructure/post_scf_bandstructure_types.F
   bandstructure/post_scf_bandstructure_utils.F
+  bandstructure/rpa_ri_rs_gamma.F
   bandstructure/rpa_ri_rs_kp.F
   bandstructure/rpa_ri_rs_kp_forces_stress.F
   bandstructure/rpa_ri_rs_kp_forces_stress_utils.F)
@@ -1404,6 +1408,7 @@ list(
   ri_rs/ri_rs_api.F
   ri_rs/ri_rs_first_geometry_restart.F
   ri_rs/ri_rs_gamma_dbcsr_matrices.F
+  ri_rs/ri_rs_gamma_exchange.F
   ri_rs/ri_rs_grid_atomic_clusters.F
   ri_rs/ri_rs_grid_optimization.F
   ri_rs/ri_rs_grid_read_from_file.F

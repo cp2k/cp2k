@@ -12,11 +12,21 @@
 MODULE ri_rs_api
    USE ri_rs_ao_on_grid,                     ONLY: evaluate_ao_basis_on_grid,&
                                                    min_screening_exponent
-   USE ri_rs_first_geometry_restart,         ONLY: discard_auto_ri_basis_of_first_geometry,&
+   USE ri_rs_first_geometry_restart,         ONLY: auto_ri_basis_from_first_geometry,&
+                                                   discard_auto_ri_basis_of_first_geometry,&
                                                    grid_and_auto_ri_from_first_geometry,&
+                                                   store_auto_ri_basis_of_first_geometry,&
                                                    store_grid_and_auto_ri_of_first_geometry
+   USE ri_rs_gamma_dbcsr_matrices,           ONLY: choose_grid_block_batches,&
+                                                   ri_2c_matrix_gamma
+   USE ri_rs_gamma_exchange,                 ONLY: add_madelung_exchange_term,&
+                                                   create_ao_matrix_in_phi_layout,&
+                                                   exchange_interaction_in_ri_basis,&
+                                                   exchange_matrix_gamma,&
+                                                   madelung_constant_3d
    USE ri_rs_grid_optimization,              ONLY: rs_ao_ratio_of_kind
    USE ri_rs_input,                          ONLY: read_ri_rs_input,&
+                                                   set_ri_rs_gamma_ri_metric,&
                                                    set_ri_rs_kp_defaults
    USE ri_rs_kp_G_ll,                        ONLY: G_ll_minus_k_from_conjugate_G_ll_k,&
                                                    compute_G_ll_k_from_MOs
@@ -66,7 +76,8 @@ MODULE ri_rs_api
                                                    regularized_metric_inverse,&
                                                    regularized_metric_inverse_adjoint,&
                                                    similarity_transform
-   USE ri_rs_setup,                          ONLY: build_ri_rs_grid_and_Z_lP_gamma
+   USE ri_rs_setup,                          ONLY: build_ri_rs_grid_and_Z_lP_gamma,&
+                                                   ri_sizes_of_atoms
    USE ri_rs_three_centre_integrals,         ONLY: build_3c_integral_block
    USE ri_rs_types,                          ONLY: ri_rs_env,&
                                                    ri_rs_first_geometry_type,&
@@ -83,7 +94,7 @@ MODULE ri_rs_api
              ri_rs_set_basis_and_parallel_environment, rows_of_rank
 
    ! RI_RS input section
-   PUBLIC :: read_ri_rs_input, set_ri_rs_kp_defaults
+   PUBLIC :: read_ri_rs_input, set_ri_rs_gamma_ri_metric, set_ri_rs_kp_defaults
 
    ! sizes of stored numbers and the memory RI-RS arrays may use
    PUBLIC :: budget_after_reserve, bytes_per_GB, complex_bytes, library_bytes, real_bytes
@@ -95,7 +106,13 @@ MODULE ri_rs_api
    PUBLIC :: rs_ao_ratio_of_kind
 
    ! RI-RS grid r_l, ϕ_μ(r_l) and Z_lP of the Γ-only and molecular RI-RS GW and RT-BSE
-   PUBLIC :: build_ri_rs_grid_and_Z_lP_gamma
+   PUBLIC :: build_ri_rs_grid_and_Z_lP_gamma, ri_sizes_of_atoms
+
+   ! Γ-point and molecular RI-RS exchange: Ṽ = M⁺ V M⁺, K = ϕᵀ[(ϕPϕᵀ) ∘ (ZṼZᵀ)]ϕ, the Madelung
+   ! term, the panels of grid rows and the RI two-centre matrices
+   PUBLIC :: add_madelung_exchange_term, choose_grid_block_batches, &
+             create_ao_matrix_in_phi_layout, exchange_interaction_in_ri_basis, &
+             exchange_matrix_gamma, madelung_constant_3d, ri_2c_matrix_gamma
 
    ! three-centre integrals (μν|P) of all or selected atom triples
    PUBLIC :: build_3c_integral_block
@@ -147,7 +164,8 @@ MODULE ri_rs_api
              forces_stress_from_metric_and_coulomb, metric_and_coulomb_adjoints
 
    ! RI-RS grid and AUTO_RI basis of the first geometry of an MD or optimisation
-   PUBLIC :: discard_auto_ri_basis_of_first_geometry, grid_and_auto_ri_from_first_geometry, &
+   PUBLIC :: auto_ri_basis_from_first_geometry, discard_auto_ri_basis_of_first_geometry, &
+             grid_and_auto_ri_from_first_geometry, store_auto_ri_basis_of_first_geometry, &
              store_grid_and_auto_ri_of_first_geometry
 
 END MODULE ri_rs_api

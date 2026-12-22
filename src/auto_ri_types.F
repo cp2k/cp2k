@@ -11,13 +11,25 @@
 !>      09.2026 created [Jan Wilhelm]
 ! **************************************************************************************************
 MODULE auto_ri_types
-   USE cp_fm_types,                     ONLY: cp_fm_release,&
+   USE cp_blacs_env,                    ONLY: BLACS_GRID_ROW,&
+                                              cp_blacs_env_create,&
+                                              cp_blacs_env_release,&
+                                              cp_blacs_env_type
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_transpose
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
+                                              cp_fm_struct_release,&
+                                              cp_fm_struct_type
+   USE cp_fm_types,                     ONLY: cp_fm_copy_general,&
+                                              cp_fm_create,&
+                                              cp_fm_get_info,&
+                                              cp_fm_release,&
                                               cp_fm_type
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: z_zero
+   USE message_passing,                 ONLY: mp_para_env_type
    USE physcon,                         ONLY: evolt
 #include "./base/base_uses.f90"
 
@@ -27,7 +39,8 @@ MODULE auto_ri_types
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'auto_ri_types'
 
    PUBLIC :: auto_ri_release, auto_ri_type, auto_ri_contraction_of_atom, &
-             auto_ri_contraction_of_all_atoms, read_auto_ri_input, print_auto_ri_input
+             auto_ri_contraction_of_all_atoms, read_auto_ri_input, print_auto_ri_input, &
+             auto_ri_contract_ri_matrix, auto_ri_contract_ri_vector
 
    TYPE auto_ri_type
 
@@ -148,6 +161,175 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE auto_ri_contraction_of_all_atoms
+
+! **************************************************************************************************
+!> \brief Contracts a two-centre matrix of the reference RI functions φ_P to the AUTO_RI functions,
+!>        A_pq = Σ_PQ U_Pp A_PQ U_Qq with U = diag_A(U^A), as two half transformations H = Uᵀ A, B = Uᵀ Hᵀ.
+!> \param auto_ri AUTO_RI basis with its contraction U^A of every atom A
+!> \param fm_ref A_PQ, n_ref x n_ref in the reference RI functions
+!> \param fm_opt A_pq, n_opt x n_opt, created by the caller in the BLACS context of fm_ref
+! **************************************************************************************************
+   SUBROUTINE auto_ri_contract_ri_matrix(auto_ri, fm_ref, fm_opt)
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_ref, fm_opt
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'auto_ri_contract_ri_matrix'
+
+      INTEGER                                            :: handle, n_opt, n_ref
+      TYPE(cp_blacs_env_type), POINTER                   :: ctx_col
+      TYPE(cp_fm_type)                                   :: fm_A, fm_B, fm_Bt, fm_H, fm_Ht
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+
+      CALL timeset(routineN, handle)
+
+      CPASSERT(auto_ri%ready)
+      n_ref = SUM(auto_ri%sizes_ref_RI)
+      n_opt = SUM(auto_ri%sizes_opt_RI)
+
+      ! BLACS grid 1 x n_proc: every rank holds complete columns, local row = global row
+      para_env => fm_ref%matrix_struct%para_env
+      NULLIFY (ctx_col)
+      CALL cp_blacs_env_create(ctx_col, para_env, blacs_grid_layout=BLACS_GRID_ROW)
+      CPASSERT(ctx_col%num_pe(1) == 1)
+
+      ! H_pQ = Σ_P U_Pp A_PQ
+      CALL create_fm_in_context(fm_A, ctx_col, n_ref, n_ref)
+      CALL cp_fm_copy_general(fm_ref, fm_A, para_env)
+      CALL create_fm_in_context(fm_H, ctx_col, n_opt, n_ref)
+      CALL auto_ri_contract_rows(auto_ri, fm_A, fm_H)
+      CALL cp_fm_release(fm_A)
+
+      ! B_qp = Σ_Q U_Qq (Hᵀ)_Qp = A_pq
+      CALL create_fm_in_context(fm_Ht, ctx_col, n_ref, n_opt)
+      CALL cp_fm_transpose(fm_H, fm_Ht)
+      CALL cp_fm_release(fm_H)
+      CALL create_fm_in_context(fm_B, ctx_col, n_opt, n_opt)
+      CALL auto_ri_contract_rows(auto_ri, fm_Ht, fm_B)
+      CALL cp_fm_release(fm_Ht)
+
+      ! A_pq = (Bᵀ)_pq into the layout of fm_opt
+      CALL create_fm_in_context(fm_Bt, ctx_col, n_opt, n_opt)
+      CALL cp_fm_transpose(fm_B, fm_Bt)
+      CALL cp_fm_release(fm_B)
+      CALL cp_fm_copy_general(fm_Bt, fm_opt, para_env)
+      CALL cp_fm_release(fm_Bt)
+      CALL cp_blacs_env_release(ctx_col)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE auto_ri_contract_ri_matrix
+
+! **************************************************************************************************
+!> \brief Creates an n_row x n_col full matrix in a BLACS context
+!> \param fm_matrix the matrix
+!> \param context BLACS context
+!> \param n_row number of rows
+!> \param n_col number of columns
+! **************************************************************************************************
+   SUBROUTINE create_fm_in_context(fm_matrix, context, n_row, n_col)
+      TYPE(cp_fm_type), INTENT(OUT)                      :: fm_matrix
+      TYPE(cp_blacs_env_type), POINTER                   :: context
+      INTEGER, INTENT(IN)                                :: n_row, n_col
+
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
+
+      NULLIFY (fm_struct)
+      CALL cp_fm_struct_create(fm_struct, context=context, nrow_global=n_row, ncol_global=n_col)
+      CALL cp_fm_create(fm_matrix, fm_struct)
+      CALL cp_fm_struct_release(fm_struct)
+
+   END SUBROUTINE create_fm_in_context
+
+! **************************************************************************************************
+!> \brief Half transformation C_pj = Σ_P U_Pp X_Pj with the atom-diagonal AUTO_RI contraction,
+!>        C(p ∈ A, :) = U^Aᵀ X(P ∈ A, :) for every atom A, on complete columns.
+!> \param auto_ri AUTO_RI basis with its contraction U^A of every atom A
+!> \param fm_X X, n_ref rows (reference RI functions φ_P)
+!> \param fm_C C, n_opt rows (AUTO_RI functions φ_p), the same columns as X
+! **************************************************************************************************
+   SUBROUTINE auto_ri_contract_rows(auto_ri, fm_X, fm_C)
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_X, fm_C
+
+      INTEGER                                            :: iatom, ld_C, ld_X, n_atom, ncol_local, &
+                                                            ncol_local_C, nrow_local_C, &
+                                                            nrow_local_X
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_opt, first_ref
+      INTEGER, DIMENSION(:), POINTER                     :: row_indices_C, row_indices_X
+
+      CALL cp_fm_get_info(fm_X, nrow_local=nrow_local_X, ncol_local=ncol_local, &
+                          row_indices=row_indices_X)
+      CALL cp_fm_get_info(fm_C, nrow_local=nrow_local_C, ncol_local=ncol_local_C, &
+                          row_indices=row_indices_C)
+      CPASSERT(nrow_local_X == SUM(auto_ri%sizes_ref_RI))
+      CPASSERT(nrow_local_C == SUM(auto_ri%sizes_opt_RI))
+      CPASSERT(ncol_local_C == ncol_local)
+      IF (nrow_local_X > 0) THEN
+         CPASSERT(row_indices_X(nrow_local_X) == nrow_local_X)
+      END IF
+      IF (nrow_local_C > 0) THEN
+         CPASSERT(row_indices_C(nrow_local_C) == nrow_local_C)
+      END IF
+      IF (ncol_local == 0) RETURN
+
+      ! offsets of the reference and AUTO_RI functions of every atom
+      n_atom = SIZE(auto_ri%sizes_ref_RI)
+      ALLOCATE (first_ref(n_atom), first_opt(n_atom))
+      first_ref(1) = 0
+      first_opt(1) = 0
+      DO iatom = 2, n_atom
+         first_ref(iatom) = first_ref(iatom - 1) + auto_ri%sizes_ref_RI(iatom - 1)
+         first_opt(iatom) = first_opt(iatom - 1) + auto_ri%sizes_opt_RI(iatom - 1)
+      END DO
+      ld_X = SIZE(fm_X%local_data, 1)
+      ld_C = SIZE(fm_C%local_data, 1)
+
+      ! U^A is stored column-major, n_ref^A x n_opt^A
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
+!$OMP             SHARED(auto_ri, fm_C, fm_X, first_opt, first_ref, ld_C, ld_X, n_atom, ncol_local)
+      DO iatom = 1, n_atom
+         IF (auto_ri%sizes_opt_RI(iatom) == 0) CYCLE
+         CALL dgemm('T', 'N', auto_ri%sizes_opt_RI(iatom), ncol_local, auto_ri%sizes_ref_RI(iatom), &
+                    1.0_dp, auto_ri%U_Pp_atom(auto_ri%U_Pp_atom_offset(iatom)), auto_ri%sizes_ref_RI(iatom), &
+                    fm_X%local_data(first_ref(iatom) + 1, 1), ld_X, &
+                    0.0_dp, fm_C%local_data(first_opt(iatom) + 1, 1), ld_C)
+      END DO
+!$OMP END PARALLEL DO
+
+      DEALLOCATE (first_ref, first_opt)
+
+   END SUBROUTINE auto_ri_contract_rows
+
+! **************************************************************************************************
+!> \brief Contracts a vector of the reference RI functions φ_P to the AUTO_RI functions,
+!>        v_p = Σ_P U_Pp v_P.
+!> \param auto_ri AUTO_RI basis with its contraction U^A of every atom A
+!> \param v_ref v_P of the reference RI functions
+!> \param v_opt v_p of the AUTO_RI functions
+! **************************************************************************************************
+   SUBROUTINE auto_ri_contract_ri_vector(auto_ri, v_ref, v_opt)
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: v_ref
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v_opt
+
+      INTEGER                                            :: first_opt, first_ref, iatom, nopt, nref
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: U_Pp
+
+      CPASSERT(SIZE(v_ref) == SUM(auto_ri%sizes_ref_RI))
+      CPASSERT(SIZE(v_opt) == SUM(auto_ri%sizes_opt_RI))
+      first_ref = 0
+      first_opt = 0
+      DO iatom = 1, SIZE(auto_ri%sizes_ref_RI)
+         nref = auto_ri%sizes_ref_RI(iatom)
+         nopt = auto_ri%sizes_opt_RI(iatom)
+         CALL auto_ri_contraction_of_atom(auto_ri, iatom, U_Pp)
+         v_opt(first_opt + 1:first_opt + nopt) = MATMUL(v_ref(first_ref + 1:first_ref + nref), U_Pp)
+         DEALLOCATE (U_Pp)
+         first_ref = first_ref + nref
+         first_opt = first_opt + nopt
+      END DO
+
+   END SUBROUTINE auto_ri_contract_ri_vector
 
 ! **************************************************************************************************
 !> \brief Reads and checks the automatic RI input.
