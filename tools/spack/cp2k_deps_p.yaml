@@ -234,7 +234,7 @@ spack:
 
   repos:
     builtin:
-      commit: c46b8dc0163a4e6ca104734a3100221adf8822fe # 2026-12-20
+      commit: 4357f84f77c4d07bc5e643dd6045fe93a991b7d3 # 2026-12-22
 
   specs:
     # Build tools
@@ -249,7 +249,7 @@ spack:
     - "adios2@2.13.0"
     - "cosma@2.8.5"
 #   - "cusolvermp@0.7.2.888"
-    - "dbcsr@git.8e8c7d469419a587bd4e597c4118557632991d8e=develop"
+    - "dbcsr@2.11.1"
     - "deepmdkit@3.2.0"
 #   - "dftd4@4.3.1"
     - "dla-future@0.10.0"

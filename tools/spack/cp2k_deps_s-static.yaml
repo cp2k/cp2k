@@ -103,7 +103,7 @@ spack:
 
   repos:
     builtin:
-      commit: c46b8dc0163a4e6ca104734a3100221adf8822fe # 2026-12-20
+      commit: 4357f84f77c4d07bc5e643dd6045fe93a991b7d3 # 2026-12-22
 
   specs:
     # Build tools
@@ -113,7 +113,7 @@ spack:
     - "ninja@1.13"
     - "python@3.11:"
     # CP2K
-    - "dbcsr@git.8e8c7d469419a587bd4e597c4118557632991d8e=develop"
+    - "dbcsr@2.11.1"
 #   - "dftd4@4.3.1"
     - "fftw@3.3.11"
 #   - "hdf5@2.3.0"
