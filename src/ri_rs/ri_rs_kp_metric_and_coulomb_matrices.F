@@ -238,7 +238,7 @@ CONTAINS
       nkp_local = SIZE(ri_rs_kp%Z_lP_q, 3)
       nkp_local_max = MAXVAL(ri_rs_kp%local_index_of_q)
       ALLOCATE (q_by_rank(nkp_local_max, 0:para_env%num_pe - 1), SOURCE=0)
-      DO ikp = 1, ri_rs_kp%nkp
+      DO ikp = 1, ri_rs_kp%n_q
          ilocal = ri_rs_kp%local_index_of_q(ikp)
          IF (ilocal > 0) q_by_rank(ilocal, MODULO(ikp, para_env%num_pe)) = ikp
       END DO
@@ -301,8 +301,8 @@ CONTAINS
          ALLOCATE (M_q(n_RI, n_RI, n_batch_local), V_q(n_RI, n_RI, n_batch_local))
          CALL ri_2c_integrals_cells_to_q_of_rank(ri_rs_kp, values_R, blocks, &
                                                  q_by_rank(first_local:MIN(first_local + n_q_batch - 1, nkp_local_max), :), M_q)
-         ! The erfc(ω r)/r metric supplies the real-space Ewald sum. The reciprocal sum omits
-         ! the singularity at q + G = 0, which the Γ-point correction integrates.
+         ! The erfc(ω r)/r metric supplies the real-space Ewald sum. At q = 0 of a Γ-centred mesh the
+         ! reciprocal sum omits the singular G = 0 term, which the Γ-point correction integrates.
          V_q(:, :, :) = M_q
          CALL add_ewald_reciprocal(V_q, qs_env, local_q(:, first_local:first_local + n_batch_local - 1), &
                                    'RI_AUX', ri_rs_kp%ri_rs%ri_metric%omega, contraction=contraction)
@@ -579,7 +579,7 @@ CONTAINS
       IF (n_send > 0) THEN
          values_q(1:nrows, 1:ncols, 1:SIZE(q_order)) => sent
          CALL cell_to_k_transform(values_R, ri_rs_kp%metric_lattice_cells, ri_rs_kp%qpoints%xkp(:, q_order), &
-                                  ri_rs_kp%kpoints%nkp_grid, values_q, ri_rs_kp%kpoints%rskp_transform)
+                                  ri_rs_kp%kpoints%nkp_grid, values_q, ri_rs_kp%qpoints%rskp_transform)
       END IF
       CALL para_env%alltoall(sent, send_counts, send_displs, received, recv_counts, recv_displs)
 

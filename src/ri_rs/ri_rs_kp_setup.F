@@ -14,6 +14,7 @@ MODULE ri_rs_kp_setup
    USE auto_ri_types,                   ONLY: auto_ri_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
+   USE input_constants,                 ONLY: rskp_backend_gemm
    USE kinds,                           ONLY: default_string_length,&
                                               dp
    USE kpoint_types,                    ONLY: kpoint_create,&
@@ -37,8 +38,8 @@ MODULE ri_rs_kp_setup
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_setup'
 
-   PUBLIC :: eps_kpoint, full_k_mesh_of_scf, local_index_of_q_points_of_rank, indices_of_minus_q, &
-             ri_rs_kp_create
+   PUBLIC :: cells_of_k_mesh, eps_kpoint, full_k_mesh_of_scf, index_of_cell_of_k_mesh, &
+             local_index_of_q_points_of_rank, indices_of_minus_q, ri_rs_kp_create
 
    ! Tolerance for a sum of fractional k-point coordinates to be a reciprocal lattice vector.
    REAL(KIND=dp), PARAMETER :: eps_kpoint = 1.0E-8_dp
@@ -65,11 +66,14 @@ CONTAINS
 !> \param derivatives keep the intermediates of the derivatives with respect to Z_lP, M and V
 !> \param qpoints mesh of the momentum transfers q = k - k' with the size of the k mesh; default:
 !>        the k mesh
+!> \param q_near_gamma further q points of χ, W and V in units of the reciprocal lattice vectors,
+!>        with every q also -q; they follow the nkp mesh points in ri_rs_kp%qpoints
+!> \param q_only_coulomb further q points of V alone, with every q also -q; they come last
 !> \param hfx_env SCF environment for the USPP/PAW exchange fit
 ! **************************************************************************************************
    SUBROUTINE ri_rs_kp_create(ri_rs_kp, ri_rs, kpoints, nkp, auto_ri, ao_image_cells, &
                               ri_matrix_struct, eps_filter, regularization_RI, derivatives, &
-                              qpoints, hfx_env)
+                              qpoints, q_near_gamma, q_only_coulomb, hfx_env)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -80,13 +84,14 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter, regularization_RI
       LOGICAL, INTENT(IN)                                :: derivatives
       TYPE(kpoint_type), OPTIONAL, POINTER               :: qpoints
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: q_near_gamma(:, :), q_only_coulomb(:, :)
       TYPE(qs_environment_type), OPTIONAL, POINTER       :: hfx_env
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ri_rs_kp_create'
 
       COMPLEX(dp), ALLOCATABLE                           :: correction(:, :, :)
-      INTEGER                                            :: handle, i1, i2, i3, i_cell, iatom, &
-                                                            ikind, ikp, lower(3), n_atom
+      INTEGER                                            :: first, handle, i_group, iatom, ikind, &
+                                                            ikp, last, last_q_of_group(0:3), n_atom
       TYPE(dft_control_type), POINTER                    :: control
       TYPE(qs_kind_type), POINTER                        :: kinds(:)
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
@@ -106,6 +111,26 @@ CONTAINS
          END IF
       END IF
       ri_rs_kp%nkp = nkp
+      ri_rs_kp%n_q = nkp
+      IF (PRESENT(q_near_gamma)) ri_rs_kp%n_q = nkp + SIZE(q_near_gamma, 2)
+      ri_rs_kp%n_q_chi_W = ri_rs_kp%n_q
+      IF (PRESENT(q_only_coulomb)) ri_rs_kp%n_q = ri_rs_kp%n_q + SIZE(q_only_coulomb, 2)
+      IF (ri_rs_kp%n_q > nkp) THEN
+         CPASSERT(.NOT. PRESENT(qpoints))
+         NULLIFY (ri_rs_kp%qpoints)
+         CALL kpoint_create(ri_rs_kp%qpoints)
+         ri_rs_kp%owns_qpoints = .TRUE.
+         ! transforms R -> q with GEMM, as the points lie off the q mesh
+         ri_rs_kp%qpoints%rskp_transform = rskp_backend_gemm
+         ri_rs_kp%qpoints%nkp_grid(:) = kpoints%nkp_grid
+         ri_rs_kp%qpoints%nkp = nkp
+         ALLOCATE (ri_rs_kp%qpoints%xkp(3, ri_rs_kp%n_q))
+         ri_rs_kp%qpoints%xkp(:, :nkp) = kpoints%xkp(:, :nkp)
+         IF (PRESENT(q_near_gamma)) ri_rs_kp%qpoints%xkp(:, nkp + 1:ri_rs_kp%n_q_chi_W) = &
+            q_near_gamma
+         IF (PRESENT(q_only_coulomb)) ri_rs_kp%qpoints%xkp(:, ri_rs_kp%n_q_chi_W + 1:) = &
+            q_only_coulomb
+      END IF
       ri_rs_kp%auto_ri => auto_ri
       ri_rs_kp%ri_matrix_struct => ri_matrix_struct
       ri_rs_kp%eps_filter = eps_filter
@@ -133,18 +158,7 @@ CONTAINS
          ri_rs_kp%i_RI_end_from_atom(iatom) = ri_rs_kp%n_RI
       END DO
 
-      ! The cells R = (i1, i2, i3) with -N_i/2 <= i_i < -N_i/2 + N_i of the N1 x N2 x N3 k mesh
-      lower(:) = -kpoints%nkp_grid/2
-      ALLOCATE (ri_rs_kp%cells_R_of_k_mesh(3, PRODUCT(kpoints%nkp_grid)))
-      i_cell = 0
-      DO i1 = lower(1), lower(1) + kpoints%nkp_grid(1) - 1
-         DO i2 = lower(2), lower(2) + kpoints%nkp_grid(2) - 1
-            DO i3 = lower(3), lower(3) + kpoints%nkp_grid(3) - 1
-               i_cell = i_cell + 1
-               ri_rs_kp%cells_R_of_k_mesh(:, i_cell) = [i1, i2, i3]
-            END DO
-         END DO
-      END DO
+      ALLOCATE (ri_rs_kp%cells_R_of_k_mesh, SOURCE=cells_of_k_mesh(kpoints%nkp_grid))
 
       ! Index of q = 0 in the q mesh; 0 if it is not a mesh point (even shifted q meshes)
       ri_rs_kp%iq_zero = 0
@@ -155,7 +169,16 @@ CONTAINS
       CALL compute_ao_and_ri_support_radii(ri_rs, ri_rs%basis_set_AO, ri_rs%basis_set_RI, &
                                            ri_rs%ao_radius_factor*eps_filter, ri_rs%unit_nr)
       CALL setup_ri_rs_grid(ri_rs)
-      CALL indices_of_minus_q(ri_rs_kp%qpoints%xkp(:, :nkp), ri_rs_kp%index_of_minus_q)
+      ALLOCATE (ri_rs_kp%index_of_minus_q(ri_rs_kp%n_q))
+      ! the partner -q is in the same group: mesh, q_near_gamma or q_only_coulomb
+      last_q_of_group(0:3) = [0, nkp, ri_rs_kp%n_q_chi_W, ri_rs_kp%n_q]
+      DO i_group = 1, 3
+         first = last_q_of_group(i_group - 1) + 1
+         last = last_q_of_group(i_group)
+         CALL indices_of_minus_q(ri_rs_kp%qpoints%xkp(:, first:last), &
+                                 ri_rs_kp%index_of_minus_q(first:last))
+         ri_rs_kp%index_of_minus_q(first:last) = ri_rs_kp%index_of_minus_q(first:last) + first - 1
+      END DO
       CALL local_index_of_q_points_of_rank(ri_rs_kp%index_of_minus_q, ri_rs%para_env%num_pe, &
                                            ri_rs_kp%local_index_of_q)
       IF (ri_rs%use_upf_augmentation) THEN
@@ -178,12 +201,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE indices_of_minus_q(xkp, index_of_minus_q)
       REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
-      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: index_of_minus_q(:)
+      INTEGER, INTENT(OUT)                               :: index_of_minus_q(:)
 
       INTEGER                                            :: ikp, jkp
       REAL(KIND=dp)                                      :: q_sum(3)
 
-      ALLOCATE (index_of_minus_q(SIZE(xkp, 2)), SOURCE=0)
+      index_of_minus_q(:) = 0
       DO ikp = 1, SIZE(xkp, 2)
          DO jkp = 1, SIZE(xkp, 2)
             q_sum(:) = xkp(:, ikp) + xkp(:, jkp)
@@ -223,7 +246,7 @@ CONTAINS
 !>        (time-reversal symmetry), with the shift of the SCF mesh (MacDonald shifts on odd grids,
 !>        half a mesh step on even Γ-centred grids) and every k point with weight 1/N_k. With
 !>        gamma_centred, the Γ-centred mesh of the same size, q_i = (n_i - 1)/N_i folded into
-!>        (-1/2, 1/2], n_i = 1, ..., N_i: the mesh of the momentum transfers q = k - k'.
+!>        (-1/2, 1/2], n_i = 1, ..., N_i: the k mesh of GW and the mesh of q = k - k'.
 !> \param kpoints_scf k points of the SCF
 !> \param kpoints full k mesh, created here
 !> \param gamma_centred create the Γ-centred mesh without the shift of the SCF mesh
@@ -288,5 +311,49 @@ CONTAINS
       kpoints%wkp(:) = 1.0_dp/REAL(kpoints%nkp, dp)
 
    END SUBROUTINE full_k_mesh_of_scf
+
+! **************************************************************************************************
+!> \brief The cells R = (i1, i2, i3) with -N_i/2 <= i_i < -N_i/2 + N_i of the N1 x N2 x N3 k mesh,
+!>        the cells of the lattice transforms between the k mesh and real space
+!> \param nkp_grid N1, N2, N3
+!> \return cells, indexed (1:3, cell), i3 fastest
+! **************************************************************************************************
+   PURE FUNCTION cells_of_k_mesh(nkp_grid) RESULT(cells)
+      INTEGER, INTENT(IN)                                :: nkp_grid(3)
+      INTEGER, ALLOCATABLE                               :: cells(:, :)
+
+      INTEGER                                            :: i1, i2, i3, i_cell, lower(3)
+
+      lower(:) = -nkp_grid/2
+      ALLOCATE (cells(3, PRODUCT(nkp_grid)))
+      i_cell = 0
+      DO i1 = lower(1), lower(1) + nkp_grid(1) - 1
+         DO i2 = lower(2), lower(2) + nkp_grid(2) - 1
+            DO i3 = lower(3), lower(3) + nkp_grid(3) - 1
+               i_cell = i_cell + 1
+               cells(:, i_cell) = [i1, i2, i3]
+            END DO
+         END DO
+      END DO
+
+   END FUNCTION cells_of_k_mesh
+
+! **************************************************************************************************
+!> \brief Index in cells_of_k_mesh of the cell that is equivalent to a given one in the supercell of
+!>        the N1 x N2 x N3 k mesh, R mod N
+!> \param cell cell R
+!> \param nkp_grid N1, N2, N3
+!> \return ...
+! **************************************************************************************************
+   PURE INTEGER FUNCTION index_of_cell_of_k_mesh(cell, nkp_grid)
+      INTEGER, INTENT(IN)                                :: cell(3), nkp_grid(3)
+
+      INTEGER                                            :: from_first(3)
+
+      from_first(:) = MODULO(cell + nkp_grid/2, nkp_grid)
+      index_of_cell_of_k_mesh = 1 + from_first(3) + nkp_grid(3)* &
+                                (from_first(2) + nkp_grid(2)*from_first(1))
+
+   END FUNCTION index_of_cell_of_k_mesh
 
 END MODULE ri_rs_kp_setup

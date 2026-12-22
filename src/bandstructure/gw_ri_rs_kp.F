@@ -43,10 +43,10 @@ MODULE gw_ri_rs_kp
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Periodic RI-RS GW from the converged SCF orbitals and eigenvalues.
+!> \brief Periodic RI-RS GW from the converged SCF Kohn-Sham and overlap matrices.
 !>
 !> l,l′ label real-space points r_l,r_l′; μ labels AOs, n bands, σ spins, P,Q RI functions.
-!> k samples the SCF mesh, q transfers momentum, and R,T are lattice vectors.
+!> k runs over the Γ-centred GW mesh, q transfers momentum, and R,T are lattice vectors.
 !> All phases use Cartesian vectors. ψ_nkσ(r_l) is a sampled Bloch orbital;
 !> C_μn(k,σ) is its AO coefficient. σ sums over the two physical spin channels.
 !>
@@ -151,7 +151,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Iterate Σᶜ and the QP equation, Eqs. (11)-(13), with fixed W₀.
-!> G₀W₀ uses one cycle; evGW₀ feeds the QP energies back into G on the SCF mesh.
+!> G₀W₀ uses one cycle; evGW₀ feeds the QP energies back into G on the k mesh.
 !> \param bs_env Band-structure settings and physical results.
 !> \param gwkp_env Temporary periodic GW work data.
 ! **************************************************************************************************
@@ -167,13 +167,14 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      nkp = bs_env%nkp_scf_desymm
+      ! k points of G (compute_Sigma_x)
+      nkp = SIZE(gwkp_env%eigenvalues_G, 2)
       n_mo = bs_env%n_mo_retained
       e_fermi_scf = bs_env%e_fermi
       IF (bs_env%gw_flavour == evGW0) ALLOCATE (eigenvalues_G_next(n_mo, nkp, bs_env%n_spin))
       CALL prepare_band_orbitals_of_sigma_c(bs_env, gwkp_env)
 
-      ! G₀W₀ takes one cycle. evGW₀ updates G on the SCF mesh while W₀ stays fixed.
+      ! G₀W₀ takes one cycle. evGW₀ updates G on the k mesh while W₀ stays fixed.
       DO i_iter = 1, bs_env%evgw0_n_iter
          CALL compute_Sigma_c_from_W_PQ(bs_env, gwkp_env)
          CALL compute_QP_energies(bs_env, gwkp_env%sigma_x_bands, &
@@ -213,7 +214,7 @@ CONTAINS
    END SUBROUTINE compute_Sigma_c_and_QP
 
 ! **************************************************************************************************
-!> \brief Print scalar G0W0 extrema over the SCF mesh and requested band path.
+!> \brief Print scalar G0W0 extrema over the k mesh and requested band path.
 !> The first QP solution is reported before updating G; W remains W0 throughout.
 !> \param bs_env ...
 ! **************************************************************************************************
@@ -239,7 +240,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Build the eigenvalues used by the next Green's function from the current QP solution.
-!> The 5 eV windows use the DFT VBM/CBM on the full SCF mesh, separately for each spin.
+!> The 5 eV windows use the DFT VBM/CBM on the full k mesh, separately for each spin.
 !> Outside them, a mean shift of the window states is applied at each k point and spin.
 !> If a window is empty at one k point, its nearest band supplies the shift.
 !> This approximation never changes the quasiparticle energies or the final band structure.
@@ -261,7 +262,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      nkp = bs_env%nkp_scf_desymm
+      nkp = SIZE(eigenvalues_G_next, 2)
       n_mo = bs_env%n_mo_retained
       CPASSERT(bs_env%nkp_bs_and_DOS >= nkp)
       CPASSERT(n_mo > 0 .AND. n_mo <= bs_env%n_ao)
