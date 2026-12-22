@@ -49,7 +49,8 @@ MODULE force_env_utils
              force_env_rattle, &
              rescale_forces, &
              write_atener, &
-             write_forces
+             write_forces, &
+             check_constraints_applied_by_optimizer
 
 CONTAINS
 
@@ -652,5 +653,52 @@ CONTAINS
       END IF
 
    END SUBROUTINE write_atener
+
+! **************************************************************************************************
+!> \brief Stop if the input has constraints that an optimizer does not apply. SHAKE is only
+!>        called in molecular dynamics and path integrals. An optimizer applies FIXED_ATOMS and
+!>        restraints of HBONDS, G3X3, G4X6 and COLLECTIVE, because these act on the forces.
+!> \param root_section the whole input
+!> \param run_type_label run type named in the message
+! **************************************************************************************************
+   SUBROUTINE check_constraints_applied_by_optimizer(root_section, run_type_label)
+
+      TYPE(section_vals_type), POINTER                   :: root_section
+      CHARACTER(LEN=*), INTENT(IN)                       :: run_type_label
+
+      CHARACTER(LEN=12), DIMENSION(5), PARAMETER :: constraints_needing_shake = [CHARACTER(LEN=12) &
+         :: "HBONDS", "G3X3", "G4X6", "COLLECTIVE", "VIRTUAL_SITE"]
+
+      CHARACTER(LEN=default_string_length)               :: not_applied
+      INTEGER                                            :: i, irep, nrep
+      LOGICAL                                            :: is_restraint
+      TYPE(section_vals_type), POINTER                   :: constraint_section, restraint_section
+
+      not_applied = ""
+      DO i = 1, SIZE(constraints_needing_shake)
+         constraint_section => section_vals_get_subs_vals(root_section, "MOTION%CONSTRAINT%"// &
+                                                          TRIM(constraints_needing_shake(i)))
+         CALL section_vals_get(constraint_section, n_repetition=nrep)
+         DO irep = 1, nrep
+            restraint_section => section_vals_get_subs_vals(constraint_section, "RESTRAINT", &
+                                                            i_rep_section=irep)
+            CALL section_vals_get(restraint_section, explicit=is_restraint)
+            ! CP2K reads VIRTUAL_SITE%RESTRAINT, but has no restraint energy for virtual sites
+            IF (.NOT. is_restraint .OR. constraints_needing_shake(i) == "VIRTUAL_SITE") THEN
+               not_applied = TRIM(not_applied)//" "//constraints_needing_shake(i)
+               EXIT
+            END IF
+         END DO
+      END DO
+
+      IF (not_applied /= "") THEN
+         CALL cp_abort(__LOCATION__, &
+                       run_type_label//" does not apply these MOTION/CONSTRAINT sections:"// &
+                       TRIM(not_applied)//". Use FIXED_ATOMS, molecular dynamics (RUN_TYPE MD) "// &
+                       "or a RESTRAINT subsection with a force constant K > 0 (possible for "// &
+                       "HBONDS, G3X3, G4X6 and COLLECTIVE).")
+      END IF
+
+   END SUBROUTINE check_constraints_applied_by_optimizer
 
 END MODULE force_env_utils

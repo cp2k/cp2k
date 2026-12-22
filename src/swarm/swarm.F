@@ -13,6 +13,7 @@ MODULE swarm
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_print_key_unit_nr
+   USE force_env_utils,                 ONLY: check_constraints_applied_by_optimizer
    USE global_types,                    ONLY: global_environment_type
    USE input_section_types,             ONLY: section_type,&
                                               section_vals_type,&
@@ -71,6 +72,9 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
+
+      ! The global optimization runs molecular dynamics and geometry optimizations in turn
+      CALL check_constraints_applied_by_optimizer(root_section, "GLOBAL_OPT")
 
       logger => cp_get_default_logger()
       iw = cp_print_key_unit_nr(logger, root_section, &

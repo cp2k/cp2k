@@ -24,6 +24,7 @@ MODULE geo_opt
                                               cp_rm_iter_level
    USE fire_optimizer,                  ONLY: geoopt_fire
    USE force_env_types,                 ONLY: force_env_type
+   USE force_env_utils,                 ONLY: check_constraints_applied_by_optimizer
    USE global_types,                    ONLY: global_environment_type
    USE gopt_f_methods,                  ONLY: gopt_f_create_x0,&
                                               gopt_f_space_group_show
@@ -92,6 +93,7 @@ CONTAINS
       CALL hfx_ace_set_dynamic_mode(.TRUE.)
 
       root_section => force_env%root_section
+      CALL check_constraints_applied_by_optimizer(root_section, "GEO_OPT")
       geo_section => section_vals_get_subs_vals(root_section, "MOTION%GEO_OPT")
 
       ALLOCATE (gopt_param)

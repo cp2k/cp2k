@@ -50,6 +50,7 @@ MODULE neb_methods
    USE force_env_types,                 ONLY: force_env_get,&
                                               use_fist_force,&
                                               use_qs_force
+   USE force_env_utils,                 ONLY: check_constraints_applied_by_optimizer
    USE global_types,                    ONLY: global_environment_type
    USE header,                          ONLY: band_header
    USE input_constants,                 ONLY: &
@@ -146,6 +147,7 @@ CONTAINS
       CALL section_vals_val_get(neb_section, "PROC_DIST_TYPE", i_val=proc_dist_type)
       CALL section_vals_val_get(neb_section, "NUMBER_OF_REPLICA", i_val=nr_replica)
       CALL section_vals_val_get(neb_section, "POT_TYPE", i_val=pot_type)
+      CALL check_constraints_applied_by_optimizer(input, "BAND")
       row_force = (proc_dist_type == do_rep_blocked)
       nrep = MAX(1, para_env%num_pe/prep)
       nrep_total = nrep

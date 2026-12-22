@@ -383,6 +383,13 @@ wrong structures. For example, in a model of surface or micropore adsorption (ph
 chemisorption), the substrate should be allowed to relax locally rather than fully fixed to account
 for the realistic interaction between the substrate (adsorbent) and the adsorbate.
 
+An optimization cannot apply the constraints `COLLECTIVE`, `HBONDS`, `G3X3`, `G4X6` and
+`VIRTUAL_SITE`; only molecular dynamics and path integrals do. `GEO_OPT`, `CELL_OPT`, `BAND` and the
+global optimization of `SWARM` therefore stop if `VIRTUAL_SITE` is set, or if one of the other four
+is set without a [RESTRAINT](#CP2K_INPUT.MOTION.CONSTRAINT.COLLECTIVE.RESTRAINT) subsection. The
+restraint adds the harmonic energy term `K*(X-TARGET)^2`, which keeps for example a distance close
+to the chosen value. Set its force constant `K`; the default is zero.
+
 For `CELL_OPT`, also decide which cell degrees of freedom should be optimized. Useful keywords
 include [CONSTRAINT](#CP2K_INPUT.MOTION.CELL_OPT.CONSTRAINT) for fixing selected cell components,
 [KEEP_ANGLES](#CP2K_INPUT.MOTION.CELL_OPT.KEEP_ANGLES) for keeping cell angles fixed,

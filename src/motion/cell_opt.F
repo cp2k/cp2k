@@ -17,6 +17,7 @@ MODULE cell_opt
                                               cp_iterate,&
                                               cp_rm_iter_level
    USE force_env_types,                 ONLY: force_env_type
+   USE force_env_utils,                 ONLY: check_constraints_applied_by_optimizer
    USE geo_opt,                         ONLY: gopt_dispatch_optimizer
    USE global_types,                    ONLY: global_environment_type
    USE gopt_f_methods,                  ONLY: gopt_f_create_x0
@@ -66,6 +67,7 @@ CONTAINS
       CPASSERT(ASSOCIATED(globenv))
       NULLIFY (gopt_param, gopt_env, x0)
       root_section => force_env%root_section
+      CALL check_constraints_applied_by_optimizer(root_section, "CELL_OPT")
       geo_section => section_vals_get_subs_vals(root_section, "MOTION%CELL_OPT")
 
       ALLOCATE (gopt_param)
