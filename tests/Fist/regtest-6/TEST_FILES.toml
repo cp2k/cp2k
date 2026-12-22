@@ -32,6 +32,8 @@
 "pdb_kind_mass.inp"         = [{matcher = "PDB_KIND_H_MASS", tol = 1.0E-14, ref = 2.0}]
 #fist debug run
 "cf_genpot_debug.inp"       = []
+# colvars with points: fixed point and atoms of a kind, points used in another order than defined; BOND_ROTATION with atoms 5, 9, 2, 11
+"colvar_points_debug.inp"   = [{matcher = "M011", tol = 1.0E-12, ref = 0.073849602648907}]
 # buck-morse potential
 "uo2_buckmorse_nve.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.507683890563E+02}]
 # colvar dist xyz component test

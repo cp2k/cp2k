@@ -952,7 +952,9 @@ CONTAINS
          END DO
       ELSE IF (my_subsection(22)) THEN
          ! Ring Puckering
+         wrk_section => ring_puckering_section
          CALL colvar_create(colvar, ring_puckering_colvar_id)
+         CALL colvar_check_points(colvar, ring_puckering_section, cell)
          CALL section_vals_val_get(ring_puckering_section, "ATOMS", i_vals=iatms)
          colvar%ring_puckering_param%nring = SIZE(iatms)
          ALLOCATE (colvar%ring_puckering_param%atoms(SIZE(iatms)))
@@ -1968,7 +1970,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: fi
 
       IF (colvar%use_points) THEN
-         CALL eval_point_der(colvar%points, i, colvar%dsdr, fi)
+         CALL eval_point_der(colvar%points, colvar%i_point, i, colvar%dsdr, fi)
       ELSE
          colvar%dsdr(:, i) = colvar%dsdr(:, i) + fi
       END IF
@@ -2670,7 +2672,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: particles
 
-      INTEGER                                            :: i, idum
+      INTEGER                                            :: i
       REAL(dp)                                           :: a, b, fmod, t0, t1, t2, t3, xdum(3), &
                                                             xij(3), xkj(3)
       REAL(KIND=dp)                                      :: dp1b1(3), dp1b2(3), dp2b1(3), dp2b2(3), &
@@ -2724,17 +2726,13 @@ CONTAINS
       dp2b2 = -xij(:)*t0 + xkj(:)*t2*t3
 
       xdum = dp1b1*fmod
-      idum = colvar%rotation_param%i_at1_bond1
-      CALL put_derivative(colvar, idum, xdum)
+      CALL put_derivative(colvar, 1, xdum)
       xdum = dp2b1*fmod
-      idum = colvar%rotation_param%i_at2_bond1
-      CALL put_derivative(colvar, idum, xdum)
+      CALL put_derivative(colvar, 2, xdum)
       xdum = dp1b2*fmod
-      idum = colvar%rotation_param%i_at1_bond2
-      CALL put_derivative(colvar, idum, xdum)
+      CALL put_derivative(colvar, 3, xdum)
       xdum = dp2b2*fmod
-      idum = colvar%rotation_param%i_at2_bond2
-      CALL put_derivative(colvar, idum, xdum)
+      CALL put_derivative(colvar, 4, xdum)
 
    END SUBROUTINE rotation_colvar
 
@@ -4363,10 +4361,10 @@ CONTAINS
       den_Q = 0.0_dp
       DO i = 1, n_coord_from
          ii = colvar%mindist_param%i_coord_from(i)
-         rpi = my_particles(ii)%r(1:3)
+         CALL get_coordinates(colvar, ii, rpi, my_particles)
          DO j = 1, n_coord_to
             jj = colvar%mindist_param%i_coord_to(j)
-            rpj = my_particles(jj)%r(1:3)
+            CALL get_coordinates(colvar, jj, rpj, my_particles)
             rij = pbc(rpj, rpi, cell)
             r12 = SQRT(rij(1)*rij(1) + rij(2)*rij(2) + rij(3)*rij(3))
             rfact = r12/r_cut
@@ -4398,10 +4396,10 @@ CONTAINS
       sum_rij = 0.0_dp
       DO i = 1, n_dist_from
          ii = colvar%mindist_param%i_dist_from(i)
-         rpi = my_particles(ii)%r(1:3)
+         CALL get_coordinates(colvar, ii, rpi, my_particles)
          DO j = 1, n_coord_from
             jj = colvar%mindist_param%i_coord_from(j)
-            rpj = my_particles(jj)%r(1:3)
+            CALL get_coordinates(colvar, jj, rpj, my_particles)
             rij = pbc(rpj, rpi, cell)
             r12 = SQRT(rij(1)*rij(1) + rij(2)*rij(2) + rij(3)*rij(3))
 

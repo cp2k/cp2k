@@ -18,6 +18,7 @@ MODULE colvar_types
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
                                               dp
+   USE memory_utilities,                ONLY: reallocate
    USE particle_types,                  ONLY: particle_type
 #include "../base/base_uses.f90"
 
@@ -48,6 +49,7 @@ MODULE colvar_types
              colvar_setup, &
              colvar_release, &
              colvar_counters, &
+             append_atom_or_point_at_atom, &
              eval_point_der, &
              eval_point_pos, &
              eval_point_mass, &
@@ -358,6 +360,7 @@ MODULE colvar_types
       REAL(KIND=dp)                               :: ss = 0.0_dp ! Value of the colvar
       REAL(KIND=dp), DIMENSION(:, :), POINTER     :: dsdr => NULL() ! Derivative of colvar (3,:)
       INTEGER, DIMENSION(:), POINTER              :: i_atom => NULL() ! Mapping of dsdr
+      INTEGER, DIMENSION(:), POINTER              :: i_point => NULL() ! Point of every group of the colvar
       INTEGER                                     :: n_atom_s = -1
       ! Available COLVAR types
       TYPE(dist_colvar_type), POINTER              :: dist_param => NULL()
@@ -1004,7 +1007,14 @@ CONTAINS
          END IF
       END DO
       CPASSERT(iend == colvar%n_atom_s)
-      DEALLOCATE (list)
+      IF (ASSOCIATED(colvar%i_point)) THEN
+         DEALLOCATE (colvar%i_point)
+      END IF
+      IF (colvar%use_points) THEN
+         colvar%i_point => list
+      ELSE
+         DEALLOCATE (list)
+      END IF
 
    END SUBROUTINE colvar_setup
 
@@ -1212,6 +1222,9 @@ CONTAINS
       END IF
       IF (ASSOCIATED(colvar%i_atom)) THEN
          DEALLOCATE (colvar%i_atom)
+      END IF
+      IF (ASSOCIATED(colvar%i_point)) THEN
+         DEALLOCATE (colvar%i_point)
       END IF
       IF (ASSOCIATED(colvar%points)) THEN
          DO i = 1, SIZE(colvar%points)
@@ -1899,6 +1912,43 @@ CONTAINS
    END SUBROUTINE colvar_p_release
 
 ! **************************************************************************************************
+!> \brief Appends one atom to a list of atoms of the colvar. The lists of a colvar that is defined
+!>        with points hold indices of points: for such a colvar a new point at the atom is created
+!>        and appended to the list
+!> \param colvar ...
+!> \param iatom ...
+!> \param list atoms or points of the colvar
+!> \param nlist number of elements of list
+! **************************************************************************************************
+   SUBROUTINE append_atom_or_point_at_atom(colvar, iatom, list, nlist)
+      TYPE(colvar_type), INTENT(INOUT)                   :: colvar
+      INTEGER, INTENT(IN)                                :: iatom
+      INTEGER, DIMENSION(:), POINTER                     :: list
+      INTEGER, INTENT(INOUT)                             :: nlist
+
+      INTEGER                                            :: npoints
+      TYPE(point_type), DIMENSION(:), POINTER            :: points
+
+      nlist = nlist + 1
+      CALL reallocate(list, 1, nlist)
+      IF (colvar%use_points) THEN
+         npoints = SIZE(colvar%points)
+         ALLOCATE (points(npoints + 1))
+         points(1:npoints) = colvar%points
+         DEALLOCATE (colvar%points)
+         colvar%points => points
+         points(npoints + 1)%type_id = do_clv_geo_center
+         ALLOCATE (points(npoints + 1)%atoms(1), points(npoints + 1)%weights(1))
+         points(npoints + 1)%atoms(1) = iatom
+         points(npoints + 1)%weights(1) = 1.0_dp
+         list(nlist) = npoints + 1
+      ELSE
+         list(nlist) = iatom
+      END IF
+
+   END SUBROUTINE append_atom_or_point_at_atom
+
+! **************************************************************************************************
 !> \brief Evaluate the position of the geometrical point
 !> \param point ...
 !> \param particles ...
@@ -1950,15 +2000,18 @@ CONTAINS
    END SUBROUTINE eval_point_mass
 
 ! **************************************************************************************************
-!> \brief Evaluate the position of the geometrical point
-!> \param points ...
-!> \param i ...
+!> \brief Add the derivative with respect to the position of one group of the colvar to dsdr
+!> \param points all points defined for the colvar
+!> \param i_point index in points of every group of the colvar; dsdr holds the atoms of the groups
+!>        in this order
+!> \param i group of the colvar
 !> \param dsdr ...
-!> \param f ...
+!> \param f derivative of the colvar with respect to the position of group i
 !> \author Teodoro Laino - 03.2007
 ! **************************************************************************************************
-   SUBROUTINE eval_point_der(points, i, dsdr, f)
+   SUBROUTINE eval_point_der(points, i_point, i, dsdr, f)
       TYPE(point_type), DIMENSION(:), INTENT(IN)         :: points
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: i_point
       INTEGER, INTENT(IN)                                :: i
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: dsdr
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: f
@@ -1966,16 +2019,16 @@ CONTAINS
       INTEGER                                            :: ind, j
       REAL(KIND=dp)                                      :: fac
 
-      SELECT CASE (points(i)%type_id)
+      SELECT CASE (points(i_point(i))%type_id)
       CASE (do_clv_geo_center)
          ind = 0
          DO j = 1, i - 1
-            IF (ASSOCIATED(points(j)%atoms)) THEN
-               ind = ind + SIZE(points(j)%atoms)
+            IF (ASSOCIATED(points(i_point(j))%atoms)) THEN
+               ind = ind + SIZE(points(i_point(j))%atoms)
             END IF
          END DO
-         DO j = 1, SIZE(points(i)%atoms)
-            fac = points(i)%weights(j)
+         DO j = 1, SIZE(points(i_point(i))%atoms)
+            fac = points(i_point(i))%weights(j)
             dsdr(:, ind + j) = dsdr(:, ind + j) + f*fac
          END DO
       CASE (do_clv_fix_point)
