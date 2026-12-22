@@ -361,7 +361,7 @@ CONTAINS
                !    *** Velocity Verlet for Langevin S(t)->S(t+1)
                CALL metadyn_position_colvar(force_env)
                !    *** Forces from Vs and  S(X(t+1))
-               CALL metadyn_forces(force_env)
+               CALL metadyn_forces(force_env, vel)
                !    *** Velocity Verlet for Langeving *** v(t+1/2)--> v(t)
                CALL metadyn_velocities_colvar(force_env, rand)
             ELSE
@@ -394,8 +394,8 @@ CONTAINS
       INTEGER                                            :: handle, i, i_c, icolvar, ii, ikind, iwall
       LOGICAL                                            :: explicit
       REAL(KIND=dp)                                      :: check_val, diff_ss, dt, ekin_w, fac_t, &
-                                                            fft, mass, norm, norm_by_mass, rval, &
-                                                            scal, scalf, ss0_test, tol_ekin
+                                                            fft, mass, norm_by_mass, rval, scal, &
+                                                            scalf, ss0_test, tol_ekin
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dsdr, dsdr_by_mass, dsdr_local, not_fixed
       TYPE(colvar_p_type), DIMENSION(:), POINTER         :: colvar_p
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -618,19 +618,19 @@ CONTAINS
                   ! Atoms without mass (virtual sites) are not reflected.
                   ALLOCATE (dsdr_by_mass(3, particles%n_els))
                   dsdr_by_mass(:, :) = 0.0_dp
+                  scalf = 0.0_dp
                   DO ii = 1, colvar_p(icolvar)%colvar%n_atom_s
                      i = colvar_p(icolvar)%colvar%i_atom(ii)
                      mass = particles%els(i)%atomic_kind%mass
                      IF (mass > 0.0_dp) THEN
                         dsdr_by_mass(:, i) = dsdr_by_mass(:, i) + dsdr(:, ii)/mass
+                        scalf = scalf + DOT_PRODUCT(particles%els(i)%f, dsdr(:, ii))/mass
                      ELSE
                         dsdr_local(:, ii) = 0.0_dp
                      END IF
                   END DO
                   norm_by_mass = 0.0_dp
                   scal = 0.0_dp
-                  scalf = 0.0_dp
-                  norm = 0.0_dp
                   DO ii = 1, colvar_p(icolvar)%colvar%n_atom_s
                      i = colvar_p(icolvar)%colvar%i_atom(ii)
                      IF (PRESENT(vel)) THEN
@@ -642,17 +642,13 @@ CONTAINS
                         scal = scal + particles%els(i)%v(2)*dsdr_local(2, ii)
                         scal = scal + particles%els(i)%v(3)*dsdr_local(3, ii)
                      END IF
-                     scalf = scalf + particles%els(i)%f(1)*dsdr(1, ii)
-                     scalf = scalf + particles%els(i)%f(2)*dsdr(2, ii)
-                     scalf = scalf + particles%els(i)%f(3)*dsdr(3, ii)
-                     norm = norm + dsdr(1, ii)**2
-                     norm = norm + dsdr(2, ii)**2
-                     norm = norm + dsdr(3, ii)**2
                      norm_by_mass = norm_by_mass + DOT_PRODUCT(dsdr(:, ii), dsdr_by_mass(:, i))
                   END DO
                   CALL force_env%para_env%sum(scal)
-                  IF (norm_by_mass > 0.0_dp) scal = scal/norm_by_mass
-                  IF (norm /= 0.0_dp) scalf = scalf/norm
+                  IF (norm_by_mass > 0.0_dp) THEN
+                     scal = scal/norm_by_mass
+                     scalf = scalf/norm_by_mass
+                  END IF
 
                   IF (norm_by_mass > 0.0_dp .AND. scal*check_val <= 0.0_dp) THEN
                      ! Reverse the velocity of the colvar, the kinetic energy is conserved
@@ -664,11 +660,14 @@ CONTAINS
                            particles%els(i)%v(:) = particles%els(i)%v(:) - 2.0_dp*dsdr_by_mass(:, i)*scal
                         END IF
                      END DO
-                     DO ii = 1, colvar_p(icolvar)%colvar%n_atom_s
-                        i = colvar_p(icolvar)%colvar%i_atom(ii)
-                        ! Nullify forces along the colvar (this avoids the weird behaviors of the reflective wall)
-                        particles%els(i)%f(:) = particles%els(i)%f(:) - dsdr(:, ii)*scalf
-                     END DO
+                     ! vel is the velocity in the middle of the time step. Without the acceleration of the colvar in the half steps
+                     ! before and after the wall, this is the same as a reflection of the velocity at the full time step.
+                     IF (PRESENT(vel)) THEN
+                        DO ii = 1, colvar_p(icolvar)%colvar%n_atom_s
+                           i = colvar_p(icolvar)%colvar%i_atom(ii)
+                           particles%els(i)%f(:) = particles%els(i)%f(:) - dsdr(:, ii)*scalf
+                        END DO
+                     END IF
                   END IF
                   DEALLOCATE (dsdr, dsdr_by_mass, dsdr_local, not_fixed)
                END SELECT
