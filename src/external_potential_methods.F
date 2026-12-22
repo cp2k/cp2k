@@ -71,7 +71,6 @@ CONTAINS
       TYPE(particle_list_type), POINTER                  :: particles
       TYPE(section_vals_type), POINTER                   :: ext_pot_section
 
-      useall = .FALSE.
       CALL timeset(routineN, handle)
       NULLIFY (logger, subsys, particles, ext_pot_section, nparticle)
       ext_pot_section => section_vals_get_subs_vals(force_env%force_env_section, &
@@ -98,10 +97,9 @@ CONTAINS
             nparticle(natom + 1:natom + SIZE(iatms)) = iatms
             natom = natom + SIZE(iatms)
          END DO
-         IF (a_var == 0) THEN
-            natom = particles%n_els
-            useall = .TRUE.
-         END IF
+         ! A section without ATOMS_LIST acts on all atoms
+         useall = (a_var == 0)
+         IF (useall) natom = particles%n_els
          DO i = 1, natom
             IF (useall) THEN
                iatom = i
