@@ -27,7 +27,6 @@ extern "C" {
  * \brief Current resident memory [bytes] of the process, or zero if
  *        unavailable on the current platform.
  ******************************************************************************/
-int64_t m_memory_current_c(void);
 int64_t m_memory_current_c(void) {
 #if defined(__linux__) && !defined(__NO_STATM_ACCESS)
   char buf[128];
@@ -76,7 +75,6 @@ int64_t m_memory_current_c(void) {
  * \brief Peak resident set size [bytes] of the process since startup
  *        (high-water mark), or zero if unavailable.
  ******************************************************************************/
-int64_t m_memory_max_c(void);
 int64_t m_memory_max_c(void) {
 #if defined(__unix__) || defined(__APPLE__)
   struct rusage usage;
