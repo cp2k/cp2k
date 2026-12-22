@@ -1,0 +1,144 @@
+# The rotating ion pair at fixed distance conserves its kinetic energy
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT nacl_rotating_respa
+  RUN_TYPE MD
+&END GLOBAL
+
+&MOTION
+  &CONSTRAINT
+    SHAKE_TOLERANCE 1.0E-10
+    &COLLECTIVE
+      COLVAR 1
+      INTERMOLECULAR
+    &END COLLECTIVE
+    &LAGRANGE_MULTIPLIERS
+      FILENAME __STD_OUT__
+      &EACH
+        MD 1
+      &END EACH
+    &END LAGRANGE_MULTIPLIERS
+  &END CONSTRAINT
+  &MD
+    ENSEMBLE NVE
+    STEPS 40
+    TEMPERATURE 0.0
+    TIMESTEP 2.5
+    &RESPA
+      FREQUENCY 5
+    &END RESPA
+  &END MD
+&END MOTION
+
+&MULTIPLE_FORCE_EVALS
+  FORCE_EVAL_ORDER 1 2
+&END MULTIPLE_FORCE_EVALS
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM Na
+        CHARGE 1.0
+      &END CHARGE
+      &CHARGE
+        ATOM Cl
+        CHARGE -1.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS Na Na
+          EPSILON 0.0
+          RCUT [angstrom] 20.0
+          SIGMA [angstrom] 1.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Na Cl
+          EPSILON 0.0
+          RCUT [angstrom] 20.0
+          SIGMA [angstrom] 1.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Cl Cl
+          EPSILON 0.0
+          RCUT [angstrom] 20.0
+          SIGMA [angstrom] 1.0
+        &END LENNARD-JONES
+      &END NONBONDED
+      &SPLINE
+        RCUT_NB [angstrom] 20.0
+      &END SPLINE
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 40.0 40.0 40.0
+    &END CELL
+    &COLVAR
+      &DISTANCE
+        ATOMS 1 2
+      &END DISTANCE
+    &END COLVAR
+    &COORD
+      Na 0.0 0.0 0.0
+      Cl 2.5 0.0 0.0
+    &END COORD
+    &TOPOLOGY
+      CONN_FILE_FORMAT OFF
+    &END TOPOLOGY
+    &VELOCITY
+      0.0 -6.066256343507E-04 0.0
+      0.0 3.933743656493E-04 0.0
+    &END VELOCITY
+  &END SUBSYS
+&END FORCE_EVAL
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM Na
+        CHARGE 0.7
+      &END CHARGE
+      &CHARGE
+        ATOM Cl
+        CHARGE -0.7
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS Na Na
+          EPSILON 0.0
+          RCUT [angstrom] 20.0
+          SIGMA [angstrom] 1.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Na Cl
+          EPSILON 0.0
+          RCUT [angstrom] 20.0
+          SIGMA [angstrom] 1.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Cl Cl
+          EPSILON 0.0
+          RCUT [angstrom] 20.0
+          SIGMA [angstrom] 1.0
+        &END LENNARD-JONES
+      &END NONBONDED
+      &SPLINE
+        RCUT_NB [angstrom] 20.0
+      &END SPLINE
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+&END FORCE_EVAL

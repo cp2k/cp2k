@@ -150,7 +150,9 @@ CONTAINS
          description="Prints the raw SHAKE position-constraint and RATTLE velocity-constraint"// &
          " Lagrange multipliers during MD. Values use CP2K internal units and include all active"// &
          " constraints. The output does not include mass-metric corrections required for a general"// &
-         " blue-moon free-energy estimator.", &
+         " blue-moon free-energy estimator. With multiple time stepping (RESPA) the multipliers of every"// &
+         " inner step are printed. The first SHAKE multiplier of each RESPA step also balances the slow"// &
+         " force; the mean constraint force is the average of the SHAKE multipliers over all inner steps.", &
          print_level=high_print_level, filename="")
       CALL section_add_subsection(section, print_key)
       CALL section_release(print_key)

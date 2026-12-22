@@ -1,0 +1,148 @@
+# The free rotating rigid molecule conserves its kinetic energy
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT h2o_rotating_respa
+  RUN_TYPE MD
+&END GLOBAL
+
+&MOTION
+  &CONSTRAINT
+    SHAKE_TOLERANCE 1.0E-10
+    &G3X3
+      ATOMS 1 2 3
+      DISTANCES 1.8897268 1.8897268 3.0859239
+      MOLECULE 1
+    &END G3X3
+  &END CONSTRAINT
+  &MD
+    ENSEMBLE NVE
+    STEPS 40
+    TEMPERATURE 0.0
+    TIMESTEP 2.5
+    &RESPA
+      FREQUENCY 5
+    &END RESPA
+  &END MD
+&END MOTION
+
+&MULTIPLE_FORCE_EVALS
+  FORCE_EVAL_ORDER 1 2
+&END MULTIPLE_FORCE_EVALS
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &BEND
+        ATOMS H O H
+        K 0.0
+        THETA0 1.8
+      &END BEND
+      &BOND
+        ATOMS O H
+        K 0.0
+        R0 1.8
+      &END BOND
+      &CHARGE
+        ATOM O
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM H
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS O O
+          EPSILON 0.0
+          RCUT 5.0
+          SIGMA 3.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS O H
+          EPSILON 0.0
+          RCUT 5.0
+          SIGMA 3.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS H H
+          EPSILON 0.0
+          RCUT 5.0
+          SIGMA 3.0
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 20.0 20.0 20.0
+    &END CELL
+    &COORD
+      UNIT bohr
+      O 0.00000000 -0.12208390 0.0 H2O
+      H 1.54296195 0.96894121 0.0 H2O
+      H -1.54296195 0.96894121 0.0 H2O
+    &END COORD
+    &VELOCITY
+      1.220839036037E-04 0.000000000000E+00 0.0
+      -9.689412104475E-04 1.542961950000E-03 0.0
+      -9.689412104475E-04 -1.542961950000E-03 0.0
+    &END VELOCITY
+  &END SUBSYS
+&END FORCE_EVAL
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &BEND
+        ATOMS H O H
+        K 0.0
+        THETA0 1.8
+      &END BEND
+      &BOND
+        ATOMS O H
+        K 0.0
+        R0 1.8
+      &END BOND
+      &CHARGE
+        ATOM O
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM H
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS O O
+          EPSILON 0.0
+          RCUT 5.0
+          SIGMA 3.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS O H
+          EPSILON 0.0
+          RCUT 5.0
+          SIGMA 3.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS H H
+          EPSILON 0.0
+          RCUT 5.0
+          SIGMA 3.0
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+&END FORCE_EVAL

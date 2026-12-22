@@ -49,6 +49,12 @@
 "mol_amber.inp"                = [{matcher = "M002", tol = 1.0E-14, ref = -0.785339124023E-02}]
 #RESPA_TEST
 "acn_respa.inp"                = [{matcher = "M002", tol = 1.0E-14, ref = -0.161228239673E+00}]
+# RESPA with constraints: kinetic energy of the rotation is conserved
+"nacl_rotating_respa.inp"      = [
+  {matcher = "M_CONS_QTY", tol = 1e-8, ref = -0.172500812159E+00},
+  {matcher = "Shake_colvar_multiplier", tol = 1e-5, ref = -0.016573036}
+]
+"h2o_rotating_respa.inp"       = [{matcher = "M_CONS_QTY", tol = 1e-8, ref = 0.631661385855E-02}]
 #BFGS optimizer with restraints
 "nh3-restraint-fixd-2.inp"     = [{matcher = "M007", tol = 1.0E-14, ref = 0.001086316}]
 #Restart fixed on different molecules..
