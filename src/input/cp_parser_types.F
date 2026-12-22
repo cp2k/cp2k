@@ -87,7 +87,8 @@ MODULE cp_parser_types
       INTEGER                                        :: input_unit = -1, input_line_number = 0
       LOGICAL                                        :: first_separator = .TRUE., &
                                                         apply_preprocessing = .FALSE., &
-                                                        parse_white_lines = .FALSE.
+                                                        parse_white_lines = .FALSE., &
+                                                        stop_at_cut_lines = .FALSE.
       CHARACTER(LEN=default_path_length), DIMENSION(:, :), POINTER :: initial_variables => NULL()
       TYPE(buffer_type), POINTER                     :: buffer => NULL()
       TYPE(status_type), POINTER                     :: status => NULL()
@@ -137,13 +138,15 @@ CONTAINS
 !> \param parse_white_lines ...
 !> \param initial_variables ...
 !> \param apply_preprocessing ...
+!> \param stop_at_cut_lines stop if a line is longer than max_line_length and data would be lost
 !> \date    14.02.2001
 !> \author  MK
 !> \version 1.0
 ! **************************************************************************************************
    SUBROUTINE parser_create(parser, file_name, unit_nr, para_env, end_section_label, &
                             separator_chars, comment_char, continuation_char, quote_char, &
-                            section_char, parse_white_lines, initial_variables, apply_preprocessing)
+                            section_char, parse_white_lines, initial_variables, apply_preprocessing, &
+                            stop_at_cut_lines)
       TYPE(cp_parser_type), INTENT(OUT)                  :: parser
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: file_name
       INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
@@ -153,7 +156,7 @@ CONTAINS
                                                             quote_char, section_char
       LOGICAL, INTENT(IN), OPTIONAL                      :: parse_white_lines
       CHARACTER(LEN=*), DIMENSION(:, :), OPTIONAL        :: initial_variables
-      LOGICAL, INTENT(IN), OPTIONAL                      :: apply_preprocessing
+      LOGICAL, INTENT(IN), OPTIONAL                      :: apply_preprocessing, stop_at_cut_lines
 
       ! Load the default values and overwrite them, if requested
       parser%separators = default_separators
@@ -178,6 +181,7 @@ CONTAINS
       IF (PRESENT(apply_preprocessing)) THEN
          parser%apply_preprocessing = apply_preprocessing
       END IF
+      IF (PRESENT(stop_at_cut_lines)) parser%stop_at_cut_lines = stop_at_cut_lines
 
       CALL compress(parser%end_section) ! needed?
 

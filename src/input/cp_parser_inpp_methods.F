@@ -20,8 +20,12 @@ MODULE cp_parser_inpp_methods
    USE cp_files,                        ONLY: close_file,&
                                               file_exists,&
                                               open_file
-   USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
+   USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit,&
+                                              cp_to_string
    USE cp_parser_inpp_types,            ONLY: inpp_type
+   USE cp_parser_types,                 ONLY: default_comment_character,&
+                                              default_continuation_character,&
+                                              default_quote_character
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length
    USE memory_utilities,                ONLY: reallocate
@@ -36,7 +40,7 @@ MODULE cp_parser_inpp_methods
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    INTEGER, PARAMETER, PRIVATE          :: max_message_length = 400
 
-   PUBLIC  :: inpp_process_directive, inpp_end_include, inpp_expand_variables
+   PUBLIC  :: inpp_process_directive, inpp_end_include, inpp_expand_variables, stop_if_text_is_cut
    PRIVATE :: inpp_find_variable, inpp_list_variables
 
 CONTAINS
@@ -279,6 +283,8 @@ CONTAINS
 
       CASE ("@SET")
          ! Split directive into variable name and value data.
+         CALL stop_if_text_is_cut(input_line(indf:), LEN(varname), "variable name and value after @SET", &
+                                  input_file_name)
          varname = TRIM(input_line(indf:))
          IF (LEN_TRIM(varname) == 0) THEN
             WRITE (UNIT=message, FMT="(A,I0)") &
@@ -553,18 +559,21 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(INOUT)                    :: input_line, input_file_name
       INTEGER, INTENT(IN)                                :: input_line_number
 
-      CHARACTER(LEN=:), ALLOCATABLE                      :: var_name, var_value
-      CHARACTER(LEN=default_path_length)                 :: newline
+      CHARACTER(LEN=:), ALLOCATABLE                      :: newline, var_name, var_value
       CHARACTER(LEN=max_message_length)                  :: message
       INTEGER                                            :: default_val_sep_idx, idx, pos1, pos2
 
       CPASSERT(ASSOCIATED(inpp))
 
+      ! After each replacement, only the first default_path_length characters are kept if no data are lost by that.
+      ! Then a variable without a value further behind in a long comment is not looked at.
+      newline = input_line
+
       ! process line until all variables named with the convention ${VAR} are expanded
-      DO WHILE (INDEX(input_line, '${') > 0)
-         pos1 = INDEX(input_line, '${')
+      DO WHILE (INDEX(newline, '${') > 0)
+         pos1 = INDEX(newline, '${')
          pos1 = pos1 + 2
-         pos2 = INDEX(input_line(pos1:), '}')
+         pos2 = INDEX(newline(pos1:), '}')
 
          IF (pos2 == 0) THEN
             WRITE (UNIT=message, FMT="(3A,I6)") &
@@ -574,7 +583,7 @@ CONTAINS
          END IF
 
          pos2 = pos1 + pos2 - 2
-         var_name = input_line(pos1:pos2)
+         var_name = newline(pos1:pos2)
 
          default_val_sep_idx = INDEX(var_name, '-')
 
@@ -603,22 +612,22 @@ CONTAINS
             var_value = TRIM(inpp%variable_value(idx))
          END IF
 
-         newline = input_line(1:pos1 - 3)//var_value//input_line(pos2 + 2:)
-         input_line = newline
+         newline = newline(1:pos1 - 3)//var_value//newline(pos2 + 2:)
+         IF (.NOT. has_data_beyond(newline, default_path_length)) newline = newline(1:MIN(LEN(newline), default_path_length))
       END DO
 
       ! process line until all variables named with the convention $VAR are expanded
-      DO WHILE (INDEX(input_line, '$') > 0)
-         pos1 = INDEX(input_line, '$')
+      DO WHILE (INDEX(newline, '$') > 0)
+         pos1 = INDEX(newline, '$')
          pos1 = pos1 + 1 ! move to the start of the variable name
-         pos2 = INDEX(input_line(pos1:), ' ')
+         pos2 = INDEX(newline(pos1:), ' ')
 
          IF (pos2 == 0) THEN
-            pos2 = LEN_TRIM(input_line(pos1:)) + 1
+            pos2 = LEN_TRIM(newline(pos1:)) + 1
          END IF
 
          pos2 = pos1 + pos2 - 2 ! end of the variable name, minus the separating whitespace
-         var_name = input_line(pos1:pos2)
+         var_name = newline(pos1:pos2)
          idx = inpp_find_variable(inpp, var_name)
 
          IF (.NOT. is_valid_varname(var_name)) THEN
@@ -635,11 +644,75 @@ CONTAINS
             CPABORT(TRIM(message))
          END IF
 
-         newline = input_line(1:pos1 - 2)//TRIM(inpp%variable_value(idx))//input_line(pos2 + 1:)
-         input_line = newline
+         newline = newline(1:pos1 - 2)//TRIM(inpp%variable_value(idx))//newline(pos2 + 1:)
+         IF (.NOT. has_data_beyond(newline, default_path_length)) newline = newline(1:MIN(LEN(newline), default_path_length))
       END DO
 
+      CALL stop_if_text_is_cut(newline, LEN(input_line), "input line with the values of its variables", &
+                               input_file_name)
+      input_line = newline
+
    END SUBROUTINE inpp_expand_variables
+
+! **************************************************************************************************
+!> \brief Stop if a text does not fit into the variable that takes it and data would be lost.
+!>        Blanks and comments may be lost.
+!> \param text the whole text
+!> \param max_length number of characters that are kept
+!> \param description what the text is, for the error message
+!> \param input_file_name ...
+! **************************************************************************************************
+   SUBROUTINE stop_if_text_is_cut(text, max_length, description, input_file_name)
+      CHARACTER(LEN=*), INTENT(IN)                       :: text
+      INTEGER, INTENT(IN)                                :: max_length
+      CHARACTER(LEN=*), INTENT(IN)                       :: description, input_file_name
+
+      INTEGER, PARAMETER :: shown_length = 50 ! characters of the text in the error message
+
+      CHARACTER(LEN=shown_length)                        :: start_of_text
+
+      IF (has_data_beyond(text, max_length)) THEN
+         start_of_text = ADJUSTL(text)
+         CALL cp_abort(__LOCATION__, &
+                       "The "//description//" in file <"//TRIM(input_file_name)// &
+                       "> is longer than the limit of "//TRIM(ADJUSTL(cp_to_string(max_length)))// &
+                       " characters. It starts with <"//TRIM(start_of_text)// &
+                       ">. Split it over several lines (with "//default_continuation_character// &
+                       " at the end of a line, or repeat the keyword of a list) or use several "// &
+                       "variables after @SET. Consecutive integers can be written as a range, "// &
+                       "for example 1..700.")
+      END IF
+
+   END SUBROUTINE stop_if_text_is_cut
+
+! **************************************************************************************************
+!> \brief Does a text have more than blanks or a comment behind a given number of characters?
+!>        A comment character in quotes starts no comment.
+!> \param text ...
+!> \param max_length ...
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION has_data_beyond(text, max_length) RESULT(res)
+      CHARACTER(LEN=*), INTENT(IN)                       :: text
+      INTEGER, INTENT(IN)                                :: max_length
+      LOGICAL                                            :: res
+
+      INTEGER                                            :: i, n
+      LOGICAL                                            :: in_quotes
+
+      res = .FALSE.
+      n = LEN_TRIM(text)
+      IF (n <= max_length) RETURN
+
+      in_quotes = .FALSE.
+      DO i = 1, n
+         IF (text(i:i) == default_quote_character) in_quotes = .NOT. in_quotes
+         IF (.NOT. in_quotes .AND. ANY(default_comment_character == text(i:i))) RETURN
+         res = i > max_length .AND. .NOT. is_whitespace(text(i:i))
+         IF (res) RETURN
+      END DO
+
+   END FUNCTION has_data_beyond
 
 ! **************************************************************************************************
 !> \brief return index position of a variable in dictionary. 0 if not found.

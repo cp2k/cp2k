@@ -707,7 +707,8 @@ CONTAINS
                ! parse the input
                NULLIFY (restart_file)
                CALL section_vals_create(restart_file, input_declaration)
-               CALL parser_create(cpparser, file_name=r_file_path, para_env=para_env)
+               CALL parser_create(cpparser, file_name=r_file_path, para_env=para_env, &
+                                  stop_at_cut_lines=.TRUE.)
                CALL cp_unit_set_create(default_units, "OUTPUT")
                CALL section_vals_parse(restart_file, cpparser, root_section=.FALSE., &
                                        default_units=default_units)

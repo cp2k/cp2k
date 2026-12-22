@@ -28,7 +28,8 @@ MODULE cp_parser_methods
                                               ilist_update
    USE cp_parser_inpp_methods,          ONLY: inpp_end_include,&
                                               inpp_expand_variables,&
-                                              inpp_process_directive
+                                              inpp_process_directive,&
+                                              stop_if_text_is_cut
    USE cp_parser_types,                 ONLY: cp_parser_type,&
                                               parser_reset
    USE kinds,                           ONLY: default_path_length,&
@@ -234,6 +235,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'parser_read_line_low'
 
+      CHARACTER(LEN=max_line_length)                     :: text_beyond_limit
       INTEGER                                            :: handle, iline, imark, islen, istat, &
                                                             last_buffered_line_number
       LOGICAL                                            :: non_white_found, &
@@ -256,7 +258,15 @@ CONTAINS
 
             ! Try to read the next line from file
             parser%buffer%input_line_numbers(iline) = last_buffered_line_number
-            READ (UNIT=parser%input_unit, FMT="(A)", IOSTAT=istat) parser%buffer%input_lines(iline)
+            ! text_beyond_limit only shows whether the line is cut (not if data follow after max_line_length blanks)
+            READ (UNIT=parser%input_unit, FMT="(2A)", IOSTAT=istat) &
+               parser%buffer%input_lines(iline), text_beyond_limit
+            IF (istat == 0 .AND. parser%stop_at_cut_lines) THEN
+               IF (LEN_TRIM(text_beyond_limit) > 0) THEN
+                  CALL stop_if_text_is_cut(parser%buffer%input_lines(iline)//text_beyond_limit, &
+                                           max_line_length, "input line", parser%input_file_name)
+               END IF
+            END IF
 
             ! Pre-processing steps:
             ! 1. Expand variables 2. Process directives and read next line.

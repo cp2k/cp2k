@@ -65,7 +65,7 @@ CONTAINS
       NULLIFY (res)
       CALL section_vals_create(res, input_declaration)
       CALL parser_create(cpparser, initial_variables=initial_variables, file_name=file_path, &
-                         para_env=para_env)
+                         para_env=para_env, stop_at_cut_lines=.TRUE.)
       CALL cp_unit_set_create(default_units, "OUTPUT")
       typo_match_section => input_declaration
       CALL section_vals_parse(res, cpparser, root_section=.FALSE., &
