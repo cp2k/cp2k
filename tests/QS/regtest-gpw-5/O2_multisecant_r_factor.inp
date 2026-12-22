@@ -1,0 +1,47 @@
+# R_FACTOR so small that the mixing uses the smallest step size (0.1*MAX_STEP)
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT O2_multisecant_r_factor
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD QS
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_SET
+    MULTIPLICITY 3
+    POTENTIAL_FILE_NAME POTENTIAL
+    UKS
+    &MGRID
+      CUTOFF 200
+    &END MGRID
+    &SCF
+      EPS_SCF 1.0E-8
+      MAX_SCF 50
+      SCF_GUESS ATOMIC
+      &DIAGONALIZATION
+      &END DIAGONALIZATION
+      &MIXING
+        METHOD MULTISECANT_MIXING
+        R_FACTOR 1.0E-6
+      &END MIXING
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PADE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 6.0 6.0 6.0
+    &END CELL
+    &COORD
+      O 0.0 0.0 0.0
+      O 0.0 0.0 1.21
+    &END COORD
+    &KIND O
+      BASIS_SET DZVP-GTH-PADE
+      POTENTIAL GTH-PADE-q6
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
