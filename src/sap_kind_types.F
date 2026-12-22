@@ -118,6 +118,11 @@ CONTAINS
          DO i = 1, SIZE(sap_int)
             IF (ASSOCIATED(sap_int(i)%alist)) THEN
                DO j = 1, SIZE(sap_int(i)%alist)
+                  #:if not type_suffix
+                     IF (ALLOCATED(sap_int(i)%alist(j)%image_head)) THEN
+                        DEALLOCATE (sap_int(i)%alist(j)%image_head, sap_int(i)%alist(j)%image_next)
+                     END IF
+                  #:endif
                   IF (ASSOCIATED(sap_int(i)%alist(j)%clist)) THEN
                      DO k = 1, SIZE(sap_int(i)%alist(j)%clist)
                         clist => sap_int(i)%alist(j)%clist(k)
