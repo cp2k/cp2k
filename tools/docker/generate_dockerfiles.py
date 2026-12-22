@@ -1114,8 +1114,14 @@ COPY ./tools/conventions ./tools/conventions
     if test_type == "build":
         # Only the build is tested, e.g. if no GPU is available for a test run
         output += rf"""
-# Report the successful build
-RUN test -x ./install/bin/cp2k.{version} && printf "\nSummary: Compilation works fine.\nStatus: OK\n"
+# Report the successful build and check that only the GNU OpenMP runtime (libgomp) is linked
+RUN test -x ./install/bin/cp2k.{version} && \
+    {{ ldd ./install/bin/cp2k.{version} | grep -E "lib(g|i)?omp" || true; }} && \
+    if ldd ./install/bin/cp2k.{version} | grep -q "libomp\.so"; then \
+      printf "\nSummary: cp2k.{version} links the LLVM OpenMP runtime (libomp) besides libgomp.\nStatus: FAILED\n"; \
+    else \
+      printf "\nSummary: Compilation works fine.\nStatus: OK\n"; \
+    fi
 
 # A command is needed to create a container (e.g. for docker create)
 CMD ["bash"]
