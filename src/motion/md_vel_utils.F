@@ -27,7 +27,8 @@ MODULE md_vel_utils
    USE cp_linked_list_input,            ONLY: cp_sll_val_next,&
                                               cp_sll_val_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_type
+                                              cp_logger_type,&
+                                              cp_to_string
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr
    USE cp_subsys_types,                 ONLY: cp_subsys_get,&
@@ -68,7 +69,11 @@ MODULE md_vel_utils
    USE molecule_kind_types,             ONLY: fixd_constraint_type,&
                                               get_molecule_kind,&
                                               get_molecule_kind_set,&
-                                              molecule_kind_type
+                                              molecule_kind_type,&
+                                              vsite_constraint_type
+   USE molecule_list_types,             ONLY: molecule_list_type
+   USE molecule_types,                  ONLY: get_molecule,&
+                                              global_constraint_type
    USE parallel_rng_types,              ONLY: UNIFORM,&
                                               rng_stream_type
    USE particle_list_types,             ONLY: particle_list_type
@@ -2140,6 +2145,10 @@ CONTAINS
          core_particle_set => core_particles%els
       END IF
 
+      IF (simpar%ensemble /= reftraj_ensemble) THEN
+         CALL abort_if_atom_without_mass_is_no_virtual_site(subsys)
+      END IF
+
       CALL initialize_velocities(simpar, &
                                  particle_set, &
                                  molecule_kinds=molecule_kinds, &
@@ -2206,6 +2215,60 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE setup_velocities
+
+! **************************************************************************************************
+!> \brief Stops the run when an atom without mass is not the site of an active virtual-site
+!>        constraint: only this constraint gives an atom without mass a position in every MD step
+!> \param subsys ...
+! **************************************************************************************************
+   SUBROUTINE abort_if_atom_without_mass_is_no_virtual_site(subsys)
+
+      TYPE(cp_subsys_type), POINTER                      :: subsys
+
+      CHARACTER(LEN=default_string_length)               :: kind_name
+      INTEGER                                            :: first_atom, iatom, imolecule, ivsite, &
+                                                            nvsite
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: is_virtual_site
+      REAL(KIND=dp)                                      :: mass
+      TYPE(global_constraint_type), POINTER              :: gci
+      TYPE(molecule_list_type), POINTER                  :: molecules
+      TYPE(particle_list_type), POINTER                  :: particles
+      TYPE(vsite_constraint_type), DIMENSION(:), POINTER :: vsite_list
+
+      CALL cp_subsys_get(subsys, gci=gci, molecules=molecules, particles=particles)
+
+      ALLOCATE (is_virtual_site(particles%n_els), SOURCE=.FALSE.)
+      DO imolecule = 1, molecules%n_els
+         CALL get_molecule(molecules%els(imolecule), first_atom=first_atom)
+         CALL get_molecule_kind(molecules%els(imolecule)%molecule_kind, nvsite=nvsite, &
+                                vsite_list=vsite_list)
+         DO ivsite = 1, nvsite
+            IF (.NOT. vsite_list(ivsite)%restraint%active) THEN
+               is_virtual_site(first_atom - 1 + vsite_list(ivsite)%a) = .TRUE.
+            END IF
+         END DO
+      END DO
+      IF (ASSOCIATED(gci)) THEN
+         DO ivsite = 1, gci%nvsite
+            IF (.NOT. gci%vsite_list(ivsite)%restraint%active) THEN
+               is_virtual_site(gci%vsite_list(ivsite)%a) = .TRUE.
+            END IF
+         END DO
+      END IF
+
+      DO iatom = 1, particles%n_els
+         CALL get_atomic_kind(particles%els(iatom)%atomic_kind, mass=mass, name=kind_name)
+         IF (mass == 0.0_dp .AND. .NOT. is_virtual_site(iatom)) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "Atom "//TRIM(ADJUSTL(cp_to_string(iatom)))//" of kind "//TRIM(kind_name)// &
+                          " has MASS 0 and is not placed by a VIRTUAL_SITE constraint. The MD"// &
+                          " integrators cannot compute the position of an atom without mass. To"// &
+                          " keep an atom at its position, give its kind a mass and list the atom"// &
+                          " in MOTION%CONSTRAINT%FIXED_ATOMS.")
+         END IF
+      END DO
+
+   END SUBROUTINE abort_if_atom_without_mass_is_no_virtual_site
 
 ! **************************************************************************************************
 !> \brief   Perform the initialization for a cascade run
