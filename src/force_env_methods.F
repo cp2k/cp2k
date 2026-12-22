@@ -397,28 +397,20 @@ CONTAINS
             END IF
             include_fixed_atoms = include_fixed_fe .OR. include_fixed_motion
          END IF
+         ! All Restraints
+         CALL restraint_control(force_env)
+         ! External Potential
+         CALL add_external_potential(force_env)
+         ! Virtual Sites
+         CALL vsite_force_control(force_env)
          IF (include_fixed_atoms) THEN
             CALL force_env_get(force_env, subsys=subsys)
             CALL cp_subsys_get(subsys, nparticle=nparticle)
-            ALLOCATE (f_fixed(3*nparticle), f_tmp(3*nparticle))
+            ALLOCATE (f_fixed(3*nparticle))
             CALL pack_subsys_particles(subsys, f=f_fixed)
          END IF
-         ! Constraints ONLY of Fixed Atom type
+         ! Constraints ONLY of Fixed Atom type, after all forces have been added
          CALL fix_atom_control(force_env)
-         IF (include_fixed_atoms) THEN
-            CALL pack_subsys_particles(subsys, f=f_tmp)
-            f_fixed(:) = f_fixed(:) - f_tmp(:)
-         END IF
-         ! All Restraints
-         CALL restraint_control(force_env)
-         ! Virtual Sites
-         CALL vsite_force_control(force_env)
-         ! External Potential
-         CALL add_external_potential(force_env)
-         IF (include_fixed_atoms) THEN
-            CALL pack_subsys_particles(subsys, f=f_tmp)
-            f_fixed(:) = f_tmp(:) + f_fixed(:)
-         END IF
          ! Rescale forces if requested
          CALL rescale_forces(force_env)
       END IF
@@ -469,6 +461,7 @@ CONTAINS
          CALL section_vals_val_get(force_env%force_env_section, "PRINT%FORCES%FORCE_UNIT", &
                                    c_val=unit_string)
          IF (include_fixed_fe .AND. ALLOCATED(f_fixed)) THEN
+            ALLOCATE (f_tmp(SIZE(f_fixed)))
             CALL pack_subsys_particles(subsys, f=f_tmp)
             CALL unpack_subsys_particles(subsys, f=f_fixed)
          END IF
