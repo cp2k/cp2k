@@ -92,7 +92,7 @@ CONTAINS
 !> \param workers number of concurrent callers
 !> \param ranks number of participating ranks
 !> \param lengths per-buffer sizes in double precision words
-!> \param copies number of buffers for each length
+!> \param copies number of buffers for each length, zero for unused buffers
 !> \param partitions optional CPU column partitions, combined for a single resident product
 !> \param width caller column block size, unchanged on host fallback
 !> \param resident_width column block size used to calculate device lengths
@@ -119,7 +119,8 @@ CONTAINS
       IF (available <= reserve) RETURN
       remaining = (available - reserve)/8/ranks
       DO index_buffer = 1, SIZE(lengths)
-         IF (copies(index_buffer) <= 0) RETURN
+         IF (copies(index_buffer) < 0) RETURN
+         IF (copies(index_buffer) == 0) CYCLE
          IF (lengths(index_buffer) > remaining/copies(index_buffer)) RETURN
          remaining = remaining - lengths(index_buffer)*copies(index_buffer)
       END DO
@@ -225,23 +226,29 @@ CONTAINS
 !> \param accumulator output matrix
 !> \param factor_row starting row of first operand
 !> \param multiplier_col starting column of second operand
+!> \param factor_col starting column of first operand
+!> \param multiplier_row starting row of second operand
 ! **************************************************************************************************
       SUBROUTINE local_${prefix}$gemm_matrix(opA, opB, m, n, k, alpha, factor, multiplier, beta, accumulator, &
-                                             ctx, factor_row, multiplier_col)
+                                             ctx, factor_row, multiplier_col, factor_col, multiplier_row)
          CHARACTER, INTENT(IN) :: opA, opB
          INTEGER, INTENT(IN) :: m, n, k
          ${scalar}$ (dp), INTENT(IN) :: alpha, beta
          TYPE(local_${prefix}$matrix), INTENT(IN) :: factor, multiplier
          TYPE(local_${prefix}$matrix), INTENT(INOUT) :: accumulator
          CLASS(local_gemm_ctxt_type), INTENT(INOUT) :: ctx
-         INTEGER, OPTIONAL, INTENT(IN) :: factor_row, multiplier_col
+         INTEGER, OPTIONAL, INTENT(IN) :: factor_row, multiplier_col, factor_col, multiplier_row
 
-         INTEGER :: row_start, col_start
+         INTEGER :: ia, ja, ib, jb
 
-         row_start = 1
-         col_start = 1
-         IF (PRESENT(factor_row)) row_start = factor_row
-         IF (PRESENT(multiplier_col)) col_start = multiplier_col
+         ia = 1
+         ja = 1
+         ib = 1
+         jb = 1
+         IF (PRESENT(factor_row)) ia = factor_row
+         IF (PRESENT(factor_col)) ja = factor_col
+         IF (PRESENT(multiplier_row)) ib = multiplier_row
+         IF (PRESENT(multiplier_col)) jb = multiplier_col
          CALL multiply(factor%values, multiplier%values, accumulator%values)
       CONTAINS
 ! **************************************************************************************************
@@ -255,11 +262,11 @@ CONTAINS
             ${scalar}$ (dp), INTENT(INOUT) :: product(SIZE(accumulator%values, 1), *)
 
             IF (ASSOCIATED(accumulator%staging)) THEN
-               CALL local_${prefix}$gemm(opA, opB, m, n, k, alpha, operand(row_start, 1), SIZE(operand, 1), &
-                                         weights(1, col_start), SIZE(weights, 1), beta, product, SIZE(product, 1), ctx)
+               CALL local_${prefix}$gemm(opA, opB, m, n, k, alpha, operand(ia, ja), SIZE(operand, 1), &
+                                         weights(ib, jb), SIZE(weights, 1), beta, product, SIZE(product, 1), ctx)
             ELSE
-               CALL ${prefix}$gemm(opA, opB, m, n, k, alpha, operand(row_start, 1), SIZE(operand, 1), &
-                                   weights(1, col_start), SIZE(weights, 1), beta, product, SIZE(product, 1))
+               CALL ${prefix}$gemm(opA, opB, m, n, k, alpha, operand(ia, ja), SIZE(operand, 1), &
+                                   weights(ib, jb), SIZE(weights, 1), beta, product, SIZE(product, 1))
             END IF
          END SUBROUTINE multiply
       END SUBROUTINE local_${prefix}$gemm_matrix
