@@ -230,7 +230,8 @@ CONTAINS
                                    first_atom, lg3x3, lg4x6, lcolv, particle_set, pv)
          END DO
       END DO MOL
-      ! Intermolecular constraints
+      CALL group%sum(pv)
+      ! Intermolecular constraints, their multipliers are known on every MPI rank
       IF (gci%ntot > 0) THEN
          ng3x3 = gci%ng3x3
          ng4x6 = gci%ng4x6
@@ -243,7 +244,6 @@ CONTAINS
          CALL pv_constraint_low(ng3x3, ng4x6, g3x3_list, g4x6_list, colv_list, &
                                 1, lg3x3, lg4x6, lcolv, particle_set, pv)
       END IF
-      CALL group%sum(pv)
       ! Symmetrize PV
       pv(1, 2) = 0.5_dp*(pv(1, 2) + pv(2, 1))
       pv(2, 1) = pv(1, 2)
