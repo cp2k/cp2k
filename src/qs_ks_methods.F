@@ -639,7 +639,8 @@ CONTAINS
                CALL rtp_admm_calc_rho_aux(qs_env)
             ELSE
                IF (do_kpoints) THEN
-                  CALL admm_mo_calc_rho_aux_kp(qs_env)
+                  ! The UPF exchange path projects the expanded Bloch density directly.
+                  IF (.NOT. qs_upf_inverse_scf_active(ks_env)) CALL admm_mo_calc_rho_aux_kp(qs_env)
                ELSE
                   CALL admm_mo_calc_rho_aux(qs_env)
                END IF
@@ -1483,7 +1484,7 @@ CONTAINS
          IF (qs_env%run_rtp) THEN
             CALL rtp_admm_merge_ks_matrix(qs_env)
          ELSE
-            CALL admm_mo_merge_ks_matrix(qs_env)
+            IF (.NOT. (do_kpoints .AND. qs_upf_inverse_scf_active(ks_env))) CALL admm_mo_merge_ks_matrix(qs_env)
          END IF
       ELSE IF (dft_control%do_admm_dm) THEN
          CALL admm_dm_merge_ks_matrix(qs_env)

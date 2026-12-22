@@ -48,7 +48,8 @@ MODULE qs_upf_inverse_kpoints
                                               qs_upf_inverse_grid_metric_dense,&
                                               qs_upf_inverse_grid_prepare,&
                                               qs_upf_inverse_matrix_gather
-   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_gaussian_release,&
+   USE qs_upf_inverse_types,            ONLY: qs_upf_exchange_ao,&
+                                              qs_upf_inverse_gaussian_release,&
                                               qs_upf_inverse_kpoints_type
    USE upf_inverse,                     ONLY: upf_inverse_kinetic_type
 #include "../base/base_uses.f90"
@@ -132,6 +133,7 @@ CONTAINS
    SUBROUTINE qs_upf_inverse_kpoints_release(frame)
       TYPE(qs_upf_inverse_kpoints_type), INTENT(INOUT)   :: frame
 
+      IF (ALLOCATED(frame%admm)) DEALLOCATE (frame%admm)
       IF (ALLOCATED(frame%frames)) DEALLOCATE (frame%frames)
       IF (ALLOCATED(frame%augmentation%kinds)) DEALLOCATE (frame%augmentation%kinds)
       IF (ALLOCATED(frame%reduced_k)) DEALLOCATE (frame%reduced_k)
@@ -217,14 +219,15 @@ CONTAINS
 !> \param matrices Existing nonsymmetric image matrices, overwritten with all owned AO blocks.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_kpoints_images(frame, spin, images, matrices)
-      TYPE(qs_upf_inverse_kpoints_type), INTENT(IN)      :: frame
+      TYPE(qs_upf_inverse_kpoints_type), INTENT(IN), &
+         TARGET                                          :: frame
       INTEGER, INTENT(IN)                                :: spin, images(:, :)
       TYPE(dbcsr_p_type), INTENT(INOUT)                  :: matrices(:)
 
       COMPLEX(dp)                                        :: phase
-      COMPLEX(dp), ALLOCATABLE                           :: density(:, :, :)
+      COMPLEX(dp), ALLOCATABLE                           :: density(:, :, :), projected(:, :, :)
       INTEGER                                            :: a, b, first_a, first_b, image, k, &
-                                                            last_a, last_b, owner
+                                                            last_a, last_b, naux, owner
       REAL(dp)                                           :: angle
       REAL(dp), ALLOCATABLE                              :: matrix(:, :)
       TYPE(mp_comm_type)                                 :: comm
@@ -232,7 +235,18 @@ CONTAINS
       CPASSERT(SIZE(images, 1) == 3)
       CPASSERT(SIZE(images, 2) == SIZE(matrices))
       CALL qs_upf_inverse_kpoints_density(frame, spin, density)
-      ASSOCIATE (ao => frame%frames(1)%ao)
+      ! Expand the primary density by symmetry before projecting each member of the star.
+      IF (ALLOCATED(frame%admm)) THEN
+         naux = SIZE(frame%admm(1)%projection, 1)
+         ALLOCATE (projected(naux, naux, SIZE(frame%weights)))
+         DO k = 1, SIZE(frame%weights)
+            ASSOCIATE (a_fit => frame%admm(k)%projection)
+               projected(:, :, k) = MATMUL(MATMUL(a_fit, density(:, :, k)), CONJG(TRANSPOSE(a_fit)))
+            END ASSOCIATE
+         END DO
+         CALL MOVE_ALLOC(projected, density)
+      END IF
+      ASSOCIATE (ao => qs_upf_exchange_ao(frame))
          ALLOCATE (matrix(MAXVAL(ao%ao_last - ao%ao_first + 1), MAXVAL(ao%ao_last - ao%ao_first + 1)))
          DO image = 1, SIZE(matrices)
             CALL dbcsr_get_info(matrices(image)%matrix, group=comm)
@@ -271,7 +285,8 @@ CONTAINS
 !> \param operators New full-contribution Bloch operators, without mesh weights.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_kpoints_image_operator(frame, image, matrix, operators)
-      TYPE(qs_upf_inverse_kpoints_type), INTENT(IN)      :: frame
+      TYPE(qs_upf_inverse_kpoints_type), INTENT(IN), &
+         TARGET                                          :: frame
       INTEGER, INTENT(IN)                                :: image(3)
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: operators(:, :, :)
@@ -281,9 +296,9 @@ CONTAINS
       REAL(dp)                                           :: angle
 
       CALL check_live(frame)
-      CALL qs_upf_inverse_matrix_gather(frame%frames(1)%ao, matrix, dense)
-      ALLOCATE (operators(frame%nao, frame%nao, SIZE(frame%weights)))
-      ASSOCIATE (ao => frame%frames(1)%ao)
+      CALL qs_upf_inverse_matrix_gather(qs_upf_exchange_ao(frame), matrix, dense)
+      ALLOCATE (operators(SIZE(dense, 1), SIZE(dense, 2), SIZE(frame%weights)))
+      ASSOCIATE (ao => qs_upf_exchange_ao(frame))
       DO k = 1, SIZE(frame%weights)
          DO b = 1, SIZE(frame%native_cell_shifts, 2)
             first_b = ao%ao_first(b)

@@ -80,6 +80,8 @@ MODULE qs_upf_inverse_scf
                                               qs_rho_set,&
                                               qs_rho_type
    USE qs_upf_inverse,                  ONLY: qs_upf_inverse_atomic_operators
+   USE qs_upf_inverse_admm,             ONLY: qs_upf_admm_add_exchange,&
+                                              qs_upf_admm_prepare_kpoints
    USE qs_upf_inverse_augmentation,     ONLY: qs_upf_inverse_augmentation_prepare
    USE qs_upf_inverse_core,             ONLY: qs_upf_inverse_core_collocate
    USE qs_upf_inverse_gaussian,         ONLY: gaussian_images,&
@@ -209,8 +211,8 @@ CONTAINS
       END IF
       IF (control%do_admm) THEN
          ASSOCIATE (admm => control%admm_control)
-            IF (do_kpoints .OR. .NOT. control%do_admm_mo .OR. admm%method /= do_admm_basis_projection) THEN
-               CPABORT("USPP and PAW ADMM requires BASIS_PROJECTION at Gamma")
+            IF (.NOT. control%do_admm_mo .OR. admm%method /= do_admm_basis_projection) THEN
+               CPABORT("USPP and PAW ADMM requires BASIS_PROJECTION")
             END IF
             IF (admm%purification_method /= do_admm_purify_none) THEN
                CPABORT("USPP and PAW ADMM requires ADMM_PURIFICATION_METHOD NONE")
@@ -300,6 +302,9 @@ CONTAINS
       END IF
       IF (do_kpoints) THEN
          CALL qs_upf_inverse_kpoints_prepare(ks_env, grid, images, state%bloch, info, atom_local, direct)
+         IF (control%do_admm .AND. info == 0) THEN
+            CALL qs_upf_admm_prepare_kpoints(ks_env, grid, images, state%bloch, info, atom_local, direct)
+         END IF
          IF (info /= 0) THEN
             CALL qs_upf_inverse_scf_release(state)
             RETURN
@@ -714,7 +719,9 @@ CONTAINS
             dense(:, :, :) = dense + gaussian
          END IF
          IF (ALLOCATED(state%xc%operators)) dense(:, :, :) = dense + state%xc%operators(:, :, :, spin)
-         IF (ALLOCATED(state%exchange_k)) dense(:, :, :) = dense + state%exchange_k(:, :, :, spin)
+         IF (ALLOCATED(state%exchange_k)) THEN
+            CALL qs_upf_admm_add_exchange(state%bloch, state%exchange_k(:, :, :, spin), dense)
+         END IF
          state%ks_k(:, :, :, spin) = state%core_k + dense
          CALL get_ks_env(ks_env, matrix_ks_kp=source)
          CALL register_bloch_spin(state, source)

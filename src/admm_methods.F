@@ -122,7 +122,8 @@ MODULE admm_methods
                                               qs_rho_set,&
                                               qs_rho_type
    USE qs_scf_types,                    ONLY: qs_scf_env_type
-   USE qs_upf_inverse_admm,             ONLY: qs_upf_admm_force
+   USE qs_upf_inverse_admm,             ONLY: qs_upf_admm_force,&
+                                              qs_upf_admm_force_kp
    USE qs_upf_inverse_grid,             ONLY: qs_upf_inverse_grid_metric_dense
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE qs_vxc,                          ONLY: qs_vxc_create
@@ -2839,6 +2840,7 @@ CONTAINS
                                                             sab_aux_fit_vs_orb, sab_kp
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: upf
       TYPE(rskp_prepared_transform_type)                 :: transform
 
       CALL timeset(routineN, handle)
@@ -2863,6 +2865,14 @@ CONTAINS
                       natom=natom, &
                       atomic_kind_set=atomic_kind_set, &
                       force=force)
+      CALL get_ks_env(ks_env, upf_inverse=upf)
+      IF (ASSOCIATED(upf)) THEN
+         ALLOCATE (admm_force(3, natom), SOURCE=0.0_dp)
+         CALL qs_upf_admm_force_kp(ks_env, upf, admm_force)
+         CALL add_qs_force(admm_force, force, "overlap_admm", atomic_kind_set)
+         CALL timestop(handle)
+         RETURN
+      END IF
       nimg = dft_control%nimages
       CALL get_admm_env(admm_env, &
                         matrix_s_aux_fit_kp=matrix_s_aux_fit, &
@@ -3687,8 +3697,13 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env_local
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_aux_fit, sab_aux_fit_vs_orb
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: upf
       TYPE(rskp_prepared_transform_type)                 :: transform_aux_fit, &
                                                             transform_aux_fit_vs_orb
+
+      ! USPP and PAW already factor the augmented metric for every member of each star.
+      CALL get_ks_env(qs_env%ks_env, upf_inverse=upf)
+      IF (ASSOCIATED(upf)) RETURN
 
       NULLIFY (kp_dist, para_env_local, admm_env, kp, &
                kpoints, matrix_s_aux_fit, matrix_s_aux_fit_vs_orb, &
