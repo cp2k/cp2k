@@ -16,7 +16,6 @@ apt-get -o Acquire::Retries=3 install -qq --no-install-recommends \
   libpq-dev \
   rabbitmq-server \
   locales \
-  plocate \
   sudo \
   git \
   ssh
@@ -37,9 +36,6 @@ export CC=gcc
 echo -e "\n========== Installing AiiDA-CP2K plugin =========="
 git clone --quiet https://github.com/aiidateam/aiida-cp2k.git /opt/aiida-cp2k/
 cd /opt/aiida-cp2k/
-# CP2K always enables extended FFT lengths now. Keep the band-structure test,
-# but drop its removed input keyword until aiidateam/aiida-cp2k#233 is merged.
-sed -i '/"EXTENDED_FFT_LENGTHS": True,/d' examples/single_calculations/example_bands.py
 # The band-structure test requires the energy levels at the GAMMA point within 1e-7 eV,
 # although the SCF is converged only with EPS_SCF 1e-4. Allow deviations of up to 1e-5 eV.
 sed -i 's/ - expected_gamma_kpoint)) < 1e-7:/ - expected_gamma_kpoint)) < 1e-5:/' \
@@ -61,10 +57,10 @@ service postgresql start
 # create aiida profile
 $AS_UBUNTU_USER /opt/venv/bin/verdi presto
 
-# fake the presents of conda
-ln -s /bin/true /usr/bin/conda
+# fake the presence of mamba, which the AiiDA code setup of aiida-cp2k uses to activate its conda environment
+ln -s /bin/true /usr/bin/mamba
 
-# fake the presents of aiida-pseudo
+# fake the presence of aiida-pseudo to skip the SSSP download (only needed by example_sirius)
 ln -s /bin/true /usr/bin/aiida-pseudo
 
 # setup code
