@@ -564,13 +564,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_velocities'
 
-      INTEGER                                            :: handle, i, ifixd, imolecule_kind, iw, &
-                                                            natoms
+      INTEGER                                            :: handle, ifixd, imolecule_kind, iw, natoms
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: is_fixed
       LOGICAL                                            :: success
-      REAL(KIND=dp)                                      :: ecom, ekin, mass, mass_tot, temp, tmp_r1
+      REAL(KIND=dp)                                      :: ecom, ekin, temp, tmp_r1
       REAL(KIND=dp), DIMENSION(3)                        :: rcom, vang, vcom
-      TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
@@ -582,7 +580,7 @@ CONTAINS
 
       ! Initializing parameters
       natoms = SIZE(part)
-      NULLIFY (atomic_kind, fixd_list, logger, molecule_kind)
+      NULLIFY (fixd_list, logger, molecule_kind)
       NULLIFY (molecule_kind_set)
 
       ! Logging
@@ -603,18 +601,6 @@ CONTAINS
             END DO
          END IF
       END DO
-
-      ! Compute the total mass when needed
-      IF (simpar%ensemble == nph_uniaxial_ensemble .OR. &
-          simpar%ensemble == nph_uniaxial_damped_ensemble) THEN
-         mass_tot = 0.0_dp
-         DO i = 1, natoms
-            atomic_kind => part(i)%atomic_kind
-            CALL get_atomic_kind(atomic_kind=atomic_kind, mass=mass)
-            mass_tot = mass_tot + mass
-         END DO
-         simpar%v_shock = simpar%v_shock*SQRT(mass_tot)
-      END IF
 
       CALL read_input_velocities(simpar, part, force_env, md_env, subsys_section, &
                                  shell_present, shell_part, core_part, force_rescaling, para_env, is_fixed, success)
@@ -2083,9 +2069,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'setup_velocities'
 
-      INTEGER                                            :: handle, nconstraint, nconstraint_fixd
+      INTEGER                                            :: handle, iparticle, nconstraint, &
+                                                            nconstraint_fixd
       LOGICAL                                            :: apply_cns0, shell_adiabatic, &
                                                             shell_present
+      REAL(KIND=dp)                                      :: mass, mass_tot
       TYPE(atomic_kind_list_type), POINTER               :: atomic_kinds
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_subsys_type), POINTER                      :: subsys
@@ -2129,6 +2117,17 @@ CONTAINS
       NULLIFY (particle_set)
       NULLIFY (shell_particle_set)
       particle_set => particles%els
+
+      ! The uniaxial barostat needs the shock velocity times the square root of the total mass
+      IF (simpar%ensemble == nph_uniaxial_ensemble .OR. &
+          simpar%ensemble == nph_uniaxial_damped_ensemble) THEN
+         mass_tot = 0.0_dp
+         DO iparticle = 1, SIZE(particle_set)
+            CALL get_atomic_kind(atomic_kind=particle_set(iparticle)%atomic_kind, mass=mass)
+            mass_tot = mass_tot + mass
+         END DO
+         simpar%v_shock = simpar%v_shock*SQRT(mass_tot)
+      END IF
 
       IF (shell_present .AND. shell_adiabatic) THEN
          ! Constraints are not yet implemented for core-shell models generally

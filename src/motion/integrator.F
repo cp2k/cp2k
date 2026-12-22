@@ -2076,9 +2076,8 @@ CONTAINS
                                                         shell_particle_set, nparticle_kind, shell_adiabatic, npt=npt)
 
          roll_tol = 0._dp
-         vector_r(:) = 0._dp
+         vector_r(:) = tmp%scale_r(:)*tmp%poly_r(:)
          vector_v(:) = tmp%scale_v(:)*tmp%poly_v(:)
-         vector_r(1) = tmp%scale_r(1)*tmp%poly_r(1)
 
          IF (simpar%constraint) CALL shake_roll_control(gci, local_molecules, &
                                                       molecule_set, molecule_kind_set, particle_set, tmp%pos, tmp%vel, dt, simpar, &
@@ -2276,12 +2275,13 @@ CONTAINS
 
       SR: DO WHILE (ABS(roll_tol) >= roll_tol_thrs) ! SHAKE-ROLL LOOP
 
-         ! perform damping on the barostat momentum
-         CALL damp_veps(npt(1, 1), gamma1, dt)
-
          IF (simpar%constraint) THEN
             CALL set(old, atomic_kind_set, particle_set, local_particles, cell, npt, 'B')
          END IF
+
+         ! perform damping on the barostat momentum
+         CALL damp_veps(npt(1, 1), gamma1, dt)
+
          CALL update_pv(gci, simpar, atomic_kind_set, particle_set, &
                         local_molecules, molecule_set, molecule_kind_set, &
                         local_particles, kin, pv_kin, virial, para_env)
@@ -2322,9 +2322,8 @@ CONTAINS
                                                         shell_particle_set, nparticle_kind, shell_adiabatic, npt=npt)
 
          roll_tol = 0._dp
-         vector_r(:) = 0._dp
+         vector_r(:) = tmp%scale_r(:)*tmp%poly_r(:)
          vector_v(:) = tmp%scale_v(:)*tmp%poly_v(:)
-         vector_r(1) = tmp%scale_r(1)*tmp%poly_r(1)
 
          IF (simpar%constraint) CALL shake_roll_control(gci, local_molecules, &
                                                       molecule_set, molecule_kind_set, particle_set, tmp%pos, tmp%vel, dt, simpar, &
