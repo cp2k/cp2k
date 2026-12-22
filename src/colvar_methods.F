@@ -1673,11 +1673,16 @@ CONTAINS
 
       INTEGER                                            :: i, j
       LOGICAL                                            :: colvar_ok
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: particle_pos
 
       colvar_ok = ASSOCIATED(colvar)
       CPASSERT(colvar_ok)
 
       IF (PRESENT(pos)) THEN
+         ALLOCATE (particle_pos(3, SIZE(colvar%i_atom)))
+         DO i = 1, SIZE(colvar%i_atom)
+            particle_pos(:, i) = particles(colvar%i_atom(i))%r
+         END DO
          DO i = 1, SIZE(colvar%i_atom)
             j = colvar%i_atom(i)
             particles(j)%r = pos(:, j)
@@ -1745,6 +1750,12 @@ CONTAINS
       CASE DEFAULT
          CPABORT("Unknown colvar type for colvar_eval_mol_f")
       END SELECT
+      ! Positions of the particles as before, also of atoms that belong to other MPI ranks
+      IF (PRESENT(pos)) THEN
+         DO i = 1, SIZE(colvar%i_atom)
+            particles(colvar%i_atom(i))%r = particle_pos(:, i)
+         END DO
+      END IF
       ! Check for fixed atom constraints
       IF (PRESENT(fixd_list)) CALL check_fixed_atom_cns_colv(fixd_list, colvar)
 
