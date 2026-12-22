@@ -22,7 +22,8 @@ MODULE topology_constraint_util
                                               use_perd_y,&
                                               use_perd_yz,&
                                               use_perd_z
-   USE colvar_methods,                  ONLY: colvar_eval_mol_f
+   USE colvar_methods,                  ONLY: colvar_eval_mol_f,&
+                                              get_coordinates
    USE colvar_types,                    ONLY: &
         colvar_clone, colvar_counters, colvar_create, colvar_p_reallocate, colvar_release, &
         colvar_setup, colvar_type, dist_colvar_id, torsion_colvar_id, xyz_diag_colvar_id, &
@@ -1106,7 +1107,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: use_clv_info
       INTEGER, INTENT(INOUT)                             :: cind
 
-      INTEGER                                            :: ind, k, kk
+      INTEGER                                            :: k, kk
       REAL(KIND=dp), DIMENSION(:), POINTER               :: r_vals
 
       DO kk = 1, SIZE(ilist)
@@ -1144,15 +1145,16 @@ CONTAINS
                SELECT CASE (lcolv(kk)%colvar%type_id)
                CASE (xyz_diag_colvar_id)
                   ALLOCATE (r_vals(3))
-                  ind = first_atom - 1 + lcolv(kk)%colvar%xyz_diag_param%i_atom
-                  r_vals = particle_set(ind)%r
+                  ! The clone already holds the atom numbers of this molecule
+                  CALL get_coordinates(lcolv(kk)%colvar, lcolv(kk)%colvar%xyz_diag_param%i_atom, &
+                                       r_vals, particle_set)
                   lcolv(kk)%colvar%xyz_diag_param%r0 = r_vals
                CASE (xyz_outerdiag_colvar_id)
                   ALLOCATE (r_vals(6))
-                  ind = first_atom - 1 + lcolv(kk)%colvar%xyz_outerdiag_param%i_atoms(1)
-                  r_vals(1:3) = particle_set(ind)%r
-                  ind = first_atom - 1 + lcolv(kk)%colvar%xyz_outerdiag_param%i_atoms(2)
-                  r_vals(4:6) = particle_set(ind)%r
+                  CALL get_coordinates(lcolv(kk)%colvar, lcolv(kk)%colvar%xyz_outerdiag_param%i_atoms(1), &
+                                       r_vals(1:3), particle_set)
+                  CALL get_coordinates(lcolv(kk)%colvar, lcolv(kk)%colvar%xyz_outerdiag_param%i_atoms(2), &
+                                       r_vals(4:6), particle_set)
                   lcolv(kk)%colvar%xyz_outerdiag_param%r0(:, 1) = r_vals(1:3)
                   lcolv(kk)%colvar%xyz_outerdiag_param%r0(:, 2) = r_vals(4:6)
                END SELECT

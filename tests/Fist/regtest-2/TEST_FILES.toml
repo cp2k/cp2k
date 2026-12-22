@@ -33,6 +33,10 @@
 #new colvars (position diagonal and cross term)
 "H2O-32_SPME_fixed_clv.inp"       = [{matcher = "M002", tol = 5e-12, ref = -8.0220274432699995E-05}]
 "H2O-32_SPME_fixed_cross_clv.inp" = [{matcher = "M002", tol = 1.0E-14, ref = -0.452324222648E-02}]
+# restraints on XYZ_DIAG (on every molecule of a kind, on a point) and on XYZ_OUTERDIAG with points
+"xyz_restraint_molecules.inp"     = [{matcher = "M011", tol = 1.0E-12, ref = 0.198850467964041}]
+# metadynamics on XYZ_OUTERDIAG, which is zero at the start
+"xyz_outerdiag_metadyn.inp"       = [{matcher = "M011", tol = 1.0E-10, ref = 0.027901652801524}]
 # Core-shell atoms plus intra-molecular forces
 "H2O_cs_intra_debug.inp"          = [
   {matcher = "M054", tol = 1.0E-14, ref = 0.0E+00},

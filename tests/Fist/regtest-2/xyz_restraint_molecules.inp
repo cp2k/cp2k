@@ -1,0 +1,138 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT xyz_restraint_molecules
+  RUN_TYPE DEBUG
+&END GLOBAL
+
+# Stops when the analytic forces differ from the finite differences
+&DEBUG
+  DEBUG_STRESS_TENSOR F
+  DX 1.0E-4
+&END DEBUG
+
+&MOTION
+  &CONSTRAINT
+    &COLLECTIVE
+      COLVAR 1
+      MOLECULE 1
+      TARGET 0.5
+      &RESTRAINT
+        K 0.1
+      &END RESTRAINT
+    &END COLLECTIVE
+    &COLLECTIVE
+      COLVAR 2
+      INTERMOLECULAR
+      TARGET 0.5
+      &RESTRAINT
+        K 0.1
+      &END RESTRAINT
+    &END COLLECTIVE
+    &COLLECTIVE
+      COLVAR 3
+      INTERMOLECULAR
+      TARGET 0.5
+      &RESTRAINT
+        K 0.1
+      &END RESTRAINT
+    &END COLLECTIVE
+  &END CONSTRAINT
+&END MOTION
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM Ar
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM Ne
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS Ar Ar
+          EPSILON [K_e] 20.0
+          RCUT [angstrom] 6.0
+          SIGMA [angstrom] 2.8
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Ar Ne
+          EPSILON [K_e] 20.0
+          RCUT [angstrom] 6.0
+          SIGMA [angstrom] 2.8
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Ne Ne
+          EPSILON [K_e] 20.0
+          RCUT [angstrom] 6.0
+          SIGMA [angstrom] 2.8
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 14.0 14.0 14.0
+    &END CELL
+    &COLVAR
+      # Restrained in each of the six molecules of the first kind (one Ar atom each)
+      &XYZ_DIAG
+        ATOM 1
+      &END XYZ_DIAG
+    &END COLVAR
+    &COLVAR
+      # Displacement of a point
+      &XYZ_DIAG
+        ATOM 1
+        &POINT
+          ATOMS 1 7
+          TYPE GEO_CENTER
+          WEIGHTS 0.7 0.3
+        &END POINT
+      &END XYZ_DIAG
+    &END COLVAR
+    &COLVAR
+      # Product of the displacements of two points
+      &XYZ_OUTERDIAG
+        ATOMS 1 2
+        COMPONENT_A X
+        COMPONENT_B Y
+        &POINT
+          ATOMS 1 7
+          TYPE GEO_CENTER
+          WEIGHTS 0.7 0.3
+        &END POINT
+        &POINT
+          ATOMS 2 8
+          TYPE GEO_CENTER
+          WEIGHTS 0.6 0.4
+        &END POINT
+      &END XYZ_OUTERDIAG
+    &END COLVAR
+    &COORD
+      Ar 9.105 9.552 4.335 A
+      Ar 9.704 4.931 7.841 A
+      Ar 4.181 9.497 5.816 A
+      Ar 7.340 9.669 9.534 A
+      Ar 6.963 7.589 6.658 A
+      Ar 5.385 6.442 9.984 A
+      Ne 5.410 4.162 4.501 B
+      Ne 9.608 5.860 4.133 B
+      Ne 9.838 8.818 7.392 B
+      Ne 6.584 4.083 8.044 B
+      Ne 4.036 6.095 6.656 B
+      Ne 4.103 9.397 9.952 B
+    &END COORD
+    &TOPOLOGY
+      CONNECTIVITY GENERATE
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL
