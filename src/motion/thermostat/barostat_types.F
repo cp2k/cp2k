@@ -10,7 +10,11 @@
 !> \author teo [tlaino] - University of Zurich - 09.2007
 ! **************************************************************************************************
 MODULE barostat_types
-   USE cell_types,                      ONLY: cell_type
+   USE cell_types,                      ONLY: &
+        cell_sym_cubic, cell_sym_hexagonal_gamma_120, cell_sym_hexagonal_gamma_60, &
+        cell_sym_monoclinic, cell_sym_monoclinic_gamma_ab, cell_sym_none, cell_sym_orthorhombic, &
+        cell_sym_rhombohedral, cell_sym_tetragonal_ab, cell_sym_tetragonal_ac, &
+        cell_sym_tetragonal_bc, cell_sym_triclinic, cell_type
    USE extended_system_init,            ONLY: initialize_npt
    USE extended_system_types,           ONLY: npt_info_type
    USE force_env_types,                 ONLY: force_env_get,&
@@ -120,6 +124,25 @@ CONTAINS
             CALL cp_abort(__LOCATION__, "The screening of the components of "// &
                           "the virial is available only with the NPT_F ensemble!")
          END IF
+
+         ! The atoms follow every change of the cell, but init_cell removes from the cell what breaks the
+         ! requested symmetry: the energy is conserved only if the cell motion itself keeps the symmetry
+         SELECT CASE (simpar%ensemble)
+         CASE (npt_f_ensemble, npe_f_ensemble)
+            check = cell_motion_keeps_symmetry(barostat%virial_components, cell%symmetry_id)
+         CASE (nph_uniaxial_ensemble, nph_uniaxial_damped_ensemble)
+            check = cell_motion_keeps_symmetry(do_clv_x, cell%symmetry_id)
+         CASE (npt_i_ensemble, npt_ia_ensemble, npe_i_ensemble)
+            check = .TRUE.
+         END SELECT
+         IF (.NOT. check) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "The motion of the cell breaks the requested cell SYMMETRY, and the energy would "// &
+                          "not be conserved (NPT_F moves the cell along the axes given by VIRIAL, NPE_F "// &
+                          "along all axes, MSST along x). Remove SYMMETRY from the section CELL, use NPT_F "// &
+                          "with a VIRIAL along one axis that keeps the symmetry, or use NPT_I if only the "// &
+                          "volume should change.")
+         END IF
       ELSE
          IF (explicit) THEN
             CALL cp_warn(__LOCATION__, &
@@ -129,6 +152,35 @@ CONTAINS
       END IF
 
    END SUBROUTINE create_barostat_type
+
+! **************************************************************************************************
+!> \brief Checks if a cell that moves along the given Cartesian axes keeps the requested symmetry.
+!> \param moving_axes axes along which the cell moves (do_clv_x, do_clv_xy, ...); two or three
+!>        axes include the shear between them
+!> \param symmetry_id requested symmetry of the cell (A along x, B in the xy plane)
+!> \return .TRUE. if the cell keeps its symmetry
+! **************************************************************************************************
+   PURE FUNCTION cell_motion_keeps_symmetry(moving_axes, symmetry_id) RESULT(keeps_symmetry)
+      INTEGER, INTENT(IN)                                :: moving_axes, symmetry_id
+      LOGICAL                                            :: keeps_symmetry
+
+      SELECT CASE (symmetry_id)
+      CASE (cell_sym_none, cell_sym_triclinic)
+         keeps_symmetry = .TRUE.
+      CASE (cell_sym_orthorhombic, cell_sym_monoclinic)
+         keeps_symmetry = ANY(moving_axes == [do_clv_x, do_clv_y, do_clv_z])
+      CASE (cell_sym_tetragonal_ab, cell_sym_monoclinic_gamma_ab, &
+            cell_sym_hexagonal_gamma_60, cell_sym_hexagonal_gamma_120)
+         keeps_symmetry = moving_axes == do_clv_z
+      CASE (cell_sym_tetragonal_ac)
+         keeps_symmetry = moving_axes == do_clv_y
+      CASE (cell_sym_tetragonal_bc)
+         keeps_symmetry = moving_axes == do_clv_x
+      CASE (cell_sym_cubic, cell_sym_rhombohedral)
+         keeps_symmetry = .FALSE.
+      END SELECT
+
+   END FUNCTION cell_motion_keeps_symmetry
 
 ! **************************************************************************************************
 !> \brief ...
