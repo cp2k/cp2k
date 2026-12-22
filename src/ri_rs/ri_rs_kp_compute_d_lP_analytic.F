@@ -821,9 +821,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'unique_integral_blocks_of_rank'
 
-      INTEGER                                            :: handle, i, i_pair, n, op
+      INTEGER                                            :: handle, i, i_pair, n, n_ops, op
       INTEGER(int_8), ALLOCATABLE                        :: code(:), received(:)
       INTEGER, ALLOCATABLE                               :: first_code(:), listing_rank(:)
+      INTEGER                                            :: ops(2*group%n_op)
 
       CALL timeset(routineN, handle)
 
@@ -833,11 +834,14 @@ CONTAINS
          first_code(i_pair) = n
          n = n + pairs(i_pair)%n_block
       END DO
-      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) SHARED(group, pairs, code, first_code) PRIVATE(i_pair, i, op)
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) SHARED(group, pairs, code, first_code) PRIVATE(i_pair, i, op, ops, n_ops)
       DO i_pair = 1, SIZE(pairs)
+         IF (pairs(i_pair)%n_block > 0) THEN
+            CALL minimal_pair_operations(group, pairs(i_pair)%atom_a, pairs(i_pair)%atom_b, ops, n_ops)
+         END IF
          DO i = 1, pairs(i_pair)%n_block
-            CALL unique_integral_block(group, [pairs(i_pair)%atom_a, pairs(i_pair)%atom_b, pairs(i_pair)%cell, &
-                                               pairs(i_pair)%block_list(:, i)], code(first_code(i_pair) + i), op)
+            CALL minimal_block_code(group, [pairs(i_pair)%atom_a, pairs(i_pair)%atom_b, pairs(i_pair)%cell, &
+                                            pairs(i_pair)%block_list(:, i)], ops(:n_ops), code(first_code(i_pair) + i), op)
          END DO
          IF (ALLOCATED(pairs(i_pair)%block_list)) DEALLOCATE (pairs(i_pair)%block_list)
          pairs(i_pair)%n_block = 0
@@ -1594,30 +1598,78 @@ CONTAINS
       INTEGER(int_8), INTENT(OUT)                        :: code
       INTEGER, INTENT(OUT)                               :: op
 
-      INTEGER                                            :: g, sgn, source(9)
-      INTEGER(int_8)                                     :: atoms_ab, best_atoms_ab, trial
+      INTEGER                                            :: n_ops, ops(2*group%n_op)
 
-      code = HUGE(code)
+      CALL minimal_pair_operations(group, block(1), block(2), ops, n_ops)
+      CALL minimal_block_code(group, block, ops(:n_ops), code, op)
+
+   END SUBROUTINE unique_integral_block
+
+! **************************************************************************************************
+!> \brief Keep all operations minimizing the leading two digits of the block code, in orbit order.
+!> \param group Space group of the crystal.
+!> \param a First AO atom.
+!> \param b Second AO atom.
+!> \param ops Signed operations, negative for exchanged AO atoms.
+!> \param n_ops Number of minimizing operations.
+! **************************************************************************************************
+   PURE SUBROUTINE minimal_pair_operations(group, a, b, ops, n_ops)
+      TYPE(space_group_type), INTENT(IN)                 :: group
+      INTEGER, INTENT(IN)                                :: a, b
+      INTEGER, INTENT(OUT)                               :: ops(:), n_ops
+
+      INTEGER                                            :: first, g, second, sgn
+      INTEGER(int_8)                                     :: atoms_ab, best_atoms_ab
+
       best_atoms_ab = HUGE(best_atoms_ab)
-      op = 0
+      n_ops = 0
       DO sgn = 1, -1, -2
-         source = block
-         IF (sgn < 0) source = block_with_exchanged_ao_atoms(block)
+         first = MERGE(a, b, sgn > 0)
+         second = MERGE(b, a, sgn > 0)
          DO g = 1, group%n_op
-            ! The atoms (a, b) are the leading digits of the block code: an operation that maps
-            ! them onto a larger pair than the best one so far gives a larger code.
-            atoms_ab = INT(group%atom_map(source(1), g) - 1, int_8)*group%n_atom + group%atom_map(source(2), g) - 1
+            atoms_ab = INT(group%atom_map(first, g) - 1, int_8)*group%n_atom + group%atom_map(second, g) - 1
             IF (atoms_ab > best_atoms_ab) CYCLE
-            trial = block_code(group, transformed_block(group, g, source))
-            IF (trial < code) THEN
-               code = trial
+            IF (atoms_ab < best_atoms_ab) THEN
+               n_ops = 0
                best_atoms_ab = atoms_ab
-               op = sgn*g
             END IF
+            n_ops = n_ops + 1
+            ops(n_ops) = sgn*g
          END DO
       END DO
 
-   END SUBROUTINE unique_integral_block
+   END SUBROUTINE minimal_pair_operations
+
+! **************************************************************************************************
+!> \brief Resolve ties using the full code, since the RI atom precedes the lattice offsets.
+!> \param group Space group of the crystal.
+!> \param block Integral block.
+!> \param ops Signed operations minimizing the AO atom pair.
+!> \param code Smallest block code.
+!> \param op First operation giving this code.
+! **************************************************************************************************
+   PURE SUBROUTINE minimal_block_code(group, block, ops, code, op)
+      TYPE(space_group_type), INTENT(IN)                 :: group
+      INTEGER, INTENT(IN)                                :: block(9), ops(:)
+      INTEGER(int_8), INTENT(OUT)                        :: code
+      INTEGER, INTENT(OUT)                               :: op
+
+      INTEGER                                            :: i, source(9)
+      INTEGER(int_8)                                     :: trial
+
+      code = HUGE(code)
+      op = 0
+      source = block
+      DO i = 1, SIZE(ops)
+         IF (ops(i) < 0) source = block_with_exchanged_ao_atoms(block)
+         trial = block_code(group, transformed_block(group, ABS(ops(i)), source))
+         IF (trial < code) THEN
+            code = trial
+            op = ops(i)
+         END IF
+      END DO
+
+   END SUBROUTINE minimal_block_code
 
 ! **************************************************************************************************
 !> \brief Block g(a 0, b S'|c T') shifted back so that its first atom lies in cell 0.
