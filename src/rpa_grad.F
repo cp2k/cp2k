@@ -497,8 +497,8 @@ CONTAINS
             DO col_local = 1, ncol_local
                col_global = col_indices(col_local)
 
-               iocc = MAX(1, col_global - 1)/virtual + 1
-               avirt = col_global - (iocc - 1)*virtual
+               iocc = (col_global - 1)/virtual + 1
+               avirt = MOD(col_global - 1, virtual) + 1
 
                DO ij_counter = 1, num_ij_pairs
 
@@ -531,8 +531,8 @@ CONTAINS
             DO col_local = 1, ncol_local
                col_global = col_indices(col_local)
 
-               iocc = MAX(1, col_global - 1)/virtual + 1
-               avirt = col_global - (iocc - 1)*virtual
+               iocc = (col_global - 1)/virtual + 1
+               avirt = MOD(col_global - 1, virtual) + 1
 
                DO ij_counter = 1, num_ij_pairs
 
@@ -628,8 +628,8 @@ CONTAINS
             DO col_local = 1, ncol_local
                col_global = col_indices(col_local)
 
-               iocc = MAX(1, col_global - 1)/virtual + 1
-               avirt = col_global - (iocc - 1)*virtual
+               iocc = (col_global - 1)/virtual + 1
+               avirt = MOD(col_global - 1, virtual) + 1
 
                DO ab_counter = 1, num_ab_pairs
 
@@ -662,8 +662,8 @@ CONTAINS
             DO col_local = 1, ncol_local
                col_global = col_indices(col_local)
 
-               iocc = MAX(1, col_global - 1)/virtual + 1
-               avirt = col_global - (iocc - 1)*virtual
+               iocc = (col_global - 1)/virtual + 1
+               avirt = MOD(col_global - 1, virtual) + 1
 
                DO ab_counter = 1, num_ab_pairs
 
@@ -910,8 +910,7 @@ CONTAINS
          DO col_local = 1, ncol_local
             col_global = col_indices(col_local)
 
-            iocc = MAX(1, col_global - 1)/virtual + 1
-            avirt = col_global - (iocc - 1)*virtual
+            iocc = (col_global - 1)/virtual + 1
 
             IF (iocc == my_i) trace = trace + &
                                      ddot(nrow_local, fm_mat_S%local_data(:, col_local), 1, fm_work_iaP%local_data(:, col_local), 1)
@@ -931,8 +930,7 @@ CONTAINS
          DO col_local = 1, ncol_local
             col_global = col_indices(col_local)
 
-            iocc = MAX(1, col_global - 1)/virtual + 1
-            avirt = col_global - (iocc - 1)*virtual
+            avirt = MOD(col_global - 1, virtual) + 1
 
             IF (avirt == my_a) trace = trace + &
                                      ddot(nrow_local, fm_mat_S%local_data(:, col_local), 1, fm_work_iaP%local_data(:, col_local), 1)
@@ -1635,8 +1633,8 @@ CONTAINS
          DO col_local = 1, ncol_local
             col_global = col_indices(col_local)
 
-            iocc = MAX(1, col_global - 1)/virtual + 1
-            avirt = col_global - (iocc - 1)*virtual
+            iocc = (col_global - 1)/virtual + 1
+            avirt = MOD(col_global - 1, virtual) + 1
 
             IF (iocc /= my_j) CYCLE
             pcol = fm_work_iaP%matrix_struct%g2p_col((my_i - 1)*virtual + avirt)
@@ -1705,9 +1703,9 @@ CONTAINS
                   DO col_local = 1, recv_size
                      col_global = index2recv(pcol_recv)%array(col_local)
 
-                     iocc = MAX(1, col_global - 1)/virtual + 1
+                     iocc = (col_global - 1)/virtual + 1
                      IF (iocc /= my_j) CYCLE
-                     avirt = col_global - (iocc - 1)*virtual
+                     avirt = MOD(col_global - 1, virtual) + 1
                      pcol = fm_work_iaP%matrix_struct%g2p_col((my_i - 1)*virtual + avirt)
                      IF (pcol /= my_pcol) CYCLE
 
@@ -1794,8 +1792,8 @@ CONTAINS
          DO col_local = 1, ncol_local
             col_global = col_indices(col_local)
 
-            iocc = MAX(1, col_global - 1)/virtual + 1
-            avirt = col_global - (iocc - 1)*virtual
+            iocc = (col_global - 1)/virtual + 1
+            avirt = MOD(col_global - 1, virtual) + 1
 
             IF (avirt /= my_b) CYCLE
             pcol = fm_work_iaP%matrix_struct%g2p_col((iocc - 1)*virtual + my_a)
@@ -1865,8 +1863,8 @@ CONTAINS
                   DO col_local = 1, SIZE(index2recv(pcol_recv)%array)
                      col_global = index2recv(pcol_recv)%array(col_local)
 
-                     iocc = MAX(1, col_global - 1)/virtual + 1
-                     avirt = col_global - (iocc - 1)*virtual
+                     iocc = (col_global - 1)/virtual + 1
+                     avirt = MOD(col_global - 1, virtual) + 1
                      IF (avirt /= my_b) CYCLE
                      pcol = fm_work_iaP%matrix_struct%g2p_col((iocc - 1)*virtual + my_a)
                      IF (pcol /= my_pcol) CYCLE
