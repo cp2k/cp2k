@@ -1391,17 +1391,15 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: atom_list
       LOGICAL                                            :: is_shell
       LOGICAL, ALLOCATABLE, DIMENSION(:, :)              :: is_free
-      REAL(KIND=dp)                                      :: ekin_old, imass_c, imass_s, mass, &
-                                                            mass_all, v2
-      REAL(KIND=dp), DIMENSION(3)                        :: mass_free, tmp, v, v_free
+      REAL(KIND=dp)                                      :: ekin_old, mass, mass_all, v2
+      REAL(KIND=dp), DIMENSION(3)                        :: mass_free, v, v_free
       TYPE(atomic_kind_list_type), POINTER               :: atomic_kinds
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(molecule_kind_list_type), POINTER             :: molecule_kinds
       TYPE(particle_list_type), POINTER                  :: core_particles, particles, &
                                                             shell_particles
-      TYPE(shell_kind_type), POINTER                     :: shell
 
-      NULLIFY (particles, atomic_kind, atomic_kinds, atom_list, shell)
+      NULLIFY (particles, atomic_kind, atomic_kinds, atom_list)
       CALL timeset(routineN, handle)
 
       CALL cp_subsys_get(subsys, &
@@ -1436,17 +1434,15 @@ CONTAINS
       DO ikind = 1, atomic_kinds%n_els
          atomic_kind => atomic_kinds%els(ikind)
          CALL get_atomic_kind(atomic_kind=atomic_kind, atom_list=atom_list, &
-                              natom=natom, mass=mass, shell_active=is_shell, shell=shell)
+                              natom=natom, shell_active=is_shell)
          IF (is_shell) THEN
-            tmp = 0.5_dp*v_free*mass
-            imass_s = 1.0_dp/shell%mass_shell
-            imass_c = 1.0_dp/shell%mass_core
+            ! Core and shell move with the atom, their relative velocity does not change
             DO iatom = 1, natom
                atom = atom_list(iatom)
                shell_index = particles%els(atom)%shell_index
                WHERE (is_free(:, atom))
-                  shell_particles%els(shell_index)%v = shell_particles%els(shell_index)%v - tmp*imass_s
-                  core_particles%els(shell_index)%v = core_particles%els(shell_index)%v - tmp*imass_c
+                  shell_particles%els(shell_index)%v = shell_particles%els(shell_index)%v - v_free
+                  core_particles%els(shell_index)%v = core_particles%els(shell_index)%v - v_free
                   particles%els(atom)%v = particles%els(atom)%v - v_free
                END WHERE
             END DO
