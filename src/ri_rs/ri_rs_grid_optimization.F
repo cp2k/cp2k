@@ -1788,10 +1788,10 @@ CONTAINS
       DO i = 1, n_grid
          jacobi_scale(i) = 1.0_dp/MAX(cholesky_factor(i, i), SQRT(jacobi_floor))
       END DO
-      ! Add λ after Jacobi scaling; LAPACK needs only the lower triangle.
+      ! Add λ after Jacobi scaling. Assign the shrinking columns cyclically.
       !$OMP PARALLEL DO DEFAULT(NONE) &
       !$OMP SHARED(n_grid, cholesky_factor, jacobi_scale, tikhonov) &
-      !$OMP PRIVATE(j, i) SCHEDULE(DYNAMIC)
+      !$OMP PRIVATE(j, i) SCHEDULE(STATIC, 1)
       DO j = 1, n_grid
          DO i = j, n_grid
             cholesky_factor(i, j) = cholesky_factor(i, j)**2*jacobi_scale(i)*jacobi_scale(j)
@@ -1804,6 +1804,26 @@ CONTAINS
       CALL timestop(handle2)
       CALL timestop(handle)
    END SUBROUTINE cholesky_factor_of_ri_rs_fit
+
+! **************************************************************************************************
+!> \brief Balance independent panels across threads, keeping BLAS calls wide.
+!> \param n local columns or rows
+!> \param limit maximum panel width, a multiple of eight
+!> \return panel width
+! **************************************************************************************************
+   INTEGER FUNCTION fit_block_size(n, limit) RESULT(width)
+      INTEGER, INTENT(IN)                                :: n, limit
+
+      INTEGER, PARAMETER                                 :: granularity = 8
+
+      INTEGER                                            :: batches, threads
+
+      ! Spread panels evenly over the team. Round widths up to multiples of
+      ! eight to keep the BLAS kernels efficient for small local problems.
+      threads = omp_get_num_threads()
+      batches = ((n - 1)/limit/threads + 1)*threads
+      width = ((n - 1)/batches/granularity + 1)*granularity
+   END FUNCTION fit_block_size
 
 ! **************************************************************************************************
 !> \brief Solve Σ_l' K_ll' Z'_l'P = b_lP with the Cholesky factor of K that every rank of atom_env
@@ -1819,27 +1839,32 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE solve_ri_columns_with_cholesky_factor(cholesky_factor, b, tikhonov, atom_env, &
                                                     z_prime, response_coefficients)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: cholesky_factor, b
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(IN)                                      :: cholesky_factor, b
       REAL(KIND=dp), INTENT(IN)                          :: tikhonov
       TYPE(mp_para_env_type), POINTER                    :: atom_env
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: z_prime
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
-         OPTIONAL                                        :: response_coefficients
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: z_prime
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(OUT), OPTIONAL                           :: response_coefficients
 
-      INTEGER, PARAMETER                                 :: ri_batch_size = 32
+      INTEGER, PARAMETER                                 :: max_ri_batch_size = 32
 
       INTEGER                                            :: first, first_ri, info, irank, last, &
-                                                            last_ri, n_grid, n_ri, n_ri_of_rank
+                                                            last_ri, n_grid, n_ri, n_ri_of_rank, &
+                                                            ri_batch_size
       INTEGER, ALLOCATABLE                               :: counts(:), displacements(:)
       REAL(KIND=dp), ALLOCATABLE                         :: own_columns(:, :)
 
       n_grid = SIZE(b, 1)
       n_ri = SIZE(b, 2)
       CALL rows_of_rank(n_ri, atom_env%mepos, atom_env%num_pe, first_ri, last_ri)
-      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
+      !$OMP PARALLEL DEFAULT(NONE) &
       !$OMP SHARED(first_ri, last_ri, n_grid, b, z_prime, cholesky_factor, tikhonov, &
       !$OMP        response_coefficients) &
-      !$OMP PRIVATE(first, last, info)
+      !$OMP PRIVATE(first, last, info, ri_batch_size)
+      ri_batch_size = fit_block_size(last_ri - first_ri + 1, max_ri_batch_size)
+      !$OMP DO SCHEDULE(STATIC)
       DO first = first_ri, last_ri, ri_batch_size
          last = MIN(first + ri_batch_size - 1, last_ri)
          z_prime(:, first:last) = b(:, first:last)
@@ -1856,7 +1881,8 @@ CONTAINS
                                                    tikhonov*response_coefficients(:, first:last)
          END IF
       END DO
-      !$OMP END PARALLEL DO
+      !$OMP END DO NOWAIT
+      !$OMP END PARALLEL
       IF (atom_env%num_pe == 1) RETURN
 
       ! The columns of a rank are one contiguous block of the column-major matrix.
@@ -2142,7 +2168,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: ao_pair_block(:, :)
 
       n_grid = SIZE(v, 1)
-      IF (n_ri == 0) RETURN
+      IF (n_grid == 0 .OR. n_ri == 0) RETURN
       !$OMP PARALLEL DEFAULT(NONE) IF(n_grid > 32) SHARED(v, int_3c, coefficients, gradient, mu, nu, n_grid, n_ri) &
       !$OMP PRIVATE(ao_pair_block, l, last_row, grid_block, nrows, first, last, npairs, p, q, A, b, weight)
       grid_block = (n_grid - 1)/omp_get_num_threads() + 1
@@ -2198,22 +2224,21 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: v(n_grid, n_ao), z(n_grid, n_ri)
       REAL(KIND=dp), INTENT(INOUT)                       :: c(n_grid, n_ri), gradient(n_grid, n_ao)
 
-      INTEGER, PARAMETER                                 :: grid_block = 64
+      INTEGER, PARAMETER                                 :: max_grid_block = 64
 
-      INTEGER                                            :: first, ip, width
-      REAL(KIND=dp), ALLOCATABLE                         :: cross(:, :), cross_transposed(:, :), &
-                                                            overlap(:, :)
+      INTEGER                                            :: first, grid_block, ip, width
+      REAL(KIND=dp), ALLOCATABLE                         :: cross(:, :), overlap(:, :)
 
       !$OMP PARALLEL DEFAULT(NONE) &
       !$OMP SHARED(n_grid, n_ao, n_ri, first_row, last_row, v, z, c, gradient) &
-      !$OMP PRIVATE(first, width, ip, overlap, cross, cross_transposed)
+      !$OMP PRIVATE(first, width, ip, grid_block, overlap, cross)
       !$OMP DO SCHEDULE(STATIC)
       DO ip = 1, n_ri
          c(:, ip) = c(:, ip) - 0.5_dp*z(:, ip)
       END DO
       !$OMP END DO
-      ALLOCATE (overlap(n_grid, grid_block), cross(n_grid, grid_block), &
-                cross_transposed(n_grid, grid_block))
+      grid_block = fit_block_size(last_row - first_row + 1, max_grid_block)
+      ALLOCATE (overlap(n_grid, grid_block), cross(n_grid, grid_block))
       !$OMP DO SCHEDULE(STATIC)
       DO first = first_row, last_row, grid_block
          width = MIN(grid_block, last_row - first + 1)
@@ -2221,15 +2246,17 @@ CONTAINS
          CALL dgemm('N', 'T', n_grid, width, n_ri, 1.0_dp, z, n_grid, c(first, 1), n_grid, &
                     0.0_dp, cross, n_grid)
          CALL dgemm('N', 'T', n_grid, width, n_ri, 1.0_dp, c, n_grid, z(first, 1), n_grid, &
-                    0.0_dp, cross_transposed, n_grid)
+                    0.0_dp, overlap, n_grid)
+         ! Sum the two products before reusing the second buffer for the AO overlap.
+         cross(:, :width) = cross(:, :width) + overlap(:, :width)
          CALL dgemm('N', 'T', n_grid, width, n_ao, 1.0_dp, v, n_grid, v(first, 1), n_grid, &
                     0.0_dp, overlap, n_grid)
-         overlap(:, :width) = overlap(:, :width)*(cross(:, :width) + cross_transposed(:, :width))
+         overlap(:, :width) = overlap(:, :width)*cross(:, :width)
          CALL dgemm('T', 'N', width, n_ao, n_grid, 1.0_dp, overlap, n_grid, v, n_grid, &
                     1.0_dp, gradient(first, 1), n_grid)
       END DO
       !$OMP END DO NOWAIT
-      DEALLOCATE (overlap, cross, cross_transposed)
+      DEALLOCATE (overlap, cross)
       !$OMP END PARALLEL
    END SUBROUTINE add_grid_gradient
 
@@ -2250,6 +2277,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: all_rows_transposed(:, :), &
                                                             own_rows_transposed(:, :)
 
+      IF (atom_env%num_pe == 1) RETURN
       n_row = SIZE(matrix, 1)
       n_col = SIZE(matrix, 2)
       ALLOCATE (counts(atom_env%num_pe), displacements(atom_env%num_pe))
@@ -2296,7 +2324,7 @@ CONTAINS
       n_ri = SIZE(z, 2)
       norm2 = 0.0_dp
       maximum = 0.0_dp
-      IF (n_ri == 0) RETURN
+      IF (SIZE(mu) == 0 .OR. n_ri == 0) RETURN
       ALLOCATE (partial_norm2((SIZE(mu) - 1)/pair_block + 1))
       !$OMP PARALLEL DEFAULT(NONE) IF(SIZE(mu) > pair_block) SHARED(v, int_3c, z, mu, nu, n_grid, n_ri, partial_norm2) &
       !$OMP PRIVATE(first, last, products, fitted, p, weight, block_norm) REDUCTION(MAX:maximum)

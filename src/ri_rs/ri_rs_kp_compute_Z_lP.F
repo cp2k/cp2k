@@ -624,15 +624,20 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_D_llp'
       INTEGER(int_8), PARAMETER :: work_elements = 64_int_8*1024**2/8
+      INTEGER, PARAMETER                                 :: max_images = 32, &
+                                                            panel_elements = 1024**2/8
 
-      INTEGER :: bin, block_first, block_last, cell_A(3), first, handle, i, i_A, i_R, j, j_R, &
-         last, n_active, n_grid, n_rows, next_progress, resident_width, width, worker_count, &
-         worker_index
+      INTEGER :: batch_size, bin, block_first, block_last, cell_A(3), first, first_image, handle, &
+         i, i_A, i_R, j, j_R, last, n_active, n_grid, n_images, n_rows, next_progress, &
+         resident_width, width, worker_count, worker_index
       INTEGER(int_8)                                     :: block_elements, n_done, n_total
+      INTEGER, ALLOCATABLE                               :: partner(:, :)
+      LOGICAL                                            :: has_columns
       REAL(dp)                                           :: progress_start, weight
-      REAL(dp), ALLOCATABLE, TARGET                      :: phi(:, :), work(:, :, :)
+      REAL(dp), ALLOCATABLE, TARGET                      :: phi(:, :, :), work(:, :, :)
       REAL(dp), CONTIGUOUS, POINTER                      :: blocks(:, :, :)
-      TYPE(local_dmatrix)                                :: grid_image, &
+      LOGICAL                                            :: has_rows(SIZE(active_cells))
+      TYPE(local_dmatrix)                                :: grid_image(max_images), &
                                                             image_rows(SIZE(active_cells)), &
                                                             translations(SIZE(slot))
       TYPE(local_gemm_pool_type)                         :: image_pool
@@ -650,7 +655,6 @@ CONTAINS
          ! Keep the column block within the size of the active AO images and the 64 MiB limit.
          block_elements = MIN(work_elements, INT(n_grid, int_8)*ri_rs_kp%n_ao*n_active)
          width = INT(MAX(1_int_8, MIN(INT(n_grid, int_8), block_elements/(INT(n_rows, int_8)*SIZE(slot)))))
-         D_llp_R = 0.0_dp
       END IF
       progress_start = m_walltime()
       next_progress = 1
@@ -658,73 +662,107 @@ CONTAINS
       resident_width = INT(MAX(1_int_8, MIN(INT(width, int_8), work_elements/(INT(n_rows, int_8)*SIZE(slot)))))
       worker_count = 1
 !$    worker_count = omp_get_max_threads()
+      ! Batch up to 32 images per parallel region. Budget 1 MiB for panels and partner indices,
+      ! counting each index as a real and always allowing at least one image.
+      block_elements = INT(width, int_8)*ri_rs_kp%n_ao + SIZE(slot)
+      batch_size = MIN(n_active, max_images, MAX(1, INT(panel_elements/block_elements)))
+      ALLOCATE (partner(batch_size, SIZE(slot)))
       CALL prepare_matrices(image_pool, worker_count, ri_rs_kp%ri_rs%para_env%num_pe, &
                             [INT(n_rows, int_8)*ri_rs_kp%n_ao, INT(resident_width, int_8)*ri_rs_kp%n_ao, &
-                             INT(n_rows, int_8)*resident_width], [n_active, 1, SIZE(slot)], &
+                             INT(n_rows, int_8)*resident_width], [n_active, batch_size, SIZE(slot)], &
                             width=width, resident_width=resident_width)
       n_total = INT(n_active, int_8)*(n_active + 1_int_8)/2*((n_grid - 1)/width + 1)
       DO i = 1, n_active
+         has_rows(i) = ANY(active_cells(i)%phi_local /= 0.0_dp)
          CALL image_rows(i)%create(image_pool, active_cells(i)%phi_local)
-         CALL image_rows(i)%upload(active_cells(i)%phi_local)
+         IF (has_rows(i)) CALL image_rows(i)%upload(active_cells(i)%phi_local)
       END DO
+      blocks => D_llp_R
+      IF (ALLOCATED(D_gamma)) THEN
+         ALLOCATE (work(n_rows, width, SIZE(slot)))
+         blocks => work
+      END IF
       DO first = 1, n_grid, width
          last = MIN(first + width - 1, n_grid)
-         IF (ALLOCATED(D_gamma)) THEN
-            ALLOCATE (work(n_rows, last - first + 1, SIZE(slot)))
-            blocks => work
-            block_first = 1
-         ELSE
-            blocks => D_llp_R
-            block_first = first
-         END IF
+         block_first = MERGE(1, first, ALLOCATED(D_gamma))
          block_last = block_first + (last - first)
-         blocks(:, block_first:block_last, :) = 0.0_dp
-         ALLOCATE (phi(last - first + 1, ri_rs_kp%n_ao))
-         CALL grid_image%create(image_pool, phi)
+         !$OMP PARALLEL DO DEFAULT(NONE) SHARED(blocks, block_first, block_last) SCHEDULE(STATIC)
+         DO i_A = 1, SIZE(blocks, 3)
+            blocks(:, block_first:block_last, i_A) = 0.0_dp
+         END DO
+         !$OMP END PARALLEL DO
+         ALLOCATE (phi(last - first + 1, ri_rs_kp%n_ao, batch_size))
+         DO j = 1, batch_size
+            CALL grid_image(j)%create(image_pool, phi(:, :, j))
+         END DO
          DO i_A = 1, SIZE(slot)
             CALL translations(i_A)%create(image_pool, blocks(:, block_first:block_last, i_A))
             CALL translations(i_A)%upload(blocks(:, block_first:block_last, i_A))
          END DO
-         DO j = 1, n_active
-            j_R = active_cells(j)%index
-            IF (n_rows == n_grid) THEN
-               phi(:, :) = active_cells(j)%phi_local(first:last, :)
-            ELSE
-               CALL ao_image_values_on_grid(ri_rs_kp, grid_points(:, first:last), j_R, phi)
-            END IF
-            CALL grid_image%upload(phi)
-            ! At fixed j each i contributes to a distinct translation. Keep the sum over j in order.
+         ! At fixed j only one image i contributes to a translation. Group these pairs by
+         ! translation so a single worker can accumulate a batch in the original j order.
+         DO first_image = 1, n_active, batch_size
+            n_images = MIN(batch_size, n_active - first_image + 1)
+            partner(:, :) = 0
+            DO j = 1, n_images
+               j_R = active_cells(first_image + j - 1)%index
+               IF (n_rows == n_grid) THEN
+                  phi(:, :, j) = active_cells(first_image + j - 1)%phi_local(first:last, :)
+               ELSE
+                  CALL ao_image_values_on_grid(ri_rs_kp, grid_points(:, first:last), j_R, phi(:, :, j))
+               END IF
+               has_columns = ANY(phi(:, :, j) /= 0.0_dp)
+               IF (has_columns) CALL grid_image(j)%upload(phi(:, :, j))
+               DO i = 1, n_active
+                  i_R = active_cells(i)%index
+                  cell_A = ri_rs_kp%ao_image_cells(:, i_R) - ri_rs_kp%ao_image_cells(:, j_R)
+                  i_A = cell_to_index(cell_A(1), cell_A(2), cell_A(3))
+                  IF (i_A < 0) CYCLE
+                  n_done = n_done + 1
+                  IF (has_rows(i) .AND. has_columns) partner(j, i_A) = i
+               END DO
+            END DO
             !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC, 4) &
-            !$OMP SHARED(ri_rs_kp, active_cells, n_active, j_R, cell_to_index, n_rows, phi, image_pool) &
-            !$OMP SHARED(image_rows, grid_image, translations) PRIVATE(i_R, cell_A, i_A, worker_index) REDUCTION(+:n_done)
-            DO i = 1, n_active
-               i_R = active_cells(i)%index
-               cell_A = ri_rs_kp%ao_image_cells(:, i_R) - ri_rs_kp%ao_image_cells(:, j_R)
-               i_A = cell_to_index(cell_A(1), cell_A(2), cell_A(3))
-               IF (i_A < 0) CYCLE
+            !$OMP SHARED(ri_rs_kp, n_images, n_rows, phi, partner, image_pool, image_rows, grid_image, translations) &
+            !$OMP PRIVATE(i, j, worker_index)
+            DO i_A = 1, SIZE(translations)
                worker_index = 1
 !$             worker_index = omp_get_thread_num() + 1
-               CALL image_pool%worker(worker_index)%gemm('N', 'T', n_rows, SIZE(phi, 1), ri_rs_kp%n_ao, &
-                                                         1.0_dp, image_rows(i), grid_image, 1.0_dp, translations(i_A))
-               n_done = n_done + 1
+               DO j = 1, n_images
+                  i = partner(j, i_A)
+                  IF (i == 0) CYCLE
+                  CALL image_pool%worker(worker_index)%gemm('N', 'T', n_rows, SIZE(phi, 1), ri_rs_kp%n_ao, &
+                                                            1.0_dp, image_rows(i), grid_image(j), 1.0_dp, translations(i_A))
+               END DO
             END DO
             !$OMP END PARALLEL DO
             CALL write_ri_rs_progress(ri_rs_kp%ri_rs%unit_nr, "D_ll'^R Cell-image pairs", &
                                       n_done, n_total, next_progress, progress_start)
          END DO
-         CALL grid_image%free()
+         DO j = 1, batch_size
+            CALL grid_image(j)%free()
+         END DO
          DEALLOCATE (phi)
          DO i_A = 1, SIZE(slot)
             CALL translations(i_A)%download(blocks(:, block_first:block_last, i_A))
             CALL translations(i_A)%free()
-            weight = MERGE(1.0_dp, 2.0_dp, i_A == cell_to_index(0, 0, 0))
-            blocks(:, block_first:block_last, i_A) = weight*(blocks(:, block_first:block_last, i_A)**2)
-            IF (.NOT. ALLOCATED(D_gamma)) CYCLE
-            bin = ABS(slot(i_A))
-            D_llp_R(:, first:last, bin) = D_llp_R(:, first:last, bin) + REAL(SIGN(1, slot(i_A)), dp)*blocks(:, :, i_A)
-            D_gamma(:, first:last, 1) = D_gamma(:, first:last, 1) + blocks(:, :, i_A)
          END DO
-         IF (ALLOCATED(work)) DEALLOCATE (work)
+         ! A column has a single writer for both the signed mesh sum and the unsigned Gamma sum.
+         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(i_A, i, bin, weight) &
+         !$OMP SHARED(first, last, block_first, blocks, work, slot, cell_to_index, D_llp_R, D_gamma)
+         DO j = first, last
+            i = block_first + (j - first)
+            IF (ALLOCATED(D_gamma)) D_llp_R(:, j, :) = 0.0_dp
+            DO i_A = 1, SIZE(slot)
+               weight = MERGE(1.0_dp, 2.0_dp, i_A == cell_to_index(0, 0, 0))
+               blocks(:, i, i_A) = weight*(blocks(:, i, i_A)**2)
+               IF (.NOT. ALLOCATED(D_gamma)) CYCLE
+               bin = ABS(slot(i_A))
+               D_llp_R(:, j, bin) = D_llp_R(:, j, bin) + REAL(SIGN(1, slot(i_A)), dp)*work(:, i, i_A)
+               D_gamma(:, j, 1) = D_gamma(:, j, 1) + work(:, i, i_A)
+            END DO
+         END DO
+         !$OMP END PARALLEL DO
       END DO
       DO i = 1, n_active
          CALL image_rows(i)%free()
