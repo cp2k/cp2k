@@ -3,6 +3,8 @@
 "He-LDA-extRI_XAS.inp"              = [{matcher = "XAS_excit_ener", tol = 1e-07, ref = 25.875010}]
 #Checking that the searched excitation energies can be defined by a range
 "Ne-LDA-e_range.inp"                = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 829.640328}]
+#Checking the velocity form when EPS_FILTER_MATRIX removes blocks of the overlap matrix
+"He2-LDA-eps_filter_matrix.inp"     = [{matcher = "XAS_excit_ener", tol = 1e-07, ref = 23.210944}]
 #Checking full TDDFT and simple hybrid functional
 "H2O-B3LYP-full.inp"                = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 519.822873}]
 #Checking the ability to restart for PDOS and CUBES

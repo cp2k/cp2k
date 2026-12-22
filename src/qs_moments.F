@@ -48,7 +48,8 @@ MODULE qs_moments
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot,&
                                               dbcsr_dot_batch,&
                                               dbcsr_trace
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
+                                              dbcsr_nbl_pattern_type
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_sm_fm_multiply,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
@@ -158,7 +159,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief ...
 !> \param qs_env ...
-!> \param moments ...
+!> \param moments blocks of the orbital neighbor list that are missing are added
 !> \param nmoments ...
 !> \param ref_point ...
 !> \param ref_points ...
@@ -193,6 +194,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3)                        :: half_cell, ra, rab, rac, rb, rbc, rc
       TYPE(block_p_type), ALLOCATABLE, DIMENSION(:)      :: mint
       TYPE(cell_type), POINTER                           :: cell
+      TYPE(dbcsr_nbl_pattern_type)                       :: sab_orb_blocks
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
       TYPE(gto_basis_set_type), POINTER                  :: basis_set_a, basis_set_b
       TYPE(neighbor_list_iterator_p_type), &
@@ -229,6 +231,12 @@ CONTAINS
       IF (my_minimum_image) THEN
          half_cell = 0.5_dp*NORM2(cell%hmat, DIM=1)
       END IF
+
+      ! Some callers create the moment matrices as copies of the overlap matrix,
+      ! which lacks the blocks removed by EPS_FILTER_MATRIX.
+      DO i = component_start, nm
+         CALL cp_dbcsr_alloc_block_from_nbl(moments(i)%matrix, sab_orb, sab_orb_blocks)
+      END DO
 
       nkind = SIZE(qs_kind_set)
       ! Allocate work storage
