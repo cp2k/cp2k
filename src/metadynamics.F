@@ -32,6 +32,7 @@ MODULE metadynamics
                                  cp_rm_iter_level
    USE cp_subsys_types, ONLY: cp_subsys_get, &
                               cp_subsys_type
+   USE distribution_1d_types, ONLY: distribution_1d_type
    USE force_env_types, ONLY: force_env_get, &
                               force_env_type
    USE input_constants, ONLY: do_wall_m, &
@@ -390,14 +391,16 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'metadyn_forces'
 
-      INTEGER                                            :: handle, i, i_c, icolvar, ii, iwall
+      INTEGER                                            :: handle, i, i_c, icolvar, ii, ikind, iwall
       LOGICAL                                            :: explicit
       REAL(KIND=dp)                                      :: check_val, diff_ss, dt, ekin_w, fac_t, &
-                                                            fft, norm, rval, scal, scalf, &
-                                                            ss0_test, tol_ekin
+                                                            fft, mass, norm, norm_by_mass, rval, &
+                                                            scal, scalf, ss0_test, tol_ekin
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dsdr, dsdr_by_mass, dsdr_local, not_fixed
       TYPE(colvar_p_type), DIMENSION(:), POINTER         :: colvar_p
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_subsys_type), POINTER                      :: subsys
+      TYPE(distribution_1d_type), POINTER                :: local_particles
       TYPE(meta_env_type), POINTER                       :: meta_env
       TYPE(metavar_type), POINTER                        :: cv
       TYPE(particle_list_type), POINTER                  :: particles
@@ -591,44 +594,83 @@ CONTAINS
                      IF (cv%ss > cv%walls(iwall)%pos) CYCLE
                      check_val = 1.0_dp
                   END SELECT
-                  NULLIFY (particles)
+                  NULLIFY (particles, local_particles)
                   icolvar = cv%icolvar
-                  CALL cp_subsys_get(subsys, colvar_p=colvar_p, particles=particles)
+                  CALL cp_subsys_get(subsys, colvar_p=colvar_p, particles=particles, &
+                                     local_particles=local_particles)
+                  ! dsdr without the components of FIXED_ATOMS, dsdr_local: only the atoms of this MPI rank
+                  ALLOCATE (not_fixed(3, particles%n_els))
+                  not_fixed(:, :) = 0.0_dp
+                  DO ikind = 1, SIZE(local_particles%n_el)
+                     DO ii = 1, local_particles%n_el(ikind)
+                        not_fixed(:, local_particles%list(ikind)%array(ii)) = 1.0_dp
+                     END DO
+                  END DO
+                  CALL fix_atom_control(force_env, not_fixed)
+                  ALLOCATE (dsdr_local(3, colvar_p(icolvar)%colvar%n_atom_s))
+                  DO ii = 1, colvar_p(icolvar)%colvar%n_atom_s
+                     i = colvar_p(icolvar)%colvar%i_atom(ii)
+                     dsdr_local(:, ii) = colvar_p(icolvar)%colvar%dsdr(:, ii)*not_fixed(:, i)
+                  END DO
+                  ALLOCATE (dsdr, SOURCE=dsdr_local)
+                  CALL force_env%para_env%sum(dsdr)
+                  ! dsdr divided by the mass, one entry per atom: an atom can occur more than once in i_atom.
+                  ! Atoms without mass (virtual sites) are not reflected.
+                  ALLOCATE (dsdr_by_mass(3, particles%n_els))
+                  dsdr_by_mass(:, :) = 0.0_dp
+                  DO ii = 1, colvar_p(icolvar)%colvar%n_atom_s
+                     i = colvar_p(icolvar)%colvar%i_atom(ii)
+                     mass = particles%els(i)%atomic_kind%mass
+                     IF (mass > 0.0_dp) THEN
+                        dsdr_by_mass(:, i) = dsdr_by_mass(:, i) + dsdr(:, ii)/mass
+                     ELSE
+                        dsdr_local(:, ii) = 0.0_dp
+                     END IF
+                  END DO
+                  norm_by_mass = 0.0_dp
                   scal = 0.0_dp
                   scalf = 0.0_dp
                   norm = 0.0_dp
                   DO ii = 1, colvar_p(icolvar)%colvar%n_atom_s
                      i = colvar_p(icolvar)%colvar%i_atom(ii)
                      IF (PRESENT(vel)) THEN
-                        scal = scal + vel(1, i)*colvar_p(icolvar)%colvar%dsdr(1, ii)
-                        scal = scal + vel(2, i)*colvar_p(icolvar)%colvar%dsdr(2, ii)
-                        scal = scal + vel(3, i)*colvar_p(icolvar)%colvar%dsdr(3, ii)
+                        scal = scal + vel(1, i)*dsdr_local(1, ii)
+                        scal = scal + vel(2, i)*dsdr_local(2, ii)
+                        scal = scal + vel(3, i)*dsdr_local(3, ii)
                      ELSE
-                        scal = scal + particles%els(i)%v(1)*colvar_p(icolvar)%colvar%dsdr(1, ii)
-                        scal = scal + particles%els(i)%v(2)*colvar_p(icolvar)%colvar%dsdr(2, ii)
-                        scal = scal + particles%els(i)%v(3)*colvar_p(icolvar)%colvar%dsdr(3, ii)
+                        scal = scal + particles%els(i)%v(1)*dsdr_local(1, ii)
+                        scal = scal + particles%els(i)%v(2)*dsdr_local(2, ii)
+                        scal = scal + particles%els(i)%v(3)*dsdr_local(3, ii)
                      END IF
-                     scalf = scalf + particles%els(i)%f(1)*colvar_p(icolvar)%colvar%dsdr(1, ii)
-                     scalf = scalf + particles%els(i)%f(2)*colvar_p(icolvar)%colvar%dsdr(2, ii)
-                     scalf = scalf + particles%els(i)%f(3)*colvar_p(icolvar)%colvar%dsdr(3, ii)
-                     norm = norm + colvar_p(icolvar)%colvar%dsdr(1, ii)**2
-                     norm = norm + colvar_p(icolvar)%colvar%dsdr(2, ii)**2
-                     norm = norm + colvar_p(icolvar)%colvar%dsdr(3, ii)**2
+                     scalf = scalf + particles%els(i)%f(1)*dsdr(1, ii)
+                     scalf = scalf + particles%els(i)%f(2)*dsdr(2, ii)
+                     scalf = scalf + particles%els(i)%f(3)*dsdr(3, ii)
+                     norm = norm + dsdr(1, ii)**2
+                     norm = norm + dsdr(2, ii)**2
+                     norm = norm + dsdr(3, ii)**2
+                     norm_by_mass = norm_by_mass + DOT_PRODUCT(dsdr(:, ii), dsdr_by_mass(:, i))
                   END DO
-                  IF (norm /= 0.0_dp) scal = scal/norm
+                  CALL force_env%para_env%sum(scal)
+                  IF (norm_by_mass > 0.0_dp) scal = scal/norm_by_mass
                   IF (norm /= 0.0_dp) scalf = scalf/norm
 
-                  IF (scal*check_val > 0.0_dp) CYCLE
-                  DO ii = 1, colvar_p(icolvar)%colvar%n_atom_s
-                     i = colvar_p(icolvar)%colvar%i_atom(ii)
-                     IF (PRESENT(vel)) THEN
-                        vel(:, i) = vel(:, i) - 2.0_dp*colvar_p(icolvar)%colvar%dsdr(:, ii)*scal
-                     ELSE
-                        particles%els(i)%v(:) = particles%els(i)%v(:) - 2.0_dp*colvar_p(icolvar)%colvar%dsdr(:, ii)*scal
-                     END IF
-                     ! Nullify forces along the colvar (this avoids the weird behaviors of the reflective wall)
-                     particles%els(i)%f(:) = particles%els(i)%f(:) - colvar_p(icolvar)%colvar%dsdr(:, ii)*scalf
-                  END DO
+                  IF (norm_by_mass > 0.0_dp .AND. scal*check_val <= 0.0_dp) THEN
+                     ! Reverse the velocity of the colvar, the kinetic energy is conserved
+                     DO i = 1, particles%n_els
+                        IF (PRESENT(vel)) THEN
+                           ! not_fixed is zero for the atoms of the other MPI ranks
+                           vel(:, i) = vel(:, i) - 2.0_dp*dsdr_by_mass(:, i)*not_fixed(:, i)*scal
+                        ELSE
+                           particles%els(i)%v(:) = particles%els(i)%v(:) - 2.0_dp*dsdr_by_mass(:, i)*scal
+                        END IF
+                     END DO
+                     DO ii = 1, colvar_p(icolvar)%colvar%n_atom_s
+                        i = colvar_p(icolvar)%colvar%i_atom(ii)
+                        ! Nullify forces along the colvar (this avoids the weird behaviors of the reflective wall)
+                        particles%els(i)%f(:) = particles%els(i)%f(:) - dsdr(:, ii)*scalf
+                     END DO
+                  END IF
+                  DEALLOCATE (dsdr, dsdr_by_mass, dsdr_local, not_fixed)
                END SELECT
             END DO
          END IF
