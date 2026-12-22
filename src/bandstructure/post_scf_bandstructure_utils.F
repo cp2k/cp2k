@@ -164,15 +164,15 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ALLOCATE (bs_env)
+      bs_env%do_ri_rs_rpa = PRESENT(rpa_sec)
 
       CALL print_header(bs_env)
 
-      CALL read_bandstructure_input_parameters(bs_env, post_scf_bandstructure_section, qs_env, &
-                                               PRESENT(rpa_sec))
+      CALL read_bandstructure_input_parameters(bs_env, post_scf_bandstructure_section, qs_env)
 
       CALL get_parameters_from_qs_env(qs_env, bs_env)
 
-      CALL set_heuristic_parameters(bs_env, PRESENT(rpa_sec))
+      CALL set_heuristic_parameters(bs_env)
 
       SELECT CASE (bs_env%gw_implementation)
       CASE (tensor_Gamma, tensor_Gamma_static_cohsex, ri_rs_Gamma, &
@@ -257,13 +257,11 @@ CONTAINS
 !> \param bs_env ...
 !> \param bs_sec ...
 !> \param qs_env ...
-!> \param do_ri_rs_rpa RI-RS RPA from WF_CORRELATION instead of GW from BANDSTRUCTURE%GW
 ! **************************************************************************************************
-   SUBROUTINE read_bandstructure_input_parameters(bs_env, bs_sec, qs_env, do_ri_rs_rpa)
+   SUBROUTINE read_bandstructure_input_parameters(bs_env, bs_sec, qs_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(section_vals_type), POINTER                   :: bs_sec
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(IN)                                :: do_ri_rs_rpa
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_bandstructure_input_parameters'
 
@@ -295,7 +293,8 @@ CONTAINS
       bs_env%do_gw_ri_rs = bs_env%do_gw_ri_rs .AND. bs_env%do_gw
       CALL section_vals_val_get(gw_sec, "EVGW0%_SECTION_PARAMETERS_", l_val=do_evgw0)
       IF (do_evgw0) bs_env%gw_flavour = evGW0
-      IF (do_ri_rs_rpa) bs_env%do_gw_ri_rs = .TRUE.
+      ! RI-RS RPA from WF_CORRELATION instead of GW from BANDSTRUCTURE%GW
+      IF (bs_env%do_ri_rs_rpa) bs_env%do_gw_ri_rs = .TRUE.
 
       NULLIFY (soc_sec)
       soc_sec => section_vals_get_subs_vals(bs_sec, "SOC")
@@ -402,7 +401,8 @@ CONTAINS
    END SUBROUTINE read_bandstructure_input_parameters
 
 ! **************************************************************************************************
-!> \brief ...
+!> \brief Prints the header of the post-SCF module: "BANDSTRUCTURE CALCULATION" for GW and the
+!>        band structure, "SCF ORBITALS FOR THE RPA" for the RI-RS RPA
 !> \param bs_env ...
 ! **************************************************************************************************
    SUBROUTINE print_header(bs_env)
@@ -423,7 +423,11 @@ CONTAINS
          WRITE (u, '(T2,A)') ' '
          WRITE (u, '(T2,A)') REPEAT('-', 79)
          WRITE (u, '(T2,A,A78)') '-', '-'
-         WRITE (u, '(T2,A,A51,A27)') '-', 'BANDSTRUCTURE CALCULATION', '-'
+         IF (bs_env%do_ri_rs_rpa) THEN
+            WRITE (u, '(T2,A,A51,A27)') '-', 'SCF ORBITALS FOR THE RPA', '-'
+         ELSE
+            WRITE (u, '(T2,A,A51,A27)') '-', 'BANDSTRUCTURE CALCULATION', '-'
+         END IF
          WRITE (u, '(T2,A,A78)') '-', '-'
          WRITE (u, '(T2,A)') REPEAT('-', 79)
          WRITE (u, '(T2,A)') ' '
@@ -434,7 +438,8 @@ CONTAINS
    END SUBROUTINE print_header
 
 ! **************************************************************************************************
-!> \brief ...
+!> \brief k-points of the band structure path and of the DOS/self-energy mesh of the Γ-only and
+!>        molecular drivers; static COHSEX and RI-RS RPA use the Γ-point only
 !> \param qs_env ...
 !> \param bs_env ...
 !> \param kpoints ...
@@ -452,7 +457,7 @@ CONTAINS
                                                             n_special_kp, nkp, nkp_only_bs, &
                                                             nkp_only_DOS, u
       INTEGER, DIMENSION(3)                              :: nkp_grid, periodic
-      LOGICAL                                            :: static_cohsex
+      LOGICAL                                            :: gamma_only, static_cohsex
 
       CALL timeset(routineN, handle)
 
@@ -487,14 +492,17 @@ CONTAINS
       CASE DEFAULT
          static_cohsex = .FALSE.
       END SELECT
+      ! RI-RS RPA: Γ-point only, no band structure path
+      gamma_only = static_cohsex .OR. bs_env%do_ri_rs_rpa
+      IF (bs_env%do_ri_rs_rpa) n_special_kp = 0
 
       DO i_dim = 1, 3
 
          CPASSERT(periodic(i_dim) == 0 .OR. periodic(i_dim) == 1)
 
-         IF (bs_env%nkp_grid_DOS_input(i_dim) < 0) THEN
+         IF (bs_env%nkp_grid_DOS_input(i_dim) < 0 .OR. bs_env%do_ri_rs_rpa) THEN
             IF (periodic(i_dim) == 1) nkp_grid(i_dim) = 2
-            IF (periodic(i_dim) == 1 .AND. static_cohsex) nkp_grid(i_dim) = 1
+            IF (periodic(i_dim) == 1 .AND. gamma_only) nkp_grid(i_dim) = 1
             IF (periodic(i_dim) == 0) nkp_grid(i_dim) = 1
          ELSE
             nkp_grid(i_dim) = bs_env%nkp_grid_DOS_input(i_dim)
@@ -549,7 +557,8 @@ CONTAINS
             WRITE (u, FMT="(T2,1A,T77,I4)") "Number of k-points for the bandstructure", nkp
             WRITE (u, FMT="(T2,1A,T69,3I4)") &
                "K-point mesh for the density of states (DOS)", nkp_grid(1:3)
-         ELSE
+         ELSE IF (.NOT. bs_env%do_ri_rs_rpa) THEN
+            ! the RPA has neither a DOS nor a self-energy
             WRITE (u, FMT="(T2,1A,T69,3I4)") &
                "K-point mesh for the density of states (DOS) and the self-energy", nkp_grid(1:3)
          END IF
@@ -1287,11 +1296,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Sets numerical parameters of the band-structure environment that are not in the input
 !> \param bs_env band-structure environment
-!> \param do_ri_rs_rpa the setup is for RI-RS RPA
 ! **************************************************************************************************
-   SUBROUTINE set_heuristic_parameters(bs_env, do_ri_rs_rpa)
+   SUBROUTINE set_heuristic_parameters(bs_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      LOGICAL, INTENT(IN)                                :: do_ri_rs_rpa
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'set_heuristic_parameters'
 
@@ -1304,7 +1311,7 @@ CONTAINS
       ! RPA sums over all virtual MOs: an AO combination removed by the SCF threshold EPS_EIGVAL
       ! (e.g. 1E-7) appears or vanishes when an overlap eigenvalue crosses the threshold as the
       ! cell changes, which makes E_c jump; 1E-12 removes only numerically singular combinations
-      IF (do_ri_rs_rpa) bs_env%eps_eigval_mat_s = 1.0E-12_dp
+      IF (bs_env%do_ri_rs_rpa) bs_env%eps_eigval_mat_s = 1.0E-12_dp
 
       CALL timestop(handle)
 

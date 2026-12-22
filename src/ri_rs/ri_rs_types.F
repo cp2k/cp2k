@@ -14,7 +14,8 @@ MODULE ri_rs_types
    USE cell_types,                      ONLY: cell_type
    USE coulomb_integral_interface,      ONLY: coulomb_integral_context_type
    USE cp_array_utils,                  ONLY: cp_2d_r_p_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_release,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
+                                              dbcsr_release,&
                                               dbcsr_type
    USE input_constants,                 ONLY: do_potential_id
    USE integral_library_types,          ONLY: coulomb_operator_type
@@ -30,7 +31,8 @@ MODULE ri_rs_types
    PUBLIC :: ri_rs_env, ri_rs_grid_opt_type, ri_rs_atomic_grid_type, ri_rs_release, &
              ri_rs_ao_radius, ri_rs_first_geometry_type, three_centre_context_type, &
              three_centre_workspace_type, rows_of_rank, atom_ao_block_type, &
-             ri_rs_set_basis_and_parallel_environment
+             ri_rs_set_basis_and_parallel_environment, grid_panel_cache_type, &
+             grid_panel_cache_release
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_types'
 
@@ -199,6 +201,21 @@ MODULE ri_rs_types
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: img_dist, img_rj, img_rk, r_j, r_k
    END TYPE three_centre_workspace_type
 
+! **************************************************************************************************
+!> \brief Grid panels B_p = L_B,p M_B L_Bᵀ of contract_grid_block_batches kept between its calls;
+!>        a kept B_p is used only while it holds every block of the current A panels.
+! **************************************************************************************************
+   TYPE grid_panel_cache_type
+      ! kept B_p (unassociated: rebuilt in every call) and their memory, largest rank, bytes
+      TYPE(dbcsr_p_type), ALLOCATABLE, DIMENSION(:)      :: panel
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: panel_bytes
+      ! budget of the kept panels per rank and its use (sum of the per-panel largest ranks), bytes
+      REAL(KIND=dp)                                      :: budget_bytes = 0.0_dp, &
+                                                            kept_bytes = 0.0_dp
+      ! budget per rank (bytes) of the panel plan for keeping all panels; zero: the free-memory rule
+      REAL(KIND=dp)                                      :: planned_budget_bytes = 0.0_dp
+   END TYPE grid_panel_cache_type
+
    ! AO values on the grid points of one atom that are active in the Cholesky selection
    TYPE atom_ao_block_type
       INTEGER, ALLOCATABLE                 :: point_indices(:)
@@ -271,6 +288,28 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE ri_rs_release
+
+! **************************************************************************************************
+!> \brief Releases the kept grid panels; the cache is empty on return
+!> \param cache the cache
+! **************************************************************************************************
+   SUBROUTINE grid_panel_cache_release(cache)
+      TYPE(grid_panel_cache_type), INTENT(INOUT)         :: cache
+
+      INTEGER                                            :: ipan
+
+      IF (ALLOCATED(cache%panel)) THEN
+         DO ipan = 1, SIZE(cache%panel)
+            IF (ASSOCIATED(cache%panel(ipan)%matrix)) THEN
+               CALL dbcsr_release(cache%panel(ipan)%matrix)
+               DEALLOCATE (cache%panel(ipan)%matrix)
+            END IF
+         END DO
+         DEALLOCATE (cache%panel)
+      END IF
+      IF (ALLOCATED(cache%panel_bytes)) DEALLOCATE (cache%panel_bytes)
+
+   END SUBROUTINE grid_panel_cache_release
 
 ! **************************************************************************************************
 !> \brief Contiguous rows first, ..., last of 1, ..., n owned by one rank of a block distribution;

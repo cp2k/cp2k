@@ -1,4 +1,4 @@
-# RPA with *k*-points (RI-RS)
+# RPA with RI-RS
 
 For periodic systems with a small unit cell and full *k*-point sampling, CP2K computes the RPA total
 energy per unit cell,
@@ -10,10 +10,12 @@ $$
 where $E^\text{DFT}$ is the DFT total energy, $E^\text{xc}$ the exchange-correlation energy of the
 DFT functional, $E^\text{EXX}$ the exact exchange energy and $E_\text{c}^\text{RPA}$ the RPA
 correlation energy. $E^\text{EXX}$ and $E_\text{c}^\text{RPA}$ are evaluated with the SCF orbitals
-on the *k*-point mesh of [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS). The implementation
-requires 3D periodicity. Nuclear gradients and the stress tensor are in preparation, as is a
-publication on the method. For an introduction to RPA and for the other RPA implementations in CP2K,
-see [](rpa.md).
+on the *k*-point mesh of [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS). With *k*-points, the
+implementation requires 3D periodicity. Without *k*-points, the same input section computes the RPA
+energy of molecules and of large cells of any periodicity at the $\Gamma$-point, see
+[Molecules and large cells without *k*-points](#molecules-and-large-cells-without-k-points). Nuclear
+gradients and the stress tensor are in preparation, as is a publication on the method. For an
+introduction to RPA and for the other RPA implementations in CP2K, see [](rpa.md).
 
 ## Real-space resolution of the identity (RI-RS)
 
@@ -269,3 +271,97 @@ the GitHub repository
   ([GRID_SELECT](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.GRID_SELECT)).
   All-electron RPA energies can be computed, but $E^\text{EXX}$ scatters by 26–160 meV between
   geometries, so all-electron RPA equations of state do not work at present.
+
+## Molecules and large cells without *k*-points
+
+Without the section [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS), the section
+[RI_RS_RPA](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA) computes the RPA total energy of
+the simulation cell at the $\Gamma$-point. The cell can be non-periodic (molecules) or periodic in
+one, two or three directions ([PERIODIC](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.PERIODIC)). Nuclear
+gradients and the stress tensor are not implemented yet.
+
+### Differences to the *k*-point formulas
+
+The formulas of the [theory section](#theory) hold with the single point $\mathbf{q}=\mathbf{0}$ and
+$N_k = 1$. All matrices are real; in a periodic cell, $\phi_\mu(\mathbf{r}_\ell)$ is the sum of the
+basis function $\mu$ over all cells, and $V_{PQ}$ and $M_{PQ}$ are lattice sums. The RI functions of
+an atom are fitted on the grid points in a sphere around this atom, so that $Z_{\ell P}$ and
+$\phi_\mu(\mathbf{r}_\ell)$ are sparse matrices in a large cell \[[](#Tyagi2026b)\]. The density
+response $\chi$ and $E^\text{EXX}$ then follow from multiplications of sparse matrices, as in the
+[*GW* algorithm for large molecules and large cells](../electronic_structure/band/gw.md).
+$E^\text{EXX}$ is the exchange energy of the
+[RI-RS Hartree-Fock exchange without *k*-points](../dft/hartree-fock/ri_rs_kpoints.md#molecules-and-large-cells-without-k-points)
+with the SCF density matrix and the full exchange ($\alpha_\text{x}=1$).
+
+### Input and example
+
+The [input](#input) is the one of the *k*-point calculation without the section `&KPOINTS`. The
+keywords that differ are:
+
+- [RI_RS/AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.AUTO_RI): without
+  this subsection, the RI basis set of `&KIND` is used (`BASIS_SET RI_AUX ...`).
+- [RI_RS/GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.GRID_OPTIMIZATION):
+  the default of `RS_AO_RATIO` is 7. Without this subsection, a tabulated grid is used
+  ([GRID_SELECT](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.GRID_SELECT), elements
+  up to Kr).
+- [EPS_FILTER](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.EPS_FILTER): threshold of the
+  sparse matrices. A smaller value is more accurate and more expensive.
+
+As an example, the table lists the energies of the cubic silicon supercell with 64 atoms of the
+[HFX example](../dft/hartree-fock/ri_rs_kpoints.md#example-hse06-for-a-silicon-supercell) (PBE
+orbitals, basis set `DZVP-MOLOPT-SR-GTH`, `RI_AO_RATIO 3`, 10 time and frequency points) for three
+RI-RS grids, in Hartree, and the computation time on 32 cores:
+
+| RI-RS grid                       | Grid points | $E^\text{EXX}$ | $E_\text{c}^\text{RPA}$ | Total energy | Time    |
+| -------------------------------- | ----------- | -------------- | ----------------------- | ------------ | ------- |
+| `RS_AO_RATIO 7` (default)        | 5824        | -68.5610       | -9.4455                 | -252.4107    | 1.1 min |
+| `RS_AO_RATIO 18`                 | 14976       | -68.5600       | -9.4438                 | -252.4081    | 1.7 min |
+| tabulated grid (`GRID_SELECT 1`) | 27904       | -68.5596       | -9.4439                 | -252.4078    | 3.5 min |
+
+With the default grid, the total energy differs by 2.9 mHa (45 µHa per atom) from the tabulated
+grid, with `RS_AO_RATIO 18` by 0.3 mHa (4 µHa per atom). We recommend `RS_AO_RATIO 18` for RPA total
+energies, as with *k*-points. The orbitals can come from a diagonalization or from the orbital
+transformation method ([OT](#CP2K_INPUT.FORCE_EVAL.DFT.SCF.OT)); the empty orbitals are computed
+after the SCF, and no [ADDED_MOS](#CP2K_INPUT.FORCE_EVAL.DFT.SCF.ADDED_MOS) are needed.
+
+### Practical recommendations without *k*-points
+
+- **Coulomb interaction:** For molecules, $E^\text{EXX}$ and $E_\text{c}^\text{RPA}$ use the bare
+  Coulomb interaction. In a three-dimensional cell, the Coulomb matrix is the lattice sum without
+  the diverging term, and $E^\text{EXX}$ contains the same correction for this term as with
+  *k*-points: a supercell of $N \times N \times N$ unit cells gives $E^\text{EXX}$ of the *k*-point
+  calculation on an $N \times N \times N$ mesh that contains the $\Gamma$-point. In cells that are
+  periodic in one or two directions, $E^\text{EXX}$ uses the Coulomb interaction truncated at half
+  the shortest periodic lattice vector.
+- **Size of the supercell:** The supercell replaces the *k*-point mesh and is a convergence
+  parameter. The $\mathbf{q}=\mathbf{0}$ term of $E^\text{EXX}$ is incomplete for every supercell,
+  as for a *k*-point mesh that contains the $\Gamma$-point (see above), which causes an error that
+  decreases with the inverse volume of the supercell. For a crystal with a small unit cell, the
+  *k*-point calculation is much faster than a supercell.
+- **RI metric:** A molecule uses the truncated Coulomb interaction as RI metric
+  ([CUTOFF_RADIUS_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.CUTOFF_RADIUS_RI)), a
+  periodic cell $\text{erfc}(\omega r)/r$. The default of
+  [RI_CUTOFF_ATTENUATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_CUTOFF_ATTENUATION)
+  $\omega$ is 0.8 bohr$^{-1}$ without *k*-points and 0.3 bohr$^{-1}$ with *k*-points. The shorter
+  range keeps the fit of $Z_{\ell P}$ local, which is what makes large cells affordable; with a
+  small RI basis, a smaller value is more accurate and more expensive.
+- **Comparison with a *k*-point calculation:** For silicon, diamond and LiF, the
+  $3 \times 3 \times 3$ supercell and the *k*-point calculation on the $3 \times 3 \times 3$ mesh
+  give the same $E^\text{EXX}$ within $4\cdot10^{-7}$ Ha per unit cell. $E_\text{c}^\text{RPA}$
+  differs by 0.1 mHa (silicon), 0.4 mHa (diamond) and 0.01 mHa (LiF) per unit cell with
+  `RI_AO_RATIO 3`: the RI-RS fit does not conserve the charge of the density response exactly, and
+  with *k*-points this charge is removed at every $\mathbf{q}$ of the mesh, in the supercell only
+  for the total charge of the supercell. The difference vanishes with a larger RI basis. Such a
+  comparison needs the same
+  [TIKHONOV](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.TIKHONOV),
+  [REGULARIZATION_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.REGULARIZATION_RI) and
+  `RI_CUTOFF_ATTENUATION` in both inputs (the defaults differ), `D_LP_COMPUTATION ANALYTIC`, the
+  same `AUTO_RI` settings and a plane-wave cutoff that gives commensurate grids in the unit cell and
+  in the supercell.
+- **Molecules:** For the water molecule, $E_\text{c}^\text{RPA}$ agrees within 0.15 mHa with the
+  [RPA implementation for molecules](rpa-quartic.md) (`RI_RPA`) with the same basis sets.
+- **Occupations:** Without *k*-points, the occupations have to be integer; Fermi-Dirac smearing
+  stops with an error message. Closed-shell (RKS) and unrestricted (UKS) calculations are available,
+  ROKS is not.
+- **Restart of $Z_{\ell P}$:** Without *k*-points, the RPA neither reads nor writes a restart file
+  of $Z_{\ell P}$.

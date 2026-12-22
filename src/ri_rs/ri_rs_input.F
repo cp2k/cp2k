@@ -6,11 +6,12 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Input of the real-space resolution of the identity (RI-RS) and the defaults of the
-!>        periodic RI-RS with k-points, shared by GW, RPA and Hartree-Fock exchange
+!> \brief Input of the real-space resolution of the identity (RI-RS) and its defaults, shared by
+!>        GW, RPA and Hartree-Fock exchange
 ! **************************************************************************************************
 MODULE ri_rs_input
    USE input_constants,                 ONLY: do_potential_short,&
+                                              do_potential_truncated,&
                                               ri_rs_d_lP_analytic,&
                                               ri_rs_d_lP_numeric
    USE input_section_types,             ONLY: section_vals_get,&
@@ -30,7 +31,12 @@ MODULE ri_rs_input
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_input'
 
-   PUBLIC :: read_ri_rs_input, set_ri_rs_kp_defaults
+   PUBLIC :: read_ri_rs_input, set_ri_rs_gamma_ri_metric, set_ri_rs_kp_defaults
+
+   ! Value of erfc(ω r)/r at the range of the erfc RI metric
+   REAL(KIND=dp), PARAMETER, PRIVATE :: eps_ri_metric_range = 1.0E-10_dp
+   ! Default ω (bohr⁻¹) of the erfc RI metric without k-points
+   REAL(KIND=dp), PARAMETER, PRIVATE :: default_omega_ri_metric = 0.8_dp
 
 CONTAINS
 
@@ -55,7 +61,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT)                       :: regularization_RI
       LOGICAL, INTENT(IN)                                :: do_gw
 
-      REAL(KIND=dp), PARAMETER :: eps_ri_metric_range = 1.0E-10_dp, omega_ri_metric = 0.3_dp
+      REAL(KIND=dp), PARAMETER                           :: omega_ri_metric = 0.3_dp
 
       IF (.NOT. (ri_metric%omega > 0.0_dp)) ri_metric%omega = omega_ri_metric
       ri_metric%potential_type = do_potential_short
@@ -66,6 +72,29 @@ CONTAINS
       IF (.NOT. do_gw) ri_rs%ao_radius_factor = 1.0E-2_dp
 
    END SUBROUTINE set_ri_rs_kp_defaults
+
+! **************************************************************************************************
+!> \brief RI metric without k-points: erfc(ω r)/r for a periodic cell (default ω if none is given),
+!>        θ(R_c − r)/r for a molecule.
+!> \param ri_metric RI metric with omega (periodic) or cutoff_radius (molecule) read
+!> \param periodic erfc RI metric of a periodic cell, else the truncated Coulomb RI metric
+! **************************************************************************************************
+   SUBROUTINE set_ri_rs_gamma_ri_metric(ri_metric, periodic)
+      TYPE(coulomb_operator_type), INTENT(INOUT)         :: ri_metric
+      LOGICAL, INTENT(IN)                                :: periodic
+
+      IF (periodic) THEN
+         IF (.NOT. (ri_metric%omega > 0.0_dp)) ri_metric%omega = default_omega_ri_metric
+         ri_metric%potential_type = do_potential_short
+         CALL erfc_cutoff(eps_ri_metric_range, ri_metric%omega, ri_metric%cutoff_radius)
+         ri_metric%filename = ""
+      ELSE
+         ri_metric%potential_type = do_potential_truncated
+         ri_metric%filename = "t_c_g.dat"
+         ri_metric%omega = 0.0_dp
+      END IF
+
+   END SUBROUTINE set_ri_rs_gamma_ri_metric
 
 ! **************************************************************************************************
 !> \brief Reads the input section RI_RS and its subsection GRID_OPTIMIZATION.

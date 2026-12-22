@@ -1,19 +1,26 @@
-# HFX with RI-RS and k-Points
+# HFX with RI-RS
 
 The section [HF/RI_RS](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS) computes the Hartree-Fock exchange
 (HFX) of hybrid functionals such as PBE0 and HSE06 in calculations with k-point sampling. It uses
 the real-space resolution of the identity (RI-RS) \[[](#Duchemin2019), [](#Duchemin2021)\], the same
 technique as the [*GW* band structures with k-points](../../electronic_structure/band/gw). The
 exchange matrix of the SCF, the energy, the forces, the stress tensor and the band structure are
-available.
+available. Without the section [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS), the same input
+section computes the exchange of molecules and of large cells at the $\Gamma$-point, see
+[Molecules and large cells without k-points](#molecules-and-large-cells-without-k-points).
 
 ## Application domain
 
-RI-RS HFX is made for small unit cells with dense k-point meshes and diffuse basis sets, for example
-the augmented basis sets `aug-DZVP-MOLOPT-GTH-qN-tier-1` and `aug-TZVP-MOLOPT-GTH-qN-tier-1` of the
-file `BASIS_AUG_MOLOPT_GTH`. For such calculations it needs far less memory than
-[RI-HFX with k-points](./ri_kpoints) \[[](#Bussy2024)\]. It also works with the full Coulomb
-interaction (`POTENTIAL_TYPE COULOMB`); no truncation radius has to be chosen.
+With k-points, RI-RS HFX is made for small unit cells with dense k-point meshes and diffuse basis
+sets, for example the augmented basis sets `aug-DZVP-MOLOPT-GTH-qN-tier-1` and
+`aug-TZVP-MOLOPT-GTH-qN-tier-1` of the file `BASIS_AUG_MOLOPT_GTH`. For such calculations it needs
+far less memory than [RI-HFX with k-points](./ri_kpoints) \[[](#Bussy2024)\]. It also works with the
+full Coulomb interaction (`POTENTIAL_TYPE COULOMB`); no truncation radius has to be chosen.
+
+Without k-points, RI-RS HFX is made for systems that need a large cell or that have no lattice:
+molecules, wires, slabs, and supercells of defects, interfaces and disordered structures. The
+supercell takes the role of the k-point mesh. For a crystal with a small unit cell, the k-point
+calculation is much faster than the equivalent supercell.
 
 ## Brief theory recap
 
@@ -237,8 +244,10 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
   makes the calculation much faster for large basis sets, also for the band structure
   ([BAND_STRUCTURE](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.BAND_STRUCTURE)).
 - **k-point mesh**: at least 2 k-points along every direction are needed, for example
-  `SCHEME MONKHORST-PACK 2 2 2`. The $\Gamma$-point alone is not implemented. The cell has to be
-  periodic in all three directions.
+  `SCHEME MONKHORST-PACK 2 2 2`, and the cell has to be periodic in all three directions. A
+  calculation at the $\Gamma$-point alone is run without the section
+  [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS), see
+  [Molecules and large cells without k-points](#molecules-and-large-cells-without-k-points).
 - **Integrals** $d_{\ell P}$:
   [D_LP_COMPUTATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.D_LP_COMPUTATION) selects how they are
   computed. `ANALYTIC` uses analytic three-center integrals with lattice sums, `NUMERIC` integrates
@@ -249,3 +258,151 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
   state, or for a restarted optimization, read the file `<PROJECT>-HF_RI_RS.restart` of the first
   run with [RESTART_FILE_NAME](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.RESTART_FILE_NAME). All
   energies then belong to the same RI basis and grid.
+
+## Molecules and large cells without k-points
+
+Without the section [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS), the cell can be non-periodic
+or periodic in one, two or three directions
+([PERIODIC](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.PERIODIC)). The exchange matrix of the SCF and the
+exchange energy are available, for restricted and unrestricted Kohn-Sham calculations and together
+with [ADMM](./admm). Forces and the stress tensor are not implemented yet; CP2K stops if they are
+requested. The RI basis, the RI-RS grid and the fit coefficients are those of the
+[RI-RS *GW*](../../electronic_structure/band/gw) and of the
+[RI-RS RPA](../../post_hartree_fock/rpa-kpoints) without k-points.
+
+### Differences to the k-point formulas
+
+The formulas of the [theory recap](#brief-theory-recap) hold with the single point
+$\mathbf{q}=\mathbf{0}$ and $N_k = 1$. All matrices are real, and in a periodic cell
+$\phi_\mu(\mathbf{r}_\ell)$ is the sum of the AO $\mu$ over all cells:
+
+$$
+D^\sigma_{\ell\ell'} = \sum_{\mu\nu} \phi_\mu(\mathbf{r}_\ell)\,P^\sigma_{\mu\nu}\,
+\phi_\nu(\mathbf{r}_{\ell'})\,, \qquad
+K^\sigma_{\mu\nu} = -\alpha_\text{x} \sum_{\ell\ell'} \phi_\mu(\mathbf{r}_\ell)\,
+\big[V^\text{x}_{\ell\ell'}\,D^\sigma_{\ell\ell'}\big]\,\phi_\nu(\mathbf{r}_{\ell'})\,, \qquad
+E_\text{x} = \frac{1}{2} \sum_\sigma \text{Tr}\big[\mathbf{K}^\sigma\,\mathbf{P}^\sigma\big]\,.
+$$
+
+The implementation follows the RI-RS *GW* algorithm for large systems \[[](#Tyagi2026b)\]:
+
+- **Local fit.** The RI functions of an atom are fitted on the grid points in a sphere around this
+  atom, so that $Z_{\ell P}$ is a sparse matrix and the fits of different atoms are independent of
+  each other. Atoms that are related by a lattice translation of a supercell share one fit. In a
+  cell of up to a few hundred atoms, the spheres contain most of the grid points. All atoms are then
+  fitted on all grid points with a single factorization of the fit matrix, which is faster. The code
+  takes the cheaper of the two by an operation count.
+- **Sparse matrices.** $\phi_\mu(\mathbf{r}_\ell)$ and $Z_{\ell P}$ are sparse in a large cell.
+  $D^\sigma_{\ell\ell'}$ and $V^\text{x}_{\ell\ell'}$ are never stored as full matrices: they are
+  built and multiplied for one batch of grid points $\ell$ after the other. After the set-up of a
+  geometry, an SCF step needs only multiplications of sparse matrices and no integrals. The batches
+  of $V^\text{x}_{\ell\ell'}$ do not depend on the density matrix and are kept between the SCF steps
+  if the memory allows it.
+- **RI metric.** Molecules use the truncated Coulomb interaction
+  ([CUTOFF_RADIUS_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.CUTOFF_RADIUS_RI)), periodic cells
+  $\text{erfc}(\omega r)/r$ with the default $\omega = 0.8$ bohr$^{-1}$ (0.3 bohr$^{-1}$ with
+  k-points). The shorter range keeps the fit of $Z_{\ell P}$ local, which is what makes large cells
+  affordable; with a small RI basis, a smaller value is more accurate and more expensive.
+- **Interaction.** Molecules and three-dimensional cells take `COULOMB`, `TRUNCATED`, `SHORTRANGE`
+  and `MIX_CL`. Cells that are periodic in one or two directions take `TRUNCATED` and `SHORTRANGE`;
+  the full Coulomb interaction (`COULOMB`, `MIX_CL`) stops with an error message there. The
+  truncation radius of `TRUNCATED`
+  ([CUTOFF_RADIUS](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.INTERACTION_POTENTIAL.CUTOFF_RADIUS)) should be
+  smaller than half the distance between the lattice planes of the periodic directions; CP2K prints
+  a warning otherwise.
+- **$\mathbf{G}=\mathbf{0}$ term.** In a three-dimensional cell, the $\mathbf{G}=\mathbf{0}$ term of
+  the lattice sum of the exchange interaction is added analytically to $K^\sigma_{\mu\nu}$ and
+  $E_\text{x}$ through the overlap matrix, as with k-points. A supercell of $N \times N \times N$
+  unit cells then gives the energy of the k-point calculation on an $N \times N \times N$ mesh that
+  contains the $\Gamma$-point. In a two-dimensional cell, the constant part of the
+  $\mathbf{G}_\parallel=\mathbf{0}$ term is added in the same way.
+
+### Example (HSE06 for a silicon supercell)
+
+The input of the [silicon example](#simple-example-hse06-for-silicon) becomes a $\Gamma$-point
+calculation of a cubic supercell with 64 atoms by removing the section `&KPOINTS`, reading the
+restart file of a PBE calculation of the supercell (`WFN_RESTART_FILE_NAME Si64_PBE-RESTART.wfn`)
+and replacing the section `&SUBSYS`; the sections `&XC`, `&HF` and `&RI_RS` stay the same.
+
+```none
+&SUBSYS
+  &CELL
+    ABC 5.431 5.431 5.431
+    MULTIPLE_UNIT_CELL 2 2 2
+  &END CELL
+  &TOPOLOGY
+    MULTIPLE_UNIT_CELL 2 2 2
+  &END TOPOLOGY
+  &COORD
+    Si 0.00000 0.00000 0.00000
+    Si 0.00000 2.71550 2.71550
+    Si 2.71550 0.00000 2.71550
+    Si 2.71550 2.71550 0.00000
+    Si 1.35775 1.35775 1.35775
+    Si 1.35775 4.07325 4.07325
+    Si 4.07325 1.35775 4.07325
+    Si 4.07325 4.07325 1.35775
+  &END COORD
+  &KIND Si
+    BASIS_SET DZVP-MOLOPT-SR-GTH
+    POTENTIAL GTH-PBE-q4
+  &END KIND
+&END SUBSYS
+```
+
+The output lists the size and the computation time of the exchange:
+
+```none
+RI-RS HFX: RI-RS grid points                                               5824
+RI-RS HFX: RI basis functions                                              2496
+RI-RS HFX: set-up of the geometry,                       Execution time   11.4 s
+RI-RS HFX: first exchange build,                         Execution time    0.9 s
+```
+
+The set-up (RI basis, RI-RS grid and fit coefficients $Z_{\ell P}$) is done once for a geometry. The
+SCF converges in 11 steps to the total energy -251.75273 Ha, and the whole calculation takes about
+20 s on 32 cores. For a molecule, set `PERIODIC NONE` in the sections
+[CELL](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL) and [POISSON](#CP2K_INPUT.FORCE_EVAL.DFT.POISSON) (with a
+Poisson solver for non-periodic systems). More inputs (molecules, wires, slabs and three-dimensional
+cells with all four interactions, UKS, ADMM, RI basis sets from `&KIND`) are in the directory
+`tests/QS/regtest-hfx-ri-rs-gamma`.
+
+### Practical advice without k-points
+
+The advice on the SCF guess, on `RI_AO_RATIO` and on `RS_AO_RATIO` of the
+[section above](#practical-advice) also holds without k-points. In addition:
+
+- **RI basis and grid**: instead of [AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI), an RI
+  basis set can be given in `&KIND` (`BASIS_SET RI_AUX ...`), and instead of
+  [GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.GRID_OPTIMIZATION) (default
+  `RS_AO_RATIO 7`) a tabulated grid
+  ([GRID_SELECT](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.GRID_SELECT), elements up to Kr). For the
+  silicon example, the tabulated grid (`GRID_SELECT 1`, 27904 instead of 5824 grid points) changes
+  the total energy by 0.3 mHa (4 µHa per atom) and takes about five times longer.
+- **ADMM**: `RI_AO_RATIO` then counts the RI functions per function of the ADMM basis set. Small
+  ADMM basis sets such as `cFIT3` need a larger value, about 8.
+- **Size of the cell**: the supercell replaces the k-point mesh and is a convergence parameter.
+- **Accuracy**: for silicon, diamond and LiF, the $3 \times 3 \times 3$ supercell and the k-point
+  calculation on the $3 \times 3 \times 3$ mesh agree within $5\cdot10^{-7}$ Ha per unit cell in the
+  total energy (HF, PBE0 and HSE06, `RI_AO_RATIO 3`). Such a comparison needs the same
+  [TIKHONOV](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.TIKHONOV),
+  [REGULARIZATION_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.REGULARIZATION_RI) and
+  `RI_CUTOFF_ATTENUATION` in both inputs (the defaults differ), `D_LP_COMPUTATION ANALYTIC`, the
+  same `AUTO_RI` settings and a plane-wave cutoff that gives commensurate grids in the unit cell and
+  in the supercell. Against the four-center exchange of the same cell, the total energy of a
+  $4 \times 4$ supercell of a hexagonal boron nitride monolayer (32 atoms) differs by 1.4 mHa
+  (truncated interaction, 4 Å) and 0.9 mHa (short-range interaction, $\omega_\text{x} = 0.3$) with
+  `RI_AO_RATIO 3`, and by less than 1 mHa with `RI_AO_RATIO 4` and 5.
+- **Computation time**: most of the time goes into the set-up of a geometry (grid optimization,
+  $Z_{\ell P}$, inverse of the RI metric); the exchange builds after the first one only multiply
+  sparse matrices. The matrices of the RI basis are dense and need $O(N_\text{RI}^3)$ operations,
+  which dominate beyond about $10^4$ RI functions. If their multiplications are slow there
+  (`parallel_gemm` in the timing report), try
+  [TYPE_OF_MATRIX_MULTIPLICATION](#CP2K_INPUT.GLOBAL.FM.TYPE_OF_MATRIX_MULTIPLICATION) `SCALAPACK`.
+  For a molecular liquid with a small ADMM basis set, the four-center exchange is faster than RI-RS;
+  RI-RS is faster without ADMM and for dense solids.
+- **Parallelization and memory**: the sparse-matrix multiplications run best with few OpenMP threads
+  per MPI process (2 to 4). The batches of $V^\text{x}_{\ell\ell'}$ are kept between the SCF steps
+  if they need at most half of the available memory, and they are built again in every SCF step
+  otherwise. With [PRINT_LEVEL](#CP2K_INPUT.GLOBAL.PRINT_LEVEL) `MEDIUM`, the output lists the
+  number of kept batches and their memory per MPI process.

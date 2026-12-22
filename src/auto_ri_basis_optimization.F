@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Automatic RI basis set optimization for molecular and periodic GW.
+!> \brief Automatic RI basis set optimization for molecular and periodic GW, RPA and HFX.
 !> \par History
 !>      09.2026 created [Jan Wilhelm]
 ! **************************************************************************************************
@@ -382,20 +382,20 @@ CONTAINS
    END SUBROUTINE create_uncontracted_RI_pool
 
 ! **************************************************************************************************
-!> \brief Optimizes the AUTO_RI basis: with k-points for a periodic cell, from the Γ-point orbitals
-!>        (and with M⁻¹ and V of the optimized basis) for a molecule.
+!> \brief Optimizes the AUTO_RI basis from the orbitals of the k mesh, of the Γ-point (k-point Γ,
+!>        weight 1) or of a molecule; for a molecule also M⁻¹ and V of the optimized basis.
 !> \param qs_env ...
 !> \param auto_ri AUTO_RI settings; contraction U_Pp^A and the optimized sizes on exit
 !> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
 !>        (ri_rs_set_basis_and_parallel_environment)
-!> \param do_periodic periodic cell: orbitals of the k mesh; otherwise the Γ-point orbitals
+!> \param do_periodic periodic cell (k mesh or Γ-point orbitals), otherwise a molecule
 !> \param n_occ number of occupied states of every spin
 !> \param n_mo number of states n of Eqs. (3)-(5)
-!> \param mo_coeff_Gamma C_μn of the spins (molecule)
-!> \param eigenval_Gamma ε_n, indexed (n, spin) (molecule)
-!> \param mo_coeff_kp C_μn(k) of the SCF k mesh, indexed (k, spin) (periodic cell)
-!> \param eigenval_kp ε_n(k), indexed (n, k, spin) (periodic cell)
-!> \param kpoints SCF k mesh without symmetry reduction and its weights (periodic cell)
+!> \param mo_coeff_Gamma C_μn of the spins (molecule, periodic cell without k-points)
+!> \param eigenval_Gamma ε_n, indexed (n, spin) (molecule, periodic cell without k-points)
+!> \param mo_coeff_kp C_μn(k) of the SCF k mesh, indexed (k, spin) (periodic cell with k-points)
+!> \param eigenval_kp ε_n(k), indexed (n, k, spin) (periodic cell with k-points)
+!> \param kpoints SCF k mesh without symmetry reduction and its weights (periodic cell with k-points)
 !> \param kT k_B T of the Fermi-Dirac occupations f_n(k); 0: occupations 1 or 0
 !> \param chemical_potential μ of every spin for Fermi-Dirac occupations
 !> \param ao_rows rows of mo_coeff_kp that belong to the AO functions of ri_rs, when the orbitals
@@ -424,28 +424,38 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: chemical_potential
       INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ao_rows
 
-      INTEGER                                            :: nkp
+      INTEGER                                            :: n_spin, nkp
 
-      IF (do_periodic) THEN
-         CPASSERT(PRESENT(mo_coeff_kp))
+      n_spin = SIZE(n_occ)
+      IF (do_periodic .AND. PRESENT(mo_coeff_kp)) THEN
          CPASSERT(PRESENT(eigenval_kp))
          CPASSERT(ASSOCIATED(kpoints))
          nkp = kpoints%nkp
-         CALL generate_auto_ri_basis_periodic(auto_ri, ri_rs, mo_coeff_kp(:nkp, :), &
-                                              eigenval_kp(:n_mo, :nkp, :), kpoints%wkp(:nkp), n_occ, &
-                                              kT, chemical_potential, ao_rows)
+         CALL generate_auto_ri_basis_periodic(auto_ri, ri_rs, eigenval_kp(:n_mo, :nkp, :), &
+                                              kpoints%wkp(:nkp), n_occ, kT, chemical_potential, &
+                                              mo_coeff_kp=mo_coeff_kp(:nkp, :), ao_rows=ao_rows)
+      ELSE IF (do_periodic) THEN
+         ! Γ-point only: the k-point case with the k-point Γ of weight 1
+         CPASSERT(.NOT. PRESENT(ao_rows))
+         CPASSERT(PRESENT(mo_coeff_Gamma))
+         CPASSERT(PRESENT(eigenval_Gamma))
+         CALL generate_auto_ri_basis_periodic(auto_ri, ri_rs, &
+                                              RESHAPE(eigenval_Gamma(:n_mo, :n_spin), [n_mo, 1, n_spin]), &
+                                              [1.0_dp], n_occ, kT, chemical_potential, &
+                                              mo_coeff_Gamma=mo_coeff_Gamma(:n_spin))
       ELSE
          CPASSERT(.NOT. PRESENT(ao_rows))
          CPASSERT(PRESENT(mo_coeff_Gamma))
          CPASSERT(PRESENT(eigenval_Gamma))
          CALL generate_auto_ri_basis_molecular(qs_env, auto_ri, ri_rs, mo_coeff_Gamma, &
-                                               eigenval_Gamma(:n_mo, :SIZE(n_occ)), n_occ)
+                                               eigenval_Gamma(:n_mo, :n_spin), n_occ)
       END IF
 
    END SUBROUTINE generate_auto_ri_basis
 
 ! **************************************************************************************************
-!> \brief Optimizes the molecular AA basis and computes its M⁻¹ and V using Eqs. (1)-(7).
+!> \brief Optimizes the molecular AA basis and computes its M⁻¹ and V using Eqs. (1)-(7); later
+!>        geometries keep the contraction of the first geometry.
 !> \param qs_env ...
 !> \param auto_ri AUTO_RI settings; contraction, M⁻¹ and V of the optimized basis on exit
 !> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
@@ -472,49 +482,57 @@ CONTAINS
 
       time_start = m_walltime()
 
-      ! Compute AA matrices B^{AA,C}, B^{AA,X}, B^{AA,E} (RT-BSE only) and contraction
-      ! U_Pp^A in Eqs. (3)-(7).
-      CALL compute_AA_optimized_RI_basis(auto_ri, ri_rs, U_Pp_A, mo_coeff=mo_coeff, eigenval=eigenval, &
-                                         n_occ=n_occ)
+      IF (ri_rs%use_auto_ri_of_first_geometry) THEN
+         CALL auto_ri_basis_of_first_geometry(auto_ri, ri_rs)
+      ELSE
+         ! Compute AA matrices B^{AA,C}, B^{AA,X}, B^{AA,E} (RT-BSE only) and contraction
+         ! U_Pp^A in Eqs. (3)-(7).
+         CALL compute_AA_optimized_RI_basis(auto_ri, ri_rs, U_Pp_A, mo_coeff=mo_coeff, &
+                                            eigenval=eigenval, n_occ=n_occ)
 
-      CALL store_AA_basis(auto_ri, ri_rs, U_Pp_A)
-      DEALLOCATE (U_Pp_A)
+         CALL store_AA_basis(auto_ri, ri_rs, U_Pp_A)
+         DEALLOCATE (U_Pp_A)
+      END IF
 
       ! Form M⁻¹ and V in the optimized molecular RI basis.
       CALL compute_M_pq_inv_and_V_pq_molecular(qs_env, auto_ri, ri_rs)
 
       ! Print the optimized RI basis dimension and total optimization time.
-      CALL print_auto_ri_summary(auto_ri, ri_rs, time_start)
+      IF (.NOT. ri_rs%use_auto_ri_of_first_geometry) CALL print_auto_ri_summary(auto_ri, ri_rs, time_start)
 
       CALL timestop(handle)
 
    END SUBROUTINE generate_auto_ri_basis_molecular
 
 ! **************************************************************************************************
-!> \brief Optimizes atom-local AA contractions with k-points using Eqs. (1)-(7).
+!> \brief Optimizes atom-local AA contractions of a periodic cell using Eqs. (1)-(7), from the
+!>        orbitals of the k mesh or of the Γ-point.
 !> \param auto_ri AUTO_RI settings; contraction U_Pp^A and the optimized sizes on exit
 !> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
 !>        (ri_rs_set_basis_and_parallel_environment)
-!> \param mo_coeff_kp C_μn(k) of the SCF k mesh, indexed (k, spin)
 !> \param eigenval ε_n(k) of the states n of Eqs. (3)-(5), indexed (n, k, spin)
 !> \param wkp weights of the k points
 !> \param n_occ number of occupied states of every spin
 !> \param kT k_B T of the Fermi-Dirac occupations f_n(k); 0: occupations 1 or 0
 !> \param chemical_potential μ of every spin for Fermi-Dirac occupations
+!> \param mo_coeff_kp C_μn(k) of the SCF k mesh, indexed (k, spin)
+!> \param mo_coeff_Gamma without k-points: the real C_μn of the Γ-point, indexed (spin)
 !> \param ao_rows rows of mo_coeff_kp that belong to the AO functions of ri_rs, when the orbitals
-!>        are
-!>        given in a larger basis (default: all rows)
+!>        are given in a larger basis (default: all rows)
 ! **************************************************************************************************
-   SUBROUTINE generate_auto_ri_basis_periodic(auto_ri, ri_rs, mo_coeff_kp, eigenval, wkp, n_occ, &
-                                              kT, chemical_potential, ao_rows)
+   SUBROUTINE generate_auto_ri_basis_periodic(auto_ri, ri_rs, eigenval, wkp, n_occ, kT, &
+                                              chemical_potential, mo_coeff_kp, mo_coeff_Gamma, ao_rows)
       TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN)     :: mo_coeff_kp
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: eigenval
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: wkp
       INTEGER, DIMENSION(:), INTENT(IN)                  :: n_occ
       REAL(KIND=dp), INTENT(IN)                          :: kT
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: chemical_potential
+      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN), &
+         OPTIONAL                                        :: mo_coeff_kp
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN), &
+         OPTIONAL                                        :: mo_coeff_Gamma
       INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ao_rows
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'generate_auto_ri_basis_periodic'
@@ -534,8 +552,13 @@ CONTAINS
       IF (ri_rs%use_auto_ri_of_first_geometry) THEN
          CALL auto_ri_basis_of_first_geometry(auto_ri, ri_rs)
       ELSE
-         CPASSERT(SIZE(mo_coeff_kp, 1) == SIZE(eigenval, 2))
-         CALL mo_coefficients_of_rank(ri_rs%para_env, mo_coeff_kp, coefficients, ao_rows)
+         IF (PRESENT(mo_coeff_kp)) THEN
+            CPASSERT(SIZE(mo_coeff_kp, 1) == SIZE(eigenval, 2))
+            CALL mo_coefficients_of_rank(ri_rs%para_env, mo_coeff_kp, coefficients, ao_rows)
+         ELSE
+            CPASSERT(PRESENT(mo_coeff_Gamma) .AND. SIZE(eigenval, 2) == 1)
+            CPASSERT(.NOT. PRESENT(ao_rows))
+         END IF
          ! Sum the AA density matrices of every atom over k onto the rank that owns the atom first, so
          ! that the owners then form their targets and solve Eq. (6) at the same time
          max_nAO_kind = MAXVAL(ri_rs%sizes_AO)
@@ -544,16 +567,21 @@ CONTAINS
          iowned = 0
          DO iatom = 1, ri_rs%n_atom
             root_rank = MODULO(iatom - 1, ri_rs%para_env%num_pe)
-            CALL sum_AA_density_matrices_over_k(auto_ri, ri_rs, iatom, root_rank, coefficients, eigenval, &
-                                                wkp, n_occ, kT, &
-                                                chemical_potential, density)
+            IF (PRESENT(mo_coeff_kp)) THEN
+               CALL sum_AA_density_matrices_over_k(auto_ri, ri_rs, iatom, root_rank, coefficients, eigenval, &
+                                                   wkp, n_occ, kT, &
+                                                   chemical_potential, density)
+            ELSE
+               CALL AA_density_matrices_gamma(auto_ri, ri_rs, iatom, root_rank, mo_coeff_Gamma, eigenval, &
+                                              n_occ, kT, chemical_potential, density)
+            END IF
             IF (root_rank == ri_rs%para_env%mepos) THEN
                iowned = iowned + 1
                density_owned(1:ri_rs%sizes_AO(iatom), 1:ri_rs%sizes_AO(iatom), :, :, iowned) = density
             END IF
             DEALLOCATE (density)
          END DO
-         DEALLOCATE (coefficients)
+         IF (ALLOCATED(coefficients)) DEALLOCATE (coefficients)
          ! Compute AA target matrices B^{AA,C}, B^{AA,X} and contraction U_Pp^A in Eqs. (3)-(7).
          CALL compute_AA_optimized_RI_basis(auto_ri, ri_rs, U_Pp_A, density_owned=density_owned)
          DEALLOCATE (density_owned)
@@ -1169,15 +1197,17 @@ CONTAINS
 !> \param homo Last occupied state in this spin channel.
 !> \param energy_window_below_homo window E_occ below the HOMO in Hartree
 !> \param energy_window_above_lumo window E_emp above the LUMO in Hartree
+!> \param occupied_only n runs over all occupied states instead of W_occ (E^EXX of RPA and HFX)
 !> \param B_PQ unnormalized exchange matrix
 ! **************************************************************************************************
    SUBROUTINE compute_B_PQ_exchange(Int_3c, C_mu_n, eigenval_MO, homo, energy_window_below_homo, &
-                                    energy_window_above_lumo, B_PQ)
+                                    energy_window_above_lumo, occupied_only, B_PQ)
       REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: Int_3c(:, :, :), C_mu_n(:, :), &
                                                             eigenval_MO(:)
       INTEGER, INTENT(IN)                                :: homo
       REAL(KIND=dp), INTENT(IN)                          :: energy_window_below_homo, &
                                                             energy_window_above_lumo
+      LOGICAL, INTENT(IN)                                :: occupied_only
       REAL(KIND=dp), INTENT(OUT)                         :: B_PQ(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_B_PQ_exchange'
@@ -1207,13 +1237,15 @@ CONTAINS
       CPASSERT(SIZE(C_mu_n, 2) == nstates)
       ALLOCATE (occupied(nAO, nAO), frontier(nAO, nAO), selected(nAO, nstates), source=0.0_dp)
       DO n = 1, nstates
-         IF (eigenval_MO(n) < eigenval_MO(homo) - energy_window_below_homo .OR. &
-             eigenval_MO(n) > eigenval_MO(homo + 1) + energy_window_above_lumo) CYCLE
+         IF (occupied_only .AND. n > homo) CYCLE
+         IF (.NOT. occupied_only .AND. &
+             (eigenval_MO(n) < eigenval_MO(homo) - energy_window_below_homo .OR. &
+              eigenval_MO(n) > eigenval_MO(homo + 1) + energy_window_above_lumo)) CYCLE
          selected(:, n) = C_mu_n(:, n)
       END DO
       CALL gemm_context%create(LOCAL_GEMM_PU_HOST)
       ! D_μν = Σ_i^occ C_μi C_νi.
-      ! F_μν = Σ_{n: ε_n ∈ [ε_H−E_occ,ε_L+E_emp]} C_μn C_νn.
+      ! F_μν = Σ_{n: ε_n ∈ [ε_H−E_occ,ε_L+E_emp]} C_μn C_νn, or F = D if occupied_only.
       CALL gemm_context%gemm('N', 'T', nAO, nAO, homo, 1.0_dp, C_mu_n, nAO, C_mu_n, nAO, &
                              0.0_dp, occupied, nAO)
       CALL gemm_context%gemm('N', 'T', nAO, nAO, nstates, 1.0_dp, selected, nAO, selected, nAO, &
@@ -1471,6 +1503,8 @@ CONTAINS
          ALLOCATE (B_PQ_empty_empty(nRI, nRI), source=0.0_dp)
       END IF
       DO spin = 1, SIZE(eigenval, 2)
+         ! a spin without electrons adds no orbital pair to Eqs. (3)-(4a)
+         IF (n_occ(spin) == 0) CYCLE
          CALL compute_orbital_weights(eigenval(:, spin), n_occ(spin), weights)
          CALL cp_fm_get_info(mo_coeff(spin), row_indices=rows, col_indices=cols)
          C_mu_n(:, :) = 0.0_dp
@@ -1490,7 +1524,8 @@ CONTAINS
          CALL compute_B_PQ_exchange(Int_3c, C_mu_n, &
                                     eigenval(:, spin), &
                                     n_occ(spin), auto_ri%energy_window_below_homo, &
-                                    auto_ri%energy_window_above_lumo, B_PQ_spin)
+                                    auto_ri%energy_window_above_lumo, &
+                                    auto_ri%fit_all_occ_occ_pairs, B_PQ_spin)
          B_PQ_exchange(:, :) = B_PQ_exchange + B_PQ_spin
          IF (auto_ri%include_empty_empty_products) THEN
             CALL compute_B_PQ_empty_empty(Int_3c, C_mu_n, eigenval(:, spin), &
@@ -1611,28 +1646,134 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'sum_AA_density_matrices_over_k'
 
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: density_buffer(:, :)
-      INTEGER                                            :: first, handle, ikp, ikp_local, ispin, &
-                                                            last, my_rank, n_ao, n_rank, nstates
-      REAL(KIND=dp)                                      :: CBM, E_F, VBM, weight
-      REAL(KIND=dp), ALLOCATABLE                         :: entropy_term(:), occupation(:), &
-                                                            weights(:)
+      INTEGER                                            :: first, handle, ikp_local, last, n_ao, &
+                                                            n_rank
 
       CALL timeset(routineN, handle)
 
       n_ao = ri_rs%sizes_AO(iatom)
+      first = 1 + SUM(ri_rs%sizes_AO(:iatom - 1))
+      last = first + n_ao - 1
+      n_rank = ri_rs%para_env%num_pe
+      ! k point ikp = (ikp_local - 1) n_rank + rank + 1 of the cyclic distribution
+      CALL add_AA_density_matrices_of_k_points(auto_ri, coefficients(first:last, :, :, :), &
+                                               [((ikp_local - 1)*n_rank + ri_rs%para_env%mepos + 1, &
+                                                 ikp_local=1, SIZE(coefficients, 3))], &
+                                               eigenval, wkp, n_occ, kT, chemical_potential, density)
+      density_buffer(1:n_ao, 1:4*n_ao*SIZE(eigenval, 3)) => density
+      IF (n_rank > 1) CALL ri_rs%para_env%sum(density_buffer, root_rank)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE sum_AA_density_matrices_over_k
+
+! **************************************************************************************************
+!> \brief The four AA density matrices of one atom A from the real C_μn of the Γ-point (k-point Γ,
+!>        weight 1), on the rank that owns A.
+!> \param auto_ri AUTO_RI settings
+!> \param ri_rs ranks and atoms (ri_rs_set_basis_and_parallel_environment)
+!> \param iatom atom A
+!> \param root_rank rank that owns the atom
+!> \param mo_coeff C_μn of the Γ-point, indexed (spin)
+!> \param eigenval ε_n, indexed (n, 1, spin)
+!> \param n_occ number of occupied states of every spin
+!> \param kT k_B T of the Fermi-Dirac occupations f_n; 0: occupations 1 or 0
+!> \param chemical_potential μ of every spin for Fermi-Dirac occupations
+!> \param density density matrices as in sum_AA_density_matrices_over_k, valid on root_rank
+! **************************************************************************************************
+   SUBROUTINE AA_density_matrices_gamma(auto_ri, ri_rs, iatom, root_rank, mo_coeff, eigenval, &
+                                        n_occ, kT, chemical_potential, density)
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      INTEGER, INTENT(IN)                                :: iatom, root_rank
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: mo_coeff
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: eigenval
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: n_occ
+      REAL(KIND=dp), INTENT(IN)                          :: kT
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: chemical_potential
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: density(:, :, :, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'AA_density_matrices_gamma'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: coefficients(:, :, :, :)
+      INTEGER                                            :: first, handle, i, ispin, j, n_ao, &
+                                                            nkp_local, nstates, row
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      REAL(KIND=dp), ALLOCATABLE                         :: C_mu_n(:, :)
+
+      CALL timeset(routineN, handle)
+
+      n_ao = ri_rs%sizes_AO(iatom)
+      first = 1 + SUM(ri_rs%sizes_AO(:iatom - 1))
+      nstates = SIZE(eigenval, 1)
+      ! the k-point Γ belongs to root_rank
+      nkp_local = MERGE(1, 0, ri_rs%para_env%mepos == root_rank)
+      ALLOCATE (coefficients(n_ao, nstates, nkp_local, SIZE(eigenval, 3)), C_mu_n(n_ao, nstates))
+      DO ispin = 1, SIZE(eigenval, 3)
+         ! C_μn of the AOs μ of atom A on root_rank
+         CALL cp_fm_get_info(mo_coeff(ispin), row_indices=row_indices, col_indices=col_indices)
+         C_mu_n(:, :) = 0.0_dp
+         DO i = 1, SIZE(row_indices)
+            row = row_indices(i) - first + 1
+            IF (row < 1 .OR. row > n_ao) CYCLE
+            DO j = 1, SIZE(col_indices)
+               IF (col_indices(j) > nstates) CYCLE
+               C_mu_n(row, col_indices(j)) = mo_coeff(ispin)%local_data(i, j)
+            END DO
+         END DO
+         CALL ri_rs%para_env%sum(C_mu_n, root_rank)
+         IF (nkp_local == 1) coefficients(:, :, 1, ispin) = CMPLX(C_mu_n, 0.0_dp, KIND=dp)
+      END DO
+      CALL add_AA_density_matrices_of_k_points(auto_ri, coefficients, [(1, i=1, nkp_local)], eigenval, &
+                                               [1.0_dp], n_occ, kT, chemical_potential, density)
+      DEALLOCATE (coefficients, C_mu_n)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE AA_density_matrices_gamma
+
+! **************************************************************************************************
+!> \brief Adds the k points of this rank to the four AA density matrices of one atom A
+!>        (definitions at compute_B_ij_AA_kaveraged).
+!> \param auto_ri AUTO_RI settings
+!> \param coefficients C_μn(k) of the AOs μ of atom A, indexed (μ, n, local k, spin)
+!> \param k_of_local index k of every local k point in eigenval and wkp
+!> \param eigenval ε_n(k), indexed (n, k, spin)
+!> \param wkp weights of the k points
+!> \param n_occ number of occupied states of every spin
+!> \param kT k_B T of the Fermi-Dirac occupations f_n(k); 0: occupations 1 or 0
+!> \param chemical_potential μ of every spin for Fermi-Dirac occupations
+!> \param density density matrices of the local k points, indexed (μ, ν, kind, spin)
+! **************************************************************************************************
+   SUBROUTINE add_AA_density_matrices_of_k_points(auto_ri, coefficients, k_of_local, eigenval, wkp, &
+                                                  n_occ, kT, chemical_potential, density)
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
+      COMPLEX(KIND=dp), INTENT(IN)                       :: coefficients(:, :, :, :)
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: k_of_local
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: eigenval
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: wkp
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: n_occ
+      REAL(KIND=dp), INTENT(IN)                          :: kT
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: chemical_potential
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: density(:, :, :, :)
+
+      INTEGER                                            :: ikp, ikp_local, ispin, n_ao, nstates
+      REAL(KIND=dp)                                      :: CBM, E_F, VBM, weight
+      REAL(KIND=dp), ALLOCATABLE                         :: entropy_term(:), occupation(:), &
+                                                            weights(:)
+
+      n_ao = SIZE(coefficients, 1)
       nstates = SIZE(eigenval, 1)
       CPASSERT(nstates > 0)
       CPASSERT(nstates <= SIZE(coefficients, 2))
-      CPASSERT(ALL(n_occ > 0))
+      CPASSERT(ALL(n_occ >= 0))
       CPASSERT(ALL(n_occ < nstates))
-      first = 1 + SUM(ri_rs%sizes_AO(:iatom - 1))
-      last = first + n_ao - 1
-      my_rank = ri_rs%para_env%mepos
-      n_rank = ri_rs%para_env%num_pe
       ALLOCATE (density(n_ao, n_ao, 4, SIZE(eigenval, 3)), SOURCE=z_zero)
       ALLOCATE (occupation(nstates), entropy_term(nstates), weights(nstates))
 
       DO ispin = 1, SIZE(eigenval, 3)
+         ! a spin without electrons adds no orbital pair: its density matrices stay zero
+         IF (kT <= 0.0_dp .AND. n_occ(ispin) == 0) CYCLE
          IF (kT > 0.0_dp) THEN
             ! occupations f_nk at the chemical potential μ and energy denominators bounded by the lowest
             ! fermionic Matsubara frequency πk_BT
@@ -1651,7 +1792,7 @@ CONTAINS
          END IF
 
          DO ikp_local = 1, SIZE(coefficients, 3)
-            ikp = (ikp_local - 1)*n_rank + my_rank + 1
+            ikp = k_of_local(ikp_local)
             IF (kT > 0.0_dp) THEN
                CALL fermi_dirac_occupation(eigenval(:, ikp, ispin) - E_F, kT, occupation, &
                                            entropy_term)
@@ -1661,19 +1802,15 @@ CONTAINS
             weights(:) = 1.0_dp/SQRT((eigenval(:, ikp, ispin) - E_F)**2 + (pi*kT)**2)
             weight = wkp(ikp)
             CALL accumulate_AA_density_matrices( &
-               coefficients(first:last, :nstates, ikp_local, ispin), eigenval(:, ikp, ispin), &
+               coefficients(:, :nstates, ikp_local, ispin), eigenval(:, ikp, ispin), &
                weights, occupation, weight, VBM, CBM, auto_ri%energy_window_below_homo, &
                auto_ri%energy_window_above_lumo, density(:, :, d_occ_energy_weighted, ispin), &
                density(:, :, d_empty_energy_weighted, ispin), density(:, :, d_occ, ispin), &
                density(:, :, d_frontier, ispin))
          END DO
       END DO
-      density_buffer(1:n_ao, 1:4*n_ao*SIZE(eigenval, 3)) => density
-      IF (n_rank > 1) CALL ri_rs%para_env%sum(density_buffer, root_rank)
 
-      CALL timestop(handle)
-
-   END SUBROUTINE sum_AA_density_matrices_over_k
+   END SUBROUTINE add_AA_density_matrices_of_k_points
 
 ! **************************************************************************************************
 !> \brief Computes the matrix B_ij of atom A that is diagonalised in Eq. (6), with k-points.
