@@ -81,9 +81,10 @@ MODULE rpa_grad
 
    TYPE sos_mp2_grad_work_type
       PRIVATE
-      INTEGER, DIMENSION(:, :), ALLOCATABLE :: pair_list
+      INTEGER :: stride = 0
+      INTEGER, ALLOCATABLE :: first_pair(:), pair_list(:, :)
       TYPE(one_dim_int_array), DIMENSION(:), ALLOCATABLE :: index2send, index2recv
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE :: P
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE :: P, trace
    END TYPE sos_mp2_grad_work_type
 
    TYPE rpa_grad_work_type
@@ -242,21 +243,17 @@ CONTAINS
       ALLOCATE (sos_mp2_work_occ(nspins), sos_mp2_work_virt(nspins))
       DO ispin = 1, nspins
 
-         CALL create_list_nearly_degen_pairs(Eigenval(1:homo(ispin), ispin), &
-                                             eps_degenerate, sos_mp2_work_occ(ispin)%pair_list)
-         IF (unit_nr > 0) WRITE (unit_nr, "(T3,A,T75,i6)") &
-            "MO_INFO| Number of ij pairs below EPS_CANONICAL:", SIZE(sos_mp2_work_occ(ispin)%pair_list, 2)
-         ALLOCATE (sos_mp2_work_occ(ispin)%P(homo(ispin) + SIZE(sos_mp2_work_occ(ispin)%pair_list, 2)))
-         sos_mp2_work_occ(ispin)%P = 0.0_dp
-         CALL prepare_comm_Pij(sos_mp2_work_occ(ispin), virtual(ispin), fm_mat_S(ispin))
-
-         CALL create_list_nearly_degen_pairs(Eigenval(homo(ispin) + 1:, ispin), &
-                                             eps_degenerate, sos_mp2_work_virt(ispin)%pair_list)
-         IF (unit_nr > 0) WRITE (unit_nr, "(T3,A,T75,i6)") &
-            "MO_INFO| Number of ab pairs below EPS_CANONICAL:", SIZE(sos_mp2_work_virt(ispin)%pair_list, 2)
-         ALLOCATE (sos_mp2_work_virt(ispin)%P(virtual(ispin) + SIZE(sos_mp2_work_virt(ispin)%pair_list, 2)))
-         sos_mp2_work_virt(ispin)%P = 0.0_dp
-         CALL prepare_comm_Pab(sos_mp2_work_virt(ispin), virtual(ispin), fm_mat_S(ispin))
+         CALL prepare_sos_pairs(sos_mp2_work_occ(ispin), Eigenval(:homo(ispin), ispin), eps_degenerate, &
+                                fm_mat_S(ispin), virtual(ispin), occupied=.TRUE.)
+         CALL prepare_sos_pairs(sos_mp2_work_virt(ispin), &
+                                Eigenval(homo(ispin) + 1:homo(ispin) + virtual(ispin), ispin), eps_degenerate, &
+                                fm_mat_S(ispin), homo(ispin), occupied=.FALSE.)
+         IF (unit_nr > 0) THEN
+            WRITE (unit_nr, "(T3,A,T75,i6)") &
+               "MO_INFO| Number of ij pairs below EPS_CANONICAL:", SIZE(sos_mp2_work_occ(ispin)%pair_list, 2)
+            WRITE (unit_nr, "(T3,A,T75,i6)") &
+               "MO_INFO| Number of ab pairs below EPS_CANONICAL:", SIZE(sos_mp2_work_virt(ispin)%pair_list, 2)
+         END IF
       END DO
 
       CALL timestop(handle)
@@ -400,309 +397,94 @@ CONTAINS
    END SUBROUTINE rpa_work_type_create
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param Eigenval ...
-!> \param eps_degen ...
-!> \param pair_list ...
+!> \brief Build the ordered near-degenerate pairs and their FM column exchange.
+!> \param work Diagonal and pair contributions, and column lists per process column
+!> \param energies Orbital energies in the active space
+!> \param eps_degen Strict energy difference cutoff
+!> \param fm_mat_S Layout of the (P,ia) matrices
+!> \param n_other Number of orbitals in the complementary space
+!> \param occupied Select ij pairs (otherwise ab pairs)
 ! **************************************************************************************************
-   SUBROUTINE create_list_nearly_degen_pairs(Eigenval, eps_degen, pair_list)
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: Eigenval
-      REAL(KIND=dp), INTENT(IN)                          :: eps_degen
-      INTEGER, ALLOCATABLE, DIMENSION(:, :), INTENT(OUT) :: pair_list
+   SUBROUTINE prepare_sos_pairs(work, energies, eps_degen, fm_mat_S, n_other, occupied)
+      TYPE(sos_mp2_grad_work_type), INTENT(OUT)          :: work
+      REAL(KIND=dp), INTENT(IN)                          :: energies(:), eps_degen
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_mat_S
+      INTEGER, INTENT(IN)                                :: n_other
+      LOGICAL, INTENT(IN)                                :: occupied
 
-      INTEGER                                            :: my_i, my_j, num_orbitals, num_pairs, &
-                                                            pair_counter
+      INTEGER                                            :: col, dst, first, i, j, k, last_recv, &
+                                                            my_pcol, n, npair, nproc, other, &
+                                                            other_stride, p, pass, src, target_col
+      INTEGER, ALLOCATABLE                               :: last_sent(:), nrecv(:), nsend(:)
 
-      num_orbitals = SIZE(Eigenval)
-
-! Determine number of nearly degenerate orbital pairs
-! Trivial cases: diagonal elements
-      num_pairs = 0
-      DO my_i = 1, num_orbitals
-      DO my_j = 1, num_orbitals
-         IF (my_i == my_j) CYCLE
-         IF (ABS(Eigenval(my_i) - Eigenval(my_j)) < eps_degen) num_pairs = num_pairs + 1
+      ! Group (i,j) by source j, so each column need only visit its own partners.
+      n = SIZE(energies)
+      ALLOCATE (work%first_pair(n + 1))
+      work%first_pair(1) = 1
+      DO j = 1, n
+         first = work%first_pair(j)
+         DO i = 1, n
+            IF (i /= j .AND. ABS(energies(i) - energies(j)) < eps_degen) first = first + 1
+         END DO
+         work%first_pair(j + 1) = first
       END DO
+      npair = work%first_pair(n + 1) - 1
+      ALLOCATE (work%pair_list(2, npair), work%P(n + npair), work%trace(npair))
+      work%P(:) = 0.0_dp
+      IF (npair == 0) RETURN
+      DO j = 1, n
+         k = work%first_pair(j)
+         DO i = 1, n
+            IF (i == j .OR. ABS(energies(i) - energies(j)) >= eps_degen) CYCLE
+            work%pair_list(:, k) = [i, j]
+            k = k + 1
+         END DO
       END DO
-      ALLOCATE (pair_list(2, num_pairs))
 
-! Print the required pairs
-      pair_counter = 1
-      DO my_i = 1, num_orbitals
-      DO my_j = 1, num_orbitals
-         IF (my_i == my_j) CYCLE
-         IF (ABS(Eigenval(my_i) - Eigenval(my_j)) < eps_degen) THEN
-            pair_list(1, pair_counter) = my_i
-            pair_list(2, pair_counter) = my_j
-            pair_counter = pair_counter + 1
+      ! The virtual index varies fastest in ia. Replacing j by i shifts the
+      ! column by (i-j)*nvirt for occupied pairs and by i-j for virtual pairs.
+      work%stride = MERGE(n_other, 1, occupied)
+      other_stride = MERGE(1, n, occupied)
+      CALL fm_mat_S%matrix_struct%context%get(my_process_column=my_pcol, number_of_process_columns=nproc)
+      ALLOCATE (work%index2send(0:nproc - 1), work%index2recv(0:nproc - 1))
+      IF (nproc == 1) RETURN
+      ALLOCATE (nsend(0:nproc - 1), nrecv(0:nproc - 1), last_sent(0:nproc - 1))
+
+      ! Both owners traverse the same source columns in the same order. Several
+      ! partners on one destination share a single copy of that source column.
+      DO pass = 1, 2
+         nsend(:) = 0
+         nrecv(:) = 0
+         last_sent(:) = 0
+         last_recv = 0
+         DO j = 1, n
+            IF (work%first_pair(j) == work%first_pair(j + 1)) CYCLE
+            DO other = 1, n_other
+               col = 1 + (j - 1)*work%stride + (other - 1)*other_stride
+               src = fm_mat_S%matrix_struct%g2p_col(col)
+               DO k = work%first_pair(j), work%first_pair(j + 1) - 1
+                  target_col = col + (work%pair_list(1, k) - j)*work%stride
+                  dst = fm_mat_S%matrix_struct%g2p_col(target_col)
+                  IF (src == dst) CYCLE
+                  IF (src == my_pcol .AND. last_sent(dst) /= col) THEN
+                     last_sent(dst) = col
+                     nsend(dst) = nsend(dst) + 1
+                     IF (pass == 2) work%index2send(dst)%array(nsend(dst)) = fm_mat_S%matrix_struct%g2l_col(col)
+                  ELSE IF (dst == my_pcol .AND. last_recv /= col) THEN
+                     last_recv = col
+                     nrecv(src) = nrecv(src) + 1
+                     IF (pass == 2) work%index2recv(src)%array(nrecv(src)) = col
+                  END IF
+               END DO
+            END DO
+         END DO
+         IF (pass == 1) THEN
+            DO p = 0, nproc - 1
+               ALLOCATE (work%index2send(p)%array(nsend(p)), work%index2recv(p)%array(nrecv(p)))
+            END DO
          END IF
       END DO
-      END DO
-
-   END SUBROUTINE create_list_nearly_degen_pairs
-
-! **************************************************************************************************
-!> \brief ...
-!> \param sos_mp2_work ...
-!> \param virtual ...
-!> \param fm_mat_S ...
-! **************************************************************************************************
-   SUBROUTINE prepare_comm_Pij(sos_mp2_work, virtual, fm_mat_S)
-      TYPE(sos_mp2_grad_work_type), INTENT(INOUT)        :: sos_mp2_work
-      INTEGER, INTENT(IN)                                :: virtual
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm_mat_S
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'prepare_comm_Pij'
-
-      INTEGER :: avirt, col_global, col_local, counter, handle, ij_counter, iocc, my_i, my_j, &
-         my_pcol, my_prow, ncol_local, nrow_local, num_ij_pairs, num_pe_col, pcol, pcol_recv, &
-         pcol_send, proc_shift, tag
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: data2recv, data2send
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, ncol_locals
-      INTEGER, DIMENSION(:, :), POINTER                  :: blacs2mpi
-      TYPE(cp_blacs_env_type), POINTER                   :: context
-      TYPE(mp_comm_type)                                 :: comm_exchange
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-
-      CALL timeset(routineN, handle)
-
-      tag = 44
-
-      CALL fm_mat_S%matrix_struct%context%get(number_of_process_columns=num_pe_col)
-      ALLOCATE (sos_mp2_work%index2send(0:num_pe_col - 1), &
-                sos_mp2_work%index2recv(0:num_pe_col - 1))
-
-      ALLOCATE (data2send(0:num_pe_col - 1))
-      ALLOCATE (data2recv(0:num_pe_col - 1))
-
-      CALL cp_fm_struct_get(fm_mat_S%matrix_struct, para_env=para_env, ncol_locals=ncol_locals, &
-                            ncol_local=ncol_local, col_indices=col_indices, &
-                            context=context, nrow_local=nrow_local)
-      CALL context%get(my_process_row=my_prow, my_process_column=my_pcol, &
-                       blacs2mpi=blacs2mpi)
-
-      num_ij_pairs = SIZE(sos_mp2_work%pair_list, 2)
-
-      IF (num_ij_pairs > 0) THEN
-
-         CALL comm_exchange%from_split(para_env, my_prow)
-
-         data2send = 0
-         data2recv = 0
-
-         DO proc_shift = 0, num_pe_col - 1
-            pcol_send = MODULO(my_pcol + proc_shift, num_pe_col)
-
-            counter = 0
-            DO col_local = 1, ncol_local
-               col_global = col_indices(col_local)
-
-               iocc = (col_global - 1)/virtual + 1
-               avirt = MOD(col_global - 1, virtual) + 1
-
-               DO ij_counter = 1, num_ij_pairs
-
-                  my_i = sos_mp2_work%pair_list(1, ij_counter)
-                  my_j = sos_mp2_work%pair_list(2, ij_counter)
-
-                  IF (iocc /= my_j) CYCLE
-                  pcol = fm_mat_S%matrix_struct%g2p_col((my_i - 1)*virtual + avirt)
-                  IF (pcol /= pcol_send) CYCLE
-
-                  counter = counter + 1
-
-                  EXIT
-
-               END DO
-            END DO
-            data2send(pcol_send) = counter
-         END DO
-
-         CALL comm_exchange%alltoall(data2send, data2recv, 1)
-
-         DO proc_shift = 0, num_pe_col - 1
-            pcol_send = MODULO(my_pcol + proc_shift, num_pe_col)
-            pcol_recv = MODULO(my_pcol - proc_shift, num_pe_col)
-
-            ! Collect indices and exchange
-            ALLOCATE (sos_mp2_work%index2send(pcol_send)%array(data2send(pcol_send)))
-
-            counter = 0
-            DO col_local = 1, ncol_local
-               col_global = col_indices(col_local)
-
-               iocc = (col_global - 1)/virtual + 1
-               avirt = MOD(col_global - 1, virtual) + 1
-
-               DO ij_counter = 1, num_ij_pairs
-
-                  my_i = sos_mp2_work%pair_list(1, ij_counter)
-                  my_j = sos_mp2_work%pair_list(2, ij_counter)
-
-                  IF (iocc /= my_j) CYCLE
-                  pcol = fm_mat_S%matrix_struct%g2p_col((my_i - 1)*virtual + avirt)
-                  IF (pcol /= pcol_send) CYCLE
-
-                  counter = counter + 1
-
-                  sos_mp2_work%index2send(pcol_send)%array(counter) = col_global
-
-                  EXIT
-
-               END DO
-            END DO
-
-            ALLOCATE (sos_mp2_work%index2recv(pcol_recv)%array(data2recv(pcol_recv)))
-            !
-            CALL para_env%sendrecv(sos_mp2_work%index2send(pcol_send)%array, blacs2mpi(my_prow, pcol_send), &
-                                   sos_mp2_work%index2recv(pcol_recv)%array, blacs2mpi(my_prow, pcol_recv), tag)
-
-            ! Convert to global coordinates to local coordinates as we always work with them
-            DO counter = 1, data2send(pcol_send)
-               sos_mp2_work%index2send(pcol_send)%array(counter) = &
-                  fm_mat_S%matrix_struct%g2l_col(sos_mp2_work%index2send(pcol_send)%array(counter))
-            END DO
-         END DO
-
-         CALL comm_exchange%free()
-      END IF
-
-      DEALLOCATE (data2send, data2recv)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE prepare_comm_Pij
-
-! **************************************************************************************************
-!> \brief ...
-!> \param sos_mp2_work ...
-!> \param virtual ...
-!> \param fm_mat_S ...
-! **************************************************************************************************
-   SUBROUTINE prepare_comm_Pab(sos_mp2_work, virtual, fm_mat_S)
-      TYPE(sos_mp2_grad_work_type), INTENT(INOUT)        :: sos_mp2_work
-      INTEGER, INTENT(IN)                                :: virtual
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm_mat_S
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'prepare_comm_Pab'
-
-      INTEGER :: ab_counter, avirt, col_global, col_local, counter, handle, iocc, my_a, my_b, &
-         my_pcol, my_prow, ncol_local, nrow_local, num_ab_pairs, num_pe_col, pcol, pcol_recv, &
-         pcol_send, proc_shift, tag
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: data2recv, data2send
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, ncol_locals
-      INTEGER, DIMENSION(:, :), POINTER                  :: blacs2mpi
-      TYPE(cp_blacs_env_type), POINTER                   :: context
-      TYPE(mp_comm_type)                                 :: comm_exchange
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-
-      CALL timeset(routineN, handle)
-
-      tag = 44
-
-      CALL fm_mat_S%matrix_struct%context%get(number_of_process_columns=num_pe_col)
-      ALLOCATE (sos_mp2_work%index2send(0:num_pe_col - 1), &
-                sos_mp2_work%index2recv(0:num_pe_col - 1))
-
-      num_ab_pairs = SIZE(sos_mp2_work%pair_list, 2)
-      IF (num_ab_pairs > 0) THEN
-
-         CALL cp_fm_struct_get(fm_mat_S%matrix_struct, para_env=para_env, ncol_locals=ncol_locals, &
-                               ncol_local=ncol_local, col_indices=col_indices, &
-                               context=context, nrow_local=nrow_local)
-         CALL context%get(my_process_row=my_prow, my_process_column=my_pcol, &
-                          blacs2mpi=blacs2mpi)
-
-         CALL comm_exchange%from_split(para_env, my_prow)
-
-         ALLOCATE (data2send(0:num_pe_col - 1))
-         ALLOCATE (data2recv(0:num_pe_col - 1))
-
-         data2send = 0
-         data2recv = 0
-         DO proc_shift = 0, num_pe_col - 1
-            pcol_send = MODULO(my_pcol + proc_shift, num_pe_col)
-            pcol_recv = MODULO(my_pcol - proc_shift, num_pe_col)
-
-            counter = 0
-            DO col_local = 1, ncol_local
-               col_global = col_indices(col_local)
-
-               iocc = (col_global - 1)/virtual + 1
-               avirt = MOD(col_global - 1, virtual) + 1
-
-               DO ab_counter = 1, num_ab_pairs
-
-                  my_a = sos_mp2_work%pair_list(1, ab_counter)
-                  my_b = sos_mp2_work%pair_list(2, ab_counter)
-
-                  IF (avirt /= my_b) CYCLE
-                  pcol = fm_mat_S%matrix_struct%g2p_col((iocc - 1)*virtual + my_a)
-                  IF (pcol /= pcol_send) CYCLE
-
-                  counter = counter + 1
-
-                  EXIT
-
-               END DO
-            END DO
-            data2send(pcol_send) = counter
-         END DO
-
-         CALL comm_exchange%alltoall(data2send, data2recv, 1)
-
-         DO proc_shift = 0, num_pe_col - 1
-            pcol_send = MODULO(my_pcol + proc_shift, num_pe_col)
-            pcol_recv = MODULO(my_pcol - proc_shift, num_pe_col)
-
-            ! Collect indices and exchange
-            ALLOCATE (sos_mp2_work%index2send(pcol_send)%array(data2send(pcol_send)))
-
-            counter = 0
-            DO col_local = 1, ncol_local
-               col_global = col_indices(col_local)
-
-               iocc = (col_global - 1)/virtual + 1
-               avirt = MOD(col_global - 1, virtual) + 1
-
-               DO ab_counter = 1, num_ab_pairs
-
-                  my_a = sos_mp2_work%pair_list(1, ab_counter)
-                  my_b = sos_mp2_work%pair_list(2, ab_counter)
-
-                  IF (avirt /= my_b) CYCLE
-                  pcol = fm_mat_S%matrix_struct%g2p_col((iocc - 1)*virtual + my_a)
-                  IF (pcol /= pcol_send) CYCLE
-
-                  counter = counter + 1
-
-                  sos_mp2_work%index2send(pcol_send)%array(counter) = col_global
-
-                  EXIT
-
-               END DO
-            END DO
-
-            ALLOCATE (sos_mp2_work%index2recv(pcol_recv)%array(data2recv(pcol_recv)))
-            !
-            CALL para_env%sendrecv(sos_mp2_work%index2send(pcol_send)%array, blacs2mpi(my_prow, pcol_send), &
-                                   sos_mp2_work%index2recv(pcol_recv)%array, blacs2mpi(my_prow, pcol_recv), tag)
-
-            ! Convert to global coordinates to local coordinates as we always work with them
-            DO counter = 1, data2send(pcol_send)
-               sos_mp2_work%index2send(pcol_send)%array(counter) = &
-                  fm_mat_S%matrix_struct%g2l_col(sos_mp2_work%index2send(pcol_send)%array(counter))
-            END DO
-         END DO
-
-         CALL comm_exchange%free()
-         DEALLOCATE (data2send, data2recv)
-
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE prepare_comm_Pab
+   END SUBROUTINE prepare_sos_pairs
 
 ! **************************************************************************************************
 !> \brief ...
@@ -893,7 +675,7 @@ CONTAINS
 
       INTEGER                                            :: avirt, col_global, col_local, handle, &
                                                             handle2, iocc, my_a, my_i, ncol_local, &
-                                                            nrow_local, num_ab_pairs, num_ij_pairs
+                                                            nrow_local
       INTEGER, DIMENSION(:), POINTER                     :: col_indices
       REAL(KIND=dp)                                      :: ddot, trace
 
@@ -941,19 +723,9 @@ CONTAINS
       END DO
       CALL timestop(handle2)
 
-      ! Loop over list and carry out operations
-      num_ij_pairs = SIZE(sos_mp2_work_occ%pair_list, 2)
-      num_ab_pairs = SIZE(sos_mp2_work_virt%pair_list, 2)
-      IF (num_ij_pairs > 0) THEN
-         CALL calc_Pij_degen(fm_work_iaP, fm_mat_S, sos_mp2_work_occ%pair_list, &
-                             virtual, sos_mp2_work_occ%P(homo + 1:), Eigenval(:homo), omega, weight, &
-                             sos_mp2_work_occ%index2send, sos_mp2_work_occ%index2recv, dot_blksize)
-      END IF
-      IF (num_ab_pairs > 0) THEN
-         CALL calc_Pab_degen(fm_work_iaP, fm_mat_S, sos_mp2_work_virt%pair_list, &
-                             virtual, sos_mp2_work_virt%P(virtual + 1:), Eigenval(homo + 1:), omega, weight, &
-                             sos_mp2_work_virt%index2send, sos_mp2_work_virt%index2recv, dot_blksize)
-      END IF
+      CALL contract_sos_pairs(sos_mp2_work_occ, fm_work_iaP, fm_mat_S, Eigenval(:homo), omega, -weight, dot_blksize, 42)
+      CALL contract_sos_pairs(sos_mp2_work_virt, fm_work_iaP, fm_mat_S, Eigenval(homo + 1:homo + virtual), &
+                              omega, weight, dot_blksize, 43)
 
       CALL timestop(handle)
 
@@ -1574,324 +1346,107 @@ CONTAINS
    END FUNCTION sinh_over_x
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param fm_work_iaP ...
-!> \param fm_mat_S ...
-!> \param pair_list ...
-!> \param virtual ...
-!> \param P_ij ...
-!> \param Eigenval ...
-!> \param omega ...
-!> \param weight ...
-!> \param index2send ...
-!> \param index2recv ...
-!> \param dot_blksize ...
+!> \brief Contract local and remote columns for near-degenerate occupied or virtual pairs.
+!> \param work Pair list, communication indices and density contributions
+!> \param fm_work_iaP Transformed columns to exchange
+!> \param fm_mat_S Local columns to contract with
+!> \param energies Energies of the active orbitals
+!> \param omega Quadrature point
+!> \param weight Signed quadrature weight
+!> \param dot_blksize Block size for compensated dot products
+!> \param tag MPI tag for this orbital space
 ! **************************************************************************************************
-   SUBROUTINE calc_Pij_degen(fm_work_iaP, fm_mat_S, pair_list, virtual, P_ij, Eigenval, &
-                             omega, weight, index2send, index2recv, dot_blksize)
+   SUBROUTINE contract_sos_pairs(work, fm_work_iaP, fm_mat_S, energies, omega, weight, dot_blksize, tag)
+      TYPE(sos_mp2_grad_work_type), INTENT(INOUT), &
+         TARGET                                          :: work
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_work_iaP, fm_mat_S
-      INTEGER, DIMENSION(:, :), INTENT(IN)               :: pair_list
-      INTEGER, INTENT(IN)                                :: virtual
-      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: P_ij
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: Eigenval
-      REAL(KIND=dp), INTENT(IN)                          :: omega, weight
-      TYPE(one_dim_int_array), DIMENSION(0:), INTENT(IN) :: index2send, index2recv
-      INTEGER, INTENT(IN)                                :: dot_blksize
+      REAL(KIND=dp), INTENT(IN)                          :: energies(:), omega, weight
+      INTEGER, INTENT(IN)                                :: dot_blksize, tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_Pij_degen'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'contract_sos_pairs'
 
-      INTEGER :: avirt, col_global, col_local, counter, handle, handle2, ij_counter, iocc, &
-         my_col_local, my_i, my_j, my_pcol, my_prow, ncol_local, nrow_local, num_ij_pairs, &
-         num_pe_col, pcol, pcol_recv, pcol_send, proc_shift, recv_size, send_size, &
-         size_recv_buffer, size_send_buffer, tag
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, ncol_locals
-      INTEGER, DIMENSION(:, :), POINTER                  :: blacs2mpi
-      REAL(KIND=dp)                                      :: trace
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: buffer_recv, buffer_send
+      INTEGER                                            :: col, dst, handle, handle2, i, j, k, &
+                                                            local, my_pcol, my_prow, n, ncol, &
+                                                            npair, nproc, nr, nrow, ns, p, &
+                                                            recv_tag, shift, src, target_col
+      INTEGER, POINTER                                   :: blacs2mpi(:, :), columns(:), &
+                                                            local_cols(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: buffer_send(:, :)
+      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: buffer_recv(:, :)
+      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: values(:, :)
       TYPE(cp_blacs_env_type), POINTER                   :: context
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
+      npair = SIZE(work%pair_list, 2)
+      IF (npair == 0) RETURN
+      CALL cp_fm_struct_get(fm_work_iaP%matrix_struct, para_env=para_env, col_indices=local_cols, &
+                            context=context, nrow_local=nrow, ncol_local=ncol)
+      IF (nrow == 0) RETURN
       CALL timeset(routineN, handle)
-
-      CALL cp_fm_struct_get(fm_work_iaP%matrix_struct, para_env=para_env, ncol_locals=ncol_locals, &
-                            ncol_local=ncol_local, col_indices=col_indices, &
-                            context=context, nrow_local=nrow_local)
       CALL context%get(my_process_row=my_prow, my_process_column=my_pcol, &
-                       number_of_process_columns=num_pe_col, blacs2mpi=blacs2mpi)
-
-      num_ij_pairs = SIZE(pair_list, 2)
-
-      tag = 42
-
-      DO ij_counter = 1, num_ij_pairs
-
-         my_i = pair_list(1, ij_counter)
-         my_j = pair_list(2, ij_counter)
-
-         trace = 0.0_dp
-
-         DO col_local = 1, ncol_local
-            col_global = col_indices(col_local)
-
-            iocc = (col_global - 1)/virtual + 1
-            avirt = MOD(col_global - 1, virtual) + 1
-
-            IF (iocc /= my_j) CYCLE
-            pcol = fm_work_iaP%matrix_struct%g2p_col((my_i - 1)*virtual + avirt)
-            IF (pcol /= my_pcol) CYCLE
-
-            my_col_local = fm_work_iaP%matrix_struct%g2l_col((my_i - 1)*virtual + avirt)
-
-            trace = trace + accurate_dot_product_2(fm_mat_S%local_data(:, my_col_local), fm_work_iaP%local_data(:, col_local), &
-                                                   dot_blksize)
-         END DO
-
-         P_ij(ij_counter) = P_ij(ij_counter) - trace*sinh_over_x(0.5_dp*(Eigenval(my_i) - Eigenval(my_j))*omega)*omega*weight
-
-      END DO
-
-      IF (num_pe_col > 1) THEN
-         size_send_buffer = 0
-         size_recv_buffer = 0
-         DO proc_shift = 1, num_pe_col - 1
-            pcol_send = MODULO(my_pcol + proc_shift, num_pe_col)
-            pcol_recv = MODULO(my_pcol - proc_shift, num_pe_col)
-
-            IF (ALLOCATED(index2send(pcol_send)%array)) THEN
-               size_send_buffer = MAX(size_send_buffer, SIZE(index2send(pcol_send)%array))
-            END IF
-
-            IF (ALLOCATED(index2recv(pcol_recv)%array)) THEN
-               size_recv_buffer = MAX(size_recv_buffer, SIZE(index2recv(pcol_recv)%array))
-            END IF
-         END DO
-
-         ALLOCATE (buffer_send(nrow_local, size_send_buffer), buffer_recv(nrow_local, size_recv_buffer))
-
-         DO proc_shift = 1, num_pe_col - 1
-            pcol_send = MODULO(my_pcol + proc_shift, num_pe_col)
-            pcol_recv = MODULO(my_pcol - proc_shift, num_pe_col)
-
-            ! Collect data and exchange
-            send_size = 0
-            IF (ALLOCATED(index2send(pcol_send)%array)) send_size = SIZE(index2send(pcol_send)%array)
-
-            DO counter = 1, send_size
-               buffer_send(:, counter) = fm_work_iaP%local_data(:, index2send(pcol_send)%array(counter))
-            END DO
-
-            recv_size = 0
-            IF (ALLOCATED(index2recv(pcol_recv)%array)) recv_size = SIZE(index2recv(pcol_recv)%array)
-            IF (recv_size > 0) THEN
-               CALL timeset(routineN//"_send", handle2)
-               IF (send_size > 0) THEN
-                  CALL para_env%sendrecv(buffer_send(:, :send_size), blacs2mpi(my_prow, pcol_send), &
-                                         buffer_recv(:, :recv_size), blacs2mpi(my_prow, pcol_recv), tag)
-               ELSE
-                  CALL para_env%recv(buffer_recv(:, :recv_size), blacs2mpi(my_prow, pcol_recv), tag)
-               END IF
-               CALL timestop(handle2)
-
-               DO ij_counter = 1, num_ij_pairs
-                  ! Collect the contributions of the matrix elements
-
-                  my_i = pair_list(1, ij_counter)
-                  my_j = pair_list(2, ij_counter)
-
-                  trace = 0.0_dp
-
-                  DO col_local = 1, recv_size
-                     col_global = index2recv(pcol_recv)%array(col_local)
-
-                     iocc = (col_global - 1)/virtual + 1
-                     IF (iocc /= my_j) CYCLE
-                     avirt = MOD(col_global - 1, virtual) + 1
-                     pcol = fm_work_iaP%matrix_struct%g2p_col((my_i - 1)*virtual + avirt)
-                     IF (pcol /= my_pcol) CYCLE
-
-                     my_col_local = fm_work_iaP%matrix_struct%g2l_col((my_i - 1)*virtual + avirt)
-
-                     trace = trace + accurate_dot_product_2(fm_mat_S%local_data(:, my_col_local), buffer_recv(:, col_local), &
-                                                            dot_blksize)
-                  END DO
-
-                  P_ij(ij_counter) = P_ij(ij_counter) &
-                                     - trace*sinh_over_x(0.5_dp*(Eigenval(my_i) - Eigenval(my_j))*omega)*omega*weight
-               END DO
-            ELSE IF (send_size > 0) THEN
-               CALL timeset(routineN//"_send", handle2)
-               CALL para_env%send(buffer_send(:, :send_size), blacs2mpi(my_prow, pcol_send), tag)
-               CALL timestop(handle2)
-            END IF
-         END DO
-         IF (ALLOCATED(buffer_send)) DEALLOCATE (buffer_send)
-         IF (ALLOCATED(buffer_recv)) DEALLOCATE (buffer_recv)
+                       number_of_process_columns=nproc, blacs2mpi=blacs2mpi)
+      n = SIZE(energies)
+      IF (nproc > 1) THEN
+         ns = MAXVAL([(SIZE(work%index2send(p)%array), p=0, nproc - 1)])
+         nr = MAXVAL([(SIZE(work%index2recv(p)%array), p=0, nproc - 1)])
+         ALLOCATE (buffer_send(nrow, ns), buffer_recv(nrow, nr))
       END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE calc_Pij_degen
-
-! **************************************************************************************************
-!> \brief ...
-!> \param fm_work_iaP ...
-!> \param fm_mat_S ...
-!> \param pair_list ...
-!> \param virtual ...
-!> \param P_ab ...
-!> \param Eigenval ...
-!> \param omega ...
-!> \param weight ...
-!> \param index2send ...
-!> \param index2recv ...
-!> \param dot_blksize ...
-! **************************************************************************************************
-   SUBROUTINE calc_Pab_degen(fm_work_iaP, fm_mat_S, pair_list, virtual, P_ab, Eigenval, &
-                             omega, weight, index2send, index2recv, dot_blksize)
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm_work_iaP, fm_mat_S
-      INTEGER, DIMENSION(:, :), INTENT(IN)               :: pair_list
-      INTEGER, INTENT(IN)                                :: virtual
-      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: P_ab
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: Eigenval
-      REAL(KIND=dp), INTENT(IN)                          :: omega, weight
-      TYPE(one_dim_int_array), DIMENSION(0:), INTENT(IN) :: index2send, index2recv
-      INTEGER, INTENT(IN)                                :: dot_blksize
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_Pab_degen'
-
-      INTEGER :: ab_counter, avirt, col_global, col_local, counter, handle, handle2, iocc, my_a, &
-         my_b, my_col_local, my_pcol, my_prow, ncol_local, nrow_local, num_ab_pairs, num_pe_col, &
-         pcol, pcol_recv, pcol_send, proc_shift, recv_size, send_size, size_recv_buffer, &
-         size_send_buffer, tag
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, ncol_locals
-      INTEGER, DIMENSION(:, :), POINTER                  :: blacs2mpi
-      REAL(KIND=dp)                                      :: trace
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: buffer_recv, buffer_send
-      TYPE(cp_blacs_env_type), POINTER                   :: context
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-
-      CALL timeset(routineN, handle)
-
-      CALL cp_fm_struct_get(fm_work_iaP%matrix_struct, para_env=para_env, ncol_locals=ncol_locals, &
-                            ncol_local=ncol_local, col_indices=col_indices, &
-                            context=context, nrow_local=nrow_local)
-      CALL context%get(my_process_row=my_prow, my_process_column=my_pcol, &
-                       number_of_process_columns=num_pe_col, blacs2mpi=blacs2mpi)
-
-      num_ab_pairs = SIZE(pair_list, 2)
-
-      tag = 43
-
-      DO ab_counter = 1, num_ab_pairs
-
-         my_a = pair_list(1, ab_counter)
-         my_b = pair_list(2, ab_counter)
-
-         trace = 0.0_dp
-
-         DO col_local = 1, ncol_local
-            col_global = col_indices(col_local)
-
-            iocc = (col_global - 1)/virtual + 1
-            avirt = MOD(col_global - 1, virtual) + 1
-
-            IF (avirt /= my_b) CYCLE
-            pcol = fm_work_iaP%matrix_struct%g2p_col((iocc - 1)*virtual + my_a)
-            IF (pcol /= my_pcol) CYCLE
-            my_col_local = fm_work_iaP%matrix_struct%g2l_col((iocc - 1)*virtual + my_a)
-
-            trace = trace + accurate_dot_product_2(fm_mat_S%local_data(:, my_col_local), fm_work_iaP%local_data(:, col_local), &
-                                                   dot_blksize)
-
-         END DO
-
-         P_ab(ab_counter) = P_ab(ab_counter) &
-                            + trace*sinh_over_x(0.5_dp*(Eigenval(my_a) - Eigenval(my_b))*omega)*omega*weight
-
-      END DO
-
-      IF (num_pe_col > 1) THEN
-         size_send_buffer = 0
-         size_recv_buffer = 0
-         DO proc_shift = 1, num_pe_col - 1
-            pcol_send = MODULO(my_pcol + proc_shift, num_pe_col)
-            pcol_recv = MODULO(my_pcol - proc_shift, num_pe_col)
-
-            IF (ALLOCATED(index2send(pcol_send)%array)) THEN
-               size_send_buffer = MAX(size_send_buffer, SIZE(index2send(pcol_send)%array))
-            END IF
-
-            IF (ALLOCATED(index2recv(pcol_recv)%array)) THEN
-               size_recv_buffer = MAX(size_recv_buffer, SIZE(index2recv(pcol_recv)%array))
-            END IF
-         END DO
-
-         ALLOCATE (buffer_send(nrow_local, size_send_buffer), buffer_recv(nrow_local, size_recv_buffer))
-
-         DO proc_shift = 1, num_pe_col - 1
-            pcol_send = MODULO(my_pcol + proc_shift, num_pe_col)
-            pcol_recv = MODULO(my_pcol - proc_shift, num_pe_col)
-
-            ! Collect data and exchange
-            send_size = 0
-            IF (ALLOCATED(index2send(pcol_send)%array)) send_size = SIZE(index2send(pcol_send)%array)
-
-            DO counter = 1, send_size
-               buffer_send(:, counter) = fm_work_iaP%local_data(:, index2send(pcol_send)%array(counter))
+      DO shift = 0, nproc - 1
+         IF (shift == 0) THEN
+            columns => local_cols(:ncol)
+            values => fm_work_iaP%local_data
+         ELSE
+            dst = MODULO(my_pcol + shift, nproc)
+            src = MODULO(my_pcol - shift, nproc)
+            ns = SIZE(work%index2send(dst)%array)
+            nr = SIZE(work%index2recv(src)%array)
+            IF (ns == 0 .AND. nr == 0) CYCLE
+            DO k = 1, ns
+               buffer_send(:, k) = fm_work_iaP%local_data(:nrow, work%index2send(dst)%array(k))
             END DO
-
-            recv_size = 0
-            IF (ALLOCATED(index2recv(pcol_recv)%array)) recv_size = SIZE(index2recv(pcol_recv)%array)
-            IF (recv_size > 0) THEN
-               CALL timeset(routineN//"_send", handle2)
-               IF (send_size > 0) THEN
-                  CALL para_env%sendrecv(buffer_send(:, :send_size), blacs2mpi(my_prow, pcol_send), &
-                                         buffer_recv(:, :recv_size), blacs2mpi(my_prow, pcol_recv), tag)
-               ELSE
-                  CALL para_env%recv(buffer_recv(:, :recv_size), blacs2mpi(my_prow, pcol_recv), tag)
-               END IF
-               CALL timestop(handle2)
-
-               DO ab_counter = 1, num_ab_pairs
-                  ! Collect the contributions of the matrix elements
-
-                  my_a = pair_list(1, ab_counter)
-                  my_b = pair_list(2, ab_counter)
-
-                  trace = 0.0_dp
-
-                  DO col_local = 1, SIZE(index2recv(pcol_recv)%array)
-                     col_global = index2recv(pcol_recv)%array(col_local)
-
-                     iocc = (col_global - 1)/virtual + 1
-                     avirt = MOD(col_global - 1, virtual) + 1
-                     IF (avirt /= my_b) CYCLE
-                     pcol = fm_work_iaP%matrix_struct%g2p_col((iocc - 1)*virtual + my_a)
-                     IF (pcol /= my_pcol) CYCLE
-
-                     my_col_local = fm_work_iaP%matrix_struct%g2l_col((iocc - 1)*virtual + my_a)
-
-                     trace = trace + accurate_dot_product_2(fm_mat_S%local_data(:, my_col_local), buffer_recv(:, col_local), &
-                                                            dot_blksize)
-                  END DO
-
-                  P_ab(ab_counter) = P_ab(ab_counter) &
-                                     + trace*sinh_over_x(0.5_dp*(Eigenval(my_a) - Eigenval(my_b))*omega)*omega*weight
-
-               END DO
-            ELSE IF (send_size > 0) THEN
-               CALL timeset(routineN//"_send", handle2)
-               CALL para_env%send(buffer_send(:, :send_size), blacs2mpi(my_prow, pcol_send), tag)
-               CALL timestop(handle2)
+            CALL timeset(routineN//"_send", handle2)
+            IF (ns > 0 .AND. nr > 0) THEN
+               CALL para_env%sendrecv(buffer_send(:, :ns), blacs2mpi(my_prow, dst), &
+                                      buffer_recv(:, :nr), blacs2mpi(my_prow, src), tag)
+            ELSE IF (ns > 0) THEN
+               CALL para_env%send(buffer_send(:, :ns), blacs2mpi(my_prow, dst), tag)
+            ELSE
+               recv_tag = tag
+               CALL para_env%recv(buffer_recv(:, :nr), blacs2mpi(my_prow, src), recv_tag)
             END IF
+            CALL timestop(handle2)
+            IF (nr == 0) CYCLE
+            columns => work%index2recv(src)%array
+            values => buffer_recv
+         END IF
+
+         work%trace(:) = 0.0_dp
+         DO local = 1, SIZE(columns)
+            col = columns(local)
+            IF (work%stride == 1) THEN
+               j = MOD(col - 1, n) + 1
+            ELSE
+               j = (col - 1)/work%stride + 1
+            END IF
+            DO k = work%first_pair(j), work%first_pair(j + 1) - 1
+               target_col = col + (work%pair_list(1, k) - j)*work%stride
+               i = target_col
+               IF (nproc > 1) THEN
+                  IF (fm_mat_S%matrix_struct%g2p_col(target_col) /= my_pcol) CYCLE
+                  i = fm_mat_S%matrix_struct%g2l_col(target_col)
+               END IF
+               work%trace(k) = work%trace(k) + &
+                               accurate_dot_product_2(fm_mat_S%local_data(:nrow, i), values(:nrow, local), dot_blksize)
+            END DO
          END DO
-         IF (ALLOCATED(buffer_send)) DEALLOCATE (buffer_send)
-         IF (ALLOCATED(buffer_recv)) DEALLOCATE (buffer_recv)
-      END IF
-
+         DO k = 1, npair
+            i = work%pair_list(1, k)
+            j = work%pair_list(2, k)
+            work%P(n + k) = work%P(n + k) + work%trace(k)*sinh_over_x(0.5_dp*(energies(i) - energies(j))*omega)*omega*weight
+         END DO
+      END DO
       CALL timestop(handle)
-
-   END SUBROUTINE calc_Pab_degen
+   END SUBROUTINE contract_sos_pairs
 
 ! **************************************************************************************************
 !> \brief ...
@@ -2209,34 +1764,13 @@ CONTAINS
       INTEGER                                            :: ab_counter, handle, ij_counter, ispin, &
                                                             itmp(2), my_a, my_b, my_B_end, &
                                                             my_B_size, my_B_start, my_i, my_j, &
-                                                            nspins, pcol
+                                                            nspins
       REAL(KIND=dp)                                      :: my_scale
 
       CALL timeset(routineN, handle)
 
       nspins = SIZE(sos_mp2_work_occ)
       my_scale = mp2_env%scale_s
-
-      DO ispin = 1, nspins
-         DO pcol = 0, SIZE(sos_mp2_work_occ(ispin)%index2send, 1) - 1
-            IF (ALLOCATED(sos_mp2_work_occ(ispin)%index2send(pcol)%array)) THEN
-               DEALLOCATE (sos_mp2_work_occ(ispin)%index2send(pcol)%array)
-            END IF
-            IF (ALLOCATED(sos_mp2_work_occ(ispin)%index2send(pcol)%array)) THEN
-               DEALLOCATE (sos_mp2_work_occ(ispin)%index2send(pcol)%array)
-            END IF
-            IF (ALLOCATED(sos_mp2_work_virt(ispin)%index2recv(pcol)%array)) THEN
-               DEALLOCATE (sos_mp2_work_virt(ispin)%index2recv(pcol)%array)
-            END IF
-            IF (ALLOCATED(sos_mp2_work_virt(ispin)%index2recv(pcol)%array)) THEN
-               DEALLOCATE (sos_mp2_work_virt(ispin)%index2recv(pcol)%array)
-            END IF
-         END DO
-         DEALLOCATE (sos_mp2_work_occ(ispin)%index2send, &
-                     sos_mp2_work_occ(ispin)%index2recv, &
-                     sos_mp2_work_virt(ispin)%index2send, &
-                     sos_mp2_work_virt(ispin)%index2recv)
-      END DO
 
       ! Sum P_ij and P_ab and redistribute them
       DO ispin = 1, nspins
