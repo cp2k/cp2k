@@ -1931,9 +1931,9 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_finish_copy_general'
 
-      INTEGER                                            :: handle, i, j, k, mpi_rank, send_size, &
-                                                            src_p_i, src_q_j
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: recv_count
+      INTEGER                                            :: first, handle, i, j, k, last, mpi_rank, &
+                                                            nruns, offset, prev_p, src_p_i, src_q_j
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: run_end, run_p
       INTEGER, DIMENSION(2)                              :: nblock_src, nlocal_recv, src_num_pe
       INTEGER, DIMENSION(:), POINTER                     :: recv_col_indices, recv_row_indices
 
@@ -1951,7 +1951,6 @@ CONTAINS
          DEALLOCATE (info%send_buf)
       ELSE
          ! Set up local variables ...
-         send_size = info%send_size
          nlocal_recv(1:2) = info%nlocal_recv(:)
          nblock_src(1:2) = info%nblock_src(:)
          src_num_pe(1:2) = info%src_num_pe(:)
@@ -1961,20 +1960,35 @@ CONTAINS
          ! ... use the local variables to do the work
          ! DEST_2
          CALL mp_waitall(info%recv_request(:))
-         ALLOCATE (recv_count(0:send_size - 1))
-         ! Loop over the rmat, filling it in with data from the recv buffers
-         ! (here the block sizes, num_pes refer to the distribution of the source matrix)
-         recv_count(:) = 0
+         ! Adjacent local rows from the same process row are contiguous in its
+         ! receive buffer, even when their global indices are not consecutive.
+         ALLOCATE (run_end(nlocal_recv(1)), run_p(nlocal_recv(1)))
+         nruns = 0
+         prev_p = -1
+         DO i = 1, nlocal_recv(1)
+            src_p_i = MOD((recv_row_indices(i) - 1)/nblock_src(1), src_num_pe(1))
+            IF (src_p_i /= prev_p) THEN
+               nruns = nruns + 1
+               run_p(nruns) = src_p_i
+               prev_p = src_p_i
+            END IF
+            run_end(nruns) = i
+         END DO
+
+         ! Advance each sender's displacement in the original column-major order.
          DO j = 1, nlocal_recv(2)
             src_q_j = MOD(((recv_col_indices(j) - 1)/nblock_src(2)), src_num_pe(2))
-            DO i = 1, nlocal_recv(1)
-               src_p_i = MOD(((recv_row_indices(i) - 1)/nblock_src(1)), src_num_pe(1))
-               mpi_rank = info%src_blacs2mpi(src_p_i, src_q_j)
-               recv_count(mpi_rank) = recv_count(mpi_rank) + 1
-               destination%local_data(i, j) = info%recv_buf(info%recv_disp(mpi_rank) + recv_count(mpi_rank))
+            first = 1
+            DO k = 1, nruns
+               last = run_end(k)
+               mpi_rank = info%src_blacs2mpi(run_p(k), src_q_j)
+               offset = info%recv_disp(mpi_rank)
+               destination%local_data(first:last, j) = info%recv_buf(offset + 1:offset + (last - first + 1))
+               info%recv_disp(mpi_rank) = offset + (last - first + 1)
+               first = last + 1
             END DO
          END DO
-         DEALLOCATE (recv_count, info%recv_disp, info%recv_request, info%recv_buf, info%src_blacs2mpi)
+         DEALLOCATE (run_end, run_p, info%recv_disp, info%recv_request, info%recv_buf, info%src_blacs2mpi)
          ! Invalidate the stored state
          NULLIFY (info%recv_col_indices, &
                   info%recv_row_indices)
