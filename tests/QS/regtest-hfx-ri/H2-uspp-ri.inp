@@ -21,6 +21,7 @@
       SCF_GUESS CORE
       &OT
         MINIMIZER DIIS
+        N_HISTORY_VEC 2
         PRECONDITIONER FULL_ALL
       &END OT
     &END SCF
