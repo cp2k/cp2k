@@ -255,6 +255,8 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
   # Spack would take hours. The CP2K dependencies with AMD GPU support require +rocm and the
   # AMD GPU target (amdgpu_target) of the selected GPU model, if their recipe provides it
   # (COSMA and SpLA have only a rocm variant). All other packages prefer that target.
+  # ELPA is built without ROCm support for the time being, since a test source of ELPA
+  # includes the rocsolver header without its folder, which fails with ROCm 6 and later.
   if [[ -n "${AMDGPU_TARGET:-}" ]]; then
     ROCM_EXTERNALS=""
     for package in comgr hip hipblas hipblas-common hipcub hipfft hipify-clang hiprand hipsolver \
@@ -274,7 +276,7 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
     sed -E \
       -e "/^  packages:\$/a\\${ROCM_EXTERNALS:4}" \
       -e "0,/\"~rocm\"/s//\"~rocm\"\\n        - \"amdgpu_target=${AMDGPU_TARGET}\"/" \
-      -e "/^    (dbcsr|dla-future|elpa|sirius):\$/{n; s/^      require:\$/&\\n        - \"+rocm amdgpu_target=${AMDGPU_TARGET}\"/}" \
+      -e "/^    (dbcsr|dla-future|sirius):\$/{n; s/^      require:\$/&\\n        - \"+rocm amdgpu_target=${AMDGPU_TARGET}\"/}" \
       -e "/^    (cosma|spla):\$/{n; s/^      require:\$/&\\n        - \"+rocm\"/}" \
       -i "${CP2K_CONFIG_FILE}"
     echo -e "\nThe CP2K dependencies will be built with ROCm ${ROCM_VERSION} support (amdgpu_target=${AMDGPU_TARGET})"
