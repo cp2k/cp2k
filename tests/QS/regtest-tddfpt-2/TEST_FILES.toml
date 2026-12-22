@@ -51,4 +51,10 @@
   {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.811288},
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.040124936}
 ]
+# Compute the lowest 2 triplet excited states of a hydrogen molecule with 80 % BECKE88 and 20 % exact exchange, ADMM and the
+# correction functional BECKE88X; BECKE88 depends on the gradients of the two spin densities, not on that of the total density.
+"h2_b88x_rks_t_tddfpt_admm.inp"    = [
+  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.69164760},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.0}
+]
 #EOF
