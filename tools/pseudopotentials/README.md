@@ -47,6 +47,26 @@ charge. It is not recovered generator core tau. The other ten SSSP USPPs need no
 Their selected occupations and reference sources are recorded in the catalog. External core
 references are installed under `inputs/core-kinetic/` for the selected files.
 
+## Optional core data for kinetic energy density functionals
+
+Use either option or both in a fresh destination. The installer matches each supplement to the
+SHA-256 of the original UPF and records the installed file in `selection.json`.
+
+```bash
+python3 tools/pseudopotentials/fetch_sssp.py \
+  "$HOME/.cache/cp2k/upf-core" --install --library pbe-prec --nc-core --paw-core
+```
+
+- `--nc-core` selects a tabulated positive-amplitude model for the 40 distinct NC files with nonzero
+  NLCC. The installer writes `PP_TAUMOD` in Hartree per cubic bohr and preserves the original signed
+  core charge and operator tables. NC files without this field use the valence kinetic energy
+  density alone. `prepared-nc-core/` contains these UPFs and the
+  [NC core catalog](https://github.com/DCM-Uni-Paderborn/inverse-uspp/releases/tag/nc-core-v0.1.0).
+- `--paw-core` supplies complete frozen-core orbitals for the selected La, Pt, Pa and U PAW files in
+  `prepared-paw-core/v0.1.0/`. The
+  [PAW core release](https://github.com/DCM-Uni-Paderborn/inverse-uspp/releases/tag/paw-core-v0.1.0)
+  supplements only the GIPAW core-orbital table. Other PAW files remain unchanged.
+
 ## Download original collections
 
 From the CP2K repository root, choose a writable directory outside the source or installed data
@@ -63,12 +83,12 @@ PBE Precision UPFs are in `pbe-prec/mix-sssp-prec-pbe-lib-v2/library/`. Select `
 `pbe-prec`, `pbesol-eff` or `pbesol-prec`; repeat `--library` for several collections or omit it for
 all four.
 
-Use `--install --uspp-source original` to install all unchanged original UPFs under
-`DIRECTORY/{pbe,pbesol}/{efficiency,precision}/`, together with the original cutoff metadata and a
-selection index. Use a separate destination when changing the source mode or prepared release.
-Installation removes newly downloaded archives and temporary files. Existing files with different
-contents are rejected. The prepared mode still downloads complete source archives before selecting
-their NC/PAW files, so filtering the installation does not reduce that archive transfer.
+Use `--install --uspp-source original` without core supplements to install all unchanged original
+UPFs under `DIRECTORY/{pbe,pbesol}/{efficiency,precision}/`, together with the original cutoff
+metadata and a selection index. Use a separate destination when changing the source mode or prepared
+release. Installation removes newly downloaded archives and temporary files. Existing files with
+different contents are rejected. The prepared mode still downloads complete source archives before
+selecting their NC/PAW files, so filtering the installation does not reduce that archive transfer.
 
 Neither mode runs automatically during a calculation, configuration, build or installation. Do not
 redirect `CP2K_DATA_DIR` to a cache containing only UPFs: the standard basis and potential files
@@ -111,10 +131,9 @@ an explicit path to the source tree:
 &END KIND
 ```
 
-The initial USPP implementation supports fully periodic GPW calculations at Gamma. `DIRECT` uses the
-original USPP data, whereas the inverse representations additionally use complete projector-indexed
-reference waves. Installing data does not enable missing methods or properties, including a missing
-PAW implementation. NC, USPP and PAW datasets are not interchangeable.
+For LDA or GGA, `DIRECT` uses the original USPP data. The inverse representations additionally need
+complete projector-indexed reference waves. PAW retains its one-center corrections in every
+representation.
 
 Choose and converge a compatible Gaussian basis, grid and response settings for the intended
 calculation. SSSP plane-wave cutoffs are not GPW multigrid or Gaussian-basis recommendations. The
