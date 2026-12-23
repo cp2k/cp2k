@@ -43,6 +43,7 @@ MODULE qs_ot_kp
    USE qs_ot,                           ONLY: qs_ot_complex_multiply,&
                                               qs_ot_p2m_diag,&
                                               qs_ot_project_gradient_real => qs_ot_project_gradient,&
+                                              qs_ot_project_tangent_complex,&
                                               qs_ot_ref_update,&
                                               qs_ot_spectral_kernel,&
                                               qs_ot_spectral_values,&
@@ -60,6 +61,7 @@ MODULE qs_ot_kp
    PUBLIC :: qs_ot_get_orbitals_local_batch
    PUBLIC :: qs_ot_get_derivative_complex
    PUBLIC :: qs_ot_get_derivative_local_batch
+   PUBLIC :: qs_ot_local_channels
    PUBLIC :: qs_ot_prepare_complex_tangent_metric
    PUBLIC :: qs_ot_prepare_complex_tangent_metric_batch
    PUBLIC :: qs_ot_get_orbitals_ref_complex
@@ -178,9 +180,9 @@ CONTAINS
       REAL(KIND=dp)                                      :: denominator
 
       denominator = fixed_n_curvature_sum
-      IF (ABS(denominator) <= EPSILON(denominator)) denominator = local_curvature_sum
+      IF (ABS(denominator) <= TINY(denominator)) denominator = local_curvature_sum
       mu_shift = 0.0_dp
-      IF (ABS(denominator) > EPSILON(denominator)) mu_shift = weighted_energy_response/denominator
+      IF (ABS(denominator) > TINY(denominator)) mu_shift = weighted_energy_response/denominator
 
    END FUNCTION qs_ot_fixed_n_response_mu_shift
 
@@ -205,7 +207,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: fixed_n_mean
 
       fixed_n_mean = 0.0_dp
-      IF (ABS(fixed_n_weight_sum) > EPSILON(fixed_n_weight_sum)) THEN
+      IF (ABS(fixed_n_weight_sum) > TINY(fixed_n_weight_sum)) THEN
          fixed_n_mean = fixed_n_weighted_residual/fixed_n_weight_sum
       END IF
       gradient(:) = response_weight(:)* &
@@ -1801,6 +1803,7 @@ CONTAINS
       CPASSERT(qs_ot_env%has_complex_kpoint_state)
       CPASSERT(qs_ot_env%settings%ot_algorithm == 'TOD')
 
+      CALL qs_ot_project_tangent_complex(qs_ot_env, qs_ot_env%matrix_x, qs_ot_env%matrix_x_im)
       CALL qs_ot_complex_multiply('N', 'N', matrix_s, matrix_s_im, &
                                   qs_ot_env%matrix_x, qs_ot_env%matrix_x_im, &
                                   qs_ot_env%matrix_sx, qs_ot_env%matrix_sx_im, &
@@ -2267,6 +2270,10 @@ CONTAINS
             IF (initial) THEN
                work(j)%x(:, :) = matrix_c(i)%matrix%local_data(1:n, 1:k)
             ELSE
+               IF (.NOT. ref) THEN
+                  CALL qs_ot_project_tangent_complex(qs_ot_env(i), &
+                                                     qs_ot_env(i)%matrix_x, qs_ot_env(i)%matrix_x_im)
+               END IF
                CALL copy_dbcsr_to_local(qs_ot_env(i)%matrix_x, qs_ot_env(i)%matrix_x_im, work(j)%x)
                IF (.NOT. ref) THEN
                   CALL copy_dbcsr_to_local(qs_ot_env(i)%matrix_c0, qs_ot_env(i)%matrix_c0_im, work(j)%c0)

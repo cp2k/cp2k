@@ -7,22 +7,82 @@
 
 PROGRAM qs_ot_minimizer_unittest
    USE kinds,                           ONLY: dp
-   USE qs_ot_minimizer,                 ONLY: broyden_history_restart_required,&
-                                              cg_history_restart_required,&
-                                              lbfgs_curvature_damping_shift,&
-                                              lbfgs_history_restart_required,&
-                                              lbfgs_response_secant_parameters,&
-                                              lbfgs_step_restart_required,&
-                                              ot_mermin_response_assess
+   USE qs_ot_minimizer,                 ONLY: &
+        broyden_history_restart_required, cg_history_restart_required, &
+        lbfgs_curvature_damping_shift, lbfgs_history_restart_required, &
+        lbfgs_response_secant_parameters, lbfgs_step_restart_required, ot_derivative_search_step, &
+        ot_mermin_response_assess, ot_three_point_interpolate, ot_two_point_search_step
 
    IMPLICIT NONE
 
    REAL(KIND=dp), PARAMETER                           :: tolerance = 1.0E-14_dp
 
+   INTEGER :: trial
+   REAL(dp), PARAMETER :: quadratic_scale = 2.0_dp**(-30)
+   REAL(dp) :: interpolated_change
+   REAL(dp) :: line_positions(20), line_derivatives(20), line_energies(20), next_position
+   LOGICAL :: line_accepted
    INTEGER                                            :: i
    LOGICAL                                            :: accepted
    REAL(KIND=dp)                                      :: damping, measured, predicted, quality, ratio, &
                                                          scale, sy, weight, yy
+
+   IF (ABS(ot_two_point_search_step(-0.03_dp, -0.4_dp, 0.1_dp) - 0.2_dp) > &
+       32.0_dp*EPSILON(1.0_dp)) THEN
+      ERROR STOP "Two-point search did not minimize a resolved quadratic"
+   END IF
+   IF (ABS(ot_two_point_search_step(0.0_dp, -1.0E-12_dp, 0.003_dp) - 0.0015_dp) > &
+       32.0_dp*EPSILON(1.0_dp)) THEN
+      ERROR STOP "Two-point search lost the descent slope at equal rounded energies"
+   END IF
+
+   IF (ABS(ot_two_point_search_step(1.0E-14_dp, -1.0E-20_dp, 0.003_dp, 2.0E-20_dp) - &
+           0.001_dp) > 32.0_dp*EPSILON(1.0_dp)) THEN
+      ERROR STOP "Two-point derivative fit was changed by unresolved energy noise"
+   END IF
+   IF (ABS(ot_two_point_search_step(-0.03_dp, -0.4_dp, 0.1_dp, -0.5_dp) - 0.2_dp) > &
+       32.0_dp*EPSILON(1.0_dp)) THEN
+      ERROR STOP "Nonpositive derivative curvature changed the energy fallback"
+   END IF
+
+   ! The parabola q(x)=a*(x*x-4*x)/3 has its minimum at x=2 and q(2)=-4*a/3.
+   ! Exactly representable offsets must leave this small energy change unchanged.
+   DO trial = -1, 1
+      CALL ot_three_point_interpolate([0.0_dp, 1.0_dp, 3.0_dp], &
+                                      16.0_dp*REAL(trial, dp) + quadratic_scale*[0.0_dp, -1.0_dp, -1.0_dp], &
+                                      next_position, interpolated_change)
+      IF (ABS(next_position - 2.0_dp) > 32.0_dp*EPSILON(1.0_dp)) THEN
+         ERROR STOP "Three-point search changed the quadratic minimum under an energy offset"
+      END IF
+      IF (ABS(interpolated_change + 4.0_dp*quadratic_scale/3.0_dp) > 32.0_dp*EPSILON(1.0_dp)*quadratic_scale) THEN
+         ERROR STOP "Three-point interpolation lost the relative energy under an energy offset"
+      END IF
+   END DO
+
+   ! The complete nonlinear energy rounds to one, while its derivative remains resolved.
+   line_positions(1) = 0._dp
+   line_derivatives(1) = -1.0E-20_dp
+   line_energies(1) = 1._dp
+   next_position = 0.03_dp
+   line_accepted = .FALSE.
+   DO trial = 2, SIZE(line_positions)
+      line_positions(trial) = next_position
+      line_derivatives(trial) = 1.0E-20_dp*(-1._dp + next_position + next_position**3)
+      line_energies(trial) = 1._dp + 1.0E-20_dp*(-next_position + 0.5_dp*next_position**2 + 0.25_dp*next_position**4)
+      IF (line_energies(trial) /= 1._dp) ERROR STOP "Derivative search unit energy is resolved"
+      CALL ot_derivative_search_step(line_positions(:trial), line_derivatives(:trial), line_energies(:trial), &
+                                     16._dp*EPSILON(1._dp), next_position, line_accepted)
+      IF (line_accepted) EXIT
+   END DO
+   IF (.NOT. line_accepted) ERROR STOP "Derivative search did not minimize the unresolved nonlinear energy"
+   IF (next_position /= line_positions(trial) .OR. ABS(line_derivatives(trial)) > 1.0E-21_dp) THEN
+      ERROR STOP "Derivative search accepted an unevaluated or nonstationary point"
+   END IF
+   CALL ot_derivative_search_step([0._dp, 1._dp], [-1.0E-20_dp, -1.0E-20_dp], [1._dp, 1.1_dp], &
+                                  16._dp*EPSILON(1._dp), next_position, line_accepted)
+   IF (line_accepted .OR. next_position <= 0._dp .OR. next_position >= 1._dp) THEN
+      ERROR STOP "Derivative search did not reject a resolved energy increase"
+   END IF
 
    ! Histories must restart when they cease to describe a usable descent step.
    IF (.NOT. broyden_history_restart_required(.TRUE., .FALSE., .TRUE.)) THEN

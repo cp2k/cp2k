@@ -44,6 +44,7 @@ MODULE qs_ot
    PUBLIC :: qs_ot_get_orbitals
    PUBLIC :: qs_ot_get_derivative
    PUBLIC :: qs_ot_project_gradient
+   PUBLIC :: qs_ot_apply_preconditioner, qs_ot_project_tangent_complex
    PUBLIC :: qs_ot_get_orbitals_ref
    PUBLIC :: qs_ot_get_derivative_ref
    PUBLIC :: qs_ot_generate_rotation
@@ -57,6 +58,10 @@ MODULE qs_ot
    PUBLIC :: qs_ot_square_transpose
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot'
+
+   INTERFACE qs_ot_apply_preconditioner
+      MODULE PROCEDURE qs_ot_precondition_real, qs_ot_precondition_complex
+   END INTERFACE
 
 CONTAINS
 
@@ -112,6 +117,98 @@ CONTAINS
       END IF
 
    END SUBROUTINE qs_ot_new_preconditioner
+
+! **************************************************************************************************
+!> \brief Precondition a real OT direction and restore the STRICT tangent constraint.
+!> \param qs_ot_env OT channel
+!> \param matrix_in input direction
+!> \param matrix_out preconditioned direction
+! **************************************************************************************************
+   SUBROUTINE qs_ot_precondition_real(qs_ot_env, matrix_in, matrix_out)
+      TYPE(qs_ot_type)                                   :: qs_ot_env
+      TYPE(dbcsr_type)                                   :: matrix_in, matrix_out
+
+      INTEGER                                            :: nconstraint, nreference, pass
+      TYPE(dbcsr_type)                                   :: overlap
+
+      CALL apply_preconditioner(qs_ot_env%preconditioner, matrix_in, matrix_out)
+      IF (qs_ot_env%settings%ot_algorithm /= 'TOD') RETURN
+
+      ! A complementary eigensolve includes additional constraints in SC0.
+      ! Its gradient projection already covers the full space, while C0
+      ! contains only the orbitals being optimized.
+      CALL dbcsr_get_info(qs_ot_env%matrix_c0, nfullcols_total=nreference)
+      CALL dbcsr_get_info(qs_ot_env%matrix_sc0, nfullcols_total=nconstraint)
+      IF (nreference /= nconstraint) RETURN
+
+      CALL dbcsr_copy(overlap, qs_ot_env%matrix_buf1_ortho, name='ot_tangent_overlap')
+      DO pass = 1, 2
+         CALL dbcsr_multiply('T', 'N', 1.0_dp, qs_ot_env%matrix_sc0, matrix_out, 0.0_dp, overlap)
+         CALL dbcsr_multiply('N', 'N', -1.0_dp, qs_ot_env%matrix_c0, overlap, 1.0_dp, matrix_out)
+      END DO
+      CALL dbcsr_release(overlap)
+
+   END SUBROUTINE qs_ot_precondition_real
+
+! **************************************************************************************************
+!> \brief Precondition a complex OT direction and restore the STRICT tangent constraint.
+!> \param qs_ot_env OT channel
+!> \param matrix_in real input direction
+!> \param matrix_in_im imaginary input direction
+!> \param matrix_out real preconditioned direction
+!> \param matrix_out_im imaginary preconditioned direction
+! **************************************************************************************************
+   SUBROUTINE qs_ot_precondition_complex(qs_ot_env, matrix_in, matrix_in_im, matrix_out, matrix_out_im)
+      TYPE(qs_ot_type)                                   :: qs_ot_env
+      TYPE(dbcsr_type)                                   :: matrix_in, matrix_in_im, matrix_out, &
+                                                            matrix_out_im
+
+      INTEGER                                            :: k
+
+      CALL dbcsr_get_info(matrix_in, nfullcols_total=k)
+      IF (k == 0) THEN
+         CALL dbcsr_set(matrix_out, 0.0_dp)
+         CALL dbcsr_set(matrix_out_im, 0.0_dp)
+         RETURN
+      END IF
+      CALL apply_preconditioner(qs_ot_env%preconditioner, matrix_in, matrix_in_im, matrix_out, matrix_out_im)
+      IF (qs_ot_env%settings%ot_algorithm /= 'TOD') RETURN
+
+      CALL qs_ot_project_tangent_complex(qs_ot_env, matrix_out, matrix_out_im)
+
+   END SUBROUTINE qs_ot_precondition_complex
+
+! **************************************************************************************************
+!> \brief Remove the reference-space component of a complex STRICT direction twice.
+!> \param qs_ot_env OT channel with S-orthonormal reference orbitals
+!> \param matrix_out real direction
+!> \param matrix_out_im imaginary direction
+! **************************************************************************************************
+   SUBROUTINE qs_ot_project_tangent_complex(qs_ot_env, matrix_out, matrix_out_im)
+      TYPE(qs_ot_type)                                   :: qs_ot_env
+      TYPE(dbcsr_type)                                   :: matrix_out, matrix_out_im
+
+      INTEGER                                            :: k, pass
+      TYPE(dbcsr_type)                                   :: overlap, overlap_im, work
+
+      CALL dbcsr_get_info(matrix_out, nfullcols_total=k)
+      IF (k == 0) RETURN
+      CALL dbcsr_copy(overlap, qs_ot_env%matrix_buf1_ortho, name='ot_tangent_overlap')
+      CALL dbcsr_copy(overlap_im, qs_ot_env%matrix_buf1_ortho_im, name='ot_tangent_overlap_im')
+      CALL dbcsr_copy(work, overlap, name='ot_tangent_work')
+      DO pass = 1, 2
+         CALL qs_ot_complex_multiply('C', 'N', qs_ot_env%matrix_sc0, qs_ot_env%matrix_sc0_im, &
+                                     matrix_out, matrix_out_im, overlap, overlap_im, work)
+         CALL dbcsr_multiply('N', 'N', -1.0_dp, qs_ot_env%matrix_c0, overlap, 1.0_dp, matrix_out)
+         CALL dbcsr_multiply('N', 'N', 1.0_dp, qs_ot_env%matrix_c0_im, overlap_im, 1.0_dp, matrix_out)
+         CALL dbcsr_multiply('N', 'N', -1.0_dp, qs_ot_env%matrix_c0, overlap_im, 1.0_dp, matrix_out_im)
+         CALL dbcsr_multiply('N', 'N', -1.0_dp, qs_ot_env%matrix_c0_im, overlap, 1.0_dp, matrix_out_im)
+      END DO
+      CALL dbcsr_release(work)
+      CALL dbcsr_release(overlap_im)
+      CALL dbcsr_release(overlap)
+
+   END SUBROUTINE qs_ot_project_tangent_complex
 
 ! **************************************************************************************************
 !> \brief multiply paired real/imaginary DBCSR matrices, with optional conjugate transposes
@@ -514,9 +611,9 @@ CONTAINS
          SELECT CASE (qs_ot_env1%settings%line_search_method)
          CASE ("2PNT")
             update = qs_ot_env1%line_search_count == 2
-            IF (qs_ot_env1%optimize_virtuals) update = qs_ot_env1%line_search_might_be_done
+            IF (qs_ot_env1%optimize_virtuals) update = qs_ot_env1%line_search_might_be_done .AND. .NOT. qs_ot_env1%energy_only
          CASE ("3PNT", "GOLD", "ADPT")
-            update = qs_ot_env1%line_search_might_be_done
+            update = qs_ot_env1%line_search_might_be_done .AND. .NOT. qs_ot_env1%energy_only
          CASE ("NONE")
             update = .TRUE.
          CASE DEFAULT
