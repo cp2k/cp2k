@@ -731,7 +731,7 @@ CONTAINS
          END IF
          IF (ALLOCATED(state%xc%operators)) dense(:, :, :) = dense + state%xc%operators(:, :, :, spin)
          IF (ALLOCATED(state%admm_operator)) THEN
-            dense = dense + state%admm_operator(:, :, :, spin)
+            dense(:, :, :) = dense + state%admm_operator(:, :, :, spin)
          ELSE IF (ALLOCATED(state%exchange_k)) THEN
             CALL qs_upf_admm_add_exchange(state%bloch, state%exchange_k(:, :, :, spin), dense)
          END IF
@@ -955,7 +955,7 @@ CONTAINS
             response = response + weight
          END IF
          ! The primary charge contributes +lambda Tr(P dS) to the metric derivative.
-         IF (ALLOCATED(state%admm_lambda)) energy_weighted = energy_weighted - state%admm_lambda(axis)*density
+         IF (ALLOCATED(state%admm_lambda)) energy_weighted(:, :, :) = energy_weighted - state%admm_lambda(axis)*density
          IF (state%native_gaussian) THEN
             CALL native_grid_response(ks_env, state, density, energy_weighted, vdensity(axis), vgradient(:, axis), vtau(axis), &
                                       atom_response, strain, relative_motion, native_energy, native_metric)

@@ -90,8 +90,9 @@ CONTAINS
 
       gamma = .NOT. ASSOCIATED(state%bloch%kpoints)
       nk = SIZE(state%bloch%admm)
+      n = SIZE(state%bloch%admm(1)%projection, 1)
+      ALLOCATE (projected(n, n))
       IF (.NOT. ALLOCATED(state%bloch%charge_ratio)) THEN
-         n = SIZE(state%bloch%admm(1)%projection, 1)
          ALLOCATE (state%bloch%charge_ratio(nspin), state%bloch%projected_density(n, n, nk, nspin))
       END IF
       IF (gamma) THEN
@@ -114,7 +115,7 @@ CONTAINS
          DO k = 1, nk
             IF (.NOT. gamma) weight = state%bloch%weights(k)
             ASSOCIATE (fit => state%bloch%admm(k))
-               projected = MATMUL(MATMUL(fit%projection, p(:, :, k)), CONJG(TRANSPOSE(fit%projection)))
+               projected(:, :) = MATMUL(MATMUL(fit%projection, p(:, :, k)), CONJG(TRANSPOSE(fit%projection)))
                state%bloch%projected_density(:, :, k, spin) = projected
                charge = charge + weight*REAL(SUM(CONJG(state%metric_k(:, :, k))*p(:, :, k)), dp)
                fitted = fitted + weight*REAL(SUM(CONJG(fit%metric)*projected), dp)
@@ -190,7 +191,7 @@ CONTAINS
             CALL qs_upf_inverse_matrix_gather(state%bloch%admm(1)%auxiliary%ao, matrices(spin)%matrix, tmp)
             h(:, :, 1) = tmp
          ELSE
-            h = state%exchange_k(:, :, :, spin)
+            h(:, :, :) = state%exchange_k(:, :, :, spin)
          END IF
          eta = state%bloch%charge_ratio(spin)
          fitted = 0.0_dp

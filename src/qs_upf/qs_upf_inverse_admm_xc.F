@@ -84,7 +84,7 @@ CONTAINS
 
       ns = SIZE(derivative)
       ALLOCATE (weights(SIZE(state%bloch%admm)), SOURCE=1.0_dp)
-      IF (ASSOCIATED(state%bloch%kpoints)) weights = state%bloch%weights
+      IF (ASSOCIATED(state%bloch%kpoints)) weights(:) = state%bloch%weights
       ALLOCATE (correction, MOLD=state%bloch%projected_density)
       ALLOCATE (context%xc_matrices, MOLD=correction)
       CALL qs_upf_inverse_augmentation_prepare(qs_env%ks_env, state%bloch%admm(1)%auxiliary%ao, context%augmentation)
@@ -97,7 +97,7 @@ CONTAINS
       IF (qs_env%admm_env%do_admmp) power = 2.0_dp
       IF (qs_env%admm_env%do_admms) power = 2.0_dp/3.0_dp
       ASSOCIATE (eta => state%bloch%charge_ratio, pa => state%bloch%projected_density)
-         factors = eta**power
+         ALLOCATE (factors, SOURCE=eta**power)
          zero = 0.0_dp
          IF (power /= 0.0_dp .AND. (ASSOCIATED(core) .OR. ALLOCATED(state%paw))) THEN
             context%xc_matrices = CMPLX(0.0_dp, 0.0_dp, dp)
@@ -228,7 +228,7 @@ CONTAINS
          CALL fourier(s)%release()
       END DO
       DEALLOCATE (rho, fourier)
-      IF (ALLOCATED(context%xc%operators)) v = v + context%xc%operators
+      IF (ALLOCATED(context%xc%operators)) v(:, :, :, :) = v + context%xc%operators
       IF (ALLOCATED(state%paw)) THEN
          ALLOCATE (onsite, MOLD=v)
          functional => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
@@ -237,7 +237,7 @@ CONTAINS
          CALL qs_upf_inverse_paw_evaluate(state%paw, state%bloch%admm%auxiliary, context%xc_matrices, weights, &
                                           functional, cutoff, gcut, epaw, onsite, paw, .TRUE., xc_only=.TRUE.)
          energies(2) = energies(2) + epaw(2)
-         v = v + onsite
+         v(:, :, :, :) = v + onsite
       END IF
       IF (forces) THEN
          IF (stress) THEN

@@ -237,7 +237,8 @@ CONTAINS
       CPASSERT(SIZE(images, 1) == 3)
       CPASSERT(SIZE(images, 2) == SIZE(matrices))
       IF (ALLOCATED(frame%projected_density)) THEN
-         density = frame%charge_ratio(spin)*frame%projected_density(:, :, :, spin)
+         ALLOCATE (density, MOLD=frame%projected_density(:, :, :, spin))
+         density(:, :, :) = frame%charge_ratio(spin)*frame%projected_density(:, :, :, spin)
       ELSE
          CALL qs_upf_inverse_kpoints_density(frame, spin, density)
          ! Expand the primary density by symmetry before projecting each member of the star.

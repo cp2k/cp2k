@@ -80,7 +80,7 @@ CONTAINS
       CALL qs_upf_inverse_grid_metric_dense(fit%auxiliary, orb%ao%radial_q, fit%factor)
       CALL qs_upf_inverse_grid_metric_dense(fit%auxiliary, orb%ao%radial_q, fit%projection, right_frame=orb)
       n = SIZE(fit%factor, 1)
-      fit%metric = fit%factor
+      ALLOCATE (fit%metric, SOURCE=fit%factor)
       CALL zpotrf('L', n, fit%factor, n, info)
       IF (info /= 0) CPABORT("The ADMM auxiliary charge metric is not positive definite")
       CALL zpotrs('L', n, SIZE(fit%projection, 2), fit%factor, n, fit%projection, n, info)
