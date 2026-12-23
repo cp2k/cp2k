@@ -1,0 +1,10 @@
+# Tolerance accounts for the different rounding of the ELPA GPU Cholesky
+# backend vs. the ScaLAPACK fallback used on machines without ELPA GPU support.
+"H2O-6.inp"       = [{matcher = "E_total", tol = 1e-9, ref = -17.14603641562185}]
+"H2O-6-geeig.inp" = [{matcher = "E_total", tol = 1e-9, ref = -17.14603641562185}]
+# Test from regtest-kp-1
+"real_kp.inp"     = [{matcher = "E_total", tol = 1e-9, ref = -46.843539755568322}]
+"cplx_kp.inp"     = [{matcher = "E_total", tol = 1e-9, ref = -41.897080363583584}]
+"H2O-6-cpu.inp"   = [{matcher = "E_total", tol = 1e-9, ref = -17.14603641562185}]
+"cplx_kp-cpu.inp" = [{matcher = "E_total", tol = 1e-9, ref = -41.897080363583584}]
+#EOF

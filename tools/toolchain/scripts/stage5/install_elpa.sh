@@ -58,6 +58,12 @@ case "${with_elpa}" in
         > elpa_nx1_tail_block.patch.log 2>&1 ||
         tail_excerpt elpa_nx1_tail_block.patch.log
 
+      # Propagate a failed local Cholesky / invert_trm factorization collectively
+      # instead of returning on one rank while the others block in MPI broadcasts.
+      patch -l -p1 < "${SCRIPT_DIR}/stage5/elpa-${elpa_ver}-cholesky-error-propagation.patch" \
+        > elpa_cholesky_error_propagation.patch.log 2>&1 ||
+        tail_excerpt elpa_cholesky_error_propagation.patch.log
+
       # Ensure a successful installation of nVidia version built with "-std=c++14" flag
       # -i.bak: the in-place form BSD (macOS) and GNU sed both accept.
       sed -i.bak -e 's/creal(/__real__(/g' -e 's/cimag(/__imag__(/g' src/GPU/CUDA/cudaFunctions_template.h
@@ -136,7 +142,8 @@ case "${with_elpa}" in
       cd ..
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage5/$(basename ${SCRIPT_NAME})" \
         "${SCRIPT_DIR}/stage5/elpa-${elpa_ver}-library-only.patch" \
-        "${SCRIPT_DIR}/stage5/elpa-${elpa_ver}-nx1-tail-block.patch"
+        "${SCRIPT_DIR}/stage5/elpa-${elpa_ver}-nx1-tail-block.patch" \
+        "${SCRIPT_DIR}/stage5/elpa-${elpa_ver}-cholesky-error-propagation.patch"
     fi
     ;;
   __SYSTEM__)

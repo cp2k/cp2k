@@ -12,6 +12,9 @@ class Elpa(BuiltinElpa):
     patch("public-sirius-c-api.patch", when="@2026.02.002")
     # Backports the width-1 tail block fixes from ELPA branch bugfix_elpa2_65_65_64.
     patch("elpa-2026.02.002-nx1-tail-block.patch", when="@2026.02.002")
+    # Propagate a failed local Cholesky / invert_trm factorization collectively
+    # instead of deadlocking in the tile MPI broadcasts on one failed rank.
+    patch("elpa-2026.02.002-cholesky-error-propagation.patch", when="@2026.02.002")
 
     def patch(self):
         super().patch()
