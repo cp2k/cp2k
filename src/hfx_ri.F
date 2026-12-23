@@ -595,7 +595,7 @@ CONTAINS
 
             CALL get_ks_env(ks_env, upf_inverse=inverse)
             IF (ASSOCIATED(inverse)) THEN
-               CALL qs_upf_inverse_ri_integrals(inverse, qs_kind_set, basis_set_RI, particle_set, t_3c_int(1, 1))
+               CALL qs_upf_inverse_ri_integrals(inverse, qs_kind_set, basis_set_RI, particle_set, t_3c_int(1, 1), ri_data%ri_metric)
             END IF
 
             ! For RI-RHO filter_eps_storage is reserved for screening tensor contracted with RI-metric
@@ -3134,7 +3134,7 @@ CONTAINS
       IF (inverse_exchange) THEN
          CALL dbt_scale(t_3c_inverse_covector, -hf_fraction*spin_fac)
          CALL qs_upf_inverse_ri_forces(inverse, qs_kind_set, basis_set_RI, particle_set, &
-                                       t_3c_inverse_covector, force, atom_of_kind, use_virial_prv, virial)
+                                       t_3c_inverse_covector, force, atom_of_kind, use_virial_prv, virial, ri_data%ri_metric)
          CALL dbt_destroy(t_3c_inverse_covector)
       END IF
 

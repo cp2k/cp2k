@@ -64,6 +64,7 @@ MODULE qs_ks_methods
                                               hfx_ks_matrix_kp
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: do_potential_id,&
+                                              do_potential_short,&
                                               do_ppl_grid,&
                                               outer_scf_becke_constraint,&
                                               outer_scf_hirshfeld_constraint,&
@@ -1131,9 +1132,16 @@ CONTAINS
                    ri%orb_basis_type /= MERGE('AUX_FIT', 'ORB    ', dft_control%do_admm)) THEN
                   CPABORT("USPP and PAW exchange requires RI-RHO with the selected exchange basis")
                END IF
-               IF (ri%ri_metric%potential_type /= do_potential_id) THEN
-                  CPABORT("USPP and PAW exchange requires RI_METRIC IDENTITY")
-               END IF
+               SELECT CASE (ri%ri_metric%potential_type)
+               CASE (do_potential_short)
+                  IF (ri%ri_metric%omega <= 0.0_dp) THEN
+                     CPABORT("RI_METRIC SHORTRANGE requires positive OMEGA")
+                  END IF
+               CASE (do_potential_id)
+                  CONTINUE
+               CASE DEFAULT
+                  CPABORT("USPP and PAW exchange requires RI_METRIC IDENTITY or SHORTRANGE")
+               END SELECT
             END ASSOCIATE
          END DO
          CALL qs_upf_inverse_scf_paw_evaluate(ks_env, xc_section, paw_energies, exchange)

@@ -11,6 +11,8 @@
 ! **************************************************************************************************
 MODULE gaussian_basis_fields
    USE basis_set_types,                 ONLY: gto_basis_set_type
+   USE gamma,                           ONLY: fgamma_0,&
+                                              init_md_ftable
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: twopi
    USE orbital_pointers,                ONLY: indco,&
@@ -32,21 +34,23 @@ CONTAINS
 !> \param gradient Optional Cartesian derivatives, indexed (point,AO,axis).
 !> \param hessian Optional Cartesian Hessians, indexed (point,AO,axis,axis).
 !> \param cutoff_squared Optional squared cutoff radius; fields beyond it are zero.
+!> \param omega Positive for convolution with erfc(omega*r)/r, zero for the bare basis.
 ! **************************************************************************************************
-   SUBROUTINE gaussian_basis_fields_evaluate(basis, displacements, value, gradient, hessian, cutoff_squared)
+   SUBROUTINE gaussian_basis_fields_evaluate(basis, displacements, value, gradient, hessian, cutoff_squared, omega)
       TYPE(gto_basis_set_type), INTENT(IN)               :: basis
       REAL(dp), INTENT(IN)                               :: displacements(:, :)
       REAL(dp), INTENT(OUT)                              :: value(:, :)
       REAL(dp), INTENT(OUT), OPTIONAL                    :: gradient(:, :, :), hessian(:, :, :, :)
-      REAL(dp), INTENT(IN), OPTIONAL                     :: cutoff_squared
+      REAL(dp), INTENT(IN), OPTIONAL                     :: cutoff_squared, omega
 
       INTEGER                                            :: axis, axis2, first, ico, ipgf, ipoint, &
                                                             irow, iset, isgf, ishell, l, last, &
                                                             ncart, powers(3), reduced(3)
+      LOGICAL                                            :: screened
       REAL(dp) :: alpha, exponential, polynomial, polynomial_gradient(3), &
          polynomial_hessian(3, 3), primitive_gradient(3), primitive_hessian(3, 3), r(3), &
-         r_squared, weight, coordinate_power(3, 0:MAXVAL(basis%lmax)), &
-         cartesian_value(ncoset(MAXVAL(basis%lmax))), &
+         r_squared, weight, radial(0:MAXVAL(basis%lmax) + 1), &
+         coordinate_power(3, 0:MAXVAL(basis%lmax)), cartesian_value(ncoset(MAXVAL(basis%lmax))), &
          cartesian_hessian(3, 3, ncoset(MAXVAL(basis%lmax))), &
          cartesian_gradient(3, ncoset(MAXVAL(basis%lmax)))
 
@@ -63,10 +67,14 @@ CONTAINS
          CPASSERT(ALL(SHAPE(hessian) == [SIZE(value, 1), SIZE(value, 2), 3, 3]))
          hessian = 0.0_dp
       END IF
+      screened = .FALSE.
+      IF (PRESENT(omega)) screened = omega > 0.0_dp
+      CPASSERT(.NOT. (screened .AND. PRESENT(hessian)))
+      IF (screened) CALL init_md_ftable(MAXVAL(basis%lmax) + 1)
       value = 0.0_dp
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-      !$OMP SHARED(basis, displacements, value, gradient, hessian, cutoff_squared, ncoset, indco) &
-      !$OMP PRIVATE(ipoint, r, iset, ncart, ishell, l, first, last, ipgf, alpha, exponential, &
+      !$OMP SHARED(basis, displacements, value, gradient, hessian, cutoff_squared, ncoset, indco, screened, omega) &
+      !$OMP PRIVATE(ipoint, radial, r, iset, ncart, ishell, l, first, last, ipgf, alpha, exponential, &
       !$OMP         isgf, ico, irow, weight, powers, reduced, polynomial, polynomial_gradient, &
       !$OMP         polynomial_hessian, primitive_gradient, primitive_hessian, cartesian_value, &
       !$OMP         cartesian_gradient, cartesian_hessian, coordinate_power, r_squared, axis, axis2)
@@ -109,8 +117,13 @@ CONTAINS
             ncart = ncoset(basis%lmax(iset))
             DO ipgf = 1, basis%npgf(iset)
                alpha = basis%zet(ipgf, iset)
-               exponential = EXP(-alpha*r_squared)
-               IF (exponential == 0.0_dp) CYCLE
+               IF (screened) THEN
+                  CALL screened_radial(alpha, omega, r_squared, radial(:basis%lmax(iset) + 1))
+                  exponential = 1.0_dp
+               ELSE
+                  exponential = EXP(-alpha*r_squared)
+                  IF (exponential == 0.0_dp) CYCLE
+               END IF
                DO ishell = 1, basis%nshell(iset)
                   l = basis%l(ishell, iset)
                   first = basis%first_sgf(ishell, iset)
@@ -134,6 +147,11 @@ CONTAINS
                               END IF
                            END DO
                         END DO
+                     END IF
+                     IF (screened) THEN
+                        IF (PRESENT(gradient)) primitive_gradient = radial(l)*polynomial_gradient - &
+                                                                    2.0_dp*alpha*radial(l + 1)*r*polynomial
+                        polynomial = radial(l)*polynomial
                      END IF
                      DO isgf = first, last
                         weight = basis%sphi(irow, isgf)
@@ -161,6 +179,34 @@ CONTAINS
    END SUBROUTINE gaussian_basis_fields_evaluate
 
 ! **************************************************************************************************
+!> \brief Convolve a solid harmonic times a Gaussian with the short-range Coulomb kernel.
+!>        In the spherical contraction the traces of the Cartesian polynomial cancel.
+!>        The remaining radial factor is 2*pi/alpha times the integral of
+!>        u^(2*l) exp(-alpha*r^2*u^2) from b to 1. Its derivative in r^2 is
+!>        -alpha times the next order, also at the origin.
+!> \param alpha Primitive Gaussian exponent.
+!> \param omega Screening parameter in inverse bohr.
+!> \param r_squared Squared distance from the Gaussian center.
+!> \param radial Radial factors in order of increasing angular momentum.
+! **************************************************************************************************
+   SUBROUTINE screened_radial(alpha, omega, r_squared, radial)
+      REAL(dp), INTENT(IN)                               :: alpha, omega, r_squared
+      REAL(dp), INTENT(OUT)                              :: radial(0:)
+
+      INTEGER                                            :: l, n
+      REAL(dp)                                           :: b, t, long_range(0:SIZE(radial) - 1)
+
+      n = UBOUND(radial, 1)
+      b = omega/HYPOT(omega, SQRT(alpha))
+      t = alpha*r_squared
+      CALL fgamma_0(n, t, radial)
+      CALL fgamma_0(n, t*b*b, long_range)
+      DO l = 0, n
+         radial(l) = (twopi/alpha)*(radial(l) - b**(2*l + 1)*long_range(l))
+      END DO
+   END SUBROUTINE screened_radial
+
+! **************************************************************************************************
 !> \brief Sum explicit Gaussian images with physical Bloch gradients and joint geometry response.
 !>        Caller owns the finite image set and its convergence; the set is held fixed in a response.
 !> \param basis ...
@@ -178,10 +224,11 @@ CONTAINS
 !> \param cell_response Optional lattice response, default zero.
 !> \param reduced_k_response Optional reduced Bloch-vector response, default zero.
 !> \param cutoff_squared Optional squared spatial radius, fixed during geometry responses.
+!> \param omega Positive for convolution with erfc(omega*r)/r, zero for the bare basis.
 ! **************************************************************************************************
    SUBROUTINE gaussian_basis_fields_periodic(basis, points, center, cell, images, reduced_k, value, gradient, &
                                              response, gradient_response, point_response, center_response, &
-                                             cell_response, reduced_k_response, cutoff_squared)
+                                             cell_response, reduced_k_response, cutoff_squared, omega)
       TYPE(gto_basis_set_type), INTENT(IN)               :: basis
       REAL(dp), INTENT(IN)                               :: points(:, :), center(3), cell(3, 3)
       INTEGER, INTENT(IN)                                :: images(:, :)
@@ -189,10 +236,8 @@ CONTAINS
       COMPLEX(dp), INTENT(OUT)                           :: value(:, :)
       COMPLEX(dp), INTENT(OUT), OPTIONAL                 :: gradient(:, :, :), response(:, :), &
                                                             gradient_response(:, :, :)
-      REAL(dp), INTENT(IN), OPTIONAL                     :: point_response(:, :), &
-                                                            center_response(3), &
-                                                            cell_response(3, 3), &
-                                                            reduced_k_response(3), cutoff_squared
+      REAL(dp), INTENT(IN), OPTIONAL :: point_response(:, :), center_response(3), &
+         cell_response(3, 3), reduced_k_response(3), cutoff_squared, omega
 
       COMPLEX(dp)                                        :: phase, phase_response
       INTEGER                                            :: ao, axis, axis2, image, npoint, point
@@ -257,11 +302,11 @@ CONTAINS
          END DO
          phase = EXP(CMPLX(0.0_dp, twopi*DOT_PRODUCT(reduced_k, lattice), dp))
          IF (need_hessian) THEN
-            CALL gaussian_basis_fields_evaluate(basis, displacement, field, g, h, cutoff_squared)
+            CALL gaussian_basis_fields_evaluate(basis, displacement, field, g, h, cutoff_squared, omega)
          ELSE IF (need_gradient) THEN
-            CALL gaussian_basis_fields_evaluate(basis, displacement, field, g, cutoff_squared=cutoff_squared)
+            CALL gaussian_basis_fields_evaluate(basis, displacement, field, g, cutoff_squared=cutoff_squared, omega=omega)
          ELSE
-            CALL gaussian_basis_fields_evaluate(basis, displacement, field, cutoff_squared=cutoff_squared)
+            CALL gaussian_basis_fields_evaluate(basis, displacement, field, cutoff_squared=cutoff_squared, omega=omega)
          END IF
          value = value + phase*field
          IF (PRESENT(gradient)) gradient = gradient + phase*g

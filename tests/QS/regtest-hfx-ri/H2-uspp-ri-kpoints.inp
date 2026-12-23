@@ -43,7 +43,7 @@
           EPS_PGF_ORB 1.E-7
           KP_NGROUPS 1
           RI_FLAVOR RHO
-          RI_METRIC IDENTITY
+          RI_METRIC ${METRIC-IDENTITY}
         &END RI
       &END HF
       &XC_FUNCTIONAL PBE

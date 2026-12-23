@@ -20,6 +20,8 @@ MODULE qs_upf_inverse_ri
                                               dbt_put_block,&
                                               dbt_type
    USE gaussian_basis_fields,           ONLY: gaussian_basis_fields_periodic
+   USE input_constants,                 ONLY: do_potential_short
+   USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp
    USE lebedev,                         ONLY: deallocate_lebedev_grids,&
                                               get_number_of_lebedev_grid,&
@@ -44,6 +46,7 @@ MODULE qs_upf_inverse_ri
    IMPLICIT NONE
    PRIVATE
 
+   PUBLIC :: qs_upf_ri_screening
    PUBLIC :: qs_upf_inverse_ri_integrals, qs_upf_inverse_ri_forces
 
    PUBLIC :: qs_upf_ri_transfer_blocks, qs_upf_ri_angular_grid, qs_upf_ri_integrate_q
@@ -54,6 +57,26 @@ MODULE qs_upf_inverse_ri
    END TYPE transition_gradient_type
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Add the range of the short-range fitting kernel to the support of an auxiliary Gaussian.
+!> \param basis Auxiliary basis on this site.
+!> \param metric Three-center fitting metric.
+!> \param radius Integration radius.
+!> \param omega Screening parameter, zero for the identity metric.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_ri_screening(basis, metric, radius, omega)
+      TYPE(gto_basis_set_type), INTENT(IN)               :: basis
+      TYPE(coulomb_operator_type), INTENT(IN)            :: metric
+      REAL(dp), INTENT(OUT)                              :: radius, omega
+
+      radius = 2.0_dp*basis%kind_radius
+      omega = 0.0_dp
+      IF (metric%potential_type == do_potential_short) THEN
+         radius = radius + metric%cutoff_radius
+         omega = metric%omega
+      END IF
+   END SUBROUTINE qs_upf_ri_screening
 
 ! **************************************************************************************************
 !> \brief Select the columns used by both RI integrals and their derivatives.
@@ -76,14 +99,16 @@ CONTAINS
 !> \param bases RI basis sets in kind order.
 !> \param atoms Particle list in native basis order.
 !> \param tensor Bare three-center integrals, or their energy derivative when gradient is present.
+!> \param metric Native three-center fitting metric.
 !> \param gradient Rank-local Cartesian, strain and projector coefficient derivatives.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_ri_integrals(state, kinds, bases, atoms, tensor, gradient)
+   SUBROUTINE qs_upf_inverse_ri_integrals(state, kinds, bases, atoms, tensor, metric, gradient)
       TYPE(qs_upf_inverse_scf_type), INTENT(IN), TARGET  :: state
       TYPE(qs_kind_type), INTENT(IN)                     :: kinds(:)
       TYPE(gto_basis_set_p_type), INTENT(IN)             :: bases(:)
       TYPE(particle_type), INTENT(IN)                    :: atoms(:)
       TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+      TYPE(coulomb_operator_type), INTENT(IN)            :: metric
       TYPE(transition_gradient_type), INTENT(INOUT), &
          OPTIONAL                                        :: gradient
 
@@ -91,6 +116,7 @@ CONTAINS
 
       INTEGER                                            :: batch, center, first, ik, nao, naux, &
                                                             offset, site
+      REAL(dp)                                           :: omega, support
       REAL(dp), ALLOCATABLE                              :: slice(:, :, :)
       TYPE(qs_upf_inverse_type), POINTER                 :: frame
       TYPE(uspp_augmentation_type), ALLOCATABLE, TARGET  :: paw(:)
@@ -115,6 +141,7 @@ CONTAINS
       offset = 0
       DO site = 1, SIZE(atoms)
          ASSOCIATE (basis => bases(atoms(site)%atomic_kind%kind_number)%gto_basis_set)
+            CALL qs_upf_ri_screening(basis, metric, support, omega)
             DO first = 1, basis%nsgf, batch
                naux = MIN(batch, basis%nsgf - first + 1)
                ALLOCATE (slice(nao, nao, naux), SOURCE=0.0_dp)
@@ -125,7 +152,7 @@ CONTAINS
                      aug => state%augmentation%kinds(ik)
                      IF (paw(ik)%nproj > 0) aug => paw(ik)
                      IF (aug%nproj == 0) CYCLE
-                     CALL center_integrals(frame, kinds(ik), center, site, basis, first, aug, slice, gradient)
+                     CALL center_integrals(frame, kinds(ik), center, site, basis, first, aug, slice, support, omega, gradient)
                   END DO
                END IF
                IF (.NOT. PRESENT(gradient)) CALL qs_upf_ri_transfer_blocks(tensor, slice, offset, .FALSE.)
@@ -292,9 +319,11 @@ CONTAINS
 !> \param first First function of the selected auxiliary batch.
 !> \param aug USPP Q or PAW valence products.
 !> \param slice Transition corrections or native energy derivatives.
+!> \param support Integration radius of the auxiliary basis.
+!> \param omega Short-range fitting parameter.
 !> \param gradient Rank-local derivatives.
 ! **************************************************************************************************
-   SUBROUTINE center_integrals(frame, kind, center, site, basis, first, aug, slice, gradient)
+   SUBROUTINE center_integrals(frame, kind, center, site, basis, first, aug, slice, support, omega, gradient)
       TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
       TYPE(qs_kind_type), INTENT(IN)                     :: kind
       INTEGER, INTENT(IN)                                :: center, site
@@ -302,6 +331,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: first
       TYPE(uspp_augmentation_type), INTENT(IN)           :: aug
       REAL(dp), INTENT(INOUT)                            :: slice(:, :, :)
+      REAL(dp), INTENT(IN)                               :: support, omega
       TYPE(transition_gradient_type), INTENT(INOUT), &
          OPTIONAL                                        :: gradient
 
@@ -328,7 +358,7 @@ CONTAINS
       CPASSERT(npr == hi - lo + 1)
       ! The RI neighbor radius is a pair screening estimate. A hard cut at that
       ! radius would truncate individual Gaussian tails in the augmentation integrals.
-      radius = MAX(aug%r(nq), delta_radius) + 2.0_dp*basis%kind_radius
+      radius = MAX(aug%r(nq), delta_radius) + support
       hinv = inv_3x3(frame%cell)
       fractional = MATMUL(hinv, frame%positions(:, atom) - frame%positions(:, site))
       DO axis = 1, 3
@@ -369,7 +399,7 @@ CONTAINS
             IF (ir > nq .AND. pot%r(ir) >= delta_radius) EXIT
             points(:, :) = SPREAD(frame%positions(:, atom), 2, nang) + pot%r(ir)*directions
             CALL gaussian_basis_fields_periodic(basis, points, frame%positions(:, site), frame%cell, images(:, :nimg), &
-                                                frame%reduced_k, values, cutoff_squared=4.0_dp*basis%kind_radius**2)
+                                                frame%reduced_k, values, cutoff_squared=support**2, omega=omega)
             aux(:, :) = REAL(values(:, first:first + naux - 1), dp)
             CALL qs_upf_ri_integrate_q(aug, ir, ylm, aux, qaux, dq, daux)
             IF (pot%r(ir) < delta_radius) THEN
@@ -378,7 +408,7 @@ CONTAINS
             END IF
             IF (derivatives) THEN
                CALL field_gradient(frame, atom, site, points, images(:, :nimg), daux, gradient, &
-                                   basis=basis, first_aux=first)
+                                   basis=basis, first_aux=first, aux_radius=support, omega=omega)
             END IF
          END DO
       END ASSOCIATE
@@ -499,8 +529,10 @@ CONTAINS
 !> \param basis Gaussian functions, if selected.
 !> \param first_aux First auxiliary function, omitted for orbital basis functions.
 !> \param ikind Radial difference functions, if selected.
+!> \param aux_radius Integration radius for an auxiliary function.
+!> \param omega Short-range fitting parameter.
 ! **************************************************************************************************
-   SUBROUTINE field_gradient(frame, origin, atom, points, images, covector, gradient, basis, first_aux, ikind)
+   SUBROUTINE field_gradient(frame, origin, atom, points, images, covector, gradient, basis, first_aux, ikind, aux_radius, omega)
       TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
       INTEGER, INTENT(IN)                                :: origin, atom
       REAL(dp), INTENT(IN)                               :: points(:, :)
@@ -509,6 +541,7 @@ CONTAINS
       TYPE(transition_gradient_type), INTENT(INOUT)      :: gradient
       TYPE(gto_basis_set_type), INTENT(IN), OPTIONAL     :: basis
       INTEGER, INTENT(IN), OPTIONAL                      :: first_aux, ikind
+      REAL(dp), INTENT(IN), OPTIONAL                     :: aux_radius, omega
 
       COMPLEX(dp), ALLOCATABLE                           :: dg(:, :, :), field(:, :)
       INTEGER                                            :: axis, first, i, last, n
@@ -520,12 +553,13 @@ CONTAINS
       IF (PRESENT(first_aux)) THEN
          first = first_aux
          n = basis%nsgf
-         cutoff = 4.0_dp*basis%kind_radius**2
+         cutoff = aux_radius**2
       END IF
       last = first + SIZE(covector, 2) - 1
       shell = NORM2(points(:, 1) - frame%positions(:, origin))
       support = HUGE(1.0_dp)
       IF (PRESENT(basis)) support = shell + 2.0_dp*basis%kind_radius
+      IF (PRESENT(aux_radius)) support = shell + aux_radius
       IF (PRESENT(ikind)) support = shell + frame%delta_cache(ikind)%radius
       ALLOCATE (field(SIZE(covector, 1), n), dg(SIZE(covector, 1), n, 3))
       DO i = 1, SIZE(images, 2)
@@ -534,7 +568,7 @@ CONTAINS
          IF (NORM2(shift) > support) CYCLE
          IF (PRESENT(basis)) THEN
             CALL gaussian_basis_fields_periodic(basis, points, frame%positions(:, atom), frame%cell, images(:, i:i), &
-                                                frame%reduced_k, field, gradient=dg, cutoff_squared=cutoff)
+                                                frame%reduced_k, field, gradient=dg, cutoff_squared=cutoff, omega=omega)
          ELSE
             CALL upf_radial_fields_periodic(frame%delta_cache(ikind), points, frame%positions(:, atom), frame%cell, &
                                             images(:, i:i), frame%reduced_k, field, gradient=dg)
@@ -559,8 +593,9 @@ CONTAINS
 !> \param atom_of_kind Particle index within each kind.
 !> \param use_virial Evaluate strain derivatives.
 !> \param virial Native stress accumulator.
+!> \param metric Native three-center fitting metric.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_ri_forces(state, kinds, bases, atoms, tensor, force, atom_of_kind, use_virial, virial)
+   SUBROUTINE qs_upf_inverse_ri_forces(state, kinds, bases, atoms, tensor, force, atom_of_kind, use_virial, virial, metric)
       TYPE(qs_upf_inverse_scf_type), INTENT(IN), TARGET  :: state
       TYPE(qs_kind_type), INTENT(IN)                     :: kinds(:)
       TYPE(gto_basis_set_p_type), INTENT(IN)             :: bases(:)
@@ -570,6 +605,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: atom_of_kind(:)
       LOGICAL, INTENT(IN)                                :: use_virial
       TYPE(virial_type), POINTER                         :: virial
+      TYPE(coulomb_operator_type), INTENT(IN)            :: metric
 
       COMPLEX(dp), ALLOCATABLE                           :: dw(:, :)
       INTEGER                                            :: atom, axis, column, ik
@@ -581,7 +617,7 @@ CONTAINS
       frame => exchange_frame(state)
       ALLOCATE (gradient%atoms(3, SIZE(atoms)), &
                 gradient%coefficients(SIZE(frame%coefficients, 1), SIZE(frame%coefficients, 2)), SOURCE=0.0_dp)
-      CALL qs_upf_inverse_ri_integrals(state, kinds, bases, atoms, tensor, gradient)
+      CALL qs_upf_inverse_ri_integrals(state, kinds, bases, atoms, tensor, metric, gradient)
       ALLOCATE (dr(3, SIZE(atoms)))
       ALLOCATE (dw, MOLD=frame%coefficients)
       dc = 0.0_dp
