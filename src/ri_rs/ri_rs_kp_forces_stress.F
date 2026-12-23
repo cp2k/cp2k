@@ -1803,12 +1803,14 @@ CONTAINS
       INTEGER, ALLOCATABLE :: keep_mu(:), keep_nu(:), last_needed(:), offsets_a(:), offsets_b(:), &
          product_index(:), row_order(:), slot(:), used(:)
       LOGICAL                                            :: project, rotation
-      REAL(dp)                                           :: ra(3), rb(3), rl(3), term_1(3), &
-                                                            term_2(3), term_a(3), term_b(3)
+      REAL(dp)                                           :: q, ra(3), rb(3), rl(3), term_a(3), &
+                                                            term_b(3)
       REAL(dp), ALLOCATABLE                              :: coeff(:, :), local_norms(:, :), &
                                                             ref_buffer(:, :), trans(:, :)
       REAL(dp), ALLOCATABLE, TARGET                      :: B_buffer(:, :), local_ao(:, :), &
                                                             opt_integrals(:, :), opt_weight(:, :)
+      REAL(dp)                                           :: adj_b(SIZE(integrals, 2)), &
+                                                            adj_a(SIZE(integrals, 1))
       REAL(dp), CONTIGUOUS, POINTER :: ao_a(:, :), ao_b(:, :), B_ref(:, :), B_rotated(:, :), &
          block_columns(:, :), block_integrals(:, :), block_weight(:, :), weight(:, :)
       REAL(KIND=dp), ALLOCATABLE                         :: kept_integrals(:, :), kept_weight(:, :), &
@@ -1974,29 +1976,39 @@ CONTAINS
             ELSE
                B_rotated => B_ref
             END IF
-            ! Σ_p' (μ' ν'|p') B'_lp'(T) for every row, contracted with the derivatives of ϕ'_μ'(r_l)
-            ! ϕ'_ν'(r_l)
+            ! Q(μ', ν') = Σ_p' (μ' ν'|p') B'_lp'(T) for each grid row l.
             ldb = MERGE(n_col, n_rows, project)
             CALL dgemm('N', MERGE('N', 'T', project), n_products, n_rows, n_col, 1.0_dp, kept_integrals, n_ab, &
                        B_rotated, ldb, 0.0_dp, pair_buffer, n_ab)
-            ! Replace each contraction by the AO product as soon as both gradients have used it.
+            ! For each row, accumulate the AO adjoints Q ϕ_b and Q^T ϕ_a before
+            ! replacing Q in pair_buffer by the AO products for the integral weights.
             DO k = 1, n_rows
                row = row_order(first_row + k - 1)
                value_a = offsets_a(row)
                value_b = offsets_b(row)
                l = selected_rows(1, chunk_start - 1 + row)
                segment = selected_rows(2, chunk_start - 1 + row)
-               term_1(:) = 0.0_dp
-               term_2(:) = 0.0_dp
+               adj_a(:) = 0.0_dp
+               adj_b(:) = 0.0_dp
                DO i_keep = 1, n_products
-                  i = value_a + keep_mu(i_keep)
-                  j = value_b + keep_nu(i_keep)
-                  term_1(:) = term_1 + ao_a(2:4, i)*(pair_buffer(i_keep, k)*ao_b(1, j))
-                  term_2(:) = term_2 + ao_b(2:4, j)*(pair_buffer(i_keep, k)*ao_a(1, i))
-                  pair_buffer(i_keep, k) = ao_a(1, i)*ao_b(1, j)
+                  i = keep_mu(i_keep)
+                  j = keep_nu(i_keep)
+                  q = pair_buffer(i_keep, k)
+                  adj_a(i) = adj_a(i) + q*ao_b(1, value_b + j)
+                  adj_b(j) = adj_b(j) + q*ao_a(1, value_a + i)
+                  pair_buffer(i_keep, k) = ao_a(1, value_a + i)*ao_b(1, value_b + j)
                END DO
-               term_a(:) = prefactor*term_1
-               term_b(:) = prefactor*term_2
+               ! Contract each three-component AO gradient only once per row.
+               term_a(:) = 0.0_dp
+               term_b(:) = 0.0_dp
+               DO i = 1, n_mu
+                  term_a(:) = term_a + ao_a(2:4, value_a + i)*adj_a(i)
+               END DO
+               DO j = 1, n_nu
+                  term_b(:) = term_b + ao_b(2:4, value_b + j)*adj_b(j)
+               END DO
+               term_a(:) = prefactor*term_a
+               term_b(:) = prefactor*term_b
                atom_l = ri_rs_kp%ri_rs%grid_point_atom(l)
                dE_dR(:, atom_l) = dE_dR(:, atom_l) + term_a + term_b
                dE_dR(:, a) = dE_dR(:, a) - term_a
