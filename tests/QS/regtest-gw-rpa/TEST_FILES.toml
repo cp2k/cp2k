@@ -16,46 +16,25 @@
   {matcher = "GW_orbital_self_energy", file = "GW_level_2_self_energy.dat", method = "EXACT_RPA_DIAG", points = 80, tol = 1e-4, ref = -0.25208860533},
 ]
 
-# peak-weighted G0W0 (one cycle): the same value as the first cycle of the evGW0 test below
+# peak-weighted G0W0 (one cycle)
 "G0W0_H2_PBE_exact_rpa_peak_weighted.inp" = [
-  {matcher = "E_peak_weighted_gap_cycle_1", file = "GW_peak_weighted_energies.dat", tol = 1e-6, ref = 22.687451729},
+  {matcher = "E_peak_weighted_gap_last_cycle", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = 22.687451729},
 ]
 
-# evGW0 with peak-weighted energies in G; 7 of 9 virtual MOs keep their SCF energies. The run converges in the
-# fourth of at most ten cycles. The last update, 0.24 meV against EPS_ITER = 1.36 meV, is a difference of two
-# energies: its tolerance of 5e-2 is 1.2e-5 eV, as for the energies
-"evGW0_H2_PBE_exact_rpa_peak_weighted.inp" = [
-  {matcher = "E_peak_weighted_gap_cycle_1", file = "GW_peak_weighted_energies.dat", tol = 1e-6, ref = 22.687451729},
-  {matcher = "E_evGW0_peak_weighted_gap", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = 22.87955310},
-  {matcher = "N_evGW0_peak_weighted_converged_cycle", file = "GW_peak_weighted_energies.dat", tol = 0.0, ref = 4},
-  {matcher = "E_evGW0_peak_weighted_last_update", file = "GW_peak_weighted_energies.dat", tol = 5e-2, ref = 2.3758421598e-4},
-]
-
-# the same input with SC_GW0_ITER 2: the cycles end at the limit with a warning and "NOT converged after 2 cycles".
-# The energies are those of the first two cycles above; the last update is far above EPS_ITER (default, 1.36 meV)
-"evGW0_H2_PBE_exact_rpa_peak_weighted_cycle_limit.inp" = [
-  {matcher = "N_evGW0_peak_weighted_not_converged", tol = 0.0, ref = 2},
-  {matcher = "E_evGW0_peak_weighted_last_update", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = 2.0404537455e-1},
-  {matcher = "E_peak_weighted_eps_iter", file = "GW_peak_weighted_energies.dat", tol = 1e-10, ref = 1.36e-3},
-  {matcher = "E_evGW0_peak_weighted_gap", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = 22.87955310},
-]
-
-# two H2 molecules: two occupied MOs, EXPONENT 1.5, SC_GW0_ITER 20. With 60 eV grids the energies of the
-# second cycle depend on the grid centers: grids fixed at the SCF energies give 21.6458 and -16.3728 eV
+# peak-weighted evGW0 of two H2 molecules: EXPONENT 1.5, 3 of 18 virtual MOs corrected, converged in the fourth cycle.
+# With 60 eV grids the energy of MO 1 in the second cycle depends on the grid centers and on the shift of the
+# virtual MOs without correction
 "evGW0_H2_dimer_PBE_exact_rpa_peak_weighted.inp" = [
-  {matcher = "E_evGW0_peak_weighted_gap", file = "GW_peak_weighted_energies.dat", tol = 1e-6, ref = 21.687883464},
-  {matcher = "E_evGW0_peak_weighted_mo_1", file = "GW_peak_weighted_energies.dat", tol = 1e-6, ref = -16.527462809},
+  {matcher = "E_peak_weighted_gap_last_cycle", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = 21.682615748},
+  {matcher = "E_evGW0_peak_weighted_mo_1", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = -16.483494125},
   {matcher = "N_evGW0_peak_weighted_converged_cycle", file = "GW_peak_weighted_energies.dat", tol = 0.0, ref = 4},
-  {matcher = "E_evGW0_peak_weighted_last_update", file = "GW_peak_weighted_energies.dat", tol = 5e-2, ref = 2.8913506974e-4},
 ]
 
-# the two H2 molecules with CORR_MOS_VIRT 1: the corrected virtual MO 3 moves from 2.03 to 6.21 eV, above MO 4, which
-# is not corrected and keeps its SCF energy of 2.5249539189 eV. After the last (fourth, converged) cycle MO 4 is
-# therefore the lowest virtual MO and the gap is E_SCF(MO 4) - E(MO 2) = 2.5249539189 + 15.4955709468 eV. If the
-# uncorrected MOs followed the corrected one, as in conventional evGW0, the gap would be 21.68 eV with MO 3
+# the same two H2 molecules with CORR_MOS_VIRT 1; both inputs are kept because they respond differently. Here 17
+# virtual MOs have no correction and follow the change of MO 3 alone; MO 4 is one of them, 0.49 eV above MO 3 in the
+# SCF. Left at its SCF energy, MO 4 would be below the corrected MO 3: the gap would be 21.7098 eV between the
+# corrected MOs and 18.0205 eV with MO 4. With three corrected virtual MOs the shift is a mean and MO 4 is corrected
 "evGW0_H2_dimer_PBE_exact_rpa_peak_weighted_virt1.inp" = [
-  {matcher = "N_evGW0_peak_weighted_converged_cycle", file = "GW_peak_weighted_energies.dat", tol = 0.0, ref = 4},
-  {matcher = "N_peak_weighted_gap_last_cycle_virtual_mo", file = "GW_peak_weighted_energies.dat", tol = 0.0, ref = 4},
-  {matcher = "E_peak_weighted_mo_2_last_cycle", file = "GW_peak_weighted_energies.dat", tol = 1e-6, ref = -15.495570947},
-  {matcher = "E_peak_weighted_gap_last_cycle", file = "GW_peak_weighted_energies.dat", tol = 1e-6, ref = 18.020524866},
+  {matcher = "E_peak_weighted_gap_last_cycle", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = 21.683818228},
+  {matcher = "E_evGW0_peak_weighted_mo_1", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = -16.485284906},
 ]

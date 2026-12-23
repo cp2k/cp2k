@@ -255,7 +255,6 @@ list(
   group_dist_types.F
   grrm_utils.F
   gapw_1c_basis_set.F
-  gw_peak_weighted.F
   hairy_probes.F
   hartree_local_methods.F
   hartree_local_types.F
@@ -807,6 +806,7 @@ list(
   rpa_gw_ic.F
   rpa_gw_im_time_util.F
   rpa_gw_kpoints_util.F
+  rpa_gw_peak_weighted.F
   rpa_gw_sigma_x.F
   rpa_gw_static_cohsex.F
   rpa_im_time.F

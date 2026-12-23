@@ -72,9 +72,6 @@ MODULE rpa_gw
         dbt_get_block, dbt_get_info, dbt_iterator_blocks_left, dbt_iterator_next_block, &
         dbt_iterator_start, dbt_iterator_stop, dbt_iterator_type, dbt_nblks_total, &
         dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
-   USE gw_peak_weighted,                ONLY: peak_weighted_grid,&
-                                              peak_weighted_grid_size,&
-                                              peak_weighted_mean
    USE gw_utils_nevanlinna,             ONLY: nevanlinna_create,&
                                               nevanlinna_evaluate,&
                                               nevanlinna_evaluate_real_grid,&
@@ -175,6 +172,9 @@ MODULE rpa_gw
              compute_QP_energies, deallocate_matrices_gw_im_time, deallocate_matrices_gw, &
              compute_minus_vxc_kpoints, trafo_to_mo_and_kpoints, get_fermi_level_offset, &
              compute_W_cubic_GW, continuation_pade
+   PUBLIC :: exact_rpa_modes_type, prepare_exact_rpa_modes, release_exact_rpa_modes, &
+             contract_exact_rpa_orbital, evaluate_exact_rpa, exact_rpa_orbital_spectrum, &
+             write_gw_level_self_energy, setup_gw_dos, write_gw_dos, shift_unshifted_levels
 
    TYPE exact_rpa_modes_type
       TYPE(cp_fm_type)                                   :: fm_T, fm_U, fm_nm, fm_G, fm_H
@@ -1210,17 +1210,12 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_QP_energies'
 
       INTEGER :: count_ev_sc_GW_print, count_sc_GW0, count_sc_GW0_print, crossing_search, handle, &
-         idos, ikp, ispin, iunit, n_level_gw, ndos, nspins, num_points_corr, num_poles
-      LOGICAL                                            :: do_kpoints_Sigma, do_peak_weighted, &
-                                                            my_open_shell, peak_weighted_converged
-      REAL(KIND=dp) :: dos_lower_bound, dos_precision, dos_upper_bound, E_CBM_GW, E_CBM_GW_beta, &
-         E_CBM_SCF, E_CBM_SCF_beta, E_VBM_GW, E_VBM_GW_beta, E_VBM_SCF, E_VBM_SCF_beta, &
-         peak_weighted_max_update, stop_crit
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: peak_weighted_energies, &
-                                                            peak_weighted_one_shot, vec_gw_dos
+         ikp, ispin, n_level_gw, ndos, nspins, num_points_corr, num_poles
+      LOGICAL                                            :: do_kpoints_Sigma, my_open_shell
+      REAL(KIND=dp) :: E_CBM_GW, E_CBM_GW_beta, E_CBM_SCF, E_CBM_SCF_beta, E_VBM_GW, &
+         E_VBM_GW_beta, E_VBM_SCF, E_VBM_SCF_beta, stop_crit
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: vec_gw_dos
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: m_value, vec_gw_energ, z_value
-      TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(exact_rpa_modes_type)                         :: peak_weighted_modes
       TYPE(kpoint_type), POINTER                         :: kpoints_Sigma
 
       CALL timeset(routineN, handle)
@@ -1229,15 +1224,6 @@ CONTAINS
       my_open_shell = (nspins == 2)
 
       do_kpoints_Sigma = mp2_env%ri_g0w0%do_kpoints_Sigma
-
-      ! evGW0 with peak-weighted energies in G: the cycles run in the scGW0 loop below with fixed RPA modes
-      do_peak_weighted = mp2_env%ri_g0w0%exact_rpa_diag%enabled .AND. mp2_env%ri_g0w0%peak_weighted%enabled
-      peak_weighted_converged = .FALSE.
-      peak_weighted_max_update = 0.0_dp
-      IF (do_peak_weighted) THEN
-         ! read_mp2_section stops for fewer cycles; the cleanup after the loop needs the first cycle
-         CPASSERT(iter_sc_GW0 >= 1)
-      END IF
 
       DO count_sc_GW0 = 1, iter_sc_GW0
 
@@ -1289,8 +1275,7 @@ CONTAINS
             END DO
          END IF
 
-         ! peak-weighted evGW0 repeats this loop without recomputing vec_Sigma_c_gw: sum it only once
-         IF (.NOT. do_im_time .AND. (.NOT. do_peak_weighted .OR. count_sc_GW0 == 1)) THEN
+         IF (.NOT. do_im_time) THEN
             CALL para_env%sum(vec_Sigma_c_gw)
          END IF
 
@@ -1316,24 +1301,7 @@ CONTAINS
          E_VBM_SCF_beta = -1.0E3_dp
          E_CBM_SCF_beta = 1.0E3_dp
 
-         ndos = 0
-         dos_precision = mp2_env%ri_g0w0%dos_prec
-         dos_upper_bound = mp2_env%ri_g0w0%dos_upper
-         dos_lower_bound = mp2_env%ri_g0w0%dos_lower
-
-         IF (dos_lower_bound >= dos_upper_bound) THEN
-            CALL cp_abort(__LOCATION__, "Invalid settings for GW_DOS calculation!")
-         END IF
-
-         IF (dos_precision < 0.0_dp .OR. mp2_env%ri_g0w0%dos_eta < 0.0_dp) THEN
-            CPABORT("GW_DOS STEP and BROADENING must be nonnegative")
-         END IF
-         IF (dos_precision /= 0) THEN
-            ndos = INT(((dos_upper_bound - dos_lower_bound)/dos_precision)*(1.0_dp + 10.0_dp*EPSILON(1.0_dp)))
-            IF (ndos < 1) CPABORT("GW_DOS STEP must be smaller than the frequency interval")
-            ALLOCATE (vec_gw_dos(ndos))
-            vec_gw_dos = 0.0_dp
-         END IF
+         CALL setup_gw_dos(mp2_env%ri_g0w0, vec_gw_dos, ndos)
 
          ! for the normal code for molecules or Gamma only: nkp = 1
          DO ikp = 1, nkp_self_energy
@@ -1343,26 +1311,9 @@ CONTAINS
             ! fit the self-energy on imaginary frequency axis and evaluate the fit on the MO energy of the SCF
             IF (mp2_env%ri_g0w0%exact_rpa_diag%enabled) THEN
                IF (gw_corr_lev_occ(1) /= homo(1)) CPABORT("EXACT_RPA_DIAG requires all occupied CORR_MOS_OCC")
-               IF (do_peak_weighted) THEN
-                  ! W0: the RPA modes are built once from the SCF energies and reused in every cycle
-                  IF (count_sc_GW0 == 1) THEN
-                     CALL prepare_exact_rpa_modes(fm_S(1), Eigenval_scf(:, 1, 1), homo(1), &
-                                                  mp2_env%ri_g0w0, para_env_RPA, peak_weighted_modes)
-                     ALLOCATE (peak_weighted_one_shot(gw_corr_lev_tot))
-                  END IF
-                  ! all means of this cycle are evaluated with the incoming energies in G, Eigenval, which
-                  ! are also the centers of the frequency grids; Eigenval is only updated afterwards in
-                  ! print_and_update_peak_weighted
-                  ALLOCATE (peak_weighted_energies(gw_corr_lev_tot))
-                  CALL compute_exact_rpa_peak_weighted(fm_S_gw(1), peak_weighted_modes, &
-                                                       Eigenval_scf(:, 1, 1), Eigenval(:, 1, 1), homo(1), &
-                                                       mp2_env%ri_g0w0, para_env_RPA, unit_nr, count_sc_GW0, &
-                                                       peak_weighted_energies, vec_gw_dos)
-               ELSE
-                  CALL compute_exact_rpa_diag(fm_S(1), fm_S_gw(1), Eigenval_scf(:, 1, 1), homo(1), &
-                                              mp2_env%ri_g0w0, para_env_RPA, unit_nr, &
-                                              vec_gw_energ(:, 1, 1), z_value(:, 1, 1), m_value(:, 1, 1), vec_gw_dos)
-               END IF
+               CALL compute_exact_rpa_diag(fm_S(1), fm_S_gw(1), Eigenval_scf(:, 1, 1), homo(1), &
+                                           mp2_env%ri_g0w0, para_env_RPA, unit_nr, &
+                                           vec_gw_energ(:, 1, 1), z_value(:, 1, 1), m_value(:, 1, 1), vec_gw_dos)
             ELSE
                DO n_level_gw = 1, gw_corr_lev_tot
                   ! processes perform different fits
@@ -1387,7 +1338,7 @@ CONTAINS
                                             gw_corr_lev_occ(1), gw_corr_lev_virt(1), mp2_env%ri_g0w0%nparam_pade, &
                                             num_fit_points, crossing_search, homo(1), fermi_level_offset, &
                                             do_im_time, mp2_env%ri_g0w0%print_self_energy, count_ev_sc_GW, &
-                                            vec_gw_dos, dos_lower_bound, dos_precision, ndos, &
+                                            vec_gw_dos, mp2_env%ri_g0w0%dos_lower, mp2_env%ri_g0w0%dos_prec, ndos, &
                                             mp2_env%ri_g0w0%min_level_self_energy, &
                                             mp2_env%ri_g0w0%max_level_self_energy, mp2_env%ri_g0w0%dos_eta, &
                                             mp2_env%ri_g0w0%dos_min, mp2_env%ri_g0w0%dos_max, &
@@ -1418,7 +1369,7 @@ CONTAINS
                                                num_fit_points, crossing_search, homo(2), &
                                                fermi_level_offset, do_im_time, &
                                                mp2_env%ri_g0w0%print_self_energy, count_ev_sc_GW, &
-                                               vec_gw_dos, dos_lower_bound, dos_precision, ndos, &
+                                               vec_gw_dos, mp2_env%ri_g0w0%dos_lower, mp2_env%ri_g0w0%dos_prec, ndos, &
                                                mp2_env%ri_g0w0%min_level_self_energy, &
                                                mp2_env%ri_g0w0%max_level_self_energy, mp2_env%ri_g0w0%dos_eta, &
                                                mp2_env%ri_g0w0%dos_min, mp2_env%ri_g0w0%dos_max, &
@@ -1435,7 +1386,7 @@ CONTAINS
                CALL para_env%sum(z_value)
                CALL para_env%sum(m_value)
 
-               IF (dos_precision /= 0.0_dp) THEN
+               IF (ALLOCATED(vec_gw_dos)) THEN
                   CALL para_env%sum(vec_gw_dos)
                END IF
 
@@ -1484,16 +1435,6 @@ CONTAINS
 
                END IF
 
-            ELSE IF (do_peak_weighted) THEN
-
-               ! the means replace the energies of the corrected MOs in G; no quasiparticle equation is solved
-               CALL print_and_update_peak_weighted(peak_weighted_energies, peak_weighted_one_shot, &
-                                                   Eigenval(:, ikp, 1), Eigenval_last(:, ikp, 1), &
-                                                   Eigenval_scf(:, ikp, 1), gw_corr_lev_virt(1), homo(1), &
-                                                   mp2_env%ri_g0w0, unit_nr, count_sc_GW0, &
-                                                   peak_weighted_converged, peak_weighted_max_update)
-               DEALLOCATE (peak_weighted_energies)
-
             ELSE
 
                CALL print_and_update_for_ev_sc( &
@@ -1532,39 +1473,14 @@ CONTAINS
                                          homo, unit_nr, do_soc_gw=.TRUE., do_soc_scf=.FALSE.)
          END IF
 
-         logger => cp_get_default_logger()
-         IF (logger%para_env%is_source()) THEN
-            iunit = cp_logger_get_default_unit_nr()
-         ELSE
-            iunit = -1
-         END IF
-
-         IF (dos_precision /= 0.0_dp) THEN
-            IF (iunit > 0) THEN
-               CALL open_file('spectral.dat', unit_number=iunit, file_status="UNKNOWN", file_action="WRITE")
-               DO idos = 1, ndos
-                  ! 1/pi
-                  ! [1/Hartree] -> [1/evolt]
-                  WRITE (iunit, '(E17.10, E17.10)') (dos_lower_bound + REAL(idos - 1, KIND=dp)*dos_precision)*evolt, &
-                     vec_gw_dos(idos)/evolt/pi
-               END DO
-               CALL close_file(iunit)
-            END IF
-            DEALLOCATE (vec_gw_dos)
-         END IF
+         CALL write_gw_dos(mp2_env%ri_g0w0, vec_gw_dos)
+         IF (ALLOCATED(vec_gw_dos)) DEALLOCATE (vec_gw_dos)
 
          DEALLOCATE (z_value)
          DEALLOCATE (m_value)
          DEALLOCATE (vec_gw_energ)
 
          exit_ev_gw = .FALSE.
-
-         ! peak-weighted evGW0: converged if the largest update of a corrected MO is < eps_iter;
-         ! MOs without correction keep their SCF energies, so shift_unshifted_levels must not be called
-         IF (do_peak_weighted) THEN
-            IF (peak_weighted_converged) EXIT
-            CYCLE
-         END IF
 
          ! if HOMO-LUMO gap differs by less than mp2_env%ri_g0w0%eps_sc_iter, exit ev sc GW loop
          IF (ABS(Eigenval(homo(1), 1, 1) - Eigenval_last(homo(1), 1, 1) - &
@@ -1588,22 +1504,6 @@ CONTAINS
          IF (.NOT. do_im_time) EXIT
 
       END DO ! scGW0
-
-      IF (do_peak_weighted) THEN
-         ! a single cycle is the one-shot calculation: there is nothing to converge
-         IF (.NOT. peak_weighted_converged .AND. iter_sc_GW0 > 1) THEN
-            IF (unit_nr > 0) THEN
-               WRITE (unit_nr, '(T3,A,I4,A)') 'Peak-weighted evGW0 NOT converged after', iter_sc_GW0, ' cycles'
-               WRITE (unit_nr, '(T3,A,T69,ES12.5)') 'Largest absolute update in the last cycle (eV):', &
-                  peak_weighted_max_update*evolt
-               WRITE (unit_nr, '(T3,A,T69,ES12.5)') 'It is not below EPS_ITER (eV):', &
-                  mp2_env%ri_g0w0%eps_iter*evolt
-            END IF
-            CPWARN("Peak-weighted evGW0 not converged: the last update is not below EPS_ITER")
-         END IF
-         CALL release_exact_rpa_modes(peak_weighted_modes)
-         DEALLOCATE (peak_weighted_one_shot)
-      END IF
 
       CALL timestop(handle)
 
@@ -6823,6 +6723,63 @@ CONTAINS
    END SUBROUTINE trace_sigma_gw
 
 ! **************************************************************************************************
+!> \brief Set up the optional summed spectrum on the PRINT/GW_DOS grid.
+!> \param gw GW settings.
+!> \param spectral Zeroed spectrum, unallocated if the grid is disabled.
+!> \param ndos Number of points on the grid, zero if disabled.
+! **************************************************************************************************
+   SUBROUTINE setup_gw_dos(gw, spectral, ndos)
+      TYPE(ri_g0w0_type), INTENT(IN)                     :: gw
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: spectral
+      INTEGER, INTENT(OUT), OPTIONAL                     :: ndos
+
+      INTEGER                                            :: nfreq
+
+      IF (gw%dos_lower >= gw%dos_upper) THEN
+         CALL cp_abort(__LOCATION__, "Invalid settings for GW_DOS calculation!")
+      END IF
+      IF (gw%dos_prec < 0.0_dp .OR. gw%dos_eta < 0.0_dp) THEN
+         CPABORT("GW_DOS STEP and BROADENING must be nonnegative")
+      END IF
+      nfreq = 0
+      IF (gw%dos_prec /= 0.0_dp) THEN
+         nfreq = INT(((gw%dos_upper - gw%dos_lower)/gw%dos_prec)*(1.0_dp + 10.0_dp*EPSILON(1.0_dp)))
+         IF (nfreq < 1) CPABORT("GW_DOS STEP must be smaller than the frequency interval")
+         ALLOCATE (spectral(nfreq))
+         spectral = 0.0_dp
+      END IF
+      IF (PRESENT(ndos)) ndos = nfreq
+
+   END SUBROUTINE setup_gw_dos
+
+! **************************************************************************************************
+!> \brief Write the summed spectral function in inverse eV on the PRINT/GW_DOS grid.
+!> \param gw GW settings.
+!> \param spectral Summed spectrum in inverse Hartree, unallocated if disabled.
+! **************************************************************************************************
+   SUBROUTINE write_gw_dos(gw, spectral)
+      TYPE(ri_g0w0_type), INTENT(IN)                     :: gw
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(IN)                                      :: spectral
+
+      INTEGER                                            :: idos, iunit
+      TYPE(cp_logger_type), POINTER                      :: logger
+
+      IF (.NOT. ALLOCATED(spectral)) RETURN
+      logger => cp_get_default_logger()
+      IF (.NOT. logger%para_env%is_source()) RETURN
+      IF (cp_logger_get_default_unit_nr() <= 0) RETURN
+      CALL open_file('spectral.dat', unit_number=iunit, file_status="UNKNOWN", file_action="WRITE")
+      DO idos = 1, SIZE(spectral)
+         WRITE (iunit, '(E17.10, E17.10)') (gw%dos_lower + REAL(idos - 1, KIND=dp)*gw%dos_prec)*evolt, &
+            spectral(idos)/evolt/pi
+      END DO
+      CALL close_file(iunit)
+
+   END SUBROUTINE write_gw_dos
+
+! **************************************************************************************************
 !> \brief Compute GW quasiparticles and spectra by full singlet RPA diagonalization.
 !> i,j label occupied orbitals; a,b virtual orbitals; n the output orbital;
 !> m any intermediate orbital; P an RI function; s an excitation mode.
@@ -6969,9 +6926,11 @@ CONTAINS
    END SUBROUTINE contract_exact_rpa_orbital
 
 ! **************************************************************************************************
-!> \brief Evaluate Eq. (4) and its real-frequency derivative from distributed pole residues.
+!> \brief Evaluate Eq. (4) and optionally its derivative from distributed pole residues. The loop over
+!>        blocks of frequencies is threaded; every frequency accumulates the poles in the same order
+!>        for any number of threads.
 !> \param modes Distributed RPA modes and orbital contractions.
-!> \param eigenval SCF orbital energies in atomic units.
+!> \param eigenval Orbital energies in G in atomic units.
 !> \param homo Number of occupied orbitals.
 !> \param eta Positive broadening in atomic units.
 !> \param omega Real-frequency evaluation points in atomic units.
@@ -6987,39 +6946,66 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: omega
       TYPE(mp_para_env_type), POINTER                    :: para_env
       COMPLEX(KIND=dp), DIMENSION(:), INTENT(OUT)        :: sigma
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: derivative
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT), OPTIONAL :: derivative
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'evaluate_exact_rpa'
+      INTEGER, PARAMETER                                 :: block_size = 512
 
-      INTEGER                                            :: handle, icol, im, irow, is, iw, ncol, &
-                                                            nrow
+      INTEGER                                            :: first, handle, iblock, icol, im, irow, &
+                                                            is, iw, last, nblock, ncol, nfreq, nrow
       INTEGER, DIMENSION(:), POINTER                     :: cols, rows
-      REAL(KIND=dp)                                      :: denominator, excitation, pole, residue, x
+      REAL(KIND=dp)                                      :: eta_sq, excitation, pole, residue, &
+                                                            weight, x
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: sigma_im, sigma_re
 
       CALL timeset(routineN, handle)
 
-      sigma = CMPLX(0.0_dp, 0.0_dp, KIND=dp)
-      derivative = 0.0_dp
+      nfreq = SIZE(omega)
+      nblock = (nfreq + block_size - 1)/block_size
+      eta_sq = eta*eta
+      ! real and imaginary part are accumulated separately: the innermost loop vectorizes
+      ALLOCATE (sigma_re(nfreq), sigma_im(nfreq))
       CALL cp_fm_get_info(modes%fm_H, nrow_local=nrow, ncol_local=ncol, &
                           row_indices=rows, col_indices=cols)
-      DO icol = 1, ncol
-         is = cols(icol)
-         excitation = SQRT(modes%excitation_sq(is))
-         DO irow = 1, nrow
-            im = rows(irow)
-            residue = 2.0_dp*modes%fm_H%local_data(irow, icol)**2/excitation
-            pole = eigenval(im) - MERGE(excitation, -excitation, im <= homo)
-            DO iw = 1, SIZE(omega)
-               x = omega(iw) - pole
-               denominator = x*x + eta*eta
-               sigma(iw) = sigma(iw) + residue*CMPLX(x, -eta, KIND=dp)/denominator
-               ! d Re Σ/dω = Σ_ms R_nm,s (η²-x²)/(x²+η²)².
-               derivative(iw) = derivative(iw) + residue*(eta*eta - x*x)/denominator**2
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) IF(nblock > 1) &
+!$OMP             SHARED(nblock, nfreq, ncol, nrow, cols, rows, modes, eigenval, homo, eta, eta_sq) &
+!$OMP             SHARED(omega, sigma_re, sigma_im, derivative) &
+!$OMP             PRIVATE(iblock, first, last, icol, is, excitation, irow, im, residue, pole, iw, x) &
+!$OMP             PRIVATE(weight)
+      DO iblock = 1, nblock
+         first = (iblock - 1)*block_size + 1
+         last = MIN(iblock*block_size, nfreq)
+         sigma_re(first:last) = 0.0_dp
+         sigma_im(first:last) = 0.0_dp
+         IF (PRESENT(derivative)) derivative(first:last) = 0.0_dp
+         DO icol = 1, ncol
+            is = cols(icol)
+            excitation = SQRT(modes%excitation_sq(is))
+            DO irow = 1, nrow
+               im = rows(irow)
+               residue = 2.0_dp*modes%fm_H%local_data(irow, icol)**2/excitation
+               pole = eigenval(im) - MERGE(excitation, -excitation, im <= homo)
+               DO iw = first, last
+                  x = omega(iw) - pole
+                  weight = residue/(x*x + eta_sq)
+                  sigma_re(iw) = sigma_re(iw) + weight*x
+                  sigma_im(iw) = sigma_im(iw) - weight*eta
+               END DO
+               IF (PRESENT(derivative)) THEN
+                  ! d Re Σ/dω = Σ_ms R_nm,s (η²-x²)/(x²+η²)².
+                  DO iw = first, last
+                     x = omega(iw) - pole
+                     derivative(iw) = derivative(iw) + residue*(eta_sq - x*x)/(x*x + eta_sq)**2
+                  END DO
+               END IF
             END DO
          END DO
       END DO
+!$OMP END PARALLEL DO
+      sigma(:) = CMPLX(sigma_re(:), sigma_im(:), KIND=dp)
+      DEALLOCATE (sigma_re, sigma_im)
       CALL para_env%sum(sigma)
-      CALL para_env%sum(derivative)
+      IF (PRESENT(derivative)) CALL para_env%sum(derivative)
 
       CALL timestop(handle)
 
@@ -7094,7 +7080,7 @@ CONTAINS
       INTEGER                                            :: iw, nfreq
       LOGICAL                                            :: write_orbital
       REAL(KIND=dp)                                      :: delta_x, gamma
-      REAL(KIND=dp), ALLOCATABLE                         :: derivative(:), omega(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: omega(:)
 
       write_orbital = (gw%print_self_energy .OR. gw%max_level_self_energy > 0) .AND. ilevel >= gw%min_level_self_energy .AND. &
                       (gw%max_level_self_energy == 0 .OR. ilevel <= gw%max_level_self_energy)
@@ -7104,15 +7090,15 @@ CONTAINS
          RETURN
       END IF
       nfreq = SIZE(spectral)
-      ALLOCATE (omega(nfreq), derivative(nfreq), sigma(nfreq))
+      ALLOCATE (omega(nfreq), sigma(nfreq))
       omega(:) = [(gw%dos_lower + (iw - 1)*gw%dos_prec, iw=1, nfreq)]
       IF (PRESENT(eigenval_g)) THEN
          ! poles of G at eigenval_g; RPA modes and the bare term eigenval(ilevel) are those of the SCF reference
          CALL evaluate_exact_rpa(modes, eigenval_g, homo, gw%exact_rpa_diag%broadening_eta, &
-                                 omega, para_env, sigma, derivative)
+                                 omega, para_env, sigma)
       ELSE
          CALL evaluate_exact_rpa(modes, eigenval, homo, gw%exact_rpa_diag%broadening_eta, &
-                                 omega, para_env, sigma, derivative)
+                                 omega, para_env, sigma)
       END IF
       IF (write_orbital .AND. unit_nr > 0) THEN
          CALL write_gw_level_self_energy(ilevel, 1, 'EXACT_RPA_DIAG', eigenval(ilevel), &
@@ -7129,416 +7115,6 @@ CONTAINS
       END IF
 
    END SUBROUTINE exact_rpa_orbital_spectrum
-
-! **************************************************************************************************
-!> \brief One cycle of peak-weighted evGW0: spectral means of all corrected orbitals from fixed RPA modes.
-!> \param fm_S_gw RI factors B_P,nm for GW orbital pairs.
-!> \param modes RPA modes of the SCF reference (W0); only the one-orbital workspaces are overwritten.
-!> \param eigenval_scf SCF orbital energies in atomic units: bare Dyson term of every orbital.
-!> \param eigenval_g Orbital energies in G of this cycle in atomic units; the same for all orbitals.
-!>        The frequency grid of an orbital is centered on its own entry.
-!> \param homo Number of occupied orbitals.
-!> \param gw GW settings and static exchange correction.
-!> \param para_env Parallel environment for distributed matrices and reductions.
-!> \param unit_nr Main output unit; nonpositive values disable text output.
-!> \param gw_cycle Index of the evGW0 cycle.
-!> \param peak_weighted_energies Spectral means of the corrected orbitals in atomic units, by orbital
-!>        index.
-!> \param spectral Summed orbital spectral function on the GW_DOS grid.
-! **************************************************************************************************
-   SUBROUTINE compute_exact_rpa_peak_weighted(fm_S_gw, modes, eigenval_scf, eigenval_g, homo, gw, para_env, &
-                                              unit_nr, gw_cycle, peak_weighted_energies, spectral)
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm_S_gw
-      TYPE(exact_rpa_modes_type), INTENT(INOUT)          :: modes
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenval_scf, eigenval_g
-      INTEGER, INTENT(IN)                                :: homo
-      TYPE(ri_g0w0_type), INTENT(IN)                     :: gw
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      INTEGER, INTENT(IN)                                :: unit_nr, gw_cycle
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: peak_weighted_energies
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
-         INTENT(INOUT)                                   :: spectral
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_exact_rpa_peak_weighted'
-
-      INTEGER                                            :: handle, ilevel, nhalf
-
-      CALL timeset(routineN, handle)
-
-      CALL peak_weighted_grid_size(gw%peak_weighted%exponent, gw%peak_weighted%energy_step, &
-                                   gw%peak_weighted%energy_window, nhalf)
-      IF (unit_nr > 0 .AND. gw_cycle == 1) THEN
-         WRITE (unit_nr, '(T3,A)') 'GW| Self-energy method: EXACT_RPA_DIAG'
-         WRITE (unit_nr, '(T3,A,T74,I7)') 'GW| RPA matrix dimension:', homo*(SIZE(eigenval_scf) - homo)
-         WRITE (unit_nr, '(T3,A,T69,F12.5)') 'GW| Self-energy broadening eta [eV]:', &
-            gw%exact_rpa_diag%broadening_eta*evolt
-         IF (gw%iter_sc_GW0 == 1) THEN
-            WRITE (unit_nr, '(T3,A)') 'GW| Orbital energies: PEAK_WEIGHTED_GW spectral means, one cycle (G0W0)'
-         ELSE
-            WRITE (unit_nr, '(T3,A)') 'GW| Energies in G: PEAK_WEIGHTED_GW spectral means, W0 fixed'
-         END IF
-         WRITE (unit_nr, '(T3,A)') 'GW| Peak-weighting grids: centered on the orbital energies in G'
-         WRITE (unit_nr, '(T3,A,T69,F12.5)') 'GW| Peak-weighting exponent:', gw%peak_weighted%exponent
-         WRITE (unit_nr, '(T3,A,T69,F12.5)') 'GW| Peak-weighting Green-function broadening [eV]:', &
-            gw%exact_rpa_diag%broadening_eta*evolt
-         WRITE (unit_nr, '(T3,A,T69,F12.5)') 'GW| Peak-weighting energy step [eV]:', &
-            gw%peak_weighted%energy_step*evolt
-         WRITE (unit_nr, '(T3,A,T69,F12.5)') 'GW| Peak-weighting energy window [eV]:', &
-            gw%peak_weighted%energy_window*evolt
-         WRITE (unit_nr, '(T3,A,T74,I7)') 'GW| Peak-weighting grid points per orbital:', 2*nhalf + 1
-      END IF
-      ! The grids move with the orbital energies. A step that does not resolve the broadening makes the
-      ! trapezoidal means depend on the position of the grid points relative to the peaks.
-      IF (gw_cycle == 1 .AND. gw%peak_weighted%energy_step > 0.5_dp*gw%exact_rpa_diag%broadening_eta) THEN
-         CALL cp_warn(__LOCATION__, "PEAK_WEIGHTED_GW: ENERGY_STEP is larger than half of "// &
-                      "EXACT_RPA_DIAG/BROADENING_ETA. The frequency grids follow the orbital energies; "// &
-                      "with such a step the spectral means depend on the position of the grid and the "// &
-                      "cycles may not converge.")
-      END IF
-      DO ilevel = 1, SIZE(peak_weighted_energies)
-         CALL contract_exact_rpa_orbital(fm_S_gw, ilevel, modes)
-         CALL exact_rpa_peak_weighted_energy(modes, eigenval_scf, eigenval_g, homo, ilevel, nhalf, gw, &
-                                             para_env, unit_nr, gw_cycle, peak_weighted_energies(ilevel))
-         ! optional summed spectrum on the PRINT/GW_DOS grid; it does not enter the means
-         CALL exact_rpa_orbital_spectrum(modes, eigenval_scf, homo, ilevel, gw, para_env, unit_nr, spectral, &
-                                         eigenval_g=eigenval_g)
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_exact_rpa_peak_weighted
-
-! **************************************************************************************************
-!> \brief Evaluate Eq. (4) on a frequency grid, real and imaginary part separately and without the
-!>        frequency derivative. The loop over blocks of grid points is threaded; every grid point
-!>        accumulates the poles in the same order for any number of threads.
-!> \param modes Distributed RPA modes and orbital contractions.
-!> \param eigenval Orbital energies in G in atomic units.
-!> \param homo Number of occupied orbitals.
-!> \param eta Positive broadening in atomic units.
-!> \param omega Real-frequency evaluation points in atomic units.
-!> \param para_env Parallel environment for distributed matrices and reductions.
-!> \param sigma_re Real part of the correlation self-energy in atomic units.
-!> \param sigma_im Imaginary part of the correlation self-energy in atomic units.
-! **************************************************************************************************
-   SUBROUTINE evaluate_exact_rpa_grid(modes, eigenval, homo, eta, omega, para_env, sigma_re, sigma_im)
-      TYPE(exact_rpa_modes_type), INTENT(IN)             :: modes
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenval
-      INTEGER, INTENT(IN)                                :: homo
-      REAL(KIND=dp), INTENT(IN)                          :: eta
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: omega
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: sigma_re, sigma_im
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'evaluate_exact_rpa_grid'
-      INTEGER, PARAMETER                                 :: block_size = 512
-
-      INTEGER                                            :: first, handle, iblock, icol, im, irow, &
-                                                            is, iw, last, nblock, ncol, nfreq, nrow
-      INTEGER, DIMENSION(:), POINTER                     :: cols, rows
-      REAL(KIND=dp)                                      :: eta_sq, excitation, pole, residue, &
-                                                            weight, x
-
-      CALL timeset(routineN, handle)
-
-      nfreq = SIZE(omega)
-      nblock = (nfreq + block_size - 1)/block_size
-      eta_sq = eta*eta
-      CALL cp_fm_get_info(modes%fm_H, nrow_local=nrow, ncol_local=ncol, &
-                          row_indices=rows, col_indices=cols)
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-!$OMP             SHARED(nblock, nfreq, ncol, nrow, cols, rows, modes, eigenval, homo, eta, eta_sq) &
-!$OMP             SHARED(omega, sigma_re, sigma_im) &
-!$OMP             PRIVATE(iblock, first, last, icol, is, excitation, irow, im, residue, pole, iw, x) &
-!$OMP             PRIVATE(weight)
-      DO iblock = 1, nblock
-         first = (iblock - 1)*block_size + 1
-         last = MIN(iblock*block_size, nfreq)
-         sigma_re(first:last) = 0.0_dp
-         sigma_im(first:last) = 0.0_dp
-         DO icol = 1, ncol
-            is = cols(icol)
-            excitation = SQRT(modes%excitation_sq(is))
-            DO irow = 1, nrow
-               im = rows(irow)
-               residue = 2.0_dp*modes%fm_H%local_data(irow, icol)**2/excitation
-               pole = eigenval(im) - MERGE(excitation, -excitation, im <= homo)
-               DO iw = first, last
-                  x = omega(iw) - pole
-                  weight = residue/(x*x + eta_sq)
-                  sigma_re(iw) = sigma_re(iw) + weight*x
-                  sigma_im(iw) = sigma_im(iw) - weight*eta
-               END DO
-            END DO
-         END DO
-      END DO
-!$OMP END PARALLEL DO
-      CALL para_env%sum(sigma_re)
-      CALL para_env%sum(sigma_im)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE evaluate_exact_rpa_grid
-
-! **************************************************************************************************
-!> \brief Spectral mean of one orbital, E = ∫ω A_n(ω)^γ dω / ∫A_n(ω)^γ dω, by the trapezoidal rule on
-!>        the equidistant grid E_n - W/2, ..., E_n, ..., E_n + W/2 around the energy E_n of this
-!>        orbital in the incoming G, which is its SCF energy ε_n in the first cycle.
-!>        A_n(ω) = Γ/π/((ω-ε_n-Δ_x-Re Σ(ω))²+Γ²) with Γ = η - Im Σ(ω); Σ has the poles of G at eigenval_g
-!>        and the bare term ε_n + Δ_x stays at its SCF value. The orbital file of PRINT_SELF_ENERGY
-!>        is written on the same grid.
-!> \param modes Distributed RPA modes (W0) and the contraction of orbital ilevel.
-!> \param eigenval_scf SCF orbital energies in atomic units: bare Dyson term.
-!> \param eigenval_g Orbital energies in G of this cycle in atomic units; entry ilevel is the grid
-!>        center.
-!> \param homo Number of occupied orbitals.
-!> \param ilevel Index of the output orbital n.
-!> \param nhalf Number of grid intervals between the center and either end of the frequency grid.
-!> \param gw GW settings and static exchange correction.
-!> \param para_env Parallel environment for distributed matrices and reductions.
-!> \param unit_nr Main output unit; nonpositive values disable file output.
-!> \param gw_cycle Index of the evGW0 cycle, for the name of the orbital file.
-!> \param e_peak_weighted Spectral mean in atomic units.
-! **************************************************************************************************
-   SUBROUTINE exact_rpa_peak_weighted_energy(modes, eigenval_scf, eigenval_g, homo, ilevel, nhalf, gw, &
-                                             para_env, unit_nr, gw_cycle, e_peak_weighted)
-      TYPE(exact_rpa_modes_type), INTENT(IN)             :: modes
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenval_scf, eigenval_g
-      INTEGER, INTENT(IN)                                :: homo, ilevel, nhalf
-      TYPE(ri_g0w0_type), INTENT(IN)                     :: gw
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      INTEGER, INTENT(IN)                                :: unit_nr, gw_cycle
-      REAL(KIND=dp), INTENT(OUT)                         :: e_peak_weighted
-
-      CHARACTER(LEN=12)                                  :: label
-      INTEGER                                            :: nfreq
-      LOGICAL                                            :: valid
-      REAL(KIND=dp)                                      :: center, delta_x, eta
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: omega, sigma_im, sigma_re
-
-      nfreq = 2*nhalf + 1
-      ALLOCATE (omega(nfreq), sigma_re(nfreq), sigma_im(nfreq))
-      ! The grid follows the orbital: it is centered on the energy of this orbital in the incoming G,
-      ! the SCF energy in the first cycle. Grid point nhalf+1 is that energy itself.
-      center = eigenval_g(ilevel)
-      CALL peak_weighted_grid(center, gw%peak_weighted%energy_step, nhalf, omega)
-      ! one broadening η for the poles of Σ and for G; Γ = η - Im Σ > 0 for the retarded self-energy
-      eta = gw%exact_rpa_diag%broadening_eta
-      CALL evaluate_exact_rpa_grid(modes, eigenval_g, homo, eta, omega, para_env, sigma_re, sigma_im)
-      ! the bare term of the Dyson equation stays at the SCF energy in all cycles
-      delta_x = gw%vec_Sigma_x_minus_vxc_gw(ilevel, 1, 1)
-      CALL peak_weighted_mean(omega, center, eigenval_scf(ilevel), delta_x, sigma_re, sigma_im, eta, &
-                              gw%peak_weighted%exponent, e_peak_weighted, valid)
-      ! no fallback: a weight integral that is not positive or a mean that is not finite stops the
-      ! calculation
-      IF (.NOT. valid) THEN
-         WRITE (label, '(I0)') ilevel
-         CALL cp_abort(__LOCATION__, "PEAK_WEIGHTED_GW: no valid spectral mean for MO "//TRIM(label))
-      END IF
-      ! the orbital file holds the self-energy and the spectral function on the grid of the mean
-      IF (unit_nr > 0 .AND. (gw%print_self_energy .OR. gw%max_level_self_energy > 0) .AND. &
-          ilevel >= gw%min_level_self_energy .AND. &
-          (gw%max_level_self_energy == 0 .OR. ilevel <= gw%max_level_self_energy)) THEN
-         CALL write_gw_level_self_energy(ilevel, gw_cycle, 'EXACT_RPA_DIAG', eigenval_scf(ilevel), delta_x, &
-                                         eta, omega*evolt, sigma_re, sigma_im, .TRUE.)
-      END IF
-
-   END SUBROUTINE exact_rpa_peak_weighted_energy
-
-! **************************************************************************************************
-!> \brief Print the spectral means of one peak-weighted evGW0 cycle and use them as energies in G of
-!>        the next cycle. All means were evaluated with the incoming energies; they replace the
-!>        energies of the corrected MOs together and by MO index. Energies are not sorted, clipped or
-!>        skipped and occupations stay as in the SCF reference, also if levels invert. Virtual MOs
-!>        without correction keep their own SCF energies.
-!> \param peak_weighted_energies Spectral means of the corrected MOs 1, ..., homo+gw_corr_lev_virt in
-!>        atomic units.
-!> \param one_shot_energies Spectral means of the first cycle: set in the first cycle, printed later.
-!> \param Eigenval Orbital energies in G: incoming energies on entry, energies of the next cycle on exit.
-!> \param Eigenval_last Incoming orbital energies in G on exit.
-!> \param Eigenval_scf SCF orbital energies in atomic units.
-!> \param gw_corr_lev_virt Number of corrected virtual MOs.
-!> \param homo Number of occupied orbitals, all of them corrected.
-!> \param gw GW settings: convergence threshold and the request for the energy file.
-!> \param unit_nr Main output unit; nonpositive values disable text output.
-!> \param gw_cycle Index of the evGW0 cycle.
-!> \param converged Whether the largest absolute update is smaller than EPS_ITER (strictly).
-!> \param max_update Largest absolute update of a corrected MO in atomic units.
-! **************************************************************************************************
-   SUBROUTINE print_and_update_peak_weighted(peak_weighted_energies, one_shot_energies, Eigenval, &
-                                             Eigenval_last, Eigenval_scf, gw_corr_lev_virt, homo, gw, &
-                                             unit_nr, gw_cycle, converged, max_update)
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: peak_weighted_energies
-      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: one_shot_energies, Eigenval, &
-                                                            Eigenval_last
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: Eigenval_scf
-      INTEGER, INTENT(IN)                                :: gw_corr_lev_virt, homo
-      TYPE(ri_g0w0_type), INTENT(IN)                     :: gw
-      INTEGER, INTENT(IN)                                :: unit_nr, gw_cycle
-      LOGICAL, INTENT(OUT)                               :: converged
-      REAL(KIND=dp), INTENT(OUT)                         :: max_update
-
-      CHARACTER(LEN=*), PARAMETER :: energy_file = 'GW_peak_weighted_energies.dat'
-      INTEGER, PARAMETER                                 :: max_print_inversions = 20
-
-      CHARACTER(4)                                       :: occ_virt
-      INTEGER                                            :: i_occ, i_virt, iunit, n_corr, &
-                                                            n_inversions, n_level, nmo
-      LOGICAL                                            :: one_shot
-      REAL(KIND=dp)                                      :: gap
-
-      nmo = SIZE(Eigenval)
-      n_corr = homo + gw_corr_lev_virt
-      CPASSERT(SIZE(peak_weighted_energies) == n_corr)
-      CPASSERT(SIZE(one_shot_energies) == n_corr)
-      CPASSERT(n_corr <= nmo)
-
-      Eigenval_last(:) = Eigenval(:)
-      Eigenval(1:n_corr) = peak_weighted_energies(1:n_corr)
-      Eigenval(n_corr + 1:nmo) = Eigenval_scf(n_corr + 1:nmo)
-      IF (gw_cycle == 1) one_shot_energies(:) = peak_weighted_energies(:)
-
-      max_update = MAXVAL(ABS(Eigenval(1:n_corr) - Eigenval_last(1:n_corr)))
-      converged = (max_update < gw%eps_iter)
-      ! a single cycle is the one-shot calculation (peak-weighted G0W0)
-      one_shot = (gw%iter_sc_GW0 == 1)
-
-      ! Energies in the next G by SCF occupation: lowest of all virtual MOs, including those that
-      ! keep their SCF energy, and highest of all occupied MOs
-      i_occ = MAXLOC(Eigenval(1:homo), DIM=1)
-      i_virt = homo + MINLOC(Eigenval(homo + 1:nmo), DIM=1)
-      gap = Eigenval(i_virt) - Eigenval(i_occ)
-
-      IF (unit_nr > 0) THEN
-         IF (gw_cycle == 1) THEN
-            WRITE (unit_nr, *) ' '
-            WRITE (unit_nr, '(T3,A)') '******************************************************************************'
-            WRITE (unit_nr, '(T3,A)') '**                                                                          **'
-            WRITE (unit_nr, '(T3,A)') '**                    PEAK-WEIGHTED GW ORBITAL ENERGIES                     **'
-            WRITE (unit_nr, '(T3,A)') '**                                                                          **'
-            WRITE (unit_nr, '(T3,A)') '******************************************************************************'
-            WRITE (unit_nr, '(T3,A)') ' '
-            IF (one_shot) THEN
-               WRITE (unit_nr, '(T3,A)') 'The orbital energies are spectral means of the orbital spectral functions A_n,'
-            ELSE
-               WRITE (unit_nr, '(T3,A)') 'The energies in G are spectral means of the orbital spectral functions A_n,'
-            END IF
-            WRITE (unit_nr, '(T3,A)') ' '
-            WRITE (unit_nr, '(T3,A)') '        E_pw = int w A_n(w)^EXPONENT dw / int A_n(w)^EXPONENT dw ,'
-            WRITE (unit_nr, '(T3,A)') ' '
-            IF (one_shot) THEN
-               WRITE (unit_nr, '(T3,A)') 'on a frequency grid centered at E_SCF of orbital n. One cycle (G0W0): G and W'
-               WRITE (unit_nr, '(T3,A)') 'are built from the SCF orbital energies. No quasiparticle equation is solved.'
-            ELSE
-               WRITE (unit_nr, '(T3,A)') 'on a frequency grid centered at the energy of orbital n in G, which is E_SCF'
-               WRITE (unit_nr, '(T3,A)') 'in the first cycle. W0, the term E_SCF + Sigx - vxc and the occupations are'
-               WRITE (unit_nr, '(T3,A)') 'fixed. E_pw of cycle 1 is the one-shot peak-weighted energy.'
-            END IF
-         END IF
-         WRITE (unit_nr, *) ' '
-         WRITE (unit_nr, '(T3,A)') '---------------------------------------'
-         IF (one_shot) THEN
-            WRITE (unit_nr, '(T3,A)') 'Peak-weighted G0W0 (one cycle)'
-         ELSE
-            WRITE (unit_nr, '(T3,A,I4)') 'Peak-weighted evGW0 cycle: ', gw_cycle
-         END IF
-         WRITE (unit_nr, '(T3,A)') '---------------------------------------'
-         WRITE (unit_nr, '(T3,A)') ' '
-         IF (one_shot) THEN
-            WRITE (unit_nr, '(T3,A,T23,A,T46,A)') ' MO', 'E_SCF (eV)', 'E_pw (eV)'
-         ELSE IF (gw_cycle == 1) THEN
-            WRITE (unit_nr, '(T3,A,T23,A,T37,A)') ' MO', 'E_SCF (eV)', 'E_pw, cycle 1 (eV)'
-         ELSE
-            WRITE (unit_nr, '(T3,A,T23,A,T37,A,T57,A,I4,A)') ' MO', 'E_SCF (eV)', 'E_pw, cycle 1 (eV)', &
-               'E_pw, cycle', gw_cycle, ' (eV)'
-         END IF
-         DO n_level = 1, n_corr
-            occ_virt = 'vir'
-            IF (n_level <= homo) occ_virt = 'occ'
-            IF (gw_cycle == 1) THEN
-               WRITE (unit_nr, '(T3,I4,3A,F18.3,F22.3)') n_level, ' ( ', occ_virt, ')', &
-                  Eigenval_scf(n_level)*evolt, Eigenval(n_level)*evolt
-            ELSE
-               WRITE (unit_nr, '(T3,I4,3A,F18.3,2F22.3)') n_level, ' ( ', occ_virt, ')', &
-                  Eigenval_scf(n_level)*evolt, one_shot_energies(n_level)*evolt, Eigenval(n_level)*evolt
-            END IF
-         END DO
-         WRITE (unit_nr, '(T3,A)') ' '
-         IF (gw_cycle == 1 .AND. n_corr < nmo) THEN
-            IF (one_shot) THEN
-               WRITE (unit_nr, '(T3,A,I6,A,I6,A)') 'Virtual MOs', n_corr + 1, ' to', nmo, &
-                  ' are not corrected and keep E_SCF'
-            ELSE
-               WRITE (unit_nr, '(T3,A,I6,A,I6,A)') 'Virtual MOs', n_corr + 1, ' to', nmo, &
-                  ' are not corrected and keep E_SCF in G'
-            END IF
-         END IF
-         WRITE (unit_nr, '(T3,A,I5,A,I5,A,F18.3)') 'E(lowest virtual MO', i_virt, &
-            ') - E(highest occupied MO', i_occ, ') (eV)', gap*evolt
-
-         ! report every occupied MO above a virtual MO in the energies of the next G
-         n_inversions = 0
-         DO i_occ = 1, homo
-            DO i_virt = homo + 1, nmo
-               IF (Eigenval(i_virt) < Eigenval(i_occ)) THEN
-                  n_inversions = n_inversions + 1
-                  IF (n_inversions > max_print_inversions) CYCLE
-                  WRITE (unit_nr, '(T3,A,I6,A,F12.3,A,I6,A,F12.3,A)') &
-                     'Inversion: occ MO', i_occ, ' at', Eigenval(i_occ)*evolt, &
-                     ' eV above vir MO', i_virt, ' at', Eigenval(i_virt)*evolt, ' eV'
-               END IF
-            END DO
-         END DO
-         IF (n_inversions > 0) THEN
-            WRITE (unit_nr, '(T3,I8,A)') n_inversions, &
-               ' occ/vir level inversions; MO indices and occupations are kept'
-         END IF
-         IF (converged .AND. .NOT. one_shot) THEN
-            WRITE (unit_nr, '(T3,A)') ' '
-            WRITE (unit_nr, '(T3,A,I4)') 'Peak-weighted evGW0 converged in cycle', gw_cycle
-         END IF
-         WRITE (unit_nr, *) ' '
-         WRITE (unit_nr, '(T3,A)') '------------------------------------------------------------------------------'
-
-         ! record of every cycle with 14 significant digits for tests and post-processing
-         IF (gw%peak_weighted%print_energies) THEN
-            IF (gw_cycle == 1) THEN
-               CALL open_file(energy_file, unit_number=iunit, file_status='REPLACE', file_action='WRITE')
-               IF (one_shot) THEN
-                  WRITE (iunit, '(A)') '# Peak-weighted G0W0 orbital energies in eV, one cycle'
-               ELSE
-                  WRITE (iunit, '(A)') '# Peak-weighted evGW0 orbital energies in eV, appended after every cycle'
-               END IF
-               WRITE (iunit, '(A,T24,ES21.13)') '# Exponent:', gw%peak_weighted%exponent
-               WRITE (iunit, '(A,T24,ES21.13)') '# Energy_step_eV:', gw%peak_weighted%energy_step*evolt
-               WRITE (iunit, '(A,T24,ES21.13)') '# Energy_window_eV:', gw%peak_weighted%energy_window*evolt
-               WRITE (iunit, '(A,T24,ES21.13)') '# Broadening_eV:', gw%exact_rpa_diag%broadening_eta*evolt
-               WRITE (iunit, '(A,T24,ES21.13)') '# EPS_ITER_eV:', gw%eps_iter*evolt
-               WRITE (iunit, '(A,T24,ES21.13)') '# Hartree_in_eV:', evolt
-               WRITE (iunit, '(A,3I8)') '# Corrected_MOs Occupied_MOs All_MOs:', n_corr, homo, nmo
-               WRITE (iunit, '(A)') '# E_G is the energy of the MO in G of the cycle and the center of its grid'
-               WRITE (iunit, '(A)') '# Cycle  MO occ  E_SCF_eV  E_G_eV  E_pw_eV'
-            ELSE
-               CALL open_file(energy_file, unit_number=iunit, file_status='OLD', file_action='WRITE', &
-                              file_position='APPEND')
-            END IF
-            DO n_level = 1, n_corr
-               occ_virt = 'vir'
-               IF (n_level <= homo) occ_virt = 'occ'
-               WRITE (iunit, '(I5,I7,1X,A3,3ES21.13)') gw_cycle, n_level, occ_virt, &
-                  Eigenval_scf(n_level)*evolt, Eigenval_last(n_level)*evolt, Eigenval(n_level)*evolt
-            END DO
-            WRITE (iunit, '(A,I6,A,ES21.13)') '# Largest_update_eV cycle', gw_cycle, ':', max_update*evolt
-            i_occ = MAXLOC(Eigenval(1:homo), DIM=1)
-            i_virt = homo + MINLOC(Eigenval(homo + 1:nmo), DIM=1)
-            WRITE (iunit, '(A,I6,A,ES21.13,2(A,I6))') '# Gap_eV cycle', gw_cycle, ':', gap*evolt, &
-               '  vir MO', i_virt, '  occ MO', i_occ
-            IF (converged .AND. .NOT. one_shot) WRITE (iunit, '(A,I6)') '# Converged in cycle', gw_cycle
-            CALL close_file(iunit)
-         END IF
-      END IF
-
-   END SUBROUTINE print_and_update_peak_weighted
 
 ! **************************************************************************************************
 !> \brief Release distributed excitation modes and one-orbital contraction workspaces.

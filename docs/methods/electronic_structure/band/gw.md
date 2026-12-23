@@ -200,20 +200,19 @@ When facing out-of-memory, please increase the number of nodes of your calculati
 
 ### 3.2 Peak-weighted orbital energies
 
-For small molecules, the section
-[EXACT_RPA_DIAG](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.EXACT_RPA_DIAG) computes the
-self-energy on the real frequency axis from all poles of the screened interaction, without analytic
-continuation. With the section
-[PEAK_WEIGHTED_GW](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.PEAK_WEIGHTED_GW), the
-energy of an orbital is not a solution of the quasiparticle equation but a mean of its spectral
-function $A_n(\omega)$,
+The quasiparticle equation of an orbital can have several solutions. When the molecular geometry
+changes, the selected solution can switch and the orbital energy jumps
+([Véril 2018](https://doi.org/10.1021/acs.jctc.8b00745)). The section
+[PEAK_WEIGHTED_GW](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.PEAK_WEIGHTED_GW) computes
+the energy of an orbital as a weighted mean of its spectral function $A_n(\omega)$ instead,
 
 $$ E_n = \frac{\int \omega\, A_n(\omega)^\gamma\, d\omega}{\int A_n(\omega)^\gamma\, d\omega} , $$
 
 with the exponent $\gamma$ =
-[EXPONENT](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.PEAK_WEIGHTED_GW.EXPONENT). The
-mean weighs all peaks of the spectral function of the orbital instead of selecting one solution of
-the quasiparticle equation.
+[EXPONENT](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.PEAK_WEIGHTED_GW.EXPONENT) larger
+than 1. The spectral function is computed on the real frequency axis with
+[EXACT_RPA_DIAG](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.EXACT_RPA_DIAG), for
+closed-shell molecules in a non-periodic cell. All occupied orbitals have to be corrected.
 
 ```
 &GW
@@ -231,51 +230,32 @@ the quasiparticle equation.
 &END GW
 ```
 
-- [SC_GW0_ITER](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.SC_GW0_ITER): with one cycle
-  the means are one-shot energies. With more cycles they replace the orbital energies in $G$ by
-  orbital index while $W_0$, the orbitals, the occupations and the static term of the Dyson equation
-  stay fixed; orbitals without correction keep their SCF energies. The cycle stops after the first
-  cycle in which the largest absolute change of a corrected energy is smaller than
-  [EPS_ITER](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.EPS_ITER) (strict inequality;
-  the default is 1.36 meV, and a value without unit is read in eV). A run that completes all cycles
-  without meeting this criterion ends with a warning that reports the last change. A value of
-  SC_GW0_ITER below 1 is rejected.
-  [SELF_CONSISTENCY](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.SELF_CONSISTENCY)
-  `EVGW0` is a shortcut for ten cycles.
+- [SC_GW0_ITER](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.SC_GW0_ITER): one cycle gives
+  peak-weighted $G_0W_0$ energies. With more cycles the means replace the orbital energies in $G$
+  while $W_0$ stays fixed (ev$GW_0$). As in conventional ev$GW_0$, the virtual orbitals without
+  correction are shifted by the mean change of the corrected virtual orbitals. The iteration stops
+  when every corrected energy changes by less than
+  [EPS_ITER](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.EPS_ITER) or after `SC_GW0_ITER`
+  cycles. Every cycle evaluates the spectral functions again.
 
 - [ENERGY_STEP](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.PEAK_WEIGHTED_GW.ENERGY_STEP)
   and
   [ENERGY_WINDOW](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.PEAK_WEIGHTED_GW.ENERGY_WINDOW):
   spacing and full width of the frequency grid of every orbital, which is centered on the energy of
-  that orbital in $G$. Both are numerical parameters: the step has to resolve the broadening (CP2K
-  warns above half of it), and the window has to contain the satellites that carry weight. The mean
-  of a finite window is not a sum rule of the spectral function.
+  the orbital in $G$. The step should not exceed half of the broadening, and the window has to
+  contain the satellites that carry weight.
 
 - [BROADENING_ETA](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.EXACT_RPA_DIAG.BROADENING_ETA):
-  one broadening for the self-energy and for $G$.
+  broadening of the self-energy and of the Green function.
 
-After every cycle the output lists, for every corrected orbital and with three decimals, the SCF
-energy, the energy of the first cycle and the energy of the current cycle. With
+The output lists the energies of the corrected orbitals after every cycle and the gap between the
+lowest corrected virtual and the highest occupied orbital. With
 [PRINT_ENERGIES](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.PEAK_WEIGHTED_GW.PRINT_ENERGIES),
-the file `GW_peak_weighted_energies.dat` is written as well. It does not repeat this table: after a
-header with the settings, it holds one row per cycle and corrected orbital with three energies in eV
-(14 significant digits):
+the file `GW_peak_weighted_energies.dat` holds the SCF energy, the energy in $G$ and the
+peak-weighted energy of every cycle and corrected orbital in eV with 14 significant digits.
 
-- `E_SCF`, the SCF energy;
-- `E_G`, the energy of the orbital in $G$ at the start of the cycle, which is also the center of its
-  frequency grid;
-- `E_pw`, the spectral mean computed in the cycle.
-
-`E_G` of the first cycle is `E_SCF`, and `E_G` of every later cycle is `E_pw` of the cycle before.
-The largest $|E_\mathrm{pw}-E_G|$ of a cycle, written in the line `# Largest_update_eV`, is the
-change that is compared with EPS_ITER; a converged run ends with the line `# Converged in cycle`.
-The line `# Gap_eV` of a cycle is the lowest energy of all virtual orbitals minus the highest energy
-of all occupied orbitals after the update of that cycle, with the indices of the two orbitals;
-virtual orbitals without correction enter it with their SCF energies.
-
-The method is available for closed-shell molecules in a non-periodic cell. The full RPA
-diagonalization scales as $N^6$; the frequency grids of large molecules dominate the run time and
-are evaluated with MPI and OpenMP.
+The full RPA diagonalization scales as $N^6$. For large molecules the frequency grids dominate the
+run time; they are evaluated with MPI and OpenMP.
 
 ## 4. *GW* band structures of solids with *k*-point sampling
 
