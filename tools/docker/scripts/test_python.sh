@@ -58,7 +58,7 @@ test -x "${CP2K_TEST_EXECUTABLE}"
 mkdir -p /workspace/artifacts
 
 if python3 -m mypy --strict --config-file python/pyproject.toml &&
-  timeout 15m /opt/cp2k/install/bin/launch python3 -m pytest python/tests -q -ra \
+  timeout 15m python3 -m pytest python/tests -q -ra \
     --basetemp=/workspace/artifacts/python-tests; then
   echo -e "\nSummary: Direct Python interface type checks and tests passed."
   echo -e "Status: OK\n"
