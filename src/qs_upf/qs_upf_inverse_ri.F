@@ -91,6 +91,7 @@ CONTAINS
       INTEGER                                            :: batch, center, first, ik, nao, naux, &
                                                             offset, site
       REAL(dp), ALLOCATABLE                              :: slice(:, :, :)
+      TYPE(qs_upf_inverse_type), POINTER                 :: frame
       TYPE(uspp_augmentation_type), ALLOCATABLE, TARGET  :: paw(:)
       TYPE(uspp_augmentation_type), POINTER              :: aug
 
@@ -99,40 +100,39 @@ CONTAINS
       CPASSERT(.NOT. ASSOCIATED(state%bloch%kpoints))
       CALL init_lebedev_grids()
       ALLOCATE (paw(SIZE(kinds)))
-      ASSOCIATE (frame => exchange_frame(state))
-         DO center = 1, SIZE(frame%center_atoms)
-            ik = frame%center_kinds(center)
-            ASSOCIATE (source => kinds(ik)%sgp_potential)
-               IF (source%upf_data%is_paw .AND. paw(ik)%nproj == 0) THEN
-                  CALL paw_valence_augmentation_init(source%upf_data, source%upf_projectors, paw(ik))
+      frame => exchange_frame(state)
+      DO center = 1, SIZE(frame%center_atoms)
+         ik = frame%center_kinds(center)
+         ASSOCIATE (source => kinds(ik)%sgp_potential)
+            IF (source%upf_data%is_paw .AND. paw(ik)%nproj == 0) THEN
+               CALL paw_valence_augmentation_init(source%upf_data, source%upf_projectors, paw(ik))
+            END IF
+         END ASSOCIATE
+      END DO
+      nao = SIZE(frame%coefficients, 2)
+      batch = MAX(1, batch_words/nao/nao)
+      offset = 0
+      DO site = 1, SIZE(atoms)
+         ASSOCIATE (basis => bases(atoms(site)%atomic_kind%kind_number)%gto_basis_set)
+            DO first = 1, basis%nsgf, batch
+               naux = MIN(batch, basis%nsgf - first + 1)
+               ALLOCATE (slice(nao, nao, naux), SOURCE=0.0_dp)
+               IF (PRESENT(gradient)) CALL qs_upf_ri_transfer_blocks(tensor, slice, offset, .TRUE.)
+               IF (.NOT. PRESENT(gradient) .OR. ANY(slice /= 0.0_dp)) THEN
+                  DO center = 1, SIZE(frame%center_atoms)
+                     ik = frame%center_kinds(center)
+                     aug => state%augmentation%kinds(ik)
+                     IF (paw(ik)%nproj > 0) aug => paw(ik)
+                     IF (aug%nproj == 0) CYCLE
+                     CALL center_integrals(frame, kinds(ik), center, site, basis, first, aug, slice, gradient)
+                  END DO
                END IF
-            END ASSOCIATE
-         END DO
-         nao = SIZE(frame%coefficients, 2)
-         batch = MAX(1, batch_words/nao/nao)
-         offset = 0
-         DO site = 1, SIZE(atoms)
-            ASSOCIATE (basis => bases(atoms(site)%atomic_kind%kind_number)%gto_basis_set)
-               DO first = 1, basis%nsgf, batch
-                  naux = MIN(batch, basis%nsgf - first + 1)
-                  ALLOCATE (slice(nao, nao, naux), SOURCE=0.0_dp)
-                  IF (PRESENT(gradient)) CALL qs_upf_ri_transfer_blocks(tensor, slice, offset, .TRUE.)
-                  IF (.NOT. PRESENT(gradient) .OR. ANY(slice /= 0.0_dp)) THEN
-                     DO center = 1, SIZE(frame%center_atoms)
-                        ik = frame%center_kinds(center)
-                        aug => state%augmentation%kinds(ik)
-                        IF (paw(ik)%nproj > 0) aug => paw(ik)
-                        IF (aug%nproj == 0) CYCLE
-                        CALL center_integrals(frame, kinds(ik), center, site, basis, first, aug, slice, gradient)
-                     END DO
-                  END IF
-                  IF (.NOT. PRESENT(gradient)) CALL qs_upf_ri_transfer_blocks(tensor, slice, offset, .FALSE.)
-                  DEALLOCATE (slice)
-                  offset = offset + naux
-               END DO
-            END ASSOCIATE
-         END DO
-      END ASSOCIATE
+               IF (.NOT. PRESENT(gradient)) CALL qs_upf_ri_transfer_blocks(tensor, slice, offset, .FALSE.)
+               DEALLOCATE (slice)
+               offset = offset + naux
+            END DO
+         END ASSOCIATE
+      END DO
       CALL deallocate_lebedev_grids()
       IF (.NOT. PRESENT(gradient)) CALL dbt_finalize(tensor)
    END SUBROUTINE qs_upf_inverse_ri_integrals
@@ -574,39 +574,39 @@ CONTAINS
       INTEGER                                            :: atom, axis, column, ik
       REAL(dp)                                           :: dc(3, 3), dk(3), response
       REAL(dp), ALLOCATABLE                              :: dr(:, :)
+      TYPE(qs_upf_inverse_type), POINTER                 :: frame
       TYPE(transition_gradient_type)                     :: gradient
 
-      ASSOCIATE (frame => exchange_frame(state))
-        ALLOCATE (gradient%atoms(3, SIZE(atoms)), gradient%coefficients(SIZE(frame%coefficients, 1), SIZE(frame%coefficients, 2)), &
-                   SOURCE=0.0_dp)
-         CALL qs_upf_inverse_ri_integrals(state, kinds, bases, atoms, tensor, gradient)
-         ALLOCATE (dr(3, SIZE(atoms)))
-         ALLOCATE (dw, MOLD=frame%coefficients)
-         dc = 0.0_dp
-         dk = 0.0_dp
-         DO atom = 1, SIZE(atoms)
-            ik = atoms(atom)%atomic_kind%kind_number
+      frame => exchange_frame(state)
+      ALLOCATE (gradient%atoms(3, SIZE(atoms)), &
+                gradient%coefficients(SIZE(frame%coefficients, 1), SIZE(frame%coefficients, 2)), SOURCE=0.0_dp)
+      CALL qs_upf_inverse_ri_integrals(state, kinds, bases, atoms, tensor, gradient)
+      ALLOCATE (dr(3, SIZE(atoms)))
+      ALLOCATE (dw, MOLD=frame%coefficients)
+      dc = 0.0_dp
+      dk = 0.0_dp
+      DO atom = 1, SIZE(atoms)
+         ik = atoms(atom)%atomic_kind%kind_number
+         DO axis = 1, 3
+            dr = 0.0_dp
+            dr(axis, atom) = 1.0_dp
+            CALL qs_upf_inverse_coefficients_response(frame, dr, dc, dk, dw)
+            response = gradient%atoms(axis, atom) + SUM(gradient%coefficients*REAL(dw, dp))
+            force(ik)%fock_4c(axis, atom_of_kind(atom)) = force(ik)%fock_4c(axis, atom_of_kind(atom)) + response
+         END DO
+      END DO
+      IF (use_virial) THEN
+         DO column = 1, 3
             DO axis = 1, 3
                dr = 0.0_dp
-               dr(axis, atom) = 1.0_dp
+               dr(axis, :) = frame%positions(column, :)
+               dc = 0.0_dp
+               dc(axis, :) = frame%cell(column, :)
                CALL qs_upf_inverse_coefficients_response(frame, dr, dc, dk, dw)
-               response = gradient%atoms(axis, atom) + SUM(gradient%coefficients*REAL(dw, dp))
-               force(ik)%fock_4c(axis, atom_of_kind(atom)) = force(ik)%fock_4c(axis, atom_of_kind(atom)) + response
+               response = gradient%virial(axis, column) + SUM(gradient%coefficients*REAL(dw, dp))
+               virial%pv_fock_4c(axis, column) = virial%pv_fock_4c(axis, column) + response
             END DO
          END DO
-         IF (use_virial) THEN
-            DO column = 1, 3
-               DO axis = 1, 3
-                  dr = 0.0_dp
-                  dr(axis, :) = frame%positions(column, :)
-                  dc = 0.0_dp
-                  dc(axis, :) = frame%cell(column, :)
-                  CALL qs_upf_inverse_coefficients_response(frame, dr, dc, dk, dw)
-                  response = gradient%virial(axis, column) + SUM(gradient%coefficients*REAL(dw, dp))
-                  virial%pv_fock_4c(axis, column) = virial%pv_fock_4c(axis, column) + response
-               END DO
-            END DO
-         END IF
-      END ASSOCIATE
+      END IF
    END SUBROUTINE qs_upf_inverse_ri_forces
 END MODULE qs_upf_inverse_ri

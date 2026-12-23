@@ -50,7 +50,8 @@ MODULE qs_upf_inverse_kpoints
                                               qs_upf_inverse_matrix_gather
    USE qs_upf_inverse_types,            ONLY: qs_upf_exchange_ao,&
                                               qs_upf_inverse_gaussian_release,&
-                                              qs_upf_inverse_kpoints_type
+                                              qs_upf_inverse_kpoints_type,&
+                                              qs_upf_inverse_type
    USE upf_inverse,                     ONLY: upf_inverse_kinetic_type
 #include "../base/base_uses.f90"
 
@@ -231,6 +232,7 @@ CONTAINS
       REAL(dp)                                           :: angle
       REAL(dp), ALLOCATABLE                              :: matrix(:, :)
       TYPE(mp_comm_type)                                 :: comm
+      TYPE(qs_upf_inverse_type), POINTER                 :: ao
 
       CPASSERT(SIZE(images, 1) == 3)
       CPASSERT(SIZE(images, 2) == SIZE(matrices))
@@ -246,35 +248,34 @@ CONTAINS
          END DO
          CALL MOVE_ALLOC(projected, density)
       END IF
-      ASSOCIATE (ao => qs_upf_exchange_ao(frame))
-         ALLOCATE (matrix(MAXVAL(ao%ao_last - ao%ao_first + 1), MAXVAL(ao%ao_last - ao%ao_first + 1)))
-         DO image = 1, SIZE(matrices)
-            CALL dbcsr_get_info(matrices(image)%matrix, group=comm)
-            CALL dbcsr_clear(matrices(image)%matrix)
-            DO b = 1, SIZE(ao%ao_first)
-               first_b = ao%ao_first(b)
-               last_b = ao%ao_last(b)
-               DO a = 1, SIZE(ao%ao_first)
-                  CALL dbcsr_get_stored_coordinates(matrices(image)%matrix, a, b, owner)
-                  IF (owner /= comm%mepos) CYCLE
-                  first_a = ao%ao_first(a)
-                  last_a = ao%ao_last(a)
-                  ASSOCIATE (block => matrix(1:last_a - first_a + 1, 1:last_b - first_b + 1))
-                     block = 0.0_dp
-                     DO k = 1, SIZE(frame%weights)
-                        angle = twopi*DOT_PRODUCT(frame%reduced_k(:, k), &
-                                                  REAL(images(:, image) + frame%native_cell_shifts(:, a) - &
-                                                       frame%native_cell_shifts(:, b), dp))
-                        phase = CMPLX(COS(angle), -SIN(angle), dp)
-                        block = block + frame%weights(k)*REAL(phase*density(first_a:last_a, first_b:last_b, k), dp)
-                     END DO
-                     CALL dbcsr_put_block(matrices(image)%matrix, a, b, block)
-                  END ASSOCIATE
-               END DO
+      ao => qs_upf_exchange_ao(frame)
+      ALLOCATE (matrix(MAXVAL(ao%ao_last - ao%ao_first + 1), MAXVAL(ao%ao_last - ao%ao_first + 1)))
+      DO image = 1, SIZE(matrices)
+         CALL dbcsr_get_info(matrices(image)%matrix, group=comm)
+         CALL dbcsr_clear(matrices(image)%matrix)
+         DO b = 1, SIZE(ao%ao_first)
+            first_b = ao%ao_first(b)
+            last_b = ao%ao_last(b)
+            DO a = 1, SIZE(ao%ao_first)
+               CALL dbcsr_get_stored_coordinates(matrices(image)%matrix, a, b, owner)
+               IF (owner /= comm%mepos) CYCLE
+               first_a = ao%ao_first(a)
+               last_a = ao%ao_last(a)
+               ASSOCIATE (block => matrix(1:last_a - first_a + 1, 1:last_b - first_b + 1))
+                  block = 0.0_dp
+                  DO k = 1, SIZE(frame%weights)
+                     angle = twopi*DOT_PRODUCT(frame%reduced_k(:, k), &
+                                               REAL(images(:, image) + frame%native_cell_shifts(:, a) - &
+                                                    frame%native_cell_shifts(:, b), dp))
+                     phase = CMPLX(COS(angle), -SIN(angle), dp)
+                     block = block + frame%weights(k)*REAL(phase*density(first_a:last_a, first_b:last_b, k), dp)
+                  END DO
+                  CALL dbcsr_put_block(matrices(image)%matrix, a, b, block)
+               END ASSOCIATE
             END DO
-            CALL dbcsr_finalize(matrices(image)%matrix)
          END DO
-      END ASSOCIATE
+         CALL dbcsr_finalize(matrices(image)%matrix)
+      END DO
    END SUBROUTINE qs_upf_inverse_kpoints_images
 
 ! **************************************************************************************************
@@ -294,11 +295,12 @@ CONTAINS
       COMPLEX(dp), ALLOCATABLE                           :: dense(:, :)
       INTEGER                                            :: a, b, first_a, first_b, k, last_a, last_b
       REAL(dp)                                           :: angle
+      TYPE(qs_upf_inverse_type), POINTER                 :: ao
 
       CALL check_live(frame)
-      CALL qs_upf_inverse_matrix_gather(qs_upf_exchange_ao(frame), matrix, dense)
+      ao => qs_upf_exchange_ao(frame)
+      CALL qs_upf_inverse_matrix_gather(ao, matrix, dense)
       ALLOCATE (operators(SIZE(dense, 1), SIZE(dense, 2), SIZE(frame%weights)))
-      ASSOCIATE (ao => qs_upf_exchange_ao(frame))
       DO k = 1, SIZE(frame%weights)
          DO b = 1, SIZE(frame%native_cell_shifts, 2)
             first_b = ao%ao_first(b)
@@ -313,7 +315,6 @@ CONTAINS
             END DO
          END DO
       END DO
-      END ASSOCIATE
    END SUBROUTINE qs_upf_inverse_kpoints_image_operator
 
 ! **************************************************************************************************
