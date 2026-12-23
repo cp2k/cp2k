@@ -81,10 +81,11 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="SEPARATE_CORE_VALENCE_BASIS", &
                           description="Gaussian exponent in bohr^-2 that splits every AO "// &
                           "function exactly into a diffuse part and a steep part. "// &
-                          "The diffuse part is the least-squares fit of the "// &
+                          "The diffuse part is a weighted least-squares fit of the "// &
                           "function by all primitive Gaussians of its set with the "// &
                           "same angular momentum and exponents at or below this "// &
-                          "value; the steep part is the rest. "// &
+                          "value; the steep part is the rest. The weight keeps the "// &
+                          "steep part close to its atom. "// &
                           "All-electron GW and RPA with FROZEN_CORE_BELOW_VBM need "// &
                           "this split, because the real-space grid of RI-RS can only "// &
                           "represent the diffuse parts; the SCF and its basis set are "// &

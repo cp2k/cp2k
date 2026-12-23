@@ -1058,8 +1058,8 @@ CONTAINS
 !>        split exactly into a diffuse and a steep part, ϕ_μ = v_μ + h_μ. A primitive g_p is steep
 !>        when its exponent is above GW%SEPARATE_CORE_VALENCE_BASIS of its angular momentum (the
 !>        smallest value of the l range for sets with several l). In a set with only diffuse (only
-!>        steep) primitives, v_μ = ϕ_μ (h_μ = ϕ_μ). In a set with both, v_μ is the least-squares fit
-!>        of ϕ_μ by all diffuse primitives of the set and h_μ = ϕ_μ - v_μ
+!>        steep) primitives, v_μ = ϕ_μ (h_μ = ϕ_μ). In a set with both, v_μ is a weighted least-squares
+!>        fit of ϕ_μ by all diffuse primitives of the set and h_μ = ϕ_μ - v_μ
 !>        (fit_diffuse_parts_of_mixed_sets). A band is then
 !>
 !>           ψ_n(k) = Σ_μ C_μn(k) v_μ + Σ_μ C_μn(k) h_μ
@@ -1259,17 +1259,20 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Diffuse and steep parts of the contracted functions of the sets with diffuse and steep
-!>        primitives. v_μ is the least-squares fit of ϕ_μ by the diffuse primitives g_p of the set
-!>        with the same l,
+!>        primitives. v_μ is the weighted least-squares fit of ϕ_μ by the diffuse primitives g_p of
+!>        the set with the same l,
 !>
-!>           v_μ = Σ_(p diffuse) g_p T_pμ,   T_pμ = Σ_(q diffuse) [D (D S D)⁺ D]_pq ⟨g_q|ϕ_μ⟩,
+!>           v_μ = Σ_(p diffuse) g_p T_pμ,   T_pμ = Σ_(q diffuse) [D (D S D)⁺ D]_pq ⟨g_q|r⁸|ϕ_μ⟩,
 !>
-!>           S_pq = ⟨g_p|g_q⟩,   D_pq = δ_pq/√S_pp  (normalised primitives in the pseudo-inverse),
+!>           S_pq = ⟨g_p|r⁸|g_q⟩,   D_pq = δ_pq/√S_pp  (normalised primitives in the pseudo-inverse),
 !>
-!>           h_μ = ϕ_μ - v_μ,
+!>           h_μ = ϕ_μ - v_μ.
 !>
-!>        so that ‖v_μ‖ <= ‖ϕ_μ‖ and ‖h_μ‖ is the smallest norm that the diffuse primitives of the
-!>        set allow. The diffuse primitives with their contraction coefficients
+!>        The weight r⁸ suppresses the tail of h_μ: Σˣ leaves out the products of the h_μ of two
+!>        different atoms, and without the weight h_μ has a small tail that reaches the neighbouring
+!>        atoms.
+!>
+!>        The diffuse primitives with their contraction coefficients
 !>        themselves can be many times larger than ϕ_μ when a contraction has steep and diffuse
 !>        primitives with large coefficients of opposite sign; Σˣ of a band would then be a small
 !>        difference of large terms.
@@ -1308,9 +1311,9 @@ CONTAINS
             ALLOCATE (shells(n_shell), overlap_pgf(n_pgf, n_pgf), &
                       overlap_diffuse(n_diffuse, n_diffuse), pinv_diffuse(n_diffuse, n_diffuse))
             shells(:) = PACK([(i, i=1, basis%nshell(iset))], basis%l(1:basis%nshell(iset), iset) == l)
-            ! radial overlap of the primitives r^l exp(-ζ r²)
-            CALL sg_overlap(overlap_pgf, l, basis%zet(1:n_pgf, iset), basis%zet(1:n_pgf, iset))
-            ! pseudo-inverse of ⟨g_p|g_q⟩ from the overlap of the normalised diffuse primitives
+            ! ⟨g_p|r⁸|g_q⟩ is the radial overlap of primitives r^l' exp(-ζ r²) with l' = l + 4
+            CALL sg_overlap(overlap_pgf, l + 4, basis%zet(1:n_pgf, iset), basis%zet(1:n_pgf, iset))
+            ! pseudo-inverse of ⟨g_p|r⁸|g_q⟩ from the overlap of the normalised diffuse primitives
             norm_diffuse(:) = 1.0_dp/SQRT([(overlap_pgf(diffuse(i), diffuse(i)), i=1, n_diffuse)])
             overlap_diffuse(:, :) = overlap_pgf(diffuse, diffuse)* &
                                     SPREAD(norm_diffuse, 1, n_diffuse)* &

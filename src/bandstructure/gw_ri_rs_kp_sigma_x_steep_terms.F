@@ -9,8 +9,8 @@
 !> \brief All-electron periodic RI-RS GW (GW%FROZEN_CORE_BELOW_VBM): the terms of the exchange
 !>        self-energy Σˣ_n(k) with a steep (core) AO function.
 !>
-!>        Every AO function is split exactly, ϕ_μ = v_μ + h_μ, into a diffuse part v_μ, the
-!>        least-squares fit of ϕ_μ by all diffuse primitives (exponents up to
+!>        Every AO function is split exactly, ϕ_μ = v_μ + h_μ, into a diffuse part v_μ, a
+!>        weighted least-squares fit of ϕ_μ by all diffuse primitives (exponents up to
 !>        GW%SEPARATE_CORE_VALENCE_BASIS) of its set and l, and a steep part h_μ = ϕ_μ - v_μ
 !>        (split_ao_functions_into_diffuse_and_steep_parts), so a band is
 !>        ψ_n(k) = Σ_μ C_μn(k) (v_μ + h_μ). The
@@ -22,8 +22,7 @@
 !>        densities through the RI-RS Coulomb potential and with each other in reciprocal space, and
 !>        a remainder treated on a radial grid around atom a (add_sigma_x_of_steep_functions).
 !>        Approximation: products of steep parts of two different atoms are left out. They are small
-!>        when the h_μ of neighbouring atoms hardly overlap; a larger SEPARATE_CORE_VALENCE_BASIS
-!>        makes the h_μ shorter.
+!>        because the weight of the fit suppresses the tails of the h_μ.
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE gw_ri_rs_kp_sigma_x_steep_terms
@@ -2406,9 +2405,8 @@ CONTAINS
 
       ALLOCATE (kernel_vs(n_r, n_r, 0:l_max_compensation), kernel_ss(n_r, n_r, 0:l_max_compensation), &
                 moment(n_r), v_gauss(n_r))
-      ! potential and self-interaction of the compensation Gaussian analytic: on the radial grid,
-      ! the kink of the kernel at r = r' gives errors of 0.03 % (l = 0) to 0.3 % (l = 2), which do
-      ! not cancel against the exact (ĝ|ĝ) of compensation_compensation_exchange
+      ! potential and self-interaction of the compensation Gaussian are analytic, as the (ĝ|ĝ) of
+      ! compensation_compensation_exchange, so that both cancel exactly
       DO l = 0, l_max_compensation
          moment(:) = log_step*radius**(3 + l)
          v_gauss(:) = log_step*radius**3*potential_of_compensation_gaussian(l, radius)
@@ -2611,7 +2609,11 @@ CONTAINS
 !>
 !>           ∫dr F(r) = Σ_i Σ_a h r_i³ 4π w_a F(r_i r̂_a),   f_lm(r_i) = 4π Σ_a w_a Y_lm(r̂_a) f(r_i
 !>           r̂_a),
-!>           K_l(r_i, r_j) = 4π/(2l+1) h² r_i³ r_j³ r_<^l/r_>^(l+1).
+!>           K_l(r_i, r_j) = 4π/(2l+1) h² r_i³ r_j³ r_<^l/r_>^(l+1) (1 - δ_ij h(2l+1)/12).
+!>
+!>        r_<^l/r_>^(l+1) has a kink at r_i = r_j: its derivative with respect to x = ln(r_i) jumps by
+!>        -(2l+1)/r_j. The trapezoidal sum over x is therefore too large by h²/12 (2l+1)/r_j (h² term
+!>        of the Euler-Maclaurin formula, euler_maclaurin_h2 = 1/12); the δ_ij term corrects this.
 !> \param n_radial ...
 !> \param l_max ...
 !> \param radius r_i
@@ -2626,7 +2628,8 @@ CONTAINS
                                                             y_lm_weighted(:, :), &
                                                             coulomb_kernel(:, :, :)
 
-      REAL(KIND=dp), PARAMETER                           :: r_max = 12.0_dp, r_min = 1.0E-6_dp
+      REAL(KIND=dp), PARAMETER :: euler_maclaurin_h2 = 1.0_dp/12.0_dp, r_max = 12.0_dp, &
+         r_min = 1.0E-6_dp
 
       INTEGER                                            :: i_lm, i_radial, j_radial, l, &
                                                             lebedev_number, m, n_angular
@@ -2652,6 +2655,9 @@ CONTAINS
                                                                radius(j_radial)))**l/ &
                   MAX(radius(i_radial), radius(j_radial))
             END DO
+            ! kink of the kernel at r_i = r_j
+            coulomb_kernel(j_radial, j_radial, l) = coulomb_kernel(j_radial, j_radial, l)* &
+                                                    (1.0_dp - euler_maclaurin_h2*log_step*(2*l + 1))
          END DO
       END DO
       ALLOCATE (y_lm_weighted((l_max + 1)**2, n_angular))
