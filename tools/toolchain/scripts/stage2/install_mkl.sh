@@ -67,17 +67,17 @@ if [ "${with_mkl}" != "__DONTUSE__" ]; then
     gnu) mkl_interface_lib="mkl_gf_lp64" ;;
     intel) mkl_interface_lib="mkl_intel_lp64" ;;
   esac
-  # Consumers such as PLUMED also link MKL without the compiler's OpenMP flag.
+  # PLUMED links its shared library without the compiler's OpenMP flag.
   mkl_runtime=""
   case "${mkl_thread}" in
     sequential) mkl_thread_lib="mkl_sequential" ;;
     gnu)
       mkl_thread_lib="mkl_gnu_thread"
-      mkl_runtime=" -lgomp"
+      mkl_runtime="-lgomp"
       ;;
     intel)
       mkl_thread_lib="mkl_intel_thread"
-      mkl_runtime=" -liomp5"
+      mkl_runtime="-liomp5"
       ;;
   esac
   echo "Using ${mkl_interface_lib} interface and ${mkl_thread_lib} threading"
@@ -108,7 +108,7 @@ if [ "${with_mkl}" != "__DONTUSE__" ]; then
   # set the correct lib flags from MKL link adviser
   MKL_LIBS="-L${mkl_lib_dir} -Wl,-rpath,${mkl_lib_dir} ${mkl_scalapack_lib}"
   MKL_LIBS+=" -Wl,--start-group -l${mkl_interface_lib} -l${mkl_thread_lib} -lmkl_core"
-  MKL_LIBS+=" ${mkl_blacs_lib} -Wl,--end-group${mkl_runtime} -lpthread -lm -ldl"
+  MKL_LIBS+=" ${mkl_blacs_lib} -Wl,--end-group ${mkl_runtime} -lpthread -lm -ldl"
   # setup_mkl disables using separate FFTW library (see below)
   MKL_CFLAGS="${MKL_CFLAGS} -I${MKLROOT}/include"
   if [ "${MKL_FFTW}" != "no" ]; then

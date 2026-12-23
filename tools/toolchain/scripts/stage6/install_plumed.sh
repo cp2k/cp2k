@@ -53,7 +53,7 @@ case "$with_plumed" in
 
       ./configure \
         CXX="${MPICXX}" \
-        CXXFLAGS="${CXXFLAGS//-g/-g0} ${GSL_CFLAGS}" \
+        CXXFLAGS="${CXXFLAGS} ${GSL_CFLAGS} -g0" \
         LDFLAGS="${LDFLAGS} ${GSL_LDFLAGS}" \
         LIBS="${libs}" \
         --prefix=${pkg_install_dir} \
