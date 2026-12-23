@@ -1541,6 +1541,11 @@ class   = 'GenericMatcher'
 pattern = '      1   10'
 column  = 5
 
+[ASPC_order]
+class   = 'GenericMatcher'
+pattern = 'ASPC order:'
+column  = 3
+
 # GEXT extrapolation
 [gext]
 class   = 'GenericMatcher'
