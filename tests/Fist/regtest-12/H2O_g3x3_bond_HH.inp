@@ -1,0 +1,99 @@
+&GLOBAL
+  PROJECT H2O_g3x3_bond_HH
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&MOTION
+  &CONSTRAINT
+    &G3X3
+      ATOMS 1 2 3
+      DISTANCES [angstrom] 0.9572 0.9572 1.5140
+      MOLNAME H2O
+    &END G3X3
+  &END CONSTRAINT
+&END MOTION
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &BEND
+        ATOMS H O H
+        K 0.0
+        THETA0 [deg] 104.52
+      &END BEND
+      &BEND
+        ATOMS O H H
+        K 0.0
+        THETA0 [deg] 37.74
+      &END BEND
+      &BOND
+        ATOMS O H
+        K [angstrom^-2kcalmol] 100.0
+        R0 [angstrom] 1.2
+      &END BOND
+      &BOND
+        ATOMS H H
+        K [angstrom^-2kcalmol] 100.0
+        R0 [angstrom] 1.2
+      &END BOND
+      &CHARGE
+        ATOM O
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM H
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS O O
+          EPSILON [kcalmol] 0.1554253
+          RCUT [angstrom] 4.0
+          SIGMA [angstrom] 3.165492
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS O H
+          EPSILON 0.0
+          RCUT [angstrom] 4.0
+          SIGMA [angstrom] 3.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS H H
+          EPSILON 0.0
+          RCUT [angstrom] 4.0
+          SIGMA [angstrom] 3.0
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 10.0 10.0 10.0
+    &END CELL
+    &COORD
+      O  0.0000  0.0000  0.0000 H2O
+      H  0.7570  0.5859  0.0000 H2O
+      H -0.7570  0.5859  0.0000 H2O
+      O  0.0000  0.0000  3.0000 H2O
+      H  0.7570  0.5859  3.0000 H2O
+      H -0.7570  0.5859  3.0000 H2O
+    &END COORD
+    &TOPOLOGY
+      &GENERATE
+        # The force field has a bond between the two H atoms of a molecule
+        &BOND ADD
+          ATOMS 2 3
+        &END BOND
+        &BOND ADD
+          ATOMS 5 6
+        &END BOND
+      &END GENERATE
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL

@@ -582,7 +582,7 @@ CONTAINS
                atm2_b = bond_list(ibond)%b
                IF (atm2_a == atm_a .AND. atm2_b == atm_b) unsetme = .TRUE.
                IF (atm2_a == atm_a .AND. atm2_b == atm_c) unsetme = .TRUE.
-               IF (atm2_a == atm_c .AND. atm2_b == atm_c) unsetme = .TRUE.
+               IF (atm2_a == atm_b .AND. atm2_b == atm_c) unsetme = .TRUE.
                IF (unsetme) bond_list(ibond)%id_type = do_ff_undef
             END DO
          END DO
