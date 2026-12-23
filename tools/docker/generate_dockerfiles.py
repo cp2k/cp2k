@@ -339,6 +339,16 @@ def main() -> None:
             )
         )
 
+    with OutputFile(f"Dockerfile.test_spack_phonopy", args.check) as f:
+        f.write(
+            install_cp2k_spack(
+                version="psmp",
+                mpi_mode="mpich",
+                image_tag=f.image_tag,
+                test_type="phonopy",
+            )
+        )
+
     with OutputFile(f"Dockerfile.test_spack_conventions", args.check) as f:
         f.write(
             install_cp2k_spack(
@@ -422,10 +432,6 @@ def main() -> None:
 
     with OutputFile(f"Dockerfile.test_precommit", args.check) as f:
         f.write(precommit())
-
-    with OutputFile(f"Dockerfile.test_phonopy", args.check) as f:
-        f.write(install_deps_toolchain(mpi_mode="no"))
-        f.write(test_3rd_party("phonopy"))
 
     with OutputFile("Dockerfile.test_python", args.check) as f:
         f.write(install_deps_toolchain(mpi_mode="no"))
@@ -512,16 +518,6 @@ COPY ./ ./
 
 # Run precommit test.
 RUN ./tools/docker/scripts/test_precommit.sh 2>&1 | tee report.log
-""" + print_footer()
-
-
-# ======================================================================================
-def test_3rd_party(name: str) -> str:
-    return install_cp2k(profile="toolchain", version="ssmp") + rf"""
-# Run test for {name}.
-COPY ./tests ./tests
-COPY ./tools/docker/scripts/test_{name}.sh ./
-RUN ./test_{name}.sh 2>&1 | tee report.log
 """ + print_footer()
 
 
@@ -1067,9 +1063,9 @@ def install_cp2k_spack(
     if mpi_mode == "openmpi":
         use_externals = ""
     # Remove the CMake build tree within the build step to keep the images small. Regression images
-    # copy only the installation, AiiDA, ASE, and i-Pi images need only the installation, and
-    # convention images keep only the issue lists used by install/bin/summarize_issues.
-    if test_type in ("aiida", "ase", "build", "i-pi", "regression"):
+    # copy only the installation, AiiDA, ASE, i-Pi, and Phonopy images need only the installation,
+    # and convention images keep only the issue lists used by install/bin/summarize_issues.
+    if test_type in ("aiida", "ase", "build", "i-pi", "phonopy", "regression"):
         cleanup = " && rm -rf ./build"
     elif test_type == "conventions":
         cleanup = " && find ./build -type f ! -name '*.issues' -delete"
@@ -1242,6 +1238,12 @@ RUN PYTEST_DEBUG_TEMPROOT=/workspace/artifacts ./tools/make_cp2k/test_ase.sh 2>&
 # Run i-Pi tests in the final container image
 COPY ./tools/docker/scripts/test_i-pi.sh ./tools/docker/scripts/
 RUN ./tools/docker/scripts/test_i-pi.sh 2>&1 | tee /mnt/report.log
+"""
+    elif test_type == "phonopy":
+        output += rf"""
+# Run Phonopy test in the final container image
+COPY ./tools/docker/scripts/test_phonopy.sh ./tools/docker/scripts/
+RUN ./tools/docker/scripts/test_phonopy.sh 2>&1 | tee /mnt/report.log
 """
     elif test_type == "gromacs":
         output += rf"""
