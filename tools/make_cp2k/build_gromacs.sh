@@ -68,6 +68,10 @@ if [[ -n "${GROMACS_VERSION}" ]]; then
     -DCMAKE_CXX_COMPILER="$(command -v g++)"
     -DCMAKE_Fortran_COMPILER="$(command -v gfortran)"
     -DGMX_NNPOT="OFF")
+  elif [[ "${USE_MPI}" == "ON" ]]; then
+    # The bundled SZ3 filter includes parallel HDF5 headers but does not link
+    # the MPI target. Use the Spack MPI wrapper so it can also find mpi.h.
+    CMAKE_PLATFORM_ARGS=(-DCMAKE_CXX_COMPILER=mpicxx)
   fi
   cmake -S "${GROMACS_ROOT}" -B "${GROMACS_BUILD_PATH}" \
     -DBUILD_SHARED_LIBS="OFF" \
