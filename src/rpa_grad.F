@@ -927,7 +927,8 @@ CONTAINS
                                           mat_work(p, col_W), n_ri*stride, 0.0_dp, stripe, m)
 
                ! Both energy differences change sign together when the spaces swap.
-!$OMP PARALLEL DO DEFAULT(NONE) SHARED(m,n,stripe,compens,density,left,right,energy,omega2) PRIVATE(i)
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(m,n,stripe,compens,density,left,right,energy,omega2) &
+!$OMP PRIVATE(i,term,value,total)
                DO j = 1, n
 !$OMP SIMD PRIVATE(term,value,total)
                   DO i = 1, m
