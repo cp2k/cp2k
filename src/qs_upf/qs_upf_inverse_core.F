@@ -19,6 +19,7 @@ MODULE qs_upf_inverse_core
                                               pw_zero
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
                                               pw_r3d_rs_type
+   USE qs_collocate_density,            ONLY: calculate_rho_nlcc
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_force_types,                  ONLY: qs_force_type
@@ -44,6 +45,24 @@ MODULE qs_upf_inverse_core
 CONTAINS
 
 ! **************************************************************************************************
+!> \brief Select Gaussian nonlinear cores without counting any tabulated UPF core twice.
+!> \param kinds Atomic kinds of the mixed system.
+!> \param mask Atomic kinds with a native GTH core.
+! **************************************************************************************************
+   SUBROUTINE gth_core_mask(kinds, mask)
+      TYPE(qs_kind_type), INTENT(IN)                     :: kinds(:)
+      LOGICAL, INTENT(OUT)                               :: mask(:)
+
+      INTEGER                                            :: kind
+
+      mask = .FALSE.
+      DO kind = 1, SIZE(kinds)
+         IF (kinds(kind)%ghost) CYCLE
+         IF (ASSOCIATED(kinds(kind)%gth_potential)) mask(kind) = kinds(kind)%gth_potential%nlcc
+      END DO
+   END SUBROUTINE gth_core_mask
+
+! **************************************************************************************************
 !> \brief Replace the auxiliary Gaussian core fit by the original core's native Fourier image.
 !>        Called once for each newly prepared inverse geometry. Real and reciprocal core sources
 !>        share the native real-field projection and prescribed spin split.
@@ -54,11 +73,12 @@ CONTAINS
 
       COMPLEX(dp), ALLOCATABLE                           :: values(:)
       INTEGER                                            :: atom, kind
+      LOGICAL, ALLOCATABLE                               :: native_kinds(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(dft_control_type), POINTER                    :: control
       TYPE(particle_type), POINTER                       :: atoms(:)
       TYPE(pw_c1d_gs_type), POINTER                      :: core_g
-      TYPE(pw_r3d_rs_type)                               :: core_tau
+      TYPE(pw_r3d_rs_type)                               :: core_tau, native_core
       TYPE(pw_r3d_rs_type), POINTER                      :: core_r
       TYPE(qs_kind_type), POINTER                        :: kinds(:)
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
@@ -88,6 +108,14 @@ CONTAINS
          END IF
       END DO
       CALL pw_transfer(core_g, core_r)
+      ALLOCATE (native_kinds(SIZE(kinds)))
+      CALL gth_core_mask(kinds, native_kinds)
+      IF (ANY(native_kinds)) THEN
+         CALL native_core%create(core_r%pw_grid)
+         CALL calculate_rho_nlcc(native_core, ks_env=ks_env, kind_mask=native_kinds)
+         core_r%array = core_r%array + native_core%array
+         CALL native_core%release()
+      END IF
       CALL pw_transfer(core_r, core_g)
       IF (control%use_kinetic_energy_density) THEN
          CALL core_tau%create(core_g%pw_grid)
@@ -205,6 +233,7 @@ CONTAINS
 !> \param kinetic Whether the potential acts on the smooth core kinetic density.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_core_force(qs_env, potential, kinetic)
+      USE qs_integrate_potential_single, ONLY: integrate_rho_nlcc
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: potential(:)
       LOGICAL, INTENT(IN), OPTIONAL                      :: kinetic
@@ -214,6 +243,7 @@ CONTAINS
       INTEGER                                            :: atom, axis, index, kind, other, spin
       INTEGER, ALLOCATABLE                               :: atom_of_kind(:), kind_of(:)
       LOGICAL                                            :: available, use_kinetic
+      LOGICAL, ALLOCATABLE                               :: native_kinds(:)
       REAL(dp)                                           :: gradient, spin_factor
       REAL(dp), ALLOCATABLE                              :: radial(:)
       TYPE(atomic_kind_type), POINTER                    :: atomic_kinds(:)
@@ -232,6 +262,15 @@ CONTAINS
                       virial=virial, atomic_kind_set=atomic_kinds, para_env=para_env, ks_env=ks_env)
       use_kinetic = .FALSE.
       IF (PRESENT(kinetic)) use_kinetic = kinetic
+      IF (.NOT. use_kinetic) THEN
+         ALLOCATE (native_kinds(SIZE(kinds)))
+         CALL gth_core_mask(kinds, native_kinds)
+         IF (ANY(native_kinds)) THEN
+            DO spin = 1, SIZE(potential)
+               CALL integrate_rho_nlcc(potential(spin), qs_env, kind_mask=native_kinds)
+            END DO
+         END IF
+      END IF
       IF (use_kinetic) THEN
          CALL get_ks_env(ks_env, upf_inverse=state, rho_nlcc_tau_g=core_tau_g)
          IF (ASSOCIATED(state)) core_tau_g => state%core_tau_g
