@@ -194,10 +194,6 @@ CONTAINS
                IF (.NOT. (nametag(11:11) == ">")) THEN
                   CALL upf_header_option(parser, pot)
                END IF
-               IF (readaug .AND. pot%is_ultrasoft .AND. .NOT. pot%is_paw .AND. pot%has_wfc) THEN
-                  CPASSERT(.NOT. ALLOCATED(pot%partial_waves))
-                  ALLOCATE (pot%partial_waves)
-               END IF
                IF (readpaw .AND. pot%is_paw) THEN
                   IF (pot%has_so) THEN
                      CPABORT("Native PAW import requires scalar-relativistic data")
@@ -210,12 +206,11 @@ CONTAINS
                   CALL upf_mesh_option(parser, pot)
                END IF
                CALL upf_mesh_section(parser, pot)
-            ELSE IF (nametag(2:8) == "PP_NLCC") THEN
-               IF (nametag(9:9) == ">") THEN
-                  CALL upf_nlcc_section(parser, pot, .FALSE.)
-               ELSE
-                  CALL upf_nlcc_section(parser, pot, .TRUE.)
-               END IF
+            ELSE IF (nametag == "<PP_NLCC" .OR. nametag == "<PP_NLCC>") THEN
+               IF (ALLOCATED(pot%rho_nlcc)) CPABORT("Duplicate UPF PP_NLCC array")
+               CPASSERT(pot%mesh_size > 0)
+               ALLOCATE (pot%rho_nlcc(pot%mesh_size))
+               CALL upf_real_array(parser, nametag, pot%rho_nlcc, allow_short=.TRUE.)
             ELSE IF (nametag(2:10) == "PP_TAUMOD") THEN
                CPASSERT(pot%mesh_size > 0 .AND. .NOT. ALLOCATED(pot%tau_nlcc))
                ALLOCATE (pot%tau_nlcc(pot%mesh_size))
@@ -224,12 +219,12 @@ CONTAINS
                CPASSERT(pot%mesh_size > 0 .AND. .NOT. ALLOCATED(pot%tau_atom))
                ALLOCATE (pot%tau_atom(pot%mesh_size))
                CALL upf_real_array(parser, nametag, pot%tau_atom, convention=pot%tau_atom_convention)
-            ELSE IF (nametag(2:9) == "PP_LOCAL") THEN
-               IF (nametag(10:10) == ">") THEN
-                  CALL upf_local_section(parser, pot, .FALSE.)
-               ELSE
-                  CALL upf_local_section(parser, pot, .TRUE.)
-               END IF
+            ELSE IF (nametag == "<PP_LOCAL" .OR. nametag == "<PP_LOCAL>") THEN
+               IF (ALLOCATED(pot%vlocal)) CPABORT("Duplicate UPF PP_LOCAL array")
+               CPASSERT(pot%mesh_size > 0)
+               ALLOCATE (pot%vlocal(pot%mesh_size))
+               CALL upf_real_array(parser, nametag, pot%vlocal, allow_short=.TRUE.)
+               pot%vlocal = 0.5_dp*pot%vlocal ! Ry to Hartree
             ELSE IF (nametag(2:12) == "PP_NONLOCAL") THEN
                CPASSERT(nametag(13:13) == ">")
                CALL upf_nonlocal_section(parser, pot, readaug .AND. (.NOT. pot%is_paw .OR. readpaw))
@@ -239,8 +234,11 @@ CONTAINS
                IF (pot%has_so .AND. pot%pseudo_type == "NC") CALL upf_spin_orbit_section(parser, pot)
             ELSE IF (nametag(2:9) == "PP_PSWFC") THEN
                ! skip section for now
-            ELSE IF (nametag(2:12) == "PP_FULL_WFC") THEN
-               IF (ALLOCATED(pot%partial_waves)) THEN
+            ELSE IF (nametag == "<PP_FULL_WFC" .OR. nametag == "<PP_FULL_WFC>") THEN
+               IF (readaug .AND. pot%is_ultrasoft .AND. .NOT. pot%is_paw) THEN
+                  ! A supplemented UPF may retain the original header's HAS_WFC value.
+                  CPASSERT(.NOT. ALLOCATED(pot%partial_waves))
+                  ALLOCATE (pot%partial_waves)
                   CALL upf_full_wfc_section(parser, pot%partial_waves, nametag, pot%mesh_size, pot%number_of_proj)
                END IF
                IF (ALLOCATED(pot%paw)) THEN
@@ -261,6 +259,9 @@ CONTAINS
 
       CPASSERT(ntag > 0)
 
+      IF (pot%number_of_proj > 0 .AND. .NOT. ALLOCATED(pot%beta)) THEN
+         CPABORT("UPF declares projectors but has no PP_NONLOCAL section")
+      END IF
       IF (pot%has_so .AND. pot%pseudo_type == "NC" .AND. pot%number_of_proj > 0) THEN
          IF (.NOT. ALLOCATED(pot%dion_so)) THEN
             CPABORT("Fully relativistic NC UPF requires PP_SPIN_ORB")
@@ -297,9 +298,12 @@ CONTAINS
          CPASSERT(ALLOCATED(pot%paw%occupations) .AND. ALLOCATED(pot%paw%rho_core))
          CPASSERT(ALLOCATED(pot%paw%vlocal) .AND. ALLOCATED(pot%paw%multipoles))
          CPASSERT(ALL(pot%paw%angular_momenta == pot%lbeta))
-         CPASSERT(ALL(ieee_is_finite(pot%qij)) .AND. ALL(ieee_is_finite(pot%qijl)))
       END IF
 
+      IF (readaug .AND. pot%is_ultrasoft .AND. .NOT. pot%is_paw .AND. pot%has_wfc .AND. &
+          .NOT. ALLOCATED(pot%partial_waves)) THEN
+         CPABORT("UPF declares full partial waves but has no PP_FULL_WFC block")
+      END IF
       IF (ALLOCATED(pot%partial_waves)) THEN
          CPASSERT(ALLOCATED(pot%partial_waves%ae_wfc))
          CPASSERT(ALLOCATED(pot%partial_waves%ps_wfc))
@@ -419,8 +423,9 @@ CONTAINS
       TYPE(cp_parser_type), INTENT(INOUT)                :: parser
       TYPE(atom_upfpot_type)                             :: pot
 
-      CHARACTER(LEN=default_string_length)               :: line, string
-      INTEGER                                            :: icount, iline
+      CHARACTER(LEN=*), PARAMETER                        :: closing_tag = "</PP_INFO>"
+
+      INTEGER                                            :: first, icount, iline
       LOGICAL                                            :: at_end
 
       icount = 0
@@ -428,12 +433,16 @@ CONTAINS
          CALL parser_get_next_line(parser, 1, at_end)
          CPASSERT(.NOT. at_end)
          iline = parser%buffer%present_line_number
-         line = TRIM(parser%buffer%input_lines(iline))
-         CALL parser_get_object(parser, string)
-         IF (string(1:10) == "</PP_INFO>") EXIT
-         icount = icount + 1
-         IF (icount > pot%maxinfo) CYCLE
-         pot%info(icount) = line
+         ! PP_INFO can contain generator input and prose with unmatched quotes.
+         ASSOCIATE (line => parser%buffer%input_lines(iline))
+            first = VERIFY(line, " "//ACHAR(9))
+            IF (first > 0) THEN
+               IF (INDEX(line(first:), closing_tag) == 1) EXIT
+            END IF
+            IF (icount == SIZE(pot%info)) CYCLE
+            icount = icount + 1
+            pot%info(icount) = line(:LEN(pot%info(icount)))
+         END ASSOCIATE
       END DO
       pot%maxinfo = icount
 
@@ -582,226 +591,39 @@ CONTAINS
       TYPE(cp_parser_type), INTENT(INOUT)                :: parser
       TYPE(atom_upfpot_type)                             :: pot
 
-      CHARACTER(LEN=default_string_length)               :: line, string, string2
-      INTEGER                                            :: icount, m, mc, ms
+      CHARACTER(LEN=default_string_length)               :: tag
+      INTEGER                                            :: m
       LOGICAL                                            :: at_end
 
+      m = pot%mesh_size
+      CPASSERT(m > 0)
+      CPASSERT(.NOT. ALLOCATED(pot%r) .AND. .NOT. ALLOCATED(pot%rab))
       DO
-         CALL parser_get_next_line(parser, 1, at_end)
+         CALL upf_next_line(parser, at_end)
          CPASSERT(.NOT. at_end)
-         CALL parser_get_object(parser, string, lower_to_upper=.TRUE.)
-         SELECT CASE (string)
+         CALL parser_get_object(parser, tag, lower_to_upper=.TRUE.)
+         SELECT CASE (tag)
          CASE ("<PP_R", "<PP_R>")
-            m = pot%mesh_size
-            ms = pot%mesh_size
-            mc = 1
-            IF (string /= "<PP_R>") THEN
-               ! options
-               DO
-                  IF (parser_test_next_token(parser) == "EOL") THEN
-                     CALL parser_get_next_line(parser, 1, at_end)
-                     CPASSERT(.NOT. at_end)
-                  END IF
-                  CALL parser_get_object(parser, string2, lower_to_upper=.TRUE.)
-                  IF (string2 == ">") EXIT
-                  SELECT CASE (string2)
-                  CASE ("TYPE")
-                     CALL parser_get_object(parser, line, lower_to_upper=.TRUE.)
-                     CPASSERT(line == "REAL")
-                  CASE ("SIZE")
-                     CALL parser_get_object(parser, ms)
-                     CPASSERT(ms <= m)
-                  CASE ("COLUMNS")
-                     CALL parser_get_object(parser, mc)
-                  CASE DEFAULT
-                     CPABORT("Unknown UPF PP_R option <"//TRIM(string2)//"> found")
-                  END SELECT
-               END DO
-            END IF
+            IF (ALLOCATED(pot%r)) CPABORT("Duplicate UPF PP_R radial mesh")
             ALLOCATE (pot%r(m))
-            pot%r = 0.0_dp
-            icount = 1
-            DO WHILE (icount <= ms)
-               IF (parser_test_next_token(parser) == "EOL") THEN
-                  CALL parser_get_next_line(parser, 1, at_end)
-                  CPASSERT(.NOT. at_end)
-               ELSE
-                  CALL parser_get_object(parser, pot%r(icount))
-                  icount = icount + 1
-               END IF
-            END DO
+            CALL upf_real_array(parser, tag, pot%r)
          CASE ("<PP_RAB", "<PP_RAB>")
-            m = pot%mesh_size
-            ms = pot%mesh_size
-            mc = 1
-            IF (string /= "<PP_RAB>") THEN
-               ! options
-               DO
-                  IF (parser_test_next_token(parser) == "EOL") THEN
-                     CALL parser_get_next_line(parser, 1, at_end)
-                     CPASSERT(.NOT. at_end)
-                  END IF
-                  CALL parser_get_object(parser, string2, lower_to_upper=.TRUE.)
-                  IF (string2 == ">") EXIT
-                  SELECT CASE (string2)
-                  CASE ("TYPE")
-                     CALL parser_get_object(parser, line, lower_to_upper=.TRUE.)
-                     CPASSERT(line == "REAL")
-                  CASE ("SIZE")
-                     CALL parser_get_object(parser, ms)
-                     CPASSERT(ms <= m)
-                  CASE ("COLUMNS")
-                     CALL parser_get_object(parser, mc)
-                  CASE DEFAULT
-                     CPABORT("Unknown UPF PP_RAB option <"//TRIM(string2)//"> found")
-                  END SELECT
-               END DO
-            END IF
+            IF (ALLOCATED(pot%rab)) CPABORT("Duplicate UPF PP_RAB radial mesh spacing")
             ALLOCATE (pot%rab(m))
-            pot%rab = 0.0_dp
-            icount = 1
-            DO WHILE (icount <= ms)
-               IF (parser_test_next_token(parser) == "EOL") THEN
-                  CALL parser_get_next_line(parser, 1, at_end)
-                  CPASSERT(.NOT. at_end)
-               ELSE
-                  CALL parser_get_object(parser, pot%rab(icount))
-                  icount = icount + 1
-               END IF
-            END DO
+            CALL upf_real_array(parser, tag, pot%rab)
          CASE ("</PP_MESH>")
             EXIT
-         CASE DEFAULT
-            !
          END SELECT
       END DO
+      IF (.NOT. ALLOCATED(pot%r) .OR. .NOT. ALLOCATED(pot%rab)) THEN
+         CPABORT("UPF radial mesh requires both PP_R and PP_RAB")
+      END IF
+      IF (pot%r(1) < 0.0_dp .OR. ANY(pot%r(2:) <= pot%r(:m - 1))) THEN
+         CPABORT("UPF radial mesh points must be nonnegative and strictly increasing")
+      END IF
+      IF (ANY(pot%rab <= 0.0_dp)) CPABORT("UPF radial mesh spacing must be positive")
 
    END SUBROUTINE upf_mesh_section
-
-! **************************************************************************************************
-!> \brief ...
-!> \param parser ...
-!> \param pot ...
-!> \param options ...
-! **************************************************************************************************
-   SUBROUTINE upf_nlcc_section(parser, pot, options)
-      TYPE(cp_parser_type), INTENT(INOUT)                :: parser
-      TYPE(atom_upfpot_type)                             :: pot
-      LOGICAL, INTENT(IN)                                :: options
-
-      CHARACTER(LEN=default_string_length)               :: line, string
-      INTEGER                                            :: icount, m, mc, ms
-      LOGICAL                                            :: at_end
-
-      m = pot%mesh_size
-      ms = m
-      mc = 1
-      IF (options) THEN
-         DO
-            IF (parser_test_next_token(parser) == "EOL") THEN
-               CALL parser_get_next_line(parser, 1, at_end)
-               CPASSERT(.NOT. at_end)
-            END IF
-            CALL parser_get_object(parser, string, lower_to_upper=.TRUE.)
-            IF (string == ">") EXIT
-            SELECT CASE (string)
-            CASE ("TYPE")
-               CALL parser_get_object(parser, line, lower_to_upper=.TRUE.)
-               CPASSERT(line == "REAL")
-            CASE ("SIZE")
-               CALL parser_get_object(parser, ms)
-               CPASSERT(ms <= m)
-            CASE ("COLUMNS")
-               CALL parser_get_object(parser, mc)
-            CASE DEFAULT
-               CPABORT("Unknown UPF PP_NLCC option <"//TRIM(string)//"> found")
-            END SELECT
-         END DO
-      END IF
-
-      ALLOCATE (pot%rho_nlcc(m))
-      pot%rho_nlcc = 0.0_dp
-      icount = 1
-      DO WHILE (icount <= ms)
-         IF (parser_test_next_token(parser) == "EOL") THEN
-            CALL parser_get_next_line(parser, 1, at_end)
-            CPASSERT(.NOT. at_end)
-         ELSE
-            CALL parser_get_object(parser, pot%rho_nlcc(icount))
-            icount = icount + 1
-         END IF
-      END DO
-
-      CALL parser_get_next_line(parser, 1, at_end)
-      CPASSERT(.NOT. at_end)
-      CALL parser_get_object(parser, string, lower_to_upper=.TRUE.)
-      CPASSERT(string == "</PP_NLCC>")
-
-   END SUBROUTINE upf_nlcc_section
-
-! **************************************************************************************************
-!> \brief ...
-!> \param parser ...
-!> \param pot ...
-!> \param options ...
-! **************************************************************************************************
-   SUBROUTINE upf_local_section(parser, pot, options)
-      TYPE(cp_parser_type), INTENT(INOUT)                :: parser
-      TYPE(atom_upfpot_type)                             :: pot
-      LOGICAL, INTENT(IN)                                :: options
-
-      CHARACTER(LEN=default_string_length)               :: line, string
-      INTEGER                                            :: icount, m, mc, ms
-      LOGICAL                                            :: at_end
-
-      m = pot%mesh_size
-      ms = m
-      mc = 1
-      IF (options) THEN
-         DO
-            IF (parser_test_next_token(parser) == "EOL") THEN
-               CALL parser_get_next_line(parser, 1, at_end)
-               CPASSERT(.NOT. at_end)
-            END IF
-            CALL parser_get_object(parser, string, lower_to_upper=.TRUE.)
-            IF (string == ">") EXIT
-            SELECT CASE (string)
-            CASE ("TYPE")
-               CALL parser_get_object(parser, line, lower_to_upper=.TRUE.)
-               CPASSERT(line == "REAL")
-            CASE ("SIZE")
-               CALL parser_get_object(parser, ms)
-               CPASSERT(ms <= m)
-            CASE ("COLUMNS")
-               CALL parser_get_object(parser, mc)
-            CASE DEFAULT
-               CPABORT("Unknown UPF PP_LOCAL option <"//TRIM(string)//"> found")
-            END SELECT
-         END DO
-      END IF
-
-      ALLOCATE (pot%vlocal(m))
-      pot%vlocal = 0.0_dp
-      icount = 1
-      DO WHILE (icount <= ms)
-         IF (parser_test_next_token(parser) == "EOL") THEN
-            CALL parser_get_next_line(parser, 1, at_end)
-            CPASSERT(.NOT. at_end)
-         ELSE
-            CALL parser_get_object(parser, pot%vlocal(icount))
-            icount = icount + 1
-         END IF
-      END DO
-
-      ! Ry -> Hartree
-      pot%vlocal = 0.5_dp*pot%vlocal
-
-      CALL parser_get_next_line(parser, 1, at_end)
-      CPASSERT(.NOT. at_end)
-      CALL parser_get_object(parser, string, lower_to_upper=.TRUE.)
-      CPASSERT(string == "</PP_LOCAL>")
-
-   END SUBROUTINE upf_local_section
 
 ! **************************************************************************************************
 !> \brief ...
@@ -814,33 +636,47 @@ CONTAINS
       TYPE(atom_upfpot_type)                             :: pot
       LOGICAL, INTENT(IN)                                :: readaug
 
-      CHARACTER(LEN=default_string_length)               :: line, string
-      INTEGER                                            :: i1, i2, ibeta, icount, la, m, mc, ms, &
-                                                            nbeta
-      LOGICAL                                            :: at_end, have_dij
+      CHARACTER(LEN=default_string_length)               :: line, string, tag
+      INTEGER                                            :: i1, i2, ibeta, icount, ios, la, m, mc, &
+                                                            ms, nbeta, tag_end, tag_index
+      LOGICAL                                            :: at_end, read_dij
 
       m = pot%mesh_size
       nbeta = pot%number_of_proj
+      CPASSERT(nbeta >= 0 .AND. m > 0)
+      CPASSERT(.NOT. ALLOCATED(pot%beta))
       ALLOCATE (pot%dion(nbeta, nbeta), pot%beta(m, nbeta), pot%lbeta(nbeta))
       pot%dion = 0.0_dp
       pot%beta = 0.0_dp
       pot%lbeta = -1
 
-      have_dij = .FALSE.
       ibeta = 0
+      read_dij = .FALSE.
       DO
-         CALL parser_get_next_line(parser, 1, at_end)
+         CALL upf_next_line(parser, at_end)
          CPASSERT(.NOT. at_end)
          CALL parser_get_object(parser, string, lower_to_upper=.TRUE.)
-         IF (string(1:8) == "<PP_BETA") THEN
+         IF (string(1:9) == "<PP_BETA." .OR. string == "<PP_BETA" .OR. string == "<PP_BETA>") THEN
+            tag = string
+            tag_end = LEN_TRIM(tag)
+            IF (tag(tag_end:tag_end) == ">") tag_end = tag_end - 1
+            tag_index = 0
+            IF (tag(9:9) == ".") THEN
+               READ (tag(10:tag_end), *, IOSTAT=ios) tag_index
+               IF (ios /= 0) CPABORT("Invalid UPF PP_BETA tag index")
+               IF (tag_index < 1 .OR. tag_index > nbeta) THEN
+                  CPABORT("UPF PP_BETA tag index is out of range")
+               END IF
+            END IF
             ms = m
             ibeta = ibeta + 1
             i1 = ibeta
+            IF (tag_index > 0) i1 = tag_index
             la = 0
             CPASSERT(ibeta <= nbeta)
-            DO
+            DO WHILE (tag /= "<PP_BETA>")
                IF (parser_test_next_token(parser) == "EOL") THEN
-                  CALL parser_get_next_line(parser, 1, at_end)
+                  CALL upf_next_line(parser, at_end)
                   CPASSERT(.NOT. at_end)
                END IF
                CALL parser_get_object(parser, string, lower_to_upper=.TRUE.)
@@ -851,12 +687,11 @@ CONTAINS
                   CPASSERT(line == "REAL")
                CASE ("SIZE")
                   CALL parser_get_object(parser, ms)
-                  CPASSERT(ms <= m)
+                  IF (ms < 1 .OR. ms > m) CPABORT("Invalid UPF PP_BETA array size")
                CASE ("COLUMNS")
                   CALL parser_get_object(parser, mc)
                CASE ("INDEX")
                   CALL parser_get_object(parser, i1)
-                  CPASSERT(i1 >= 1 .AND. i1 <= nbeta)
                CASE ("ANGULAR_MOMENTUM")
                   CALL parser_get_object(parser, la)
                CASE ("LABEL")
@@ -878,26 +713,32 @@ CONTAINS
                   CPABORT("Unknown UPF PP_BETA option <"//TRIM(string)//"> found")
                END SELECT
             END DO
-            CPASSERT(pot%lbeta(i1) == -1 .AND. la >= 0)
+            IF (i1 < 1 .OR. i1 > nbeta) CPABORT("UPF PP_BETA index is out of range")
+            IF (pot%lbeta(i1) >= 0) CPABORT("Duplicate UPF PP_BETA index")
+            IF (tag_index > 0 .AND. i1 /= tag_index) THEN
+               CPABORT("UPF PP_BETA tag and index disagree")
+            END IF
+            CPASSERT(la >= 0)
             pot%lbeta(i1) = la
             icount = 1
             DO WHILE (icount <= ms)
                IF (parser_test_next_token(parser) == "EOL") THEN
-                  CALL parser_get_next_line(parser, 1, at_end)
+                  CALL upf_next_line(parser, at_end)
                   CPASSERT(.NOT. at_end)
                ELSE
                   CALL parser_get_object(parser, pot%beta(icount, i1))
                   icount = icount + 1
                END IF
             END DO
-         ELSE IF (string(1:7) == "<PP_DIJ") THEN
-            IF (have_dij) CPABORT("Duplicate PP_DIJ in UPF")
-            have_dij = .TRUE.
+            CALL upf_array_end(parser, tag(2:tag_end))
+         ELSE IF (string == "<PP_DIJ" .OR. string == "<PP_DIJ>") THEN
+            IF (read_dij) CPABORT("Duplicate UPF PP_DIJ matrix")
+            read_dij = .TRUE.
             ms = nbeta*nbeta
             IF (string /= "<PP_DIJ>") THEN
                DO
                   IF (parser_test_next_token(parser) == "EOL") THEN
-                     CALL parser_get_next_line(parser, 1, at_end)
+                     CALL upf_next_line(parser, at_end)
                      CPASSERT(.NOT. at_end)
                   END IF
                   CALL parser_get_object(parser, string, lower_to_upper=.TRUE.)
@@ -919,7 +760,7 @@ CONTAINS
             icount = 1
             DO WHILE (icount <= ms)
                IF (parser_test_next_token(parser) == "EOL") THEN
-                  CALL parser_get_next_line(parser, 1, at_end)
+                  CALL upf_next_line(parser, at_end)
                   CPASSERT(.NOT. at_end)
                ELSE
                   i1 = (icount - 1)/nbeta + 1
@@ -928,6 +769,7 @@ CONTAINS
                   icount = icount + 1
                END IF
             END DO
+            CALL upf_array_end(parser, "PP_DIJ")
          ELSE IF (string(1:16) == "<PP_AUGMENTATION") THEN
             IF (readaug) CALL upf_augmentation_section(parser, pot)
          ELSE IF (string(1:14) == "</PP_NONLOCAL>") THEN
@@ -935,9 +777,10 @@ CONTAINS
          END IF
       END DO
 
-      IF (pot%has_so .AND. pot%pseudo_type == "NC" .AND. nbeta > 0 .AND. .NOT. have_dij) THEN
-         CPABORT("Missing PP_DIJ in fully relativistic NC UPF")
-      END IF
+      IF (ibeta /= nbeta) CPABORT("Missing UPF PP_BETA projectors")
+      IF (nbeta > 0 .AND. .NOT. read_dij) CPABORT("Missing UPF PP_DIJ matrix")
+      CPASSERT(ALL(ieee_is_finite(pot%beta)) .AND. ALL(ieee_is_finite(pot%dion)))
+
       ! Convert the complete beta*D*beta operator from Ry to Hartree without
       ! changing the tabulated projector amplitude. This also preserves the
       ! projector convention needed by augmentation charges and PAW duality.
@@ -947,6 +790,26 @@ CONTAINS
       pot%dion = 0.5_dp*pot%dion
 
    END SUBROUTINE upf_nonlocal_section
+
+! **************************************************************************************************
+!> \brief Verify that a UPF array ends immediately after its declared values.
+!> \param parser UPF token stream.
+!> \param name XML tag without brackets.
+! **************************************************************************************************
+   SUBROUTINE upf_array_end(parser, name)
+      TYPE(cp_parser_type), INTENT(INOUT)                :: parser
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
+
+      CHARACTER(LEN=default_string_length)               :: tag
+      LOGICAL                                            :: at_end
+
+      DO WHILE (parser_test_next_token(parser) == "EOL")
+         CALL upf_next_line(parser, at_end)
+         IF (at_end) CPABORT("Missing UPF closing tag for "//name)
+      END DO
+      CALL parser_get_object(parser, tag, lower_to_upper=.TRUE.)
+      IF (tag /= "</"//name//">") CPABORT("Expected UPF closing tag for "//name)
+   END SUBROUTINE upf_array_end
 
 ! **************************************************************************************************
 !> \brief Read angular-momentum-resolved USPP augmentation in its tabulated convention.
@@ -961,9 +824,9 @@ CONTAINS
       TYPE(atom_upfpot_type), INTENT(INOUT)              :: pot
 
       CHARACTER(LEN=default_string_length)               :: string, tag, value
-      INTEGER                                            :: i, iraug, j, k, l, lmax, m, nb, nc, nqf, &
-                                                            nqlc, pair, size_data, tag_i, tag_j, &
-                                                            tag_l
+      INTEGER                                            :: i, ios, iraug, j, k, l, last, lmax, m, &
+                                                            nb, nc, nqf, nqlc, pair, size_data, &
+                                                            tag_i, tag_j, tag_l
       LOGICAL                                            :: at_end, is_null, q_with_l, read_q, &
                                                             self_closing
       LOGICAL, ALLOCATABLE                               :: present_channel(:, :)
@@ -1040,7 +903,6 @@ CONTAINS
          CPASSERT(.NOT. at_end)
          CALL parser_get_object(parser, tag, lower_to_upper=.TRUE.)
          IF (tag == "</PP_AUGMENTATION>") EXIT
-         IF (tag(1:2) == "</") CYCLE
          IF (tag == "<PP_MULTIPOLES" .OR. tag == "<PP_MULTIPOLES>") THEN
             CPASSERT(ALLOCATED(pot%paw))
             CPASSERT(.NOT. ALLOCATED(pot%paw%multipoles))
@@ -1050,7 +912,7 @@ CONTAINS
             DEALLOCATE (multipoles)
             CYCLE
          END IF
-         IF (.NOT. (tag(1:8) == "<PP_QIJL" .OR. tag == "<PP_Q" .OR. tag == "<PP_Q>")) THEN
+         IF (.NOT. (tag(1:9) == "<PP_QIJL." .OR. tag == "<PP_Q" .OR. tag == "<PP_Q>")) THEN
             CPABORT("Unexpected UPF augmentation tag "//TRIM(tag)//" in "//TRIM(pot%filename))
          END IF
          i = -1
@@ -1096,18 +958,21 @@ CONTAINS
                END SELECT
             END DO
          END IF
-         IF (tag(1:8) == "<PP_QIJL") THEN
+         IF (tag(1:9) == "<PP_QIJL.") THEN
             CPASSERT(i >= 1 .AND. i <= j .AND. j <= nb)
             CPASSERT(pair == j*(j - 1)/2 + i)
             CPASSERT(l >= ABS(pot%lbeta(i) - pot%lbeta(j)))
             CPASSERT(l <= pot%lbeta(i) + pot%lbeta(j))
             CPASSERT(MODULO(pot%lbeta(i) + pot%lbeta(j) - l, 2) == 0)
             ! Cross-check the tag suffix as well as the explicit attributes.
-            string = tag(10:)
+            last = LEN_TRIM(tag)
+            IF (tag(last:last) == ">") last = last - 1
+            string = tag(10:last)
             DO k = 1, LEN_TRIM(string)
                IF (string(k:k) == ".") string(k:k) = " "
             END DO
-            READ (string, *) tag_i, tag_j, tag_l
+            READ (string, *, IOSTAT=ios) tag_i, tag_j, tag_l
+            IF (ios /= 0) CPABORT("Invalid UPF PP_QIJL tag indices")
             CPASSERT(tag_i == i .AND. tag_j == j .AND. tag_l == l)
             CPASSERT(.NOT. present_channel(pair, l))
             present_channel(pair, l) = .TRUE.
@@ -1123,6 +988,10 @@ CONTAINS
                END DO
                CALL parser_get_object(parser, pot%qijl(k, pair, l))
             END DO
+            CALL upf_array_end(parser, tag(2:last))
+            IF (.NOT. ALL(ieee_is_finite(pot%qijl(:, pair, l)))) THEN
+               CPABORT("Non-finite values in UPF PP_QIJL")
+            END IF
          ELSE
             CPASSERT(.NOT. read_q .AND. .NOT. self_closing .AND. .NOT. is_null)
             CPASSERT(size_data == nb*nb)
@@ -1135,6 +1004,8 @@ CONTAINS
                   CALL parser_get_object(parser, pot%qij(i, j))
                END DO
             END DO
+            CALL upf_array_end(parser, "PP_Q")
+            IF (.NOT. ALL(ieee_is_finite(pot%qij))) CPABORT("Non-finite values in UPF PP_Q")
             read_q = .TRUE.
          END IF
       END DO
@@ -1441,20 +1312,25 @@ CONTAINS
 !> \param angular_momentum ...
 !> \param convention Optional explicit normalization metadata.
 !> \param principal_quantum_number Original integral principal quantum number, if supplied.
+!> \param allow_short Accept a declared shorter radial array and pad it with zeros.
 ! **************************************************************************************************
-   SUBROUTINE upf_real_array(parser, tag, values, index_value, angular_momentum, convention, principal_quantum_number)
+   SUBROUTINE upf_real_array(parser, tag, values, index_value, angular_momentum, convention, &
+                             principal_quantum_number, allow_short)
       TYPE(cp_parser_type), INTENT(INOUT)                :: parser
       CHARACTER(LEN=*), INTENT(IN)                       :: tag
       REAL(dp), INTENT(OUT)                              :: values(:)
       INTEGER, INTENT(OUT), OPTIONAL                     :: index_value, angular_momentum
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: convention
       INTEGER, INTENT(OUT), OPTIONAL                     :: principal_quantum_number
+      LOGICAL, INTENT(IN), OPTIONAL                      :: allow_short
 
       CHARACTER(LEN=default_string_length)               :: name, string, value
       INTEGER                                            :: i, last, n
-      LOGICAL                                            :: at_end
+      LOGICAL                                            :: at_end, pad
       REAL(dp)                                           :: quantum_number
 
+      pad = .FALSE.
+      IF (PRESENT(allow_short)) pad = allow_short
       n = SIZE(values)
       last = LEN_TRIM(tag)
       IF (PRESENT(index_value)) index_value = -1
@@ -1478,7 +1354,10 @@ CONTAINS
                CPASSERT(value == "REAL")
             CASE ("SIZE")
                CALL parser_get_object(parser, n)
-               CPASSERT(n == SIZE(values))
+               IF (n < 0 .OR. n > SIZE(values)) THEN
+                  CPABORT("Invalid UPF array size for "//TRIM(name))
+               END IF
+               CPASSERT(pad .OR. n == SIZE(values))
             CASE ("COLUMNS")
                CALL parser_get_object(parser, value)
             CASE ("CONVENTION")
@@ -1518,11 +1397,9 @@ CONTAINS
          END DO
          CALL parser_get_object(parser, values(i))
       END DO
-      CPASSERT(ALL(ieee_is_finite(values)))
-      CALL upf_next_line(parser, at_end)
-      CPASSERT(.NOT. at_end)
-      CALL parser_get_object(parser, string, lower_to_upper=.TRUE.)
-      CPASSERT(string == "</"//TRIM(name)//">")
+      values(n + 1:) = 0.0_dp
+      IF (.NOT. ALL(ieee_is_finite(values))) CPABORT("Non-finite values in UPF "//TRIM(name))
+      CALL upf_array_end(parser, TRIM(name))
    END SUBROUTINE upf_real_array
 
 ! **************************************************************************************************
