@@ -1490,8 +1490,8 @@ CONTAINS
          IF (kinds(ikind)%ghost) CYCLE
          IF (ASSOCIATED(kinds(ikind)%gth_potential)) THEN
             ASSOCIATE (pot => kinds(ikind)%gth_potential)
-               IF (pot%soc .OR. pot%lsdpot .OR. pot%nlcc) THEN
-                  CPABORT("Mixed UPF needs scalar GTH without NLCC")
+               IF (pot%soc .OR. pot%lsdpot) THEN
+                  CPABORT("Mixed UPF needs scalar GTH")
                END IF
             END ASSOCIATE
             CYCLE

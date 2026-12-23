@@ -16,8 +16,8 @@
   {matcher = "Atomic_force_1_z", tol = 1e-6, ref = -0.0124653347},
   {matcher = "Atomic_force_2_y", tol = 1e-6, ref = 0.004159343},
 ]
-# H USPP, Br NC projectors on the soft orbitals and native C GTH.
-"CHBr_USPP_NC_GTH.inp"   = [{matcher = "M011", tol = 1e-10, ref = -23.236628532899026}]
+# H USPP, Br NC projectors on the soft orbitals and C GTH with a nonlinear core correction.
+"CHBr_USPP_NC_GTH.inp"   = [{matcher = "M011", tol = 1e-10, ref = -24.275659966270236}]
 # Matched USPP representations with energy, atomic force and analytical stress.
 "H2_USPP_DIRECT.inp"     = [
   {matcher = "M011", tol = 1e-10, ref = -2.125261730493411},
