@@ -435,10 +435,18 @@ The CP2K test suite includes k-point restart tests in `tests/QS/regtest-kp-1/`.
 
 ### Harris Chain
 
-The Harris functional with k-points starts from a Gamma-point calculation and writes a restart file
-for a k-point calculation with the Harris basis set, in this example the smaller basis set
-`SZV-GTH-PADE`. The three-step chain is: `Gamma-point SCF` → `Harris functional with k-points` →
-`k-point SCF with the Harris basis set`.
+The Harris functional computes the energy once, without self-consistency, from the density of a
+preceding SCF calculation. The Harris step can use k-points while the preceding SCF calculation uses
+only the Gamma point, which is much cheaper than a k-point SCF. If the Gamma-point density is close
+to the density of a k-point SCF, for example in a large cell, the Harris energy is close to the
+energy of a k-point SCF with the same functional and basis set. The small cell below only
+demonstrates the files.
+
+The Harris step can also write its density matrix as the initial guess of a k-point SCF. The
+three-step chain is: `Gamma-point SCF` → `Harris functional with k-points` →
+`k-point SCF with the Harris basis set`. The first step cannot be a k-point SCF: CP2K stops with an
+error, because the Harris functional after a k-point SCF is not implemented. Steps 1 and 2 can also
+be one run, with `SCF_GUESS ATOMIC` in the input of step 2.
 
 **Step 1: Gamma-point SCF** — generates `{PROJECT}-RESTART.wfn`:
 
