@@ -917,6 +917,15 @@ CONTAINS
                                             "MOTION%FREE_ENERGY%METADYN%STEP_START_VAL", i_val=myi)
                   CALL section_vals_val_set(input_file, &
                                             "MOTION%FREE_ENERGY%METADYN%STEP_START_VAL", i_val=myi)
+                  ! The average temperature of the extended variables belongs to the number of steps
+                  CALL section_vals_val_get(restart_file, &
+                                            "MOTION%FREE_ENERGY%METADYN%COLVAR_AVG_TEMPERATURE_RESTART", &
+                                            r_val=myt, explicit=explicit1)
+                  IF (explicit1) THEN
+                     CALL section_vals_val_set(input_file, &
+                                               "MOTION%FREE_ENERGY%METADYN%COLVAR_AVG_TEMPERATURE_RESTART", &
+                                               r_val=myt)
+                  END IF
                   CALL section_vals_val_get(restart_file, &
                                             "MOTION%FREE_ENERGY%METADYN%NHILLS_START_VAL", i_val=myi)
                   CALL section_vals_val_set(input_file, &
@@ -1445,6 +1454,8 @@ CONTAINS
       IF (explicit1) THEN
          CALL section_vals_val_unset(motion_section, "FREE_ENERGY%METADYN%STEP_START_VAL")
          CALL section_vals_val_unset(motion_section, "FREE_ENERGY%METADYN%NHILLS_START_VAL")
+         CALL section_vals_val_unset(motion_section, &
+                                     "FREE_ENERGY%METADYN%COLVAR_AVG_TEMPERATURE_RESTART")
       END IF
       section_to_delete => section_vals_get_subs_vals(motion_section, "BAND%REPLICA")
       CALL section_vals_remove_values(section_to_delete)

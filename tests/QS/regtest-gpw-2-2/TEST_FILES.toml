@@ -4,7 +4,7 @@
 "H2O-meta_res0.inp"    = [{matcher = "E_total", tol = 4e-14, ref = -17.16173774136515}]
 "H2O-meta_res1.inp"    = [{matcher = "E_total", tol = 3e-14, ref = -17.16200759021129}]
 "H2O-meta_res2.inp"    = [{matcher = "E_total", tol = 1.0E-14, ref = -17.16019189138396}]
-"H2O-meta_res3.inp"    = [{matcher = "E_total", tol = 3e-14, ref = -17.16211383661844}]
+"H2O-meta_res3.inp"    = [{matcher = "E_total", tol = 3e-14, ref = -17.16209438689478}]
 # tpss
 "H2O-tpss.inp"         = [{matcher = "E_total", tol = 2e-13, ref = -34.47563994421250}]
 # tpss new input

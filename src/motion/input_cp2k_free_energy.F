@@ -579,8 +579,8 @@ CONTAINS
       ! Extended Lagrangian
       !
       CALL section_create(section, __LOCATION__, name="EXT_LAGRANGE_SS0", &
-                          description="Colvar position within an extended Lagrangian formalism. "// &
-                          "Used for RESTART.", &
+                          description="Colvar position within an extended Lagrangian formalism, "// &
+                          "after its update in the MD step of the restart. Used for RESTART.", &
                           n_keywords=1, n_subsections=0, repeats=.FALSE.)
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="_DEFAULT_KEYWORD_", &
@@ -592,8 +592,8 @@ CONTAINS
       CALL section_release(section)
 
       CALL section_create(section, __LOCATION__, name="EXT_LAGRANGE_VVP", &
-                          description="Colvar velocities within an extended Lagrangian formalism. "// &
-                          "Used for RESTART.", &
+                          description="Colvar velocities within an extended Lagrangian formalism, "// &
+                          "after their update in the MD step of the restart. Used for RESTART.", &
                           n_keywords=1, n_subsections=0, repeats=.FALSE.)
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="_DEFAULT_KEYWORD_", &

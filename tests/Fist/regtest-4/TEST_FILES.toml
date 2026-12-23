@@ -5,6 +5,16 @@
 "nh3-meta-ref.inp"             = []
 "nh3-meta-ref2.inp"            = []
 "nh3-meta-2.inp"               = [{matcher = "M002", tol = 1.0E-14, ref = 0.103662033913E+00}]
+#restart of metadynamics with extended Lagrangian: 10 steps + restart + 10 steps give the run of 20 steps
+"nh3-meta-lagrange.inp"        = [
+  {matcher = "M002", tol = 1.0E-10, ref = 0.954608249600E-02},
+  {matcher = "Metadyn_colvars_average_temperature", tol = 1.0E-04, ref = 6083.86}
+]
+"nh3-meta-lagrange_1.inp"      = [{matcher = "M002", tol = 1.0E-10, ref = 0.453316857806E-02}]
+"nh3-meta-lagrange_1r.inp"     = [
+  {matcher = "M002", tol = 1.0E-10, ref = 0.954608249600E-02},
+  {matcher = "Metadyn_colvars_average_temperature", tol = 1.0E-04, ref = 6083.86}
+]
 #collective constraint both for nve and npt
 "ethene_colv0.inp"             = [{matcher = "M002", tol = 8e-10, ref = 0.0064638931085700003}]
 "ethene_colv1.inp"             = [{matcher = "M002", tol = 8e-10, ref = 0.0064656266809200004}]

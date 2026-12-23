@@ -37,7 +37,8 @@ MODULE metadynamics
                               force_env_type
    USE input_constants, ONLY: do_wall_m, &
                               do_wall_p, &
-                              do_wall_reflective
+                              do_wall_reflective, &
+                              reftraj_ensemble
    USE input_section_types, ONLY: section_vals_get, &
                                   section_vals_get_subs_vals, &
                                   section_vals_type, &
@@ -391,8 +392,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'metadyn_forces'
 
-      INTEGER                                            :: handle, i, i_c, icolvar, ii, ikind, iwall
-      LOGICAL                                            :: explicit
+      INTEGER                                            :: handle, i, i_c, icolvar, ii, ikind, &
+                                                            iwall, md_ensemble
+      LOGICAL                                            :: ss0_in_input, vvp_in_input, &
+                                                            vvp_updated_before_restart
       REAL(KIND=dp)                                      :: check_val, diff_ss, dt, ekin_w, fac_t, &
                                                             fft, mass, norm, norm_by_mass, rval, &
                                                             scal, scalf, ss0_test, tol_ekin
@@ -435,6 +438,24 @@ CONTAINS
          meta_env%ekin_s = 0.0_dp
       END IF
 
+      ! A restart file holds ss0 and vvp after their update in the MD step of the restart. An MD
+      ! run that continues from it starts with this call at the positions of that step: ss0 is taken
+      ! back to its value before that update for the forces, the hills and the walls, and vvp is
+      ! not updated again. A REFTRAJ run starts with the next frame instead.
+      vvp_updated_before_restart = .FALSE.
+      IF (meta_env%restart) THEN
+         ss0_section => section_vals_get_subs_vals(meta_env%metadyn_section, "EXT_LAGRANGE_SS0")
+         CALL section_vals_get(ss0_section, explicit=ss0_in_input)
+         vvp_section => section_vals_get_subs_vals(meta_env%metadyn_section, "EXT_LAGRANGE_VVP")
+         CALL section_vals_get(vvp_section, explicit=vvp_in_input)
+         CALL section_vals_val_get(force_env%root_section, "MOTION%MD%ENSEMBLE", &
+                                   i_val=md_ensemble)
+         vvp_updated_before_restart = ss0_in_input .AND. vvp_in_input .AND. &
+                                      meta_env%extended_lagrange .AND. &
+                                      (.NOT. meta_env%langevin) .AND. &
+                                      (md_ensemble /= reftraj_ensemble)
+      END IF
+
       !    *** Velocity Verlet for Langevin S(t)->S(t+1)
       ! compute ss and the derivative of ss with respect to the atomic positions
       DO i_c = 1, meta_env%n_colvar
@@ -449,21 +470,24 @@ CONTAINS
          ! Restart for Extended Lagrangian Metadynamics
          IF (meta_env%restart) THEN
             ! Initialize the position of the collective variable in the extended lagrange
-            ss0_section => section_vals_get_subs_vals(meta_env%metadyn_section, "EXT_LAGRANGE_SS0")
-            CALL section_vals_get(ss0_section, explicit=explicit)
-            IF (explicit) THEN
+            IF (ss0_in_input) THEN
                CALL section_vals_val_get(ss0_section, "_DEFAULT_KEYWORD_", &
                                          i_rep_val=i_c, r_val=rval)
                cv%ss0 = rval
             ELSE
                cv%ss0 = cv%ss
             END IF
-            vvp_section => section_vals_get_subs_vals(meta_env%metadyn_section, "EXT_LAGRANGE_VVP")
-            CALL section_vals_get(vvp_section, explicit=explicit)
-            IF (explicit) THEN
+            IF (vvp_in_input) THEN
                CALL section_vals_val_get(vvp_section, "_DEFAULT_KEYWORD_", &
                                          i_rep_val=i_c, r_val=rval)
                cv%vvp = rval
+            END IF
+            IF (vvp_updated_before_restart) THEN
+               cv%ss0 = cv%ss0 - dt*cv%vvp
+               IF (cv%periodic) THEN
+                  ! A periodic COLVAR is always within [-pi,pi]
+                  cv%ss0 = SIGN(1.0_dp, ASIN(SIN(cv%ss0)))*ACOS(COS(cv%ss0))
+               END IF
             END IF
          END IF
          !
@@ -478,7 +502,6 @@ CONTAINS
       ! Apply walls to the colvars
       CALL meta_walls(meta_env)
 
-      meta_env%restart = .FALSE.
       IF (.NOT. meta_env%extended_lagrange) THEN
          meta_env%ekin_s = 0.0_dp
          meta_env%epot_s = 0.0_dp
@@ -523,14 +546,15 @@ CONTAINS
             !  velocity verlet on the s0 if NOT langevin
             IF (.NOT. meta_env%langevin) THEN
                fft = cv%ff_s + cv%ff_hills + cv%ff_walls
-               cv%vvp = cv%vvp + dt*fft/cv%mass
+               IF (.NOT. vvp_updated_before_restart) cv%vvp = cv%vvp + dt*fft/cv%mass
                meta_env%ekin_s = meta_env%ekin_s + 0.5_dp*cv%mass*cv%vvp**2
                meta_env%epot_s = meta_env%epot_s + cv%epot_s
                meta_env%epot_walls = meta_env%epot_walls + cv%epot_walls
             END IF
          END DO
          !  velocity rescaling on the s0
-         IF (meta_env%tempcontrol .AND. (.NOT. meta_env%langevin)) THEN
+         IF (meta_env%tempcontrol .AND. (.NOT. meta_env%langevin) .AND. &
+             (.NOT. vvp_updated_before_restart)) THEN
             ekin_w = 0.5_dp*meta_env%temp_wanted*REAL(meta_env%n_colvar, KIND=dp)
             tol_ekin = 0.5_dp*meta_env%toll_temp*REAL(meta_env%n_colvar, KIND=dp)
             IF (ABS(ekin_w - meta_env%ekin_s) > tol_ekin) THEN
@@ -545,7 +569,7 @@ CONTAINS
          ! Reflective Wall only for s0
          DO i_c = 1, meta_env%n_colvar
             cv => meta_env%metavar(i_c)
-            IF (cv%do_wall) THEN
+            IF (cv%do_wall .AND. (.NOT. vvp_updated_before_restart)) THEN
                DO iwall = 1, SIZE(cv%walls)
                   SELECT CASE (cv%walls(iwall)%id_type)
                   CASE (do_wall_reflective)
@@ -791,7 +815,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'metadyn_write_colvar'
 
-      INTEGER                                            :: handle, i, i_c, iw
+      INTEGER                                            :: handle, i, i_c, iw, md_ensemble
+      LOGICAL                                            :: avg_temp_includes_this_step
       REAL(KIND=dp)                                      :: diff_ss, temp
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(meta_env_type), POINTER                       :: meta_env
@@ -858,8 +883,20 @@ CONTAINS
       ! Temperature for COLVAR
       IF (meta_env%extended_lagrange) THEN
          temp = meta_env%ekin_s*2.0_dp/(REAL(meta_env%n_colvar, KIND=dp))*kelvin
-         meta_env%avg_temp = (meta_env%avg_temp*REAL(meta_env%n_steps, KIND=dp) + &
-                              temp)/REAL(meta_env%n_steps + 1, KIND=dp)
+         ! The average temperature of a restart file includes the MD step of the restart, which the
+         ! first call of an MD run repeats. A REFTRAJ run starts with the next frame instead.
+         avg_temp_includes_this_step = .FALSE.
+         IF (meta_env%restart) THEN
+            CALL section_vals_val_get(meta_env%metadyn_section, "COLVAR_AVG_TEMPERATURE_RESTART", &
+                                      explicit=avg_temp_includes_this_step)
+            CALL section_vals_val_get(force_env%root_section, "MOTION%MD%ENSEMBLE", &
+                                      i_val=md_ensemble)
+            IF (md_ensemble == reftraj_ensemble) avg_temp_includes_this_step = .FALSE.
+         END IF
+         IF (.NOT. avg_temp_includes_this_step) THEN
+            meta_env%avg_temp = (meta_env%avg_temp*REAL(meta_env%n_steps, KIND=dp) + &
+                                 temp)/REAL(meta_env%n_steps + 1, KIND=dp)
+         END IF
          iw = cp_print_key_unit_nr(logger, meta_env%metadyn_section, &
                                    "PRINT%TEMPERATURE_COLVAR", extension=".metadynLog")
          IF (iw > 0) THEN
@@ -871,6 +908,8 @@ CONTAINS
          CALL cp_print_key_finished_output(iw, logger, meta_env%metadyn_section, &
                                            "PRINT%TEMPERATURE_COLVAR")
       END IF
+      ! Reset here and not in metadyn_forces: the average temperature above depends on it
+      meta_env%restart = .FALSE.
       CALL timestop(handle)
 
    END SUBROUTINE metadyn_write_colvar

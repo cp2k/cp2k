@@ -115,6 +115,12 @@ class   = 'GenericMatcher'
 pattern = 'MD| Potential energy'
 column  = 5
 
+# Metadynamics with extended Lagrangian: average temperature of the extended variables
+[Metadyn_colvars_average_temperature]
+class   = 'GenericMatcher'
+pattern = 'COLVARS INSTANTANEOUS/AVERAGE TEMPERATURE'
+column  = 5
+
 [M003]
 class   = 'GenericMatcher'
 pattern = 'Total energy [eV]:'
