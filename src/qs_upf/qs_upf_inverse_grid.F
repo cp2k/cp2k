@@ -11,6 +11,7 @@
 !>        It does not change the reference SCF representation or supply missing augmentation.
 ! **************************************************************************************************
 MODULE qs_upf_inverse_grid
+   USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_create, dbcsr_desymmetrize, dbcsr_finalize, dbcsr_get_info, &
         dbcsr_get_stored_coordinates, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
@@ -172,15 +173,18 @@ CONTAINS
       INTEGER :: axis, base(3), box(3), center, count, extent(3), &
          grid_indices(interpolation_order, 3), i, info, j, kind, n, nc, owner(3), pass, q(3), &
          step(3), x, y, z
+      LOGICAL                                            :: high_order
       REAL(dp)                                           :: coord(3), fraction, inverse_dh(3, 3), &
                                                             offset(3), origin(3), radius, width(3)
       REAL(dp), ALLOCATABLE                              :: radii(:), refined(:, :)
+      TYPE(dft_control_type), POINTER                    :: control
       TYPE(particle_type), POINTER                       :: atoms(:)
       TYPE(qs_kind_type), POINTER                        :: kinds(:)
       TYPE(qs_uspp_type), POINTER                        :: uspp
       TYPE(upf_radial_fields_type)                       :: beta, delta
 
-      CALL get_ks_env(ks_env, qs_kind_set=kinds, particle_set=atoms, uspp=uspp)
+      CALL get_ks_env(ks_env, qs_kind_set=kinds, particle_set=atoms, uspp=uspp, dft_control=control)
+      high_order = control%qs_control%upf_inverse_high_order .AND. control%qs_control%periodicity == 3
       CPASSERT(ASSOCIATED(kinds) .AND. ASSOCIATED(atoms) .AND. ASSOCIATED(uspp))
       nc = SIZE(uspp%center_atoms)
       ALLOCATE (radii(SIZE(kinds)), SOURCE=-1.0_dp)
@@ -209,7 +213,8 @@ CONTAINS
                DO axis = 1, 3
                   DO j = 1, subdivisions
                      fraction = MODULO(origin(axis) + (j - 0.5_dp)/subdivisions, 1.0_dp)
-                     CALL cardinal_stencil(fraction, frame%stencil(:, j, axis, center), frame%dstencil(:, j, axis, center))
+                     CALL cardinal_stencil(fraction, frame%stencil(:, j, axis, center), frame%dstencil(:, j, axis, center), &
+                                           high_order)
                   END DO
                END DO
             END IF
@@ -305,18 +310,22 @@ CONTAINS
 !> \param t Fractional position between neighboring grid nodes.
 !> \param weights Interpolation weights on the eight nearest nodes.
 !> \param derivatives Derivative of the weights with respect to t.
+!> \param high_order Use the fourth-moment correction.
 ! **************************************************************************************************
-   SUBROUTINE cardinal_stencil(t, weights, derivatives)
+   SUBROUTINE cardinal_stencil(t, weights, derivatives, high_order)
       REAL(dp), INTENT(IN)                               :: t
       REAL(dp), INTENT(OUT) :: weights(interpolation_order), derivatives(interpolation_order)
+      LOGICAL, INTENT(IN)                                :: high_order
 
-      REAL(dp), PARAMETER :: second_moment = REAL(interpolation_order, dp)/24.0_dp
+      REAL(dp), PARAMETER :: &
+         fourth = REAL(interpolation_order*(5*interpolation_order + 2), dp)/5760.0_dp, &
+         second = REAL(interpolation_order, dp)/24.0_dp
 
       INTEGER                                            :: cell, degree, j
-      REAL(dp) :: b(-interpolation_order:3, 0:interpolation_order - 1), curvature, third
+      REAL(dp) :: b(-interpolation_order:5, 0:interpolation_order - 1), d2, d3, d4, d5
 
-      ! Cardinal B-splines with their second moment removed. Low spatial frequencies
-      ! are reproduced through cubic order while unresolved frequencies are attenuated.
+      ! Invert sinc(k/2)**interpolation_order through the quadratic or quartic term.
+      ! Both choices use the same eight points for interpolation and its adjoint.
       degree = interpolation_order - 1
       b = 0.0_dp
       b(0, 0) = 1.0_dp
@@ -327,10 +336,15 @@ CONTAINS
       END DO
       DO j = 1, interpolation_order
          cell = j - interpolation_order
-         curvature = b(cell, degree - 2) - 2*b(cell + 1, degree - 2) + b(cell + 2, degree - 2)
-         third = b(cell, degree - 3) - 3*b(cell + 1, degree - 3) + 3*b(cell + 2, degree - 3) - b(cell + 3, degree - 3)
-         weights(j) = b(cell, degree) - second_moment*curvature
-         derivatives(j) = b(cell, degree - 1) - b(cell + 1, degree - 1) - second_moment*third
+         d2 = b(cell, degree - 2) - 2*b(cell + 1, degree - 2) + b(cell + 2, degree - 2)
+         d3 = b(cell, degree - 3) - 3*b(cell + 1, degree - 3) + 3*b(cell + 2, degree - 3) - b(cell + 3, degree - 3)
+         weights(j) = b(cell, degree) - second*d2
+         derivatives(j) = b(cell, degree - 1) - b(cell + 1, degree - 1) - second*d3
+         IF (.NOT. high_order) CYCLE
+         d4 = DOT_PRODUCT([1, -4, 6, -4, 1], b(cell:cell + 4, degree - 4))
+         d5 = DOT_PRODUCT([1, -5, 10, -10, 5, -1], b(cell:cell + 5, degree - 5))
+         weights(j) = weights(j) + fourth*d4
+         derivatives(j) = derivatives(j) + fourth*d5
       END DO
    END SUBROUTINE cardinal_stencil
 
