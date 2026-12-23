@@ -1,0 +1,76 @@
+&GLOBAL
+  PRINT_LEVEL MEDIUM
+  PROJECT h3-gapw
+  RUN_TYPE MD
+&END GLOBAL
+
+&MOTION
+  &MD
+    ENSEMBLE NVE
+    STEPS 1
+    TEMPERATURE 0.0
+    TIMESTEP 0.1
+  &END MD
+&END MOTION
+
+&FORCE_EVAL
+  METHOD Quickstep
+  STRESS_TENSOR ANALYTICAL
+  &DFT
+    CHARGE 1
+    POTENTIAL_FILE_NAME ALL_POTENTIALS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 40
+    &END MGRID
+    &QS
+      METHOD GAPW
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-8
+      MAX_SCF 50
+      SCF_GUESS ATOMIC
+    &END SCF
+    &XC
+      &HF
+        &INTERACTION_POTENTIAL
+          CUTOFF_RADIUS 1.9
+          POTENTIAL_TYPE TRUNCATED
+          T_C_G_DATA t_c_g.dat
+        &END INTERACTION_POTENTIAL
+        &SCREENING
+          EPS_SCHWARZ 1.0E-8
+          EPS_SCHWARZ_FORCES 1.0E-8
+        &END SCREENING
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PRINT
+    &STRESS_TENSOR
+      COMPONENTS
+    &END STRESS_TENSOR
+  &END PRINT
+  &SUBSYS
+    &CELL
+      ABC 4.0 4.0 4.0
+    &END CELL
+    &COORD
+      H   0.000000    0.000000    0.000000
+      H   0.870000    0.000000    0.000000
+      H   0.435000    0.750000    0.100000
+    &END COORD
+    &KIND H
+      POTENTIAL ALL
+      &BASIS ORB
+        2
+        1 0 0 2 2
+        0.5 1.0 0.0
+        1.4 0.0 1.0
+        1 0 0 1 1
+        12.0 1.0
+      &END BASIS
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

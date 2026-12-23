@@ -650,8 +650,8 @@ CONTAINS
          END IF
       END IF
 
-      ! only activate stress calculation if
-      IF (use_virial .AND. calculate_forces) virial%pv_calculate = .TRUE.
+      ! calculate the stress only together with the forces, not in the SCF steps
+      virial%pv_calculate = use_virial .AND. calculate_forces
 
       ! *** calculate the xc potential on the pw density ***
       ! *** associates v_rspace_new if the xc potential needs to be computed.
