@@ -1827,9 +1827,12 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :), virial(3, 3)
       REAL(KIND=dp), CONTIGUOUS, INTENT(OUT), TARGET     :: pair_weight(:)
 
+      INTEGER, PARAMETER                                 :: ao_tile_size = 16
+
+      CHARACTER(LEN=1)                                   :: trans_b
       INTEGER :: a, atom_l, b, chunk_start, first_row, i, i_class, i_keep, idx, j, k, l, ldb, mu, &
          n_ab, n_chunk, n_col, n_keep, n_mu, n_needed, n_new, n_nu, n_products, n_ref, n_rows, &
-         n_sh1, n_sh2, n_used, offset, p0, row, segment, value_a, value_b
+         n_sh1, n_sh2, n_tile, n_used, offset, p0, row, segment, tile_offset, value_a, value_b
       INTEGER, ALLOCATABLE :: keep_mu(:), keep_nu(:), last_needed(:), offsets_a(:), offsets_b(:), &
          product_index(:), row_order(:), slot(:), used(:)
       LOGICAL                                            :: project, rotation
@@ -1838,14 +1841,16 @@ CONTAINS
       REAL(dp), ALLOCATABLE                              :: coeff(:, :), local_norms(:, :), &
                                                             ref_buffer(:, :), trans(:, :)
       REAL(dp), ALLOCATABLE, TARGET                      :: B_buffer(:, :), local_ao(:, :), &
-                                                            opt_integrals(:, :), opt_weight(:, :)
-      REAL(dp)                                           :: adj_b(SIZE(integrals, 2)), &
-                                                            adj_a(SIZE(integrals, 1))
+                                                            opt_integrals(:, :), opt_weight(:, :), &
+                                                            pair_storage(:)
+      REAL(dp) :: phi_b(ao_tile_size, SIZE(integrals, 2)), &
+         phi_a(ao_tile_size, SIZE(integrals, 1)), adj_b(ao_tile_size, SIZE(integrals, 2)), &
+         adj_a(ao_tile_size, SIZE(integrals, 1))
       REAL(dp), CONTIGUOUS, POINTER :: ao_a(:, :), ao_b(:, :), B_ref(:, :), B_rotated(:, :), &
-         block_columns(:, :), block_integrals(:, :), block_weight(:, :), weight(:, :)
+         block_columns(:, :), block_integrals(:, :), block_weight(:, :), pair_buffer(:, :), &
+         weight(:, :)
       REAL(KIND=dp), ALLOCATABLE                         :: kept_integrals(:, :), kept_weight(:, :), &
-                                                            norms_1(:, :), norms_2(:, :), &
-                                                            pair_buffer(:, :)
+                                                            norms_1(:, :), norms_2(:, :)
       TYPE(ao_frame_type), POINTER                       :: frame
       TYPE(gto_basis_set_type), POINTER                  :: basis_c
 
@@ -1864,7 +1869,7 @@ CONTAINS
       n_sh1 = SIZE(grid%atom(a)%ranges, 2)
       n_sh2 = SIZE(grid%atom(b)%ranges, 2)
       ! In the unique frame B' = B_opt C with C = U^T D. Factor C out of the row batches.
-      ! I B'^T = (I C^T) B_opt^T and the adjoint weight of I is W_opt C.
+      ! B' I^T = B_opt (I C^T)^T and the adjoint weight of I is W_opt C.
       ! Use the reference integrals for the bounds and the selection of AO products.
       project = ALLOCATED(grid%U_atom)
       IF (project) THEN
@@ -1891,9 +1896,10 @@ CONTAINS
          block_weight => weight
       END IF
       block_weight(:, :) = 0.0_dp
+      trans_b = MERGE('T', 'N', project)
       n_chunk = MIN(max_rows_per_chunk, n_selected_rows)
       ALLOCATE (kept_integrals(n_ab, n_col), kept_weight(n_ab, n_col), &
-                B_buffer(n_chunk*n_col, 2), product_index(n_ab), pair_buffer(n_ab, n_chunk))
+                B_buffer(n_chunk*n_col, 2), product_index(n_ab), pair_storage(n_chunk*n_ab))
       IF (ALLOCATED(frame%ao)) THEN
          ao_a => frame%ao
          ao_b => frame%ao
@@ -2006,51 +2012,68 @@ CONTAINS
             ELSE
                B_rotated => B_ref
             END IF
-            ! Q(μ', ν') = Σ_p' (μ' ν'|p') B'_lp'(T) for each grid row l.
+            ! Q(l, μ'ν') = Σ_p' B'_lp'(T) (μ' ν'|p'). Keep grid rows contiguous for each AO pair.
+            pair_buffer(1:n_rows, 1:n_products) => pair_storage
             ldb = MERGE(n_col, n_rows, project)
-            CALL dgemm('N', MERGE('N', 'T', project), n_products, n_rows, n_col, 1.0_dp, kept_integrals, n_ab, &
-                       B_rotated, ldb, 0.0_dp, pair_buffer, n_ab)
-            ! For each row, accumulate the AO adjoints Q ϕ_b and Q^T ϕ_a before
-            ! replacing Q in pair_buffer by the AO products for the integral weights.
-            DO k = 1, n_rows
-               row = row_order(first_row + k - 1)
-               value_a = offsets_a(row)
-               value_b = offsets_b(row)
-               l = selected_rows(1, chunk_start - 1 + row)
-               segment = selected_rows(2, chunk_start - 1 + row)
-               adj_a(:) = 0.0_dp
-               adj_b(:) = 0.0_dp
+            CALL dgemm(trans_b, 'T', n_rows, n_products, n_col, 1.0_dp, B_rotated, ldb, &
+                       kept_integrals, n_ab, 0.0_dp, pair_buffer, n_rows)
+
+            ! Tile only the AO contractions so both matrix products span the whole batch.
+            DO tile_offset = 0, n_rows - 1, ao_tile_size
+               n_tile = MIN(ao_tile_size, n_rows - tile_offset)
+               DO k = 1, n_tile
+                  row = row_order(first_row + tile_offset + k - 1)
+                  value_a = offsets_a(row)
+                  value_b = offsets_b(row)
+                  phi_a(k, :) = ao_a(1, value_a + 1:value_a + n_mu)
+                  phi_b(k, :) = ao_b(1, value_b + 1:value_b + n_nu)
+               END DO
+
+               ! Accumulate the adjoints Q_l ϕ_b and Q_l^T ϕ_a across independent rows l.
+               ! Overwrite each entry of Q with the AO product for the integral weights.
+               adj_a(:, :) = 0.0_dp
+               adj_b(:, :) = 0.0_dp
                DO i_keep = 1, n_products
                   i = keep_mu(i_keep)
                   j = keep_nu(i_keep)
-                  q = pair_buffer(i_keep, k)
-                  adj_a(i) = adj_a(i) + q*ao_b(1, value_b + j)
-                  adj_b(j) = adj_b(j) + q*ao_a(1, value_a + i)
-                  pair_buffer(i_keep, k) = ao_a(1, value_a + i)*ao_b(1, value_b + j)
+                  DO k = 1, n_tile
+                     q = pair_buffer(tile_offset + k, i_keep)
+                     adj_a(k, i) = adj_a(k, i) + q*phi_b(k, j)
+                     adj_b(k, j) = adj_b(k, j) + q*phi_a(k, i)
+                     pair_buffer(tile_offset + k, i_keep) = phi_a(k, i)*phi_b(k, j)
+                  END DO
                END DO
-               ! Contract each three-component AO gradient only once per row.
-               term_a(:) = 0.0_dp
-               term_b(:) = 0.0_dp
-               DO i = 1, n_mu
-                  term_a(:) = term_a + ao_a(2:4, value_a + i)*adj_a(i)
+
+               DO k = 1, n_tile
+                  row = row_order(first_row + tile_offset + k - 1)
+                  value_a = offsets_a(row)
+                  value_b = offsets_b(row)
+                  l = selected_rows(1, chunk_start - 1 + row)
+                  segment = selected_rows(2, chunk_start - 1 + row)
+                  ! Contract each three-component AO gradient only once per row.
+                  term_a(:) = 0.0_dp
+                  term_b(:) = 0.0_dp
+                  DO i = 1, n_mu
+                     term_a(:) = term_a + ao_a(2:4, value_a + i)*adj_a(k, i)
+                  END DO
+                  DO j = 1, n_nu
+                     term_b(:) = term_b + ao_b(2:4, value_b + j)*adj_b(k, j)
+                  END DO
+                  term_a(:) = prefactor*term_a
+                  term_b(:) = prefactor*term_b
+                  atom_l = ri_rs_kp%ri_rs%grid_point_atom(l)
+                  dE_dR(:, atom_l) = dE_dR(:, atom_l) + term_a + term_b
+                  dE_dR(:, a) = dE_dR(:, a) - term_a
+                  dE_dR(:, b) = dE_dR(:, b) - term_b
+                  rl(:) = grid_atom_position(ri_rs_kp, l)
+                  CALL add_virial(virial, term_a, rl - (ra + grid%translation(:, pair%seg_image(1, segment))))
+                  CALL add_virial(virial, term_b, rl - (rb + grid%translation(:, pair%seg_image(2, segment))))
                END DO
-               DO j = 1, n_nu
-                  term_b(:) = term_b + ao_b(2:4, value_b + j)*adj_b(j)
-               END DO
-               term_a(:) = prefactor*term_a
-               term_b(:) = prefactor*term_b
-               atom_l = ri_rs_kp%ri_rs%grid_point_atom(l)
-               dE_dR(:, atom_l) = dE_dR(:, atom_l) + term_a + term_b
-               dE_dR(:, a) = dE_dR(:, a) - term_a
-               dE_dR(:, b) = dE_dR(:, b) - term_b
-               rl(:) = grid_atom_position(ri_rs_kp, l)
-               CALL add_virial(virial, term_a, rl - (ra + grid%translation(:, pair%seg_image(1, segment))))
-               CALL add_virial(virial, term_b, rl - (rb + grid%translation(:, pair%seg_image(2, segment))))
             END DO
             ! Σ_l ϕ'_μ'(r_l) ϕ'_ν'(r_l) B'_lp'(T), contracted with the derivatives of the integrals
             ! The first batch covers all kept products; subsequent batches add to a prefix.
-            CALL dgemm('N', MERGE('T', 'N', project), n_products, n_col, n_rows, 1.0_dp, pair_buffer, n_ab, B_rotated, &
-                       ldb, MERGE(0.0_dp, 1.0_dp, first_row == 1), kept_weight, n_ab)
+            CALL dgemm('T', trans_b, n_products, n_col, n_rows, 1.0_dp, pair_buffer, n_rows, B_rotated, ldb, &
+                       MERGE(0.0_dp, 1.0_dp, first_row == 1), kept_weight, n_ab)
             first_row = first_row + n_rows
          END DO
          DO k = 1, n_col
