@@ -257,7 +257,12 @@ CONTAINS
       ! WRITE HEADER
       ! ================================================================
       IF (iw > 0) THEN
-         WRITE (iw, '(A)') "# CP2K_KPOINT_MO_DUMP, Version 2.0"
+         ! Version 2.1 keeps the 2.0 layout but stores the augmented normalization metric.
+         IF (write_overlap .AND. native_metric) THEN
+            WRITE (iw, '(A)') "# CP2K_KPOINT_MO_DUMP, Version 2.1"
+         ELSE
+            WRITE (iw, '(A)') "# CP2K_KPOINT_MO_DUMP, Version 2.0"
+         END IF
          IF (unit_choice == 2) THEN
             WRITE (iw, '(A)') "# All energies in Hartree, lengths in Angstrom, k-points in fractional reciprocal coords"
          ELSE
@@ -270,8 +275,6 @@ CONTAINS
             WRITE (iw, '(A)') "# AO_EXPORT_TYPE = OVERLAP_MATRIX"
          ELSE
             WRITE (iw, '(A)') "# AO_EXPORT_TYPE = GTO_BASIS"
-            IF (native_metric) WRITE (iw, '(A)') &
-               "# Use AO_EXPORT_TYPE OVERLAP_MATRIX to export the orbital normalization metric."
          END IF
          WRITE (iw, '(A,ES12.5)') "# SPARSE_THRESHOLD =", thresh
          IF (unit_choice == 2) THEN
