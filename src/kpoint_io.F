@@ -423,7 +423,7 @@ CONTAINS
                                                             nspin_read, version_read
       INTEGER, DIMENSION(3)                              :: cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: has_kpoint_header, natom_match
+      LOGICAL                                            :: natom_match, supported_version
       REAL(KIND=dp), DIMENSION(2, SIZE(denmat, 1))       :: kts_mu
 
       CPASSERT(ASSOCIATED(denmat))
@@ -438,14 +438,12 @@ CONTAINS
 
       IF (para_env%is_source()) THEN
          READ (rst_unit) version_read
-         has_kpoint_header = (version_read == version .OR. version_read == native_version)
-         IF (has_kpoint_header) THEN
-            ! A Gamma-point file starts with its number of atoms. If that number equals a version
-            ! number of the k-point file, the second record of the Gamma-point file is too short.
-            READ (rst_unit, IOSTAT=ios) natom_read, nao_read, nset_max, nshell_max
-            has_kpoint_header = (ios == 0)
-         END IF
-         IF (.NOT. has_kpoint_header) THEN
+         supported_version = (version_read == version .OR. version_read == native_version)
+         ! A Gamma-point file starts with its number of atoms. If that number equals a version
+         ! number of the k-point file, the second record of the Gamma-point file is too short.
+         ios = 0
+         IF (supported_version) READ (rst_unit, IOSTAT=ios) natom_read, nao_read, nset_max, nshell_max
+         IF (.NOT. supported_version .OR. ios /= 0) THEN
             INQUIRE (UNIT=rst_unit, NAME=file_name)
             CALL cp_abort(__LOCATION__, &
                           "The restart file "//TRIM(file_name)//" does not start with the "// &
