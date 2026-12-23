@@ -512,7 +512,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: sigma, maxocc
       INTEGER, INTENT(IN)                                :: method
 
-      REAL(KIND=dp), PARAMETER                           :: epsocc = 1.0e-12_dp
+      REAL(KIND=dp), PARAMETER :: epsocc = 1.0e-12_dp, epsroot = 8.0_dp*EPSILON(1.0_dp)
 
       INTEGER                                            :: bisect_method, iback, ik, is, ispin, &
                                                             iter, nkp, nmo, nspin
@@ -539,12 +539,12 @@ CONTAINS
       ! Initial bracket
       SELECT CASE (bisect_method)
       CASE (smear_fermi_dirac)
-         de = sigma*LOG((1.0_dp - epsocc)/epsocc)
+         de = sigma*LOG((1.0_dp - epsroot)/epsroot)
       CASE DEFAULT
          de = 10.0_dp*sigma
       END SELECT
       de = MAX(de, 0.5_dp)
-      ! A sampled band may lie outside the integration spectrum.
+      ! Only integration points constrain the chemical potential.
       integration_points = wk /= 0.0_dp
       IF (.NOT. ANY(integration_points)) integration_points = .TRUE.
       mu_min = MINVAL(MINVAL(MINVAL(e, DIM=1), DIM=2), MASK=integration_points) - de
@@ -558,13 +558,21 @@ CONTAINS
 
       ! Bisection with bisect_method
       mu_max = MAXVAL(MAXVAL(MAXVAL(e, DIM=1), DIM=2), MASK=integration_points) + de
+      mu_best = (mu_max + mu_min)/2.0_dp
+      res_best = HUGE(1.0_dp)
       iter = 0
-      DO WHILE (mu_max - mu_min > EPSILON(mu)*MAX(1.0_dp, ABS(mu_max), ABS(mu_min)))
+      DO
          iter = iter + 1
          mu = (mu_max + mu_min)/2.0_dp
          CALL Smear2(f, N_now, kTS, e, mu, wk, sigma, maxocc, bisect_method)
 
-         IF (ABS(N_now - nel) < nel*epsocc) EXIT
+         res_now = ABS(N_now - nel)
+         IF (res_now < res_best) THEN
+            res_best = res_now
+            mu_best = mu
+         END IF
+         ! Keep number errors below the accuracy needed by the nested orbital minimizer.
+         IF (res_now < nel*epsroot .OR. mu == mu_min .OR. mu == mu_max) EXIT
 
          IF (N_now <= nel) THEN
             mu_min = mu
@@ -577,7 +585,7 @@ CONTAINS
             EXIT
          END IF
       END DO
-      mu = (mu_max + mu_min)/2.0_dp
+      mu = mu_best
 
       ! Damped Newton refinement for non-monotonic methods.  Accept only
       ! residual-reducing steps and limit the displacement from the local
@@ -589,7 +597,7 @@ CONTAINS
          mu_best = mu
          DO iter = 1, NEWTON_MAX_ITER
             res_now = ABS(N_now - nel)
-            IF (res_now < nel*epsocc) EXIT
+            IF (res_now < nel*epsroot) EXIT
 
             ! dN/dmu = sum_{spin, k, i} wk * g_i(k)
             dNdmu = 0.0_dp
