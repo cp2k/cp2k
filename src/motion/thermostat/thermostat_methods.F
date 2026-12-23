@@ -415,6 +415,13 @@ CONTAINS
                ! Let's remove the section
                CALL section_vals_remove_values(thermo_baro_section)
             END IF
+         ELSE IF (simpar%ensemble == npt_i_ensemble .OR. simpar%ensemble == npt_ia_ensemble .OR. &
+                  simpar%ensemble == npt_f_ensemble .OR. simpar%ensemble == npe_i_ensemble .OR. &
+                  simpar%ensemble == npe_f_ensemble) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "A constant pressure ensemble has been requested, but no barostat has been "// &
+                          "defined. Add a BAROSTAT section to the MD section (it may be empty: all its "// &
+                          "keywords have defaults).")
          END IF
 
          ! Release the thermostats info..
