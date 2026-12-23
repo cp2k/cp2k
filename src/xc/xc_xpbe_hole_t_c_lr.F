@@ -202,6 +202,11 @@ CONTAINS
          CPABORT("Cutoff_Radius 0.0 not implemented")
       END IF
 
+      IF (sx == 0.0_dp) THEN
+         CALL timestop(handle)
+         RETURN
+      END IF
+
 !$OMP     PARALLEL DEFAULT(NONE) &
 !$OMP              SHARED(npoints, order, rho, norm_drho, e_0, e_rho) &
 !$OMP              SHARED(e_ndrho, epsilon_rho, epsilon_drho) &
@@ -357,6 +362,11 @@ CONTAINS
 
       IF (R == 0.0_dp) THEN
          CPABORT("Cutoff_Radius 0.0 not implemented")
+      END IF
+
+      IF (sx == 0.0_dp) THEN
+         CALL timestop(handle)
+         RETURN
       END IF
 
 !$OMP     PARALLEL DEFAULT(NONE) &
