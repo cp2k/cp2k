@@ -206,6 +206,7 @@ spack:
         - "~memory_pool"
         - "+pugixml"
         - "+scalapack"
+        - "+vcsqnm"
         - "+vdwxc"
 
     spla:

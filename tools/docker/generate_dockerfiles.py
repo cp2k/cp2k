@@ -359,6 +359,16 @@ def main() -> None:
             )
         )
 
+    with OutputFile(f"Dockerfile.test_spack_manual", args.check) as f:
+        f.write(
+            install_cp2k_spack(
+                version="pdbg",
+                mpi_mode="mpich",
+                image_tag=f.image_tag,
+                test_type="manual",
+            )
+        )
+
     with OutputFile(f"Dockerfile.test_spack_conventions", args.check) as f:
         f.write(
             install_cp2k_spack(
@@ -436,10 +446,6 @@ def main() -> None:
         f.write(install_deps_toolchain_hip_rocm(gpu_ver="Mi100"))
         f.write(test_build(f"toolchain_hip_Mi100", "psmp"))
 
-    with OutputFile(f"Dockerfile.test_manual", args.check) as f:
-        f.write(install_deps_toolchain())
-        f.write(manual())
-
     with OutputFile(f"Dockerfile.test_precommit", args.check) as f:
         f.write(precommit())
 
@@ -492,18 +498,6 @@ COPY ./tools/regtesting ./tools/regtesting
 COPY ./tools/docker/scripts/plot_performance.py ./tools/docker/scripts/
 RUN /opt/cp2k/install/bin/launch run_benchmarks {benchmark_profile} 2>&1 | tee report.log; \
     grep -q '^Status:' report.log || printf "\nSummary: Performance test run failed\nStatus: FAILED\n" | tee -a report.log
-""" + print_footer()
-
-
-# ======================================================================================
-def manual() -> str:
-    return install_cp2k(profile="toolchain", version="pdbg", revision=True) + rf"""
-# Generate manual.
-COPY ./docs ./docs
-COPY ./tools/input_editing ./tools/input_editing
-COPY ./tools/docker/scripts/test_manual.sh .
-ARG ADD_EDIT_LINKS=yes
-RUN ./test_manual.sh "${{ADD_EDIT_LINKS}}" 2>&1 | tee report.log
 """ + print_footer()
 
 
@@ -571,7 +565,6 @@ ENTRYPOINT []
 def install_cp2k(
     profile: str,
     version: str,
-    revision: bool = False,
     install: bool = False,
     testopts: str = "",
 ) -> str:
@@ -588,10 +581,6 @@ def install_cp2k(
         no_install_flag = "--no_install "
         lsan_copy = ""
     output = ""
-    if revision:
-        output += "\n"
-        output += "ARG GIT_COMMIT_SHA\n"
-        output += "ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}\n"
 
     # The CMake arguments are single-quoted, since their ${VAR} references are
     # expanded by build_cp2k.sh only after sourcing the toolchain setup file.
@@ -1058,14 +1047,15 @@ def install_cp2k_spack(
     if mpi_mode == "openmpi":
         use_externals = ""
     # Remove the CMake build tree within the build step to keep the images small. Regression images
-    # copy only the installation, AiiDA, ASE, i-Pi, Phonopy, and Python images need only the
-    # installation, and convention images keep only the issue lists used by
+    # copy only the installation, AiiDA, ASE, i-Pi, Manual, Phonopy, and Python images need only
+    # the installation, and convention images keep only the issue lists used by
     # install/bin/summarize_issues.
     if test_type in (
         "aiida",
         "ase",
         "build",
         "i-pi",
+        "manual",
         "phonopy",
         "python",
         "regression",
@@ -1081,8 +1071,8 @@ def install_cp2k_spack(
         report_log = "REPORT_LOG=/mnt/report.log "
     else:
         report_log = ""
-    # Show the tested commit in the title of the coverage report
-    if test_type == "coverage":
+    # Show the tested commit in the title of the coverage report and in the manual
+    if test_type in ("coverage", "manual"):
         revision = "ARG GIT_COMMIT_SHA\nENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}\n\n"
     else:
         revision = ""
@@ -1256,6 +1246,14 @@ COPY ./python ./python
 COPY ./docs/technologies/python.md ./docs/technologies/python.md
 COPY ./tools/docker/scripts/test_python.sh ./tools/docker/scripts/
 RUN ./tools/docker/scripts/test_python.sh 2>&1 | tee /mnt/report.log
+"""
+    elif test_type == "manual":
+        output += rf"""
+# Generate the manual in the final container image
+COPY ./docs ./docs
+COPY ./tools/input_editing ./tools/input_editing
+COPY ./tools/docker/scripts/test_manual.sh ./tools/docker/scripts/
+RUN ./tools/docker/scripts/test_manual.sh 2>&1 | tee /mnt/report.log
 """
     elif test_type == "gromacs":
         output += rf"""
