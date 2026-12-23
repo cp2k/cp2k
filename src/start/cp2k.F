@@ -81,7 +81,8 @@ PROGRAM cp2k
    INTEGER                              :: cpuid, cpuid_static, output_unit, l, i, var_set_sep, inp_var_idx
    INTEGER                              :: ierr, i_arg
    LOGICAL                              :: check, usage, echo_input, command_line_error, info_only, is_source
-   LOGICAL                              :: run_it, force_run, has_input, xml, print_version, print_license, shell_mode
+   LOGICAL                              :: info_use_mpi, run_it, force_run, has_input, xml
+   LOGICAL                              :: print_version, print_license, shell_mode
    TYPE(mp_comm_type)                   :: info_comm
    TYPE(section_type), POINTER          :: input_declaration
 
@@ -277,11 +278,18 @@ PROGRAM cp2k
    END IF
 
    ! Help and version queries only need MPI to select a single output rank.
+   ! Skip MPI initialization when invoked standalone outside an MPI launcher.
    info_only = (usage .OR. print_version) .AND. .NOT. (command_line_error .OR. force_run .OR. &
                                                        shell_mode .OR. check .OR. xml .OR. print_license)
+   info_use_mpi = .FALSE.
    IF (info_only) THEN
-      CALL mp_world_init(info_comm)
-      is_source = info_comm%is_source()
+      info_use_mpi = is_mpi_launched()
+      IF (info_use_mpi) THEN
+         CALL mp_world_init(info_comm)
+         is_source = info_comm%is_source()
+      ELSE
+         is_source = .TRUE.
+      END IF
       ierr = 0
    ELSE
       CALL init_cp2k(init_mpi=.TRUE., ierr=ierr)
@@ -416,11 +424,35 @@ PROGRAM cp2k
 
    ! and the final cleanup
    IF (info_only) THEN
-      CALL mp_world_finalize()
+      IF (info_use_mpi) CALL mp_world_finalize()
    ELSE
       CALL finalize_cp2k(finalize_mpi=.TRUE., ierr=ierr)
    END IF
    DEALLOCATE (initial_variables)
    CPASSERT(ierr == 0)
+
+CONTAINS
+
+! **************************************************************************************************
+!> \brief Check whether the process appears to have been launched by an MPI runtime.
+!> \return .TRUE. if a standard MPI launcher rank environment variable is set and non-empty
+! **************************************************************************************************
+   LOGICAL FUNCTION is_mpi_launched()
+      CHARACTER(LEN=*), PARAMETER :: mpi_env_vars(11) = [CHARACTER(LEN=20) :: &
+         "OMPI_COMM_WORLD_RANK", "PMIX_RANK", "PMI_RANK", "PMI_ID", "SLURM_PROCID", &
+         "MV2_COMM_WORLD_RANK", "PALS_RANKID", "ALPS_APP_PE", "FLUX_TASK_RANK", &
+         "JSM_NAMESPACE_RANK", "MPI_LOCALRANKID"]
+
+      INTEGER                                            :: idx, status, val_len
+
+      is_mpi_launched = .FALSE.
+      DO idx = 1, SIZE(mpi_env_vars)
+         CALL GET_ENVIRONMENT_VARIABLE(NAME=TRIM(mpi_env_vars(idx)), LENGTH=val_len, STATUS=status)
+         IF (status == 0 .AND. val_len > 0) THEN
+            is_mpi_launched = .TRUE.
+            RETURN
+         END IF
+      END DO
+   END FUNCTION is_mpi_launched
 
 END PROGRAM cp2k
