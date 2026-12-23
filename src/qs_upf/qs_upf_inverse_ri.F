@@ -310,8 +310,9 @@ CONTAINS
                                                             nq, rule, upper(3)
       INTEGER, ALLOCATABLE                               :: images(:, :)
       LOGICAL                                            :: derivatives
-      REAL(dp)                                           :: delta_radius, fractional(3), hinv(3, 3), &
-                                                            radius, reach
+      REAL(dp)                                           :: delta_radius, displacement(3), &
+                                                            fractional(3), hinv(3, 3), radius, &
+                                                            reach
       REAL(dp), ALLOCATABLE :: aux(:, :), daux(:, :), dq(:, :, :), points(:, :), qaux(:, :, :), &
          w(:, :), wa(:), weights(:), work(:, :), wr(:), ylm(:, :)
 
@@ -329,7 +330,8 @@ CONTAINS
       ! radius would truncate individual Gaussian tails in the augmentation integrals.
       radius = MAX(aug%r(nq), delta_radius) + 2.0_dp*basis%kind_radius
       hinv = inv_3x3(frame%cell)
-      fractional = MATMUL(hinv, frame%positions(:, atom) - frame%positions(:, site))
+      displacement = frame%positions(:, atom) - frame%positions(:, site)
+      fractional = MATMUL(hinv, displacement)
       DO axis = 1, 3
          reach = radius*NORM2(hinv(axis, :))
          lower(axis) = CEILING(fractional(axis) - reach)
