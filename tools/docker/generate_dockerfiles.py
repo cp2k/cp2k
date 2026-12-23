@@ -329,6 +329,16 @@ def main() -> None:
             )
         )
 
+    with OutputFile(f"Dockerfile.test_spack_i-pi", args.check) as f:
+        f.write(
+            install_cp2k_spack(
+                version="psmp",
+                mpi_mode="mpich",
+                image_tag=f.image_tag,
+                test_type="i-pi",
+            )
+        )
+
     with OutputFile(f"Dockerfile.test_spack_conventions", args.check) as f:
         f.write(
             install_cp2k_spack(
@@ -413,10 +423,9 @@ def main() -> None:
     with OutputFile(f"Dockerfile.test_precommit", args.check) as f:
         f.write(precommit())
 
-    for name in "i-pi", "phonopy":
-        with OutputFile(f"Dockerfile.test_{name}", args.check) as f:
-            f.write(install_deps_toolchain(mpi_mode="no"))
-            f.write(test_3rd_party(name))
+    with OutputFile(f"Dockerfile.test_phonopy", args.check) as f:
+        f.write(install_deps_toolchain(mpi_mode="no"))
+        f.write(test_3rd_party("phonopy"))
 
     with OutputFile("Dockerfile.test_python", args.check) as f:
         f.write(install_deps_toolchain(mpi_mode="no"))
@@ -1058,9 +1067,9 @@ def install_cp2k_spack(
     if mpi_mode == "openmpi":
         use_externals = ""
     # Remove the CMake build tree within the build step to keep the images small. Regression images
-    # copy only the installation, AiiDA and ASE images need only the installation, and convention
-    # images keep only the issue lists used by install/bin/summarize_issues.
-    if test_type in ("aiida", "ase", "build", "regression"):
+    # copy only the installation, AiiDA, ASE, and i-Pi images need only the installation, and
+    # convention images keep only the issue lists used by install/bin/summarize_issues.
+    if test_type in ("aiida", "ase", "build", "i-pi", "regression"):
         cleanup = " && rm -rf ./build"
     elif test_type == "conventions":
         cleanup = " && find ./build -type f ! -name '*.issues' -delete"
@@ -1227,6 +1236,12 @@ RUN ./tools/docker/scripts/test_aiida.sh 2>&1 | tee /mnt/report.log
 # Run ASE tests for the CP2K calculator in the final container image
 COPY ./tools/make_cp2k/test_ase.sh ./tools/make_cp2k/
 RUN PYTEST_DEBUG_TEMPROOT=/workspace/artifacts ./tools/make_cp2k/test_ase.sh 2>&1 | tee /mnt/report.log
+"""
+    elif test_type == "i-pi":
+        output += rf"""
+# Run i-Pi tests in the final container image
+COPY ./tools/docker/scripts/test_i-pi.sh ./tools/docker/scripts/
+RUN ./tools/docker/scripts/test_i-pi.sh 2>&1 | tee /mnt/report.log
 """
     elif test_type == "gromacs":
         output += rf"""
