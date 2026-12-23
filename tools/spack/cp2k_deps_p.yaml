@@ -269,7 +269,7 @@ spack:
     - "libwignernj@0.8.0"
     - "libxc@7.2.1"
     - "libxs@2.0.0"
-    - "libxsmm@git.3fcab121372a87be7f23f2455429fb661603285d=main"
+    - "libxsmm@git.2.1.1=2.1.1"
 #   - "libxstream@2.0.0"
     - "mimic-mcl@3.0.1"
     - "netlib-scalapack@2.2.3"
