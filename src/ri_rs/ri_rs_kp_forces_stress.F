@@ -3439,8 +3439,10 @@ CONTAINS
       END DO
       !$OMP END DO
       CALL panel%total%free()
-      CALL panel%gradient%free()
-      CALL panel%projected%free()
+      IF (.NOT. single_image) THEN
+         CALL panel%gradient%free()
+         CALL panel%projected%free()
+      END IF
       CALL panel%B%free()
       CALL panel%V%free()
       DEALLOCATE (panel%atom, panel%position, panel%potential, panel%weights, panel%projection)
