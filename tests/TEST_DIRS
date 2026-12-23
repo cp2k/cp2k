@@ -3,7 +3,6 @@
 # Directories have been reordered according the execution time needed for a gfortran pdbg run using 2 MPI tasks
 # in case a new directory is added just add it at the top of the list..
 # the order will be regularly checked and modified...
-QS/regtest-rpa-realspace-kp-forces                          libint
 QMMM/QS/regtest-mpi                                         parallel mpiranks>2
 QS/regtest-libgint                                          libGint libint offload_cuda
 MIMIC/regtest-qmmm                                          mimic mpiranks==4
@@ -20,533 +19,534 @@ QS/regtest-skala-cuda                                       skala offload_cuda l
 QS/regtest-gpw-4
 Fist/regtest-7-1
 QS/regtest-ec                                               libint libvori
-QS/regtest-tddfpt-force-3                                   libint
-QS/regtest-debug-5                                          libint
-ATOM/regtest-1
-QS/regtest-tddfpt-4                                         libint libxc
-QS/regtest-acc-2                                            libint libxc
-QS/regtest-gpw-3
-QS/regtest-gw-realspace                                     libint
-QS/regtest-gw-realspace-gamma                               libint
-QS/regtest-kp-2                                             libint
-QS/regtest-p-efield
-QS/regtest-debug-7                                          libint
-QS/regtest-rtbse-linearized-restart                         libint
 QS/regtest-upf
-QS/regtest-rpa-realspace-kp                                 libint
-QS/regtest-rpa-realspace-gamma                              libint
+ATOM/regtest-1
+QS/regtest-gw-realspace                                     libint
+QS/regtest-tddfpt-4                                         libint libxc
+QS/regtest-debug-5                                          libint
+QS/regtest-gpw-3
+QS/regtest-tddfpt-force-3                                   libint
+QS/regtest-acc-2                                            libint libxc
+QS/regtest-rtbse-linearized-restart                         libint
 QS/regtest-rtbse-linearized                                 libint
 QS/regtest-bse                                              libint
+QS/regtest-p-efield
+QS/regtest-debug-7                                          libint
 QS/regtest-rtp-5
-Fist/regtest-opt
-QS/regtest-ot
+QS/regtest-kp-2                                             libint
 QS/regtest-plus_u-kp
+Fist/regtest-opt
 xTB/regtest-gfn0-m1                                         libdftd4
-QS/regtest-mtlr
+QS/regtest-hfx-ri                                           libint
 QS/regtest-gpw-8
+QS/regtest-rel
+QS/regtest-mtlr
+QS/regtest-rtp-3
+xTB/regtest-gfn0-m3                                         libdftd4
+xTB/regtest-gfn0-m4                                         libdftd4
 QS/regtest-debug-6                                          libint
+QS/regtest-plus_u
+QS/regtest-ot
 QS/regtest-gpw-1                                            libint libvori
 SIRIUS/regtest-1                                            sirius
-QS/regtest-rtp-3
-QS/regtest-plus_u
-xTB/regtest-gfn0-m4                                         libdftd4
-xTB/regtest-gfn0-m3                                         libdftd4
 QS/regtest-hfx                                              libint
-QS/regtest-tddfpt-force-libxc                               libxc
-QS/regtest-tddfpt-force                                     libint
-Fist/regtest-7-2
 QS/regtest-skala-native-gapw-base                           skala
-QS/regtest-admm-gapw                                        libint
+Fist/regtest-7-2
 QS/regtest-kg                                               libxc
-QS/regtest-kp-hfx-ri-admm-2                                 libint
-QS/regtest-rel
+QS/regtest-rpa-realspace-kp-forces                          libint
+QS/regtest-tddfpt-force                                     libint
 xTB/regtest-gfn0-m2                                         libdftd4
+QS/regtest-tddfpt-force-libxc                               libxc
 QS/regtest-embed                                            libint
-QS/regtest-soc-kp
-QS/regtest-gapw_xc                                          libint
-QS/regtest-scalable-gw                                      libint
-QS/regtest-kp-1                                             libint
-QS/regtest-acc-4                                            libint libxc
-QS/regtest-xastdp                                           libint libxc
-Fist/regtest-12
-QS/regtest-rtbse-linearized-open-shell                      libint
-QS/regtest-sym-3
-QS/regtest-sym-4
-Fist/regtest-excl-R
-QS/regtest-kp-3
-Fist/regtest-excl-G
-QS/regtest-cohsex                                           libint
-QS/regtest-sym-5
-QS/regtest-sym-2
-QS/regtest-gpw-2-3
+QS/regtest-admm-gapw                                        libint
+QS/regtest-kp-hfx-ri-admm-2                                 libint
 QS/regtest-gpw-5
-SE/regtest
-QS/regtest-kp-hfx-ri-rs                                     libint
-QS/regtest-hfx-ri-rs-gamma                                  libint
-QS/regtest-tddfpt-force-2                                   libint
-Fist/regtest-4
-QS/regtest-ot-1
-ATOM/regtest-pseudo
-QS/regtest-as-dft                                           libint libxc
-QS/regtest-skala-native-gapw-gth                            skala
+QS/regtest-gapw_xc                                          libint
+Fist/regtest-12
+QS/regtest-xastdp                                           libint libxc
+QS/regtest-acc-4                                            libint libxc
+QS/regtest-sym-4
+QS/regtest-soc-kp
+QS/regtest-gw-realspace-kp                                  libint
+QS/regtest-sym-3
+QS/regtest-as-selection                                     libint
+QS/regtest-kp-1                                             libint
+QS/regtest-sym-5
+Fist/regtest-excl-G
+QS/regtest-sym-2
+Fist/regtest-excl-R
+QS/regtest-gpw-2-3
+QS/regtest-rtbse-linearized-open-shell                      libint
 QS/regtest-pao-1
-QS/regtest-nlcc-1                                           libint libxc
+QS/regtest-skala-native-gapw-gth                            skala
+QS/regtest-tddfpt-force-2                                   libint
+ATOM/regtest-pseudo
+Fist/regtest-4
 QS/regtest-nonlinear-optics
-QMMM/QS/regtest-1
+QS/regtest-nlcc-1                                           libint libxc
+QS/regtest-as-dft                                           libint libxc
 QS/regtest-sym-1
-Fist/regtest-6
+QS/regtest-ot-1
 SE/regtest-2-2
+SE/regtest
+QS/regtest-kp-3
+QMMM/QS/regtest-1
 QS/regtest-ed                                               libint
-QS/regtest-cdft-diag
 xTB/regtest-tblite-gfn2-1                                   tblite
-SE/regtest-2-1
+QS/regtest-cdft-diag
+Fist/regtest-6
 QS/regtest-ec-force                                         libint
 QS/regtest-gw-cubic                                         libint
+SE/regtest-2-1
 xTB/regtest-gfn0                                            libdftd4 spglib
-QS/regtest-ls-rtp
-QS/regtest-scalable-gw-kpoints                              libint
-QS/regtest-kp-1-spglib                                      libint spglib
+QS/regtest-admm-qps-2                                       libint
 QS/regtest-acc-3                                            libint
+QS/regtest-kp-1-spglib                                      libint spglib
 QS/regtest-dcdft-force                                      libint libxc
-QMMM/QS/regtest-cdft                                        parallel mpiranks%2==0
-QS/regtest-rtbse-linearized-rirs                            libint
-QS/regtest-rtp-4
-QS/regtest-harris-kp
-QS/regtest-libxc                                            libxc libint libdftd4
-QS/regtest-rtbse-linearized-rirs-tda                        libint
-QS/regtest-ri-rpa                                           libint
+QS/regtest-cohsex                                           libint
+QS/regtest-scalable-gw-kpoints                              libint
+QS/regtest-ls-rtp
 QS/regtest-soc-gamma
+QS/regtest-libxc                                            libxc libint libdftd4
+QS/regtest-scalable-gw                                      libint
+QS/regtest-rtbse-linearized-rirs                            libint
 QS/regtest-nmr-6
-Fist/regtest-1-4
-QS/regtest-rpa-cubic-scaling-2                              libint libxc
 QMMM/SE/regtest
-QS/regtest-kp-hfx-ri-rs-admm                                libint
-QS/regtest-hfx-wfn-fitting                                  libint libxc
-QS/regtest-kp-5
-QS/regtest-stda-force                                       libint
-QS/regtest-gapw-1
-QS/regtest-nmr-uks-1
-QS/regtest-acc-5-4                                          libint
-xTB/regtest-1
-QS/regtest-gw-realspace-kp                                  libint
-Fist/regtest-1-2
-QS/regtest-hfx-ri-2                                         libint libxc
-QS/regtest-dm-ls-scf-3
-Fist/regtest-5
 QS/regtest-dcdft-gapw                                       libint libxc
-ATOM/regtest-2
-QS/regtest-almo-1
-QS/regtest-xc
-QS/regtest-debug-4                                          libint
-QS/regtest-rVV10                                            libxc
-QS/regtest-dm-ls-scf-4
-QS/regtest-rtbse-linearized-open-shell-ks                   libint
-DFTB/regtest-scc-2                                          spglib
-QS/regtest-dft-vdw-corr-3                                   libxc
-QS/regtest-ot-3-1
-QS/regtest-gapw-4                                           libint
-QS/regtest-LnPP2
-QS/regtest-kp-hfx-admm                                      libint
-QS/regtest-hfx-ri                                           libint
-QS/regtest-kp-1-spg                                         libint spglib
-SE/regtest-3-2
-QS/regtest-admm-1                                           libint
-QS/regtest-ec-stress                                        libint libxc
-QS/regtest-dcdft-stress                                     libint libxc
-QS/regtest-gapw                                             libvori
-QMMM/SE/regtest-force-mixing
-MC/regtest
-QS/regtest-gw-kpoints                                       libint greenx
-QS/regtest-gw                                               libint
-QS/regtest-dcdr                                             libxc
-QS/regtest-ot-3-4
-Fist/regtest-3
-QS/regtest-kp-4
-QS/regtest-rtp-2
 xTB/regtest-5
+QS/regtest-gapw-1
+xTB/regtest-1
 QS/regtest-almo-2
-Fist/regtest-pol
-QS/regtest-gapw-lsroks-ri                                   libint
-QS/regtest-debug-1
-QS/regtest-tddfpt-stda                                      libint
+Fist/regtest-1-4
+QS/regtest-hfx-wfn-fitting                                  libint libxc
 QS/regtest-tddfpt-gapw                                      libint
-QS/regtest-md-extrap
-QS/regtest-as-selection                                     libint
 xTB/regtest-stda-force
-Fist/regtest-15
-QS/regtest-dft-vdw-corr-2                                   libxc libint
-QS/regtest-ps-implicit-2-1
-QS/regtest-ecp
-NNP/regtest-1
-QS/regtest-acc-1-5
-QS/regtest-pao-4
-QS/regtest-tddfpt-sf-force                                  libint
-QS/regtest-pod
 QS/regtest-acc-5-1
-Fist/regtest-5-vib                                          mpiranks==1||mpiranks%2==0
-QS/regtest-rixs                                             libint libxc
+QS/regtest-debug-1
+QS/regtest-hfx-ri-2                                         libint libxc
+QMMM/QS/regtest-cdft                                        parallel mpiranks%2==0
 QS/regtest-nmr-4
-QS/regtest-stda-force-3                                     libint
-QS/regtest-dft-vdw-corr-4                                   libdftd4
-QS/regtest-dft-d4-auto-ref                                  libdftd4 libint libxc
-Fist/regtest-1-3
-QS/regtest-rtbse                                            libint
-xTB/regtest-tblite-gfn1-grad                                tblite spglib
-QS/regtest-hfx-periodic                                     libint
-QS/regtest-kubo-transport
-QS/regtest-mp2-grad-1                                       libint libvori
-QS/regtest-skala-native-gpw-coords                          skala
+QS/regtest-gw-realspace-gamma                               libint
+QS/regtest-dft-vdw-corr-2                                   libxc libint
+QS/regtest-almo-1
+QS/regtest-gapw-lsroks-ri                                   libint
+QS/regtest-tddfpt-stda                                      libint
+QS/regtest-rpa-cubic-scaling-2                              libint libxc
+QS/regtest-LnPP2
+QS/regtest-debug-4                                          libint
+QS/regtest-harris-kp
+QS/regtest-gapw                                             libvori
+QS/regtest-md-extrap
+QS/regtest-rtp-4
+QS/regtest-rtp-2
+QS/regtest-stda-force                                       libint
+QS/regtest-kp-hfx-ri-rs                                     libint
+QS/regtest-acc-5-4                                          libint
+QS/regtest-ec-stress                                        libint libxc
+QS/regtest-gapw-4                                           libint
+QS/regtest-ri-rpa                                           libint
+ATOM/regtest-2
+QS/regtest-dcdft-stress                                     libint libxc
+QS/regtest-rtbse-linearized-rirs-tda                        libint
+QS/regtest-ot-3-1
+Fist/regtest-pol
+QS/regtest-acc-1-5
+QS/regtest-gw                                               libint
+QS/regtest-nmr-uks-1
+QS/regtest-rixs                                             libint libxc
+QS/regtest-kp-hfx-admm                                      libint
 Fist/regtest-2
-QS/regtest-rpa-cubic-scaling                                libint
-QS/regtest-tddfpt                                           libint
-QS/regtest-admm-4                                           libint
-QS/regtest-kp-hfx-ri-2                                      libint libxc
-xTB/regtest-2
-QS/regtest-almo-md
-xTB/regtest-gfn1-d                                          spglib
-QS/regtest-skala-native-gapw-ecp                            skala
-xTB/regtest-3
+QS/regtest-pod
+Fist/regtest-5
+QS/regtest-admm-1                                           libint
+QS/regtest-ps-implicit-2-1
+QMMM/SE/regtest-force-mixing
+QS/regtest-rVV10                                            libxc
+QS/regtest-dm-ls-scf-3
+DFTB/regtest-scc-2                                          spglib
+Fist/regtest-3
 QS/regtest-as-1                                             libint
-QS/regtest-dft-d3-auto-ref                                  libint
-SE/regtest-3-4
+QS/regtest-kp-1-spg                                         libint spglib
+QS/regtest-gw-kpoints                                       libint greenx
+Fist/regtest-5-vib                                          mpiranks==1||mpiranks%2==0
+QS/regtest-xc
+QS/regtest-dft-d4-auto-ref                                  libdftd4 libint libxc
+QS/regtest-kp-4
+QS/regtest-dft-vdw-corr-3                                   libxc
+xTB/regtest-tblite-gfn1-grad                                tblite spglib
+Fist/regtest-1-2
+Fist/regtest-15
+QS/regtest-skala-native-gpw-coords                          skala
+QS/regtest-pao-4
+QS/regtest-stda-force-3                                     libint
+QS/regtest-rtbse-linearized-open-shell-ks                   libint
+QS/regtest-tddfpt                                           libint
+SE/regtest-3-2
+NNP/regtest-1
+QS/regtest-hfx-periodic                                     libint
+QS/regtest-dcdr                                             libxc
+Fist/regtest-1-3
+QS/regtest-dm-ls-scf-4
+MC/regtest
+QS/regtest-tddfpt-sf-force                                  libint
+QS/regtest-rtbse                                            libint
+xTB/regtest-2
+QS/regtest-dft-vdw-corr-4                                   libdftd4
 DFTB/regtest-nonscc
+QS/regtest-admm-4                                           libint
+QS/regtest-kubo-transport
+QS/regtest-hfx-ri-rs-gamma                                  libint
+QS/regtest-ecp
+QS/regtest-nmr-1
+QS/regtest-kp-hfx-ri-2                                      libint libxc
+xTB/regtest-3
+QS/regtest-kp-5
+QS/regtest-dft-d3-auto-ref                                  libint
+QS/regtest-rpa-cubic-scaling                                libint
+xTB/regtest-gfn1-d                                          spglib
+QS/regtest-mp2-grad-1                                       libint libvori
 QS/regtest-acc-1-3                                          libint
-QS/regtest-dft-d3bj-s-ref                                   s_dftd3 libxc
-Pimd/regtest-1
+QS/regtest-almo-md
 QS/regtest-acc-5-5                                          libint libxc
+QS/regtest-acc-1-2                                          libint
+SE/regtest-3-4
+QS/regtest-ot-3-4
+QS/regtest-skala-native-gpw-mol                             skala
 QMMM/QS/regtest-3
 QS/regtest-slab
-QS/regtest-skala-native-gpw-mol                             skala
-QS/regtest-nmr-1
 QS/regtest-gw2x                                             libint libxc
-Pimd/regtest-2
-QS/regtest-ps-implicit-2-2
-Fist/regtest-1-1
-QS/regtest-tddfpt-2                                         libint
-QS/regtest-acc-1-2                                          libint
-QS/regtest-tddfpt-force-gapw-4                              libint
-QS/regtest-acc-1-1
-QS/regtest-tddfpt-force-gapw-3                              libint
-QS/regtest-ri-rpa-grad                                      libint
-SE/regtest-4
-QS/regtest-hole-funct
 QS/regtest-kp-6
-QS/regtest-mp2-block                                        libint parallel mpiranks%2==0
-QS/regtest-spectral-localizer
-QS/regtest-ri-laplace-mp2-cubic-2                           libint libxc
-QS/regtest-hybrid-4                                         libint libxc
-QMMM/DFTB/regtest
-QS/regtest-lsroks                                           libint
-QS/regtest-lvlshift
-QS/regtest-gpw-2-2
-QS/regtest-dm-ls-scf-1
-QS/regtest-ps-implicit-1-3                                  fftw3
-QS/regtest-almo-trustr
-QS/regtest-harris
-QS/regtest-ot-refine-2
-xTB/regtest-tblite-gfn1-periodic                            tblite spglib
-QS/regtest-hfx-block                                        libint
-QS/regtest-ps-implicit-1-1                                  fftw3
-QS/regtest-dft-d3-lib-ref                                   libint s_dftd3
-QS/regtest-acc-1-4
-QS/regtest-stress-analytical-2d
-QS/regtest-cdft-3                                           parallel mpiranks%2==0
-QS/regtest-stda-force-2                                     libint
-QS/regtest-debug-2                                          libint libxc
-QS/regtest-epr-1
-QS/regtest-lrigpw-2
-QS/regtest-skala-native-gpw-mech                            skala
-QS/regtest-tddfpt-force-gapw-2                              libint
-QS/regtest-bs
-QS/regtest-admm-2                                           libint
-QS/regtest-admm-3                                           libint
-DFTB/regtest-scc-1-2
-QS/regtest-mp2-grad-2                                       libint
-QS/regtest-admm-libxc                                       libint libxc
-Fist/regtest-gauss
-QS/regtest-ot-3-5
-QS/regtest-tddfpt-3                                         libint
-QS/regtest-admm-dm                                          libint
-DFTB/regtest-scc-1-1
-QS/regtest-tddfpt-force-gapw-5                              libint libxc
-QS/regtest-cdft-gapw
+Pimd/regtest-1
+QS/regtest-tddfpt-force-gapw-3                              libint
 QS/regtest-gpw-9                                            libxc
-QS/regtest-stress
-QS/regtest-mp2-grad-solvers                                 libint
-Fist/regtest-14
-QS/regtest-lrigpw
+QS/regtest-ri-rpa-grad                                      libint
+QS/regtest-tddfpt-2                                         libint
+QS/regtest-ps-implicit-2-2
+QS/regtest-spectral-localizer
+QS/regtest-hole-funct
+QS/regtest-dm-ls-scf-1
+QS/regtest-acc-1-1
+QMMM/DFTB/regtest
+Fist/regtest-1-1
+QS/regtest-rpa-realspace-gamma                              libint
+Pimd/regtest-2
+QS/regtest-lsroks                                           libint
+QS/regtest-tddfpt-force-gapw-4                              libint
+QS/regtest-acc-1-4
+QS/regtest-skala-native-gapw-ecp                            skala
+QS/regtest-ot-refine-2
+SE/regtest-4
+QS/regtest-rpa-realspace-kp                                 libint
+QS/regtest-mp2-block                                        libint parallel mpiranks%2==0
+QS/regtest-hybrid-4                                         libint libxc
+QS/regtest-ri-laplace-mp2-cubic-2                           libint libxc
+QS/regtest-lvlshift
+QS/regtest-cdft-3                                           parallel mpiranks%2==0
+QS/regtest-gpw-2-2
+QS/regtest-almo-trustr
+xTB/regtest-tblite-gfn1-periodic                            tblite spglib
+QS/regtest-stress-analytical-2d
+QS/regtest-tddfpt-force-gapw-2                              libint
+QS/regtest-dft-d3-lib-ref                                   libint s_dftd3
+QS/regtest-ps-implicit-1-1                                  fftw3
+QS/regtest-skala-native-gpw-mech                            skala
+QS/regtest-harris
+QS/regtest-admm-2                                           libint
+QS/regtest-hfx-block                                        libint
+QS/regtest-admm-libxc                                       libint libxc
+QS/regtest-stda-force-2                                     libint
+QS/regtest-bs
+QS/regtest-ps-implicit-1-3                                  fftw3
+QS/regtest-debug-2                                          libint libxc
+QS/regtest-admm-dm                                          libint
+QS/regtest-lrigpw-2
+QS/regtest-mp2-grad-2                                       libint
+QS/regtest-dft-d3bj-s-ref                                   s_dftd3 libxc
 QS/regtest-kind
+DFTB/regtest-scc-1-1
+QS/regtest-lrigpw
+Fist/regtest-14
+DFTB/regtest-scc-1-2
+QS/regtest-cdft-gapw
+QS/regtest-stress
+QS/regtest-tddfpt-force-gapw-5                              libint libxc
 xTB/regtest-spinpol
-QMMM/xTB/regtest
 QS/regtest-nonortho
-QS/regtest-gauxc-cdft                                       gauxc
-QS/regtest-gpw-7
-Fist/regtest-10
-QS/regtest-ec-meta                                          libxc
-QS/regtest-acc-5-3                                          libint
-DFTB/regtest-scc-1-4                                        tblite
+QS/regtest-epr-1
+QS/regtest-ot-3-5
+QS/regtest-admm-3                                           libint
 QS/regtest-tddfpt-os
+QS/regtest-kp-hfx-ri-admm                                   libint
+QS/regtest-gpw-7
+QS/regtest-gauxc-cdft                                       gauxc
+Fist/regtest-gauss
+QS/regtest-tddfpt-3                                         libint
+QMMM/xTB/regtest
+Fist/regtest-10
+DFTB/regtest-scc-1-4                                        tblite
+QS/regtest-cdft-2
 QS/regtest-gcscf
+QS/regtest-grid
+QS/regtest-quadratic-pseudospectrum
+LIBTEST/misc
+QS/regtest-ec-meta                                          libxc
+DFTB/regtest-scc-1-3
+QS/regtest-acc-5-3                                          libint
+QS/regtest-mp2-grad-solvers                                 libint
 QS/regtest-hirshfeld
+Fist/regtest-13
+QS/regtest-tddfpt-lri                                       libint
+QS/regtest-dcdft-hfx                                        libint libxc
+QS/regtest-kp-hfx-ri-rs-admm                                libint
+QS/regtest-gpw-2-1
+QS/regtest-constant-potential
+QS/regtest-acc-5-2                                          libint
+xTB/regtest-tblite-gfn2-5                                   tblite spglib
+QS/regtest-dft-d3-bj-auto-ref                               libint
+QS/regtest-gamma-frozen-density
+xTB/regtest-4
 xTB/regtest-3-spglib                                        spglib tblite
 QS/regtest-mom-2                                            libint
-QS/regtest-quadratic-pseudospectrum
-QS/regtest-dcdft-hfx                                        libint libxc
-QS/regtest-kp-hfx-ri-admm                                   libint
-QS/regtest-grid
-LIBTEST/misc
-Fist/regtest-13
-QS/regtest-ot-3-2
-QS/regtest-tddfpt-lri                                       libint
-xTB/regtest-tblite-gfn2-3                                   tblite spglib
-DFTB/regtest-scc-1-3
-QS/regtest-admm-qps-2                                       libint
-QS/regtest-constant-potential
-QS/regtest-gpw-2-1
-QS/regtest-gamma-frozen-density
-QS/regtest-acc-5-2                                          libint
-QS/regtest-smeagol-2                                        libsmeagol
-QS/regtest-ot-3-3
-QS/regtest-dft-d2-auto-ref                                  libint
-QS/regtest-dft-d3bj-lib-ref                                 libint s_dftd3
 QS/regtest-gpw-6-2
-xTB/regtest-tblite-gfn2-5                                   tblite spglib
-QS/regtest-tddfpt-force-gapw-1
-QS/regtest-debug-3                                          libint libxc
-QMMM/QS/regtest-2-swave
-QS/regtest-dft-d3-bj-auto-ref                               libint
-xTB/regtest-4
-QMMM/QS/regtest-2-erf
-xTB/regtest-tblite-gfn2-2                                   tblite spglib
+QS/regtest-dft-d2-auto-ref                                  libint
+QS/regtest-ot-3-2
+xTB/regtest-tblite-gfn2-3                                   tblite spglib
 QS/regtest-ps-implicit-1-2                                  fftw3
-QS/regtest-ecp-2
-QS/regtest-ri-mp2                                           libint
-QS/regtest-nmr-5
-QS/regtest-double-hybrid-grad-numer-meta                    libxc
-QS/regtest-cc4s                                             libint
-QS/regtest-wannier90-projections                            libint
-QS/regtest-polar
-QS/regtest-as-2                                             libint
+QS/regtest-dft-d3bj-lib-ref                                 libint s_dftd3
+QS/regtest-debug-3                                          libint libxc
+QS/regtest-smeagol-2                                        libsmeagol
+QMMM/QS/regtest-2-swave
+QMMM/QS/regtest-2-erf
+QS/regtest-ot-3-3
 xTB/regtest-debug
-QMMM/QS/regtest-gapw                                        libint
-QS/regtest-hybrid-3                                         libint
-QS/regtest-cdft-5
-QS/regtest-skala-native-gapw-ae-kp                          skala
+QS/regtest-tddfpt-force-gapw-1
 QS/regtest-optbas
-xTB/regtest-tblite-gfn1                                     tblite
-QS/regtest-cdft-2
-QS/regtest-moments-kpoints
-QS/regtest-adiis
+QS/regtest-wannier90-projections                            libint
+xTB/regtest-tblite-gfn2-2                                   tblite spglib
+QS/regtest-nmr-5
+QS/regtest-hybrid-3                                         libint
+QS/regtest-skala-native-gapw-ae-kp                          skala
+QS/regtest-ri-mp2                                           libint
+QS/regtest-cc4s                                             libint
 QS/regtest-topology
-QS/regtest-ps-implicit-2-3
-QS/regtest-gapw-3
-LIBTEST/dbcsr
-QS/regtest-iao
-DFTB/regtest-scc-1-5                                        spglib
+QS/regtest-as-2                                             libint
+QS/regtest-cdft-5
+xTB/regtest-tblite-gfn1                                     tblite
+QS/regtest-adiis
 QS/regtest-dft-d3-s-ref                                     s_dftd3 libxc
+QS/regtest-moments-kpoints
+QS/regtest-polar
 QS/regtest-gapw-lsroks-meta                                 libxc
+QMMM/QS/regtest-gapw                                        libint
+LIBTEST/dbcsr
 QS/regtest-tddfpt-soc                                       libint
-QS/regtest-mp2-admm-grad                                    libint
-SE/regtest-3-3
 QS/regtest-cdft-4-3
+QS/regtest-gapw-3
+QS/regtest-tddfpt-admm                                      libint
+QS/regtest-tddfpt-sf                                        libint
+SE/regtest-3-3
 QS/regtest-dft-vdw-corr-1
 QS/regtest-all-electron
+QS/regtest-ps-implicit-2-3
 QS/regtest-gpw-6-4
-QMMM/SE/regtest_2
-QS/regtest-elpa                                             elpa mpiranks==1||mpiranks%2==0
-QS/regtest-tddfpt-admm                                      libint
-QS/regtest-cdft-4-2
-TMC/regtest                                                 parallel mpiranks>1
-QS/regtest-ot-1-vib                                         mpiranks==1||mpiranks%2==0
-QS/regtest-tddfpt-sf                                        libint
-QS/regtest-mp2-stress                                       libint
-QS/regtest-ot-refine
 QS/regtest-rtp-6                                            libint
-QS/regtest-dft-filtermat
-QS/regtest-mp2-lr-grad                                      libint
+TMC/regtest                                                 parallel mpiranks>1
+DFTB/regtest-scc-1-5                                        spglib
+QS/regtest-gapw-2
+QS/regtest-cdft-4-2
+QS/regtest-mp2-admm-grad                                    libint
+QS/regtest-ot-refine
 QS/regtest-kp-hfx-ri                                        libint libxc
+QS/regtest-dft-filtermat
+QS/regtest-ot-1-vib                                         mpiranks==1||mpiranks%2==0
 Fist/regtest-9
 QS/regtest-ot-refine-3
-QS/regtest-spgr-id                                          spglib
-QS/regtest-sos-mp2-grad                                     libint
-QS/regtest-sccs-4
-QS/regtest-tddfpt-rse-1                                     libint libxc
-QS/regtest-sparsity                                         libint
-QS/regtest-sbe                                              libint !ifx
-QS/regtest-rma                                              libint
-QS/regtest-mp2-lr-stress                                    libint
-QS/regtest-cdft-1
-QS/regtest-rpa-sigma                                        libint greenx
-QS/regtest-cdft-4-1
-QS/regtest-poisson
-QS/regtest-mp2-admm-stress                                  libint
 QS/regtest-dm-ls-scf-2
+QS/regtest-elpa                                             elpa mpiranks==1||mpiranks%2==0
+QMMM/SE/regtest_2
+QS/regtest-iao
+QS/regtest-tddfpt-rse-1                                     libint libxc
+QS/regtest-mp2-lr-grad                                      libint
+QS/regtest-mp2-stress                                       libint
+QS/regtest-sparsity                                         libint
 QS/regtest-almo-strong
 QS/regtest-hybrid-2                                         libint
+QS/regtest-sbe                                              libint !ifx
+QS/regtest-cdft-4-1
 Fist/regtest-11
-QS/regtest-rpa-lr                                           libint
-QS/regtest-rtp-1
+QS/regtest-md-lgvregion
 QS/regtest-hfx-stress                                       libint
-QMMM/QS/regtest-image
-QS/regtest-elpa-qr                                          elpa mpiranks==1||mpiranks%2==0
+QS/regtest-sos-mp2-grad                                     libint
 QS/regtest-admm-qps                                         libint
 xTB/regtest-tblite-gfn2-4                                   tblite spglib
-FARMING/regtest-1
-Fist/regtest-8
-QS/regtest-negf-xtb-1                                       fftw3
-QS/regtest-gauxc-api                                        gauxc
-QS/regtest-gpw-6-3
-NEB/regtest-2
-QMMM/QS/regtest-4
-QS/regtest-pao-5                                            libtorch
-QS/regtest-md-lgvregion
-QS/regtest-ri-rpa-rse                                       libint
-LIBTEST/libvori                                             libvori
+QS/regtest-spgr-id                                          spglib
 QS/regtest-gapw-lsroks-skala                                gauxc gauxc_host gauxc_onedft
-NEB/regtest-4
-LIBTEST/libbqb                                              libbqb
-xTB/regtest-tblite-ipea1                                    tblite
-QS/regtest-nlmo
-QS/regtest-smeagol-1
+QMMM/QS/regtest-4
+QS/regtest-rma                                              libint
+QS/regtest-cdft-1
+QS/regtest-poisson
+QS/regtest-gpw-6-3
 QS/regtest-loc_powf
+QMMM/QS/regtest-image
+xTB/regtest-tblite-ipea1                                    tblite
+QS/regtest-elpa-qr                                          elpa mpiranks==1||mpiranks%2==0
+QS/regtest-sccs-4
+QS/regtest-rpa-sigma                                        libint greenx
+QS/regtest-rpa-lr                                           libint
+QS/regtest-rtp-1
 QS/regtest-sccs-1
-QS/regtest-epr-2
-QS/regtest-sccs-3
+Fist/regtest-8
+QS/regtest-pao-5                                            libtorch
+FARMING/regtest-1
+QS/regtest-gauxc-api                                        gauxc
+QS/regtest-mp2-admm-stress                                  libint
+QS/regtest-ri-rpa-rse                                       libint
+QS/regtest-mp2-lr-stress                                    libint
+NEB/regtest-4
+NEB/regtest-2
 QS/regtest-ri-mp2-opt                                       libint
+QS/regtest-sccs-3
+QS/regtest-smeagol-1
+LIBTEST/libvori                                             libvori
+LIBTEST/libbqb                                              libbqb
+QS/regtest-double-hybrid-grad-numer-meta                    libxc
+QS/regtest-nlmo
 QS/regtest-gapw-ext
+QS/regtest-epr-2
+QS/regtest-gapw-lsroks
+QS/regtest-ecp-2
 QS/regtest-rma-3D                                           libint
 QS/regtest-tddfpt-bse                                       libint libxc
-xTB/regtest-stda                                            tblite
-QS/regtest-double-hybrid-grad-laplace                       libxc
-QS/regtest-gapw-lsroks
-QS/regtest-stda-force-4                                     libint
-QS/regtest-double-hybrid-grad-meta                          libxc
 QS/regtest-nlcc-2                                           libint libxc
-Fist/regtest-water
-QS/regtest-meta
+QS/regtest-double-hybrid-grad-laplace                       libxc
 QS/regtest-mp2-lr                                           libint
 QS/regtest-ri-laplace-mp2                                   libint
-QS/regtest-trexio                                           trexio
-QS/regtest-tddfpt-prop
 QS/regtest-cdft-hirshfeld-2                                 parallel mpiranks>1
-QMMM/QS/regtest-shell-pol
-QS/regtest-corr_dipm
-QS/regtest-as-qcschema                                      hdf5 libint
-QS/regtest-mp2-4                                            libint
-QS/regtest-libint-backend                                   libint
-QS/regtest-rs-dhft                                          libint libxc
-QS/regtest-double-hybrid-grad-numer
-QS/regtest-mp2-admm-stress-numer                            libint
-QS/regtest-gauxc-gapw-gth                                   gauxc
-QS/regtest-mom-1
-QS/regtest-mp2-admm-grad-numer                              libint
-FE/regtest-1
-QS/regtest-gapw-2
-QS/regtest-ri-rpa-exchange                                  libint
-TMC/regtest_ana_post_proc                                   parallel mpiranks>1
-QS/regtest-as-fci                                           libfci libint libxc
 QS/regtest-as-ensemble                                      libfci_ensemble libint libxc
-QS/regtest-admm-type                                        libint
-QS/regtest-hybrid-1                                         libint
-QS/regtest-stda                                             libint
-QS/regtest-tdwf
-QS/regtest-double-hybrid-grad
-QS/regtest-cdft-hirshfeld
-QS/regtest-spin-spin-1
-QS/regtest-mp2-3                                            libint
+QS/regtest-libint-backend                                   libint
+xTB/regtest-stda                                            tblite
+QMMM/QS/regtest-shell-pol
 xTB/regtest-gfn0-d                                          libdftd4
-QS/regtest-casino
-QS/regtest-sos-mp2-lr                                       libint
-Fist/regtest-spgr                                           spglib
+Fist/regtest-water
+QS/regtest-double-hybrid-grad-meta                          libxc
+QS/regtest-tddfpt-prop
+QS/regtest-as-fci                                           libfci libint libxc
+QS/regtest-meta
+QS/regtest-stda-force-4                                     libint
+QS/regtest-trexio                                           trexio
+QS/regtest-mom-1
+QS/regtest-tdwf
+QS/regtest-rs-dhft                                          libint libxc
 QS/regtest-hfx-2                                            libint
-Fist/regtest-ace                                            ace
-QS/regtest-gauxc-gapw-ecp                                   gauxc
-QS/regtest-pao-3
-QS/regtest-mp2-1                                            libint
-LIBTEST/dbm
-QS/regtest-almo-eda
-QS/regtest-nmr-3
+QS/regtest-mp2-admm-grad-numer                              libint
+QS/regtest-cdft-hirshfeld
+QS/regtest-gauxc-gapw-gth                                   gauxc
+QS/regtest-spin-spin-1
+QS/regtest-ri-rpa-exchange                                  libint
+QS/regtest-double-hybrid-grad-numer
+QS/regtest-as-qcschema                                      hdf5 libint
+QS/regtest-corr_dipm
+QS/regtest-hybrid-1                                         libint
 QS/regtest-gauxc-gradients                                  gauxc_onedft_gradients
+QS/regtest-mp2-4                                            libint
+QS/regtest-admm-type                                        libint
+TMC/regtest_ana_post_proc                                   parallel mpiranks>1
+QS/regtest-mp2-admm-stress-numer                            libint
+QS/regtest-stda                                             libint
+Fist/regtest-spgr                                           spglib
+QS/regtest-mp2-3                                            libint
+Fist/regtest-ace                                            ace
+QS/regtest-double-hybrid-grad
+QS/regtest-casino
 QS/regtest-sasccs
-QS/regtest-double-hybrid-stress-numer-laplace               libxc
+QS/regtest-sos-mp2-lr                                       libint
+LIBTEST/dbm
 QS/regtest-negf-1                                           fftw3
-QS/regtest-cdft-3-1
-QS/regtest-gapw-lsroks-meta-hybrid                          libxc libint
-QS/regtest-double-hybrid-3                                  libint
+QS/regtest-pao-3
 QS/regtest-spectral-localizer-3d
-QS/regtest-acc-1-libxc                                      libint libxc
-QS/regtest-as-3                                             libint mpiranks%2==0
+QS/regtest-almo-eda
+FE/regtest-1
+QS/regtest-gapw-lsroks-meta-hybrid                          libxc libint
+QS/regtest-gauxc-gapw-ecp                                   gauxc
+QS/regtest-mp2-1                                            libint
+QS/regtest-nmr-3
+QS/regtest-cdft-3-1
+QS/regtest-double-hybrid-3                                  libint
 QS/regtest-hybrid-ace-gs                                    libint
+QS/regtest-double-hybrid-stress-numer-laplace               libxc
+QS/regtest-as-3                                             libint mpiranks%2==0
+QS/regtest-gauxc-api-debug                                  gauxc
+QS/regtest-acc-1-libxc                                      libint libxc
 QS/regtest-properties/resp
+QS/regtest-sccs-2
+QS/regtest-chi-1
+QS/regtest-gauxc-gapw-base                                  gauxc
 QS/regtest-double-hybrid-1                                  libint
 QS/regtest-spgr                                             spglib
-QS/regtest-double-hybrid-stress-numer-meta                  libxc
-QS/regtest-gauxc-api-debug                                  gauxc
-QS/regtest-gauxc-gapw-base                                  gauxc
+QS/regtest-gw-rpa
+NEB/regtest-1
 QS/regtest-cneo
 QS/regtest-ri-laplace-mp2-cubic                             libint
-QS/regtest-gw-rpa
-QS/regtest-chi-1
-QS/regtest-scalapack-generalized                            parallel scalapack
-QS/regtest-double-hybrid-stress-meta                        libxc
-SE/regtest-3-1
-NEB/regtest-1
+QS/regtest-double-hybrid-stress-numer-meta                  libxc
+QS/regtest-monovalent
 QS/regtest-floquet
 QS/regtest-nmr-2
+SE/regtest-3-1
 QS/regtest-kp-unfold
-QS/regtest-negf-2                                           fftw3
-QS/regtest-double-hybrid-stress-laplace                     libint libxc
-DFTB/regtest-vdw
-QS/regtest-gapw-lsroks-hybrid                               libint
+QS/regtest-double-hybrid-stress-meta                        libxc
 QS/regtest-rtbse-gxac                                       libint greenx
+QS/regtest-negf-2                                           fftw3
+Fist/regtest-field
+QS/regtest-fod
+Fist/regtest-solid-state-dimer
+QS/regtest-gauxc-model                                      gauxc gauxc_host gauxc_onedft
 QS/regtest-as                                               libint
-DFTB/regtest-debug
 QS/regtest-double-hybrid-2                                  libint
 QS/regtest-kubo-transport-spglib                            spglib
+DFTB/regtest-debug
+DFTB/regtest-vdw
+QS/regtest-scalapack-generalized                            parallel scalapack
 QS/regtest-gauxc-gpw-nlcc                                   gauxc
-QS/regtest-monovalent
-Fist/regtest-16
-QS/regtest-fod
+QS/regtest-double-hybrid-stress-laplace                     libint libxc
 optimize_input/regtest-1
-Fist/regtest-solid-state-dimer
-QS/regtest-sccs-2
 QS/regtest-mp2-2                                            libint
-QS/regtest-gauxc-model                                      gauxc gauxc_host gauxc_onedft
-Fist/regtest-field
+QS/regtest-gapw-lsroks-hybrid                               libint
 QS/regtest-gapw-lsroks-gauxc-pbe                            gauxc gauxc_host
-QS/regtest-double-hybrid-stress-numer
-QS/regtest-linearscaling
+QS/regtest-negf-xtb-1                                       fftw3
+Fist/regtest-16
 Fist/regtest-moving-colvar
-FE/regtest-3
+QS/regtest-linearscaling
+QS/regtest-double-hybrid-stress-numer
 QS/regtest-mom-3
-Fist/regtest-nequip                                         libtorch
+FE/regtest-3
 QS/regtest-double-hybrid-stress
-QS/regtest-gauxc-skala                                      gauxc
 TAMC/regtest
-QS/regtest-kp-spglib                                        libint spglib
-SWARM/regtest-glbopt-1
 QS/regtest-cdft-hirshfeld-3
-QS/regtest-fftw                                             fftw3
-QS/regtest-hf-3c                                            libint
+QS/regtest-kp-spglib                                        libint spglib
+Fist/regtest-nequip                                         libtorch
 HP-DFT
+QS/regtest-fftw                                             fftw3
+SWARM/regtest-glbopt-1
+QS/regtest-hf-3c                                            libint
+QS/regtest-gauxc-skala                                      gauxc
 DFTB/regtest-nonscc-spglib                                  spglib
 QS/regtest-trexio-2                                         trexio
+QS/regtest-sto
 QS/regtest-new-pulay-mixing
 Fist/regtest-allegro                                        libtorch
-QS/regtest-fftw-wisdom                                      fftw3
-QS/regtest-sto
 NEB/regtest-3
+QS/regtest-fftw-wisdom                                      fftw3
 QS/regtest-gw-ic-model                                      libint
 QMMM/xTB/regtest-tblite                                     tblite
 DFTB/regtest-scc-spglib                                     spglib
-QS/regtest-elpa-2                                           elpa
 QS/regtest-eht-guess                                        libdftd4
+QS/regtest-elpa-2                                           elpa
 QS/regtest-tddfpt-static                                    libint
-FE/regtest-2
-Fist/regtest-mace                                           libtorch
-ATOM/regtest-libxc                                          libxc
-QS/regtest-pcc
 FARMING/regtest-2
+ATOM/regtest-libxc                                          libxc
+Fist/regtest-mace                                           libtorch
+FE/regtest-2
+QS/regtest-pcc
 QMMM/QS/regtest-lrigpw
 QS/regtest-fde
 QS/regtest-wfn-restart
