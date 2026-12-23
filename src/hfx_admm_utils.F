@@ -138,6 +138,7 @@ MODULE hfx_admm_utils
    USE qs_rho_types,                    ONLY: qs_rho_create,&
                                               qs_rho_get,&
                                               qs_rho_type
+   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active
    USE rt_propagation_types,            ONLY: rt_prop_type
    USE skala_model_selection,           ONLY: describe_skala_backend,&
                                               skala_model_info_type
@@ -232,7 +233,9 @@ CONTAINS
                                      admm_env=admm_env)
 
          ! Initialize the GAPW data types
-         IF (dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) THEN
+         ! UPF exchange uses the same atom grids and augmentation data as its primary density.
+         IF ((dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) .AND. &
+             .NOT. qs_upf_inverse_scf_active(qs_env%ks_env)) THEN
             CALL init_admm_gapw(qs_env)
          END IF
 
@@ -324,7 +327,9 @@ CONTAINS
                   CPABORT("Only BASIS_PROJECTION and CHARGE_CONSTRAINED_PROJECTION implemented for KP")
                END IF
                IF (admm_env%do_admms .OR. admm_env%do_admmp .OR. admm_env%do_admmq) THEN
-                  IF (use_real_wfn) CPABORT("Only KP-HFX ADMM2 is implemented with REAL wavefunctions")
+                  IF (use_real_wfn .AND. .NOT. qs_upf_inverse_scf_active(qs_env%ks_env)) THEN
+                     CPABORT("Only KP-HFX ADMM2 is implemented with REAL wavefunctions")
+                  END IF
                END IF
 
                CALL kpoint_initialize_mos(kpoints, admm_env%mos_aux_fit, for_aux_fit=.TRUE.)

@@ -150,9 +150,11 @@ CONTAINS
 !> \param semilocal_xc Include PAW XC here unless the reconstructed fields enter a nonlocal model.
 !> \param core_energy Per-kind core-core exchange constants.
 !> \param core_potential Per-kind core-valence exchange operators.
+!> \param xc_only Skip Hartree and frozen-core energies for the auxiliary exchange correction.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_paw_evaluate(kinds, frames, density, kweights, functional, density_cutoff, &
-                                       gradient_cutoff, energies, hamiltonian, potential, semilocal_xc, core_energy, core_potential)
+                                          gradient_cutoff, energies, hamiltonian, potential, semilocal_xc, core_energy, &
+                                          core_potential, xc_only)
       TYPE(paw_kind_type), INTENT(IN)                    :: kinds(:)
       TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frames(:)
       COMPLEX(dp), INTENT(IN)                            :: density(:, :, :, :)
@@ -165,10 +167,12 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: semilocal_xc
       REAL(dp), INTENT(IN), OPTIONAL                     :: core_energy(:)
       TYPE(paw_potential_type), INTENT(IN), OPTIONAL     :: core_potential(:)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: xc_only
 
       COMPLEX(dp), ALLOCATABLE                           :: projected(:, :)
       INTEGER                                            :: center, first, ik, ikind, last, n, nao, &
                                                             nk, nproj, ns, spin
+      LOGICAL                                            :: hartree
       REAL(dp)                                           :: eh, ex, hermitian_error, hermitian_limit
       REAL(dp), ALLOCATABLE                              :: dm(:, :, :), vh(:, :), vxc(:, :, :)
 
@@ -206,6 +210,8 @@ CONTAINS
          END DO
       END DO
       ALLOCATE (potential(SIZE(frames(1)%ao%center_atoms)))
+      hartree = .TRUE.
+      IF (PRESENT(xc_only)) hartree = .NOT. xc_only
       energies = 0.0_dp
       hamiltonian = 0.0_dp
       DO center = 1, SIZE(potential)
@@ -231,7 +237,9 @@ CONTAINS
                END DO
                dm(:, :, spin) = 0.5_dp*(dm(:, :, spin) + TRANSPOSE(dm(:, :, spin)))
             END DO
-            CALL paw_onecenter_hartree(kinds(ikind)%onecenter, SUM(dm, DIM=3), eh, vh)
+            eh = 0.0_dp
+            vh = 0.0_dp
+            IF (hartree) CALL paw_onecenter_hartree(kinds(ikind)%onecenter, SUM(dm, DIM=3), eh, vh)
             ex = 0.0_dp
             vxc = 0.0_dp
             IF (semilocal_xc) THEN
@@ -247,7 +255,7 @@ CONTAINS
                   vxc(:, :, spin) = vxc(:, :, spin) + core_potential(ikind)%matrix(:, :, 1)
                END DO
             END IF
-            energies = energies + [eh, ex, kinds(ikind)%core_energy]
+            energies = energies + [eh, ex, MERGE(kinds(ikind)%core_energy, 0.0_dp, hartree)]
             DO spin = 1, ns
                potential(center)%matrix(:, :, spin) = vh + vxc(:, :, spin)
             END DO

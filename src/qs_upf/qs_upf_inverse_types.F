@@ -109,11 +109,13 @@ MODULE qs_upf_inverse_types
 
    TYPE qs_upf_admm_kpoint_type
       TYPE(qs_upf_inverse_grid_type) :: auxiliary
-      COMPLEX(dp), ALLOCATABLE :: factor(:, :), projection(:, :)
+      COMPLEX(dp), ALLOCATABLE :: factor(:, :), projection(:, :), metric(:, :)
    END TYPE qs_upf_admm_kpoint_type
 
    TYPE qs_upf_inverse_kpoints_type
       TYPE(qs_upf_admm_kpoint_type), ALLOCATABLE :: admm(:)
+      REAL(dp), ALLOCATABLE :: charge_ratio(:)
+      COMPLEX(dp), ALLOCATABLE :: projected_density(:, :, :, :)
       ! The live initialized group environment is borrowed; all fields below are owned.
       TYPE(kpoint_type), POINTER :: kpoints => NULL()
       TYPE(kpoint_star_type) :: star
@@ -149,6 +151,9 @@ MODULE qs_upf_inverse_types
       TYPE(qs_upf_inverse_kpoints_type) :: bloch
       TYPE(qs_upf_inverse_lattice_type) :: lattice
       COMPLEX(dp), ALLOCATABLE :: exchange_k(:, :, :, :)
+      LOGICAL :: charge_admm = .FALSE.
+      REAL(dp), ALLOCATABLE :: admm_lambda(:)
+      COMPLEX(dp), ALLOCATABLE :: admm_operator(:, :, :, :)
       COMPLEX(dp), ALLOCATABLE :: metric_k(:, :, :), core_k(:, :, :), kinetic_k(:, :, :), ks_k(:, :, :, :)
       COMPLEX(dp), ALLOCATABLE :: gaussian_kinetic_k(:, :, :)
       TYPE(paw_kind_type), ALLOCATABLE :: paw(:)
@@ -173,7 +178,7 @@ MODULE qs_upf_inverse_types
 
    PUBLIC :: qs_upf_inverse_type, qs_upf_inverse_grid_type, qs_upf_inverse_augmentation_type
    PUBLIC :: qs_upf_inverse_lattice_type
-   PUBLIC :: qs_upf_exchange_ao
+   PUBLIC :: qs_upf_exchange_ao, qs_upf_admm_kpoint_type
    PUBLIC :: qs_upf_inverse_kpoints_type, qs_upf_inverse_scf_type, qs_upf_inverse_scf_release
    PUBLIC :: qs_upf_inverse_gaussian_type, qs_upf_inverse_gaussian_release
 

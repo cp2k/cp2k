@@ -28,3 +28,8 @@
   {matcher = "Atomic_force_1_z", tol = 1.0e-7, ref = -0.103292923},
   {matcher = "M031", tol = 1.0e-7, ref = 1.14914008805e5},
 ]
+"H2-uspp-admms-kpoints.inp"            = [
+  {matcher = "M011", tol = 1.0e-10, ref = 0.284934827814775},
+  {matcher = "Atomic_force_1_z", tol = 1.0e-7, ref = -1.67736851e-2},
+  {matcher = "M031", tol = 1.0e-7, ref = -3.40884386231e4},
+]
