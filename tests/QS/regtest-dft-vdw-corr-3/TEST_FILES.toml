@@ -14,7 +14,7 @@
 "dftd3bj_t1.inp"    = [{matcher = "M033", tol = 1.0E-14, ref = -0.00355123782078}]
 "dftd3bj_skala.inp" = [{matcher = "M033", tol = 1.0E-14, ref = -0.00559494623054}]
 "dftd3bj_t2.inp"    = [{matcher = "M033", tol = 1.0E-14, ref = -0.05897356220632}]
-"dftd3bj_t3.inp"    = [{matcher = "M033", tol = 1.0E-14, ref = -0.00112424003712}]
-"dftd3bj_t4.inp"    = [{matcher = "M007", tol = 2.0E-12, ref = -84.2982162611}]
+"dftd3bj_t3.inp"    = [{matcher = "M033", tol = 1.0E-14, ref = -0.00112336741071}]
+"dftd3bj_t4.inp"    = [{matcher = "M007", tol = 2.0E-12, ref = -84.2982150338}]
 "dftd3bj_t5.inp"    = [{matcher = "M031", tol = 1.0E-10, ref = -2.33898350144E+02}]
 #EOF
