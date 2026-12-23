@@ -3031,11 +3031,7 @@ CONTAINS
       INTEGER                                            :: ix, last
 
       CPASSERT(xmax > 0.0_dp)
-      IF (xmax <= short_grid_switch) THEN
-         last = CEILING(xmax/short_grid_spacing)
-      ELSE
-         last = n_short_uniform + CEILING(LOG(xmax/short_grid_switch)/LOG(short_grid_ratio))
-      END IF
+      last = CEILING(short_grid_index(xmax))
       ALLOCATE (abscissae(0:last))
       DO ix = 0, last - 1
          IF (ix <= n_short_uniform) THEN
@@ -3047,6 +3043,22 @@ CONTAINS
       abscissae(last) = xmax
 
    END SUBROUTINE prepare_short_radial_grid
+
+! **************************************************************************************************
+!> \brief Fractional index on the uniform and geometric sections of the short-range table.
+!> \param x scaled squared radius
+!> \return index before rounding to the nearest tabulated abscissa
+! **************************************************************************************************
+   PURE FUNCTION short_grid_index(x) RESULT(position)
+      REAL(dp), INTENT(IN)                               :: x
+      REAL(dp)                                           :: position
+
+      IF (x <= short_grid_switch) THEN
+         position = x/short_grid_spacing
+      ELSE
+         position = REAL(n_short_uniform, dp) + LOG(x/short_grid_switch)/LOG(short_grid_ratio)
+      END IF
+   END FUNCTION short_grid_index
 
 ! **************************************************************************************************
 !> \brief Tabulate H_j(x,b)=integral_sqrt(b)^1 t^(2j) exp(-x t²) dt for erfc potentials.
@@ -3149,19 +3161,12 @@ CONTAINS
       REAL(dp), PARAMETER :: &
          inverse(6) = [1.0_dp, 0.5_dp, 1.0_dp/3.0_dp, 0.25_dp, 0.2_dp, 1.0_dp/6.0_dp]
 
-      INTEGER                                            :: ik, il, ileft, imiddle, iright, ix
+      INTEGER                                            :: ik, il, ileft, iright, ix
       REAL(dp)                                           :: delta, value
 
-      ileft = 0
-      iright = UBOUND(abscissae, 1)
-      DO WHILE (iright - ileft > 1)
-         imiddle = (ileft + iright)/2
-         IF (x < abscissae(imiddle)) THEN
-            iright = imiddle
-         ELSE
-            ileft = imiddle
-         END IF
-      END DO
+      ! Compare distances in x, including the shortened last interval.
+      ileft = MIN(INT(short_grid_index(x)), UBOUND(abscissae, 1) - 1)
+      iright = ileft + 1
       ix = ileft
       IF (abscissae(iright) - x < x - abscissae(ileft)) ix = iright
       delta = abscissae(ix) - x
