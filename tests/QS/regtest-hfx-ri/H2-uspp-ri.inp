@@ -19,14 +19,30 @@
     &SCF
       EPS_SCF 1.E-11
       SCF_GUESS CORE
+      @IF ${ACE-0} == 1
+      &DIAGONALIZATION
+      &END DIAGONALIZATION
+      &MIXING
+        ALPHA 0.45
+        METHOD DIRECT_P_MIXING
+      &END MIXING
+      @ENDIF
+      @IF ${ACE-0} == 0
       &OT
         MINIMIZER DIIS
         N_HISTORY_VEC 2
         PRECONDITIONER FULL_ALL
       &END OT
+      @ENDIF
     &END SCF
     &XC
       &HF
+        @IF ${ACE-0} == 1
+        &ACE
+          ACTIVE TRUE
+          REBUILD_FREQUENCY 3
+        &END ACE
+        @ENDIF
         FRACTION 0.25
         &INTERACTION_POTENTIAL
           OMEGA 0.6

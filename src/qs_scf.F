@@ -890,6 +890,10 @@ CONTAINS
                   scf_env%iter_param = dft_control%qs_control%xtb_control%tblite_mixer_damping
                END IF
             END IF
+            ! A frozen exchange projector can converge before the full RI operator.
+            IF (scf_env%ace_compressed .AND. .NOT. just_energy) THEN
+               scf_env%iter_delta = MAX(scf_env%iter_delta, scf_control%eps_scf)
+            END IF
             scf_env%step_norm = scf_env%iter_delta
 
             t2 = m_walltime()

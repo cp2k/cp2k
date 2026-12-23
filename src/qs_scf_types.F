@@ -146,6 +146,7 @@ MODULE qs_scf_types
       TYPE(qs_ot_type), POINTER, DIMENSION(:)  :: qs_ot_env => NULL()
       ! K-point operator routing and overlap are valid for one inner SCF loop.
       TYPE(kpoint_operator_context_type), ALLOCATABLE :: ot_operator_ctx
+      LOGICAL :: ace_compressed = .FALSE.
       LOGICAL :: ot_ks_valid = .FALSE.
       TYPE(qs_diis_buffer_type), POINTER :: scf_diis_buffer => NULL()
       TYPE(qs_scf_subspace_buffer_type), POINTER :: scf_subspace_buffer => NULL()
