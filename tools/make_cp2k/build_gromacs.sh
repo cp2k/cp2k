@@ -73,6 +73,8 @@ if [[ -n "${GROMACS_VERSION}" ]]; then
     # the MPI target. Use the Spack MPI wrapper so it can also find mpi.h.
     CMAKE_PLATFORM_ARGS=(-DCMAKE_CXX_COMPILER=mpicxx)
   fi
+  # GROMACS cannot build its own FFTW library with Ninja, thus the FFTW library of the Spack
+  # environment (built also in single precision) is used
   cmake -S "${GROMACS_ROOT}" -B "${GROMACS_BUILD_PATH}" \
     -GNinja \
     -DBUILD_SHARED_LIBS="OFF" \
@@ -81,7 +83,7 @@ if [[ -n "${GROMACS_VERSION}" ]]; then
     -DCMAKE_INSTALL_LIBDIR="lib" \
     -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \
     -DCP2K_DIR="${INSTALL_PREFIX}"/lib \
-    -DGMX_BUILD_OWN_FFTW="ON" \
+    -DGMX_BUILD_OWN_FFTW="OFF" \
     -DGMX_CP2K="ON" \
     -DGMX_DOUBLE="OFF" \
     -DGMX_INSTALL_NBLIB_API="OFF" \
