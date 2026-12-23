@@ -109,8 +109,9 @@ MODULE ri_rs_kp_forces_stress
       ! Reference RI sets and column offsets of this rank and cutoff radii per atom.
       INTEGER, ALLOCATABLE :: own_sets(:, :), col_offset(:)
       REAL(dp), ALLOCATABLE :: set_share(:, :), cutoffs(:)
-      ! N_k B(T) by RI column, signed phase class of T and grid row. U maps to contracted columns.
+      ! N_k B(T) by RI column, grid row and phase class. U maps to contracted columns.
       INTEGER, ALLOCATABLE :: phase_class(:)
+      LOGICAL :: separate_constant = .FALSE.
       REAL(dp), ALLOCATABLE :: B_lattice(:, :, :), U_atom(:, :, :)
    END TYPE derivative_grid_type
 
@@ -1062,7 +1063,7 @@ CONTAINS
       grid%n_shifts_nu = SIZE(shifts_nu, 2)
       CALL crystal_space_group(ri_rs_kp, cells_d, space_group)
       CALL weighted_cell_phases(ri_rs_kp, weighted_q, index_of_minus_q, cells_d, cell_phases)
-      CALL cells_with_equal_phases(cell_phases, grid%phase_class, class_phases)
+      CALL cells_with_equal_phases(cell_phases, grid%phase_class, class_phases, grid%separate_constant)
       DEALLOCATE (cell_phases)
       n_grid = ri_rs_kp%ri_rs%n_grid_points
 
@@ -1796,7 +1797,7 @@ CONTAINS
 !> \param block_sets first and last reference RI set of this rank for the block
 !> \param integrals integrals of the unique block in the reference RI basis, indexed (μ', ν', p')
 !> \param pair_bound norm of the integrals and their derivatives for each pair of AO shells
-!> \param selected_rows (row l, segment, index of T, position of l in the rows of a and of b) of the
+!> \param selected_rows (row l, segment, signed phase class of T, positions in the rows of a and b) of the
 !>        rows of the block kept by block_rows_within_cutoff, ordered by segment
 !> \param n_selected_rows number of rows in selected_rows
 !> \param grid AO rows, image pairs and RI columns shared by the derivative blocks
@@ -1836,7 +1837,7 @@ CONTAINS
       INTEGER, ALLOCATABLE :: keep_mu(:), keep_nu(:), last_needed(:), offsets_a(:), offsets_b(:), &
          product_index(:), row_order(:), slot(:), used(:)
       LOGICAL                                            :: project, rotation
-      REAL(dp)                                           :: q, ra(3), rb(3), rl(3), term_a(3), &
+      REAL(dp)                                           :: b_lp, q, ra(3), rb(3), rl(3), term_a(3), &
                                                             term_b(3)
       REAL(dp), ALLOCATABLE                              :: coeff(:, :), local_norms(:, :), &
                                                             ref_buffer(:, :), trans(:, :)
@@ -1995,15 +1996,19 @@ CONTAINS
             B_rotated(1:n_rows, 1:n_col) => B_buffer(:, 2)
             DO k = 1, n_rows
                row = chunk_start - 1 + row_order(first_row + k - 1)
-               ! B(T) = s(T) B(class) + B(constant), cells_with_equal_phases
-               i_class = grid%phase_class(selected_rows(3, row))
-               ASSOCIATE (cols => grid%B_lattice(offset + 1:offset + n_col, :, selected_rows(1, row)))
-                  IF (project) THEN
-                     B_ref(:, k) = SIGN(1.0_dp, REAL(i_class, dp))*cols(:, ABS(i_class)) + cols(:, SIZE(cols, 2))
-                  ELSE
-                     B_ref(k, :) = SIGN(1.0_dp, REAL(i_class, dp))*cols(:, ABS(i_class)) + cols(:, SIZE(cols, 2))
+               l = selected_rows(1, row)
+               i_class = selected_rows(3, row)
+               DO i = 1, n_col
+                  b_lp = grid%B_lattice(offset + i, l, ABS(i_class))
+                  IF (grid%separate_constant) THEN
+                     b_lp = SIGN(1.0_dp, REAL(i_class, dp))*b_lp + grid%B_lattice(offset + i, l, SIZE(grid%B_lattice, 3))
                   END IF
-               END ASSOCIATE
+                  IF (project) THEN
+                     B_ref(i, k) = b_lp
+                  ELSE
+                     B_ref(k, i) = b_lp
+                  END IF
+               END DO
             END DO
             ! For reference columns B'_lp'(T) = Σ_p D(p', p) B_lp(T)
             IF (rotation .AND. .NOT. project) THEN
@@ -2107,7 +2112,7 @@ CONTAINS
 !> \param grid image rows, cell lookup tables and RI cutoffs
 !> \param block_max largest absolute integral or derivative of the unique block
 !> \param threshold skip rows with a product bound at or below this value
-!> \param selected_rows (row l, segment, index of T, position of l in the rows of a and of b) of
+!> \param selected_rows (row l, segment, signed phase class of T, positions in the rows of a and b) of
 !>        every selected row
 !> \param n_selected_rows number of selected rows
 ! **************************************************************************************************
@@ -2121,7 +2126,8 @@ CONTAINS
       INTEGER, ALLOCATABLE, INTENT(INOUT)                :: selected_rows(:, :)
       INTEGER, INTENT(OUT)                               :: n_selected_rows
 
-      INTEGER                                            :: i, i_row, i_segment, i_T, j, l, n_rows
+      INTEGER                                            :: i, i_class, i_row, i_segment, i_T, j, l, &
+                                                            n_rows
       INTEGER, ALLOCATABLE                               :: grown(:, :), position_a(:), position_b(:)
       LOGICAL                                            :: inside
       REAL(KIND=dp)                                      :: center(3), center_i(3), distance
@@ -2139,6 +2145,7 @@ CONTAINS
          j = pair%seg_image(2, i_segment)
          i_T = cell_lookup(grid%d_lookup, grid%d_lower, grid%cells_active(:, i) + cell_T)
          IF (i_T == 0) CYCLE
+         i_class = grid%phase_class(i_T)
          n_rows = next_row_start(grid%row_start, pair%atom_a, i) - grid%row_start(pair%atom_a, i)
          IF (ALLOCATED(position_a)) THEN
             IF (SIZE(position_a) < n_rows) DEALLOCATE (position_a, position_b)
@@ -2164,7 +2171,7 @@ CONTAINS
                IF (SUM((ri_rs_kp%ri_rs%grid_points(:, l) - center_i)**2) > grid%cutoffs(c)**2) CYCLE
             END IF
             n_selected_rows = n_selected_rows + 1
-            selected_rows(:, n_selected_rows) = [l, i_segment, i_T, position_a(i_row), &
+            selected_rows(:, n_selected_rows) = [l, i_segment, i_class, position_a(i_row), &
                                                  position_b(i_row)]
          END DO
       END DO
@@ -2317,7 +2324,7 @@ CONTAINS
 !> \param kind_flops estimated flops of every RI-atom kind (reference_ri_sets_of_rank_in_group)
 !> \param n_owned_of_rank number of weighted q points owned by each rank
 !> \param rows_per_chunk grid rows exchanged at once
-!> \param B_lattice N_k B(T) on this rank, indexed (RI column, class, l)
+!> \param B_lattice N_k B(T) on this rank, indexed (RI column, l, class)
 !> \param U_atom RI contraction coefficients, returned only for contracted B(T)
 ! **************************************************************************************************
    SUBROUTINE B_lattice_of_own_ri_columns(ri_rs_kp, B_lP_q, owned_q, weighted_q, class_phases, &
@@ -2326,7 +2333,7 @@ CONTAINS
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       COMPLEX(KIND=dp), INTENT(IN)                       :: B_lP_q(:, :, :)
       INTEGER, INTENT(IN)                                :: owned_q(:), weighted_q(:)
-      REAL(KIND=dp), INTENT(IN)                          :: class_phases(:, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: class_phases(:, :)
       INTEGER, INTENT(IN)                                :: n_ranks_per_rank_group, &
                                                             rank_in_rank_group
       REAL(KIND=dp), INTENT(IN)                          :: kind_flops(:)
@@ -2336,9 +2343,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'B_lattice_of_own_ri_columns'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: B_ref(:, :)
-      INTEGER :: c, first_l, first_P, handle, i_col, i_owned_q, i_position, i_q, i_rank, i_recv, &
-         i_send, im_row, l, last_l, last_P, n_class, n_cols, n_grid, n_owned, n_phase, n_rows, &
-         num_pe, offset
+      INTEGER :: c, class_step, first_l, first_P, handle, i_class, i_col, i_owned_q, i_position, &
+         i_q, i_rank, i_recv, i_send, im_row, l, last_l, last_P, ldc, n_class, n_cols, n_grid, &
+         n_owned, n_phase, n_rows, num_pe, offset, row_step
       INTEGER, ALLOCATABLE :: col_offset(:, :), col_offset_of_position(:), functions(:, :, :), &
          functions_of_position(:, :), m_displs(:), m_of_rank(:), owned_m(:), position_offset(:), &
          recv_counts(:), recv_displs(:), send_counts(:), send_displs(:), sets(:, :)
@@ -2390,7 +2397,7 @@ CONTAINS
       CALL ri_rs_kp%ri_rs%para_env%allgatherv(owned_m, m_of_rank, n_owned_of_rank, &
                                               m_displs)
 
-      ALLOCATE (B_lattice(n_cols, n_class, n_grid), buffer(n_phase, n_cols, rows_per_chunk), &
+      ALLOCATE (B_lattice(n_cols, n_grid, n_class), buffer(n_phase, n_cols, rows_per_chunk), &
                 send_buffer(MAX(1, 2*n_owned*position_offset(n_ranks_per_rank_group)* &
                                 rows_per_chunk)), &
                 recv_buffer(MAX(1, n_phase*n_cols*rows_per_chunk)), &
@@ -2458,12 +2465,26 @@ CONTAINS
                END DO
             END DO
          END DO
+         ! Transform each thread's grid rows and RI columns together. Consecutive rows
+         ! of an image segment then access the same class with a stride of n_cols.
+         IF (n_cols == 0) CYCLE
+         row_step = 1 + (n_rows - 1)/omp_get_max_threads()
+         IF (n_grid <= HUGE(0)/n_cols) THEN
+            class_step = n_class
+            ldc = n_cols*n_grid
+         ELSE
+            ! A single output column needs no grid-wide BLAS stride.
+            class_step = 1
+            ldc = n_cols*n_rows
+         END IF
          !$OMP PARALLEL DO DEFAULT(NONE) SHARED(buffer, class_phases, B_lattice, first_l, &
-         !$OMP        last_l, n_class, n_cols, n_phase) PRIVATE(l)
-         DO l = first_l, last_l
-            CALL dgemm('T', 'N', n_cols, n_class, n_phase, 1.0_dp, &
-                       buffer(:, :, l - first_l + 1), n_phase, class_phases, n_phase, 0.0_dp, &
-                       B_lattice(:, :, l), MAX(1, n_cols))
+         !$OMP        n_rows, n_class, n_cols, n_phase, row_step, class_step, ldc) PRIVATE(l, i_class)
+         DO l = 1, n_rows, row_step
+            DO i_class = 1, n_class, class_step
+               CALL dgemm('T', 'N', n_cols*MIN(row_step, n_rows - l + 1), class_step, n_phase, 1.0_dp, &
+                          buffer(1, 1, l), n_phase, class_phases(:, i_class:i_class + class_step - 1), n_phase, 0.0_dp, &
+                          B_lattice(1, first_l + l - 1, i_class), ldc)
+            END DO
          END DO
          !$OMP END PARALLEL DO
       END DO
@@ -2617,18 +2638,19 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Cells T whose weighted phases p_m(T) of all q_m are equal up to one sign s(T) = ±1 (cells
 !>        that differ by a lattice vector of the supercell of the k mesh; on an even, shifted
-!>        Monkhorst-Pack mesh such cells have opposite phases): B_lp(T) = Re Σ_m w_m B_lp(q_m)*
-!>        p_m(T) = s(T) B_lp(class) + B_lp(constant), where the constant part holds the q_m
-!>        whose phase is the same for all T (q = 0) and is the last class.
+!>        Monkhorst-Pack mesh such cells have opposite phases). If any class occurs with a negative
+!>        sign, keep the constant part (including q = 0) separate so that
+!>        B_lp(T) = s(T) B_lp(class) + B_lp(constant). Otherwise each class gives B_lp(T) directly.
 !> \param cell_phases weighted phases, indexed (2m, T) (weighted_cell_phases)
 !> \param phase_class class of every cell T times its sign s(T)
-!> \param class_phases phases of every class without the constant entries, indexed (2m, class), and
-!>        the constant entries as the last class
+!> \param class_phases phases indexed (2m, class), with a final constant column when needed
+!> \param separate_constant whether signed classes require a separate constant column
 ! **************************************************************************************************
-   SUBROUTINE cells_with_equal_phases(cell_phases, phase_class, class_phases)
+   SUBROUTINE cells_with_equal_phases(cell_phases, phase_class, class_phases, separate_constant)
       REAL(KIND=dp), INTENT(IN)                          :: cell_phases(:, :)
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: phase_class(:)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: class_phases(:, :)
+      LOGICAL, INTENT(OUT)                               :: separate_constant
 
       REAL(KIND=dp), PARAMETER                           :: equal_phases = 1.0E-10_dp
 
@@ -2669,9 +2691,17 @@ CONTAINS
          first_cell(n_class) = i_T
          phase_class(i_T) = n_class
       END DO
-      ALLOCATE (class_phases(n_phase, n_class + 1))
+      separate_constant = ANY(phase_class < 0)
+      ALLOCATE (class_phases(n_phase, n_class + MERGE(1, 0, separate_constant)))
       class_phases(:, 1:n_class) = varying_phases(:, first_cell(1:n_class))
-      class_phases(:, n_class + 1) = MERGE(cell_phases(:, 1), 0.0_dp, constant)
+      IF (separate_constant) THEN
+         class_phases(:, n_class + 1) = MERGE(cell_phases(:, 1), 0.0_dp, constant)
+      ELSE
+         ! Use the same representative for phases constant to within equal_phases.
+         DO m = 1, n_phase
+            IF (constant(m)) class_phases(m, :) = cell_phases(m, 1)
+         END DO
+      END IF
 
    END SUBROUTINE cells_with_equal_phases
 
