@@ -4,6 +4,9 @@
 
 set -x
 
+# Report a failure of the setup steps below, which abort the script due to "bash -e"
+trap 'echo -e "\nSummary: Setup of the Python interface tests failed.\nStatus: FAILED\n"' ERR
+
 echo -e "\n========== Installing Python Test Dependencies =========="
 apt-get -o Acquire::Retries=3 update -qq
 export DEBIAN_FRONTEND=noninteractive
@@ -11,8 +14,11 @@ export DEBCONF_NONINTERACTIVE_SEEN=true
 apt-get -o Acquire::Retries=3 install -qq --no-install-recommends \
   ca-certificates \
   cmake \
+  git \
   make \
+  pkg-config \
   python3 \
+  python3-dev \
   python3-pip \
   python3-venv \
   wget
