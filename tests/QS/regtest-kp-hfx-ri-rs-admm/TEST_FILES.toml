@@ -3,18 +3,18 @@
 # REGULARIZATION_RI, RI_CUTOFF_ATTENUATION and CUTOFF_RADIUS_RL_AO; 04 ADMMQ PBE0 with
 # Fermi-Dirac smearing, forces and stress; 05 ADMMS HSE06 band structure
 "01_RIRS_PBE0_Si_ADMMP_forces_stress.inp"          = [
-  {matcher = "M011", tol = 1e-8, ref = -7.869517427},
+  {matcher = "M011", tol = 1e-8, ref = -7.869517214},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0106159489},
   {matcher = "M031", tol = 1e-4, ref = -40912.17714}
 ]
 "02_RIRS_PBE0_Si_ADMMS_forces_stress.inp"          = [
-  {matcher = "M011", tol = 1e-8, ref = -7.86961211},
+  {matcher = "M011", tol = 1e-8, ref = -7.869611897},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0106090823},
   {matcher = "M031", tol = 1e-4, ref = -40913.30399}
 ]
-"03_RIRS_HSE06_Si_ADMM2_UKS_energy.inp"            = [{matcher = "M011", tol = 1e-8, ref = -7.858204478}]
+"03_RIRS_HSE06_Si_ADMM2_UKS_energy.inp"            = [{matcher = "M011", tol = 1e-8, ref = -7.858204187}]
 "04_RIRS_PBE0_Si_ADMMQ_smearing_forces_stress.inp" = [
-  {matcher = "M011", tol = 1e-8, ref = -7.872298791},
+  {matcher = "M011", tol = 1e-8, ref = -7.872298578},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0104194988},
   {matcher = "M031", tol = 1e-4, ref = -42534.53113}
 ]

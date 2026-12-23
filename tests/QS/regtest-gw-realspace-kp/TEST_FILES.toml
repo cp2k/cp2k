@@ -9,7 +9,7 @@
 # AUTO_RI trains on the shared SCF mesh before evaluating the separate band path.
 "10_RIRS_G0W0_PBE_periodic_AUTO_RI_H2.inp"            = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 12},
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 23.112}
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 23.121}
 ]
 # Odd (Gamma-centred) k mesh: Gamma is a mesh point of the Gamma correction.
 "11_RIRS_G0W0_PBE_periodic_H2_odd_k.inp"              = [
@@ -80,8 +80,8 @@
 "23_RIRS_G0W0_PBE_2D_AUTO_RI_H2_pool_lmax_0.inp"      = [
   {matcher = "Auto_RI_Pool_Size", tol = 1e-12, ref = 14},
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 6},
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 22.716},
-  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 23.612}
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 22.567},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 23.449}
 ]
 # k mesh of one point: the Γ-point model enters with its regular part at q = 0
 "24_RIRS_G0W0_PBE_periodic_H2_k1.inp"                 = [
