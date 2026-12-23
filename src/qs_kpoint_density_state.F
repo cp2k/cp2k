@@ -11,11 +11,15 @@
 ! **************************************************************************************************
 MODULE qs_kpoint_density_state
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_transpose
+   USE cp_cfm_diag,                     ONLY: cp_cfm_diag_workspace_type,&
+                                              cp_cfm_heevd_local,&
+                                              cp_cfm_local_workspace_prepare
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_submatrix,&
                                               cp_cfm_release,&
                                               cp_cfm_set_submatrix,&
                                               cp_cfm_type
+   USE cp_fm_diag,                      ONLY: local_gvd_fits
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE input_constants,                 ONLY: uspp_method_inverse,&
                                               uspp_method_inverse_1c
@@ -241,14 +245,16 @@ CONTAINS
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: transform(:, :)
       INTEGER, INTENT(OUT)                               :: info
 
-      COMPLEX(dp), ALLOCATABLE                           :: relative(:, :), upper(:, :), work(:)
+      COMPLEX(dp), ALLOCATABLE                           :: relative(:, :), upper(:, :)
       INTEGER                                            :: n
-      REAL(dp), ALLOCATABLE                              :: real_work(:), values(:)
+      REAL(dp), ALLOCATABLE                              :: values(:)
 
       n = SIZE(metric, 1)
       CPASSERT(n > 0 .AND. ALL(SHAPE(metric) == [n, n]))
       CPASSERT(ALL(SHAPE(previous_metric) == [n, n]))
       info = -1
+      ! ZHEEVD and ZHEGVD have the same minimum real workspace for eigenvectors.
+      IF (.NOT. local_gvd_fits(n, .TRUE.)) RETURN
       IF (.NOT. ALL(ieee_is_finite(REAL(metric, dp))) .OR. .NOT. ALL(ieee_is_finite(AIMAG(metric)))) RETURN
       IF (.NOT. ALL(ieee_is_finite(REAL(previous_metric, dp))) .OR. &
           .NOT. ALL(ieee_is_finite(AIMAG(previous_metric)))) RETURN
@@ -267,9 +273,14 @@ CONTAINS
          info = -1
          RETURN
       END IF
-      ALLOCATE (values(n), work(2*n), real_work(3*n))
-      CALL zheev('V', 'U', n, relative, n, values, work, SIZE(work), real_work, info)
-      IF (info /= 0) RETURN
+      BLOCK
+         TYPE(cp_cfm_diag_workspace_type)                :: ws
+
+         CALL cp_cfm_local_workspace_prepare(ws, n, relative)
+         CALL cp_cfm_heevd_local(relative, info=info, ws=ws)
+         IF (info /= 0) RETURN
+         CALL MOVE_ALLOC(ws%evals, values)
+      END BLOCK
       IF (.NOT. ALL(ieee_is_finite(values)) .OR. MINVAL(values) <= 0.0_dp) THEN
          info = n + 1
          RETURN
