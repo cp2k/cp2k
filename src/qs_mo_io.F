@@ -716,10 +716,11 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: stop_if_occupied_mos_missing, &
                                                             stop_if_occupied_mos_truncated
 
+      CHARACTER(LEN=default_path_length)                 :: file_name
       INTEGER :: homo_read, i, iatom, ikind, imat, irow, iset, iset_read, ishell, ishell_read, &
          iso, ispin, lfomo_read, lmax, lshell, my_mult, nao, nao_read, natom_read, nelectron_read, &
          nmo, nmo_occupied, nmo_read, nnshell, nset, nset_max, nshell_max, nspin, nspin_read, &
-         offset_read
+         offset_read, read_status
       INTEGER, DIMENSION(:), POINTER                     :: nset_info, nshell
       INTEGER, DIMENSION(:, :), POINTER                  :: l, nshell_info
       INTEGER, DIMENSION(:, :, :), POINTER               :: nso_info, offset_info
@@ -739,7 +740,14 @@ CONTAINS
       IF (PRESENT(multiplicity)) my_mult = multiplicity
 
       IF (para_env%is_source()) THEN
-         READ (rst_unit) natom_read, nspin_read, nao_read, nset_max, nshell_max
+         READ (rst_unit, IOSTAT=read_status) natom_read, nspin_read, nao_read, nset_max, nshell_max
+         IF (read_status /= 0) THEN
+            INQUIRE (UNIT=rst_unit, NAME=file_name)
+            CALL cp_abort(__LOCATION__, &
+                          "The restart file "//TRIM(file_name)//" does not start with the "// &
+                          "header of a Gamma-point wavefunction file. A file written by a "// &
+                          "k-point run (*.kp) cannot be read by a Gamma-point run.")
+         END IF
          IF (PRESENT(rt_mos)) THEN
             IF (nspin_read /= nspin) THEN
                CPABORT("To change nspin is not possible. ")
