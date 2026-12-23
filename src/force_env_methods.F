@@ -398,7 +398,7 @@ CONTAINS
             include_fixed_atoms = include_fixed_fe .OR. include_fixed_motion
          END IF
          ! All Restraints
-         CALL restraint_control(force_env)
+         CALL restraint_control(force_env, calculate_forces)
          ! External Potential
          CALL add_external_potential(force_env)
          ! Virtual Sites

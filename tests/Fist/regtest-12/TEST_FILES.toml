@@ -84,4 +84,9 @@
 # mixed stretch-bend form
 "bonded-3.inp"             = [{matcher = "M002", tol = 1.0E-14, ref = 0.168535489010E-02}]
 "voronoiipz.inp"           = []
+# stress tensor of restraints (G3X3, distance through a periodic image, coordination number)
+"H2O_restraint_stress.inp" = [
+  {matcher = "DEBUG_stress_sum", tol = 2.0E-5, ref = 0.0},
+  {matcher = "M011", tol = 1.0E-12, ref = -0.359576761956100},
+]
 #EOF

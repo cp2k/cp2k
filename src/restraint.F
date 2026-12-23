@@ -20,7 +20,8 @@ MODULE restraint
                                               use_perd_y,&
                                               use_perd_yz,&
                                               use_perd_z
-   USE colvar_methods,                  ONLY: colvar_eval_mol_f
+   USE colvar_methods,                  ONLY: colvar_eval_mol_f,&
+                                              colvar_strain_derivative_by_central_differences
    USE colvar_types,                    ONLY: colvar_counters,&
                                               diff_colvar
    USE constraint_fxd,                  ONLY: create_local_fixd_list,&
@@ -48,6 +49,8 @@ MODULE restraint
    USE particle_list_types,             ONLY: particle_list_type
    USE particle_types,                  ONLY: particle_type,&
                                               update_particle_set
+   USE virial_methods,                  ONLY: virial_pair_force
+   USE virial_types,                    ONLY: virial_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -61,11 +64,13 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Computes restraints
 !> \param force_env ...
+!> \param calculate_forces the analytic stress tensor is calculated together with the forces
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
-   SUBROUTINE restraint_control(force_env)
+   SUBROUTINE restraint_control(force_env, calculate_forces)
 
       TYPE(force_env_type), POINTER                      :: force_env
+      LOGICAL, INTENT(IN)                                :: calculate_forces
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'restraint_control'
 
@@ -73,10 +78,12 @@ CONTAINS
                                                             iparticle, n3x3con_restraint, &
                                                             n4x6con_restraint, n_restraint, nkind, &
                                                             nmol_per_kind
+      LOGICAL                                            :: calculate_virial
       REAL(KIND=dp)                                      :: energy_3x3, energy_4x6, energy_colv, &
                                                             energy_fixd, extended_energies, k0, &
                                                             rab(3), rab2, targ(3)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: force
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: pv_restraint
       TYPE(cell_type), POINTER                           :: cell
       TYPE(colvar_counters)                              :: ncolv
       TYPE(cp_subsys_type), POINTER                      :: subsys
@@ -90,10 +97,11 @@ CONTAINS
       TYPE(molecule_type), POINTER                       :: molecule, molecule_set(:)
       TYPE(particle_list_type), POINTER                  :: particles
       TYPE(particle_type), POINTER                       :: particle_set(:)
+      TYPE(virial_type), POINTER                         :: virial
 
       NULLIFY (cell, subsys, local_molecules, local_particles, fixd_list, molecule_kinds, &
                molecules, molecule_kind, molecule_kind_set, molecule, molecule_set, particles, &
-               particle_set, gci, lfixd_list)
+               particle_set, gci, lfixd_list, virial)
       CALL timeset(routineN, handle)
       CALL force_env_get(force_env=force_env, subsys=subsys, cell=cell)
       energy_4x6 = 0.0_dp
@@ -101,9 +109,12 @@ CONTAINS
       energy_colv = 0.0_dp
       energy_fixd = 0.0_dp
       n_restraint = 0
+      pv_restraint = 0.0_dp
       CALL cp_subsys_get(subsys=subsys, particles=particles, molecules=molecules, &
                          local_particles=local_particles, local_molecules=local_molecules, &
-                         gci=gci, molecule_kinds=molecule_kinds)
+                         gci=gci, molecule_kinds=molecule_kinds, virial=virial)
+      ! The numerical stress tensor contains the restraints through their energy
+      calculate_virial = calculate_forces .AND. virial%pv_availability .AND. (.NOT. virial%pv_numer)
 
       nkind = molecule_kinds%n_els
       particle_set => particles%els
@@ -172,17 +183,18 @@ CONTAINS
             ! 3x3
             IF (n3x3con_restraint /= 0) THEN
                n_restraint = n_restraint + n3x3con_restraint
-               CALL restraint_3x3_int(molecule, particle_set, energy_3x3, force)
+               CALL restraint_3x3_int(molecule, particle_set, energy_3x3, force, pv_restraint)
             END IF
             ! 4x6
             IF (n4x6con_restraint /= 0) THEN
                n_restraint = n_restraint + n4x6con_restraint
-               CALL restraint_4x6_int(molecule, particle_set, energy_4x6, force)
+               CALL restraint_4x6_int(molecule, particle_set, energy_4x6, force, pv_restraint)
             END IF
             ! collective variables
             IF (ncolv%nrestraint /= 0) THEN
                n_restraint = n_restraint + ncolv%nrestraint
-               CALL restraint_colv_int(molecule, particle_set, cell, energy_colv, force)
+               CALL restraint_colv_int(molecule, particle_set, cell, energy_colv, force, &
+                                       calculate_virial, pv_restraint)
             END IF
          END DO
       END DO MOL
@@ -192,6 +204,7 @@ CONTAINS
          CALL force_env%para_env%sum(energy_3x3)
          CALL force_env%para_env%sum(energy_4x6)
          CALL force_env%para_env%sum(energy_colv)
+         CALL force_env%para_env%sum(pv_restraint)
          CALL update_particle_set(particle_set, force_env%para_env, for=force, add=.TRUE.)
          force = 0.0_dp
          n_restraint = 0
@@ -202,17 +215,18 @@ CONTAINS
             ! 3x3
             IF (gci%ng3x3_restraint /= 0) THEN
                n_restraint = n_restraint + gci%ng3x3_restraint
-               CALL restraint_3x3_ext(gci, particle_set, energy_3x3, force)
+               CALL restraint_3x3_ext(gci, particle_set, energy_3x3, force, pv_restraint)
             END IF
             ! 4x6
             IF (gci%ng4x6_restraint /= 0) THEN
                n_restraint = n_restraint + gci%ng4x6_restraint
-               CALL restraint_4x6_ext(gci, particle_set, energy_4x6, force)
+               CALL restraint_4x6_ext(gci, particle_set, energy_4x6, force, pv_restraint)
             END IF
             ! collective variables
             IF (gci%ncolv%nrestraint /= 0) THEN
                n_restraint = n_restraint + gci%ncolv%nrestraint
-               CALL restraint_colv_ext(gci, particle_set, cell, energy_colv, force)
+               CALL restraint_colv_ext(gci, particle_set, cell, energy_colv, force, &
+                                       calculate_virial, pv_restraint)
             END IF
             DO iparticle = 1, SIZE(particle_set)
                particle_set(iparticle)%f = particle_set(iparticle)%f + force(:, iparticle)
@@ -220,6 +234,8 @@ CONTAINS
          END IF
       END IF
       DEALLOCATE (force)
+
+      IF (calculate_virial) virial%pv_virial = virial%pv_virial + pv_restraint
 
       ! Store restraint energies
       CALL force_env_get(force_env=force_env, additional_potential=extended_energies)
@@ -238,14 +254,16 @@ CONTAINS
 !> \param particle_set ...
 !> \param energy ...
 !> \param force ...
+!> \param pv virial of the restraint forces
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
-   SUBROUTINE restraint_3x3_int(molecule, particle_set, energy, force)
+   SUBROUTINE restraint_3x3_int(molecule, particle_set, energy, force, pv)
 
       TYPE(molecule_type), POINTER                       :: molecule
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: energy
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv
 
       INTEGER                                            :: first_atom, ng3x3
       TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
@@ -255,7 +273,7 @@ CONTAINS
       CALL get_molecule_kind(molecule_kind, ng3x3=ng3x3, g3x3_list=g3x3_list)
       CALL get_molecule(molecule, first_atom=first_atom)
       CALL restraint_3x3_low(ng3x3, g3x3_list, first_atom, particle_set, &
-                             energy, force)
+                             energy, force, pv)
 
    END SUBROUTINE restraint_3x3_int
 
@@ -265,14 +283,16 @@ CONTAINS
 !> \param particle_set ...
 !> \param energy ...
 !> \param force ...
+!> \param pv virial of the restraint forces
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
-   SUBROUTINE restraint_4x6_int(molecule, particle_set, energy, force)
+   SUBROUTINE restraint_4x6_int(molecule, particle_set, energy, force, pv)
 
       TYPE(molecule_type), POINTER                       :: molecule
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: energy
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv
 
       INTEGER                                            :: first_atom, ng4x6
       TYPE(g4x6_constraint_type), POINTER                :: g4x6_list(:)
@@ -282,7 +302,7 @@ CONTAINS
       CALL get_molecule_kind(molecule_kind, ng4x6=ng4x6, g4x6_list=g4x6_list)
       CALL get_molecule(molecule, first_atom=first_atom)
       CALL restraint_4x6_low(ng4x6, g4x6_list, first_atom, particle_set, &
-                             energy, force)
+                             energy, force, pv)
 
    END SUBROUTINE restraint_4x6_int
 
@@ -293,15 +313,19 @@ CONTAINS
 !> \param cell ...
 !> \param energy ...
 !> \param force ...
+!> \param calculate_virial ...
+!> \param pv virial of the restraint forces
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
-   SUBROUTINE restraint_colv_int(molecule, particle_set, cell, energy, force)
+   SUBROUTINE restraint_colv_int(molecule, particle_set, cell, energy, force, calculate_virial, pv)
 
       TYPE(molecule_type), POINTER                       :: molecule
       TYPE(particle_type), POINTER                       :: particle_set(:)
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), INTENT(INOUT)                       :: energy
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
+      LOGICAL, INTENT(IN)                                :: calculate_virial
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv
 
       TYPE(colvar_constraint_type), POINTER              :: colv_list(:)
       TYPE(local_colvar_constraint_type), POINTER        :: lcolv(:)
@@ -311,7 +335,7 @@ CONTAINS
       CALL get_molecule_kind(molecule_kind, colv_list=colv_list)
       CALL get_molecule(molecule, lcolv=lcolv)
       CALL restraint_colv_low(colv_list, lcolv, particle_set, &
-                              cell, energy, force)
+                              cell, energy, force, calculate_virial, pv)
 
    END SUBROUTINE restraint_colv_int
 
@@ -321,14 +345,16 @@ CONTAINS
 !> \param particle_set ...
 !> \param energy ...
 !> \param force ...
+!> \param pv virial of the restraint forces
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
-   SUBROUTINE restraint_3x3_ext(gci, particle_set, energy, force)
+   SUBROUTINE restraint_3x3_ext(gci, particle_set, energy, force, pv)
 
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: energy
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv
 
       INTEGER                                            :: first_atom, ng3x3
       TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
@@ -337,7 +363,7 @@ CONTAINS
       ng3x3 = gci%ng3x3
       g3x3_list => gci%g3x3_list
       CALL restraint_3x3_low(ng3x3, g3x3_list, first_atom, particle_set, &
-                             energy, force)
+                             energy, force, pv)
 
    END SUBROUTINE restraint_3x3_ext
 
@@ -347,14 +373,16 @@ CONTAINS
 !> \param particle_set ...
 !> \param energy ...
 !> \param force ...
+!> \param pv virial of the restraint forces
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
-   SUBROUTINE restraint_4x6_ext(gci, particle_set, energy, force)
+   SUBROUTINE restraint_4x6_ext(gci, particle_set, energy, force, pv)
 
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: energy
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv
 
       INTEGER                                            :: first_atom, ng4x6
       TYPE(g4x6_constraint_type), POINTER                :: g4x6_list(:)
@@ -363,7 +391,7 @@ CONTAINS
       ng4x6 = gci%ng4x6
       g4x6_list => gci%g4x6_list
       CALL restraint_4x6_low(ng4x6, g4x6_list, first_atom, particle_set, &
-                             energy, force)
+                             energy, force, pv)
 
    END SUBROUTINE restraint_4x6_ext
 
@@ -374,15 +402,19 @@ CONTAINS
 !> \param cell ...
 !> \param energy ...
 !> \param force ...
+!> \param calculate_virial ...
+!> \param pv virial of the restraint forces
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
-   SUBROUTINE restraint_colv_ext(gci, particle_set, cell, energy, force)
+   SUBROUTINE restraint_colv_ext(gci, particle_set, cell, energy, force, calculate_virial, pv)
 
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(particle_type), POINTER                       :: particle_set(:)
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), INTENT(INOUT)                       :: energy
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
+      LOGICAL, INTENT(IN)                                :: calculate_virial
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv
 
       TYPE(colvar_constraint_type), POINTER              :: colv_list(:)
       TYPE(local_colvar_constraint_type), POINTER        :: lcolv(:)
@@ -390,7 +422,7 @@ CONTAINS
       colv_list => gci%colv_list
       lcolv => gci%lcolv
       CALL restraint_colv_low(colv_list, lcolv, particle_set, &
-                              cell, energy, force)
+                              cell, energy, force, calculate_virial, pv)
 
    END SUBROUTINE restraint_colv_ext
 
@@ -402,10 +434,11 @@ CONTAINS
 !> \param particle_set ...
 !> \param energy ...
 !> \param force ...
+!> \param pv virial of the restraint forces
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
    SUBROUTINE restraint_3x3_low(ng3x3, g3x3_list, first_atom, &
-                                particle_set, energy, force)
+                                particle_set, energy, force, pv)
 
       INTEGER                                            :: ng3x3
       TYPE(g3x3_constraint_type), POINTER                :: g3x3_list(:)
@@ -413,6 +446,7 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: energy
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv
 
       INTEGER                                            :: iconst, index_a, index_b, index_c
       REAL(KIND=dp)                                      :: k, rab, rac, rbc, tab, tac, tbc
@@ -440,6 +474,10 @@ CONTAINS
          force(:, index_a) = force(:, index_a) - 2.0_dp*k*(r0_12/rab*tab + r0_13/rac*tac)
          force(:, index_b) = force(:, index_b) - 2.0_dp*k*(-r0_12/rab*tab + r0_23/rbc*tbc)
          force(:, index_c) = force(:, index_c) - 2.0_dp*k*(-r0_13/rac*tac - r0_23/rbc*tbc)
+         ! Update Virial
+         CALL virial_pair_force(pv, -2.0_dp*k*tab/rab, r0_12, r0_12)
+         CALL virial_pair_force(pv, -2.0_dp*k*tac/rac, r0_13, r0_13)
+         CALL virial_pair_force(pv, -2.0_dp*k*tbc/rbc, r0_23, r0_23)
       END DO
 
    END SUBROUTINE restraint_3x3_low
@@ -452,10 +490,11 @@ CONTAINS
 !> \param particle_set ...
 !> \param energy ...
 !> \param force ...
+!> \param pv virial of the restraint forces
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
    SUBROUTINE restraint_4x6_low(ng4x6, g4x6_list, first_atom, &
-                                particle_set, energy, force)
+                                particle_set, energy, force, pv)
 
       INTEGER                                            :: ng4x6
       TYPE(g4x6_constraint_type), POINTER                :: g4x6_list(:)
@@ -463,6 +502,7 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: energy
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv
 
       INTEGER                                            :: iconst, index_a, index_b, index_c, &
                                                             index_d
@@ -505,6 +545,13 @@ CONTAINS
          force(:, index_b) = force(:, index_b) - 2.0_dp*k*(-r0_12/rab*tab + r0_23/rbc*tbc + r0_24/rbd*tbd)
          force(:, index_c) = force(:, index_c) - 2.0_dp*k*(-r0_13/rac*tac - r0_23/rbc*tbc + r0_34/rcd*tcd)
          force(:, index_d) = force(:, index_d) - 2.0_dp*k*(-r0_14/rad*tad - r0_24/rbd*tbd - r0_34/rcd*tcd)
+         ! Update Virial
+         CALL virial_pair_force(pv, -2.0_dp*k*tab/rab, r0_12, r0_12)
+         CALL virial_pair_force(pv, -2.0_dp*k*tac/rac, r0_13, r0_13)
+         CALL virial_pair_force(pv, -2.0_dp*k*tad/rad, r0_14, r0_14)
+         CALL virial_pair_force(pv, -2.0_dp*k*tbc/rbc, r0_23, r0_23)
+         CALL virial_pair_force(pv, -2.0_dp*k*tbd/rbd, r0_24, r0_24)
+         CALL virial_pair_force(pv, -2.0_dp*k*tcd/rcd, r0_34, r0_34)
       END DO
 
    END SUBROUTINE restraint_4x6_low
@@ -517,10 +564,12 @@ CONTAINS
 !> \param cell ...
 !> \param energy ...
 !> \param force ...
+!> \param calculate_virial ...
+!> \param pv virial of the restraint forces
 !> \author Teodoro Laino 08.2006 [tlaino]
 ! **************************************************************************************************
    SUBROUTINE restraint_colv_low(colv_list, lcolv, &
-                                 particle_set, cell, energy, force)
+                                 particle_set, cell, energy, force, calculate_virial, pv)
 
       TYPE(colvar_constraint_type), POINTER              :: colv_list(:)
       TYPE(local_colvar_constraint_type), POINTER        :: lcolv(:)
@@ -528,12 +577,19 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), INTENT(INOUT)                       :: energy
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: force
+      LOGICAL, INTENT(IN)                                :: calculate_virial
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv
 
       INTEGER                                            :: iatm, iconst, ind
       REAL(KIND=dp)                                      :: k, tab, targ
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: dcolvar_dstrain
 
       DO iconst = 1, SIZE(colv_list)
          IF (.NOT. colv_list(iconst)%restraint%active) CYCLE
+         IF (calculate_virial) THEN
+            CALL colvar_strain_derivative_by_central_differences(lcolv(iconst)%colvar, cell, &
+                                                                 particle_set, dcolvar_dstrain)
+         END IF
          ! Update colvar
          CALL colvar_eval_mol_f(lcolv(iconst)%colvar, cell, &
                                 particles=particle_set)
@@ -548,6 +604,8 @@ CONTAINS
             ind = lcolv(iconst)%colvar%i_atom(iatm)
             force(:, ind) = force(:, ind) - 2.0_dp*k*tab*lcolv(iconst)%colvar%dsdr(:, iatm)
          END DO
+         ! Update Virial
+         IF (calculate_virial) pv = pv - 2.0_dp*k*tab*dcolvar_dstrain
       END DO
 
    END SUBROUTINE restraint_colv_low

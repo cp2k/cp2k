@@ -15,20 +15,24 @@
 ! **************************************************************************************************
 MODULE colvar_methods
 
-   USE cell_types,                      ONLY: cell_transform_input_cartesian,&
+   USE cell_methods,                    ONLY: cell_create,&
+                                              init_cell
+   USE cell_types,                      ONLY: cell_release,&
+                                              cell_transform_input_cartesian,&
                                               cell_type,&
                                               pbc
    USE colvar_types,                    ONLY: &
         HBP_colvar_id, Wc_colvar_id, acid_hyd_dist_colvar_id, acid_hyd_shell_colvar_id, &
         angle_colvar_id, colvar_create, colvar_setup, colvar_type, combine_colvar_id, &
-        coord_colvar_id, dfunct_colvar_id, dist_colvar_id, distance_from_path_colvar_id, &
-        do_clv_fix_point, do_clv_geo_center, do_clv_x, do_clv_xy, do_clv_xz, do_clv_y, do_clv_yz, &
-        do_clv_z, eval_point_der, eval_point_mass, eval_point_pos, gyration_colvar_id, &
-        hydronium_dist_colvar_id, hydronium_shell_colvar_id, mindist_colvar_id, plane_def_atoms, &
-        plane_def_vec, plane_distance_colvar_id, plane_plane_angle_colvar_id, &
-        population_colvar_id, qparm_colvar_id, reaction_path_colvar_id, ring_puckering_colvar_id, &
-        rmsd_colvar_id, rotation_colvar_id, torsion_colvar_id, u_colvar_id, voronoiipz_colvar_id, &
-        xyz_diag_colvar_id, xyz_outerdiag_colvar_id
+        coord_colvar_id, dfunct_colvar_id, diff_colvar, dist_colvar_id, &
+        distance_from_path_colvar_id, do_clv_fix_point, do_clv_geo_center, do_clv_x, do_clv_xy, &
+        do_clv_xz, do_clv_y, do_clv_yz, do_clv_z, eval_point_der, eval_point_mass, eval_point_pos, &
+        gyration_colvar_id, hydronium_dist_colvar_id, hydronium_shell_colvar_id, &
+        mindist_colvar_id, plane_def_atoms, plane_def_vec, plane_distance_colvar_id, &
+        plane_plane_angle_colvar_id, population_colvar_id, qparm_colvar_id, &
+        reaction_path_colvar_id, ring_puckering_colvar_id, rmsd_colvar_id, rotation_colvar_id, &
+        torsion_colvar_id, u_colvar_id, voronoiipz_colvar_id, xyz_diag_colvar_id, &
+        xyz_outerdiag_colvar_id
    USE constraint_fxd,                  ONLY: check_fixed_atom_cns_colv
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
@@ -103,10 +107,14 @@ MODULE colvar_methods
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'colvar_methods'
    REAL(KIND=dp), PRIVATE, PARAMETER    :: tolerance_acos = 1.0E-5_dp
+   ! Strain (dimensionless) of the two geometries of a central difference in
+   ! colvar_strain_derivative_by_central_differences
+   REAL(KIND=dp), PRIVATE, PARAMETER    :: strain_step = 1.0E-4_dp
 
    PUBLIC :: colvar_read, &
              colvar_eval_glob_f, &
-             colvar_eval_mol_f
+             colvar_eval_mol_f, &
+             colvar_strain_derivative_by_central_differences
 
 CONTAINS
 
@@ -1751,6 +1759,66 @@ CONTAINS
    END SUBROUTINE colvar_eval_mol_f
 
 ! **************************************************************************************************
+!> \brief Derivative of a collective variable with respect to a symmetric strain of the cell and of
+!>        the atom positions. The collective variables return only their derivative with respect to
+!>        the atom positions, which does not give the strain derivative when atoms are connected
+!>        through periodic images (minimum image convention).
+!> \param colvar ...
+!> \param cell ...
+!> \param particle_set ...
+!> \param dcolvar_dstrain ...
+! **************************************************************************************************
+   SUBROUTINE colvar_strain_derivative_by_central_differences(colvar, cell, particle_set, &
+                                                              dcolvar_dstrain)
+
+      TYPE(colvar_type), POINTER                         :: colvar
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT)        :: dcolvar_dstrain
+
+      INTEGER                                            :: i, iatm, istep, j
+      REAL(KIND=dp)                                      :: colvar_at_negative_strain
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: r_unstrained
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: strain
+      TYPE(cell_type), POINTER                           :: cell_strained
+
+      NULLIFY (cell_strained)
+      CALL cell_create(cell_strained, periodic=cell%perd)
+      ALLOCATE (r_unstrained(3, SIZE(colvar%i_atom)))
+      DO iatm = 1, SIZE(colvar%i_atom)
+         r_unstrained(:, iatm) = particle_set(colvar%i_atom(iatm))%r
+      END DO
+
+      DO i = 1, 3
+         DO j = i, 3
+            ! Negative strain first, then positive strain
+            DO istep = 1, 2
+               strain = 0.0_dp
+               strain(i, j) = 0.5_dp*strain_step*(-1)**istep
+               strain(j, i) = strain(j, i) + 0.5_dp*strain_step*(-1)**istep
+               CALL init_cell(cell_strained, hmat=cell%hmat + MATMUL(strain, cell%hmat))
+               DO iatm = 1, SIZE(colvar%i_atom)
+                  particle_set(colvar%i_atom(iatm))%r = r_unstrained(:, iatm) + &
+                                                        MATMUL(strain, r_unstrained(:, iatm))
+               END DO
+               CALL colvar_eval_mol_f(colvar, cell_strained, particles=particle_set)
+               IF (istep == 1) colvar_at_negative_strain = colvar%ss
+            END DO
+            ! diff_colvar is the periodic difference of colvar%ss, here at positive strain
+            dcolvar_dstrain(i, j) = diff_colvar(colvar, colvar_at_negative_strain)/ &
+                                    (2.0_dp*strain_step)
+            dcolvar_dstrain(j, i) = dcolvar_dstrain(i, j)
+         END DO
+      END DO
+
+      DO iatm = 1, SIZE(colvar%i_atom)
+         particle_set(colvar%i_atom(iatm))%r = r_unstrained(:, iatm)
+      END DO
+      CALL cell_release(cell_strained)
+
+   END SUBROUTINE colvar_strain_derivative_by_central_differences
+
+! **************************************************************************************************
 !> \brief evaluates the derivatives (dsdr) given and due to the given colvar
 !> \param icolvar the collective variable to evaluate
 !> \param force_env ...
@@ -3202,7 +3270,11 @@ CONTAINS
 
                IF (include_images) THEN
 
-                  CPASSERT(cell%orthorhombic)
+                  IF (.NOT. cell%orthorhombic) THEN
+                     CALL cp_abort(__LOCATION__, &
+                                   "QPARM with INCLUDE_IMAGES needs an orthorhombic cell. The stress tensor "// &
+                                   "of a restraint on it needs sheared cells and is not implemented.")
+                  END IF
 
                   ! determine how many cells must be included in each direction
                   ! based on rcut
