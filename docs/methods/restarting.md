@@ -452,7 +452,7 @@ be one run, with `SCF_GUESS ATOMIC` in the input of step 2.
 
 ```none
 &GLOBAL
-  PROJECT Carbon
+  PROJECT Carbon_gamma
   RUN_TYPE ENERGY
 &END GLOBAL
 
@@ -485,14 +485,14 @@ be one run, with `SCF_GUESS ATOMIC` in the input of step 2.
 &END FORCE_EVAL
 ```
 
-This generates `Carbon-RESTART.wfn`.
+This generates `Carbon_gamma-RESTART.wfn`.
 
 **Step 2: Harris functional with k-points** — reads the `.wfn` file and writes the density matrix in
 the Harris basis set to `{PROJECT}-Harris-1_0.kp` via `HARRIS_OUTPUT_WFN`:
 
 ```none
 &GLOBAL
-  PROJECT Carbon
+  PROJECT Carbon_harris
   RUN_TYPE ENERGY
 &END GLOBAL
 
@@ -500,7 +500,7 @@ the Harris basis set to `{PROJECT}-Harris-1_0.kp` via `HARRIS_OUTPUT_WFN`:
   &DFT
     BASIS_SET_FILE_NAME BASIS_SET
     POTENTIAL_FILE_NAME GTH_POTENTIALS
-    WFN_RESTART_FILE_NAME ./Carbon-RESTART.wfn
+    WFN_RESTART_FILE_NAME ./Carbon_gamma-RESTART.wfn
     &ENERGY_CORRECTION
       ENERGY_FUNCTIONAL HARRIS
       HARRIS_BASIS HARRIS
@@ -548,13 +548,13 @@ Key points:
 - `HARRIS_OUTPUT_WFN` writes `{PROJECT}-Harris-1_0.kp`
 - The `KIND` section needs both the orbital and the `HARRIS` basis set
 
-This generates `Carbon-Harris-1_0.kp`.
+This generates `Carbon_harris-Harris-1_0.kp`.
 
 **Step 3: K-point SCF with the Harris basis set** — reads the file of the Harris functional:
 
 ```none
 &GLOBAL
-  PROJECT Carbon_small_basis
+  PROJECT Carbon_kpoints
   RUN_TYPE ENERGY
 &END GLOBAL
 
@@ -562,7 +562,7 @@ This generates `Carbon-Harris-1_0.kp`.
   &DFT
     BASIS_SET_FILE_NAME BASIS_SET
     POTENTIAL_FILE_NAME GTH_POTENTIALS
-    WFN_RESTART_FILE_NAME ./Carbon-Harris-1_0.kp
+    WFN_RESTART_FILE_NAME ./Carbon_harris-Harris-1_0.kp
     &KPOINTS
       FULL_GRID ON
       SCHEME MONKHORST-PACK 2 2 2
@@ -585,8 +585,17 @@ This generates `Carbon-Harris-1_0.kp`.
 &END FORCE_EVAL
 ```
 
-- The orbital basis set must be the `HARRIS` basis set of step 2
+- The orbital basis set must be the `HARRIS` basis set of step 2; CP2K only checks that the number
+  of basis functions agrees
 - `KPOINTS` in `DFT` is required because the file of step 2 is a k-point restart file
+
+Choice of basis set, potential and method:
+
+- The `HARRIS` basis set of step 2 can be smaller or larger than the orbital basis set.
+- A `KIND` section has one `POTENTIAL`, which is used with both basis sets. It is recommended to use
+  the same `POTENTIAL` in all three steps, and basis sets that were made for it.
+- The Harris functional is implemented for `METHOD GPW` only; CP2K stops with `METHOD GAPW`. Step 3
+  is a separate SCF calculation and can also use GAPW.
 
 The CP2K test suite includes these Harris chain tests in `tests/QS/regtest-harris-kp/`
 (`cc_kp_01.inp`, `cc_kp_02.inp`, `cc_kp_03.inp`) which demonstrate the three-step process.

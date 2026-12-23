@@ -1,6 +1,6 @@
 &GLOBAL
   PRINT_LEVEL LOW
-  PROJECT Carbon_chain
+  PROJECT Carbon_gamma
   RUN_TYPE ENERGY
 &END GLOBAL
 
