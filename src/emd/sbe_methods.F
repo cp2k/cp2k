@@ -116,8 +116,8 @@ CONTAINS
       CALL gemm_square(sbe_env%eigvectors(ispin, :, :), 'C', &
                        sbe_env%overlap_kp(:, :), 'N', &
                        densmat, 'N', &
-                       sbe_env%damping_work(1, :, :))
-      CALL gemm_square(sbe_env%damping_work(1, :, :), 'N', &
+                       sbe_env%damping_work(:, :, 1))
+      CALL gemm_square(sbe_env%damping_work(:, :, 1), 'N', &
                        sbe_env%overlap_kp(:, :), 'N', &
                        sbe_env%eigvectors(ispin, :, :), 'N', &
                        damping_term)
@@ -135,8 +135,8 @@ CONTAINS
       ! Transfer back to AO
       CALL gemm_square(sbe_env%eigvectors(ispin, :, :), "N", &
                        damping_term, "N", &
-                       sbe_env%damping_work(1, :, :))
-      CALL gemm_square(sbe_env%damping_work(1, :, :), "N", &
+                       sbe_env%damping_work(:, :, 1))
+      CALL gemm_square(sbe_env%damping_work(:, :, 1), "N", &
                        sbe_env%eigvectors(ispin, :, :), "C", &
                        damping_term)
       ! Damping term now contains rho_AO with MO-diagonals set to zero
@@ -340,15 +340,15 @@ CONTAINS
          high = sbe_env%n_spin
       END IF
       DO ispin = low, high
-         sbe_env%damping_work(1, :, :) = sbe_env%ham_zero_kp(ispin, :, :)
-         ! damping_work(2,:,:) gets overwritten by ZHEGV
-         sbe_env%damping_work(2, :, :) = sbe_env%overlap_kp(:, :)
-         CALL ZHEGV(1, 'V', 'U', sbe_env%n_ao, sbe_env%damping_work(1, :, :), sbe_env%n_ao, &
-                    sbe_env%damping_work(2, :, :), sbe_env%n_ao, &
+         ! damping_work(:,:,:) gets overwritten by ZHEGV
+         sbe_env%damping_work(:, :, 1) = sbe_env%ham_zero_kp(ispin, :, :)
+         sbe_env%damping_work(:, :, 2) = sbe_env%overlap_kp(:, :)
+         CALL ZHEGV(1, 'V', 'U', sbe_env%n_ao, sbe_env%damping_work(:, :, 1), sbe_env%n_ao, &
+                    sbe_env%damping_work(:, :, 2), sbe_env%n_ao, &
                     sbe_env%eigvals(ispin, :), &
                     sbe_env%eigwork, sbe_env%lwork, sbe_env%eigrwork, info)
          IF (info /= 0) CPABORT("Failed to diagonalize ham_zero_kp!")
-         sbe_env%eigvectors(ispin, :, :) = sbe_env%damping_work(1, :, :)
+         sbe_env%eigvectors(ispin, :, :) = sbe_env%damping_work(:, :, 1)
       END DO
 
       CALL timestop(handle)
