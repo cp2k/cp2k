@@ -435,11 +435,12 @@ The CP2K test suite includes k-point restart tests in `tests/QS/regtest-kp-1/`.
 
 ### Harris Chain
 
-The Harris functional converts a k-point wavefunction into a gamma-point wavefunction, enabling
-k-point-converged densities to seed gamma-point calculations. The three-step chain is: `k-point SCF`
-→ `k-point Harris functional` → `gamma-point DFT`.
+The Harris functional with k-points starts from a Gamma-point calculation and writes a restart file
+for a k-point calculation with the Harris basis set, in this example the smaller basis set
+`SZV-GTH-PADE`. The three-step chain is: `Gamma-point SCF` → `Harris functional with k-points` →
+`k-point SCF with the Harris basis set`.
 
-**Step 1: K-point SCF** — generates `{PROJECT}-1_0.kp`:
+**Step 1: Gamma-point SCF** — generates `{PROJECT}-RESTART.wfn`:
 
 ```none
 &GLOBAL
@@ -451,11 +452,6 @@ k-point-converged densities to seed gamma-point calculations. The three-step cha
   &DFT
     BASIS_SET_FILE_NAME BASIS_SET
     POTENTIAL_FILE_NAME GTH_POTENTIALS
-    &KPOINTS
-      FULL_GRID ON
-      SCHEME MONKHORST-PACK 2 2 2
-      SYMMETRY ON
-    &END KPOINTS
     &SCF
       SCF_GUESS ATOMIC
       &PRINT
@@ -481,10 +477,10 @@ k-point-converged densities to seed gamma-point calculations. The three-step cha
 &END FORCE_EVAL
 ```
 
-This generates `Carbon-1_0.kp`.
+This generates `Carbon-RESTART.wfn`.
 
-**Step 2: Harris functional with k-points** — reads the `.kp` file and writes a gamma-point
-wavefunction to `{PROJECT}-Harris-1_0.kp` via `HARRIS_OUTPUT_WFN`:
+**Step 2: Harris functional with k-points** — reads the `.wfn` file and writes the density matrix in
+the Harris basis set to `{PROJECT}-Harris-1_0.kp` via `HARRIS_OUTPUT_WFN`:
 
 ```none
 &GLOBAL
@@ -496,7 +492,7 @@ wavefunction to `{PROJECT}-Harris-1_0.kp` via `HARRIS_OUTPUT_WFN`:
   &DFT
     BASIS_SET_FILE_NAME BASIS_SET
     POTENTIAL_FILE_NAME GTH_POTENTIALS
-    WFN_RESTART_FILE_NAME ./Carbon-1_0.kp
+    WFN_RESTART_FILE_NAME ./Carbon-RESTART.wfn
     &ENERGY_CORRECTION
       ENERGY_FUNCTIONAL HARRIS
       HARRIS_BASIS HARRIS
@@ -518,8 +514,9 @@ wavefunction to `{PROJECT}-Harris-1_0.kp` via `HARRIS_OUTPUT_WFN`:
       SCF_GUESS RESTART
       &PRINT
         &RESTART OFF
-      &END RESTART
-    &END PRINT
+        &END RESTART
+      &END PRINT
+    &END SCF
     &XC
       &XC_FUNCTIONAL PADE
       &END XC_FUNCTIONAL
@@ -538,18 +535,18 @@ wavefunction to `{PROJECT}-Harris-1_0.kp` via `HARRIS_OUTPUT_WFN`:
 Key points:
 
 - `ENERGY_CORRECTION` + `ENERGY_FUNCTIONAL HARRIS` enables the Harris functional
-- `HARRIS_BASIS HARRIS` uses the smaller Harris basis set
-- `KPOINTS` in `ENERGY_CORRECTION` must match the step 1 grid
+- `HARRIS_BASIS HARRIS` uses the basis set given as `BASIS_SET HARRIS` in the `KIND` section
+- `KPOINTS` is set in `ENERGY_CORRECTION`, not in `DFT`
 - `HARRIS_OUTPUT_WFN` writes `{PROJECT}-Harris-1_0.kp`
 - The `KIND` section needs both the orbital and the `HARRIS` basis set
 
 This generates `Carbon-Harris-1_0.kp`.
 
-**Step 3: Gamma-point DFT** — reads the Harris wavefunction and optionally writes a `.wfn` file:
+**Step 3: K-point SCF with the Harris basis set** — reads the file of the Harris functional:
 
 ```none
 &GLOBAL
-  PROJECT Carbon_gamma
+  PROJECT Carbon_small_basis
   RUN_TYPE ENERGY
 &END GLOBAL
 
@@ -558,32 +555,33 @@ This generates `Carbon-Harris-1_0.kp`.
     BASIS_SET_FILE_NAME BASIS_SET
     POTENTIAL_FILE_NAME GTH_POTENTIALS
     WFN_RESTART_FILE_NAME ./Carbon-Harris-1_0.kp
+    &KPOINTS
+      FULL_GRID ON
+      SCHEME MONKHORST-PACK 2 2 2
+      SYMMETRY ON
+    &END KPOINTS
     &SCF
       SCF_GUESS RESTART
-      &PRINT
-        &RESTART ON
-      &END RESTART
-    &END PRINT
+    &END SCF
     &XC
-      &XC_FUNCTIONAL PADE
+      &XC_FUNCTIONAL PBE
       &END XC_FUNCTIONAL
     &END XC
   &END DFT
   &SUBSYS
     &KIND C
-      BASIS_SET ORB DZVP-GTH-PADE
+      BASIS_SET ORB SZV-GTH-PADE
       POTENTIAL GTH-PADE-q4
     &END KIND
   &END SUBSYS
 &END FORCE_EVAL
 ```
 
-- No `KPOINTS` section — this is a gamma-point calculation
-- `&RESTART ON` writes `Carbon_gamma-RESTART.wfn`
+- The orbital basis set must be the `HARRIS` basis set of step 2
+- `KPOINTS` in `DFT` is required because the file of step 2 is a k-point restart file
 
 The CP2K test suite includes these Harris chain tests in `tests/QS/regtest-harris-kp/`
-(`cc_kp_01.inp`, `cc_kp_02.inp`, `cc_kp_03.inp`) which demonstrate the three-step k-point restart
-process.
+(`cc_kp_01.inp`, `cc_kp_02.inp`, `cc_kp_03.inp`) which demonstrate the three-step process.
 
 ### Band and NEB Calculations
 
