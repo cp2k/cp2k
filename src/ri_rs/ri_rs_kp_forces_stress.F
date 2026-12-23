@@ -1190,7 +1190,7 @@ CONTAINS
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,I9)') &
             'RI-RS forces: ranks per rank group holding B(q) of all q:', n_ranks_per_rank_group
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,F9.2)') &
-            'd_lP derivative B(T) of rank 0 [GB]:', 8.0_dp*REAL(SIZE(grid%B_lattice), dp)/1.0E9_dp
+            'd_lP derivative B(T) of rank 0 [GB]:', 8.0_dp*REAL(SIZE(grid%B_lattice, KIND=int_8), dp)/1.0E9_dp
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,F9.2)') &
             'd_lP derivative integral buffers of the threads of rank 0 [GB]:', thread_buffers_GB
          FLUSH (ri_rs_kp%ri_rs%unit_nr)
