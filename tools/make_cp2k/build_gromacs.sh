@@ -74,6 +74,7 @@ if [[ -n "${GROMACS_VERSION}" ]]; then
     CMAKE_PLATFORM_ARGS=(-DCMAKE_CXX_COMPILER=mpicxx)
   fi
   cmake -S "${GROMACS_ROOT}" -B "${GROMACS_BUILD_PATH}" \
+    -GNinja \
     -DBUILD_SHARED_LIBS="OFF" \
     -DCMAKE_BUILD_TYPE="${CP2K_BUILD_TYPE}" \
     -DCMAKE_CXX_STANDARD="20" \
@@ -100,16 +101,15 @@ if [[ -n "${GROMACS_VERSION}" ]]; then
 
   # CMake build step for GROMACS
   echo -e "\n*** Compiling GROMACS ${GROMACS_VERSION} ***\n"
-  cmake --build "${GROMACS_BUILD_PATH}" --parallel "${NUM_PROCS}" --target all qmmm_applied_forces-test &> "${GROMACS_BUILD_PATH}"/make.log
-  EXIT_CODE=${PIPESTATUS[0]}
+  # Ninja prints the output of each build job in one piece, and with --quiet only the output of
+  # failing jobs and compiler messages, thus the end of the log shows the error of a failed build
+  cmake --build "${GROMACS_BUILD_PATH}" --parallel "${NUM_PROCS}" --target all qmmm_applied_forces-test \
+    -- "${VERBOSE_FLAG}" &> "${GROMACS_BUILD_PATH}"/ninja.log
+  EXIT_CODE=$?
   if ((EXIT_CODE != 0)); then
     echo "ERROR: The CMake build step for GROMACS failed with the error code ${EXIT_CODE}"
-    # The error message of a parallel build is buried in the output of the other build jobs,
-    # thus the build is repeated serially which stops at the first error found
-    echo -e "\n*** Repeating the build of GROMACS serially to show the first error ***\n"
-    cmake --build "${GROMACS_BUILD_PATH}" --parallel 1 --target all qmmm_applied_forces-test &> "${GROMACS_BUILD_PATH}"/make_serial.log
     [[ "${IN_CONTAINER}" == "yes" ]] && mkdir -p /workspace/artifacts/ && cp "${GROMACS_BUILD_PATH}"/*.log /workspace/artifacts/
-    tail -n 200 "${GROMACS_BUILD_PATH}"/make_serial.log
+    tail -n 500 "${GROMACS_BUILD_PATH}"/ninja.log
     echo -e "\nStatus: FAILED\n"
     exit "${EXIT_CODE}"
   fi
