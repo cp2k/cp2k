@@ -38,4 +38,11 @@
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.3015863583},
   {matcher = "M011", tol = 1e-7, ref = -17.199592257248}
 ]
+# H atom, whose beta channel has no electrons, with one exponent per l in the AO basis and AUTO_RI. For one electron in
+# an s Gaussian with exponent α = 0.5, E^EXX = -(α/π)^(1/2) = -0.3989422804 Ha. E_c^RPA in closed form is
+# -0.0139379883 Ha; the reference value differs by the RI error of the small automatic RI basis.
+"09_RIRS_RPA_PBE_H_atom_one_exponent_per_l.inp" = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-7, ref = -0.3989422806},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0132731035}
+]
 #EOF

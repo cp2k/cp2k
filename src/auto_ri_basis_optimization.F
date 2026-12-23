@@ -172,7 +172,9 @@ CONTAINS
                                                             n_RI_requested, nkind, nsgf, &
                                                             pool_level, sort_basis
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: lmax_pool_of_kind, natom_of_kind
-      LOGICAL                                            :: kind_pool_unusable, largest_pool, &
+      LOGICAL                                            :: denser_kind_pool_exists, &
+                                                            denser_pool_exists, &
+                                                            kind_pool_unusable, largest_pool, &
                                                             pool_unusable
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: ri_aux_given
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -231,6 +233,7 @@ CONTAINS
       DO
          n_pool = 0
          pool_unusable = .FALSE.
+         denser_pool_exists = .FALSE.
          DO ikind = 1, nkind
             IF (.NOT. ri_aux_given(ikind)) THEN
                NULLIFY (pool_basis(ikind)%gto_basis_set)
@@ -238,7 +241,8 @@ CONTAINS
                IF (PRESENT(ao_basis_set)) orb_basis => ao_basis_set(ikind)%gto_basis_set
                CALL create_uncontracted_RI_pool(pool_basis(ikind)%gto_basis_set, qs_kind_set(ikind), &
                                                 orb_basis, pool_level, lmax_pool_of_kind(ikind), &
-                                                sort_basis)
+                                                sort_basis, denser_kind_pool_exists)
+               denser_pool_exists = denser_pool_exists .OR. denser_kind_pool_exists
                pool_basis(ikind)%gto_basis_set%norm_type = 2
                CALL init_orb_basis_set(pool_basis(ikind)%gto_basis_set)
                kind_pool_unusable = reference_RI_metric_is_indefinite( &
@@ -254,7 +258,7 @@ CONTAINS
          IF (pool_unusable) THEN
             CPASSERT(pool_level > 0)
             largest_pool = .TRUE.
-         ELSE IF (2*n_pool >= 3*n_RI_requested .OR. ALL(ri_aux_given) .OR. largest_pool) THEN
+         ELSE IF (2*n_pool >= 3*n_RI_requested .OR. .NOT. denser_pool_exists .OR. largest_pool) THEN
             EXIT
          END IF
          DO ikind = 1, nkind
@@ -310,13 +314,16 @@ CONTAINS
 !> \param pool_level ...
 !> \param lmax_ref_pool largest angular momentum of the pool functions
 !> \param sort_basis ...
+!> \param denser_pool_exists a higher level can have more functions; from level 3 on only when a set
+!>        has more than one exponent
 ! **************************************************************************************************
    SUBROUTINE create_uncontracted_RI_pool(pool_basis, qs_kind, orb_basis, pool_level, &
-                                          lmax_ref_pool, sort_basis)
+                                          lmax_ref_pool, sort_basis, denser_pool_exists)
       TYPE(gto_basis_set_type), POINTER                  :: pool_basis
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis
       INTEGER, INTENT(IN)                                :: pool_level, lmax_ref_pool, sort_basis
+      LOGICAL, INTENT(OUT)                               :: denser_pool_exists
 
       CHARACTER(LEN=default_string_length)               :: bsname
       INTEGER                                            :: ipgf, iset, k, nset, nset_pool
@@ -337,6 +344,7 @@ CONTAINS
                                    lmax_ri_aux=lmax_ref_pool)
       CALL get_gto_basis_set(ri_aux_basis, name=bsname, nset=nset, lmin=lmin, lmax=lmax, npgf=npgf, &
                              zet=zet)
+      denser_pool_exists = pool_level < 3 .OR. ANY(npgf(1:nset) > 1)
 
       ALLOCATE (npgf_dense(nset))
       DO iset = 1, nset

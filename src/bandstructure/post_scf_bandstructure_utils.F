@@ -773,7 +773,6 @@ CONTAINS
 
       INTEGER                                            :: handle, ikp, ikp_first, ikp_last, ispin, &
                                                             my_ikp, nkp_bs_and_DOS, nmo_retained
-      REAL(KIND=dp)                                      :: CBM, VBM
       REAL(KIND=dp), ALLOCATABLE                         :: eigenval_local(:, :)
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_local
       TYPE(cp_cfm_diag_workspace_type)                   :: solver
@@ -905,11 +904,8 @@ CONTAINS
       CALL mp_para_env_release(para_env_local)
 
       DO ispin = 1, bs_env%n_spin
-         VBM = MAXVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin), :, ispin))
-         CBM = MINVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin) + 1, :, ispin))
-
-         bs_env%e_fermi(ispin) = 0.5_dp*(VBM + CBM)
-
+         bs_env%e_fermi(ispin) = fermi_level_of_spin_channel(bs_env%eigenval_scf(:, :, ispin), &
+                                                             bs_env%n_occ(ispin))
       END DO
 
       CALL get_VBM_CBM_bandgaps(bs_env%band_edges_scf, bs_env%eigenval_scf, bs_env)
@@ -925,6 +921,34 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_cfm_mo_coeff_kp_and_eigenval_scf_kp
+
+! **************************************************************************************************
+!> \brief Fermi level of one spin channel at T = 0: the middle between the highest occupied and the
+!>        lowest empty level; for a channel without electrons (e.g. of the H atom) a level below
+!>        all bands
+!> \param eigenvalues ε_nk, indexed (n, k)
+!> \param n_occ number of occupied bands of the spin channel
+!> \return Fermi level (Hartree)
+! **************************************************************************************************
+   PURE FUNCTION fermi_level_of_spin_channel(eigenvalues, n_occ) RESULT(e_fermi)
+      REAL(KIND=dp), INTENT(IN)                          :: eigenvalues(:, :)
+      INTEGER, INTENT(IN)                                :: n_occ
+      REAL(KIND=dp)                                      :: e_fermi
+
+      REAL(KIND=dp), PARAMETER :: distance_to_lowest_empty_band = 0.5_dp
+
+      REAL(KIND=dp)                                      :: CBM
+
+      CBM = MINVAL(eigenvalues(n_occ + 1, :))
+      IF (n_occ == 0) THEN
+         ! the distance (in Hartree) has no effect on the results, since every term of the RPA needs
+         ! an occupied band
+         e_fermi = CBM - distance_to_lowest_empty_band
+      ELSE
+         e_fermi = 0.5_dp*(MAXVAL(eigenvalues(n_occ, :)) + CBM)
+      END IF
+
+   END FUNCTION fermi_level_of_spin_channel
 
 ! **************************************************************************************************
 !> \brief Copy a distributed matrix of one k point into the one-rank matrix of the rank solving it.
@@ -983,7 +1007,6 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'diagonalize_ks_matrix'
 
       INTEGER                                            :: handle, ikp, ispin, nmo_retained
-      REAL(KIND=dp)                                      :: CBM, VBM
 
       CALL timeset(routineN, handle)
 
@@ -1006,10 +1029,9 @@ CONTAINS
                                 nmo_retained=nmo_retained)
          bs_env%n_mo_retained = MIN(bs_env%n_mo_retained, nmo_retained)
 
-         VBM = bs_env%eigenval_scf_Gamma(bs_env%n_occ(ispin), ispin)
-         CBM = bs_env%eigenval_scf_Gamma(bs_env%n_occ(ispin) + 1, ispin)
-
-         bs_env%e_fermi(ispin) = 0.5_dp*(VBM + CBM)
+         bs_env%e_fermi(ispin) = &
+            fermi_level_of_spin_channel(bs_env%eigenval_scf_Gamma(:, ispin:ispin), &
+                                        bs_env%n_occ(ispin))
 
       END DO
 

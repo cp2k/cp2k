@@ -379,7 +379,11 @@ CONTAINS
 
       DO ispin = 1, bs_env%n_spin
          vbm = bs_env%e_fermi(ispin)
-         IF (bs_env%temperature == 0.0_dp) vbm = MAXVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin), :, ispin))
+         IF (bs_env%temperature == 0.0_dp) THEN
+            ! a spin channel without electrons (RPA of e.g. the H atom) has no core bands
+            IF (bs_env%n_occ(ispin) == 0) CYCLE
+            vbm = MAXVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin), :, ispin))
+         END IF
          n_core = COUNT(vbm - MAXVAL(bs_env%eigenval_scf(:, :, ispin), DIM=2) > bs_env%frozen_core_below_vbm)
          IF (ispin == 2 .AND. n_core /= bs_env%n_frozen_core_bands) THEN
             CPABORT("Different numbers of frozen core bands for the two spins.")
@@ -4188,6 +4192,8 @@ CONTAINS
       E_max = -1000.0_dp
       DO ispin = 1, bs_env%n_spin
          homo = bs_env%n_occ(ispin)
+         ! a spin channel without electrons (RPA of e.g. the H atom) has no transitions
+         IF (homo == 0) CYCLE
 
          ! Highest index that is a real state. The canonical orthogonalization removes the
          ! linearly dependent basis modes and parks them at the top of the spectrum with a

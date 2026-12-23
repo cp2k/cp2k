@@ -87,4 +87,10 @@
   {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -2.41250617E-03},
   {matcher = "M031", tol = 1e-5, ref = -1.05824543830E+05}
 ]
+# 12: H₂ triplet, whose beta spin channel has no electrons; 1e-8 Ha/bohr and 0.06 bar.
+"12_RIRS_RPA_PBE_periodic_H2_triplet_forces_stress.inp"                        = [
+  {matcher = "M011", tol = 1e-6, ref = -0.632526772534863},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0191615736},
+  {matcher = "M031", tol = 1e-5, ref = 28140.0060003}
+]
 #EOF
