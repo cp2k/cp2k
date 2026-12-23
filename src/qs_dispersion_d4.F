@@ -206,7 +206,7 @@ CONTAINS
       END DO
 
       IF (dispersion_env%ref_functional == "none") THEN
-         CALL get_rational_damping("pbe", param, s9=0.0_dp)
+         CALL get_rational_damping("pbe", param, dispersion_env%s9)
          IF (.NOT. ALLOCATED(param)) THEN
             CPABORT("D4: Failed to get rational damping parameters for default functional")
          END IF
