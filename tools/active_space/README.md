@@ -88,20 +88,42 @@ python3 -m pip install -r "$CP2K_ROOT/tools/active_space/requirements.txt"
 python3 "$CP2K_ROOT/tools/active_space/client-vqe.py" --two-qubit-reduce --output state.npz
 ```
 
-This is the ground-state UCCSD workflow of the archived `client-vqe-ucc.py` example linked below,
-using Qiskit Nature and a local, noiseless statevector estimator. It does not run ADAPT-VQE, qEOM or
+The default follows the ground-state UCCSD workflow of the archived `client-vqe-ucc.py` example
+linked below. It uses Qiskit Nature and a local, noiseless statevector estimator, without qEOM or
 hardware jobs. The reference occupies the lowest-index orbitals of each spin in the supplied order.
-The parity mapping optionally removes two fixed parity qubits. L-BFGS-B starts at zero amplitudes,
-then reuses the previous optimum for each new embedding potential. The NPZ contains `initial_point`
-and `parameters`.
+The parity mapping optionally removes two fixed parity qubits.
+
+Choose a fixed circuit or an operator pool for ADAPT-VQE with `--ansatz`:
+
+- `uccsd` (default) includes single and double excitations.
+- `puccd` moves electron pairs together.
+- `puccsd` uses generalized spin-adapted paired singles and doubles.
+- `succd` reduces the set of doubles using spin-flip symmetry.
+
+Fixed circuits use one layer by default. L-BFGS-B starts at zero amplitudes and reuses the previous
+optimum for each new embedding potential. Vary `--reps` to check convergence.
+
+With `--adapt`, each new potential starts a fresh operator selection from the Hartree-Fock
+reference. The operator order and parameter count can change. For example:
+
+```sh
+python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client vqe --adapt --ansatz uccsd --two-qubit-reduce -- cp2k.psmp -i input.inp
+```
+
+Qiskit stops when the maximum absolute pool gradient falls below `--adapt-gradient` (default 1e-7)
+or the energy change falls below `--adapt-energy` (default 1e-12 Ha). In the latter case it returns
+the preceding circuit. A cyclic selection, exhaustion of `--adapt-maxiter` (default 100), or no
+selectable operator at the first step raises an error. `--maxiter` limits each L-BFGS-B optimization
+separately. The optional NPZ saves `ansatz`, `adapt`, `initial_point` (empty for ADAPT) and
+`parameters`. For ADAPT it also saves `adapt_iterations`, `adapt_max_gradient` and the parameterized
+circuit as QPY bytes in `circuit_qpy`.
 
 PySCF contracts the optimized statevector to obtain the densities and check the energy. It does not
-solve the eigenproblem. Use only small spaces as the statevector grows exponentially. The default is
-one UCCSD layer. Check convergence with `--reps` and compare against FCI where feasible. A
-variational minimum need not be an exact eigenstate. The full residual norm is reported but only
-enforced with an explicit `--residual-tol`. The default singlet check applies to restricted
-calculations. For two spin channels use `--uhf`, with the same spin conventions and limitations as
-the FCI client below.
+solve the eigenproblem. Use only small spaces as the statevector grows exponentially. Compare energy
+and density against FCI where feasible. A variational minimum need not be an exact eigenstate. The
+full residual norm is reported but only enforced with an explicit `--residual-tol`. The default
+singlet check applies to restricted calculations. Only `uccsd` supports two spin channels with
+`--uhf`, with the same spin conventions and limitations as the FCI client below.
 
 ## Sample-based quantum diagonalization
 
