@@ -271,11 +271,11 @@ CONTAINS
       REAL(KIND=dp)                                      :: rho_cutoff, sc
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: a, b, dummy, e_0, ea, eaa, eaaa, eaab, &
-                                                            eab, eabb, ebb, ebbb
+                                                            eab, eabb, eb, ebb, ebbb
       TYPE(xc_derivative_type), POINTER                  :: deriv
 
       CALL timeset(routineN, timer_handle)
-      NULLIFY (a, b, e_0, ea, eaa, eab, ebb, eaaa, eaab, eabb, ebbb)
+      NULLIFY (a, b, e_0, ea, eb, eaa, eab, ebb, eaaa, eaab, eabb, ebbb)
 
       CALL section_vals_val_get(pz_params, "scale_c", r_val=sc)
 
@@ -288,7 +288,7 @@ CONTAINS
       dummy => a
 
       e_0 => dummy
-      ea => dummy
+      ea => dummy; eb => dummy
       eaa => dummy; eab => dummy; ebb => dummy
       eaaa => dummy; eaab => dummy; eabb => dummy; ebbb => dummy
 
@@ -299,6 +299,9 @@ CONTAINS
          deriv => xc_dset_get_derivative(deriv_set, [deriv_rhoa], &
                                          allocate_deriv=.TRUE.)
          CALL xc_derivative_get(deriv, deriv_data=ea)
+         deriv => xc_dset_get_derivative(deriv_set, [deriv_rhob], &
+                                         allocate_deriv=.TRUE.)
+         CALL xc_derivative_get(deriv, deriv_data=eb)
       END IF
       IF (order >= 2) THEN
          deriv => xc_dset_get_derivative(deriv_set, [deriv_rhoa, deriv_rhoa], &
@@ -329,7 +332,7 @@ CONTAINS
          CPABORT("derivatives bigger than 3 not implemented")
       END IF
 
-      CALL pz_lsd_calc(a, b, e_0, ea, eaa, eab, ebb, eaaa, eaab, eabb, &
+      CALL pz_lsd_calc(a, b, e_0, ea, eb, eaa, eab, ebb, eaaa, eaab, eabb, &
                        ebbb, npoints, order, sc)
 
       CALL timestop(timer_handle)
@@ -342,6 +345,7 @@ CONTAINS
 !> \param b ...
 !> \param e_0 ...
 !> \param ea ...
+!> \param eb ...
 !> \param eaa ...
 !> \param eab ...
 !> \param ebb ...
@@ -353,11 +357,11 @@ CONTAINS
 !> \param order ...
 !> \param sc ...
 ! **************************************************************************************************
-   SUBROUTINE pz_lsd_calc(a, b, e_0, ea, eaa, eab, ebb, eaaa, eaab, eabb, &
+   SUBROUTINE pz_lsd_calc(a, b, e_0, ea, eb, eaa, eab, ebb, eaaa, eaab, eabb, &
                           ebbb, npoints, order, sc)
       !FM low-level computation routine
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: a, b
-      REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0, ea, eaa, eab, ebb, eaaa, eaab, &
+      REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0, ea, eb, eaa, eab, ebb, eaaa, eaab, &
                                                             eabb, ebbb
       INTEGER, INTENT(IN)                                :: npoints, order
       REAL(KIND=dp), INTENT(IN)                          :: sc
@@ -369,7 +373,7 @@ CONTAINS
       order_ = ABS(order)
 
 !$OMP PARALLEL DO PRIVATE ( k, rho, ed ) DEFAULT(NONE)&
-!$OMP SHARED(order_,order,npoints,eps_rho,A,b,sc,e_0,ea,eaa,eab,ebb,eaaa,eaab,eabb,ebbb)
+!$OMP SHARED(order_,order,npoints,eps_rho,A,b,sc,e_0,ea,eb,eaa,eab,ebb,eaaa,eaab,eabb,ebbb)
       DO k = 1, npoints
 
          rho = a(k) + b(k)
@@ -382,7 +386,7 @@ CONTAINS
 
             IF (order >= 1) THEN
                ea(k) = ea(k) + ed(0) + rho*ed(1)
-               ea(k) = ea(k) + ed(0) + rho*ed(2)
+               eb(k) = eb(k) + ed(0) + rho*ed(2)
             END IF
 
             IF (order >= 2) THEN

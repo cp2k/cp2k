@@ -16,4 +16,6 @@
 "3H2_PBE.inp"     = [{matcher = "E_total", tol = 8e-13, ref = -0.79527067237463}]
 "1H2_PBEsol.inp"  = [{matcher = "E_total", tol = 3e-13, ref = -1.14060061541861}]
 "3H2_PBEsol.inp"  = [{matcher = "E_total", tol = 5e-13, ref = -0.77570074529715}]
+# spin-polarised PZ81 correlation functional; LDA_X + LDA_C_PZ from LibXC gives the same energy
+"N_pz81_uks.inp"  = [{matcher = "E_total", tol = 1.0E-09, ref = -9.734684203573089}]
 #EOF
