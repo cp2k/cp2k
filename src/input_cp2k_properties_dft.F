@@ -2507,6 +2507,19 @@ CONTAINS
       CALL add_eps_filter_keyword(section)
       CALL add_ri_keywords(section)
 
+      CALL keyword_create(keyword, __LOCATION__, name="CUTOFF_RADIUS_RI", &
+                          description="Cutoff radius (in Angstrom) of the truncated Coulomb "// &
+                          "interaction, the RI metric of tensor-based GW (no RI_RS) for "// &
+                          "molecules and with k-points. The larger the radius, the smaller is "// &
+                          "the error of the resolution of the identity and the more "// &
+                          "three-center integrals are needed. All other GW calculations use "// &
+                          "RI_CUTOFF_ATTENUATION and stop if this keyword is set.", &
+                          usage="CUTOFF_RADIUS_RI 3.0", &
+                          default_r_val=cp_unit_to_cp2k(value=3.0_dp, unit_str="angstrom"), &
+                          type_of_var=real_t, unit_str="angstrom")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
       CALL keyword_create(keyword, __LOCATION__, name="MEMORY_PER_PROC", &
                           description="Specify the available memory per MPI process (in GB). The "// &
                           "default value -1 means that the available memory per MPI process is detected "// &

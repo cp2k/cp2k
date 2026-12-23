@@ -51,7 +51,7 @@
         &END INTERACTION_POTENTIAL
         &RI_RS
           D_LP_COMPUTATION ANALYTIC
-          EPS_FILTER 1.0E-9
+          EPS_FILTER 1.0E-10
           &AUTO_RI
             RI_AO_RATIO 3
           &END AUTO_RI
@@ -73,7 +73,7 @@
   &END PRINT
   &SUBSYS
     &CELL
-      ABC [bohr] 8.21 9.28 10.15
+      ABC [bohr] 9.21 10.28 11.15
       PERIODIC XYZ
     &END CELL
     &COORD

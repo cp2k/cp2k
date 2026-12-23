@@ -51,6 +51,7 @@ list(
   atoms_input.F
   atom_types.F
   auto_ri_basis_optimization.F
+  auto_ri_density_matrices.F
   auto_ri_integrals.F
   auto_ri_types.F
   pseudopotentials/gth_local_fields.F

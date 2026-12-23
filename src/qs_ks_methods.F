@@ -1216,7 +1216,7 @@ CONTAINS
             IF (ace_active) THEN
                CPABORT("ACE-HFX for k-points is not implemented yet")
             ELSE
-               CALL hfx_ks_matrix_kp(qs_env, ks_matrix, energy, calculate_forces)
+               CALL hfx_ks_matrix_kp(qs_env, ks_matrix, energy, calculate_forces, just_energy)
             END IF
 
          ELSE

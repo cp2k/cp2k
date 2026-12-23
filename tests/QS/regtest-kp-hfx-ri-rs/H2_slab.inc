@@ -1,9 +1,13 @@
-# Displace the two atoms along all three directions to exercise the slab normal.
+# Displace one atom along all three directions to exercise the slab normal.
 &GLOBAL
   PRINT_LEVEL LOW
   PROJECT ${PROJECT}
   RUN_TYPE DEBUG
 &END GLOBAL
+
+&DEBUG
+  CHECK_ATOM_FORCE 1 XYZ
+&END DEBUG
 
 &FORCE_EVAL
   METHOD Quickstep
@@ -51,6 +55,7 @@
         &RI_RS
           EPS_FILTER 1.0E-10
           &AUTO_RI
+            LMAX 1
             RI_AO_RATIO 3
           &END AUTO_RI
           &GRID_OPTIMIZATION

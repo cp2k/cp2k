@@ -10,91 +10,90 @@
 # REBUILD_EPS_SCF_FACTOR (one rebuild of the AUTO_RI basis on the grid of the start)
 # and OCC_EMPTY_FRONTIER_ORBITAL_WINDOW; 11 nearly linearly dependent AOs with a negative
 # eigenvalue of the overlap matrix from the screening. ADMM: QS/regtest-kp-hfx-ri-rs-admm
-"01_RIRS_HF_Si_energy.inp"                    = [{matcher = "M011", tol = 1e-8, ref = -7.614088156300724}]
+"01_RIRS_HF_Si_energy.inp"                    = [{matcher = "M011", tol = 1e-8, ref = -7.641432131}]
 "02_RIRS_PBE0_Si_UKS_GAPW_forces_stress.inp"  = [
-  {matcher = "M011", tol = 1e-8, ref = -7.827028532139804},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.014721005},
-  {matcher = "M031", tol = 1e-4, ref = 236.804125237}
+  {matcher = "M011", tol = 1e-8, ref = -7.831804219},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.013968796},
+  {matcher = "M031", tol = 1e-4, ref = 7016.729367}
 ]
 "03_RIRS_HF_Si_force_debug.inp"                      = [{matcher = "DEBUG_force_sum", tol = 5.0E-5, ref = 0.0000000}]
 "04_RIRS_PBE0_Al_smearing_forces_stress.inp"  = [
-  {matcher = "M011", tol = 1e-8, ref = -4.045916781985502},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0118135017},
-  {matcher = "M031", tol = 1e-4, ref = 252970.1338}
+  {matcher = "M011", tol = 1e-8, ref = -4.04707774},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0112055807},
+  {matcher = "M031", tol = 1e-4, ref = 259241.1186}
 ]
 "05_RIRS_HSE06_HI_soc_forces_stress.inp"      = [
-  {matcher = "M011", tol = 1e-8, ref = -12.004548451748265},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0125152743},
-  {matcher = "M031", tol = 1e-4, ref = 14903.8190314}
+  {matcher = "M011", tol = 1e-8, ref = -11.993231374047353},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0134023521},
+  {matcher = "M031", tol = 1e-4, ref = 13740.5077441}
 ]
 "06_RIRS_MIX_CL_Si_forces_stress.inp"         = [
-  {matcher = "M011", tol = 1e-8, ref = -8.39826466588517},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0159452521},
-  {matcher = "M031", tol = 1e-4, ref = -93631.2719256}
+  {matcher = "M011", tol = 1e-8, ref = -8.409862484},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0143599794},
+  {matcher = "M031", tol = 1e-4, ref = -75353.71711}
 ]
 "07_RIRS_HSE06_Si_restart_band_structure.inp" = [
-  {matcher = "M011", tol = 1e-8, ref = -7.820224073216193},
-  {matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.70017203}
+  {matcher = "M011", tol = 1e-8, ref = -7.824207506},
+  {matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.73082188}
 ]
 "08_RIRS_HF_Si_numeric_dlp_forces_stress.inp" = [
-  {matcher = "M011", tol = 1e-8, ref = -7.573801178022629},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.00946439503},
-  {matcher = "M031", tol = 1e-4, ref = -168488.368122}
+  {matcher = "M011", tol = 1e-8, ref = -7.588663275},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.00572511676},
+  {matcher = "M031", tol = 1e-4, ref = -142729.6941}
 ]
 "09_RIRS_HF_HI_soc_forces_stress.inp"         = [
-  {matcher = "M011", tol = 1e-8, ref = -11.721620568383825},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0158449123},
-  {matcher = "M031", tol = 1e-4, ref = -5417.56084701}
+  {matcher = "M011", tol = 1e-8, ref = -11.67598527881633},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0110408141},
+  {matcher = "M031", tol = 1e-4, ref = -10333.4103704}
 ]
-"10_RIRS_HF_Si_rebuild_auto_ri.inp"           = [{matcher = "M011", tol = 1e-8, ref = -7.587075084814227}]
-"11_RIRS_HF_He_overlap_eigenvalue.inp"        = [{matcher = "M011", tol = 1e-8, ref = -2.808288619815752}]
+"11_RIRS_HF_He_overlap_eigenvalue.inp"        = [{matcher = "M011", tol = 1e-8, ref = -2.808503890108397}]
 # Atoms of the H chain more than 5 Angstrom apart are outside the range of the overlap: their density matrix
 # elements must not get lost in the SCF (13 Broyden mixing, 14 ADIIS)
-"13_RIRS_HF_H_chain_distant_atoms.inp"        = [{matcher = "M011", tol = 1e-8, ref = -4.929019561068612}]
-"14_RIRS_HF_H_chain_distant_atoms_ADIIS.inp"  = [{matcher = "M011", tol = 1e-8, ref = -4.929020007020197}]
+"13_RIRS_HF_H_chain_distant_atoms.inp"        = [{matcher = "M011", tol = 1e-8, ref = -4.92858745}]
+"14_RIRS_HF_H_chain_distant_atoms_ADIIS.inp"  = [{matcher = "M011", tol = 1e-8, ref = -4.928586957}]
 # The same Gamma point via two explicit KPOINTS schemes. RUN_TYPE DEBUG stops if the analytic stress or the
 # analytic force on atom 1 (15 and 17: x, 16: y and z) deviates from finite differences of the energy by more
 # than the tolerance; the forces on atom 2 in 15 and 16 are compared with reference values.
 # M011 is the energy at the last displaced geometry and therefore differs between 15 and 16.
 "15_RIRS_HF_H2_Gamma.inp"                     = [
-  {matcher = "M011", tol = 1e-8, ref = -1.12920415317309},
-  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = 0.0542846589},
-  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = -0.0160360623},
-  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.0647286552},
-  {matcher = "M031", tol = 1e-4, ref = -4.62206458534e-05}
+  {matcher = "M011", tol = 1e-8, ref = -1.116952244037258},
+  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = 0.0215079187},
+  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = 0.0792024876},
+  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.00157762617},
+  {matcher = "M031", tol = 1e-4, ref = -3.27662669627e-05}
 ]
 "16_RIRS_HF_H2_1x1x1.inp"                     = [
-  {matcher = "M011", tol = 1e-8, ref = -1.129243062994482},
-  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = 0.0542846589},
-  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = -0.0160360623},
-  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.0647286552},
-  {matcher = "M031", tol = 1e-4, ref = -4.62206458714e-05}
+  {matcher = "M011", tol = 1e-8, ref = -1.116993956690719},
+  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = 0.0215079188},
+  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = 0.0792024876},
+  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.00157762619},
+  {matcher = "M031", tol = 1e-4, ref = -3.27662668474e-05}
 ]
 # Negative short-range exchange via MIX_CL. Reference from SHORTRANGE with FRACTION -1.
 "17_RIRS_H2_Gamma_signed_MIX_CL.inp"          = [
-  {matcher = "M011", tol = 1e-8, ref = -0.256359405820472},
+  {matcher = "M011", tol = 1e-8, ref = -0.248086534531756},
   {matcher = "DEBUG_force_sum", tol = 5e-5, ref = 0.0},
   {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
 ]
 # SCF started from the restart file of a PBE calculation with another k-point mesh and a shorter neighbor list:
 # three SCF steps with Broyden mixing, starting from the density matrix of that file
 "18_PBE_Si_energy.inp"                               = [{matcher = "M011", tol = 1e-8, ref = -7.818063430924926}]
-"19_RIRS_HSE06_Si_restart_from_PBE.inp"       = [{matcher = "M011", tol = 1e-8, ref = -7.838341500672617}]
+"19_RIRS_HSE06_Si_restart_from_PBE.inp"       = [{matcher = "M011", tol = 1e-8, ref = -7.843082845}]
 # Two-dimensional exchange with out-of-plane forces and in-plane stress.
 "20_RIRS_HF_H2_slab.inp"                      = [
-  {matcher = "M011", tol = 1e-8, ref = -1.09529757483428},
-  {matcher = "QS_atom_1_force_z", tol = 1e-5, ref = 0.0711609138},
-  {matcher = "M031", tol = 1e-4, ref = 5.52468021303e-06}
+  {matcher = "M011", tol = 1e-8, ref = -1.105205226619031},
+  {matcher = "QS_atom_1_force_z", tol = 1e-5, ref = 0.0664590347},
+  {matcher = "M031", tol = 1e-4, ref = 9.14585879824e-06}
 ]
 "21_RIRS_H2_slab_short_range.inp"             = [
-  {matcher = "M011", tol = 1e-8, ref = -0.79875787607581},
-  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = 0.00153804658},
-  {matcher = "M031", tol = 1e-4, ref = 5.85200668619e-06}
+  {matcher = "M011", tol = 1e-8, ref = -0.797658759997443},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = 0.0012328846},
+  {matcher = "M031", tol = 1e-4, ref = 6.10923530036e-06}
 ]
 "22_RIRS_H2_slab_mix_cl.inp"                  = [
-  {matcher = "M011", tol = 1e-8, ref = -0.877678111687648},
-  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = 0.00354839028},
-  {matcher = "M031", tol = 1e-4, ref = 1.74209530227e-05}
+  {matcher = "M011", tol = 1e-8, ref = -0.882340579687634},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = 0.00477452865},
+  {matcher = "M031", tol = 1e-4, ref = 1.88383122144e-05}
 ]
 # Even MONKHORST-PACK mesh, shifted by half a mesh step: the density matrix changes sign from cell to cell of the supercell
 "23_RIRS_HSE06_Si_shifted_k_mesh_band_structure.inp" = [{matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.69564626}]

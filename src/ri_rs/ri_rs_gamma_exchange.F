@@ -10,18 +10,17 @@
 !>        at the Γ-point and for molecules with the real-space RI (RI-RS).
 ! **************************************************************************************************
 MODULE ri_rs_gamma_exchange
-   USE auto_ri_types,                        ONLY: auto_ri_contract_ri_matrix,&
+   USE auto_ri_types,                        ONLY: atom_contractions,&
                                                    auto_ri_type
    USE cell_types,                           ONLY: cell_type
+   USE cp_array_utils,                       ONLY: cp_2d_r_p_type
    USE cp_dbcsr_api,                         ONLY: &
         dbcsr_add, dbcsr_complete_redistribute, dbcsr_create, dbcsr_desymmetrize, &
         dbcsr_distribution_type, dbcsr_multiply, dbcsr_p_type, dbcsr_release, dbcsr_type, &
         dbcsr_type_no_symmetry
    USE cp_fm_basic_linalg,                   ONLY: cp_fm_scale,&
                                                    cp_fm_scale_and_add
-   USE cp_fm_struct,                         ONLY: cp_fm_struct_create,&
-                                                   cp_fm_struct_release,&
-                                                   cp_fm_struct_type
+   USE cp_fm_struct,                         ONLY: cp_fm_struct_type
    USE cp_fm_types,                          ONLY: cp_fm_create,&
                                                    cp_fm_get_info,&
                                                    cp_fm_release,&
@@ -43,15 +42,15 @@ MODULE ri_rs_gamma_exchange
                                                    erfc_cutoff,&
                                                    inv_3x3
    USE message_passing,                      ONLY: mp_para_env_type
-   USE mp2_ri_2c,                            ONLY: RI_2c_integral_mat
    USE physcon,                              ONLY: angstrom
    USE qs_environment_types,                 ONLY: get_qs_env,&
                                                    qs_environment_type
    USE ri_rs_gamma_dbcsr_matrices,           ONLY: contract_grid_block_batches,&
                                                    create_square_dbcsr_distribution,&
                                                    release_dbcsr_distribution_and_matrices,&
+                                                   ri_2c_matrix_gamma,&
                                                    ri_matrix_in_z_layout
-   USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: charges_of_ri_functions
+   USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: contracted_ri_charges
    USE ri_rs_types,                          ONLY: erfc_zero_mode,&
                                                    grid_panel_cache_type,&
                                                    periodic_area_2d,&
@@ -64,7 +63,7 @@ MODULE ri_rs_gamma_exchange
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_gamma_exchange'
 
    PUBLIC :: exchange_interaction_in_ri_basis, exchange_matrix_gamma, add_madelung_exchange_term, &
-             create_ao_matrix_in_phi_layout, madelung_constant_3d
+             create_ao_matrix_in_phi_layout, erfc_operator, madelung_constant_3d
 
    ! Images with erfc(ω r)/r below this value are left out of the lattice sums
    REAL(KIND=dp), PARAMETER, PRIVATE :: eps_erfc_range = 1.0E-12_dp
@@ -99,13 +98,13 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'exchange_interaction_in_ri_basis'
 
       INTEGER                                            :: handle, n_periodic
-      LOGICAL                                            :: contract, use_V_pq
+      LOGICAL                                            :: use_V_pq
       REAL(KIND=dp)                                      :: eta, kappa, scale_coulomb, &
                                                             scale_long_range, volume, xi
       TYPE(cell_type), POINTER                           :: cell
       TYPE(coulomb_operator_type)                        :: coulomb
       TYPE(cp_fm_struct_type), POINTER                   :: struct_V
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_V, fm_V_opt
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_V
 
       CALL timeset(routineN, handle)
 
@@ -118,21 +117,13 @@ CONTAINS
 
       CALL ri_rs_exchange_weights(potential, scale_coulomb, scale_long_range)
 
-      ! V of the RI_AUX functions (AUTO_RI: reference functions, contracted below); AUTO_RI of a
-      ! molecule with the Coulomb interaction: V_pq = (p|1/r|q) of the AUTO_RI basis
+      ! AUTO_RI of a molecule with the Coulomb interaction: V_pq = (p|1/r|q) was already computed
       use_V_pq = auto_ri%enabled .AND. n_periodic == 0 .AND. &
                  potential%potential_type == do_potential_coulomb
-      contract = auto_ri%enabled .AND. .NOT. use_V_pq
       IF (auto_ri%enabled) THEN
          CPASSERT(auto_ri%ready)
       END IF
       struct_V => metric_inverse%matrix_struct
-      IF (contract) THEN
-         NULLIFY (struct_V)
-         CALL cp_fm_struct_create(struct_V, context=metric_inverse%matrix_struct%context, &
-                                  nrow_global=SUM(auto_ri%sizes_ref_RI), &
-                                  ncol_global=SUM(auto_ri%sizes_ref_RI))
-      END IF
 
       IF (use_V_pq) THEN
          ALLOCATE (fm_V(1, 1))
@@ -140,7 +131,7 @@ CONTAINS
          CALL cp_fm_to_fm(auto_ri%V_pq, fm_V(1, 1))
       ELSE IF (potential%potential_type == do_potential_truncated) THEN
          ! V_PQ = Σ_T (P|θ(R_c − r)/r|Q T)
-         CALL add_two_centre_matrix(qs_env, struct_V, potential, 1.0_dp, fm_V)
+         CALL add_two_centre_matrix(qs_env, auto_ri, struct_V, potential, 1.0_dp, fm_V)
          IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T72,F10.3)') &
             'RI-RS exchange: truncated Coulomb operator, R_c (Å)', potential%cutoff_radius*angstrom
          ! κ = (1/Ω) ∫ θ(R_c − r)/r d³r = 2π R_c²/Ω; 2D: (1/A) ∫ θ(R_c − ρ)/ρ d²ρ = 2π R_c/A
@@ -150,30 +141,30 @@ CONTAINS
          ! V_PQ = (a + b) (P|1/r|Q) − b (P|erfc(ω r)/r|Q)
          IF (ABS(scale_coulomb + scale_long_range) > eps_long_range_weight) THEN
             coulomb%potential_type = do_potential_coulomb
-            CALL add_two_centre_matrix(qs_env, struct_V, coulomb, &
+            CALL add_two_centre_matrix(qs_env, auto_ri, struct_V, coulomb, &
                                        scale_coulomb + scale_long_range, fm_V)
          END IF
          IF (scale_long_range /= 0.0_dp) THEN
-            CALL add_two_centre_matrix(qs_env, struct_V, erfc_operator(potential%omega), &
+            CALL add_two_centre_matrix(qs_env, auto_ri, struct_V, erfc_operator(potential%omega), &
                                        -scale_long_range, fm_V)
          END IF
       ELSE IF (ABS(scale_coulomb + scale_long_range) <= eps_long_range_weight) THEN
          ! V_PQ = a Σ_T (P|erfc(ω r)/r|Q T)
-         CALL add_two_centre_matrix(qs_env, struct_V, erfc_operator(potential%omega), &
+         CALL add_two_centre_matrix(qs_env, auto_ri, struct_V, erfc_operator(potential%omega), &
                                     scale_coulomb, fm_V)
          IF (n_periodic >= 2) kappa = scale_coulomb*erfc_zero_mode(cell, potential%omega)
       ELSE IF (n_periodic == 3) THEN
          ! V = a V^C + b V^erf(ω): V^C as Ewald sum with η, both without the G = 0 term
          IF (scale_coulomb /= 0.0_dp) THEN
             eta = ewald_eta_factor*SQRT(pi)/cell%deth**(1.0_dp/3.0_dp)
-            CALL add_two_centre_matrix(qs_env, struct_V, erfc_operator(eta), &
+            CALL add_two_centre_matrix(qs_env, auto_ri, struct_V, erfc_operator(eta), &
                                        scale_coulomb, fm_V)
-            CALL add_reciprocal_ewald_term(qs_env, struct_V, eta, scale_coulomb, fm_V)
+            CALL add_reciprocal_ewald_term(qs_env, auto_ri, struct_V, eta, scale_coulomb, fm_V)
             IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T75,F10.4)') &
                'RI-RS exchange: Ewald splitting η (bohr⁻¹)', eta
          END IF
          IF (scale_long_range /= 0.0_dp) THEN
-            CALL add_reciprocal_ewald_term(qs_env, struct_V, potential%omega, &
+            CALL add_reciprocal_ewald_term(qs_env, auto_ri, struct_V, potential%omega, &
                                            scale_long_range, fm_V)
             ! b V^erf(ω) holds κ c_P c_Q with κ = −b π/(Ω ω²)
             kappa = -scale_long_range*erfc_zero_mode(cell, potential%omega)
@@ -192,20 +183,10 @@ CONTAINS
 
       ! V_PQ ← V_PQ − κ c_P c_Q, m = (a + b) ξ − κ
       IF (kappa /= 0.0_dp) THEN
-         CALL subtract_charge_outer_product(qs_env, kappa, fm_V(1, 1))
+         CALL subtract_charge_outer_product(qs_env, auto_ri, kappa, fm_V(1, 1))
          madelung_scale = madelung_scale - kappa
          IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T67,ES15.6)') &
             'RI-RS exchange: G = 0 term κ of the interaction (Hartree)', kappa
-      END IF
-
-      ! AUTO_RI: V_pq = Σ_PQ U_Pp V_PQ U_Qq
-      IF (contract) THEN
-         ALLOCATE (fm_V_opt(1, 1))
-         CALL cp_fm_create(fm_V_opt(1, 1), metric_inverse%matrix_struct)
-         CALL auto_ri_contract_ri_matrix(auto_ri, fm_V(1, 1), fm_V_opt(1, 1))
-         CALL cp_fm_release(fm_V)
-         CALL MOVE_ALLOC(fm_V_opt, fm_V)
-         CALL cp_fm_struct_release(struct_V)
       END IF
 
       ! Ṽ = M⁺ V M⁺, copied to the column layout of Z_lP
@@ -216,13 +197,15 @@ CONTAINS
    END SUBROUTINE exchange_interaction_in_ri_basis
 
 ! **************************************************************************************************
-!> \brief V_PQ ← V_PQ − κ c_P c_Q with the charges c_P = ∫ φ_P(r) dr of the RI_AUX functions
+!> \brief V_PQ ← V_PQ − κ c_P c_Q with the charges c_P = ∫ φ_P(r) dr of the RI functions
 !> \param qs_env atoms and the RI_AUX basis
+!> \param auto_ri AUTO_RI basis, if enabled
 !> \param kappa κ
-!> \param fm_V V, n x n with n the functions of the RI_AUX basis
+!> \param fm_V V, n x n with n the RI functions of the fit
 ! **************************************************************************************************
-   SUBROUTINE subtract_charge_outer_product(qs_env, kappa, fm_V)
+   SUBROUTINE subtract_charge_outer_product(qs_env, auto_ri, kappa, fm_V)
       TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       REAL(KIND=dp), INTENT(IN)                          :: kappa
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_V
 
@@ -232,8 +215,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: charge
 
       ! c_P, real numbers returned as complex ones
-      ALLOCATE (charge_cplx(fm_V%matrix_struct%nrow_global))
-      CALL charges_of_ri_functions(qs_env, charge_cplx)
+      CALL contracted_ri_charges(auto_ri, fm_V%matrix_struct%nrow_global, qs_env, charge_cplx)
       ALLOCATE (charge(SIZE(charge_cplx)))
       charge(:) = REAL(charge_cplx, dp)
       DEALLOCATE (charge_cplx)
@@ -268,13 +250,15 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief V += f (P|v|Q), lattice-summed in a periodic cell; creates V if not allocated
 !> \param qs_env RI_AUX basis, cell and atoms
-!> \param fm_struct layout of V, n x n with n the functions of the RI_AUX basis
+!> \param auto_ri AUTO_RI basis, if enabled
+!> \param fm_struct layout of V, n x n with n the RI functions of the fit
 !> \param v_operator v
 !> \param factor f
 !> \param fm_V V, indexed (1, 1)
 ! **************************************************************************************************
-   SUBROUTINE add_two_centre_matrix(qs_env, fm_struct, v_operator, factor, fm_V)
+   SUBROUTINE add_two_centre_matrix(qs_env, auto_ri, fm_struct, v_operator, factor, fm_V)
       TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(coulomb_operator_type), INTENT(IN)            :: v_operator
       REAL(KIND=dp), INTENT(IN)                          :: factor
@@ -283,11 +267,11 @@ CONTAINS
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_term
 
       IF (ALLOCATED(fm_V)) THEN
-         CALL RI_2c_integral_mat(qs_env, fm_term, fm_struct, fm_struct%nrow_global, v_operator)
+         CALL ri_2c_matrix_gamma(qs_env, fm_term, fm_struct, v_operator, auto_ri)
          CALL cp_fm_scale_and_add(1.0_dp, fm_V(1, 1), factor, fm_term(1, 1))
          CALL cp_fm_release(fm_term)
       ELSE
-         CALL RI_2c_integral_mat(qs_env, fm_V, fm_struct, fm_struct%nrow_global, v_operator)
+         CALL ri_2c_matrix_gamma(qs_env, fm_V, fm_struct, v_operator, auto_ri)
          IF (factor /= 1.0_dp) CALL cp_fm_scale(factor, fm_V(1, 1))
       END IF
 
@@ -297,22 +281,27 @@ CONTAINS
 !> \brief V += f V^erf(ω) of a 3D cell; creates V if not allocated,
 !>        V^erf(ω)_PQ = (4π/Ω) Σ_{G≠0} e^{−G²/4ω²}/G² ρ_P(G) ρ_Q(G)* − π/(Ω ω²) c_P c_Q.
 !> \param qs_env cell, atoms and RI_AUX basis
-!> \param fm_struct layout of V, n x n with n the functions of the RI_AUX basis
+!> \param auto_ri AUTO_RI basis, if enabled
+!> \param fm_struct layout of V, n x n with n the RI functions of the fit
 !> \param omega ω
 !> \param factor f
 !> \param fm_V V, indexed (1, 1)
 ! **************************************************************************************************
-   SUBROUTINE add_reciprocal_ewald_term(qs_env, fm_struct, omega, factor, fm_V)
+   SUBROUTINE add_reciprocal_ewald_term(qs_env, auto_ri, fm_struct, omega, factor, fm_V)
       TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(auto_ri_type), INTENT(IN), TARGET             :: auto_ri
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       REAL(KIND=dp), INTENT(IN)                          :: omega, factor
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_V
 
+      TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
       TYPE(cp_fm_type)                                   :: fm_term
 
       CALL cp_fm_create(fm_term, fm_struct)
       CALL cp_fm_set_all(fm_term, 0.0_dp)
-      CALL add_ewald_reciprocal(fm_term, qs_env, "RI_AUX", omega)
+      ! not allocated without AUTO_RI
+      CALL atom_contractions(auto_ri, contraction)
+      CALL add_ewald_reciprocal(fm_term, qs_env, "RI_AUX", omega, contraction)
       IF (.NOT. ALLOCATED(fm_V)) THEN
          ALLOCATE (fm_V(1, 1))
          CALL cp_fm_create(fm_V(1, 1), fm_struct)

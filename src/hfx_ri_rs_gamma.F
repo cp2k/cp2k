@@ -11,29 +11,30 @@
 ! **************************************************************************************************
 MODULE hfx_ri_rs_gamma
    USE auto_ri_basis_optimization,      ONLY: generate_auto_ri_basis
+   USE auto_ri_density_matrices,        ONLY: density_matrices_of_clusters
+   USE auto_ri_types,                   ONLY: create_fm_in_context
    USE cell_types,                      ONLY: cell_type
+   USE cp_array_utils,                  ONLY: cp_3d_r_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_complete_redistribute, dbcsr_copy, dbcsr_create, dbcsr_filter, &
         dbcsr_get_info, dbcsr_get_occupation, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
-   USE cp_fm_diag,                      ONLY: cp_fm_geeig
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_scale
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_release,&
+   USE cp_fm_types,                     ONLY: cp_fm_release,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type
    USE cp_output_handling,              ONLY: medium_print_level
    USE gw_utils_fm,                     ONLY: fm_regularized_metric_inverse
    USE hfx_ri_rs_common,                ONLY: ao_basis_overlap,&
-                                              check_auto_ri_rebuild,&
-                                              prepare_auto_ri_fit,&
                                               read_hfx_ri_rs_input,&
-                                              setup_hfx_ri_rs_basis
+                                              setup_hfx_ri_rs_basis,&
+                                              start_second_auto_ri_optimization
    USE hfx_ri_rs_types,                 ONLY: hfx_ri_rs_gamma_release,&
                                               hfx_ri_rs_gamma_type
    USE hfx_types,                       ONLY: hfx_type
@@ -41,11 +42,8 @@ MODULE hfx_ri_rs_gamma
                                               section_vals_val_get
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp
-   USE kpoint_types,                    ONLY: kpoint_type
    USE machine,                         ONLY: m_walltime
    USE message_passing,                 ONLY: mp_para_env_type
-   USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE physcon,                         ONLY: angstrom
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE ri_rs_api,                       ONLY: &
@@ -83,10 +81,11 @@ CONTAINS
 !> \param geometry_did_change the atoms or the cell have moved since the last call
 !> \param hf_fraction fraction α of the HFX
 !> \param potential_parameter interaction v (HF%INTERACTION_POTENTIAL)
+!> \param full_scf_step neither an energy-only step nor a calculation of forces
 ! **************************************************************************************************
    SUBROUTINE hfx_ri_rs_gamma_update_ks(qs_env, ri_rs_hfx, ri_rs_section, first_geometry, ks_matrix, &
                                         rho_ao, ehfx, geometry_did_change, hf_fraction, &
-                                        potential_parameter)
+                                        potential_parameter, full_scf_step)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(hfx_ri_rs_gamma_type), POINTER                :: ri_rs_hfx
       TYPE(section_vals_type), POINTER                   :: ri_rs_section
@@ -96,11 +95,12 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: geometry_did_change
       REAL(KIND=dp), INTENT(IN)                          :: hf_fraction
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
+      LOGICAL, INTENT(IN)                                :: full_scf_step
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_ri_rs_gamma_update_ks'
 
-      INTEGER                                            :: handle, ipan, ispin, n_kept, &
-                                                            n_ks_builds, nspins, unit_nr
+      INTEGER                                            :: handle, ipan, ispin, n_kept, nspins, &
+                                                            unit_nr
       LOGICAL                                            :: setup
       REAL(KIND=dp)                                      :: alpha_s, e_spin, t_start
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -111,18 +111,16 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! 1. Once per geometry: RI basis, RI metric M and M⁺, RI-RS grid r_l, ϕ_µ(r_l), Z_lP,
-      !    Ṽ = M⁺ V M⁺, the G = 0 factor m = (a + b) ξ − κ and the panels of the grid
+      ! 1. Once per geometry, and once more in the SCF of the first geometry for AUTO_RI: RI basis,
+      !    RI metric M and M⁺, RI-RS grid r_l, ϕ_µ(r_l), Z_lP, Ṽ = M⁺ V M⁺, the G = 0 factor
+      !    m = (a + b) ξ − κ and the panels of the grid
       setup = geometry_did_change .OR. .NOT. ASSOCIATED(ri_rs_hfx)
-      n_ks_builds = 0
       IF (.NOT. setup) THEN
-         n_ks_builds = ri_rs_hfx%n_ks_builds
-         CALL check_auto_ri_rebuild(qs_env, ri_rs_hfx, first_geometry, setup)
+         CALL start_second_auto_ri_optimization(qs_env, first_geometry, full_scf_step, setup)
       END IF
       IF (setup) THEN
          CALL setup_hfx_ri_rs_gamma(qs_env, ri_rs_hfx, ri_rs_section, first_geometry, rho_ao, &
                                     potential_parameter)
-         ri_rs_hfx%n_ks_builds = n_ks_builds
       END IF
 
       ! α = 0: K^σ = 0 and E_x = 0
@@ -157,7 +155,7 @@ CONTAINS
          CALL create_ao_matrix_in_phi_layout(ri_rs_hfx%ri_rs, S_phi, "S_phi", matrix_s(1, 1)%matrix)
       END IF
       ! K^σ is added only to the blocks (pairs of atoms) that the Kohn-Sham matrix has
-      IF (ri_rs_hfx%n_ks_builds == 0) THEN
+      IF (setup) THEN
          IF (dbcsr_get_occupation(ks_matrix(1, 1)%matrix) < 1.0_dp) THEN
             CALL cp_warn(__LOCATION__, &
                          "The Kohn-Sham matrix has no blocks for some distant pairs of "// &
@@ -189,8 +187,7 @@ CONTAINS
       END DO
       IF (ri_rs_hfx%madelung_scale /= 0.0_dp) CALL dbcsr_release(S_phi)
 
-      ri_rs_hfx%n_ks_builds = ri_rs_hfx%n_ks_builds + 1
-      IF (unit_nr > 0 .AND. ri_rs_hfx%n_ks_builds == 1) THEN
+      IF (unit_nr > 0 .AND. setup) THEN
          WRITE (unit_nr, '(T2,A,T57,A,F7.1,A)') 'RI-RS HFX: first exchange build,', &
             ' Execution time', m_walltime() - t_start, ' s'
          logger => cp_get_default_logger()
@@ -274,22 +271,21 @@ CONTAINS
       CALL get_qs_env(qs_env, para_env=para_env, blacs_env=blacs_env, cell=cell)
       periodic = ANY(cell%perd /= 0)
 
-      ! 1. Input section DFT%XC%HF%RI_RS and the RI metric m: erfc(ω_RI r)/r for periodic cells,
-      !    θ(R_c − r)/r for molecules
+      ! 1. Input section DFT%XC%HF%RI_RS and the RI metric m(r) = erfc(ω_RI r)/r
       CALL read_hfx_ri_rs_gamma_section(ri_rs_section, periodic, ri_rs_hfx, ri_metric)
 
       ! 2. AO basis ϕ_µ (AUX_FIT with ADMM) and RI basis φ_P (RI_AUX; with AUTO_RI the reference
       !    basis, created here if not given), the ranks and the geometry
-      IF (.NOT. periodic) ri_rs_hfx%auto_ri%regularization_reference_metric = ri_rs_hfx%regularization_RI
+      IF (.NOT. periodic) ri_rs_hfx%auto_ri%regularization_RI = ri_rs_hfx%regularization_RI
       CALL setup_hfx_ri_rs_basis(qs_env, ri_rs_hfx, ri_metric, .FALSE., matrix_s)
       unit_nr = ri_rs_hfx%ri_rs%unit_nr
       ! reproducible tie rule of the grid selection for periodic cells
       ri_rs_hfx%ri_rs%grid_opt%reproducible_ties = periodic
 
-      ! 3. Reuse the first contraction or fit the RI basis to the natural orbitals of P^σ.
+      ! 3. Reuse the first contraction or optimize the RI basis for the density matrix P^σ.
       IF (ri_rs_hfx%auto_ri%enabled) THEN
          CALL auto_ri_basis_from_first_geometry(first_geometry, ri_rs_hfx%ri_rs, ri_rs_hfx%auto_ri)
-         CALL auto_ri_basis_from_natural_orbitals(qs_env, ri_rs_hfx, matrix_s, rho_ao, periodic)
+         CALL auto_ri_basis_from_density_matrix(qs_env, ri_rs_hfx, rho_ao, periodic)
       END IF
 
       ! 4. The columns of Z_lP give the dimension of the final RI basis, including AUTO_RI.
@@ -326,14 +322,8 @@ CONTAINS
       time_setup = m_walltime() - t_start
       IF (unit_nr > 0) THEN
          CALL dbcsr_get_info(ri_rs_hfx%ri_rs%mat_phi_mu_l, nfullrows_total=n_grid)
-         IF (periodic) THEN
-            WRITE (unit_nr, '(T2,A,T75,F10.3)') &
-               'RI-RS HFX: attenuation ω_RI of the erfc RI metric (bohr⁻¹)', ri_metric%omega
-         ELSE
-            WRITE (unit_nr, '(T2,A,T72,F10.3)') &
-               'RI-RS HFX: radius of the truncated Coulomb RI metric (Å)', &
-               ri_metric%cutoff_radius*angstrom
-         END IF
+         WRITE (unit_nr, '(T2,A,T75,F10.3)') &
+            'RI-RS HFX: attenuation ω_RI of the erfc RI metric (bohr⁻¹)', ri_metric%omega
          WRITE (unit_nr, '(T2,A,T71,I10)') 'RI-RS HFX: RI-RS grid points', n_grid
          WRITE (unit_nr, '(T2,A,T71,I10)') 'RI-RS HFX: RI basis functions', n_RI
          WRITE (unit_nr, '(T2,A,T71,I10)') 'RI-RS HFX: grid panels', SIZE(ri_rs_hfx%ri_rs%pan_first)
@@ -347,79 +337,44 @@ CONTAINS
    END SUBROUTINE setup_hfx_ri_rs_gamma
 
 ! **************************************************************************************************
-!> \brief AUTO_RI basis φ_p = Σ_P U_Pp φ_P fitted to the natural orbitals S P^σ S C^σ = S C^σ diag(n^σ),
-!>        occupied ones with energy -1, empty ones +1; later geometries reuse the first contraction.
-!> \param qs_env electrons of every spin and BLACS environment
+!> \brief AUTO_RI basis φ_p = Σ_P U_Pp φ_P from the density matrix P^σ. Later geometries reuse the
+!>        contraction of the first geometry.
+!> \param qs_env BLACS environment
 !> \param ri_rs_hfx RI-RS setup of the geometry; the AUTO_RI basis on exit
-!> \param matrix_s overlap matrix S of the AO basis ϕ_µ, indexed (1, 1)
 !> \param rho_ao density matrix P^σ, indexed (spin, 1)
 !> \param periodic the cell has a periodic direction
 ! **************************************************************************************************
-   SUBROUTINE auto_ri_basis_from_natural_orbitals(qs_env, ri_rs_hfx, matrix_s, rho_ao, periodic)
+   SUBROUTINE auto_ri_basis_from_density_matrix(qs_env, ri_rs_hfx, rho_ao, periodic)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(hfx_ri_rs_gamma_type), POINTER                :: ri_rs_hfx
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s, rho_ao
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rho_ao
       LOGICAL, INTENT(IN)                                :: periodic
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'auto_ri_basis_from_natural_orbitals'
-
-      INTEGER                                            :: handle, i, ispin, n_ao, nspins
-      REAL(KIND=dp), ALLOCATABLE                         :: occupation(:)
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eigenval
+      INTEGER                                            :: ispin, n_ao
+      TYPE(cp_3d_r_p_type), ALLOCATABLE                  :: D_cluster(:)
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_fm_struct_type), POINTER                   :: ao_struct
-      TYPE(cp_fm_type)                                   :: fm_P, fm_S, fm_SP
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: mo_coeff
-      REAL(KIND=dp) :: chemical_potential(SIZE(rho_ao, 1))
-      INTEGER                                            :: n_occ(SIZE(rho_ao, 1))
-      TYPE(kpoint_type), POINTER                         :: no_kpoints
+      TYPE(cp_fm_type), ALLOCATABLE                      :: density(:)
 
-      CALL timeset(routineN, handle)
-
-      CALL prepare_auto_ri_fit(qs_env, ri_rs_hfx, n_occ)
-      IF (ri_rs_hfx%auto_ri%ready) THEN
-         CALL timestop(handle)
-         RETURN
+      IF (.NOT. ri_rs_hfx%ri_rs%use_auto_ri_of_first_geometry) THEN
+         CALL get_qs_env(qs_env, blacs_env=blacs_env)
+         CALL dbcsr_get_info(rho_ao(1, 1)%matrix, nfullrows_total=n_ao)
+         ALLOCATE (density(SIZE(rho_ao, 1)))
+         DO ispin = 1, SIZE(rho_ao, 1)
+            CALL create_fm_in_context(density(ispin), blacs_env, n_ao, n_ao)
+            CALL copy_dbcsr_to_fm(rho_ao(ispin, 1)%matrix, density(ispin))
+            ! occupations between 0 and 1
+            IF (SIZE(rho_ao, 1) == 1) CALL cp_fm_scale(0.5_dp, density(ispin))
+         END DO
+         CALL density_matrices_of_clusters(ri_rs_hfx%ri_rs, ri_rs_hfx%basis_set_AO, density, D_cluster)
+         CALL cp_fm_release(density)
       END IF
-      CALL get_qs_env(qs_env, blacs_env=blacs_env)
-      nspins = SIZE(rho_ao, 1)
-      n_ao = SUM(ri_rs_hfx%ri_rs%sizes_AO)
-      ALLOCATE (occupation(n_ao), eigenval(n_ao, nspins), mo_coeff(nspins))
-      chemical_potential(:) = 0.0_dp
-      NULLIFY (ao_struct, no_kpoints)
-      CALL cp_fm_struct_create(ao_struct, context=blacs_env, nrow_global=n_ao, ncol_global=n_ao)
-      CALL cp_fm_create(fm_S, ao_struct)
-      CALL cp_fm_create(fm_P, ao_struct)
-      CALL cp_fm_create(fm_SP, ao_struct)
-      DO ispin = 1, nspins
-         eigenval(:, ispin) = MERGE(-1.0_dp, 1.0_dp, [(i, i=1, n_ao)] <= n_occ(ispin))
-         ! -S P S C = S C diag(-n): ascending -n are descending occupations n
-         CALL copy_dbcsr_to_fm(matrix_s(1, 1)%matrix, fm_S)
-         CALL copy_dbcsr_to_fm(rho_ao(ispin, 1)%matrix, fm_P)
-         CALL parallel_gemm("N", "N", n_ao, n_ao, n_ao, 1.0_dp, fm_S, fm_P, 0.0_dp, fm_SP)
-         ! P is no longer needed, and SP can serve as the eigensolver workspace.
-         CALL parallel_gemm("N", "N", n_ao, n_ao, n_ao, -1.0_dp, fm_SP, fm_S, 0.0_dp, fm_P)
-         CALL cp_fm_create(mo_coeff(ispin), ao_struct)
-         CALL cp_fm_geeig(fm_P, fm_S, mo_coeff(ispin), occupation, work=fm_SP)
-      END DO
-      CALL cp_fm_release(fm_S)
-      CALL cp_fm_release(fm_P)
-      CALL cp_fm_release(fm_SP)
-      CALL cp_fm_struct_release(ao_struct)
+      CALL generate_auto_ri_basis(qs_env, ri_rs_hfx%auto_ri, ri_rs_hfx%ri_rs, ri_rs_hfx%basis_set_AO, &
+                                  D_cluster, periodic)
 
-      CALL generate_auto_ri_basis(qs_env, ri_rs_hfx%auto_ri, ri_rs_hfx%ri_rs, periodic, n_occ, n_ao, &
-                                  mo_coeff_Gamma=mo_coeff, eigenval_Gamma=eigenval, &
-                                  kpoints=no_kpoints, kT=0.0_dp, &
-                                  chemical_potential=chemical_potential)
-      CALL cp_fm_release(mo_coeff)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE auto_ri_basis_from_natural_orbitals
+   END SUBROUTINE auto_ri_basis_from_density_matrix
 
 ! **************************************************************************************************
-!> \brief Reads DFT%XC%HF%RI_RS and sets the RI metric m: erfc(ω_RI r)/r for periodic cells,
-!>        θ(R_c − r)/r for molecules.
+!> \brief Reads DFT%XC%HF%RI_RS and sets the RI metric m(r) = erfc(ω_RI r)/r.
 !> \param ri_rs_section DFT%XC%HF%RI_RS input section
 !> \param periodic the cell has a periodic direction
 !> \param ri_rs_hfx RI-RS HFX data; input values on exit
@@ -443,22 +398,7 @@ CONTAINS
       CALL read_ri_rs_input(ri_rs_hfx%ri_rs, ri_rs_section)
       IF (ri_rs_hfx%ri_rs%tikhonov < 0.0_dp) ri_rs_hfx%ri_rs%tikhonov = default_tikhonov
 
-      IF (periodic) THEN
-         CALL section_vals_val_get(ri_rs_section, "CUTOFF_RADIUS_RI", explicit=explicit)
-         IF (explicit) CALL cp_abort(__LOCATION__, &
-                                     "DFT%XC%HF%RI_RS%CUTOFF_RADIUS_RI has no effect in a "// &
-                                     "periodic cell, whose RI metric is set by "// &
-                                     "RI_CUTOFF_ATTENUATION; remove it")
-         CALL section_vals_val_get(ri_rs_section, "RI_CUTOFF_ATTENUATION", r_val=ri_metric%omega)
-      ELSE
-         CALL section_vals_val_get(ri_rs_section, "RI_CUTOFF_ATTENUATION", explicit=explicit)
-         IF (explicit) CALL cp_abort(__LOCATION__, &
-                                     "DFT%XC%HF%RI_RS%RI_CUTOFF_ATTENUATION has no effect for a "// &
-                                     "molecule, whose RI metric is set by CUTOFF_RADIUS_RI; "// &
-                                     "remove it")
-         CALL section_vals_val_get(ri_rs_section, "CUTOFF_RADIUS_RI", r_val=ri_metric%cutoff_radius)
-      END IF
-      ! m(r) = erfc(ω_RI r)/r (periodic), θ(R_c − r)/r (molecule)
+      CALL section_vals_val_get(ri_rs_section, "RI_CUTOFF_ATTENUATION", r_val=ri_metric%omega)
       CALL set_ri_rs_gamma_ri_metric(ri_metric, periodic)
 
    END SUBROUTINE read_hfx_ri_rs_gamma_section

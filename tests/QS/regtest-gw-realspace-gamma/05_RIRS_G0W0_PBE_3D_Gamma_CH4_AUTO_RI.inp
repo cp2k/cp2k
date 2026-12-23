@@ -47,6 +47,7 @@
         &RI_RS
           GRID_SELECT 1
           &AUTO_RI
+            LMAX 2
             RI_AO_RATIO 3
           &END AUTO_RI
         &END RI_RS

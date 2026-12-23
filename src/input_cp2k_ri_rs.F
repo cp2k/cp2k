@@ -181,12 +181,15 @@ CONTAINS
                           "that reads the file skips the grid optimization and the AUTO_RI "// &
                           "selection and treats its first geometry as a later geometry of "// &
                           "the run that wrote the file. A run without RESTART_FILE_NAME "// &
-                          "writes the file <PROJECT>-"//method//".restart after its first "// &
-                          "geometry. The file holds the RI-RS grid points relative to their "// &
+                          "writes the file <PROJECT>-"//method//".restart at its first "// &
+                          "geometry; a Hartree-Fock run writes it again when AUTO_RI optimizes the RI "// &
+                          "basis a second time. The file holds the RI-RS grid points relative to their "// &
                           "atoms and as fractional coordinates, the way the integrals "// &
                           "$d_{\ell P}$ are computed (D_LP_COMPUTATION) and the AUTO_RI "// &
                           "contraction of the RI basis. It has to come from the same atoms "// &
-                          "in the same order with the same basis sets.", &
+                          "in the same order with the same basis sets, AUTO_RI settings and "// &
+                          "RI_CUTOFF_ATTENUATION. In "// &
+                          "Hartree-Fock calculations, this keyword needs k-points.", &
                           usage="RESTART_FILE_NAME Si-"//method//".restart", default_lc_val="")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -211,7 +214,7 @@ CONTAINS
                           "λ/(λ² + μ²) of M⁻¹, μ = this value times the mean eigenvalue λ of "// &
                           "$M$. A negative value selects the context-dependent default: "// &
                           "1.0E-4 for periodic RI-RS GW with k-points, 1.0E-6 for all other RI-RS "// &
-                          "calculations (molecular RI-RS GW without AUTO_RI, periodic RI-RS RPA, "// &
+                          "calculations (molecular RI-RS GW, periodic RI-RS RPA, "// &
                           "DFT%XC%HF%RI_RS) and for the periodic large-cell Gamma-point GW, RI-RS "// &
                           "and tensor-based (which uses the same smooth inverse), zero for other "// &
                           "molecules and 1.0E-2 for other periodic systems.", &
@@ -220,28 +223,15 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
-      CALL keyword_create(keyword, __LOCATION__, name="CUTOFF_RADIUS_RI", &
-                          description="The cutoff radius (in Angstrom) for the truncated  "// &
-                          "Coulomb operator. The larger the cutoff radius, the faster "// &
-                          "converges the resolution of the identity (RI) with respect to the "// &
-                          "RI basis set size. Larger cutoff radius means higher computational "// &
-                          "cost. Not used in periodic RI-RS RPA, GW and DFT%XC%HF%RI_RS, with "// &
-                          "k-points or Gamma-only, where RI_CUTOFF_ATTENUATION sets the RI "// &
-                          "metric; DFT%XC%HF%RI_RS aborts there if CUTOFF_RADIUS_RI is set.", &
-                          usage="CUTOFF_RADIUS_RI 3.0", &
-                          default_r_val=cp_unit_to_cp2k(value=3.0_dp, unit_str="angstrom"), &
-                          type_of_var=real_t, unit_str="angstrom")
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
       CALL keyword_create(keyword, __LOCATION__, name="RI_CUTOFF_ATTENUATION", &
-                          description="Positive attenuation omega (in inverse bohr) of the "// &
-                          "erfc(omega*r)/r RI metric used by periodic RI-RS RPA and GW, with "// &
-                          "k-points or Gamma-only, and by DFT%XC%HF%RI_RS. A negative value "// &
-                          "selects the default: 0.3 bohr^-1 with k-points and 0.8 bohr^-1 for "// &
-                          "Gamma-only RI-RS GW, RPA and DFT%XC%HF%RI_RS. "// &
-                          "Other GW implementations use the truncated Coulomb metric set by "// &
-                          "CUTOFF_RADIUS_RI.", &
+                          description="Positive attenuation omega (in inverse bohr) of the RI "// &
+                          "metric erfc(omega*r)/r. The smaller omega, the closer the RI metric "// &
+                          "is to the Coulomb interaction and the smaller is the error of the "// &
+                          "resolution of the identity, but the more three-center integrals are "// &
+                          "needed. A value of zero or below selects the default: "// &
+                          "0.2 bohr^-1 for molecules, 0.3 bohr^-1 for RI-RS with k-points "// &
+                          "and 0.8 bohr^-1 for periodic calculations at the Gamma point. Not "// &
+                          "used by tensor-based GW (no RI_RS) for molecules and with k-points.", &
                           usage="RI_CUTOFF_ATTENUATION 0.3", default_r_val=-1.0_dp, &
                           type_of_var=real_t, unit_str="bohr^-1")
       CALL section_add_keyword(section, keyword)
@@ -262,13 +252,16 @@ CONTAINS
       CALL section_create(section, __LOCATION__, name="AUTO_RI", &
                           description="Optimizes an RI basis for RI-RS RPA and GW, for molecules "// &
                           "and for periodic systems with k-points or at the Gamma point, and for "// &
-                          "RI-RS Hartree-Fock exchange (DFT%XC%HF%RI_RS). The basis is fitted to "// &
-                          "occupied-empty transitions and exchange products. In "// &
-                          "DFT%XC%HF%RI_RS the orbitals are the natural orbitals "// &
-                          "(eigenvectors) of the density matrix of the SCF guess; for N "// &
-                          "electrons of a spin, the N orbitals of largest occupation count "// &
-                          "as occupied and the others as empty.", &
-                          n_keywords=3, n_subsections=0, repeats=.FALSE.)
+                          "RI-RS Hartree-Fock exchange (DFT%XC%HF%RI_RS), with pseudopotentials "// &
+                          "and with all electrons. The basis is fitted to the products of two "// &
+                          "orbitals. Products of two occupied orbitals have the weight 1; products "// &
+                          "with one or two empty orbitals have a smaller weight, which decreases "// &
+                          "with the kinetic energy of the empty orbitals. The orbitals are "// &
+                          "those of every atom with its nearest neighbors, from the density "// &
+                          "matrix of the SCF, or in DFT%XC%HF%RI_RS from the density matrix of "// &
+                          "the SCF guess and, if the first SCF needs more than a few steps, "// &
+                          "once more from its better density matrix.", &
+                          n_keywords=2, n_subsections=0, repeats=.FALSE.)
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="RI_AO_RATIO", &
                           description="Ratio between the numbers of optimized RI and AO basis "// &
@@ -277,37 +270,24 @@ CONTAINS
                           "as 1, 1.5, 2, 3 and 4 until the RPA or GW energies, or with "// &
                           "DFT%XC%HF%RI_RS the band gaps and lattice constants, are converged. "// &
                           "Larger values increase time and memory, but also increase the "// &
-                          "numerical accuracy.", &
+                          "numerical accuracy. With SEPARATE_CORE_VALENCE_BASIS, only the "// &
+                          "valence functions of the AO basis count, because products with core "// &
+                          "functions do not need the RI basis.", &
                           default_r_val=3.0_dp, usage="RI_AO_RATIO 3")
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="OCC_EMPTY_FRONTIER_ORBITAL_WINDOW", &
-                          description="The RI basis is optimized for GW levels from $w$ below "// &
-                          "the HOMO to $w$ above the LUMO, i.e. within the energy window "// &
-                          "$[\epsilon_{\mathrm{HOMO}}-w,\epsilon_{\mathrm{LUMO}}+w]$. "// &
-                          "The default of 5 eV suits the typical use, GW levels or a band "// &
-                          "structure around HOMO and LUMO; it is usually sufficient and need "// &
-                          "not be increased. When an RT-BSE follows, the window is adapted "// &
-                          "automatically: below the HOMO the maximum of this value and "// &
-                          "RTBSE%ENERGY_CUTOFF_OCC is used, above the LUMO the maximum of this "// &
-                          "value and RTBSE%ENERGY_CUTOFF_EMPTY; all orbitals are included when "// &
-                          "the RT-BSE cutoff is not set. GW only: RI_RS_RPA and "// &
-                          "DFT%XC%HF%RI_RS use the default.", &
-                          default_r_val=cp_unit_to_cp2k(value=5.0_dp, unit_str="eV"), &
-                          unit_str="eV", usage="OCC_EMPTY_FRONTIER_ORBITAL_WINDOW [eV] 5.0")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="LMAX", &
                           description="Largest angular momentum l of the Gaussian functions from "// &
                           "which AUTO_RI selects the RI basis. The default -1 takes, for every "// &
-                          "element, the largest l of its AO basis plus 2, but at most the largest l "// &
-                          "that libint was compiled with; CP2K prints a warning when libint limits "// &
-                          "it. A fixed value (e.g. LMAX 5) sets the same largest l for all elements "// &
-                          "and gives the same results on all CP2K installations, also when their "// &
-                          "libint has a different largest l; CP2K stops if the value is larger than "// &
-                          "the largest l of libint.", &
+                          "element, the largest l of its AO basis plus 2, "// &
+                          "but at most the largest l that libint was compiled with; CP2K prints "// &
+                          "a warning when libint limits it. A fixed value (e.g. LMAX 5) sets the "// &
+                          "same largest l for all elements and gives the same results on all "// &
+                          "CP2K installations, also when their libint has a different largest l; "// &
+                          "CP2K stops if the value is larger than the largest l of libint. If a "// &
+                          "Hartree-Fock SCF with AUTO_RI comes before GW or RPA, all of them "// &
+                          "select from the functions of the Hartree-Fock section.", &
                           default_i_val=-1, usage="LMAX 5")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -373,9 +353,8 @@ CONTAINS
                           "the inversion of the grid-overlap matrix "// &
                           "$D$ in the RI-RS method. "// &
                           "See Equation (9) in \[Duchemin2019\]. A negative value selects "// &
-                          "the context-dependent default: 1.0E-6 for RI-RS RPA and "// &
-                          "DFT%XC%HF%RI_RS with k-points, 1.0E-4 for periodic RI-RS GW with "// &
-                          "k-points and 1.0E-8 otherwise.", &
+                          "the context-dependent default: 1.0E-6 for RI-RS RPA, GW and "// &
+                          "DFT%XC%HF%RI_RS with k-points and 1.0E-8 otherwise.", &
                           usage="TIKHONOV 1.0E-8", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)

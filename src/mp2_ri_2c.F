@@ -20,6 +20,7 @@ MODULE mp2_ri_2c
                                               get_cell,&
                                               plane_distance
    USE constants_operator,              ONLY: operator_coulomb
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
@@ -602,9 +603,10 @@ CONTAINS
 !> \param ri_metric ...
 !> \param put_mat_KS_env ...
 !> \param regularization_RI ...
+!> \param contraction U_Pp of every atom, (p|v|q) = Σ_PQ U_Pp (P|v|Q) U_Qq; RI functions φ_P if not present
 ! **************************************************************************************************
    SUBROUTINE RI_2c_integral_mat(qs_env, fm_matrix_Minv_L_gamma, fm_matrix_L_struct, dimen_RI, ri_metric, &
-                                 put_mat_KS_env, regularization_RI)
+                                 put_mat_KS_env, regularization_RI, contraction)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_matrix_Minv_L_gamma
@@ -613,11 +615,12 @@ CONTAINS
       TYPE(coulomb_operator_type)                        :: ri_metric
       LOGICAL, OPTIONAL                                  :: put_mat_KS_env
       REAL(KIND=dp), OPTIONAL                            :: regularization_RI
+      TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
 
       CALL RI_2c_integral_mat_core(qs_env, fm_matrix_Minv_L_gamma=fm_matrix_Minv_L_gamma, &
                                    fm_matrix_L_struct=fm_matrix_L_struct, dimen_RI=dimen_RI, ri_metric=ri_metric, &
                                    do_kpoints=.FALSE., put_mat_KS_env=put_mat_KS_env, &
-                                   regularization_RI=regularization_RI)
+                                   regularization_RI=regularization_RI, contraction=contraction)
 
    END SUBROUTINE RI_2c_integral_mat
 
@@ -670,10 +673,12 @@ CONTAINS
 !> \param regularization_RI ...
 !> \param ikp_ext ...
 !> \param do_build_cell_index ...
+!> \param contraction U_Pp of every atom (RI_2c_integral_mat)
 ! **************************************************************************************************
    SUBROUTINE RI_2c_integral_mat_core(qs_env, fm_matrix_Minv_L_gamma, cfm_matrix_M_kpoints, &
                                       fm_matrix_L_struct, dimen_RI, ri_metric, do_kpoints, kpoints, &
-                                      put_mat_KS_env, regularization_RI, ikp_ext, do_build_cell_index)
+                                      put_mat_KS_env, regularization_RI, ikp_ext, do_build_cell_index, &
+                                      contraction)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :), &
@@ -689,11 +694,12 @@ CONTAINS
       REAL(KIND=dp), OPTIONAL                            :: regularization_RI
       INTEGER, OPTIONAL                                  :: ikp_ext
       LOGICAL, OPTIONAL                                  :: do_build_cell_index
+      TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'RI_2c_integral_mat_core'
 
-      INTEGER                                            :: handle, ikp, ikp_for_xkp, img, natom, &
-                                                            nimg, nkind, nkp
+      INTEGER                                            :: handle, iatom, ikp, ikp_for_xkp, img, &
+                                                            natom, nimg, nkind, nkp
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: sizes_RI
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_bsize, row_bsize
       LOGICAL                                            :: my_do_build_cell_index, my_put_mat_KS_env
@@ -760,6 +766,7 @@ CONTAINS
 
       CALL basis_set_list_setup(basis_set_RI, 'RI_AUX', qs_kind_set)
       CALL get_particle_set(particle_set, qs_kind_set, nsgf=sizes_RI, basis=basis_set_RI)
+      IF (PRESENT(contraction)) sizes_RI(:) = [(SIZE(contraction(iatom)%array, 2), iatom=1, natom)]
 
       CALL build_2c_neighbor_lists(sab_RI, basis_set_RI, basis_set_RI, ri_metric, "RPA_2c_nl_RI", qs_env, &
                                    sym_ij=.TRUE., dist_2d=dist_2d)
@@ -793,7 +800,7 @@ CONTAINS
 
       CALL build_2c_integrals(mat_2c, 0.0_dp, qs_env, sab_RI, basis_set_RI, basis_set_RI, &
                               ri_metric, do_kpoints=do_kpoints, ext_kpoints=kpoints, &
-                              regularization_RI=my_regularization_RI)
+                              regularization_RI=my_regularization_RI, contraction=contraction)
 
       CALL dbcsr_distribution_release(dbcsr_dist)
       DEALLOCATE (basis_set_RI)

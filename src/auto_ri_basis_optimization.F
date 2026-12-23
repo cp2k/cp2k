@@ -14,50 +14,53 @@ MODULE auto_ri_basis_optimization
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind,&
                                               get_atomic_kind_set
-   USE auto_basis,                      ONLY: create_ri_aux_basis_set
-   USE auto_ri_integrals,               ONLY: add_RI_metric_regularization,&
-                                              compute_M_pq_inv_and_V_pq_molecular,&
-                                              compute_int_3c,&
-                                              compute_reference_M_PQ_inv_factor,&
-                                              initialize_auto_ri_integrals,&
-                                              reference_M_eigenval_threshold,&
-                                              reference_RI_metric_is_indefinite
-   USE auto_ri_types,                   ONLY: auto_ri_type
+   USE auto_basis,                      ONLY: create_ri_basis_for_ao_products
+   USE auto_ri_density_matrices,        ONLY: aos_of_atoms,&
+                                              numbers_of_functions,&
+                                              radius_for_automatic_cluster,&
+                                              rank_of_atom
+   USE auto_ri_integrals,               ONLY: &
+        append_core_products, compute_M_PQ, compute_M_pq_inv_and_V_pq_molecular, &
+        dgemm_with_threads, fit_coefficients_of_ao_products, initialize_auto_ri_integrals, &
+        interaction_of_candidates_with_ao_products, orthonormal_combinations_of_functions, &
+        overlap_and_kinetic_energy_of_cluster, remove_core_products
+   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_atom,&
+                                              auto_ri_type,&
+                                              orbitals_and_products_of_cluster_type,&
+                                              orbitals_of_cluster_type
    USE aux_basis_set,                   ONLY: create_aux_basis
    USE basis_set_container_types,       ONLY: add_basis_set_to_container
-   USE basis_set_types,                 ONLY: deallocate_gto_basis_set,&
+   USE basis_set_types,                 ONLY: copy_gto_basis_set,&
+                                              deallocate_gto_basis_set,&
                                               get_gto_basis_set,&
                                               gto_basis_set_p_type,&
                                               gto_basis_set_type,&
-                                              init_orb_basis_set,&
-                                              sort_gto_basis_set
+                                              init_orb_basis_set
    USE coulomb_integral_interface,      ONLY: coulomb_operator_type
-   USE cp_cfm_types,                    ONLY: cp_cfm_type
-   USE cp_control_types,                ONLY: dft_control_type
-   USE cp_fm_types,                     ONLY: cp_fm_get_info,&
-                                              cp_fm_type
-   USE ieee_arithmetic,                 ONLY: ieee_is_finite
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type,&
+                                              cp_3d_r_p_type
+   USE input_constants,                 ONLY: do_potential_coulomb
    USE input_section_types,             ONLY: section_vals_val_get
-   USE integral_library_types,          ONLY: coulomb_operator_type
-   USE kinds,                           ONLY: default_string_length,&
-                                              dp
-   USE kpoint_types,                    ONLY: kpoint_type
+   USE kinds,                           ONLY: dp
    USE libint_wrapper,                  ONLY: libint_max_am
-   USE local_gemm_api,                  ONLY: LOCAL_GEMM_PU_HOST,&
-                                              local_gemm_ctxt_type
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: pi,&
-                                              z_zero
-   USE mathlib,                         ONLY: diamat_all
-   USE message_passing,                 ONLY: mp_para_env_type
+   USE mathlib,                         ONLY: diamat_all,&
+                                              get_diag,&
+                                              invmat_symm,&
+                                              symmetrize_matrix
+   USE message_passing,                 ONLY: mp_para_env_release,&
+                                              mp_para_env_type
    USE orbital_pointers,                ONLY: init_orbital_pointers
+   USE orbital_transformation_matrices, ONLY: init_spherical_harmonics
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-   USE ri_rs_api,                       ONLY: mo_coefficients_of_rank,&
-                                              ri_rs_env
-   USE smearing_utils,                  ONLY: fermi_dirac_occupation
+   USE ri_rs_api,                       ONLY: atoms_of_ri_rs_cluster,&
+                                              ri_rs_env,&
+                                              three_centre_context_create,&
+                                              three_centre_context_release,&
+                                              three_centre_context_type
    USE util,                            ONLY: sort
 #include "./base/base_uses.f90"
 
@@ -66,207 +69,343 @@ MODULE auto_ri_basis_optimization
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'auto_ri_basis_optimization'
 
-   ! Reject non-positive-semidefinite M_PQ or B_PQ spectra.
-   REAL(KIND=dp), PARAMETER :: conditioned_negative_eigenval_tolerance = SQRT(EPSILON(1.0_dp))
-   ! Largest accepted deviation of the AA metric from the identity after refinement.
-   REAL(KIND=dp), PARAMETER :: eps_metric_defect = 1.0E-7_dp
-   ! Target eigenvalues that agree to this relative tolerance belong to one degenerate multiplet
+   ! λ of Eq. (8) is positive; a negative λ of this size relative to the largest one is an error
+   REAL(KIND=dp), PARAMETER :: tolerance_of_negative_lambda = SQRT(EPSILON(1.0_dp))
+   ! Eigenvalues λ that agree to this relative tolerance belong to one degenerate multiplet
    ! (site symmetry of an atom, symmetry-equivalent atoms); a multiplet is kept as a whole.
    REAL(KIND=dp), PARAMETER :: degenerate_eigenval_tolerance = 1.0E-6_dp
-   ! Third index of the k-summed AA density matrices of the periodic AUTO_RI target
-   INTEGER, PARAMETER :: d_empty_energy_weighted = 2, d_frontier = 4, d_occ = 3, d_occ_energy_weighted = 1
+   ! Weights w_ij of Eq. (7): α, E_0, T_0 in Hartree, β, γ, κ without unit
+   REAL(KIND=dp), PARAMETER :: alpha_occupied_empty = 0.05_dp, beta_empty_empty = 0.00015_dp, &
+                               gamma_low_empty = 0.3_dp, kappa_low_empty = 0.01_dp, &
+                               E_0_of_weights = 1.0_dp, T_0_of_weights = 0.15_dp
+   ! Eq. (4): factors f_ij of the products of the AOs of two atoms, for two occupied orbitals and with an empty orbital
+   REAL(KIND=dp), PARAMETER :: two_atom_factor_occupied = 1.0_dp, two_atom_factor_empty = 0.5_dp
+   ! Eqs. (15)-(19): c_max, number of steps, and relative shifts of the diagonal of N and of the eigenvalues of Q
+   REAL(KIND=dp), PARAMETER :: candidates_per_function = 2.0_dp
+   INTEGER, PARAMETER :: steps_of_improvement = 20
+   REAL(KIND=dp), PARAMETER :: relative_shift_of_N = 1.0E-8_dp, relative_shift_of_Q = 1.0E-6_dp
+   ! Position of an atom whose RI functions are regarded alone
+   REAL(KIND=dp), DIMENSION(3), PARAMETER :: origin = 0.0_dp
+   ! Orbitals with a smaller occupation (occupied part) or 1 - occupation (empty part) are left out
+   REAL(KIND=dp), PARAMETER :: smallest_occupation = 1.0E-8_dp
+   ! Rounding errors of the eigenvalues λ of Eq. (8), relative to the largest one
+   REAL(KIND=dp), PARAMETER :: rounding_noise_of_lambda = 1.0E-13_dp
+   ! Functions with λ below the rounding errors get new values of at most this fraction of the rounding
+   ! errors, in the order of order_functions_below_noise
+   REAL(KIND=dp), PARAMETER :: scale_of_lambda_below_noise = 0.1_dp
+   ! The reference RI pool has at least this number of functions per requested RI function
+   REAL(KIND=dp), PARAMETER :: smallest_pool_per_requested_function = 1.5_dp
+   ! The exponents of the reference RI pool form a geometric series for every l. Their ratio starts at the
+   ! first value; the second one is the power that makes the series denser, if the pool is too small.
+   REAL(KIND=dp), PARAMETER :: first_exponent_ratio = 1.5_dp, power_for_denser_exponents = 0.8_dp
+   ! η_max of Eq. (14)
+   REAL(KIND=dp), PARAMETER :: largest_weight_of_linear_term = 0.1_dp
+   ! η is iterated with this damping until its relative change is below the tolerance
+   REAL(KIND=dp), PARAMETER :: damping_of_weight = 0.5_dp, tolerance_of_weight = 1.0E-3_dp
+   INTEGER, PARAMETER :: max_steps_of_weight = 100
+   ! If there are more ranks than atoms, up to this number of ranks share the sum over the pairs of orbitals of an atom;
+   ! every one of them stores the matrices of the cluster
+   INTEGER, PARAMETER :: largest_number_of_ranks_per_atom = 8
+   ! Number of columns of a matrix product that one thread computes at a time
+   INTEGER, PARAMETER :: columns_per_block = 32
+   ! ε of Eq. (22)
+   REAL(KIND=dp), PARAMETER :: allowed_loss_of_removed_exponents = 0.5_dp
+   ! M_ss of Eq. (20) is increased by this fraction, because functions with neighbouring exponents are nearly
+   ! linearly dependent in a dense pool
+   REAL(KIND=dp), PARAMETER :: relative_shift_of_M_ss = 1.0E-10_dp
 
-   PUBLIC :: auto_ri_basis_of_first_geometry, create_auto_ri_reference_pool, generate_auto_ri_basis
+   PUBLIC :: create_auto_ri_reference_pool, generate_auto_ri_basis
 
 CONTAINS
 
 !**************************************************************************************************!
-! The full derivation of the AUTO_RI algorithm will be published separately.                       !
+! Theory of the automatic RI basis: the products of orbitals that Hartree-Fock, GW, RPA and        !
+! coupled cluster need are fitted as well as possible with a given number of RI functions.         !
 !                                                                                                  !
-! The equations below define the notation used throughout this automatic RI basis optimizer.       !
+! The scalar product (f|g) of the RI is that of the RI metric m, the attenuated Coulomb operator:  !
 !                                                                                                  !
-! The RI scalar product uses the truncated Coulomb operator:                                       !
+! (f|g) = ∫dr∫dr' f(r) m(r-r') g(r'),   m(r) = erfc(ωr)/r,                                   (1)   !
 !                                                                                                  !
-! (f|g) = ∫dr∫dr' f(r) V_rc(r-r') g(r').                                                     (1)   !
+! where ω is given in the input.                                                                   !
 !                                                                                                  !
-! For the RI basis-set optimization, we consider orbital-product densities formed by               !
-! AOs on the same atom A:                                                                           !
+! The products are ρ_ij(r) = ψ_i(r) ψ_j(r) of two orbitals ψ_i(r) = Σ_μ C_μi ϕ_μ(r) with the       !
+! atomic orbitals (AOs) ϕ_μ. For every atom A, the orbitals are those of the cluster of A and its  !
+! nearest neighbours. They follow from the density matrix D_μν of the occupied orbitals in the     !
+! cluster and from the overlap matrix S_μν and the kinetic energy T_μν of the AOs of the cluster:  !
 !                                                                                                  !
-! ρ_mn^AA(r) = Σ_{μ∈A} Σ_{ν∈A} C_μm C_νn ϕ_μ(r) ϕ_ν(r).                                      (2)   !
+! occupied part: Σ_i C_μi C_νi = D_μν,             Σ_μν C_μi T_μν C_νj = δ_ij T_i,           (2)   !
+! empty part:    Σ_a C_μa C_νa = S⁻¹_μν - D_μν,    Σ_μν C_μa T_μν C_νb = δ_ab T_a.           (3)   !
 !                                                                                                  !
-! The atom-local correlation target B_PQ^{A,C} mimics contributions to the density response χ,     !
-! and the exchange target B_PQ^{A,X} mimics contributions to the exchange self-energy:             !
+! The index a numbers the orbitals of the empty part. The columns C_μi and C_μa contain the square !
+! roots of the occupations n and 1-n of D_μν (compute_orbitals_from_density_matrix), so that an    !
+! orbital with a small part in D_μν has small coefficients C_μi and a small T_i. Occupations n are !
+! limited to 0 <= n <= 1, and orbitals with n or 1-n below smallest_occupation and nearly linearly !
+! dependent combinations of AOs are left out of Eqs. (2) and (3). No orbital energies are needed:  !
+! Hartree-Fock optimizes the RI basis before they are known.                                       !
 !                                                                                                  !
-! B_PQ^{A,C} = (1/N_C^A) Σ_ia^oe w_ia (φ_P^A|ρ_ia^AA)(ρ_ia^AA|φ_Q^A).                        (3)   !
+! The RI functions of atom A have to fit the part of ρ_ij that contains AOs of A,                  !
 !                                                                                                  !
-! B_PQ^{A,X} = (1/N_X^A) Σ_{n∈W_occ} Σ_i^occ (φ_P^A|ρ_ni^AA)(ρ_ni^AA|φ_Q^A).                 (4)   !
+! ρ^A_ij(r) = Σ_{μ∈A} (1/2 Σ_{ν∈A} + f_ij Σ_{ν∉A}) (C_μi C_νj + C_μj C_νi) ϕ_μ(r) ϕ_ν(r).    (4)   !
 !                                                                                                  !
-! W_occ = [ε_HOMO-E_occ, ε_LUMO+E_emp]. For GW, E_occ = E_emp = OCC_EMPTY_FRONTIER_ORBITAL_WINDOW. !
+! With f_ij = 1/2, the products of the AOs of two atoms are divided equally between both atoms:    !
+! for the same orbitals, the sum over all atoms A is ρ_ij. This value is used if one of the        !
+! orbitals is empty. For two occupied orbitals, f_ij = 1: the exchange energy contains only their  !
+! products, and it converges faster with RI_AO_RATIO if the products of two atoms have a larger    !
+! weight.                                                                                          !
 !                                                                                                  !
-! RI-RS RPA with k-points: the total energy E^DFT - E^xc + E^EXX + E_c^RPA contains the            !
-! exact-exchange energy E^EXX, a sum over all pairs of occupied orbitals. In Eq. (4), n then runs  !
-! over all occupied orbitals instead of the orbitals of W_occ.                                     !
+! The products of the AOs μ of A and ν of an atom B of the cluster are fitted by the functions φ_P !
+! of a large reference RI basis of both atoms, with the coefficients C_Pμν                         !
+! (fit_coefficients_of_ao_products). The part of the fit of ρ^A_ij on atom A is Σ_{P∈A} C_P,ij     !
+! φ_P(r) with                                                                                      !
 !                                                                                                  !
-! When an RT-BSE follows the GW, a third matrix mimics the products of two empty orbitals in       !
-! the screened exchange -(ij|W|ab) of the BSE kernel; B^A in Eq. (6) then also contains it:        !
+! C_P,ij = Σ_{μ∈A} (1/2 Σ_{ν∈A} + f_ij Σ_{ν∉A}) C_Pμν (C_μi C_νj + C_μj C_νi).               (5)   !
 !                                                                                                  !
-! B_PQ^{A,E} = (1/N_E^A) Σ_{a,b∈W_emp} (φ_P^A|ρ_ab^AA)(ρ_ab^AA|φ_Q^A).                      (4a)   !
+! The matrix B_PQ collects these parts of all products,                                            !
 !                                                                                                  !
-! W_emp = [ε_LUMO, ε_LUMO+E_emp] contains both empty orbitals a and b. With an RT-BSE,             !
-! E_occ = MAX(OCC_EMPTY_FRONTIER_ORBITAL_WINDOW, RTBSE%ENERGY_CUTOFF_OCC) and                      !
-! E_emp = MAX(OCC_EMPTY_FRONTIER_ORBITAL_WINDOW, RTBSE%ENERGY_CUTOFF_EMPTY) in Eqs. (4), (4a);     !
-! a non-positive RT-BSE cutoff (no truncation in the RT-BSE) includes all orbitals.                !
+! B_PQ = Σ_ij w_ij C_P,ij C_Q,ij,                                                            (6)   !
 !                                                                                                  !
-! Here w_ia gives larger weight to frontier-orbital products close to the HOMO and LUMO:           !
+! with weights that decrease with the kinetic energies of the orbitals:                            !
 !                                                                                                  !
-! w_ia = 1/(|ε_i-E_F| |ε_a-E_F|),   E_F = (ε_HOMO+ε_LUMO)/2.                                 (5)   !
+! w_ij = 1                                      two occupied orbitals (exchange energy),           !
+! w_ia = α/(E_0 + T_i + T_a) + γ exp(-T_a/T_0)  occupied and empty orbital (exchange self-energy,  !
+!                                               correlation energy),                         (7)   !
+! w_ab = β/[(1 + T_a/E_0)(1 + T_b/E_0)]^(1/2) + κ exp(-(T_a + T_b)/(2 T_0))                        !
+!                                               two empty orbitals (particle-particle terms).      !
 !                                                                                                  !
-! Diagonalizing B^A = B^{A,C}+B^{A,X} identifies the most important atom-local RI functions        !
-! that we use in the optimized RI basis set. The contraction coefficients U_Pp^A [see Eq. (7)]     !
-! used for optimized RI basis functions are obtained from the eigenvalue problem                   !
+! The parameters α, β, γ, κ, E_0 and T_0 are chosen once for all elements. The exponential         !
+! functions increase the weights of the lowest empty orbitals, which determine the levels of GW.   !
 !                                                                                                  !
-! B^A U^A = M^A U^A λ^A,   Σ_Q B_PQ^A U_Qp^A = λ_p^A Σ_Q M_PQ^A U_Qp^A.                      (6)   !
+! The most important RI functions of the atom are the eigenvectors with the largest λ_p of         !
 !                                                                                                  !
-! The eigenvectors with the largest eigenvalues are the contracted RI functions φ_p^A(r)           !
-! used for the optimized RI basis set:                                                             !
+! Σ_P'Q'Q M_PP' B_P'Q' M_Q'Q U_Qp = λ_p Σ_Q M_PQ U_Qp,   M_PQ = (φ_P|φ_Q),   P, Q ∈ A,       (8)   !
 !                                                                                                  !
-! φ_p^A(r) = Σ_P U_Pp^A φ_P^A(r).                                                            (7)   !
+! normalized to Σ_PQ U_Pp M_PQ U_Qq = δ_pq, where λ_p is the weighted interaction (1) of the       !
+! products that is lost without function p. The optimized RI basis consists of the contracted      !
+! functions                                                                                        !
 !                                                                                                  !
-! Molecular and periodic GW retain only the atom-local AA contractions in Eq. (7).                 !
-! The requested optimized size is distributed among atoms using their target eigenvalues.         !
+! φ_p(r) = Σ_P U_Pp φ_P(r)                                                                   (9)   !
 !                                                                                                  !
-! The retained size can be smaller only when B^A or M^A has fewer numerically non-null modes.      !
+! with the RI_AO_RATIO*N_AO largest eigenvalues λ_p of all atoms, where N_AO is the number of AOs  !
+! on the RI-RS grid. A few more functions are taken to complete a set of degenerate λ_p and to     !
+! have at least one such set on every atom, fewer if M has fewer eigenvalues above the rounding    !
+! errors. Functions with λ_p below its rounding errors are ordered by Σ_P U_Pp²                    !
+! (order_functions_below_noise). With spin polarization, B is summed over both spins.              !
+!                                                                                                  !
+! All-electron basis sets: the AOs are valence functions and core functions, and the RI-RS grid    !
+! has only the products of two valence functions. The exchange of all other products (core         !
+! products) is computed without this RI basis. The energy contains the interaction of both kinds   !
+! of products. Let ρ^v_ij be the part of ρ_ij with two valence functions and ρ^c_ij the part of the!
+! core products. Eqs. (4)-(6) contain only ρ^v_ij, which is ρ_ij if there are no core functions.   !
+! The error of the RI fit of ρ^v_ij by the optimized functions φ_p,                                !
+!                                                                                                  !
+! d_ij(r) = ρ^v_ij(r) - Σ_p C_p,ij φ_p(r),                                                         !
+! C_p,ij = Σ_q N⁻¹_pq (φ_q|ρ^v_ij),   N_pq = (φ_p|φ_q),                                      (10)  !
+!                                                                                                  !
+! changes this interaction by a term that is linear in d_ij. Its part in the metric (1) is         !
+! 2 (d_ij|ρ^c_ij); the part of v - m, with the Coulomb interaction v(r) = 1/r, is neglected here.  !
+! With the coefficients C^c_P,ij of the fit of ρ^c_ij by the reference RI basis, as in Eq. (5),    !
+!                                                                                                  !
+! Y_PQ = Σ_ij w_ij (C_P,ij C^c_Q,ij + C^c_P,ij C_Q,ij)                                       (11)  !
+!                                                                                                  !
+! gives this change for every function. Its eigenvalues can have either sign, and all with a large !
+! absolute value are important. Therefore B in Eq. (8) is replaced by                              !
+!                                                                                                  !
+! B + |Y|,                                                                                   (12)  !
+!                                                                                                  !
+! where |Y| has the eigenvectors of Y in the metric M and the absolute values of its eigenvalues.  !
+! With spin polarization, Y is summed over both spins.                                             !
+!                                                                                                  !
+! Coulomb interaction: the RI is fitted in the metric m, but the energies contain the Coulomb      !
+! interaction v. With (d_ij|φ_p) = 0 for every RI function φ_p, the Coulomb energies of ρ^v_ij and !
+! of its fit ρ^v_ij - d_ij differ by                                                               !
+!                                                                                                  !
+! (d_ij|v|d_ij) + 2 (d_ij|v-m|ρ^v_ij - d_ij),   (f|v|g) = ∫dr∫dr' f(r) v(r-r') g(r'),              !
+!                                               (f|v-m|g) = (f|v|g) - (f|g).                       !
+!                                                                                                  !
+! The second term is linear in d_ij. It is small if the RI basis also contains the function Σ_PQ   !
+! φ_P(r) K_PQ C_Q,ij, which has the same interaction with all φ_P in the metric m as the fit (5)   !
+! of ρ^v_ij has in v - m, with                                                                     !
+!                                                                                                  !
+! K_PQ = Σ_P' M⁻¹_PP' (V_P'Q - M_P'Q),   V_PQ = (φ_P|v|φ_Q).                                 (13)  !
+!                                                                                                  !
+! These functions are included with a weight η: Eq. (8) contains, together with Eq. (12),          !
+!                                                                                                  !
+! B'_PQ = B_PQ + |Y|_PQ + η Σ_P'Q' K_PP' B_P'Q' K_QQ',   0 <= η <= η_max.                    (14)  !
+!                                                                                                  !
+! The part with K must not displace functions that the products themselves need. Therefore η of    !
+! every atom is so small that the functions that are left out lose at most as much of the last     !
+! part of Eq. (14) as of B, if RI_AO_RATIO times the number of AOs of this atom are kept, and not  !
+! larger than η_max (largest_weight_of_linear_term). This condition is used without |Y|            !
+! (weight_of_linear_term).                                                                         !
+!                                                                                                  !
+! Products of two atoms: Eq. (8) regards the functions of one atom alone, but the products are     !
+! fitted by the RI functions of all atoms, and functions of neighbouring atoms overlap. The        !
+! functions of an atom are therefore improved for given functions of its neighbours. Every RI      !
+! function remains a combination of functions of one atom. The candidates χ_c of an atom are its   !
+! functions (9) with the largest λ_p, c_max times as many as its RI functions, and                 !
+!                                                                                                  !
+! φ_p = Σ_c u_cp χ_c,   χ_c = Σ_P R_Pc φ_P,   Σ_c u_cp u_cq = δ_pq,   c, p, q, P ∈ A.        (15)  !
+!                                                                                                  !
+! The functions of atom A are improved for the valence part of ρ^A_ij of Eq. (4), with ϕ_μ ϕ_ν     !
+! replaced by the fit by the reference functions of its two atoms. It enters only by               !
+!                                                                                                  !
+! G_cd = Σ_ij w_ij [(χ_c|ρ^A_ij)(ρ^A_ij|χ_d) + η (χ_c|v-m|ρ^A_ij)(ρ^A_ij|v-m|χ_d)] + |Y|_cd,       !
+! M_cd = (χ_c|χ_d),   c, d on all atoms of the cluster.                                      (16)  !
+!                                                                                                  !
+! |Y|_cd is formed as in Eq. (12), but in the metric M_cd and from the interaction of the valence  !
+! and core parts of ρ^A_ij with the candidates of all atoms of the cluster,                        !
+! Y_cd = Σ_ij w_ij [(χ_c|ρ^A_ij)(ρ^c,A_ij|χ_d) + (χ_c|ρ^c,A_ij)(ρ^A_ij|χ_d)]. The RI functions of  !
+! the cluster fit ρ^A_ij with the coefficients C_p,ij of Eq. (10), where p and q are on all atoms  !
+! of the cluster and                                                                               !
+!                                                                                                  !
+! N_pq = Σ_cd u_cp M_cd u_dq,   u_cp = 0 for c and p on different atoms.                     (17)  !
+!                                                                                                  !
+! For given C_p,ij, the coefficients u'_cp of the functions p of A with the smallest error Σ_ij    !
+! w_ij (d_ij|d_ij) of the fits are, because of (χ_c|χ_d) = δ_cd on A,                              !
+!                                                                                                  !
+! u'_cp = u_cp + Σ_{q∈A} r_cq Q⁻¹_qp,   c, p ∈ A,                                                  !
+! r_cp = Σ_ij w_ij (χ_c|d_ij) C_p,ij,   Q_pq = Σ_ij w_ij C_p,ij C_q,ij,   p, q ∈ A,          (18)  !
+!                                                                                                  !
+! where Q⁻¹ is the inverse of this matrix of atom A. With W_cp = Σ_q u_cq N⁻¹_qp, both matrices    !
+! follow from G, with the sums over all functions of the cluster:                                  !
+!                                                                                                  !
+! Q_pq = Σ_cd W_cp G_cd W_dq,   r_cp = Σ_d G_cd W_dp - Σ_dq M_cd u_dq Σ_ef W_eq G_ef W_fp.   (19)  !
+!                                                                                                  !
+! Eq. (19) holds for every G = Σ_n h_n h_nᵀ, where h_n is the interaction of a function n with the !
+! candidates. All three terms of Eq. (16) have this form, so that the functions n of all of them   !
+! are fitted. The new functions of the atom are made orthonormal again, Eq. (15). All atoms do this!
+! step at the same time, steps_of_improvement times, starting from the functions (9). At the end,  !
+! the functions of every atom are the eigenvectors of its matrix Q with the eigenvalues as new λ_p.!
+! The contraction coefficients are U_Pp = Σ_c R_Pc u_cp.                                           !
+!                                                                                                  !
+! Exponents: the integrals (μν|P) are needed for all functions φ_P with a coefficient U_Pp. The    !
+! pool has close exponents, and most of them are not needed for the functions φ_p. φ_P with the    !
+! exponent number s and the angular momentum l, m_l of an atom A is written P = (s,l,m_l). For     !
+! every atomic kind and every l, the functions φ_p of all its N_at atoms are fitted by one set of  !
+! these exponents. The allowed loss is the fraction ε of the λ_p of the left-out functions,        !
+!                                                                                                  !
+! λ_0 = ε/N_at Σ_{A,p} λ_p,   p left out by RI_AO_RATIO.                                           !
+!                                                                                                  !
+! With                                                                                             !
+!                                                                                                  !
+! M_st = (φ_slm_l|φ_tlm_l),   F^A_st = Σ_{p∈A,m_l} max(λ_p, λ_0) U_(slm_l)p U_(tlm_l)p,      (20)  !
+!                                                                                                  !
+! the part of the interaction (8) that atom A loses by the fit is                                  !
+!                                                                                                  !
+! L^A_l = Σ_st F^A_st M_st - Σ_sts't' F^A_st M_ss' M̄⁻¹_s't' M_t't,   s', t' in the set,     (21)  !
+!                                                                                                  !
+! where M̄_s't' is M_s't' for the exponents of the set. Starting from all exponents, the one with  !
+! the smallest loss of the atom that loses most is removed, again and again, while on every atom   !
+!                                                                                                  !
+! L^A_l < λ_0/(l_max + 1),                                                                   (22)  !
+!                                                                                                  !
+! where l_max is the largest l of the pool. No function can disappear: because of max(λ_p, λ_0),   !
+! the functions of an atom lose together less than 1 of their norms (φ_p|φ_p) = 1. The coefficients!
+! U_Pp are those of the fit, zero for the exponents that were removed.                             !
+!                                                                                                  !
+! Small shifts of the diagonals of N, Q and M_st (relative_shift_of_N, _Q, _M_ss) keep the linear  !
+! equations solvable if functions are nearly linearly dependent; the fit (5) has the shift         !
+! metric_shift_of_ao_product_fit (auto_ri_integrals).                                              !
 !                                                                                                  !
 !**************************************************************************************************!
 
 ! **************************************************************************************************
-!> \brief Reference RI pool of AUTO_RI. Kinds without a user-given RI_AUX basis get an automatic pool
-!>        that starts at the level of the default automatic RI_AUX basis and is enlarged level by level
-!>        until it holds at least 1.5 times the requested number NINT(RI_AO_RATIO*N_AO) of RI functions,
-!>        or until a denser pool would make the atom-local RI metric numerically indefinite.
+!> \brief Reference RI pool of AUTO_RI: the primitive Gaussians φ_P of Eq. (5), for every kind without
+!>        a user-given RI_AUX basis. The exponents get denser until the pool of these kinds is larger than
+!>        their requested number RI_AO_RATIO*N_AO of RI functions by the factor
+!>        smallest_pool_per_requested_function, or until a denser pool would make the RI metric of one
+!>        atom numerically indefinite.
 !> \param qs_env ...
-!> \param ao_basis_type basis whose products the RI basis fits: "ORB", or "AUX_FIT" for ADMM
+!> \param basis_set_AO AOs on the RI-RS grid of every element: all AOs, or only the valence functions if the
+!>        products with core functions are integrated without the RI basis (GW%SEPARATE_CORE_VALENCE_BASIS)
 !> \param auto_ri AUTO_RI settings
 !> \param ri_metric RI metric
-!> \param para_env ranks
 !> \param unit_nr output unit
-!> \param ao_basis_set basis sets whose products the RI basis fits, instead of ao_basis_type of the
-!>        kinds (the valence basis of all-electron GW)
 ! **************************************************************************************************
-   SUBROUTINE create_auto_ri_reference_pool(qs_env, ao_basis_type, auto_ri, ri_metric, para_env, &
-                                            unit_nr, ao_basis_set)
+   SUBROUTINE create_auto_ri_reference_pool(qs_env, basis_set_AO, auto_ri, ri_metric, unit_nr)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      CHARACTER(LEN=*), INTENT(IN)                       :: ao_basis_type
+      TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
-      TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER, INTENT(IN)                                :: unit_nr
-      TYPE(gto_basis_set_p_type), DIMENSION(:), &
-         INTENT(IN), OPTIONAL                            :: ao_basis_set
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'create_auto_ri_reference_pool'
 
       CHARACTER(LEN=2)                                   :: element_symbol
-      CHARACTER(LEN=256)                                 :: message
-      INTEGER                                            :: handle, ikind, maxl, n_AO, n_pool, &
-                                                            n_RI_requested, nkind, nsgf, &
-                                                            pool_level, sort_basis
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: lmax_pool_of_kind, natom_of_kind
-      LOGICAL                                            :: kind_pool_unusable, largest_pool, &
-                                                            pool_unusable
+      INTEGER                                            :: handle, ikind, n_RI_requested, nkind, &
+                                                            sort_basis
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: lmax_pool_of_kind, n_AO, n_pool, &
+                                                            natom_of_kind
+      LOGICAL                                            :: pool_is_usable
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: ri_aux_given
+      REAL(KIND=dp)                                      :: exponent_ratio
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gto_basis_set_p_type), ALLOCATABLE, &
-         DIMENSION(:)                                    :: pool_basis
+         DIMENSION(:)                                    :: denser_pool, pool_basis
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis
+      TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       CALL timeset(routineN, handle)
 
-      CALL get_qs_env(qs_env, atomic_kind_set=atomic_kind_set, qs_kind_set=qs_kind_set, &
-                      nkind=nkind, dft_control=dft_control)
+      CALL get_qs_env(qs_env, atomic_kind_set=atomic_kind_set, qs_kind_set=qs_kind_set, nkind=nkind, &
+                      para_env=para_env)
       CALL section_vals_val_get(qs_env%input, "DFT%SORT_BASIS", i_val=sort_basis)
       CALL get_atomic_kind_set(atomic_kind_set, natom_of_kind=natom_of_kind)
-      ALLOCATE (pool_basis(nkind), ri_aux_given(nkind))
-      n_AO = 0
+      ALLOCATE (denser_pool(nkind), pool_basis(nkind), ri_aux_given(nkind), n_AO(nkind), n_pool(nkind))
       DO ikind = 1, nkind
-         CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis, basis_type=ao_basis_type)
-         IF (PRESENT(ao_basis_set)) orb_basis => ao_basis_set(ikind)%gto_basis_set
-         n_AO = n_AO + natom_of_kind(ikind)*orb_basis%nsgf
+         orb_basis => basis_set_AO(ikind)%gto_basis_set
+         IF (.NOT. ASSOCIATED(orb_basis)) THEN
+            CPABORT("AUTO_RI needs AO basis functions for every element")
+         END IF
+         IF (orb_basis%nsgf == 0) THEN
+            CPABORT("AUTO_RI needs AO basis functions for every element")
+         END IF
+         n_AO(ikind) = natom_of_kind(ikind)*orb_basis%nsgf
          NULLIFY (pool_basis(ikind)%gto_basis_set)
          CALL get_qs_kind(qs_kind_set(ikind), basis_set=pool_basis(ikind)%gto_basis_set, &
                           basis_type="RI_AUX")
          ri_aux_given(ikind) = ASSOCIATED(pool_basis(ikind)%gto_basis_set)
+         IF (ri_aux_given(ikind)) THEN
+            IF (pool_basis(ikind)%gto_basis_set%nsgf == 0) THEN
+               CPABORT("AUTO_RI: BASIS_SET RI_AUX has no functions")
+            END IF
+         END IF
       END DO
-      n_RI_requested = NINT(auto_ri%ri_ao_ratio*REAL(n_AO, dp))
-      ! largest l of the reference RI pool of every element: AUTO_RI%LMAX, or by default the largest
-      ! l of the AO basis plus 2, at most the largest l of libint in this build
-      IF (auto_ri%lmax > libint_max_am) THEN
-         CALL cp_abort(__LOCATION__, "AUTO_RI%LMAX is larger than the largest l of libint in this "// &
-                       "build; choose a smaller value.")
-      END IF
+      n_RI_requested = NINT(auto_ri%ri_ao_ratio*REAL(SUM(n_AO), dp))
       ALLOCATE (lmax_pool_of_kind(nkind))
       DO ikind = 1, nkind
-         IF (auto_ri%lmax >= 0) THEN
-            lmax_pool_of_kind(ikind) = auto_ri%lmax
-            CYCLE
-         END IF
-         CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis, basis_type=ao_basis_type)
-         IF (PRESENT(ao_basis_set)) orb_basis => ao_basis_set(ikind)%gto_basis_set
-         CALL get_gto_basis_set(orb_basis, maxl=maxl)
-         lmax_pool_of_kind(ikind) = MIN(maxl + 2, libint_max_am)
-         IF (maxl + 2 > libint_max_am .AND. .NOT. ri_aux_given(ikind)) THEN
-            CALL get_atomic_kind(atomic_kind_set(ikind), element_symbol=element_symbol)
-            WRITE (message, '(A,I0,A,I0,A,I0,A)') "AUTO_RI: the RI functions of "//TRIM(element_symbol)// &
-               " would go up to l = ", maxl + 2, ", but libint of this build has only l up to ", &
-               libint_max_am, ": l is limited to ", libint_max_am, ". Builds with a larger libint l "// &
-               "can differ; set LMAX to avoid this."
-            CALL cp_warn(__LOCATION__, TRIM(message))
-         END IF
+         CALL get_atomic_kind(atomic_kind_set(ikind), element_symbol=element_symbol)
+         lmax_pool_of_kind(ikind) = largest_l_of_reference_pool(basis_set_AO(ikind)%gto_basis_set, auto_ri%lmax, &
+                                                                TRIM(element_symbol), ri_aux_given(ikind))
       END DO
 
-      pool_level = dft_control%auto_basis_ri_aux
-      largest_pool = .FALSE.
+      ! tables of the Cartesian and spherical functions up to the largest l of the pool
+      CALL init_orbital_pointers(MAXVAL(lmax_pool_of_kind) + 1)
+      CALL init_spherical_harmonics(MAXVAL(lmax_pool_of_kind), -1)
+
+      ! denser and denser pools; the pool before the first unusable one is kept
+      exponent_ratio = first_exponent_ratio
       DO
-         n_pool = 0
-         pool_unusable = .FALSE.
-         DO ikind = 1, nkind
-            IF (.NOT. ri_aux_given(ikind)) THEN
-               NULLIFY (pool_basis(ikind)%gto_basis_set)
-               CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis, basis_type=ao_basis_type)
-               IF (PRESENT(ao_basis_set)) orb_basis => ao_basis_set(ikind)%gto_basis_set
-               CALL create_uncontracted_RI_pool(pool_basis(ikind)%gto_basis_set, qs_kind_set(ikind), &
-                                                orb_basis, pool_level, lmax_pool_of_kind(ikind), &
-                                                sort_basis)
-               pool_basis(ikind)%gto_basis_set%norm_type = 2
-               CALL init_orb_basis_set(pool_basis(ikind)%gto_basis_set)
-               kind_pool_unusable = reference_RI_metric_is_indefinite( &
-                                    auto_ri, ri_metric, para_env, orb_basis, pool_basis(ikind)%gto_basis_set)
-               pool_unusable = pool_unusable .OR. kind_pool_unusable
-               IF (kind_pool_unusable) CYCLE
-            END IF
-            CALL get_gto_basis_set(pool_basis(ikind)%gto_basis_set, nsgf=nsgf)
-            n_pool = n_pool + natom_of_kind(ikind)*nsgf
-         END DO
-         ! A denser pool would make the atom-local RI metric numerically indefinite: rebuild the previous
-         ! pool, the largest usable one, and keep it.
-         IF (pool_unusable) THEN
-            CPASSERT(pool_level > 0)
-            largest_pool = .TRUE.
-         ELSE IF (2*n_pool >= 3*n_RI_requested .OR. ALL(ri_aux_given) .OR. largest_pool) THEN
+         CALL create_pools_with_exponent_ratio(ri_metric, basis_set_AO, ri_aux_given, exponent_ratio, &
+                                               lmax_pool_of_kind, sort_basis, para_env, denser_pool, pool_is_usable)
+         IF (pool_is_usable) THEN
+            CALL deallocate_automatic_pools(ri_aux_given, pool_basis)
+         ELSE IF (exponent_ratio >= first_exponent_ratio) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "AUTO_RI: the functions of the reference RI pool are nearly linearly dependent. "// &
+                          "Set BASIS_SET RI_AUX or a smaller LMAX.")
+         ELSE
+            CALL deallocate_automatic_pools(ri_aux_given, denser_pool)
             EXIT
          END IF
          DO ikind = 1, nkind
-            IF (.NOT. ri_aux_given(ikind) .AND. ASSOCIATED(pool_basis(ikind)%gto_basis_set)) THEN
-               CALL deallocate_gto_basis_set(pool_basis(ikind)%gto_basis_set)
-            END IF
+            IF (.NOT. ri_aux_given(ikind)) pool_basis(ikind)%gto_basis_set => denser_pool(ikind)%gto_basis_set
+            n_pool(ikind) = natom_of_kind(ikind)*pool_basis(ikind)%gto_basis_set%nsgf
          END DO
-         IF (pool_unusable) THEN
-            pool_level = pool_level - 1
-         ELSE
-            pool_level = pool_level + 1
-         END IF
+         IF (REAL(SUM(n_pool, MASK=.NOT. ri_aux_given), dp) >= smallest_pool_per_requested_function* &
+             auto_ri%ri_ao_ratio*REAL(SUM(n_AO, MASK=.NOT. ri_aux_given), dp)) EXIT
+         exponent_ratio = exponent_ratio**power_for_denser_exponents
       END DO
 
       DO ikind = 1, nkind
@@ -286,1862 +425,1503 @@ CONTAINS
                'RI pool of '//TRIM(element_symbol)//':', lmax_pool_of_kind(ikind)
          END DO
          WRITE (unit_nr, '(T2,A,T71,I10)') &
-            'AUTO_RI| Functions in the reference RI pool:', n_pool
+            'AUTO_RI| Functions in the reference RI pool:', SUM(n_pool)
       END IF
-      IF (n_pool < n_RI_requested) THEN
+      IF (SUM(n_pool) < n_RI_requested) THEN
          CALL cp_warn(__LOCATION__, &
-                      "AUTO_RI: the largest usable reference RI pool has fewer functions "// &
-                      "than RI_AO_RATIO requests; all functions of the pool are used.")
+                      "AUTO_RI: the reference RI functions (BASIS_SET RI_AUX or the automatic pool) are fewer "// &
+                      "than RI_AO_RATIO requests; all of them are used.")
       END IF
-      DEALLOCATE (lmax_pool_of_kind, natom_of_kind, pool_basis, ri_aux_given)
+      DEALLOCATE (denser_pool, lmax_pool_of_kind, n_AO, n_pool, natom_of_kind, pool_basis, ri_aux_given)
 
       CALL timestop(handle)
 
    END SUBROUTINE create_auto_ri_reference_pool
 
 ! **************************************************************************************************
-!> \brief Reference RI pool of one atomic kind: the automatic RI_AUX basis of level MIN(pool_level, 3)
-!>        with every exponent as its own function (no contraction, no summed diffuse function) and
-!>        angular momenta up to lmax_ref_pool. A level above 3 shrinks the ratio of
-!>        neighbouring exponents of every set from b to b^(3/pool_level) over the same exponent range.
-!> \param pool_basis ...
-!> \param qs_kind ...
-!> \param orb_basis basis whose products the RI basis fits
-!> \param pool_level ...
-!> \param lmax_ref_pool largest angular momentum of the pool functions
-!> \param sort_basis ...
+!> \brief Reference RI pool of every element without a RI_AUX basis for one ratio of neighbouring exponents
+!> \param ri_metric RI metric
+!> \param basis_set_AO AO basis set of every element
+!> \param ri_aux_given elements with a RI_AUX basis
+!> \param exponent_ratio ratio of two neighbouring exponents
+!> \param lmax_pool_of_kind largest l of the pool of every element
+!> \param sort_basis DFT%SORT_BASIS
+!> \param para_env ...
+!> \param pool_basis pools, created here
+!> \param pool_is_usable .FALSE. if the RI metric of one pool is numerically indefinite
 ! **************************************************************************************************
-   SUBROUTINE create_uncontracted_RI_pool(pool_basis, qs_kind, orb_basis, pool_level, &
-                                          lmax_ref_pool, sort_basis)
-      TYPE(gto_basis_set_type), POINTER                  :: pool_basis
-      TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
+   SUBROUTINE create_pools_with_exponent_ratio(ri_metric, basis_set_AO, ri_aux_given, exponent_ratio, &
+                                               lmax_pool_of_kind, sort_basis, para_env, pool_basis, pool_is_usable)
+      TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
+      TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
+      LOGICAL, INTENT(IN)                                :: ri_aux_given(:)
+      REAL(KIND=dp), INTENT(IN)                          :: exponent_ratio
+      INTEGER, INTENT(IN)                                :: lmax_pool_of_kind(:), sort_basis
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
+      TYPE(gto_basis_set_p_type), INTENT(INOUT)          :: pool_basis(:)
+      LOGICAL, INTENT(OUT)                               :: pool_is_usable
+
+      INTEGER                                            :: ikind
+      LOGICAL                                            :: indefinite
+      REAL(KIND=dp), ALLOCATABLE                         :: M_PQ(:, :), X_Pi(:, :)
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis
-      INTEGER, INTENT(IN)                                :: pool_level, lmax_ref_pool, sort_basis
 
-      CHARACTER(LEN=default_string_length)               :: bsname
-      INTEGER                                            :: ipgf, iset, k, nset, nset_pool
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: lmax_pool, lmin_pool, npgf_dense, &
-                                                            npgf_pool
-      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: nl_pool
-      INTEGER, DIMENSION(:), POINTER                     :: lmax, lmin, npgf
-      REAL(KIND=dp)                                      :: zmax, zmin
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: zet_pool
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: zet
-      TYPE(gto_basis_set_type), POINTER                  :: ri_aux_basis
-
-      ! lmax_ref_pool is at most libint_max_am
-      CALL init_orbital_pointers(libint_max_am)
-
-      NULLIFY (ri_aux_basis)
-      CALL create_ri_aux_basis_set(ri_aux_basis, qs_kind, MIN(pool_level, 3), orb_basis=orb_basis, &
-                                   lmax_ri_aux=lmax_ref_pool)
-      CALL get_gto_basis_set(ri_aux_basis, name=bsname, nset=nset, lmin=lmin, lmax=lmax, npgf=npgf, &
-                             zet=zet)
-
-      ALLOCATE (npgf_dense(nset))
-      DO iset = 1, nset
-         npgf_dense(iset) = npgf(iset)
-         IF (pool_level > 3 .AND. npgf(iset) > 1) THEN
-            npgf_dense(iset) = CEILING(REAL((npgf(iset) - 1)*pool_level, dp)/3.0_dp) + 1
-         END IF
+      pool_is_usable = .TRUE.
+      DO ikind = 1, SIZE(pool_basis)
+         NULLIFY (pool_basis(ikind)%gto_basis_set)
+         IF (ri_aux_given(ikind)) CYCLE
+         orb_basis => basis_set_AO(ikind)%gto_basis_set
+         CALL create_ri_basis_for_ao_products(pool_basis(ikind)%gto_basis_set, orb_basis, exponent_ratio, &
+                                              lmax_pool_of_kind(ikind), sort_basis)
+         pool_basis(ikind)%gto_basis_set%norm_type = 2
+         CALL init_orb_basis_set(pool_basis(ikind)%gto_basis_set)
+         CALL compute_M_PQ(pool_basis(ikind)%gto_basis_set, pool_basis(ikind)%gto_basis_set, origin, origin, &
+                           ri_metric, M_PQ)
+         CALL orthonormal_combinations_of_functions(M_PQ, X_Pi, indefinite)
+         pool_is_usable = pool_is_usable .AND. .NOT. indefinite
       END DO
+      ! the same decision on all ranks
+      CALL para_env%bcast(pool_is_usable, para_env%source)
 
-      ! one set per exponent with one function per l
-      nset_pool = SUM(npgf_dense)
-      ALLOCATE (zet_pool(1, nset_pool), lmin_pool(nset_pool), lmax_pool(nset_pool), &
-                npgf_pool(nset_pool), nl_pool(0:lmax_ref_pool, nset_pool))
-      npgf_pool(:) = 1
-      nl_pool(:, :) = 0
-      k = 0
-      DO iset = 1, nset
-         zmin = MINVAL(zet(1:npgf(iset), iset))
-         zmax = MAXVAL(zet(1:npgf(iset), iset))
-         DO ipgf = 1, npgf_dense(iset)
-            k = k + 1
-            IF (npgf_dense(iset) > npgf(iset)) THEN
-               zet_pool(1, k) = zmin*(zmax/zmin)**(3.0_dp*REAL(ipgf - 1, dp)/ &
-                                                   REAL(pool_level*(npgf(iset) - 1), dp))
-            ELSE
-               zet_pool(1, k) = zet(ipgf, iset)
-            END IF
-            lmin_pool(k) = lmin(iset)
-            lmax_pool(k) = lmax(iset)
-            nl_pool(lmin_pool(k):lmax_pool(k), k) = 1
-         END DO
-      END DO
-      CALL deallocate_gto_basis_set(ri_aux_basis)
-
-      CALL create_aux_basis(pool_basis, bsname, nset_pool, lmin_pool, lmax_pool, nl_pool, npgf_pool, &
-                            zet_pool)
-      CALL sort_gto_basis_set(pool_basis, sort_basis)
-
-      DEALLOCATE (lmax_pool, lmin_pool, nl_pool, npgf_dense, npgf_pool, zet_pool)
-
-   END SUBROUTINE create_uncontracted_RI_pool
+   END SUBROUTINE create_pools_with_exponent_ratio
 
 ! **************************************************************************************************
-!> \brief Optimizes the AUTO_RI basis from the orbitals of the k mesh, of the Γ-point (k-point Γ,
-!>        weight 1) or of a molecule; for a molecule also M⁻¹ and V of the optimized basis.
+!> \brief Deallocates the reference RI pools that were created automatically
+!> \param ri_aux_given elements with a RI_AUX basis, which is not deallocated
+!> \param pool_basis pools; not associated before the first pool
+! **************************************************************************************************
+   SUBROUTINE deallocate_automatic_pools(ri_aux_given, pool_basis)
+      LOGICAL, INTENT(IN)                                :: ri_aux_given(:)
+      TYPE(gto_basis_set_p_type), INTENT(INOUT)          :: pool_basis(:)
+
+      INTEGER                                            :: ikind
+
+      DO ikind = 1, SIZE(pool_basis)
+         IF (ri_aux_given(ikind) .OR. .NOT. ASSOCIATED(pool_basis(ikind)%gto_basis_set)) CYCLE
+         CALL deallocate_gto_basis_set(pool_basis(ikind)%gto_basis_set)
+      END DO
+
+   END SUBROUTINE deallocate_automatic_pools
+
+! **************************************************************************************************
+!> \brief Largest l of the reference RI pool of an element: AUTO_RI%LMAX, or by default the largest l of
+!>        the AOs plus 2, at most the largest l of libint in this build
+!> \param orb_basis AO basis set of the element
+!> \param lmax_input AUTO_RI%LMAX, -1 for the default
+!> \param element_symbol ...
+!> \param ri_aux_given the element has a RI_AUX basis and needs no pool
+!> \return ...
+! **************************************************************************************************
+   FUNCTION largest_l_of_reference_pool(orb_basis, lmax_input, element_symbol, ri_aux_given) RESULT(lmax_pool)
+      TYPE(gto_basis_set_type), POINTER                  :: orb_basis
+      INTEGER, INTENT(IN)                                :: lmax_input
+      CHARACTER(LEN=*), INTENT(IN)                       :: element_symbol
+      LOGICAL, INTENT(IN)                                :: ri_aux_given
+      INTEGER                                            :: lmax_pool
+
+      CHARACTER(LEN=256)                                 :: message
+      INTEGER                                            :: lmax_default, maxl
+
+      IF (lmax_input > libint_max_am) THEN
+         CALL cp_abort(__LOCATION__, "AUTO_RI%LMAX is larger than the largest l of libint in this "// &
+                       "build; choose a smaller value.")
+      END IF
+      IF (lmax_input >= 0) THEN
+         lmax_pool = lmax_input
+         RETURN
+      END IF
+      CALL get_gto_basis_set(orb_basis, maxl=maxl)
+      ! Products of the occupied orbitals with AOs of the largest l have mainly l up to maxl + 2; RI functions with
+      ! larger l need many integrals and change the energies little
+      lmax_default = maxl + 2
+      lmax_pool = MIN(lmax_default, libint_max_am)
+      IF (lmax_default > libint_max_am .AND. .NOT. ri_aux_given) THEN
+         WRITE (message, '(A,I0,A,I0,A,I0,A)') "AUTO_RI: the RI functions of "//element_symbol// &
+            " would go up to l = ", lmax_default, ", but libint of this build has only l up to ", &
+            libint_max_am, ": l is limited to ", libint_max_am, ". Builds with a larger libint l "// &
+            "can differ; set LMAX to avoid this."
+         CALL cp_warn(__LOCATION__, TRIM(message))
+      END IF
+
+   END FUNCTION largest_l_of_reference_pool
+
+! **************************************************************************************************
+!> \brief Optimizes the AUTO_RI basis from the density matrix of the k mesh, of the Γ-point or of a
+!>        molecule, Eqs. (1)-(22); for a molecule also M⁻¹ and V of the optimized basis. Later
+!>        geometries keep the contraction of the first geometry and need no density matrix.
 !> \param qs_env ...
-!> \param auto_ri AUTO_RI settings; contraction U_Pp^A and the optimized sizes on exit
+!> \param auto_ri AUTO_RI settings; contraction U_Pp^A and the optimized sizes on exit. New for every geometry
 !> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
 !>        (ri_rs_set_basis_and_parallel_environment)
-!> \param do_periodic periodic cell (k mesh or Γ-point orbitals), otherwise a molecule
-!> \param n_occ number of occupied states of every spin
-!> \param n_mo number of states n of Eqs. (3)-(5)
-!> \param mo_coeff_Gamma C_μn of the spins (molecule, periodic cell without k-points)
-!> \param eigenval_Gamma ε_n, indexed (n, spin) (molecule, periodic cell without k-points)
-!> \param mo_coeff_kp C_μn(k) of the SCF k mesh, indexed (k, spin) (periodic cell with k-points)
-!> \param eigenval_kp ε_n(k), indexed (n, k, spin) (periodic cell with k-points)
-!> \param kpoints SCF k mesh without symmetry reduction and its weights (periodic cell with k-points)
-!> \param kT k_B T of the Fermi-Dirac occupations f_n(k); 0: occupations 1 or 0
-!> \param chemical_potential μ of every spin for Fermi-Dirac occupations
-!> \param ao_rows rows of mo_coeff_kp that belong to the AO functions of ri_rs, when the orbitals
-!>        are
-!>        given in a larger basis (default: all rows)
+!> \param basis_set_AO AO basis set ϕ_μ of the density matrix of every element
+!> \param D_cluster density matrices of density_matrices_of_clusters; deallocated here. Not allocated for later
+!>        geometries
+!> \param do_periodic periodic cell (k mesh or Γ-point), otherwise a molecule
+!> \param valence_aos numbers of the valence functions of basis_set_AO, if the RI-RS grid has only these
+!>        (basis ri_rs%basis_set_AO); otherwise all functions are treated as valence functions
 ! **************************************************************************************************
-   SUBROUTINE generate_auto_ri_basis(qs_env, auto_ri, ri_rs, do_periodic, n_occ, n_mo, mo_coeff_Gamma, &
-                                     eigenval_Gamma, mo_coeff_kp, eigenval_kp, kpoints, &
-                                     kT, chemical_potential, ao_rows)
+   SUBROUTINE generate_auto_ri_basis(qs_env, auto_ri, ri_rs, basis_set_AO, D_cluster, do_periodic, valence_aos)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
-      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
+      TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
+      TYPE(cp_3d_r_p_type), ALLOCATABLE, INTENT(INOUT)   :: D_cluster(:)
       LOGICAL, INTENT(IN)                                :: do_periodic
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: n_occ
-      INTEGER, INTENT(IN)                                :: n_mo
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN), &
-         OPTIONAL                                        :: mo_coeff_Gamma
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
-         OPTIONAL                                        :: eigenval_Gamma
-      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN), &
-         OPTIONAL                                        :: mo_coeff_kp
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
-         OPTIONAL                                        :: eigenval_kp
-      TYPE(kpoint_type), POINTER                         :: kpoints
-      REAL(KIND=dp), INTENT(IN)                          :: kT
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: chemical_potential
-      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ao_rows
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: valence_aos
 
-      INTEGER                                            :: n_spin, nkp
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'generate_auto_ri_basis'
 
-      n_spin = SIZE(n_occ)
-      IF (do_periodic .AND. PRESENT(mo_coeff_kp)) THEN
-         CPASSERT(PRESENT(eigenval_kp))
-         CPASSERT(ASSOCIATED(kpoints))
-         nkp = kpoints%nkp
-         CALL generate_auto_ri_basis_periodic(auto_ri, ri_rs, eigenval_kp(:n_mo, :nkp, :), &
-                                              kpoints%wkp(:nkp), n_occ, kT, chemical_potential, &
-                                              mo_coeff_kp=mo_coeff_kp(:nkp, :), ao_rows=ao_rows)
-      ELSE IF (do_periodic) THEN
-         ! Γ-point only: the k-point case with the k-point Γ of weight 1
-         CPASSERT(.NOT. PRESENT(ao_rows))
-         CPASSERT(PRESENT(mo_coeff_Gamma))
-         CPASSERT(PRESENT(eigenval_Gamma))
-         CALL generate_auto_ri_basis_periodic(auto_ri, ri_rs, &
-                                              RESHAPE(eigenval_Gamma(:n_mo, :n_spin), [n_mo, 1, n_spin]), &
-                                              [1.0_dp], n_occ, kT, chemical_potential, &
-                                              mo_coeff_Gamma=mo_coeff_Gamma(:n_spin))
+      INTEGER                                            :: handle
+      LOGICAL, ALLOCATABLE                               :: is_valence_ao(:)
+      REAL(KIND=dp)                                      :: time_optimization
+
+      CALL timeset(routineN, handle)
+
+      CALL initialize_auto_ri_integrals(ri_rs, basis_set_AO)
+      IF (ri_rs%use_auto_ri_of_first_geometry) THEN
+         ! U_Pp of the first geometry (of this run or of RESTART_FILE_NAME) is kept
+         IF (ri_rs%unit_nr > 0) WRITE (ri_rs%unit_nr, '(T2,A)') &
+            'AUTO_RI| Contraction of the RI basis of the first geometry'
       ELSE
-         CPASSERT(.NOT. PRESENT(ao_rows))
-         CPASSERT(PRESENT(mo_coeff_Gamma))
-         CPASSERT(PRESENT(eigenval_Gamma))
-         CALL generate_auto_ri_basis_molecular(qs_env, auto_ri, ri_rs, mo_coeff_Gamma, &
-                                               eigenval_Gamma(:n_mo, :n_spin), n_occ)
+         time_optimization = -m_walltime()
+         IF (ri_rs%unit_nr > 0) WRITE (ri_rs%unit_nr, '(T2,A)') "AUTO_RI| RI basis from the density matrix"
+         ALLOCATE (is_valence_ao(SUM(numbers_of_functions(ri_rs, basis_set_AO))), SOURCE=.NOT. PRESENT(valence_aos))
+         IF (PRESENT(valence_aos)) is_valence_ao(valence_aos) = .TRUE.
+         ! Eqs. (2)-(22): U_Pp of every atom
+         CALL compute_optimized_RI_functions(auto_ri, ri_rs, basis_set_AO, is_valence_ao, D_cluster)
+         time_optimization = time_optimization + m_walltime()
+         CALL ri_rs%para_env%max(time_optimization)
+         IF (ri_rs%unit_nr > 0) WRITE (ri_rs%unit_nr, '(T2,A,T71,F8.1,A)') &
+            'AUTO_RI| Total RI basis optimization time:', time_optimization, ' s'
       END IF
+      IF (ri_rs%unit_nr > 0) WRITE (ri_rs%unit_nr, '(T2,A,T72,I9)') &
+         'AUTO_RI| Number of automatic RI functions:', SUM(auto_ri%sizes_opt_RI)
+      ! the functions φ_P with U_Pp /= 0 for the integrals (μν|P)
+      CALL create_basis_sets_of_needed_functions(auto_ri, ri_rs)
+      auto_ri%ready = .TRUE.
+
+      ! M⁻¹ and V in the optimized RI basis of a molecule
+      IF (.NOT. do_periodic) CALL compute_M_pq_inv_and_V_pq_molecular(qs_env, auto_ri, ri_rs)
+
+      CALL timestop(handle)
 
    END SUBROUTINE generate_auto_ri_basis
 
 ! **************************************************************************************************
-!> \brief Optimizes the molecular AA basis and computes its M⁻¹ and V using Eqs. (1)-(7); later
-!>        geometries keep the contraction of the first geometry.
-!> \param qs_env ...
-!> \param auto_ri AUTO_RI settings; contraction, M⁻¹ and V of the optimized basis on exit
-!> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
-!>        (ri_rs_set_basis_and_parallel_environment)
-!> \param mo_coeff C_μn of the spins
-!> \param eigenval ε_n of the states n of Eqs. (3)-(5), indexed (n, spin)
-!> \param n_occ number of occupied states of every spin
+!> \brief Optimized RI functions φ_p of all atoms, Eqs. (2)-(22): first the functions of every atom alone and the
+!>        candidates of every atom, then the improvement together with the neighbours
+!> \param auto_ri U_Pp and the numbers of functions on exit
+!> \param ri_rs atoms, reference RI pool and RI metric (ri_rs_set_basis_and_parallel_environment)
+!> \param basis_set_AO ...
+!> \param is_valence_ao .FALSE. for the core functions of basis_set_AO, whose products need no RI functions
+!> \param D_cluster density matrices D_μν of the clusters of the atoms of this rank; deallocated here
 ! **************************************************************************************************
-   SUBROUTINE generate_auto_ri_basis_molecular(qs_env, auto_ri, ri_rs, mo_coeff, eigenval, n_occ)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
+   SUBROUTINE compute_optimized_RI_functions(auto_ri, ri_rs, basis_set_AO, is_valence_ao, D_cluster)
       TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: mo_coeff
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: eigenval
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: n_occ
+      TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
+      LOGICAL, INTENT(IN)                                :: is_valence_ao(:)
+      TYPE(cp_3d_r_p_type), ALLOCATABLE, INTENT(INOUT)   :: D_cluster(:)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'generate_auto_ri_basis_molecular'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_optimized_RI_functions'
 
       INTEGER                                            :: handle
-      REAL(KIND=dp)                                      :: time_start
-      REAL(KIND=dp), ALLOCATABLE                         :: U_Pp_A(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: lambda(:, :)
+      TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: R_Pc(:), u_cp(:), U_Pp(:)
+      TYPE(mp_para_env_type), POINTER                    :: atom_env
+      TYPE(orbitals_and_products_of_cluster_type), &
+         ALLOCATABLE                                     :: clusters(:)
+      TYPE(three_centre_context_type)                    :: integral_context
 
       CALL timeset(routineN, handle)
 
-      time_start = m_walltime()
+      CALL ranks_that_share_an_atom(ri_rs%para_env, ri_rs%n_atom, atom_env)
+      CALL three_centre_context_create(integral_context, ri_rs%ri_metric, basis_set_AO, &
+                                       basis_set_AO, ri_rs%basis_set_RI, ri_rs%atomic_kind_set, &
+                                       ri_rs%cell, ri_rs%n_atom, ri_rs%para_env, ri_rs%particle_set)
+      ! Eqs. (2), (3): C_μi, T_i of the cluster of every atom
+      CALL compute_orbitals_of_clusters(ri_rs, atom_env, basis_set_AO, is_valence_ao, D_cluster, clusters)
 
-      IF (ri_rs%use_auto_ri_of_first_geometry) THEN
-         CALL auto_ri_basis_of_first_geometry(auto_ri, ri_rs)
-      ELSE
-         ! Compute AA matrices B^{AA,C}, B^{AA,X}, B^{AA,E} (RT-BSE only) and contraction
-         ! U_Pp^A in Eqs. (3)-(7).
-         CALL compute_AA_optimized_RI_basis(auto_ri, ri_rs, U_Pp_A, mo_coeff=mo_coeff, &
-                                            eigenval=eigenval, n_occ=n_occ)
+      ! Eqs. (4)-(14): M B' M U = M U λ,   B' = B + |Y| + η K B K^T,   functions of every atom alone
+      CALL compute_functions_of_atoms_alone(auto_ri, ri_rs, atom_env, integral_context, clusters, U_Pp, lambda)
+      ! number of functions of every atom: those with the largest λ_p of all atoms
+      CALL select_functions_with_largest_lambda(auto_ri, ri_rs, lambda)
+      ! Eq. (15): χ_c = Σ_P R_Pc φ_P
+      CALL select_candidates(auto_ri, ri_rs%para_env, lambda, U_Pp, R_Pc)
 
-         CALL store_AA_basis(auto_ri, ri_rs, U_Pp_A)
-         DEALLOCATE (U_Pp_A)
-      END IF
+      ! Eq. (16): G_cd = Σ_ij w_ij [(χ_c|ρ^A_ij)(ρ^A_ij|χ_d) + η (χ_c|v-m|ρ^A_ij)(ρ^A_ij|v-m|χ_d)] + |Y|_cd
+      CALL compute_G_cd_and_M_cd(ri_rs, atom_env, integral_context, R_Pc, clusters)
+      CALL three_centre_context_release(integral_context)
+      ! Eqs. (17)-(19): u_cp and λ_p, every atom together with its neighbours
+      CALL improve_functions_with_neighbours(auto_ri%sizes_opt_RI, ri_rs%para_env, clusters, R_Pc, u_cp, lambda)
 
-      ! Form M⁻¹ and V in the optimized molecular RI basis.
-      CALL compute_M_pq_inv_and_V_pq_molecular(qs_env, auto_ri, ri_rs)
-
-      ! Print the optimized RI basis dimension and total optimization time.
-      IF (.NOT. ri_rs%use_auto_ri_of_first_geometry) CALL print_auto_ri_summary(auto_ri, ri_rs, time_start)
+      ! U_Pp = Σ_c R_Pc u_cp
+      CALL compute_U_Pp_from_R_Pc_and_u_cp(auto_ri, R_Pc, u_cp)
+      ! Eqs. (20)-(22): U_Pp = 0 for the exponents that are hardly needed
+      CALL remove_unneeded_exponents(auto_ri, ri_rs, lambda)
+      CALL mp_para_env_release(atom_env)
 
       CALL timestop(handle)
 
-   END SUBROUTINE generate_auto_ri_basis_molecular
+   END SUBROUTINE compute_optimized_RI_functions
 
 ! **************************************************************************************************
-!> \brief Optimizes atom-local AA contractions of a periodic cell using Eqs. (1)-(7), from the
-!>        orbitals of the k mesh or of the Γ-point.
-!> \param auto_ri AUTO_RI settings; contraction U_Pp^A and the optimized sizes on exit
-!> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
-!>        (ri_rs_set_basis_and_parallel_environment)
-!> \param eigenval ε_n(k) of the states n of Eqs. (3)-(5), indexed (n, k, spin)
-!> \param wkp weights of the k points
-!> \param n_occ number of occupied states of every spin
-!> \param kT k_B T of the Fermi-Dirac occupations f_n(k); 0: occupations 1 or 0
-!> \param chemical_potential μ of every spin for Fermi-Dirac occupations
-!> \param mo_coeff_kp C_μn(k) of the SCF k mesh, indexed (k, spin)
-!> \param mo_coeff_Gamma without k-points: the real C_μn of the Γ-point, indexed (spin)
-!> \param ao_rows rows of mo_coeff_kp that belong to the AO functions of ri_rs, when the orbitals
-!>        are given in a larger basis (default: all rows)
+!> \brief Ranks that compute the same atoms. With more ranks than atoms, atom 1 is computed by the ranks 0, n_atom,
+!>        2 n_atom, ..., atom 2 by the ranks 1, n_atom + 1, ...; the first one is rank_of_atom. The ranks above
+!>        largest_number_of_ranks_per_atom*n_atom have no atom.
+!> \param para_env all ranks
+!> \param n_atom ...
+!> \param atom_env the ranks that compute the same atoms as this rank
 ! **************************************************************************************************
-   SUBROUTINE generate_auto_ri_basis_periodic(auto_ri, ri_rs, eigenval, wkp, n_occ, kT, &
-                                              chemical_potential, mo_coeff_kp, mo_coeff_Gamma, ao_rows)
-      TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
-      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: eigenval
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: wkp
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: n_occ
-      REAL(KIND=dp), INTENT(IN)                          :: kT
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: chemical_potential
-      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN), &
-         OPTIONAL                                        :: mo_coeff_kp
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN), &
-         OPTIONAL                                        :: mo_coeff_Gamma
-      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ao_rows
+   SUBROUTINE ranks_that_share_an_atom(para_env, n_atom, atom_env)
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
+      INTEGER, INTENT(IN)                                :: n_atom
+      TYPE(mp_para_env_type), POINTER                    :: atom_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'generate_auto_ri_basis_periodic'
-
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: coefficients(:, :, :, :), &
-                                                            density(:, :, :, :), &
-                                                            density_owned(:, :, :, :, :)
-      INTEGER                                            :: handle, iatom, iowned, max_nAO_kind, &
-                                                            n_owned, root_rank
-      REAL(KIND=dp)                                      :: time_start
-      REAL(KIND=dp), ALLOCATABLE                         :: U_Pp_A(:, :, :)
-
-      CALL timeset(routineN, handle)
-
-      time_start = m_walltime()
-
-      IF (ri_rs%use_auto_ri_of_first_geometry) THEN
-         CALL auto_ri_basis_of_first_geometry(auto_ri, ri_rs)
+      ALLOCATE (atom_env)
+      IF (para_env%mepos < largest_number_of_ranks_per_atom*n_atom) THEN
+         CALL atom_env%from_split(para_env, MODULO(para_env%mepos, n_atom))
       ELSE
-         IF (PRESENT(mo_coeff_kp)) THEN
-            CPASSERT(SIZE(mo_coeff_kp, 1) == SIZE(eigenval, 2))
-            CALL mo_coefficients_of_rank(ri_rs%para_env, mo_coeff_kp, coefficients, ao_rows)
-         ELSE
-            CPASSERT(PRESENT(mo_coeff_Gamma) .AND. SIZE(eigenval, 2) == 1)
-            CPASSERT(.NOT. PRESENT(ao_rows))
-         END IF
-         ! Sum the AA density matrices of every atom over k onto the rank that owns the atom first, so
-         ! that the owners then form their targets and solve Eq. (6) at the same time
-         max_nAO_kind = MAXVAL(ri_rs%sizes_AO)
-         n_owned = COUNT([(MODULO(iatom - 1, ri_rs%para_env%num_pe) == ri_rs%para_env%mepos, iatom=1, ri_rs%n_atom)])
-         ALLOCATE (density_owned(max_nAO_kind, max_nAO_kind, 4, SIZE(eigenval, 3), MAX(n_owned, 1)))
-         iowned = 0
-         DO iatom = 1, ri_rs%n_atom
-            root_rank = MODULO(iatom - 1, ri_rs%para_env%num_pe)
-            IF (PRESENT(mo_coeff_kp)) THEN
-               CALL sum_AA_density_matrices_over_k(auto_ri, ri_rs, iatom, root_rank, coefficients, eigenval, &
-                                                   wkp, n_occ, kT, &
-                                                   chemical_potential, density)
-            ELSE
-               CALL AA_density_matrices_gamma(auto_ri, ri_rs, iatom, root_rank, mo_coeff_Gamma, eigenval, &
-                                              n_occ, kT, chemical_potential, density)
-            END IF
-            IF (root_rank == ri_rs%para_env%mepos) THEN
-               iowned = iowned + 1
-               density_owned(1:ri_rs%sizes_AO(iatom), 1:ri_rs%sizes_AO(iatom), :, :, iowned) = density
-            END IF
-            DEALLOCATE (density)
-         END DO
-         IF (ALLOCATED(coefficients)) DEALLOCATE (coefficients)
-         ! Compute AA target matrices B^{AA,C}, B^{AA,X} and contraction U_Pp^A in Eqs. (3)-(7).
-         CALL compute_AA_optimized_RI_basis(auto_ri, ri_rs, U_Pp_A, density_owned=density_owned)
-         DEALLOCATE (density_owned)
-         CALL store_AA_basis(auto_ri, ri_rs, U_Pp_A)
-         DEALLOCATE (U_Pp_A)
-         auto_ri%ready = .TRUE.
-
-         ! Print the optimized RI basis dimension and total optimization time.
-         CALL print_auto_ri_summary(auto_ri, ri_rs, time_start)
+         CALL atom_env%from_split(para_env, n_atom)
       END IF
 
-      CALL timestop(handle)
-
-   END SUBROUTINE generate_auto_ri_basis_periodic
+   END SUBROUTINE ranks_that_share_an_atom
 
 ! **************************************************************************************************
-!> \brief Later geometries of an MD or optimisation: the contraction U_Pp^A of the first geometry
-!>        (of this run or of RESTART_FILE_NAME) is kept; the integrals of the RI metric still need
-!>        their tables
-!> \param auto_ri AUTO_RI settings with the contraction of the first geometry
-!> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
-!>        (ri_rs_set_basis_and_parallel_environment)
+!> \brief Atoms, AOs and orbitals, Eqs. (2), (3), of the clusters of the atoms of this rank
+!> \param ri_rs atoms and ranks
+!> \param atom_env ranks_that_share_an_atom
+!> \param basis_set_AO ...
+!> \param is_valence_ao .FALSE. for the core functions of basis_set_AO
+!> \param D_cluster density matrices D_μν of the atoms of this rank; deallocated here
+!> \param clusters allocated here for the atoms of this rank
 ! **************************************************************************************************
-   SUBROUTINE auto_ri_basis_of_first_geometry(auto_ri, ri_rs)
+   SUBROUTINE compute_orbitals_of_clusters(ri_rs, atom_env, basis_set_AO, is_valence_ao, D_cluster, clusters)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
+      TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
+      LOGICAL, INTENT(IN)                                :: is_valence_ao(:)
+      TYPE(cp_3d_r_p_type), ALLOCATABLE, INTENT(INOUT)   :: D_cluster(:)
+      TYPE(orbitals_and_products_of_cluster_type), &
+         ALLOCATABLE, INTENT(OUT)                        :: clusters(:)
+
+      INTEGER                                            :: first_rank, iatom, iowned, ispin, nspins
+      INTEGER, ALLOCATABLE                               :: owned_atoms(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: S_munu(:, :), T_munu(:, :)
+
+      ! rank_of_atom is the first rank of atom_env
+      first_rank = ri_rs%para_env%mepos
+      CALL atom_env%bcast(first_rank, atom_env%source)
+      ALLOCATE (owned_atoms, SOURCE=[(iatom, iatom=first_rank + 1, ri_rs%n_atom, ri_rs%para_env%num_pe)])
+      ALLOCATE (clusters(SIZE(owned_atoms)))
+      DO iowned = 1, SIZE(owned_atoms)
+         iatom = owned_atoms(iowned)
+         ASSOCIATE (cluster => clusters(iowned))
+            CALL atoms_of_ri_rs_cluster(ri_rs%particle_set, ri_rs%cell, iatom, radius_for_automatic_cluster, &
+                                        cluster%atoms, cluster%cells, cluster%centers)
+            ALLOCATE (cluster%is_valence, &
+                      SOURCE=is_valence_ao(aos_of_atoms(cluster%atoms, numbers_of_functions(ri_rs, basis_set_AO))))
+            ! only the first rank of the atom, because degenerate orbitals of two ranks can be different linear combinations
+            IF (atom_env%is_source()) THEN
+               ASSOCIATE (D_munu => D_cluster(iatom)%array)
+                  nspins = SIZE(D_munu, 3)
+                  ALLOCATE (cluster%orbitals(nspins))
+                  CALL overlap_and_kinetic_energy_of_cluster(ri_rs, basis_set_AO, cluster%atoms, cluster%centers, &
+                                                             S_munu, T_munu)
+                  DO ispin = 1, nspins
+                     CALL compute_orbitals_from_density_matrix(D_munu(:, :, ispin), S_munu, T_munu, &
+                                                               cluster%orbitals(ispin)%C_mui, cluster%orbitals(ispin)%T_i, &
+                                                               cluster%orbitals(ispin)%n_occ)
+                  END DO
+               END ASSOCIATE
+               DEALLOCATE (D_cluster(iatom)%array)
+            END IF
+            CALL atom_env%bcast(nspins, atom_env%source)
+            IF (.NOT. atom_env%is_source()) ALLOCATE (cluster%orbitals(nspins))
+            DO ispin = 1, nspins
+               CALL send_orbitals_to_ranks_of_atom(atom_env, cluster%orbitals(ispin))
+            END DO
+         END ASSOCIATE
+      END DO
+      DEALLOCATE (D_cluster)
+
+   END SUBROUTINE compute_orbitals_of_clusters
+
+! **************************************************************************************************
+!> \brief Sends the orbitals of a cluster from the first rank of an atom to its other ranks
+!> \param atom_env ranks_that_share_an_atom
+!> \param orbitals known on the first rank, allocated here on the others
+! **************************************************************************************************
+   SUBROUTINE send_orbitals_to_ranks_of_atom(atom_env, orbitals)
+      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
+      TYPE(orbitals_of_cluster_type), INTENT(INOUT)      :: orbitals
+
+      INTEGER                                            :: sizes(2)
+
+      IF (atom_env%is_source()) sizes(:) = SHAPE(orbitals%C_mui)
+      CALL atom_env%bcast(sizes)
+      IF (.NOT. atom_env%is_source()) ALLOCATE (orbitals%C_mui(sizes(1), sizes(2)), orbitals%T_i(sizes(2)))
+      CALL atom_env%bcast(orbitals%C_mui)
+      CALL atom_env%bcast(orbitals%T_i)
+      CALL atom_env%bcast(orbitals%n_occ)
+
+   END SUBROUTINE send_orbitals_to_ranks_of_atom
+
+! **************************************************************************************************
+!> \brief Eqs. (4)-(14) for every atom of this rank alone: its functions U_Pp in the order of λ_p, and η
+!> \param auto_ri RI_AO_RATIO; sizes_ref_RI on exit
+!> \param ri_rs atoms, reference RI pool and RI metric (ri_rs_set_basis_and_parallel_environment)
+!> \param atom_env ranks_that_share_an_atom
+!> \param integral_context three-centre integrals of the AOs
+!> \param clusters atoms and orbitals of the clusters; η on exit
+!> \param U_Pp functions of the atoms of this rank
+!> \param lambda λ_p in descending order, then zeros, indexed (p, atom), of all atoms
+! **************************************************************************************************
+   SUBROUTINE compute_functions_of_atoms_alone(auto_ri, ri_rs, atom_env, integral_context, clusters, U_Pp, lambda)
       TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
+      TYPE(three_centre_context_type), INTENT(IN)        :: integral_context
+      TYPE(orbitals_and_products_of_cluster_type), &
+         INTENT(INOUT)                                   :: clusters(:)
+      TYPE(cp_2d_r_p_type), ALLOCATABLE, INTENT(OUT)     :: U_Pp(:)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: lambda(:, :)
 
-      INTEGER                                            :: iatom
-      INTEGER, ALLOCATABLE                               :: kind_of_atom(:)
-      REAL(KIND=dp)                                      :: time_start
+      INTEGER                                            :: iatom, iowned, n_functions
+      REAL(KIND=dp), ALLOCATABLE                         :: B_PQ(:, :), C_Pmunu(:, :, :), Y_PQ(:, :)
 
-      time_start = m_walltime()
-      CALL get_atomic_kind_set(atomic_kind_set=ri_rs%atomic_kind_set, kind_of=kind_of_atom)
-      DO iatom = 1, ri_rs%n_atom
-         IF (auto_ri%sizes_ref_RI(iatom) /= &
-             ri_rs%basis_set_RI(kind_of_atom(iatom))%gto_basis_set%nsgf) THEN
-            CPABORT("AUTO_RI contraction: other RI reference basis")
-         END IF
+      ALLOCATE (auto_ri%sizes_ref_RI, SOURCE=numbers_of_functions(ri_rs, ri_rs%basis_set_RI))
+      ALLOCATE (lambda(MAXVAL(auto_ri%sizes_ref_RI), ri_rs%n_atom), SOURCE=0.0_dp)
+      ALLOCATE (U_Pp(SIZE(clusters)))
+      DO iowned = 1, SIZE(clusters)
+         ASSOCIATE (cluster => clusters(iowned))
+            iatom = cluster%atoms(1)
+            CALL fit_coefficients_of_ao_products(ri_rs, integral_context, cluster%atoms, cluster%cells, &
+                                                 cluster%centers, C_Pmunu)
+            CALL append_core_products(cluster%is_valence, C_Pmunu)
+            ! Eqs. (5)-(7), (11): B_PQ = Σ_ij w_ij C_P,ij C_Q,ij,   Y_PQ = Σ_ij w_ij (C_P,ij C^c_Q,ij + C^c_P,ij C_Q,ij)
+            CALL sum_products_of_orbitals(auto_ri%sizes_ref_RI(iatom), atom_env, C_Pmunu, cluster%orbitals, B_PQ, Y_PQ)
+            ! Eqs. (8), (12)-(14): M B' M U = M U λ,   B' = B + |Y| + η K B K^T
+            n_functions = NINT(auto_ri%ri_ao_ratio*REAL(ri_rs%sizes_AO(iatom), dp))
+            CALL compute_functions_in_order_of_lambda( &
+               ri_rs%basis_set_RI(ri_rs%particle_set(iatom)%atomic_kind%kind_number)%gto_basis_set, n_functions, &
+               ri_rs%ri_metric, B_PQ, Y_PQ, U_Pp(iowned)%array, lambda(:, iatom), cluster%eta)
+         END ASSOCIATE
       END DO
-      CALL initialize_auto_ri_integrals(ri_rs)
-      IF (ri_rs%unit_nr > 0) WRITE (ri_rs%unit_nr, '(T2,A)') &
-         'AUTO_RI| Contraction of the RI basis of the first geometry'
-      auto_ri%ready = .TRUE.
-      CALL print_auto_ri_summary(auto_ri, ri_rs, time_start)
+      ! λ_p of every atom only once
+      IF (.NOT. atom_env%is_source()) lambda(:, :) = 0.0_dp
+      CALL ri_rs%para_env%sum(lambda)
 
-   END SUBROUTINE auto_ri_basis_of_first_geometry
+   END SUBROUTINE compute_functions_of_atoms_alone
 
 ! **************************************************************************************************
-!> \brief Computes the atom-local contraction coefficients U^A from Eqs. (3)-(7):
-!>
-!>          B_PQ^{A,C} = (1/N_C^A) Σ_ia^oe w_ia (φ_P^A|ρ_ia^AA)(ρ_ia^AA|φ_Q^A),         (3)
-!>
-!>          B_PQ^{A,X} = (1/N_X^A) Σ_{n∈W_occ} Σ_i^occ (φ_P^A|ρ_ni^AA)(ρ_ni^AA|φ_Q^A),  (4)
-!>
-!>          B_PQ^{A,E} = (1/N_E^A) Σ_{a,b∈W_emp} (φ_P^A|ρ_ab^AA)(ρ_ab^AA|φ_Q^A),      (4a)
-!>          only when an RT-BSE follows,
-!>
-!>          W_occ = [ε_HOMO-E_occ, ε_LUMO+E_emp],  W_emp = [ε_LUMO, ε_LUMO+E_emp],
-!>          E_occ = auto_ri%energy_window_below_homo,  E_emp = auto_ri%energy_window_above_lumo,
-!>
-!>          w_ia = 1/(|ε_i-E_F| |ε_a-E_F|),  E_F = (ε_HOMO+ε_LUMO)/2,                   (5)
-!>
-!>          B^A U^A = M^A U^A λ^A,                                                      (6)
-!>
-!>          Contracted RI basis functions for optimized RI basis:
-!>
-!>          φ_p^A(r) = Σ_P U_Pp^A φ_P^A(r).                                             (7)
-!>
-!> \param auto_ri AUTO_RI settings; optimized sizes on exit
-!> \param ri_rs ranks, atoms, basis sets and RI metric
-!>        (ri_rs_set_basis_and_parallel_environment)
-!> \param U_Pp_A temporary atom-local contraction coefficients
-!> \param density_owned with k-points: AA density matrices of sum_AA_density_matrices_over_k of the
-!>        atoms owned by this rank
-!> \param mo_coeff molecules: C_μn of the spins
-!> \param eigenval molecules: ε_n of the states n, indexed (n, spin)
-!> \param n_occ molecules: number of occupied states of every spin
+!> \brief G_cd and M_cd of Eq. (16) for the candidates χ_c of all atoms of every cluster
+!> \param ri_rs atoms, reference RI pool and RI metric (ri_rs_set_basis_and_parallel_environment)
+!> \param atom_env ranks_that_share_an_atom
+!> \param integral_context three-centre integrals of the AOs
+!> \param R_Pc χ_c = Σ_P R_Pc φ_P of all atoms
+!> \param clusters atoms, orbitals and η; G_cd and M_cd on exit
 ! **************************************************************************************************
-   SUBROUTINE compute_AA_optimized_RI_basis(auto_ri, ri_rs, U_Pp_A, density_owned, mo_coeff, eigenval, &
-                                            n_occ)
-      TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
+   SUBROUTINE compute_G_cd_and_M_cd(ri_rs, atom_env, integral_context, R_Pc, clusters)
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: U_Pp_A(:, :, :)
-      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: density_owned(:, :, :, :, :)
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN), &
-         OPTIONAL                                        :: mo_coeff
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
-         OPTIONAL                                        :: eigenval
-      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: n_occ
+      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
+      TYPE(three_centre_context_type), INTENT(IN)        :: integral_context
+      TYPE(cp_2d_r_p_type), INTENT(IN)                   :: R_Pc(:)
+      TYPE(orbitals_and_products_of_cluster_type), &
+         INTENT(INOUT)                                   :: clusters(:)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_AA_optimized_RI_basis'
+      INTEGER                                            :: iowned, n_c
+      REAL(KIND=dp), ALLOCATABLE                         :: G_v_minus_m(:, :), Int_cmunu(:, :, :), &
+                                                            Int_v_minus_m(:, :, :), Y_cd(:, :)
 
-      INTEGER :: handle, iatom, ikind, iowned, max_nAO_kind, max_nRI_kind, nAO_kind, natom, nkind, &
-         nRI_kind, RI_size_opt_AA_requested, root_rank
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of_atom, sizes_opt_RI_AA
-      LOGICAL                                            :: periodic
-      REAL(KIND=dp)                                      :: noise_floor_atom, target_norm
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval_atom, noise_floor_AA
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: B_ij, eigenval_AA, M_PQ, U_Pp_A_atom, &
-                                                            X_Pi
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: M_PQ_by_kind
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: Int_3c
-
-      CALL timeset(routineN, handle)
-
-      ! Determine reference dimensions and the number of AA RI functions (i.e. number of
-      ! eigenvectors U_Pp^A used for RI-basis contractions).
-      periodic = PRESENT(density_owned)
-      CALL initialize_AA_optimization(auto_ri, ri_rs, periodic, kind_of_atom, natom, nkind, &
-                                      max_nRI_kind, RI_size_opt_AA_requested)
-      ALLOCATE (eigenval_AA(max_nRI_kind, natom), noise_floor_AA(natom), source=0.0_dp)
-      ALLOCATE (sizes_opt_RI_AA(natom))
-
-      CALL initialize_auto_ri_integrals(ri_rs)
-      max_nAO_kind = MAXVAL(ri_rs%sizes_AO)
-      ALLOCATE (U_Pp_A(max_nRI_kind, max_nRI_kind, natom), &
-                M_PQ_by_kind(max_nRI_kind, max_nRI_kind, nkind), source=0.0_dp)
-      ALLOCATE (Int_3c(max_nAO_kind, max_nAO_kind, max_nRI_kind, nkind), source=0.0_dp)
-
-      ! The few atom-kind integral blocks are inexpensive; compute them on every rank.
-      DO ikind = 1, nkind
-         nAO_kind = ri_rs%basis_set_AO(ikind)%gto_basis_set%nsgf
-         nRI_kind = ri_rs%basis_set_RI(ikind)%gto_basis_set%nsgf
-         CALL compute_int_3c( &
-            ao_basis=ri_rs%basis_set_AO(ikind)%gto_basis_set, &
-            ri_basis=ri_rs%basis_set_RI(ikind)%gto_basis_set, &
-            potential=ri_rs%ri_metric, M_PQ=M_PQ, &
-            Int_3c=Int_3c(1:nAO_kind, 1:nAO_kind, 1:nRI_kind, ikind))
-         ! Full-k RI-RS applies REGULARIZATION_RI as an eigenvalue cutoff during inversion.
-         CALL add_RI_metric_regularization(ri_rs%basis_set_RI(ikind)%gto_basis_set, &
-                                           auto_ri%regularization_reference_metric, M_PQ)
-         M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind) = M_PQ
-         DEALLOCATE (M_PQ)
+      DO iowned = 1, SIZE(clusters)
+         ASSOCIATE (cluster => clusters(iowned))
+            ! (χ_c|μν), (χ_c|v-m|μν), M_cd; the fits of the products of two AOs are computed again, because those of
+            ! all atoms would need too much memory
+            CALL interaction_of_candidates_with_ao_products(ri_rs, integral_context, cluster%atoms, cluster%cells, &
+                                                            cluster%centers, R_Pc, Int_cmunu, Int_v_minus_m, cluster%M_cd)
+            n_c = SIZE(cluster%M_cd, 1)
+            CALL remove_core_products(cluster%is_valence, Int_v_minus_m)
+            CALL append_core_products(cluster%is_valence, Int_cmunu)
+            CALL sum_products_of_orbitals(n_c, atom_env, Int_cmunu, cluster%orbitals, cluster%G_cd, Y_cd)
+            CALL add_absolute_value_of_Y_cd(cluster%M_cd, Y_cd, cluster%G_cd)
+            CALL sum_products_of_orbitals(n_c, atom_env, Int_v_minus_m, cluster%orbitals, G_v_minus_m, Y_cd)
+            cluster%G_cd(:, :) = cluster%G_cd + cluster%eta*G_v_minus_m
+            DEALLOCATE (cluster%orbitals)
+         END ASSOCIATE
       END DO
 
-      auto_ri%sizes_opt_RI = 0
+   END SUBROUTINE compute_G_cd_and_M_cd
+
+! **************************************************************************************************
+!> \brief Eq. (15): candidates χ_c = Σ_P R_Pc φ_P of every atom, its functions φ_p of Eq. (9) with the largest λ_p.
+!>        Degenerate functions are taken together.
+!> \param auto_ri numbers of functions of every atom
+!> \param para_env ...
+!> \param lambda λ_p in descending order, indexed (p, atom)
+!> \param U_Pp functions of the atoms of this rank; deallocated here
+!> \param R_Pc candidates of all atoms, on every rank
+! **************************************************************************************************
+   SUBROUTINE select_candidates(auto_ri, para_env, lambda, U_Pp, R_Pc)
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
+      REAL(KIND=dp), INTENT(IN)                          :: lambda(:, :)
+      TYPE(cp_2d_r_p_type), INTENT(INOUT)                :: U_Pp(:)
+      TYPE(cp_2d_r_p_type), ALLOCATABLE, INTENT(OUT)     :: R_Pc(:)
+
+      INTEGER                                            :: iatom, iowned, n_c, n_positive
+
+      ALLOCATE (R_Pc(SIZE(lambda, 2)))
       iowned = 0
-      DO iatom = 1, natom
-         root_rank = MODULO(iatom - 1, ri_rs%para_env%num_pe)
-         ikind = kind_of_atom(iatom)
-         nRI_kind = ri_rs%basis_set_RI(ikind)%gto_basis_set%nsgf
-         nAO_kind = ri_rs%sizes_AO(iatom)
-         IF (periodic) THEN
-            IF (root_rank /= ri_rs%para_env%mepos) CYCLE
+      DO iatom = 1, SIZE(lambda, 2)
+         n_positive = COUNT(lambda(:, iatom) > 0.0_dp)
+         n_c = MIN(NINT(candidates_per_function*REAL(auto_ri%sizes_opt_RI(iatom), dp)), n_positive)
+         DO WHILE (n_c < n_positive)
+            IF (lambda(n_c + 1, iatom) < (1.0_dp - degenerate_eigenval_tolerance)*lambda(n_c, iatom)) EXIT
+            n_c = n_c + 1
+         END DO
+         ALLOCATE (R_Pc(iatom)%array(auto_ri%sizes_ref_RI(iatom), n_c))
+         IF (rank_of_atom(iatom, para_env) == para_env%mepos) THEN
             iowned = iowned + 1
-            ! Eqs. (3)-(5): form B^{A,C}, B^{A,X}, and their weighted sum B^A.
-            CALL compute_B_ij_AA_kaveraged(auto_ri, density_owned(1:nAO_kind, 1:nAO_kind, :, :, iowned), &
-                                           Int_3c(1:nAO_kind, 1:nAO_kind, 1:nRI_kind, ikind), &
-                                           M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), &
-                                           B_ij, target_norm, X_Pi)
-         ELSE
-            ! Eqs. (3)-(5): form B^{A,C}, B^{A,X}, and their weighted sum B^A.
-            CALL compute_B_ij_AA(auto_ri, ri_rs, iatom, root_rank, &
-                                 Int_3c(1:nAO_kind, 1:nAO_kind, 1:nRI_kind, ikind), &
-                                 M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), mo_coeff, eigenval, &
-                                 n_occ, B_ij, target_norm, X_Pi)
-            IF (root_rank /= ri_rs%para_env%mepos) CYCLE
+            R_Pc(iatom)%array(:, :) = U_Pp(iowned)%array(:, :n_c)
          END IF
-         ! Eq. (6): solve B^A U^A = M^A U^A λ^A.
-         CALL solve_AA_eigenproblem(M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), &
-                                    X_Pi, B_ij, target_norm, U_Pp_A_atom, eigenval_atom, &
-                                    noise_floor_atom)
-         eigenval_AA(1:SIZE(U_Pp_A_atom, 2), iatom) = eigenval_atom(1:SIZE(U_Pp_A_atom, 2))
-         noise_floor_AA(iatom) = noise_floor_atom
-         auto_ri%sizes_opt_RI(iatom) = SIZE(U_Pp_A_atom, 2)
-         U_Pp_A(1:SIZE(U_Pp_A_atom, 1), 1:SIZE(U_Pp_A_atom, 2), iatom) = U_Pp_A_atom
-         DEALLOCATE (U_Pp_A_atom, eigenval_atom, B_ij, X_Pi)
+         CALL para_env%bcast(R_Pc(iatom)%array, rank_of_atom(iatom, para_env))
       END DO
-      CALL ri_rs%para_env%sum(auto_ri%sizes_opt_RI)
-      CALL ri_rs%para_env%sum(U_Pp_A)
-      CALL ri_rs%para_env%sum(eigenval_AA)
-      CALL ri_rs%para_env%sum(noise_floor_AA)
-      IF (periodic) THEN
-         CALL select_RI_sizes_periodic(eigenval_AA, noise_floor_AA, RI_size_opt_AA_requested, 1, &
-                                       sizes_opt_RI_AA)
-      ELSE
-         CALL select_RI_sizes(eigenval_AA, noise_floor_AA, RI_size_opt_AA_requested, 1, sizes_opt_RI_AA)
-      END IF
-      auto_ri%sizes_opt_RI(:) = sizes_opt_RI_AA
-      DO iatom = 1, natom
-         U_Pp_A(:, sizes_opt_RI_AA(iatom) + 1:, iatom) = 0.0_dp
+      DO iowned = 1, SIZE(U_Pp)
+         DEALLOCATE (U_Pp(iowned)%array)
       END DO
-      DEALLOCATE (Int_3c, M_PQ_by_kind)
 
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_AA_optimized_RI_basis
+   END SUBROUTINE select_candidates
 
 ! **************************************************************************************************
-!> \brief Initializes dimensions for the atom-local AA optimization.
-!>
-!>        Distributes the full requested RI dimension among atom-local contractions.
-!> \param auto_ri AUTO_RI settings and data
-!> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
-!>        (ri_rs_set_basis_and_parallel_environment)
-!> \param periodic k-points: at least one RI function per atom
-!> \param kind_of_atom ...
-!> \param natom ...
-!> \param nkind ...
-!> \param max_nRI_kind ...
-!> \param RI_size_opt_AA_requested ...
+!> \brief Eqs. (17)-(19): the functions φ_p = Σ_c u_cp χ_c of all atoms, improved steps_of_improvement times for
+!>        given functions of the neighbours
+!> \param n_functions number of RI functions of every atom
+!> \param para_env ...
+!> \param clusters G_cd and M_cd of the clusters of the atoms of this rank
+!> \param R_Pc candidates of all atoms
+!> \param u_cp functions of all atoms, on every rank
+!> \param lambda λ_p of the first n_functions functions of every atom on exit
 ! **************************************************************************************************
-   SUBROUTINE initialize_AA_optimization(auto_ri, ri_rs, periodic, kind_of_atom, &
-                                         natom, nkind, max_nRI_kind, &
-                                         RI_size_opt_AA_requested)
-      TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
-      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      LOGICAL, INTENT(IN)                                :: periodic
-      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: kind_of_atom(:)
-      INTEGER, INTENT(OUT)                               :: natom, nkind, max_nRI_kind, &
-                                                            RI_size_opt_AA_requested
+   SUBROUTINE improve_functions_with_neighbours(n_functions, para_env, clusters, R_Pc, u_cp, lambda)
+      INTEGER, INTENT(IN)                                :: n_functions(:)
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
+      TYPE(orbitals_and_products_of_cluster_type), &
+         INTENT(IN)                                      :: clusters(:)
+      TYPE(cp_2d_r_p_type), INTENT(IN)                   :: R_Pc(:)
+      TYPE(cp_2d_r_p_type), ALLOCATABLE, INTENT(OUT)     :: u_cp(:)
+      REAL(KIND=dp), INTENT(INOUT)                       :: lambda(:, :)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_AA_optimization'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'improve_functions_with_neighbours'
 
-      INTEGER                                            :: handle, ikind, nAO_total, nRI_reference, &
-                                                            RI_size_requested
-      INTEGER, ALLOCATABLE                               :: sizes_ref_RI_by_kind(:)
+      INTEGER                                            :: handle, iatom, iowned, istep, p
+      LOGICAL                                            :: rank_has_atoms
+      TYPE(mp_para_env_type)                             :: ranks_with_atoms
+      TYPE(cp_2d_r_p_type), DIMENSION(SIZE(clusters))    :: u_new
 
       CALL timeset(routineN, handle)
 
-      natom = ri_rs%n_atom
-      CPASSERT(ASSOCIATED(ri_rs%atomic_kind_set))
-      CPASSERT(ASSOCIATED(ri_rs%particle_set))
-      CPASSERT(ASSOCIATED(ri_rs%para_env) .AND. natom > 0)
-      CPASSERT(ASSOCIATED(ri_rs%basis_set_AO))
-      CPASSERT(ASSOCIATED(ri_rs%basis_set_RI))
-      nkind = SIZE(ri_rs%basis_set_RI)
-      CPASSERT(nkind > 0)
-      CPASSERT(SIZE(ri_rs%basis_set_AO) == nkind)
-      CALL get_atomic_kind_set(atomic_kind_set=ri_rs%atomic_kind_set, &
-                               kind_of=kind_of_atom)
-      ALLOCATE (auto_ri%sizes_opt_RI(natom))
-      ALLOCATE (sizes_ref_RI_by_kind(nkind))
-      DO ikind = 1, nkind
-         CPASSERT(ASSOCIATED(ri_rs%basis_set_AO(ikind)%gto_basis_set))
-         CPASSERT(ASSOCIATED(ri_rs%basis_set_RI(ikind)%gto_basis_set))
-         sizes_ref_RI_by_kind(ikind) = ri_rs%basis_set_RI(ikind)%gto_basis_set%nsgf
+      ! During the steps, only the ranks with a central atom need the functions of the other atoms. The ranks that
+      ! share a central atom all compute its functions.
+      rank_has_atoms = SIZE(clusters) > 0
+      CALL ranks_with_atoms%from_split(para_env, MERGE(1, 2, rank_has_atoms))
+      ALLOCATE (u_cp(SIZE(n_functions)))
+      DO iatom = 1, SIZE(n_functions)
+         ALLOCATE (u_cp(iatom)%array(SIZE(R_Pc(iatom)%array, 2), n_functions(iatom)), SOURCE=0.0_dp)
+         DO p = 1, n_functions(iatom)
+            u_cp(iatom)%array(p, p) = 1.0_dp
+         END DO
       END DO
-      max_nRI_kind = MAXVAL(sizes_ref_RI_by_kind)
-      ALLOCATE (auto_ri%sizes_ref_RI(natom))
-      auto_ri%sizes_ref_RI(:) = sizes_ref_RI_by_kind(kind_of_atom)
-      nAO_total = SUM(ri_rs%sizes_AO)
-      nRI_reference = SUM(auto_ri%sizes_ref_RI)
-      CPASSERT(nAO_total > 0 .AND. nRI_reference > 0)
-      RI_size_requested = NINT(auto_ri%ri_ao_ratio*REAL(nAO_total, dp))
-      IF (periodic) THEN
-         IF (RI_size_requested < natom) THEN
-            CPABORT("AUTO_RI RI_AO_RATIO requests fewer RI functions than atoms")
-         END IF
-         RI_size_opt_AA_requested = MIN(RI_size_requested, nRI_reference)
-      ELSE
-         RI_size_opt_AA_requested = MAX(natom, MIN(RI_size_requested, nRI_reference))
+      IF (rank_has_atoms) THEN
+         DO istep = 1, steps_of_improvement
+            DO iowned = 1, SIZE(clusters)
+               ALLOCATE (u_new(iowned)%array, MOLD=u_cp(clusters(iowned)%atoms(1))%array)
+               CALL improve_functions_of_atom(clusters(iowned), u_cp, u_new(iowned)%array)
+            END DO
+            CALL replace_functions_of_all_atoms(ranks_with_atoms, clusters, u_new, u_cp)
+         END DO
       END IF
-      DEALLOCATE (sizes_ref_RI_by_kind)
+      CALL ranks_with_atoms%free()
+      ! λ_p of the improved functions; for the functions that are not used, λ_p of the first solution stays
+      DO iowned = 1, SIZE(clusters)
+         iatom = clusters(iowned)%atoms(1)
+         ALLOCATE (u_new(iowned)%array, MOLD=u_cp(iatom)%array)
+         CALL order_functions_by_eigenvalues_of_Q(clusters(iowned), u_cp, u_new(iowned)%array, &
+                                                  lambda(:n_functions(iatom), iatom))
+      END DO
+      CALL replace_functions_of_all_atoms(para_env, clusters, u_new, u_cp)
+      DO iatom = 1, SIZE(n_functions)
+         CALL para_env%bcast(lambda(:n_functions(iatom), iatom), rank_of_atom(iatom, para_env))
+      END DO
 
       CALL timestop(handle)
 
-   END SUBROUTINE initialize_AA_optimization
+   END SUBROUTINE improve_functions_with_neighbours
 
 ! **************************************************************************************************
-!> \brief Prints the optimized RI basis size and total optimization time.
-!> \param auto_ri AUTO_RI settings and data
-!> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
-!>        (ri_rs_set_basis_and_parallel_environment)
-!> \param time_start ...
+!> \brief New functions u_cp of all atoms on every rank of para_env
+!> \param para_env all ranks, or only those with a central atom
+!> \param clusters clusters of the atoms of this rank
+!> \param u_new functions of the atoms of this rank; deallocated here
+!> \param u_cp functions of all atoms
 ! **************************************************************************************************
-   SUBROUTINE print_auto_ri_summary(auto_ri, ri_rs, time_start)
-      TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
-      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      REAL(KIND=dp), INTENT(IN)                          :: time_start
+   SUBROUTINE replace_functions_of_all_atoms(para_env, clusters, u_new, u_cp)
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
+      TYPE(orbitals_and_products_of_cluster_type), &
+         INTENT(IN)                                      :: clusters(:)
+      TYPE(cp_2d_r_p_type), INTENT(INOUT)                :: u_new(:), u_cp(:)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'print_auto_ri_summary'
+      INTEGER                                            :: iatom, iowned
 
-      INTEGER                                            :: handle, RI_size_optimized, &
-                                                            RI_size_requested, unit_nr
-      REAL(KIND=dp)                                      :: elapsed
+      DO iowned = 1, SIZE(clusters)
+         u_cp(clusters(iowned)%atoms(1))%array(:, :) = u_new(iowned)%array
+         DEALLOCATE (u_new(iowned)%array)
+      END DO
+      DO iatom = 1, SIZE(u_cp)
+         CALL para_env%bcast(u_cp(iatom)%array, rank_of_atom(iatom, para_env))
+      END DO
+
+   END SUBROUTINE replace_functions_of_all_atoms
+
+! **************************************************************************************************
+!> \brief One step of Eq. (18) for the functions of the central atom A of a cluster: u + r Q⁻¹
+!> \param cluster G_cd and M_cd of the cluster
+!> \param u_cp functions of all atoms
+!> \param u_new functions of atom A
+! **************************************************************************************************
+   SUBROUTINE improve_functions_of_atom(cluster, u_cp, u_new)
+      TYPE(orbitals_and_products_of_cluster_type), &
+         INTENT(IN)                                      :: cluster
+      TYPE(cp_2d_r_p_type), INTENT(IN)                   :: u_cp(:)
+      REAL(KIND=dp), INTENT(OUT)                         :: u_new(:, :)
+
+      INTEGER                                            :: n_p, p
+      REAL(KIND=dp), ALLOCATABLE                         :: Q_pq(:, :), r_cp(:, :), r_V(:, :)
+      REAL(KIND=dp), DIMENSION(SIZE(u_new, 2))           :: lambda
+
+      CALL compute_Q_pq_and_r_cp(cluster, u_cp, Q_pq, r_cp)
+      ! Q = V λ V^T; V replaces Q
+      CALL diamat_all(Q_pq, lambda)
+      n_p = SIZE(lambda)
+      ALLOCATE (r_V, SOURCE=MATMUL(r_cp, Q_pq))
+      DO p = 1, n_p
+         r_V(:, p) = r_V(:, p)/(lambda(p) + relative_shift_of_Q*lambda(n_p))
+      END DO
+      u_new(:, :) = u_cp(cluster%atoms(1))%array + MATMUL(r_V, TRANSPOSE(Q_pq))
+      CALL orthonormalize_columns(u_new)
+
+   END SUBROUTINE improve_functions_of_atom
+
+! **************************************************************************************************
+!> \brief Functions of the central atom of a cluster as eigenvectors of its matrix Q of Eq. (18)
+!> \param cluster G_cd and M_cd of the cluster
+!> \param u_cp functions of all atoms
+!> \param u_new functions of the atom in the order of λ_p
+!> \param lambda λ_p in descending order
+! **************************************************************************************************
+   SUBROUTINE order_functions_by_eigenvalues_of_Q(cluster, u_cp, u_new, lambda)
+      TYPE(orbitals_and_products_of_cluster_type), &
+         INTENT(IN)                                      :: cluster
+      TYPE(cp_2d_r_p_type), INTENT(IN)                   :: u_cp(:)
+      REAL(KIND=dp), INTENT(OUT)                         :: u_new(:, :), lambda(:)
+
+      INTEGER                                            :: n_p
+      REAL(KIND=dp), ALLOCATABLE                         :: Q_pq(:, :), r_cp(:, :)
+
+      CALL compute_Q_pq_and_r_cp(cluster, u_cp, Q_pq, r_cp)
+      CALL diamat_all(Q_pq, lambda)
+      n_p = SIZE(lambda)
+      ! descending order only after the product, see compute_functions_in_order_of_lambda
+      u_new(:, :) = MATMUL(u_cp(cluster%atoms(1))%array, Q_pq)
+      u_new(:, :) = u_new(:, n_p:1:-1)
+      lambda(:) = MAX(lambda(n_p:1:-1), 0.0_dp)
+
+   END SUBROUTINE order_functions_by_eigenvalues_of_Q
+
+! **************************************************************************************************
+!> \brief Eqs. (17), (19): Q_pq and r_cp for the functions p, q and the candidates c of the central atom A of a cluster
+!> \param cluster G_cd and M_cd of the cluster
+!> \param u_cp functions of all atoms
+!> \param Q_pq ...
+!> \param r_cp ...
+! **************************************************************************************************
+   SUBROUTINE compute_Q_pq_and_r_cp(cluster, u_cp, Q_pq, r_cp)
+      TYPE(orbitals_and_products_of_cluster_type), &
+         INTENT(IN)                                      :: cluster
+      TYPE(cp_2d_r_p_type), INTENT(IN)                   :: u_cp(:)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: Q_pq(:, :), r_cp(:, :)
+
+      INTEGER                                            :: i, info, j, n_c, n_c_A, n_p, n_p_A
+      REAL(KIND=dp), ALLOCATABLE                         :: G_W(:, :), M_u(:, :), N_pq(:, :), &
+                                                            W_cp(:, :), x_qp(:, :)
+      INTEGER, DIMENSION(0:SIZE(cluster%atoms))          :: last_c, last_p
+
+      last_c(0) = 0
+      last_p(0) = 0
+      DO j = 1, SIZE(cluster%atoms)
+         last_c(j) = last_c(j - 1) + SIZE(u_cp(cluster%atoms(j))%array, 1)
+         last_p(j) = last_p(j - 1) + SIZE(u_cp(cluster%atoms(j))%array, 2)
+      END DO
+      n_c = last_c(SIZE(cluster%atoms))
+      n_p = last_p(SIZE(cluster%atoms))
+      n_c_A = last_c(1)
+      n_p_A = last_p(1)
+      ! Eq. (17): N_pq = Σ_cd u_cp M_cd u_dq, only p <= q; c of the atoms i <= j for q of atom j
+      ALLOCATE (G_W(n_c, n_p_A), M_u(n_c, n_p), N_pq(n_p, n_p), Q_pq(n_p_A, n_p_A), r_cp(n_c_A, n_p_A), W_cp(n_c, n_p_A))
+      DO j = 1, SIZE(cluster%atoms)
+         ASSOCIATE (u => u_cp(cluster%atoms(j))%array)
+            CALL dgemm_with_threads('N', last_c(j), SIZE(u, 2), SIZE(u, 1), cluster%M_cd(1, last_c(j - 1) + 1), n_c, &
+                                    u, SIZE(u, 1), M_u(1, last_p(j - 1) + 1), n_c)
+         END ASSOCIATE
+         DO i = 1, j
+            ASSOCIATE (u => u_cp(cluster%atoms(i))%array)
+               CALL dgemm_with_threads('T', SIZE(u, 2), last_p(j) - last_p(j - 1), SIZE(u, 1), u, SIZE(u, 1), &
+                                       M_u(last_c(i - 1) + 1, last_p(j - 1) + 1), n_c, &
+                                       N_pq(last_p(i - 1) + 1, last_p(j - 1) + 1), n_p)
+            END ASSOCIATE
+         END DO
+      END DO
+      DO i = 1, n_p
+         N_pq(i, i) = (1.0_dp + relative_shift_of_N)*N_pq(i, i)
+      END DO
+      ! x_qp = N⁻¹_qp for p of atom A
+      ALLOCATE (x_qp(n_p, n_p_A), SOURCE=0.0_dp)
+      DO i = 1, n_p_A
+         x_qp(i, i) = 1.0_dp
+      END DO
+      CALL dposv('U', n_p, n_p_A, N_pq, n_p, x_qp, n_p, info)
+      IF (info /= 0) CPABORT("AUTO_RI: linearly dependent RI functions, reduce RI_AO_RATIO")
+      ! W_cp = Σ_q u_cq N⁻¹_qp
+      DO j = 1, SIZE(cluster%atoms)
+         ASSOCIATE (u => u_cp(cluster%atoms(j))%array)
+            CALL dgemm_with_threads('N', SIZE(u, 1), n_p_A, SIZE(u, 2), u, SIZE(u, 1), x_qp(last_p(j - 1) + 1, 1), n_p, &
+                                    W_cp(last_c(j - 1) + 1, 1), n_c)
+         END ASSOCIATE
+      END DO
+      ! Eq. (19): Q_pq = Σ_cd W_cp G_cd W_dq
+      CALL dgemm_with_threads('N', n_c, n_p_A, n_c, cluster%G_cd, n_c, W_cp, n_c, G_W, n_c)
+      CALL dgemm_with_threads('T', n_p_A, n_p_A, n_c, W_cp, n_c, G_W, n_c, Q_pq, n_p_A)
+      Q_pq(:, :) = 0.5_dp*(Q_pq + TRANSPOSE(Q_pq))
+      ! x_qp = Σ_ef W_eq G_ef W_fp: first Σ_ef u_eq G_ef W_fp, then N⁻¹ times it
+      DO j = 1, SIZE(cluster%atoms)
+         ASSOCIATE (u => u_cp(cluster%atoms(j))%array)
+            CALL dgemm_with_threads('T', SIZE(u, 2), n_p_A, SIZE(u, 1), u, SIZE(u, 1), G_W(last_c(j - 1) + 1, 1), n_c, &
+                                    x_qp(last_p(j - 1) + 1, 1), n_p)
+         END ASSOCIATE
+      END DO
+      CALL dpotrs('U', n_p, n_p_A, N_pq, n_p, x_qp, n_p, info)
+      CPASSERT(info == 0)
+      ! r_cp = Σ_d G_cd W_dp - Σ_dq M_cd u_dq x_qp
+      CALL dgemm_with_threads('N', n_c_A, n_p_A, n_p, M_u, n_c, x_qp, n_p, r_cp, n_c_A)
+      r_cp(:, :) = G_W(:n_c_A, :) - r_cp
+
+   END SUBROUTINE compute_Q_pq_and_r_cp
+
+! **************************************************************************************************
+!> \brief u (u^T u)^(-1/2): the orthonormal columns closest to those of u
+!> \param u ...
+! **************************************************************************************************
+   SUBROUTINE orthonormalize_columns(u)
+      REAL(KIND=dp), INTENT(INOUT)                       :: u(:, :)
+
+      INTEGER                                            :: p
+      REAL(KIND=dp), ALLOCATABLE                         :: eigenval(:), u_V(:, :), V(:, :)
+
+      ALLOCATE (eigenval(SIZE(u, 2)))
+      ALLOCATE (V, SOURCE=MATMUL(TRANSPOSE(u), u))
+      CALL diamat_all(V, eigenval)
+      ALLOCATE (u_V, SOURCE=MATMUL(u, V))
+      DO p = 1, SIZE(u, 2)
+         u_V(:, p) = u_V(:, p)/SQRT(eigenval(p))
+      END DO
+      u(:, :) = MATMUL(u_V, TRANSPOSE(V))
+
+   END SUBROUTINE orthonormalize_columns
+
+! **************************************************************************************************
+!> \brief Orbitals of the occupied part D and of the empty part S⁻¹ - D of a cluster, Eqs. (2), (3).
+!>
+!>        With X^T S X = 1 and the eigenvectors V of X^T S D S X with the eigenvalues n_i, the columns
+!>        n_i^½ X V_i give D and the columns (1 - n_i)^½ X V_i give S⁻¹ - D. The orbitals that
+!>        diagonalize the kinetic energy are unitary combinations of the columns of each part. D is the
+!>        part of the density matrix of the whole system that belongs to the cluster, or the density
+!>        matrix of superposed atoms: its n_i can lie outside of 0...1 and are limited to it.
+!> \param D_munu density matrix D_μν of one spin
+!> \param S_munu overlap matrix
+!> \param T_munu kinetic energy
+!> \param C_mui C_μi, first the occupied orbitals, then the empty ones
+!> \param T_i ...
+!> \param n_occ number of orbitals of the occupied part
+! **************************************************************************************************
+   SUBROUTINE compute_orbitals_from_density_matrix(D_munu, S_munu, T_munu, C_mui, T_i, n_occ)
+      REAL(KIND=dp), INTENT(IN)                          :: D_munu(:, :), S_munu(:, :), T_munu(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: C_mui(:, :), T_i(:)
+      INTEGER, INTENT(OUT)                               :: n_occ
+
+      INTEGER                                            :: first, i, ipart, last, n, n_ao, n_empty
+      REAL(KIND=dp), ALLOCATABLE                         :: n_i(:), S_X(:, :), T_ij(:, :), V(:, :), &
+                                                            X(:, :), X_V(:, :)
+
+      CALL orthonormal_combinations_of_functions(S_munu, X)
+      n_ao = SIZE(X, 1)
+      n = SIZE(X, 2)
+      ALLOCATE (S_X, SOURCE=MATMUL(S_munu, X))
+      CALL compute_CT_A_C(S_X, D_munu, V)
+      ALLOCATE (n_i(n))
+      CALL diamat_all(V, n_i)
+      n_i(:) = MIN(MAX(n_i, 0.0_dp), 1.0_dp)
+      ALLOCATE (X_V, SOURCE=MATMUL(X, V))
+
+      ! n_i in ascending order: the occupied orbitals are the last ones, the empty ones the first
+      n_occ = COUNT(n_i > smallest_occupation)
+      n_empty = COUNT(1.0_dp - n_i > smallest_occupation)
+      ALLOCATE (C_mui(n_ao, n_occ + n_empty), T_i(n_occ + n_empty))
+      DO i = 1, n_occ
+         C_mui(:, i) = SQRT(n_i(n - n_occ + i))*X_V(:, n - n_occ + i)
+      END DO
+      DO i = 1, n_empty
+         C_mui(:, n_occ + i) = SQRT(1.0_dp - n_i(i))*X_V(:, i)
+      END DO
+      DO ipart = 1, 2
+         first = MERGE(1, n_occ + 1, ipart == 1)
+         last = MERGE(n_occ, n_occ + n_empty, ipart == 1)
+         IF (last < first) CYCLE
+         ASSOCIATE (C => C_mui(:, first:last))
+            CALL compute_CT_A_C(C, T_munu, T_ij)
+            CALL diamat_all(T_ij, T_i(first:last))
+            C(:, :) = MATMUL(C, T_ij)
+         END ASSOCIATE
+      END DO
+      ! a kinetic energy cannot be negative, only its rounding error
+      T_i(:) = MAX(T_i, 0.0_dp)
+
+   END SUBROUTINE compute_orbitals_from_density_matrix
+
+! **************************************************************************************************
+!> \brief C^T A C for a symmetric matrix A
+!> \param C ...
+!> \param A ...
+!> \param CT_A_C ...
+! **************************************************************************************************
+   SUBROUTINE compute_CT_A_C(C, A, CT_A_C)
+      REAL(KIND=dp), INTENT(IN)                          :: C(:, :), A(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: CT_A_C(:, :)
+
+      REAL(KIND=dp), ALLOCATABLE                         :: A_C(:, :)
+
+      ALLOCATE (A_C(SIZE(C, 1), SIZE(C, 2)), CT_A_C(SIZE(C, 2), SIZE(C, 2)))
+      CALL dgemm('N', 'N', SIZE(A, 1), SIZE(C, 2), SIZE(A, 1), 1.0_dp, A, SIZE(A, 1), C, SIZE(C, 1), &
+                 0.0_dp, A_C, SIZE(C, 1))
+      CALL dgemm('T', 'N', SIZE(C, 2), SIZE(C, 2), SIZE(C, 1), 1.0_dp, C, SIZE(C, 1), A_C, SIZE(C, 1), &
+                 0.0_dp, CT_A_C, SIZE(C, 2))
+      CT_A_C(:, :) = 0.5_dp*(CT_A_C + TRANSPOSE(CT_A_C))
+
+   END SUBROUTINE compute_CT_A_C
+
+! **************************************************************************************************
+!> \brief Products of all pairs of orbitals of a cluster with the weights of Eq. (7), summed over the spins:
+!>
+!>          B_PQ = Σ_ij w_ij C_P,ij C_Q,ij,   Y_PQ = Σ_ij w_ij (C_P,ij C^c_Q,ij + C^c_P,ij C_Q,ij)   Eqs. (6), (11)
+!>
+!>        or, with the interactions (χ_c|μν) instead of the fit coefficients C_Pμν, the same sums of (χ_c|ρ_ij) in
+!>        Eq. (16)
+!> \param n_ri number of functions P
+!> \param atom_env ranks_that_share_an_atom, every rank computes a part of the pairs
+!> \param C_Pmunu C_Pμν of the products of two AOs, μ ∈ A, ν of the cluster, and below them C^c_Pμν, if there are core
+!>        products (append_core_products); deallocated here
+!> \param orbitals orbitals of the cluster for every spin
+!> \param B_PQ ...
+!> \param Y_PQ zero without core products
+! **************************************************************************************************
+   SUBROUTINE sum_products_of_orbitals(n_ri, atom_env, C_Pmunu, orbitals, B_PQ, Y_PQ)
+      INTEGER, INTENT(IN)                                :: n_ri
+      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
+      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: C_Pmunu(:, :, :)
+      TYPE(orbitals_of_cluster_type), INTENT(IN)         :: orbitals(:)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: B_PQ(:, :), Y_PQ(:, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'sum_products_of_orbitals'
+
+      INTEGER                                            :: handle, ispin, n_rows
+      REAL(KIND=dp), ALLOCATABLE                         :: CC(:, :)
 
       CALL timeset(routineN, handle)
 
-      RI_size_optimized = SUM(auto_ri%sizes_opt_RI)
-      RI_size_requested = NINT(auto_ri%ri_ao_ratio*REAL(SUM(ri_rs%sizes_AO), dp))
-      IF (RI_size_optimized < RI_size_requested) THEN
-         CALL cp_warn(__LOCATION__, &
-                      "AUTO_RI: the products of the AO basis functions have fewer numerically "// &
-                      "independent directions in the reference RI pool than RI_AO_RATIO requests; "// &
-                      "all of them are used.")
-      END IF
-      elapsed = m_walltime() - time_start
-      CALL ri_rs%para_env%max(elapsed)
-      unit_nr = ri_rs%unit_nr
-      IF (unit_nr > 0) THEN
-         WRITE (unit_nr, '(A)') ' '
-         WRITE (unit_nr, '(T2,A,T74,I9)') &
-            'AUTO_RI| Number of automatic RI functions for χ, ε, W:', RI_size_optimized
-         WRITE (unit_nr, '(T2,A,T71,F8.1,A)') &
-            'AUTO_RI| Total RI basis optimization time:', elapsed, ' s'
-         IF (auto_ri%include_empty_empty_products) THEN
-            WRITE (unit_nr, '(A)') ' '
-            WRITE (unit_nr, '(T2,A)') &
-               'AUTO_RI| RT-BSE follows: the RI basis is also optimized for the products', &
-               'AUTO_RI| ψ_a(r) ψ_b(r) of two empty orbitals a, b (BSE screened exchange) up to', &
-               'AUTO_RI| ε_LUMO + window above LUMO, see "Input: AUTO_RI window above LUMO".', &
-               'AUTO_RI| RI basis and GW energies can differ slightly from a GW-only run.'
-         END IF
-      END IF
+      n_rows = SIZE(C_Pmunu, 1)
+      ALLOCATE (CC(n_rows, n_rows), SOURCE=0.0_dp)
+      DO ispin = 1, SIZE(orbitals)
+         ASSOCIATE (n_occ => orbitals(ispin)%n_occ, n_orb => SIZE(orbitals(ispin)%T_i))
+            ! i and j occupied
+            CALL add_products_with_orbitals(atom_env, C_Pmunu, orbitals(ispin), 1, n_occ, two_atom_factor_occupied, CC)
+            ! j empty, i occupied or empty
+            CALL add_products_with_orbitals(atom_env, C_Pmunu, orbitals(ispin), n_occ + 1, n_orb, two_atom_factor_empty, CC)
+         END ASSOCIATE
+      END DO
+      DEALLOCATE (C_Pmunu)
+      CALL atom_env%sum(CC)
+      CALL symmetrize_matrix(CC, "upper_to_lower")
+      ALLOCATE (B_PQ, SOURCE=CC(:n_ri, :n_ri))
+      ALLOCATE (Y_PQ(n_ri, n_ri), SOURCE=0.0_dp)
+      ! the rows below n_ri are the core products
+      IF (n_rows > n_ri) Y_PQ(:, :) = CC(:n_ri, n_ri + 1:) + CC(n_ri + 1:, :n_ri)
 
       CALL timestop(handle)
 
-   END SUBROUTINE print_auto_ri_summary
+   END SUBROUTINE sum_products_of_orbitals
 
 ! **************************************************************************************************
-!> \brief Orders the directions of the reference RI basis that the target does not see.
-!>
-!>        Eigenvalues of B_ij below noise_floor are rounding noise, and so are their eigenvectors
-!>        inside this null space; selecting some of them by these eigenvalues makes the RI basis
-!>        change from run to run (MPI/OpenMP split, order of floating-point sums). They are still
-!>        useful RI functions (e.g. for exchange), so they stay available, ordered deterministically:
-!>        first the functions with the smallest coefficient norm |X v|^2 at unit Coulomb norm, i.e.
-!>        those built from the best-conditioned eigenvectors of the reference metric. Their
-!>        eigenvalues are replaced by positive scores below noise_floor/10 in this order.
-!> \param X_Pi inverse metric factor with X^T M X = I
-!> \param noise_floor rounding noise of the target eigenvalues
-!> \param U_ij eigenvectors of B_ij in ascending order of eigenval_B; null space reordered on return
-!> \param eigenval_B ascending eigenvalues of B_ij; null space replaced by the scores on return
+!> \brief Upper triangle of Σ_ij w_ij C_P,ij C_Q,ij for j = j_first, ..., j_last and all i <= j, where the weights of
+!>        i < j also count the pairs (j, i). Every rank of atom_env adds its part of the pairs.
+!> \param atom_env ranks_that_share_an_atom
+!> \param C_Pmunu C_Pμν, μ ∈ A, ν of the cluster
+!> \param orbitals orbitals of the cluster
+!> \param j_first first orbital j
+!> \param j_last last orbital j
+!> \param f_ij factor of the products of the AOs of two atoms, Eq. (4)
+!> \param CC the sum is added to this matrix
 ! **************************************************************************************************
-   SUBROUTINE order_unseen_directions(X_Pi, noise_floor, U_ij, eigenval_B)
+   SUBROUTINE add_products_with_orbitals(atom_env, C_Pmunu, orbitals, j_first, j_last, f_ij, CC)
+      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: C_Pmunu(:, :, :)
+      TYPE(orbitals_of_cluster_type), INTENT(IN)         :: orbitals
+      INTEGER, INTENT(IN)                                :: j_first, j_last
+      REAL(KIND=dp), INTENT(IN)                          :: f_ij
+      REAL(KIND=dp), INTENT(INOUT)                       :: CC(:, :)
+
+      INTEGER                                            :: first, iblock, j, last, n_columns, n_rows
+      REAL(KIND=dp), ALLOCATABLE                         :: C_Pij(:, :), C_Pmuj(:, :, :)
+
+      IF (j_first > j_last) RETURN
+      n_rows = SIZE(C_Pmunu, 1)
+      CALL transform_second_ao(C_Pmunu, orbitals%C_mui(:, :j_last), f_ij, C_Pmuj)
+      ! the pairs (i, j), i <= j, of as many orbitals j = first, ..., last together as fit into the memory of C_Pmuj;
+      ! smaller blocks for several ranks, so that all of them have about the same work
+      n_columns = MAX(j_last, MIN(SIZE(C_Pmuj, 2)*j_last, number_of_pairs(j_first, j_last))/atom_env%num_pe)
+      ALLOCATE (C_Pij(n_rows, n_columns))
+      last = j_first - 1
+      iblock = -1
+      DO WHILE (last < j_last)
+         first = last + 1
+         last = first
+         DO WHILE (last < j_last .AND. number_of_pairs(first, last + 1) <= n_columns)
+            last = last + 1
+         END DO
+         iblock = iblock + 1
+         IF (MODULO(iblock, atom_env%num_pe) /= atom_env%mepos) CYCLE
+         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) PRIVATE(j) SHARED(first, last, C_Pmuj, orbitals, C_Pij)
+         DO j = last, first, -1
+            CALL weighted_products_with_orbital(C_Pmuj, orbitals, j, C_Pij(:, number_of_pairs(first, j - 1) + 1:))
+         END DO
+         !$OMP END PARALLEL DO
+         CALL add_upper_triangle_of_A_AT(n_rows, number_of_pairs(first, last), C_Pij, CC)
+      END DO
+
+   END SUBROUTINE add_products_with_orbitals
+
+! **************************************************************************************************
+!> \brief Upper triangle of C + A A^T with one block of columns of C per thread at a time, also if the threads
+!>        of the BLAS library are switched off
+!> \param n number of rows of A and C
+!> \param n_columns number of columns of A
+!> \param A ...
+!> \param C ...
+! **************************************************************************************************
+   SUBROUTINE add_upper_triangle_of_A_AT(n, n_columns, A, C)
+      INTEGER, INTENT(IN)                                :: n, n_columns
+      REAL(KIND=dp), INTENT(IN)                          :: A(n, n_columns)
+      REAL(KIND=dp), INTENT(INOUT)                       :: C(n, n)
+
+      INTEGER                                            :: first, last
+
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) PRIVATE(first, last) SHARED(A, C, n, n_columns)
+      DO first = 1, n, columns_per_block
+         last = MIN(first + columns_per_block - 1, n)
+         CALL dgemm('N', 'T', last, last - first + 1, n_columns, 1.0_dp, A, n, A(first, 1), n, 1.0_dp, C(1, first), n)
+      END DO
+      !$OMP END PARALLEL DO
+
+   END SUBROUTINE add_upper_triangle_of_A_AT
+
+! **************************************************************************************************
+!> \brief Number of pairs (i, j) of orbitals with i <= j and first <= j <= last
+!> \param first ...
+!> \param last ...
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION number_of_pairs(first, last) RESULT(n_pairs)
+      INTEGER, INTENT(IN)                                :: first, last
+      INTEGER                                            :: n_pairs
+
+      n_pairs = (last - first + 1)*(first + last)/2
+
+   END FUNCTION number_of_pairs
+
+! **************************************************************************************************
+!> \brief C_P,μj = (1/2 Σ_{ν∈A} + f_ij Σ_{ν∉A}) C_Pμν C_νj of Eq. (5)
+!> \param C_Pmunu C_Pμν, μ ∈ A, ν of the cluster, first those of A
+!> \param C_mui C_νj
+!> \param f_ij ...
+!> \param C_Pmuj ...
+! **************************************************************************************************
+   SUBROUTINE transform_second_ao(C_Pmunu, C_mui, f_ij, C_Pmuj)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: C_Pmunu(:, :, :), C_mui(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: f_ij
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: C_Pmuj(:, :, :)
+
+      INTEGER                                            :: n_ao, n_ao_A, n_orb, n_Pmu
+      REAL(KIND=dp), ALLOCATABLE                         :: f_C_nuj(:, :)
+
+      n_ao_A = SIZE(C_Pmunu, 2)
+      n_Pmu = SIZE(C_Pmunu, 1)*n_ao_A
+      n_ao = SIZE(C_mui, 1)
+      n_orb = SIZE(C_mui, 2)
+      ALLOCATE (f_C_nuj(n_ao, n_orb))
+      f_C_nuj(:n_ao_A, :) = 0.5_dp*C_mui(:n_ao_A, :)
+      f_C_nuj(n_ao_A + 1:, :) = f_ij*C_mui(n_ao_A + 1:, :)
+      ALLOCATE (C_Pmuj(SIZE(C_Pmunu, 1), n_ao_A, n_orb))
+      CALL dgemm('N', 'N', n_Pmu, n_orb, n_ao, 1.0_dp, C_Pmunu, n_Pmu, f_C_nuj, n_ao, 0.0_dp, C_Pmuj, n_Pmu)
+
+   END SUBROUTINE transform_second_ao
+
+! **************************************************************************************************
+!> \brief SQRT(2 w_ij) C_P,ij (i < j) and SQRT(w_jj) C_P,jj of one orbital j, Eqs. (4) and (7): the factor
+!>        2 counts the pairs (i, j) and (j, i)
+!> \param C_Pmuj C_P,μj of transform_second_ao
+!> \param orbitals orbitals of the cluster; the AOs of atom A are the first ones
+!> \param j the orbital
+!> \param C_Pij indexed (P, i) with i <= j
+! **************************************************************************************************
+   SUBROUTINE weighted_products_with_orbital(C_Pmuj, orbitals, j, C_Pij)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: C_Pmuj(:, :, :)
+      TYPE(orbitals_of_cluster_type), INTENT(IN)         :: orbitals
+      INTEGER, INTENT(IN)                                :: j
+      REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT)           :: C_Pij(:, :)
+
+      INTEGER                                            :: i, n_ao_A, n_ri
+      REAL(KIND=dp)                                      :: w_ij
+
+      n_ri = SIZE(C_Pmuj, 1)
+      n_ao_A = SIZE(C_Pmuj, 2)
+      ASSOCIATE (C_mui => orbitals%C_mui, T_i => orbitals%T_i, n_occ => orbitals%n_occ)
+         ! C_P,ij = Σ_μ C_P,μj C_μi + Σ_μ C_P,μi C_μj
+         CALL dgemm('N', 'N', n_ri, j, n_ao_A, 1.0_dp, C_Pmuj(:, :, j), n_ri, C_mui, SIZE(C_mui, 1), &
+                    0.0_dp, C_Pij, n_ri)
+         DO i = 1, j
+            CALL dgemv('N', n_ri, n_ao_A, 1.0_dp, C_Pmuj(:, :, i), n_ri, C_mui(:n_ao_A, j), 1, 1.0_dp, C_Pij(:, i), 1)
+            IF (j <= n_occ) THEN
+               w_ij = 1.0_dp
+            ELSE IF (i <= n_occ) THEN
+               w_ij = alpha_occupied_empty/(E_0_of_weights + T_i(i) + T_i(j)) &
+                      + gamma_low_empty*EXP(-T_i(j)/T_0_of_weights)
+            ELSE
+               w_ij = beta_empty_empty/SQRT((1.0_dp + T_i(i)/E_0_of_weights)*(1.0_dp + T_i(j)/E_0_of_weights)) &
+                      + kappa_low_empty*EXP(-0.5_dp*(T_i(i) + T_i(j))/T_0_of_weights)
+            END IF
+            IF (i /= j) w_ij = 2.0_dp*w_ij
+            C_Pij(:, i) = SQRT(w_ij)*C_Pij(:, i)
+         END DO
+      END ASSOCIATE
+
+   END SUBROUTINE weighted_products_with_orbital
+
+! **************************************************************************************************
+!> \brief RI functions p of one atom in the order of their eigenvalues λ_p,
+!>
+!>          M B' M U = M U λ,   B' = B + |Y| + η K B K^T,   U^T M U = 1.            Eqs. (8), (12)-(14)
+!>
+!>        With X^T M X = 1 and the eigenvectors W of X^T M B' M X, U = X W.
+!> \param ri_basis reference RI basis φ_P of the atom
+!> \param n_functions number of RI functions that RI_AO_RATIO gives for the AOs of the atom
+!> \param ri_metric ...
+!> \param B_PQ deallocated here
+!> \param Y_PQ coupling to the core products, zero without them; deallocated here
+!> \param U_Pp allocated here
+!> \param lambda λ_p in descending order, then zeros
+!> \param eta η of Eq. (14)
+! **************************************************************************************************
+   SUBROUTINE compute_functions_in_order_of_lambda(ri_basis, n_functions, ri_metric, B_PQ, Y_PQ, U_Pp, lambda, eta)
+      TYPE(gto_basis_set_type), POINTER                  :: ri_basis
+      INTEGER, INTENT(IN)                                :: n_functions
+      TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
+      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: B_PQ(:, :), Y_PQ(:, :)
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: U_Pp
+      REAL(KIND=dp), INTENT(OUT)                         :: lambda(:), eta
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_functions_in_order_of_lambda'
+
+      INTEGER                                            :: handle, i, rank
+      LOGICAL                                            :: indefinite
+      REAL(KIND=dp), ALLOCATABLE                         :: B_ij(:, :), eigenval(:), K_B_K(:, :), &
+                                                            K_ij(:, :), M_PQ(:, :), M_X(:, :), &
+                                                            V_PQ(:, :), X_Pi(:, :), Y_ij(:, :)
+      TYPE(coulomb_operator_type)                        :: coulomb
+
+      CALL timeset(routineN, handle)
+
+      CALL compute_M_PQ(ri_basis, ri_basis, origin, origin, ri_metric, M_PQ)
+      CALL orthonormal_combinations_of_functions(M_PQ, X_Pi, indefinite)
+      IF (indefinite) CPABORT("AUTO_RI: the RI metric of an atom has a negative eigenvalue")
+      rank = SIZE(X_Pi, 2)
+      ALLOCATE (M_X, SOURCE=MATMUL(M_PQ, X_Pi))
+      CALL compute_CT_A_C(M_X, B_PQ, B_ij)
+      DEALLOCATE (B_PQ)
+      ALLOCATE (eigenval(rank))
+      ! Eq. (14) with X^T M K X = X^T V X - 1
+      coulomb%potential_type = do_potential_coulomb
+      CALL compute_M_PQ(ri_basis, ri_basis, origin, origin, coulomb, V_PQ)
+      CALL compute_CT_A_C(X_Pi, V_PQ, K_ij)
+      DO i = 1, rank
+         K_ij(i, i) = K_ij(i, i) - 1.0_dp
+      END DO
+      CALL compute_CT_A_C(K_ij, B_ij, K_B_K)
+      eta = weight_of_linear_term(B_ij, K_B_K, n_functions)
+      B_ij(:, :) = B_ij + eta*K_B_K
+      CALL compute_CT_A_C(M_X, Y_PQ, Y_ij)
+      DEALLOCATE (Y_PQ)
+      CALL add_absolute_value_of_matrix(Y_ij, B_ij)
+      ! ascending eigenvalues; the eigenvectors W replace B_ij
+      CALL diamat_all(B_ij, eigenval)
+      IF (eigenval(rank) <= 0.0_dp .OR. eigenval(1) < -tolerance_of_negative_lambda*eigenval(rank)) THEN
+         CPABORT("AUTO_RI: negative eigenvalue of the products of the orbitals of an atom")
+      END IF
+      CALL order_functions_below_noise(X_Pi, B_ij, eigenval)
+      ALLOCATE (U_Pp(SIZE(X_Pi, 1), rank))
+      ! descending order only after the product: MATMUL of gfortran 14 with B_ij(:, rank:1:-1) writes
+      ! beyond its work array
+      U_Pp(:, :) = MATMUL(X_Pi, B_ij)
+      U_Pp(:, :) = U_Pp(:, rank:1:-1)
+      lambda(:) = 0.0_dp
+      lambda(:rank) = eigenval(rank:1:-1)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE compute_functions_in_order_of_lambda
+
+! **************************************************************************************************
+!> \brief G_cd + |Y|_cd of Eq. (16)
+!> \param M_cd (χ_c|χ_d)
+!> \param Y_cd ...
+!> \param G_cd ...
+! **************************************************************************************************
+   SUBROUTINE add_absolute_value_of_Y_cd(M_cd, Y_cd, G_cd)
+      REAL(KIND=dp), INTENT(IN)                          :: M_cd(:, :), Y_cd(:, :)
+      REAL(KIND=dp), INTENT(INOUT)                       :: G_cd(:, :)
+
+      REAL(KIND=dp), ALLOCATABLE                         :: absolute_Y_ij(:, :), M_X(:, :), &
+                                                            X_ci(:, :), Y_ij(:, :)
+
+      IF (ALL(Y_cd == 0.0_dp)) RETURN
+      ! with X^T M X = 1: |Y| = M X |X^T Y X| X^T M
+      CALL orthonormal_combinations_of_functions(M_cd, X_ci)
+      CALL compute_CT_A_C(X_ci, Y_cd, Y_ij)
+      ALLOCATE (absolute_Y_ij(SIZE(Y_ij, 1), SIZE(Y_ij, 1)), SOURCE=0.0_dp)
+      CALL add_absolute_value_of_matrix(Y_ij, absolute_Y_ij)
+      ALLOCATE (M_X, SOURCE=MATMUL(M_cd, X_ci))
+      G_cd(:, :) = G_cd + MATMUL(M_X, MATMUL(absolute_Y_ij, TRANSPOSE(M_X)))
+
+   END SUBROUTINE add_absolute_value_of_Y_cd
+
+! **************************************************************************************************
+!> \brief A + W |y| W^T with the eigenvectors W and the eigenvalues y of a symmetric matrix Y
+!> \param Y_ij destroyed on exit
+!> \param A_ij ...
+! **************************************************************************************************
+   SUBROUTINE add_absolute_value_of_matrix(Y_ij, A_ij)
+      REAL(KIND=dp), INTENT(INOUT)                       :: Y_ij(:, :), A_ij(:, :)
+
+      INTEGER                                            :: i
+      REAL(KIND=dp), ALLOCATABLE                         :: y_i(:)
+
+      ! no core products
+      IF (ALL(Y_ij == 0.0_dp)) RETURN
+      ALLOCATE (y_i(SIZE(Y_ij, 1)))
+      CALL diamat_all(Y_ij, y_i)
+      DO i = 1, SIZE(y_i)
+         Y_ij(:, i) = SQRT(ABS(y_i(i)))*Y_ij(:, i)
+      END DO
+      A_ij(:, :) = A_ij + MATMUL(Y_ij, TRANSPOSE(Y_ij))
+
+   END SUBROUTINE add_absolute_value_of_matrix
+
+! **************************************************************************************************
+!> \brief Weight η of the second part of Eq. (14) for one atom
+!> \param B_ij B of Eq. (6) in an orthonormal basis
+!> \param K_B_K K B K^T in this basis
+!> \param n_kept number of functions of the atom that are kept
+!> \return η
+! **************************************************************************************************
+   FUNCTION weight_of_linear_term(B_ij, K_B_K, n_kept) RESULT(eta)
+      REAL(KIND=dp), INTENT(IN)                          :: B_ij(:, :), K_B_K(:, :)
+      INTEGER, INTENT(IN)                                :: n_kept
+      REAL(KIND=dp)                                      :: eta
+
+      INTEGER                                            :: istep, n_left_out
+      REAL(KIND=dp)                                      :: a, b, change, smallest_a
+      REAL(KIND=dp), ALLOCATABLE                         :: eigenval(:), W(:, :)
+
+      eta = 0.0_dp
+      n_left_out = SIZE(B_ij, 1) - n_kept
+      IF (n_left_out <= 0) RETURN
+      ! η = min(η_max, a/b),   a = Σ_ijp W_ip B_ij W_jp,   b = Σ_ijklp W_ip K_ik B_kl K_jl W_jp,
+      ! with the sums over the functions p that are left out: all eigenvectors W_ip of B + η K B K^T but
+      ! those with the n_kept largest eigenvalues. W depends on η: iterated from η = 0.
+      ALLOCATE (eigenval(SIZE(B_ij, 1)), W(SIZE(B_ij, 1), SIZE(B_ij, 1)))
+      ! a cannot be smaller than its rounding errors
+      smallest_a = MAX(rounding_noise_of_lambda*SUM(get_diag(B_ij)), TINY(1.0_dp))
+      DO istep = 1, max_steps_of_weight
+         W(:, :) = B_ij + eta*K_B_K
+         CALL diamat_all(W, eigenval)
+         a = MAX(smallest_a, SUM(W(:, :n_left_out)*MATMUL(B_ij, W(:, :n_left_out))))
+         b = SUM(W(:, :n_left_out)*MATMUL(K_B_K, W(:, :n_left_out)))
+         change = a/MAX(b, a/largest_weight_of_linear_term) - eta
+         eta = eta + damping_of_weight*change
+         IF (ABS(change) <= tolerance_of_weight*eta) EXIT
+      END DO
+      IF (istep > max_steps_of_weight) THEN
+         CPWARN("AUTO_RI: the weight of the Coulomb interaction is not converged")
+      END IF
+
+   END FUNCTION weight_of_linear_term
+
+! **************************************************************************************************
+!> \brief Orders the RI functions whose λ_p is smaller than its rounding errors.
+!>
+!>        These λ_p and the eigenvectors in the space of these functions are rounding noise: a selection
+!>        by λ_p would change the RI basis from run to run (number of ranks and threads). The functions
+!>        are still useful (e.g. for exchange) and are ordered by their coefficient norm Σ_P U_Pp²
+!>        instead, the smallest norm first, i.e. first those that do not consist of large, cancelling
+!>        contributions of the φ_P. In this order they get positive values λ_p below the rounding errors.
+!> \param X_Pi X with X^T M X = 1
+!> \param V_ip eigenvectors, U = X V, in the ascending order of λ_p
+!> \param lambda λ_p in ascending order
+! **************************************************************************************************
+   SUBROUTINE order_functions_below_noise(X_Pi, V_ip, lambda)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: X_Pi
-      REAL(KIND=dp), INTENT(IN)                          :: noise_floor
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: U_ij
-      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: eigenval_B
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: V_ip
+      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: lambda
 
-      INTEGER                                            :: i, n_unseen
+      INTEGER                                            :: n
+      REAL(KIND=dp)                                      :: noise_floor
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: coefficient_norm
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: G, U_unseen, XU_unseen
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: U_Pp, UT_U
 
-      n_unseen = COUNT(eigenval_B < noise_floor)
-      IF (n_unseen == 0) RETURN
-      ALLOCATE (XU_unseen(SIZE(X_Pi, 1), n_unseen), G(n_unseen, n_unseen), coefficient_norm(n_unseen))
-      XU_unseen(:, :) = MATMUL(X_Pi, U_ij(:, 1:n_unseen))
-      G(:, :) = MATMUL(TRANSPOSE(XU_unseen), XU_unseen)
-      CALL diamat_all(G, coefficient_norm, dac=.TRUE.)
-      ALLOCATE (U_unseen(SIZE(U_ij, 1), n_unseen))
-      U_unseen(:, :) = MATMUL(U_ij(:, 1:n_unseen), G)
-      ! ascending scores: the largest coefficient norm first, the smallest at position n_unseen
-      DO i = 1, n_unseen
-         U_ij(:, i) = U_unseen(:, n_unseen - i + 1)
-         eigenval_B(i) = 0.1_dp*noise_floor*coefficient_norm(1)/coefficient_norm(n_unseen - i + 1)
+      noise_floor = rounding_noise_of_lambda*lambda(SIZE(lambda))
+      n = COUNT(lambda < noise_floor)
+      IF (n == 0) RETURN
+      ALLOCATE (U_Pp, SOURCE=MATMUL(X_Pi, V_ip(:, :n)))
+      ALLOCATE (UT_U, SOURCE=MATMUL(TRANSPOSE(U_Pp), U_Pp))
+      ALLOCATE (coefficient_norm(n))
+      CALL diamat_all(UT_U, coefficient_norm)
+      ! a norm is positive, only its rounding error is not
+      coefficient_norm(:) = MAX(coefficient_norm, EPSILON(1.0_dp)*coefficient_norm(n))
+      V_ip(:, :n) = MATMUL(V_ip(:, :n), UT_U)
+      V_ip(:, :n) = V_ip(:, n:1:-1)
+      lambda(:n) = scale_of_lambda_below_noise*noise_floor*coefficient_norm(1)/coefficient_norm(n:1:-1)
+
+   END SUBROUTINE order_functions_below_noise
+
+! **************************************************************************************************
+!> \brief U_Pp = Σ_c R_Pc u_cp of all atoms, one after the other
+!> \param auto_ri ...
+!> \param R_Pc candidates of all atoms; deallocated here
+!> \param u_cp functions of all atoms; deallocated here
+! **************************************************************************************************
+   SUBROUTINE compute_U_Pp_from_R_Pc_and_u_cp(auto_ri, R_Pc, u_cp)
+      TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
+      TYPE(cp_2d_r_p_type), ALLOCATABLE, INTENT(INOUT)   :: R_Pc(:), u_cp(:)
+
+      INTEGER                                            :: first, iatom, n_coeff
+
+      ALLOCATE (auto_ri%U_Pp_atom_offset(SIZE(R_Pc)))
+      ALLOCATE (auto_ri%U_Pp_atom(SUM(auto_ri%sizes_ref_RI*auto_ri%sizes_opt_RI)))
+      first = 1
+      DO iatom = 1, SIZE(R_Pc)
+         n_coeff = auto_ri%sizes_ref_RI(iatom)*auto_ri%sizes_opt_RI(iatom)
+         auto_ri%U_Pp_atom_offset(iatom) = first
+         auto_ri%U_Pp_atom(first:first + n_coeff - 1) = RESHAPE(MATMUL(R_Pc(iatom)%array, u_cp(iatom)%array), [n_coeff])
+         DEALLOCATE (R_Pc(iatom)%array, u_cp(iatom)%array)
+         first = first + n_coeff
       END DO
 
-   END SUBROUTINE order_unseen_directions
+   END SUBROUTINE compute_U_Pp_from_R_Pc_and_u_cp
 
 ! **************************************************************************************************
-!> \brief Selects the requested RI sizes from the largest positive eigenvalues.
-!> \param eigenval_by_block descending eigenvalues; zero pads unavailable modes
-!> \param noise_floor_by_block rounding noise of the eigenvalues of each block
-!> \param RI_size_requested requested total number of functions
-!> \param RI_size_minimum minimum retained size in every nonempty block
-!> \param sizes_RI_selected number retained from each block
+!> \brief Number of RI functions of every atom, at least one: the RI_AO_RATIO*N_AO functions with the
+!>        largest λ_p of all atoms, down to λ_cut. Functions with λ_p equal to λ_cut within
+!>        degenerate_eigenval_tolerance and the rounding noise are taken as well: a split multiplet would
+!>        make the RI basis depend on the arbitrary eigenvectors inside the multiplet and break the
+!>        symmetry between equivalent atoms.
+!> \param auto_ri AUTO_RI settings; sizes_opt_RI on exit
+!> \param ri_rs numbers of AOs on the RI-RS grid
+!> \param lambda λ_p in descending order, then zeros, indexed (p, atom)
 ! **************************************************************************************************
-   SUBROUTINE select_RI_sizes(eigenval_by_block, noise_floor_by_block, RI_size_requested, &
-                              RI_size_minimum, sizes_RI_selected)
-      REAL(KIND=dp), INTENT(IN)                          :: eigenval_by_block(:, :), &
-                                                            noise_floor_by_block(:)
-      INTEGER, INTENT(IN)                                :: RI_size_requested, RI_size_minimum
-      INTEGER, INTENT(OUT)                               :: sizes_RI_selected(:)
+   SUBROUTINE select_functions_with_largest_lambda(auto_ri, ri_rs, lambda)
+      TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      REAL(KIND=dp), INTENT(IN)                          :: lambda(:, :)
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'select_RI_sizes'
-
-      INTEGER                                            :: block, handle, i, n, nmode, remaining
+      INTEGER                                            :: iatom, n, n_requested
       INTEGER, ALLOCATABLE                               :: indices(:)
-      REAL(KIND=dp), ALLOCATABLE                         :: values(:)
+      REAL(KIND=dp)                                      :: lambda_cut, noise_floor, smallest_lambda
+      REAL(KIND=dp), ALLOCATABLE                         :: sorted_lambda(:)
 
-      CALL timeset(routineN, handle)
+      n = SIZE(lambda)
+      ALLOCATE (auto_ri%sizes_opt_RI(SIZE(lambda, 2)))
+      ALLOCATE (sorted_lambda, SOURCE=RESHAPE(lambda, [n]))
+      ALLOCATE (indices(n))
+      CALL sort(sorted_lambda, n, indices)
+      n_requested = MIN(NINT(auto_ri%ri_ao_ratio*REAL(SUM(ri_rs%sizes_AO), dp)), SUM(auto_ri%sizes_ref_RI))
+      lambda_cut = sorted_lambda(n + 1 - MAX(1, MIN(n_requested, COUNT(lambda > 0.0_dp))))
 
-      nmode = SIZE(eigenval_by_block, 1)
-      n = SIZE(eigenval_by_block)
-      CPASSERT(SIZE(sizes_RI_selected) == SIZE(eigenval_by_block, 2))
-      CPASSERT(RI_size_minimum >= 0)
-      sizes_RI_selected(:) = 0
-      IF (n > 0) THEN
-         ALLOCATE (values(n), indices(n))
-         values(:) = -RESHAPE(eigenval_by_block, [n])
-         DO block = 1, SIZE(sizes_RI_selected)
-            sizes_RI_selected(block) = &
-               MIN(RI_size_minimum, COUNT(eigenval_by_block(:, block) > 0.0_dp))
-            values((block - 1)*nmode + 1: &
-                   (block - 1)*nmode + sizes_RI_selected(block)) = 0.0_dp
-         END DO
-         CALL sort(values, n, indices)
-         remaining = MIN(MAX(0, RI_size_requested - SUM(sizes_RI_selected)), COUNT(values < 0.0_dp))
-         DO i = 1, remaining
-            block = (indices(i) - 1)/nmode + 1
-            sizes_RI_selected(block) = sizes_RI_selected(block) + 1
-         END DO
-         CALL complete_degenerate_multiplets(eigenval_by_block, noise_floor_by_block, sizes_RI_selected)
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE select_RI_sizes
-
-! **************************************************************************************************
-!> \brief Computes orbital factors for the occupied-empty weight in Eq. (5).
-!>
-!>        weights(n) = 1/|ε_n-E_F|, so weights(i)*weights(a) = w_ia.
-!>
-!> \param eigenval_MO molecular-orbital eigenvalues, occupied first
-!> \param homo Last occupied state in this spin channel.
-!> \param weights factors whose occupied-empty products give w_ia
-! **************************************************************************************************
-   SUBROUTINE compute_orbital_weights(eigenval_MO, homo, weights)
-      REAL(KIND=dp), INTENT(IN)                          :: eigenval_MO(:)
-      INTEGER, INTENT(IN)                                :: homo
-      REAL(KIND=dp), INTENT(OUT)                         :: weights(:)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_orbital_weights'
-
-      INTEGER                                            :: handle, n
-      REAL(KIND=dp)                                      :: gap, middle
-
-      CALL timeset(routineN, handle)
-
-      CPASSERT(SIZE(weights) == SIZE(eigenval_MO))
-      IF (homo < 1 .OR. homo >= SIZE(eigenval_MO)) THEN
-         CPABORT("AUTO_RI orbital weights require occupied and empty states")
-      END IF
-      IF (.NOT. ALL(ieee_is_finite(eigenval_MO))) THEN
-         CPABORT("AUTO_RI orbital weights require finite eigenvalues")
-      END IF
-      gap = eigenval_MO(homo + 1) - eigenval_MO(homo)
-      IF (.NOT. ieee_is_finite(gap) .OR. gap <= 0.0_dp) THEN
-         CPABORT("AUTO_RI orbital weights require a finite positive gap")
-      END IF
-      middle = 0.5_dp*(eigenval_MO(homo) + eigenval_MO(homo + 1))
-      DO n = 1, SIZE(eigenval_MO)
-         weights(n) = 1.0_dp/ABS(eigenval_MO(n) - middle)
+      DO iatom = 1, SIZE(lambda, 2)
+         ! at least the multiplet with the largest λ_p of the atom
+         smallest_lambda = (1.0_dp - degenerate_eigenval_tolerance)*MIN(lambda_cut, lambda(1, iatom))
+         ! degenerate functions stay together although their λ_p differ by rounding errors: smaller λ_p by up to
+         ! noise_floor also count, except for those that order_functions_below_noise has set without rounding errors
+         noise_floor = rounding_noise_of_lambda*lambda(1, iatom)
+         IF (smallest_lambda > noise_floor) THEN
+            smallest_lambda = MAX(smallest_lambda - noise_floor, noise_floor)
+         END IF
+         auto_ri%sizes_opt_RI(iatom) = COUNT(lambda(:, iatom) >= smallest_lambda)
       END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_orbital_weights
-
-! **************************************************************************************************
-!> \brief Computes the occupied-empty contribution B_PQ^C in Eqs. (3) or (10).
-!>
-!>        B_PQ^C = Σ_ia w_ia (P|ρ_ia)(ρ_ia|Q).
-!>
-!> \param Int_3c atom-local or atom-pair three-center integrals (μν|P)
-!> \param C_mu_n molecular-orbital coefficients restricted to the relevant AO rows
-!> \param weights Per-orbital weights for this spin channel.
-!> \param homo Last occupied state.
-!> \param B_PQ unnormalized transition matrix for this spin channel
-! **************************************************************************************************
-   SUBROUTINE compute_B_PQ_transition(Int_3c, C_mu_n, weights, homo, B_PQ)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: Int_3c(:, :, :), C_mu_n(:, :), weights(:)
-      INTEGER, INTENT(IN)                                :: homo
-      REAL(KIND=dp), INTENT(OUT)                         :: B_PQ(:, :)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_B_PQ_transition'
-
-      INTEGER                                            :: handle, n, nAO, nRI, nstates
-      REAL(KIND=dp), ALLOCATABLE                         :: empty(:, :), occupied(:, :), scaled(:, :)
-      TYPE(local_gemm_ctxt_type)                         :: gemm_context
-
-      CALL timeset(routineN, handle)
-
-      CALL gemm_context%create(LOCAL_GEMM_PU_HOST)
-      nAO = SIZE(C_mu_n, 1)
-      nstates = SIZE(C_mu_n, 2)
-      nRI = SIZE(Int_3c, 3)
-      CPASSERT(SIZE(Int_3c, 1) == nAO .AND. SIZE(Int_3c, 2) == nAO)
-      CPASSERT(SIZE(B_PQ, 1) == nRI .AND. SIZE(B_PQ, 2) == nRI)
-      CPASSERT(SIZE(weights) == nstates .AND. homo > 0 .AND. homo < nstates)
-      ALLOCATE (scaled(nAO, nstates), occupied(nAO, nAO), empty(nAO, nAO))
-      DO n = 1, nstates
-         scaled(:, n) = C_mu_n(:, n)*SQRT(weights(n))
-      END DO
-      CALL gemm_context%gemm( &
-         'N', 'T', nAO, nAO, homo, 1.0_dp, scaled, nAO, scaled, nAO, &
-         0.0_dp, occupied, nAO)
-      CALL gemm_context%gemm('N', 'T', nAO, nAO, nstates - homo, 1.0_dp, &
-                             scaled(:, homo + 1:), nAO, scaled(:, homo + 1:), nAO, &
-                             0.0_dp, empty, nAO)
-      CALL contract_B_PQ(Int_3c, occupied, empty, B_PQ)
-      CALL gemm_context%destroy()
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_B_PQ_transition
-
-! **************************************************************************************************
-!> \brief Computes the frontier-exchange contribution B_PQ^X in Eqs. (4) or (11).
-!>
-!>        B_PQ^X = Σ_{n∈W_occ} Σ_i^occ (P|ρ_ni)(ρ_ni|Q),   W_occ = [ε_HOMO-E_occ, ε_LUMO+E_emp].
-!>
-!> \param Int_3c atom-local or atom-pair three-center integrals (μν|P)
-!> \param C_mu_n molecular-orbital coefficients restricted to the relevant AO rows
-!> \param eigenval_MO molecular-orbital eigenvalues, occupied first, in Hartree
-!> \param homo Last occupied state in this spin channel.
-!> \param energy_window_below_homo window E_occ below the HOMO in Hartree
-!> \param energy_window_above_lumo window E_emp above the LUMO in Hartree
-!> \param occupied_only n runs over all occupied states instead of W_occ (E^EXX of RPA and HFX)
-!> \param B_PQ unnormalized exchange matrix
-! **************************************************************************************************
-   SUBROUTINE compute_B_PQ_exchange(Int_3c, C_mu_n, eigenval_MO, homo, energy_window_below_homo, &
-                                    energy_window_above_lumo, occupied_only, B_PQ)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: Int_3c(:, :, :), C_mu_n(:, :), &
-                                                            eigenval_MO(:)
-      INTEGER, INTENT(IN)                                :: homo
-      REAL(KIND=dp), INTENT(IN)                          :: energy_window_below_homo, &
-                                                            energy_window_above_lumo
-      LOGICAL, INTENT(IN)                                :: occupied_only
-      REAL(KIND=dp), INTENT(OUT)                         :: B_PQ(:, :)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_B_PQ_exchange'
-
-      INTEGER                                            :: handle, n, nAO, nstates
-      REAL(KIND=dp), ALLOCATABLE                         :: frontier(:, :), occupied(:, :), &
-                                                            selected(:, :)
-      TYPE(local_gemm_ctxt_type)                         :: gemm_context
-
-      CALL timeset(routineN, handle)
-
-      B_PQ(:, :) = 0.0_dp
-      nstates = SIZE(eigenval_MO)
-      IF (homo < 1 .OR. homo >= nstates) THEN
-         CPABORT("AUTO_RI exchange target requires occupied and empty states")
+      IF (SUM(auto_ri%sizes_opt_RI) < n_requested) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "AUTO_RI: the reference RI pool has fewer linearly independent functions than "// &
+                      "RI_AO_RATIO requests; all of them are used.")
       END IF
-      IF (.NOT. ieee_is_finite(energy_window_below_homo) .OR. &
-          .NOT. ieee_is_finite(energy_window_above_lumo) .OR. &
-          .NOT. ALL(ieee_is_finite(eigenval_MO))) THEN
-         CPABORT("AUTO_RI exchange target requires finite input")
-      END IF
-      IF (energy_window_below_homo < 0.0_dp .OR. energy_window_above_lumo < 0.0_dp .OR. &
-          eigenval_MO(homo + 1) <= eigenval_MO(homo)) THEN
-         CPABORT("AUTO_RI exchange target requires a valid frontier window")
-      END IF
-      nAO = SIZE(C_mu_n, 1)
-      CPASSERT(SIZE(C_mu_n, 2) == nstates)
-      ALLOCATE (occupied(nAO, nAO), frontier(nAO, nAO), selected(nAO, nstates), source=0.0_dp)
-      DO n = 1, nstates
-         IF (occupied_only .AND. n > homo) CYCLE
-         IF (.NOT. occupied_only .AND. &
-             (eigenval_MO(n) < eigenval_MO(homo) - energy_window_below_homo .OR. &
-              eigenval_MO(n) > eigenval_MO(homo + 1) + energy_window_above_lumo)) CYCLE
-         selected(:, n) = C_mu_n(:, n)
-      END DO
-      CALL gemm_context%create(LOCAL_GEMM_PU_HOST)
-      ! D_μν = Σ_i^occ C_μi C_νi.
-      ! F_μν = Σ_{n: ε_n ∈ [ε_H−E_occ,ε_L+E_emp]} C_μn C_νn, or F = D if occupied_only.
-      CALL gemm_context%gemm('N', 'T', nAO, nAO, homo, 1.0_dp, C_mu_n, nAO, C_mu_n, nAO, &
-                             0.0_dp, occupied, nAO)
-      CALL gemm_context%gemm('N', 'T', nAO, nAO, nstates, 1.0_dp, selected, nAO, selected, nAO, &
-                             0.0_dp, frontier, nAO)
-      CALL contract_B_PQ(Int_3c, occupied, frontier, B_PQ)
-      CALL gemm_context%destroy()
 
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_B_PQ_exchange
+   END SUBROUTINE select_functions_with_largest_lambda
 
 ! **************************************************************************************************
-!> \brief Computes the empty-empty contribution B_PQ^E in Eq. (4a), used when an RT-BSE follows.
-!>
-!>        B_PQ^E = Σ_{a,b∈W_emp} (P|ρ_ab)(ρ_ab|Q),   W_emp = [ε_LUMO, ε_LUMO+E_emp].
-!>
-!> \param Int_3c atom-local three-center integrals (μν|P)
-!> \param C_mu_n molecular-orbital coefficients restricted to the relevant AO rows
-!> \param eigenval_MO molecular-orbital eigenvalues, occupied first, in Hartree
-!> \param homo Last occupied state in this spin channel.
-!> \param energy_window_above_lumo window E_emp above the LUMO in Hartree
-!> \param B_PQ unnormalized empty-empty matrix
+!> \brief Eqs. (20)-(22): fits the functions φ_p by fewer exponents of the pool, one is removed after
+!>        the other. The coefficients U_Pp of the removed exponents are zero on exit.
+!> \param auto_ri U_Pp of the selected functions
+!> \param ri_rs RI pool of every kind and RI metric
+!> \param lambda λ_p of all functions, indexed (p, atom); the selected ones are the first of every atom
 ! **************************************************************************************************
-   SUBROUTINE compute_B_PQ_empty_empty(Int_3c, C_mu_n, eigenval_MO, homo, energy_window_above_lumo, B_PQ)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: Int_3c(:, :, :), C_mu_n(:, :), &
-                                                            eigenval_MO(:)
-      INTEGER, INTENT(IN)                                :: homo
-      REAL(KIND=dp), INTENT(IN)                          :: energy_window_above_lumo
-      REAL(KIND=dp), INTENT(OUT)                         :: B_PQ(:, :)
+   SUBROUTINE remove_unneeded_exponents(auto_ri, ri_rs, lambda)
+      TYPE(auto_ri_type), INTENT(INOUT), TARGET          :: auto_ri
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      REAL(KIND=dp), INTENT(IN)                          :: lambda(:, :)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_B_PQ_empty_empty'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'remove_unneeded_exponents'
 
-      INTEGER                                            :: handle, n_empty, nAO, nstates
-      REAL(KIND=dp), ALLOCATABLE                         :: D_mu_nu_empty(:, :)
-      TYPE(local_gemm_ctxt_type)                         :: gemm_context
+      INTEGER                                            :: first, handle, i, iatom, ikind, iset, &
+                                                            ishell, l, lmax, m, nopt, nref
+      INTEGER, ALLOCATABLE                               :: atoms(:), kind_of_atom(:), P(:)
+      REAL(KIND=dp)                                      :: lambda_0
+      REAL(KIND=dp), ALLOCATABLE                         :: F_st(:, :, :), fit_st(:, :), M_PQ(:, :)
+      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: U_Pp(:, :)
+      TYPE(gto_basis_set_type), POINTER                  :: pool
 
       CALL timeset(routineN, handle)
 
-      nstates = SIZE(eigenval_MO)
-      nAO = SIZE(C_mu_n, 1)
-      CPASSERT(SIZE(C_mu_n, 2) == nstates .AND. homo > 0 .AND. homo < nstates)
-      ! The eigenvalues are ascending, so W_emp holds the states homo+1, ..., homo+n_empty.
-      n_empty = COUNT(eigenval_MO(homo + 1:) <= eigenval_MO(homo + 1) + energy_window_above_lumo)
-      ALLOCATE (D_mu_nu_empty(nAO, nAO))
-      ! D_μν = Σ_{a∈W_emp} C_μa C_νa.
-      CALL gemm_context%create(LOCAL_GEMM_PU_HOST)
-      CALL gemm_context%gemm('N', 'T', nAO, nAO, n_empty, 1.0_dp, C_mu_n(:, homo + 1:), nAO, &
-                             C_mu_n(:, homo + 1:), nAO, 0.0_dp, D_mu_nu_empty, nAO)
-      CALL gemm_context%destroy()
-      CALL contract_B_PQ(Int_3c, D_mu_nu_empty, D_mu_nu_empty, B_PQ)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_B_PQ_empty_empty
-
-! **************************************************************************************************
-!> \brief Contracts AO density matrices and (μν|P) to form B_PQ.
-!>
-!>        B_PQ = Σ_μν (μν|P) [left (..|Q) right]_μν.
-!>
-!> \param Int_3c atom-local or atom-pair three-center integrals (μν|P)
-!> \param left First density block, for occupied partners.
-!> \param right Second density block, for empty or hard-window target states.
-!> \param B_PQ symmetric RI-basis product matrix
-! **************************************************************************************************
-   SUBROUTINE contract_B_PQ(Int_3c, left, right, B_PQ)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: Int_3c(:, :, :), left(:, :), right(:, :)
-      REAL(KIND=dp), INTENT(OUT)                         :: B_PQ(:, :)
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'contract_B_PQ'
-
-      INTEGER                                            :: b, handle, mu, naux, nu, p, q
-      REAL(KIND=dp), ALLOCATABLE                         :: weighted(:, :), work(:, :)
-      TYPE(local_gemm_ctxt_type)                         :: gemm_context
-
-      CALL timeset(routineN, handle)
-
-      b = SIZE(Int_3c, 1)
-      naux = SIZE(Int_3c, 3)
-      CPASSERT(SIZE(Int_3c, 2) == b)
-      CPASSERT(SIZE(left, 1) == b .AND. SIZE(left, 2) == b)
-      CPASSERT(SIZE(right, 1) == b .AND. SIZE(right, 2) == b)
-      CPASSERT(SIZE(B_PQ, 1) == naux .AND. SIZE(B_PQ, 2) == naux)
-      ALLOCATE (work(b, b), weighted(b, b))
-      CALL gemm_context%create(LOCAL_GEMM_PU_HOST)
-      DO q = 1, naux
-         ! B_PQ = Σ_μν (μν|P) [left (..|Q) right]_μν.
-         CALL gemm_context%gemm('N', 'N', b, b, b, 1.0_dp, left, b, Int_3c(:, :, q), b, &
-                                0.0_dp, work, b)
-         CALL gemm_context%gemm('N', 'N', b, b, b, 1.0_dp, work, b, right, b, 0.0_dp, weighted, b)
-         DO p = 1, q
-            B_PQ(p, q) = 0.0_dp
-            DO nu = 1, b
-               DO mu = 1, b
-                  B_PQ(p, q) = B_PQ(p, q) + Int_3c(mu, nu, p)*weighted(mu, nu)
+      CALL get_atomic_kind_set(atomic_kind_set=ri_rs%atomic_kind_set, kind_of=kind_of_atom)
+      DO ikind = 1, SIZE(ri_rs%basis_set_RI)
+         pool => ri_rs%basis_set_RI(ikind)%gto_basis_set
+         IF (.NOT. has_only_primitive_functions(pool)) CYCLE
+         CALL compute_M_PQ(pool, pool, origin, origin, ri_rs%ri_metric, M_PQ)
+         lmax = MAXVAL(pool%lmax)
+         ALLOCATE (atoms, SOURCE=PACK([(iatom, iatom=1, ri_rs%n_atom)], kind_of_atom == ikind))
+         lambda_0 = allowed_loss_of_removed_exponents/REAL(SIZE(atoms), dp)* &
+                    SUM([(SUM(lambda(auto_ri%sizes_opt_RI(atoms(i)) + 1:, atoms(i))), i=1, SIZE(atoms))])
+         DO l = 0, lmax
+            ! P = (s, l, m = -l) of all exponents s
+            ALLOCATE (P, SOURCE=[((PACK([pool%first_sgf(ishell, iset)], pool%l(ishell, iset) == l), &
+                                   ishell=1, pool%nshell(iset)), iset=1, pool%nset)])
+            IF (SIZE(P) == 0) THEN
+               DEALLOCATE (P)
+               CYCLE
+            END IF
+            ! F^A_st = Σ_{p∈A,m} max(λ_p, λ_0) U_(slm)p U_(tlm)p
+            ALLOCATE (F_st(SIZE(P), SIZE(P), SIZE(atoms)), SOURCE=0.0_dp)
+            DO i = 1, SIZE(atoms)
+               nref = auto_ri%sizes_ref_RI(atoms(i))
+               nopt = auto_ri%sizes_opt_RI(atoms(i))
+               first = auto_ri%U_Pp_atom_offset(atoms(i))
+               U_Pp(1:nref, 1:nopt) => auto_ri%U_Pp_atom(first:first + nref*nopt - 1)
+               DO m = 0, 2*l
+                  F_st(:, :, i) = F_st(:, :, i) + &
+                                  MATMUL(U_Pp(P + m, :)*SPREAD(MAX(lambda(:nopt, atoms(i)), lambda_0), 1, SIZE(P)), &
+                                         TRANSPOSE(U_Pp(P + m, :)))
                END DO
             END DO
-            B_PQ(q, p) = B_PQ(p, q)
-         END DO
-      END DO
-      CALL gemm_context%destroy()
-
-      CALL timestop(handle)
-
-   END SUBROUTINE contract_B_PQ
-
-! **************************************************************************************************
-!> \brief Adds separately normalized transition and exchange matrices, and the empty-empty
-!>        matrix of Eq. (4a) when an RT-BSE follows. The RI functions i are orthonormal, so the
-!>        norm of each matrix is its trace Σ_i B_ii.
-!> \param B_transition transition matrix, replaced by the combined target
-!> \param B_exchange unnormalized hard-window exchange covariance
-!> \param target_norm number of nonzero normalized terms
-!> \param B_empty_empty unnormalized empty-empty matrix of Eq. (4a)
-! **************************************************************************************************
-   SUBROUTINE combine_transition_and_exchange_targets(B_transition, B_exchange, target_norm, &
-                                                      B_empty_empty)
-      REAL(KIND=dp), INTENT(INOUT)                       :: B_transition(:, :)
-      REAL(KIND=dp), INTENT(IN)                          :: B_exchange(:, :)
-      REAL(KIND=dp), INTENT(OUT)                         :: target_norm
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: B_empty_empty(:, :)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'combine_transition_and_exchange_targets'
-
-      INTEGER                                            :: handle, i, n
-      REAL(KIND=dp)                                      :: empty_empty_norm, exchange_norm, &
-                                                            transition_norm
-
-      CALL timeset(routineN, handle)
-
-      n = SIZE(B_transition, 1)
-      transition_norm = SUM([(B_transition(i, i), i=1, n)])
-      exchange_norm = SUM([(B_exchange(i, i), i=1, n)])
-      empty_empty_norm = 0.0_dp
-      IF (PRESENT(B_empty_empty)) empty_empty_norm = SUM([(B_empty_empty(i, i), i=1, n)])
-      IF (.NOT. ALL(ieee_is_finite([transition_norm, exchange_norm, empty_empty_norm])) .OR. &
-          MIN(transition_norm, exchange_norm, empty_empty_norm) < 0.0_dp) THEN
-         CPABORT("AUTO_RI target normalization is invalid")
-      END IF
-      ! B = B_ia / Tr(B_ia) + B_ni / Tr(B_ni) + B_ab / Tr(B_ab), with zero-norm terms omitted.
-      target_norm = 0.0_dp
-      IF (transition_norm > 0.0_dp) THEN
-         B_transition(:, :) = B_transition/transition_norm
-         target_norm = target_norm + 1.0_dp
-      ELSE
-         B_transition(:, :) = 0.0_dp
-      END IF
-      IF (exchange_norm > 0.0_dp) THEN
-         B_transition(:, :) = B_transition + B_exchange/exchange_norm
-         target_norm = target_norm + 1.0_dp
-      END IF
-      IF (empty_empty_norm > 0.0_dp) THEN
-         B_transition(:, :) = B_transition + B_empty_empty/empty_empty_norm
-         target_norm = target_norm + 1.0_dp
-      END IF
-      IF (target_norm <= 0.0_dp .OR. .NOT. ALL(ieee_is_finite(B_transition))) THEN
-         CPABORT("AUTO_RI target normalization is invalid")
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE combine_transition_and_exchange_targets
-
-! **************************************************************************************************
-!> \brief Transforms the integrals of one atom to orthonormal RI functions i (X^T M X = I).
-!>
-!>        (μν|i) = Σ_P (μν|P) X_Pi
-!>
-!>        B_ij has to be computed from (μν|i). The equivalent X^T B X with B_PQ amplifies the
-!>        rounding errors of B_PQ by up to the condition number of M_PQ (up to 1E10).
-!> \param Int_3c atom-local integrals (μν|P)
-!> \param M_PQ metric of the large reference RI basis
-!> \param X_Pi inverse metric factor with X^T M X = I
-!> \param Int_3c_metric transformed integrals (μν|i)
-! **************************************************************************************************
-   SUBROUTINE transform_Int_3c_to_orthonormal_RI(Int_3c, M_PQ, X_Pi, Int_3c_metric)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: Int_3c(:, :, :), M_PQ(:, :)
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: X_Pi(:, :), Int_3c_metric(:, :, :)
-
-      INTEGER                                            :: n_ao, n_ri, rank
-
-      n_ao = SIZE(Int_3c, 1)
-      n_ri = SIZE(Int_3c, 3)
-      CALL compute_reference_M_PQ_inv_factor(M_PQ, X_Pi, rank)
-      ALLOCATE (Int_3c_metric(n_ao, n_ao, rank))
-      Int_3c_metric(:, :, :) = RESHAPE(MATMUL(RESHAPE(Int_3c, [n_ao*n_ao, n_ri]), X_Pi), &
-                                       [n_ao, n_ao, rank])
-
-   END SUBROUTINE transform_Int_3c_to_orthonormal_RI
-
-! **************************************************************************************************
-!> \brief Computes the atom-local matrix B^A of Eqs. (3)-(6) between the orthonormal RI functions i.
-!>
-!>        B_ij^A = B_ij^{A,C}/N_C^A + B_ij^{A,X}/N_X^A [+ B_ij^{A,E}/N_E^A if an RT-BSE follows].
-!>
-!>        The molecular-orbital coefficient rows belonging to one atom are
-!>        collected on one MPI rank. No global AO-pair matrix is formed.
-!> \param auto_ri AUTO_RI settings
-!> \param ri_rs ranks and atoms (ri_rs_set_basis_and_parallel_environment)
-!> \param iatom Atom whose AO rows are needed.
-!> \param root_rank MPI rank performing the atomic contractions.
-!> \param Int_3c atom-local three-center integrals (μν|P)
-!> \param M_PQ atom-local metric of the large reference RI basis
-!> \param mo_coeff C_μn of the spins
-!> \param eigenval ε_n of the states n, indexed (n, spin)
-!> \param n_occ number of occupied states of every spin
-!> \param B_ij normalized atom-local matrix B_ij^A
-!> \param target_norm number of nonzero normalized contributions
-!> \param X_Pi inverse metric factor with X^T M X = I
-! **************************************************************************************************
-   SUBROUTINE compute_B_ij_AA(auto_ri, ri_rs, iatom, root_rank, Int_3c, M_PQ, mo_coeff, eigenval, &
-                              n_occ, B_ij, target_norm, X_Pi)
-      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
-      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      INTEGER, INTENT(IN)                                :: iatom, root_rank
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: Int_3c(:, :, :), M_PQ(:, :)
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: mo_coeff
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: eigenval
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: n_occ
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: B_ij(:, :)
-      REAL(KIND=dp), INTENT(OUT)                         :: target_norm
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: X_Pi(:, :)
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_B_ij_AA'
-
-      INTEGER                                            :: column, first, handle, i, j, nAO, &
-                                                            nstates, rank, row, spin
-      INTEGER, POINTER                                   :: cols(:), rows(:)
-      REAL(KIND=dp), ALLOCATABLE                         :: B_empty_empty(:, :), B_exchange(:, :), &
-                                                            B_spin(:, :), C_mu_n(:, :), &
-                                                            Int_3c_metric(:, :, :), weights(:)
-
-      CALL timeset(routineN, handle)
-      NULLIFY (rows, cols)
-      nAO = SIZE(Int_3c, 1)
-      nstates = SIZE(eigenval, 1)
-      first = 1 + SUM(ri_rs%sizes_AO(:iatom - 1))
-      ALLOCATE (C_mu_n(nAO, nstates), weights(nstates))
-      target_norm = 0.0_dp
-      IF (ri_rs%para_env%mepos == root_rank) THEN
-         CALL transform_Int_3c_to_orthonormal_RI(Int_3c, M_PQ, X_Pi, Int_3c_metric)
-         rank = SIZE(X_Pi, 2)
-         ALLOCATE (B_ij(rank, rank), B_exchange(rank, rank), B_spin(rank, rank), source=0.0_dp)
-         IF (auto_ri%include_empty_empty_products) THEN
-            ALLOCATE (B_empty_empty(rank, rank), source=0.0_dp)
-         END IF
-      END IF
-      DO spin = 1, SIZE(eigenval, 2)
-         ! a spin without electrons adds no orbital pair to Eqs. (3)-(4a)
-         IF (n_occ(spin) == 0) CYCLE
-         CALL compute_orbital_weights(eigenval(:, spin), n_occ(spin), weights)
-         CALL cp_fm_get_info(mo_coeff(spin), row_indices=rows, col_indices=cols)
-         C_mu_n(:, :) = 0.0_dp
-         DO i = 1, SIZE(rows)
-            row = rows(i) - first + 1
-            IF (row < 1 .OR. row > nAO) CYCLE
-            DO j = 1, SIZE(cols)
-               column = cols(j)
-               IF (column > nstates) CYCLE
-               C_mu_n(row, column) = mo_coeff(spin)%local_data(i, j)
+            CALL fit_by_fewer_exponents(M_PQ(P, P), lambda_0/REAL(lmax + 1, dp), F_st, fit_st)
+            DEALLOCATE (F_st)
+            DO i = 1, SIZE(atoms)
+               nref = auto_ri%sizes_ref_RI(atoms(i))
+               nopt = auto_ri%sizes_opt_RI(atoms(i))
+               first = auto_ri%U_Pp_atom_offset(atoms(i))
+               U_Pp(1:nref, 1:nopt) => auto_ri%U_Pp_atom(first:first + nref*nopt - 1)
+               DO m = 0, 2*l
+                  U_Pp(P + m, :) = MATMUL(fit_st, U_Pp(P + m, :))
+               END DO
             END DO
+            DEALLOCATE (P)
          END DO
-         CALL ri_rs%para_env%sum(C_mu_n, root_rank)
-         IF (ri_rs%para_env%mepos /= root_rank) CYCLE
-         CALL compute_B_PQ_transition(Int_3c_metric, C_mu_n, weights, n_occ(spin), B_spin)
-         B_ij(:, :) = B_ij + B_spin
-         CALL compute_B_PQ_exchange(Int_3c_metric, C_mu_n, &
-                                    eigenval(:, spin), &
-                                    n_occ(spin), auto_ri%energy_window_below_homo, &
-                                    auto_ri%energy_window_above_lumo, &
-                                    auto_ri%fit_all_occ_occ_pairs, B_spin)
-         B_exchange(:, :) = B_exchange + B_spin
-         IF (auto_ri%include_empty_empty_products) THEN
-            CALL compute_B_PQ_empty_empty(Int_3c_metric, C_mu_n, eigenval(:, spin), &
-                                          n_occ(spin), auto_ri%energy_window_above_lumo, &
-                                          B_spin)
-            B_empty_empty(:, :) = B_empty_empty + B_spin
-         END IF
+         DEALLOCATE (atoms)
       END DO
-      IF (ri_rs%para_env%mepos /= root_rank) THEN
-         CALL timestop(handle)
+      ! the same exponents on all ranks: rounding errors could change the order of the removal
+      CALL ri_rs%para_env%bcast(auto_ri%U_Pp_atom, ri_rs%para_env%source)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE remove_unneeded_exponents
+
+! **************************************************************************************************
+!> \brief Removes exponents as long as the loss of Eq. (21) is allowed for every atom
+!> \param M_st RI metric of the exponents s and t of one l, Eq. (20)
+!> \param allowed_loss right-hand side of Eq. (22)
+!> \param F_st F^A_st of Eq. (20), indexed (s, t, A); destroyed on exit
+!> \param fit_st the function with exponent t is fitted by Σ_s fit_st (function with exponent s); zero for
+!>        the removed exponents s
+! **************************************************************************************************
+   SUBROUTINE fit_by_fewer_exponents(M_st, allowed_loss, F_st, fit_st)
+      REAL(KIND=dp), INTENT(IN)                          :: M_st(:, :), allowed_loss
+      REAL(KIND=dp), INTENT(INOUT)                       :: F_st(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: fit_st(:, :)
+
+      INTEGER                                            :: iatom, info, n, s
+      INTEGER, ALLOCATABLE                               :: needed(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: M(:, :), M_inv(:, :), M_needed(:, :), &
+                                                            rhs(:, :)
+      REAL(KIND=dp)                                      :: largest_loss(SIZE(M_st, 1)), &
+                                                            c_t(SIZE(M_st, 1))
+      LOGICAL                                            :: is_needed(SIZE(M_st, 1))
+      REAL(KIND=dp)                                      :: loss(SIZE(F_st, 3))
+
+      n = SIZE(M_st, 1)
+      is_needed(:) = .TRUE.
+      loss(:) = 0.0_dp
+      ALLOCATE (M, SOURCE=M_st)
+      DO s = 1, n
+         M(s, s) = (1.0_dp + relative_shift_of_M_ss)*M(s, s)
+      END DO
+      ALLOCATE (M_inv, SOURCE=M)
+      CALL invmat_symm(M_inv)
+      DO WHILE (ANY(is_needed))
+         ! the removal of the exponent s increases the loss of an atom by F_ss/M⁻¹_ss
+         largest_loss(:) = HUGE(1.0_dp)
+         DO s = 1, n
+            IF (is_needed(s)) largest_loss(s) = MAXVAL(loss + MAX(F_st(s, s, :), 0.0_dp)/M_inv(s, s))
+         END DO
+         s = MINLOC(largest_loss, DIM=1)
+         IF (largest_loss(s) >= allowed_loss) EXIT
+         loss(:) = loss + MAX(F_st(s, s, :), 0.0_dp)/M_inv(s, s)
+         is_needed(s) = .FALSE.
+         ! the fit of function s by the others is -Σ_{t≠s} c_t (function t)
+         c_t(:) = M_inv(:, s)/M_inv(s, s)
+         DO iatom = 1, SIZE(F_st, 3)
+            F_st(:, :, iatom) = F_st(:, :, iatom) - SPREAD(c_t, 2, n)*SPREAD(F_st(s, :, iatom), 1, n)
+            F_st(:, :, iatom) = F_st(:, :, iatom) - SPREAD(F_st(:, s, iatom), 2, n)*SPREAD(c_t, 1, n)
+         END DO
+         M_inv(:, :) = M_inv - SPREAD(c_t, 2, n)*SPREAD(M_inv(s, :), 1, n)
+      END DO
+
+      ALLOCATE (fit_st(n, n), SOURCE=0.0_dp)
+      ALLOCATE (needed, SOURCE=PACK([(s, s=1, n)], is_needed))
+      IF (SIZE(needed) == 0) RETURN
+      IF (SIZE(needed) == n) THEN
+         ! no exponent was removed
+         DO s = 1, n
+            fit_st(s, s) = 1.0_dp
+         END DO
          RETURN
       END IF
-      ! B_empty_empty is not allocated, i.e. an absent argument, unless an RT-BSE follows
-      CALL combine_transition_and_exchange_targets(B_ij, B_exchange, target_norm, B_empty_empty)
-      CALL timestop(handle)
+      ALLOCATE (M_needed, SOURCE=M(needed, needed))
+      ALLOCATE (rhs, SOURCE=M(needed, :))
+      CALL dposv('U', SIZE(needed), n, M_needed, SIZE(needed), rhs, SIZE(needed), info)
+      IF (info /= 0) THEN
+         CPABORT("AUTO_RI: the RI metric of the exponents of an atom is singular")
+      END IF
+      fit_st(needed, :) = rhs
 
-   END SUBROUTINE compute_B_ij_AA
+   END SUBROUTINE fit_by_fewer_exponents
 
 ! **************************************************************************************************
-!> \brief Stores the contraction coefficients U_Pp of the optimized RI functions p of every atom,
-!>        one atom after the other (P: Gaussians of the large RI basis of the atom).
-!>
-!>        The optimized RI functions p, r of an atom are orthonormal in its reference metric M_PQ,
-!>
-!>        Σ_PQ U_Pp M_PQ U_Qr = δ_pr .
-!>
-!>        They must not be rescaled: this would change which small eigenvalues of the RI metric of
-!>        the crystal are damped (REGULARIZATION_RI) and the charge correction of the fitted pair
-!>        densities at q = 0.
-!>
-!> \param auto_ri AUTO_RI settings and data
-!> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
-!>        (ri_rs_set_basis_and_parallel_environment)
-!> \param U_Pp_A Atom-local contraction coefficients
+!> \brief Basis sets of the functions φ_P with U_Pp /= 0, for the integrals (μν|P). A user-given RI_AUX
+!>        basis with contracted functions is copied as a whole.
+!> \param auto_ri U_Pp; is_needed and basis_set_needed on exit
+!> \param ri_rs RI pool of every kind; basis_set_RI_3c on exit
 ! **************************************************************************************************
-   SUBROUTINE store_AA_basis(auto_ri, ri_rs, U_Pp_A)
+   SUBROUTINE create_basis_sets_of_needed_functions(auto_ri, ri_rs)
       TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
-      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      REAL(KIND=dp), INTENT(IN)                          :: U_Pp_A(:, :, :)
+      TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
 
-      INTEGER                                            :: first, iatom, nopt, nref
+      INTEGER                                            :: iatom, ikind, iset, ishell, n
+      INTEGER, ALLOCATABLE                               :: atoms(:), kind_of_atom(:), &
+                                                            n_shells(:, :), old_set(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: U_Pp(:, :)
+      TYPE(gto_basis_set_type), POINTER                  :: needed_basis, pool
 
-      ALLOCATE (auto_ri%U_Pp_atom_offset(ri_rs%n_atom))
-      ALLOCATE (auto_ri%U_Pp_atom( &
-                SUM(auto_ri%sizes_ref_RI*auto_ri%sizes_opt_RI)))
-      first = 1
-      DO iatom = 1, ri_rs%n_atom
-         nref = auto_ri%sizes_ref_RI(iatom)
-         nopt = auto_ri%sizes_opt_RI(iatom)
-         auto_ri%U_Pp_atom_offset(iatom) = first
-         IF (nopt > 0) THEN
-            auto_ri%U_Pp_atom(first:first + nref*nopt - 1) = &
-               RESHAPE(U_Pp_A(1:nref, 1:nopt, iatom), [nref*nopt])
-         END IF
-         first = first + nref*nopt
-      END DO
-   END SUBROUTINE store_AA_basis
-
-! **************************************************************************************************
-!> \brief Sums the four AA density matrices of one atom A over the SCF k mesh (definitions at
-!>        compute_B_ij_AA_kaveraged); each rank adds its own k points, the sum lands on the rank that owns A.
-!> \param auto_ri AUTO_RI settings
-!> \param ri_rs ranks and atoms (ri_rs_set_basis_and_parallel_environment)
-!> \param iatom ...
-!> \param root_rank rank that owns the atom
-!> \param coefficients MO coefficients for the cyclically owned SCF k points
-!> \param eigenval ε_n(k), indexed (n, k, spin)
-!> \param wkp weights of the k points
-!> \param n_occ number of occupied states of every spin
-!> \param kT k_B T of the Fermi-Dirac occupations f_n(k); 0: occupations 1 or 0
-!> \param chemical_potential μ of every spin for Fermi-Dirac occupations
-!> \param density density matrices (μ, ν, d_occ_energy_weighted/d_empty_energy_weighted/d_occ/d_frontier, spin),
-!>        valid on root_rank
-! **************************************************************************************************
-   SUBROUTINE sum_AA_density_matrices_over_k(auto_ri, ri_rs, iatom, root_rank, coefficients, eigenval, &
-                                             wkp, n_occ, kT, &
-                                             chemical_potential, density)
-      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
-      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      INTEGER, INTENT(IN)                                :: iatom, root_rank
-      COMPLEX(KIND=dp), INTENT(IN)                       :: coefficients(:, :, :, :)
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: eigenval
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: wkp
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: n_occ
-      REAL(KIND=dp), INTENT(IN)                          :: kT
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: chemical_potential
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT), TARGET :: density(:, :, :, :)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'sum_AA_density_matrices_over_k'
-
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: density_buffer(:, :)
-      INTEGER                                            :: first, handle, ikp_local, last, n_ao, &
-                                                            n_rank
-
-      CALL timeset(routineN, handle)
-
-      n_ao = ri_rs%sizes_AO(iatom)
-      first = 1 + SUM(ri_rs%sizes_AO(:iatom - 1))
-      last = first + n_ao - 1
-      n_rank = ri_rs%para_env%num_pe
-      ! k point ikp = (ikp_local - 1) n_rank + rank + 1 of the cyclic distribution
-      CALL add_AA_density_matrices_of_k_points(auto_ri, coefficients(first:last, :, :, :), &
-                                               [((ikp_local - 1)*n_rank + ri_rs%para_env%mepos + 1, &
-                                                 ikp_local=1, SIZE(coefficients, 3))], &
-                                               eigenval, wkp, n_occ, kT, chemical_potential, density)
-      density_buffer(1:n_ao, 1:4*n_ao*SIZE(eigenval, 3)) => density
-      IF (n_rank > 1) CALL ri_rs%para_env%sum(density_buffer, root_rank)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE sum_AA_density_matrices_over_k
-
-! **************************************************************************************************
-!> \brief The four AA density matrices of one atom A from the real C_μn of the Γ-point (k-point Γ,
-!>        weight 1), on the rank that owns A.
-!> \param auto_ri AUTO_RI settings
-!> \param ri_rs ranks and atoms (ri_rs_set_basis_and_parallel_environment)
-!> \param iatom atom A
-!> \param root_rank rank that owns the atom
-!> \param mo_coeff C_μn of the Γ-point, indexed (spin)
-!> \param eigenval ε_n, indexed (n, 1, spin)
-!> \param n_occ number of occupied states of every spin
-!> \param kT k_B T of the Fermi-Dirac occupations f_n; 0: occupations 1 or 0
-!> \param chemical_potential μ of every spin for Fermi-Dirac occupations
-!> \param density density matrices as in sum_AA_density_matrices_over_k, valid on root_rank
-! **************************************************************************************************
-   SUBROUTINE AA_density_matrices_gamma(auto_ri, ri_rs, iatom, root_rank, mo_coeff, eigenval, &
-                                        n_occ, kT, chemical_potential, density)
-      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
-      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      INTEGER, INTENT(IN)                                :: iatom, root_rank
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: mo_coeff
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: eigenval
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: n_occ
-      REAL(KIND=dp), INTENT(IN)                          :: kT
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: chemical_potential
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: density(:, :, :, :)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'AA_density_matrices_gamma'
-
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: coefficients(:, :, :, :)
-      INTEGER                                            :: first, handle, i, ispin, j, n_ao, &
-                                                            nkp_local, nstates, row
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(KIND=dp), ALLOCATABLE                         :: C_mu_n(:, :)
-
-      CALL timeset(routineN, handle)
-
-      n_ao = ri_rs%sizes_AO(iatom)
-      first = 1 + SUM(ri_rs%sizes_AO(:iatom - 1))
-      nstates = SIZE(eigenval, 1)
-      ! the k-point Γ belongs to root_rank
-      nkp_local = MERGE(1, 0, ri_rs%para_env%mepos == root_rank)
-      ALLOCATE (coefficients(n_ao, nstates, nkp_local, SIZE(eigenval, 3)), C_mu_n(n_ao, nstates))
-      DO ispin = 1, SIZE(eigenval, 3)
-         ! C_μn of the AOs μ of atom A on root_rank
-         CALL cp_fm_get_info(mo_coeff(ispin), row_indices=row_indices, col_indices=col_indices)
-         C_mu_n(:, :) = 0.0_dp
-         DO i = 1, SIZE(row_indices)
-            row = row_indices(i) - first + 1
-            IF (row < 1 .OR. row > n_ao) CYCLE
-            DO j = 1, SIZE(col_indices)
-               IF (col_indices(j) > nstates) CYCLE
-               C_mu_n(row, col_indices(j)) = mo_coeff(ispin)%local_data(i, j)
+      CALL get_atomic_kind_set(atomic_kind_set=ri_rs%atomic_kind_set, kind_of=kind_of_atom)
+      ALLOCATE (auto_ri%is_needed(MAXVAL(auto_ri%sizes_ref_RI), ri_rs%n_atom), SOURCE=.FALSE.)
+      ALLOCATE (auto_ri%basis_set_needed(SIZE(ri_rs%basis_set_RI)))
+      DO ikind = 1, SIZE(ri_rs%basis_set_RI)
+         pool => ri_rs%basis_set_RI(ikind)%gto_basis_set
+         NULLIFY (needed_basis)
+         ALLOCATE (atoms, SOURCE=PACK([(iatom, iatom=1, ri_rs%n_atom)], kind_of_atom == ikind))
+         IF (has_only_primitive_functions(pool)) THEN
+            DO iatom = 1, SIZE(atoms)
+               CALL auto_ri_contraction_of_atom(auto_ri, atoms(iatom), U_Pp)
+               auto_ri%is_needed(:pool%nsgf, atoms(1)) = auto_ri%is_needed(:pool%nsgf, atoms(1)) .OR. &
+                                                         ANY(U_Pp /= 0.0_dp, DIM=2)
             END DO
-         END DO
-         CALL ri_rs%para_env%sum(C_mu_n, root_rank)
-         IF (nkp_local == 1) coefficients(:, :, 1, ispin) = CMPLX(C_mu_n, 0.0_dp, KIND=dp)
-      END DO
-      CALL add_AA_density_matrices_of_k_points(auto_ri, coefficients, [(1, i=1, nkp_local)], eigenval, &
-                                               [1.0_dp], n_occ, kT, chemical_potential, density)
-      DEALLOCATE (coefficients, C_mu_n)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE AA_density_matrices_gamma
-
-! **************************************************************************************************
-!> \brief Adds the k points of this rank to the four AA density matrices of one atom A
-!>        (definitions at compute_B_ij_AA_kaveraged).
-!> \param auto_ri AUTO_RI settings
-!> \param coefficients C_μn(k) of the AOs μ of atom A, indexed (μ, n, local k, spin)
-!> \param k_of_local index k of every local k point in eigenval and wkp
-!> \param eigenval ε_n(k), indexed (n, k, spin)
-!> \param wkp weights of the k points
-!> \param n_occ number of occupied states of every spin
-!> \param kT k_B T of the Fermi-Dirac occupations f_n(k); 0: occupations 1 or 0
-!> \param chemical_potential μ of every spin for Fermi-Dirac occupations
-!> \param density density matrices of the local k points, indexed (μ, ν, kind, spin)
-! **************************************************************************************************
-   SUBROUTINE add_AA_density_matrices_of_k_points(auto_ri, coefficients, k_of_local, eigenval, wkp, &
-                                                  n_occ, kT, chemical_potential, density)
-      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
-      COMPLEX(KIND=dp), INTENT(IN)                       :: coefficients(:, :, :, :)
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: k_of_local
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: eigenval
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: wkp
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: n_occ
-      REAL(KIND=dp), INTENT(IN)                          :: kT
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: chemical_potential
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: density(:, :, :, :)
-
-      INTEGER                                            :: ikp, ikp_local, ispin, n_ao, nstates
-      REAL(KIND=dp)                                      :: CBM, E_F, VBM, weight
-      REAL(KIND=dp), ALLOCATABLE                         :: entropy_term(:), occupation(:), &
-                                                            weights(:)
-
-      n_ao = SIZE(coefficients, 1)
-      nstates = SIZE(eigenval, 1)
-      CPASSERT(nstates > 0)
-      CPASSERT(nstates <= SIZE(coefficients, 2))
-      CPASSERT(ALL(n_occ >= 0))
-      CPASSERT(ALL(n_occ < nstates))
-      ALLOCATE (density(n_ao, n_ao, 4, SIZE(eigenval, 3)), SOURCE=z_zero)
-      ALLOCATE (occupation(nstates), entropy_term(nstates), weights(nstates))
-
-      DO ispin = 1, SIZE(eigenval, 3)
-         ! a spin without electrons adds no orbital pair: its density matrices stay zero
-         IF (kT <= 0.0_dp .AND. n_occ(ispin) == 0) CYCLE
-         IF (kT > 0.0_dp) THEN
-            ! occupations f_nk at the chemical potential μ and energy denominators bounded by the lowest
-            ! fermionic Matsubara frequency πk_BT
-            E_F = chemical_potential(ispin)
-            VBM = E_F
-            CBM = E_F
+            ! number of needed functions of every l and set, without the factor 2l+1
+            ALLOCATE (n_shells(0:MAXVAL(pool%lmax), pool%nset), SOURCE=0)
+            DO iset = 1, pool%nset
+               DO ishell = 1, pool%nshell(iset)
+                  ASSOCIATE (needed => auto_ri%is_needed(pool%first_sgf(ishell, iset): &
+                                                         pool%last_sgf(ishell, iset), atoms(1)))
+                     needed(:) = ANY(needed)
+                     IF (needed(1)) n_shells(pool%l(ishell, iset), iset) = 1
+                  END ASSOCIATE
+               END DO
+            END DO
+            ALLOCATE (old_set, SOURCE=PACK([(iset, iset=1, pool%nset)], ANY(n_shells > 0, DIM=1)))
+            n = SIZE(old_set)
+            CALL create_aux_basis(needed_basis, pool%name, n, &
+                                  [(FINDLOC(n_shells(:, old_set(iset)), 1, DIM=1) - 1, iset=1, n)], &
+                                  [(FINDLOC(n_shells(:, old_set(iset)), 1, DIM=1, BACK=.TRUE.) - 1, iset=1, n)], &
+                                  n_shells(:, old_set), pool%npgf(old_set), pool%zet(:, old_set))
+            needed_basis%norm_type = pool%norm_type
+            CALL init_orb_basis_set(needed_basis)
+            needed_basis%set_radius(:) = pool%set_radius(old_set)
+            needed_basis%kind_radius = MAXVAL(needed_basis%set_radius)
+            needed_basis%pgf_radius(:, :) = pool%pgf_radius(:, old_set)
+            DEALLOCATE (n_shells, old_set)
          ELSE
-            VBM = MAXVAL(eigenval(n_occ(ispin), :, ispin))
-            CBM = MINVAL(eigenval(n_occ(ispin) + 1, :, ispin))
-            IF (.NOT. ieee_is_finite(VBM) .OR. .NOT. ieee_is_finite(CBM) .OR. CBM <= VBM) THEN
-               CALL cp_abort(__LOCATION__, &
-                             "Periodic AUTO_RI k-averaged training requires a finite positive gap; "// &
-                             "metals need RI_RS_RPA with SCF%SMEAR METHOD FERMI_DIRAC")
-            END IF
-            E_F = 0.5_dp*(VBM + CBM)
+            auto_ri%is_needed(:pool%nsgf, atoms(1)) = .TRUE.
+            CALL copy_gto_basis_set(pool, needed_basis)
          END IF
+         auto_ri%is_needed(:, atoms) = SPREAD(auto_ri%is_needed(:, atoms(1)), 2, SIZE(atoms))
+         auto_ri%basis_set_needed(ikind)%gto_basis_set => needed_basis
+         DEALLOCATE (atoms)
+      END DO
+      ri_rs%basis_set_RI_3c => auto_ri%basis_set_needed
 
-         DO ikp_local = 1, SIZE(coefficients, 3)
-            ikp = k_of_local(ikp_local)
-            IF (kT > 0.0_dp) THEN
-               CALL fermi_dirac_occupation(eigenval(:, ikp, ispin) - E_F, kT, occupation, &
-                                           entropy_term)
-            ELSE
-               occupation(:) = MERGE(1.0_dp, 0.0_dp, eigenval(:, ikp, ispin) - E_F < 0.0_dp)
-            END IF
-            weights(:) = 1.0_dp/SQRT((eigenval(:, ikp, ispin) - E_F)**2 + (pi*kT)**2)
-            weight = wkp(ikp)
-            CALL accumulate_AA_density_matrices( &
-               coefficients(:, :nstates, ikp_local, ispin), eigenval(:, ikp, ispin), &
-               weights, occupation, weight, VBM, CBM, auto_ri%energy_window_below_homo, &
-               auto_ri%energy_window_above_lumo, density(:, :, d_occ_energy_weighted, ispin), &
-               density(:, :, d_empty_energy_weighted, ispin), density(:, :, d_occ, ispin), &
-               density(:, :, d_frontier, ispin))
-         END DO
+   END SUBROUTINE create_basis_sets_of_needed_functions
+
+! **************************************************************************************************
+!> \brief Whether all functions of a basis set are single Gaussians with at most one function (l, m) per
+!>        exponent, as in the reference RI pool
+!> \param basis ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION has_only_primitive_functions(basis) RESULT(only_primitive)
+      TYPE(gto_basis_set_type), INTENT(IN)               :: basis
+      LOGICAL                                            :: only_primitive
+
+      INTEGER                                            :: iset
+
+      only_primitive = ALL(basis%npgf(:basis%nset) == 1)
+      DO iset = 1, basis%nset
+         ASSOCIATE (n => basis%nshell(iset))
+            only_primitive = only_primitive .AND. ALL(basis%gcc(1, :n, iset) > 0.0_dp) .AND. &
+                             ALL(basis%l(2:n, iset) > basis%l(:n - 1, iset))
+         END ASSOCIATE
       END DO
 
-   END SUBROUTINE add_AA_density_matrices_of_k_points
-
-! **************************************************************************************************
-!> \brief Computes the matrix B_ij of atom A that is diagonalised in Eq. (6), with k-points.
-!>
-!> μ, ν: AOs of atom A; P, Q: reference RI functions of atom A; M_PQ = (P|Q): RI metric of Eq. (1).
-!> RI functions i, j with unit metric:  J_μν,i = Σ_P (μν|P) X_Pi,  X^T M X = I.
-!>
-!> Density matrices of atom A for each spin, from the orbitals C_μn(k) with energies ε_n(k) on the
-!> SCF k mesh (weights w_k, Σ_k w_k = 1), not on the band-structure path:
-!>   D_occ_energy_weighted   = Σ_k w_k Σ_n f_n(k) g_n(k) C_μn(k) C*_νn(k)
-!>   D_empty_energy_weighted = Σ_k w_k Σ_n (1 - f_n(k)) g_n(k) C_μn(k) C*_νn(k)
-!>   D_occ                   = Σ_k w_k Σ_n f_n(k) C_μn(k) C*_νn(k)
-!>   D_frontier              = Σ_k w_k Σ_{n: ε_n(k) ∈ W_occ} C_μn(k) C*_νn(k)
-!> Energy weight g_n(k) = 1/[(ε_n(k)-E_F)² + (πk_BT)²]^(1/2), so that g_i(k) g_a(k') is the weight
-!> w_ia of Eq. (5); occupation f_n(k) = 1 or 0 for insulators and Fermi-Dirac at finite temperature T.
-!> Insulators: T = 0, E_F = (VBM+CBM)/2 with VBM = max_k ε_HOMO(k), CBM = min_k ε_LUMO(k).
-!> Metals: E_F = chemical potential of the SCF, VBM = CBM = E_F.
-!> D_occ has no energy weight: it is the k-averaged density matrix of the occupied orbitals.
-!> W_occ = [VBM-E_occ, CBM+E_emp] with E_occ = E_emp = OCC_EMPTY_FRONTIER_ORBITAL_WINDOW;
-!> D_frontier contains the occupied and the empty orbitals of W_occ.
-!>
-!> Occupied-empty orbital pairs as in χ, Eq. (3) (GW and RI-RS RPA):
-!>   B_transition_ij = Σ_spin Re Tr[J_i D_empty_energy_weighted J_j D_occ_energy_weighted]
-!> Orbital pairs of the exchange, Eq. (4):
-!>   GW:        B_exchange_ij = Σ_spin Re Tr[J_i D_frontier J_j D_occ]
-!>              orbitals of W_occ times all occupied orbitals, as in the exchange self-energy of
-!>              the levels in W_occ
-!>   RI-RS RPA: B_exchange_ij = Σ_spin Re Tr[J_i D_occ J_j D_occ]
-!>              all pairs of two occupied orbitals, as in the exact-exchange energy E^EXX of the
-!>              total energy E^DFT - E^xc + E^EXX + E_c^RPA
-!> Matrix that is diagonalised (GW and RI-RS RPA), each term divided by its trace:
-!>   B_ij = B_transition_ij / Σ_l B_transition_ll + B_exchange_ij / Σ_l B_exchange_ll
-!> A term with zero trace is left out; target_norm is the number of terms kept.
-!>
-!> Every trace runs over the AOs of atom A. Each density matrix is summed over k, so a trace
-!> with two density matrices contains the sum over all pairs k, k' of the two orbitals.
-!> Transforming the integrals to J first avoids cancellation in X^T B_PQ X.
-!> B_ij is fitted on atom A only; it is not a q-resolved GW error norm.
-!> Called only on the rank that owns atom A, so that all owners work at the same time.
-!> \param auto_ri AUTO_RI settings
-!> \param density density matrices of atom A summed over k, from sum_AA_density_matrices_over_k
-!> \param Int_3c ...
-!> \param M_PQ ...
-!> \param B_ij matrix diagonalised in Eq. (6), in the RI functions i, j with unit metric
-!> \param target_norm number of terms in B_ij (1 or 2)
-!> \param X_Pi transformation to RI functions with unit metric, X^T M X = I
-! **************************************************************************************************
-   SUBROUTINE compute_B_ij_AA_kaveraged(auto_ri, density, Int_3c, M_PQ, B_ij, target_norm, X_Pi)
-      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
-      COMPLEX(KIND=dp), INTENT(IN)                       :: density(:, :, :, :)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: Int_3c(:, :, :), M_PQ(:, :)
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: B_ij(:, :)
-      REAL(KIND=dp), INTENT(OUT)                         :: target_norm
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: X_Pi(:, :)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_B_ij_AA_kaveraged'
-
-      INTEGER                                            :: handle, ispin, rank
-      REAL(KIND=dp), ALLOCATABLE                         :: B_exchange(:, :), B_spin(:, :), &
-                                                            B_transition(:, :), &
-                                                            Int_3c_metric(:, :, :)
-
-      CALL timeset(routineN, handle)
-
-      CALL transform_Int_3c_to_orthonormal_RI(Int_3c, M_PQ, X_Pi, Int_3c_metric)
-      rank = SIZE(X_Pi, 2)
-      ALLOCATE (B_ij(rank, rank), B_exchange(rank, rank), B_spin(rank, rank), B_transition(rank, rank), SOURCE=0.0_dp)
-
-      DO ispin = 1, SIZE(density, 4)
-         ! GW and RI-RS RPA:
-         ! B_transition_ij = Σ_spin Re Tr[J_i D_empty_energy_weighted J_j D_occ_energy_weighted]
-         CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_empty_energy_weighted, ispin), &
-                                    density(:, :, d_occ_energy_weighted, ispin), B_spin)
-         B_transition(:, :) = B_transition + B_spin
-         IF (auto_ri%fit_all_occ_occ_pairs) THEN
-            ! RI-RS RPA: B_exchange_ij = Σ_spin Re Tr[J_i D_occ J_j D_occ]
-            CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_occ, ispin), density(:, :, d_occ, ispin), B_spin)
-         ELSE
-            ! GW: B_exchange_ij = Σ_spin Re Tr[J_i D_frontier J_j D_occ]
-            CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_frontier, ispin), density(:, :, d_occ, ispin), &
-                                       B_spin)
-         END IF
-         B_exchange(:, :) = B_exchange + B_spin
-      END DO
-
-      ! B_ij = B_transition_ij/transition_norm + B_exchange_ij/exchange_norm
-      CALL combine_transition_and_exchange_targets(B_transition, B_exchange, target_norm)
-      B_ij(:, :) = B_transition
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_B_ij_AA_kaveraged
-
-! **************************************************************************************************
-!> \brief Adds one k-point to the four density matrices of one atom A (μ, ν: AOs of atom A).
-!> \param C_mu_n orbital coefficients C_μn(k) on the AOs of atom A
-!> \param eigenval orbital energies ε_n(k)
-!> \param weights energy weights g_n(k) = 1/[(ε_n(k)-E_F)² + (πk_BT)²]^(1/2)
-!> \param occupation occupations 0 <= f_n(k) <= 1: orbital n enters the occupied density matrices
-!>        with f_n(k) and the empty one with 1 - f_n(k)
-!> \param wk k-point weight w_k
-!> \param VBM largest energy of the highest occupied orbital over all k
-!> \param CBM smallest energy of the lowest empty orbital over all k
-!> \param energy_window_below_vbm E_occ
-!> \param energy_window_above_cbm E_emp
-!> \param D_occ_energy_weighted Σ_k w_k Σ_n f_n(k) g_n(k) C_μn(k) C*_νn(k)
-!> \param D_empty_energy_weighted Σ_k w_k Σ_n (1 - f_n(k)) g_n(k) C_μn(k) C*_νn(k)
-!> \param D_occ Σ_k w_k Σ_n f_n(k) C_μn(k) C*_νn(k), without energy weight
-!> \param D_frontier Σ_k w_k Σ_n C_μn(k) C*_νn(k) over all n with VBM-E_occ <= ε_n(k) <= CBM+E_emp
-! **************************************************************************************************
-   SUBROUTINE accumulate_AA_density_matrices(C_mu_n, eigenval, weights, occupation, wk, VBM, CBM, &
-                                             energy_window_below_vbm, energy_window_above_cbm, &
-                                             D_occ_energy_weighted, D_empty_energy_weighted, D_occ, &
-                                             D_frontier)
-      COMPLEX(KIND=dp), INTENT(IN)                       :: C_mu_n(:, :)
-      REAL(KIND=dp), INTENT(IN)                          :: eigenval(:), weights(:), occupation(:), &
-                                                            wk, VBM, CBM, energy_window_below_vbm, &
-                                                            energy_window_above_cbm
-      COMPLEX(KIND=dp), INTENT(INOUT)                    :: D_occ_energy_weighted(:, :), &
-                                                            D_empty_energy_weighted(:, :), &
-                                                            D_occ(:, :), D_frontier(:, :)
-
-      COMPLEX(KIND=dp)                                   :: product
-      INTEGER                                            :: imode, imu, inu
-
-      DO imode = 1, SIZE(eigenval)
-         DO inu = 1, SIZE(C_mu_n, 1)
-            DO imu = 1, SIZE(C_mu_n, 1)
-               product = wk*C_mu_n(imu, imode)*CONJG(C_mu_n(inu, imode))
-               IF (occupation(imode) > 0.0_dp) THEN
-                  D_occ_energy_weighted(imu, inu) = D_occ_energy_weighted(imu, inu) + &
-                                                    occupation(imode)*weights(imode)*product
-                  D_occ(imu, inu) = D_occ(imu, inu) + occupation(imode)*product
-               END IF
-               IF (occupation(imode) < 1.0_dp) THEN
-                  D_empty_energy_weighted(imu, inu) = D_empty_energy_weighted(imu, inu) + &
-                                                      (1.0_dp - occupation(imode))*weights(imode)*product
-               END IF
-               IF (eigenval(imode) >= VBM - energy_window_below_vbm .AND. &
-                   eigenval(imode) <= CBM + energy_window_above_cbm) THEN
-                  D_frontier(imu, inu) = D_frontier(imu, inu) + product
-               END IF
-            END DO
-         END DO
-      END DO
-
-   END SUBROUTINE accumulate_AA_density_matrices
-
-! **************************************************************************************************
-!> \brief Computes B_PQ = Re Tr[J_P D_right J_Q D_left] with J_μν,P = Int_3c(μ,ν,P), with real matrix
-!>        products: Re[D_right J_Q D_left] = Re D_right J_Q Re D_left - Im D_right J_Q Im D_left.
-!> \param Int_3c three-center integrals J_μν,P of one atom
-!> \param D_right density matrix between J_P and J_Q
-!> \param D_left density matrix after J_Q
-!> \param B_PQ ...
-! **************************************************************************************************
-   SUBROUTINE contract_B_PQ_density(Int_3c, D_right, D_left, B_PQ)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: Int_3c(:, :, :)
-      COMPLEX(KIND=dp), INTENT(IN)                       :: D_right(:, :), D_left(:, :)
-      REAL(KIND=dp), INTENT(OUT)                         :: B_PQ(:, :)
-
-      INTEGER                                            :: iq, n_ao, n_ri
-      REAL(KIND=dp), ALLOCATABLE :: D_left_im(:, :), D_left_re(:, :), D_right_im(:, :), &
-         D_right_re(:, :), I_D_im(:, :), I_D_re(:, :), weighted(:, :, :)
-
-      n_ao = SIZE(Int_3c, 1)
-      n_ri = SIZE(Int_3c, 3)
-      ALLOCATE (D_right_re(n_ao, n_ao), D_right_im(n_ao, n_ao), D_left_re(n_ao, n_ao), D_left_im(n_ao, n_ao))
-      D_right_re(:, :) = REAL(D_right, KIND=dp)
-      D_right_im(:, :) = AIMAG(D_right)
-      D_left_re(:, :) = REAL(D_left, KIND=dp)
-      D_left_im(:, :) = AIMAG(D_left)
-      ALLOCATE (I_D_re(n_ao, n_ao), I_D_im(n_ao, n_ao), weighted(n_ao, n_ao, n_ri))
-      DO iq = 1, n_ri
-         CALL dgemm('N', 'N', n_ao, n_ao, n_ao, 1.0_dp, Int_3c(:, :, iq), n_ao, D_left_re, n_ao, 0.0_dp, I_D_re, n_ao)
-         CALL dgemm('N', 'N', n_ao, n_ao, n_ao, 1.0_dp, Int_3c(:, :, iq), n_ao, D_left_im, n_ao, 0.0_dp, I_D_im, n_ao)
-         ! weighted(:, :, Q) = (Re[D_right J_Q D_left])^T
-         CALL dgemm('T', 'T', n_ao, n_ao, n_ao, 1.0_dp, I_D_re, n_ao, D_right_re, n_ao, 0.0_dp, weighted(:, :, iq), n_ao)
-         CALL dgemm('T', 'T', n_ao, n_ao, n_ao, -1.0_dp, I_D_im, n_ao, D_right_im, n_ao, 1.0_dp, weighted(:, :, iq), n_ao)
-      END DO
-      CALL dgemm('T', 'N', n_ri, n_ri, n_ao*n_ao, 1.0_dp, Int_3c, n_ao*n_ao, weighted, n_ao*n_ao, 0.0_dp, B_PQ, n_ri)
-      B_PQ = 0.5_dp*(B_PQ + TRANSPOSE(B_PQ))
-
-   END SUBROUTINE contract_B_PQ_density
-
-! **************************************************************************************************
-!> \brief Solves eigenvalue problem B^A U^A=M^A U^A λ^A in Eq. (6).
-!>
-!>        Columns are ordered from the largest to the smallest λ^A.
-!>        Directions with λ_i below the rounding noise of B_ij are ordered by
-!>        order_unseen_directions instead of by noise.
-!> \param M_PQ metric of the large reference RI basis
-!> \param X_Pi inverse metric factor with X^T M X = I
-!> \param B_PQ normalized target X^T B^A X, formed directly from transformed integrals
-!> \param target_normalization ...
-!> \param U_Pp_A selected AA contractions from the large RI basis P to optimized functions p
-!> \param eigenval normalized target eigenvalues in descending order
-!> \param noise_floor rounding noise of the eigenvalues, see target_rounding_noise_threshold
-! **************************************************************************************************
-   SUBROUTINE solve_AA_eigenproblem(M_PQ, X_Pi, B_PQ, target_normalization, U_Pp_A, &
-                                    eigenval, noise_floor)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: M_PQ, X_Pi, B_PQ
-      REAL(KIND=dp), INTENT(IN)                          :: target_normalization
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: U_Pp_A
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
-         INTENT(OUT)                                     :: eigenval
-      REAL(KIND=dp), INTENT(OUT)                         :: noise_floor
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_AA_eigenproblem'
-
-      CHARACTER(LEN=256)                                 :: diagnostic
-      INTEGER                                            :: handle, i, iortho, j, M_PQ_rank, n, nret
-      REAL(KIND=dp)                                      :: largest_score, metric_defect, &
-                                                            relative_fitting_defect
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval_B, eigenval_M
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: B_ij, M_pp_check, U_ij, U_Pp_A_rotated
-
-      CALL timeset(routineN, handle)
-
-      n = SIZE(M_PQ, 1)
-      CPASSERT(n > 0)
-      CPASSERT(SIZE(M_PQ, 2) == n)
-      M_PQ_rank = SIZE(X_Pi, 2)
-      CPASSERT(SIZE(X_Pi, 1) == n)
-      CPASSERT(ALL(SHAPE(B_PQ) == [M_PQ_rank, M_PQ_rank]))
-      CPASSERT(target_normalization > 0.0_dp)
-
-      ALLOCATE (B_ij(M_PQ_rank, M_PQ_rank))
-      B_ij(:, :) = 0.5_dp*(B_PQ + TRANSPOSE(B_PQ))/target_normalization
-      ALLOCATE (U_ij, source=B_ij)
-      ALLOCATE (eigenval_B(M_PQ_rank))
-      CALL diamat_all(U_ij, eigenval_B, dac=.TRUE.)
-      largest_score = MAXVAL(eigenval_B)
-      IF (largest_score <= 0.0_dp) THEN
-         CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
-      END IF
-      ! B_ij is positive semidefinite: negative eigenvalues can only be small rounding errors
-      IF (MINVAL(eigenval_B) < -conditioned_negative_eigenval_tolerance*largest_score) THEN
-         CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
-      END IF
-      eigenval_B(:) = MAX(eigenval_B, 0.0_dp)
-      noise_floor = target_rounding_noise_threshold(X_Pi)*largest_score
-      CALL order_unseen_directions(X_Pi, noise_floor, U_ij, eigenval_B)
-      nret = COUNT(eigenval_B > 0.0_dp)
-      ALLOCATE (U_Pp_A(n, nret), eigenval(M_PQ_rank))
-      DO i = 1, M_PQ_rank
-         eigenval(i) = eigenval_B(M_PQ_rank - i + 1)
-      END DO
-      eigenval(nret + 1:) = 0.0_dp
-      DO i = 1, nret
-         j = M_PQ_rank - i + 1
-         U_Pp_A(:, i) = MATMUL(X_Pi, U_ij(:, j))
-      END DO
-
-      relative_fitting_defect = 1.0_dp
-      DO i = 1, nret
-         j = M_PQ_rank - i + 1
-         relative_fitting_defect = relative_fitting_defect - &
-                                   DOT_PRODUCT(U_ij(:, j), MATMUL(B_ij, U_ij(:, j)))
-      END DO
-      IF (ABS(relative_fitting_defect) < conditioned_negative_eigenval_tolerance) THEN
-         relative_fitting_defect = 0.0_dp
-      END IF
-      ! A projection cannot capture more than the exact product norm.
-      IF (relative_fitting_defect < -conditioned_negative_eigenval_tolerance .OR. &
-          relative_fitting_defect > 1.0_dp + conditioned_negative_eigenval_tolerance) THEN
-         WRITE (diagnostic, '(A,ES13.5,A,ES13.5,A,ES13.5,A,I0)') &
-            'AUTO_RI AA defect=', relative_fitting_defect, &
-            ' min eig=', MINVAL(eigenval_B), &
-            ' max eig=', largest_score, ' kept=', nret
-         CPABORT(TRIM(diagnostic))
-      END IF
-      IF (nret > 0) THEN
-         ALLOCATE (M_pp_check(nret, nret), eigenval_M(nret), U_Pp_A_rotated(n, nret))
-         M_pp_check(:, :) = MATMUL(TRANSPOSE(U_Pp_A), &
-                                   MATMUL(0.5_dp*(M_PQ + TRANSPOSE(M_PQ)), U_Pp_A))
-         CALL diamat_all(M_pp_check, eigenval_M, dac=.TRUE.)
-         IF (MINVAL(eigenval_M) <= reference_M_eigenval_threshold) THEN
-            CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
-         END IF
-         U_Pp_A_rotated(:, :) = MATMUL(U_Pp_A, M_pp_check)
-         DO i = 1, nret
-            U_Pp_A_rotated(:, i) = U_Pp_A_rotated(:, i)/SQRT(eigenval_M(i))
-         END DO
-         U_Pp_A(:, :) = MATMUL(U_Pp_A_rotated, TRANSPOSE(M_pp_check))
-         ! Refine M-orthogonality when whitening the reference metric amplifies roundoff.
-         DO iortho = 1, 5
-            M_pp_check(:, :) = MATMUL(TRANSPOSE(U_Pp_A), &
-                                      MATMUL(0.5_dp*(M_PQ + TRANSPOSE(M_PQ)), U_Pp_A))
-            DO i = 1, nret
-               M_pp_check(i, i) = M_pp_check(i, i) - 1.0_dp
-            END DO
-            metric_defect = MAXVAL(ABS(M_pp_check))
-            IF (metric_defect < eps_metric_defect) EXIT
-            IF (iortho == 5) EXIT
-            DO i = 1, nret
-               M_pp_check(i, i) = M_pp_check(i, i) + 1.0_dp
-            END DO
-            CALL diamat_all(M_pp_check, eigenval_M, dac=.TRUE.)
-            IF (MINVAL(eigenval_M) <= reference_M_eigenval_threshold) THEN
-               CPABORT("AUTO_RI selected atom-local metric is singular")
-            END IF
-            U_Pp_A_rotated(:, :) = MATMUL(U_Pp_A, M_pp_check)
-            DO i = 1, nret
-               U_Pp_A_rotated(:, i) = U_Pp_A_rotated(:, i)/SQRT(eigenval_M(i))
-            END DO
-            U_Pp_A(:, :) = MATMUL(U_Pp_A_rotated, TRANSPOSE(M_pp_check))
-         END DO
-         IF (metric_defect >= eps_metric_defect) THEN
-            WRITE (diagnostic, '(A,ES13.5,A,I0)') &
-               'AUTO_RI selected atom metric defect=', metric_defect, ' refinements=', iortho
-            CPABORT(TRIM(diagnostic))
-         END IF
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE solve_AA_eigenproblem
-
-! **************************************************************************************************
-!> \brief Smallest relative target eigenvalue λ_i/λ_max that is above the rounding noise.
-!>
-!>        The rounding errors of the integrals enter B_ij multiplied by up to κ(M), with κ(M) the
-!>        condition number of the kept reference metric. The columns of X are u_i/sqrt(m_i), so
-!>        κ(M) = max_i |X_i|^2 / min_i |X_i|^2. Target directions below 10*EPSILON(1.0_dp)*κ(M)
-!>        are rounding noise that changes from run to run; keeping them would make the number of
-!>        RI functions depend on the order of floating-point sums (MPI/OpenMP split).
-!> \param X_Pi inverse metric factor with X^T M X = I
-!> \return threshold for λ_i/λ_max
-! **************************************************************************************************
-   FUNCTION target_rounding_noise_threshold(X_Pi) RESULT(threshold)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: X_Pi
-      REAL(KIND=dp)                                      :: threshold
-
-      REAL(KIND=dp), DIMENSION(SIZE(X_Pi, 2))            :: column_norm
-
-      column_norm(:) = NORM2(X_Pi, DIM=1)
-      threshold = 10.0_dp*EPSILON(1.0_dp)*(MAXVAL(column_norm)/MINVAL(column_norm))**2
-
-   END FUNCTION target_rounding_noise_threshold
-
-! **************************************************************************************************
-!> \brief Selects the requested RI sizes from the largest positive eigenvalues.
-!> Scores within sqrt(machine epsilon) times the largest target score are numerically tied.
-!> Each group is anchored at its largest score; in the partially retained group, prefer the
-!> least populated block, then its index. Sorting and integer level filling retain descending
-!> prefixes in O(N log N + nblock log nmode), with at most the tolerance lost per selected mode.
-!> \param eigenval_by_block descending eigenvalues; zero pads unavailable modes
-!> \param noise_floor_by_block rounding noise of the eigenvalues of each block
-!> \param RI_size_requested requested total number of functions
-!> \param RI_size_minimum minimum retained size in every nonempty block
-!> \param sizes_RI_selected number retained from each block
-! **************************************************************************************************
-   SUBROUTINE select_RI_sizes_periodic(eigenval_by_block, noise_floor_by_block, RI_size_requested, &
-                                       RI_size_minimum, sizes_RI_selected)
-      REAL(KIND=dp), INTENT(IN)                          :: eigenval_by_block(:, :), &
-                                                            noise_floor_by_block(:)
-      INTEGER, INTENT(IN)                                :: RI_size_requested, RI_size_minimum
-      INTEGER, INTENT(OUT)                               :: sizes_RI_selected(:)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'select_RI_sizes_periodic'
-
-      INTEGER                                            :: handle, i, iblock, ifirst, ilast, lower, &
-                                                            middle, n, nmode, npositive, &
-                                                            remaining, upper
-      INTEGER, ALLOCATABLE                               :: capacity(:), indices(:)
-      REAL(KIND=dp)                                      :: tolerance
-      REAL(KIND=dp), ALLOCATABLE                         :: values(:)
-
-      CALL timeset(routineN, handle)
-
-      nmode = SIZE(eigenval_by_block, 1)
-      n = SIZE(eigenval_by_block)
-      CPASSERT(SIZE(sizes_RI_selected) == SIZE(eigenval_by_block, 2))
-      CPASSERT(RI_size_minimum >= 0)
-      sizes_RI_selected(:) = 0
-      IF (n > 0) THEN
-         ALLOCATE (values(n), indices(n))
-         tolerance = SQRT(EPSILON(1.0_dp))*MAXVAL(ABS(eigenval_by_block))
-         values(:) = -RESHAPE(eigenval_by_block, [n])
-         DO iblock = 1, SIZE(sizes_RI_selected)
-            sizes_RI_selected(iblock) = &
-               MIN(RI_size_minimum, COUNT(eigenval_by_block(:, iblock) > 0.0_dp))
-            values((iblock - 1)*nmode + 1: &
-                   (iblock - 1)*nmode + sizes_RI_selected(iblock)) = 0.0_dp
-         END DO
-         CALL sort(values, n, indices)
-         npositive = COUNT(values < 0.0_dp)
-         remaining = MIN(MAX(0, RI_size_requested - SUM(sizes_RI_selected)), npositive)
-         ifirst = 1
-         DO WHILE (remaining > 0)
-            ilast = ifirst
-            DO WHILE (ilast < npositive)
-               IF (values(ilast + 1) - values(ifirst) > tolerance) EXIT
-               ilast = ilast + 1
-            END DO
-            IF (ilast - ifirst + 1 <= remaining) THEN
-               DO i = ifirst, ilast
-                  iblock = (indices(i) - 1)/nmode + 1
-                  sizes_RI_selected(iblock) = sizes_RI_selected(iblock) + 1
-               END DO
-               remaining = remaining - (ilast - ifirst + 1)
-               ifirst = ilast + 1
-            ELSE
-               ALLOCATE (capacity(SIZE(sizes_RI_selected)), SOURCE=0)
-               DO i = ifirst, ilast
-                  iblock = (indices(i) - 1)/nmode + 1
-                  capacity(iblock) = capacity(iblock) + 1
-               END DO
-               ! Fill the boundary group to a common block size; resolve the last layer by index.
-               lower = MINVAL(sizes_RI_selected)
-               upper = MAXVAL(sizes_RI_selected + capacity)
-               DO WHILE (upper - lower > 1)
-                  middle = lower + (upper - lower)/2
-                  IF (SUM(MIN(capacity, MAX(0, middle - sizes_RI_selected))) <= remaining) THEN
-                     lower = middle
-                  ELSE
-                     upper = middle
-                  END IF
-               END DO
-               DO iblock = 1, SIZE(sizes_RI_selected)
-                  i = MIN(capacity(iblock), MAX(0, lower - sizes_RI_selected(iblock)))
-                  sizes_RI_selected(iblock) = sizes_RI_selected(iblock) + i
-                  capacity(iblock) = capacity(iblock) - i
-                  remaining = remaining - i
-               END DO
-               DO iblock = 1, SIZE(sizes_RI_selected)
-                  IF (remaining == 0) EXIT
-                  IF (capacity(iblock) == 0 .OR. sizes_RI_selected(iblock) /= lower) CYCLE
-                  sizes_RI_selected(iblock) = sizes_RI_selected(iblock) + 1
-                  remaining = remaining - 1
-               END DO
-               CPASSERT(remaining == 0)
-            END IF
-         END DO
-         CALL complete_degenerate_multiplets(eigenval_by_block, noise_floor_by_block, sizes_RI_selected)
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE select_RI_sizes_periodic
-
-! **************************************************************************************************
-!> \brief Extends the selected sizes such that no degenerate multiplet is split: a block also takes
-!>        its next mode while that eigenvalue equals the smallest selected eigenvalue of any block
-!>        within degenerate_eigenval_tolerance, plus the rounding noise of the two blocks for
-!>        eigenvalues above it (below it, the scores of order_unseen_directions are deterministic).
-!>        A split multiplet would make the RI basis depend on
-!>        the arbitrary eigenvectors inside the multiplet and break the symmetry between equivalent
-!>        atoms.
-!> \param eigenval_by_block descending eigenvalues; zero pads unavailable modes
-!> \param noise_floor_by_block rounding noise of the eigenvalues of each block
-!> \param sizes_RI_selected number of modes selected from each block, extended on return
-! **************************************************************************************************
-   SUBROUTINE complete_degenerate_multiplets(eigenval_by_block, noise_floor_by_block, sizes_RI_selected)
-      REAL(KIND=dp), INTENT(IN)                          :: eigenval_by_block(:, :), &
-                                                            noise_floor_by_block(:)
-      INTEGER, INTENT(INOUT)                             :: sizes_RI_selected(:)
-
-      INTEGER                                            :: iblock, jblock
-      LOGICAL                                            :: extended
-      REAL(KIND=dp)                                      :: next_eigenval, noise, smallest_selected
-
-      extended = .TRUE.
-      DO WHILE (extended)
-         extended = .FALSE.
-         DO iblock = 1, SIZE(sizes_RI_selected)
-            IF (sizes_RI_selected(iblock) >= SIZE(eigenval_by_block, 1)) CYCLE
-            next_eigenval = eigenval_by_block(sizes_RI_selected(iblock) + 1, iblock)
-            IF (next_eigenval <= 0.0_dp) CYCLE
-            DO jblock = 1, SIZE(sizes_RI_selected)
-               IF (sizes_RI_selected(jblock) == 0) CYCLE
-               smallest_selected = eigenval_by_block(sizes_RI_selected(jblock), jblock)
-               noise = MAX(noise_floor_by_block(iblock), noise_floor_by_block(jblock))
-               IF (MIN(next_eigenval, smallest_selected) < noise) noise = 0.0_dp
-               IF (ABS(next_eigenval - smallest_selected) <= degenerate_eigenval_tolerance*smallest_selected + &
-                   noise) THEN
-                  sizes_RI_selected(iblock) = sizes_RI_selected(iblock) + 1
-                  extended = .TRUE.
-                  EXIT
-               END IF
-            END DO
-         END DO
-      END DO
-
-   END SUBROUTINE complete_degenerate_multiplets
+   END FUNCTION has_only_primitive_functions
 
 END MODULE auto_ri_basis_optimization

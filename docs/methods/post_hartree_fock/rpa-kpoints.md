@@ -146,9 +146,8 @@ The keywords and convergence parameters are:
 - [RI_RS/AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.AUTO_RI) with
   [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.AUTO_RI.RI_AO_RATIO):
   Automatic RI basis. `RI_AO_RATIO` is the number of RI basis functions per Gaussian basis function
-  (default: 3). Use 3 to 4; the benchmark below was computed with 4. Values above 5 do not improve
-  the result and can lead to numerical problems, because the RI basis functions become linearly
-  dependent.
+  (default: 3). The benchmark below was computed with 4 and an earlier version of `AUTO_RI`. The
+  error decreases further with larger values.
 - [RI_RS/GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.GRID_OPTIMIZATION)
   with
   [RS_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.GRID_OPTIMIZATION.RS_AO_RATIO):
@@ -338,13 +337,12 @@ after the SCF, and no [ADDED_MOS](#CP2K_INPUT.FORCE_EVAL.DFT.SCF.ADDED_MOS) are 
   as for a *k*-point mesh that contains the $\Gamma$-point (see above), which causes an error that
   decreases with the inverse volume of the supercell. For a crystal with a small unit cell, the
   *k*-point calculation is much faster than a supercell.
-- **RI metric:** A molecule uses the truncated Coulomb interaction as RI metric
-  ([CUTOFF_RADIUS_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.CUTOFF_RADIUS_RI)), a
-  periodic cell $\text{erfc}(\omega r)/r$. The default of
+- **RI metric:** The RI metric is $\text{erfc}(\omega r)/r$. The default of
   [RI_CUTOFF_ATTENUATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_CUTOFF_ATTENUATION)
-  $\omega$ is 0.8 bohr$^{-1}$ without *k*-points and 0.3 bohr$^{-1}$ with *k*-points. The shorter
-  range keeps the fit of $Z_{\ell P}$ local, which is what makes large cells affordable; with a
-  small RI basis, a smaller value is more accurate and more expensive.
+  $\omega$ is 0.2 bohr$^{-1}$ for molecules, 0.8 bohr$^{-1}$ for periodic cells without *k*-points
+  and 0.3 bohr$^{-1}$ with *k*-points. The shorter range in periodic cells keeps the fit of
+  $Z_{\ell P}$ local, which is what makes large cells affordable; a smaller value is more accurate
+  and more expensive.
 - **Comparison with a *k*-point calculation:** For silicon, diamond and LiF, the
   $3 \times 3 \times 3$ supercell and the *k*-point calculation on the $3 \times 3 \times 3$ mesh
   give the same $E^\text{EXX}$ within $4\cdot10^{-7}$ Ha per unit cell. $E_\text{c}^\text{RPA}$

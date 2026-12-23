@@ -11,16 +11,16 @@
 ! **************************************************************************************************
 MODULE hfx_ri_rs_common
    USE admm_types,                      ONLY: get_admm_env
-   USE auto_ri_basis_optimization,      ONLY: auto_ri_basis_of_first_geometry,&
-                                              create_auto_ri_reference_pool
-   USE auto_ri_integrals,               ONLY: compute_M_pq_inv_and_V_pq_molecular
+   USE auto_ri_basis_optimization,      ONLY: create_auto_ri_reference_pool
    USE auto_ri_types,                   ONLY: read_auto_ri_input
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit
    USE hfx_ri_rs_types,                 ONLY: hfx_ri_rs_base_type
-   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+   USE input_section_types,             ONLY: section_vals_get,&
+                                              section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
    USE integral_library_types,          ONLY: coulomb_operator_type
@@ -31,8 +31,6 @@ MODULE hfx_ri_rs_common
    USE qs_integral_utils,               ONLY: basis_set_list_setup
    USE qs_interactions,                 ONLY: init_interaction_radii_orb_basis
    USE qs_kind_types,                   ONLY: qs_kind_type
-   USE qs_mo_types,                     ONLY: get_mo_set,&
-                                              mo_set_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_scf_types,                    ONLY: qs_scf_env_type
    USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active
@@ -48,8 +46,13 @@ MODULE hfx_ri_rs_common
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri_rs_common'
 
-   PUBLIC :: prepare_auto_ri_fit, read_hfx_ri_rs_input, ao_basis_overlap, check_auto_ri_rebuild, &
-             setup_hfx_ri_rs_basis
+   PUBLIC :: read_hfx_ri_rs_input, ao_basis_overlap, setup_hfx_ri_rs_basis, &
+             start_second_auto_ri_optimization
+
+   ! The density of the SCF is good enough for the final AUTO_RI basis after this number of SCF steps, if the
+   ! convergence measure of the SCF (Convergence in the output) is smaller than this value
+   INTEGER, PARAMETER, PRIVATE :: min_scf_steps_for_auto_ri_basis = 4
+   REAL(KIND=dp), PARAMETER, PRIVATE :: scf_convergence_for_auto_ri_basis = 0.1_dp
 
 CONTAINS
 
@@ -72,10 +75,7 @@ CONTAINS
       CALL section_vals_val_get(ri_rs_section, "EPS_FILTER", r_val=hfx%ri_rs%eps_filter)
       CALL section_vals_val_get(ri_rs_section, "REGULARIZATION_RI", r_val=hfx%regularization_RI)
       auto_ri_section => section_vals_get_subs_vals(ri_rs_section, "AUTO_RI")
-      CALL read_auto_ri_input(hfx%auto_ri, auto_ri_section, .TRUE.)
-      IF (.NOT. hfx%auto_ri%enabled) RETURN
-      CALL section_vals_val_get(auto_ri_section, "REBUILD_INTERVAL", i_val=hfx%rebuild_interval)
-      CALL section_vals_val_get(auto_ri_section, "REBUILD_EPS_SCF_FACTOR", r_val=hfx%rebuild_eps_scf_factor)
+      CALL read_auto_ri_input(hfx%auto_ri, auto_ri_section)
    END SUBROUTINE read_hfx_ri_rs_input
 
 ! **************************************************************************************************
@@ -105,33 +105,44 @@ CONTAINS
    END SUBROUTINE ao_basis_overlap
 
 ! **************************************************************************************************
-!> \brief Refit the basis on the first geometry while the SCF error is large. Keep the grid.
-!> \param qs_env SCF error and tolerance
-!> \param hfx current basis and KS build count
-!> \param first_geometry discard its contraction when a new fit is due
-!> \param rebuild whether to repeat the setup for this geometry
+!> \brief The AUTO_RI basis of the first Kohn-Sham matrix is optimized for the density matrix of SCF_GUESS,
+!>        which can differ much from the converged one. As soon as the SCF of the first geometry has a good
+!>        density matrix, the RI basis is therefore optimized a second time. This basis is final: all later
+!>        steps and geometries use it. If the SCF ends before, the first basis is final.
+!> \param qs_env SCF environment
+!> \param first_geometry AUTO_RI basis of the first geometry, removed here if it is optimized again
+!> \param full_scf_step no energy-only step (line search) and no calculation of forces
+!> \param rebuild whether to repeat the setup of the exchange for this geometry
 ! **************************************************************************************************
-   SUBROUTINE check_auto_ri_rebuild(qs_env, hfx, first_geometry, rebuild)
+   SUBROUTINE start_second_auto_ri_optimization(qs_env, first_geometry, full_scf_step, rebuild)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      CLASS(hfx_ri_rs_base_type), INTENT(IN)             :: hfx
       TYPE(ri_rs_first_geometry_type), INTENT(INOUT)     :: first_geometry
+      LOGICAL, INTENT(IN)                                :: full_scf_step
       LOGICAL, INTENT(OUT)                               :: rebuild
 
+      INTEGER                                            :: unit_nr
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
       TYPE(scf_control_type), POINTER                    :: scf_control
 
       rebuild = .FALSE.
-      IF (qs_env%run_rtp) RETURN
-      IF (hfx%rebuild_interval == 0 .OR. hfx%n_ks_builds == 0) RETURN
-      IF (hfx%ri_rs%use_auto_ri_of_first_geometry) RETURN
-      IF (MODULO(hfx%n_ks_builds, hfx%rebuild_interval) /= 0) RETURN
+      ! without AUTO_RI no contraction U_Pp is stored
+      IF (first_geometry%auto_ri_basis_is_final .OR. .NOT. ALLOCATED(first_geometry%U_Pp_atom)) RETURN
+      IF (.NOT. full_scf_step .OR. qs_env%run_rtp) RETURN
       CALL get_qs_env(qs_env, scf_env=scf_env, scf_control=scf_control)
-      rebuild = scf_env%iter_delta > hfx%rebuild_eps_scf_factor*scf_control%eps_scf
+      IF (.NOT. ASSOCIATED(scf_env)) RETURN
+      ! below EPS_SCF the SCF has ended: its energy belongs to the present RI basis
+      rebuild = scf_env%iter_count > min_scf_steps_for_auto_ri_basis .AND. &
+                scf_env%iter_delta < scf_convergence_for_auto_ri_basis .AND. &
+                scf_env%iter_delta >= scf_control%eps_scf
       IF (.NOT. rebuild) RETURN
-      IF (hfx%ri_rs%unit_nr > 0) WRITE (hfx%ri_rs%unit_nr, '(T2,A,T71,I10)') &
-         "AUTO_RI| RI basis built again after Kohn-Sham builds", hfx%n_ks_builds
+
+      first_geometry%auto_ri_basis_is_final = .TRUE.
       CALL discard_auto_ri_basis_of_first_geometry(first_geometry)
-   END SUBROUTINE check_auto_ri_rebuild
+      unit_nr = cp_logger_get_default_io_unit(cp_get_default_logger())
+      IF (unit_nr > 0) WRITE (unit_nr, '(/,T2,A,T69,ES12.2)') &
+         "AUTO_RI| RI basis optimized a second time, SCF convergence:", scf_env%iter_delta
+
+   END SUBROUTINE start_second_auto_ri_optimization
 
 ! **************************************************************************************************
 !> \brief Set up the AO and RI bases, geometry and parallel environment for exchange
@@ -153,8 +164,11 @@ CONTAINS
 
       CHARACTER(LEN=7)                                   :: ao_basis_type
       INTEGER                                            :: ikind, nkind, unit_nr
+      LOGICAL                                            :: gw_after_scf, rpa_after_scf
+      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_AO_of_pool
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+      TYPE(section_vals_type), POINTER                   :: gw_section, rpa_section
 
       CALL get_qs_env(qs_env, qs_kind_set=qs_kind_set, para_env=para_env, nkind=nkind, &
                       atomic_kind_set=hfx%ri_rs%atomic_kind_set, cell=hfx%ri_rs%cell, &
@@ -162,11 +176,20 @@ CONTAINS
       unit_nr = cp_logger_get_default_io_unit(cp_get_default_logger())
       CALL ao_basis_overlap(qs_env, matrix_s, ao_basis_type, sab_ao)
       hfx%ri_rs%use_upf_augmentation = qs_upf_inverse_scf_active(qs_env%ks_env)
-      IF (hfx%auto_ri%enabled) THEN
-         CALL create_auto_ri_reference_pool(qs_env, TRIM(ao_basis_type), hfx%auto_ri, ri_metric, para_env, unit_nr)
-      END IF
       ALLOCATE (hfx%basis_set_AO(nkind), hfx%basis_set_RI(nkind))
       CALL basis_set_list_setup(hfx%basis_set_AO, TRIM(ao_basis_type), qs_kind_set)
+      IF (hfx%auto_ri%enabled) THEN
+         ! A GW or RPA calculation after the SCF uses the same reference RI pool, but the orbital basis also with ADMM
+         gw_section => section_vals_get_subs_vals(qs_env%input, "PROPERTIES%BANDSTRUCTURE%GW")
+         rpa_section => section_vals_get_subs_vals(qs_env%input, "DFT%XC%WF_CORRELATION%RI_RS_RPA")
+         CALL section_vals_get(gw_section, explicit=gw_after_scf)
+         CALL section_vals_get(rpa_section, explicit=rpa_after_scf)
+         ALLOCATE (basis_set_AO_of_pool(nkind))
+         CALL basis_set_list_setup(basis_set_AO_of_pool, &
+                                   TRIM(MERGE("ORB    ", ao_basis_type, gw_after_scf .OR. rpa_after_scf)), qs_kind_set)
+         CALL create_auto_ri_reference_pool(qs_env, basis_set_AO_of_pool, hfx%auto_ri, ri_metric, unit_nr)
+         DEALLOCATE (basis_set_AO_of_pool)
+      END IF
       CALL basis_set_list_setup(hfx%basis_set_RI, "RI_AUX", qs_kind_set)
       DO ikind = 1, nkind
          IF (.NOT. ASSOCIATED(hfx%basis_set_RI(ikind)%gto_basis_set)) THEN
@@ -180,37 +203,5 @@ CONTAINS
                                                     hfx%basis_set_RI, ri_metric, with_kpoints)
 
    END SUBROUTINE setup_hfx_ri_rs_basis
-
-! **************************************************************************************************
-!> \brief Reuse the first contraction if available, otherwise select the occupied natural orbitals
-!> \param qs_env electron counts
-!> \param hfx grid and basis sizes
-!> \param n_occ number of occupied orbitals per spin, used only for a new fit
-! **************************************************************************************************
-   SUBROUTINE prepare_auto_ri_fit(qs_env, hfx, n_occ)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      CLASS(hfx_ri_rs_base_type), INTENT(INOUT)          :: hfx
-      INTEGER, INTENT(OUT)                               :: n_occ(:)
-
-      INTEGER                                            :: ispin, n_ao, nelectron
-      REAL(KIND=dp)                                      :: maxocc
-      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
-
-      IF (hfx%ri_rs%use_auto_ri_of_first_geometry) THEN
-         CALL auto_ri_basis_of_first_geometry(hfx%auto_ri, hfx%ri_rs)
-         ! Only the contraction is reusable. The molecular two-centre matrices depend on geometry.
-         IF (ALL(hfx%ri_rs%cell%perd == 0)) CALL compute_M_pq_inv_and_V_pq_molecular(qs_env, hfx%auto_ri, hfx%ri_rs)
-         RETURN
-      END IF
-      IF (hfx%ri_rs%unit_nr > 0) THEN
-         WRITE (hfx%ri_rs%unit_nr, '(T2,A)') "AUTO_RI| RI basis from the natural orbitals of the density matrix"
-      END IF
-      CALL get_qs_env(qs_env, mos=mos)
-      n_ao = SUM(hfx%ri_rs%sizes_AO)
-      DO ispin = 1, SIZE(n_occ)
-         CALL get_mo_set(mos(ispin), nelectron=nelectron, maxocc=maxocc)
-         n_occ(ispin) = MIN(NINT(REAL(nelectron, dp)/maxocc), n_ao - 1)
-      END DO
-   END SUBROUTINE prepare_auto_ri_fit
 
 END MODULE hfx_ri_rs_common

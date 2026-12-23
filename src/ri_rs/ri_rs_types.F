@@ -10,7 +10,8 @@
 ! **************************************************************************************************
 MODULE ri_rs_types
    USE atomic_kind_types,               ONLY: atomic_kind_type
-   USE basis_set_types,                 ONLY: gto_basis_set_p_type
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
+                                              gto_basis_set_type
    USE cell_types,                      ONLY: cell_type
    USE coulomb_integral_interface,      ONLY: coulomb_integral_context_type
    USE cp_array_utils,                  ONLY: cp_2d_r_p_type
@@ -37,6 +38,8 @@ MODULE ri_rs_types
              grid_panel_cache_release, periodic_area_2d, erfc_zero_mode
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_types'
+   ! Relative difference of the checksums of two equal basis sets and of two equal ω: rounding errors
+   REAL(KIND=dp), PARAMETER, PRIVATE                   :: tolerance_first_geometry = 1.0E-12_dp
 
    ! Atom-relative RI-RS grids
    TYPE ri_rs_atomic_grid_type
@@ -44,18 +47,24 @@ MODULE ri_rs_types
       REAL(KIND=dp), ALLOCATABLE :: raw_points(:, :)
    END TYPE ri_rs_atomic_grid_type
 
-   ! RI_RS_RPA: RI-RS grid and AUTO_RI basis of the first geometry of an MD or optimisation. All
+   ! RI_RS_RPA and HF%RI_RS: RI-RS grid and AUTO_RI basis of the first geometry of an MD or optimisation. All
    ! later geometries use them, so that energies, forces and stress belong to one energy surface.
    TYPE ri_rs_first_geometry_type
       LOGICAL                                          :: available = .FALSE.
       LOGICAL                                          :: forces_in_run = .FALSE.
       LOGICAL                                          :: d_lP_by_quadrature = .FALSE.
+      ! .FALSE.: the AUTO_RI basis is optimized for the density matrix of SCF_GUESS (start_second_auto_ri_optimization)
+      LOGICAL                                          :: auto_ri_basis_is_final = .FALSE.
       ! grid points relative to their atoms, and as fractional coordinates (input order of atoms)
       TYPE(ri_rs_atomic_grid_type), ALLOCATABLE        :: atomic_grids(:)
       REAL(KIND=dp), ALLOCATABLE                       :: fractional_grid(:, :)
-      ! AUTO_RI contraction U_Pp of every atom, as in auto_ri_type
+      ! AUTO_RI contraction U_Pp of every atom and RI_AO_RATIO, as in auto_ri_type
+      REAL(KIND=dp)                                    :: ri_ao_ratio = -1.0_dp
       INTEGER, ALLOCATABLE                             :: sizes_opt_RI(:), sizes_ref_RI(:), &
                                                           U_Pp_atom_offset(:)
+      ! checksum_basis_sets and ω of the RI metric erfc(ωr)/r, as in ri_rs_env
+      REAL(KIND=dp), ALLOCATABLE                       :: checksum_basis_sets(:, :)
+      REAL(KIND=dp)                                    :: omega_ri_metric = 0.0_dp
       REAL(KIND=dp), ALLOCATABLE                       :: U_Pp_atom(:)
    END TYPE ri_rs_first_geometry_type
 
@@ -83,9 +92,9 @@ MODULE ri_rs_types
       LOGICAL                                          :: d_lP_by_quadrature = .FALSE.
       ! RI_RS_RPA: the MD or optimisation computes forces or the stress at some geometry
       LOGICAL                                          :: forces_in_run = .FALSE.
-      ! RI_RS_RPA, later geometries of an MD or optimisation: atomic_grids, the AUTO_RI basis and
-      ! the computation of d_lP are those of the first geometry
-      LOGICAL                                          :: use_grid_and_ri_of_first_geometry = .FALSE.
+      ! atomic_grids and the computation of d_lP are those of the first geometry: later geometries of an MD or
+      ! optimisation, and the second optimization of the AUTO_RI basis in the SCF of the first geometry
+      LOGICAL                                          :: use_grid_of_first_geometry = .FALSE.
       ! the AUTO_RI basis is that of the first geometry: the first geometry has stored one
       LOGICAL                                          :: use_auto_ri_of_first_geometry = .FALSE.
       ! AO values ϕ_μ(r_l) are cut at the radius of ao_radius_factor*EPS_FILTER (RPA: 0.01)
@@ -106,8 +115,16 @@ MODULE ri_rs_types
       INTEGER                                          :: unit_nr = -1, n_atom = 0
       TYPE(gto_basis_set_p_type), POINTER              :: basis_set_AO(:) => NULL()
       TYPE(gto_basis_set_p_type), POINTER              :: basis_set_RI(:) => NULL()
+      ! RI functions of the integrals (μν|P): basis_set_RI, with AUTO_RI only its functions with a
+      ! contraction coefficient U_Pp /= 0
+      TYPE(gto_basis_set_p_type), POINTER              :: basis_set_RI_3c(:) => NULL()
       TYPE(coulomb_operator_type)                      :: ri_metric = coulomb_operator_type()
       INTEGER, ALLOCATABLE                             :: sizes_AO(:)
+      ! checksum_of_basis_set of the AO (1, atom) and of the RI basis set (2, atom); with AUTO_RI the reference RI pool
+      REAL(KIND=dp), ALLOCATABLE                       :: checksum_basis_sets(:, :)
+      ! the same and ω of the RI metric for the first geometry (use_grid_of_first_geometry)
+      REAL(KIND=dp), ALLOCATABLE                       :: checksum_first_geometry(:, :)
+      REAL(KIND=dp)                                    :: omega_first_geometry = 0.0_dp
       ! Default RS_AO_RATIO by basis set name (rs_ao_ratio_of_kind), for RI-RS with k-points
       LOGICAL                                          :: basis_specific_rs_ao_ratio = .FALSE.
       ! χ(r_l, r_l') and W of a periodic Γ-only calculation are represented on the grid (periodic
@@ -307,6 +324,8 @@ CONTAINS
       END IF
       IF (ALLOCATED(ri_rs%radius_ao_per_atom)) DEALLOCATE (ri_rs%radius_ao_per_atom)
       IF (ALLOCATED(ri_rs%sizes_AO)) DEALLOCATE (ri_rs%sizes_AO)
+      IF (ALLOCATED(ri_rs%checksum_basis_sets)) DEALLOCATE (ri_rs%checksum_basis_sets)
+      IF (ALLOCATED(ri_rs%checksum_first_geometry)) DEALLOCATE (ri_rs%checksum_first_geometry)
       IF (ALLOCATED(ri_rs%radius_ri_per_atom)) DEALLOCATE (ri_rs%radius_ri_per_atom)
       IF (ALLOCATED(ri_rs%chunk_centroids)) DEALLOCATE (ri_rs%chunk_centroids)
       IF (ALLOCATED(ri_rs%grid_atom_boundaries)) DEALLOCATE (ri_rs%grid_atom_boundaries)
@@ -375,7 +394,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Stores in ri_rs the references to the data of the caller that the RI-RS grid and AUTO_RI
-!>        use: ranks, output unit, basis sets, RI metric and the number of AOs of every atom.
+!>        use: ranks, output unit, basis sets, RI metric, the number of AOs and the checksums of the
+!>        basis sets of every atom. Stops if grid and RI basis come from a first geometry with others.
 !> \param ri_rs RI-RS settings with cell and atoms
 !> \param para_env ranks of the caller
 !> \param unit_nr output unit
@@ -405,18 +425,71 @@ CONTAINS
       ri_rs%unit_nr = unit_nr
       ri_rs%basis_set_AO => basis_set_AO
       ri_rs%basis_set_RI => basis_set_RI
+      ri_rs%basis_set_RI_3c => basis_set_RI
       ri_rs%ri_metric = ri_metric
       ri_rs%basis_specific_rs_ao_ratio = basis_specific_rs_ao_ratio
       ri_rs%periodic_chi_and_W = .FALSE.
       IF (PRESENT(periodic_chi_and_W)) ri_rs%periodic_chi_and_W = periodic_chi_and_W
       ri_rs%n_atom = SIZE(ri_rs%particle_set)
       IF (ALLOCATED(ri_rs%sizes_AO)) DEALLOCATE (ri_rs%sizes_AO)
-      ALLOCATE (ri_rs%sizes_AO(ri_rs%n_atom))
+      IF (ALLOCATED(ri_rs%checksum_basis_sets)) DEALLOCATE (ri_rs%checksum_basis_sets)
+      ALLOCATE (ri_rs%sizes_AO(ri_rs%n_atom), ri_rs%checksum_basis_sets(2, ri_rs%n_atom))
       DO iatom = 1, ri_rs%n_atom
          ikind = ri_rs%particle_set(iatom)%atomic_kind%kind_number
          ri_rs%sizes_AO(iatom) = basis_set_AO(ikind)%gto_basis_set%nsgf
+         ri_rs%checksum_basis_sets(:, iatom) = [checksum_of_basis_set(basis_set_AO(ikind)%gto_basis_set), &
+                                                checksum_of_basis_set(basis_set_RI(ikind)%gto_basis_set)]
       END DO
+      IF (ri_rs%use_grid_of_first_geometry) CALL check_basis_sets_and_metric_of_first_geometry(ri_rs)
 
    END SUBROUTINE ri_rs_set_basis_and_parallel_environment
+
+! **************************************************************************************************
+!> \brief The grid and the AUTO_RI basis of the first geometry (of this run or of RESTART_FILE_NAME) belong
+!>        to its basis sets and RI metric: stops if this geometry has others
+!> \param ri_rs basis sets and RI metric of this geometry, their data for the first geometry
+! **************************************************************************************************
+   SUBROUTINE check_basis_sets_and_metric_of_first_geometry(ri_rs)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+
+      IF (ABS(ri_rs%ri_metric%omega - ri_rs%omega_first_geometry) > &
+          tolerance_first_geometry*ABS(ri_rs%ri_metric%omega)) THEN
+         CPABORT("RESTART_FILE_NAME: the file was written with another RI_CUTOFF_ATTENUATION")
+      END IF
+      IF (ANY(ABS(ri_rs%checksum_basis_sets - ri_rs%checksum_first_geometry) > &
+              tolerance_first_geometry*ABS(ri_rs%checksum_basis_sets))) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RESTART_FILE_NAME: the file was written with another AO or RI basis set "// &
+                       "or, with AUTO_RI, another LMAX")
+      END IF
+
+   END SUBROUTINE check_basis_sets_and_metric_of_first_geometry
+
+! **************************************************************************************************
+!> \brief Σ_s s Σ_i (l_s + i) (ln α_i + c_is) with the exponents α_i and the contraction coefficients c_is of
+!>        the contracted functions s = 1, 2, ... of a basis set. It differs if an exponent, a contraction
+!>        coefficient, an angular momentum or the order of the functions differs.
+!> \param basis_set ...
+!> \return checksum
+! **************************************************************************************************
+   FUNCTION checksum_of_basis_set(basis_set) RESULT(checksum)
+      TYPE(gto_basis_set_type), INTENT(IN)               :: basis_set
+      REAL(KIND=dp)                                      :: checksum
+
+      INTEGER                                            :: i, iset, ishell, s
+
+      checksum = 0.0_dp
+      s = 0
+      DO iset = 1, basis_set%nset
+         DO ishell = 1, basis_set%nshell(iset)
+            s = s + 1
+            DO i = 1, basis_set%npgf(iset)
+               checksum = checksum + REAL(s*(basis_set%l(ishell, iset) + i), dp)* &
+                          (LOG(basis_set%zet(i, iset)) + basis_set%gcc(i, ishell, iset))
+            END DO
+         END DO
+      END DO
+
+   END FUNCTION checksum_of_basis_set
 
 END MODULE ri_rs_types

@@ -60,9 +60,6 @@ MODULE hfx_ri_rs_types
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_AO => NULL(), &
                                                             basis_set_RI => NULL()
       REAL(KIND=dp)                                      :: regularization_RI = 0.0_dp
-      ! AUTO_RI refits the basis every rebuild_interval KS builds until the SCF is close to convergence.
-      INTEGER                                            :: n_ks_builds = 0, rebuild_interval = 0
-      REAL(KIND=dp)                                      :: rebuild_eps_scf_factor = 0.0_dp
    END TYPE hfx_ri_rs_base_type
 
    ! Molecules and periodic cells without DFT%KPOINTS

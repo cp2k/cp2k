@@ -43,8 +43,6 @@
         &END INTERACTION_POTENTIAL
         &RI_RS
           &AUTO_RI
-            REBUILD_EPS_SCF_FACTOR 1.0E5
-            REBUILD_INTERVAL 2
             RI_AO_RATIO 2
           &END AUTO_RI
         &END RI_RS

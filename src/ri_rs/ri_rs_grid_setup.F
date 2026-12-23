@@ -46,7 +46,7 @@ CONTAINS
 
       CPASSERT(ASSOCIATED(ri_rs%basis_set_AO))
 
-      IF (ri_rs%use_grid_and_ri_of_first_geometry) THEN
+      IF (ri_rs%use_grid_of_first_geometry) THEN
 
          ! RI_RS_RPA, later geometries of an MD or optimisation: atomic_grids of the first geometry
          IF (ri_rs%unit_nr > 0) WRITE (ri_rs%unit_nr, '(T2,A)') &

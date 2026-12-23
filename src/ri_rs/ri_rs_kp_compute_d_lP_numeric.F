@@ -10,7 +10,7 @@
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
 MODULE ri_rs_kp_compute_d_lP_numeric
-   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_atom
+   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_needed_functions
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
@@ -177,7 +177,7 @@ CONTAINS
       ALLOCATE (cutoffs(ri_rs_kp%ri_rs%n_atom))
       DO iatom = 1, ri_rs_kp%ri_rs%n_atom
          ikind = particles(iatom)%atomic_kind%kind_number
-         basis => ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set
+         basis => ri_rs_kp%ri_rs%basis_set_RI_3c(ikind)%gto_basis_set
          CALL basis_exponent_range(basis, ri_min, ri_max)
          cutoffs(iatom) = MAX(0.0_dp, ri_rs_kp%ri_rs%ri_metric%cutoff_radius) + &
                           SQRT(LOG(1.0_dp/accuracy)*(1.0_dp/ao_min + 2.0_dp/ri_min))
@@ -1387,9 +1387,9 @@ CONTAINS
       mesh_spacing = 0.0_dp
       DO iatom = 1, ri_rs_kp%ri_rs%n_atom
          ikind = particles(iatom)%atomic_kind%kind_number
-         basis => ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set
+         basis => ri_rs_kp%ri_rs%basis_set_RI_3c(ikind)%gto_basis_set
          IF (ri_rs_kp%auto_ri%enabled) THEN
-            CALL auto_ri_contraction_of_atom(ri_rs_kp%auto_ri, iatom, U_Pp)
+            CALL auto_ri_contraction_of_needed_functions(ri_rs_kp%auto_ri, iatom, U_Pp)
          ELSE
             ALLOCATE (U_Pp(basis%nsgf, basis%nsgf), source=0.0_dp)
             DO ip = 1, basis%nsgf
@@ -1978,7 +1978,7 @@ CONTAINS
       envelopes = 0.0_dp
       DO iatom = 1, ri_rs_kp%ri_rs%n_atom
          ikind = particles(iatom)%atomic_kind%kind_number
-         basis => ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set
+         basis => ri_rs_kp%ri_rs%basis_set_RI_3c(ikind)%gto_basis_set
          CPASSERT(ASSOCIATED(basis))
          ALLOCATE (bounds(SIZE(aux_potentials(iatom)%coefficients, 2)))
          ALLOCATE (angular_used(0:MAXVAL(basis%lmax)))
@@ -2131,7 +2131,7 @@ CONTAINS
       DO it = 1, SIZE(cells_R_d_lP, 2)
          DO iatom = 1, ri_rs_kp%ri_rs%n_atom
             ikind = particles(iatom)%atomic_kind%kind_number
-            basis => ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set
+            basis => ri_rs_kp%ri_rs%basis_set_RI_3c(ikind)%gto_basis_set
             firstp = ri_rs_kp%i_RI_start_from_atom(iatom)
             lastp = ri_rs_kp%i_RI_end_from_atom(iatom)
             np = lastp - firstp + 1
