@@ -3167,10 +3167,7 @@ CONTAINS
       ! For a short row axis, contract each image directly with H and reuse the product for U.
       ! Otherwise contract H with many columns of V at once and accumulate U across panels.
       single_image = n_own <= 3*max_ri_per_atom
-      IF (single_image) THEN
-         panel_width = max_ri_per_atom
-         ALLOCATE (pool%worker(omp_get_max_threads()))
-      ELSE
+      IF (.NOT. single_image) THEN
          CALL prepare_matrices(pool, omp_get_max_threads(), ri_rs_kp%ri_rs%para_env%num_pe, &
                                [3_int_8*points_per_cube*n_own, INT(points_per_cube, int_8)*n_own, &
                                 INT(points_per_cube, int_8)*panel_width, 3_int_8*n_own*panel_width, &
@@ -3210,15 +3207,13 @@ CONTAINS
                 image_n_rows(n_active_cells*ri_rs_kp%ri_rs%n_atom), &
                 image_center(3, n_active_cells*ri_rs_kp%ri_rs%n_atom), &
                 val_g(points_per_cube*max_ao_per_atom), grad_g(3*points_per_cube*max_ao_per_atom))
-      ALLOCATE (panel%atom(panel_width), panel%position(3, panel_width), panel%potential(points_per_cube, panel_width), &
-                panel%weights(n_own, panel_width))
-      CALL panel%V%create(pool, panel%potential)
-      CALL panel%B%create(pool, panel%weights)
       IF (single_image) THEN
-         ALLOCATE (panel%projection(points_per_cube, n_own))
-         CALL panel%total%create(pool, panel%projection)
+         ALLOCATE (panel%weights(max_ri_per_atom, SIZE(selected_rows)), K_rows(points_per_cube, n_own))
       ELSE
-         ALLOCATE (panel%projection(3*n_own, panel_width))
+         ALLOCATE (panel%atom(panel_width), panel%position(3, panel_width), panel%potential(points_per_cube, panel_width), &
+                   panel%weights(n_own, panel_width), panel%projection(3*n_own, panel_width))
+         CALL panel%V%create(pool, panel%potential)
+         CALL panel%B%create(pool, panel%weights)
          CALL panel%projected%create(pool, panel%projection)
          CALL panel%gradient%create(pool, grad_f)
          CALL panel%total%create(pool, U)
@@ -3365,16 +3360,39 @@ CONTAINS
                   points_selected(:, n_selected) = points(:, i)
                END DO
                IF (n_selected == 0) CYCLE
-               IF (n_cols > 0 .AND. (single_image .OR. n_cols + n_P > panel_width)) THEN
+               CALL contract_selected_ri_potentials(potential(:, 1:n_P), points_selected(:, 1:n_selected), &
+                                                    ri_rs_kp%ri_rs%basis_set_RI(kind_of_atom(c))%gto_basis_set, &
+                                                    center, aux_potentials(c))
+               IF (single_image) THEN
+                  ! Keep both axes compact. K_rows is available as scratch until the AO contraction.
+                  DO k = 1, n_rows
+                     value_offset = lattice_value_start(c) + &
+                                    (cell_entry(selected_rows(k)) - entry_start(first_l, c))*n_P
+                     panel%weights(1:n_P, k) = B_lattice(value_offset + 1:value_offset + n_P)
+                  END DO
+                  CALL dgemm('N', 'N', n_selected, n_rows, n_P, 1.0_dp, potential, SIZE(potential, 1), &
+                             panel%weights, SIZE(panel%weights, 1), 0.0_dp, K_rows, SIZE(K_rows, 1))
+                  IF (first_panel) U(1:n_points, :) = 0.0_dp
+                  first_panel = .FALSE.
+                  term(:) = 0.0_dp
+                  DO k = 1, n_rows
+                     l = cell_row(selected_rows(k)) - first_l + 1
+                     DO i = 1, n_selected
+                        j = selected_points(i)
+                        U(j, l) = U(j, l) + K_rows(i, k)
+                        term(:) = term + grad_f(j, 3*l - 2:3*l)*K_rows(i, k)
+                     END DO
+                  END DO
+                  dE_dR_thread(:, c, thread) = dE_dR_thread(:, c, thread) + term
+                  CALL add_virial(virial_thread(:, :, thread), term, center)
+                  CYCLE
+               END IF
+               IF (n_cols > 0 .AND. n_cols + n_P > panel_width) THEN
                   CALL project_potentials(pool%worker(thread + 1), panel, n_points, n_cols, first_panel, &
-                                          single_image, grad_f, U, &
                                           dE_dR_thread(:, :, thread), virial_thread(:, :, thread))
                   first_panel = .FALSE.
                   n_cols = 0
                END IF
-               CALL contract_selected_ri_potentials(potential(:, 1:n_P), points_selected(:, 1:n_selected), &
-                                                    ri_rs_kp%ri_rs%basis_set_RI(kind_of_atom(c))%gto_basis_set, &
-                                                    center, aux_potentials(c))
                ! Zeros outside the screened submatrix preserve the row and point sets of each image.
                DO i = 1, n_P
                   k = n_cols + i
@@ -3393,11 +3411,12 @@ CONTAINS
                n_cols = n_cols + n_P
             END DO
          END DO
-         IF (n_cols == 0) CYCLE
-         CALL project_potentials(pool%worker(thread + 1), panel, n_points, n_cols, first_panel, &
-                                 single_image, grad_f, U, &
-                                 dE_dR_thread(:, :, thread), virial_thread(:, :, thread))
-         IF (.NOT. single_image) CALL panel%total%download(U)
+         IF (first_panel .AND. n_cols == 0) CYCLE
+         IF (.NOT. single_image) THEN
+            CALL project_potentials(pool%worker(thread + 1), panel, n_points, n_cols, first_panel, &
+                                    dE_dR_thread(:, :, thread), virial_thread(:, :, thread))
+            CALL panel%total%download(U)
+         END IF
          U(1:n_points, :) = f(1:n_points, :)*U(1:n_points, :)
 
          ! Apply the same K to the AO values and gradients, reusing the cube without a second evaluation.
@@ -3438,14 +3457,15 @@ CONTAINS
          END DO
       END DO
       !$OMP END DO
-      CALL panel%total%free()
       IF (.NOT. single_image) THEN
+         CALL panel%total%free()
          CALL panel%gradient%free()
          CALL panel%projected%free()
+         CALL panel%B%free()
+         CALL panel%V%free()
+         DEALLOCATE (panel%atom, panel%position, panel%potential, panel%projection)
       END IF
-      CALL panel%B%free()
-      CALL panel%V%free()
-      DEALLOCATE (panel%atom, panel%position, panel%potential, panel%weights, panel%projection)
+      DEALLOCATE (panel%weights)
       DEALLOCATE (row_field_max, selected_rows, f, U, grad_f, image_atom, image_cell, &
                   image_first_k, image_n_rows, image_center, val_g, grad_g, potential)
       IF (ALLOCATED(product_rows)) DEALLOCATE (product_rows)
@@ -3453,7 +3473,7 @@ CONTAINS
       IF (ALLOCATED(K_rows)) DEALLOCATE (K_rows)
       IF (ALLOCATED(X)) DEALLOCATE (X)
       !$OMP END PARALLEL
-      CALL pool%release()
+      IF (.NOT. single_image) CALL pool%release()
       CALL write_ri_rs_progress(ri_rs_kp%ri_rs%unit_nr, 'd_lP quadrature cubes (rank 0)', &
                                 n_own_cubes, n_own_cubes, next_progress, start_time)
       dE_dR(:, :) = dE_dR + SUM(dE_dR_thread, DIM=3)
@@ -3471,19 +3491,14 @@ CONTAINS
 !> \param n_points number of integration points in the cube
 !> \param n_cols number of occupied columns in the panel
 !> \param first_panel initialize U instead of adding to it
-!> \param single_image the panel contains a single RI image
-!> \param H weighted field gradients
-!> \param U accumulated total potential
 !> \param dE_dR energy derivatives of this thread
 !> \param virial virial of this thread
 ! **************************************************************************************************
-   SUBROUTINE project_potentials(worker, panel, n_points, n_cols, first_panel, single_image, H, U, dE_dR, virial)
+   SUBROUTINE project_potentials(worker, panel, n_points, n_cols, first_panel, dE_dR, virial)
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: worker
       TYPE(potential_panel_type), INTENT(INOUT), TARGET  :: panel
       INTEGER, INTENT(IN)                                :: n_points, n_cols
-      LOGICAL, INTENT(IN)                                :: first_panel, single_image
-      REAL(dp), CONTIGUOUS, INTENT(IN), TARGET           :: H(:, :)
-      REAL(dp), CONTIGUOUS, INTENT(INOUT), TARGET        :: U(:, :)
+      LOGICAL, INTENT(IN)                                :: first_panel
       REAL(dp), INTENT(INOUT)                            :: dE_dR(:, :), virial(3, 3)
 
       INTEGER                                            :: c, i, l, n_rows
@@ -3493,21 +3508,7 @@ CONTAINS
       CALL panel%V%upload(panel%potential, n_cols)
       CALL panel%B%upload(panel%weights, n_cols)
       CALL worker%gemm('N', 'T', n_points, n_rows, n_cols, 1.0_dp, panel%V, panel%B, &
-                       MERGE(0.0_dp, 1.0_dp, first_panel .OR. single_image), panel%total)
-      IF (single_image) THEN
-         term(:) = 0.0_dp
-         IF (first_panel) U(1:n_points, :) = 0.0_dp
-         DO l = 1, n_rows
-            U(1:n_points, l) = U(1:n_points, l) + panel%projection(1:n_points, l)
-            DO i = 1, 3
-               term(i) = term(i) + DOT_PRODUCT(H(1:n_points, 3*l - 3 + i), panel%projection(1:n_points, l))
-            END DO
-         END DO
-         c = panel%atom(1)
-         dE_dR(:, c) = dE_dR(:, c) + term
-         CALL add_virial(virial, term, panel%position(:, 1))
-         RETURN
-      END IF
+                       MERGE(0.0_dp, 1.0_dp, first_panel), panel%total)
       CALL worker%gemm('T', 'N', 3*n_rows, n_cols, n_points, 1.0_dp, panel%gradient, panel%V, &
                        0.0_dp, panel%projected)
       CALL panel%projected%download(panel%projection)
