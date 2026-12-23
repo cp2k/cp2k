@@ -70,7 +70,8 @@ MODULE ri_rs_kp_forces_stress
                                                    space_group_type
    USE ri_rs_memory_budget,                  ONLY: budget_after_reserve,&
                                                    bytes_per_GB,&
-                                                   complex_bytes
+                                                   complex_bytes,&
+                                                   real_bytes
    USE ri_rs_regularized_metric_inverse,     ONLY: regularized_inverse_eigenvalues,&
                                                    regularized_metric_inverse_adjoint,&
                                                    similarity_transform
@@ -2957,6 +2958,88 @@ CONTAINS
    END SUBROUTINE B_lattice_rows
 
 ! **************************************************************************************************
+!> \brief Tabulate the inner part of the RI potentials once per rank. At mesh point m the
+!>        potential of image T equals the home-cell potential at m - subdivisions*T.
+!>        The table is read-only during the cube loop, including across OpenMP workers.
+!> \param ri_rs_kp RI-RS cell, auxiliary basis sets and column ranges by atom
+!> \param settings quadrature mesh and integration box
+!> \param aux_potentials radial interpolation data for each atom's contracted RI potentials
+!> \param kind_of_atom atomic kind indexing the auxiliary basis set for each atom
+!> \param n_cells_d number of lattice images in the derivative
+!> \param n_ranks_in_rank_group ranks sharing the integration box for this group of rows
+!> \param budget bytes available after the mandatory workspaces
+!> \param edge side of the table in mesh points, zero for direct evaluation
+!> \param table values on the mesh centred at the quadrature origin, by RI column
+! **************************************************************************************************
+   SUBROUTINE tabulate_image_potentials(ri_rs_kp, settings, aux_potentials, kind_of_atom, n_cells_d, &
+                                        n_ranks_in_rank_group, budget, edge, table)
+      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
+      TYPE(d_lP_quadrature_grid_type), INTENT(IN)        :: settings
+      TYPE(radial_interpolation_type), INTENT(IN)        :: aux_potentials(:)
+      INTEGER, INTENT(IN)                                :: kind_of_atom(:), n_cells_d, &
+                                                            n_ranks_in_rank_group
+      REAL(dp), INTENT(IN)                               :: budget
+      INTEGER, INTENT(OUT)                               :: edge
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: table(:, :)
+
+      INTEGER                                            :: c, first, first_p, i, last_p, m, &
+                                                            max_images, mesh(3), n, stat
+      INTEGER(KIND=int_8)                                :: fills_per_point
+      REAL(dp)                                           :: center(3), points(3, points_per_cube)
+      REAL(dp), ALLOCATABLE                              :: values(:, :)
+
+      ! Require room for at least one period. Large cells have few translated copies.
+      edge = MIN(MINVAL(settings%counts), INT((budget/(real_bytes*REAL(ri_rs_kp%n_RI, dp)))**(1.0_dp/3.0_dp)))
+      IF (edge < MAXVAL(settings%subdivisions)) THEN
+         edge = 0
+         RETURN
+      END IF
+      ! Each rank fills a whole table, but the group visits each box point only once.
+      ! Divide the fill count by the box dimensions to avoid overflowing the upper bound
+      ! on hits. Rounding down is exact for comparison with an integer number of images.
+      max_images = MIN(n_cells_d, PRODUCT(1 + (edge - 1)/settings%subdivisions, &
+                                          MASK=ri_rs_kp%ri_rs%cell%perd == 1))
+      fills_per_point = INT(n_ranks_in_rank_group, int_8)*INT(edge, int_8)**3
+      DO i = 1, 3
+         fills_per_point = fills_per_point/INT(settings%counts(i), int_8)
+      END DO
+      IF (fills_per_point >= INT(max_images, int_8)) THEN
+         edge = 0
+         RETURN
+      END IF
+      ALLOCATE (table(edge**3, ri_rs_kp%n_RI), STAT=stat)
+      IF (stat /= 0) THEN
+         edge = 0
+         RETURN
+      END IF
+
+      !$OMP PARALLEL DEFAULT(NONE) SHARED(ri_rs_kp, settings, aux_potentials, kind_of_atom, edge, table) &
+      !$OMP PRIVATE(c, first, first_p, i, last_p, m, mesh, n, center, points, values)
+      ALLOCATE (values(points_per_cube, MAXVAL(ri_rs_kp%i_RI_end_from_atom - ri_rs_kp%i_RI_start_from_atom + 1)))
+      !$OMP DO COLLAPSE(2)
+      DO c = 1, SIZE(kind_of_atom)
+         DO first = 1, edge**3, points_per_cube
+            first_p = ri_rs_kp%i_RI_start_from_atom(c)
+            last_p = ri_rs_kp%i_RI_end_from_atom(c)
+            center = image_position(ri_rs_kp, c, [0, 0, 0])
+            n = MIN(points_per_cube, edge**3 - first + 1)
+            DO i = 1, n
+               m = first + i - 2
+               mesh = [MOD(m, edge), MOD(m/edge, edge), m/edge**2] - edge/2
+               points(:, i) = settings%origin + MATMUL(settings%step, REAL(mesh, dp))
+            END DO
+            CALL contract_selected_ri_potentials(values(:, :last_p - first_p + 1), points(:, :n), &
+                                                 ri_rs_kp%ri_rs%basis_set_RI(kind_of_atom(c))%gto_basis_set, &
+                                                 center, aux_potentials(c))
+            table(first:first + n - 1, first_p:last_p) = values(1:n, :last_p - first_p + 1)
+         END DO
+      END DO
+      !$OMP END DO
+      DEALLOCATE (values)
+      !$OMP END PARALLEL
+   END SUBROUTINE tabulate_image_potentials
+
+! **************************************************************************************************
 !> \brief Adds prefactor Σ_T Σ_lP N_k B_lP(T) d(d_lP(T)) for d_lP(T) from the quadrature d_lP(T) =
 !>        h³
 !>        Σ_g f_l(r_g)² v_PT(r_g) with f_l(r) = Σ_μR ϕ_μ^R(r_l) ϕ_μ^R(r). With the potential U_l(r)
@@ -2993,20 +3076,22 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_stress_from_d_lP_quadrature'
 
-      INTEGER :: a, c, chunk_first, chunk_last, cube, first_k, first_l, first_value, handle, i, &
-         i_dir, i_image, i_q, i_rank_group, i_T, j, j_rank_group, k, l, last_l, m, &
-         max_ao_per_atom, max_ri_per_atom, n_active_cells, n_ao, n_cells_d, n_cols, n_cube_ao, &
-         n_cubes(3), n_images, n_own, n_P, n_points, n_rank_groups, n_ranks_in_rank_group, n_rows, &
-         n_selected, next_progress, offset, panel_width, rank_in_rank_group, rows_per_chunk, &
-         selected_points(points_per_cube), thread, value_offset
+      INTEGER :: a, c, chunk_first, chunk_last, cube, cube_first(3), cube_size(3), first_k, &
+         first_l, first_value, handle, i, i_dir, i_image, i_q, i_rank_group, i_T, j, j_rank_group, &
+         k, l, last_l, m, max_ao_per_atom, max_ri_per_atom, mesh_index(3), n_active_cells, n_ao, &
+         n_cells_d, n_cols, n_cube_ao, n_cubes(3), n_images, n_own, n_P, n_points, n_rank_groups, &
+         n_ranks_in_rank_group, n_rows, n_selected, next_progress, offset, panel_width, &
+         rank_in_rank_group, rows_per_chunk, selected_points(points_per_cube), table_edge, &
+         table_first(3), table_index(points_per_cube), table_offset, thread, value_offset
       INTEGER(KIND=int_8)                                :: n_done, n_done_now, n_own_cubes
       INTEGER, ALLOCATABLE :: cell_entry(:), cell_row(:), cell_start(:, :), col_offset(:), &
          entry_cell(:), entry_start(:, :), image_atom(:), image_cell(:), image_first_k(:), &
          image_n_rows(:), kind_of_atom(:), lattice_value_start(:), n_per_cell(:, :), &
          row_start(:, :), rows_of(:), selected_rows(:), value_start(:, :)
-      LOGICAL                                            :: first_panel, single_image
+      LOGICAL                                            :: first_panel, single_image, use_table
+      REAL(dp), ALLOCATABLE                              :: potential_table(:, :)
       REAL(KIND=dp) :: ao_GB, available_GB, budget_GB, center(3), chunk_GB, cube_center(3), &
-         cube_radius, decay, distance, field_max, grad_term(3), lattice_GB, mesh_index(3), &
+         cube_radius, decay, distance, field_max, grad_term(3), lattice_GB, &
          points(3, points_per_cube), points_selected(3, points_per_cube), start_time, term(3), &
          thread_GB, threshold
       REAL(KIND=dp), ALLOCATABLE :: ao_cube(:, :), ao_gradients(:, :), ao_radius(:), ao_values(:), &
@@ -3164,6 +3249,16 @@ CONTAINS
       max_ao_per_atom = MAXVAL(ri_rs_kp%i_ao_end_from_atom - ri_rs_kp%i_ao_start_from_atom + 1)
       IF (ri_rs_kp%ri_rs%cutoff_radius_ri_ao > 0.0_dp) ao_radius(:) = ri_rs_kp%ri_rs%cutoff_radius_ri_ao
 
+      ! Reuse at most the space of two reduction buffers. Do not change the row distribution.
+      budget_GB = MAX(0.0_dp, B_lattice_share*budget_after_reserve(available_GB)/bytes_per_GB - &
+                      lattice_GB - ao_GB - thread_GB)
+      table_edge = 0
+      IF (n_cells_d > 1) THEN
+         CALL tabulate_image_potentials(ri_rs_kp, settings, aux_potentials, kind_of_atom, n_cells_d, &
+                                        n_ranks_in_rank_group, MIN(budget_GB, 2.0_dp*message_chunk_GB)*bytes_per_GB, &
+                                        table_edge, potential_table)
+      END IF
+
       ! For a short row axis, contract each image directly with H and reuse the product for U.
       ! Otherwise contract H with many columns of V at once and accumulate U across panels.
       single_image = n_own <= 3*max_ri_per_atom
@@ -3186,6 +3281,7 @@ CONTAINS
       !$OMP        value_start, ao_values, ao_gradients, cells_d, settings, aux_potentials, &
       !$OMP        envelopes, threshold, cutoffs, entry_start, cell_start, cell_row, cell_entry, &
       !$OMP        B_lattice, lattice_value_start, first_l, last_l, n_own, n_cubes, &
+      !$OMP        potential_table, table_edge, col_offset, &
       !$OMP        n_ranks_in_rank_group, rank_in_rank_group, panel_width, prefactor, pool, single_image, &
       !$OMP        dE_dR_thread, virial_thread, n_done, next_progress, start_time, n_own_cubes, &
       !$OMP        ao_radius, n_active_cells, n_cells_d, kind_of_atom, max_ao_per_atom, &
@@ -3196,7 +3292,8 @@ CONTAINS
       !$OMP        n_P, n_points, n_rows, points, potential, product_rows, term, thread, U, val_g, &
       !$OMP        value_offset, values_at_points, n_selected, points_selected, row_field_max, &
       !$OMP        selected_points, selected_rows, K_rows, n_cube_ao, ao_cube, offset, grad_term, &
-      !$OMP        grad_f, X, panel, first_panel, n_cols, n_done_now)
+      !$OMP        grad_f, X, panel, first_panel, n_cols, n_done_now, cube_first, cube_size, &
+      !$OMP        table_first, table_index, table_offset, use_table)
       thread = omp_get_thread_num()
       ALLOCATE (f(points_per_cube, n_own), U(points_per_cube, n_own), row_field_max(n_own), &
                 selected_rows(MAXVAL(cell_start(2:, :) - cell_start(:n_cells_d, :))), &
@@ -3229,18 +3326,19 @@ CONTAINS
                                       n_done_now, n_own_cubes, next_progress, start_time)
          END IF
          ! Integration points of the cube inside the box of manuscript Eq. (10)
+         cube_first = points_per_cube_edge*[MOD(cube, n_cubes(1)), MOD(cube/n_cubes(1), n_cubes(2)), &
+                                            cube/(n_cubes(1)*n_cubes(2))]
+         cube_size = MIN(points_per_cube_edge, settings%counts - cube_first)
+         cube_first = cube_first + NINT(settings%lower)
          n_points = 0
          DO k = 0, points_per_cube - 1
-            mesh_index(1) = REAL(MODULO(cube, n_cubes(1))*points_per_cube_edge + &
-                                 MODULO(k, points_per_cube_edge), dp)
-            mesh_index(2) = REAL(MODULO(cube/n_cubes(1), n_cubes(2))*points_per_cube_edge + &
-                                 MODULO(k/points_per_cube_edge, points_per_cube_edge), dp)
-            mesh_index(3) = REAL((cube/(n_cubes(1)*n_cubes(2)))*points_per_cube_edge + &
-                                 k/points_per_cube_edge**2, dp)
-            IF (ANY(mesh_index >= REAL(settings%counts, dp))) CYCLE
+            mesh_index = [MOD(k, points_per_cube_edge), MOD(k/points_per_cube_edge, points_per_cube_edge), &
+                          k/points_per_cube_edge**2]
+            IF (ANY(mesh_index >= cube_size)) CYCLE
             n_points = n_points + 1
+            table_index(n_points) = 1 + mesh_index(1) + table_edge*(mesh_index(2) + table_edge*mesh_index(3))
             points(:, n_points) = settings%origin + &
-                                  MATMUL(settings%step, settings%lower + mesh_index)
+                                  MATMUL(settings%step, REAL(cube_first + mesh_index, dp))
          END DO
          IF (n_points == 0) CYCLE
          cube_center(:) = SUM(points(:, 1:n_points), DIM=2)/REAL(n_points, dp)
@@ -3360,9 +3458,25 @@ CONTAINS
                   points_selected(:, n_selected) = points(:, i)
                END DO
                IF (n_selected == 0) CYCLE
-               CALL contract_selected_ri_potentials(potential(:, 1:n_P), points_selected(:, 1:n_selected), &
-                                                    ri_rs_kp%ri_rs%basis_set_RI(kind_of_atom(c))%gto_basis_set, &
-                                                    center, aux_potentials(c))
+               ! Keep the original cube and its screening. Only V translates; the weights and
+               ! virial below still refer to the actual image T.
+               use_table = .FALSE.
+               IF (table_edge > 0) THEN
+                  table_first = cube_first - settings%subdivisions*cells_d(:, i_T) + table_edge/2
+                  use_table = ALL(table_first >= 0 .AND. table_first + cube_size <= table_edge)
+               END IF
+               IF (use_table) THEN
+                  table_offset = table_first(1) + table_edge*(table_first(2) + table_edge*table_first(3))
+                  DO i = 1, n_P
+                     DO k = 1, n_selected
+                        potential(k, i) = potential_table(table_offset + table_index(selected_points(k)), col_offset(c) + i)
+                     END DO
+                  END DO
+               ELSE
+                  CALL contract_selected_ri_potentials(potential(:, 1:n_P), points_selected(:, 1:n_selected), &
+                                                       ri_rs_kp%ri_rs%basis_set_RI(kind_of_atom(c))%gto_basis_set, &
+                                                       center, aux_potentials(c))
+               END IF
                IF (single_image) THEN
                   ! Keep both axes compact. K_rows is available as scratch until the AO contraction.
                   DO k = 1, n_rows
