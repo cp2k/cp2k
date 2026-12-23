@@ -617,7 +617,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gather_group_columns'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: psi_block(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: psi_block(:, :, :), Z_block(:, :)
       INTEGER                                            :: handle, i_root, ik, ik_local, iq, &
                                                             iq_first, iq_local, n_grid, n_k, &
                                                             n_world
@@ -643,14 +643,21 @@ CONTAINS
       END IF
       iq_first = MODULO(group_rank - 1, group_size) + 1
       ALLOCATE (Z_group(n_grid, bs_env%n_RI, COUNT(bs_env%ri_rs_kp%local_index_of_q(iq_first:n_k:group_size) > 0)))
+      ! Reuse one buffer for all broadcasts of Z(q). Broadcasting directly into successive slices of
+      ! Z_group can exhaust the memory registrations of the network adapter (UCX keeps them).
+      ALLOCATE (Z_block(n_grid, bs_env%n_RI))
       iq_local = 0
       DO iq = iq_first, n_k, group_size
          IF (bs_env%ri_rs_kp%local_index_of_q(iq) == 0) CYCLE
          i_root = MODULO(iq, n_world)/group_size
+         IF (column_env%mepos == i_root) THEN
+            Z_block(:, :) = bs_env%ri_rs_kp%Z_lP_q(:, :, bs_env%ri_rs_kp%local_index_of_q(iq))
+         END IF
+         CALL column_env%bcast(Z_block, i_root)
          iq_local = iq_local + 1
-        IF (column_env%mepos == i_root) Z_group(:, :, iq_local) = bs_env%ri_rs_kp%Z_lP_q(:, :, bs_env%ri_rs_kp%local_index_of_q(iq))
-         CALL column_env%bcast(Z_group(:, :, iq_local), i_root)
+         Z_group(:, :, iq_local) = Z_block
       END DO
+      DEALLOCATE (Z_block)
 
       CALL timestop(handle)
 
@@ -1986,7 +1993,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'band_orbitals_to_groups'
 
-      COMPLEX(dp), ALLOCATABLE                           :: group_orbitals(:, :, :, :)
+      COMPLEX(dp), ALLOCATABLE                           :: group_orbitals(:, :, :, :), &
+                                                            orbitals_block(:, :)
       INTEGER                                            :: handle, i_kp, i_local, i_root, ispin, &
                                                             n_group, n_own, n_rank
       TYPE(mp_comm_type)                                 :: column_env
@@ -1998,17 +2006,21 @@ CONTAINS
       n_own = (bs_env%nkp_bs_and_DOS - gwkp_env%group_env%mepos + n_group - 1)/n_group
       ALLOCATE (group_orbitals(SIZE(gwkp_env%band_orbitals, 1), SIZE(gwkp_env%band_orbitals, 2), &
                                n_own, bs_env%n_spin))
+      ! One buffer for all broadcasts, see gather_group_columns.
+      ALLOCATE (orbitals_block(SIZE(gwkp_env%band_orbitals, 1), SIZE(gwkp_env%band_orbitals, 2)))
       CALL column_env%from_split(bs_env%para_env, gwkp_env%group_env%mepos)
       DO i_local = 1, n_own
          i_kp = gwkp_env%group_env%mepos + 1 + (i_local - 1)*n_group
          i_root = MODULO(i_kp - 1, n_rank)/n_group
          DO ispin = 1, bs_env%n_spin
             IF (column_env%mepos == i_root) THEN
-               group_orbitals(:, :, i_local, ispin) = gwkp_env%band_orbitals(:, :, (i_kp - 1)/n_rank + 1, ispin)
+               orbitals_block(:, :) = gwkp_env%band_orbitals(:, :, (i_kp - 1)/n_rank + 1, ispin)
             END IF
-            CALL column_env%bcast(group_orbitals(:, :, i_local, ispin), i_root)
+            CALL column_env%bcast(orbitals_block, i_root)
+            group_orbitals(:, :, i_local, ispin) = orbitals_block
          END DO
       END DO
+      DEALLOCATE (orbitals_block)
       CALL column_env%free()
       CALL MOVE_ALLOC(group_orbitals, gwkp_env%band_orbitals)
 
