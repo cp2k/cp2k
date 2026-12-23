@@ -731,7 +731,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: coeffs
       REAL(dp), POINTER                                  :: effective_u(:, :), adiis_u(:, :)
       INTEGER :: backend, cdiis_ncall, handle, ib, ikp, ispin, kplocal, kpmax, &
-                 nb, nkp, nspin, omp_threads, nworkers
+                 nb, nspin, omp_threads, nworkers
       INTEGER, DIMENSION(2)                              :: kp_range
       INTEGER, DIMENSION(:, :), POINTER                  :: kp_dist
       LOGICAL :: adiis_cdiis, cache_smat, cdiis_step, do_diis, my_added_mos_auto_grow, &
@@ -760,7 +760,7 @@ CONTAINS
       IF (PRESENT(added_mos_auto_grow)) added_mos_auto_grow = .FALSE.
 
       NULLIFY (adiis_ks, effective_ks, sab_nl)
-      CALL get_kpoint_info(kpoints, nkp=nkp, use_real_wfn=use_real_wfn, kp_range=kp_range, &
+      CALL get_kpoint_info(kpoints, use_real_wfn=use_real_wfn, kp_range=kp_range, &
                            kp_dist=kp_dist, sab_nl=sab_nl)
       CPASSERT(ASSOCIATED(sab_nl))
       kplocal = kp_range(2) - kp_range(1) + 1
@@ -912,7 +912,8 @@ CONTAINS
                   IF (ikp > kplocal) CYCLE
                   CALL qs_diis_b_calc_err_kp(kpoints%scf_diis_buffer, ib, kp%mos, cksmat, csmat, &
                                              ispin, ikp, cmos, real_wfn=use_real_wfn, &
-                                             local=.FALSE., gemm_ctx=workspace(1)%gemm_ctx)
+                                             local=.FALSE., gemm_ctx=workspace(1)%gemm_ctx, &
+                                             zero_weight=kp%wkp == 0.0_dp)
 
                END DO !ispin
             END DO !ikp
@@ -921,7 +922,7 @@ CONTAINS
 
          ALLOCATE (coeffs(nb))
          CALL qs_diis_b_step_kp(kpoints%scf_diis_buffer, coeffs, ib, nb, scf_env%iter_delta, diis_error, &
-                                cdiis_step, scf_control%eps_diis, nspin, nkp, kplocal, &
+                                cdiis_step, scf_control%eps_diis, nspin, COUNT(kpoints%wkp /= 0.0_dp), kplocal, &
                                 MERGE(2, scf_control%nmixing, use_adiis), &
                                 scf_section, kpoints%para_env_inter_kp)
          diis_weight = 1.0_dp
@@ -1272,7 +1273,8 @@ CONTAINS
                END IF
                IF (store_error) THEN
                   CALL qs_diis_b_calc_err_kp(kpoints%scf_diis_buffer, ib, kp%mos, work%cksmat, work%csmat, &
-                                             ispin, ikp, work%cmos, local=.TRUE., gemm_ctx=work%gemm_ctx)
+                                             ispin, ikp, work%cmos, local=.TRUE., gemm_ctx=work%gemm_ctx, &
+                                             zero_weight=kp%wkp == 0.0_dp)
                ELSE
                   CALL kp_solve_complex(kp%mos(ispin), work, scf_env, scf_control, use_adiis)
                END IF

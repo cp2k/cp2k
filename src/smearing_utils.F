@@ -520,6 +520,7 @@ CONTAINS
                                                             mu_max, mu_min, N_now, N_trial, &
                                                             res_best, res_now, res_trial, step, &
                                                             step_try, u, x
+      LOGICAL                                            :: integration_points(SIZE(wk))
 
       nmo = SIZE(e, 1)
       nkp = SIZE(e, 2)
@@ -543,17 +544,20 @@ CONTAINS
          de = 10.0_dp*sigma
       END SELECT
       de = MAX(de, 0.5_dp)
+      ! A sampled band may lie outside the integration spectrum.
+      integration_points = wk /= 0.0_dp
+      IF (.NOT. ANY(integration_points)) integration_points = .TRUE.
+      mu_min = MINVAL(MINVAL(MINVAL(e, DIM=1), DIM=2), MASK=integration_points) - de
       ! Keep the empty endpoint exact instead of bisecting to the lowest eigenvalue.
       IF (nel == 0.0_dp) THEN
          f = 0.0_dp
          kTS = 0.0_dp
-         mu = MINVAL(e) - de
+         mu = mu_min
          RETURN
       END IF
 
       ! Bisection with bisect_method
-      mu_min = MINVAL(e) - de
-      mu_max = MAXVAL(e) + de
+      mu_max = MAXVAL(MAXVAL(MAXVAL(e, DIM=1), DIM=2), MASK=integration_points) + de
       iter = 0
       DO WHILE (mu_max - mu_min > EPSILON(mu)*MAX(1.0_dp, ABS(mu_max), ABS(mu_min)))
          iter = iter + 1
