@@ -14,6 +14,7 @@ def parse_args():
     parser.add_argument("--v_states", type=int, help="Number of valence excited states")
     parser.add_argument(
         "--gamma_core",
+        "--gamma",
         type=float,
         default=0.075,
         help="Core-hole lifetime broadening (half-width) along w_in in eV",
