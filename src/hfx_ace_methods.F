@@ -143,11 +143,12 @@ CONTAINS
 !> \param v_tau_rspace ...
 !> \param ace_rebuild_frequency ...
 !> \param ext_xc_section ...
+!> \param compressed True when applying a previously built exchange projector.
 ! **************************************************************************************************
    SUBROUTINE hfx_ace_ks_matrix(qs_env, ks_matrix, rho, energy, &
                                 calculate_forces, just_energy, &
                                 v_rspace_new, v_tau_rspace, &
-                                ace_rebuild_frequency, ext_xc_section)
+                                ace_rebuild_frequency, ext_xc_section, compressed)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: ks_matrix
@@ -157,6 +158,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: v_rspace_new, v_tau_rspace
       INTEGER, INTENT(IN)                                :: ace_rebuild_frequency
       TYPE(section_vals_type), OPTIONAL, POINTER         :: ext_xc_section
+      LOGICAL, INTENT(OUT)                               :: compressed
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'hfx_ace_ks_matrix'
 
@@ -171,6 +173,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      compressed = .FALSE.
       CALL cite_reference(Lin2016ACE)
       NULLIFY (logger, dft_control, x_data, scf_control)
 
@@ -288,6 +291,7 @@ CONTAINS
 
       ELSE
 
+         compressed = .TRUE.
          CALL hfx_ace_apply_projector(qs_env, ks_matrix, rho, energy, nspins, iw)
          ace_step_counter = ace_step_counter + 1
 

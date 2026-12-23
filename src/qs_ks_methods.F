@@ -1172,7 +1172,12 @@ CONTAINS
 
       IF (do_hfx) THEN
          IF (ace_active .AND. qs_upf_inverse_scf_active(ks_env)) THEN
-            CPABORT("ACE for USPP and PAW is not implemented yet")
+            IF (dft_control%do_admm) CPABORT("ACE with ADMM for USPP and PAW is not implemented yet")
+            ! Rebuild on entry and as the density approaches convergence.
+            IF (ASSOCIATED(qs_env%scf_env)) THEN
+               IF (qs_env%scf_env%iter_count <= 1 .OR. &
+                   qs_env%scf_env%iter_delta < SQRT(qs_env%scf_control%eps_scf)) ace_rebuild_frequency = 1
+            END IF
          END IF
          IF (do_kpoints) THEN
             IF (ace_active) THEN
@@ -1184,9 +1189,16 @@ CONTAINS
          ELSE
             ! ext_xc_section may contain a hfx section
             IF (ace_active) THEN
-               CALL hfx_ace_ks_matrix(qs_env, ks_matrix, rho, energy, calculate_forces, &
-                                      just_energy, v_rspace_new, v_tau_rspace, &
-                                      ace_rebuild_frequency, ext_xc_section=xc_section)
+               BLOCK
+                  LOGICAL :: ace_compressed
+
+                  CALL hfx_ace_ks_matrix(qs_env, ks_matrix, rho, energy, calculate_forces, &
+                                         just_energy, v_rspace_new, v_tau_rspace, &
+                                         ace_rebuild_frequency, ext_xc_section=xc_section, compressed=ace_compressed)
+                  IF (qs_upf_inverse_scf_active(ks_env) .AND. ASSOCIATED(qs_env%scf_env)) THEN
+                     qs_env%scf_env%ace_compressed = ace_compressed
+                  END IF
+               END BLOCK
             ELSE
                CALL hfx_ks_matrix(qs_env, ks_matrix, rho, energy, calculate_forces, &
                                   just_energy, v_rspace_new, v_tau_rspace, ext_xc_section=xc_section)
