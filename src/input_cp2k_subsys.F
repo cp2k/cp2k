@@ -1242,9 +1242,11 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="POTENTIAL_FILE_NAME", &
-                          description="Pseudopotential library for this kind. By default, CP2K searches the files "// &
-                          "specified by [POTENTIAL_FILE_NAME](#CP2K_INPUT.FORCE_EVAL.DFT.POTENTIAL_FILE_NAME) in DFT.", &
-                          usage="POTENTIAL_FILE_NAME <PSEUDO-POTENTIAL-FILE-NAME>", default_c_val="-", n_var=1)
+                          description="Name of the pseudopotential file for this kind, optionally including a path. "// &
+                          "For POTENTIAL UPF, this selects the original UPF file. "// &
+                          "Otherwise it selects a library file, overriding the DFT section.", &
+                          usage="POTENTIAL_FILE_NAME <PSEUDO-POTENTIAL-FILE-NAME>", &
+                          type_of_var=lchar_t, default_lc_val="-", n_var=1)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -1271,7 +1273,8 @@ CONTAINS
                           "and outer-core pseudospinors. "// &
                           "Set [GRPP_CORE_ELECTRONS](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND.GRPP_CORE_ELECTRONS) for each "// &
                           "GRPP kind and enable DFT%SOC for spin-orbit coupling. `POTENTIAL UPF <file>` reads a Unified "// &
-                          "Pseudopotential Format file. Use `POTENTIAL ALL` for all-electron calculations or "// &
+                          "Pseudopotential Format file. With POTENTIAL UPF, specify the file using "// &
+                          "KIND%POTENTIAL_FILE_NAME. Use `POTENTIAL ALL` for all-electron calculations or "// &
                           "`POTENTIAL CNEO` for quantum nuclei.", &
                           usage="POTENTIAL [type] <name-or-file>", type_of_var=char_t, &
                           default_c_vals=[" ", " "], &

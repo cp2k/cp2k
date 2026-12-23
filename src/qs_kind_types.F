@@ -1746,7 +1746,8 @@ CONTAINS
       INTEGER, PARAMETER                                 :: maxbas = 20
 
       CHARACTER(LEN=2)                                   :: element_symbol
-      CHARACTER(LEN=default_path_length)                 :: kg_potential_fn_kind, potential_fn_kind
+      CHARACTER(LEN=default_path_length)                 :: kg_potential_fn_kind, potential_fn_kind, &
+                                                            upf_file_name
       CHARACTER(LEN=default_path_length), DIMENSION(:), &
          POINTER                                         :: dft_potential_file_names, &
                                                             potential_file_names
@@ -1761,7 +1762,7 @@ CONTAINS
                                                             basis_set_type
       INTEGER :: grpp_core, handle, i, i_rep, iounit, ipaodesc, ipaopot, ipos, j, jj, k_rep, l, m, &
          n_potential_files, n_rep, nb_rep, nexp, ngauss, nlcc, nloc, nnl, norbitals, npaodesc, &
-         npaopot, nppnl, nspin, nu, plus_u_method_id, z
+         npaopot, nppnl, nspin, nu, plus_u_method_id, upf_z, z
       INTEGER, DIMENSION(:), POINTER                     :: add_el, elec_conf, orbitals
       LOGICAL :: check, ecp_semi_local, explicit, explicit_basis, explicit_J, explicit_kgpot, &
          explicit_potential, explicit_U, explicit_u_m_j, l_explicit, n_explicit, nobasis, &
@@ -1802,6 +1803,7 @@ CONTAINS
       kgpot_type = ""
       kg_potential_fn_kind = "-"
       potential_fn_kind = "-"
+      upf_file_name = ""
       z = -1
       zeff_correction = 0.0_dp
       explicit = .FALSE.
@@ -2007,6 +2009,21 @@ CONTAINS
             END IF
          END IF
          CALL uppercase(potential_type)
+         IF (potential_type == "UPF") THEN
+            IF (potential_fn_kind /= "-") THEN
+               upf_file_name = potential_fn_kind
+            ELSE IF (explicit) THEN
+               upf_file_name = potential_name
+               IF (SIZE(tmpstringlist) == 1) THEN
+                  tmp = potential_name
+                  CALL uppercase(tmp)
+                  IF (tmp == "UPF") upf_file_name = ""
+               END IF
+            END IF
+            IF (upf_file_name == "") THEN
+               CPABORT("UPF needs POTENTIAL_FILE_NAME or POTENTIAL UPF <FILE>")
+            END IF
+         END IF
 
          ! Parse KG POTENTIAL
          CALL section_vals_val_get(kind_section, i_rep_section=k_rep, &
@@ -2554,7 +2571,7 @@ CONTAINS
             CASE ("UPF")
                ALLOCATE (qs_kind%upf_potential)
                qs_kind%upf_potential%zion = 0
-               qs_kind%upf_potential%filename = ADJUSTL(TRIM(potential_name))
+               qs_kind%upf_potential%filename = ADJUSTL(TRIM(upf_file_name))
                CALL get_qs_kind(qs_kind, elec_conf=elec_conf)
                IF (.NOT. ASSOCIATED(elec_conf)) THEN
                   CALL set_qs_kind(qs_kind, elec_conf=qs_kind%upf_potential%econf)
@@ -2774,8 +2791,15 @@ CONTAINS
                CASE ("UPF")
                   CALL allocate_potential(qs_kind%sgp_potential)
                   CALL get_potential(qs_kind%sgp_potential, description=description)
-                  description(4) = "UPF "//TRIM(potential_name)
-                  CALL atom_read_upf(upfpot, potential_name, read_paw=.TRUE.)
+                  description(4) = "UPF "//TRIM(upf_file_name)
+                  CALL atom_read_upf(upfpot, upf_file_name, read_paw=.TRUE.)
+                  element_symbol = ADJUSTL(upfpot%symbol)
+                  CALL get_ptable_info(element_symbol, ielement=upf_z)
+                  IF (upf_z /= z) THEN
+                     CALL cp_abort(__LOCATION__, &
+                                   "UPF element <"//TRIM(element_symbol)//"> does not match KIND <"// &
+                                   TRIM(qs_kind%name)//"> with element <"//TRIM(qs_kind%element_symbol)//">")
+                  END IF
                   IF (TRIM(upfpot%pseudo_type) == "NC" .OR. upfpot%is_ultrasoft .OR. upfpot%is_paw) THEN
                      ALLOCATE (qs_kind%sgp_potential%upf_data, SOURCE=upfpot)
                   END IF
