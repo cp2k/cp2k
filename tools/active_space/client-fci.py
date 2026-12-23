@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PySCF full CI reference for CP2K active-space socket calculations."""
+"""Full CI in the active orbitals supplied by CP2K."""
 
 import argparse
 from math import comb
@@ -14,11 +14,12 @@ from embedding import (
     unrestricted_state,
     validate,
 )
-from pyscf.fci import cistring, direct_spin0, direct_uhf
 
 
 def print_configurations(vec, n, nelec, threshold):
     """Write large amplitudes without constructing the product list of occupations."""
+    from pyscf.fci import cistring
+
     for i, row in enumerate(vec):
         for j in np.flatnonzero(abs(row) >= threshold):
             alpha = cistring.addr2str(n, nelec[0], i)
@@ -37,6 +38,12 @@ def prepare(eri, nelec, args, sab=None):
         maximum -= comb(n, nelec[0] + 1) * comb(n, nelec[1] - 1)
     if args.nroots > maximum:
         raise ValueError("Requested more roots than available states")
+    if args.backend == "vibe":
+        from vibe_ci import prepare_casci
+
+        return prepare_casci(eri, nelec, args)
+
+    from pyscf.fci import direct_spin0, direct_uhf
 
     def solve(h1):
         solver = direct_uhf.FCI() if args.uhf else direct_spin0.FCI()
@@ -120,6 +127,12 @@ def prepare(eri, nelec, args, sab=None):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     socket_options(parser)
+    parser.add_argument("--backend", choices=("pyscf", "vibe"), default="pyscf")
+    parser.add_argument(
+        "--search-roots",
+        type=int,
+        help="Number of M_s=0 roots to search for singlets with vibe-qc",
+    )
     parser.add_argument(
         "--uhf", action="store_true", help="Receive separate alpha and beta orbitals"
     )
@@ -136,7 +149,15 @@ def parse_args(argv=None):
         help="Return equal-weight energy and densities",
     )
     args = parser.parse_args(argv)
-    check_positive(parser, args, "nroots", "print_ci")
+    check_positive(parser, args, "nroots", "print_ci", "search_roots")
+    if args.backend == "vibe":
+        if args.uhf or args.print_ci:
+            parser.error("--uhf and --print-ci require the PySCF backend")
+        args.search_roots = args.search_roots or args.nroots
+        if args.search_roots < args.nroots:
+            parser.error("--search-roots must be at least --nroots")
+    elif args.search_roots:
+        parser.error("--search-roots requires --backend vibe")
     if args.uhf and args.spin_analysis:
         parser.error("Local spins require restricted singlets")
     return args
