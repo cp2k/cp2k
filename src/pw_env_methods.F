@@ -509,6 +509,15 @@ CONTAINS
          CALL pw_env%xc_pw_pool%retain()
       END IF
 
+      ! Share auxbas_pool when the nonlocal vdW grid matches its effective discretization
+      ! and distribution; clearing set_vdw_pool also avoids calling pw_grid_change twice
+      ! on the shared grid for use_ref_cell.
+      IF (set_vdw_pool) THEN
+         set_vdw_pool = dispersion_env%pw_cutoff /= cutoff(pw_env%auxbas_grid) .OR. &
+                        ncommensurate /= 0 .OR. ASSOCIATED(super_ref_grid) .OR. &
+                        pw_pools(pw_env%auxbas_grid)%pool%pw_grid%para%blocked
+      END IF
+
       ! init vdw_pool
       IF (set_vdw_pool) THEN
          CPASSERT(ASSOCIATED(old_pw_grid))
