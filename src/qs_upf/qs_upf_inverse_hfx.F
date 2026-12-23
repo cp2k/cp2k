@@ -15,7 +15,6 @@ MODULE qs_upf_inverse_hfx
    USE dbt_api,                         ONLY: dbt_finalize,&
                                               dbt_type
    USE gaussian_basis_fields,           ONLY: gaussian_basis_fields_evaluate
-   USE input_constants,                 ONLY: do_potential_id
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp
    USE lebedev,                         ONLY: deallocate_lebedev_grids,&
@@ -26,6 +25,7 @@ MODULE qs_upf_inverse_hfx
    USE qs_upf_inverse,                  ONLY: qs_upf_inverse_atomic_overlap
    USE qs_upf_inverse_ri,               ONLY: qs_upf_ri_angular_grid,&
                                               qs_upf_ri_integrate_q,&
+                                              qs_upf_ri_screening,&
                                               qs_upf_ri_transfer_blocks
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_type
    USE upf_radial_fields,               ONLY: upf_radial_fields_evaluate
@@ -93,7 +93,7 @@ CONTAINS
 !> \param ao_images Integer right AO cells corresponding to tensors.
 !> \param center_images Original reconstruction cells.
 !> \param tensors Unfiltered (RI,AO0,AOR) tensors, including initially absent Gaussian blocks.
-!> \param metric Native RI identity metric.
+!> \param metric Native RI fitting metric.
 !> \param coefficient_images Coupled physical translations, required for general INVERSE.
 !> \param coupled_coefficients Full projector/AO W_Q in coefficient-image order.
 !> \param native_cell_shifts Native atom-folding vectors for the RI image indices.
@@ -115,9 +115,8 @@ CONTAINS
 
       INTEGER                                            :: i
 
-      CPASSERT(metric%potential_type == do_potential_id)
       CALL lattice_integrals(frame, kinds, augmentation, auxiliary_bases, auxiliary_images, ao_images, center_images, &
-                             tensors, native_cell_shifts, coefficient_images, coupled_coefficients)
+                             tensors, native_cell_shifts, metric, coefficient_images, coupled_coefficients)
       DO i = 1, SIZE(tensors)
          CALL dbt_finalize(tensors(i))
       END DO
@@ -142,7 +141,7 @@ CONTAINS
 !> \param coefficients_covector New derivative of the shared coefficient sequence.
 !> \param atom_geometry New explicit positive native Cartesian energy gradient.
 !> \param cell_geometry New explicit cell-vector gradient at fixed Cartesian atoms.
-!> \param metric Native RI identity metric.
+!> \param metric Native RI fitting metric.
 !> \param native_cell_shifts Native atom-folding vectors for the RI image indices.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_hfx_lattice_adjoint(frame, kinds, augmentation, auxiliary_bases, auxiliary_images, &
@@ -163,12 +162,11 @@ CONTAINS
       TYPE(coulomb_operator_type), INTENT(IN)            :: metric
       INTEGER, INTENT(IN)                                :: native_cell_shifts(:, :)
 
-      CPASSERT(metric%potential_type == do_potential_id)
       atom_geometry = 0.0_dp
       cell_geometry = 0.0_dp
       IF (PRESENT(coefficients_covector)) coefficients_covector = 0.0_dp
       CALL lattice_integrals(frame, kinds, augmentation, auxiliary_bases, auxiliary_images, ao_images, center_images, &
-                             covectors, native_cell_shifts, coefficient_images, coupled_coefficients, &
+                             covectors, native_cell_shifts, metric, coefficient_images, coupled_coefficients, &
                              coefficients_covector, atom_geometry, cell_geometry)
       IF (PRESENT(coefficients_covector)) CALL covectors(1)%pgrid%mp_comm_2d%sum(coefficients_covector)
       CALL covectors(1)%pgrid%mp_comm_2d%sum(atom_geometry)
@@ -193,7 +191,7 @@ CONTAINS
 !> \param covectors Complete native energy derivatives in (RI,AO0,AOR) order.
 !> \param atom_gradient Replicated positive Cartesian energy gradients.
 !> \param strain_gradient Optional replicated affine-strain gradient, with atoms moving with the cell.
-!> \param metric Native RI identity metric.
+!> \param metric Native RI fitting metric.
 !> \param native_cell_shifts Native atom-folding vectors for the RI image indices.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_hfx_lattice_gradient(frame, kinds, augmentation, auxiliary_bases, auxiliary_images, &
@@ -236,13 +234,14 @@ CONTAINS
 !> \param centers Reconstruction images before folding.
 !> \param tensors Three-center integrals or their energy derivatives.
 !> \param shifts Integer atom folding vectors.
+!> \param metric Native three-center fitting metric.
 !> \param images Physical coefficient domain for the general inverse.
 !> \param coefficients General inverse coefficients.
 !> \param covector Derivative with respect to the general inverse coefficients.
 !> \param atoms Cartesian derivatives.
 !> \param cell Lattice-vector derivatives at fixed Cartesian positions.
 ! **************************************************************************************************
-   SUBROUTINE lattice_integrals(frame, kinds, augmentation, bases, ri_images, ao_images, centers, tensors, shifts, &
+   SUBROUTINE lattice_integrals(frame, kinds, augmentation, bases, ri_images, ao_images, centers, tensors, shifts, metric, &
                                 images, coefficients, covector, atoms, cell)
       TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
       TYPE(qs_kind_type), INTENT(IN)                     :: kinds(:)
@@ -252,6 +251,7 @@ CONTAINS
                                                             centers(:, :)
       TYPE(dbt_type), INTENT(INOUT)                      :: tensors(:)
       INTEGER, INTENT(IN)                                :: shifts(:, :)
+      TYPE(coulomb_operator_type), INTENT(IN)            :: metric
       INTEGER, INTENT(IN), OPTIONAL                      :: images(:, :)
       COMPLEX(dp), INTENT(IN), OPTIONAL                  :: coefficients(:, :, :)
       COMPLEX(dp), INTENT(INOUT), OPTIONAL               :: covector(:, :, :)
@@ -264,7 +264,8 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: cols(:, :, :), groups(:, :)
       LOGICAL                                            :: derivatives
       LOGICAL, ALLOCATABLE                               :: left(:)
-      REAL(dp)                                           :: delta_radius, distance, radius
+      REAL(dp)                                           :: delta_radius, distance, omega, radius, &
+                                                            support
       TYPE(reconstruction_type), ALLOCATABLE             :: sources(:)
       TYPE(uspp_augmentation_type), ALLOCATABLE, TARGET  :: paw(:)
       TYPE(uspp_augmentation_type), POINTER              :: aug
@@ -367,9 +368,10 @@ CONTAINS
                      aux_image = ri_images(:, ir) - origin - shifts(:, site)
                      distance = NORM2(frame%positions(:, ia) - frame%positions(:, site) - MATMUL(frame%cell, REAL(aux_image, dp)))
                      ASSOCIATE (basis => bases(site)%gto_basis_set)
-                        IF (distance <= radius + 2.0_dp*basis%kind_radius) THEN
+                        CALL qs_upf_ri_screening(basis, metric, support, omega)
+                        IF (distance <= radius + support) THEN
                            CALL site_integrals(frame, kinds(ik), aug, sources(:nsource), cols, left, site, aux_image, basis, &
-                                               tensors, offset, atoms, cell)
+                                               tensors, offset, atoms, cell, support, omega)
                         END IF
                         offset = offset + basis%nsgf
                      END ASSOCIATE
@@ -493,30 +495,33 @@ CONTAINS
 !> \param offset First auxiliary index minus one.
 !> \param atoms Cartesian derivatives.
 !> \param cell Lattice-vector derivatives at fixed atoms.
+!> \param support Integration radius of the auxiliary basis.
+!> \param omega Short-range fitting parameter.
 ! **************************************************************************************************
-   SUBROUTINE site_integrals(frame, kind, aug, sources, cols, left, site, image, basis, tensors, offset, atoms, cell)
-      TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
-      TYPE(qs_kind_type), INTENT(IN)                     :: kind
-      TYPE(uspp_augmentation_type), INTENT(IN)           :: aug
-      TYPE(reconstruction_type), INTENT(INOUT)           :: sources(:)
-      INTEGER, INTENT(IN)                                :: cols(:, :, 0:)
-      LOGICAL, INTENT(IN)                                :: left(:)
-      INTEGER, INTENT(IN)                                :: site, image(3)
-      TYPE(gto_basis_set_type), INTENT(IN)               :: basis
-      TYPE(dbt_type), INTENT(INOUT)                      :: tensors(:)
-      INTEGER, INTENT(IN)                                :: offset
-      REAL(dp), INTENT(INOUT), OPTIONAL                  :: atoms(:, :), cell(3, 3)
+  SUBROUTINE site_integrals(frame, kind, aug, sources, cols, left, site, image, basis, tensors, offset, atoms, cell, support, omega)
+     TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
+     TYPE(qs_kind_type), INTENT(IN)                     :: kind
+     TYPE(uspp_augmentation_type), INTENT(IN)           :: aug
+     TYPE(reconstruction_type), INTENT(INOUT)           :: sources(:)
+     INTEGER, INTENT(IN)                                :: cols(:, :, 0:)
+     LOGICAL, INTENT(IN)                                :: left(:)
+     INTEGER, INTENT(IN)                                :: site, image(3)
+     TYPE(gto_basis_set_type), INTENT(IN)               :: basis
+     TYPE(dbt_type), INTENT(INOUT)                      :: tensors(:)
+     INTEGER, INTENT(IN)                                :: offset
+     REAL(dp), INTENT(INOUT), OPTIONAL                  :: atoms(:, :), cell(3, 3)
+     REAL(dp), INTENT(IN)                               :: support, omega
 
-      INTEGER, PARAMETER                                 :: batch_words = 8*1024*1024
+     INTEGER, PARAMETER                                 :: batch_words = 8*1024*1024
 
-      INTEGER                                            :: a, atom, axis, batch, first, hi, i, ir, &
-                                                            j, last, lo, nang, nao, naux, ncol, &
-                                                            np, nq, rule
-      LOGICAL                                            :: derivatives, has_block
-      REAL(dp)                                           :: radius, response, shift(3)
-      REAL(dp), ALLOCATABLE :: aux(:, :), daux(:, :), dh(:, :, :), dq(:, :, :), fields(:, :), &
-         grads(:, :, :), h(:, :, :), points(:, :), qaux(:, :, :), slice(:, :, :), wa(:), wr(:), &
-         ylm(:, :)
+     INTEGER                                            :: a, atom, axis, batch, first, hi, i, ir, &
+                                                           j, last, lo, nang, nao, naux, ncol, np, &
+                                                           nq, rule
+     LOGICAL                                            :: derivatives, has_block
+     REAL(dp)                                           :: radius, response, shift(3)
+     REAL(dp), ALLOCATABLE :: aux(:, :), daux(:, :), dh(:, :, :), dq(:, :, :), fields(:, :), &
+        grads(:, :, :), h(:, :, :), points(:, :), qaux(:, :, :), slice(:, :, :), wa(:), wr(:), &
+        ylm(:, :)
 
       atom = frame%center_atoms(sources(1)%center)
       radius = frame%delta_cache(frame%center_kinds(sources(1)%center))%radius
@@ -568,10 +573,10 @@ CONTAINS
             END IF
             DO ir = 1, SIZE(pot%r)
                IF (ir > nq .AND. pot%r(ir) >= radius) EXIT
-               IF (ABS(NORM2(shift) - pot%r(ir)) > 2.0_dp*basis%kind_radius) CYCLE
+               IF (ABS(NORM2(shift) - pot%r(ir)) > support) CYCLE
                points(:, :) = pot%r(ir)*directions
                CALL gaussian_basis_fields_evaluate(basis, points + SPREAD(shift, 2, nang), fields, gradient=grads, &
-                                                   cutoff_squared=4.0_dp*basis%kind_radius**2)
+                                                   cutoff_squared=support**2, omega=omega)
                aux(:, :) = fields(:, first:last)
                CALL qs_upf_ri_integrate_q(aug, ir, ylm, aux, qaux, dq, daux)
                IF (.NOT. frame%direct .AND. pot%r(ir) < radius) THEN
