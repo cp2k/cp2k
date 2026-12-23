@@ -103,7 +103,7 @@ spack:
 
   repos:
     builtin:
-      commit: 4357f84f77c4d07bc5e643dd6045fe93a991b7d3 # 2026-12-22
+      commit: dc20243074a83e5ffb76f5ff0db7aaba83623f17 # 2026-12-23
 
   specs:
     # Build tools
@@ -123,7 +123,7 @@ spack:
     - "libwignernj@0.8.0"
     - "libxc@7.2.1"
     - "libxs@2.0.0"
-    - "libxsmm@git.3fcab121372a87be7f23f2455429fb661603285d=main"
+    - "libxsmm@2.1.1"
     - "openblas@0.3.34"
     - "pace@2025.12.4.1"
     - "spglib@2.8.0"
