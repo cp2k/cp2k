@@ -349,6 +349,16 @@ def main() -> None:
             )
         )
 
+    with OutputFile(f"Dockerfile.test_spack_python", args.check) as f:
+        f.write(
+            install_cp2k_spack(
+                version="ssmp",
+                mpi_mode="no",
+                image_tag=f.image_tag,
+                test_type="python",
+            )
+        )
+
     with OutputFile(f"Dockerfile.test_spack_conventions", args.check) as f:
         f.write(
             install_cp2k_spack(
@@ -433,10 +443,6 @@ def main() -> None:
     with OutputFile(f"Dockerfile.test_precommit", args.check) as f:
         f.write(precommit())
 
-    with OutputFile("Dockerfile.test_python", args.check) as f:
-        f.write(install_deps_toolchain(mpi_mode="no"))
-        f.write(test_python())
-
     for name in "misc", "doxygen":
         with OutputFile(f"Dockerfile.test_{name}", args.check) as f:
             f.write(test_without_build(name))
@@ -518,17 +524,6 @@ COPY ./ ./
 
 # Run precommit test.
 RUN ./tools/docker/scripts/test_precommit.sh 2>&1 | tee report.log
-""" + print_footer()
-
-
-# ======================================================================================
-def test_python() -> str:
-    return install_cp2k(profile="toolchain", version="ssmp") + r"""
-# Run the direct Python package tests independently of upstream integrations.
-COPY ./python ./python
-COPY ./docs/technologies/python.md ./docs/technologies/python.md
-COPY ./tools/docker/scripts/test_python.sh ./
-RUN ./test_python.sh 2>&1 | tee report.log
 """ + print_footer()
 
 
@@ -1063,9 +1058,18 @@ def install_cp2k_spack(
     if mpi_mode == "openmpi":
         use_externals = ""
     # Remove the CMake build tree within the build step to keep the images small. Regression images
-    # copy only the installation, AiiDA, ASE, i-Pi, and Phonopy images need only the installation,
-    # and convention images keep only the issue lists used by install/bin/summarize_issues.
-    if test_type in ("aiida", "ase", "build", "i-pi", "phonopy", "regression"):
+    # copy only the installation, AiiDA, ASE, i-Pi, Phonopy, and Python images need only the
+    # installation, and convention images keep only the issue lists used by
+    # install/bin/summarize_issues.
+    if test_type in (
+        "aiida",
+        "ase",
+        "build",
+        "i-pi",
+        "phonopy",
+        "python",
+        "regression",
+    ):
         cleanup = " && rm -rf ./build"
     elif test_type == "conventions":
         cleanup = " && find ./build -type f ! -name '*.issues' -delete"
@@ -1244,6 +1248,14 @@ RUN ./tools/docker/scripts/test_i-pi.sh 2>&1 | tee /mnt/report.log
 # Run Phonopy test in the final container image
 COPY ./tools/docker/scripts/test_phonopy.sh ./tools/docker/scripts/
 RUN ./tools/docker/scripts/test_phonopy.sh 2>&1 | tee /mnt/report.log
+"""
+    elif test_type == "python":
+        output += rf"""
+# Run the direct Python package tests in the final container image
+COPY ./python ./python
+COPY ./docs/technologies/python.md ./docs/technologies/python.md
+COPY ./tools/docker/scripts/test_python.sh ./tools/docker/scripts/
+RUN ./tools/docker/scripts/test_python.sh 2>&1 | tee /mnt/report.log
 """
     elif test_type == "gromacs":
         output += rf"""
