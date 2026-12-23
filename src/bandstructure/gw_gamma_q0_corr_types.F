@@ -92,7 +92,9 @@ MODULE gw_gamma_q0_corr_types
       LOGICAL                                          :: ao_head = .FALSE.
       ! E^n_λσ = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 1, 2, layout of fm_s_Gamma
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)      :: fm_ao_form
-      ! E^n C, n = 0, 1, 2 (E^0 = S), per spin, layout of fm_mo_coeff_Gamma
+      ! S^½, S the overlap matrix of the atomic orbitals, layout of fm_s_Gamma
+      TYPE(cp_fm_type)                                 :: fm_s_half = cp_fm_type()
+      ! X^0 = S^½ C, X^n = S^½ C (Cᵀ E^n C), n = 1, 2, per spin, layout of fm_mo_coeff_Gamma
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)   :: fm_ao_form_mo
    END TYPE q0_corr_type
 
@@ -122,6 +124,7 @@ CONTAINS
       IF (ALLOCATED(q0_corr%q_par)) DEALLOCATE (q0_corr%q_par)
       IF (ALLOCATED(q0_corr%frac_atom)) DEALLOCATE (q0_corr%frac_atom)
       IF (ALLOCATED(q0_corr%fm_ao_form)) CALL cp_fm_release(q0_corr%fm_ao_form)
+      CALL cp_fm_release(q0_corr%fm_s_half)
       IF (ALLOCATED(q0_corr%fm_ao_form_mo)) CALL cp_fm_release(q0_corr%fm_ao_form_mo)
       q0_corr%ao_head = .FALSE.
       IF (ALLOCATED(q0_corr%atom_class)) DEALLOCATE (q0_corr%atom_class)
