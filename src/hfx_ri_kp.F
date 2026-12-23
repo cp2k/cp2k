@@ -518,6 +518,7 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_sub
       TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse
+      TYPE(qs_upf_inverse_type), POINTER                 :: ao
       TYPE(section_vals_type), POINTER                   :: hfx_section, print_section
 
       NULLIFY (para_env, para_env_sub, hfx_section, print_section)
@@ -533,10 +534,9 @@ CONTAINS
          CPASSERT(ASSOCIATED(inverse%bloch%kpoints))
          CALL get_kpoint_info(kpoints, index_to_cell=image_cells)
          IF (.NOT. ALLOCATED(inverse%exchange_k)) THEN
-            ASSOCIATE (ao => qs_upf_exchange_ao(inverse%bloch))
-               ALLOCATE (inverse%exchange_k(SIZE(ao%coefficients, 2), SIZE(ao%coefficients, 2), &
-                                            SIZE(inverse%bloch%weights), nspins))
-            END ASSOCIATE
+            ao => qs_upf_exchange_ao(inverse%bloch)
+            ALLOCATE (inverse%exchange_k(SIZE(ao%coefficients, 2), SIZE(ao%coefficients, 2), &
+                                         SIZE(inverse%bloch%weights), nspins))
             inverse%exchange_k = CMPLX(0.0_dp, 0.0_dp, dp)
          END IF
       END IF
