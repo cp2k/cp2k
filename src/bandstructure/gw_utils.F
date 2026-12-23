@@ -1356,7 +1356,8 @@ CONTAINS
 !>        (weight over energy), but they set the energy range of the minimax grids;
 !>        bs_env%n_mo_retained is lowered to the highest band with w_n(k) >= 0.1 at all k points,
 !>        so that they are left out of G in χ and Σᶜ. An occupied band above the frozen core with
-!>        w_n(k) < 0.1 aborts.
+!>        w_n(k) < 0.1 aborts, one with w_n(k) < 0.9 gives a warning
+!>        (G₀W₀ gaps of ZnO with such a band were 0.2 to 1.2 eV too large).
 !>
 !> \param qs_env ...
 !> \param bs_env ...
@@ -1366,13 +1367,15 @@ CONTAINS
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'project_mo_coeff_onto_valence_basis'
-      REAL(KIND=dp), PARAMETER :: valence_weight_threshold = 0.1_dp
+      REAL(KIND=dp), PARAMETER :: accurate_valence_weight = 0.90_dp, &
+         valence_weight_threshold = 0.1_dp
 
       CHARACTER(LEN=512)                                 :: message
-      INTEGER                                            :: handle, i_col, i_kp, i_mo, i_row, ispin, &
-                                                            n_ao, n_col_local, n_mo, n_row_local, &
-                                                            n_val
+      INTEGER                                            :: handle, i_col, i_kp, i_mo, &
+                                                            i_mo_smallest, i_row, ispin, n_ao, &
+                                                            n_col_local, n_mo, n_row_local, n_val
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      REAL(KIND=dp)                                      :: smallest_occupied_weight
       REAL(KIND=dp), ALLOCATABLE                         :: valence_weight(:), valence_weight_k(:)
       TYPE(cp_cfm_type)                                  :: c_tilde, embedding, overlap_vphi, &
                                                             overlap_vv, pinv_vv, work_v_mo, work_vv
@@ -1432,6 +1435,8 @@ CONTAINS
 
       ALLOCATE (valence_weight(n_mo), SOURCE=HUGE(1.0_dp))
       ALLOCATE (valence_weight_k(n_mo))
+      smallest_occupied_weight = HUGE(1.0_dp)
+      i_mo_smallest = 0
       CALL cp_cfm_get_info(c_tilde, nrow_local=n_row_local, ncol_local=n_col_local, &
                            col_indices=col_indices)
       ALLOCATE (bs_env%cfm_mo_coeff_kp_valence(bs_env%nkp_bs_and_DOS, bs_env%n_spin))
@@ -1471,15 +1476,18 @@ CONTAINS
             valence_weight(:) = MIN(valence_weight, valence_weight_k)
 
             ! occupied bands in G (above the frozen core) must be described by the diffuse parts
-            DO i_mo = 1, bs_env%n_occ(ispin)
-               IF (valence_weight_k(i_mo) < valence_weight_threshold .AND. &
-                   i_mo > bs_env%n_frozen_core_bands) THEN
+            DO i_mo = bs_env%n_frozen_core_bands + 1, bs_env%n_occ(ispin)
+               IF (valence_weight_k(i_mo) < valence_weight_threshold) THEN
                   WRITE (message, '(A,I0,A,I0,A,ES8.1,A)') 'Occupied band ', i_mo, ' at k point ', &
                      i_kp, ' has the valence weight ', valence_weight_k(i_mo), ': the diffuse '// &
                      'parts of the AO functions do not describe it. Raise '// &
                      'GW%SEPARATE_CORE_VALENCE_BASIS or freeze the band with '// &
                      'GW%FROZEN_CORE_BELOW_VBM.'
                   CALL cp_abort(__LOCATION__, TRIM(message))
+               END IF
+               IF (valence_weight_k(i_mo) < smallest_occupied_weight) THEN
+                  smallest_occupied_weight = valence_weight_k(i_mo)
+                  i_mo_smallest = i_mo
                END IF
             END DO
          END DO
@@ -1514,6 +1522,18 @@ CONTAINS
          WRITE (bs_env%unit_nr, '(T2,A,F4.1,A,T71,I10)') 'Bands with valence weight below', &
             valence_weight_threshold, &
             ' left out of G in χ and Σᶜ', MIN(bs_env%n_mo_retained, n_mo) - i_mo
+         IF (i_mo_smallest > 0) THEN
+            WRITE (bs_env%unit_nr, '(T2,A,T61,I10,F10.4)') &
+               'Occupied band with the smallest valence weight, weight', i_mo_smallest, &
+               smallest_occupied_weight
+         END IF
+      END IF
+      IF (smallest_occupied_weight < accurate_valence_weight) THEN
+         WRITE (message, '(A,I0,A,F6.3,A)') 'The diffuse parts of the AO functions describe '// &
+            'the occupied band ', i_mo_smallest, ' only with the weight ', smallest_occupied_weight, &
+            ', which may make χ, W and Σᶜ inaccurate. Compare the results with those of a larger '// &
+            'GW%SEPARATE_CORE_VALENCE_BASIS.'
+         CPWARN(TRIM(message))
       END IF
       bs_env%n_mo_retained = i_mo
 

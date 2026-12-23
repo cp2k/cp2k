@@ -94,8 +94,11 @@ CONTAINS
                           "holds for all higher l; a set with several l uses the "// &
                           "smallest of its values. RPA forces and stress stop for a "// &
                           "set with exponents on both sides. A value above the "// &
-                          "largest AO exponent keeps every function on the RI-RS grid.", &
-                          usage="SEPARATE_CORE_VALENCE_BASIS 30.0", &
+                          "largest AO exponent keeps every function on the RI-RS grid. "// &
+                          "No value is best for all basis sets. For ZnO, start with 20 for "// &
+                          "small sets such as def2-SVP or cc-pVDZ and with 5 for "// &
+                          "quadruple-zeta sets, and check the band gap with a second value.", &
+                          usage="SEPARATE_CORE_VALENCE_BASIS 20.0", &
                           n_var=-1, default_r_vals=[10.0_dp], type_of_var=real_t)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
