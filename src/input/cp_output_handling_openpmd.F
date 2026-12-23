@@ -176,7 +176,7 @@ MODULE cp_output_handling_openpmd
    ! End data members for openPMD output. !
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-#else ! defined(__OPENPMD)
+#else
 
    TYPE :: cp_openpmd_per_call_value_type
       ! nothing there
@@ -519,7 +519,7 @@ CONTAINS
       file_index = cp_openpmd_add_filedata(basename_copied, emplace_new)
    END FUNCTION cp_openpmd_get_openpmd_file_entry
 
-#else ! defined(__OPENPMD)
+#else
 
    FUNCTION cp_openpmd_get_value_unit_nr(key) RESULT(value)
       INTEGER, INTENT(IN)                                :: key

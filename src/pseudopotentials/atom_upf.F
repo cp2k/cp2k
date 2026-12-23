@@ -1318,8 +1318,7 @@ CONTAINS
          CPASSERT(tag(1:LEN(prefix)) == prefix)
          last = LEN_TRIM(tag)
          IF (tag(last:last) == ">") last = last - 1
-         string = tag(LEN(prefix) + 1:last)
-         READ (string, *, IOSTAT=ios) i
+         READ (tag(LEN(prefix) + 1:last), *, IOSTAT=ios) i
          CPASSERT(ios == 0)
          CPASSERT(i >= 1 .AND. i <= count)
          CPASSERT(.NOT. found(i))
@@ -1540,7 +1539,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: opening_tag
       INTEGER, INTENT(IN)                                :: mesh_size, number_of_proj
 
-      CHARACTER(LEN=default_string_length)               :: string, suffix, tag
+      CHARACTER(LEN=default_string_length)               :: string, tag
       INTEGER                                            :: i, index_value, ios, l, last, m, n, nb, &
                                                             wave_type
       LOGICAL                                            :: at_end
@@ -1584,8 +1583,7 @@ CONTAINS
          END SELECT
          last = LEN_TRIM(tag)
          IF (tag(last:last) == ">") last = last - 1
-         suffix = tag(11:last)
-         READ (suffix, *, IOSTAT=ios) i
+         READ (tag(11:last), *, IOSTAT=ios) i
          CPASSERT(ios == 0)
          CPASSERT(i >= 1 .AND. i <= nb)
          CPASSERT(.NOT. found(i, wave_type))
