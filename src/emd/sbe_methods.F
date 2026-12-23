@@ -341,13 +341,13 @@ CONTAINS
       END IF
       DO ispin = low, high
          sbe_env%damping_work(1, :, :) = sbe_env%ham_zero_kp(ispin, :, :)
-         ! damping_work(2,:,:) gets overwritten by ZHEGV
          sbe_env%damping_work(2, :, :) = sbe_env%overlap_kp(:, :)
-         CALL ZHEGV(1, 'V', 'U', sbe_env%n_ao, sbe_env%damping_work(1, :, :), sbe_env%n_ao, &
-                    sbe_env%damping_work(2, :, :), sbe_env%n_ao, &
-                    sbe_env%eigvals(ispin, :), &
-                    sbe_env%eigwork, sbe_env%lwork, sbe_env%eigrwork, info)
-         IF (info /= 0) CPABORT("Failed to diagonalize ham_zero_kp!")
+         ASSOCIATE (ws => sbe_env%eigws)
+            CALL zhegvd(1, 'V', 'U', ws%n, sbe_env%damping_work(1, :, :), ws%n, sbe_env%damping_work(2, :, :), ws%n, &
+                        ws%evals, ws%work, SIZE(ws%work), ws%rwork, SIZE(ws%rwork), ws%iwork, SIZE(ws%iwork), info)
+            IF (info /= 0) CPABORT("Failed to diagonalize ham_zero_kp with ZHEGVD!")
+            sbe_env%eigvals(ispin, :) = ws%evals
+         END ASSOCIATE
          sbe_env%eigvectors(ispin, :, :) = sbe_env%damping_work(1, :, :)
       END DO
 

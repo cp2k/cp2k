@@ -11,6 +11,8 @@
 ! **************************************************************************************************
 MODULE sbe_types
    USE cell_types,                      ONLY: cell_type
+   USE cp_cfm_diag,                     ONLY: cp_cfm_diag_workspace_type,&
+                                              cp_cfm_local_workspace_prepare
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_get_info,&
                                               dbcsr_p_type
@@ -83,8 +85,7 @@ MODULE sbe_types
                                                             sim_nsteps = -1, &
                                                             sim_start = 0, &
                                                             sim_start_orig = 0, &
-                                                            sim_step = 0, &
-                                                            lwork = 0
+                                                            sim_step = 0
       REAL(KIND=dp)                                      :: sim_dt = 1.0e-3_dp/femtoseconds, &
                                                             sim_time = 0.0_dp, &
                                                             dephasing_time = 1.0e3_dp/femtoseconds, &
@@ -96,12 +97,11 @@ MODULE sbe_types
                                                             xkp_shift = 0.0_dp ! In the units of b-vector
       REAL(KIND=dp), DIMENSION(4, 3)                     :: vector_potential_ks = 0.0_dp ! for RK4 staging
       REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat = 0.0_dp
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: eigrwork
+      TYPE(cp_cfm_diag_workspace_type)                   :: eigws
       REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: eigvals
       COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE     :: occ_numbers
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: band_occupations => NULL(), &
                                                             gathered_occupations => NULL()
-      COMPLEX(KIND=dp), DIMENSION(:), ALLOCATABLE        :: eigwork
       COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE     :: damping, & ! dim 1 : rows, dim 2 : cols
                                                             overlap_kp, &
                                                             inv_overlap_kp
@@ -139,7 +139,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_sbe_env'
 
-      INTEGER                                            :: handle, i, info, kset_local
+      INTEGER                                            :: handle, i, kset_local
       LOGICAL                                            :: do_hfx
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -245,18 +245,9 @@ CONTAINS
       ! Allocate space for eigenvalues
       ALLOCATE (sbe_env%eigvals(sbe_env%n_spin, sbe_env%n_ao), source=0.0_dp)
       ALLOCATE (sbe_env%eigvectors(sbe_env%n_spin, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
-      ! Allocate work for diagonalization routines
-      ! Get the lwork by workspace query
-      ALLOCATE (sbe_env%eigrwork(3*sbe_env%n_ao - 2), source=0.0_dp)
-      ! Execute the workspace query
-      CALL ZHEGV(1, 'V', 'U', sbe_env%n_ao, sbe_env%ham_zero_kp(1, :, :), &
-                 sbe_env%n_ao, sbe_env%overlap_kp(:, :), sbe_env%n_ao, &
-                 sbe_env%eigvals(1, :), sbe_env%eigvals(1, :), -1, sbe_env%eigrwork, info)
-      IF (info /= 0) THEN
-         CPABORT("Could not get preffered size of LWORK for ZHEGV.")
-      END IF
-      sbe_env%lwork = INT(sbe_env%eigvals(1, 1))
-      ALLOCATE (sbe_env%eigwork(sbe_env%lwork), source=CMPLX(0.0, 0.0, KIND=dp))
+      ! Reuse the ZHEGVD workspace across spins, k-points and time steps.
+      CALL cp_cfm_local_workspace_prepare(sbe_env%eigws, sbe_env%n_ao, sbe_env%ham_zero_kp(1, :, :), sbe_env%overlap_kp)
+      IF (sbe_env%eigws%use_hegv) CPABORT("ZHEGVD workspace exceeds the LAPACK integer range for SBE.")
       ! Allocate damping term - per spin+kpoint basis
       ALLOCATE (sbe_env%damping(sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
       ALLOCATE (sbe_env%damping_work(2, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
@@ -338,8 +329,6 @@ CONTAINS
       DEALLOCATE (sbe_env%densmat_work)
 
       DEALLOCATE (sbe_env%eigvals)
-      DEALLOCATE (sbe_env%eigwork)
-      DEALLOCATE (sbe_env%eigrwork)
       DEALLOCATE (sbe_env%eigvectors)
 
       DEALLOCATE (sbe_env%damping)
