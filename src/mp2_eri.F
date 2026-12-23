@@ -8,9 +8,6 @@
 ! **************************************************************************************************
 !> \brief Interface to direct methods for electron repulsion integrals for MP2.
 ! **************************************************************************************************
-#:def conditional(n)
-   $:'' if n else '.NOT.'
-#:enddef
 
 MODULE mp2_eri
    USE ai_contraction,                  ONLY: ab_contract,&
@@ -28,15 +25,10 @@ MODULE mp2_eri
                                               coulomb_integral_init
    USE cp_dbcsr_api,                    ONLY: dbcsr_get_block_p,&
                                               dbcsr_p_type
-   USE cp_eri_mme_interface,            ONLY: cp_eri_mme_finalize,&
-                                              cp_eri_mme_init_read_input,&
-                                              cp_eri_mme_param,&
-                                              cp_eri_mme_set_params,&
+   USE cp_eri_mme_interface,            ONLY: cp_eri_mme_param,&
                                               cp_eri_mme_update_local_counts
    USE eri_mme_integrate,               ONLY: eri_mme_2c_integrate,&
                                               eri_mme_3c_integrate
-   USE eri_mme_test,                    ONLY: eri_mme_2c_perf_acc_test,&
-                                              eri_mme_3c_perf_acc_test
    USE eri_mme_types,                   ONLY: eri_mme_coulomb,&
                                               eri_mme_longrange,&
                                               eri_mme_param,&
@@ -46,14 +38,10 @@ MODULE mp2_eri
                                               do_eri_os,&
                                               do_potential_coulomb,&
                                               do_potential_long
-   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
-                                              section_vals_type,&
-                                              section_vals_val_get
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_para_env_type
    USE orbital_pointers,                ONLY: coset,&
-                                              init_orbital_pointers,&
                                               ncoset
    USE particle_types,                  ONLY: particle_type
    USE qs_environment_types,            ONLY: get_qs_env,&
@@ -69,7 +57,6 @@ MODULE mp2_eri
                                               neighbor_list_iterator_p_type,&
                                               neighbor_list_iterator_release,&
                                               neighbor_list_set_p_type
-   USE util,                            ONLY: get_limit
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -99,8 +86,8 @@ CONTAINS
 !> \brief high-level integration routine for 2c integrals over CP2K basis sets.
 !>        Contiguous column-wise distribution and parallelization over pairs of sets.
 !> \param param ...
-!> \param para_env mpi environment for local columns
 !> \param potential_parameter ...
+!> \param para_env mpi environment for local columns
 !> \param qs_env ...
 !> \param basis_type_a ...
 !> \param basis_type_b ...
@@ -131,8 +118,8 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: eri_method
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: pab
-      TYPE(mp2_eri_force), ALLOCATABLE, &
-         DIMENSION(:), INTENT(OUT), OPTIONAL             :: force_a, force_b
+      TYPE(mp2_eri_force), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT), OPTIONAL                           :: force_a, force_b
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT), &
          OPTIONAL                                        :: hdab, hadb
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: reflection_z_a, reflection_z_b
@@ -141,11 +128,10 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'mp2_eri_2c_integrate'
 
       INTEGER :: atom_a, atom_b, atom_end, atom_start, first_set, G_count, handle, iatom, ikind, &
-                 iset, jatom, jkind, jset, jset_end, jset_start, last_set, max_am_a, max_am_b, &
-                 my_eri_method, my_setpair, n_setpair, natom, nkind, nseta, nseta_total, &
-                 nsetb, nsetb_total, offset_a_end, &
-                 offset_a_start, offset_b_end, offset_b_start, R_count, set_end, set_offset_end, &
-                 set_offset_start, set_start, sgfa, sgfb
+         iset, jatom, jkind, jset, jset_end, jset_start, last_set, max_am_a, max_am_b, &
+         my_eri_method, my_setpair, n_setpair, natom, nkind, nseta, nseta_total, nsetb, &
+         nsetb_total, offset_a_end, offset_a_start, offset_b_end, offset_b_start, R_count, &
+         set_end, set_offset_end, set_offset_start, set_start, sgfa, sgfb
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of, natom_of_kind
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: eri_offsets
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min, npgfa, &
@@ -154,9 +140,9 @@ CONTAINS
       LOGICAL                                            :: map_it_here, my_do_reflection_a, &
                                                             my_do_reflection_b
       REAL(KIND=dp)                                      :: dab
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: force_a_tmp, force_b_tmp
       REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rb
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgfa, rpgfb, sphi_a, sphi_b, zeta, &
-                                                            zetb
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgfa, rpgfb, sphi_a, sphi_b, zeta, zetb
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(coulomb_integral_context_type)                :: integral_context
@@ -199,8 +185,14 @@ CONTAINS
 
       CALL get_atomic_kind_set(atomic_kind_set, kind_of=kind_of, natom_of_kind=natom_of_kind, atom_of_kind=atom_of_kind)
 
-      IF (PRESENT(force_a)) CALL mp2_eri_allocate_forces(force_a, natom_of_kind)
-      IF (PRESENT(force_b)) CALL mp2_eri_allocate_forces(force_b, natom_of_kind)
+      IF (PRESENT(force_a)) THEN
+         CALL mp2_eri_allocate_forces(force_a, natom_of_kind)
+         ALLOCATE (force_a_tmp(3))
+      END IF
+      IF (PRESENT(force_b)) THEN
+         CALL mp2_eri_allocate_forces(force_b, natom_of_kind)
+         ALLOCATE (force_b_tmp(3))
+      END IF
 
       ! get total number of local set pairs to integrate
       nseta_total = 0
@@ -289,36 +281,34 @@ CONTAINS
                   map_it_here = MODULO(my_setpair, para_env%num_pe) == para_env%mepos
 
                   IF (map_it_here) THEN
-                     #!some fypp magic to deal with combinations of optional arguments
-                     #:for doforce_1 in [0, 1]
-                        #:for doforce_2 in [0, 1]
-                           IF (${conditional(doforce_1)}$PRESENT(force_a) .AND. &
-                               ${conditional(doforce_2)}$PRESENT(force_b)) THEN
+                     IF (PRESENT(force_a)) force_a_tmp(:) = force_a(ikind)%forces(:, atom_a)
+                     IF (PRESENT(force_b)) force_b_tmp(:) = force_b(jkind)%forces(:, atom_b)
 
-                              CALL integrate_set_2c( &
-                                 param%par, potential_parameter, &
-                                 la_min(iset), la_max(iset), &
-                                 lb_min(jset), lb_max(jset), &
-                                 npgfa(iset), npgfb(jset), &
-                                 zeta(:, iset), zetb(:, jset), &
-                                 ra, rb, &
-                                 hab, nsgfa(iset), last_set - first_set + 1, &
-                                 offset_a_start, offset_b_start, &
-                                 0, first_set - 1, &
-                                 sphi_a, sphi_b, &
-                                 sgfa, sgfb, nsgfa(iset), nsgfb(jset), &
-                                 my_eri_method, &
-                                 pab=pab, &
-                           $:                         'force_a=force_a(ikind)%forces(:, atom_a), &'*doforce_1
-                           $:                         'force_b=force_b(jkind)%forces(:, atom_b), &'*doforce_2
-                                 hdab=hdab, hadb=hadb, &
-                                 G_count=G_count, R_count=R_count, &
-                                 do_reflection_a=do_reflection_a, do_reflection_b=do_reflection_b, &
-                                 coulomb_context=integral_context, &
-                                 rpgfa=rpgfa(:, iset), rpgfb=rpgfb(:, jset))
-                           END IF
-                        #:endfor
-                     #:endfor
+                     ! Unallocated allocatables count as absent when passed to optional non-allocatable dummies (F2008)
+                     CALL integrate_set_2c( &
+                        param%par, potential_parameter, &
+                        la_min(iset), la_max(iset), &
+                        lb_min(jset), lb_max(jset), &
+                        npgfa(iset), npgfb(jset), &
+                        zeta(:, iset), zetb(:, jset), &
+                        ra, rb, &
+                        hab, nsgfa(iset), last_set - first_set + 1, &
+                        offset_a_start, offset_b_start, &
+                        0, first_set - 1, &
+                        sphi_a, sphi_b, &
+                        sgfa, sgfb, nsgfa(iset), nsgfb(jset), &
+                        my_eri_method, &
+                        pab=pab, &
+                        force_a=force_a_tmp, &
+                        force_b=force_b_tmp, &
+                        hdab=hdab, hadb=hadb, &
+                        G_count=G_count, R_count=R_count, &
+                        do_reflection_a=do_reflection_a, do_reflection_b=do_reflection_b, &
+                        coulomb_context=integral_context, &
+                        rpgfa=rpgfa(:, iset), rpgfb=rpgfb(:, jset))
+
+                     IF (PRESENT(force_a)) force_a(ikind)%forces(:, atom_a) = force_a_tmp(:)
+                     IF (PRESENT(force_b)) force_b(jkind)%forces(:, atom_b) = force_b_tmp(:)
                   END IF
                END DO
             END DO
@@ -414,9 +404,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_set_2c'
 
       INTEGER :: ax, ay, az, bx, by, bz, hab_a_end, hab_a_start, hab_b_end, hab_b_start, handle, &
-                 i_xyz, ico, icox, icoy, icoz, ipgf, jco, jcox, jcoy, jcoz, jpgf, la, la_max_d, lb, &
-                 lb_max_d, na, nb, ncoa, ncob, set_a_end, set_a_start, set_b_end, set_b_start, &
-                 sphi_a_start, sphi_b_start
+         i_xyz, ico, icox, icoy, icoz, ipgf, jco, jcox, jcoy, jcoz, jpgf, la, la_max_d, lb, &
+         lb_max_d, na, nb, ncoa, ncob, set_a_end, set_a_start, set_b_end, set_b_start, &
+         sphi_a_start, sphi_b_start
       INTEGER, DIMENSION(3)                              :: la_xyz, lb_xyz
       LOGICAL                                            :: calculate_forces, do_force_a, &
                                                             do_force_b, my_do_reflection_a, &
@@ -639,30 +629,28 @@ CONTAINS
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
       INTEGER, INTENT(IN)                                :: first_c, last_c
-      TYPE(dbcsr_p_type), DIMENSION(last_c - first_c + 1), &
+      TYPE(dbcsr_p_type), DIMENSION(last_c-first_c+1), &
          INTENT(INOUT)                                   :: mat_ab
-      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type_a, basis_type_b, &
-                                                            basis_type_c
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type_a, basis_type_b, basis_type_c
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       INTEGER, INTENT(IN), OPTIONAL                      :: eri_method
-      TYPE(dbcsr_p_type), DIMENSION(last_c - first_c + 1), &
+      TYPE(dbcsr_p_type), DIMENSION(last_c-first_c+1), &
          INTENT(INOUT), OPTIONAL                         :: pabc
-      TYPE(mp2_eri_force), ALLOCATABLE, &
-         DIMENSION(:), INTENT(OUT), OPTIONAL             :: force_a, force_b, force_c
+      TYPE(mp2_eri_force), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT), OPTIONAL                           :: force_a, force_b, force_c
       TYPE(dbcsr_p_type), &
-         DIMENSION(3, last_c - first_c + 1), INTENT(INOUT), &
+         DIMENSION(3, last_c-first_c+1), INTENT(INOUT), &
          OPTIONAL                                        :: mat_dabc, mat_adbc, mat_abdc
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'mp2_eri_3c_integrate'
 
       INTEGER :: atom_a, atom_b, atom_c, atom_end, atom_start, first_set, GG_count, GR_count, &
-                 handle, i_xyz, iatom, ic, icol, ikind, inode, irow, iset, jatom, jkind, jset, katom, &
-                 kkind, kset, kset_end, kset_start, last_jatom, last_set, max_am_a, max_am_b, max_am_c, &
-                 mepos, my_eri_method, na, natom, &
-                 nb, nc, nkind, nseta, nsetb, nsetc, nthread, offset_a_end, offset_a_start, offset_b_end, &
-                 offset_b_start, offset_c_end, offset_c_start, RR_count, set_end, set_offset_end, &
-                 set_offset_start, set_start, sgfa, sgfb, sgfc
+         handle, i_xyz, iatom, ic, icol, ikind, inode, irow, iset, jatom, jkind, jset, katom, &
+         kkind, kset, kset_end, kset_start, last_jatom, last_set, max_am_a, max_am_b, max_am_c, &
+         mepos, my_eri_method, na, natom, nb, nc, nkind, nseta, nsetb, nsetc, nthread, &
+         offset_a_end, offset_a_start, offset_b_end, offset_b_start, offset_c_end, offset_c_start, &
+         RR_count, set_end, set_offset_end, set_offset_start, set_start, sgfa, sgfb, sgfc
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of, natom_of_kind
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: eri_offsets
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min, lc_max, &
@@ -672,17 +660,19 @@ CONTAINS
       LOGICAL                                            :: calculate_forces, do_symmetric, found, &
                                                             to_be_asserted
       REAL(KIND=dp)                                      :: dab
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: force_a_tmp, force_b_tmp, force_c_tmp
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: habc, pabc_block
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: habdc, hadbc, hdabc
       REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rb, rc
       REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius_a, set_radius_b
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: munu_block, pab_block, rpgfa, rpgfb, rpgfc, sphi_a, &
-                                                            sphi_b, sphi_c, zeta, zetb, zetc
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: munu_block, pab_block, rpgfa, rpgfb, &
+                                                            rpgfc, sphi_a, sphi_b, sphi_c, zeta, &
+                                                            zetb, zetc
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
+      TYPE(coulomb_integral_context_type)                :: integral_context
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list_a, basis_set_list_b
       TYPE(gto_basis_set_type), POINTER                  :: basis_set_a, basis_set_b, basis_set_c
-      TYPE(coulomb_integral_context_type)                :: integral_context
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: nl_iterator
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
@@ -726,9 +716,18 @@ CONTAINS
 
       CALL get_atomic_kind_set(atomic_kind_set, atom_of_kind=atom_of_kind, kind_of=kind_of, natom_of_kind=natom_of_kind)
 
-      IF (PRESENT(force_a)) CALL mp2_eri_allocate_forces(force_a, natom_of_kind)
-      IF (PRESENT(force_b)) CALL mp2_eri_allocate_forces(force_b, natom_of_kind)
-      IF (PRESENT(force_c)) CALL mp2_eri_allocate_forces(force_c, natom_of_kind)
+      IF (PRESENT(force_a)) THEN
+         CALL mp2_eri_allocate_forces(force_a, natom_of_kind)
+         ALLOCATE (force_a_tmp(3))
+      END IF
+      IF (PRESENT(force_b)) THEN
+         CALL mp2_eri_allocate_forces(force_b, natom_of_kind)
+         ALLOCATE (force_b_tmp(3))
+      END IF
+      IF (PRESENT(force_c)) THEN
+         CALL mp2_eri_allocate_forces(force_c, natom_of_kind)
+         ALLOCATE (force_c_tmp(3))
+      END IF
 
       nc = last_c - first_c + 1
 
@@ -906,57 +905,43 @@ CONTAINS
                      offset_c_end = offset_c_end + last_set + 1 - first_set
                      sgfc = first_sgfc(1, kset)
 
-                     #!some fypp magic to deal with combinations of optional arguments
-                     #:for pabc_present in [0, 1]
-                        #:for doforce_1 in [0, 1]
-                           #:for doforce_2 in [0, 1]
-                              #:for doforce_3 in [0, 1]
-                                 #:for dabc in [0, 1]
-                                    #:for adbc in [0, 1]
-                                       #:for abdc in [0, 1]
-                                          IF (${conditional(doforce_1)}$PRESENT(force_a) .AND. &
-                                              ${conditional(doforce_2)}$PRESENT(force_b) .AND. &
-                                              ${conditional(doforce_3)}$PRESENT(force_c) .AND. &
-                                              ${conditional(pabc_present)}$PRESENT(pabc) .AND. &
-                                              ${conditional(dabc)}$PRESENT(mat_dabc) .AND. &
-                                              ${conditional(adbc)}$PRESENT(mat_adbc) .AND. &
-                                              ${conditional(abdc)}$PRESENT(mat_abdc)) THEN
-                                             CALL integrate_set_3c( &
-                                                param%par, potential_parameter, &
-                                                la_min(iset), la_max(iset), &
-                                                lb_min(jset), lb_max(jset), &
-                                                lc_min(kset), lc_max(kset), &
-                                                npgfa(iset), npgfb(jset), npgfc(kset), &
-                                                zeta(:, iset), zetb(:, jset), zetc(:, kset), &
-                                                rpgfa(:, iset), rpgfb(:, jset), rpgfc(:, kset), &
-                                                ra, rb, rc, &
-                                                habc, &
-                                                nsgfa(iset), nsgfb(jset), last_set - first_set + 1, &
-                                                offset_a_start, offset_b_start, offset_c_start, &
-                                                0, 0, first_set - 1, &
-                                                sphi_a, sphi_b, sphi_c, &
-                                                sgfa, sgfb, sgfc, &
-                                                nsgfa(iset), nsgfb(jset), nsgfc(kset), &
-                                                my_eri_method, &
-                                                coulomb_context=integral_context, &
-                           $:                         'pabc=pabc_block, &'*pabc_present
-                           $:                         'force_a=force_a(ikind)%forces(:, atom_a), &'*doforce_1
-                           $:                         'force_b=force_b(jkind)%forces(:, atom_b), &'*doforce_2
-                           $:                         'force_c=force_c(kkind)%forces(:, atom_c), &'*doforce_3
-                                                do_symmetric=do_symmetric, &
-                                                on_diagonal=iatom == jatom, &
-                           $:                         'hdabc=hdabc, &'*dabc
-                           $:                         'hadbc=hadbc, &'*adbc
-                           $:                         'habdc=habdc, &'*abdc
-                                                GG_count=GG_count, GR_count=GR_count, RR_count=RR_count)
-                                          END IF
-                                       #:endfor
-                                    #:endfor
-                                 #:endfor
-                              #:endfor
-                           #:endfor
-                        #:endfor
-                     #:endfor
+                     IF (PRESENT(force_a)) force_a_tmp(:) = force_a(ikind)%forces(:, atom_a)
+                     IF (PRESENT(force_b)) force_b_tmp(:) = force_b(jkind)%forces(:, atom_b)
+                     IF (PRESENT(force_c)) force_c_tmp(:) = force_c(kkind)%forces(:, atom_c)
+
+                     ! Unallocated allocatables count as absent when passed to optional non-allocatable dummies (F2008)
+                     CALL integrate_set_3c( &
+                        param%par, potential_parameter, &
+                        la_min(iset), la_max(iset), &
+                        lb_min(jset), lb_max(jset), &
+                        lc_min(kset), lc_max(kset), &
+                        npgfa(iset), npgfb(jset), npgfc(kset), &
+                        zeta(:, iset), zetb(:, jset), zetc(:, kset), &
+                        rpgfa(:, iset), rpgfb(:, jset), rpgfc(:, kset), &
+                        ra, rb, rc, &
+                        habc, &
+                        nsgfa(iset), nsgfb(jset), last_set - first_set + 1, &
+                        offset_a_start, offset_b_start, offset_c_start, &
+                        0, 0, first_set - 1, &
+                        sphi_a, sphi_b, sphi_c, &
+                        sgfa, sgfb, sgfc, &
+                        nsgfa(iset), nsgfb(jset), nsgfc(kset), &
+                        my_eri_method, &
+                        coulomb_context=integral_context, &
+                        pabc=pabc_block, &
+                        force_a=force_a_tmp, &
+                        force_b=force_b_tmp, &
+                        force_c=force_c_tmp, &
+                        do_symmetric=do_symmetric, &
+                        on_diagonal=iatom == jatom, &
+                        hdabc=hdabc, &
+                        hadbc=hadbc, &
+                        habdc=habdc, &
+                        GG_count=GG_count, GR_count=GR_count, RR_count=RR_count)
+
+                     IF (PRESENT(force_a)) force_a(ikind)%forces(:, atom_a) = force_a_tmp(:)
+                     IF (PRESENT(force_b)) force_b(jkind)%forces(:, atom_b) = force_b_tmp(:)
+                     IF (PRESENT(force_c)) force_c(kkind)%forces(:, atom_c) = force_c_tmp(:)
                   END DO
                END DO
             END DO
@@ -1053,6 +1038,9 @@ CONTAINS
 !> \param zeta ...
 !> \param zetb ...
 !> \param zetc ...
+!> \param rpgfa ...
+!> \param rpgfb ...
+!> \param rpgfc ...
 !> \param ra ...
 !> \param rb ...
 !> \param rc ...
@@ -1076,6 +1064,7 @@ CONTAINS
 !> \param nsgfb ...
 !> \param nsgfc ...
 !> \param eri_method ...
+!> \param coulomb_context context for the selected Coulomb integral library
 !> \param pabc ...
 !> \param force_a ...
 !> \param force_b ...
@@ -1088,7 +1077,6 @@ CONTAINS
 !> \param GG_count ...
 !> \param GR_count ...
 !> \param RR_count ...
-!> \param coulomb_context context for the selected Coulomb integral library
 !> \note
 ! **************************************************************************************************
    SUBROUTINE integrate_set_3c(param, potential_parameter, &
@@ -1124,7 +1112,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: ra, rb, rc
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: habc
       INTEGER, INTENT(IN) :: n_habc_a, n_habc_b, n_habc_c, offset_habc_a, offset_habc_b, &
-                             offset_habc_c, offset_set_a, offset_set_b, offset_set_c
+         offset_habc_c, offset_set_a, offset_set_b, offset_set_c
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: sphi_a, sphi_b, sphi_c
       INTEGER, INTENT(IN)                                :: sgfa, sgfb, sgfc, nsgfa, nsgfb, nsgfc, &
                                                             eri_method
@@ -1143,10 +1131,10 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_set_3c'
 
       INTEGER :: ax, ay, az, bx, by, bz, cx, cy, cz, habc_a_end, habc_a_start, habc_b_end, &
-                 habc_b_start, habc_c_end, habc_c_start, handle, i_xyz, ico, icoc, icox, icoy, icoz, ipgf, &
-                 jco, jcox, jcoy, jcoz, jpgf, kco, kcox, kcoy, kcoz, kpgf, la, la_max_d, lb, lb_max_d, lc, &
-                 lc_max_d, na, nb, nc, ncoa, ncoa_d, ncob, ncob_d, ncoc, ncoc_d, set_a_end, set_a_start, &
-                 set_b_end, set_b_start, set_c_end, set_c_start, sphi_a_start, sphi_b_start, sphi_c_start
+         habc_b_start, habc_c_end, habc_c_start, handle, i_xyz, ico, icoc, icox, icoy, icoz, ipgf, &
+         jco, jcox, jcoy, jcoz, jpgf, kco, kcox, kcoy, kcoz, kpgf, la, la_max_d, lb, lb_max_d, lc, &
+         lc_max_d, na, nb, nc, ncoa, ncoa_d, ncob, ncob_d, ncoc, ncoc_d, set_a_end, set_a_start, &
+         set_b_end, set_b_start, set_c_end, set_c_start, sphi_a_start, sphi_b_start, sphi_c_start
       INTEGER, DIMENSION(3)                              :: la_xyz, lb_xyz
       LOGICAL                                            :: calculate_forces, do_force_a, &
                                                             do_force_b, do_force_c
@@ -1501,6 +1489,11 @@ CONTAINS
       END IF
    END SUBROUTINE mp2_eri_deallocate_forces
 
+! **************************************************************************************************
+!> \brief ...
+!> \param potential_type ...
+!> \return ...
+! **************************************************************************************************
    FUNCTION convert_potential_type(potential_type) RESULT(res)
       INTEGER, INTENT(IN)                                :: potential_type
       INTEGER                                            :: res
