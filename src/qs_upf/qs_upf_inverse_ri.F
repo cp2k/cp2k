@@ -66,6 +66,7 @@ CONTAINS
 
       frame => state%frame%ao
       IF (ALLOCATED(state%auxiliary)) frame => state%auxiliary%ao
+      IF (state%charge_admm) frame => state%bloch%admm(1)%auxiliary%ao
    END FUNCTION exchange_frame
 
 ! **************************************************************************************************

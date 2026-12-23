@@ -51,6 +51,7 @@ MODULE accint_weights_forces
    USE qs_rho_atom_types,               ONLY: rho_atom_type
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
+   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active
    USE realspace_grid_types,            ONLY: realspace_grid_type,&
                                               rs_grid_zero,&
                                               transfer_pw2rs,&
@@ -88,9 +89,10 @@ CONTAINS
 !> \param triplet ...
 !> \param force_scale spin factors for the auxiliary exchange energy density
 !> \param model_info ...
+!> \param integrand Unweighted XC energy density for an auxiliary UPF component.
 ! **************************************************************************************************
    SUBROUTINE accint_weight_force(qs_env, rho, rho1, order, xc_section, triplet, force_scale, &
-                                  model_info)
+                                  model_info, integrand)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_rho_type), POINTER                         :: rho, rho1
       INTEGER, INTENT(IN)                                :: order
@@ -98,6 +100,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: triplet
       REAL(KIND=dp), DIMENSION(2), INTENT(IN), OPTIONAL  :: force_scale
       TYPE(skala_model_info_type), INTENT(IN), OPTIONAL  :: model_info
+      TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: integrand
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'accint_weight_force'
 
@@ -175,7 +178,12 @@ CONTAINS
 
          lr_triplet = .FALSE.
          IF (PRESENT(triplet)) lr_triplet = triplet
-         CALL xc_density(qs_env, rho, rho1, order, xc_section, lr_triplet, e_rspace, force_scale)
+         IF (PRESENT(integrand)) THEN
+            CPASSERT(order == 0 .AND. .NOT. uf_grid)
+            e_rspace%array = integrand%array
+         ELSE
+            CALL xc_density(qs_env, rho, rho1, order, xc_section, lr_triplet, e_rspace, force_scale)
+         END IF
 
          IF (uf_grid) THEN
             CALL auxbas_pw_pool%create_pw(e_force_rspace)
@@ -291,7 +299,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: cores
       INTEGER, DIMENSION(:), POINTER                     :: atom_list
       LOGICAL                                            :: use_virial
-      REAL(KIND=dp)                                      :: alpha, eps_rho_rspace, radius
+      REAL(KIND=dp)                                      :: alpha, cutoff, eps_rho_rspace, radius
       REAL(KIND=dp), DIMENSION(3)                        :: force_a, force_b, ra
       REAL(KIND=dp), DIMENSION(3, 3)                     :: my_virial_a, my_virial_b
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: hab, pab
@@ -337,6 +345,8 @@ CONTAINS
       avirial = 0.0_dp
       aforce = 0.0_dp
 
+      ! Use the same support as weight_function_pwgrid for the UPF quadrature.
+      cutoff = MERGE(0.0_dp, 1.0_dp, qs_upf_inverse_scf_active(qs_env%ks_env))
       eps_rho_rspace = dft_control%qs_control%eps_rho_rspace
 
       DO ikind = 1, SIZE(atomic_kind_set)
@@ -383,7 +393,7 @@ CONTAINS
                                               ra=ra, rb=ra, rp=ra, &
                                               zetp=alpha, eps=eps_rho_rspace, &
                                               pab=pab, o1=0, o2=0, &
-                                              prefactor=1.0_dp, cutoff=1.0_dp)
+                                              prefactor=1.0_dp, cutoff=cutoff)
 
             CALL integrate_pgf_product(on, alpha, 0, &
                                        0, 0.0_dp, 0, ra, [0.0_dp, 0.0_dp, 0.0_dp], &

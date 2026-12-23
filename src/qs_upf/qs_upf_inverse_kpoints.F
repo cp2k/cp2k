@@ -134,6 +134,8 @@ CONTAINS
       TYPE(qs_upf_inverse_kpoints_type), INTENT(INOUT)   :: frame
 
       IF (ALLOCATED(frame%admm)) DEALLOCATE (frame%admm)
+      IF (ALLOCATED(frame%charge_ratio)) DEALLOCATE (frame%charge_ratio)
+      IF (ALLOCATED(frame%projected_density)) DEALLOCATE (frame%projected_density)
       IF (ALLOCATED(frame%frames)) DEALLOCATE (frame%frames)
       IF (ALLOCATED(frame%augmentation%kinds)) DEALLOCATE (frame%augmentation%kinds)
       IF (ALLOCATED(frame%reduced_k)) DEALLOCATE (frame%reduced_k)
@@ -234,17 +236,21 @@ CONTAINS
 
       CPASSERT(SIZE(images, 1) == 3)
       CPASSERT(SIZE(images, 2) == SIZE(matrices))
-      CALL qs_upf_inverse_kpoints_density(frame, spin, density)
-      ! Expand the primary density by symmetry before projecting each member of the star.
-      IF (ALLOCATED(frame%admm)) THEN
-         naux = SIZE(frame%admm(1)%projection, 1)
-         ALLOCATE (projected(naux, naux, SIZE(frame%weights)))
-         DO k = 1, SIZE(frame%weights)
-            ASSOCIATE (a_fit => frame%admm(k)%projection)
-               projected(:, :, k) = MATMUL(MATMUL(a_fit, density(:, :, k)), CONJG(TRANSPOSE(a_fit)))
-            END ASSOCIATE
-         END DO
-         CALL MOVE_ALLOC(projected, density)
+      IF (ALLOCATED(frame%projected_density)) THEN
+         density = frame%charge_ratio(spin)*frame%projected_density(:, :, :, spin)
+      ELSE
+         CALL qs_upf_inverse_kpoints_density(frame, spin, density)
+         ! Expand the primary density by symmetry before projecting each member of the star.
+         IF (ALLOCATED(frame%admm)) THEN
+            naux = SIZE(frame%admm(1)%projection, 1)
+            ALLOCATE (projected(naux, naux, SIZE(frame%weights)))
+            DO k = 1, SIZE(frame%weights)
+               ASSOCIATE (a_fit => frame%admm(k)%projection)
+                  projected(:, :, k) = MATMUL(MATMUL(a_fit, density(:, :, k)), CONJG(TRANSPOSE(a_fit)))
+               END ASSOCIATE
+            END DO
+            CALL MOVE_ALLOC(projected, density)
+         END IF
       END IF
       ASSOCIATE (ao => qs_upf_exchange_ao(frame))
          ALLOCATE (matrix(MAXVAL(ao%ao_last - ao%ao_first + 1), MAXVAL(ao%ao_last - ao%ao_first + 1)))

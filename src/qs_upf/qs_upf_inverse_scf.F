@@ -29,14 +29,11 @@ MODULE qs_upf_inverse_scf
    USE gth_local_fields,                ONLY: gth_local_fields_init,&
                                               gth_local_fields_type,&
                                               gth_local_fourier
-   USE input_constants,                 ONLY: do_admm_aux_exch_func_none,&
-                                              do_admm_basis_projection,&
-                                              do_admm_exch_scaling_none,&
-                                              do_admm_purify_none,&
-                                              sic_none,&
-                                              uspp_method_direct,&
-                                              uspp_method_inverse,&
-                                              uspp_method_inverse_1c
+   USE input_constants,                 ONLY: &
+        do_admm_aux_exch_func_none, do_admm_aux_exch_func_pbex, do_admm_basis_projection, &
+        do_admm_charge_constrained_projection, do_admm_exch_scaling_merlot, &
+        do_admm_exch_scaling_none, do_admm_purify_none, sic_none, uspp_method_direct, &
+        uspp_method_inverse, uspp_method_inverse_1c
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
@@ -81,6 +78,7 @@ MODULE qs_upf_inverse_scf
                                               qs_rho_type
    USE qs_upf_inverse,                  ONLY: qs_upf_inverse_atomic_operators
    USE qs_upf_inverse_admm,             ONLY: qs_upf_admm_add_exchange,&
+                                              qs_upf_admm_fit,&
                                               qs_upf_admm_prepare_kpoints
    USE qs_upf_inverse_augmentation,     ONLY: qs_upf_inverse_augmentation_prepare
    USE qs_upf_inverse_core,             ONLY: qs_upf_inverse_core_collocate
@@ -211,17 +209,18 @@ CONTAINS
       END IF
       IF (control%do_admm) THEN
          ASSOCIATE (admm => control%admm_control)
-            IF (.NOT. control%do_admm_mo .OR. admm%method /= do_admm_basis_projection) THEN
-               CPABORT("USPP and PAW ADMM requires BASIS_PROJECTION")
+            IF (.NOT. control%do_admm_mo .OR. &
+                .NOT. ANY(admm%method == [do_admm_basis_projection, do_admm_charge_constrained_projection])) THEN
+               CPABORT("USPP and PAW ADMM requires basis or charge-constrained projection")
             END IF
             IF (admm%purification_method /= do_admm_purify_none) THEN
                CPABORT("USPP and PAW ADMM requires ADMM_PURIFICATION_METHOD NONE")
             END IF
-            IF (admm%scaling_model /= do_admm_exch_scaling_none) THEN
-               CPABORT("USPP and PAW ADMM requires EXCH_SCALING_MODEL NONE")
+            IF (.NOT. ANY(admm%scaling_model == [do_admm_exch_scaling_none, do_admm_exch_scaling_merlot])) THEN
+               CPABORT("Unsupported USPP and PAW ADMM scaling model")
             END IF
-            IF (admm%aux_exch_func /= do_admm_aux_exch_func_none) THEN
-               CPABORT("USPP and PAW ADMM requires EXCH_CORRECTION_FUNC NONE")
+            IF (.NOT. ANY(admm%aux_exch_func == [do_admm_aux_exch_func_none, do_admm_aux_exch_func_pbex])) THEN
+               CPABORT("USPP and PAW ADMM requires EXCH_CORRECTION_FUNC NONE or PBEX")
             END IF
          END ASSOCIATE
       END IF
@@ -246,6 +245,11 @@ CONTAINS
          END ASSOCIATE
       END DO
       ALLOCATE (state)
+      IF (control%do_admm) THEN
+         state%charge_admm = control%admm_control%method == do_admm_charge_constrained_projection .OR. &
+                             control%admm_control%scaling_model == do_admm_exch_scaling_merlot .OR. &
+                             control%admm_control%aux_exch_func == do_admm_aux_exch_func_pbex
+      END IF
       IF (PRESENT(direct)) state%native_gaussian = direct
       IF (state%native_gaussian) THEN
          CALL direct_prepare(ks_env, state)
@@ -348,9 +352,16 @@ CONTAINS
          RETURN
       END IF
       IF (control%do_admm) THEN
-         ALLOCATE (state%auxiliary)
-         CALL qs_upf_inverse_grid_prepare(ks_env, grid, images, [0.0_dp, 0.0_dp, 0.0_dp], state%auxiliary, &
-                                          info, atom_local, direct, 'AUX_FIT')
+         IF (state%charge_admm) THEN
+            ALLOCATE (state%bloch%admm(1))
+            CALL qs_upf_inverse_grid_prepare(ks_env, grid, images, [0.0_dp, 0.0_dp, 0.0_dp], &
+                                             state%bloch%admm(1)%auxiliary, info, atom_local, direct, 'AUX_FIT')
+            IF (info == 0) CALL qs_upf_admm_fit(state%frame, state%bloch%admm(1))
+         ELSE
+            ALLOCATE (state%auxiliary)
+            CALL qs_upf_inverse_grid_prepare(ks_env, grid, images, [0.0_dp, 0.0_dp, 0.0_dp], state%auxiliary, &
+                                             info, atom_local, direct, 'AUX_FIT')
+         END IF
          IF (info /= 0) THEN
             CALL qs_upf_inverse_scf_release(state)
             RETURN
@@ -719,7 +730,9 @@ CONTAINS
             dense(:, :, :) = dense + gaussian
          END IF
          IF (ALLOCATED(state%xc%operators)) dense(:, :, :) = dense + state%xc%operators(:, :, :, spin)
-         IF (ALLOCATED(state%exchange_k)) THEN
+         IF (ALLOCATED(state%admm_operator)) THEN
+            dense = dense + state%admm_operator(:, :, :, spin)
+         ELSE IF (ALLOCATED(state%exchange_k)) THEN
             CALL qs_upf_admm_add_exchange(state%bloch, state%exchange_k(:, :, :, spin), dense)
          END IF
          state%ks_k(:, :, :, spin) = state%core_k + dense
@@ -736,6 +749,15 @@ CONTAINS
          CALL dbcsr_add(hamiltonian, real_part, 1.0_dp, 1.0_dp)
          CALL dbcsr_release(real_part)
          CALL dbcsr_release(imaginary)
+         IF (ALLOCATED(state%admm_operator)) THEN
+            CPASSERT(PRESENT(spin))
+            CALL qs_upf_inverse_matrix_scatter(state%frame%ao, state%admm_operator(:, :, 1, spin), &
+                                               hamiltonian, real_part, imaginary)
+            CALL check_real(state, real_part, imaginary)
+            CALL dbcsr_add(hamiltonian, real_part, 1.0_dp, 1.0_dp)
+            CALL dbcsr_release(real_part)
+            CALL dbcsr_release(imaginary)
+         END IF
          IF (ALLOCATED(state%xc%operators)) THEN
             CPASSERT(PRESENT(spin))
             CALL qs_upf_inverse_matrix_scatter(state%frame%ao, state%xc%operators(:, :, 1, spin), &
@@ -932,6 +954,8 @@ CONTAINS
                                            atom_response, cell_response, weight)
             response = response + weight
          END IF
+         ! The primary charge contributes +lambda Tr(P dS) to the metric derivative.
+         IF (ALLOCATED(state%admm_lambda)) energy_weighted = energy_weighted - state%admm_lambda(axis)*density
          IF (state%native_gaussian) THEN
             CALL native_grid_response(ks_env, state, density, energy_weighted, vdensity(axis), vgradient(:, axis), vtau(axis), &
                                       atom_response, strain, relative_motion, native_energy, native_metric)

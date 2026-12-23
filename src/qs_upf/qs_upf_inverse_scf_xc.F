@@ -21,8 +21,7 @@ MODULE qs_upf_inverse_scf_xc
    USE particle_types,                  ONLY: particle_type
    USE pw_types,                        ONLY: pw_r3d_rs_type
    USE qs_grid_atom,                    ONLY: grid_atom_type
-   USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              qs_kind_type
+   USE qs_kind_types,                   ONLY: qs_kind_type
    USE qs_ks_types,                     ONLY: get_ks_env,&
                                               qs_ks_env_type
    USE qs_rho_types,                    ONLY: qs_rho_get,&
@@ -69,8 +68,9 @@ CONTAINS
 !> \param potential Optional native unweighted XC potentials to receive the background transpose.
 !> \param kinetic Optional native kinetic densities, including the prescribed core.
 !> \param kinetic_potential Optional native XC potentials to receive the kinetic background transpose.
+!> \param auxiliary Separate ADMM fields and projected density matrices.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_scf_xc_evaluate(ks_env, density, xc_section, energy, potential, kinetic, kinetic_potential)
+   SUBROUTINE qs_upf_inverse_scf_xc_evaluate(ks_env, density, xc_section, energy, potential, kinetic, kinetic_potential, auxiliary)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: density(:)
       TYPE(section_vals_type), POINTER                   :: xc_section
@@ -78,6 +78,8 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: potential(:)
       TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: kinetic(:)
       TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: kinetic_potential(:)
+      TYPE(qs_upf_inverse_scf_type), INTENT(INOUT), &
+         OPTIONAL, TARGET                                :: auxiliary
 
       COMPLEX(dp), ALLOCATABLE                           :: gamma(:, :), matrix(:, :, :)
       INTEGER                                            :: nao, nk, np, ns, spin
@@ -105,7 +107,8 @@ CONTAINS
           section_get_ival(xc_section, "XC_GRID%XC_SMOOTH_RHO") /= xc_rho_no_smooth) THEN
          CPABORT("Inverse mixed XC currently requires XC_DERIV PW and XC_SMOOTH_RHO NONE")
       END IF
-      CALL frame_refs(state, frames, augmentation, kweights)
+      CALL frame_refs(state, frames, augmentation, kweights, auxiliary)
+      IF (PRESENT(auxiliary)) state => auxiliary
       nk = SIZE(frames)
       nao = SIZE(frames(1)%frame%coefficients, 2)
       ns = SIZE(density)
@@ -117,19 +120,21 @@ CONTAINS
          augmentation => state%xc_augmentation
       END IF
       np = SIZE(state%atom_grid%weights)
-      IF (ALLOCATED(state%xc_matrices)) DEALLOCATE (state%xc_matrices)
-      ALLOCATE (state%xc_matrices(nao, nao, nk, ns))
-      IF (ASSOCIATED(state%bloch%kpoints)) THEN
-         DO spin = 1, ns
-            CALL qs_upf_inverse_kpoints_density(state%bloch, spin, matrix)
-            state%xc_matrices(:, :, :, spin) = matrix
-         END DO
-      ELSE
-         CALL qs_rho_get(rho, rho_ao_kp=density_ao)
-         DO spin = 1, ns
-            CALL qs_upf_inverse_matrix_gather(state%frame%ao, density_ao(spin, 1)%matrix, gamma)
-            state%xc_matrices(:, :, 1, spin) = gamma
-         END DO
+      IF (.NOT. PRESENT(auxiliary)) THEN
+         IF (ALLOCATED(state%xc_matrices)) DEALLOCATE (state%xc_matrices)
+         ALLOCATE (state%xc_matrices(nao, nao, nk, ns))
+         IF (ASSOCIATED(state%bloch%kpoints)) THEN
+            DO spin = 1, ns
+               CALL qs_upf_inverse_kpoints_density(state%bloch, spin, matrix)
+               state%xc_matrices(:, :, :, spin) = matrix
+            END DO
+         ELSE
+            CALL qs_rho_get(rho, rho_ao_kp=density_ao)
+            DO spin = 1, ns
+               CALL qs_upf_inverse_matrix_gather(state%frame%ao, density_ao(spin, 1)%matrix, gamma)
+               state%xc_matrices(:, :, 1, spin) = gamma
+            END DO
+         END IF
       END IF
       state%xc_grid => density(1)%pw_grid
       CALL qs_upf_inverse_xc_pw_fields(density, state%xc_fields, kinetic)
@@ -179,13 +184,16 @@ CONTAINS
 !> \param cell_response ...
 !> \param reduced_k_response ...
 !> \param response Globally reduced additional energy gradient.
+!> \param auxiliary Separate ADMM fields and projected density matrices.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_scf_xc_response(ks_env, atom_response, cell_response, reduced_k_response, response)
+   SUBROUTINE qs_upf_inverse_scf_xc_response(ks_env, atom_response, cell_response, reduced_k_response, response, auxiliary)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       REAL(dp), INTENT(IN)                               :: atom_response(:, :), &
                                                             cell_response(3, 3), &
                                                             reduced_k_response(:, :)
       REAL(dp), INTENT(OUT)                              :: response
+      TYPE(qs_upf_inverse_scf_type), INTENT(INOUT), &
+         OPTIONAL, TARGET                                :: auxiliary
 
       COMPLEX(dp), ALLOCATABLE                           :: coefficients(:, :, :)
       INTEGER                                            :: axis, ik, nk, np, ns, other, stride
@@ -206,8 +214,9 @@ CONTAINS
       CALL get_ks_env(ks_env, upf_inverse=state, cell=cell, para_env=para_env)
       CALL comm%set_handle(para_env%get_handle())
       CPASSERT(ASSOCIATED(state))
-      IF (.NOT. ASSOCIATED(state%xc_grid)) RETURN
-      CALL frame_refs(state, frames, augmentation, kweights)
+      IF (.NOT. PRESENT(auxiliary) .AND. .NOT. ASSOCIATED(state%xc_grid)) RETURN
+      CALL frame_refs(state, frames, augmentation, kweights, auxiliary)
+      IF (PRESENT(auxiliary)) state => auxiliary
       frame => frames(1)%frame
       nk = SIZE(frames)
       NULLIFY (kernels)
@@ -264,13 +273,16 @@ CONTAINS
 !> \param frames ...
 !> \param augmentation ...
 !> \param kweights Normalized weights in the same order as the frames.
+!> \param auxiliary Optional auxiliary basis context.
 ! **************************************************************************************************
-   SUBROUTINE frame_refs(state, frames, augmentation, kweights)
+   SUBROUTINE frame_refs(state, frames, augmentation, kweights, auxiliary)
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
       TYPE(qs_upf_inverse_frame_ref_type), ALLOCATABLE, &
          INTENT(OUT)                                     :: frames(:)
       TYPE(qs_upf_inverse_augmentation_type), POINTER    :: augmentation
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: kweights(:)
+      TYPE(qs_upf_inverse_scf_type), INTENT(INOUT), &
+         OPTIONAL, TARGET                                :: auxiliary
 
       INTEGER                                            :: ik
 
@@ -286,6 +298,12 @@ CONTAINS
          ALLOCATE (frames(1))
          frames(1)%frame => state%frame%ao
          augmentation => state%augmentation
+      END IF
+      IF (PRESENT(auxiliary)) THEN
+         DO ik = 1, SIZE(frames)
+            frames(ik)%frame => state%bloch%admm(ik)%auxiliary%ao
+         END DO
+         augmentation => auxiliary%augmentation
       END IF
    END SUBROUTINE frame_refs
 
@@ -391,7 +409,7 @@ CONTAINS
       DO atom = 1, SIZE(atoms)
          ikind = atoms(atom)%atomic_kind%kind_number
          kind_of(atom) = ikind
-         CALL get_qs_kind(kinds(ikind), basis_set=basis, basis_type='ORB')
+         basis => frame%bases(atom)%gto_basis_set
          support(atom) = MAX(basis%kind_radius, frame%beta_cache(ikind)%radius, &
                              frame%delta_cache(ikind)%radius, state%core_cache(ikind)%radius)
          IF (ASSOCIATED(state%bloch%kpoints)) THEN

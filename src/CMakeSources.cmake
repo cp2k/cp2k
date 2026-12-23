@@ -71,6 +71,8 @@ list(
   pseudopotentials/uspp_augmentation.F
   qs_upf/qs_upf_inverse.F
   qs_upf/qs_upf_inverse_admm.F
+  qs_upf/qs_upf_inverse_admm_charge.F
+  qs_upf/qs_upf_inverse_admm_xc.F
   qs_upf/qs_upf_inverse_atom_grid.F
   qs_upf/qs_upf_inverse_augmentation.F
   qs_upf/qs_upf_inverse_core.F

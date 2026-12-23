@@ -18,7 +18,9 @@ MODULE qs_upf_inverse_admm
    USE qs_upf_inverse_grid,             ONLY: qs_upf_inverse_grid_metric_dense,&
                                               qs_upf_inverse_grid_prepare
    USE qs_upf_inverse_kpoints,          ONLY: qs_upf_inverse_kpoints_density
-   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_kpoints_type,&
+   USE qs_upf_inverse_types,            ONLY: qs_upf_admm_kpoint_type,&
+                                              qs_upf_inverse_grid_type,&
+                                              qs_upf_inverse_kpoints_type,&
                                               qs_upf_inverse_scf_type,&
                                               qs_upf_inverse_type
    USE upf_inverse_quadrature,          ONLY: upf_inverse_pair_response
@@ -28,7 +30,7 @@ MODULE qs_upf_inverse_admm
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: qs_upf_admm_force, qs_upf_admm_force_kp, qs_upf_admm_prepare_kpoints, &
-             qs_upf_admm_add_exchange
+             qs_upf_admm_add_exchange, qs_upf_admm_fit, metric_force
 
 CONTAINS
 
@@ -50,7 +52,7 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: info
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_local, direct
 
-      INTEGER                                            :: k, n
+      INTEGER                                            :: k
 
       info = 0
       ALLOCATE (bloch%admm(SIZE(bloch%weights)))
@@ -59,16 +61,31 @@ CONTAINS
             CALL qs_upf_inverse_grid_prepare(ks_env, grid, images, bloch%reduced_k(:, k), fit%auxiliary, &
                                              info, atom_local, direct, 'AUX_FIT')
             IF (info /= 0) RETURN
-            CALL qs_upf_inverse_grid_metric_dense(fit%auxiliary, orb%ao%radial_q, fit%factor)
-            CALL qs_upf_inverse_grid_metric_dense(fit%auxiliary, orb%ao%radial_q, fit%projection, right_frame=orb)
-            n = SIZE(fit%factor, 1)
-            CALL zpotrf('L', n, fit%factor, n, info)
-            IF (info /= 0) CPABORT("The ADMM auxiliary charge metric is not positive definite")
-            CALL zpotrs('L', n, bloch%nao, fit%factor, n, fit%projection, n, info)
-            CPASSERT(info == 0)
+            CALL qs_upf_admm_fit(orb, fit)
          END ASSOCIATE
       END DO
    END SUBROUTINE qs_upf_admm_prepare_kpoints
+
+! **************************************************************************************************
+!> \brief Solve the metric projection equation for one orbital basis.
+!> \param orb Primary basis.
+!> \param fit Auxiliary basis, charge metric and projection.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_admm_fit(orb, fit)
+      TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: orb
+      TYPE(qs_upf_admm_kpoint_type), INTENT(INOUT)       :: fit
+
+      INTEGER                                            :: info, n
+
+      CALL qs_upf_inverse_grid_metric_dense(fit%auxiliary, orb%ao%radial_q, fit%factor)
+      CALL qs_upf_inverse_grid_metric_dense(fit%auxiliary, orb%ao%radial_q, fit%projection, right_frame=orb)
+      n = SIZE(fit%factor, 1)
+      fit%metric = fit%factor
+      CALL zpotrf('L', n, fit%factor, n, info)
+      IF (info /= 0) CPABORT("The ADMM auxiliary charge metric is not positive definite")
+      CALL zpotrs('L', n, SIZE(fit%projection, 2), fit%factor, n, fit%projection, n, info)
+      CPASSERT(info == 0)
+   END SUBROUTINE qs_upf_admm_fit
 
 ! **************************************************************************************************
 !> \brief Return exchange to the primary basis before symmetry reduction.
