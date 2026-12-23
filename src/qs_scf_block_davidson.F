@@ -46,6 +46,7 @@ MODULE qs_scf_block_davidson
                                               cp_dbcsr_sm_fm_multiply
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
                                               cp_fm_contract_AB_diag,&
+                                              cp_fm_row_scale,&
                                               cp_fm_scale_and_add,&
                                               cp_fm_symm,&
                                               cp_fm_transpose,&
@@ -54,11 +55,12 @@ MODULE qs_scf_block_davidson
    USE cp_fm_cholesky,                  ONLY: cp_fm_cholesky_decompose,&
                                               cp_fm_cholesky_restore
    USE cp_fm_diag,                      ONLY: choose_eigv_solver,&
-                                              cp_fm_power
+                                              cp_fm_geeig_canon
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
+                                              cp_fm_get_diag,&
                                               cp_fm_release,&
                                               cp_fm_set_all,&
                                               cp_fm_to_fm,&
@@ -81,6 +83,12 @@ MODULE qs_scf_block_davidson
    IMPLICIT NONE
    PRIVATE
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_block_davidson'
+
+   ! The normalised vectors of the extended space [C, Z] count as almost linearly dependent if the
+   ! part of one vector that is orthogonal to the vectors before it has a squared length below this
+   ! value. Then the directions in which the overlap matrix of the vectors has an eigenvalue below
+   ! this value are left out.
+   REAL(KIND=dp), PARAMETER, PRIVATE :: linear_dependency_threshold = 1.0E-5_dp
 
    PUBLIC :: generate_extended_space, generate_extended_space_c, generate_extended_space_sparse
 
@@ -372,8 +380,13 @@ CONTAINS
 
          CALL cp_fm_struct_release(fm_struct_tmp)
 
+         ! orthogonalise the preconditioned correction vectors Z to the not converged MOs
+         CALL parallel_gemm('T', 'N', nmat, nmat, nao, 1.0_dp, m_sc, c_pz, 0.0_dp, m_tmp)
+         CALL parallel_gemm('N', 'N', nao, nmat, nmat, -1.0_dp, c_notconv, m_tmp, 1.0_dp, c_pz)
+
          ! compute CSC
-         CALL cp_fm_set_all(s_block, 0.0_dp, 1.0_dp)
+         CALL parallel_gemm('T', 'N', nmat, nmat, nao, 1.0_dp, c_notconv, m_sc, 0.0_dp, m_tmp)
+         CALL cp_fm_to_fm_submat(m_tmp, s_block, nmat, nmat, 1, 1, 1, 1)
 
          ! compute CHC
          CALL parallel_gemm('T', 'N', nmat, nmat, nao, 1.0_dp, c_notconv, m_hc, 0.0_dp, m_tmp)
@@ -1400,11 +1413,18 @@ CONTAINS
          ALLOCATE (evals(nmat2))
          CALL cp_fm_struct_release(fm_struct_tmp)
 
-         ! compute CSC
-         CALL cp_fm_set_all(s_block, 0.0_dp, 1.0_dp)
          ! compute CHC
          CALL copy_dbcsr_to_fm(matrix_mm, matrix_mm_fm)
          CALL cp_fm_to_fm_submat(matrix_mm_fm, h_block, nmat, nmat, 1, 1, 1, 1)
+
+         ! compute CSC
+         CALL dbcsr_multiply('t', 'n', 1.0_dp, mo_notconv, matrix_sc, 0.0_dp, matrix_mm)
+         CALL copy_dbcsr_to_fm(matrix_mm, matrix_mm_fm)
+         CALL cp_fm_to_fm_submat(matrix_mm_fm, s_block, nmat, nmat, 1, 1, 1, 1)
+
+         ! orthogonalise the preconditioned correction vectors Z to the not converged MOs
+         CALL dbcsr_multiply('t', 'n', 1.0_dp, matrix_sc, matrix_pz, 0.0_dp, matrix_mm)
+         CALL dbcsr_multiply('n', 'n', -1.0_dp, mo_notconv, matrix_mm, 1.0_dp, matrix_pz)
 
          ! compute the bottom left  ZSC (top right is transpose)
          CALL dbcsr_multiply('t', 'n', 1.0_dp, matrix_pz, matrix_sc, 0.0_dp, matrix_mm)
@@ -1535,27 +1555,59 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'reduce_extended_space'
 
-      INTEGER                                            :: handle, info
+      INTEGER                                            :: handle, info, n_independent_vectors
+      LOGICAL                                            :: use_cholesky_decomposition
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: cholesky_diagonal, inverse_norm
 
       CALL timeset(routineN, handle)
 
+      ! The vectors of the extended space are normalised, so that the threshold for linear
+      ! dependencies does not depend on the length of the correction vectors.
+      ALLOCATE (inverse_norm(ndim))
+      CALL cp_fm_get_diag(s_block, inverse_norm)
+      WHERE (inverse_norm > 0.0_dp)
+         inverse_norm = 1.0_dp/SQRT(inverse_norm)
+      ELSE WHERE
+         inverse_norm = 0.0_dp
+      END WHERE
+      CALL cp_fm_column_scale(s_block, inverse_norm)
+      CALL cp_fm_row_scale(s_block, inverse_norm)
+      CALL cp_fm_column_scale(h_block, inverse_norm)
+      CALL cp_fm_row_scale(h_block, inverse_norm)
+
+      ! A diagonal element of the Cholesky factor is the length of the part of a vector that is
+      ! orthogonal to the vectors before it. This cheap test finds almost linearly dependent
+      ! vectors, but not every small eigenvalue of the overlap matrix.
       CALL cp_fm_to_fm(s_block, w_block)
-      CALL cp_fm_cholesky_decompose(s_block, info_out=info)
-      IF (info == 0) THEN
-         CALL cp_fm_triangular_invert(s_block)
-         CALL cp_fm_cholesky_restore(H_block, ndim, S_block, w_block, "MULTIPLY", pos="RIGHT")
-         CALL cp_fm_cholesky_restore(w_block, ndim, S_block, H_block, "MULTIPLY", pos="LEFT", transa="T")
-         CALL choose_eigv_solver(H_block, w_block, evals)
-         CALL cp_fm_cholesky_restore(w_block, ndim, S_block, v_block, "MULTIPLY")
-      ELSE
-! S^(-1/2)
-         CALL cp_fm_power(w_block, s_block, -0.5_dp, 1.0E-5_dp, info)
-         CALL cp_fm_to_fm(w_block, s_block)
-         CALL parallel_gemm('N', 'N', ndim, ndim, ndim, 1.0_dp, H_block, s_block, 0.0_dp, w_block)
-         CALL parallel_gemm('N', 'N', ndim, ndim, ndim, 1.0_dp, s_block, w_block, 0.0_dp, H_block)
-         CALL choose_eigv_solver(H_block, w_block, evals)
-         CALL parallel_gemm('N', 'N', ndim, ndim, ndim, 1.0_dp, s_block, w_block, 0.0_dp, v_block)
+      CALL cp_fm_cholesky_decompose(w_block, info_out=info)
+      use_cholesky_decomposition = (info == 0)
+      IF (use_cholesky_decomposition) THEN
+         ALLOCATE (cholesky_diagonal(ndim))
+         CALL cp_fm_get_diag(w_block, cholesky_diagonal)
+         use_cholesky_decomposition = (MINVAL(cholesky_diagonal)**2 > linear_dependency_threshold)
+         DEALLOCATE (cholesky_diagonal)
       END IF
+
+      IF (use_cholesky_decomposition) THEN
+         CALL cp_fm_triangular_invert(w_block)
+         CALL cp_fm_cholesky_restore(h_block, ndim, w_block, s_block, "MULTIPLY", pos="RIGHT")
+         CALL cp_fm_cholesky_restore(s_block, ndim, w_block, h_block, "MULTIPLY", pos="LEFT", &
+                                     transa="T")
+         CALL choose_eigv_solver(h_block, s_block, evals)
+         CALL cp_fm_cholesky_restore(s_block, ndim, w_block, v_block, "MULTIPLY")
+      ELSE
+         ! Linearly dependent directions are left out and get a large eigenvalue, so that they come
+         ! after all wanted eigenvectors.
+         CALL cp_fm_geeig_canon(h_block, s_block, v_block, evals, w_block, &
+                                linear_dependency_threshold, n_independent_vectors)
+         ! The first half of the eigenvectors are the new MOs.
+         IF (2*n_independent_vectors < ndim) THEN
+            CPABORT("Block Davidson: the MOs are linearly dependent.")
+         END IF
+      END IF
+      ! coefficients of the eigenvectors in the vectors [C, Z] before their normalisation
+      CALL cp_fm_row_scale(v_block, inverse_norm)
+      DEALLOCATE (inverse_norm)
 
       CALL timestop(handle)
 
