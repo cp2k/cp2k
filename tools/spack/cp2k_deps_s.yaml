@@ -161,7 +161,7 @@ spack:
     - "python@3.11:"
     # CP2K
     - "dbcsr@2.11.1"
-    - "deepmdkit@3.2.0"
+    - "deepmdkit@3.2.1"
 #   - "dftd4@4.3.1"
     - "fftw@3.3.11"
     - "gauxc@dev20260923"
@@ -178,7 +178,7 @@ spack:
 #   - "libxstream@2.0.0"
     - "openblas@0.3.34"
     - "pace@2025.12.4.1"
-    - "py-torch@2.15.0"
+    - "py-torch@2.16.0"
     - "spglib@2.8.0"
     - "tblite@0.8.0"
     - "trexio@2.6.1"
