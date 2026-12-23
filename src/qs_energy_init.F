@@ -17,6 +17,8 @@ MODULE qs_energy_init
                                               dbcsr_p_type,&
                                               dbcsr_set,&
                                               dbcsr_type
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
+                                              dbcsr_nbl_pattern_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set
    USE efield_utils,                    ONLY: calculate_ecore_efield
    USE input_constants,                 ONLY: kg_tnadd_atomic,&
@@ -101,12 +103,15 @@ CONTAINS
       INTEGER                                            :: img, ispin, nimg, nspin
       LOGICAL                                            :: has_unit_metric, ks_is_complex, &
                                                             molecule_only
+      TYPE(dbcsr_nbl_pattern_type)                       :: sab_orb_blocks
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s, matrix_w
       TYPE(dbcsr_type), POINTER                          :: matrix
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_orb
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
 
-      NULLIFY (ks_env, matrix_w, matrix_s, dft_control)
+      NULLIFY (ks_env, matrix_w, matrix_s, dft_control, sab_orb)
 
       CALL get_qs_env(qs_env, dft_control=dft_control, ks_env=ks_env)
       IF (dft_control%qs_control%do_kg) THEN
@@ -126,7 +131,8 @@ CONTAINS
       IF (calc_forces .AND. .NOT. has_unit_metric) THEN
          CALL get_qs_env(qs_env, &
                          ks_env=ks_env, &
-                         matrix_s_kp=matrix_s)
+                         matrix_s_kp=matrix_s, &
+                         sab_orb=sab_orb)
          nspin = dft_control%nspins
          nimg = dft_control%nimages
          matrix => matrix_s(1, 1)%matrix
@@ -135,6 +141,9 @@ CONTAINS
             DO img = 1, nimg
                ALLOCATE (matrix_w(ispin, img)%matrix)
                CALL dbcsr_copy(matrix_w(ispin, img)%matrix, matrix, name="W MATRIX")
+               ! The overlap matrix lacks the blocks removed by EPS_FILTER_MATRIX. The forces are summed
+               ! over all atom pairs of the neighbor list, which need a block here as in the density matrix.
+               CALL cp_dbcsr_alloc_block_from_nbl(matrix_w(ispin, img)%matrix, sab_orb, sab_orb_blocks)
                CALL qs_uspp_init_ao_matrix(ks_env, matrix_w(ispin, img)%matrix)
                CALL dbcsr_set(matrix_w(ispin, img)%matrix, 0.0_dp)
             END DO

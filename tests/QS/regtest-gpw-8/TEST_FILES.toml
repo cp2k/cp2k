@@ -1,7 +1,10 @@
 # bugs in berry phase dipole
 "bug_ai_moments.inp"             = [{matcher = "M039", tol = 1.0E-08, ref = 0.2839176}]
-# moments when EPS_FILTER_MATRIX removes blocks of the overlap matrix
-"h2o_dimer_dip_filter.inp"       = [{matcher = "M017", tol = 1.0E-06, ref = 4.2917918}]
+# moments and forces when EPS_FILTER_MATRIX removes blocks of the overlap matrix
+"h2o_dimer_dip_filter.inp"       = [
+  {matcher = "M017", tol = 1.0E-06, ref = 4.2917918},
+  {matcher = "Atomic_force_1_z", tol = 1.0E-07, ref = -1.51357661E-01},
+]
 #
 "si8_broy_stm.inp"               = [{matcher = "E_total", tol = 2e-13, ref = -30.92831595141365}]
 "si8_broy_wc.inp"                = [{matcher = "M023", tol = 2e-03, ref = 584.4192218809}]

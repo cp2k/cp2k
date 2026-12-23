@@ -1,9 +1,10 @@
 # Two water molecules 7 Angstrom apart: EPS_FILTER_MATRIX removes blocks of the overlap matrix
-# that the orbital neighbor list keeps; the moment matrices must contain these blocks.
+# that the orbital neighbor list keeps; the moment matrices and the energy-weighted density
+# matrix of the forces must contain these blocks.
 &GLOBAL
   PRINT_LEVEL LOW
   PROJECT h2o_dimer_dip_filter
-  RUN_TYPE ENERGY
+  RUN_TYPE ENERGY_FORCE
 &END GLOBAL
 
 &FORCE_EVAL
@@ -38,6 +39,10 @@
       &END XC_FUNCTIONAL
     &END XC
   &END DFT
+  &PRINT
+    &FORCES
+    &END FORCES
+  &END PRINT
   &SUBSYS
     &CELL
       ABC 20.0 8.0 8.0
