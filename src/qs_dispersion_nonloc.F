@@ -175,14 +175,15 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_vxc_nlvdw'
 
       INTEGER                                            :: handle, handle_fft, i, i_grid, idir, &
-                                                            nl_type, np, s
+                                                            nl_type, np, nqs, s
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: q_low
       LOGICAL                                            :: use_virial
       REAL(KIND=dp)                                      :: b_value, beta, Ec_nl, sumnp
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dq0_dgradrho, dq0_drho, hpot, q0, &
-                                                            theta_scale
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: spline_coeff, u_contract
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dq0_dgradrho, dq0_drho, hpot, inv_dq, &
+                                                            q0, theta_scale
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: poly_c
       REAL(KIND=dp), CONTIGUOUS, POINTER                 :: tmp_1d(:), vxc_1d(:)
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: q_mesh
       TYPE(pw_c1d_gs_type)                               :: tmp_g
       TYPE(pw_c1d_gs_type), ALLOCATABLE, DIMENSION(:)    :: thetas_g
       TYPE(pw_grid_type), POINTER                        :: grid
@@ -239,19 +240,31 @@ CONTAINS
          END SELECT
       END IF
 
-      ! Generate one theta channel directly in the FFT workspace. Only reciprocal-space
-      ! channels must coexist for the convolution; no real-space np-by-nqs array is needed.
-      ALLOCATE (q_low(np), spline_coeff(np, 4), theta_scale(np))
-      CALL prepare_splines(q0, rho, dispersion_env, q_low, spline_coeff, theta_scale)
-      ALLOCATE (thetas_g(dispersion_env%nqs))
+      ! Generate one theta channel directly in the FFT workspace using compact local cubic
+      ! polynomial tables. Keep theta_scale only for rVV10 (DRSLL/LMKLL uses rho directly).
+      nqs = dispersion_env%nqs
+      q_mesh => dispersion_env%q_mesh
+      ALLOCATE (q_low(np), inv_dq(nqs - 1), poly_c(4, nqs - 1, nqs))
+      CALL build_spline_poly_tables(q_mesh, dispersion_env%d2y_dx2, inv_dq, poly_c)
+      IF (nl_type == vdw_nl_RVV10) THEN
+         ALLOCATE (theta_scale(np))
+         CALL find_spline_intervals(q0, rho, dispersion_env, q_low, theta_scale)
+      ELSE
+         CALL find_spline_intervals(q0, rho, dispersion_env, q_low)
+      END IF
+      ALLOCATE (thetas_g(nqs))
       CALL timeset("vdW_theta_forward", handle_fft)
-      DO i = 1, dispersion_env%nqs
-         CALL build_theta(i, q_low, spline_coeff, theta_scale, dispersion_env, tmp_1d)
+      DO i = 1, nqs
+         IF (nl_type == vdw_nl_RVV10) THEN
+            CALL build_theta(i, q_low, q0, theta_scale, inv_dq, poly_c, q_mesh, tmp_1d)
+         ELSE
+            CALL build_theta(i, q_low, q0, rho, inv_dq, poly_c, q_mesh, tmp_1d)
+         END IF
          CALL pw_pool%create_pw(thetas_g(i))
          CALL pw_transfer(tmp_r, thetas_g(i))
       END DO
       CALL timestop(handle_fft)
-      DEALLOCATE (spline_coeff, theta_scale)
+      IF (nl_type == vdw_nl_RVV10) DEALLOCATE (theta_scale)
       grid => thetas_g(1)%pw_grid
       !! ---------------------------------------------------------------------------------------------
       !! Carry out the integration in equation 8 of SOLER.  This also turns the thetas array into the
@@ -284,38 +297,45 @@ CONTAINS
       edispersion = Ec_nl
 
       IF (energy_only) THEN
-         DEALLOCATE (q0, q_low)
+         DO i = 1, nqs
+            CALL pw_pool%give_back_pw(thetas_g(i))
+         END DO
+         DEALLOCATE (q0, q_low, inv_dq, poly_c)
       ELSE
-         ! Accumulate the two spline contractions and their endpoint values as each
-         ! inverse FFT finishes. Keep the original potential-side knot convention.
-         ALLOCATE (u_contract(np, 4), hpot(np))
-!$OMP PARALLEL DO DEFAULT(NONE) SHARED(np, q_low, q0, dispersion_env, u_contract) PRIVATE(s)
+         ! Accumulate U_p directly into vxc_r and U_p' into hpot as each inverse FFT
+         ! finishes, returning each thetas_g channel immediately. Preserve the original
+         ! potential-side knot convention at interior mesh knots.
+         vxc_1d(1:np) => vxc_r%array
+         ALLOCATE (hpot(np))
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(np, nqs, q_low, q0, q_mesh, vxc_1d, hpot) PRIVATE(s)
          DO i_grid = 1, np
             s = q_low(i_grid)
-            IF (s > 0 .AND. s < dispersion_env%nqs - 1) THEN
-               IF (q0(i_grid) == dispersion_env%q_mesh(s + 1)) q_low(i_grid) = s + 1
+            IF (s > 0 .AND. s < nqs - 1) THEN
+               IF (q0(i_grid) == q_mesh(s + 1)) q_low(i_grid) = s + 1
             END IF
-            u_contract(i_grid, :) = 0.0_dp
+            vxc_1d(i_grid) = 0.0_dp
+            hpot(i_grid) = 0.0_dp
          END DO
 !$OMP END PARALLEL DO
          CALL timeset("vdW_theta_inverse", handle_fft)
-         DO i = 1, dispersion_env%nqs
+         DO i = 1, nqs
             CALL pw_transfer(thetas_g(i), tmp_r)
-            CALL accumulate_potential(i, q_low, dispersion_env, tmp_1d, u_contract)
+            CALL pw_pool%give_back_pw(thetas_g(i))
+            CALL accumulate_potential(i, q_low, q0, inv_dq, poly_c, q_mesh, tmp_1d, vxc_1d, hpot)
          END DO
          CALL timestop(handle_fft)
+         DEALLOCATE (q_low, inv_dq, poly_c)
 
-         ! Write the local potential directly into its PW object.
-         vxc_1d(1:np) => vxc_r%array
+         ! Finalize vxc_1d and hpot in-place from their accumulated spline contractions.
          IF (use_virial) THEN
             grid => tmp_g%pw_grid
-            CALL get_potential(q0, dq0_drho, dq0_dgradrho, rho, q_low, u_contract, vxc_1d, hpot, &
+            CALL get_potential(q0, dq0_drho, dq0_dgradrho, rho, vxc_1d, hpot, &
                                dispersion_env, drho, grid%dvol, virial)
          ELSE
-            CALL get_potential(q0, dq0_drho, dq0_dgradrho, rho, q_low, u_contract, vxc_1d, hpot, &
+            CALL get_potential(q0, dq0_drho, dq0_dgradrho, rho, vxc_1d, hpot, &
                                dispersion_env)
          END IF
-         DEALLOCATE (u_contract, q_low, q0, dq0_drho, dq0_dgradrho)
+         DEALLOCATE (q0, dq0_drho, dq0_dgradrho)
          SELECT CASE (nl_type)
          CASE (vdw_nl_RVV10)
 !$OMP PARALLEL DO DEFAULT(NONE) SHARED(np, vxc_1d, hpot, beta, dispersion_env)
@@ -333,9 +353,6 @@ CONTAINS
 
       NULLIFY (tmp_1d)
 
-      DO i = 1, dispersion_env%nqs
-         CALL pw_pool%give_back_pw(thetas_g(i))
-      END DO
       CALL pw_pool%give_back_pw(tmp_r)
       CALL pw_pool%give_back_pw(tmp_g)
 
@@ -886,22 +903,15 @@ CONTAINS
    END SUBROUTINE vdW_energy
 
 ! **************************************************************************************************
-!> \brief This routine finds the non-local correlation contribution to the potential
-!> (i.e. the derivative of the non-local piece of the energy with respect to
-!> density) given in SOLER equation 10.  The u_alpha(k) functions were found
-!> while calculating the energy. Their spline contractions are accumulated during the inverse FFTs.
-!> Most of the required derivatives were calculated in the "get_q0_on_grid"
-!> routine, but the derivative of the interpolation polynomials, P_alpha(q),
-!> (SOLER equation 3) with respect to q is interpolated here, along with the
-!> polynomials themselves.
+!> \brief Finalizes the non-local correlation potential and gradient prefactor in-place
+!>        (SOLER equations 10 and 13) from the accumulated spline contractions
+!>        U_p = sum_j u_j P_j(q0) and U_p' = sum_j u_j dP_j/dq0(q0).
 !> \param q0 ...
 !> \param dq0_drho ...
 !> \param dq0_dgradrho ...
 !> \param total_rho ...
-!> \param q_low_grid Lower spline endpoint at each grid point
-!> \param u_contract Second-derivative contractions and endpoint values
-!> \param potential ...
-!> \param h_prefactor ...
+!> \param potential On entry U_p; on exit local correlation potential
+!> \param h_prefactor On entry U_p'; on exit gradient prefactor (zeroed when saturated)
 !> \param dispersion_env ...
 !> \param drho ...
 !> \param dvol ...
@@ -909,13 +919,11 @@ CONTAINS
 !> \par History
 !> OpenMP added: Aug 2016  MTucker
 ! **************************************************************************************************
-   SUBROUTINE get_potential(q0, dq0_drho, dq0_dgradrho, total_rho, q_low_grid, u_contract, potential, h_prefactor, &
+   SUBROUTINE get_potential(q0, dq0_drho, dq0_dgradrho, total_rho, potential, h_prefactor, &
                             dispersion_env, drho, dvol, virial)
 
       REAL(dp), DIMENSION(:), INTENT(IN)                 :: q0, dq0_drho, dq0_dgradrho, total_rho
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: q_low_grid
-      REAL(dp), DIMENSION(:, :), INTENT(IN)              :: u_contract
-      REAL(dp), DIMENSION(:), INTENT(OUT)                :: potential, h_prefactor
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: potential, h_prefactor
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
       REAL(dp), DIMENSION(:, :), INTENT(IN), OPTIONAL    :: drho
       REAL(dp), INTENT(IN), OPTIONAL                     :: dvol
@@ -923,14 +931,12 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_potential'
 
-      INTEGER                                            :: handle, i_grid, l, m, nl_type, nqs, &
-                                                            q_hi, q_low
+      INTEGER                                            :: handle, i_grid, l, m, nl_type
       LOGICAL                                            :: use_virial
-      REAL(dp)                                           :: a, b, b_value, c, const, d, dq, dq_6, e, &
-                                                            f, prefactor, tmp_1_2, tmp_1_4, &
-                                                            tmp_3_4, u_dp_dq0, u_p
+      REAL(dp)                                           :: b_value, const, prefactor, q_max, &
+                                                            tmp_1_2, tmp_1_4, tmp_3_4, u_dp_dq0, &
+                                                            u_p
       REAL(dp), DIMENSION(3, 3)                          :: virial_thread
-      REAL(dp), DIMENSION(:), POINTER                    :: q_mesh
 
       CALL timeset(routineN, handle)
 
@@ -942,39 +948,24 @@ CONTAINS
       b_value = dispersion_env%b_value
       const = 1.0_dp/(3.0_dp*b_value**(3.0_dp/2.0_dp)*pi**(5.0_dp/4.0_dp))
 
-      q_mesh => dispersion_env%q_mesh
-      nqs = dispersion_env%nqs
+      q_max = dispersion_env%q_mesh(dispersion_env%nqs)
       nl_type = dispersion_env%nl_type
 
 !$OMP PARALLEL DEFAULT(NONE) &
-!$OMP          SHARED(nqs, u_contract, q_low_grid, q_mesh, q0, nl_type, potential, h_prefactor, &
+!$OMP          SHARED(q_max, q0, nl_type, potential, h_prefactor, &
 !$OMP                 dq0_drho, dq0_dgradrho, total_rho, const, use_virial, drho, dvol, virial) &
-!$OMP          PRIVATE(q_low, q_hi, dq, dq_6, A, b, c, d, e, f, u_p, u_dp_dq0, &
-!$OMP                  prefactor, l, m, tmp_1_2, tmp_1_4, tmp_3_4) &
+!$OMP          PRIVATE(u_p, u_dp_dq0, prefactor, l, m, tmp_1_2, tmp_1_4, tmp_3_4) &
 !$OMP          REDUCTION(+:virial_thread)
 
 !$OMP DO
       DO i_grid = 1, SIZE(q0)
-         potential(i_grid) = 0.0_dp
-         h_prefactor(i_grid) = 0.0_dp
-         IF (nl_type == vdw_nl_RVV10 .AND. total_rho(i_grid) <= epsr) CYCLE
-         q_low = q_low_grid(i_grid)
-         q_hi = q_low + 1
-
-         dq = q_mesh(q_hi) - q_mesh(q_low)
-         dq_6 = dq/6.0_dp
-
-         a = (q_mesh(q_hi) - q0(i_grid))/dq
-         b = (q0(i_grid) - q_mesh(q_low))/dq
-         c = (a**3 - a)*dq*dq_6
-         d = (b**3 - b)*dq*dq_6
-         e = (3.0_dp*a**2 - 1.0_dp)*dq_6
-         f = (3.0_dp*b**2 - 1.0_dp)*dq_6
-
-         u_p = a*u_contract(i_grid, 3) + b*u_contract(i_grid, 4) &
-               + c*u_contract(i_grid, 1) + d*u_contract(i_grid, 2)
-         u_dp_dq0 = (u_contract(i_grid, 4) - u_contract(i_grid, 3))/dq &
-                    - e*u_contract(i_grid, 1) + f*u_contract(i_grid, 2)
+         IF (nl_type == vdw_nl_RVV10 .AND. total_rho(i_grid) <= epsr) THEN
+            potential(i_grid) = 0.0_dp
+            h_prefactor(i_grid) = 0.0_dp
+            CYCLE
+         END IF
+         u_p = potential(i_grid)
+         u_dp_dq0 = h_prefactor(i_grid)
 
          !! The first term in equation 13 of SOLER
          SELECT CASE (nl_type)
@@ -990,8 +981,10 @@ CONTAINS
             potential(i_grid) = const*0.75_dp/tmp_1_4*u_p + const*tmp_3_4*u_dp_dq0*dq0_drho(i_grid)
             prefactor = const*tmp_3_4*u_dp_dq0*dq0_dgradrho(i_grid)
          END SELECT
-         IF (q0(i_grid) /= q_mesh(nqs)) THEN
+         IF (q0(i_grid) /= q_max) THEN
             h_prefactor(i_grid) = prefactor
+         ELSE
+            h_prefactor(i_grid) = 0.0_dp
          END IF
 
          ! The saturation guard applies only to h_prefactor, not to the virial.
@@ -1427,38 +1420,68 @@ CONTAINS
    END SUBROUTINE get_q0_on_grid_eo_rvv10
 
 ! **************************************************************************************************
-!> \brief Prepare the spline intervals, weights and density factors for streamed theta construction.
+!> \brief Precompute inverse interval widths and local cubic polynomial coefficients for each
+!>        spline basis channel P_iq(t) = c0 + t*(c1 + t*(c2 + t*c3)), t = (q0 - q_l)/dq_l.
+!> \param q_mesh Spline mesh points
+!> \param d2y_dx2 Basis spline second derivatives indexed by (channel, knot)
+!> \param inv_dq Inverse interval widths 1 / (q_{l+1} - q_l)
+!> \param poly_c Polynomial coefficients indexed by (power+1, interval, channel)
+! **************************************************************************************************
+   SUBROUTINE build_spline_poly_tables(q_mesh, d2y_dx2, inv_dq, poly_c)
+      REAL(dp), INTENT(IN)                               :: q_mesh(:), d2y_dx2(:, :)
+      REAL(dp), INTENT(OUT)                              :: inv_dq(:), poly_c(:, :, :)
+
+      INTEGER                                            :: iq, l, nqs
+      REAL(dp)                                           :: a_jl, b_jl, delta_l, delta_lp1, dq, dq2_6
+
+      nqs = SIZE(q_mesh)
+      CPASSERT(nqs >= 2)
+      DO l = 1, nqs - 1
+         dq = q_mesh(l + 1) - q_mesh(l)
+         inv_dq(l) = 1.0_dp/dq
+         dq2_6 = dq*dq/6.0_dp
+         DO iq = 1, nqs
+            delta_l = MERGE(1.0_dp, 0.0_dp, iq == l)
+            delta_lp1 = MERGE(1.0_dp, 0.0_dp, iq == l + 1)
+            a_jl = dq2_6*d2y_dx2(iq, l)
+            b_jl = dq2_6*d2y_dx2(iq, l + 1)
+            poly_c(1, l, iq) = delta_l
+            poly_c(2, l, iq) = (delta_lp1 - delta_l) - 2.0_dp*a_jl - b_jl
+            poly_c(3, l, iq) = 3.0_dp*a_jl
+            poly_c(4, l, iq) = b_jl - a_jl
+         END DO
+      END DO
+   END SUBROUTINE build_spline_poly_tables
+
+! **************************************************************************************************
+!> \brief Locate spline intervals for each grid point and optionally compute rVV10 theta scaling.
 !> \param q0 Saturated interpolation points
 !> \param rho Total density
 !> \param dispersion_env Non-local functional parameters
 !> \param q_low Lower spline endpoint; zero denotes an inactive rVV10 point
-!> \param coeff Cubic spline coefficients a, b, c, d
-!> \param theta_scale Density factor multiplying the interpolated spline
+!> \param theta_scale Optional rVV10 density factor multiplying the interpolated spline
 ! **************************************************************************************************
-   SUBROUTINE prepare_splines(q0, rho, dispersion_env, q_low, coeff, theta_scale)
+   SUBROUTINE find_spline_intervals(q0, rho, dispersion_env, q_low, theta_scale)
       REAL(dp), INTENT(IN)                               :: q0(:), rho(:)
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
       INTEGER, INTENT(OUT)                               :: q_low(:)
-      REAL(dp), INTENT(OUT)                              :: coeff(:, :), theta_scale(:)
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: theta_scale(:)
 
       INTEGER                                            :: i, j, lower, nqs, upper
       LOGICAL                                            :: rvv10
-      REAL(dp)                                           :: a, b, const, dx, dx2_6
+      REAL(dp)                                           :: const
       REAL(dp), POINTER                                  :: q_mesh(:)
 
       q_mesh => dispersion_env%q_mesh
       nqs = dispersion_env%nqs
       CPASSERT(nqs >= 2)
       rvv10 = dispersion_env%nl_type == vdw_nl_RVV10
-      const = 1.0_dp/(3.0_dp*rootpi*dispersion_env%b_value**1.5_dp)/(pi**0.75_dp)
 !$OMP PARALLEL DO DEFAULT(NONE) &
-!$OMP             SHARED(q0, rho, q_mesh, nqs, rvv10, const, q_low, coeff, theta_scale) &
-!$OMP             PRIVATE(j, lower, upper, A, b, dx, dx2_6) SCHEDULE(STATIC)
+!$OMP             SHARED(q0, rho, q_mesh, nqs, rvv10, q_low) &
+!$OMP             PRIVATE(j, lower, upper) SCHEDULE(STATIC)
       DO i = 1, SIZE(q0)
          IF (rvv10 .AND. rho(i) <= epsr) THEN
             q_low(i) = 0
-            coeff(i, :) = 0.0_dp
-            theta_scale(i) = 0.0_dp
             CYCLE
          END IF
          lower = 1
@@ -1472,84 +1495,97 @@ CONTAINS
             END IF
          END DO
          q_low(i) = lower
-         dx = q_mesh(upper) - q_mesh(lower)
-         dx2_6 = dx*dx/6.0_dp
-         a = (q_mesh(upper) - q0(i))/dx
-         b = (q0(i) - q_mesh(lower))/dx
-         coeff(i, 1) = a
-         coeff(i, 2) = b
-         coeff(i, 3) = (a**3 - a)*dx2_6
-         coeff(i, 4) = (b**3 - b)*dx2_6
-         IF (rvv10) THEN
-            theta_scale(i) = const*rho(i)**0.75_dp
-         ELSE
-            theta_scale(i) = rho(i)
-         END IF
       END DO
 !$OMP END PARALLEL DO
-   END SUBROUTINE prepare_splines
+      IF (rvv10) THEN
+         CPASSERT(PRESENT(theta_scale))
+         const = 1.0_dp/(3.0_dp*rootpi*dispersion_env%b_value**1.5_dp)/(pi**0.75_dp)
+!$OMP PARALLEL DO DEFAULT(NONE) &
+!$OMP             SHARED(rho, const, theta_scale) SCHEDULE(STATIC)
+         DO i = 1, SIZE(rho)
+            IF (rho(i) <= epsr) THEN
+               theta_scale(i) = 0.0_dp
+            ELSE
+               theta_scale(i) = const*rho(i)**0.75_dp
+            END IF
+         END DO
+!$OMP END PARALLEL DO
+      END IF
+   END SUBROUTINE find_spline_intervals
 
 ! **************************************************************************************************
 !> \brief Generate one real-space theta channel directly in the existing FFT workspace.
 !> \param iq Channel index
 !> \param q_low Lower spline endpoint
-!> \param coeff Spline coefficients
-!> \param theta_scale Density factor
-!> \param dispersion_env Non-local functional parameters
+!> \param q0 Saturated interpolation points
+!> \param theta_scale Density factor (rho for DRSLL/LMKLL, precomputed factor for rVV10)
+!> \param inv_dq Inverse spline interval widths
+!> \param poly_c Precomputed local cubic polynomial coefficients
+!> \param q_mesh Spline mesh points
 !> \param theta FFT input, viewed as a contiguous one-dimensional array
 ! **************************************************************************************************
-   SUBROUTINE build_theta(iq, q_low, coeff, theta_scale, dispersion_env, theta)
+   SUBROUTINE build_theta(iq, q_low, q0, theta_scale, inv_dq, poly_c, q_mesh, theta)
       INTEGER, INTENT(IN)                                :: iq, q_low(:)
-      REAL(dp), INTENT(IN)                               :: coeff(:, :), theta_scale(:)
-      TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
+      REAL(dp), INTENT(IN)                               :: q0(:), theta_scale(:), inv_dq(:), &
+                                                            poly_c(:, :, :), q_mesh(:)
       REAL(dp), INTENT(OUT)                              :: theta(:)
 
       INTEGER                                            :: i, lower
-      REAL(dp)                                           :: p
-      REAL(dp), POINTER                                  :: d2y(:, :)
+      REAL(dp)                                           :: p_val, t
 
-      d2y => dispersion_env%d2y_dx2
 !$OMP PARALLEL DO SIMD DEFAULT(NONE) &
-!$OMP             SHARED(iq, q_low, coeff, theta_scale, d2y, theta) PRIVATE(lower, p) SCHEDULE(STATIC)
+!$OMP             SHARED(iq, q_low, q0, theta_scale, inv_dq, poly_c, q_mesh, theta) &
+!$OMP             PRIVATE(lower, t, p_val) SCHEDULE(STATIC)
       DO i = 1, SIZE(theta)
          lower = q_low(i)
          theta(i) = 0.0_dp
          IF (lower == 0) CYCLE
-         p = coeff(i, 1)*MERGE(1.0_dp, 0.0_dp, iq == lower) &
-             + coeff(i, 2)*MERGE(1.0_dp, 0.0_dp, iq == lower + 1) &
-             + (coeff(i, 3)*d2y(iq, lower) + coeff(i, 4)*d2y(iq, lower + 1))
-         theta(i) = p*theta_scale(i)
+         t = MAX(0.0_dp, MIN(1.0_dp, (q0(i) - q_mesh(lower))*inv_dq(lower)))
+         IF (q0(i) == q_mesh(lower + 1)) t = 1.0_dp
+         p_val = poly_c(1, lower, iq) &
+                 + t*(poly_c(2, lower, iq) + t*(poly_c(3, lower, iq) + t*poly_c(4, lower, iq)))
+         theta(i) = p_val*theta_scale(i)
       END DO
 !$OMP END PARALLEL DO SIMD
    END SUBROUTINE build_theta
 
 ! **************************************************************************************************
-!> \brief Accumulate one inverse-transformed channel without storing a real-space channel matrix.
+!> \brief Accumulate one inverse-transformed channel directly into U_p and U_p'.
 !> \param iq Channel index
 !> \param q_low Lower spline endpoint, using the potential-side knot convention
-!> \param dispersion_env Non-local functional parameters
+!> \param q0 Saturated interpolation points
+!> \param inv_dq Inverse spline interval widths
+!> \param poly_c Precomputed local cubic polynomial coefficients
+!> \param q_mesh Spline mesh points
 !> \param u Inverse FFT output
-!> \param u_contract Sums against the two second-derivative columns, then the two endpoint values
+!> \param u_p Accumulated value contraction U_p = sum_j u_j P_j(q0)
+!> \param u_dp Accumulated derivative contraction U_p' = sum_j u_j dP_j/dq0(q0)
 ! **************************************************************************************************
-   SUBROUTINE accumulate_potential(iq, q_low, dispersion_env, u, u_contract)
+   SUBROUTINE accumulate_potential(iq, q_low, q0, inv_dq, poly_c, q_mesh, u, u_p, u_dp)
       INTEGER, INTENT(IN)                                :: iq, q_low(:)
-      TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
-      REAL(dp), INTENT(IN)                               :: u(:)
-      REAL(dp), INTENT(INOUT)                            :: u_contract(:, :)
+      REAL(dp), INTENT(IN)                               :: q0(:), inv_dq(:), poly_c(:, :, :), &
+                                                            q_mesh(:), u(:)
+      REAL(dp), INTENT(INOUT)                            :: u_p(:), u_dp(:)
 
       INTEGER                                            :: i, lower
-      REAL(dp), POINTER                                  :: d2y(:, :)
+      REAL(dp)                                           :: c1, c2, c3, dp_val, inv_dql, p_val, t
 
-      d2y => dispersion_env%d2y_dx2
 !$OMP PARALLEL DO SIMD DEFAULT(NONE) &
-!$OMP             SHARED(iq, q_low, d2y, u, u_contract) PRIVATE(lower) SCHEDULE(STATIC)
+!$OMP             SHARED(iq, q_low, q0, inv_dq, poly_c, q_mesh, u, u_p, u_dp) &
+!$OMP             PRIVATE(lower, inv_dql, t, c1, c2, c3, p_val, dp_val) SCHEDULE(STATIC)
       DO i = 1, SIZE(u)
          lower = q_low(i)
          IF (lower == 0) CYCLE
-         u_contract(i, 1) = u_contract(i, 1) + u(i)*d2y(iq, lower)
-         u_contract(i, 2) = u_contract(i, 2) + u(i)*d2y(iq, lower + 1)
-         IF (iq == lower) u_contract(i, 3) = u(i)
-         IF (iq == lower + 1) u_contract(i, 4) = u(i)
+         inv_dql = inv_dq(lower)
+         t = MAX(0.0_dp, MIN(1.0_dp, (q0(i) - q_mesh(lower))*inv_dql))
+         IF (q0(i) == q_mesh(lower + 1)) t = 1.0_dp
+         c1 = poly_c(2, lower, iq)
+         c2 = poly_c(3, lower, iq)
+         c3 = poly_c(4, lower, iq)
+         p_val = poly_c(1, lower, iq) + t*(c1 + t*(c2 + t*c3))
+         dp_val = (c1 + t*(2.0_dp*c2 + 3.0_dp*t*c3))*inv_dql
+         u_p(i) = u_p(i) + u(i)*p_val
+         u_dp(i) = u_dp(i) + u(i)*dp_val
       END DO
 !$OMP END PARALLEL DO SIMD
    END SUBROUTINE accumulate_potential
