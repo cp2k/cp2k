@@ -99,6 +99,8 @@ MODULE ri_rs_kp_compute_d_lP_analytic
    REAL(dp), PARAMETER :: envelope_fraction = 0.75_dp
    ! Tolerance of the space-group search in fractional coordinates.
    REAL(dp), PARAMETER :: eps_symmetry = 1.0E-6_dp
+   ! Discard the same small rotation elements in the forward fit and its adjoint.
+   REAL(dp), PARAMETER :: eps_rotation = 1.0E-14_dp
    ! Cost of the integrals (μ ν|p) of one pair of AO primitives for one reference RI function p, in units of the
    ! cost of contracting one integral at one grid row (used by flops_of_integral_block).
    REAL(dp), PARAMETER :: integral_cost_per_primitive_pair = 10.0_dp
@@ -121,6 +123,7 @@ MODULE ri_rs_kp_compute_d_lP_analytic
              d_lP_chunk_rows, &
              decode_integral_block, &
              distinct_integral_blocks_of_orbit, &
+             eps_rotation, &
              function_ranges_of_l_blocks, &
              message_chunk_GB, &
              nsgf_ri, &
@@ -1781,8 +1784,6 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: n_before, n_index
       REAL(dp), INTENT(IN)                               :: source(n_before, n_index)
       REAL(dp), INTENT(OUT)                              :: rotated(n_before, n_index)
-
-      REAL(dp), PARAMETER                                :: eps_rotation = 1.0E-14_dp
 
       INTEGER                                            :: i_l_block, iset, l, m, m_source, &
                                                             n_functions_before
