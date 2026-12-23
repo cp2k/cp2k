@@ -93,5 +93,11 @@
   {matcher = "M031", tol = 1e-7, ref = 156271.338115},
 ]
 
+# One off-symmetry k point. The second SCF must start from the saved Bloch orbitals.
+"H2_USPP_MD_kpoints.inp" = [
+  {matcher = "ASPC_order", tol = 0.0, ref = 0},
+  {matcher = "M011", tol = 1e-10, ref = -1.689375080959307},
+]
+
 # Thermal OT grows the orbital space. Reference from diagonalization with all bands.
 "H2_USPP_mermin.inp" = [{matcher = "M011", tol = 1e-9, ref = -1.696067973712435}]
