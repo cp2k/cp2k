@@ -1,0 +1,46 @@
+# Thermochemistry with FULLY_PERIODIC: the rotations are not removed from the Hessian matrix and count as vibrations
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT h2o_periodic_vib_tc
+  RUN_TYPE VIBRATIONAL_ANALYSIS
+&END GLOBAL
+
+&VIBRATIONAL_ANALYSIS
+  DX 0.001
+  FULLY_PERIODIC
+  NPROC_REP 1
+  THERMOCHEMISTRY
+&END VIBRATIONAL_ANALYSIS
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    &QS
+      METHOD xTB
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-9
+      MAX_SCF 30
+      SCF_GUESS MOPAC
+      &OT
+        MINIMIZER DIIS
+        PRECONDITIONER FULL_SINGLE_INVERSE
+      &END OT
+      &OUTER_SCF
+        EPS_SCF 1.0E-9
+        MAX_SCF 10
+      &END OUTER_SCF
+    &END SCF
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC [angstrom] 4 4 4
+    &END CELL
+    # Optimized geometry
+    &COORD
+      O   0.0108592357  -0.0068926587   0.0245379510
+      H   0.5505482938   0.5327941984   0.6099488163
+      H  -0.5288281959  -0.5465804196   0.6099497891
+    &END COORD
+  &END SUBSYS
+&END FORCE_EVAL

@@ -78,10 +78,12 @@ CONTAINS
 !> \param natoms ...
 !> \param rot_dof ...
 !> \param inertia ...
+!> \param max_distance_from_axis_without_rotation no rotation is counted around a principal axis from
+!>        which no atom is further away than this distance [bohr]
 !> \author Teodoro Laino 08.2006
 ! **************************************************************************************************
    SUBROUTINE rot_ana(particles, mat, dof, print_section, keep_rotations, mass_weighted, &
-                      natoms, rot_dof, inertia)
+                      natoms, rot_dof, inertia, max_distance_from_axis_without_rotation)
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles
       REAL(KIND=dp), DIMENSION(:, :), OPTIONAL, POINTER  :: mat
       INTEGER, INTENT(OUT)                               :: dof
@@ -90,13 +92,15 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: natoms
       INTEGER, INTENT(OUT), OPTIONAL                     :: rot_dof
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: inertia(3)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL :: max_distance_from_axis_without_rotation
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rot_ana'
 
       INTEGER                                            :: handle, i, iparticle, iseq, iw, j, k, &
                                                             lrot(3)
       LOGICAL                                            :: present_mat
-      REAL(KIND=dp)                                      :: cp(3), Ip(3, 3), Ip_eigval(3), mass, &
+      REAL(KIND=dp)                                      :: cp(3), Ip(3, 3), Ip_eigval(3), &
+                                                            largest_distance_from_axis(3), mass, &
                                                             masst, norm, rcom(3), rm(3)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: Rot, Tr
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -190,6 +194,7 @@ CONTAINS
       ALLOCATE (Rot(natoms*3, 3))
       lrot = 0
       IF (.NOT. keep_rotations) THEN
+         largest_distance_from_axis = 0.0_dp
          DO iparticle = 1, natoms
             mass = 1.0_dp
             IF (mass_weighted) mass = SQRT(particles(iparticle)%atomic_kind%mass)
@@ -197,6 +202,11 @@ CONTAINS
             cp(1) = rm(1)*Ip(1, 1) + rm(2)*Ip(2, 1) + rm(3)*Ip(3, 1)
             cp(2) = rm(1)*Ip(1, 2) + rm(2)*Ip(2, 2) + rm(3)*Ip(3, 2)
             cp(3) = rm(1)*Ip(1, 3) + rm(2)*Ip(2, 3) + rm(3)*Ip(3, 3)
+            IF (PRESENT(max_distance_from_axis_without_rotation)) THEN
+               largest_distance_from_axis(1) = MAX(largest_distance_from_axis(1), NORM2(cp(2:3)))
+               largest_distance_from_axis(2) = MAX(largest_distance_from_axis(2), NORM2(cp(1:3:2)))
+               largest_distance_from_axis(3) = MAX(largest_distance_from_axis(3), NORM2(cp(1:2)))
+            END IF
             ! X Rot
             Rot((iparticle - 1)*3 + 1, 1) = (cp(2)*Ip(1, 3) - Ip(1, 2)*cp(3))*mass
             Rot((iparticle - 1)*3 + 2, 1) = (cp(2)*Ip(2, 3) - Ip(2, 2)*cp(3))*mass
@@ -214,6 +224,10 @@ CONTAINS
          ! Normalize Rotations and count the number of degree of freedom
          lrot = 1
          DO i = 1, 3
+            IF (PRESENT(max_distance_from_axis_without_rotation)) THEN
+               ! No rotation around this axis: its vector is set to zero and so fails the test below
+               IF (largest_distance_from_axis(i) <= max_distance_from_axis_without_rotation) Rot(:, i) = 0.0_dp
+            END IF
             norm = DOT_PRODUCT(Rot(:, i), Rot(:, i))
             IF (norm <= thrs_motion) THEN
                lrot(i) = 0

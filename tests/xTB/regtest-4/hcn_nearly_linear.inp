@@ -1,0 +1,46 @@
+# Vibrational analysis of a linear molecule (HCN) whose coordinates are given with three decimals only
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT hcn_nearly_linear
+  RUN_TYPE VIBRATIONAL_ANALYSIS
+&END GLOBAL
+
+&VIBRATIONAL_ANALYSIS
+  DX 0.001
+  NPROC_REP 1
+  THERMOCHEMISTRY
+&END VIBRATIONAL_ANALYSIS
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    &QS
+      METHOD xTB
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-9
+      MAX_SCF 30
+      SCF_GUESS MOPAC
+      &OT
+        MINIMIZER DIIS
+        PRECONDITIONER FULL_SINGLE_INVERSE
+      &END OT
+      &OUTER_SCF
+        EPS_SCF 1.0E-9
+        MAX_SCF 10
+      &END OUTER_SCF
+    &END SCF
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC [angstrom] 8 8 8
+      PERIODIC NONE
+    &END CELL
+    # Optimized geometry, not along a Cartesian axis
+    &COORD
+      H  -0.418    0.076   -0.973
+      C   0.001    0.000    0.002
+      N   0.451   -0.082    1.050
+    &END COORD
+  &END SUBSYS
+&END FORCE_EVAL

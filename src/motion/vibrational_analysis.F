@@ -23,6 +23,7 @@ MODULE vibrational_analysis
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
+   USE cp_control_types,                ONLY: dft_control_type
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
@@ -45,7 +46,8 @@ MODULE vibrational_analysis
                                               f_env_rm_defaults,&
                                               f_env_type
    USE force_env_types,                 ONLY: force_env_get,&
-                                              force_env_type
+                                              force_env_type,&
+                                              use_qs_force
    USE global_types,                    ONLY: global_environment_type
    USE grrm_utils,                      ONLY: write_grrm
    USE header,                          ONLY: vib_header
@@ -78,6 +80,7 @@ MODULE vibrational_analysis
    USE physcon,                         ONLY: &
         a_bohr, angstrom, bohr, boltzmann, c_light, debye, e_mass, h_bar, hertz, joule, kelvin, &
         kjmol, massunit, n_avogadro, pascal, vibfac, wavenumbers
+   USE qs_environment_types,            ONLY: get_qs_env
    USE replica_methods,                 ONLY: rep_env_calc_e_f,&
                                               rep_env_create
    USE replica_types,                   ONLY: rep_env_release,&
@@ -90,6 +93,11 @@ MODULE vibrational_analysis
    PRIVATE
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'vibrational_analysis'
    LOGICAL, PARAMETER                   :: debug_this_module = .FALSE.
+   ! A molecule counts as linear if no atom is further away than 0.1 angstrom [bohr] from the principal axis
+   ! of its smallest moment of inertia: also a linear molecule with slightly inaccurate coordinates, whose
+   ! atoms are at most 0.03 angstrom away after a geometry optimisation with the default thresholds. An atom
+   ! of H2O or HNCO is at least 0.5 angstrom away; CO2 bent to 170 degrees (0.07 angstrom) counts as linear
+   REAL(KIND=dp), PARAMETER, PRIVATE    :: max_distance_from_axis_of_linear_molecule = 0.1_dp/angstrom
 
    PUBLIC :: vb_anal
 
@@ -114,8 +122,9 @@ CONTAINS
 
       CHARACTER(LEN=default_string_length)               :: description_d, description_p
       INTEGER :: handle, i, icoord, icoordm, icoordp, ierr, imap, iounit, ip1, ip2, iparticle1, &
-         iparticle2, iseq, iw, j, k, natoms, ncoord, nfrozen, nrep, nres, nRotTrM, nvib, &
-         output_unit, output_unit_eig, prep, print_grrm, print_namd, print_scine, proc_dist_type
+         iparticle2, iseq, iw, j, k, n_rotational_dof, natoms, ncoord, nfrozen, nrep, nres, &
+         nRotTrM, nvib, output_unit, output_unit_eig, prep, print_grrm, print_namd, print_scine, &
+         proc_dist_type, spin_multiplicity
       INTEGER, DIMENSION(:), POINTER                     :: Clist, Mlist
       LOGICAL :: calc_intens, calc_thchdata, do_mode_tracking, intens_ir, intens_raman, &
          keep_rotations, row_force, something_frozen
@@ -136,6 +145,7 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_subsys_type), POINTER                      :: subsys
+      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(f_env_type), POINTER                          :: f_env
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles
       TYPE(replica_env_type), POINTER                    :: rep_env
@@ -244,7 +254,9 @@ CONTAINS
                ALLOCATE (RotTrM(natoms*3, nRotTrM))
             ELSE
                CALL rot_ana(particles, RotTrM, nRotTrM, print_section, &
-                            keep_rotations, mass_weighted=.TRUE., natoms=natoms, inertia=inertia)
+                            keep_rotations, mass_weighted=.TRUE., natoms=natoms, &
+                            rot_dof=n_rotational_dof, inertia=inertia, &
+                            max_distance_from_axis_without_rotation=max_distance_from_axis_of_linear_molecule)
             END IF
             ! Generate the suitable rototranslating basis set
             nvib = 3*natoms - nRotTrM
@@ -717,8 +729,14 @@ CONTAINS
                   CALL vib_out(iw, nvib, D, konst, rmass, H_eigval2, particles, Mlist, din, pin, depp, depu)
                END IF
                IF (.NOT. something_frozen .AND. calc_thchdata) THEN
-                  CALL get_thch_values(H_eigval2, iw, mass, nvib, inertia, 1, minimum_energy, tc_temp, tc_press, &
-                                       get_particles_sym_num(particles, eps_sym))
+                  ! Spin multiplicity for the electronic entropy (Quickstep only, 1 for all other methods)
+                  spin_multiplicity = 1
+                  IF (f_env%force_env%in_use == use_qs_force) THEN
+                     CALL get_qs_env(f_env%force_env%qs_env, dft_control=dft_control)
+                     spin_multiplicity = dft_control%multiplicity
+                  END IF
+                  CALL get_thch_values(H_eigval2, iw, mass, nvib, inertia, n_rotational_dof, spin_multiplicity, &
+                                       minimum_energy, tc_temp, tc_press, get_particles_sym_num(particles, eps_sym))
                END IF
                CALL write_vibrations_molden(input, particles, H_eigval2, D, intensities_d, calc_intens, &
                                             dump_only_positive=.FALSE., logger=logger, list=Mlist, cell=cell)
@@ -1004,8 +1022,10 @@ CONTAINS
 !> \param iw ...
 !> \param mass ...
 !> \param nvib ...
-!> \param inertia ...
-!> \param spin ...
+!> \param inertia principal moments of inertia in atomic units
+!> \param n_rotational_dof number of rotations removed from the Hessian matrix: 3 for a non-linear
+!>        molecule, 2 for a linear molecule, 0 with FULLY_PERIODIC
+!> \param spin spin multiplicity
 !> \param totene ...
 !> \param temp ...
 !> \param pressure ...
@@ -1013,32 +1033,31 @@ CONTAINS
 !> \author MI 10:2015
 ! **************************************************************************************************
 
-   SUBROUTINE get_thch_values(freqs, iw, mass, nvib, inertia, spin, totene, temp, pressure, sym_num)
+   SUBROUTINE get_thch_values(freqs, iw, mass, nvib, inertia, n_rotational_dof, spin, totene, temp, &
+                              pressure, sym_num)
 
       REAL(KIND=dp), DIMENSION(:)                        :: freqs
       INTEGER, INTENT(IN)                                :: iw
       REAL(KIND=dp), DIMENSION(:)                        :: mass
       INTEGER, INTENT(IN)                                :: nvib
       REAL(KIND=dp), INTENT(IN)                          :: inertia(3)
-      INTEGER, INTENT(IN)                                :: spin
+      INTEGER, INTENT(IN)                                :: n_rotational_dof, spin
       REAL(KIND=dp), INTENT(IN)                          :: totene, temp, pressure
       INTEGER, INTENT(IN)                                :: sym_num
 
-      INTEGER                                            :: i, natoms
+      INTEGER                                            :: i, n_freqs_left_out, natoms
       REAL(KIND=dp) :: el_entropy, entropy, exp_min_one, fact, fact2, freq_arg, freq_arg2, &
-         freqsum, Gibbs, heat_capacity, inertia_kg(3), mass_tot, one_min_exp, partition_function, &
-         rot_cv, rot_energy, rot_entropy, rot_part_func, rotvibtra, tran_cv, tran_energy, &
-         tran_enthalpy, tran_entropy, tran_part_func, vib_cv, vib_energy, vib_entropy, &
-         vib_part_func, zpe
+         freqsum, Gibbs, heat_capacity, mass_tot, one_min_exp, partition_function, rot_cv, &
+         rot_energy, rot_entropy, rot_part_func, rotvibtra, tran_cv, tran_energy, tran_enthalpy, &
+         tran_entropy, tran_part_func, vib_cv, vib_energy, vib_entropy, vib_part_func, zpe
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: mass_kg
 
 !    temp = 273.150_dp ! in Kelvin
 !    pressure = 101325.0_dp ! in Pascal
 
-      freqsum = 0.0_dp
-      DO i = 1, nvib
-         freqsum = freqsum + freqs(i)
-      END DO
+!   Imaginary frequencies (printed as negative numbers) and zero frequencies are left out
+      n_freqs_left_out = COUNT(freqs(1:nvib) <= 0.0_dp)
+      freqsum = SUM(freqs(1:nvib), MASK=freqs(1:nvib) > 0.0_dp)
 
 !   ZPE
       zpe = 0.5_dp*(h_bar*2._dp*pi)*freqsum*(hertz/wavenumbers)*n_avogadro
@@ -1049,30 +1068,27 @@ CONTAINS
       ALLOCATE (mass_kg(natoms))
       mass_kg(:) = mass(:)**2*e_mass
       mass_tot = SUM(mass_kg)
-      inertia_kg = inertia*e_mass*(a_bohr**2)
 
 !   ROTATIONAL: Partition function and Entropy
-      fact = temp*2.0_dp*boltzmann/(h_bar*h_bar)
-      IF (inertia_kg(1)*inertia_kg(2)*inertia_kg(3) > 1.0_dp) THEN
-         rot_part_func = fact*fact*fact*inertia_kg(1)*inertia_kg(2)*inertia_kg(3)*pi
-         rot_part_func = SQRT(rot_part_func)/REAL(sym_num, KIND=dp)
-         rot_entropy = n_avogadro*boltzmann*(LOG(rot_part_func) + 1.5_dp)
-         rot_energy = 1.5_dp*n_avogadro*boltzmann*temp
-         rot_cv = 1.5_dp*n_avogadro*boltzmann
-      ELSE
-         !linear molecule
-         IF (inertia_kg(1) > 1.0_dp) THEN
-            rot_part_func = fact*inertia_kg(1)
-         ELSE IF (inertia_kg(2) > 1.0_dp) THEN
-            rot_part_func = fact*inertia_kg(2)
-         ELSE
-            rot_part_func = fact*inertia_kg(3)
-         END IF
-         rot_part_func = rot_part_func/REAL(sym_num, KIND=dp)
-         rot_entropy = n_avogadro*boltzmann*(LOG(rot_part_func) + 1.0_dp)
-         rot_energy = n_avogadro*boltzmann*temp
-         rot_cv = n_avogadro*boltzmann
-      END IF
+!   fact*I = 2*I*k_B*T/h_bar**2 for a moment of inertia I in atomic units
+      fact = temp*2.0_dp*boltzmann/(h_bar*h_bar)*e_mass*a_bohr**2
+      SELECT CASE (n_rotational_dof)
+      CASE (3)
+         ! non-linear molecule
+         rot_part_func = SQRT(pi*fact**3*PRODUCT(inertia))/REAL(sym_num, KIND=dp)
+      CASE (2)
+         ! linear molecule: one moment of inertia is nearly zero, the other two are equal
+         rot_part_func = fact*MAXVAL(inertia)/REAL(sym_num, KIND=dp)
+      CASE (0)
+         ! FULLY_PERIODIC: the rotations are among the vibrations; translation as for an ideal gas
+         rot_part_func = 1.0_dp
+      CASE DEFAULT
+         CPABORT("Thermochemistry needs three rotations, two (linear molecule) or none (FULLY_PERIODIC).")
+      END SELECT
+!   Each rotation contributes R/2 to the heat capacity and R*T/2 to the energy
+      rot_cv = 0.5_dp*REAL(n_rotational_dof, KIND=dp)*n_avogadro*boltzmann
+      rot_energy = rot_cv*temp
+      rot_entropy = n_avogadro*boltzmann*LOG(rot_part_func) + rot_cv
 
 !   TRANSLATIONAL: Partition function and Entropy
       tran_part_func = (boltzmann*temp)**2.5_dp/(pressure*(h_bar*2.0_dp*pi)**3.0_dp)*(2.0_dp*pi*mass_tot)**1.5_dp
@@ -1089,6 +1105,7 @@ CONTAINS
       fact = 2.0_dp*pi*h_bar/boltzmann/temp*hertz/wavenumbers
       fact2 = 2.0_dp*pi*h_bar*hertz/wavenumbers
       DO i = 1, nvib
+         IF (freqs(i) <= 0.0_dp) CYCLE
          freq_arg = fact*freqs(i)
          freq_arg2 = fact2*freqs(i)
          exp_min_one = EXP(freq_arg) - 1.0_dp
@@ -1138,6 +1155,14 @@ CONTAINS
          WRITE (UNIT=iw, FMT="(T2,'VIB|',T16,'[q = gamma only, rigid-rotor harmonic oscillator (RRHO) model]')")
 
          WRITE (UNIT=iw, FMT="(/,T2,'VIB|', T10, 'Symmetry number:',T65,I16)") sym_num
+         WRITE (UNIT=iw, FMT="(T2,'VIB|', T10, 'Spin multiplicity:',T65,I16)") spin
+         WRITE (UNIT=iw, FMT="(T2,'VIB|', T10, 'Number of rotations:',T65,I16)") n_rotational_dof
+         IF (n_rotational_dof == 0) THEN
+            WRITE (UNIT=iw, FMT="(T2,'VIB|', T10, 'No rotational part; translational part as for an ideal gas')")
+         END IF
+         IF (n_freqs_left_out > 0) THEN
+            WRITE (UNIT=iw, FMT="(T2,'VIB|', T10, 'Imaginary or zero frequencies left out:',T65,I16)") n_freqs_left_out
+         END IF
          WRITE (UNIT=iw, FMT="(T2,'VIB|', T10, 'Temperature [K]:',T65,F16.2)") temp
          WRITE (UNIT=iw, FMT="(T2,'VIB|', T10, 'Pressure [Pa]:',T65,F16.2)") pressure
 
