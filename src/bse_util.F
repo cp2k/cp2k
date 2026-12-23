@@ -925,8 +925,7 @@ CONTAINS
                WRITE (filename, '(A6,I3.3,A5,I2.2,a15)') "_NEXC_", istate, "_NTO_", i, "_Particle_State"
             END IF
             info_approx_trunc = TRIM(ADJUSTL(info_approximation))
-            info_approx_trunc = info_approx_trunc(2:LEN_TRIM(info_approx_trunc) - 1)
-            filename = TRIM(info_approx_trunc)//TRIM(filename)
+            filename = TRIM(info_approx_trunc(2:LEN_TRIM(info_approx_trunc) - 1))//TRIM(filename)
             mpi_io = .TRUE.
             unit_nr_cube = cp_print_key_unit_nr(logger, print_section, '', extension=".cube", &
                                                 middle_name=TRIM(filename), file_position=my_pos_cube, &
