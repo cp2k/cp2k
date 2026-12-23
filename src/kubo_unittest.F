@@ -803,7 +803,7 @@ CONTAINS
          IF (status /= 0 .OR. ABS(value - local) > 1.e-11_dp) ERROR STOP 'Periodic physical-window normalization'
          CALL localizer_periodic_evaluate(h, s, co, si, [0.0_dp, 0.0_dp], 0.0_dp, 1.0_dp, .FALSE., &
                                           1.e-10_dp, 1.e-10_dp, 1.e-10_dp, invariant, gap, ratio, status)
-         IF (status /= 0 .OR. invariant /= NINT(expected(phase))) ERROR STOP 'Periodic marker/localizer orientation'
+         IF (status /= 0 .OR. invariant /= NINT(winding)) ERROR STOP 'Periodic Wilson/localizer orientation'
          b = 0.0_dp
          DO i = 1, n
             b(i, i) = (1.0_dp + REAL(MODULO(i, 5), dp)/5)*EXP(iu*0.17_dp*i)
