@@ -226,10 +226,15 @@ them.
 
 The two AO export modes target different post-processing workflows:
 
-- `AO_EXPORT_TYPE GTO_BASIS` writes a compact GTO basis definition. The post-processing code
-  reconstructs the overlap matrix, including its k-point dependence.
-- `AO_EXPORT_TYPE OVERLAP_MATRIX` writes the explicit overlap matrix $S(k)$ for each k-point. This
-  produces larger files but avoids reconstructing the AO overlap externally.
+- `AO_EXPORT_TYPE GTO_BASIS` writes a compact GTO basis definition from which post-processing code
+  can reconstruct the Gaussian overlap $S(k)$.
+- `AO_EXPORT_TYPE OVERLAP_MATRIX` writes the orbital normalization metric for each k-point. Use this
+  mode for ultrasoft and PAW potentials to include the augmentation in that metric.
+
+For ultrasoft and PAW calculations, `OVERLAP_MATRIX` writes `.mokp` version 2.1. The `OVERLAP_RE`
+and `OVERLAP_IM` blocks use the same indices and layout as in version 2.0, but contain the metric
+$M(k)$ satisfying $C(k)^\dagger M(k) C(k) = I$. All `GTO_BASIS` exports and ordinary Gaussian
+overlap matrices retain version 2.0.
 
 A `.mokp` file contains:
 

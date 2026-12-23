@@ -63,7 +63,8 @@ MODULE qs_upf_inverse_scf
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
    USE qs_kinetic,                      ONLY: build_kinetic_matrix
-   USE qs_kpoint_density_state,         ONLY: kpoint_density_state_initialize
+   USE qs_kpoint_density_state,         ONLY: kpoint_density_state_initialize,&
+                                              kpoint_density_state_mulliken
    USE qs_kpoint_operators,             ONLY: kpoint_operator_set_native,&
                                               kpoint_slot_ks,&
                                               kpoint_slot_s,&
@@ -130,11 +131,44 @@ MODULE qs_upf_inverse_scf
    PUBLIC :: qs_upf_inverse_scf_prepare, qs_upf_inverse_scf_active
    PUBLIC :: qs_upf_inverse_scf_collocate, qs_upf_inverse_scf_integrate, qs_upf_inverse_scf_core
    PUBLIC :: qs_upf_inverse_scf_initialize, qs_upf_inverse_scf_reset
-   PUBLIC :: qs_upf_inverse_scf_traces
+   PUBLIC :: qs_upf_inverse_scf_traces, qs_upf_inverse_scf_mulliken
    PUBLIC :: qs_upf_inverse_scf_paw_evaluate, qs_upf_inverse_scf_add_paw
    PUBLIC :: qs_upf_inverse_scf_core_response
    PUBLIC :: qs_upf_inverse_scf_response
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Evaluate Mulliken populations with the same metric and symmetry expansion as the SCF.
+!>        Each spatial partner can associate a different orbital with a given atom.
+!> \param ks_env Quickstep environment with the current Bloch density.
+!> \param populations Spin-resolved AO populations before the caller's MPI reduction.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_scf_mulliken(ks_env, populations)
+      TYPE(qs_ks_env_type), POINTER                      :: ks_env
+      REAL(dp), INTENT(OUT)                              :: populations(:, :)
+
+      COMPLEX(dp), ALLOCATABLE                           :: density(:, :, :)
+      INTEGER                                            :: ik, spin
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
+
+      CALL get_ks_env(ks_env, upf_inverse=state)
+      CPASSERT(ASSOCIATED(state))
+      IF (.NOT. ANY(state%bloch%star%operation /= 0)) THEN
+         CALL kpoint_density_state_mulliken(state%bloch%kpoints, populations)
+         RETURN
+      END IF
+
+      populations = 0.0_dp
+      DO spin = 1, SIZE(populations, 2)
+         CALL qs_upf_inverse_kpoints_density(state%bloch, spin, density)
+         ! The expanded density is replicated and the caller sums over all ranks.
+         IF (.NOT. state%bloch%kpoints%para_env%is_source()) CYCLE
+         DO ik = 1, SIZE(state%bloch%weights)
+            populations(:, spin) = populations(:, spin) + state%bloch%weights(ik)* &
+                                   SUM(REAL(density(:, :, ik)*CONJG(state%metric_k(:, :, ik)), dp), DIM=2)
+         END DO
+      END DO
+   END SUBROUTINE qs_upf_inverse_scf_mulliken
 
 ! **************************************************************************************************
 !> \brief Transform the native energy-weighted Bloch density into the ordinary image storage.
