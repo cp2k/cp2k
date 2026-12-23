@@ -132,7 +132,6 @@ CONTAINS
       NULLIFY (rho1_h, rho1_s, drho1_h, drho1_s)
       NULLIFY (vxc_h, vxc_s, vxg_h, vxg_s)
       NULLIFY (tau_h, tau_s, tau1_h, tau1_s, vtau_h, vtau_s)
-      NULLIFY (rho_nlcc)
 
       CALL get_qs_env(qs_env=qs_env, &
                       input=input, &
@@ -284,12 +283,8 @@ CONTAINS
          vxg_s = 0.0_dp
 
          ! NLCC: prepare rho and drho of the core charge for this KIND
-         donlcc = .FALSE.
-         IF (nlcc) THEN
-            NULLIFY (rho_nlcc)
-            rho_nlcc => my_kind_set(ikind)%nlcc_pot
-            IF (ASSOCIATED(rho_nlcc)) donlcc = .TRUE.
-         END IF
+         rho_nlcc => my_kind_set(ikind)%nlcc_pot
+         donlcc = nlcc .AND. ASSOCIATED(rho_nlcc)
 
          ! parallelization
          IF (PRESENT(para_env_ext)) THEN
@@ -338,7 +333,7 @@ CONTAINS
                CALL calc_rho_angular(grid_atom, harmonics, nspins, gradient_functional, &
                                      ir, r_h, r_s, rho_h, rho_s, dr_h, dr_s, r_h_d, r_s_d, &
                                      drho_h, drho_s)
-               IF (donlcc .AND. ASSOCIATED(rho_nlcc)) THEN
+               IF (donlcc) THEN
                   CALL calc_rho_nlcc(grid_atom, nspins, gradient_functional, &
                                      ir, rho_nlcc(:, 1), rho_h, rho_s, rho_nlcc(:, 2), drho_h, drho_s)
                END IF
