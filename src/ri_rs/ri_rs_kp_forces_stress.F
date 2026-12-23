@@ -44,9 +44,9 @@ MODULE ri_rs_kp_forces_stress
    USE ri_rs_kp_compute_d_lP,                ONLY: cells_R_of_d_lP
    USE ri_rs_kp_compute_d_lP_analytic,       ONLY: &
         cell_bounds, contracted_ri_coefficients, crystal_space_group, d_lP_chunk_rows, &
-        decode_integral_block, distinct_integral_blocks_of_orbit, flops_of_integral_block, &
-        function_ranges_of_l_blocks, inverse_operations, message_chunk_GB, &
-        order_ao_products_by_rows_needing_them, rank_group_size_for_ri_columns, &
+        decode_integral_block, distinct_integral_blocks_of_orbit, eps_rotation, &
+        flops_of_integral_block, function_ranges_of_l_blocks, inverse_operations, &
+        message_chunk_GB, order_ao_products_by_rows_needing_them, rank_group_size_for_ri_columns, &
         reference_ri_sets_of_block, reference_ri_sets_of_rank_in_group, &
         rotate_solid_harmonic_index, screening_fraction, unique_integral_blocks_of_rank_group
    USE ri_rs_kp_compute_d_lP_numeric,        ONLY: compute_d_lP_cutoffs,&
@@ -1368,7 +1368,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Transform the AO index of the values and gradients and take their joint shell norms.
 !> \param atom AO basis and shell ranges of the atom
-!> \param adj adjoint rotation, unallocated for pure translations
+!> \param adj adjoint rotation, absent for pure translations
 !> \param values packed AO values
 !> \param gradients packed AO gradients
 !> \param offsets offset of each row in the packed arrays
@@ -1377,37 +1377,67 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE transform_ao_rows(atom, adj, values, gradients, offsets, ao, norms)
       TYPE(ao_shells_type), INTENT(IN)                   :: atom
-      REAL(dp), ALLOCATABLE, INTENT(IN)                  :: adj(:, :, :)
-      REAL(dp), INTENT(IN)                               :: values(:), gradients(:, :)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: adj(:, :, 0:)
+      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: values(:), gradients(:, :)
       INTEGER, INTENT(IN)                                :: offsets(:)
-      REAL(dp), INTENT(OUT), OPTIONAL                    :: ao(:, :), norms(:, :)
+      REAL(dp), CONTIGUOUS, INTENT(OUT), OPTIONAL, &
+         TARGET                                          :: ao(:, :)
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: norms(:, :)
 
-      INTEGER                                            :: hi, j, l, lo, n, nao, ofs
-      REAL(dp), ALLOCATABLE                              :: raw(:, :, :), rot(:, :, :)
-      TYPE(gto_basis_set_type), POINTER                  :: basis
+      INTEGER                                            :: hi, i, j, k, l, lo, m, n_terms, nao, &
+                                                            ofs, shell
+      INTEGER, ALLOCATABLE                               :: dst(:), src(:)
+      REAL(dp), ALLOCATABLE                              :: coeff(:)
+      REAL(dp), CONTIGUOUS, POINTER                      :: row(:, :)
+      REAL(dp), TARGET                                   :: scratch(4, atom%basis%nsgf)
 
-      basis => atom%basis
-      n = SIZE(offsets)
-      nao = basis%nsgf
-      ALLOCATE (raw(4, n, nao))
-      DO j = 1, n
-         ofs = offsets(j)
-         raw(1, j, :) = values(ofs + 1:ofs + nao)
-         raw(2:4, j, :) = gradients(:, ofs + 1:ofs + nao)
-      END DO
-      IF (ALLOCATED(adj)) THEN
-         ALLOCATE (rot(4, n, nao))
-         CALL rotate_solid_harmonic_index(basis, [1, basis%nset], adj, 4*n, nao, raw, rot)
-      ELSE
-         CALL MOVE_ALLOC(raw, rot)
+      ! Crystal rotations are often signed permutations. List their nonzero entries
+      ! in the same order as rotate_solid_harmonic_index, one shell at a time.
+      nao = atom%basis%nsgf
+      IF (PRESENT(adj)) THEN
+         n_terms = SUM((atom%ranges(2, :) - atom%ranges(1, :) + 1)**2)
+         ALLOCATE (src(n_terms), dst(n_terms), coeff(n_terms))
+         n_terms = 0
+         DO shell = 1, SIZE(atom%ranges, 2)
+            lo = atom%ranges(1, shell)
+            hi = atom%ranges(2, shell)
+            l = (hi - lo)/2  ! A shell has 2*l + 1 spherical functions.
+            DO m = 1, hi - lo + 1
+               DO i = 1, hi - lo + 1
+                  IF (ABS(adj(i, m, l)) < eps_rotation) CYCLE
+                  n_terms = n_terms + 1
+                  src(n_terms) = lo + i - 1
+                  dst(n_terms) = lo + m - 1
+                  coeff(n_terms) = adj(i, m, l)
+               END DO
+            END DO
+         END DO
       END IF
-      DO j = 1, n
-         IF (PRESENT(ao)) ao(:, (j - 1)*nao + 1:j*nao) = rot(:, j, :)
+
+      ! Gather each row directly into the final layout. Only one row is needed
+      ! when building shell norms without storing the transformed AOs.
+      row => scratch
+      DO j = 1, SIZE(offsets)
+         IF (PRESENT(ao)) row => ao(:, (j - 1)*nao + 1:j*nao)
+         ofs = offsets(j)
+         IF (ALLOCATED(coeff)) THEN
+            row(:, :) = 0.0_dp
+            DO k = 1, n_terms
+               i = ofs + src(k)
+               m = dst(k)
+               row(1:4, m) = row(1:4, m) + coeff(k)*[values(i), gradients(1:3, i)]
+            END DO
+         ELSE
+            DO i = 1, nao
+               row(1, i) = values(ofs + i)
+               row(2:4, i) = gradients(:, ofs + i)
+            END DO
+         END IF
          IF (.NOT. PRESENT(norms)) CYCLE
-         DO l = 1, SIZE(atom%ranges, 2)
-            lo = atom%ranges(1, l)
-            hi = atom%ranges(2, l)
-            norms(l, j) = NORM2([NORM2(rot(1, j, lo:hi)), NORM2(rot(2:4, j, lo:hi))])
+         DO shell = 1, SIZE(atom%ranges, 2)
+            lo = atom%ranges(1, shell)
+            hi = atom%ranges(2, shell)
+            norms(shell, j) = NORM2([NORM2(row(1, lo:hi)), NORM2(row(2:4, lo:hi))])
          END DO
       END DO
    END SUBROUTINE transform_ao_rows
