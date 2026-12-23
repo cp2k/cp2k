@@ -13,7 +13,8 @@ variables:
   VERSION: psmp
   TAG: "${BUILDER}_${VERSION}"
   UBUNTU_IMAGE_NAME: "ubuntu:26.04"
-  CSCS_IMAGE_NAME: "${CSCS_REGISTRY_PATH}/${REPOSITORY}:${TAG}_${CI_COMMIT_SHORT_SHA}"
+  # Bare-metal runners can pull images under public/ without registry credentials.
+  CSCS_IMAGE_NAME: "${CSCS_REGISTRY_PATH}/public/${REPOSITORY}:${TAG}_${CI_COMMIT_SHA}"
   DOCKERHUB_IMAGE_NAME: "docker.io/${DOCKERHUB_USERNAME}/${REPOSITORY}:${TAG}"
 
 build deps eiger:
@@ -78,8 +79,8 @@ test cp2k eiger:
   needs: ["build cp2k eiger"]
   timeout: 6h
   script:
-    - podman run --env HDF5_DO_MPI_FILE_SYNC --shm-size=1g -v ${PWD}:/mnt ${DOCKERHUB_IMAGE_NAME} mpiexec -genv OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK} -n ${SLURM_NTASKS} cp2k /opt/cp2k/benchmarks/CI/H2O-32_md.inp
-    - podman run --env HDF5_DO_MPI_FILE_SYNC --shm-size=1g -v ${PWD}:/mnt ${DOCKERHUB_IMAGE_NAME} mpiexec -genv OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK} -n ${SLURM_NTASKS} cp2k /opt/cp2k/benchmarks/CI/H2O-32_md_elpa.inp
+    - podman run --pull=always --env HDF5_DO_MPI_FILE_SYNC --shm-size=1g -v ${PWD}:/mnt "${CSCS_IMAGE_NAME}" mpiexec -genv OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK} -n ${SLURM_NTASKS} cp2k /opt/cp2k/benchmarks/CI/H2O-32_md.inp
+    - podman run --pull=always --env HDF5_DO_MPI_FILE_SYNC --shm-size=1g -v ${PWD}:/mnt "${CSCS_IMAGE_NAME}" mpiexec -genv OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK} -n ${SLURM_NTASKS} cp2k /opt/cp2k/benchmarks/CI/H2O-32_md_elpa.inp
   variables:
     HDF5_DO_MPI_FILE_SYNC: 0
     SLURM_CONSTRAINT: mc
@@ -98,7 +99,7 @@ regression test cp2k eiger:
   timeout: 6h
   script:
     - git --no-pager log -1 --pretty="%nCommitSHA:%x20%H%nCommitTime:%x20%ci%nCommitAuthor:%x20%an%nCommitSubject:%x20%s%n"
-    - podman run --env HDF5_DO_MPI_FILE_SYNC --shm-size=1g -v ${PWD}:/mnt ${DOCKERHUB_IMAGE_NAME} /opt/cp2k/tests/do_regtest.py --cp2kdatadir /opt/cp2k/install/share/cp2k/data --maxtasks ${SLURM_NTASKS} --mpiexec "mpiexec -bind-to none" --keepalive /opt/cp2k/install/bin ${VERSION} 2>&1 | tee report.log || true
+    - podman run --pull=always --env HDF5_DO_MPI_FILE_SYNC --shm-size=1g -v ${PWD}:/mnt "${CSCS_IMAGE_NAME}" /opt/cp2k/tests/do_regtest.py --cp2kdatadir /opt/cp2k/install/share/cp2k/data --maxtasks ${SLURM_NTASKS} --mpiexec "mpiexec -bind-to none" --keepalive /opt/cp2k/install/bin ${VERSION} 2>&1 | tee report.log || true
     - 'grep -q "^Status:" report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n"'
   variables:
     HDF5_DO_MPI_FILE_SYNC: 0
