@@ -182,7 +182,8 @@ CONTAINS
    #:for suffix, dtype, parts in [('_real', 'REAL', [('', '')]), ('_complex', 'COMPLEX', [('_re', '%re'), ('_im', '%im')])]
       #:set matrices = ', '.join('matrix' + tag for tag, field in parts)
 ! **************************************************************************************************
-!> \brief Load a single-rank, nonsymmetric matrix without redistribution.
+!> \brief Load locally owned blocks of a nonsymmetric or symmetric DBCSR matrix into a dense array
+!>        without redistribution.
       #:for tag, field in parts
 !> \param matrix${tag}$ DBCSR matrix
       #:endfor
@@ -192,23 +193,32 @@ CONTAINS
          TYPE(dbcsr_type), INTENT(IN)                       :: ${matrices}$
          ${dtype}$ (dp), INTENT(OUT)                              :: dense(:, :)
 
-         INTEGER                                            :: col, nc, nr, row
-         LOGICAL                                            :: transposed
+         CHARACTER                                          :: mat_type
+         INTEGER                                            :: col, iblk_col, iblk_row, nc, nr, row
+         LOGICAL                                            :: is_sym, transposed
          REAL(dp), POINTER                                  :: block(:, :)
          TYPE(dbcsr_iterator_type)                          :: iter
 
          dense(:, :) = 0.0_dp
          #:for tag, field in parts
-            CPASSERT(dbcsr_get_matrix_type(matrix${tag}$) == dbcsr_type_no_symmetry)
+            mat_type = dbcsr_get_matrix_type(matrix${tag}$)
+            is_sym = (mat_type == dbcsr_type_symmetric)
+            CPASSERT(is_sym .OR. mat_type == dbcsr_type_no_symmetry)
             CALL dbcsr_iterator_readonly_start(iter, matrix${tag}$)
             DO WHILE (dbcsr_iterator_blocks_left(iter))
-               CALL dbcsr_iterator_next_block(iter, block=block, transposed=transposed, &
+               CALL dbcsr_iterator_next_block(iter, row=iblk_row, column=iblk_col, &
+                                              block=block, transposed=transposed, &
                                               row_size=nr, col_size=nc, row_offset=row, col_offset=col)
                ASSOCIATE (tile => dense(row:row + nr - 1, col:col + nc - 1))
                IF (transposed) THEN
                   tile${field}$ = TRANSPOSE(block)
                ELSE
                   tile${field}$ = block
+               END IF
+               IF (is_sym .AND. iblk_row /= iblk_col) THEN
+                  ASSOCIATE (sym_tile => dense(col:col + nc - 1, row:row + nr - 1))
+                     sym_tile${field}$ = TRANSPOSE(tile${field}$)
+                  END ASSOCIATE
                END IF
                END ASSOCIATE
             END DO
@@ -217,7 +227,8 @@ CONTAINS
       END SUBROUTINE copy_dbcsr_to_local${suffix}$
 
 ! **************************************************************************************************
-!> \brief Store a single-rank, nonsymmetric matrix without redistribution.
+!> \brief Store a replicated dense array into locally owned blocks of a nonsymmetric DBCSR matrix
+!>        without redistribution.
       #:for tag, field in parts
 !> \param matrix${tag}$ DBCSR matrix
       #:endfor
