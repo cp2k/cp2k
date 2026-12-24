@@ -271,6 +271,12 @@ the GitHub repository
   ([GRID_SELECT](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.GRID_SELECT)).
   All-electron RPA energies can be computed, but $E^\text{EXX}$ scatters by 26–160 meV between
   geometries, so all-electron RPA equations of state do not work at present.
+- **Nearly linearly dependent basis sets:** With `STANDARD` or `LANCZOS` diagonalization and
+  `CHOLESKY OFF`, the SCF removes combinations of basis functions whose eigenvalue of the overlap
+  matrix is below [EPS_EIGVAL](#CP2K_INPUT.FORCE_EVAL.DFT.SCF.EPS_EIGVAL). RI_RS_RPA keeps all
+  combinations above 1.0E-12 and stops with an error if the SCF removed one of them. Set
+  `EPS_EIGVAL` below the value in the error message. If the SCF then does not converge, use a basis
+  set with fewer diffuse functions.
 
 ## Molecules and large cells without *k*-points
 

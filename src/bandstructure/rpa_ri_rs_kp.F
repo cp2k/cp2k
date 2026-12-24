@@ -12,6 +12,7 @@
 ! **************************************************************************************************
 MODULE rpa_ri_rs_kp
    USE cp_control_types,                ONLY: dft_control_type
+   USE cp_log_handling,                 ONLY: cp_to_string
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type
    USE gw_ri_rs_kp_utils,               ONLY: &
         band_weights_follow_eigenvalues, band_weights_of_greens_function, &
@@ -20,7 +21,8 @@ MODULE rpa_ri_rs_kp
    USE gw_utils,                        ONLY: create_and_init_bs_env_for_gw,&
                                               de_init_bs_env
    USE hfx_exx,                         ONLY: remove_exc_energy
-   USE input_constants,                 ONLY: ri_rs_Gamma,&
+   USE input_constants,                 ONLY: cholesky_off,&
+                                              ri_rs_Gamma,&
                                               ri_rs_kp,&
                                               ri_rs_non_periodic
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
@@ -38,6 +40,9 @@ MODULE rpa_ri_rs_kp
                                               qs_environment_type
    USE qs_interactions,                 ONLY: init_interaction_radii
    USE qs_kind_types,                   ONLY: qs_kind_type
+   USE qs_scf_types,                    ONLY: block_krylov_diag_method_nr,&
+                                              general_diag_method_nr,&
+                                              qs_scf_env_type
    USE ri_rs_api,                       ONLY: add_exchange_energy_singular_correction,&
                                               compute_exchange_energy_ri_rs,&
                                               grid_and_auto_ri_from_first_geometry,&
@@ -45,6 +50,7 @@ MODULE rpa_ri_rs_kp
    USE rpa_ri_rs_gamma,                 ONLY: rpa_calc_ri_rs_gamma
    USE rpa_ri_rs_kp_forces_stress,      ONLY: abort_if_rpa_forces_not_implemented,&
                                               add_rpa_ri_rs_forces_and_stress
+   USE scf_control_types,               ONLY: scf_control_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -94,6 +100,7 @@ CONTAINS
       eps_gvg_rspace_scf = dft_control%qs_control%eps_gvg_rspace
 
       CALL create_and_init_bs_env(qs_env, qs_env%bs_env, bs_sec, rpa_sec)
+      CALL abort_if_scf_removed_basis_functions_that_rpa_keeps(qs_env, qs_env%bs_env)
       IF (calc_forces .AND. qs_env%bs_env%gw_implementation /= ri_rs_kp) THEN
          CALL cp_abort(__LOCATION__, "RI_RS_RPA: forces and stress are implemented only with "// &
                        "DFT%KPOINTS")
@@ -256,5 +263,41 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE rpa_calc_ri_rs_kp
+
+! **************************************************************************************************
+!> \brief With STANDARD or LANCZOS diagonalization and CHOLESKY OFF, the SCF removes combinations of
+!>        basis functions with an eigenvalue of the overlap matrix S(k) below SCF%EPS_EIGVAL. RPA keeps
+!>        all combinations above 1e-12. If the SCF removed some of them, E^DFT - E^xc is computed with
+!>        fewer basis functions than E^EXX + E_c^RPA, and energy, forces and stress are wrong: abort.
+!> \param qs_env Quickstep environment containing the converged SCF state
+!> \param bs_env band-structure environment after the diagonalization of H(k)
+! **************************************************************************************************
+   SUBROUTINE abort_if_scf_removed_basis_functions_that_rpa_keeps(qs_env, bs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      INTEGER                                            :: cholesky_keyword
+      TYPE(qs_scf_env_type), POINTER                     :: scf_env
+      TYPE(scf_control_type), POINTER                    :: scf_control
+      TYPE(section_vals_type), POINTER                   :: input
+
+      CALL get_qs_env(qs_env, input=input, scf_env=scf_env, scf_control=scf_control)
+      ! the input keyword is needed: the Jacobi step of the SCF changes scf_env%cholesky_method
+      CALL section_vals_val_get(input, "DFT%SCF%CHOLESKY", i_val=cholesky_keyword)
+
+      IF (ANY(scf_env%method == [general_diag_method_nr, block_krylov_diag_method_nr]) .AND. &
+          cholesky_keyword == cholesky_off .AND. &
+          bs_env%min_kept_overlap_eigenvalue < scf_control%eps_eigval) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RI_RS_RPA: the SCF removed nearly linearly dependent combinations of basis "// &
+                       "functions (overlap eigenvalues below SCF%EPS_EIGVAL = "// &
+                       TRIM(ADJUSTL(cp_to_string(scf_control%eps_eigval)))//") that RI_RS_RPA "// &
+                       "keeps. Energy, forces and stress can be wrong. Set EPS_EIGVAL below "// &
+                       TRIM(ADJUSTL(cp_to_string(bs_env%min_kept_overlap_eigenvalue)))// &
+                       ", the smallest overlap eigenvalue that RI_RS_RPA keeps. If the SCF then "// &
+                       "does not converge, use a basis set with fewer diffuse functions.")
+      END IF
+
+   END SUBROUTINE abort_if_scf_removed_basis_functions_that_rpa_keeps
 
 END MODULE rpa_ri_rs_kp

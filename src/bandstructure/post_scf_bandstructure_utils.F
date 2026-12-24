@@ -23,7 +23,8 @@ MODULE post_scf_bandstructure_utils
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale_and_add
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale_and_add,&
+                                              cp_cfm_vectorsnorm
    USE cp_cfm_cholesky,                 ONLY: cp_cfm_cholesky_decompose
    USE cp_cfm_diag,                     ONLY: cp_cfm_diag_workspace_type,&
                                               cp_cfm_geeig,&
@@ -56,7 +57,8 @@ MODULE post_scf_bandstructure_utils
                                               cp_fm_release,&
                                               cp_fm_set_all,&
                                               cp_fm_to_fm,&
-                                              cp_fm_type
+                                              cp_fm_type,&
+                                              cp_fm_vectorsnorm
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit,&
                                               cp_to_string
    USE cp_parser_methods,               ONLY: read_float_object
@@ -774,7 +776,8 @@ CONTAINS
       INTEGER                                            :: handle, ikp, ikp_first, ikp_last, ispin, &
                                                             my_ikp, nkp_bs_and_DOS, nmo_retained
       REAL(KIND=dp)                                      :: CBM, VBM
-      REAL(KIND=dp), ALLOCATABLE                         :: eigenval_local(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: eigenval_local(:, :), &
+                                                            inverse_overlap_eigenvalues(:)
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_local
       TYPE(cp_cfm_diag_workspace_type)                   :: solver
       TYPE(cp_cfm_type)                                  :: cfm_none, cfm_s_local, cfm_s_work, &
@@ -836,6 +839,7 @@ CONTAINS
       CALL cp_cfm_create(cfm_u_work, struct_local)
       ALLOCATE (cfm_ks_local(bs_env%n_spin), cfm_mos_local(bs_env%n_spin))
       ALLOCATE (eigenval_local(bs_env%n_ao, bs_env%n_spin))
+      ALLOCATE (inverse_overlap_eigenvalues(bs_env%n_ao))
       DO ispin = 1, bs_env%n_spin
          CALL cp_cfm_create(cfm_ks_local(ispin), struct_local)
          CALL cp_cfm_create(cfm_mos_local(ispin), struct_local)
@@ -877,6 +881,14 @@ CONTAINS
                ! Canonical orthogonalisation parks the removed overlap modes at a placeholder energy.
                nmo_retained = MIN(nmo_retained, COUNT(eigenval_local(:, ispin) < set_removed_eigval_to))
             END DO
+            ! k-points of a band path come after the k mesh of the SCF and are not in the SCF
+            IF (my_ikp <= bs_env%nkp_scf_desymm) THEN
+               ! column i of cfm_u_work: u_i/SQRT(λ_i), u_i eigenvector of S(k) with eigenvalue λ_i;
+               ! the columns of removed eigenvectors are zero
+               CALL cp_cfm_vectorsnorm(cfm_u_work, inverse_overlap_eigenvalues, squared=.TRUE.)
+               bs_env%min_kept_overlap_eigenvalue = MIN(bs_env%min_kept_overlap_eigenvalue, &
+                                                        1.0_dp/MAXVAL(inverse_overlap_eigenvalues))
+            END IF
          END IF
 
          DO ikp = ikp_first, ikp_last
@@ -891,6 +903,7 @@ CONTAINS
       END DO
       CALL para_env%sum(bs_env%eigenval_scf)
       CALL para_env%min(nmo_retained)
+      CALL para_env%min(bs_env%min_kept_overlap_eigenvalue)
       bs_env%n_mo_retained = MIN(bs_env%n_mo_retained, nmo_retained)
 
       DO ispin = 1, bs_env%n_spin
@@ -984,10 +997,12 @@ CONTAINS
 
       INTEGER                                            :: handle, ikp, ispin, nmo_retained
       REAL(KIND=dp)                                      :: CBM, VBM
+      REAL(KIND=dp), ALLOCATABLE                         :: inverse_overlap_eigenvalues(:)
 
       CALL timeset(routineN, handle)
 
       ALLOCATE (bs_env%eigenval_scf_Gamma(bs_env%n_ao, bs_env%n_spin))
+      ALLOCATE (inverse_overlap_eigenvalues(bs_env%n_ao))
 
       DO ispin = 1, bs_env%n_spin
 
@@ -1012,6 +1027,11 @@ CONTAINS
          bs_env%e_fermi(ispin) = 0.5_dp*(VBM + CBM)
 
       END DO
+
+      ! column i of fm_work_mo(3): u_i/SQRT(λ_i), u_i eigenvector of S with eigenvalue λ_i; the
+      ! columns of removed eigenvectors are zero
+      CALL cp_fm_vectorsnorm(bs_env%fm_work_mo(3), inverse_overlap_eigenvalues, squared=.TRUE.)
+      bs_env%min_kept_overlap_eigenvalue = 1.0_dp/MAXVAL(inverse_overlap_eigenvalues)
 
       CALL timestop(handle)
 

@@ -168,6 +168,8 @@ MODULE post_scf_bandstructure_types
       ! general parameters on molecular orbitals and basis sets
       ! Number of real states; entries above it are linear-dependency placeholders, not states.
       INTEGER                                      :: n_mo_retained = -1
+      ! smallest eigenvalue of S(k), SCF k mesh, kept in the diagonalization of H(k) after the SCF
+      REAL(KIND=dp)                                :: min_kept_overlap_eigenvalue = HUGE(0.0_dp)
       INTEGER                                      :: n_ao = -1, &
                                                       n_RI = -1, &
                                                       n_spin = -1, &
