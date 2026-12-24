@@ -50,10 +50,8 @@ MODULE qs_environment
                                               cp_logger_get_default_io_unit,&
                                               cp_logger_type,&
                                               cp_to_string
-   USE cp_output_handling,              ONLY: cp_out_none,&
-                                              cp_print_key_finished_output,&
-                                              cp_print_key_unit_nr,&
-                                              cp_printkey_is_on
+   USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
+                                              cp_print_key_unit_nr
    USE cp_subsys_types,                 ONLY: cp_subsys_type
    USE cp_symmetry,                     ONLY: write_symmetry
    USE distribution_1d_types,           ONLY: distribution_1d_release,&
@@ -108,8 +106,7 @@ MODULE qs_environment
                                               section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
-                                              section_vals_val_get,&
-                                              section_vals_val_set
+                                              section_vals_val_get
    USE kg_environment,                  ONLY: kg_env_create
    USE kinds,                           ONLY: default_string_length,&
                                               dp
@@ -1729,15 +1726,6 @@ CONTAINS
 
       !  Initialise the qs_kind_set
       CALL init_qs_kind_set(qs_kind_set)
-
-      IF (dft_control%qs_control%method_id == do_method_gapw .AND. has_augmented_upf(qs_kind_set)) THEN
-         ! The soft density alone omits the atom-centered valence contributions.
-         print_section => section_vals_get_subs_vals(dft_section, "PRINT%HIRSHFELD")
-         IF (cp_printkey_is_on(logger%iter_info, print_section)) THEN
-            CALL cp_warn(__LOCATION__, "Skipping Hirshfeld analysis for full GAPW with USPP or PAW.")
-         END IF
-         CALL section_vals_val_set(print_section, "__CONTROL_VAL", i_val=cp_out_none)
-      END IF
 
       ! Initialise GAPW soft basis and projectors
       IF (dft_control%qs_control%method_id == do_method_gapw .OR. &
