@@ -79,6 +79,7 @@ MODULE kpoint_methods
                                               k_grid_to_cell_work_type,&
                                               lattice_fft_shape,&
                                               regular_kpoint_grid
+   USE kpoint_mo_symmetry_methods,      ONLY: kpoint_same_periodic
    USE kpoint_transform,                ONLY: &
         ensure_work_matrix => rskp_work_matrix, k_grid_to_cell_contract, &
         k_grid_to_cell_phase_prepare, k_grid_to_cell_phase_type, kp_matrix_view_type, &
@@ -160,7 +161,8 @@ MODULE kpoint_methods
    PUBLIC :: kpoint_initialize, kpoint_env_initialize, kpoint_initialize_mos, &
              kpoint_initialize_mo_set
    PUBLIC :: kpoint_init_cell_index, kpoint_set_mo_occupation
-   PUBLIC :: kpoint_star_create, kpoint_star_density, kpoint_star_operator
+   PUBLIC :: kpoint_star_create, kpoint_star_density, kpoint_star_operator, &
+             kpoint_star_symmetrize_guess
    PUBLIC :: kpoint_smearing_edge_status
    PUBLIC :: kpoint_density_matrices, kpoint_density_transform, calibrate_symmetry_phases
    PUBLIC :: kpoint_ot_energy_weighted_density
@@ -275,7 +277,8 @@ CONTAINS
       CPASSERT(ALL(SHAPE(density) == [n, n, map%kpoints%nkp]))
       ALLOCATE (expanded(n, n, SIZE(map%weights)))
       DO link = 1, SIZE(map%weights)
-         CALL kpoint_star_matrix(map, link, density(:, :, map%representative(link)), expanded(:, :, link), .FALSE.)
+         CALL kpoint_star_matrix(map, map%representative(link), map%operation(link), &
+                                 density(:, :, map%representative(link)), expanded(:, :, link), .FALSE.)
       END DO
    END SUBROUTINE kpoint_star_density
 
@@ -306,28 +309,60 @@ CONTAINS
       reduced = z_zero
       DO link = 1, SIZE(map%weights)
          ik = map%representative(link)
-         CALL kpoint_star_matrix(map, link, operators(:, :, link), matrix, .TRUE.)
+         CALL kpoint_star_matrix(map, ik, map%operation(link), operators(:, :, link), matrix, .TRUE.)
          reduced(:, :, ik) = reduced(:, :, ik) + map%relative_weights(link)*matrix
       END DO
    END SUBROUTINE kpoint_star_operator
 
 ! **************************************************************************************************
+!> \brief Average an initial Hamiltonian over operations preserving the representative k point.
+!>        Additional little-group operations have no integration weight. Apply them only
+!>        to the starting guess, using the same AO blocks and phases as the star adjoint.
+!> \param map Native star and its atom blocks.
+!> \param ik Index of the representative k point.
+!> \param matrix Initial Hamiltonian in the original cell gauge.
+! **************************************************************************************************
+   SUBROUTINE kpoint_star_symmetrize_guess(map, ik, matrix)
+      TYPE(kpoint_star_type), INTENT(IN)                 :: map
+      INTEGER, INTENT(IN)                                :: ik
+      COMPLEX(dp), INTENT(INOUT)                         :: matrix(:, :)
+
+      COMPLEX(dp), ALLOCATABLE                           :: average(:, :), rotated(:, :)
+      INTEGER                                            :: is, nops
+      TYPE(kpoint_sym_type), POINTER                     :: sym
+
+      sym => map%kpoints%kp_sym(ik)%kpoint_sym
+      IF (.NOT. sym%apply_symmetry .OR. sym%nwred <= sym%nwght) RETURN
+      ALLOCATE (average(SIZE(matrix, 1), SIZE(matrix, 2)), rotated(SIZE(matrix, 1), SIZE(matrix, 2)))
+      average = z_zero
+      nops = 0
+      DO is = 1, sym%nwred
+         IF (.NOT. kpoint_same_periodic(sym%xkp(:, is), map%kpoints%xkp(:, ik))) CYCLE
+         CALL kpoint_star_matrix(map, ik, is, matrix, rotated, .TRUE.)
+         average(:, :) = average + rotated
+         nops = nops + 1
+      END DO
+      IF (nops > 1) matrix(:, :) = (average + CONJG(TRANSPOSE(average)))/(2.0_dp*nops)
+   END SUBROUTINE kpoint_star_symmetrize_guess
+
+! **************************************************************************************************
 !> \brief Apply one native AO symmetry map or its real-Hermitian trace adjoint.
 !>        Only atom-block workspaces are allocated. No dense AO rotation matrix is formed.
 !> \param map Native contribution map.
-!> \param link Explicit contribution index.
+!> \param ik Irreducible k point.
+!> \param is Symmetry operation, zero for the identity.
 !> \param matrix Input AO matrix.
 !> \param transformed New AO matrix.
 !> \param adjoint Apply the transpose of the real-linear map, including time reversal.
 ! **************************************************************************************************
-   SUBROUTINE kpoint_star_matrix(map, link, matrix, transformed, adjoint)
+   SUBROUTINE kpoint_star_matrix(map, ik, is, matrix, transformed, adjoint)
       TYPE(kpoint_star_type), INTENT(IN)                 :: map
-      INTEGER, INTENT(IN)                                :: link
+      INTEGER, INTENT(IN)                                :: ik, is
       COMPLEX(dp), INTENT(IN)                            :: matrix(:, :)
       COMPLEX(dp), INTENT(OUT)                           :: transformed(:, :)
       LOGICAL, INTENT(IN)                                :: adjoint
 
-      INTEGER                                            :: a, b, ia, ib, ik, is, na, nb, shift(3)
+      INTEGER                                            :: a, b, ia, ib, na, nb, shift(3)
       REAL(dp)                                           :: phase(2, 2)
       REAL(dp), ALLOCATABLE                              :: cpart(:, :), cwork(:, :), rpart(:, :), &
                                                             rwork(:, :), work(:, :)
@@ -335,8 +370,6 @@ CONTAINS
       TYPE(kp_symmetry_op_type)                          :: op
       TYPE(kpoint_sym_type), POINTER                     :: sym
 
-      ik = map%representative(link)
-      is = map%operation(link)
       IF (is == 0) THEN
          transformed = matrix
          RETURN

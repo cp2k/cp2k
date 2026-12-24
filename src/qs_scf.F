@@ -93,14 +93,14 @@ MODULE qs_scf
    USE dft_plus_u,                      ONLY: plus_u_kp_apply
    USE ec_env_types,                    ONLY: energy_correction_type
    USE input_constants,                 ONLY: &
-        broyden_type_1, broyden_type_1_explicit, broyden_type_1_explicit_ls, broyden_type_1_ls, &
-        broyden_type_2, broyden_type_2_explicit, broyden_type_2_explicit_ls, broyden_type_2_ls, &
-        cdft2ot, cholesky_dbcsr, diag_update_method_adiis, do_admm_basis_projection, &
-        do_admm_charge_constrained_projection, do_admm_purify_none, history_guess, ot2cdft, &
-        ot_precond_fermi_low_rank, ot_precond_full_all, ot_precond_full_all_covariant, &
-        ot_precond_full_kinetic, ot_precond_full_single, ot_precond_full_single_inverse, &
-        ot_precond_none, ot_precond_s_inverse, outer_scf_becke_constraint, &
-        outer_scf_hirshfeld_constraint, outer_scf_optimizer_broyden, &
+        atomic_guess, broyden_type_1, broyden_type_1_explicit, broyden_type_1_explicit_ls, &
+        broyden_type_1_ls, broyden_type_2, broyden_type_2_explicit, broyden_type_2_explicit_ls, &
+        broyden_type_2_ls, cdft2ot, cholesky_dbcsr, diag_update_method_adiis, &
+        do_admm_basis_projection, do_admm_charge_constrained_projection, do_admm_purify_none, &
+        history_guess, ot2cdft, ot_precond_fermi_low_rank, ot_precond_full_all, &
+        ot_precond_full_all_covariant, ot_precond_full_kinetic, ot_precond_full_single, &
+        ot_precond_full_single_inverse, ot_precond_none, ot_precond_s_inverse, &
+        outer_scf_becke_constraint, outer_scf_hirshfeld_constraint, outer_scf_optimizer_broyden, &
         outer_scf_optimizer_newton_ls, plus_u_lowdin, plus_u_tensorial, sic_eo, smear_fermi_dirac, &
         smear_gaussian, smear_mp, smear_mv, tblite_scc_mixer_tblite
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
@@ -1414,7 +1414,10 @@ CONTAINS
                CPABORT("Augmented Bloch SCF requires STANDARD diagonalization or OT")
             END SELECT
             IF (.NOT. kpoints%native_density_seeded) THEN
-               CALL qs_upf_inverse_scf_core(qs_env%ks_env)
+               CALL qs_upf_inverse_scf_core(qs_env%ks_env, symmetrize_guess= &
+                                            scf_env%method == ot_method_nr .AND. scf_control%density_guess == atomic_guess .AND. &
+                                            kpoints%symmetry .AND. .NOT. kpoints%full_grid .AND. &
+                                            .NOT. (dft_control%smear .OR. scf_control%smear%do_smear))
                CALL get_qs_env(qs_env, matrix_ks_kp=matrix_ks_kp, matrix_metric_kp=matrix_s_kp)
                DO
                   kp_diis_step = .FALSE.

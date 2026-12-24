@@ -15,7 +15,8 @@ PROGRAM kpsym_unittest
    USE kinds,                           ONLY: dp
    USE kpoint_methods,                  ONLY: kpoint_star_create,&
                                               kpoint_star_density,&
-                                              kpoint_star_operator
+                                              kpoint_star_operator,&
+                                              kpoint_star_symmetrize_guess
    USE kpoint_types,                    ONLY: kpoint_star_type,&
                                               kpoint_sym_create,&
                                               kpoint_sym_type,&
@@ -283,6 +284,14 @@ CONTAINS
             END IF
          END IF
       END DO
+      ! The fourth operation fixes k modulo a reciprocal lattice vector and conjugates H.
+      ! The two other arms of the star do not belong to this average.
+      sym%rotp(4) = -1
+      sym%xkp(1, 4) = kpoint%xkp(1, 1) + 1.0_dp
+      CALL kpoint_star_symmetrize_guess(map, 1, reduced(:, :, 1))
+      IF (MAXVAL(ABS(reduced(:, :, 1) - REAL(reference(:, :, 1), dp))) > 1.e-12_dp) THEN
+         ERROR STOP 'The initial Hamiltonian does not respect the little group'
+      END IF
       map = kpoint_star_type()
       DEALLOCATE (sym%rot, sym%rotp, sym%f0, sym%fcell, sym%fcell_gauge, sym%phase_mode, sym%xkp)
       DO i = 1, 2
