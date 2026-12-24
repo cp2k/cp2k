@@ -67,7 +67,10 @@
 "H2_inverse_OT_kpoints.inp"  = [{matcher = "M011", tol = 1e-10, ref = -2.016320547908366}]
 
 # Full periodic Coulomb energy from the smooth grid and atomic density corrections.
-"H2_USPP_GAPW.inp" = [{matcher = "M011", tol = 1e-10, ref = -1.627944719362284}]
+"H2_USPP_GAPW.inp" = [
+  {matcher = "M011", tol = 1e-10, ref = -1.627944719362284},
+  {matcher = "Hirshfeld_total_charge", tol = 1e-8, ref = 0.0},
+]
 
 "H2_USPP_GAPW_TPSS.inp" = [
   {matcher = "M011", tol = 1e-10, ref = -1.610998349253944},
@@ -79,6 +82,8 @@
   {matcher = "M011", tol = 1e-10, ref = -1.679332411700564},
   {matcher = "Atomic_force_1_x", tol = 1e-7, ref = 0.368009330},
   {matcher = "M031", tol = 1e-7, ref = 122000.940888},
+  {matcher = "TextPresent", text = "Hirshfeld charge iterations:"},
+  {matcher = "Hirshfeld_total_charge", tol = 1e-8, ref = 0.0},
 ]
 
 # An asymmetric grid placement requires consistent mixing of the smooth and atomic terms.
@@ -109,6 +114,7 @@
 
 "Fe_PAW_GAPW_kpoints.inp" = [
   {matcher = "M011", tol = 1e-10, ref = -1230.772032369185126},
+  {matcher = "Hirshfeld_total_charge", tol = 1e-8, ref = 0.0},
 ]
 
 # The two symmetry-equivalent zone edges have the same energy and response as the full list.

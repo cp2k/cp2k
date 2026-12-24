@@ -67,6 +67,7 @@ MODULE qs_upf_inverse_coulomb
                                               qs_upf_inverse_scf_type,&
                                               qs_upf_inverse_type
    USE upf_inverse_coulomb,             ONLY: upf_inverse_coulomb_center_type,&
+                                              upf_inverse_coulomb_density,&
                                               upf_inverse_coulomb_pair_geometry,&
                                               upf_inverse_coulomb_periodic,&
                                               upf_inverse_coulomb_potential_type,&
@@ -78,7 +79,7 @@ MODULE qs_upf_inverse_coulomb
 
    PUBLIC :: qs_upf_inverse_coulomb_attach, qs_upf_inverse_coulomb_update
    PUBLIC :: qs_upf_inverse_coulomb_xc_integrate
-   PUBLIC :: qs_upf_inverse_coulomb_charges
+   PUBLIC :: qs_upf_inverse_coulomb_density, qs_upf_inverse_coulomb_charges
    PUBLIC :: qs_upf_inverse_coulomb_response, qs_upf_inverse_coulomb_metric_response
    PUBLIC :: qs_upf_inverse_coulomb_pair_geometry
 
@@ -788,6 +789,71 @@ CONTAINS
          augmentation => state%augmentation
       END IF
    END SUBROUTINE select_frame
+
+! **************************************************************************************************
+!> \brief Complete spin valence densities projected onto the existing auxiliary grid.
+!>        Combine the accepted soft Gaussian density with every signed center contribution,
+!>        including original Q. The SCF's soft fields and Coulomb state are not replaced.
+!>        All ranks must participate. Atomic densities are replicated, Fourier rows retain
+!>        their original distribution, and Bloch weights enter once. The result has the
+!>        auxiliary grid's spatial resolution and excludes ions and frozen-core densities.
+!> \param qs_env Native owner of the accepted occupation matrices and full-GAPW source map.
+!> \param density Owned real-space spin fields. Unallocated when no inverse GAPW map is active.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_coulomb_density(qs_env, density)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(pw_r3d_rs_type), ALLOCATABLE, INTENT(OUT)     :: density(:)
+
+      COMPLEX(dp), ALLOCATABLE                           :: center_g(:), gamma(:, :), matrix(:, :, :)
+      INTEGER                                            :: a, kind, spin
+      LOGICAL                                            :: rho_g_valid
+      TYPE(dbcsr_p_type), POINTER                        :: matrices(:, :)
+      TYPE(pw_c1d_gs_type)                               :: physical_g
+      TYPE(pw_c1d_gs_type), POINTER                      :: soft_g(:)
+      TYPE(qs_kind_type), POINTER                        :: kinds(:)
+      TYPE(qs_ks_env_type), POINTER                      :: ks_env
+      TYPE(qs_rho_type), POINTER                         :: rho
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
+      TYPE(upf_inverse_coulomb_center_type), ALLOCATABLE :: centers(:)
+
+      CALL get_qs_env(qs_env, ks_env=ks_env, rho=rho, qs_kind_set=kinds)
+      IF (.NOT. ASSOCIATED(ks_env)) RETURN
+      CALL get_ks_env(ks_env, upf_inverse=state)
+      IF (.NOT. ASSOCIATED(state)) RETURN
+      IF (.NOT. ASSOCIATED(state%coulomb)) RETURN
+      CPASSERT(state%coulomb%ready)
+      CALL qs_rho_get(rho, rho_ao_kp=matrices, rho_g=soft_g, rho_g_valid=rho_g_valid)
+      CPASSERT(rho_g_valid)
+      CPASSERT(SIZE(soft_g) == SIZE(matrices, 1))
+      ALLOCATE (density(SIZE(soft_g)))
+      ALLOCATE (centers, SOURCE=state%coulomb%centers)
+      CALL physical_g%create(state%coulomb%grid)
+      ALLOCATE (center_g(SIZE(physical_g%array)))
+      DO spin = 1, SIZE(soft_g)
+         IF (ASSOCIATED(state%bloch%kpoints)) THEN
+            CALL qs_upf_inverse_kpoints_density(state%bloch, spin, matrix)
+         ELSE
+            CALL qs_upf_inverse_matrix_gather(state%frame%ao, matrices(spin, 1)%matrix, gamma)
+            ALLOCATE (matrix(SIZE(gamma, 1), SIZE(gamma, 2), 1))
+            matrix(:, :, 1) = gamma
+            DEALLOCATE (gamma)
+         END IF
+         DO a = 1, SIZE(centers)
+            kind = state%coulomb%center_kinds(a)
+            CALL accumulate_center_density(state, kinds(kind), state%coulomb%inverse_centers(a), &
+                                           state%coulomb%center_atoms(a), state%coulomb%pairs(a), &
+                                           state%coulomb%weights, matrix, centers(a)%density)
+         END DO
+         CALL upf_inverse_coulomb_density(centers, state%coulomb%cell, state%coulomb%grid%g, &
+                                          state%coulomb%grid%vol, center_g, state%coulomb%maps)
+         CPASSERT(ASSOCIATED(soft_g(spin)%pw_grid, state%coulomb%grid))
+         physical_g%array = soft_g(spin)%array + center_g
+         CALL density(spin)%create(state%coulomb%grid)
+         CALL pw_transfer(physical_g, density(spin))
+         DEALLOCATE (matrix)
+      END DO
+      CALL physical_g%release()
+   END SUBROUTINE qs_upf_inverse_coulomb_density
 
 ! **************************************************************************************************
 !> \brief Complete electronic metric counts and the original ionic Gaussian grid charge.
