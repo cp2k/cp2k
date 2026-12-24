@@ -36,8 +36,11 @@ MODULE kpoint_mo_dump
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
                                               cp_logger_type
-   USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
+   USE cp_output_handling,              ONLY: cp_p_file,&
+                                              cp_print_key_finished_output,&
+                                              cp_print_key_should_output,&
                                               cp_print_key_unit_nr
+   USE input_constants,                 ONLY: soc_method_none
    USE input_section_types,             ONLY: section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp
@@ -93,17 +96,24 @@ CONTAINS
 !>
 !> \param qs_env  the QS environment (after converged SCF with k-points)
 !> \param print_section  the &MO_KP print key section (contains NDIGITS, AO_EXPORT_TYPE)
+!> \param spinor_coeff Distributed SOC eigenvectors for the local k points
+!> \param spinor_energies Spinor energies in hartree for all k points
+!> \param spinor_occupations Occupations of the spinor states
 ! **************************************************************************************************
-   SUBROUTINE write_kpoint_mo_data(qs_env, print_section)
+   SUBROUTINE write_kpoint_mo_data(qs_env, print_section, spinor_coeff, spinor_energies, spinor_occupations)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: print_section
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(IN), &
+         OPTIONAL                                        :: spinor_coeff
+      REAL(dp), DIMENSION(:, :), INTENT(IN), OPTIONAL    :: spinor_energies, spinor_occupations
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'write_kpoint_mo_data'
       CHARACTER(LEN=6), PARAMETER                        :: angmom = "spdfgh"
 
       CHARACTER(LEN=2)                                   :: element_symbol
-      CHARACTER(LEN=20)                                  :: fmtstr_gto, fmtstr_sparse, fmtstr_vec
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: C_buf, metric
+      CHARACTER(LEN=20)                                  :: fmtstr_gto, fmtstr_sparse, fmtstr_spin, &
+                                                            fmtstr_vec
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: C_buf, metric, spin_buf
       INTEGER :: ao_export_type, atom_shell_index, handle, i, iao, iatom, ikind, ikp, ikp_loc, &
          imo, ipgf, iset, isgf_global, ishell, ispin, iw, j, lshell, m_ao, n, nao, natom, ndigits, &
          nkp, nmo, nset_atom, nspins, output_unit, unit_choice, z_nuc
@@ -112,8 +122,8 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: npgf_set, nshell_set
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_set, l_set, last_sgf_set
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: native_metric, use_real_wfn, &
-                                                            write_overlap
+      LOGICAL                                            :: do_kpoints, native_metric, use_real_wfn, &
+                                                            write_overlap, write_spinors
       REAL(KIND=dp)                                      :: expzet, prefac, scale_factor, thresh, &
                                                             zeff
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eval_buf, occ_buf
@@ -141,9 +151,20 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
-      CALL timeset(routineN, handle)
-
+      ! With SPINORS, write the scalar and SOC states together after the final
+      ! SOC diagonalization so their MO phases and ordering always agree.
       logger => cp_get_default_logger()
+      CALL section_vals_val_get(print_section, "SPINORS", l_val=write_spinors)
+      IF (write_spinors) THEN
+         IF (.NOT. BTEST(cp_print_key_should_output(logger%iter_info, print_section, ""), cp_p_file)) RETURN
+         CALL get_qs_env(qs_env, dft_control=dft_control, do_kpoints=do_kpoints)
+         IF (dft_control%soc_method == soc_method_none .OR. .NOT. do_kpoints) THEN
+            CPABORT("MO_KP SPINORS requires DFT%SOC and KPOINTS")
+         END IF
+      END IF
+      IF (write_spinors .NEQV. PRESENT(spinor_coeff)) RETURN
+
+      CALL timeset(routineN, handle)
       output_unit = cp_logger_get_default_io_unit(logger)
 
       ! ================================================================
@@ -180,6 +201,11 @@ CONTAINS
          CALL get_mo_set(mo_set=mos_kp(1), nmo=nmo)
       END IF
       CALL para_env_inter_kp%max(nmo)
+      IF (write_spinors) THEN
+         CPASSERT(PRESENT(spinor_energies) .AND. PRESENT(spinor_occupations))
+         CPASSERT(nspins == 1 .AND. SIZE(spinor_energies, 1) == 2*nmo)
+         ALLOCATE (spin_buf(2*nmo, 2*nmo))
+      END IF
 
       IF (output_unit > 0) THEN
          WRITE (output_unit, '(/,T3,A)') "KPOINT_MO_DUMP| Writing k-point wavefunction data"
@@ -206,6 +232,7 @@ CONTAINS
       WRITE (UNIT=fmtstr_sparse, FMT='("(2I6,1X,ES",I0,".",I0,"E3)")') ndigits + 10, ndigits
       WRITE (UNIT=fmtstr_vec, FMT='("(5ES",I0,".",I0,"E3)")') ndigits + 10, ndigits
       WRITE (UNIT=fmtstr_gto, FMT='("(2ES",I0,".",I0,"E3)")') ndigits + 10, ndigits
+      WRITE (UNIT=fmtstr_spin, FMT='("(4ES",I0,".",I0,"E3)")') ndigits + 10, ndigits
       thresh = 10.0_dp**(-ndigits)
 
       ! ================================================================
@@ -258,7 +285,9 @@ CONTAINS
       ! ================================================================
       IF (iw > 0) THEN
          ! Version 2.1 keeps the 2.0 layout but stores the augmented normalization metric.
-         IF (write_overlap .AND. native_metric) THEN
+         IF (write_spinors) THEN
+            WRITE (iw, '(A)') "# CP2K_KPOINT_MO_DUMP, Version 2.2"
+         ELSE IF (write_overlap .AND. native_metric) THEN
             WRITE (iw, '(A)') "# CP2K_KPOINT_MO_DUMP, Version 2.1"
          ELSE
             WRITE (iw, '(A)') "# CP2K_KPOINT_MO_DUMP, Version 2.0"
@@ -515,6 +544,28 @@ CONTAINS
             END IF
 
          END IF ! write_overlap
+
+         IF (write_spinors) THEN
+            spin_buf = 0.0_dp
+            IF (ikp >= kp_range(1) .AND. ikp <= kp_range(2)) THEN
+               ikp_loc = ikp - kp_range(1) + 1
+               CALL cp_cfm_get_submatrix(spinor_coeff(ikp_loc), spin_buf)
+            END IF
+            CALL para_env_inter_kp%sum(spin_buf)
+            IF (iw > 0) THEN
+               WRITE (iw, '(A,I0)') "# BEGIN_SPINORS ikp = ", ikp
+               WRITE (iw, '(A)') "# SPINOR_EIGENVALUES"
+               WRITE (iw, fmtstr_vec) spinor_energies(:, ikp)
+               WRITE (iw, '(A)') "# SPINOR_OCCUPATIONS"
+               WRITE (iw, fmtstr_vec) spinor_occupations(:, ikp)
+               WRITE (iw, '(A)') "# SPINOR_COEFFICIENTS (per spinor, per MO: Re(up) Im(up) Re(down) Im(down))"
+               DO j = 1, 2*nmo
+                  ! Same Cartesian spin convention as in soc_spinor_output.
+                  WRITE (iw, fmtstr_spin) (-spin_buf(i + nmo, j), spin_buf(i, j), i=1, nmo)
+               END DO
+               WRITE (iw, '(A,I0)') "# END_SPINORS ikp = ", ikp
+            END IF
+         END IF
 
       END DO ! ikp
 

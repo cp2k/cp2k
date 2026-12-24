@@ -106,6 +106,7 @@ MODULE soc_total_energy
    USE kpoint_methods,                  ONLY: kpoint_env_initialize,&
                                               kpoint_initialize_mo_set,&
                                               kpoint_initialize_mos
+   USE kpoint_mo_dump,                  ONLY: write_kpoint_mo_data
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_create,&
                                               kpoint_env_type,&
@@ -275,6 +276,8 @@ CONTAINS
       energy%total = energy%total + energy%soc
       CALL print_spinor_energies(qs_env, kpoints, spinor_energies, spinor_occupations)
       CALL write_spinor_cubes(qs_env, kpoints, spinor_coeff, spinor_energies)
+      CALL write_kpoint_mo_data(qs_env, section_vals_get_subs_vals(qs_env%input, "DFT%PRINT%MO_KP"), &
+                                spinor_coeff, spinor_energies, spinor_occupations)
 
       IF (calc_forces) THEN
 
@@ -379,6 +382,8 @@ CONTAINS
                                   spinor_entropy_term)
       CALL print_spinor_energies(qs_env, kpoints, spinor_energies, spinor_occupations)
       CALL write_spinor_cubes(qs_env, kpoints, spinor_coeff, spinor_energies)
+      CALL write_kpoint_mo_data(qs_env, section_vals_get_subs_vals(qs_env%input, "DFT%PRINT%MO_KP"), &
+                                spinor_coeff, spinor_energies, spinor_occupations)
 
       IF (calc_forces) THEN
 
