@@ -34,7 +34,7 @@
       @IF ${MERMIN-0} == 1
       ADDED_MOS AUTO
       EPS_SCF 1.E-6
-      SCF_GUESS CORE
+      SCF_GUESS ${MERMIN_GUESS-CORE}
       &OT
         ALGORITHM IRAC
         ENERGIES
@@ -47,7 +47,7 @@
         ROTATION
       &END OT
       &SMEAR
-        ELECTRONIC_TEMPERATURE 8000
+        ELECTRONIC_TEMPERATURE ${MERMIN_T-8000}
         METHOD FERMI_DIRAC
       &END SMEAR
       @ENDIF

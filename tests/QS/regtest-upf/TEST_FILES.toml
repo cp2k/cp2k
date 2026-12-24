@@ -100,4 +100,6 @@
 ]
 
 # Thermal OT grows the orbital space. Reference from diagonalization with all bands.
-"H2_USPP_mermin.inp" = [{matcher = "M011", tol = 1e-9, ref = -1.696067973712435}]
+"H2_USPP_mermin.inp"         = [{matcher = "M011", tol = 1e-9, ref = -1.696067973712435}]
+# At fixed density, F(9000 K) = F(8000 K) + E_entropy(8000 K)/8.
+"H2_USPP_mermin_restart.inp" = [{matcher = "OT_SCF_initial_energy", tol = 1e-9, ref = -1.6984506574}]
