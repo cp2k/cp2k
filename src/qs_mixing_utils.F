@@ -20,6 +20,8 @@ MODULE qs_mixing_utils
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set
    USE distribution_1d_types,           ONLY: distribution_1d_type
    USE kinds,                           ONLY: dp
+   USE kpoint_types,                    ONLY: get_kpoint_info,&
+                                              kpoint_type
    USE mathconstants,                   ONLY: z_zero
    USE message_passing,                 ONLY: mp_para_env_type
    USE pw_types,                        ONLY: pw_c1d_gs_type
@@ -123,23 +125,32 @@ CONTAINS
       INTEGER                                            :: handle, i, ia, iat, ic, ikind, ispin, &
                                                             max_shell, na, natom, nbuffer, nel, &
                                                             nimg, nkind
-      LOGICAL                                            :: charge_mixing
+      LOGICAL                                            :: charge_mixing, do_kpoints
       TYPE(dbcsr_nbl_pattern_type)                       :: pattern
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dbcsr_type), POINTER                          :: refmatrix
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(distribution_1d_type), POINTER                :: distribution_1d
+      TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb
       TYPE(rho_atom_type), DIMENSION(:), POINTER         :: rho_atom
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (matrix_s, dft_control, sab_orb, refmatrix, rho_atom)
+      NULLIFY (matrix_s, dft_control, sab_orb, refmatrix, rho_atom, kpoints)
       CALL get_qs_env(qs_env, &
-                      sab_orb=sab_orb, &
                       matrix_s_kp=matrix_s, &
-                      dft_control=dft_control)
+                      dft_control=dft_control, &
+                      kpoints=kpoints, &
+                      do_kpoints=do_kpoints)
+      ! The new density matrix is copied to rho_ao and needs the same blocks (see qs_rho_rebuild).
+      ! With k-points and Hartree-Fock exchange, atom pairs without overlap have blocks, too.
+      IF (do_kpoints) THEN
+         CALL get_kpoint_info(kpoints, sab_nl=sab_orb)
+      ELSE
+         CALL get_qs_env(qs_env, sab_orb=sab_orb)
+      END IF
 
       charge_mixing = dft_control%qs_control%dftb .OR. dft_control%qs_control%xtb &
                       .OR. dft_control%qs_control%semi_empirical

@@ -448,14 +448,24 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nspins
 
       INTEGER                                            :: ic, ispin, nimg
+      LOGICAL                                            :: do_kpoints
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dbcsr_type), POINTER                          :: refmatrix
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb
 
-      NULLIFY (dft_control, matrix_s, refmatrix, sab_orb)
-      CALL get_qs_env(qs_env=qs_env, matrix_s_kp=matrix_s, sab_orb=sab_orb, dft_control=dft_control)
+      NULLIFY (dft_control, kpoints, matrix_s, refmatrix, sab_orb)
+      CALL get_qs_env(qs_env=qs_env, matrix_s_kp=matrix_s, dft_control=dft_control, &
+                      kpoints=kpoints, do_kpoints=do_kpoints)
+      ! The candidate is copied to rho_ao and needs the same blocks (see qs_rho_rebuild).
+      ! With k-points and Hartree-Fock exchange, atom pairs without overlap have blocks, too.
+      IF (do_kpoints) THEN
+         CALL get_kpoint_info(kpoints, sab_nl=sab_orb)
+      ELSE
+         CALL get_qs_env(qs_env, sab_orb=sab_orb)
+      END IF
 
       IF (ASSOCIATED(candidate)) RETURN
 
