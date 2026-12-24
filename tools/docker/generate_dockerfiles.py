@@ -25,10 +25,6 @@ def main() -> None:
             f.write(install_deps_toolchain(mpi_mode=mpi_mode))
             f.write(regtest("toolchain", version))
 
-    with OutputFile(f"Dockerfile.test_generic_psmp", args.check) as f:
-        f.write(install_deps_toolchain(target_cpu="generic"))
-        f.write(regtest("toolchain_generic", "psmp"))
-
     with OutputFile(f"Dockerfile.test_openmpi-psmp", args.check) as f:
         f.write(install_deps_toolchain(mpi_mode="openmpi"))
         f.write(regtest("toolchain", "psmp"))
@@ -96,6 +92,18 @@ def main() -> None:
                     image_tag=f.image_tag,
                 )
             )
+
+    with OutputFile(f"Dockerfile.test_spack_psmp-generic", args.check) as f:
+        f.write(
+            install_cp2k_spack(
+                version="psmp",
+                mpi_mode="mpich",
+                # Build portable binaries for the generic x86-64 target (no -march=native)
+                feature_flags="-target x86_64 -preset none",
+                testopts=testopts,
+                image_tag=f.image_tag,
+            )
+        )
 
     with OutputFile(f"Dockerfile.test_spack_pdbg-rawhide", args.check) as f:
         f.write(
@@ -705,15 +713,6 @@ def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
                 "-DCP2K_USE_LIBINT2=ON",
             ],
             " --no_werror_dev",
-        )
-    if profile == "toolchain_generic" and version == "psmp":
-        # No preset to keep this build generic.
-        return (
-            "",
-            everything
-            + default_off
-            + ["-DCP2K_USE_GAUXC=OFF", "-DCP2K_USE_SKALA_FTORCH=OFF"],
-            "",
         )
     if profile == "ubuntu" and version == "ssmp":
         # NOTE:

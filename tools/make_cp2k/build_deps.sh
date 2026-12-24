@@ -358,6 +358,19 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
     echo "Spack uses only the external GCC compiler ${GCC_SPEC} ($(command -v gcc))"
   fi
 
+  # Build all packages for the requested Spack target instead of the host target, e.g. the
+  # generic target x86_64 for portable binaries (all packages get a new hash for another target).
+  # Package-specific requirements replace those of "all", so each list needs the target as well,
+  # except for virtual packages whose requirements select only the provider.
+  if [[ -n "${SPACK_TARGET:-}" ]]; then
+    sed -E \
+      -e "/^    (blas|fftw-api|lapack|mpi|scalapack):\$/{n;b}" \
+      -e "/^      require:\$/a\\        - \"target=${SPACK_TARGET}\"" \
+      -e "/^    all:\$/a\\      require:\\n        - \"target=${SPACK_TARGET}\"" \
+      -i "${CP2K_CONFIG_FILE}"
+    echo "All CP2K dependencies will be built by spack for the target ${SPACK_TARGET}"
+  fi
+
   # Create CP2K environment if needed
   if spack env list | grep -q "${CP2K_ENV}"; then
     echo "The Spack environment \"${CP2K_ENV}\" exists already"
