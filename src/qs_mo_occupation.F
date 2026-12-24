@@ -414,6 +414,10 @@ CONTAINS
 
       mo_array(1)%nelectron = mo_array(1)%homo
       mo_array(2)%nelectron = mo_array(2)%homo
+      ! With a fixed magnetic moment, smearing sets the spin populations independently.
+      IF (.NOT. smear%do_smear .OR. smear%fixed_mag_mom == -1.0_dp) THEN
+         mo_array(1:2)%n_el_f = REAL(mo_array(1:2)%nelectron, dp)
+      END IF
       multiplicity_new = mo_array(1)%nelectron - mo_array(2)%nelectron + 1
 
       IF (multiplicity_new /= multiplicity_old) THEN

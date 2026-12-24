@@ -125,6 +125,11 @@ class   = 'GenericMatcher'
 pattern = 'Ideal and single determinant'
 column  = 8
 
+[S2_relaxed]
+class   = 'GenericMatcher'
+pattern = 'Relaxed multiplicity: Single determinant S**2'
+column  = 7
+
 [M005]
 class   = 'GenericMatcher'
 pattern = 'BSSE-free interaction energy:'
