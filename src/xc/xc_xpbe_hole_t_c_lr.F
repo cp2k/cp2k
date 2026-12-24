@@ -250,7 +250,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: ss, ss2, sscale, t1, t2, t3, t4, t6, t7, &
                                                             t8
 
-!$OMP     DO
+!$OMP     DO SCHEDULE(DYNAMIC, 128)
 
       DO ip = 1, npoints
          my_rho = MAX(rho(ip), 0.0_dp)
@@ -409,7 +409,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: e_tmp, ss, ss2, sscale, t1, t2, t3, t4, &
                                                             t6, t7, t8
 
-!$OMP     DO
+!$OMP     DO SCHEDULE(DYNAMIC, 128)
 
       DO ip = 1, npoints
          my_rho = MAX(2.0_dp*rho(ip), 0.0_dp)

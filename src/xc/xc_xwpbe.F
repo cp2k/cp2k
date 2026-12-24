@@ -257,7 +257,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: ss, ss2, sscale, t1, t2, t3, t4, t5, t6, &
                                                             t7, t8, ww
 
-!$OMP     DO
+!$OMP     DO SCHEDULE(DYNAMIC, 128)
 
       DO ip = 1, npoints
          my_rho = MAX(rho(ip), 0.0_dp)
@@ -3164,7 +3164,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: ss, ss2, sscale, t1, t2, t3, t4, t5, t6, &
                                                             t7, t8, ww
 
-!$OMP     DO
+!$OMP     DO SCHEDULE(DYNAMIC, 128)
 
       DO ip = 1, npoints
          !According to spin-scaling relation, we need twice the density and its gradient
