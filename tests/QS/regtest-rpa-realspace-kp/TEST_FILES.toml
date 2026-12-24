@@ -63,4 +63,10 @@
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.3712711116},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0556768071}
 ]
+# Γ-centred 4x4x4 mesh, shift 1/8 given as 0.12499999999999: q = 0 is exact in V(q)
+"12_RIRS_RPA_PBE_periodic_H2_rounded_k_shift.inp"     = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8336476941},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472412648},
+  {matcher = "M011", tol = 1e-5, ref = -0.938281515233868}
+]
 #EOF

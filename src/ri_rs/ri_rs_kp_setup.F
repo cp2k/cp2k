@@ -13,7 +13,8 @@
 MODULE ri_rs_kp_setup
    USE auto_ri_types,                   ONLY: auto_ri_type
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp
    USE kpoint_types,                    ONLY: kpoint_create,&
                                               kpoint_type
    USE ri_rs_ao_on_grid,                ONLY: compute_ao_and_ri_support_radii
@@ -209,9 +210,11 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints_scf, kpoints
       LOGICAL, INTENT(IN), OPTIONAL                      :: gamma_centred
 
+      CHARACTER(LEN=2*default_string_length)             :: mesh_and_shift
       INTEGER                                            :: i_dim, ikp, ix, iy, iz
-      INTEGER, DIMENSION(3)                              :: n_mesh
+      INTEGER, DIMENSION(3)                              :: n_mesh, shift_in_half_steps
       LOGICAL                                            :: no_shift
+      REAL(KIND=dp), DIMENSION(3)                        :: half_steps
 
       no_shift = .FALSE.
       IF (PRESENT(gamma_centred)) no_shift = gamma_centred
@@ -229,14 +232,27 @@ CONTAINS
             kpoints%kp_shift(i_dim) = kpoints%kp_shift(i_dim) + 0.5_dp/REAL(n_mesh(i_dim), dp)
          END IF
       END DO
+      ! The mesh holds -k for every k only if the shift is a multiple of half a mesh step
+      half_steps(:) = REAL(2*n_mesh, dp)*kpoints%kp_shift
+      shift_in_half_steps(:) = NINT(half_steps)
+      IF (ANY(ABS(half_steps - shift_in_half_steps) > eps_kpoint)) THEN
+         WRITE (mesh_and_shift, "(3(1X,I0),A,3(1X,F19.16))") n_mesh, " with the shift", &
+            kpoints%kp_shift
+         CALL cp_abort(__LOCATION__, "RI-RS needs -k for every k-point k of the mesh"// &
+                       TRIM(mesh_and_shift)//". For N k-points in a direction, the shift "// &
+                       "must be a multiple of 1/(2N). Write it with at least 16 digits, "// &
+                       "for example 0.0833333333333333 instead of 0.0833 for 1/12.")
+      END IF
       ALLOCATE (kpoints%xkp(3, kpoints%nkp), kpoints%wkp(kpoints%nkp))
+      ! The numerator is an integer: adding the rounded shift itself (0.08333333333333 for 1/12)
+      ! would give 1E-15 instead of q = 0, where the Coulomb matrix V(q) ~ 1/q² is singular
       ikp = 0
       DO ix = 1, n_mesh(1)
          DO iy = 1, n_mesh(2)
             DO iz = 1, n_mesh(3)
                ikp = ikp + 1
-               kpoints%xkp(:, ikp) = REAL(2*[ix, iy, iz] - n_mesh - 1, dp)/REAL(2*n_mesh, dp) + &
-                                     kpoints%kp_shift
+               kpoints%xkp(:, ikp) = REAL(2*[ix, iy, iz] - n_mesh - 1 + shift_in_half_steps, dp)/ &
+                                     REAL(2*n_mesh, dp)
             END DO
          END DO
       END DO
