@@ -275,6 +275,7 @@ Usage: make_cp2k.sh [-ase ASE_VERSION]
                     [-rc | --rebuild_cp2k]
                     [-si | --system_info]
                     [-sp | --spack_path PATH]
+                    [-target | --spack_target (TARGET | host)]
                     [-t | --test "TESTOPTS"]
                     [-ta | --test_ase]
                     [-tc | --test_coverage]
@@ -316,6 +317,9 @@ Flags:
  --rebuild_cp2k        : Rebuild CP2K: removes the build folder (default: no)
  --spack_path          : Define the path in which the spack folder with the CP2K dependencies is created
                          (default: the path defined by --build_path)
+ --spack_target        : Build all CP2K dependencies for the Spack target TARGET (default: host), e.g. x86_64
+                         for portable binaries (combine with "-preset none" for the CP2K build)
+                         See "spack arch --known-targets" for the available targets
  --system_info         : Print information about the system (OS, hardware, tools) and quit,
                          e.g. to be included in a bug report
  --test                : Perform a regression test run after a successful build
@@ -414,6 +418,23 @@ not built by Spack:
 ```shell
 ./make_cp2k.sh -gpu Mi300
 ```
+
+#### Portable builds
+
+By default, Spack builds all dependencies for the CPU of the host, and the CMake preset compiles
+CP2K with `-march=native` (`-mcpu=native` on Arm64). Such binaries may fail on older CPUs, e.g. on
+another node type of a cluster. The flag `--spack_target` (`-target`) selects another Spack target
+for all dependencies, e.g. the generic target `x86_64`, and `-preset none` builds CP2K without
+architecture-specific flags:
+
+```shell
+./make_cp2k.sh -target x86_64 -preset none
+```
+
+The available targets are listed by `spack arch --known-targets`. All dependencies get a new hash
+for another target and are thus rebuilt, unless a binary cache provides them for that target. The
+target of an existing Spack environment is not changed. Use `--build_deps` (`-bd`) to rebuild the
+dependencies after changing the target.
 
 (native-build-on-macos)=
 

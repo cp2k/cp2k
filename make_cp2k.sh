@@ -319,6 +319,7 @@ REBUILD_CP2K="no"
 RUN_BENCHMARK="no"
 RUN_TEST="no"
 SED_PATTERN_LIST=""
+SPACK_TARGET=""
 TESTOPTS=""
 TEST_ASE="no"
 TEST_CMAKE_CONFIG="yes"
@@ -846,6 +847,22 @@ while [[ $# -gt 0 ]]; do
       fi
       shift 2
       ;;
+    -target | --spack_target)
+      if (($# > 1)) && [[ "${2}" =~ ^[A-Za-z0-9_.]+$ ]]; then
+        case "${2,,}" in
+          host | native | none)
+            SPACK_TARGET=""
+            ;;
+          *)
+            SPACK_TARGET="${2}"
+            ;;
+        esac
+      else
+        echo "ERROR: No valid Spack target found for flag \"${1}\" (e.g. x86_64, x86_64_v3, zen4, aarch64, neoverse_v2 or host)"
+        exit 1
+      fi
+      shift 2
+      ;;
     -t | --test)
       RUN_TEST="yes"
       if (($# > 1)); then
@@ -1045,7 +1062,7 @@ CMAKE_FEATURE_FLAGS="$(unique_cmake_flags "${CMAKE_FEATURE_FLAGS}")"
 export ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEPS_ONLY BUILD_SHARED_LIBS CHECK_CONVENTIONS CMAKE_FEATURE_FLAGS \
   CMAKE_FEATURE_FLAGS_GPU CP2K_BUILD_TYPE CP2K_REVISION CRAY CUDA_SM_CODE DEPS_BUILD_TYPE FAIL_ON_WARNINGS Fortran_COMPILER_LAUNCHER \
   GCC_VERSION GPU_MODEL GROMACS_VERSION IN_CONTAINER INSTALL_MESSAGE MPI_MODE NUM_PACKAGES NUM_PROCS \
-  REBUILD_CP2K RUN_BENCHMARK RUN_TEST TEST_COVERAGE TEST_ASE TEST_CMAKE_CONFIG TEST_GROMACS TESTOPTS USE_CACHE USE_OPENCL VERBOSE \
+  REBUILD_CP2K RUN_BENCHMARK RUN_TEST SPACK_TARGET TEST_COVERAGE TEST_ASE TEST_CMAKE_CONFIG TEST_GROMACS TESTOPTS USE_CACHE USE_OPENCL VERBOSE \
   VERBOSE_FLAG VERBOSE_MAKEFILE VERBOSE_SPACK
 
 # The Spack folder is created in the build path by default
@@ -1082,6 +1099,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo "                    [-rc | --rebuild_cp2k]"
   echo "                    [-si | --system_info]"
   echo "                    [-sp | --spack_path PATH]"
+  echo "                    [-target | --spack_target (TARGET | host)]"
   echo "                    [-t | --test \"TESTOPTS\"]"
   echo "                    [-ta | --test_ase]"
   echo "                    [-tc | --test_coverage]"
@@ -1123,6 +1141,9 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " --rebuild_cp2k        : Rebuild CP2K: removes the build folder (default: no)"
   echo " --spack_path          : Define the path in which the spack folder with the CP2K dependencies is created"
   echo "                         (default: the path defined by --build_path)"
+  echo " --spack_target        : Build all CP2K dependencies for the Spack target TARGET (default: host), e.g. x86_64"
+  echo "                         for portable binaries (combine with \"-preset none\" for the CP2K build)"
+  echo "                         See \"spack arch --known-targets\" for the available targets"
   echo " --system_info         : Print information about the system (OS, hardware, tools) and quit,"
   echo "                         e.g. to be included in a bug report"
   echo " --test                : Perform a regression test run after a successful build"
@@ -1211,6 +1232,7 @@ if [[ "${RUN_TEST}" == "yes" ]]; then
   echo "TESTOPTS            = \"${TESTOPTS}\""
 fi
 echo "SPACK_PATH          = ${SPACK_PATH}"
+echo "SPACK_TARGET        = ${SPACK_TARGET:-host}"
 echo "TEST_ASE            = ${TEST_ASE}"
 echo "TEST_CMAKE_CONFIG   = ${TEST_CMAKE_CONFIG}"
 echo "TEST_COVERAGE       = ${TEST_COVERAGE}"
@@ -1463,7 +1485,7 @@ OPTIONS_CONFIG="AMDGPU_TARGET ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEP
   CUDA_SM_CODE CUDA_VERSION DEPS_BUILD_TYPE FAIL_ON_WARNINGS Fortran_COMPILER_LAUNCHER GCC_VERSION GPU_MODEL GROMACS_VERSION
   IMAGE_TAG IN_CONTAINER INSTALL_MESSAGE INSTALL_PREFIX MPI_MODE NUM_PACKAGES NUM_PROCS NVCC_VERSION
   REBUILD_CP2K ROCM_PATH ROCM_VERSION RUN_BENCHMARK RUN_TEST SED_PATTERN_LIST SPACK_BUILD_PATH SPACK_CACHE SPACK_DISABLE_LOCAL_CONFIG
-  SPACK_ROOT SPACK_USER_CACHE_PATH SPACK_USER_CONFIG_PATH SPACK_VERSION TEST_ASE TEST_CMAKE_CONFIG TEST_COVERAGE TEST_GROMACS
+  SPACK_ROOT SPACK_TARGET SPACK_USER_CACHE_PATH SPACK_USER_CONFIG_PATH SPACK_VERSION TEST_ASE TEST_CMAKE_CONFIG TEST_COVERAGE TEST_GROMACS
   TESTOPTS USE_CACHE USE_CUSOLVER_MP USE_EXTERNALS USE_MPI USE_OPENCL VERBOSE VERBOSE_FLAG VERBOSE_MAKEFILE
   VERBOSE_SPACK VERSION"
 
