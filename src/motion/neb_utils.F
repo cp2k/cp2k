@@ -21,8 +21,11 @@ MODULE neb_utils
    USE bibliography,                    ONLY: &
         E2002, Elber1987, Jonsson1998, Jonsson2000_1, Jonsson2000_2, Schmerwitz2024, &
         Smidstrup2014, Wales2004, cite_reference
-   USE cell_methods,                    ONLY: init_cell
-   USE cell_types,                      ONLY: cell_type
+   USE cell_methods,                    ONLY: cell_create,&
+                                              init_cell,&
+                                              read_xyz_comment
+   USE cell_types,                      ONLY: cell_release,&
+                                              cell_type
    USE colvar_utils,                    ONLY: eval_colvar,&
                                               get_clv_force,&
                                               set_colvars_target
@@ -161,7 +164,8 @@ CONTAINS
          n_rep, natom, neb_nr_replica, nr_replica_to_interpolate, nval, nvar, shell_index
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: rep_map
       LOGICAL                                            :: align_interpolated, check, explicit, &
-                                                            idpp, sequential, skip_vel_section
+                                                            has_cell, idpp, sequential, &
+                                                            skip_vel_section
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: distance
       REAL(KIND=dp), DIMENSION(3)                        :: r
       REAL(KIND=dp), DIMENSION(:), POINTER               :: initial_colvars, rptr
@@ -224,6 +228,15 @@ CONTAINS
                                                      i_rep_section=i_rep)
          CALL section_vals_get(coord_section, explicit=explicit)
          rep_map(i_rep) = i_rep
+         ! An explicit replica cell takes precedence over the XYZ comment.
+         has_cell = .FALSE.
+         IF (neb_env%solid_state) THEN
+            CALL section_vals_val_get(replica_section, "CELL_MATRIX", i_rep_section=i_rep, explicit=has_cell)
+            IF (has_cell) THEN
+               CALL section_vals_val_get(replica_section, "CELL_MATRIX", i_rep_section=i_rep, r_vals=rptr)
+               coords%cells(:, :, i_rep) = RESHAPE(rptr, [3, 3])
+            END IF
+         END IF
          ! Cartesian Coordinates
          IF (explicit) THEN
             CALL section_vals_val_get(coord_section, "_DEFAULT_KEYWORD_", &
@@ -245,6 +258,7 @@ CONTAINS
             BLOCK
                LOGICAL :: my_end
                CHARACTER(LEN=default_string_length)               :: dummy_char
+               TYPE(cell_type), POINTER :: xyz_cell
                TYPE(cp_parser_type) :: parser
                CALL section_vals_val_get(replica_section, "COORD_FILE_NAME", &
                                          i_rep_section=i_rep, c_val=filename)
@@ -255,6 +269,13 @@ CONTAINS
                CALL parser_get_object(parser, natom)
                CPASSERT((natom == SIZE(particle_set)))
                CALL parser_get_next_line(parser, 1)
+               IF (neb_env%solid_state .AND. .NOT. has_cell) THEN
+                  NULLIFY (xyz_cell)
+                  CALL cell_create(xyz_cell)
+                  CALL read_xyz_comment(parser%input_line, xyz_cell, has_cell)
+                  IF (has_cell) coords%cells(:, :, i_rep) = xyz_cell%hmat
+                  CALL cell_release(xyz_cell)
+               END IF
                DO iatom = 1, natom
                   ! Atom coordinates
                   CALL parser_get_next_line(parser, 1, at_end=my_end)
@@ -278,12 +299,9 @@ CONTAINS
             END BLOCK
          END IF
          IF (neb_env%solid_state) THEN
-            CALL section_vals_val_get(replica_section, "CELL_MATRIX", i_rep_section=i_rep, n_rep_val=nval)
-            IF (nval /= 1) THEN
-               CPABORT("Each SOLID_STATE replica needs a CELL_MATRIX.")
+            IF (.NOT. has_cell) THEN
+               CPABORT("Each SOLID_STATE replica needs CELL_MATRIX or a cell in the XYZ comment line.")
             END IF
-            CALL section_vals_val_get(replica_section, "CELL_MATRIX", i_rep_section=i_rep, r_vals=rptr)
-            coords%cells(:, :, i_rep) = RESHAPE(rptr, [3, 3])
             IF (i_rep == 1) CALL solid_state_frame(neb_env%solid_frame, coords%cells(:, :, i_rep), &
                                                    SIZE(particle_set), neb_env%cell_weight)
             CALL solid_state_pack(neb_env%solid_frame, coords%cells(:, :, i_rep), coords%xyz(:, i_rep), &

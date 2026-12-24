@@ -153,7 +153,8 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="SOLID_STATE", &
                           description="Optimize atomic positions and six cell deformation coordinates per replica. "// &
                           "Requires full periodicity, analytical stress, DIIS, IT-NEB or CI-NEB, and fixed endpoints. "// &
-                          "Provide CELL_MATRIX for each input replica. Use the same atom order and lattice "// &
+                          "Provide each replica's cell via CELL_MATRIX or an extended XYZ file. "// &
+                          "Use the same atom order and lattice "// &
                           "correspondence with consistently oriented cells and unwrapped positions. "// &
                           "Fixed-cell IDPP initialization is not supported.", &
                           default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
@@ -300,14 +301,17 @@ CONTAINS
       CALL keyword_release(keyword)
       ! Coordinates read through an external file
       CALL keyword_create(keyword, __LOCATION__, name="COORD_FILE_NAME", &
-                          description="Name of the xyz file with coordinates (alternative to &COORD section)", &
+                          description="XYZ file with Cartesian coordinates (alternative to &COORD). "// &
+                          "For SOLID_STATE, the Lattice field in the comment line supplies the cell "// &
+                          "when CELL_MATRIX is omitted.", &
                           usage="COORD_FILE_NAME <CHAR>", &
                           default_lc_val="")
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="CELL_MATRIX", &
                           description="The nine components of cell vectors A, B and C in that order. "// &
-                          "Required for solid-state bands. Coordinates are Cartesian in this cell.", &
+                          "Overrides the cell in COORD_FILE_NAME for solid-state bands. "// &
+                          "Coordinates are Cartesian in this cell.", &
                           type_of_var=real_t, n_var=9, unit_str="angstrom")
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)

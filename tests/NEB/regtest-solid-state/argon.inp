@@ -29,11 +29,7 @@
       &END COORD
     &END REPLICA
     &REPLICA
-      CELL_MATRIX 10.5 0 0 0.8 9.7 0 -0.3 0.4 10.2
-      &COORD
-        2.1 2.0 2.0
-        5.7 2.6 2.0
-      &END COORD
+      COORD_FILE_NAME argon-final.xyz
     &END REPLICA
     &REPLICA_INFO ON
       FILENAME __STD_OUT__
