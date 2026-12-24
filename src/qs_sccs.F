@@ -330,11 +330,6 @@ CONTAINS
             CALL auxbas_pw_pool%create_pw(ff)
             CALL auxbas_pw_pool%create_pw(t)
             CALL auxbas_pw_pool%create_pw(dtf)
-            f0 = sccs_control%f0
-            delta_eta = sccs_control%delta_eta
-            alpha_zeta = sccs_control%alpha_zeta
-            R_solv = sccs_control%R_solv
-            delta_zeta = sccs_control%delta_zeta
          END IF
 
          ! Relative permittivity or dielectric constant of the solvent (medium)
@@ -545,6 +540,9 @@ CONTAINS
 
          ELSE
 
+            alpha_zeta = sccs_control%alpha_zeta
+            R_solv = sccs_control%R_solv
+            delta_zeta = sccs_control%delta_zeta
             lxyz(:) = REAL(u%pw_grid%bounds(1, :), dp)
             uxyz(:) = REAL(u%pw_grid%bounds(2, :), dp)
 !$OMP PARALLEL DO DEFAULT(NONE) &
@@ -578,9 +576,11 @@ CONTAINS
             CALL pw_scale(u, 1.0_dp/ff%array(0, 0, 0))
             CALL pw_func_u_convolution(poisson_env=poisson_env, func=s, convolution=ff, u=u)
 
+            f0 = sccs_control%f0
+            delta_eta = sccs_control%delta_eta
 !$OMP PARALLEL DO DEFAULT(NONE) &
 !$OMP             PRIVATE(i,j,k) &
-!$OMP             SHARED(lb,para_env,ub, delta_eta, f0, epsilon_solvent) &
+!$OMP             SHARED(lb, ub, delta_eta, f0, epsilon_solvent) &
 !$OMP             SHARED(ff, t, dtf, eps_elec, rho_tot_zero, rho_solute, s)
             DO k = lb(3), ub(3)
                DO j = lb(2), ub(2)
@@ -627,8 +627,7 @@ CONTAINS
 
 !$OMP PARALLEL DO DEFAULT(NONE) &
 !$OMP             PRIVATE(i,j,k) &
-!$OMP             SHARED(lb,para_env,ub, delta_eta, f0, epsilon_solvent) &
-!$OMP             SHARED(ff, t, dtf, eps_elec, rho_tot_zero, rho_solute, s)
+!$OMP             SHARED(lb, ub, eps_elec)
             DO k = lb(3), ub(3)
                DO j = lb(2), ub(2)
                   DO i = lb(1), ub(1)
