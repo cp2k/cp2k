@@ -799,12 +799,7 @@ CONTAINS
             CALL direct_operator(state, gaussian)
             dense(:, :, :) = dense + gaussian
          END IF
-         IF (ALLOCATED(state%xc%operators)) dense(:, :, :) = dense + state%xc%operators(:, :, :, spin)
-         IF (ALLOCATED(state%admm_operator)) THEN
-            dense(:, :, :) = dense + state%admm_operator(:, :, :, spin)
-         ELSE IF (ALLOCATED(state%exchange_k)) THEN
-            CALL qs_upf_admm_add_exchange(state%bloch, state%exchange_k(:, :, :, spin), dense)
-         END IF
+         CALL add_xc_operators(state, spin, dense)
          state%ks_k(:, :, :, spin) = state%core_k + dense
          CALL get_ks_env(ks_env, matrix_ks_kp=source)
          CALL register_bloch_spin(state, source)
@@ -845,6 +840,25 @@ CONTAINS
       END DO
       state%operator_evaluations = state%operator_evaluations + 1
    END SUBROUTINE qs_upf_inverse_scf_integrate
+
+! **************************************************************************************************
+!> \brief Add the atom-grid XC and exchange operators to the smooth contribution.
+!> \param state Inverse SCF state.
+!> \param spin Spin channel.
+!> \param dense Operator in the primary basis for each k-point.
+! **************************************************************************************************
+   SUBROUTINE add_xc_operators(state, spin, dense)
+      TYPE(qs_upf_inverse_scf_type), INTENT(IN)          :: state
+      INTEGER, INTENT(IN)                                :: spin
+      COMPLEX(dp), INTENT(INOUT)                         :: dense(:, :, :)
+
+      IF (ALLOCATED(state%xc%operators)) dense(:, :, :) = dense + state%xc%operators(:, :, :, spin)
+      IF (ALLOCATED(state%admm_operator)) THEN
+         dense(:, :, :) = dense + state%admm_operator(:, :, :, spin)
+      ELSE IF (ASSOCIATED(state%bloch%kpoints) .AND. ALLOCATED(state%exchange_k)) THEN
+         CALL qs_upf_admm_add_exchange(state%bloch, state%exchange_k(:, :, :, spin), dense)
+      END IF
+   END SUBROUTINE add_xc_operators
 
 ! **************************************************************************************************
 !> \brief Joint geometry response of the inverse core Hamiltonian and its charge metric.
@@ -1990,9 +2004,7 @@ CONTAINS
       CPASSERT(ASSOCIATED(state%coulomb))
       CALL check_geometry(ks_env, state)
       ALLOCATE (OPERATOR, SOURCE=dense)
-      IF (ALLOCATED(state%xc%operators)) THEN
-         OPERATOR(:, :, :) = OPERATOR + state%xc%operators(:, :, :, spin)
-      END IF
+      CALL add_xc_operators(state, spin, OPERATOR)
       IF (ASSOCIATED(state%bloch%kpoints)) THEN
          CPASSERT(ALL(SHAPE(OPERATOR) == SHAPE(state%core_k)))
          state%ks_k(:, :, :, spin) = state%core_k + OPERATOR

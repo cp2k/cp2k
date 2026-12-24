@@ -53,8 +53,8 @@ MODULE qs_energy_init
                                               external_e_potential
    USE qs_gcp_method,                   ONLY: calculate_gcp_pairpot
    USE qs_gcp_types,                    ONLY: qs_gcp_type
-   USE qs_ionic_charge,                 ONLY: uses_augmented_gpw
-   USE qs_kind_types,                   ONLY: qs_kind_type
+   USE qs_kind_types,                   ONLY: has_augmented_upf,&
+                                              qs_kind_type
    USE qs_ks_methods,                   ONLY: qs_ks_allocate_basics
    USE qs_ks_types,                     ONLY: get_ks_env,&
                                               qs_ks_env_type,&
@@ -294,7 +294,7 @@ CONTAINS
       ! calculate cell index for k-point calculations
       IF (do_kpoints) THEN
          CALL get_qs_env(qs_env, sab_kp=sab_nl, sab_kp_nosym=sab_nl_nosym, qs_kind_set=kinds)
-         IF (ASSOCIATED(sab_nl_nosym) .AND. uses_augmented_gpw(dft_control%qs_control, kinds)) THEN
+         IF (ASSOCIATED(sab_nl_nosym) .AND. has_augmented_upf(kinds)) THEN
             ! The RI domain contains both signs of each translation. The standard
             ! Hermitian operator still uses the original symmetric neighbor list.
             CALL kpoint_init_cell_index(kpoints, sab_nl_nosym, para_env, dft_control%nimages)

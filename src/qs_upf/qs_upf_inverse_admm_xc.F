@@ -135,7 +135,7 @@ CONTAINS
    END SUBROUTINE qs_upf_admm_correction
 
 ! **************************************************************************************************
-!> \brief Evaluate smooth, GAPW_XC and PAW exchange with one common projected density.
+!> \brief Evaluate smooth, atom-grid and PAW exchange with one common projected density.
 !> \param qs_env Quickstep environment.
 !> \param state Primary state with auxiliary projections.
 !> \param context Auxiliary density and local XC response.
@@ -208,7 +208,7 @@ CONTAINS
       CALL xc_vxc_pw_create(potential, vtau, energies(1), rho, fourier, tau, xc_section, mask, pool, stress, tensor)
       CPASSERT(.NOT. ASSOCIATED(vtau))
       energies(2) = 0.0_dp
-      IF (control%qs_control%gapw_xc) THEN
+      IF (control%qs_control%gapw_xc .OR. control%qs_control%gapw) THEN
          CALL qs_upf_inverse_scf_xc_evaluate(qs_env%ks_env, rho, xc_section, energies(2), potential, auxiliary=context)
       END IF
       DO i = 1, 3

@@ -245,6 +245,8 @@ CONTAINS
             CALL qs_upf_inverse_matrix_gather(state%frame%ao, weighted_gamma(spin)%matrix, gamma)
             weighted(:, :, 1) = weighted(:, :, 1) + gamma
          END IF
+         ! The complete metric replaces the radial-Q response, including the ADMM charge constraint.
+         IF (ALLOCATED(state%admm_lambda)) weighted(:, :, :) = weighted - state%admm_lambda(spin)*spin_density(:, :, :, spin)
       END DO
    END SUBROUTINE stationary_matrices
 
