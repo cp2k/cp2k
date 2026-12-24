@@ -94,6 +94,8 @@ MODULE gw_ri_rs_kp_types
       COMPLEX(dp), ALLOCATABLE                  :: gamma_K(:, :, :), &
                                                    gamma_metric(:, :, :), &
                                                    leak_charge_direction(:), leak_x_zero(:, :)
+      ! dE_c/dμ of the shift μ ĉ ĉᴴ of V(0) (split_indefinite_coulomb_zero), on the owner of q = 0
+      REAL(dp)                                  :: dE_c_d_coulomb_zero_shift = 0.0_dp
       ! Bloch phases exp(i q·τ_A(P)) of the atom A(P) of RI function P per owned q, and
       ! dE_c/d(fractional τ_A) through these phases
       COMPLEX(dp), ALLOCATABLE                  :: leak_bloch_phases(:, :)

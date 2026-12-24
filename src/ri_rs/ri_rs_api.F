@@ -63,6 +63,7 @@ MODULE ri_rs_api
                                                    mo_coefficients_of_rank
    USE ri_rs_kp_setup,                       ONLY: eps_kpoint,&
                                                    full_k_mesh_of_scf,&
+                                                   indices_of_minus_q,&
                                                    ri_rs_kp_create
    USE ri_rs_kp_types,                       ONLY: X_ll_fft_release,&
                                                    X_ll_fft_type,&
@@ -128,7 +129,7 @@ MODULE ri_rs_api
    PUBLIC :: ri_matrix_of_q_type, ri_rs_kp_release, X_ll_fft_type
 
    ! set-up of the RI-RS data of a k-point calculation: grid, Z_lP(q), ±q
-   PUBLIC :: eps_kpoint, full_k_mesh_of_scf, ri_rs_kp_create
+   PUBLIC :: eps_kpoint, full_k_mesh_of_scf, indices_of_minus_q, ri_rs_kp_create
 
    ! progress line of long loops
    PUBLIC :: write_ri_rs_progress
