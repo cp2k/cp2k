@@ -209,7 +209,7 @@ CONTAINS
          greens_function_norms(:, :), squared_occupation_derivatives(:, :, :), W_R(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(ri_matrix_of_q_type), ALLOCATABLE             :: coulomb_q(:)
-      TYPE(X_ll_fft_type)                                :: fft_work
+      TYPE(X_ll_fft_type)                                :: fft_of_q_mesh, fft_work
 
       CALL timeset(routineN, handle)
 
@@ -269,16 +269,19 @@ CONTAINS
       ! Θ, Θ̃ and Ξ are sums over the (r_l, r_l'): each batch of grid columns adds its (r_l, r_l').
       DO i_batch = 1, n_ll_batches
          CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, para_env, fft_work, &
-                              .FALSE., k_order, &
-                              bs_env%ri_rs_kp%index_of_minus_q)
+                              .FALSE., k_order)
+         ! W_ll'(q) and V_ll'(q) are on the q mesh
+         CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, para_env, fft_of_q_mesh, &
+                              .FALSE., index_of_minus_q=bs_env%ri_rs_kp%index_of_minus_q, &
+                              inverse_on_q_mesh=.TRUE., reuse=fft_work)
          CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_work, gwkp_env%eigenvalues_G(:, :, 1), &
                                                  band_weights_follow_eigenvalues(bs_env))
          ALLOCATE (values_k(fft_work%n_ll, 1, nkp), W_R(fft_work%n_ll, 1, n_cells))
          DO i_t = 1, bs_env%num_time_freq_points
             CALL project_ri_matrix_to_X_ll(n_grid, bs_env%n_RI, bs_env%ri_rs_kp%Z_lP_q, &
                                            gwkp_env%W_PQ_tau, i_t, &
-                                           para_env, fft_work, values_k)
-            CALL X_ll_k_to_cells(values_k, fft_work, values_R=W_R)
+                                           para_env, fft_of_q_mesh, values_k)
+            CALL X_ll_k_to_cells(values_k, fft_of_q_mesh, values_R=W_R)
             tau = bs_env%time_frequency_grid%imaginary_time(i_t)
             DO ispin = 1, bs_env%n_spin
                ! The cells of χ in compute_chi need the norms of both G before the first product is
@@ -329,7 +332,7 @@ CONTAINS
             END DO
          END DO
          ! V_ll'(R) in the array of W_ll'(R,iτ)
-         CALL coulomb_interaction_of_ll(bs_env%ri_rs_kp, coulomb_q, fft_work, values_k, W_R)
+         CALL coulomb_interaction_of_ll(bs_env%ri_rs_kp, coulomb_q, fft_of_q_mesh, values_k, W_R)
          DO ispin = 1, bs_env%n_spin
             CALL compute_G_ll_k_tau(bs_env, psi_exchange(:, :, :, ispin), para_env, 0.0_dp, &
                                     ispin, .TRUE., fft_work, values_k, &
@@ -363,6 +366,7 @@ CONTAINS
             END IF
             CALL count_time_loop_k_points(bs_env, INT(nkp, int_8))
          END DO
+         CALL X_ll_fft_release(fft_of_q_mesh)
          CALL X_ll_fft_release(fft_work)
          DEALLOCATE (values_k, W_R)
       END DO
@@ -690,7 +694,7 @@ CONTAINS
       ! R is a sum over the (r_l, r_l'): each batch of grid columns adds its (r_l, r_l').
       DO i_batch = 1, n_ll_batches
          CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, para_env, fft_work, &
-                              .FALSE., needed_q)
+                              .FALSE., needed_q, forward_on_q_mesh=.TRUE.)
          CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_work, gwkp_env%eigenvalues_G(:, :, 1), &
                                                  band_weights_follow_eigenvalues(bs_env))
          ALLOCATE (G_grid_k(fft_work%n_ll, 1, nkp), chi_grid_q(fft_work%n_ll, 1, n_q_needed))
@@ -824,9 +828,9 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: G_times_psi(:, :), overlap(:, :), &
                                                             psi_g(:, :)
-      INTEGER                                            :: first_band, first_empty, ikp, &
-                                                            ikp_local, last_occupied, m, n, n_ao, &
-                                                            n_bands, n_grid, n_rank, nkp
+      INTEGER                                            :: first_band, first_empty, ikp, ikp_local, &
+                                                            last_occupied, m, n, n_ao, n_bands, &
+                                                            n_grid, n_rank, nkp
       REAL(KIND=dp)                                      :: tau_E
       REAL(KIND=dp), ALLOCATABLE                         :: band_weights(:)
 
@@ -942,7 +946,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'metric_coulomb_adjoint'
 
-      INTEGER                                            :: handle, n_q_solved
+      INTEGER                                            :: handle, iq_local, n_q_solved
+      REAL(KIND=dp)                                      :: scale
 
       CALL timeset(routineN, handle)
 
@@ -955,6 +960,16 @@ CONTAINS
          gamma_M(:, :, n_q_solved + 1) = gwkp_env%gamma_metric_zero
       END IF
       gamma_M(:, :, 1:n_q_solved) = gamma_M(:, :, 1:n_q_solved) + gwkp_env%gamma_metric
+      ! (dE_c/dμ) dμ of add_coulomb_zero_shift_to_metric_adjoint, V = M + V_rec
+      IF (ALLOCATED(bs_env%ri_rs_kp%coulomb_zero_inverse_charge)) THEN
+         iq_local = bs_env%ri_rs_kp%local_index_of_q(bs_env%ri_rs_kp%iq_zero)
+         scale = -0.5_dp*bs_env%ri_rs_kp%coulomb_zero_weight**2*gwkp_env%dE_c_d_coulomb_zero_shift
+         ASSOCIATE (y => bs_env%ri_rs_kp%coulomb_zero_inverse_charge, n_RI => bs_env%n_RI)
+            CALL zgerc(n_RI, n_RI, CMPLX(scale, 0.0_dp, dp), y, 1, y, 1, gamma_V(:, :, iq_local), n_RI)
+            CALL zgerc(n_RI, n_RI, CMPLX(scale, 0.0_dp, dp), y, 1, y, 1, gamma_M(:, :, iq_local), n_RI)
+         END ASSOCIATE
+         DEALLOCATE (bs_env%ri_rs_kp%coulomb_zero_inverse_charge)
+      END IF
       CALL bs_env%para_env%sum(gwkp_env%leak_bloch_phase_gradient)
       dE_dR(:, :) = dE_dR + MATMUL(TRANSPOSE(inv_3x3(bs_env%hmat)), &
                                    gwkp_env%leak_bloch_phase_gradient)/ &
@@ -1047,8 +1062,8 @@ CONTAINS
                                                             adjoint_metric(:, :), c(:), w(:), x0(:)
       INTEGER                                            :: handle, ikp, ikp_local, iq_zero, j_w, &
                                                             n_RI, n_w, nkp, num_pe
-      REAL(KIND=dp)                                      :: beta_times_cosine_weights, &
-                                                            multiplicity, scale
+      REAL(KIND=dp)                                      :: beta_times_cosine_weights, multiplicity, &
+                                                            scale
       REAL(KIND=dp), ALLOCATABLE                         :: beta(:)
 
       CALL timeset(routineN, handle)
@@ -1058,6 +1073,8 @@ CONTAINS
       nkp = bs_env%nkp_scf_desymm
       num_pe = bs_env%para_env%num_pe
       iq_zero = bs_env%ri_rs_kp%iq_zero
+
+      CALL add_coulomb_zero_shift_to_metric_adjoint(bs_env, gwkp_env)
 
       ! with core functions, χ is not neutralised (compute_W0); even meshes then have no
       ! derivative with respect to Z(0)
@@ -1160,6 +1177,51 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE chi_adjoint_to_time
+
+! **************************************************************************************************
+!> \brief Slab or wire with q = 0 on the mesh: E_c contains V(0) + μ ĉ ĉᴴ instead of V(0), ĉ = c/|c|,
+!>        μ = -2/(ĉᴴ V(0)⁻¹ ĉ) (split_indefinite_coulomb_zero). With Γ_K = dE_c/dK at q = 0 and
+!>        v0 = M(0)⁺ ĉ, the term μ v0 v0ᴴ of K(0) gives
+!>
+!>          dE_c = 2 μ Re[(Γ_K v0)ᴴ dM(0)⁺ ĉ] + (v0ᴴ Γ_K v0) dμ,   dμ = -(μ²/2) yᴴ dV(0) y,
+!>
+!>        y = V(0)⁻¹ ĉ. Adds the first term to gamma_metric and stores v0ᴴ Γ_K v0 for
+!>        metric_coulomb_adjoint.
+!> \param bs_env eigenvectors and eigenvalues of M(0), weight -μ
+!> \param gwkp_env gamma_K of E_c; gamma_metric and dE_c_d_coulomb_zero_shift are updated
+! **************************************************************************************************
+   SUBROUTINE add_coulomb_zero_shift_to_metric_adjoint(bs_env, gwkp_env)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(gwkp_type), INTENT(INOUT)                     :: gwkp_env
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: adjoint_inverse(:, :), &
+                                                            adjoint_metric(:, :), c(:), &
+                                                            gamma_v0(:), v0(:)
+      INTEGER                                            :: iq_local, n_RI
+      REAL(KIND=dp)                                      :: mu
+
+      IF (.NOT. ALLOCATED(bs_env%ri_rs_kp%coulomb_zero_inverse_charge)) RETURN
+      iq_local = bs_env%ri_rs_kp%local_index_of_q(bs_env%ri_rs_kp%iq_zero)
+      n_RI = bs_env%n_RI
+      mu = -bs_env%ri_rs_kp%coulomb_zero_weight
+      ALLOCATE (adjoint_inverse(n_RI, n_RI), adjoint_metric(n_RI, n_RI), SOURCE=z_zero)
+      ALLOCATE (c(n_RI), gamma_v0(n_RI), v0(n_RI))
+      ! all vectors and matrices in the eigenbasis of M(0)
+      ASSOCIATE (U => bs_env%ri_rs_kp%metric_vectors(:, :, iq_local), &
+                 lambda => bs_env%ri_rs_kp%metric_eigenvalues(:, iq_local))
+         c(:) = MATMUL(CONJG(TRANSPOSE(U)), gwkp_env%leak_charge_direction)
+         v0(:) = regularized_inverse_eigenvalues(lambda, bs_env%regularization_RI)*c
+         gamma_v0(:) = MATMUL(gwkp_env%gamma_K(:, :, iq_local), v0)
+         gwkp_env%dE_c_d_coulomb_zero_shift = REAL(DOT_PRODUCT(v0, gamma_v0), dp)
+         CALL zgerc(n_RI, n_RI, CMPLX(mu, 0.0_dp, dp), c, 1, gamma_v0, 1, adjoint_inverse, n_RI)
+         CALL zgerc(n_RI, n_RI, CMPLX(mu, 0.0_dp, dp), gamma_v0, 1, c, 1, adjoint_inverse, n_RI)
+         CALL regularized_metric_inverse_adjoint(lambda, bs_env%regularization_RI, &
+                                                 adjoint_inverse, adjoint_metric)
+         CALL similarity_transform(U, .FALSE., adjoint_metric, adjoint_inverse)
+      END ASSOCIATE
+      gwkp_env%gamma_metric(:, :, iq_local) = gwkp_env%gamma_metric(:, :, iq_local) + adjoint_inverse
+
+   END SUBROUTINE add_coulomb_zero_shift_to_metric_adjoint
 
 ! **************************************************************************************************
 !> \brief dE_c/dχ_PQ(q,iτ_t) = Σ_j c_jt dE_c/dχ_PQ(q,iω_j) for the q points of this rank

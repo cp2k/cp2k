@@ -108,6 +108,7 @@ MODULE gw_utils
                                               rskp_transform_evaluate,&
                                               rskp_transform_release
    USE kpoint_types,                    ONLY: kpoint_create,&
+                                              kpoint_release,&
                                               kpoint_type
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
@@ -159,14 +160,10 @@ MODULE gw_utils
                                               distribution_3d_create,&
                                               distribution_3d_type,&
                                               neighbor_list_3c_type
-   USE ri_rs_api,                       ONLY: build_3c_integral_block,&
-                                              local_complex_power,&
-                                              min_screening_exponent,&
-                                              read_ri_rs_input,&
-                                              ri_2c_matrix_gamma,&
-                                              ri_rs_set_basis_and_parallel_environment,&
-                                              set_ri_rs_gamma_ri_metric,&
-                                              set_ri_rs_kp_defaults
+   USE ri_rs_api,                       ONLY: &
+        build_3c_integral_block, full_k_mesh_of_scf, local_complex_power, min_screening_exponent, &
+        read_ri_rs_input, ri_2c_matrix_gamma, ri_rs_set_basis_and_parallel_environment, &
+        set_ri_rs_gamma_ri_metric, set_ri_rs_kp_defaults
    USE rpa_gw,                          ONLY: continuation_pade
    USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
    USE scf_control_types,               ONLY: scf_control_type
@@ -1609,7 +1606,11 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Sets the reciprocal mesh used for χ, ε, and W: the SCF mesh for full-k RI-RS GW, the mesh
 !>        KPOINTS_W and a twice finer mesh for the k-point extrapolation of W in tensor-based small-cell
-!>        GW, and the single point q = 0 otherwise (large-cell Γ-point GW and molecules).
+!>        GW, and the single point q = 0 otherwise (large-cell Γ-point GW and molecules). RI_RS_RPA
+!>        with k points uses the Γ-centred mesh of the momentum transfers q = k - k': on the mesh
+!>        shifted by half a step (even Monkhorst-Pack meshes), χ_ll'(q) is an interpolation that is
+!>        no longer a sum of products of orbitals. Z_lP(q) is only fitted to such products, and its
+!>        undetermined parts then spoil E_c if the RI basis is nearly linearly dependent.
 !> \param bs_env ...
 !> \param kpoints_chi_eps_W reciprocal mesh used for χ, ε, and W
 ! **************************************************************************************************
@@ -1624,6 +1625,7 @@ CONTAINS
                                                             u
       INTEGER, DIMENSION(3)                              :: nkp_grid, nkp_grid_extra, periodic
       REAL(KIND=dp)                                      :: n_dim_inv
+      TYPE(kpoint_type), POINTER                         :: gamma_centred_mesh
 
       CALL timeset(routineN, handle)
 
@@ -1705,7 +1707,13 @@ CONTAINS
       ALLOCATE (kpoints_chi_eps_W%xkp(3, nkp), kpoints_chi_eps_W%wkp(nkp))
 
       IF (bs_env%gw_implementation == ri_rs_kp) THEN
-         kpoints_chi_eps_W%xkp = bs_env%kpoints_scf_desymm%xkp(1:3, :)
+         IF (bs_env%do_ri_rs_rpa) THEN
+            CALL full_k_mesh_of_scf(bs_env%kpoints_scf_desymm, gamma_centred_mesh, gamma_centred=.TRUE.)
+            kpoints_chi_eps_W%xkp = gamma_centred_mesh%xkp
+            CALL kpoint_release(gamma_centred_mesh)
+         ELSE
+            kpoints_chi_eps_W%xkp = bs_env%kpoints_scf_desymm%xkp(1:3, :)
+         END IF
       ELSE
          CALL compute_xkp(kpoints_chi_eps_W%xkp, 1, nkp_orig, nkp_grid)
          CALL compute_xkp(kpoints_chi_eps_W%xkp, nkp_orig + 1, nkp, nkp_grid_extra)

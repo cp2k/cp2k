@@ -47,7 +47,6 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    USE kpoint_types,                    ONLY: kpoint_type
    USE mathconstants,                   ONLY: pi,&
                                               twopi,&
-                                              z_one,&
                                               z_zero
    USE mathlib,                         ONLY: gemm_square
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
@@ -356,7 +355,8 @@ CONTAINS
          IF (q_by_rank(iq, para_env%mepos) == ri_rs_kp%iq_zero .AND. keep_coulomb_zero) THEN
             ! M(0)⁻¹ V(0) M(0)⁻¹ itself loses digits to the small eigenvalues of M(0)
             CALL split_indefinite_coulomb_zero(coulomb, charge_direction, shift_coulomb_zero, &
-                                               ri_rs_kp%coulomb_zero_weight, direction, layout)
+                                               ri_rs_kp%coulomb_zero_weight, direction, &
+                                               ri_rs_kp%coulomb_zero_inverse_charge, layout)
             ri_rs_kp%coulomb_zero_vector(:) = MATMUL(M_inv, direction)
          END IF
          IF (PRESENT(coulomb_of_functions)) THEN
@@ -377,22 +377,24 @@ CONTAINS
 !>        (w = λ₋, u = u₋; the square root drops λ₋), or with shift_by_charge V₊ = V(0) + μ ĉ ĉᴴ,
 !>        μ = -2/(ĉᴴ V⁻¹ ĉ) > 0 (w = -μ, u = ĉ), which is positive definite: det(V + μ ĉ ĉᴴ) = det(V)
 !>        (1 + μ ĉᴴ V⁻¹ ĉ) = -det(V). For exact fitted charges χ(0,iω) annihilates M(0)⁻¹ ĉ, and the
-!>        shift does not change ε(0,iω) = I + K(0)ᴴ χ(0,iω) K(0). The charge-neutralised χ(0,iω) has
-!>        no head v0ᴴ χ v0 with v0 = M(0)⁻¹ ĉ either.
+!>        shift does not change ε(0,iω) = I + K(0)ᴴ χ(0,iω) K(0). In the charge-neutralised
+!>        χ(0,iω) the head v0ᴴ χ v0, v0 = M(0)⁻¹ ĉ, vanishes up to the regularization of M(0)⁻¹.
+!>        At finite temperature, the physical intraband part of the head stays.
 !> \param coulomb V_PQ(0); on exit V(0) + μ ĉ ĉᴴ with shift_by_charge
 !> \param charge_direction ĉ = c/|c| with the charges c_P of the RI functions
 !> \param shift_by_charge V₊ = V(0) + μ ĉ ĉᴴ
 !> \param weight w, zero if V(0) is positive definite
 !> \param direction u
+!> \param inverse_charge V⁻¹ ĉ; allocated with shift_by_charge if V(0) is indefinite
 !> \param layout optional single-rank eigensolver layout
 ! **************************************************************************************************
    SUBROUTINE split_indefinite_coulomb_zero(coulomb, charge_direction, shift_by_charge, weight, &
-                                            direction, layout)
+                                            direction, inverse_charge, layout)
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: coulomb(:, :)
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: charge_direction(:)
       LOGICAL, INTENT(IN)                                :: shift_by_charge
       REAL(KIND=dp), INTENT(OUT)                         :: weight
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: direction(:)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: direction(:), inverse_charge(:)
       TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, &
          TARGET                                          :: layout
 
@@ -421,9 +423,16 @@ CONTAINS
       direction(:) = z_zero
       IF (lambda(1) < -resolved) THEN
          IF (shift_by_charge) THEN
+            ALLOCATE (inverse_charge(n))
+            inverse_charge(:) = MATMUL(CONJG(TRANSPOSE(U)), charge_direction)
+            WHERE (ABS(lambda) > resolved)
+               inverse_charge(:) = inverse_charge/lambda
+            ELSE WHERE
+               inverse_charge(:) = z_zero
+            END WHERE
+            inverse_charge(:) = MATMUL(U, inverse_charge)
             ! ĉᴴ V⁻¹ ĉ
-            charge_inverse_charge = SUM(ABS(MATMUL(CONJG(TRANSPOSE(U)), charge_direction))**2/lambda, &
-                                        MASK=ABS(lambda) > resolved)
+            charge_inverse_charge = REAL(DOT_PRODUCT(charge_direction, inverse_charge), dp)
             IF (charge_inverse_charge >= 0.0_dp) THEN
                CPABORT("V(0) negative outside the charge direction")
             END IF

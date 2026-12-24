@@ -1,9 +1,9 @@
-# RI-RS RPA total energy with k-points: even mesh without and odd mesh with q = 0.
+# RI-RS RPA total energy with k-points: even and odd mesh.
 # E^EXX on even meshes needs at least 4 k points per direction.
 "01_RIRS_RPA_PBE_periodic_H2.inp"                     = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8338922021},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0471064214},
-  {matcher = "M011", tol = 1e-5, ref = -0.9383898082}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.833647524},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0470484299},
+  {matcher = "M011", tol = 1e-5, ref = -0.9380871386}
 ]
 "02_RIRS_RPA_PBE_periodic_H2_odd_k.inp"               = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8336867269},
@@ -25,8 +25,8 @@
 # of the Fermi-Dirac smearing (1000 K). On a 4x4x4 mesh G is kept on only 3x3x3 cells; for this short cell
 # the metallic G is not yet small at the omitted cells and the energies depend on RI_RS/TIKHONOV.
 "05_RIRS_RPA_PBE_H_finite_temperature.inp"            = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2727046783},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1050430567}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2736930352},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1016244917}
 ]
 # 06: two geometries (H-H distance 0.74 and 1.00 A); the gap of the second geometry is smaller, so E_GAP of
 # the minimax grids is decreased and written to the restart file. 07 runs this restart file: E_GAP printed
@@ -48,19 +48,25 @@
 # RI-RS grid and AUTO_RI contraction read from the restart file of 01 (which runs first) in a cell 3.3 % larger than
 # in 01; the grid points keep their distance vectors to the atoms
 "09_RIRS_RPA_PBE_periodic_H2_restart_larger_cell.inp" = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8342322096},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0470922043}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8338885703},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0470392573}
 ]
-# Slab (PERIODIC XY, hexagonal cell) on an even mesh, where q = 0 is not a mesh point; odd meshes and the wire are in
+# Slab (PERIODIC XY, hexagonal cell) on an even mesh; odd meshes and the wire are in
 # regtest-rpa-realspace-kp-forces.
 "10_RIRS_RPA_PBE_slab_H2_even_k.inp"                  = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8323791408},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0475987312},
-  {matcher = "M011", tol = 1e-5, ref = -0.9378667066}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8316590226},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0474751158},
+  {matcher = "M011", tol = 1e-5, ref = -0.937022973}
 ]
 # all-electron LiH with Li 1s frozen: E^EXX with the core functions off the RI-RS grid
 "11_RIRS_RPA_PBE_LiH_frozen_core.inp"                 = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.3712711116},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0556768071}
+]
+# all-electron LiH on an even mesh without the Γ-point: same energies as with forces
+# (regtest-rpa-realspace-kp-forces, 11)
+"12_RIRS_RPA_PBE_LiH_all_electron_even_k.inp"         = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.3981025302},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0590617473}
 ]
 #EOF

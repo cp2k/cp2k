@@ -149,7 +149,8 @@ CONTAINS
    END SUBROUTINE ri_rs_kp_create
 
 ! **************************************************************************************************
-!> \brief Find -q in the same mesh for every q; q is its own partner where -q ≡ q.
+!> \brief Find -q in the same mesh for every q; q is its own partner where -q ≡ q. Also used for the
+!>        points of the k mesh.
 !> \param xkp q points in fractional coordinates
 !> \param index_of_minus_q index of -q for every q
 ! **************************************************************************************************
