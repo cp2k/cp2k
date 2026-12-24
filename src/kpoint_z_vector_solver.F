@@ -182,6 +182,7 @@ MODULE kpoint_z_vector_solver
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_z_vector_solver'
 
    PUBLIC :: relaxed_density_matrix_kp_from_z_vector, forces_from_relaxed_density_matrix_kp, &
+             add_scaled_matrices, &
              bloch_matrices_from_orbital_basis, density_matrix_rs_from_bloch_matrices, &
              ao_matrix_rs_in_orbital_basis, orbital_basis_matrices_create, &
              ao_matrix_on_all_ranks_create, &
@@ -310,15 +311,23 @@ CONTAINS
 !> \param kernel_env xc kernel f_xc(r,r') of the SCF from relaxed_density_matrix_kp_from_z_vector
 !> \param relaxed_density_matrix P_pq(k), indexed (k point of the k-point group, spin)
 !> \param energy_weighted_density_matrix W_pq(k), same indices
+!> \param density_matrix_ao_k optional part D_μν(k) of the density matrix in the atomic-orbital basis,
+!>        including the spin degeneracy s. The forces are those of s C(k) P(k) C(k)ᴴ + D(k) with
+!>        P_pq(k) from relaxed_density_matrix, which then holds only the remaining part
+!> \param energy_weighted_density_matrix_ao_k the same for energy_weighted_density_matrix
 ! **************************************************************************************************
    SUBROUTINE forces_from_relaxed_density_matrix_kp(qs_env, kpoints, kernel_env, &
                                                     relaxed_density_matrix, &
-                                                    energy_weighted_density_matrix)
+                                                    energy_weighted_density_matrix, &
+                                                    density_matrix_ao_k, &
+                                                    energy_weighted_density_matrix_ao_k)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(qs_kpp1_env_type), INTENT(INOUT)              :: kernel_env
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN)     :: relaxed_density_matrix, &
                                                             energy_weighted_density_matrix
+      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN), OPTIONAL :: density_matrix_ao_k, &
+         energy_weighted_density_matrix_ao_k
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_from_relaxed_density_matrix_kp'
 
@@ -370,6 +379,9 @@ CONTAINS
       plus_u_with_projectors = dft_control%dft_plus_u .AND. &
                                dft_control%plus_u_method_id /= plus_u_mulliken
       CALL bloch_matrices_from_orbital_basis(kpoints, relaxed_density_matrix, matrix_p_k)
+      IF (PRESENT(density_matrix_ao_k)) THEN
+         CALL add_scaled_matrices(1.0_dp, density_matrix_ao_k, 1.0_dp, matrix_p_k)
+      END IF
       IF (plus_u_with_projectors) THEN
          ALLOCATE (occupations_p, MOLD=kpoints%hubbard_q)
          CALL plus_u_kp_kernel(qs_env, cdensity=matrix_p_k, response=potential_response, occupations=occupations_p)
@@ -377,6 +389,9 @@ CONTAINS
       CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, matrix_p_k, matrix_p)
       IF (.NOT. plus_u_with_projectors) CALL cp_cfm_release(matrix_p_k)
       CALL bloch_matrices_from_orbital_basis(kpoints, energy_weighted_density_matrix, matrix_w_k)
+      IF (PRESENT(energy_weighted_density_matrix_ao_k)) THEN
+         CALL add_scaled_matrices(1.0_dp, energy_weighted_density_matrix_ao_k, 1.0_dp, matrix_w_k)
+      END IF
       IF (plus_u_with_projectors) THEN
          CALL plus_u_kp_forces(kpoints, density=matrix_p_k, occupations=occupations_p, &
                                w_matrix=matrix_w_k)
@@ -1237,8 +1252,9 @@ CONTAINS
    END FUNCTION weighted_inner_product
 
 ! **************************************************************************************************
-!> \brief Creates matrices Y_pq(k) = 0 in the basis of the SCF orbitals, for the k points of the
-!>        k-point group and the spins, in the matrix layout of the k-point group.
+!> \brief Creates matrices Y_pq(k) = 0 in the basis of the SCF orbitals or of the atomic orbitals
+!>        (same size), for the k points of the k-point group and the spins, in the matrix layout of
+!>        the k-point group.
 !> \param qs_env ...
 !> \param kpoints ...
 !> \param matrices indexed (k point of the k-point group, spin)
