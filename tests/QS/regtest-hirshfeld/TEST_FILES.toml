@@ -16,7 +16,11 @@
 "hlsd_1.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101156911516}]
 "hlsd_2.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101156911516}]
 "hlsd_3.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101156911516}]
-"hlsd_4.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101156911516}]
+"hlsd_4.inp"  = [
+  {matcher = "E_total", tol = 2e-14, ref = -16.81101156911516},
+  {matcher = "TextPresent", text = "Hirshfeld charge iterations:"},
+  {matcher = "Hirshfeld_total_charge", tol = 1e-8, ref = 1.0},
+]
 "hlsd_5.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101156911517}]
 "hlsd_6.inp"  = [{matcher = "E_total", tol = 4e-14, ref = -16.80055680381858}]
 "hlsd_7.inp"  = [{matcher = "E_total", tol = 4e-14, ref = -16.80055680381858}]
