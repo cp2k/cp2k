@@ -1497,6 +1497,12 @@ class   = 'GenericMatcher'
 pattern = ' # Total charge '
 column  = 5
 
+[Hirshfeld_total_charge]
+class   = 'GenericMatcher'
+pattern = '^\s*Total Charge\s+'
+column  = 3
+regex   = true
+
 [M127]
 class   = 'GenericMatcher'
 pattern = 'Checksum (Acoustic Sum Rule):'
