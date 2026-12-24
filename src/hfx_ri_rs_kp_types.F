@@ -82,6 +82,8 @@ MODULE hfx_ri_rs_kp_types
       ! HFX energy of the 1/q² singularity per unit of (s/N_k) Σ_σ,nk f_nk²
       REAL(KIND=dp)                                      :: singular_energy_per_occupation = &
                                                             0.0_dp
+      ! charges q_l of the grid points, Σ_l q_l ϕ_μ(k,r_l)* ϕ_ν(k,r_l) ≈ S_μν(k)
+      REAL(KIND=dp), ALLOCATABLE                         :: grid_charges(:)
       ! HFX matrix K_μν(R) of the last Kohn-Sham build, indexed (spin, image): a band structure
       ! replaces its Fourier sum by K_μν(k′) at its k points k′
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: hfx_matrix_images => NULL()

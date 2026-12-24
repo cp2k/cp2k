@@ -2284,7 +2284,8 @@ CONTAINS
 !>        M(R) the orbital images of X^(R) on the SCF k mesh contained in H(R)
 !>        (admm_orbital_ks_images_kp), X^' = X^ with the overlap terms of ADMMQ, ADMMS and ADMMP
 !>        (add_admm_overlap_terms_at_k), and S~(k′), Q(k′) the Bloch sums of the auxiliary and of
-!>        the mixed overlap. On the SCF k mesh, H(k′) is the H(k) of the SCF.
+!>        the mixed overlap. On the SCF k mesh, H(k′) is the H(k) of the SCF up to the error of
+!>        the fitted grid charges in K^(k′) (hfx_matrices_at_band_kpoints).
 !> \param qs_env ADMM environment and k points of the SCF
 !> \param kpoint band-structure k points with their kp groups
 !> \param matrix_ks Kohn-Sham images H(R) of the SCF, indexed (spin, image)
