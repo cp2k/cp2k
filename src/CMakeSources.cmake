@@ -1421,10 +1421,13 @@ list(
   ri_rs/ri_rs_kp_compute_Z_lP.F
   ri_rs/ri_rs_kp_compute_d_lP.F
   ri_rs/ri_rs_kp_compute_d_lP_analytic.F
+  ri_rs/ri_rs_kp_ao_images.F
+  ri_rs/ri_rs_kp_compute_d_lP_fft.F
   ri_rs/ri_rs_kp_compute_d_lP_numeric.F
   ri_rs/ri_rs_kp_d_lP_analytic_types.F
   ri_rs/ri_rs_kp_exchange_energy.F
   ri_rs/ri_rs_kp_forces_stress.F
+  ri_rs/ri_rs_kp_forces_stress_fft.F
   ri_rs/ri_rs_kp_metric_and_coulomb_matrices.F
   ri_rs/ri_rs_kp_orbitals_on_grid.F
   ri_rs/ri_rs_kp_setup.F

@@ -46,11 +46,9 @@ MODULE ri_rs_kp_compute_d_lP_analytic
    USE orbital_transformation_matrices, ONLY: calculate_rotmat,&
                                               orbrotmat_type,&
                                               release_rotmat
+   USE ri_rs_kp_compute_d_lP_fft,       ONLY: estimate_time_and_memory_of_d_lP_fft
    USE ri_rs_kp_compute_d_lP_numeric,   ONLY: compute_d_lP_cutoffs,&
                                               d_lP_integration_accuracy,&
-                                              d_lP_quadrature_plan_type,&
-                                              estimated_d_lP_quadrature_time,&
-                                              plan_d_lP_quadrature,&
                                               prepare_ao_images,&
                                               write_ri_rs_progress
    USE ri_rs_kp_d_lP_analytic_types,    ONLY: contraction_batch_type,&
@@ -164,27 +162,27 @@ CONTAINS
 !> \param qpoints Must hold the single point q = 0.
 !> \param charge_lq Q_l at q = 0.
 !> \param map Translation storage: signed slot s(T) slot(T) of every cell T and the separate Γ-point sum.
+!> \param map_of_quadrature Translation storage of d_lP on the uniform grid, for the estimate of its time.
 !> \param budget_GB Per-rank budget after the RI-RS reserve, negative if unknown.
-!> \param computed False if AUTO selects quadrature.
-!> \param quadrature Quadrature layout if AUTO selects the numerical method.
+!> \param computed False if AUTO selects the uniform grid.
 ! **************************************************************************************************
    SUBROUTINE compute_d_lP_R_analytic(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
-                                      charge_lq, map, budget_GB, computed, quadrature)
+                                      charge_lq, map, map_of_quadrature, budget_GB, computed)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: d_lP_R(:, :, :)
       REAL(dp), INTENT(IN)                               :: qpoints(:, :)
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: charge_lq(:, :)
-      TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
+      TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map, map_of_quadrature
       REAL(dp), INTENT(IN)                               :: budget_GB
       LOGICAL, INTENT(OUT)                               :: computed
-      TYPE(d_lP_quadrature_plan_type), INTENT(OUT)       :: quadrature
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_d_lP_R_analytic'
-      REAL(dp), PARAMETER :: time_per_product_ri = 2.7E-12_dp, &
-         time_per_product_ri_derivative = 3.9E-11_dp, time_per_row_ri = 3.3E-10_dp, &
-         time_per_row_ri_derivative = 1.2E-10_dp
+      REAL(dp), PARAMETER :: time_per_integral_ri = 1.5E-10_dp, &
+         time_per_integral_ri_derivative = 4.2E-9_dp, time_per_product_ri = 5.0E-12_dp, &
+         time_per_product_ri_derivative = 1.3E-11_dp, time_per_row_ri = 1.8E-10_dp, &
+         time_per_row_ri_derivative = 1.5E-10_dp
 
       INTEGER :: accumulator_rows(2), block(9), cell_shift(3), handle, i_block, i_pair, i_slot, &
          i_thread, i_unique, iatom, iimage, il, it, max_ao, max_shells, mepos, my_rank_group, &
@@ -201,9 +199,9 @@ CONTAINS
          row_bounds(:), row_of(:, :)
       LOGICAL                                            :: auto_select, rpa_derivative
       LOGICAL, ALLOCATABLE                               :: block_of_derivative(:)
-      REAL(dp) :: accuracy, buffer_GB, image_GB, pair_GB, peak_GB, products_ri, rotation_GB, &
-         rows_ri, setup_GB, start_time, t_loop, threshold, time_analytic, time_quadrature, &
-         workspace_bytes(2)
+      REAL(dp) :: accuracy, buffer_GB, image_GB, integrals_ri, n_products_kept, pair_GB, peak_GB, &
+         peak_GB_fft, products_ri, rotation_GB, rows_ri, setup_GB, start_time, t_loop, threshold, &
+         time_analytic, time_fft, workspace_bytes(2)
       REAL(dp), ALLOCATABLE :: accumulator(:, :), ao_envelope(:, :), ao_max(:, :), ao_norm(:, :), &
          atom_position(:, :), charge(:), charge_thread(:), cutoffs(:), estimated_cost_of_row(:), &
          flops(:), max_ao_product_of_kept_block(:), max_column_sum_abs_U(:), norm_bytes(:), &
@@ -221,13 +219,16 @@ CONTAINS
       TYPE(three_centre_context_type)                    :: ctx
       TYPE(three_centre_workspace_type), ALLOCATABLE     :: ws(:)
 
-      ! time_per_*: core times of the analytic d_lP per grid row times RI function and per AO
-      ! product times grid row times RI function, and the same for ∂d_lP/∂R_A, fitted to the
-      ! measured times of 74 (d_lP) and 59 (∂d_lP/∂R_A) HSE06 runs of 2-atom cells with DZVP to
-      ! aug-TZVP-MOLOPT-GTH basis sets; estimated_d_lP_quadrature_time is fitted to the same runs
+      ! time_per_*: core times (s) of the analytic d_lP per grid row times RI function, per AO
+      ! product above the threshold times grid row times RI function and per operation of the
+      ! symmetry-unique integrals, and the same for ∂d_lP/∂R_A, fitted to the measured times of
+      ! 25 (d_lP) and 22 (∂d_lP/∂R_A) runs with MOLOPT, ccGRB, QZ-RPA and all-electron basis sets
 
       auto_select = ri_rs_kp%ri_rs%d_lP_computation == ri_rs_d_lP_auto
-      IF (auto_select) time_quadrature = estimated_d_lP_quadrature_time(ri_rs_kp, grid_points, cells_R_d_lP)
+      IF (auto_select) THEN
+         CALL estimate_time_and_memory_of_d_lP_fft(ri_rs_kp, grid_points, cells_R_d_lP, map_of_quadrature, time_fft, &
+                                                   peak_GB_fft)
+      END IF
       CALL timeset(routineN, handle)
 
       start_time = m_walltime()
@@ -265,7 +266,6 @@ CONTAINS
             norm_bytes(:) = norm_bytes + real_bytes*n_shells
          END IF
       END DO
-      IF (auto_select) CALL plan_d_lP_quadrature(ri_rs_kp, map, budget_GB, quadrature, image_GB)
       CALL compute_d_lP_cutoffs(ri_rs_kp, cutoffs)
       CALL index_images_and_cells(ri_rs_kp, images, cells_R_d_lP, image_of, row_of, cell_of_T)
       cell_shift = MINVAL(cells_R_d_lP, DIM=2) - 1
@@ -322,7 +322,7 @@ CONTAINS
          pair_code%code(i_pair) = block_code(group, [pair_atoms_and_cell(:, i_pair), 1, 0, 0, 0])
          pair_GB = pair_GB + integer_bytes*REAL(6*pairs(i_pair)%n_seg, dp)/bytes_per_GB + &
                    real_bytes*REAL(SIZE(pairs(i_pair)%amax_a) + SIZE(pairs(i_pair)%amax_b) + &
-                                   SIZE(pairs(i_pair)%pair_envelope) + 6*pairs(i_pair)%n_seg, dp)/bytes_per_GB
+                                   SIZE(pairs(i_pair)%pair_envelope) + 7*pairs(i_pair)%n_seg, dp)/bytes_per_GB
       END DO
 
       IF (n_pairs > 0) CALL sort(pair_code%code, n_pairs, pair_code%index)
@@ -333,14 +333,15 @@ CONTAINS
       n_unique_of_rank = SIZE(codes)
       rows_ri = 0.0_dp
       products_ri = 0.0_dp
+      integrals_ri = 0.0_dp
       ALLOCATE (flops(n_unique_of_rank), block_of_derivative(n_unique_of_rank))
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
       !$OMP SHARED(ri_rs_kp, group, codes, flops, pairs, pair_code, n_unique_of_rank, cell_of_T, cell_shift, &
       !$OMP ri_centers, cutoffs, ri_bound, ri_envelope, ri_first, atom_position, threshold, &
       !$OMP rpa_derivative, block_of_derivative) &
       !$OMP PRIVATE(i_unique, block, n_kept, kept_block, kept_pair, max_ao_product_of_kept_block, &
-      !$OMP n_rows_kept) &
-      !$OMP REDUCTION(+:rows_ri, products_ri)
+      !$OMP n_rows_kept, n_products_kept) &
+      !$OMP REDUCTION(+:rows_ri, products_ri, integrals_ri)
       DO i_unique = 1, n_unique_of_rank
          ! Blocks of the derivative of d_lP: unique blocks with a kept block at the lower threshold
          block_of_derivative(i_unique) = .FALSE.
@@ -354,15 +355,16 @@ CONTAINS
          END IF
          CALL kept_blocks_of_orbit(ri_rs_kp, group, codes(i_unique), pairs, pair_code, cell_of_T, cell_shift, &
                                    ri_centers, cutoffs, ri_bound, ri_envelope, ri_first, atom_position, threshold, &
-                                   n_kept, kept_block, kept_pair, max_ao_product_of_kept_block, n_rows_kept)
+                                   n_kept, kept_block, kept_pair, max_ao_product_of_kept_block, n_rows_kept, &
+                                   n_products=n_products_kept)
          block = decode_integral_block(group, codes(i_unique))
          flops(i_unique) = 0.0_dp
          IF (n_kept > 0) THEN
             flops(i_unique) = flops_of_integral_block(ri_rs_kp, block(1), block(2), n_rows_kept)
             rows_ri = rows_ri + REAL(n_rows_kept, dp)*REAL(nsgf_ri(ri_rs_kp, block(6)), dp)
-            products_ri = products_ri + &
-                          REAL(nsgf_atom(ri_rs_kp, block(1))*nsgf_atom(ri_rs_kp, block(2)), dp)* &
-                          REAL(n_rows_kept, dp)*REAL(nsgf_ri(ri_rs_kp, block(6)), dp)
+            products_ri = products_ri + n_products_kept*REAL(nsgf_ri(ri_rs_kp, block(6)), dp)
+            integrals_ri = integrals_ri + flops_of_integral_block(ri_rs_kp, block(1), block(2), 0_int_8)* &
+                           REAL(nsgf_ri(ri_rs_kp, block(6)), dp)
          END IF
       END DO
       !$OMP END PARALLEL DO
@@ -388,7 +390,7 @@ CONTAINS
       IF (n_projections > 0) THEN
          workspace_bytes(1) = workspace_bytes(1) + real_bytes*SIZE(U_atom, 1)*SIZE(U_atom, 2)*(n_projections + 1)
       END IF
-      ! Count the arrays already allocated against the same budget as quadrature. Pairs and
+      ! Count the arrays already allocated against the same budget as d_lP on the uniform grid. Pairs and
       ! thread buffers are live during contraction but released before reduction and gather.
       setup_GB = image_GB + (integer_bytes*REAL(SIZE(row_of, KIND=int_8), dp) + &
                              real_bytes*REAL(SIZE(U_atom, KIND=int_8), dp))/bytes_per_GB
@@ -409,13 +411,16 @@ CONTAINS
       peak_GB = setup_GB + MAX(peak_GB, pair_GB + (2*real_bytes + 3*integer_bytes)*REAL(n_unique, dp)/bytes_per_GB)
       DEALLOCATE (estimated_cost_of_row, norm_bytes)
 
-      ! Estimated time from the grid rows and AO products times RI functions of all blocks.
+      ! Estimated time from the grid rows, AO products and integrals times RI functions of all blocks.
       CALL ri_rs_kp%ri_rs%para_env%sum(rows_ri)
       CALL ri_rs_kp%ri_rs%para_env%sum(products_ri)
-      time_analytic = time_per_row_ri*rows_ri + time_per_product_ri*products_ri
+      CALL ri_rs_kp%ri_rs%para_env%sum(integrals_ri)
+      time_analytic = time_per_row_ri*rows_ri + time_per_product_ri*products_ri + &
+                      time_per_integral_ri*integrals_ri
       IF (rpa_derivative) THEN
          time_analytic = time_analytic + time_per_row_ri_derivative*rows_ri + &
-                         time_per_product_ri_derivative*products_ri
+                         time_per_product_ri_derivative*products_ri + &
+                         time_per_integral_ri_derivative*integrals_ri
       END IF
       time_analytic = time_analytic/REAL(num_pe*omp_get_max_threads(), dp)
       IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
@@ -423,6 +428,8 @@ CONTAINS
             'd_lP analytic grid rows times RI functions', rows_ri
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,ES9.1E2)') &
             'd_lP analytic AO products times rows times RI functions', products_ri
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,ES9.1E2)') &
+            'd_lP analytic operations of the integrals', integrals_ri
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F10.1,A)') &
             'd_lP estimated time of the analytic integrals', time_analytic, ' s'
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F9.3,A)') 'd_lP estimated analytic peak per rank:', peak_GB, ' GB'
@@ -430,11 +437,13 @@ CONTAINS
       computed = .TRUE.
       IF (auto_select) THEN
          ! When either method exceeds the budget, the lower peak wins even if neither fits.
-         IF (budget_GB >= 0.0_dp .AND. MAX(peak_GB, quadrature%peak_GB) > budget_GB) THEN
-            computed = peak_GB <= quadrature%peak_GB
+         IF (budget_GB >= 0.0_dp .AND. MAX(peak_GB, peak_GB_fft) > budget_GB) THEN
+            computed = peak_GB <= peak_GB_fft
          ELSE
-            computed = time_analytic < time_quadrature
+            computed = time_analytic < time_fft
          END IF
+         ! The estimates depend on the number of threads and on the free memory of a rank
+         CALL ri_rs_kp%ri_rs%para_env%bcast(computed)
       END IF
       IF (.NOT. computed) THEN
          CALL timestop(handle)
@@ -650,8 +659,9 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: block_of(:, :, :, :), grown(:, :), &
                                                             kept_cell(:, :), kept_image(:, :), &
                                                             row_l(:), rows_a(:), rows_b(:)
-      REAL(dp)                                           :: alpha, beta, center(3), distance_AB(3), &
-                                                            p, q, scale, shift_center(3), weight
+      REAL(dp)                                           :: alpha, beta, bound, center(3), &
+                                                            distance_AB(3), p, q, scale, &
+                                                            shift_center(3), weight
       REAL(dp), ALLOCATABLE                              :: overlap(:, :), work(:, :)
       REAL(dp)                                           :: radius_sq(SIZE(ri_bound))
 
@@ -693,7 +703,9 @@ CONTAINS
       ! Bounding spheres of the segment rows, the largest AO coefficients per function and
       ! Q_l = Σ fac ϕ_μ(r_l) S_(μ0,νS') ϕ_ν(r_l). The rows are not kept.
       ALLOCATE (pair%seg_center(3, n_seg), pair%seg_radius(n_seg), pair%seg_weight(n_seg), &
-                pair%seg_amax(n_seg), pair%amax_a(n_a, n_seg), pair%amax_b(n_b, n_seg), pair%seg_n_rows(n_seg))
+                pair%seg_amax(n_seg), pair%amax_a(n_a, n_seg), pair%amax_b(n_b, n_seg), pair%seg_n_rows(n_seg), &
+                pair%seg_n_products(n_seg))
+      bound = pair%fac*MAXVAL(ri_bound)*MIN(MAXVAL(ao_max(1:n_a, pair%atom_a)), MAXVAL(ao_max(1:n_b, pair%atom_b)))
       IF (with_charge) CALL contracted_overlap(ri_rs_kp, pair%atom_a, pair%atom_b, pair%cell, overlap)
       DO iseg = 1, n_seg
          CALL shared_grid_rows(images, row_of, pair%seg_image(1, iseg), pair%seg_image(2, iseg), n_rows, &
@@ -709,6 +721,13 @@ CONTAINS
                     primary_b => images(pair%seg_image(2, iseg))%primary(rows_b(1:n_rows), 1:n_b))
             pair%amax_a(:, iseg) = MAXVAL(ABS(primary_a), DIM=1)
             pair%amax_b(:, iseg) = MAXVAL(ABS(primary_b), DIM=1)
+            ! Products ϕ_μ(r_l) ϕ_ν(r_l) of the AOs that exceed the threshold with the largest AO of the other atom
+            pair%seg_n_products(iseg) = 0.0_dp
+            DO k = 1, n_rows
+               pair%seg_n_products(iseg) = pair%seg_n_products(iseg) + &
+                                           REAL(COUNT(bound*MAXVAL(ABS(primary_b(k, :)))*ABS(primary_a(k, :)) > threshold), dp)* &
+                                           REAL(COUNT(bound*MAXVAL(ABS(primary_a(k, :)))*ABS(primary_b(k, :)) > threshold), dp)
+            END DO
             IF (with_charge) THEN
                ALLOCATE (work(n_rows, n_b))
                CALL dgemm('N', 'N', n_rows, n_b, n_a, 1.0_dp, primary_a, n_rows, overlap, n_a, 0.0_dp, &
@@ -2667,10 +2686,12 @@ CONTAINS
 !> \param n_rows Grid rows of these segments, summed over the kept blocks.
 !> \param inverse Inverse space-group operations.
 !> \param kept_op Signed return operation of each kept block.
+!> \param n_products AO products above the threshold at the grid rows of these segments, summed over the kept blocks.
 ! **************************************************************************************************
    SUBROUTINE kept_blocks_of_orbit(ri_rs_kp, group, code, pairs, pair_code, cell_of_T, cell_shift, ri_centers, &
                                    cutoffs, ri_bound, ri_envelope, ri_first, atom_position, threshold, n_kept, &
-                                   kept_block, kept_pair, max_ao_product_of_kept_block, n_rows, inverse, kept_op)
+                                   kept_block, kept_pair, max_ao_product_of_kept_block, n_rows, inverse, kept_op, &
+                                   n_products)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(space_group_type), INTENT(IN)                 :: group
       INTEGER(int_8), INTENT(IN)                         :: code
@@ -2687,6 +2708,7 @@ CONTAINS
       INTEGER(int_8), INTENT(OUT)                        :: n_rows
       INTEGER, INTENT(IN), OPTIONAL                      :: inverse(:)
       INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: kept_op(:)
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: n_products
 
       INTEGER                                            :: hi, i, i_pair, lo, n_orbit_blocks, &
                                                             n_seg_needing
@@ -2704,6 +2726,7 @@ CONTAINS
       ALLOCATE (kept_block(9, n_orbit_blocks), kept_pair(n_orbit_blocks), max_ao_product_of_kept_block(n_orbit_blocks))
       n_kept = 0
       n_rows = 0
+      IF (PRESENT(n_products)) n_products = 0.0_dp
       ! Negative until it is computed for the first block with segments
       envelope_bound_of_orbit = -1.0_dp
       DO i = 1, n_orbit_blocks
@@ -2742,6 +2765,9 @@ CONTAINS
             IF (PRESENT(kept_op)) kept_op(n_kept) = maps(1, i)
             max_ao_product_of_kept_block(n_kept) = max_ao_product
             n_rows = n_rows + SUM(pairs(i_pair)%seg_n_rows(seg_needing(1:n_seg_needing)))
+            IF (PRESENT(n_products)) THEN
+               n_products = n_products + SUM(pairs(i_pair)%seg_n_products(seg_needing(1:n_seg_needing)))
+            END IF
          END ASSOCIATE
       END DO
 

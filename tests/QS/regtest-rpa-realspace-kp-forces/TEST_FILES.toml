@@ -32,7 +32,7 @@
 # 05: d_lP and its derivative from the quadrature (D_LP_COMPUTATION NUMERIC); 1e-6 Ha/bohr.
 "05_RIRS_RPA_PBE_periodic_H2_forces_d_lP_quadrature.inp"                       = [
   {matcher = "M011", tol = 1e-6, ref = -0.884860167134319},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0980801789}
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0980832069}
 ]
 # 06: metallic H3 chain (closed shell, Fermi-Dirac smearing at 5000 K) on an odd k mesh: forces and stress include the
 # derivative of the occupation numbers and of the chemical potential; 3e-8 Ha/bohr and 0.5 bar (with TIKHONOV 1.0E-6

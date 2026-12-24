@@ -7,7 +7,7 @@
 
 ! **************************************************************************************************
 !> \brief Three-centre integrals d_lP(T) of periodic RI-RS with k-points, evaluated analytically or
-!>        by quadrature (keyword D_LP_COMPUTATION).
+!>        on a uniform grid (keyword D_LP_COMPUTATION).
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE ri_rs_kp_compute_d_lP
@@ -19,11 +19,9 @@ MODULE ri_rs_kp_compute_d_lP
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: angstrom
    USE ri_rs_kp_compute_d_lP_analytic,  ONLY: compute_d_lP_R_analytic
-   USE ri_rs_kp_compute_d_lP_numeric,   ONLY: compute_d_lP_R_numeric,&
-                                              compute_d_lP_cutoffs,&
-                                              d_lP_quadrature_plan_type,&
-                                              map_cells_under_lattice_translations,&
-                                              plan_d_lP_quadrature
+   USE ri_rs_kp_compute_d_lP_fft,       ONLY: compute_d_lP_R_fft
+   USE ri_rs_kp_compute_d_lP_numeric,   ONLY: compute_d_lP_cutoffs,&
+                                              map_cells_under_lattice_translations
    USE ri_rs_kp_types,                  ONLY: ri_rs_kp_type,&
                                               ri_rs_translation_map_type
    USE ri_rs_memory_budget,             ONLY: budget_after_reserve,&
@@ -68,8 +66,7 @@ CONTAINS
       INTEGER                                            :: first_l, last_l
       LOGICAL                                            :: analytic_d_lP
       REAL(dp)                                           :: available_GB, block_mib, budget_GB
-      TYPE(d_lP_quadrature_plan_type)                    :: quadrature
-      TYPE(ri_rs_translation_map_type)                   :: map
+      TYPE(ri_rs_translation_map_type)                   :: map, map_of_quadrature
 
       CALL cells_R_of_d_lP(ri_rs_kp, grid_points, cells_R_d_lP)
       CPASSERT(SIZE(cells_R_d_lP, 2) > 0)
@@ -79,8 +76,13 @@ CONTAINS
       END IF
       IF (PRESENT(mesh_qpoints)) THEN
          CALL map_cells_under_lattice_translations(cells_R_d_lP, map, ri_rs_kp%kpoints%nkp_grid, mesh_qpoints)
+         ! The derivative of d_lP on the uniform grid uses the q mesh for any number of cells
+         CALL map_cells_under_lattice_translations(cells_R_d_lP, map_of_quadrature, &
+                                                   ri_rs_kp%kpoints%nkp_grid, mesh_qpoints, &
+                                                   fold_few_cells=.TRUE.)
       ELSE
          CALL map_cells_under_lattice_translations(cells_R_d_lP, map)
+         CALL map_cells_under_lattice_translations(cells_R_d_lP, map_of_quadrature)
       END IF
       IF (ALLOCATED(map%cells) .AND. ri_rs_kp%ri_rs%unit_nr > 0) THEN
          CALL rows_of_rank(SIZE(grid_points, 2), ri_rs_kp%ri_rs%para_env%mepos, &
@@ -106,10 +108,9 @@ CONTAINS
 
       IF (ri_rs_kp%ri_rs%d_lP_computation == ri_rs_d_lP_numeric) THEN
          analytic_d_lP = .FALSE.
-         CALL plan_d_lP_quadrature(ri_rs_kp, map, budget_GB, quadrature)
       ELSE
          CALL compute_d_lP_R_analytic(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
-                                      charge_lq, map, budget_GB, analytic_d_lP, quadrature)
+                                      charge_lq, map, map_of_quadrature, budget_GB, analytic_d_lP)
       END IF
       IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,A9)') 'RI-RS d_lP computation:', &
@@ -117,13 +118,12 @@ CONTAINS
          FLUSH (ri_rs_kp%ri_rs%unit_nr)
       END IF
       ri_rs_kp%ri_rs%d_lP_by_quadrature = .NOT. analytic_d_lP
-      IF (.NOT. analytic_d_lP) THEN
-         IF (budget_GB >= 0.0_dp .AND. quadrature%peak_GB > budget_GB) THEN
-            CPWARN("Estimated d_lP quadrature peak exceeds the per-rank memory budget")
-         END IF
-         CALL compute_d_lP_R_numeric(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map, quadrature)
+      IF (analytic_d_lP) THEN
+         IF (ALLOCATED(map%cells)) CALL MOVE_ALLOC(map%cells, cells_R_d_lP)
+      ELSE
+         CALL compute_d_lP_R_fft(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, charge_lq, map_of_quadrature, budget_GB)
+         IF (ALLOCATED(map_of_quadrature%cells)) CALL MOVE_ALLOC(map_of_quadrature%cells, cells_R_d_lP)
       END IF
-      IF (ALLOCATED(map%cells)) CALL MOVE_ALLOC(map%cells, cells_R_d_lP)
       CALL mp_print_mem_per_rank(ri_rs_kp%ri_rs%para_env, ri_rs_kp%ri_rs%unit_nr, &
                                  'After RI-RS d_lP computation')
 

@@ -15,35 +15,25 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
-   USE input_constants,                 ONLY: do_potential_short
    USE kinds,                           ONLY: dp,&
                                               int_8,&
                                               int_size
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: pi,&
-                                              twopi
-   USE mathlib,                         ONLY: diamat_all,&
-                                              gauss_legendre
-   USE message_passing,                 ONLY: mp_comm_type,&
-                                              mp_mem_avail_per_rank_GB
-   USE omp_lib,                         ONLY: omp_get_max_threads,&
-                                              omp_in_parallel
+   USE mathconstants,                   ONLY: pi
+   USE mathlib,                         ONLY: gauss_legendre
+   USE message_passing,                 ONLY: mp_comm_type
+   USE omp_lib,                         ONLY: omp_in_parallel
    USE orbital_pointers,                ONLY: indco,&
                                               ncoset,&
                                               nso
    USE particle_types,                  ONLY: particle_type
-   USE physcon,                         ONLY: angstrom
    USE ri_rs_ao_on_grid,                ONLY: evaluate_ao_basis_on_grid
    USE ri_rs_kp_types,                  ONLY: ao_image_type,&
                                               d_lP_quadrature_grid_type,&
-                                              grid_blocks_type,&
-                                              quadrature_block_values_type,&
                                               radial_interpolation_type,&
                                               ri_rs_kp_type,&
                                               ri_rs_translation_map_type
-   USE ri_rs_memory_budget,             ONLY: bytes_per_GB,&
-                                              real_bytes
-   USE ri_rs_types,                     ONLY: rows_of_rank
+   USE ri_rs_memory_budget,             ONLY: real_bytes
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -51,10 +41,6 @@ MODULE ri_rs_kp_compute_d_lP_numeric
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_d_lP_numeric'
 
-   ! Uniform d_lP integration grid: spacing prefactor calibrated on the AO exponents
-   ! (including the matched reference RI basis) and safety factor of the Gaussian padding.
-   REAL(dp), PARAMETER :: spacing_prefactor = 0.4_dp*SQRT(2.693604_dp*LOG(1.0E8_dp)), &
-                          padding_safety = 1.1_dp
    ! A radial moment tabulated at r_i² is used at r² only if α_max |r² - r_i²| <= eps_mesh_phase,
    ! with α_max the largest exponent of the Gaussians exp(-α r²) of the RI basis set.
    REAL(dp), PARAMETER :: eps_mesh_phase = 1.0E-8_dp
@@ -63,8 +49,6 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    ! Radial intervals of the tabulated bounds of the erfc RI potentials [bohr] and their number.
    REAL(dp), PARAMETER :: short_bound_spacing = 0.125_dp
    INTEGER, PARAMETER :: n_short_bounds = 1024
-   ! Largest edge of the quadrature blocks of integration points.
-   INTEGER, PARAMETER :: quadrature_block_edge = 8, quadrature_block_size = quadrature_block_edge**3
    ! Relative roundoff inflation of the tabulated potential bounds.
    REAL(dp), PARAMETER :: eps_bound_roundoff = 1.0E-10_dp
    ! Short-range radial grid in x = a r²: uniform spacing up to short_grid_switch, then
@@ -76,75 +60,17 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    REAL(dp), PARAMETER :: recurrence_b_max = 0.9_dp
    ! Radius [bohr] covered by the uniform-mesh radial moment tables.
    REAL(dp), PARAMETER :: mesh_table_radius = 40.0_dp
-   ! Quadrature workspaces and rank groups are planned before allocating d_lP or splitting ranks.
-   TYPE d_lP_quadrature_plan_type
-      INTEGER  :: n_l_groups = 1, ngroups = 1
-      REAL(dp) :: peak_GB = HUGE(1.0_dp), partial_GB = 0.0_dp, receive_GB = 0.0_dp, spare_GB = 0.0_dp
-   END TYPE d_lP_quadrature_plan_type
-
    REAL(dp), PARAMETER :: bytes_per_MiB = 1024.0_dp**2
-   ! Fixed workspaces: library calls, OpenMP threads, MPI message batches, radial tables of all atoms.
-   REAL(dp), PARAMETER :: library_workspace_bytes = 96.0_dp*bytes_per_MiB, &
-                          thread_workspace_bytes = 128.0_dp*bytes_per_MiB, &
-                          message_batch_bytes = 32.0_dp*bytes_per_MiB, &
+   ! Largest batch of an MPI message and memory for the radial tables of all atoms.
+   REAL(dp), PARAMETER :: message_batch_bytes = 32.0_dp*bytes_per_MiB, &
                           radial_table_budget = 256.0_dp*bytes_per_MiB
-   ! Cache only in memory left over after the required workspaces.
-   REAL(dp), PARAMETER :: ri_cache_share = 0.4_dp, ao_cache_share = 0.1_dp
-   ! Share of the available memory for the partial sums d_lP^T of one rank.
-   REAL(dp), PARAMETER :: partial_sum_share = 0.1_dp
 
-   PUBLIC :: d_lP_quadrature_plan_type, plan_d_lP_quadrature, &
-             compute_d_lP_R_numeric, compute_d_lP_cutoffs, d_lP_integration_accuracy, &
-             estimated_d_lP_quadrature_time, prepare_ao_images, ri_potential_bound, &
-             contract_selected_ri_potentials, tabulate_ri_potentials, &
-             prepare_d_lP_integration_grid, write_ri_rs_progress, &
-             map_cells_under_lattice_translations
+   PUBLIC :: compute_d_lP_cutoffs, d_lP_integration_accuracy, prepare_ao_images, &
+             contract_selected_ri_potentials, tabulate_ri_potentials, write_ri_rs_progress, &
+             map_cells_under_lattice_translations, ao_exponent_range, basis_exponent_range, &
+             ri_potential_radii, weighted_ri_potential_gradients, sum_d_lP_R_over_mpi_ranks
 
 CONTAINS
-
-! **************************************************************************************************
-!> \brief Allocate d_lP(R), prepare its integration grid, and evaluate the integrals.
-!> \param ri_rs_kp ...
-!> \param grid_points ...
-!> \param cells_R_d_lP Retained integer cell vectors R, indexed (3,R).
-!> \param d_lP_R Numerical integrals indexed by local point l, RI function P and cell R.
-!> \param qpoints ...
-!> \param charge_lq ...
-!> \param map Translation storage on the reciprocal mesh.
-!> \param plan MPI groups selected by plan_d_lP_quadrature.
-! **************************************************************************************************
-   SUBROUTINE compute_d_lP_R_numeric(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, &
-                                     qpoints, charge_lq, map, plan)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      REAL(dp), INTENT(IN)                               :: grid_points(:, :)
-      INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
-      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: d_lP_R(:, :, :)
-      REAL(dp), INTENT(IN)                               :: qpoints(:, :)
-      COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: charge_lq(:, :)
-      TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
-      TYPE(d_lP_quadrature_plan_type), INTENT(IN)        :: plan
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_d_lP_R_numeric'
-
-      INTEGER                                            :: first_l, handle, last_l
-      TYPE(d_lP_quadrature_grid_type)                    :: settings
-
-      CALL rows_of_rank(ri_rs_kp%ri_rs%n_grid_points, ri_rs_kp%ri_rs%para_env%mepos, &
-                        ri_rs_kp%ri_rs%para_env%num_pe, first_l, last_l)
-      ALLOCATE (d_lP_R(last_l - first_l + 1, ri_rs_kp%n_RI, map%n_stored))
-
-      CALL timeset(routineN, handle)
-
-      CALL prepare_d_lP_integration_grid(ri_rs_kp, grid_points, settings)
-      ALLOCATE (charge_lq(ri_rs_kp%ri_rs%n_grid_points, SIZE(qpoints, 2)))
-      CALL integrate_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, settings, d_lP_R, first_l, &
-                            qpoints, charge_lq, map, plan)
-
-      IF (.NOT. ALL(ieee_is_finite(d_lP_R))) CPABORT("Nonfinite d_lP value")
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_d_lP_R_numeric
 
 ! **************************************************************************************************
 !> \brief Automatic l/P cutoff from the overlap of the diffuse AO-field square and RI potential.
@@ -186,123 +112,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_d_lP_cutoffs
-
-! **************************************************************************************************
-!> \brief Estimate peak storage per rank without allocating the quadrature arrays or communicators.
-!>        Prefer the first fitting layout that limits replication of the partial sums.
-!>        If none fits, keep the smallest peak. All ranks use the largest row counts.
-!> \param ri_rs_kp ...
-!> \param map Physical translations and stored output slots.
-!> \param budget_GB Per-rank budget after the RI-RS reserve, negative if unknown.
-!> \param plan Rank groups and memory estimates.
-!> \param image_GB Storage of AO values on the full grid, if already known from ANALYTIC.
-! **************************************************************************************************
-   SUBROUTINE plan_d_lP_quadrature(ri_rs_kp, map, budget_GB, plan, image_GB)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
-      REAL(dp), INTENT(IN)                               :: budget_GB
-      TYPE(d_lP_quadrature_plan_type), INTENT(OUT)       :: plan
-      REAL(dp), INTENT(IN), OPTIONAL                     :: image_GB
-
-      INTEGER                                            :: block_cells, group_size, maxnp, n_grid, &
-                                                            n_l_groups, n_ranks, ngroups, nl, &
-                                                            nlocal_T, nt
-      LOGICAL                                            :: preferred
-      REAL(dp) :: cell_bytes, contraction_bytes, field_bytes, local_bytes, output_bytes, peak_GB, &
-         receive_bytes, reduction_bytes, row_bytes, selection_bytes, summed_rows_bytes, &
-         workspace_bytes
-
-      n_grid = ri_rs_kp%ri_rs%n_grid_points
-      n_ranks = ri_rs_kp%ri_rs%para_env%num_pe
-      nt = SIZE(map%slot)
-      row_bytes = real_bytes*ri_rs_kp%n_RI
-      output_bytes = row_bytes*CEILING(REAL(n_grid, dp)/n_ranks)*map%n_stored
-      receive_bytes = row_bytes*CEILING(REAL(n_grid, dp)/n_ranks)*nt
-      maxnp = MAXVAL(ri_rs_kp%i_RI_end_from_atom - ri_rs_kp%i_RI_start_from_atom + 1)
-      layouts: DO n_l_groups = 1, n_ranks
-         IF (MODULO(n_ranks, n_l_groups) /= 0) CYCLE layouts
-         group_size = n_ranks/n_l_groups
-         ! Each l group holds the union of the rows of its consecutive ranks (rows_of_rank).
-         nl = CEILING(REAL(n_grid, dp)/n_l_groups)
-         cell_bytes = row_bytes*nl
-         contraction_bytes = real_bytes*(REAL(nl, dp)*(maxnp + quadrature_block_size) + &
-                                         2.0_dp*quadrature_block_size*maxnp)
-         workspace_bytes = library_workspace_bytes + &
-                           5.0_dp*real_bytes*(nl + 3)*quadrature_block_size + MAX(thread_workspace_bytes, contraction_bytes)
-         DO ngroups = 1, group_size
-            IF (MODULO(group_size, ngroups) /= 0) CYCLE
-            nlocal_T = CEILING(REAL(nt, dp)/ngroups)
-            local_bytes = cell_bytes*nlocal_T
-            selection_bytes = 2.0_dp*(STORAGE_SIZE(.TRUE.)/8)*nl*ri_rs_kp%ri_rs%n_atom*nlocal_T + &
-                              3.0_dp*int_size*nlocal_T
-            ! Each memory group of ngroups ranks holds its rows for this rank's share of T.
-            field_bytes = row_bytes*CEILING(REAL(n_grid, dp)/(n_ranks/ngroups))
-            summed_rows_bytes = field_bytes*nlocal_T
-            reduction_bytes = 0.0_dp
-            IF (ngroups < group_size) THEN
-               ! The smallest nonempty l group can pack the most cells per batch.
-               block_cells = MAX(1, MIN(nlocal_T, INT(message_batch_bytes/(row_bytes*MAX(1, n_grid/n_l_groups)))))
-               reduction_bytes = block_cells*(cell_bytes + field_bytes*(group_size/ngroups))
-            END IF
-            ! During redistribution the summed rows, packed send and full receive coexist
-            ! with the folded output. The local partial sums have already been released.
-            peak_GB = (output_bytes + selection_bytes + radial_table_budget + &
-                       MAX(local_bytes + workspace_bytes, &
-                           local_bytes + summed_rows_bytes + reduction_bytes, &
-                           2.0_dp*summed_rows_bytes + receive_bytes))/bytes_per_GB
-            IF (PRESENT(image_GB)) peak_GB = peak_GB + image_GB/n_l_groups
-            preferred = peak_GB <= budget_GB .AND. cell_bytes*nt <= partial_sum_share*budget_GB*bytes_per_GB
-            IF (preferred .OR. peak_GB < plan%peak_GB) THEN
-               plan = d_lP_quadrature_plan_type(n_l_groups, ngroups, peak_GB, local_bytes/bytes_per_GB, &
-                                                receive_bytes/bytes_per_GB, MAX(0.0_dp, budget_GB - peak_GB))
-            END IF
-            IF (preferred) EXIT layouts
-         END DO
-      END DO layouts
-      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F9.3,A)') 'd_lP estimated quadrature peak per rank:', plan%peak_GB, ' GB'
-      END IF
-   END SUBROUTINE plan_d_lP_quadrature
-
-! **************************************************************************************************
-!> \brief Create the communicators for the selected quadrature layout.
-!> \param ri_rs_kp ...
-!> \param plan Rank groups and memory estimates.
-!> \param first_group_l First l row of the l group.
-!> \param last_group_l Last l row of the l group.
-!> \param integration_comm Ranks of the l group that hold partial sums of the same T cells.
-!> \param field_comm Ranks of the memory group.
-! **************************************************************************************************
-   SUBROUTINE prepare_d_lP_mpi_groups(ri_rs_kp, plan, first_group_l, last_group_l, integration_comm, field_comm)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      TYPE(d_lP_quadrature_plan_type), INTENT(IN)        :: plan
-      INTEGER, INTENT(OUT)                               :: first_group_l, last_group_l
-      TYPE(mp_comm_type), INTENT(OUT)                    :: integration_comm, field_comm
-
-      INTEGER                                            :: igroup, integration_rank, l_group
-      TYPE(mp_comm_type)                                 :: l_comm
-
-      ! Equal groups of consecutive ranks partition the grid just like individual ranks.
-      l_group = ri_rs_kp%ri_rs%para_env%mepos/(ri_rs_kp%ri_rs%para_env%num_pe/plan%n_l_groups)
-      CALL rows_of_rank(ri_rs_kp%ri_rs%n_grid_points, l_group, plan%n_l_groups, first_group_l, last_group_l)
-      CALL l_comm%from_split(ri_rs_kp%ri_rs%para_env, l_group, key=ri_rs_kp%ri_rs%para_env%mepos)
-      igroup = MODULO(l_comm%mepos, plan%ngroups)
-      integration_rank = l_comm%mepos/plan%ngroups
-      CALL integration_comm%from_split(l_comm, igroup, key=integration_rank)
-      CALL field_comm%from_split(l_comm, integration_rank, key=igroup)
-      CALL l_comm%free()
-      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T61,I20)') 'd_lP groups of l rows:', plan%n_l_groups
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T61,I20)') 'd_lP memory group size:', plan%ngroups
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T61,I20)') 'd_lP independent integration groups:', &
-            integration_comm%num_pe
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T66,F12.3,A)') 'd_lP partial sums per rank:', plan%partial_GB, ' GB'
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T66,F12.3,A)') &
-            'd_lP redistribution receive buffer:', plan%receive_GB, ' GB'
-         FLUSH (ri_rs_kp%ri_rs%unit_nr)
-      END IF
-
-   END SUBROUTINE prepare_d_lP_mpi_groups
 
 ! **************************************************************************************************
 !> \brief Sum the partial d_lP^T of the integration ranks; each rank keeps the l rows of its
@@ -390,334 +199,6 @@ CONTAINS
    END SUBROUTINE sum_d_lP_R_over_mpi_ranks
 
 ! **************************************************************************************************
-!> \brief Move the summed rows of the field group's T cells to the l rows of each rank.
-!> The ranks of one field group own the cells T = g+1+i G (g = rank in the group, G = group size)
-!> and share the same l rows, which are the union of their own l rows. Rank g sends each member
-!> its l rows of the cells of g, so the data never leave the field group.
-!> \param field_comm Ranks of the field group.
-!> \param rows Summed rows of the group's l range, indexed (l,P,local T).
-!> \param first_l First l row owned by this rank.
-!> \param d_lP_R Rows of this rank for all cells, indexed (local l,P,T).
-!> \param map Translation storage on the reciprocal mesh.
-! **************************************************************************************************
-   SUBROUTINE distribute_d_lP_R_by_l(field_comm, rows, first_l, d_lP_R, map)
-      TYPE(mp_comm_type), INTENT(IN)                     :: field_comm
-      REAL(dp), INTENT(IN)                               :: rows(:, :, :)
-      INTEGER, INTENT(IN)                                :: first_l
-      REAL(dp), INTENT(OUT)                              :: d_lP_R(:, :, :)
-      TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'distribute_d_lP_R_by_l'
-
-      INTEGER                                            :: first_group_l, handle, igroup, ip, it, &
-                                                            local_it, n_group, nlocal_l, np, nt, &
-                                                            position, slot
-      REAL(dp), ALLOCATABLE                              :: receive_values(:), send_values(:)
-      INTEGER, DIMENSION(field_comm%num_pe)              :: cell_counts, first_rows, recv_counts, &
-                                                            recv_offsets, row_counts, send_counts, &
-                                                            send_offsets
-
-      CALL timeset(routineN, handle)
-
-      n_group = field_comm%num_pe
-      np = SIZE(d_lP_R, 2)
-      nt = SIZE(map%slot)
-      IF (ALLOCATED(map%cells)) d_lP_R = 0.0_dp
-      nlocal_l = SIZE(d_lP_R, 1)
-      CALL field_comm%allgather(first_l, first_rows)
-      CALL field_comm%allgather(nlocal_l, row_counts)
-      first_group_l = MINVAL(first_rows)
-      CPASSERT(SIZE(rows, 1) == SUM(row_counts))
-      DO igroup = 1, n_group
-         cell_counts(igroup) = (nt - igroup + n_group)/n_group
-      END DO
-      CPASSERT(SIZE(rows, 3) == cell_counts(field_comm%mepos + 1))
-      IF (SIZE(rows, KIND=int_8) > INT(HUGE(0), int_8) .OR. INT(nlocal_l, int_8)*np*nt > INT(HUGE(0), int_8)) THEN
-         CPABORT('d_lP redistribution exceeds the MPI count range')
-      END IF
-      send_counts(:) = row_counts*np*SIZE(rows, 3)
-      recv_counts(:) = nlocal_l*np*cell_counts
-      send_offsets(1) = 0
-      recv_offsets(1) = 0
-      DO igroup = 2, n_group
-         send_offsets(igroup) = send_offsets(igroup - 1) + send_counts(igroup - 1)
-         recv_offsets(igroup) = recv_offsets(igroup - 1) + recv_counts(igroup - 1)
-      END DO
-      ALLOCATE (send_values(SUM(send_counts)), receive_values(SUM(recv_counts)))
-      DO igroup = 1, n_group
-         position = send_offsets(igroup)
-         DO local_it = 1, SIZE(rows, 3)
-            DO ip = 1, np
-               send_values(position + 1:position + row_counts(igroup)) = &
-                  rows(first_rows(igroup) - first_group_l + 1:first_rows(igroup) - first_group_l + row_counts(igroup), &
-                       ip, local_it)
-               position = position + row_counts(igroup)
-            END DO
-         END DO
-      END DO
-      CALL field_comm%alltoall(send_values, send_counts, send_offsets, &
-                               receive_values, recv_counts, recv_offsets)
-      DO igroup = 1, n_group
-         position = recv_offsets(igroup)
-         DO it = igroup, nt, n_group
-            DO ip = 1, np
-               IF (ALLOCATED(map%cells)) THEN
-                  slot = ABS(map%slot(it))
-                  d_lP_R(:, ip, slot) = d_lP_R(:, ip, slot) + &
-                                        REAL(SIGN(1, map%slot(it)), dp)*receive_values(position + 1:position + nlocal_l)
-                  IF (map%separate_gamma) THEN
-                     d_lP_R(:, ip, map%n_stored) = d_lP_R(:, ip, map%n_stored) + receive_values(position + 1:position + nlocal_l)
-                  END IF
-               ELSE
-                  d_lP_R(:, ip, it) = receive_values(position + 1:position + nlocal_l)
-               END IF
-               position = position + nlocal_l
-            END DO
-         END DO
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE distribute_d_lP_R_by_l
-
-! **************************************************************************************************
-!> \brief Accumulate Q_lq += w SUM_g f_l(r_g)² exp(i q.r_g) with real BLAS products.
-!> The real field is the existing f_l(r_g)² on one quadrature integration-point block. Cosine and sine
-!> columns share a DGEMM; OpenMP partitions disjoint l rows without a reduction.
-!> The grid, phase convention, weights, and retained quadrature points are unchanged.
-!> \param points ...
-!> \param field ...
-!> \param q_cart ...
-!> \param weight ...
-!> \param charge_lq ...
-! **************************************************************************************************
-   SUBROUTINE accumulate_fourier_charge(points, field, q_cart, weight, charge_lq)
-      REAL(dp), INTENT(IN)                               :: points(:, :)
-      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: field(:, :)
-      REAL(dp), INTENT(IN)                               :: q_cart(:, :), weight
-      COMPLEX(dp), INTENT(INOUT)                         :: charge_lq(:, :)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'accumulate_fourier_charge'
-      INTEGER, PARAMETER                                 :: row_block = 64
-
-      COMPLEX(dp)                                        :: phase
-      INTEGER                                            :: first_l, handle, ig, il, iq, nblock, ng, &
-                                                            nl, nq
-      REAL(dp), ALLOCATABLE                              :: charge_parts(:, :), phase_parts(:, :)
-
-      CALL timeset(routineN, handle)
-
-      ng = SIZE(points, 2)
-      nl = SIZE(field, 2)
-      nq = SIZE(q_cart, 2)
-      IF (ng == 0 .OR. nl == 0 .OR. nq == 0) THEN
-         CALL timestop(handle)
-         RETURN
-      END IF
-      ALLOCATE (phase_parts(ng, 2*nq))
-      DO iq = 1, nq
-         DO ig = 1, ng
-            phase = EXP(CMPLX(0.0_dp, SUM(q_cart(:, iq)*points(:, ig)), dp))
-            phase_parts(ig, iq) = REAL(phase, dp)
-            phase_parts(ig, nq + iq) = AIMAG(phase)
-         END DO
-      END DO
-      !$OMP PARALLEL DEFAULT(NONE) IF(nl > row_block) &
-      !$OMP SHARED(field, phase_parts, charge_lq, ng, nl, nq, weight) &
-      !$OMP PRIVATE(charge_parts, first_l, il, iq, nblock)
-      ALLOCATE (charge_parts(row_block, 2*nq))
-      !$OMP DO SCHEDULE(STATIC)
-      DO first_l = 1, nl, row_block
-         nblock = MIN(row_block, nl - first_l + 1)
-         CALL dgemm('T', 'N', nblock, 2*nq, ng, weight, &
-                    field(:, first_l:first_l + nblock - 1), SIZE(field, 1), &
-                    phase_parts, ng, 0.0_dp, charge_parts, row_block)
-         DO iq = 1, nq
-            DO il = 1, nblock
-               charge_lq(first_l + il - 1, iq) = charge_lq(first_l + il - 1, iq) + &
-                                                 CMPLX(charge_parts(il, iq), charge_parts(il, nq + iq), dp)
-            END DO
-         END DO
-      END DO
-      !$OMP END DO
-      DEALLOCATE (charge_parts)
-      !$OMP END PARALLEL
-      DEALLOCATE (phase_parts)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE accumulate_fourier_charge
-
-! **************************************************************************************************
-!> \brief Validate the operator and define the integration box and mesh in Eq. (3).
-!> \param ri_rs_kp ...
-!> \param grid_points ...
-!> \param settings ...
-! **************************************************************************************************
-   SUBROUTINE prepare_d_lP_integration_grid(ri_rs_kp, grid_points, settings)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      REAL(dp), INTENT(IN)                               :: grid_points(:, :)
-      TYPE(d_lP_quadrature_grid_type), INTENT(OUT)       :: settings
-
-      INTEGER(int_8)                                     :: npoints
-      REAL(dp)                                           :: exponent_max, exponent_min
-
-      settings%accuracy = d_lP_integration_accuracy(ri_rs_kp)
-      CALL d_lP_quadrature_resolution(ri_rs_kp, settings%spacing, settings%padding)
-      ! The full-k RI-RS path always uses the erfc(ω r)/r RI metric with ω > 0.
-      IF (ri_rs_kp%ri_rs%ri_metric%potential_type /= do_potential_short .OR. &
-          .NOT. (ri_rs_kp%ri_rs%ri_metric%omega > 0.0_dp)) THEN
-         CPABORT('d_lP quadrature needs the erfc RI metric with positive omega')
-      END IF
-      IF (ALL(ri_rs_kp%ri_rs%cell%perd == 0)) THEN
-         CPABORT('d_lP quadrature requires a periodic cell')
-      END IF
-      CALL ao_exponent_range(ri_rs_kp, exponent_min, exponent_max)
-      settings%l_block_edge = 1.0_dp/angstrom
-      CALL build_d_lP_integration_grid(ri_rs_kp, grid_points, settings)
-      npoints = PRODUCT(INT(settings%counts, int_8))
-      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,ES9.1E2)') 'd_lP uniform quadrature points', &
-            REAL(npoints, dp)
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,ES9.1)') 'd_lP integration threshold', &
-            settings%accuracy
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F12.3)') 'd_lP largest AO exponent [bohr^-2]', &
-            exponent_max
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F12.3)') 'd_lP uniform spacing [bohr]', &
-            settings%spacing
-      END IF
-
-   END SUBROUTINE prepare_d_lP_integration_grid
-
-! **************************************************************************************************
-!> \brief Spacing h = C/[α_max log(1/ε)]^(1/2) of the uniform d_lP quadrature and the
-!> padding 1.1 [log(1/ε)/α_min]^(1/2) of its box (α_max, α_min: largest and smallest AO
-!> exponent, ε: accuracy of the d_lP integration).
-!> \param ri_rs_kp ...
-!> \param spacing ...
-!> \param padding ...
-! **************************************************************************************************
-   SUBROUTINE d_lP_quadrature_resolution(ri_rs_kp, spacing, padding)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      REAL(dp), INTENT(OUT)                              :: spacing, padding
-
-      REAL(dp)                                           :: accuracy, exponent_max, exponent_min
-
-      accuracy = d_lP_integration_accuracy(ri_rs_kp)
-      CALL ao_exponent_range(ri_rs_kp, exponent_min, exponent_max)
-      spacing = spacing_prefactor/SQRT(exponent_max*LOG(1.0_dp/accuracy))
-      padding = padding_safety*SQRT(LOG(1.0_dp/accuracy)/exponent_min)
-
-   END SUBROUTINE d_lP_quadrature_resolution
-
-! **************************************************************************************************
-!> \brief Build Eq. (3) on a cell-commensurate lattice without coarsening its largest spacing.
-!> The integration parallelepiped contains the original padded Cartesian box.
-!> \param ri_rs_kp RI-RS k-point data with RI-RS cell and atoms.
-!> \param grid_points ...
-!> \param settings ...
-! **************************************************************************************************
-   SUBROUTINE build_d_lP_integration_grid(ri_rs_kp, grid_points, settings)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      REAL(dp), INTENT(IN)                               :: grid_points(:, :)
-      TYPE(d_lP_quadrature_grid_type), INTENT(INOUT)     :: settings
-
-      INTEGER                                            :: idir, subdivisions(3)
-      REAL(dp)                                           :: box_center(3), box_extent(3), &
-                                                            eigenvalues(3), inverse_step(3, 3), &
-                                                            metric(3, 3), scale, upper(3)
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(particle_type), POINTER                       :: particles(:)
-
-      cell => ri_rs_kp%ri_rs%cell
-      particles => ri_rs_kp%ri_rs%particle_set
-      settings%origin = pbc(particles(1)%r, cell)
-      DO idir = 1, 3
-         subdivisions(idir) = MAX(1, CEILING(NORM2(cell%hmat(:, idir))/settings%spacing))
-         settings%step(:, idir) = cell%hmat(:, idir)/REAL(subdivisions(idir), dp)
-      END DO
-      metric = MATMUL(TRANSPOSE(settings%step), settings%step)
-      CALL diamat_all(metric, eigenvalues, dac=.TRUE.)
-      scale = MAX(1.0_dp, SQRT(MAXVAL(eigenvalues))/settings%spacing)
-      subdivisions = CEILING(scale*REAL(subdivisions, dp))
-      settings%subdivisions = subdivisions
-      DO idir = 1, 3
-         settings%step(:, idir) = cell%hmat(:, idir)/REAL(subdivisions(idir), dp)
-         inverse_step(idir, :) = REAL(subdivisions(idir), dp)*cell%h_inv(idir, :)
-      END DO
-      settings%weight = ABS(cell%deth)/PRODUCT(REAL(subdivisions, dp))
-      box_center = 0.5_dp*(MINVAL(grid_points, DIM=2) + MAXVAL(grid_points, DIM=2)) - settings%origin
-      box_extent = 0.5_dp*(MAXVAL(grid_points, DIM=2) - MINVAL(grid_points, DIM=2)) + settings%padding
-      settings%lower = REAL(CEILING(MATMUL(inverse_step, box_center) - &
-                                    MATMUL(ABS(inverse_step), box_extent)), dp)
-      upper = REAL(FLOOR(MATMUL(inverse_step, box_center) + &
-                         MATMUL(ABS(inverse_step), box_extent)), dp)
-      settings%counts = INT(upper - settings%lower) + 1
-      CPASSERT(ALL(settings%counts > 0))
-
-   END SUBROUTINE build_d_lP_integration_grid
-
-! **************************************************************************************************
-!> \brief Partition the RI-RS points r_l into Cartesian cubes used by Eq. (4).
-!> \param grid_points ...
-!> \param edge ...
-!> \param blocks ...
-! **************************************************************************************************
-   SUBROUTINE group_points_l_by_position(grid_points, edge, blocks)
-      REAL(dp), INTENT(IN)                               :: grid_points(:, :), edge
-      TYPE(grid_blocks_type), INTENT(OUT)                :: blocks
-
-      INTEGER                                            :: cube(3), iblock, idir, il, insert
-      INTEGER, ALLOCATABLE                               :: block_of_l(:), counts(:), cubes(:, :), &
-                                                            next(:)
-      REAL(dp)                                           :: origin(3)
-
-      origin = MINVAL(grid_points, DIM=2)
-      ALLOCATE (block_of_l(SIZE(grid_points, 2)), cubes(3, SIZE(grid_points, 2)))
-      blocks%nblocks = 0
-      DO il = 1, SIZE(grid_points, 2)
-         cube = FLOOR((grid_points(:, il) - origin)/edge)
-         iblock = 0
-         DO insert = 1, blocks%nblocks
-            IF (ALL(cubes(:, insert) == cube)) THEN
-               iblock = insert
-               EXIT
-            END IF
-         END DO
-         IF (iblock == 0) THEN
-            blocks%nblocks = blocks%nblocks + 1
-            iblock = blocks%nblocks
-            cubes(:, iblock) = cube
-         END IF
-         block_of_l(il) = iblock
-      END DO
-      ALLOCATE (counts(blocks%nblocks), next(blocks%nblocks), &
-                blocks%first(blocks%nblocks + 1), blocks%indices(SIZE(grid_points, 2)), &
-                blocks%lower(3, blocks%nblocks), blocks%upper(3, blocks%nblocks))
-      counts = 0
-      DO il = 1, SIZE(grid_points, 2)
-         counts(block_of_l(il)) = counts(block_of_l(il)) + 1
-      END DO
-      blocks%first(1) = 1
-      DO iblock = 1, blocks%nblocks
-         blocks%first(iblock + 1) = blocks%first(iblock) + counts(iblock)
-      END DO
-      next(:) = blocks%first(1:blocks%nblocks)
-      blocks%lower = HUGE(1.0_dp)
-      blocks%upper = -HUGE(1.0_dp)
-      DO il = 1, SIZE(grid_points, 2)
-         iblock = block_of_l(il)
-         blocks%indices(next(iblock)) = il
-         next(iblock) = next(iblock) + 1
-         DO idir = 1, 3
-            blocks%lower(idir, iblock) = MIN(blocks%lower(idir, iblock), grid_points(idir, il))
-            blocks%upper(idir, iblock) = MAX(blocks%upper(idir, iblock), grid_points(idir, il))
-         END DO
-      END DO
-
-   END SUBROUTINE group_points_l_by_position
-
-! **************************************************************************************************
 !> \brief Return the smallest and largest positive AO primitive exponents for the grid heuristic.
 !> \param ri_rs_kp ...
 !> \param exponent_min ...
@@ -788,559 +269,6 @@ CONTAINS
    END SUBROUTINE basis_exponent_range
 
 ! **************************************************************************************************
-!> \brief Construct d_lP(T) by shared uniform quadrature with analytic auxiliary potentials.
-!> (1) f_l(r)=sum_μ,R ϕ_μ,R(r_l) ϕ_μ,R(r), using the explicit AO cell set.
-!> (2) d_lP(T)=integral f_l(r)² v_P,T(r) dr is approximated by |det S| sum_g f_l(r_g)² v_P,T(r_g).
-!> (3) r_g=r_0+S n covers the bounding box of r_l enlarged by padding. The spacing follows
-!> h=C/[sqrt(α_max log(1/ε))], calibrated to h=0.4 bohr for the validated Si basis
-!> at ε=1e-8. The padding is 1.1 sqrt[log(1/ε)/α_min].
-!> Periodic cells use r_0 at atom 1 and S=H diag(1/N_i), with integer N_i and ||S||_2<=h.
-!> Translation and cell wrapping then only shift the quadrature lattice or relabel its points.
-!> (4) Spatial blocks of r_l are screened separately for every P-atom/T pair immediately before
-!> contraction. A triangle-inequality product bound controls discarded discrete terms, not
-!> quadrature error.
-!> The usual l/P/T cutoff removes individual l rows before contraction.
-!> Eq. (1) retains all AO pairs in the explicit cell domain; cell-domain and screening errors
-!> must be converged together with the numerical quadrature.
-!> The ranks form l groups; each integrates all points g for the l rows of its ranks, so a rank
-!> holds partial sums of these rows only. Inside an l group, integration-point blocks are MPI
-!> distributed and each AO field is evaluated once; bounded batches share these fields within
-!> memory groups whose ranks divide T, and independent integration groups divide g.
-!> All-to-all sums give each integration rank the l rows of its memory group; an all-to-all within
-!> the memory group moves them to the caller's l rows of all T.
-!> No global AO-pair matrix is formed.
-!> EPS_FILTER controls the grid, finite box and screening threshold together.
-!> \param ri_rs_kp ...
-!> \param grid_points ...
-!> \param cells_R_d_lP Retained integer cell vectors R, indexed (3,R).
-!> \param settings ...
-!> \param d_lP_R Numerical integrals indexed by local point l, RI function P and cell R.
-!> \param first_l ...
-!> \param qpoints ...
-!> \param charge_lq ...
-!> \param map Translation storage on the reciprocal mesh.
-!> \param plan MPI groups selected by plan_d_lP_quadrature.
-! **************************************************************************************************
-   SUBROUTINE integrate_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, settings, d_lP_R, first_l, &
-                               qpoints, charge_lq, map, plan)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      REAL(dp), INTENT(IN)                               :: grid_points(:, :)
-      INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
-      TYPE(d_lP_quadrature_grid_type), INTENT(IN)        :: settings
-      REAL(dp), INTENT(OUT)                              :: d_lP_R(:, :, :)
-      INTEGER, INTENT(IN)                                :: first_l
-      REAL(dp), INTENT(IN)                               :: qpoints(:, :)
-      COMPLEX(dp), INTENT(OUT)                           :: charge_lq(:, :)
-      TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
-      TYPE(d_lP_quadrature_plan_type), INTENT(IN)        :: plan
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_d_lP_R'
-
-      INTEGER :: block_class, block_point(3), copy(3), counts(3), first_block(3), &
-         first_field_group_l, first_group_l, handle, iatom, ibatch, iblock, ig, il, &
-         indices(quadrature_block_size), irank, it, last_group_l, last_rank, n_blocks(3), &
-         n_class(3), n_field_group_rows, next_progress, nkeep, nl, np, npoints, nranks, nreceived, &
-         point_index(quadrature_block_size), position, quadrature_block_first(3), &
-         quadrature_block_points(3), rank, ranks_per_batch
-      INTEGER(int_8) :: contraction_products, iround, item, n_completed_quadrature_blocks, &
-         n_items, n_local_quadrature_blocks, nrounds, ntotal, potential_points
-      INTEGER(int_8), ALLOCATABLE                        :: chunk_first(:)
-      INTEGER, ALLOCATABLE :: chunk_class(:), chunk_part(:), chunk_parts(:), kept_per_rank(:), &
-         local_cells(:, :), recv_counts(:), recv_offsets(:)
-      LOGICAL, ALLOCATABLE                               :: include_l_blocks_P_R(:, :, :), &
-                                                            include_lP_R(:, :, :)
-      REAL(dp) :: available_GB, bound, elapsed, field_bound(quadrature_block_size), lower(3), &
-         mesh_index(3), points(3, quadrature_block_size), prep_start, RI_center_R(3), threshold, &
-         weight
-      REAL(dp), ALLOCATABLE :: cutoffs_lP(:), envelopes(:, :), field(:, :), group_points(:, :), &
-         local_d_lP_R(:, :, :), q_cart(:, :), receive_fields(:), send_fields(:), &
-         summed_rows(:, :, :)
-      TYPE(ao_image_type), ALLOCATABLE                   :: images(:)
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(grid_blocks_type)                             :: blocks
-      TYPE(mp_comm_type)                                 :: field_comm, integration_comm
-      TYPE(particle_type), POINTER                       :: particles(:)
-      TYPE(quadrature_block_values_type)                 :: ao_cache, cache
-      TYPE(radial_interpolation_type), ALLOCATABLE       :: aux_potentials(:)
-
-      CALL timeset(routineN, handle)
-
-      CALL prepare_d_lP_mpi_groups(ri_rs_kp, plan, first_group_l, last_group_l, integration_comm, field_comm)
-      nl = last_group_l - first_group_l + 1
-      ALLOCATE (group_points(3, nl))
-      group_points(:, :) = grid_points(:, first_group_l:last_group_l)
-      cell => ri_rs_kp%ri_rs%cell
-      particles => ri_rs_kp%ri_rs%particle_set
-      ALLOCATE (field(quadrature_block_size, nl), q_cart(3, SIZE(qpoints, 2)))
-      q_cart(:, :) = MATMUL(twopi*TRANSPOSE(cell%h_inv), qpoints)
-      charge_lq = CMPLX(0.0_dp, 0.0_dp, dp)
-      elapsed = m_walltime()
-      prep_start = elapsed
-      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A)') 'd_lP quadrature: evaluating AO image values'
-         FLUSH (ri_rs_kp%ri_rs%unit_nr)
-      END IF
-      CALL prepare_ao_images(ri_rs_kp, group_points, images)
-      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T67,F12.1,A)') &
-            'd_lP AO image values, rank 0 time:', m_walltime() - prep_start, ' s'
-         FLUSH (ri_rs_kp%ri_rs%unit_nr)
-      END IF
-      CALL tabulate_ri_potentials(ri_rs_kp, settings, aux_potentials)
-      CALL ri_potential_bound(ri_rs_kp, aux_potentials, envelopes)
-      CALL group_points_l_by_position(group_points, settings%l_block_edge, blocks)
-      bound = MAXVAL(envelopes(1, :))
-      d_lP_R = 0.0_dp
-      nranks = field_comm%num_pe
-      rank = field_comm%mepos
-      np = ri_rs_kp%n_RI
-      ALLOCATE (local_cells, SOURCE=cells_R_d_lP(:, rank + 1::nranks))
-
-      CALL compute_d_lP_cutoffs(ri_rs_kp, cutoffs_lP)
-      ALLOCATE (include_lP_R(nl, ri_rs_kp%ri_rs%n_atom, SIZE(local_cells, 2)))
-      ALLOCATE (include_l_blocks_P_R(blocks%nblocks, ri_rs_kp%ri_rs%n_atom, SIZE(local_cells, 2)), &
-                source=.FALSE.)
-      DO it = 1, SIZE(local_cells, 2)
-         DO iatom = 1, ri_rs_kp%ri_rs%n_atom
-            RI_center_R = pbc(particles(iatom)%r, cell) + MATMUL(ri_rs_kp%ri_rs%cell%hmat, &
-                                                                 REAL(local_cells(:, it), dp))
-            DO il = 1, nl
-               include_lP_R(il, iatom, it) = SUM((group_points(:, il) - RI_center_R)**2) <= cutoffs_lP(iatom)**2
-            END DO
-            DO iblock = 1, blocks%nblocks
-               IF (distance_to_box_squared(RI_center_R, blocks%lower(:, iblock), &
-                                           blocks%upper(:, iblock)) > cutoffs_lP(iatom)**2) CYCLE
-               include_l_blocks_P_R(iblock, iatom, it) = &
-                  ANY(include_lP_R(blocks%indices(blocks%first(iblock):blocks%first(iblock + 1) - 1), iatom, it))
-            END DO
-         END DO
-      END DO
-      DEALLOCATE (cutoffs_lP)
-      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
-         FLUSH (ri_rs_kp%ri_rs%unit_nr)
-      END IF
-
-      ALLOCATE (local_d_lP_R(nl, np, SIZE(local_cells, 2)), source=0.0_dp)
-      ALLOCATE (kept_per_rank(nranks), recv_counts(nranks), recv_offsets(nranks))
-      ! At most 32 MiB of shared fields per rank, independent of the MPI size.
-      ranks_per_batch = MAX(1, INT(message_batch_bytes/ &
-                                   (real_bytes*REAL(nl + 4, dp)*REAL(quadrature_block_size, dp))))
-      ranks_per_batch = MIN(nranks, ranks_per_batch)
-      ALLOCATE (send_fields((nl + 4)*quadrature_block_size), &
-                receive_fields((nl + 4)*quadrature_block_size*ranks_per_batch))
-      contraction_products = 0_int_8
-      potential_points = 0_int_8
-      weight = settings%weight
-      lower = settings%lower
-      counts = settings%counts
-      ntotal = PRODUCT(INT(counts, int_8))
-      ! Each integration group handles parts of classes of cell-aligned blocks, its ranks share the
-      ! fields of each block, and every rank keeps the potentials of the current class.
-      CALL plan_quadrature_blocks(settings, cell%perd, integration_comm%num_pe, integration_comm%mepos, &
-                                  n_class, first_block, n_blocks, chunk_class, chunk_part, chunk_parts, &
-                                  chunk_first)
-      n_items = chunk_first(SIZE(chunk_class))
-      nrounds = (n_items + INT(nranks, int_8) - 1_int_8)/INT(nranks, int_8)
-      CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
-      ! Both caches survive the reduction and redistribution.
-      available_GB = MIN(available_GB, plan%spare_GB/(ri_cache_share + ao_cache_share))
-      CALL prepare_block_class_cache(cache, local_cells, ri_rs_kp%ri_rs%n_atom, &
-                                     quadrature_block_size, &
-                                     MAXVAL(ri_rs_kp%i_RI_end_from_atom - ri_rs_kp%i_RI_start_from_atom + 1), &
-                                     n_class, first_block, n_blocks, ri_cache_share*bytes_per_GB*available_GB, .TRUE.)
-      CALL prepare_block_class_cache(ao_cache, ri_rs_kp%ao_image_cells, ri_rs_kp%ri_rs%n_atom, &
-                                     quadrature_block_size, &
-                                     MAXVAL(ri_rs_kp%i_ao_end_from_atom - ri_rs_kp%i_ao_start_from_atom + 1), &
-                                     n_class, first_block, n_blocks, ao_cache_share*bytes_per_GB*available_GB, .FALSE.)
-      next_progress = 1
-      n_local_quadrature_blocks = nrounds
-      threshold = 0.5_dp*settings%accuracy/(REAL(ntotal, dp)*weight)
-      DO iround = 0_int_8, nrounds - 1_int_8
-         item = iround*INT(nranks, int_8) + INT(rank, int_8)
-         nkeep = 0
-         IF (item < n_items) THEN
-            CALL locate_quadrature_block(item, settings, cell%perd, n_class, first_block, n_blocks, &
-                                         chunk_class, chunk_part, chunk_parts, chunk_first, block_class, &
-                                         copy, quadrature_block_first, quadrature_block_points)
-            ! Points are indexed in the complete block, so all copies address the same potentials.
-            npoints = 0
-            DO ig = 1, quadrature_block_size
-               block_point(1) = MODULO(ig - 1, quadrature_block_edge)
-               block_point(2) = MODULO((ig - 1)/quadrature_block_edge, quadrature_block_edge)
-               block_point(3) = (ig - 1)/quadrature_block_edge**2
-               IF (ANY(block_point >= quadrature_block_points)) CYCLE
-               IF (ANY(quadrature_block_first + block_point < 0 .OR. &
-                       quadrature_block_first + block_point >= counts)) CYCLE
-               npoints = npoints + 1
-               point_index(npoints) = ig
-               mesh_index = lower + REAL(quadrature_block_first + block_point, dp)
-               points(:, npoints) = settings%origin + MATMUL(settings%step, mesh_index)
-            END DO
-            IF (block_class /= ao_cache%block_class) CALL reset_block_class_cache(ao_cache, block_class)
-            CALL evaluate_rho_l_squared(images, points(:, 1:npoints), point_index(1:npoints), copy, ao_cache, &
-                                        field(1:npoints, :), &
-                                        settings%accuracy/(8.0_dp*weight*REAL(ntotal, dp)*MAX(1.0_dp, bound)))
-            CALL accumulate_fourier_charge(points(:, 1:npoints), field, q_cart, weight, &
-                                           charge_lq(first_group_l:last_group_l, :))
-            nkeep = 0
-            field_bound(1:npoints) = 0.0_dp
-            DO il = 1, nl
-               !$OMP SIMD
-               DO ig = 1, npoints
-                  field_bound(ig) = MAX(field_bound(ig), ABS(field(ig, il)))
-               END DO
-            END DO
-            DO ig = 1, npoints
-               IF (field_bound(ig)*bound > threshold) THEN
-                  nkeep = nkeep + 1
-                  indices(nkeep) = ig
-               END IF
-            END DO
-            DO ig = 1, nkeep
-               send_fields(4*ig - 3:4*ig - 1) = points(:, indices(ig))
-               send_fields(4*ig) = REAL(point_index(indices(ig)), dp)
-            END DO
-            DO il = 1, nl
-               DO ig = 1, nkeep
-                  send_fields(4*nkeep + (il - 1)*nkeep + ig) = field(indices(ig), il)
-               END DO
-            END DO
-         END IF
-         CALL field_comm%allgather(nkeep, kept_per_rank)
-         DO ibatch = 1, nranks, ranks_per_batch
-            last_rank = MIN(nranks, ibatch + ranks_per_batch - 1)
-            recv_counts = 0
-            recv_counts(ibatch:last_rank) = (nl + 4)*kept_per_rank(ibatch:last_rank)
-            nreceived = 0
-            DO irank = 1, nranks
-               recv_offsets(irank) = nreceived
-               nreceived = nreceived + recv_counts(irank)
-            END DO
-            IF (nreceived == 0) CYCLE
-            CPASSERT(nreceived <= SIZE(receive_fields))
-            CALL field_comm%allgatherv(send_fields(1:recv_counts(rank + 1)), &
-                                       receive_fields(1:nreceived), recv_counts, recv_offsets)
-            DO irank = ibatch, last_rank
-               nkeep = kept_per_rank(irank)
-               IF (nkeep == 0 .OR. SIZE(local_cells, 2) == 0) CYCLE
-               position = recv_offsets(irank)
-               DO ig = 1, nkeep
-                  points(:, ig) = receive_fields(position + 4*ig - 3:position + 4*ig - 1)
-                  point_index(ig) = NINT(receive_fields(position + 4*ig))
-               END DO
-               DO il = 1, nl
-                  DO ig = 1, nkeep
-                     field(ig, il) = receive_fields(position + 4*nkeep + (il - 1)*nkeep + ig)
-                  END DO
-               END DO
-               CALL locate_quadrature_block(iround*INT(nranks, int_8) + INT(irank - 1, int_8), settings, &
-                                            cell%perd, n_class, first_block, n_blocks, chunk_class, &
-                                            chunk_part, chunk_parts, chunk_first, block_class, copy, &
-                                            quadrature_block_first, quadrature_block_points)
-               IF (block_class /= cache%block_class) CALL reset_block_class_cache(cache, block_class)
-               CALL integrate_potentials(ri_rs_kp, local_cells, include_lP_R, include_l_blocks_P_R, &
-                                         points(:, 1:nkeep), point_index(1:nkeep), field(1:nkeep, :), &
-                                         weight, envelopes, blocks, threshold, copy, cache, potential_points, &
-                                         contraction_products, local_d_lP_R, aux_potentials)
-            END DO
-         END DO
-         n_completed_quadrature_blocks = iround + 1_int_8
-         CALL write_ri_rs_progress(ri_rs_kp%ri_rs%unit_nr, 'd_lP Integration batch done', &
-                                   n_completed_quadrature_blocks, n_local_quadrature_blocks, next_progress, elapsed)
-      END DO
-
-      DEALLOCATE (field, send_fields, receive_fields, kept_per_rank, recv_counts, recv_offsets, &
-                  chunk_class, chunk_part, chunk_parts, chunk_first)
-      ! The memory group sums the l rows of its ranks.
-      first_field_group_l = first_l - first_group_l + 1
-      n_field_group_rows = SIZE(d_lP_R, 1)
-      CALL field_comm%min(first_field_group_l)
-      CALL field_comm%sum(n_field_group_rows)
-      CALL sum_d_lP_R_over_mpi_ranks(integration_comm, local_d_lP_R, first_field_group_l, n_field_group_rows, &
-                                     summed_rows)
-      DEALLOCATE (local_d_lP_R, local_cells, group_points)
-      CALL distribute_d_lP_R_by_l(field_comm, summed_rows, first_l - first_group_l + 1, d_lP_R, map)
-      DEALLOCATE (summed_rows)
-      CALL integration_comm%free()
-      CALL field_comm%free()
-      CALL ri_rs_kp%ri_rs%para_env%sum(charge_lq)
-      CALL ri_rs_kp%ri_rs%para_env%sum(potential_points)
-      CALL ri_rs_kp%ri_rs%para_env%sum(contraction_products)
-
-      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,ES9.1E2)') &
-            'Potential evaluations V_P^R(r_g) (point, atom image):', REAL(potential_points, dp)
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,ES9.1E2)') &
-            'd_lP products f_l(r_g)^2 V_P^R(r_g):', REAL(contraction_products, dp)
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A)') &
-            'f_l(r) = SUM_(μ,R) ϕ_μ^R(r_l) ϕ_μ^R(r)'
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A)') &
-            'd_lP^R = SUM_g w_g f_l(r_g)^2 V_P^R(r_g)'
-      END IF
-      elapsed = m_walltime() - elapsed
-      CALL ri_rs_kp%ri_rs%para_env%max(elapsed)
-      IF (ri_rs_kp%ri_rs%unit_nr > 0) WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F10.1,A)') &
-         'd_lP completed numerical integration, Exec. time:', elapsed, ' s'
-      IF (ri_rs_kp%ri_rs%unit_nr > 0) FLUSH (ri_rs_kp%ri_rs%unit_nr)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE integrate_d_lP_R
-
-! **************************************************************************************************
-!> \brief Distribute the cell-aligned quadrature blocks over the integration groups by class.
-!> In a periodic direction, blocks of up to quadrature_block_edge points fill each cell period of
-!> N subdivisions. Block j = c + M t is block c of the M blocks of period t, so all lattice copies t
-!> of the class c see the same RI potentials. In a non-periodic direction every block is a class.
-!> A group takes whole classes; a class with more blocks than a group share is split into strided
-!> parts, each of which spans the whole integration box.
-!> \param settings ...
-!> \param perd periodicity of the cell
-!> \param n_groups ...
-!> \param my_group ...
-!> \param n_class classes M per direction
-!> \param first_block index j of the first box block per direction
-!> \param n_blocks box blocks per direction
-!> \param chunk_class class of each part of this group (from 0)
-!> \param chunk_part ...
-!> \param chunk_parts ...
-!> \param chunk_first number of blocks of this group before each part, indexed from 0
-! **************************************************************************************************
-   SUBROUTINE plan_quadrature_blocks(settings, perd, n_groups, my_group, n_class, first_block, &
-                                     n_blocks, chunk_class, chunk_part, chunk_parts, chunk_first)
-      TYPE(d_lP_quadrature_grid_type), INTENT(IN)        :: settings
-      INTEGER, INTENT(IN)                                :: perd(3), n_groups, my_group
-      INTEGER, INTENT(OUT)                               :: n_class(3), first_block(3), n_blocks(3)
-      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: chunk_class(:), chunk_part(:), &
-                                                            chunk_parts(:)
-      INTEGER(int_8), ALLOCATABLE, INTENT(OUT)           :: chunk_first(:)
-
-      INTEGER :: block_class, copy_lower(3), group, ichunk, idir, ipart, last_point, n_chunks, &
-         n_copies(3), n_mine, n_parts, period, position(3)
-      INTEGER(int_8)                                     :: class_blocks, part_length
-      INTEGER(int_8), ALLOCATABLE                        :: load(:), part_blocks(:)
-      INTEGER, ALLOCATABLE                               :: owner(:), part_class(:), part_count(:), &
-                                                            part_index(:)
-
-      DO idir = 1, 3
-         IF (perd(idir) == 1) THEN
-            n_class(idir) = (settings%subdivisions(idir) + quadrature_block_edge - 1)/quadrature_block_edge
-            period = FLOOR(settings%lower(idir)/REAL(settings%subdivisions(idir), dp))
-            first_block(idir) = n_class(idir)*period + &
-                                (NINT(settings%lower(idir)) - settings%subdivisions(idir)*period)/quadrature_block_edge
-            last_point = NINT(settings%lower(idir)) + settings%counts(idir) - 1
-            period = FLOOR(REAL(last_point, dp)/REAL(settings%subdivisions(idir), dp))
-            n_blocks(idir) = n_class(idir)*period + &
-                             (last_point - settings%subdivisions(idir)*period)/quadrature_block_edge - &
-                             first_block(idir) + 1
-         ELSE
-            n_blocks(idir) = (settings%counts(idir) + quadrature_block_edge - 1)/quadrature_block_edge
-            n_class(idir) = n_blocks(idir)
-            first_block(idir) = 0
-         END IF
-      END DO
-      ! About 64 parts per group balance the load and still reuse each potential many times.
-      part_length = MAX(1_int_8, PRODUCT(INT(n_blocks, int_8))/(64_int_8*INT(n_groups, int_8)))
-      n_chunks = 0
-      DO block_class = 0, PRODUCT(n_class) - 1
-         CALL class_copy_range(block_class, n_class, first_block, n_blocks, position, copy_lower, n_copies)
-         class_blocks = PRODUCT(INT(n_copies, int_8))
-         n_chunks = n_chunks + INT((class_blocks + part_length - 1_int_8)/part_length)
-      END DO
-      ALLOCATE (part_class(n_chunks), part_index(n_chunks), part_count(n_chunks), &
-                part_blocks(n_chunks), owner(n_chunks), load(0:n_groups - 1))
-      load = 0_int_8
-      ichunk = 0
-      DO block_class = 0, PRODUCT(n_class) - 1
-         CALL class_copy_range(block_class, n_class, first_block, n_blocks, position, copy_lower, n_copies)
-         class_blocks = PRODUCT(INT(n_copies, int_8))
-         n_parts = INT((class_blocks + part_length - 1_int_8)/part_length)
-         DO ipart = 0, n_parts - 1
-            ichunk = ichunk + 1
-            part_class(ichunk) = block_class
-            part_index(ichunk) = ipart
-            part_count(ichunk) = n_parts
-            part_blocks(ichunk) = (class_blocks - INT(ipart, int_8) + INT(n_parts - 1, int_8))/INT(n_parts, int_8)
-            group = MINLOC(load, 1) - 1
-            owner(ichunk) = group
-            load(group) = load(group) + part_blocks(ichunk)
-         END DO
-      END DO
-      n_mine = COUNT(owner == my_group)
-      ALLOCATE (chunk_class(n_mine), chunk_part(n_mine), chunk_parts(n_mine), chunk_first(0:n_mine))
-      chunk_first(0) = 0_int_8
-      n_mine = 0
-      DO ichunk = 1, n_chunks
-         IF (owner(ichunk) /= my_group) CYCLE
-         n_mine = n_mine + 1
-         chunk_class(n_mine) = part_class(ichunk)
-         chunk_part(n_mine) = part_index(ichunk)
-         chunk_parts(n_mine) = part_count(ichunk)
-         chunk_first(n_mine) = chunk_first(n_mine - 1) + part_blocks(ichunk)
-      END DO
-      DEALLOCATE (part_class, part_index, part_count, part_blocks, owner, load)
-
-   END SUBROUTINE plan_quadrature_blocks
-
-! **************************************************************************************************
-!> \brief Position of a block class and the range of its lattice copies in the box.
-!> \param block_class class index from 0
-!> \param n_class ...
-!> \param first_block ...
-!> \param n_blocks ...
-!> \param position c per direction
-!> \param copy_lower first copy t per direction
-!> \param n_copies copies per direction
-! **************************************************************************************************
-   PURE SUBROUTINE class_copy_range(block_class, n_class, first_block, n_blocks, position, &
-                                    copy_lower, n_copies)
-      INTEGER, INTENT(IN)                                :: block_class, n_class(3), first_block(3), &
-                                                            n_blocks(3)
-      INTEGER, INTENT(OUT)                               :: position(3), copy_lower(3), n_copies(3)
-
-      INTEGER                                            :: idir
-
-      position(1) = MODULO(block_class, n_class(1))
-      position(2) = MODULO(block_class/n_class(1), n_class(2))
-      position(3) = block_class/(n_class(1)*n_class(2))
-      DO idir = 1, 3
-         copy_lower(idir) = CEILING(REAL(first_block(idir) - position(idir), dp)/REAL(n_class(idir), dp))
-         n_copies(idir) = MAX(0, FLOOR(REAL(first_block(idir) + n_blocks(idir) - 1 - position(idir), dp)/ &
-                                       REAL(n_class(idir), dp)) - copy_lower(idir) + 1)
-      END DO
-
-   END SUBROUTINE class_copy_range
-
-! **************************************************************************************************
-!> \brief Class, lattice copy and box points of the item-th block of this integration group.
-!> \param item block of the group, from 0
-!> \param settings ...
-!> \param perd ...
-!> \param n_class ...
-!> \param first_block ...
-!> \param n_blocks ...
-!> \param chunk_class ...
-!> \param chunk_part ...
-!> \param chunk_parts ...
-!> \param chunk_first ...
-!> \param block_class ...
-!> \param copy lattice vector t of the copy
-!> \param block_first first point of the block in the box per direction, may lie before the box
-!> \param block_points points of the block per direction
-! **************************************************************************************************
-   SUBROUTINE locate_quadrature_block(item, settings, perd, n_class, first_block, n_blocks, &
-                                      chunk_class, chunk_part, chunk_parts, chunk_first, &
-                                      block_class, copy, block_first, block_points)
-      INTEGER(int_8), INTENT(IN)                         :: item
-      TYPE(d_lP_quadrature_grid_type), INTENT(IN)        :: settings
-      INTEGER, INTENT(IN)                                :: perd(3), n_class(3), first_block(3), &
-                                                            n_blocks(3), chunk_class(:), &
-                                                            chunk_part(:), chunk_parts(:)
-      INTEGER(int_8), INTENT(IN)                         :: chunk_first(0:)
-      INTEGER, INTENT(OUT)                               :: block_class, copy(3), block_first(3), &
-                                                            block_points(3)
-
-      INTEGER                                            :: copy_lower(3), ichunk, idir, &
-                                                            lower_chunk, n_copies(3), position(3), &
-                                                            upper_chunk
-      INTEGER(int_8)                                     :: k
-
-      lower_chunk = 1
-      upper_chunk = SIZE(chunk_class)
-      DO WHILE (lower_chunk < upper_chunk)
-         ichunk = (lower_chunk + upper_chunk)/2
-         IF (chunk_first(ichunk) <= item) THEN
-            lower_chunk = ichunk + 1
-         ELSE
-            upper_chunk = ichunk
-         END IF
-      END DO
-      ichunk = lower_chunk
-      block_class = chunk_class(ichunk)
-      CALL class_copy_range(block_class, n_class, first_block, n_blocks, position, copy_lower, n_copies)
-      k = INT(chunk_part(ichunk), int_8) + INT(chunk_parts(ichunk), int_8)*(item - chunk_first(ichunk - 1))
-      copy(1) = copy_lower(1) + INT(MODULO(k, INT(n_copies(1), int_8)))
-      copy(2) = copy_lower(2) + INT(MODULO(k/INT(n_copies(1), int_8), INT(n_copies(2), int_8)))
-      copy(3) = copy_lower(3) + INT(k/INT(n_copies(1)*n_copies(2), int_8))
-      DO idir = 1, 3
-         IF (perd(idir) == 1) THEN
-            block_first(idir) = settings%subdivisions(idir)*copy(idir) + &
-                                quadrature_block_edge*position(idir) - NINT(settings%lower(idir))
-            block_points(idir) = MIN(quadrature_block_edge, &
-                                     settings%subdivisions(idir) - quadrature_block_edge*position(idir))
-         ELSE
-            block_first(idir) = quadrature_block_edge*position(idir)
-            block_points(idir) = quadrature_block_edge
-         END IF
-      END DO
-
-   END SUBROUTINE locate_quadrature_block
-
-! **************************************************************************************************
-!> \brief Allocate the slot map over all U = T - t of this rank's cells T and the box copies t.
-!> \param cache ...
-!> \param cells ...
-!> \param n_atom ...
-!> \param n_points points of a complete block
-!> \param maxnp functions per atom
-!> \param n_class ...
-!> \param first_block ...
-!> \param n_blocks ...
-!> \param budget bytes the values may occupy
-!> \param point_bounds whether the slots also keep point bounds
-! **************************************************************************************************
-   SUBROUTINE prepare_block_class_cache(cache, cells, n_atom, n_points, maxnp, n_class, first_block, &
-                                        n_blocks, budget, point_bounds)
-      TYPE(quadrature_block_values_type), INTENT(OUT)    :: cache
-      INTEGER, INTENT(IN)                                :: cells(:, :), n_atom, n_points, maxnp, &
-                                                            n_class(3), first_block(3), n_blocks(3)
-      REAL(dp), INTENT(IN)                               :: budget
-      LOGICAL, INTENT(IN)                                :: point_bounds
-
-      INTEGER                                            :: copy_lower(3), copy_upper(3), idir, &
-                                                            u_lower(3), u_upper(3)
-
-      copy_lower = FLOOR(REAL(first_block, dp)/REAL(n_class, dp))
-      copy_upper = FLOOR(REAL(first_block + n_blocks - 1, dp)/REAL(n_class, dp))
-      u_lower = 0
-      u_upper = 0
-      IF (SIZE(cells, 2) > 0) THEN
-         DO idir = 1, 3
-            u_lower(idir) = MINVAL(cells(idir, :)) - copy_upper(idir)
-            u_upper(idir) = MAXVAL(cells(idir, :)) - copy_lower(idir)
-         END DO
-      END IF
-      ALLOCATE (cache%slot(u_lower(1):u_upper(1), u_lower(2):u_upper(2), u_lower(3):u_upper(3), n_atom), &
-                SOURCE=0)
-      ! Only the pages of used slots are touched, so the budget is reserved, not occupied.
-      cache%n_slots = INT(MIN(REAL(SIZE(cache%slot), dp), &
-                              budget/(real_bytes*REAL(n_points, dp)*REAL(maxnp + 2, dp))))
-      ALLOCATE (cache%keys(4, cache%n_slots), cache%evaluated(n_points, cache%n_slots), &
-                cache%values(maxnp, n_points, cache%n_slots))
-      IF (point_bounds) ALLOCATE (cache%point_bound(n_points, cache%n_slots))
-
-   END SUBROUTINE prepare_block_class_cache
-
-! **************************************************************************************************
-!> \brief Start the values of a new block class.
-!> \param cache ...
-!> \param block_class ...
-! **************************************************************************************************
-   SUBROUTINE reset_block_class_cache(cache, block_class)
-      TYPE(quadrature_block_values_type), INTENT(INOUT)  :: cache
-      INTEGER, INTENT(IN)                                :: block_class
-
-      INTEGER                                            :: islot
-
-      DO islot = 1, cache%n_used
-         cache%slot(cache%keys(1, islot), cache%keys(2, islot), cache%keys(3, islot), cache%keys(4, islot)) = 0
-      END DO
-      cache%n_used = 0
-      cache%block_class = block_class
-
-   END SUBROUTINE reset_block_class_cache
-
-! **************************************************************************************************
 !> \brief Form each atom-local auxiliary potential's spherical coefficients just once.
 !> Without AUTO_RI, the contraction U_Pp is the identity.
 !> \param ri_rs_kp ...
@@ -1379,7 +307,7 @@ CONTAINS
                U_Pp(ip, ip) = 1.0_dp
             END DO
          END IF
-         mesh_displacement = settings%origin - pbc(particles(iatom)%r, cell)
+         mesh_displacement = -pbc(particles(iatom)%r, cell)
          CALL prepare_contracted_potential(basis, U_Pp, aux_potentials(iatom), &
                                            MAX(0.0_dp, ri_rs_kp%ri_rs%ri_metric%omega), &
                                            radial_table_bytes=radial_table_budget/ &
@@ -1452,7 +380,6 @@ CONTAINS
             ALLOCATE (images(iimage)%primary(SIZE(grid_points, 2), nao))
             images(iimage)%primary(:, :) = primary(:, 1:nao)
             CALL pack_nonzero_ao_rows(images(iimage))
-            CALL bound_ao_image(images(iimage))
          END DO
       END DO
 
@@ -1490,795 +417,48 @@ CONTAINS
    END SUBROUTINE pack_nonzero_ao_rows
 
 ! **************************************************************************************************
-!> \brief Bound each image contribution to f_l(r) in Eq. (1) by B exp(-a_min r²/2).
-!> |x^n exp(-a x²/2)| <= (n/(a e))^(n/2) bounds the remaining polynomial and Gaussian.
-!> \param image ...
+!> \brief Smallest radius beyond which every potential V_P of an atom is negligible.
+!> \param ri_rs_kp RI-RS k-point data
+!> \param aux_potentials radial tables of V_P
+!> \param accuracy accuracy of the integration of d_lP
+!> \param radii radius of every atom
 ! **************************************************************************************************
-   SUBROUTINE bound_ao_image(image)
-      TYPE(ao_image_type), INTENT(INOUT)                 :: image
-
-      INTEGER                                            :: ico, idir, il, ipgf, irow, iset, isgf, &
-                                                            ncart, power
-      REAL(dp)                                           :: amplitude, exponent, monomial_maximum
-      REAL(dp), ALLOCATABLE                              :: ao_bound(:)
-      TYPE(gto_basis_set_type), POINTER                  :: basis
-
-      basis => image%basis
-      image%decay = HUGE(0.0_dp)
-      ALLOCATE (ao_bound(SIZE(image%primary, 2)), source=0.0_dp)
-      DO iset = 1, basis%nset
-         ncart = ncoset(basis%lmax(iset))
-         DO ipgf = 1, basis%npgf(iset)
-            exponent = basis%zet(ipgf, iset)
-            CPASSERT(exponent > 0.0_dp)
-            image%decay = MIN(image%decay, 0.5_dp*exponent)
-            DO ico = 1, ncart
-               monomial_maximum = 1.0_dp
-               DO idir = 1, 3
-                  power = indco(idir, ico)
-                  IF (power > 0) monomial_maximum = monomial_maximum*(REAL(power, dp)/(exponent*EXP(1.0_dp)))** &
-                                                    (0.5_dp*REAL(power, dp))
-               END DO
-               irow = (ipgf - 1)*ncart + ico
-               DO isgf = basis%first_sgf(1, iset), basis%last_sgf(basis%nshell(iset), iset)
-                  ao_bound(isgf) = ao_bound(isgf) + ABS(basis%sphi(irow, isgf))*monomial_maximum
-               END DO
-            END DO
-         END DO
-      END DO
-      image%bound = 0.0_dp
-      DO il = 1, SIZE(image%primary, 1)
-         amplitude = 0.0_dp
-         DO isgf = 1, SIZE(ao_bound)
-            amplitude = amplitude + ABS(image%primary(il, isgf))*ao_bound(isgf)
-         END DO
-         image%bound = MAX(image%bound, amplitude)
-      END DO
-      CALL prepare_ao_radial_envelope(image)
-
-   END SUBROUTINE bound_ao_image
-
-! **************************************************************************************************
-!> \brief Bound each Cartesian primitive in Eq. (1) by its exact angular maximum at fixed radius.
-!> For degree n, |x^i y^j z^k| <= r^n product_d (n_d/n)^(n_d/2).
-!> Positive coefficient sums bound every l row without changing the field error budget.
-!> \param image ...
-! **************************************************************************************************
-   SUBROUTINE prepare_ao_radial_envelope(image)
-      TYPE(ao_image_type), INTENT(INOUT)                 :: image
-
-      INTEGER                                            :: ico, idegree, idir, iexponent, il, ipgf, &
-                                                            irow, iset, isgf, ncart, power
-      REAL(dp)                                           :: amplitude, angular_factor
-      REAL(dp), ALLOCATABLE                              :: ao_weight(:)
-      TYPE(gto_basis_set_type), POINTER                  :: basis
-
-      basis => image%basis
-      ALLOCATE (image%envelope_exponents(SUM(basis%npgf(:basis%nset))), &
-                image%radial_envelope(0:MAXVAL(basis%lmax(:basis%nset)), SUM(basis%npgf(:basis%nset))), &
-                ao_weight(SIZE(image%primary, 2)))
-      ao_weight = 0.0_dp
-      DO isgf = 1, SIZE(ao_weight)
-         DO il = 1, SIZE(image%primary, 1)
-            ao_weight(isgf) = MAX(ao_weight(isgf), ABS(image%primary(il, isgf)))
-         END DO
-      END DO
-      image%radial_envelope = 0.0_dp
-      iexponent = 0
-      DO iset = 1, basis%nset
-         ncart = ncoset(basis%lmax(iset))
-         DO ipgf = 1, basis%npgf(iset)
-            iexponent = iexponent + 1
-            image%envelope_exponents(iexponent) = basis%zet(ipgf, iset)
-            DO ico = 1, ncart
-               idegree = SUM(indco(:, ico))
-               angular_factor = 1.0_dp
-               DO idir = 1, 3
-                  power = indco(idir, ico)
-                  IF (power > 0) angular_factor = angular_factor* &
-                                                  (REAL(power, dp)/REAL(idegree, dp))**(0.5_dp*REAL(power, dp))
-               END DO
-               irow = (ipgf - 1)*ncart + ico
-               amplitude = 0.0_dp
-               DO isgf = basis%first_sgf(1, iset), basis%last_sgf(basis%nshell(iset), iset)
-                  amplitude = amplitude + ao_weight(isgf)*ABS(basis%sphi(irow, isgf))
-               END DO
-               image%radial_envelope(idegree, iexponent) = &
-                  image%radial_envelope(idegree, iexponent) + angular_factor*amplitude
-            END DO
-         END DO
-      END DO
-      image%radial_envelope(:, :) = image%radial_envelope* &
-                                    (1.0_dp + EPSILON(1.0_dp)* &
-                                     (64.0_dp + 4.0_dp*REAL(SIZE(image%radial_envelope), dp)* &
-                                      REAL(SIZE(ao_weight), dp)))
-
-   END SUBROUTINE prepare_ao_radial_envelope
-
-! **************************************************************************************************
-!> \brief Bound Eq. (1) outside a sphere using max_{r>=r_min} r^n exp(-α r²).
-!> The maximum is at r²=max(r_min²,n/(2α)); far-field polynomials share one exponential.
-!> \param image ...
-!> \param distance_squared ...
-!> \return ...
-! **************************************************************************************************
-   PURE FUNCTION bound_ao_image_distance(image, distance_squared) RESULT(bound)
-      TYPE(ao_image_type), INTENT(IN)                    :: image
-      REAL(dp), INTENT(IN)                               :: distance_squared
-      REAL(dp)                                           :: bound
-
-      INTEGER                                            :: idegree, iexponent, lmax
-      REAL(dp)                                           :: exponent, polynomial, radius, &
-                                                            radius_squared
-
-      bound = 0.0_dp
-      lmax = UBOUND(image%radial_envelope, 1)
-      radius = SQRT(distance_squared)
-      DO iexponent = 1, SIZE(image%envelope_exponents)
-         exponent = image%envelope_exponents(iexponent)
-         IF (exponent*distance_squared >= 0.5_dp*REAL(lmax, dp)) THEN
-            polynomial = image%radial_envelope(lmax, iexponent)
-            DO idegree = lmax - 1, 0, -1
-               polynomial = image%radial_envelope(idegree, iexponent) + radius*polynomial
-            END DO
-            bound = bound + polynomial*EXP(-exponent*distance_squared)
-         ELSE
-            DO idegree = 0, lmax
-               radius_squared = MAX(distance_squared, 0.5_dp*REAL(idegree, dp)/exponent)
-               bound = bound + image%radial_envelope(idegree, iexponent)* &
-                       radius_squared**(0.5_dp*REAL(idegree, dp))*EXP(-exponent*radius_squared)
-            END DO
-         END IF
-      END DO
-   END FUNCTION bound_ao_image_distance
-
-! **************************************************************************************************
-!> \brief Evaluate Eq. (1), then square, on one quadrature block.
-!> The AO image (A, R) on the lattice copy t of a block equals the image (A, R - t) on the class
-!> block, so its values come from the class cache. The threads first fill the cache, one image
-!> each, then sum Eq. (1) on separate point slices.
-!> \param images ...
-!> \param points ...
-!> \param point_index index of each point in its complete quadrature block
-!> \param copy lattice copy t of the quadrature block
-!> \param cache AO values of the block class, shared by its copies
-!> \param field_squared ...
-!> \param tolerance ...
-! **************************************************************************************************
-   SUBROUTINE evaluate_rho_l_squared(images, points, point_index, copy, cache, field_squared, tolerance)
-      TYPE(ao_image_type), INTENT(IN)                    :: images(:)
-      REAL(dp), INTENT(IN)                               :: points(:, :)
-      INTEGER, INTENT(IN)                                :: point_index(:), copy(3)
-      TYPE(quadrature_block_values_type), INTENT(INOUT)  :: cache
-      REAL(dp), INTENT(OUT)                              :: field_squared(:, :)
-      REAL(dp), INTENT(IN)                               :: tolerance
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'evaluate_rho_l_squared'
-
-      INTEGER                                            :: first, handle, ig, iimage, islot, last, &
-                                                            nao, ng, nimages, nmissing, nslice, &
-                                                            nthreads, row, u(3)
-      INTEGER, ALLOCATABLE                               :: missing_indices(:)
-      REAL(dp), ALLOCATABLE                              :: values(:, :)
-      LOGICAL                                            :: image_needed(SIZE(images))
-      INTEGER                                            :: image_slot(SIZE(images))
-
-      CALL timeset(routineN, handle)
-
-      ng = SIZE(points, 2)
-      nimages = 0
-      DO iimage = 1, SIZE(images)
-         IF (.NOT. ALLOCATED(images(iimage)%primary)) EXIT
-         nimages = nimages + 1
-      END DO
-      CALL screen_ao_images(images(1:nimages), points, tolerance, image_needed(1:nimages))
-      IF (.NOT. ANY(image_needed(1:nimages))) THEN
-         field_squared = 0.0_dp
-         CALL timestop(handle)
-         RETURN
-      END IF
-      image_slot = 0
-      !$OMP PARALLEL DEFAULT(NONE) &
-      !$OMP SHARED(images, points, point_index, copy, cache, ng, nimages, image_needed, image_slot) &
-      !$OMP PRIVATE(ig, iimage, islot, nao, nmissing, row, u, missing_indices, values)
-      ALLOCATE (missing_indices(ng))
-      !$OMP DO SCHEDULE(DYNAMIC)
-      DO iimage = 1, nimages
-         IF (.NOT. image_needed(iimage)) CYCLE
-         u = images(iimage)%cell - copy
-         ! Only this thread handles the image, so only the slot counter is shared.
-         islot = cache%slot(u(1), u(2), u(3), images(iimage)%atom)
-         IF (islot == 0) THEN
-            !$OMP CRITICAL(d_lP_ao_cache)
-            IF (cache%n_used < cache%n_slots) THEN
-               cache%n_used = cache%n_used + 1
-               islot = cache%n_used
-               cache%keys(:, islot) = [u, images(iimage)%atom]
-            END IF
-            !$OMP END CRITICAL(d_lP_ao_cache)
-            IF (islot == 0) CYCLE
-            cache%slot(u(1), u(2), u(3), images(iimage)%atom) = islot
-            cache%evaluated(:, islot) = .FALSE.
-         END IF
-         image_slot(iimage) = islot
-         nmissing = 0
-         DO ig = 1, ng
-            IF (.NOT. cache%evaluated(point_index(ig), islot)) THEN
-               nmissing = nmissing + 1
-               missing_indices(nmissing) = ig
-            END IF
-         END DO
-         IF (nmissing == 0) CYCLE
-         nao = SIZE(images(iimage)%primary, 2)
-         ALLOCATE (values(nmissing, nao))
-         CALL evaluate_mu_r(values, points(:, missing_indices(1:nmissing)), &
-                            images(iimage)%basis, images(iimage)%center)
-         DO row = 1, nmissing
-            cache%values(1:nao, point_index(missing_indices(row)), islot) = values(row, :)
-            cache%evaluated(point_index(missing_indices(row)), islot) = .TRUE.
-         END DO
-         DEALLOCATE (values)
-      END DO
-      !$OMP END DO
-      DEALLOCATE (missing_indices)
-      !$OMP END PARALLEL
-      nthreads = 1
-!$    nthreads = omp_get_max_threads()
-      nslice = MAX(1, (ng + nthreads - 1)/nthreads)
-      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-      !$OMP SHARED(images, points, point_index, cache, field_squared, ng, nslice, nimages, image_slot, tolerance) &
-      !$OMP PRIVATE(first, last)
-      DO first = 1, ng, nslice
-         last = MIN(ng, first + nslice - 1)
-         CALL evaluate_rho_l_squared_slice(images(1:nimages), points(:, first:last), point_index(first:last), &
-                                           image_slot(1:nimages), cache, field_squared(first:last, :), tolerance)
-      END DO
-      !$OMP END PARALLEL DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE evaluate_rho_l_squared
-
-! **************************************************************************************************
-!> \brief Select the AO images a set of points needs for the squared-field error bound.
-!> For image bounds b_i and A=sum_i b_i, omit at most δ=sqrt(A²+ε)-A in amplitude;
-!> then 2Aδ+δ²<=ε. Points with A²<=ε need no image. A nonpositive tolerance
-!> keeps every image. A subset of the points needs a subset of the images.
-!> \param images ...
-!> \param points ...
-!> \param tolerance ...
-!> \param image_needed ...
-! **************************************************************************************************
-   SUBROUTINE screen_ao_images(images, points, tolerance, image_needed)
-      TYPE(ao_image_type), INTENT(IN)                    :: images(:)
-      REAL(dp), INTENT(IN)                               :: points(:, :), tolerance
-      LOGICAL, INTENT(OUT)                               :: image_needed(:)
-
-      INTEGER                                            :: iimage, nimages
-      REAL(dp)                                           :: amplitude, delta, lower(3), &
-                                                            root_tolerance, upper(3), &
-                                                            image_bounds(SIZE(images))
-
-      image_needed = .TRUE.
-      IF (tolerance <= 0.0_dp) RETURN
-      nimages = SIZE(images)
-      lower = MINVAL(points, DIM=2)
-      upper = MAXVAL(points, DIM=2)
-      DO iimage = 1, nimages
-         image_bounds(iimage) = images(iimage)%bound* &
-                                EXP(-images(iimage)%decay*distance_to_box_squared(images(iimage)%center, lower, upper))
-      END DO
-      amplitude = SUM(image_bounds)*(1.0_dp + REAL(nimages, dp)*EPSILON(1.0_dp))
-      root_tolerance = SQRT(tolerance)
-      IF (amplitude <= root_tolerance) THEN
-         image_needed = .FALSE.
-         RETURN
-      END IF
-      delta = (tolerance/amplitude)/(SQRT(1.0_dp + (root_tolerance/amplitude)**2) + 1.0_dp)
-      delta = delta/REAL(MAX(1, nimages), dp)
-      DO iimage = 1, nimages
-         IF (image_bounds(iimage) <= delta) THEN
-            image_needed(iimage) = .FALSE.
-         ELSE
-            image_needed(iimage) = bound_ao_image_distance( &
-                                   images(iimage), distance_to_box_squared(images(iimage)%center, lower, upper)) &
-                                   > delta
-         END IF
-      END DO
-
-   END SUBROUTINE screen_ao_images
-
-! **************************************************************************************************
-!> \brief Evaluate Eq. (1), then square, on a slice of a quadrature block.
-!> Images with a cache slot take their values from the class cache, the others are evaluated.
-!> \param images ...
-!> \param points ...
-!> \param point_index index of each point in its complete quadrature block
-!> \param image_slot cache slot of each image, or 0
-!> \param cache AO values of the block class
-!> \param field_squared ...
-!> \param tolerance ...
-! **************************************************************************************************
-   SUBROUTINE evaluate_rho_l_squared_slice(images, points, point_index, image_slot, cache, field_squared, &
-                                           tolerance)
-      TYPE(ao_image_type), INTENT(IN)                    :: images(:)
-      REAL(dp), INTENT(IN)                               :: points(:, :)
-      INTEGER, INTENT(IN)                                :: point_index(:), image_slot(:)
-      TYPE(quadrature_block_values_type), INTENT(IN)     :: cache
-      REAL(dp), INTENT(OUT)                              :: field_squared(:, :)
-      REAL(dp), INTENT(IN)                               :: tolerance
-
-      INTEGER                                            :: ig, iimage, il, nao, ng, nl, nprimary
-      REAL(dp), ALLOCATABLE                              :: field(:, :), image_field(:, :), &
-                                                            values(:, :)
-      LOGICAL                                            :: image_needed(SIZE(images))
-
-      ng = SIZE(points, 2)
-      nl = SIZE(field_squared, 2)
-      CALL screen_ao_images(images, points, tolerance, image_needed)
-      ALLOCATE (field(ng, nl), SOURCE=0.0_dp)
-      DO iimage = 1, SIZE(images)
-         IF (.NOT. image_needed(iimage)) CYCLE
-         nao = SIZE(images(iimage)%primary, 2)
-         ALLOCATE (values(ng, nao))
-         IF (image_slot(iimage) > 0) THEN
-            DO ig = 1, ng
-               values(ig, :) = cache%values(1:nao, point_index(ig), image_slot(iimage))
-            END DO
-         ELSE
-            CALL evaluate_mu_r(values, points, images(iimage)%basis, images(iimage)%center)
-         END IF
-         nprimary = SIZE(images(iimage)%primary, 1)
-         IF (ALLOCATED(images(iimage)%primary_l)) THEN
-            IF (.NOT. ALLOCATED(image_field)) ALLOCATE (image_field(ng, nl))
-            CALL dgemm('N', 'T', ng, nprimary, nao, 1.0_dp, values, ng, &
-                       images(iimage)%primary, nprimary, 0.0_dp, image_field, ng)
-            DO il = 1, nprimary
-               field(:, images(iimage)%primary_l(il)) = &
-                  field(:, images(iimage)%primary_l(il)) + image_field(:, il)
-            END DO
-         ELSE
-            CALL dgemm('N', 'T', ng, nl, nao, 1.0_dp, values, ng, &
-                       images(iimage)%primary, nl, 1.0_dp, field, ng)
-         END IF
-         DEALLOCATE (values)
-      END DO
-      field_squared = field**2
-
-   END SUBROUTINE evaluate_rho_l_squared_slice
-
-! **************************************************************************************************
-!> \brief Evaluate the AO values in Eq. (1), sharing the values of the primitives before
-!>        contraction.
-!> Columns of primitive are Cartesian Gaussian primitives, grouped by basis set and exponent.
-!> The original spherical contraction coefficients define exactly the same unscreened AO values.
-!> \param values ...
-!> \param points ...
-!> \param basis ...
-!> \param center ...
-! **************************************************************************************************
-   SUBROUTINE evaluate_mu_r(values, points, basis, center)
-      REAL(dp), INTENT(OUT)                              :: values(:, :)
-      REAL(dp), INTENT(IN)                               :: points(:, :)
-      TYPE(gto_basis_set_type), POINTER                  :: basis
-      REAL(dp), INTENT(IN)                               :: center(3)
-
-      INTEGER                                            :: first_sgf, ico, ig, ipgf, ipower, iset, &
-                                                            last_sgf, ncart, ng, nprimitive
-      INTEGER, ALLOCATABLE                               :: offsets(:)
-      LOGICAL                                            :: parallel_points
-      REAL(dp)                                           :: relative(3)
-      REAL(dp), ALLOCATABLE                              :: coordinate_power(:, :), exponential(:), &
-                                                            monomial(:, :), primitive(:, :), &
-                                                            radius2(:)
-
-      ng = SIZE(points, 2)
-      IF (ng == 0) RETURN
-      ALLOCATE (offsets(basis%nset), monomial(ng, ncoset(MAXVAL(basis%lmax))), &
-                coordinate_power(3, 0:MAXVAL(basis%lmax)), radius2(ng), exponential(ng))
-      nprimitive = 0
-      DO iset = 1, basis%nset
-         offsets(iset) = nprimitive
-         nprimitive = nprimitive + basis%npgf(iset)*ncoset(basis%lmax(iset))
-      END DO
-      ALLOCATE (primitive(ng, nprimitive))
-      parallel_points = .TRUE.
-!$    parallel_points = .NOT. omp_in_parallel()
-      !$OMP PARALLEL DEFAULT(NONE) IF(parallel_points) &
-      !$OMP SHARED(ng, points, center, basis, primitive, offsets, ncoset, indco, radius2, monomial) &
-      !$OMP PRIVATE(ig, relative, ico, coordinate_power, ipower, iset, ipgf, ncart, exponential)
-      !$OMP DO SCHEDULE(STATIC)
-      DO ig = 1, ng
-         relative = points(:, ig) - center
-         radius2(ig) = DOT_PRODUCT(relative, relative)
-         coordinate_power(:, 0) = 1.0_dp
-         DO ipower = 1, UBOUND(coordinate_power, 2)
-            coordinate_power(:, ipower) = coordinate_power(:, ipower - 1)*relative
-         END DO
-         DO ico = 1, SIZE(monomial, 2)
-            monomial(ig, ico) = coordinate_power(1, indco(1, ico))* &
-                                coordinate_power(2, indco(2, ico))*coordinate_power(3, indco(3, ico))
-         END DO
-      END DO
-      !$OMP END DO
-      ! Fill primitive columns contiguously in g, reusing each Cartesian monomial.
-      DO iset = 1, basis%nset
-         ncart = ncoset(basis%lmax(iset))
-         !$OMP DO SCHEDULE(STATIC)
-         DO ipgf = 1, basis%npgf(iset)
-            !$OMP SIMD
-            DO ig = 1, ng
-               exponential(ig) = EXP(-basis%zet(ipgf, iset)*radius2(ig))
-            END DO
-            DO ico = 1, ncart
-               !$OMP SIMD
-               DO ig = 1, ng
-                  primitive(ig, offsets(iset) + (ipgf - 1)*ncart + ico) = monomial(ig, ico)*exponential(ig)
-               END DO
-            END DO
-         END DO
-         !$OMP END DO
-      END DO
-      !$OMP END PARALLEL
-      values = 0.0_dp
-      DO iset = 1, basis%nset
-         nprimitive = basis%npgf(iset)*ncoset(basis%lmax(iset))
-         first_sgf = basis%first_sgf(1, iset)
-         last_sgf = basis%last_sgf(basis%nshell(iset), iset)
-         CALL dgemm('N', 'N', ng, last_sgf - first_sgf + 1, nprimitive, &
-                    1.0_dp, primitive(:, offsets(iset) + 1:), ng, &
-                    basis%sphi(:, first_sgf:last_sgf), SIZE(basis%sphi, 1), &
-                    1.0_dp, values(:, first_sgf:last_sgf), ng)
-      END DO
-
-   END SUBROUTINE evaluate_mu_r
-
-! **************************************************************************************************
-!> \brief Bound every auxiliary potential in Eq. (2), including contracted angular functions.
-!> |x^n exp(-a x²/2)| <= (n/(a e))^(n/2); the remaining Gaussian potential is <=4 π/a.
-!> The triangle inequality uses the contracted primitive coefficients of each function.
-!> Truncating the positive kernel preserves the bound; envelopes are indexed (bound/exponents,atom).
-!> \param ri_rs_kp ...
-!> \param aux_potentials ...
-!> \param envelopes ...
-! **************************************************************************************************
-   SUBROUTINE ri_potential_bound(ri_rs_kp, aux_potentials, envelopes)
+   SUBROUTINE ri_potential_radii(ri_rs_kp, aux_potentials, accuracy, radii)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      TYPE(radial_interpolation_type), ALLOCATABLE, &
-         INTENT(IN)                                      :: aux_potentials(:)
-      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: envelopes(:, :)
+      TYPE(radial_interpolation_type), INTENT(IN)        :: aux_potentials(:)
+      REAL(dp), INTENT(IN)                               :: accuracy
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: radii(:)
 
-      INTEGER                                            :: iatom, ico, idir, ikind, ipgf, &
-                                                            irow_packed, iset, ishell, l, power
-      LOGICAL, ALLOCATABLE                               :: angular_used(:)
-      REAL(dp)                                           :: exponent, potential_maximum
-      REAL(dp), ALLOCATABLE                              :: bounds(:)
-      TYPE(gto_basis_set_type), POINTER                  :: basis
-      TYPE(particle_type), POINTER                       :: particles(:)
+      REAL(KIND=dp), PARAMETER :: neglected_potential = 1.0E-2_dp
 
-      particles => ri_rs_kp%ri_rs%particle_set
-      ALLOCATE (envelopes(3, ri_rs_kp%ri_rs%n_atom))
-      envelopes = 0.0_dp
+      INTEGER                                            :: iatom, ikind, iradial
+      REAL(KIND=dp)                                      :: exponent_max, exponent_min, omega2
+
+! Potentials below this fraction of the accuracy are neglected
+
+      ALLOCATE (radii(ri_rs_kp%ri_rs%n_atom))
       DO iatom = 1, ri_rs_kp%ri_rs%n_atom
-         ikind = particles(iatom)%atomic_kind%kind_number
-         basis => ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set
-         CPASSERT(ASSOCIATED(basis))
-         ALLOCATE (bounds(SIZE(aux_potentials(iatom)%coefficients, 2)))
-         ALLOCATE (angular_used(0:MAXVAL(basis%lmax)))
-         bounds = 0.0_dp
-         irow_packed = 0
-         envelopes(2, iatom) = HUGE(1.0_dp)
-         DO iset = 1, basis%nset
-            angular_used = .FALSE.
-            DO ishell = 1, basis%nshell(iset)
-               angular_used(basis%l(ishell, iset)) = .TRUE.
-            END DO
-            DO ipgf = 1, basis%npgf(iset)
-               exponent = basis%zet(ipgf, iset)
-               envelopes(2, iatom) = MIN(envelopes(2, iatom), exponent)
-               envelopes(3, iatom) = MAX(envelopes(3, iatom), exponent)
-               DO l = 0, basis%lmax(iset)
-                  IF (.NOT. angular_used(l)) CYCLE
-                  DO ico = ncoset(l - 1) + 1, ncoset(l)
-                     irow_packed = irow_packed + 1
-                     potential_maximum = 4.0_dp*pi/exponent
-                     DO idir = 1, 3
-                        power = indco(idir, ico)
-                        IF (power > 0) potential_maximum = potential_maximum*(REAL(power, dp)/(exponent*EXP(1.0_dp)))** &
-                                                           (0.5_dp*REAL(power, dp))
-                     END DO
-                     bounds(:) = bounds(:) + ABS(aux_potentials(iatom)%coefficients(irow_packed, :))*potential_maximum
-                  END DO
-               END DO
-            END DO
+         iradial = n_short_bounds - 1
+         DO WHILE (iradial > 0)
+            IF (aux_potentials(iatom)%short_bounds(iradial) > neglected_potential*accuracy) EXIT
+            iradial = iradial - 1
          END DO
-         envelopes(1, iatom) = MAXVAL(bounds)
-         DEALLOCATE (bounds, angular_used)
+         radii(iatom) = REAL(iradial + 1, dp)*short_bound_spacing
+         IF (iradial == n_short_bounds - 1) THEN
+            ! Beyond the table: V_P of a Gaussian with the exponent β decays as
+            ! exp(-r² β ω²/(β + ω²)), slowest for the smallest β
+            ikind = ri_rs_kp%ri_rs%particle_set(iatom)%atomic_kind%kind_number
+            CALL basis_exponent_range(ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set, &
+                                      exponent_min, exponent_max)
+            omega2 = ri_rs_kp%ri_rs%ri_metric%omega**2
+            radii(iatom) = SQRT(radii(iatom)**2 + &
+                                LOG(aux_potentials(iatom)%short_bounds(iradial)/ &
+                                    (neglected_potential*accuracy))* &
+                                (exponent_min + omega2)/(exponent_min*omega2))
+         END IF
       END DO
 
-   END SUBROUTINE ri_potential_bound
-
-! **************************************************************************************************
-!> \brief Contract Eqs. (2),(4), screening every spatial l/P-atom/T block separately.
-!> B bounds every selected potential on this atom; a_min/max bound its primitive exponents.
-!> For erfc(ωr)/r, |v_P(r)|<=B exp[-a_min ω² |r-center|²/(a_min+2ω²)].
-!> This follows from erfc(x)<=exp(-x²), completing the square, and the Gaussian Coulomb bound.
-!> The tabulated radial bounds of prepare_short_potential_bounds tighten it where smaller.
-!> Half the absolute budget screens common points. The other half is applied independently to
-!> every d_lP(T): a point is contracted for one l block only when its local product bound exceeds
-!> the per-point threshold. The exact l/P/T distance criterion is applied before each GEMM.
-!> \param ri_rs_kp ...
-!> \param cells_R_d_lP Retained integer cell vectors R, indexed (3,R).
-!> \param include_lP_R ...
-!> \param include_l_blocks_P_R ...
-!> \param points ...
-!> \param point_index index of each point in its complete quadrature block
-!> \param field_squared ...
-!> \param weight ...
-!> \param envelopes ...
-!> \param blocks ...
-!> \param threshold ...
-!> \param copy lattice copy t of the quadrature block
-!> \param cache potentials of the block class, shared by its copies
-!> \param potential_points ...
-!> \param contraction_products ...
-!> \param d_lP_R Numerical integrals indexed by local point l, RI function P and cell R.
-!> \param aux_potentials ...
-! **************************************************************************************************
-   SUBROUTINE integrate_potentials(ri_rs_kp, cells_R_d_lP, include_lP_R, include_l_blocks_P_R, &
-                                   points, point_index, field_squared, weight, envelopes, blocks, &
-                                   threshold, copy, cache, potential_points, contraction_products, &
-                                   d_lP_R, aux_potentials)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
-      LOGICAL, INTENT(IN)                                :: include_lP_R(:, :, :), &
-                                                            include_l_blocks_P_R(:, :, :)
-      REAL(dp), INTENT(IN)                               :: points(:, :)
-      INTEGER, INTENT(IN)                                :: point_index(:)
-      REAL(dp), INTENT(IN)                               :: field_squared(:, :), weight, &
-                                                            envelopes(:, :)
-      TYPE(grid_blocks_type), INTENT(IN)                 :: blocks
-      REAL(dp), INTENT(IN)                               :: threshold
-      INTEGER, INTENT(IN)                                :: copy(3)
-      TYPE(quadrature_block_values_type), INTENT(INOUT)  :: cache
-      INTEGER(int_8), INTENT(INOUT)                      :: potential_points, contraction_products
-      REAL(dp), INTENT(INOUT)                            :: d_lP_R(:, :, :)
-      TYPE(radial_interpolation_type), ALLOCATABLE, &
-         INTENT(IN)                                      :: aux_potentials(:)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_potentials'
-
-      INTEGER :: firstp, handle, iatom, iblock, ig, ikind, ilocal, iradial, islot, it, lastp, &
-         maxnp, nactive, nmissing, np, nthreads, nunion, row, u(3), active_l(SIZE(include_lP_R, 1))
-      REAL(dp)                                           :: center(3), decay, field_max, &
-                                                            points_lower(3), points_upper(3)
-      REAL(dp), ALLOCATABLE :: block_field_bound(:, :), block_RI(:, :), field_work(:, :), &
-         maximum_field(:), point_bound(:), potential(:, :), potential_t(:, :)
-      LOGICAL                                            :: point_needed(SIZE(points, 2))
-      INTEGER :: union_indices(SIZE(points, 2)), missing_indices(SIZE(points, 2))
-      TYPE(cell_type), POINTER                           :: cell
-      LOGICAL                                            :: block_needed(blocks%nblocks)
-      INTEGER :: block_active_last(blocks%nblocks), block_active_first(blocks%nblocks)
-      TYPE(gto_basis_set_type), POINTER                  :: basis
-      TYPE(particle_type), POINTER                       :: particles(:)
-
-      CALL timeset(routineN, handle)
-
-      cell => ri_rs_kp%ri_rs%cell
-      particles => ri_rs_kp%ri_rs%particle_set
-      maxnp = MAXVAL(ri_rs_kp%i_RI_end_from_atom - ri_rs_kp%i_RI_start_from_atom + 1)
-
-      ALLOCATE (block_field_bound(SIZE(points, 2), blocks%nblocks))
-
-      DO iblock = 1, blocks%nblocks
-         block_field_bound(:, iblock) = 0.0_dp
-         DO ilocal = blocks%first(iblock), blocks%first(iblock + 1) - 1
-            DO ig = 1, SIZE(points, 2)
-               block_field_bound(ig, iblock) = MAX(block_field_bound(ig, iblock), &
-                                                   ABS(field_squared(ig, blocks%indices(ilocal))))
-            END DO
-         END DO
-      END DO
-
-      field_max = MAXVAL(block_field_bound)
-      points_lower = MINVAL(points, DIM=2)
-      points_upper = MAXVAL(points, DIM=2)
-
-      ! Bound the additional thread workspaces to 128 MiB per MPI rank.
-      ! A single thread retains the original memory bound for large global l grids.
-      nthreads = 1
-!$    nthreads = omp_get_max_threads()
-      nthreads = MIN(nthreads, MAX(1, INT(thread_workspace_bytes/ &
-                                          (real_bytes*(REAL(SIZE(include_lP_R, 1), dp)*(maxnp + SIZE(points, 2)) + &
-                                                       2.0_dp*REAL(SIZE(points, 2), dp)*maxnp)))))
-      ! Each atom/image owns disjoint P/T columns of Eq. (2).
-
-      !$OMP PARALLEL DEFAULT(NONE) NUM_THREADS(nthreads) &
-      !$OMP SHARED(ri_rs_kp, cells_R_d_lP, points, point_index, field_squared, weight, envelopes, &
-      !$OMP blocks, threshold, copy, cache, d_lP_R, aux_potentials, cell, particles, &
-      !$OMP maxnp, block_field_bound, field_max, points_lower, points_upper, include_lP_R, &
-      !$OMP include_l_blocks_P_R) &
-      !$OMP PRIVATE(firstp, iatom, iblock, ig, ikind, ilocal, iradial, islot, it, lastp, &
-      !$OMP nactive, nmissing, np, nunion, row, u, center, decay, basis, &
-      !$OMP block_RI, field_work, maximum_field, point_bound, potential, potential_t, point_needed, &
-      !$OMP union_indices, missing_indices, &
-      !$OMP active_l, block_needed, block_active_last, block_active_first) &
-      !$OMP REDUCTION(+:potential_points, contraction_products)
-
-      ALLOCATE (block_RI(SIZE(include_lP_R, 1), maxnp), &
-                field_work(SIZE(points, 2), SIZE(include_lP_R, 1)), point_bound(SIZE(points, 2)), &
-                maximum_field(SIZE(points, 2)), potential(SIZE(points, 2), maxnp), &
-                potential_t(maxnp, SIZE(points, 2)))
-
-      !$OMP DO COLLAPSE(2) SCHEDULE(DYNAMIC)
-      DO it = 1, SIZE(cells_R_d_lP, 2)
-         DO iatom = 1, ri_rs_kp%ri_rs%n_atom
-            ikind = particles(iatom)%atomic_kind%kind_number
-            basis => ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set
-            firstp = ri_rs_kp%i_RI_start_from_atom(iatom)
-            lastp = ri_rs_kp%i_RI_end_from_atom(iatom)
-            np = lastp - firstp + 1
-            center = pbc(particles(iatom)%r, cell) + MATMUL(ri_rs_kp%ri_rs%cell%hmat, &
-                                                            REAL(cells_R_d_lP(:, it), dp))
-            IF (.NOT. ANY(include_l_blocks_P_R(:, iatom, it))) CYCLE
-            ! The block of the lattice copy T' sees V_P around R_A + hT at U = T - T'.
-            u = cells_R_d_lP(:, it) - copy
-            islot = cache%slot(u(1), u(2), u(3), iatom)
-            decay = envelopes(2, iatom)*ri_rs_kp%ri_rs%ri_metric%omega**2/ &
-                    (envelopes(2, iatom) + 2.0_dp*ri_rs_kp%ri_rs%ri_metric%omega**2)
-            ! No point bound exceeds the envelope at the block point nearest to the atom image.
-            IF (field_max*envelopes(1, iatom)* &
-                EXP(-decay*distance_to_box_squared(center, points_lower, points_upper)) <= threshold) THEN
-               CYCLE
-            END IF
-            DO ig = 1, SIZE(points, 2)
-               IF (islot > 0) THEN
-                  IF (cache%point_bound(point_index(ig), islot) >= 0.0_dp) THEN
-                     point_bound(ig) = cache%point_bound(point_index(ig), islot)
-                     CYCLE
-                  END IF
-               END IF
-               point_bound(ig) = envelopes(1, iatom)
-               IF (decay > 0.0_dp) point_bound(ig) = point_bound(ig)* &
-                                                     EXP(-decay*SUM((points(:, ig) - center)**2))
-               IF (ALLOCATED(aux_potentials(iatom)%short_bounds)) THEN
-                  iradial = INT(NORM2(points(:, ig) - center)/short_bound_spacing)
-                  IF (iradial < n_short_bounds) THEN
-                     point_bound(ig) = MIN(point_bound(ig), aux_potentials(iatom)%short_bounds(iradial))
-                  END IF
-               END IF
-               IF (islot > 0) cache%point_bound(point_index(ig), islot) = point_bound(ig)
-            END DO
-            ! A point is needed if it passes for one needed l block, i.e. for their largest field.
-            block_needed = .FALSE.
-            maximum_field = 0.0_dp
-            DO iblock = 1, blocks%nblocks
-               IF (.NOT. include_l_blocks_P_R(iblock, iatom, it)) CYCLE
-               block_needed(iblock) = ANY(block_field_bound(:, iblock)*point_bound > threshold)
-               IF (block_needed(iblock)) maximum_field(:) = MAX(maximum_field, block_field_bound(:, iblock))
-            END DO
-            point_needed = maximum_field*point_bound > threshold
-            nunion = 0
-            DO ig = 1, SIZE(points, 2)
-               IF (point_needed(ig)) THEN
-                  nunion = nunion + 1
-                  union_indices(nunion) = ig
-               END IF
-            END DO
-            IF (nunion == 0) CYCLE
-            IF (islot == 0) THEN
-               !$OMP CRITICAL(d_lP_potential_cache)
-               IF (cache%n_used < cache%n_slots) THEN
-                  cache%n_used = cache%n_used + 1
-                  islot = cache%n_used
-                  cache%keys(:, islot) = [u, iatom]
-                  cache%slot(u(1), u(2), u(3), iatom) = islot
-               END IF
-               !$OMP END CRITICAL(d_lP_potential_cache)
-               IF (islot > 0) THEN
-                  cache%evaluated(:, islot) = .FALSE.
-                  cache%point_bound(:, islot) = -1.0_dp
-                  cache%point_bound(point_index, islot) = point_bound(1:SIZE(points, 2))
-               END IF
-            END IF
-            IF (islot > 0) THEN
-               ! Evaluate only the points that no earlier copy of the block needed.
-               nmissing = 0
-               DO row = 1, nunion
-                  IF (.NOT. cache%evaluated(point_index(union_indices(row)), islot)) THEN
-                     nmissing = nmissing + 1
-                     missing_indices(nmissing) = union_indices(row)
-                  END IF
-               END DO
-               IF (nmissing > 0) THEN
-                  CALL contract_selected_ri_potentials(potential(:, 1:np), &
-                                                       points(:, missing_indices(1:nmissing)), &
-                                                       basis, center, aux_potentials(iatom))
-                  DO row = 1, nmissing
-                     cache%values(1:np, point_index(missing_indices(row)), islot) = potential(row, 1:np)
-                     cache%evaluated(point_index(missing_indices(row)), islot) = .TRUE.
-                  END DO
-               END IF
-               DO row = 1, nunion
-                  potential_t(1:np, row) = cache%values(1:np, point_index(union_indices(row)), islot)
-               END DO
-               potential_points = potential_points + INT(nmissing, int_8)
-            ELSE
-               CALL contract_selected_ri_potentials(potential(:, 1:np), &
-                                                    points(:, union_indices(1:nunion)), &
-                                                    basis, center, aux_potentials(iatom))
-               potential_t(1:np, 1:nunion) = TRANSPOSE(potential(1:nunion, 1:np))
-               potential_points = potential_points + INT(nunion, int_8)
-            END IF
-            nactive = 0
-            block_active_first = 0
-            block_active_last = -1
-            DO iblock = 1, blocks%nblocks
-               IF (.NOT. block_needed(iblock)) CYCLE
-               block_active_first(iblock) = nactive + 1
-               DO ilocal = blocks%first(iblock), blocks%first(iblock + 1) - 1
-                  IF (include_lP_R(blocks%indices(ilocal), iatom, it)) THEN
-                     nactive = nactive + 1
-                     active_l(nactive) = blocks%indices(ilocal)
-                  END IF
-               END DO
-               block_active_last(iblock) = nactive
-            END DO
-            DO iblock = 1, blocks%nblocks
-               IF (.NOT. block_needed(iblock)) CYCLE
-               DO row = 1, nunion
-                  ig = union_indices(row)
-                  point_needed(row) = block_field_bound(ig, iblock)*point_bound(ig) > threshold
-               END DO
-               DO ilocal = block_active_first(iblock), block_active_last(iblock)
-                  DO row = 1, nunion
-                     field_work(row, ilocal) = MERGE(field_squared(union_indices(row), active_l(ilocal)), &
-                                                     0.0_dp, point_needed(row))
-                  END DO
-               END DO
-            END DO
-            CALL dgemm('T', 'T', nactive, np, nunion, weight, field_work, SIZE(field_work, 1), &
-                       potential_t, SIZE(potential_t, 1), 0.0_dp, block_RI, SIZE(block_RI, 1))
-            DO ilocal = 1, nactive
-               d_lP_R(active_l(ilocal), firstp:lastp, it) = &
-                  d_lP_R(active_l(ilocal), firstp:lastp, it) + block_RI(ilocal, 1:np)
-            END DO
-            contraction_products = contraction_products + &
-                                   INT(nactive, int_8)*INT(np, int_8)*INT(nunion, int_8)
-         END DO
-      END DO
-      !$OMP END DO NOWAIT
-
-      !$OMP BARRIER
-
-      DEALLOCATE (block_RI, field_work, maximum_field, point_bound, potential, potential_t)
-
-      !$OMP END PARALLEL
-
-      CALL timestop(handle)
-
-   END SUBROUTINE integrate_potentials
-
-! **************************************************************************************************
-!> \brief Squared distance from a point to an axis-aligned spatial l block.
-!> \param point ...
-!> \param lower ...
-!> \param upper ...
-!> \return ...
-! **************************************************************************************************
-   PURE FUNCTION distance_to_box_squared(point, lower, upper) RESULT(distance_squared)
-      REAL(dp), INTENT(IN)                               :: point(3), lower(3), upper(3)
-      REAL(dp)                                           :: distance_squared
-
-      INTEGER                                            :: idir
-      REAL(dp)                                           :: delta
-
-      distance_squared = 0.0_dp
-      DO idir = 1, 3
-         delta = MAX(lower(idir) - point(idir), point(idir) - upper(idir), 0.0_dp)
-         distance_squared = distance_squared + delta**2
-      END DO
-   END FUNCTION distance_to_box_squared
+   END SUBROUTINE ri_potential_radii
 
 ! **************************************************************************************************
 !> \brief Transform spherical coefficients once; bound the radial tables by radial_table_bytes.
@@ -2357,7 +537,7 @@ CONTAINS
       CALL prepare_radial_series(basis, contracted%attenuation, contracted%series, contracted%short_series)
       table_bytes = MAX(0.0_dp, radial_table_bytes)
       ! Budget the actual logarithmic nodes, including one primitive preparation buffer.
-      bytes_per_node = real_bytes*REAL(MAXVAL(basis%lmax) + 7, dp)* &
+      bytes_per_node = real_bytes*REAL(MAXVAL(basis%lmax) + 8, dp)* &
                        REAL(MAXVAL(basis%npgf)*basis%nset + 1, dp)
       CALL prepare_short_radial_grid(short_grid_xmax, contracted%short_abscissae)
       table_bytes = MAX(0.0_dp, table_bytes - real_bytes*REAL(SIZE(contracted%short_abscissae), dp))
@@ -2373,12 +553,14 @@ CONTAINS
          contracted%short_abscissae(:) = full_abscissae(0:ninterval)
          DEALLOCATE (full_abscissae)
       END IF
-      ALLOCATE (contracted%short_moments(0:MAXVAL(basis%lmax) + 6, &
+      ! The angular momentum l_max + 1 enters the gradient of the potentials
+      ALLOCATE (contracted%short_moments(0:MAXVAL(basis%lmax) + 7, &
                                          0:ninterval, MAXVAL(basis%npgf), basis%nset))
       DO iset = 1, basis%nset
          DO ipgf = 1, basis%npgf(iset)
             CALL prepare_short_radial_table(basis%zet(ipgf, iset), contracted%attenuation, &
-                                            MAXVAL(basis%lmax), moments, ninterval, abscissae=contracted%short_abscissae)
+                                            MAXVAL(basis%lmax) + 1, moments, ninterval, &
+                                            abscissae=contracted%short_abscissae)
             contracted%short_moments(:, :, ipgf, iset) = moments
             DEALLOCATE (moments)
          END DO
@@ -3298,78 +1480,93 @@ CONTAINS
    END SUBROUTINE prepare_mesh_radial_moments
 
 ! **************************************************************************************************
-!> \brief Estimated wall time of the uniform quadrature of d_lP (Eq. 10) and, for RPA forces and
-!> stress, of its derivative (forces_stress_from_d_lP_quadrature). Per RI-RS point r_l, n_PT(l) RI
-!> functions P of cells T lie within the d_lP cutoff; the quadrature forms n_PT(l) products at each
-!> of the (4π/3) padding³/h³ integration points around r_l (spacing h from the largest, padding
-!> from the smallest AO exponent). time_per_product and time_per_product_derivative are core
-!> times per product, fitted to the measured times of 11 (d_lP) and 6 (derivative) HSE06 runs.
-!> \param ri_rs_kp RI-RS k-point data
-!> \param grid_points RI-RS points r_l, indexed (Cartesian direction, l)
-!> \param cells_R_d_lP Cells T of d_lP.
-!> \return estimated wall time in seconds on all ranks and threads
+!> \brief Σ_P c_gP ∇V_P(r_g - R) with the potentials V_P of contract_selected_ri_potentials. For a
+!>        primitive function with the polynomial H(r) of degree l and s = r²
+!>
+!>          V(r) = H(r) F_l(s),   dF_l/ds = -a F_(l+1),   ∇V = F_l ∇H - 2 a r H F_(l+1)
+!>
+!> \param weights c_gP, indexed (g, P)
+!> \param points r_g, indexed (Cartesian direction, g)
+!> \param basis RI basis set of the atom
+!> \param center position R of the atom
+!> \param contracted radial tables of V_P
+!> \param gradients Σ_P c_gP ∇V_P(r_g - R), indexed (Cartesian direction, g)
 ! **************************************************************************************************
-   FUNCTION estimated_d_lP_quadrature_time(ri_rs_kp, grid_points, cells_R_d_lP) &
-      RESULT(time_quadrature)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      REAL(dp), INTENT(IN)                               :: grid_points(:, :)
-      INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
-      REAL(dp)                                           :: time_quadrature
+   SUBROUTINE weighted_ri_potential_gradients(weights, points, basis, center, contracted, gradients)
+      REAL(dp), INTENT(IN)                               :: weights(:, :), points(:, :)
+      TYPE(gto_basis_set_type), POINTER                  :: basis
+      REAL(dp), INTENT(IN)                               :: center(3)
+      TYPE(radial_interpolation_type), INTENT(IN)        :: contracted
+      REAL(dp), INTENT(OUT)                              :: gradients(:, :)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'estimated_d_lP_quadrature_time'
-      REAL(dp), PARAMETER :: time_per_product = 4.6E-11_dp, &
-         time_per_product_derivative = 6.1E-10_dp
+      INTEGER                                            :: i, ico, ig, ipgf, irow, iset, l, lmax, &
+                                                            n_points, nrows, powers(3)
+      LOGICAL                                            :: in_table
+      REAL(dp)                                           :: exponent, monomial, relative(3), &
+                                                            sum_derivatives(3), sum_monomials, x
+      REAL(dp), ALLOCATABLE                              :: coordinate_power(:, :), long_radial(:), &
+                                                            radial(:), weights_of_rows(:, :)
 
-      INTEGER                                            :: first_l, handle, iatom, il, it, last_l, &
-                                                            n_PT
-      REAL(dp)                                           :: padding, products, spacing, time_per_core
-      REAL(dp), ALLOCATABLE                              :: cutoffs(:), positions(:, :)
-
-      CALL timeset(routineN, handle)
-
-      CALL d_lP_quadrature_resolution(ri_rs_kp, spacing, padding)
-      CALL compute_d_lP_cutoffs(ri_rs_kp, cutoffs)
-      ALLOCATE (positions(3, ri_rs_kp%ri_rs%n_atom))
-      DO iatom = 1, ri_rs_kp%ri_rs%n_atom
-         positions(:, iatom) = pbc(ri_rs_kp%ri_rs%particle_set(iatom)%r, ri_rs_kp%ri_rs%cell)
-      END DO
-
-      CALL rows_of_rank(SIZE(grid_points, 2), ri_rs_kp%ri_rs%para_env%mepos, &
-                        ri_rs_kp%ri_rs%para_env%num_pe, &
-                        first_l, last_l)
-      products = 0.0_dp
-      DO il = first_l, last_l
-         n_PT = 0
-         DO it = 1, SIZE(cells_R_d_lP, 2)
-            DO iatom = 1, ri_rs_kp%ri_rs%n_atom
-               IF (NORM2(grid_points(:, il) - positions(:, iatom) - &
-                         MATMUL(ri_rs_kp%ri_rs%cell%hmat, REAL(cells_R_d_lP(:, it), &
-                                                               dp))) < cutoffs(iatom)) THEN
-                  n_PT = n_PT + ri_rs_kp%i_RI_end_from_atom(iatom) - &
-                         ri_rs_kp%i_RI_start_from_atom(iatom) + 1
+      n_points = SIZE(points, 2)
+      nrows = SIZE(contracted%coefficients, 1)
+      lmax = MAXVAL(basis%lmax)
+      ALLOCATE (weights_of_rows(nrows, n_points), coordinate_power(3, 0:lmax), radial(0:lmax + 1), &
+                long_radial(0:lmax + 1))
+      CALL dgemm('N', 'T', nrows, n_points, SIZE(contracted%coefficients, 2), 1.0_dp, &
+                 contracted%coefficients, nrows, weights, SIZE(weights, 1), 0.0_dp, weights_of_rows, nrows)
+      gradients(:, :) = 0.0_dp
+      DO ig = 1, n_points
+         relative(:) = points(:, ig) - center
+         coordinate_power(:, 0) = 1.0_dp
+         DO l = 1, lmax
+            coordinate_power(:, l) = coordinate_power(:, l - 1)*relative
+         END DO
+         irow = 0
+         DO iset = 1, basis%nset
+            DO ipgf = 1, basis%npgf(iset)
+               exponent = basis%zet(ipgf, iset)
+               x = exponent*SUM(relative**2)
+               in_table = .FALSE.
+               IF (ALLOCATED(contracted%short_moments)) THEN
+                  in_table = x <= contracted%short_abscissae(UBOUND(contracted%short_abscissae, 1))
                END IF
+               IF (in_table) THEN
+                  CALL evaluate_short_radial_table(x, contracted%short_abscissae, &
+                                                   contracted%short_moments(:, :, ipgf, iset), &
+                                                   radial(0:basis%lmax(iset) + 1))
+               ELSE
+                  CALL radial_potential_short(NORM2(relative), exponent, contracted%attenuation, &
+                                              contracted%series(:, ipgf, iset), &
+                                              contracted%short_series(:, ipgf, iset), &
+                                              radial(0:basis%lmax(iset) + 1), long_radial)
+               END IF
+               DO l = 0, basis%lmax(iset)
+                  ! The rows of contracted%coefficients contain the angular momenta of the set only
+                  IF (.NOT. ANY(basis%l(1:basis%nshell(iset), iset) == l)) CYCLE
+                  sum_monomials = 0.0_dp
+                  sum_derivatives(:) = 0.0_dp
+                  DO ico = ncoset(l - 1) + 1, ncoset(l)
+                     irow = irow + 1
+                     powers(:) = indco(1:3, ico)
+                     monomial = coordinate_power(1, powers(1))*coordinate_power(2, powers(2))* &
+                                coordinate_power(3, powers(3))
+                     sum_monomials = sum_monomials + weights_of_rows(irow, ig)*monomial
+                     DO i = 1, 3
+                        IF (powers(i) == 0) CYCLE
+                        sum_derivatives(i) = sum_derivatives(i) + weights_of_rows(irow, ig)*powers(i)* &
+                                             coordinate_power(i, powers(i) - 1)* &
+                                             coordinate_power(MOD(i, 3) + 1, powers(MOD(i, 3) + 1))* &
+                                             coordinate_power(MOD(i + 1, 3) + 1, powers(MOD(i + 1, 3) + 1))
+                     END DO
+                  END DO
+                  gradients(:, ig) = gradients(:, ig) + radial(l)*sum_derivatives - &
+                                     2.0_dp*exponent*radial(l + 1)*sum_monomials*relative
+               END DO
             END DO
          END DO
-         products = products + REAL(n_PT, dp)*4.0_dp*pi/3.0_dp*(padding/spacing)**3
       END DO
-      CALL ri_rs_kp%ri_rs%para_env%sum(products)
 
-      time_per_core = time_per_product
-      IF (ri_rs_kp%keep_derivative_intermediates) time_per_core = time_per_core + time_per_product_derivative
-      time_quadrature = time_per_core*products/ &
-                        REAL(ri_rs_kp%ri_rs%para_env%num_pe*omp_get_max_threads(), dp)
-
-      IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,ES9.1E2)') &
-            'd_lP estimated quadrature products', products
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F10.1,A)') &
-            'd_lP estimated time of the quadrature', &
-            time_quadrature, ' s'
-      END IF
-
-      CALL timestop(handle)
-
-   END FUNCTION estimated_d_lP_quadrature_time
+   END SUBROUTINE weighted_ri_potential_gradients
 
 ! **************************************************************************************************
 !> \brief Map physical translations to signed mesh slots. A positive identity map retains explicit cells.
@@ -3377,16 +1574,19 @@ CONTAINS
 !> \param map Mesh representatives, signed slots and number of output blocks.
 !> \param mesh Regular reciprocal mesh size.
 !> \param qpoints Actual reciprocal coordinates in lattice units.
+!> \param fold_few_cells Fold the cells also if the mesh has more points than there are cells.
 ! **************************************************************************************************
-   SUBROUTINE map_cells_under_lattice_translations(physical, map, mesh, qpoints)
+   SUBROUTINE map_cells_under_lattice_translations(physical, map, mesh, qpoints, fold_few_cells)
       INTEGER, INTENT(IN)                                :: physical(:, :)
       TYPE(ri_rs_translation_map_type), INTENT(OUT)      :: map
       INTEGER, INTENT(IN), OPTIONAL                      :: mesh(3)
       REAL(dp), INTENT(IN), OPTIONAL                     :: qpoints(:, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: fold_few_cells
 
       INTEGER                                            :: bin, half_shift(3), i, ix, iy, iz, &
                                                             residue(3), wrap(3)
       INTEGER(int_8)                                     :: mesh_size
+      LOGICAL                                            :: fold
       REAL(dp)                                           :: scaled(3)
 
       map%n_stored = SIZE(physical, 2)
@@ -3395,7 +1595,9 @@ CONTAINS
       IF (.NOT. PRESENT(mesh) .OR. .NOT. PRESENT(qpoints)) RETURN
       IF (ANY(mesh < 1) .OR. SIZE(qpoints, 2) == 0) RETURN
       mesh_size = PRODUCT(INT(mesh, int_8))
-      IF (mesh_size + 1 >= map%n_stored) RETURN
+      fold = mesh_size + 1 < map%n_stored
+      IF (PRESENT(fold_few_cells)) fold = fold .OR. fold_few_cells
+      IF (.NOT. fold) RETURN
       half_shift = MODULO(NINT(2.0_dp*mesh*qpoints(:, 1)), 2)
       DO i = 1, SIZE(qpoints, 2)
          scaled = mesh*qpoints(:, i) - 0.5_dp*half_shift
@@ -3417,7 +1619,8 @@ CONTAINS
          bin = 1 + residue(1) + mesh(1)*(residue(2) + mesh(2)*residue(3))
          map%slot(i) = (1 - 2*MODULO(DOT_PRODUCT(half_shift, wrap), 2))*bin
       END DO
-      map%separate_gamma = ANY(map%slot < 0)
+      map%half_shift(:) = half_shift
+      map%separate_gamma = ANY(half_shift /= 0)
       map%n_stored = INT(mesh_size) + MERGE(1, 0, map%separate_gamma)
    END SUBROUTINE map_cells_under_lattice_translations
 
