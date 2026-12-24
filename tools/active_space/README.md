@@ -8,12 +8,13 @@ chooses the method. For example, in the run directory:
 python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client vqe --two-qubit-reduce -- cp2k.psmp -i input.inp -o cp2k.out
 ```
 
-Choose `--client sci`, `sqd`, `vqe` or `fci`. Put client options before `--` and the complete CP2K
-command (including any MPI launcher) after it. Run the wrapper once, not once per MPI rank. Use one
-directory per calculation and the same host for the client and CP2K's socket rank. The wrapper
-refuses an existing socket path. Set `--socket` to match `SOCKET / HOST` for a nondefault path. The
-Python interpreter running the wrapper also runs the bundled client. External `--client fci` uses
-PySCF. For the built-in LibFCI solver, use `AS_SOLVER FCI` and start CP2K without the wrapper.
+Choose `--client sci`, `sqd`, `vqe`, `fci` or `cisd`. Put client options before `--` and the
+complete CP2K command (including any MPI launcher) after it. Run the wrapper once, not once per MPI
+rank. Use one directory per calculation and the same host for the client and CP2K's socket rank. The
+wrapper refuses an existing socket path. Set `--socket` to match `SOCKET / HOST` for a nondefault
+path. The Python interpreter running the wrapper also runs the bundled client. External
+`--client fci` uses PySCF by default. For the built-in LibFCI solver, use `AS_SOLVER FCI` and start
+CP2K without the wrapper.
 
 Use `--client-command` instead of `--client` for any program implementing the CP2K socket protocol:
 
@@ -63,10 +64,35 @@ unshifted projected eigenproblem, not truncation error. Check convergence with t
 
 ## Threshold selection
 
-With PySCF installed, `--pyscf` replaces the determinant budget and residual expansions with
-`selected_ci_spin0.SCI`. Use `--coeff-cutoff` (default 0.005) and `--select-cutoff` (default
-0.00005) for independent control of retention and selection. Its product space need not be spin
-complete. Tighten the thresholds or use the adaptive solver if the spin check fails.
+With PySCF installed, `--backend pyscf` (alias `--pyscf`) replaces the determinant budget and
+residual expansions with `selected_ci_spin0.SCI`. Use `--coeff-cutoff` (default 0.005) and
+`--select-cutoff` (default 0.00005) for independent control of retention and selection. Its product
+space need not be spin complete. Tighten the thresholds or use the adaptive solver if the spin check
+fails.
+
+## CI with vibe-qc
+
+Use an environment with the optional
+[vibe-qc solvers](https://vibyverse.com/vibe-qc/docs/user_guide/non_hf_solvers.html) and their
+native C++ extension (tested with 0.19.15), NumPy 2 and SciPy. PySCF is not required. Only real
+restricted singlets are supported. CP2K supplies the fixed active orbitals, so full CI in this space
+is CASCI. For example:
+
+```sh
+python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client fci --backend vibe -- cp2k.psmp -i input.inp
+```
+
+- `--client fci --backend vibe` searches the lowest `--search-roots` states with zero spin
+  projection for `--nroots` singlets. The search defaults to `--nroots` (one by default). Increase
+  it if a triplet lies below a desired singlet. For example,
+  `--search-roots 4 --nroots 2 --state-avg` averages the two lowest singlets among four roots. The
+  weights are fixed and equal. The client fails if too few roots pass the spin check. The NPZ
+  records their zero-based `root_indices`.
+- `--client sci --backend vibe --determinants 100` uses variational selected CI without a
+  perturbative energy correction. The target can be exceeded or the selection can stop early, unlike
+  the hard budget of `--backend native`. Check convergence and spin purity as the target changes.
+- `--client cisd` uses single and double excitations from the lowest-index doubly occupied orbitals
+  with the vibe-qc backend. The reference depends on the active orbital order.
 
 ## Embedding results
 
@@ -176,20 +202,20 @@ basis and the choice of centers.
 
 ## Full configuration interaction reference
 
-Use `client-fci.py` with PySCF for small reference problems on the same socket. It targets
-restricted singlets by default. For example, `--nroots 2` computes two states but returns the
-ground-state energy and density. Add `--state-avg` to return the arithmetic means of both energies
-and density matrices. Root energies, spin squares and residuals are saved separately. Residuals
-refer to individual eigenvectors, not an averaged wave function. An average over roots assumes that
-the same set of states remains relevant throughout embedding. `--print-ci 0.001` prints
-configurations above the coefficient threshold, in ascending orbital order with 0, u, d and 2
-denoting empty, alpha, beta and doubly occupied orbitals.
+Use `client-fci.py` with PySCF (default) or vibe-qc for small reference problems on the same socket.
+It targets restricted singlets by default. For example, `--nroots 2` computes two states but returns
+the ground-state energy and density. Add `--state-avg` to return the arithmetic means of both
+energies and density matrices. Root energies, spin squares and residuals are saved separately.
+Residuals refer to individual eigenvectors, not an averaged wave function. An average over roots
+assumes that the same set of states remains relevant throughout embedding. With PySCF,
+`--print-ci 0.001` prints configurations above the coefficient threshold, in ascending orbital order
+with 0, u, d and 2 denoting empty, alpha, beta and doubly occupied orbitals.
 
-Use `--uhf` for two spin channels. CP2K supplies the multiplicity, the two one-body operators, three
-two-electron blocks and the alpha-beta overlap. The spin projection is fixed by the multiplicity.
-Total spin need not be pure. The client returns separate densities. In the NPZ the first axis of
-`h1`, `rdm1` and `rdm1s` is alpha, beta. For `eri` and `rdm2` it is alpha-alpha, alpha-beta,
-beta-beta. Local spin analysis requires a common restricted basis.
+Use PySCF with `--uhf` for two spin channels. CP2K supplies the multiplicity, the two one-body
+operators, three two-electron blocks and the alpha-beta overlap. The spin projection is fixed by the
+multiplicity. Total spin need not be pure. The client returns separate densities. In the NPZ the
+first axis of `h1`, `rdm1` and `rdm1s` is alpha, beta. For `eri` and `rdm2` it is alpha-alpha,
+alpha-beta, beta-beta. Local spin analysis requires a common restricted basis.
 
 For the embedding framework and earlier FCI and variational examples see
 [Battaglia et al.](https://doi.org/10.1038/s41524-024-01477-2) and the associated
