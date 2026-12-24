@@ -6,9 +6,9 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-plumed_ver="2.10.2"
+plumed_ver="2.10.3"
 plumed_pkg="plumed-src-${plumed_ver}.tgz"
-plumed_sha256="42f097dd148275bbcd72034815655391d4743be06d1cea500ef848c84b8462dc"
+plumed_sha256="3d24b4528c055a528a815a52b279f5982dc4a2ab3cea2060f78c151710da8fef"
 
 source "${SCRIPT_DIR}"/common_vars.sh
 source "${SCRIPT_DIR}"/tool_kit.sh
@@ -34,9 +34,6 @@ case "$with_plumed" in
       [ -d plumed-${plumed_ver} ] && rm -rf plumed-${plumed_ver}
       tar -xzf ${plumed_pkg}
       cd plumed-${plumed_ver}
-      # disable generating debugging infos for now to work around an issue in gcc-10.2:
-      # https://gcc.gnu.org/bugzilla/show_bug.cgi?id=96354
-      # note: some MPI wrappers carry a -g forward, thus stripping is not enough
 
       case "$(uname -s)" in
         Darwin)
@@ -53,7 +50,7 @@ case "$with_plumed" in
 
       ./configure \
         CXX="${MPICXX}" \
-        CXXFLAGS="${CXXFLAGS//-g/-g0} ${GSL_CFLAGS}" \
+        CXXFLAGS="${CXXFLAGS} ${GSL_CFLAGS}" \
         LDFLAGS="${LDFLAGS} ${GSL_LDFLAGS}" \
         LIBS="${libs}" \
         --prefix=${pkg_install_dir} \
