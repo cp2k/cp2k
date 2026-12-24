@@ -307,6 +307,20 @@ def main() -> None:
             )
         )
 
+    with OutputFile(f"Dockerfile.test_spack_performance-cuda-A40", args.check) as f:
+        f.write(
+            install_cp2k_spack(
+                version="psmp",
+                mpi_mode="mpich",
+                base_image="nvidia/cuda:12.9.1-devel-ubuntu24.04",
+                gcc_version=13,
+                gpu_model="A40",
+                feature_flags="",
+                image_tag=f.image_tag,
+                test_type="performance-cuda",
+            )
+        )
+
     with OutputFile(f"Dockerfile.test_spack_ase", args.check) as f:
         f.write(
             install_cp2k_spack(
@@ -437,11 +451,6 @@ def main() -> None:
         f.write(install_deps_toolchain_cuda(gpu_ver="A100"))
         f.write(regtest(f"toolchain_cuda_A40", "psmp"))
 
-    with OutputFile(f"Dockerfile.test_performance_cuda_A40", args.check) as f:
-        # TODO Revert A100 -> A40 once #6450 is resolved.
-        f.write(install_deps_toolchain_cuda(gpu_ver="A100"))
-        f.write(performance(f"toolchain_cuda_A40"))
-
     with OutputFile(f"Dockerfile.build_hip_rocm_Mi100", args.check) as f:
         f.write(install_deps_toolchain_hip_rocm(gpu_ver="Mi100"))
         f.write(test_build(f"toolchain_hip_Mi100", "psmp"))
@@ -485,19 +494,6 @@ def test_build(profile: str, version: str) -> str:
 # Run build test.
 COPY ./tools/docker/scripts/test_build.sh .
 RUN ./test_build.sh "{profile}" "{version}" 2>&1 | tee report.log
-""" + print_footer()
-
-
-# ======================================================================================
-def performance(profile: str) -> str:
-    benchmark_profile = "cuda" if "_cuda_" in profile else "openmp"
-    return install_cp2k(profile=profile, version="psmp", install=True) + rf"""
-# Run performance test for {profile}.
-COPY ./benchmarks ./benchmarks
-COPY ./tools/regtesting ./tools/regtesting
-COPY ./tools/docker/scripts/plot_performance.py ./tools/docker/scripts/
-RUN /opt/cp2k/install/bin/launch run_benchmarks {benchmark_profile} 2>&1 | tee report.log; \
-    grep -q '^Status:' report.log || printf "\nSummary: Performance test run failed\nStatus: FAILED\n" | tee -a report.log
 """ + print_footer()
 
 
