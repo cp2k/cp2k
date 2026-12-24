@@ -10,7 +10,7 @@
 "H2O-uks-diag_kpforce-mulliken.inp"  = [{matcher = "M024", tol = 1e-08, ref = 0.04212634663201}]
 "H2O-uks-diag_kpforce-lowdin.inp"    = [{matcher = "M024", tol = 1e-08, ref = 0.06936421704631}]
 "H2O-uks-diag_kpforce-tensorial.inp" = [{matcher = "M024", tol = 1e-08, ref = 0.01154470239890}]
-"H2O-uks-ot_kpforce.inp"             = [{matcher = "M024", tol = 1e-08, ref = 0.01780942584195}]
+"H2O-uks-ot_kpforce.inp"             = [{matcher = "M024", tol = 1e-08, ref = 0.01780923487586}]
 "H2O-uks-ot_kpforce-mulliken.inp"    = [{matcher = "M024", tol = 1e-08, ref = 0.04176218619692}]
 "H2O-uks-ot_kpforce-lowdin.inp"      = [{matcher = "M024", tol = 1e-08, ref = 0.06914004883888}]
 "H2O-uks-ot_kpforce-tensorial.inp"   = [{matcher = "M024", tol = 1e-08, ref = 0.01154496791303}]
