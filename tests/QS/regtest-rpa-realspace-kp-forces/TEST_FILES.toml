@@ -4,78 +4,78 @@
 # 01: explicit RI basis, tabulated RI-RS grid, odd mesh; 7e-9 Ha/bohr and 0.3 bar.
 # With TIKHONOV 1.0E-8 the stress changes by up to 0.2 bar from run to run (order of the sums over threads).
 "01_RIRS_RPA_PBE_periodic_H2_forces_stress.inp"                                = [
-  {matcher = "M011", tol = 1e-6, ref = -0.938629755800204},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.104787616},
-  {matcher = "M031", tol = 1e-5, ref = -77322.8527578}
+  {matcher = "M011", tol = 1e-6, ref = -0.9383690518},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.104369152},
+  {matcher = "M031", tol = 1e-5, ref = -77330.4385}
 ]
 # 02: even k mesh, where q = 0 is not a mesh point: E_c depends on Z(q=0) through the charge neutralisation of χ, and
 # the cells of every grid-point pair are fixed; 2e-8 Ha/bohr and 0.2 bar.
 "02_RIRS_RPA_PBE_periodic_H2_forces_stress_even_k.inp"                         = [
-  {matcher = "M011", tol = 1e-6, ref = -0.939256361340435},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.100111888},
-  {matcher = "M031", tol = 1e-5, ref = -70780.5350881}
+  {matcher = "M011", tol = 1e-6, ref = -0.9389951272},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0996954024},
+  {matcher = "M031", tol = 1e-5, ref = -70787.40133}
 ]
 # 03: open shell (UKS), H3 doublet with two occupied alpha and one occupied beta orbital. The z-vector equation couples
 # the spins through the spin-resolved Hartree-xc kernel; 4e-8 Ha/bohr and 0.1 bar.
 "03_RIRS_RPA_PBE_periodic_H3_open_shell_forces_stress.inp"                     = [
-  {matcher = "M011", tol = 1e-6, ref = -1.280039109256037},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0114124343},
-  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.0122703062},
-  {matcher = "M031", tol = 1e-3, ref = 1719.39112437}
+  {matcher = "M011", tol = 1e-6, ref = -1.279941012},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0116720063},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.0123334371},
+  {matcher = "M031", tol = 1e-3, ref = 1817.90102}
 ]
 # 04: cell vectors 24 degrees apart, where the core Gaussians integrated on the replicated grid of the RPA response
 # overflowed the tables of the general-cell grid kernel before cp2k/cp2k#6844; 2e-8 Ha/bohr.
 "04_RIRS_RPA_PBE_H2_acute_cell_forces.inp"                                     = [
-  {matcher = "M011", tol = 1e-6, ref = -0.949558936876049},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0629078026}
+  {matcher = "M011", tol = 1e-6, ref = -0.9494606975},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0626158663}
 ]
 # 05: d_lP and its derivative from the quadrature (D_LP_COMPUTATION NUMERIC); 1e-6 Ha/bohr.
 "05_RIRS_RPA_PBE_periodic_H2_forces_d_lP_quadrature.inp"                       = [
-  {matcher = "M011", tol = 1e-6, ref = -0.884860167134319},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0980801789}
+  {matcher = "M011", tol = 1e-6, ref = -0.8846582063},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0977471406}
 ]
 # 06: metallic H3 chain (closed shell, Fermi-Dirac smearing at 5000 K) on an odd k mesh: forces and stress include the
 # derivative of the occupation numbers and of the chemical potential; 3e-8 Ha/bohr and 0.5 bar (with TIKHONOV 1.0E-6
 # the analytic values scatter by up to 5e-6 Ha/bohr from run to run).
 "06_RIRS_RPA_PBE_H3_finite_temperature_forces_stress.inp"                      = [
-  {matcher = "M011", tol = 1e-6, ref = -1.244387246659739},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0406294104},
-  {matcher = "M031", tol = 1e-3, ref = -29976.1449655}
+  {matcher = "M011", tol = 1e-6, ref = -1.244214575},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0414165397},
+  {matcher = "M031", tol = 1e-3, ref = -30121.96726}
 ]
 # 07: all-electron H₂ with GAPW and AUTO_RI: forces and stress include the one-centre terms of -E^xc and of the
 # relaxed density matrix; 7e-9 Ha/bohr and 0.004 bar.
 "07_RIRS_RPA_PBE_H2_all_electron_GAPW_forces_stress.inp"                       = [
-  {matcher = "M011", tol = 1e-6, ref = -1.181216857},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.029941786},
-  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.00791786968},
-  {matcher = "M031", tol = 1e-5, ref = -15428.86192}
+  {matcher = "M011", tol = 1e-6, ref = -1.18110028},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0298945416},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.00790507166},
+  {matcher = "M031", tol = 1e-5, ref = -15529.76455}
 ]
 # 08: slab (PERIODIC XY, hexagonal cell) on an odd mesh, where the Coulomb matrix at q = 0 has one negative eigenvalue;
 # forces and the in-plane stress; 4e-8 Ha/bohr and 0.03 bar.
 "08_RIRS_RPA_PBE_slab_H2_forces_stress.inp"                                    = [
-  {matcher = "M011", tol = 1e-6, ref = -0.937552493742756},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.100445852},
-  {matcher = "M031", tol = 1e-5, ref = -29953.6652388}
+  {matcher = "M011", tol = 1e-6, ref = -0.9373123194},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.100054334},
+  {matcher = "M031", tol = 1e-5, ref = -29967.38735}
 ]
 # 09: wire (PERIODIC X) on an odd mesh; 9e-8 Ha/bohr.
 "09_RIRS_RPA_PBE_wire_H2_forces.inp"                                           = [
-  {matcher = "M011", tol = 1e-6, ref = -0.939275019919046},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0990075375}
+  {matcher = "M011", tol = 1e-6, ref = -0.9390003351},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.098544895}
 ]
 # Test with cc-PVDZ basis set
 "H2_forces_stress-cc-pvdz.inp"                                                 = [
-  {matcher = "M011", tol = 1e-8, ref = -1.196641851654080},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -7.52420643E-03},
-  {matcher = "M031", tol = 1e-5, ref = 8.59410687071E+03}
+  {matcher = "M011", tol = 1e-8, ref = -1.196787462},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.00732645563},
+  {matcher = "M031", tol = 1e-5, ref = 8948.023199}
 ]
 # 10: all-electron LiH with GAPW and FROZEN_CORE_BELOW_VBM, all AO functions on the RI-RS grid: the Li 1s band is
 # left out of χ and kept in E^EXX; 3e-8 Ha/bohr and 0.1 bar.
 "10_RIRS_RPA_PBE_LiH_all_electron_GAPW_frozen_core_forces_stress.inp"          = [
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0482617056},
-  {matcher = "M011", tol = 1e-6, ref = -7.792820592474011},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 1.25533828E-02},
-  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -6.73978158E-03},
-  {matcher = "M031", tol = 1e-5, ref = -1.57276163067E+05}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0483018433},
+  {matcher = "M011", tol = 1e-6, ref = -7.79286073},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0124872236},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.00670174097},
+  {matcher = "M031", tol = 1e-5, ref = -157205.2158}
 ]
 # 11: all-electron LiH with GAPW, FROZEN_CORE_BELOW_VBM and SEPARATE_CORE_VALENCE_BASIS: the steep Li s function is kept
 # off the RI-RS grid, its exchange terms come from the one-centre expansion and the compensation Gaussians;
