@@ -233,8 +233,15 @@ The two AO export modes target different post-processing workflows:
 
 For ultrasoft and PAW calculations, `OVERLAP_MATRIX` writes `.mokp` version 2.1. The `OVERLAP_RE`
 and `OVERLAP_IM` blocks use the same indices and layout as in version 2.0, but contain the metric
-$M(k)$ satisfying $C(k)^\dagger M(k) C(k) = I$. All `GTO_BASIS` exports and ordinary Gaussian
-overlap matrices retain version 2.0.
+$M(k)$ satisfying $C(k)^\dagger M(k) C(k) = I$. Without spinor output, `GTO_BASIS` and ordinary
+Gaussian overlap matrices retain version 2.0.
+
+With [SPINORS](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.MO_KP.SPINORS) enabled and
+[&SOC](#CP2K_INPUT.FORCE_EVAL.DFT.SOC) active, version 2.2 adds a `BEGIN_SPINORS` block after the
+scalar data for each k-point. The block contains the energies (hartree) and occupations of the
+`2 * NMO` spinors followed by `NMO` rows per spinor in scalar MO order. Each row gives the real and
+imaginary parts of the up component followed by those of the down component. Multiply these
+coefficients by the scalar MO coefficients at the same k-point to obtain the two AO expansions.
 
 A `.mokp` file contains:
 

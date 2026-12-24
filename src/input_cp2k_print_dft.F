@@ -613,6 +613,12 @@ CONTAINS
                           enum_i_vals=[mokp_ao_gto_basis, mokp_ao_overlap_matrix])
       CALL section_add_keyword(print_key, keyword)
       CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="SPINORS", &
+                          description="Include spinor energies, occupations and complex up/down coefficients "// &
+                          "in the scalar MO basis at each k point. Requires DFT%SOC.", &
+                          default_l_val=.FALSE.)
+      CALL section_add_keyword(print_key, keyword)
+      CALL keyword_release(keyword)
       CALL section_add_subsection(section, print_key)
       CALL section_release(print_key)
 
