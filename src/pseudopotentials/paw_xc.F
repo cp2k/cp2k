@@ -182,7 +182,7 @@ CONTAINS
       REAL(dp)                                           :: angular_factor
       REAL(dp), ALLOCATABLE                              :: derivatives(:, :), values(:), waves(:, :)
 
-      CALL paw_core_tau(pot, grid%core_tau)
+      CALL paw_core_tau(pot, grid%core_tau, grid%core_field)
       nb = pot%number_of_proj
       ns = MIN(grid%nr, grid%nval + 3)
       first = 1

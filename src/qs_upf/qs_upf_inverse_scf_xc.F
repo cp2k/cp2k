@@ -20,6 +20,7 @@ MODULE qs_upf_inverse_scf_xc
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
    USE particle_types,                  ONLY: particle_type
+   USE paw_core_kinetic,                ONLY: paw_core_tau_value
    USE pw_types,                        ONLY: pw_r3d_rs_type
    USE qs_grid_atom,                    ONLY: grid_atom_type
    USE qs_kind_types,                   ONLY: qs_kind_type
@@ -144,7 +145,7 @@ CONTAINS
       CALL core_fields(ks_env, state, state%core_cache, core, core_gradient)
       IF (PRESENT(kinetic)) THEN
          ALLOCATE (core_tau(np, ns))
-         CALL core_fields(ks_env, state, state%core_tau_cache, core_tau)
+         CALL core_fields(ks_env, state, state%core_tau_cache, core_tau, kinetic=.TRUE.)
       END IF
       CALL qs_upf_inverse_xc_grid_evaluate(frames, augmentation, state%xc_matrices, kweights, &
                                            state%atom_grid%points, state%atom_grid%weights, state%xc_fields, &
@@ -259,7 +260,7 @@ CONTAINS
       CALL core_fields(ks_env, state, state%core_cache, core, core_gradient, points, atom_response, cell_response)
       IF (stride == 5) THEN
          ALLOCATE (core_tau(np, ns))
-         CALL core_fields(ks_env, state, state%core_tau_cache, core_tau, point_response=points, &
+         CALL core_fields(ks_env, state, state%core_tau_cache, core_tau, kinetic=.TRUE., point_response=points, &
                           atom_response=atom_response, cell_response=cell_response)
       END IF
       CALL qs_upf_inverse_xc_grid_response(frames, augmentation, state%xc_matrices, kweights, &
@@ -404,11 +405,12 @@ CONTAINS
                END IF
             END IF
             IF (ALLOCATED(state%core_tau_cache)) THEN
-               IF (model .AND. pot%is_paw) THEN
-                  core_tau => state%paw(ikind)%xcgrid%core_tau(:, 1)
-               ELSE
-                  core_tau => qs_upf_inverse_core_tau_table(pot, state, ikind)
+               IF (pot%is_paw) THEN
+                  ! Keep the support for image bounds. PAW evaluates tau from the signed waves.
+                  state%core_tau_cache(ikind)%radius = state%paw(ikind)%xcgrid%core_field%radius
+                  CYCLE
                END IF
+               core_tau => qs_upf_inverse_core_tau_table(pot, state, ikind)
                IF (ASSOCIATED(core_tau)) THEN
                   IF (ANY(core_tau /= 0.0_dp)) THEN
                      ALLOCATE (radial(SIZE(pot%r), 1))
@@ -492,8 +494,9 @@ CONTAINS
 !> \param point_response ...
 !> \param atom_response ...
 !> \param cell_response ...
+!> \param kinetic Use the kinetic density, including the PAW core on atomic grids.
 ! **************************************************************************************************
-   SUBROUTINE core_fields(ks_env, state, cache, density, gradient, point_response, atom_response, cell_response)
+   SUBROUTINE core_fields(ks_env, state, cache, density, gradient, point_response, atom_response, cell_response, kinetic)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(qs_upf_inverse_scf_type), INTENT(IN)          :: state
       TYPE(upf_radial_fields_type), INTENT(IN)           :: cache(:)
@@ -502,21 +505,55 @@ CONTAINS
       REAL(dp), INTENT(IN), OPTIONAL                     :: point_response(:, :), &
                                                             atom_response(:, :), &
                                                             cell_response(3, 3)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: kinetic
 
       COMPLEX(dp), ALLOCATABLE                           :: dg(:, :, :), dv(:, :), spatial(:, :, :), &
                                                             value(:, :)
-      INTEGER                                            :: atom, ikind, np, spin
+      INTEGER                                            :: atom, i, ikind, image, np, spin
+      LOGICAL                                            :: use_tau
+      REAL(dp)                                           :: extent, motion(3), origin(3), r(3), r2, &
+                                                            radius, slope, tau
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), POINTER                       :: atoms(:)
       TYPE(qs_kind_type), POINTER                        :: kinds(:)
 
       CALL get_ks_env(ks_env, particle_set=atoms, cell=cell, qs_kind_set=kinds)
+      use_tau = .FALSE.
+      IF (PRESENT(kinetic)) use_tau = kinetic
       np = SIZE(density, 1)
       density = 0.0_dp
       IF (PRESENT(gradient)) gradient = 0.0_dp
       ALLOCATE (value(np, 1), spatial(np, 1, 3), dv(np, 1), dg(np, 1, 3))
       DO atom = 1, SIZE(atoms)
          ikind = atoms(atom)%atomic_kind%kind_number
+         IF (use_tau .AND. ALLOCATED(state%paw)) THEN
+            IF (state%paw(ikind)%active) THEN
+               extent = cache(ikind)%radius
+               IF (extent <= 0.0_dp) CYCLE
+               DO image = 1, SIZE(state%core_images, 2)
+                  origin = atoms(atom)%r + MATMUL(cell%hmat, REAL(state%core_images(:, image), dp))
+                  IF (PRESENT(point_response)) THEN
+                     CPASSERT(PRESENT(atom_response) .AND. PRESENT(cell_response))
+                     motion = atom_response(:, atom) + MATMUL(cell_response, REAL(state%core_images(:, image), dp))
+                  END IF
+                  DO i = 1, np
+                     r = state%atom_grid%points(:, i) - origin
+                     r2 = DOT_PRODUCT(r, r)
+                     IF (r2 > extent**2) CYCLE
+                     radius = SQRT(r2)
+                     ! Reconstructed Skala uses the AE core. Other atomic grids use the smooth core.
+                     CALL paw_core_tau_value(state%paw(ikind)%xcgrid%core_field, radius, &
+                                             ALLOCATED(state%xc_kinetic), tau, slope)
+                     IF (PRESENT(point_response)) THEN
+                        IF (radius == 0.0_dp) CYCLE
+                        tau = slope*DOT_PRODUCT(r, point_response(:, i) - motion)/radius
+                     END IF
+                     density(i, :) = density(i, :) + tau/REAL(SIZE(density, 2), dp)
+                  END DO
+               END DO
+               CYCLE
+            END IF
+         END IF
          IF (cache(ikind)%nproj == 0) THEN
             ! A native Gaussian core contributes charge only, never a model kinetic density.
             IF (cache(ikind)%radius <= 0.0_dp .OR. .NOT. ASSOCIATED(kinds(ikind)%gth_potential)) CYCLE

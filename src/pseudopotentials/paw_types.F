@@ -10,6 +10,7 @@
 ! **************************************************************************************************
 MODULE paw_types
    USE kinds,                           ONLY: dp
+   USE paw_core_kinetic,                ONLY: paw_core_field_type
    USE upf_projector_integrals,         ONLY: upf_projector_type
 
    IMPLICIT NONE
@@ -34,6 +35,7 @@ MODULE paw_types
       ! Final dimension: 1 is AE, 2 is compensated PS. Radial arrays contain true densities.
       REAL(dp), ALLOCATABLE :: radial(:, :, :, :), radial_gradient(:, :, :, :), core(:, :), core_gradient(:, :)
       REAL(dp), ALLOCATABLE :: kinetic_radial(:, :, :, :), core_tau(:, :)
+      TYPE(paw_core_field_type) :: core_field
    END TYPE paw_xc_type
 
    TYPE, PUBLIC :: paw_core_exchange_type

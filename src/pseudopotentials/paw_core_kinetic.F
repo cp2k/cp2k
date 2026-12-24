@@ -21,7 +21,12 @@ MODULE paw_core_kinetic
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: paw_core_tau, paw_core_kinetic_build_ae
+   TYPE, PUBLIC :: paw_core_field_type
+      REAL(dp) :: smoothing_radius = 0.0_dp, taper_radius = 0.0_dp, radius = 0.0_dp, anchor = 0.0_dp
+      REAL(dp), ALLOCATABLE :: r(:), polynomial(:, :, :), weight(:), angular(:)
+   END TYPE paw_core_field_type
+
+   PUBLIC :: paw_core_tau, paw_core_kinetic_build_ae, paw_core_tau_value
 
 CONTAINS
 
@@ -29,18 +34,20 @@ CONTAINS
 !> \brief Use the same smooth core table in the periodic field and the PS one-center subtraction.
 !> \param pot Scalar PAW dataset.
 !> \param kinetic Spin-summed AE and smoothed kinetic densities on the original mesh.
+!> \param field Signed core waves and smoothing parameters for off-mesh integration.
 ! **************************************************************************************************
-   SUBROUTINE paw_core_tau(pot, kinetic)
+   SUBROUTINE paw_core_tau(pot, kinetic, field)
       TYPE(atom_upfpot_type), INTENT(IN)                 :: pot
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: kinetic(:, :)
+      TYPE(paw_core_field_type), INTENT(OUT)             :: field
 
       CHARACTER(LEN=256)                                 :: reason
       INTEGER                                            :: cutoff, i, nr
       LOGICAL                                            :: available
-      REAL(dp)                                           :: blend, u
+      REAL(dp)                                           :: slope
       REAL(dp), ALLOCATABLE                              :: ae(:)
 
-      CALL paw_core_kinetic_build_ae(pot, ae, available, reason)
+      CALL paw_core_kinetic_build_ae(pot, ae, available, reason, field=field)
       IF (.NOT. available) THEN
          CPABORT(TRIM(reason))
       END IF
@@ -60,16 +67,125 @@ CONTAINS
       IF (cutoff < 2 .OR. cutoff > nr - 2) THEN
          CPABORT("Invalid PAW smoothing radius for the core kinetic density")
       END IF
-      ! Blend a Gaussian into the AE samples with two continuous derivatives at the matching radius.
-      DO i = 1, cutoff - 1
-         u = (pot%r(i)/pot%r(cutoff))**2
-         blend = u**3*(10.0_dp - 15.0_dp*u + 6.0_dp*u**2)
-         kinetic(i, 2) = (1.0_dp - blend)*ae(cutoff)*EXP(1.0_dp - u) + blend*ae(i)
+      field%smoothing_radius = pot%r(cutoff)
+      field%taper_radius = pot%r(nr - 2)
+      field%anchor = ae(cutoff)
+      field%radius = MAX(field%radius, field%smoothing_radius)
+      DO i = 1, nr
+         CALL paw_core_tau_value(field, pot%r(i), .FALSE., kinetic(i, 2), slope)
       END DO
-      u = (pot%r(nr - 1) - pot%r(nr - 2))/(pot%r(nr) - pot%r(nr - 2))
-      kinetic(nr - 1, 2) = ae(nr - 1)*(1.0_dp - u)**3*(1.0_dp + 3.0_dp*u + 6.0_dp*u**2)
-      kinetic(nr, 2) = 0.0_dp
    END SUBROUTINE paw_core_tau
+
+! **************************************************************************************************
+!> \brief Evaluate the frozen core and its radial derivative from the same signed waves.
+!>        For the smooth field, blend a Gaussian into the AE field with a quintic switch
+!>        in (r/rc)^2 and taper only the last two intervals of the original radial mesh.
+!> \param field Precomputed radial polynomials for the occupied shells.
+!> \param radius Distance from the nucleus.
+!> \param all_electron Select the original rather than the smooth core.
+!> \param value Spin-summed kinetic energy density.
+!> \param derivative Radial derivative of the kinetic energy density.
+! **************************************************************************************************
+   SUBROUTINE paw_core_tau_value(field, radius, all_electron, value, derivative)
+      TYPE(paw_core_field_type), INTENT(IN)              :: field
+      REAL(dp), INTENT(IN)                               :: radius
+      LOGICAL, INTENT(IN)                                :: all_electron
+      REAL(dp), INTENT(OUT)                              :: value, derivative
+
+      INTEGER                                            :: hi, i, j, lo, mid
+      REAL(dp)                                           :: angular, blend, curvature, dblend, &
+                                                            gaussian, h, radial, slope, t, u, &
+                                                            window
+
+      value = 0.0_dp
+      derivative = 0.0_dp
+      IF (radius > field%radius .OR. .NOT. ALLOCATED(field%r)) RETURN
+      IF (radius == 0.0_dp) THEN
+         IF (.NOT. all_electron) value = field%anchor*EXP(1.0_dp)
+         RETURN
+      END IF
+      lo = 1
+      hi = SIZE(field%r)
+      DO WHILE (hi - lo > 1)
+         mid = (lo + hi)/2
+         IF (radius < field%r(mid)) THEN
+            hi = mid
+         ELSE
+            lo = mid
+         END IF
+      END DO
+      h = field%r(hi) - field%r(lo)
+      t = (radius - field%r(lo))/h
+      DO i = 1, SIZE(field%weight)
+         ! Horner evaluation of R = u/r and its first two derivatives.
+         radial = field%polynomial(6, lo, i)
+         slope = 0.0_dp
+         curvature = 0.0_dp
+         DO j = 5, 1, -1
+            curvature = curvature*t + 2.0_dp*slope
+            slope = slope*t + radial
+            radial = radial*t + field%polynomial(j, lo, i)
+         END DO
+         slope = slope/h
+         curvature = curvature/h**2
+         angular = field%angular(i)*radial/radius**2
+         value = value + field%weight(i)*(slope**2 + angular*radial)
+         derivative = derivative + 2.0_dp*field%weight(i)*(slope*curvature + angular*(slope - radial/radius))
+      END DO
+      IF (all_electron) RETURN
+      IF (radius < field%smoothing_radius) THEN
+         u = (radius/field%smoothing_radius)**2
+         blend = u**3*(10.0_dp - 15.0_dp*u + 6.0_dp*u**2)
+         dblend = 60.0_dp*radius*u**2*(1.0_dp - u)**2/field%smoothing_radius**2
+         gaussian = field%anchor*EXP(1.0_dp - u)
+         derivative = blend*derivative + dblend*(value - gaussian) - &
+                      (1.0_dp - blend)*2.0_dp*radius*gaussian/field%smoothing_radius**2
+         value = (1.0_dp - blend)*gaussian + blend*value
+      END IF
+      IF (radius > field%taper_radius) THEN
+         h = field%r(SIZE(field%r)) - field%taper_radius
+         t = (radius - field%taper_radius)/h
+         window = (1.0_dp - t)**3*(1.0_dp + 3.0_dp*t + 6.0_dp*t**2)
+         derivative = window*derivative - 30.0_dp*t**2*(1.0_dp - t)**2*value/h
+         value = window*value
+      END IF
+   END SUBROUTINE paw_core_tau_value
+
+! **************************************************************************************************
+!> \brief Cache cubic Hermite coefficients on the original mesh. At an exact zero tail
+!>        match the last interval to zero with continuous first and second derivatives.
+!> \param field Radial core representation.
+!> \param shell Index among occupied shells.
+!> \param last First node of the zero tail or end of the supplied table.
+!> \param radial Signed values of the radial wave.
+!> \param slope Derivatives from the original cubic spline.
+! **************************************************************************************************
+   SUBROUTINE cache_core_wave(field, shell, last, radial, slope)
+      TYPE(paw_core_field_type), INTENT(INOUT)           :: field
+      INTEGER, INTENT(IN)                                :: shell, last
+      REAL(dp), INTENT(IN)                               :: radial(:), slope(:)
+
+      INTEGER                                            :: i
+      REAL(dp)                                           :: delta, h, right
+
+      field%radius = MAX(field%radius, field%r(last))
+      DO i = 1, last - 1
+         h = field%r(i + 1) - field%r(i)
+         delta = radial(i + 1) - radial(i)
+         right = h*slope(i + 1)
+         ASSOCIATE (c => field%polynomial(:, i, shell))
+            c(1) = radial(i)
+            c(2) = h*slope(i)
+            c(3) = 3.0_dp*delta - 2.0_dp*c(2) - right
+            c(4) = -2.0_dp*delta + c(2) + right
+            IF (i == last - 1 .AND. radial(last) == 0.0_dp) THEN
+               c(4) = -10.0_dp*c(1) - 6.0_dp*c(2) - 3.0_dp*c(3)
+               c(5) = 15.0_dp*c(1) + 8.0_dp*c(2) + 3.0_dp*c(3)
+               c(6) = -6.0_dp*c(1) - 3.0_dp*c(2) - c(3)
+            END IF
+         END ASSOCIATE
+      END DO
+   END SUBROUTINE cache_core_wave
 
 ! **************************************************************************************************
 !> \brief Determine the occupied closed shells from the original frozen-core charge.
@@ -78,13 +194,15 @@ CONTAINS
 !> \param available Whether a unique set of occupied shells was found.
 !> \param failure_reason Description of missing or inconsistent data.
 !> \param occupations Occupations of the original closed shells in file order.
+!> \param field Optional radial representation for atom-centered integration.
 ! **************************************************************************************************
-   SUBROUTINE paw_core_kinetic_build_ae(pot, tau_ae, available, failure_reason, occupations)
+   SUBROUTINE paw_core_kinetic_build_ae(pot, tau_ae, available, failure_reason, occupations, field)
       TYPE(atom_upfpot_type), INTENT(IN)                 :: pot
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: tau_ae(:)
       LOGICAL, INTENT(OUT)                               :: available
       CHARACTER(LEN=*), INTENT(OUT)                      :: failure_reason
       INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: occupations(:)
+      TYPE(paw_core_field_type), INTENT(OUT), OPTIONAL   :: field
 
       ! Original SSSP tables have maxima 1.45e-5 (norm), 3.45e-5 (charge),
       ! 1.34e-7 (q maximum) and 7.96e-8 (q radial L1). These are independent
@@ -92,7 +210,7 @@ CONTAINS
       REAL(dp), PARAMETER :: norm_tolerance = 1.e-4_dp, charge_tolerance = 1.e-4_dp, &
                              maximum_tolerance = 1.e-6_dp, radial_tolerance = 1.e-6_dp
 
-      INTEGER                                            :: first, i, j, l, matches, ncore, norb, nr, &
+      INTEGER                                            :: first, i, j, l, matches, ncore, norb, nr, shell, &
                                                             nuclear_charge, number_of_candidates, &
                                                             normalized_candidates
       INTEGER, ALLOCATABLE                               :: chosen(:), closed(:), selected(:), &
@@ -210,6 +328,13 @@ CONTAINS
       IF (nr - first + 1 < 4) RETURN
       ALLOCATE (tau_ae(nr), SOURCE=0.0_dp)
       ALLOCATE (radial(nr - first + 1), derivative(nr - first + 1))
+      IF (PRESENT(field)) THEN
+         shell = COUNT(chosen /= 0)
+         ALLOCATE (field%r, SOURCE=pot%r(first:))
+         ALLOCATE (field%polynomial(6, nr - first, shell), SOURCE=0.0_dp)
+         ALLOCATE (field%weight(shell), field%angular(shell))
+         shell = 0
+      END IF
       DO i = 1, norb
          IF (chosen(i) == 0) CYCLE
          radial(:) = pot%paw%gipaw_core_orbitals%wfc(first:, i)/pot%r(first:)
@@ -219,8 +344,14 @@ CONTAINS
             IF (ANY(radial(j - 1:j) /= 0.0_dp)) EXIT
             j = j - 1
          END DO
-         IF (radial(j) == 0.0_dp) derivative(j:) = 0.0_dp
          l = pot%paw%gipaw_core_orbitals%angular_momenta(i)
+         IF (PRESENT(field)) THEN
+            shell = shell + 1
+            field%weight(shell) = 0.5_dp*REAL(chosen(i), dp)/fourpi
+            field%angular(shell) = REAL(l, dp)*REAL(l + 1, dp)
+            CALL cache_core_wave(field, shell, j, radial, derivative)
+         END IF
+         IF (radial(j) == 0.0_dp) derivative(j:) = 0.0_dp
          tau_ae(first:) = tau_ae(first:) + 0.5_dp*REAL(chosen(i), dp)/fourpi* &
                           (derivative**2 + REAL(l, dp)*(REAL(l, dp) + 1.0_dp)*(radial/pot%r(first:))**2)
       END DO
