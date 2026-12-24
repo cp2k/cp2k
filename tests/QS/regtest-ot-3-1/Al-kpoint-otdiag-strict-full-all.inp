@@ -28,7 +28,7 @@
       SCF_GUESS ATOMIC
       &DIAGONALIZATION
         ALGORITHM OT
-        EPS_ITER 1.0E-8
+        EPS_ITER 1.0E-5
         MAX_ITER 100
         &OT
           ALGORITHM STRICT

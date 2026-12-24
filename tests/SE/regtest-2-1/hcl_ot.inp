@@ -6,7 +6,7 @@
 &MOTION
   &MD
     ENSEMBLE NVE
-    STEPS 100
+    STEPS 40
     TEMPERATURE 300
     TEMP_TOL 100
     TIMESTEP 0.5
@@ -32,6 +32,9 @@
       &MO
         EIGENVALUES
         EIGENVECTORS
+        &EACH
+          QS_SCF 0
+        &END EACH
       &END MO
     &END PRINT
     &QS
@@ -42,12 +45,15 @@
     &END QS
     &SCF
       EPS_SCF 1.E-7
-      IGNORE_CONVERGENCE_FAILURE
       MAX_SCF 20
       SCF_GUESS MOPAC
       &OT
         PRECONDITIONER NONE
       &END OT
+      &OUTER_SCF
+        EPS_SCF 1.E-7
+        MAX_SCF 6
+      &END OUTER_SCF
     &END SCF
   &END DFT
   &PRINT
