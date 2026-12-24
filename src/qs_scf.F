@@ -172,7 +172,8 @@ MODULE qs_scf
                                               qs_kpoint_set_fixed_occupations,&
                                               qs_kpoint_state_canonicalize_fixed,&
                                               qs_kpoint_state_commit,&
-                                              qs_kpoint_state_prepare_fixed_density
+                                              qs_kpoint_state_prepare_fixed_density,&
+                                              qs_kpoint_state_prepare_thermal_restart
    USE qs_ks_atom,                      ONLY: update_ks_atom
    USE qs_ks_methods,                   ONLY: evaluate_core_matrix_traces,&
                                               qs_ks_update_qs_env
@@ -1360,7 +1361,7 @@ CONTAINS
       INTEGER, DIMENSION(2)                              :: kp_range
       LOGICAL :: added_mos_auto_grow, do_adiis, do_kpoints, do_rotation, do_smear, &
          fixed_density_prepared, full_all_rotation, has_unit_metric, kp_diis_step, &
-         kpoint_mos_initialized
+         kpoint_mos_initialized, native_restart
       REAL(KIND=dp)                                      :: u_ramping
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
@@ -1385,6 +1386,7 @@ CONTAINS
       entry_reason = kp_ot_entry_initial
       IF (PRESENT(kp_ot_entry_reason)) entry_reason = kp_ot_entry_reason
       fixed_density_prepared = .FALSE.
+      native_restart = .FALSE.
 
       CALL get_qs_env(qs_env=qs_env, &
                       scf_control=scf_control, &
@@ -1428,6 +1430,8 @@ CONTAINS
                CALL qs_rho_update_rho(rho, qs_env=qs_env)
                CALL qs_ks_did_change(qs_env%ks_env, rho_changed=.TRUE.)
             ELSE
+               native_restart = kpoints%native_restart_pending
+               kpoints%native_restart_pending = .FALSE.
                CALL kpoint_density_state_restore(kpoints)
             END IF
          END IF
@@ -1719,6 +1723,11 @@ CONTAINS
                      END IF
                      IF (dft_control%restricted) THEN
                         CALL qs_kpoint_copy_spin_mos(kpoints, dft_control%nspins)
+                     END IF
+                     IF (entry_reason == kp_ot_entry_initial .AND. native_restart .AND. &
+                         scf_env%qs_ot_env(1)%settings%do_ener .AND. scf_control%smear%do_smear) THEN
+                        CALL qs_kpoint_state_prepare_thermal_restart(kpoints, scf_control%smear, &
+                                                                     dft_control%restricted, scf_control%eps_scf)
                      END IF
                      CALL qs_kpoint_state_commit( &
                         qs_env, update_occupations=.TRUE., &

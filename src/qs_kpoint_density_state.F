@@ -227,6 +227,7 @@ CONTAINS
       END DO
       DEALLOCATE (density, metric, previous_metric)
       kpoints%native_density_seeded = .TRUE.
+      kpoints%native_restart_pending = .TRUE.
       kpoints%native_trial_valid = .FALSE.
       CALL kpoint_density_state_restore(kpoints)
    END SUBROUTINE kpoint_density_state_read
