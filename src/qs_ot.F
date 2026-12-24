@@ -30,7 +30,11 @@ MODULE qs_ot
                                               dbcsr_scale_by_vector
    USE cp_dbcsr_diag,                   ONLY: cp_dbcsr_heevd,&
                                               cp_dbcsr_syevd
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_local,&
+                                              copy_local_to_dbcsr
    USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: z_one,&
+                                              z_zero
    USE message_passing,                 ONLY: mp_comm_type
    USE preconditioner,                  ONLY: apply_preconditioner
    USE preconditioner_types,            ONLY: preconditioner_type
@@ -188,11 +192,27 @@ CONTAINS
       TYPE(qs_ot_type)                                   :: qs_ot_env
       TYPE(dbcsr_type)                                   :: matrix_out, matrix_out_im
 
-      INTEGER                                            :: k, pass
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: c0, c0_s_x, s_c0, x
+      INTEGER                                            :: k, k0, n, pass
       TYPE(dbcsr_type)                                   :: overlap, overlap_im, work
 
-      CALL dbcsr_get_info(matrix_out, nfullcols_total=k)
-      IF (k == 0) RETURN
+      CALL dbcsr_get_info(matrix_out, nfullrows_total=n, nfullcols_total=k)
+      CALL dbcsr_get_info(qs_ot_env%matrix_c0, nfullcols_total=k0)
+      IF (k == 0 .OR. k0 == 0) RETURN
+      ! On one rank, dense multiplications avoid the overhead of many small DBCSR multiplications.
+      ! X: n basis functions, k orbitals; C0 and S*C0: n basis functions, k0 reference orbitals
+      IF (qs_ot_env%para_env%num_pe == 1) THEN
+         ALLOCATE (c0(n, k0), s_c0(n, k0), c0_s_x(k0, k), x(n, k))
+         CALL copy_dbcsr_to_local(qs_ot_env%matrix_c0, qs_ot_env%matrix_c0_im, c0)
+         CALL copy_dbcsr_to_local(qs_ot_env%matrix_sc0, qs_ot_env%matrix_sc0_im, s_c0)
+         CALL copy_dbcsr_to_local(matrix_out, matrix_out_im, x)
+         DO pass = 1, 2
+            CALL zgemm('C', 'N', k0, k, n, z_one, s_c0, n, x, n, z_zero, c0_s_x, k0)
+            CALL zgemm('N', 'N', n, k, k0, -z_one, c0, n, c0_s_x, k0, z_one, x, n)
+         END DO
+         CALL copy_local_to_dbcsr(matrix_out, matrix_out_im, x)
+         RETURN
+      END IF
       CALL dbcsr_copy(overlap, qs_ot_env%matrix_buf1_ortho, name='ot_tangent_overlap')
       CALL dbcsr_copy(overlap_im, qs_ot_env%matrix_buf1_ortho_im, name='ot_tangent_overlap_im')
       CALL dbcsr_copy(work, overlap, name='ot_tangent_work')
