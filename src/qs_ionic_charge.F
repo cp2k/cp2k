@@ -16,6 +16,7 @@ MODULE qs_ionic_charge
    USE pw_methods,                      ONLY: pw_real_fourier_aliases
    USE pw_types,                        ONLY: pw_c1d_gs_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              has_augmented_upf,&
                                               qs_kind_type
 #include "./base/base_uses.f90"
 
@@ -36,19 +37,8 @@ CONTAINS
       TYPE(qs_control_type), INTENT(IN)                  :: control
       TYPE(qs_kind_type), INTENT(IN)                     :: kinds(:)
 
-      INTEGER                                            :: ikind
-
       enabled = .FALSE.
-      IF (.NOT. (control%gpw .OR. control%gapw_xc)) RETURN
-      DO ikind = 1, SIZE(kinds)
-         IF (kinds(ikind)%ghost) CYCLE
-         IF (.NOT. ASSOCIATED(kinds(ikind)%sgp_potential)) CYCLE
-         IF (.NOT. ALLOCATED(kinds(ikind)%sgp_potential%upf_data)) CYCLE
-         ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
-            enabled = pot%is_ultrasoft .OR. pot%is_paw
-         END ASSOCIATE
-         IF (enabled) RETURN
-      END DO
+      IF (control%gpw .OR. control%gapw_xc) enabled = has_augmented_upf(kinds)
    END FUNCTION uses_augmented_gpw
 
 ! **************************************************************************************************

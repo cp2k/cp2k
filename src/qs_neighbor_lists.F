@@ -78,9 +78,9 @@ MODULE qs_neighbor_lists
                                               qs_environment_type
    USE qs_gcp_types,                    ONLY: qs_gcp_type
    USE qs_interactions,                 ONLY: init_interaction_radii_orb_basis
-   USE qs_ionic_charge,                 ONLY: uses_augmented_gpw
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               get_qs_kind_set,&
+                                              has_augmented_upf,&
                                               qs_kind_type
    USE qs_ks_types,                     ONLY: get_ks_env,&
                                               qs_ks_env_type,&
@@ -687,7 +687,7 @@ CONTAINS
                CALL pair_radius_setup(orb_present, orb_present, orb_radius, orb_radius, pair_radius)
             END IF
             pair_radius = pair_radius + cutoff_screen_factor*roperator
-            IF (uses_augmented_gpw(dft_control%qs_control, qs_kind_set)) THEN
+            IF (has_augmented_upf(qs_kind_set)) THEN
                ! Both orientations and the full fitting range are needed even when
                ! the orbital overlap and RI neighbor lists have different support.
                upf_reach = 0.0_dp

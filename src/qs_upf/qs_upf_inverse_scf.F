@@ -85,6 +85,7 @@ MODULE qs_upf_inverse_scf
    USE qs_upf_inverse_augmentation,     ONLY: qs_upf_inverse_augmentation_prepare
    USE qs_upf_inverse_core,             ONLY: qs_upf_inverse_core_collocate
    USE qs_upf_inverse_gaussian,         ONLY: gaussian_images,&
+                                              qs_upf_inverse_background_collocate,&
                                               qs_upf_inverse_gaussian_kinetic,&
                                               qs_upf_inverse_gaussian_operator,&
                                               qs_upf_inverse_gaussian_response
@@ -135,7 +136,8 @@ MODULE qs_upf_inverse_scf
    PUBLIC :: qs_upf_inverse_scf_traces, qs_upf_inverse_scf_mulliken
    PUBLIC :: qs_upf_inverse_scf_paw_evaluate, qs_upf_inverse_scf_add_paw
    PUBLIC :: qs_upf_inverse_scf_core_response
-   PUBLIC :: qs_upf_inverse_scf_response
+   PUBLIC :: qs_upf_inverse_scf_response, qs_upf_inverse_scf_install_metric
+   PUBLIC :: qs_upf_inverse_scf_add_coulomb, qs_upf_inverse_scf_integrate_background
 CONTAINS
 
 ! **************************************************************************************************
@@ -236,8 +238,14 @@ CONTAINS
                       dft_control=control, do_kpoints=do_kpoints, qs_kind_set=kinds)
       CPASSERT(.NOT. ASSOCIATED(previous))
       CPASSERT(ASSOCIATED(uspp) .AND. ASSOCIATED(grid))
-      IF (.NOT. (control%qs_control%gpw .OR. control%qs_control%gapw_xc) .OR. control%qs_control%gapw) THEN
-         CPABORT("Inverse SCF GAPW reconstruction is not assembled")
+      IF (.NOT. (control%qs_control%gpw .OR. control%qs_control%gapw_xc .OR. control%qs_control%gapw)) THEN
+         CPABORT("Scalar UPF SCF requires GPW, GAPW_XC or GAPW")
+      END IF
+      IF (control%qs_control%gapw .AND. control%use_model_backend) THEN
+         CPABORT("Full UPF GAPW does not yet support model XC")
+      END IF
+      IF (control%qs_control%gapw .AND. control%use_kinetic_energy_density) THEN
+         CPABORT("Full UPF GAPW does not yet support tau-dependent XC")
       END IF
       IF (control%drho_by_collocation) THEN
          CPABORT("Inverse SCF needs spectral XC gradients")
@@ -285,7 +293,8 @@ CONTAINS
                              control%admm_control%scaling_model == do_admm_exch_scaling_merlot .OR. &
                              control%admm_control%aux_exch_func == do_admm_aux_exch_func_pbex
       END IF
-      IF (PRESENT(direct)) state%native_gaussian = direct
+      ! Full GAPW builds the DIRECT density from the soft grid and atomic corrections.
+      IF (PRESENT(direct)) state%native_gaussian = direct .AND. .NOT. control%qs_control%gapw
       IF (state%native_gaussian) THEN
          CALL direct_prepare(ks_env, state)
       END IF
@@ -643,8 +652,8 @@ CONTAINS
       TYPE(qs_ks_env_type), INTENT(IN), TARGET           :: ks_env
       TYPE(qs_rho_type), INTENT(INOUT)                   :: rho_struct
 
-      COMPLEX(dp), ALLOCATABLE                           :: p(:, :, :)
-      INTEGER                                            :: axis, spin
+      COMPLEX(dp), ALLOCATABLE                           :: gamma(:, :), matrix(:, :, :), p(:, :, :)
+      INTEGER                                            :: axis, k, spin
       REAL(dp), POINTER                                  :: total(:)
       TYPE(dbcsr_p_type), POINTER                        :: density(:, :)
       TYPE(pw_c1d_gs_type), POINTER                      :: rho_g(:), tau_g(:)
@@ -660,6 +669,30 @@ CONTAINS
       CPASSERT(ASSOCIATED(tau_r) .EQV. ASSOCIATED(tau_g))
       IF (.NOT. ASSOCIATED(state%bloch%kpoints)) THEN
          CPASSERT(SIZE(density, 2) == 1)
+      END IF
+      IF (ASSOCIATED(state%coulomb)) THEN
+         CPASSERT(state%coulomb%ready)
+         native_ks => ks_env
+         DO spin = 1, SIZE(density, 1)
+            IF (ASSOCIATED(state%bloch%kpoints)) THEN
+               CALL qs_upf_inverse_kpoints_density(state%bloch, spin, matrix)
+            ELSE
+               CALL qs_upf_inverse_matrix_gather(state%frame%ao, density(spin, 1)%matrix, gamma)
+               ALLOCATE (matrix(SIZE(gamma, 1), SIZE(gamma, 2), 1))
+               matrix(:, :, 1) = gamma
+            END IF
+            CALL qs_upf_inverse_background_collocate(state%coulomb%background, native_ks, matrix, rho_r(spin), rho_g(spin))
+            ! The center contributions are absent from the soft grid but included in the metric.
+            total(spin) = 0.0_dp
+            DO k = 1, SIZE(matrix, 3)
+               total(spin) = total(spin) - state%coulomb%weights(k)* &
+                             REAL(SUM(matrix(:, :, k)*CONJG(state%coulomb%metric(:, :, k))), dp)
+            END DO
+            DEALLOCATE (matrix)
+         END DO
+         CALL qs_rho_set(rho_struct, rho_r_valid=.TRUE., rho_g_valid=.TRUE.)
+         state%density_evaluations = state%density_evaluations + 1
+         RETURN
       END IF
       native_ks => ks_env
       IF (state%native_gaussian) CALL gaussian_rho%create(rho_r(1)%pw_grid)
@@ -766,12 +799,7 @@ CONTAINS
             CALL direct_operator(state, gaussian)
             dense(:, :, :) = dense + gaussian
          END IF
-         IF (ALLOCATED(state%xc%operators)) dense(:, :, :) = dense + state%xc%operators(:, :, :, spin)
-         IF (ALLOCATED(state%admm_operator)) THEN
-            dense(:, :, :) = dense + state%admm_operator(:, :, :, spin)
-         ELSE IF (ALLOCATED(state%exchange_k)) THEN
-            CALL qs_upf_admm_add_exchange(state%bloch, state%exchange_k(:, :, :, spin), dense)
-         END IF
+         CALL add_xc_operators(state, spin, dense)
          state%ks_k(:, :, :, spin) = state%core_k + dense
          CALL get_ks_env(ks_env, matrix_ks_kp=source)
          CALL register_bloch_spin(state, source)
@@ -812,6 +840,25 @@ CONTAINS
       END DO
       state%operator_evaluations = state%operator_evaluations + 1
    END SUBROUTINE qs_upf_inverse_scf_integrate
+
+! **************************************************************************************************
+!> \brief Add the atom-grid XC and exchange operators to the smooth contribution.
+!> \param state Inverse SCF state.
+!> \param spin Spin channel.
+!> \param dense Operator in the primary basis for each k-point.
+! **************************************************************************************************
+   SUBROUTINE add_xc_operators(state, spin, dense)
+      TYPE(qs_upf_inverse_scf_type), INTENT(IN)          :: state
+      INTEGER, INTENT(IN)                                :: spin
+      COMPLEX(dp), INTENT(INOUT)                         :: dense(:, :, :)
+
+      IF (ALLOCATED(state%xc%operators)) dense(:, :, :) = dense + state%xc%operators(:, :, :, spin)
+      IF (ALLOCATED(state%admm_operator)) THEN
+         dense(:, :, :) = dense + state%admm_operator(:, :, :, spin)
+      ELSE IF (ASSOCIATED(state%bloch%kpoints) .AND. ALLOCATED(state%exchange_k)) THEN
+         CALL qs_upf_admm_add_exchange(state%bloch, state%exchange_k(:, :, :, spin), dense)
+      END IF
+   END SUBROUTINE add_xc_operators
 
 ! **************************************************************************************************
 !> \brief Joint geometry response of the inverse core Hamiltonian and its charge metric.
@@ -1843,5 +1890,135 @@ CONTAINS
       forces = -forces
       CALL weighted%release()
    END SUBROUTINE direct_geometry
+
+! **************************************************************************************************
+!> \brief Install the charge metric of a supplied density functional before native SCF starts.
+!>        The same AO order and global k order as the defining inverse frames are required.
+!>        Geometry changes must rebuild the functional, metric and allocation pattern together.
+!> \param ks_env Freshly prepared inverse environment, before density or operator evaluations.
+!> \param dense Hermitian per-k unit-potential adjoints of the complete electronic density.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_scf_install_metric(ks_env, dense)
+      TYPE(qs_ks_env_type), INTENT(INOUT)                :: ks_env
+      COMPLEX(dp), INTENT(IN)                            :: dense(:, :, :)
+
+      INTEGER                                            :: k, n
+      REAL(dp)                                           :: defect, tolerance
+      TYPE(dbcsr_p_type), POINTER                        :: metric(:), metric_k(:, :)
+      TYPE(dbcsr_type)                                   :: imaginary, real_part
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
+      TYPE(qs_uspp_type), POINTER                        :: uspp
+
+      CALL get_ks_env(ks_env, upf_inverse=state, uspp=uspp)
+      CPASSERT(ASSOCIATED(state) .AND. ASSOCIATED(uspp))
+      CALL check_geometry(ks_env, state)
+      CPASSERT(state%density_evaluations == 0 .AND. state%operator_evaluations == 0)
+      n = SIZE(dense, 1)
+      CPASSERT(n > 0 .AND. SIZE(dense, 2) == n .AND. SIZE(dense, 3) > 0)
+      DO k = 1, SIZE(dense, 3)
+         tolerance = 128.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, MAXVAL(ABS(dense(:, :, k))))
+         defect = MAXVAL(ABS(dense(:, :, k) - CONJG(TRANSPOSE(dense(:, :, k)))))
+         CPASSERT(defect <= tolerance)
+      END DO
+      IF (ASSOCIATED(state%bloch%kpoints)) THEN
+         CPASSERT(ALL(SHAPE(dense) == SHAPE(state%metric_k)))
+         state%metric_k(:, :, :) = dense
+         CALL get_ks_env(ks_env, matrix_metric_kp=metric_k)
+         CALL register_bloch(state, metric_k, kpoint_slot_s, state%metric_k)
+      ELSE
+         CPASSERT(SIZE(dense, 3) == 1)
+         CALL get_ks_env(ks_env, matrix_metric=metric)
+         CALL qs_upf_inverse_matrix_scatter(state%frame%ao, dense(:, :, 1), metric(1)%matrix, real_part, imaginary)
+         CALL check_real(state, real_part, imaginary)
+         CALL dbcsr_copy(metric(1)%matrix, real_part)
+         CALL dbcsr_add(uspp%ao_pattern, real_part, 1.0_dp, 1.0_dp)
+         CALL dbcsr_set(uspp%ao_pattern, 0.0_dp)
+         CALL dbcsr_release(real_part)
+         CALL dbcsr_release(imaginary)
+      END IF
+      CALL qs_ks_did_change(ks_env, s_mstruct_changed=.TRUE., rho_changed=.TRUE., potential_changed=.TRUE.)
+   END SUBROUTINE qs_upf_inverse_scf_install_metric
+
+! **************************************************************************************************
+!> \brief Add the complete common Coulomb AO operator once after fresh core and XC assembly.
+!>        The caller must exclude the earlier PW/one-center Hartree operators from that assembly.
+!>        Stored Coulomb operators must come from the current accepted native density evaluation.
+!> \param ks_env Current native inverse state and newly assembled spin Hamiltonians.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_scf_add_coulomb(ks_env)
+      TYPE(qs_ks_env_type), INTENT(INOUT)                :: ks_env
+
+      INTEGER                                            :: spin
+      TYPE(dbcsr_p_type), POINTER                        :: source(:, :)
+      TYPE(dbcsr_type)                                   :: imaginary, real_part
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
+
+      CALL get_ks_env(ks_env, upf_inverse=state, matrix_ks_kp=source)
+      CPASSERT(ASSOCIATED(state) .AND. ASSOCIATED(source))
+      CALL check_geometry(ks_env, state)
+      CPASSERT(ASSOCIATED(state%coulomb))
+      CPASSERT(state%coulomb%ready .AND. ALLOCATED(state%hartree_k))
+      CPASSERT(state%coulomb_density_evaluation == state%density_evaluations)
+      CPASSERT(state%coulomb_operator_evaluation < state%operator_evaluations)
+      IF (ASSOCIATED(state%bloch%kpoints)) THEN
+         CPASSERT(ALL(SHAPE(state%hartree_k) == SHAPE(state%core_k)))
+         DO spin = 1, SIZE(state%ks_k, 4)
+            state%ks_k(:, :, :, spin) = state%ks_k(:, :, :, spin) + state%hartree_k
+         END DO
+         CALL register_bloch_spin(state, source)
+      ELSE
+         CPASSERT(SIZE(source, 2) == 1 .AND. SIZE(state%hartree_k, 3) == 1)
+         DO spin = 1, SIZE(source, 1)
+            CALL qs_upf_inverse_matrix_scatter(state%frame%ao, state%hartree_k(:, :, 1), &
+                                               source(spin, 1)%matrix, real_part, imaginary)
+            CALL check_real(state, real_part, imaginary)
+            CALL dbcsr_add(source(spin, 1)%matrix, real_part, 1.0_dp, 1.0_dp)
+            CALL dbcsr_release(real_part)
+            CALL dbcsr_release(imaginary)
+         END DO
+      END IF
+      state%coulomb_operator_evaluation = state%operator_evaluations
+   END SUBROUTINE qs_upf_inverse_scf_add_coulomb
+
+! **************************************************************************************************
+!> \brief Insert the Gaussian soft-grid XC adjoint and the matching direct atomic XC operator.
+!>        Dense per-k operators contain neither mesh weights nor a Hartree contribution.
+!> \param ks_env Current inverse native environment.
+!> \param dense Gaussian background transpose of the folded XC potential.
+!> \param hamiltonian Native Gamma spin matrix, incremented; Bloch values use the direct provider.
+!> \param spin Native spin index.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_scf_integrate_background(ks_env, dense, hamiltonian, spin)
+      TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
+      COMPLEX(dp), INTENT(IN)                            :: dense(:, :, :)
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: hamiltonian
+      INTEGER, INTENT(IN)                                :: spin
+
+      COMPLEX(dp), ALLOCATABLE                           :: operator(:, :, :)
+      TYPE(dbcsr_p_type), POINTER                        :: source(:, :)
+      TYPE(dbcsr_type)                                   :: imaginary, real_part
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
+
+      CALL get_ks_env(ks_env, upf_inverse=state)
+      CPASSERT(ASSOCIATED(state))
+      CPASSERT(ASSOCIATED(state%coulomb))
+      CALL check_geometry(ks_env, state)
+      ALLOCATE (OPERATOR, SOURCE=dense)
+      CALL add_xc_operators(state, spin, OPERATOR)
+      IF (ASSOCIATED(state%bloch%kpoints)) THEN
+         CPASSERT(ALL(SHAPE(OPERATOR) == SHAPE(state%core_k)))
+         state%ks_k(:, :, :, spin) = state%core_k + OPERATOR
+         CALL get_ks_env(ks_env, matrix_ks_kp=source)
+         CALL register_bloch_spin(state, source)
+      ELSE
+         CPASSERT(SIZE(OPERATOR, 3) == 1)
+         CALL qs_upf_inverse_matrix_scatter(state%frame%ao, OPERATOR(:, :, 1), hamiltonian, real_part, imaginary)
+         CALL check_real(state, real_part, imaginary)
+         CALL dbcsr_add(hamiltonian, real_part, 1.0_dp, 1.0_dp)
+         CALL dbcsr_release(real_part)
+         CALL dbcsr_release(imaginary)
+      END IF
+      state%operator_evaluations = state%operator_evaluations + 1
+   END SUBROUTINE qs_upf_inverse_scf_integrate_background
 
 END MODULE qs_upf_inverse_scf

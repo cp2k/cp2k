@@ -66,6 +66,16 @@
 ]
 "H2_inverse_OT_kpoints.inp"  = [{matcher = "M011", tol = 1e-10, ref = -2.016320547908366}]
 
+# Full periodic Coulomb energy from the smooth grid and atomic density corrections.
+"H2_USPP_GAPW.inp" = [{matcher = "M011", tol = 1e-10, ref = -1.627944719362284}]
+
+# Overlapping reconstruction regions require the general inverse.
+"H2_USPP_GAPW_INVERSE.inp" = [
+  {matcher = "M011", tol = 1e-10, ref = -1.679332411700564},
+  {matcher = "Atomic_force_1_x", tol = 1e-7, ref = 0.368009330},
+  {matcher = "M031", tol = 1e-7, ref = 122000.940888},
+]
+
 # Mixed Fe PAW and H USPP with atom-centered XC on the same initial density.
 "FeH2_PAW_GAPW_XC.inp" = [
   {matcher = "M011", tol = 1e-10, ref = -1256.122366176939},
@@ -83,6 +93,10 @@
 
 "Fe_PAW_GAPW_XC_kpoints.inp" = [
   {matcher = "M011", tol = 1e-10, ref = -1218.166924297176593},
+]
+
+"Fe_PAW_GAPW_kpoints.inp" = [
+  {matcher = "M011", tol = 1e-10, ref = -1230.772032369185126},
 ]
 
 # The two symmetry-equivalent zone edges have the same energy and response as the full list.
