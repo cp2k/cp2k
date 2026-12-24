@@ -3513,9 +3513,10 @@ CONTAINS
                            dist1 = NORM2(dist_vec)
                         END IF
                         IF (dist1 <= cutoffs(iatom)) THEN
+                           dr_i_dR(:) = dist_vec(:)
                            IF (in_memory) THEN
                               IF (dist1 <= th) dist1 = th
-                              dr_i_dR(:) = dist_vec(:)/dist1
+                              dr_i_dR(:) = dr_i_dR(:)/dist1
                            END IF
                            DO jatom = 1, natom
                               IF (jatom /= iatom) THEN
@@ -3539,19 +3540,7 @@ CONTAINS
                                     dist2 = NORM2(dist_vec)
                                  END IF
                                  IF (in_memory) THEN
-                                    IF (store_vectors) THEN
-                                       dr1_r2 = pair_dist_vecs(:, iatom, jatom)
-                                    ELSE
-                                       dr1_r2 = pbc(r1, r, cell)
-                                    END IF
                                     IF (dist2 <= th) dist2 = th
-                                    tmp_const = (R12(iatom, jatom)**3)
-                                    dr_ij_dR(:) = dr1_r2(:)/tmp_const
-                                    !derivativ w.r.t. Rj
-                                    dr_j_dR = dist_vec(:)/dist2
-                                    dmy_dR_j(:) = -(dr_j_dR(:)/R12(iatom, jatom) - (dist1 - dist2)*dr_ij_dR(:))
-                                    !derivativ w.r.t. Ri
-                                    dmy_dR_i(:) = dr_i_dR(:)/R12(iatom, jatom) - (dist1 - dist2)*dr_ij_dR(:)
                                  END IF
                                  my1 = (dist1 - dist2)/R12(iatom, jatom)
                                  IF (cdft_control%becke_control%adjust) THEN
@@ -3561,6 +3550,18 @@ CONTAINS
                                  END IF
                                  myexp = 1.5_dp*my1 - 0.5_dp*my1**3
                                  IF (in_memory) THEN
+                                    IF (store_vectors) THEN
+                                       dr1_r2 = pair_dist_vecs(:, iatom, jatom)
+                                    ELSE
+                                       dr1_r2 = pbc(r1, r, cell)
+                                    END IF
+                                    tmp_const = (R12(iatom, jatom)**3)
+                                    dr_ij_dR(:) = dr1_r2(:)/tmp_const
+                                    !derivative w.r.t. Rj
+                                    dr_j_dR = dist_vec(:)/dist2
+                                    dmy_dR_j(:) = -(dr_j_dR(:)/R12(iatom, jatom) - (dist1 - dist2)*dr_ij_dR(:))
+                                    !derivative w.r.t. Ri
+                                    dmy_dR_i(:) = dr_i_dR(:)/R12(iatom, jatom) - (dist1 - dist2)*dr_ij_dR(:)
                                     dmyexp = 1.5_dp - 1.5_dp*my1**2
                                     tmp_const = (1.5_dp**2)*dmyexp*(1 - myexp**2)* &
                                                 (1.0_dp - ((1.5_dp*myexp - 0.5_dp*(myexp**3))**2))
