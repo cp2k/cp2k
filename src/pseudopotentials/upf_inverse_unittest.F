@@ -20,9 +20,13 @@ PROGRAM upf_inverse_unittest
    USE mathconstants,                   ONLY: pi
    USE orbital_pointers,                ONLY: init_orbital_pointers,&
                                               ncoset
+   USE paw_core_kinetic,                ONLY: paw_core_field_type,&
+                                              paw_core_tau,&
+                                              paw_core_tau_value
    USE paw_onecenter,                   ONLY: paw_onecenter_hartree,&
                                               paw_onecenter_init,&
                                               paw_onecenter_type
+   USE periodic_table,                  ONLY: init_periodic_table
    USE upf_core,                        ONLY: upf_core_fourier
    USE upf_inverse,                     ONLY: &
         upf_inverse_atomic_residual, upf_inverse_atomic_type, upf_inverse_basis, &
@@ -31,7 +35,8 @@ PROGRAM upf_inverse_unittest
         upf_inverse_type
    USE upf_projector_integrals,         ONLY: upf_projector_angular_init,&
                                               upf_projector_type
-   USE upf_types,                       ONLY: atom_upfpot_type
+   USE upf_types,                       ONLY: atom_upfpot_type,&
+                                              upf_radial_weights
 
    IMPLICIT NONE
    REAL(dp), PARAMETER :: step = 1.e-5_dp
@@ -41,6 +46,7 @@ PROGRAM upf_inverse_unittest
    CALL check_gaussian_fields()
    CALL check_core_fourier()
    CALL check_paw_hartree()
+   CALL check_paw_core_tau()
    WRITE (*, '(A)') 'upf_inverse_unittest PASS'
 CONTAINS
 
@@ -109,6 +115,55 @@ CONTAINS
       CALL upf_core_fourier(pot, g, position, 3.0_dp, rho, dr, dg)
       CALL check(MAXVAL(ABS(rho)) + MAXVAL(ABS(dr)) + MAXVAL(ABS(dg)), "Absent partial core", 0.0_dp)
    END SUBROUTINE check_core_fourier
+
+! **************************************************************************************************
+!> \brief Check the smooth core, the radial wave and its finite tail between mesh points.
+! **************************************************************************************************
+   SUBROUTINE check_paw_core_tau()
+      REAL(dp), PARAMETER :: samples(3) = [0.53_dp, 1.15_dp, 1.86_dp]
+
+      INTEGER                                            :: col, i
+      REAL(dp)                                           :: left, radius, right, slope, tau, unused
+      REAL(dp), ALLOCATABLE                              :: table(:, :)
+      TYPE(atom_upfpot_type)                             :: pot
+      TYPE(paw_core_field_type)                          :: field
+
+      CALL init_periodic_table()
+      pot%symbol = 'Li'
+      pot%zion = 1.0_dp
+      pot%is_paw = .TRUE.
+      ALLOCATE (pot%paw, pot%r(9), pot%rab(9))
+      pot%r(:) = [(0.25_dp*i, i=1, 9)]
+      pot%rab(:) = 0.25_dp
+      pot%paw%cutoff_index = 4
+      ALLOCATE (pot%paw%gipaw_core_orbitals, pot%paw%rho_core(9))
+      ASSOCIATE (shell => pot%paw%gipaw_core_orbitals)
+         ALLOCATE (shell%indices(1), shell%principal_quantum_numbers(1), shell%angular_momenta(1), shell%wfc(9, 1))
+         shell%indices = 1
+         shell%principal_quantum_numbers = 1
+         shell%angular_momenta = 0
+         ASSOCIATE (u => shell%wfc(:, 1))
+            u(:) = pot%r*EXP(-pot%r)
+            u(8:) = 0.0_dp
+            u(:) = u/SQRT(SUM(upf_radial_weights(pot)*u**2))
+            pot%paw%rho_core(:) = (u/pot%r)**2/(2.0_dp*pi)
+         END ASSOCIATE
+      END ASSOCIATE
+      CALL paw_core_tau(pot, table, field)
+      DO col = 1, 2
+         DO i = 1, SIZE(pot%r)
+            CALL paw_core_tau_value(field, pot%r(i), col == 1, tau, slope)
+            CALL check(ABS(tau - table(i, col)), 'PAW core kinetic density at a radial node', 1.e-13_dp)
+         END DO
+         DO i = 1, SIZE(samples)
+            radius = samples(i)
+            CALL paw_core_tau_value(field, radius, col == 1, tau, slope)
+            CALL paw_core_tau_value(field, radius - step, col == 1, left, unused)
+            CALL paw_core_tau_value(field, radius + step, col == 1, right, unused)
+            CALL check(ABS(slope - (right - left)/(2*step)), 'PAW core kinetic density derivative', 1.e-7_dp)
+         END DO
+      END DO
+   END SUBROUTINE check_paw_core_tau
 
 ! **************************************************************************************************
 !> \brief ...
