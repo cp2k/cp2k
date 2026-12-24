@@ -79,7 +79,7 @@ calculations
   - Container type: `qs_rho_type`
 - Kohn-Sham-matrices, potentials and work arrays.
   - Module: `qs_ks_types`
-  - File: qs_ks_types.F\`
+  - File: `qs_ks_types.F`
   - Container type: `qs_ks_env_type`
 - All components related to Quickstep-DFT-calculations.
   - Module: `qs_env_types`

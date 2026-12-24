@@ -614,7 +614,8 @@ Here are some other important general options you may want to know:
   convenience, while an install from [package manager distributions](./distributions) respects the
   `GNUInstallDirs` convention.
 - `-DBUILD_SHARED_LIBS` Specifies if shared libraries (e.g. `libcp2k.so`) will be built. Default is
-  `ON`; if set `OFF`, static libraries (e.g. `libcp2k.a`) will be built instead.
+  `ON`, suitable for [pycp2k integration](../technologies/python.md#installation); if set to `OFF`,
+  static libraries (e.g. `libcp2k.a`) will be built instead.
 - `-DCMAKE_POSITION_INDEPENDENT_CODE` Specifies if position-independent code is enabled.
 
 Along with some options with CP2K:
@@ -625,9 +626,11 @@ Along with some options with CP2K:
   directory, which CP2K prioritizes when attempting to retrieve the data. It should *always* be
   specified as an absolute path. It is created by copying over the existing `data` directory to the
   location during installation. Default is `share/cp2k/data` under `-DCMAKE_INSTALL_PREFIX`.
-- `-DCP2K_INSTALL_UNITTESTS` Specifies whether to install unit-test executables. Default is `ON`.
-- `-DCP2K_ENABLE_CONSISTENCY_CHECKS` Only used for
-  [testing](https://dashboard.cp2k.org/archive/misc/index.html).
+- `-DCP2K_INSTALL_UNITTESTS` Specifies whether to build and install unit-test executables. Default
+  is `ON`, which also generates a list `unit_tests_{version}.txt` alongside the executables to be
+  picked up in subsequent [regtesting](../development/regtesting).
+- `-DCP2K_ENABLE_CONSISTENCY_CHECKS` Only used to ensure consistency between existing source files
+  and known filenames in a [dashboard test](https://dashboard.cp2k.org/archive/misc/index.html).
 - `-DCP2K_USE_CRAY_PM_ENERGY` Enables power monitoring on Cray systems.
 - `-DCP2K_USE_CRAY_PM_ACCEL_ENERGY` Enables power monitoring of accelerators on Cray systems.
 - `-DCP2K_USE_DBCSR_CONFIG` Make dbcsr cmake options (`DBCSR_USE_BLA`) available.
@@ -687,7 +690,10 @@ Two directories will be created under `CP2K_ROOT` in this procedure.
   generic `rm -r build/` will work.
 - `install/` (name determined by `-DCMAKE_INSTALL_PREFIX`) contains the installed CP2K files. Unlike
   `build/`, `install/` must be kept in place as it includes several important subdirectories:
-  - `bin` for binary executables like `cp2k.psmp` and soft links;
+  - `bin` for binary executables and soft links;
   - `include` for module files and headers;
   - `lib` or `lib64` (name determined by `-DCMAKE_INSTALL_LIBDIR`) for libraries; and
   - `share` for some other files such as basis data (`-DCP2K_DATA_DIR`).
+
+Binary executables under `install/bin/` include the main `cp2k.psmp` program, some auxiliary tools
+like `graph.psmp`, and with `-DCP2K_INSTALL_UNITTESTS=ON`, a number of unit tests `*_unittest.psmp`.
