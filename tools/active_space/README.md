@@ -1,17 +1,44 @@
 # Active-space clients for CP2K
 
+Select `AS_SOLVER SOCKET` in `DFT / ACTIVE_SPACE` for any external solver. `AS_SOLVER QISKIT`
+remains an alias. CP2K listens on the Unix socket and controls the embedding iterations. The client
+chooses the method. For example, in the run directory:
+
+```sh
+python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client vqe --two-qubit-reduce -- cp2k.psmp -i input.inp -o cp2k.out
+```
+
+Choose `--client sci`, `sqd`, `vqe` or `fci`. Put client options before `--` and the complete CP2K
+command (including any MPI launcher) after it. Run the wrapper once, not once per MPI rank. Use one
+directory per calculation and the same host for the client and CP2K's socket rank. The wrapper
+refuses an existing socket path. Set `--socket` to match `SOCKET / HOST` for a nondefault path. The
+Python interpreter running the wrapper also runs the bundled client. External `--client fci` uses
+PySCF. For the built-in LibFCI solver, use `AS_SOLVER FCI` and start CP2K without the wrapper.
+
+Use `--client-command` instead of `--client` for any program implementing the CP2K socket protocol:
+
+```sh
+python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client-command /path/to/venv/bin/python my_solver.py --client -- cp2k.psmp -i input.inp
+```
+
+The launcher passes everything between `--client-command` and the first `--` directly to the
+operating system as an argument list. It does not invoke a shell or append options. For a custom
+socket, put `--socket PATH` before `--client-command` for the launcher's path check and configure
+the same path in the client and CP2K. The launcher waits for both programs to finish and stops the
+other process group if either program fails. The client must handle its own connection timeout.
+
 ## Classical selected configuration interaction
 
-Use `AS_SOLVER QISKIT` to select CP2K's external solver socket. Start CP2K and run this client in a
-second terminal in the same run directory. The default method needs Python 3.10 or later, NumPy 2
-and SciPy. It does not import Qiskit or PySCF.
+Alternatively, start CP2K with `AS_SOLVER SOCKET` and run the client in a second terminal in the
+same run directory. The default method needs Python 3.10 or later, NumPy 2 and SciPy. It does not
+import Qiskit or PySCF.
 
 ```sh
 python3 -m pip install 'numpy>=2' 'scipy>=1.13'
 python3 "$CP2K_ROOT/tools/active_space/client-sci.py" --determinants 1024 --output state.npz
 ```
 
-For a small example replace `AS_SOLVER FCI` with `AS_SOLVER QISKIT` in a copy of
+For a small example replace `AS_SOLVER FCI` with `AS_SOLVER SOCKET` in a copy of
 `tests/QS/regtest-as-fci/h4_as_fci.inp`. Use `--determinants 225` for the full dimension. Pass
 `--socket` if changing the Unix socket path from `embedding_socket`. The client waits up to `--wait`
 seconds for the socket. Only real, partially occupied restricted singlet spaces are supported.
@@ -51,6 +78,30 @@ need not be converged. Check CP2K's embedding convergence.
 
 Run `python3 -m unittest discover -s tools/active_space` from the source directory. Install PySCF
 for independent full configuration interaction references.
+
+## Variational quantum eigensolver
+
+Install the optional packages in a Python 3.12 or 3.13 environment:
+
+```sh
+python3 -m pip install -r "$CP2K_ROOT/tools/active_space/requirements.txt"
+python3 "$CP2K_ROOT/tools/active_space/client-vqe.py" --two-qubit-reduce --output state.npz
+```
+
+This is the ground-state UCCSD workflow of the archived `client-vqe-ucc.py` example linked below,
+using Qiskit Nature and a local, noiseless statevector estimator. It does not run ADAPT-VQE, qEOM or
+hardware jobs. The reference occupies the lowest-index orbitals of each spin in the supplied order.
+The parity mapping optionally removes two fixed parity qubits. L-BFGS-B starts at zero amplitudes,
+then reuses the previous optimum for each new embedding potential. The NPZ contains `initial_point`
+and `parameters`.
+
+PySCF contracts the optimized statevector to obtain the densities and check the energy. It does not
+solve the eigenproblem. Use only small spaces as the statevector grows exponentially. The default is
+one UCCSD layer. Check convergence with `--reps` and compare against FCI where feasible. A
+variational minimum need not be an exact eigenstate. The full residual norm is reported but only
+enforced with an explicit `--residual-tol`. The default singlet check applies to restricted
+calculations. For two spin channels use `--uhf`, with the same spin conventions and limitations as
+the FCI client below.
 
 ## Sample-based quantum diagonalization
 
@@ -95,9 +146,10 @@ needed for state-vector simulation.
 
 ## Local spin analysis
 
-Both clients accept `--spin-analysis` to print the local spin matrix, natural occupations and single
-occupancies at each step. The NPZ also saves these quantities, the cumulant and the one-based center
-labels. To analyze the last saved state after checking CP2K convergence, run
+For restricted singlets all clients accept `--spin-analysis` to print local spins, natural
+occupations and single occupancies at each step. The NPZ also saves these quantities, the cumulant
+and the one-based center labels. To analyze the last saved state after checking CP2K convergence,
+run
 
 ```sh
 python3 "$CP2K_ROOT/tools/active_space/local_spin.py" state.npz --output spin.npz

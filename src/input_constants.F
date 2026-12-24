@@ -1247,7 +1247,7 @@ MODULE input_constants
 
    ! Active space external solvers
    INTEGER, PARAMETER, PUBLIC               :: no_solver = 200, &
-                                               qiskit_solver = 201, &
+                                               socket_solver = 201, &
                                                fci_solver = 202
 
    ! callgraph parameters

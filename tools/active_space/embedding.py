@@ -54,7 +54,9 @@ def validate(result, h1, eri, nelec, args, label):
     if not np.isfinite(s2) or abs(s2) > args.spin_tol:
         raise ValueError(f"{label} state fails the singlet check: <S^2> = {s2:.8g}")
     residual = result.residual
-    if not np.isfinite(residual) or residual > args.residual_tol:
+    if not np.isfinite(residual) or (
+        args.residual_tol is not None and residual > args.residual_tol
+    ):
         raise ValueError(f"Projected residual {residual:.3g} Ha exceeds tolerance")
     if not (
         np.isfinite(result.energy)
@@ -70,6 +72,36 @@ def validate(result, h1, eri, nelec, args, label):
         flush=True,
     )
     return result
+
+
+def unrestricted_state(solver, c, n, nelec, sab):
+    """Contract spin operators with the supplied alpha-beta orbital overlap."""
+    dm, gamma = solver.make_rdm12s(c, n, nelec)
+    ms = (nelec[0] - nelec[1]) / 2
+    exchange = np.einsum("pqrs,ps,qr", gamma[1], sab, sab, optimize=True)
+    s2 = ms**2 + sum(nelec) / 2 - exchange
+    return np.asarray(dm), np.asarray(gamma), s2
+
+
+def check_unrestricted(result, h1, eri, nelec, args):
+    d, g = result.rdm1, result.rdm2
+    energy = np.sum(h1 * d) + sum(
+        f * np.sum(a * b) for f, a, b in zip((0.5, 1.0, 0.5), eri, g, strict=True)
+    )
+    if not np.isfinite(energy) or not np.isclose(
+        energy, result.energy, atol=1.0e-9, rtol=0.0
+    ):
+        raise ValueError("Inconsistent unrestricted density matrices")
+    if not np.allclose(d, d.swapaxes(1, 2), atol=1.0e-9, rtol=0.0) or not np.allclose(
+        np.trace(d, axis1=1, axis2=2), nelec, atol=1.0e-8, rtol=0.0
+    ):
+        raise ValueError("Invalid spin populations")
+    if (
+        not np.isfinite(result.residual)
+        or (args.residual_tol is not None and result.residual > args.residual_tol)
+        or not np.isfinite(result.spin_square)
+    ):
+        raise ValueError("Invalid or unconverged unrestricted state")
 
 
 def receive(sock, shape, dtype=np.float64):

@@ -55,7 +55,7 @@ MODULE qs_active_space_methods
       avas_selection, iao_projection, casci_canonical, eri_method_full_gpw, eri_method_gpw_ht, eri_operator_coulomb, &
       eri_operator_erf, eri_operator_erfc, eri_operator_gaussian, eri_operator_yukawa, &
       eri_operator_trunc, eri_operator_lr_trunc, &
-      fci_solver, manual_selection, mao_projection, no_solver, qiskit_solver, wannier_projection, &
+      fci_solver, manual_selection, mao_projection, no_solver, socket_solver, wannier_projection, &
       eri_poisson_analytic, eri_poisson_periodic, eri_poisson_mt, high_spin_roks, &
       ot_precond_full_single_inverse, ot_precond_solver_default
    USE kpoint_types, ONLY: get_kpoint_info, kpoint_type
@@ -1177,7 +1177,7 @@ CONTAINS
             CALL m_flush(iw)
          END IF
          CALL para_env%sync()
-      CASE (qiskit_solver)
+      CASE (socket_solver)
          CALL rsdft_embedding(qs_env, active_space_env, as_input)
          CALL qs_scf_compute_properties(qs_env, wf_type="MC-DFT", do_mp2=.FALSE.)
       CASE (fci_solver)
@@ -3699,7 +3699,7 @@ CONTAINS
 
 #ifndef __NO_SOCKETS
 ! **************************************************************************************************
-!> \brief Creates the socket, spawns the client and connects to it
+!> \brief Creates the socket and waits for an external client to connect
 !> \param socket_fd the socket file descriptor
 !> \param client_fd the client file descriptor
 !> \param as_input active space inpute section
@@ -3963,10 +3963,10 @@ CONTAINS
             END IF
 
          ELSE IF (TRIM(header) == "HAVEDATA") THEN
-            ! qiskit has data to transfer, let them know we want it and wait for it
+            ! Request the available data from the client
             CALL para_env%sync()
             IF (ionode) THEN
-               IF (debug .AND. iw > 0) WRITE (iw, *) "@SERVER: Qiskit has data to transfer"
+               IF (debug .AND. iw > 0) WRITE (iw, *) "@SERVER: Client has data to transfer"
                CALL writebuffer(client_fd, "GETDENSITY  ", header_len)
 
                ! read the active energy and density

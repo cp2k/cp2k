@@ -24,7 +24,7 @@ MODULE input_cp2k_as
         eri_operator_coulomb, eri_operator_erf, eri_operator_erfc, eri_operator_gaussian, &
         eri_operator_lr_trunc, eri_operator_trunc, eri_operator_yukawa, fci_solver, gaussian, &
         gto_cartesian, gto_spherical, iao_projection, manual_selection, mao_projection, no_solver, &
-        qiskit_solver, wannier_projection
+        socket_solver, wannier_projection
    USE input_cp2k_loc,                  ONLY: create_localize_section
    USE input_cp2k_xc,                   ONLY: create_xc_section
    USE input_keyword_types,             ONLY: keyword_create,&
@@ -238,10 +238,11 @@ CONTAINS
                           description="The active space solver for the embedding approach", &
                           usage="AS_SOLVER FCI", &
                           default_i_val=no_solver, &
-                          enum_c_vals=s2a("NONE", "QISKIT", "FCI"), &
-                          enum_i_vals=[no_solver, qiskit_solver, fci_solver], &
+                          enum_c_vals=s2a("NONE", "SOCKET", "QISKIT", "FCI"), &
+                          enum_i_vals=[no_solver, socket_solver, socket_solver, fci_solver], &
                           enum_desc=s2a("NO solver, used to produce FCIDUMP/QCSchema files", &
-                                        "QISKIT active space solver", &
+                                        "External solver connected via the SOCKET section. Start the client separately.", &
+                                        "Alias for SOCKET for backwards compatibility.", &
                                         "LibFCI full-CI active space solver"))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

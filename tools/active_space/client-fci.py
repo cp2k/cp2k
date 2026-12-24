@@ -5,34 +5,16 @@ import argparse
 from math import comb
 
 import numpy as np
-from embedding import Solution, check_positive, connect, socket_options, validate
+from embedding import (
+    Solution,
+    check_positive,
+    check_unrestricted,
+    connect,
+    socket_options,
+    unrestricted_state,
+    validate,
+)
 from pyscf.fci import cistring, direct_spin0, direct_uhf
-
-
-def unrestricted_state(solver, c, n, nelec, sab):
-    """Contract spin operators with the supplied alpha-beta orbital overlap."""
-    dm, gamma = solver.make_rdm12s(c, n, nelec)
-    ms = (nelec[0] - nelec[1]) / 2
-    exchange = np.einsum("pqrs,ps,qr", gamma[1], sab, sab, optimize=True)
-    s2 = ms**2 + sum(nelec) / 2 - exchange
-    return np.asarray(dm), np.asarray(gamma), s2
-
-
-def check_unrestricted(result, h1, eri, nelec, args):
-    d, g = result.rdm1, result.rdm2
-    energy = np.sum(h1 * d) + sum(
-        f * np.sum(a * b) for f, a, b in zip((0.5, 1.0, 0.5), eri, g, strict=True)
-    )
-    if not np.isfinite(energy) or not np.isclose(
-        energy, result.energy, atol=1.0e-9, rtol=0.0
-    ):
-        raise ValueError("Inconsistent unrestricted density matrices")
-    if not np.allclose(d, d.swapaxes(1, 2), atol=1.0e-9, rtol=0.0) or not np.allclose(
-        np.trace(d, axis1=1, axis2=2), nelec, atol=1.0e-8, rtol=0.0
-    ):
-        raise ValueError("Invalid spin populations")
-    if not result.residual <= args.residual_tol or not np.isfinite(result.spin_square):
-        raise ValueError("Unconverged unrestricted FCI state")
 
 
 def print_configurations(vec, n, nelec, threshold):
