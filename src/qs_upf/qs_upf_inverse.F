@@ -53,12 +53,32 @@ MODULE qs_upf_inverse
    PUBLIC :: qs_upf_inverse_type, qs_upf_inverse_prepare, qs_upf_inverse_from_ks
    PUBLIC :: qs_upf_inverse_response, qs_upf_inverse_release, split_reconstruction, split_gaussians
    PUBLIC :: qs_upf_inverse_evaluate, qs_upf_inverse_coefficients_response, qs_upf_atom_kind_grid
-   PUBLIC :: qs_upf_inverse_atomic_overlap
+   PUBLIC :: qs_upf_inverse_atomic_overlap, qs_upf_reference_rotations
    PUBLIC :: qs_upf_inverse_atomic_operators
    PUBLIC :: qs_upf_inverse_center_fields
    PUBLIC :: qs_upf_inverse_centered_pairs, centered_grid, centered_shell
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Keep the angular quadrature fixed under strain and independent of k-point reduction.
+!> \param cell Current cell, used at initialization if the reference is unspecified.
+!> \param cell_ref Optional reference cell from the subsystem.
+!> \param reference Angular reference lattice retained across cell changes and restarts.
+!> \param rotations Cartesian operations of the reference lattice, identity first.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_reference_rotations(cell, cell_ref, reference, rotations)
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      TYPE(cell_type), INTENT(IN), POINTER               :: cell_ref
+      REAL(dp), INTENT(INOUT)                            :: reference(3, 3)
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: rotations(:, :, :)
+
+      IF (ALL(reference == 0.0_dp)) THEN
+         reference = cell%hmat
+         IF (ASSOCIATED(cell_ref)) reference = cell_ref%hmat
+      END IF
+      CALL crys_sym_lattice_rotations(reference, rotations)
+   END SUBROUTINE qs_upf_reference_rotations
 
 ! **************************************************************************************************
 !> \brief Read native geometry, ORB bases and original USPP operators from a prepared KS environment.
@@ -110,11 +130,7 @@ CONTAINS
          END DO
       END IF
       IF (control%qs_control%uspp_method == uspp_method_inverse .OR. average_nc) THEN
-         IF (ALL(control%qs_control%upf_angular_reference_cell == 0.0_dp)) THEN
-            control%qs_control%upf_angular_reference_cell = cell%hmat
-            IF (ASSOCIATED(cell_ref)) control%qs_control%upf_angular_reference_cell = cell_ref%hmat
-         END IF
-         CALL crys_sym_lattice_rotations(control%qs_control%upf_angular_reference_cell, rotations)
+         CALL qs_upf_reference_rotations(cell, cell_ref, control%qs_control%upf_angular_reference_cell, rotations)
       END IF
       CALL qs_upf_inverse_prepare(kinds, particles, cell, uspp, points, weights, images, reduced_k, comm, &
                                   frame, info, atom_local, direct, control%qs_control%gapw_control%quadrature, &

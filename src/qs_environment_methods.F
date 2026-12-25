@@ -19,8 +19,7 @@ MODULE qs_environment_methods
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_distribution_type
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_dist2d_to_dist
-   USE cryssym,                         ONLY: crys_sym_grid_type,&
-                                              crys_sym_lattice_rotations
+   USE cryssym,                         ONLY: crys_sym_grid_type
    USE distribution_2d_types,           ONLY: distribution_2d_release,&
                                               distribution_2d_type
    USE distribution_methods,            ONLY: distribute_molecules_2d
@@ -59,6 +58,7 @@ MODULE qs_environment_methods
    USE qs_outer_scf,                    ONLY: outer_loop_variables_count
    USE qs_rho0_ggrid,                   ONLY: rho0_s_grid_create
    USE qs_rho0_types,                   ONLY: rho0_mpole_type
+   USE qs_upf_inverse,                  ONLY: qs_upf_reference_rotations
    USE scf_control_types,               ONLY: scf_control_type
 #include "./base/base_uses.f90"
 
@@ -127,13 +127,9 @@ CONTAINS
          grid => pw_env%vdw_pw_pool%pw_grid
          grids(level + 1) = crys_sym_grid_type(grid%npts, grid%spherical)
       END IF
-      ! Only the general inverse uses the average of rotated Lebedev projector grids.
-      IF (control%qs_control%uspp_method == uspp_method_inverse) THEN
-         IF (ALL(control%qs_control%upf_angular_reference_cell == 0.0_dp)) THEN
-            control%qs_control%upf_angular_reference_cell = cell%hmat
-            IF (ASSOCIATED(cell_ref)) control%qs_control%upf_angular_reference_cell = cell_ref%hmat
-         END IF
-         CALL crys_sym_lattice_rotations(control%qs_control%upf_angular_reference_cell, rotations)
+      ! PAW one-center XC uses the reference angular quadrature in all orbital representations.
+      IF (has_paw .OR. control%qs_control%uspp_method == uspp_method_inverse) THEN
+         CALL qs_upf_reference_rotations(cell, cell_ref, control%qs_control%upf_angular_reference_cell, rotations)
       END IF
    END SUBROUTINE qs_env_symmetry_grids
 

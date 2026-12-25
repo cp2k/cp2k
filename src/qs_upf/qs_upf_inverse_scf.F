@@ -78,7 +78,8 @@ MODULE qs_upf_inverse_scf
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_set,&
                                               qs_rho_type
-   USE qs_upf_inverse,                  ONLY: qs_upf_inverse_atomic_operators
+   USE qs_upf_inverse,                  ONLY: qs_upf_inverse_atomic_operators,&
+                                              qs_upf_reference_rotations
    USE qs_upf_inverse_admm,             ONLY: qs_upf_admm_add_exchange,&
                                               qs_upf_admm_fit,&
                                               qs_upf_admm_prepare_kpoints
@@ -223,7 +224,8 @@ CONTAINS
       INTEGER                                            :: degree, ikind, img
       LOGICAL                                            :: core_available, do_kpoints, has_gth, &
                                                             has_paw, has_uspp
-      REAL(dp), ALLOCATABLE                              :: core_tau(:)
+      REAL(dp), ALLOCATABLE                              :: core_tau(:), rotations(:, :, :)
+      TYPE(cell_type), POINTER                           :: cell, cell_ref
       TYPE(cp_cfm_type), ALLOCATABLE                     :: native_metric(:)
       TYPE(dbcsr_p_type), POINTER                        :: kinetic(:), metric(:), metric_k(:, :), &
                                                             overlap(:), overlap_k(:, :)
@@ -294,6 +296,8 @@ CONTAINS
       END IF
       state%has_gth = has_gth
       IF (has_paw) THEN
+         CALL get_ks_env(ks_env, cell=cell, cell_ref=cell_ref)
+         CALL qs_upf_reference_rotations(cell, cell_ref, control%qs_control%upf_angular_reference_cell, rotations)
          ALLOCATE (state%paw(SIZE(kinds)))
          CALL init_lebedev_grids()
          DO ikind = 1, SIZE(kinds)
@@ -301,7 +305,7 @@ CONTAINS
             ASSOCIATE (pot => kinds(ikind)%sgp_potential)
                IF (.NOT. pot%upf_data%is_paw) CYCLE
                CALL qs_upf_inverse_paw_init(pot%upf_data, pot%upf_projectors, kinds(ikind)%ngrid_ang, &
-                                            state%paw(ikind))
+                                            state%paw(ikind), rotations)
                IF (control%use_kinetic_energy_density) THEN
                   CALL paw_xc_kinetic_init(pot%upf_data, state%paw(ikind)%xcgrid)
                END IF
