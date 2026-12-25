@@ -2217,18 +2217,18 @@ CONTAINS
                                                             projected(:, :, :)
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: buffer(:), recv_buffer(:)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: operators_k(:, :, :)
-      INTEGER :: first_k, handle, i_dir, i_k, i_k_local, i_mo_a, i_mo_i, i_pair, i_spin, ib, j_w, &
+      INTEGER :: first_k, handle, i_dir, i_k, i_k_local, i_mo_a, i_mo_i, i_pair, i_spin, j_w, &
          n_analytic, n_ao, n_batch, n_img, n_k, n_k_local, n_mo, n_mo_matrix, n_row_matrix, &
          n_spin, n_virt, nocc
-      INTEGER, ALLOCATABLE                               :: nmo_spin(:)
       INTEGER, DIMENSION(3)                              :: periodic
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: valid_layout
       REAL(KIND=dp) :: analytic_pair_energy, energy_a, energy_diff, energy_i, hmat(3, 3), &
          k_weight, mu, occupation_a, occupation_i, omega, pair_weight
-      REAL(KIND=dp), ALLOCATABLE :: cell_cartesian(:, :), d_cols(:, :, :, :), h_cols(:, :, :, :), &
-         phase_angle(:, :), phase_cos(:, :), phase_sin(:, :), s_cols(:, :, :, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: cell_cartesian(:, :), &
+                                                            d_cols(:, :, :, :), &
+                                                            h_cols(:, :, :, :), s_cols(:, :, :, :)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
@@ -2247,15 +2247,14 @@ CONTAINS
       CPASSERT(valid_layout)
       valid_layout = SIZE(last_occupied) == n_spin .AND. SIZE(first_empty) == n_spin
       CPASSERT(valid_layout)
-      ALLOCATE (nmo_spin(n_spin))
+      n_mo = SIZE(eigenvalues, 1)
       DO i_spin = 1, n_spin
          CALL cp_cfm_get_info(mo_coeff(1, i_spin), nrow_global=n_row_matrix, ncol_global=n_mo_matrix)
          IF (i_spin == 1) n_ao = n_row_matrix
-         valid_layout = n_row_matrix == n_ao .AND. n_mo_matrix == SIZE(eigenvalues, 1)
+         valid_layout = n_row_matrix == n_ao .AND. n_mo_matrix == n_mo
          CPASSERT(valid_layout)
-         nmo_spin(i_spin) = n_mo_matrix
       END DO
-      valid_layout = ALL(last_occupied >= 0 .AND. last_occupied <= nmo_spin .AND. first_empty >= 1)
+      valid_layout = ALL(last_occupied >= 0 .AND. last_occupied <= n_mo .AND. first_empty >= 1)
       CPASSERT(valid_layout)
       ! pairs closer than analytic_pair_energy are summed analytically in frequency (finite T) or
       ! are degenerate and have no dipole (T = 0)
@@ -2278,29 +2277,21 @@ CONTAINS
       gwkp_env%gamma_corr_scf_plan = kp_transform_plan_type()
       ALLOCATE (cell_cartesian(3, n_img))
       cell_cartesian(:, :) = MATMUL(hmat, REAL(index_to_cell, dp))
-      ALLOCATE (phase_angle(n_img, n_k))
-      phase_angle(:, :) = twopi*MATMUL(TRANSPOSE(REAL(index_to_cell, dp)), kpoints%xkp(:, 1:n_k))
 
       n_k_local = (n_k + para_env%num_pe - 1 - para_env%mepos)/para_env%num_pe
       ALLOCATE (dipole(n_spin, n_k_local, 3, MAXVAL(last_occupied), &
-                       MAXVAL(nmo_spin - first_empty + 1)), source=z_zero)
+                       n_mo - MINVAL(first_empty) + 1), source=z_zero)
       ! Each rank works only on its own k points, with their MO coefficients redistributed to it.
       CALL mo_coefficients_of_rank(bs_env%para_env, mo_coeff(1:n_k, :), coeff_owned)
-      ALLOCATE (phase_cos(n_img, para_env%num_pe), phase_sin(n_img, para_env%num_pe))
       ! k points are owned cyclically: batch k_first..k_first+P-1 gives rank r the k point k_first+r.
       DO first_k = 1, n_k, para_env%num_pe
          n_batch = MIN(para_env%num_pe, n_k - first_k + 1)
-         DO ib = 1, n_batch
-            phase_cos(:, ib) = COS(phase_angle(:, first_k + ib - 1))
-            phase_sin(:, ib) = SIN(phase_angle(:, first_k + ib - 1))
-         END DO
-         CALL gamma_bloch_operators(bs_env, s_cols, h_cols, d_cols, cell_cartesian, phase_cos, phase_sin, &
-                                    n_batch, buffer, recv_buffer, operators_k)
+         CALL gamma_bloch_operators(bs_env, s_cols, h_cols, d_cols, index_to_cell, cell_cartesian, &
+                                    kpoints%xkp(:, first_k:first_k + n_batch - 1), buffer, recv_buffer, operators_k)
          IF (.NOT. ASSOCIATED(operators_k)) CYCLE
          i_k = first_k + para_env%mepos
          i_k_local = (first_k - 1)/para_env%num_pe + 1
          DO i_spin = 1, n_spin
-            n_mo = nmo_spin(i_spin)
             nocc = last_occupied(i_spin)
             n_virt = n_mo - first_empty(i_spin) + 1
             IF (nocc == 0 .OR. n_virt == 0) CYCLE
@@ -2371,7 +2362,7 @@ CONTAINS
             DEALLOCATE (projected, analytic_pair_velocity)
          END DO
       END DO
-      DEALLOCATE (buffer, recv_buffer, coeff_owned, nmo_spin, phase_angle, phase_cos, phase_sin)
+      DEALLOCATE (buffer, recv_buffer, coeff_owned)
       CALL para_env%sum(intraband_head)
       IF (PRESENT(dense_head) .AND. ALL(periodic == 1)) THEN
          CALL dense_k_mesh_chi_head(bs_env, s_cols, h_cols, d_cols, index_to_cell, cell_cartesian, &
@@ -2722,7 +2713,7 @@ CONTAINS
    SUBROUTINE dense_k_mesh_chi_head(bs_env, s_cols, h_cols, d_cols, index_to_cell, cell_cartesian, &
                                     n_ao, head_tau)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), INTENT(IN)                          :: s_cols(:, :, :, :), h_cols(:, :, :, :), &
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: s_cols(:, :, :, :), h_cols(:, :, :, :), &
                                                             d_cols(:, :, :, :)
       INTEGER, INTENT(IN)                                :: index_to_cell(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: cell_cartesian(:, :)
@@ -2737,12 +2728,13 @@ CONTAINS
                                                             x_orth(:, :)
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: buffer(:), recv_buffer(:)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: operators_k(:, :, :)
-      INTEGER :: c, d, first_k, handle, i, i_dir, i_h, i_k, i_s, i_spin, ib, j, j_k, k_k, n_batch, &
-         n_frozen, n_img, n_k, n_kept, n_mo, n_spin, n_time, n_virt, nocc, t
-      REAL(KIND=dp)                                      :: energy_diff, f_k, time_weight, xk(3)
-      REAL(KIND=dp), ALLOCATABLE                         :: e_orth(:), eigenvalues(:), &
-                                                            phase_angle(:), phase_cos(:, :), &
-                                                            phase_sin(:, :), s_values(:)
+      INTEGER                                            :: c, d, first_k, handle, i, i_dir, i_h, &
+                                                            i_k, i_s, i_spin, ib, j, j_k, k_k, &
+                                                            n_batch, n_frozen, n_k, n_kept, n_mo, &
+                                                            n_spin, n_time, n_virt, nocc, t
+      REAL(KIND=dp)                                      :: energy_diff, f_k, time_weight
+      REAL(KIND=dp), ALLOCATABLE                         :: e_orth(:), eigenvalues(:), s_values(:), &
+                                                            xkp(:, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
 ! number of k points per direction of the mesh of the head
@@ -2753,7 +2745,6 @@ CONTAINS
       n_spin = bs_env%n_spin
       n_time = bs_env%num_time_freq_points
       n_frozen = bs_env%n_frozen_core_bands
-      n_img = SIZE(index_to_cell, 2)
       n_k = n_mesh**3
       f_k = bs_env%spin_degeneracy/REAL(n_k, dp)
       IF (bs_env%unit_nr > 0) THEN
@@ -2763,7 +2754,7 @@ CONTAINS
       END IF
 
       ALLOCATE (head_tau(3, 3, n_time), SOURCE=z_zero)
-      ALLOCATE (phase_angle(n_img), phase_cos(n_img, para_env%num_pe), phase_sin(n_img, para_env%num_pe))
+      ALLOCATE (xkp(3, MIN(n_k, para_env%num_pe)))
       ALLOCATE (u_orth(n_ao, n_ao), s_values(n_ao), e_orth(n_ao), eigenvalues(n_ao))
       DO first_k = 1, n_k, para_env%num_pe
          n_batch = MIN(para_env%num_pe, n_k - first_k + 1)
@@ -2772,13 +2763,10 @@ CONTAINS
             k_k = MODULO(i_k, n_mesh)
             j_k = MODULO(i_k/n_mesh, n_mesh)
             i = i_k/(n_mesh*n_mesh)
-            xk(:) = REAL([i, j_k, k_k], dp)/REAL(n_mesh, dp)
-            phase_angle(:) = twopi*MATMUL(xk, REAL(index_to_cell, dp))
-            phase_cos(:, ib) = COS(phase_angle)
-            phase_sin(:, ib) = SIN(phase_angle)
+            xkp(:, ib) = REAL([i, j_k, k_k], dp)/REAL(n_mesh, dp)
          END DO
-         CALL gamma_bloch_operators(bs_env, s_cols, h_cols, d_cols, cell_cartesian, phase_cos, phase_sin, &
-                                    n_batch, buffer, recv_buffer, operators_k, i_s)
+         CALL gamma_bloch_operators(bs_env, s_cols, h_cols, d_cols, index_to_cell, cell_cartesian, &
+                                    xkp(:, :n_batch), buffer, recv_buffer, operators_k, i_s)
          IF (.NOT. ASSOCIATED(operators_k)) CYCLE
          ! canonical orthogonalization X = U s^-1/2 over the overlap eigenvalues above EPS_EIGVAL
          ! of the SCF, the same cut as for the orbitals of the GW k mesh
@@ -2839,7 +2827,7 @@ CONTAINS
          DEALLOCATE (x_orth, h_orth, coeff)
       END DO
       CALL para_env%sum(head_tau)
-      DEALLOCATE (buffer, recv_buffer, phase_angle, phase_cos, phase_sin, u_orth, s_values, e_orth, eigenvalues)
+      DEALLOCATE (buffer, recv_buffer, xkp, u_orth, s_values, e_orth, eigenvalues)
 
       CALL timestop(handle)
 
@@ -2852,32 +2840,34 @@ CONTAINS
 !> \param s_cols overlap images
 !> \param h_cols Hamiltonian images per spin
 !> \param d_cols position-operator images per direction
+!> \param index_to_cell lattice translations in cell coordinates
 !> \param cell_cartesian lattice translations in Cartesian coordinates
-!> \param phase_cos real part of the Bloch phases
-!> \param phase_sin imaginary part of the Bloch phases
-!> \param n_batch k points in this round, one per receiving rank
+!> \param xkp fractional k-points in this round, one per receiving rank
 !> \param buffer local column sums, reused for the assembled operators after the exchange
 !> \param recv_buffer incoming column slices grouped by source rank
 !> \param operators_k view of the assembled operators in buffer on receiving ranks
 !> \param i_s if present, include S and H and return the index of S
 ! **************************************************************************************************
-   SUBROUTINE gamma_bloch_operators(bs_env, s_cols, h_cols, d_cols, cell_cartesian, phase_cos, phase_sin, &
-                                    n_batch, buffer, recv_buffer, operators_k, i_s)
+   SUBROUTINE gamma_bloch_operators(bs_env, s_cols, h_cols, d_cols, index_to_cell, cell_cartesian, &
+                                    xkp, buffer, recv_buffer, operators_k, i_s)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(dp), INTENT(IN) :: s_cols(:, :, :, :), h_cols(:, :, :, :), d_cols(:, :, :, :), &
-         cell_cartesian(:, :), phase_cos(:, :), phase_sin(:, :)
-      INTEGER, INTENT(IN)                                :: n_batch
+      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: s_cols(:, :, :, :), h_cols(:, :, :, :), &
+                                                            d_cols(:, :, :, :)
+      INTEGER, INTENT(IN)                                :: index_to_cell(:, :)
+      REAL(dp), INTENT(IN)                               :: cell_cartesian(:, :), xkp(:, :)
       COMPLEX(dp), ALLOCATABLE, INTENT(INOUT), TARGET    :: buffer(:), recv_buffer(:)
       COMPLEX(dp), CONTIGUOUS, INTENT(OUT), POINTER      :: operators_k(:, :, :)
       INTEGER, INTENT(OUT), OPTIONAL                     :: i_s
 
       COMPLEX(dp), CONTIGUOUS, POINTER                   :: bloch(:, :, :, :), columns(:, :, :)
-      INTEGER                                            :: first, i_dir, i_rank, i_spin, ib, n_ao, &
-                                                            n_col, n_img, n_mat, n_rank, &
-                                                            n_rank_col, offset
+      INTEGER                                            :: first, i_dir, i_img, i_rank, i_spin, ib, &
+                                                            n_ao, n_batch, n_col, n_img, n_mat, &
+                                                            n_rank, n_rank_col, offset
       INTEGER, ALLOCATABLE                               :: recv_counts(:), recv_displs(:), &
                                                             send_counts(:), send_displs(:)
-      REAL(dp), ALLOCATABLE                              :: weight_im(:, :), weight_re(:, :)
+      REAL(dp)                                           :: angle
+      REAL(dp), ALLOCATABLE                              :: phase_cos(:, :), phase_sin(:, :), &
+                                                            weight_im(:, :), weight_re(:, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       para_env => bs_env%para_env
@@ -2885,11 +2875,22 @@ CONTAINS
       n_ao = SIZE(s_cols, 1)
       n_col = SIZE(s_cols, 2)
       n_img = SIZE(s_cols, 3)
+      n_batch = SIZE(xkp, 2)
       n_mat = 3*(2 + bs_env%n_spin)
       IF (PRESENT(i_s)) THEN
          i_s = n_mat + 1
          n_mat = i_s + bs_env%n_spin
       END IF
+
+      ! Only this round needs its phases, shared by S, H and the three derivatives.
+      ALLOCATE (phase_cos(n_img, n_batch), phase_sin(n_img, n_batch))
+      DO ib = 1, n_batch
+         DO i_img = 1, n_img
+            angle = twopi*DOT_PRODUCT(xkp(:, ib), REAL(index_to_cell(:, i_img), dp))
+            phase_cos(i_img, ib) = COS(angle)
+            phase_sin(i_img, ib) = SIN(angle)
+         END DO
+      END DO
 
       ! The first round is the largest. A rank can send more or fewer columns than it receives.
       IF (.NOT. ALLOCATED(buffer)) THEN
@@ -2897,9 +2898,9 @@ CONTAINS
       END IF
       bloch(1:n_ao, 1:n_col, 1:n_mat, 1:n_batch) => buffer
       IF (PRESENT(i_s)) THEN
-         CALL bloch_sum_columns(s_cols(:, :, :, 1), phase_cos, phase_sin, n_batch, bloch(:, :, i_s, :))
+         CALL bloch_sum_columns(s_cols(:, :, :, 1), phase_cos, phase_sin, bloch(:, :, i_s, :))
          DO i_spin = 1, bs_env%n_spin
-            CALL bloch_sum_columns(h_cols(:, :, :, i_spin), phase_cos, phase_sin, n_batch, bloch(:, :, i_s + i_spin, :))
+            CALL bloch_sum_columns(h_cols(:, :, :, i_spin), phase_cos, phase_sin, bloch(:, :, i_s + i_spin, :))
          END DO
       END IF
       ALLOCATE (weight_re(n_img, n_batch), weight_im(n_img, n_batch))
@@ -2913,13 +2914,15 @@ CONTAINS
             weight_re(:, ib) = -cell_cartesian(i_dir, :)*phase_sin(:, ib)
             weight_im(:, ib) = cell_cartesian(i_dir, :)*phase_cos(:, ib)
          END DO
-         CALL bloch_sum_columns(s_cols(:, :, :, 1), weight_re, weight_im, n_batch, bloch(:, :, i_dir, :))
-         CALL bloch_sum_columns(d_cols(:, :, :, i_dir), phase_cos, phase_sin, n_batch, bloch(:, :, 3 + i_dir, :))
+         CALL bloch_sum_columns(s_cols(:, :, :, 1), weight_re, weight_im, bloch(:, :, i_dir, :))
+         CALL bloch_sum_columns(d_cols(:, :, :, i_dir), phase_cos, phase_sin, bloch(:, :, 3 + i_dir, :))
          DO i_spin = 1, bs_env%n_spin
-            CALL bloch_sum_columns(h_cols(:, :, :, i_spin), weight_re, weight_im, n_batch, &
+            CALL bloch_sum_columns(h_cols(:, :, :, i_spin), weight_re, weight_im, &
                                    bloch(:, :, 3*(1 + i_spin) + i_dir, :))
          END DO
       END DO
+
+      DEALLOCATE (phase_cos, phase_sin, weight_re, weight_im)
 
       ALLOCATE (send_counts(0:n_rank - 1), send_displs(0:n_rank - 1), recv_counts(0:n_rank - 1), recv_displs(0:n_rank - 1))
       DO i_rank = 0, n_rank - 1
@@ -2948,27 +2951,26 @@ CONTAINS
 !> \param images X(R), indexed (row, owned column, image)
 !> \param weight_re ...
 !> \param weight_im ...
-!> \param n_batch number of k points
 !> \param bloch X(k), indexed (row, owned column, k)
 ! **************************************************************************************************
-   SUBROUTINE bloch_sum_columns(images, weight_re, weight_im, n_batch, bloch)
-      REAL(dp), INTENT(IN)                               :: images(:, :, :), weight_re(:, :), &
+   SUBROUTINE bloch_sum_columns(images, weight_re, weight_im, bloch)
+      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: images(:, :, :), weight_re(:, :), &
                                                             weight_im(:, :)
-      INTEGER, INTENT(IN)                                :: n_batch
       COMPLEX(dp), INTENT(INOUT)                         :: bloch(:, :, :)
 
-      INTEGER                                            :: n_img, n_values
+      INTEGER                                            :: n_batch, n_img, n_values
       REAL(dp), ALLOCATABLE                              :: sum_im(:, :, :), sum_re(:, :, :)
 
       n_values = SIZE(images, 1)*SIZE(images, 2)
       n_img = SIZE(images, 3)
+      n_batch = SIZE(bloch, 3)
       IF (n_values == 0) RETURN
       ALLOCATE (sum_re(SIZE(images, 1), SIZE(images, 2), n_batch), sum_im(SIZE(images, 1), SIZE(images, 2), n_batch))
       CALL dgemm('N', 'N', n_values, n_batch, n_img, 1.0_dp, images, n_values, weight_re, SIZE(weight_re, 1), &
                  0.0_dp, sum_re, n_values)
       CALL dgemm('N', 'N', n_values, n_batch, n_img, 1.0_dp, images, n_values, weight_im, SIZE(weight_im, 1), &
                  0.0_dp, sum_im, n_values)
-      bloch(:, :, 1:n_batch) = CMPLX(sum_re, sum_im, KIND=dp)
+      bloch(:, :, :) = CMPLX(sum_re, sum_im, KIND=dp)
       DEALLOCATE (sum_re, sum_im)
    END SUBROUTINE bloch_sum_columns
 
