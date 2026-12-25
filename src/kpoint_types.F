@@ -234,6 +234,8 @@ MODULE kpoint_types
       INTEGER, DIMENSION(3)                   :: nkp_grid = -1
       REAL(KIND=dp), DIMENSION(3)             :: kp_shift = 0.0_dp
       LOGICAL                                 :: gamma_centered = .FALSE.
+      LOGICAL                                 :: proper_rotations_only = .FALSE.
+      LOGICAL                                 :: cartesian_half_turns = .FALSE.
       LOGICAL                                 :: use_real_wfn = .FALSE.
       LOGICAL                                 :: symmetry = .FALSE.
       LOGICAL                                 :: full_grid = .FALSE.
@@ -355,6 +357,8 @@ CONTAINS
       kpoint%nkp_grid = 0
       kpoint%kp_shift = 0.0_dp
       kpoint%gamma_centered = .FALSE.
+      kpoint%proper_rotations_only = .FALSE.
+      kpoint%cartesian_half_turns = .FALSE.
       kpoint%symmetry = .FALSE.
       kpoint%verbose = .FALSE.
       kpoint%full_grid = .FALSE.
@@ -711,6 +715,8 @@ CONTAINS
 !> \param symmetry_reduction_method k-point symmetry reduction method
 !> \param gamma_centered ...
 !> \param rskp_transform   R-to-K/K-to-R backend (GEMM or FFT)
+!> \param cartesian_half_turns restrict spatial symmetry to Cartesian half-turns and the identity
+!> \param proper_rotations_only exclude spatial operations with negative determinant
 !> \author JGH
 ! **************************************************************************************************
    SUBROUTINE get_kpoint_info(kpoint, kp_scheme, nkp_grid, kp_shift, symmetry, verbose, &
@@ -718,7 +724,8 @@ CONTAINS
                               para_env, blacs_env_all, para_env_kp, para_env_inter_kp, blacs_env, &
                               kp_env, kp_aux_env, mpools, iogrp, nkp_groups, kp_dist, cell_to_index, index_to_cell, &
                               sab_nl, sab_nl_nosym, inversion_symmetry_only, symmetry_backend, &
-                              symmetry_reduction_method, gamma_centered, rskp_transform)
+                              symmetry_reduction_method, gamma_centered, rskp_transform, &
+                              cartesian_half_turns, proper_rotations_only)
       TYPE(kpoint_type), INTENT(IN)                      :: kpoint
       CHARACTER(LEN=*), OPTIONAL                         :: kp_scheme
       INTEGER, DIMENSION(3), OPTIONAL                    :: nkp_grid
@@ -750,11 +757,15 @@ CONTAINS
                                                             symmetry_reduction_method
       LOGICAL, OPTIONAL                                  :: gamma_centered
       INTEGER, OPTIONAL                                  :: rskp_transform
+      LOGICAL, OPTIONAL                                  :: cartesian_half_turns, &
+                                                            proper_rotations_only
 
       IF (PRESENT(kp_scheme)) kp_scheme = kpoint%kp_scheme
       IF (PRESENT(nkp_grid)) nkp_grid = kpoint%nkp_grid
       IF (PRESENT(kp_shift)) kp_shift = kpoint%kp_shift
       IF (PRESENT(gamma_centered)) gamma_centered = kpoint%gamma_centered
+      IF (PRESENT(proper_rotations_only)) proper_rotations_only = kpoint%proper_rotations_only
+      IF (PRESENT(cartesian_half_turns)) cartesian_half_turns = kpoint%cartesian_half_turns
       IF (PRESENT(symmetry)) symmetry = kpoint%symmetry
       IF (PRESENT(verbose)) verbose = kpoint%verbose
       IF (PRESENT(full_grid)) full_grid = kpoint%full_grid
@@ -827,6 +838,8 @@ CONTAINS
 !> \param symmetry_backend k-point symmetry backend
 !> \param symmetry_reduction_method k-point symmetry reduction method
 !> \param gamma_centered ...
+!> \param cartesian_half_turns restrict spatial symmetry to Cartesian half-turns and the identity
+!> \param proper_rotations_only exclude spatial operations with negative determinant
 !> \author JGH
 ! **************************************************************************************************
    SUBROUTINE set_kpoint_info(kpoint, kp_scheme, nkp_grid, kp_shift, symmetry, verbose, &
@@ -834,7 +847,8 @@ CONTAINS
                               para_env, blacs_env_all, para_env_kp, para_env_inter_kp, blacs_env, &
                               mpools, iogrp, nkp_groups, kp_dist, cell_to_index, index_to_cell, &
                               sab_nl, sab_nl_nosym, inversion_symmetry_only, symmetry_backend, &
-                              symmetry_reduction_method, gamma_centered)
+                              symmetry_reduction_method, gamma_centered, &
+                              cartesian_half_turns, proper_rotations_only)
       TYPE(kpoint_type), INTENT(INOUT)                   :: kpoint
       CHARACTER(LEN=*), OPTIONAL                         :: kp_scheme
       INTEGER, DIMENSION(3), OPTIONAL                    :: nkp_grid
@@ -862,12 +876,15 @@ CONTAINS
       LOGICAL, OPTIONAL                                  :: inversion_symmetry_only
       INTEGER, OPTIONAL                                  :: symmetry_backend, &
                                                             symmetry_reduction_method
-      LOGICAL, OPTIONAL                                  :: gamma_centered
+      LOGICAL, OPTIONAL                                  :: gamma_centered, cartesian_half_turns, &
+                                                            proper_rotations_only
 
       IF (PRESENT(kp_scheme)) kpoint%kp_scheme = kp_scheme
       IF (PRESENT(nkp_grid)) kpoint%nkp_grid = nkp_grid
       IF (PRESENT(kp_shift)) kpoint%kp_shift = kp_shift
       IF (PRESENT(gamma_centered)) kpoint%gamma_centered = gamma_centered
+      IF (PRESENT(proper_rotations_only)) kpoint%proper_rotations_only = proper_rotations_only
+      IF (PRESENT(cartesian_half_turns)) kpoint%cartesian_half_turns = cartesian_half_turns
       IF (PRESENT(symmetry)) kpoint%symmetry = symmetry
       IF (PRESENT(verbose)) kpoint%verbose = verbose
       IF (PRESENT(full_grid)) kpoint%full_grid = full_grid
@@ -1021,6 +1038,8 @@ CONTAINS
          END SELECT
 
          CALL section_vals_val_get(kpoint_section, "GAMMA_CENTERED", l_val=kpoint%gamma_centered)
+         CALL section_vals_val_get(kpoint_section, "PROPER_ROTATIONS_ONLY", l_val=kpoint%proper_rotations_only)
+         CALL section_vals_val_get(kpoint_section, "CARTESIAN_HALF_TURNS", l_val=kpoint%cartesian_half_turns)
          IF (kpoint%gamma_centered .AND. kpoint%kp_scheme /= "MONKHORST-PACK" .AND. &
              kpoint%kp_scheme /= "MACDONALD") THEN
             CALL cp_abort(__LOCATION__, &
