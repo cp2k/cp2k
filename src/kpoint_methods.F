@@ -697,6 +697,8 @@ CONTAINS
                          use_spglib_reduction= &
                          kpoint%symmetry_reduction_method == use_spglib_kpoint_symmetry, &
                          use_spglib_backend=kpoint%symmetry_backend == use_spglib_kpoint_backend, &
+                         cartesian_half_turns=kpoint%cartesian_half_turns, &
+                         proper_rotations_only=kpoint%proper_rotations_only, &
                          integration_grids=kpoint%integration_grids, &
                          angular_rotations=kpoint%angular_rotations)
          IF (crys_sym%inversion_only) kpoint%inversion_symmetry_only = .TRUE.
@@ -808,6 +810,8 @@ CONTAINS
                                     use_spglib_reduction= &
                                     kpoint%symmetry_reduction_method == use_spglib_kpoint_symmetry, &
                                     use_spglib_backend=kpoint%symmetry_backend == use_spglib_kpoint_backend, &
+                                    cartesian_half_turns=kpoint%cartesian_half_turns, &
+                                    proper_rotations_only=kpoint%proper_rotations_only, &
                                     integration_grids=kpoint%integration_grids, &
                                     angular_rotations=kpoint%angular_rotations)
             IF (crys_sym%inversion_only) kpoint%inversion_symmetry_only = .TRUE.

@@ -24,8 +24,10 @@ PROGRAM kpsym_unittest
    USE libcp2k,                         ONLY: cp2k_finalize,&
                                               cp2k_init
    USE mathconstants,                   ONLY: twopi
+   USE mathlib,                         ONLY: det_3x3
    USE physcon,                         ONLY: bohr
    USE qs_kpoint_density_state,         ONLY: kpoint_density_metric_transport
+   USE spglib_f08,                      ONLY: spg_get_major_version
 
    IMPLICIT NONE
    REAL(dp), PARAMETER :: ice_ix(3, 36) = RESHAPE([ &
@@ -103,6 +105,17 @@ PROGRAM kpsym_unittest
    coords(3, 36) = coords(3, 36) - 0.75e-6_dp
    CALL check_mesh(coords, cell, 1.0e-6_dp, 14, .TRUE., .FALSE.)
    IF (io_unit > 0) WRITE (io_unit, *) "K290 tolerance-boundary and orbit-guard tests passed"
+   ! The proper cubic group contains 24 rotations. Its Cartesian half-turn subgroup has four.
+   cell = 0.0_dp
+   DO i = 1, 3
+      cell(i, i) = 7.0_dp
+   END DO
+   DO i = 0, MERGE(2, 0, spg_get_major_version() > 0)
+      CALL check_mesh(RESHAPE([0.0_dp, 0.0_dp, 0.0_dp], [3, 1]), cell, 1.e-8_dp, 4, .FALSE., .TRUE., &
+                      proper=.TRUE., operations=24, backend=i)
+      CALL check_mesh(RESHAPE([0.0_dp, 0.0_dp, 0.0_dp], [3, 1]), cell, 1.e-8_dp, 8, .FALSE., .TRUE., &
+                      half_turns=.TRUE., operations=4, backend=i)
+   END DO
    CALL cp2k_finalize()
 
 CONTAINS
@@ -360,28 +373,44 @@ CONTAINS
 !> \param expected expected irreducible k-point count
 !> \param fallback expected inversion fallback
 !> \param closed whether to check closure of the retained atomic operations
+!> \param proper ...
+!> \param half_turns ...
+!> \param operations ...
+!> \param backend ...
 ! **************************************************************************************************
-   SUBROUTINE check_mesh(x, h, delta, expected, fallback, closed)
+   SUBROUTINE check_mesh(x, h, delta, expected, fallback, closed, proper, half_turns, operations, backend)
       REAL(dp), INTENT(IN)                               :: x(:, :), h(3, 3), delta
       INTEGER, INTENT(IN)                                :: expected
       LOGICAL, INTENT(IN)                                :: fallback, closed
+      LOGICAL, INTENT(IN), OPTIONAL                      :: proper, half_turns
+      INTEGER, INTENT(IN), OPTIONAL                      :: operations, backend
 
-      INTEGER                                            :: a, i, j, k
+      INTEGER                                            :: a, i, j, k, method
       LOGICAL                                            :: found
       REAL(dp)                                           :: product(3, 3)
       TYPE(csym_type)                                    :: csym
 
-      CALL crys_sym_gen(csym, x, types, h, delta=delta, use_spglib=.FALSE.)
-      CALL kpoint_gen(csym, [3, 3, 3], symm=.TRUE., shift=[0.0_dp, 0.0_dp, 0.0_dp])
+      method = 0
+      IF (PRESENT(backend)) method = backend
+      CALL crys_sym_gen(csym, x, types(:SIZE(x, 2)), h, delta=delta, use_spglib=method > 0)
+      CALL kpoint_gen(csym, [3, 3, 3], symm=.TRUE., shift=[0.0_dp, 0.0_dp, 0.0_dp], &
+                      proper_rotations_only=proper, cartesian_half_turns=half_turns, &
+                      use_spglib_reduction=method > 0, use_spglib_backend=method == 2)
+      IF (PRESENT(operations)) THEN
+         IF (csym%nrtot /= operations) ERROR STOP "Incorrect spatial subgroup size"
+         DO k = 1, csym%nrtot
+            IF (det_3x3(csym%rt(:, :, k)) <= 0.0_dp) ERROR STOP "Improper rotation retained"
+         END DO
+      END IF
       IF (csym%nkpoint /= expected) ERROR STOP "Incorrect irreducible mesh size"
       IF (csym%inversion_only .NEQV. fallback) ERROR STOP "Incorrect orbit-guard decision"
       IF (ABS(SUM(csym%wkpoint) - 27.0_dp) > 1.0e-12_dp) ERROR STOP "Incorrect weight sum"
       IF (ANY(csym%kplink <= 0)) ERROR STOP "Incomplete mesh mapping"
-      DO k = 1, SIZE(csym%rt, 3)
-         DO a = 1, SIZE(types)
+      DO k = 1, csym%nrtot
+         DO a = 1, SIZE(x, 2)
             IF (COUNT(csym%f0(:, k) == a) /= 1) ERROR STOP "Nonbijective atom mapping"
          END DO
-         IF (ANY(types(csym%f0(:, k)) /= types)) ERROR STOP "Atom types not preserved"
+         IF (ANY(types(csym%f0(:, k)) /= types(:SIZE(x, 2)))) ERROR STOP "Atom types not preserved"
       END DO
       IF (closed) THEN
          DO i = 1, csym%nrtot
