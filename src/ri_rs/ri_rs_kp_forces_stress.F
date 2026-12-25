@@ -243,32 +243,24 @@ CONTAINS
 !>        D_ll'(Δ) with the phases of cell_to_k_transform (solve_for_Z_lP_q transforms D with -q and
 !>        assembles the transposed rows, D_ll'(Δ) = D_l'l(-Δ)), so the term is (2/N_k) [Σ_T Σ_lP N_k
 !>        B_lP(T) d(d_lP(T)) - Σ_Δ Σ_ll' Ỹ_ll'(Δ) d(D_ll'(Δ))] with N_k B(T) = Re Σ_q B(q)* p(q,T)
-!>        and Ỹ(Δ) = Re Σ_q Y(q)* p(q,Δ), Y = B Zᴴ + η diag(Re(B Zᴴ)_ll). On even k meshes q = 0 is
-!>        not a mesh point, and E_c depends in addition on Z(q=0) through the charge neutralisation
-!>        of χ (compute_charge_leak_q0), dE_c = (1/N_k) 2 Re Σ_lP R_lP(0)* dZ_lP(0): q = 0 is then
-!>        the q point N_k + 1 of the sums, with w_q = 1, p = 1 and the owner MOD(N_k + 1,P).
+!>        and Ỹ(Δ) = Re Σ_q Y(q)* p(q,Δ), Y = B Zᴴ + η diag(Re(B Zᴴ)_ll).
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
 !> \param Z_lP_q Z(q) of the solved q points owned in para_env, MOD(q,P), in the order of local_index_of_q
 !> \param chi_z_adjoint R(q) of the same q points from compute_chi_z_adjoint
-!> \param Z_lP_zero Z(q=0) in the columns 2, 3, ... of Z_lP_zero(:, :, 1)
-!> \param chi_z_adjoint_zero R(q=0) of chi_zero_adjoint_without_mesh_point, allocated on even k
-!>        meshes
 !> \param dE_dR dE/dR_A, indexed (Cartesian direction, atom), summed over all ranks on return
 !> \param virial adds -dE/dε (CP2K convention of pv_virial)
 ! **************************************************************************************************
-   SUBROUTINE forces_stress_from_fit_coefficients(ri_rs_kp, Z_lP_q, chi_z_adjoint, Z_lP_zero, &
-                                                  chi_z_adjoint_zero, dE_dR, virial)
+   SUBROUTINE forces_stress_from_fit_coefficients(ri_rs_kp, Z_lP_q, chi_z_adjoint, dE_dR, &
+                                                  virial)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: Z_lP_q(:, :, :)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(INOUT)       :: chi_z_adjoint(:, :, :)
-      COMPLEX(KIND=dp), INTENT(IN)                       :: Z_lP_zero(:, :, :)
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(INOUT)       :: chi_z_adjoint_zero(:, :)
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :), virial(3, 3)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_stress_from_fit_coefficients'
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: B_and_zero, B_lP_q, B_lP_zero, Z_and_zero
-      INTEGER                                            :: handle, iq, n_owned_q, n_q, nkp
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: B_lP_q
+      INTEGER                                            :: handle, iq, nkp
       INTEGER, ALLOCATABLE                               :: active_cells(:), cells_d(:, :), &
                                                             cells_D_llp(:, :), &
                                                             index_of_minus_q(:), owned_q(:), &
@@ -280,29 +272,13 @@ CONTAINS
 
       nkp = ri_rs_kp%nkp
       CALL q_points_with_partners(ri_rs_kp, index_of_minus_q, owned_q)
-      n_q = SIZE(index_of_minus_q)
-      ALLOCATE (weighted_q, SOURCE=PACK([(iq, iq=1, n_q)], [(index_of_minus_q(iq) >= iq, iq=1, n_q)]))
-      CPASSERT(SUM(MERGE(2, 1, index_of_minus_q(weighted_q) > weighted_q)) == n_q)
+      ALLOCATE (weighted_q, SOURCE=PACK([(iq, iq=1, nkp)], [(index_of_minus_q(iq) >= iq, iq=1, nkp)]))
+      CPASSERT(SUM(MERGE(2, 1, index_of_minus_q(weighted_q) > weighted_q)) == nkp)
 
       CALL solve_adjoint_Z_lP_q(ri_rs_kp, ri_rs_kp%ri_rs%grid_points, ri_rs_kp%local_index_of_q, &
-                                chi_z_adjoint, B_lP_q, chi_z_adjoint_zero, B_lP_zero)
+                                chi_z_adjoint, B_lP_q)
       DEALLOCATE (chi_z_adjoint)
-      IF (ALLOCATED(chi_z_adjoint_zero)) DEALLOCATE (chi_z_adjoint_zero)
-      n_owned_q = SIZE(owned_q)
-      IF (n_owned_q > SIZE(Z_lP_q, 3)) THEN
-         ! The owner of the q point N_k + 1 appends Z(0) and B(0) to those of its mesh points
-         ALLOCATE (Z_and_zero(SIZE(Z_lP_q, 1), SIZE(Z_lP_q, 2), n_owned_q), &
-                   B_and_zero(SIZE(Z_lP_q, 1), SIZE(Z_lP_q, 2), n_owned_q))
-         Z_and_zero(:, :, 1:SIZE(Z_lP_q, 3)) = Z_lP_q
-         Z_and_zero(:, :, n_owned_q) = Z_lP_zero(:, 2:, 1)
-         B_and_zero(:, :, 1:SIZE(Z_lP_q, 3)) = B_lP_q
-         B_and_zero(:, :, n_owned_q) = B_lP_zero(:, :, 1)
-         CALL MOVE_ALLOC(B_and_zero, B_lP_q)
-         CALL Y_q_on_owned_rows(ri_rs_kp, B_lP_q, Z_and_zero, owned_q, weighted_q, Y_rows)
-         DEALLOCATE (Z_and_zero)
-      ELSE
-         CALL Y_q_on_owned_rows(ri_rs_kp, B_lP_q, Z_lP_q, owned_q, weighted_q, Y_rows)
-      END IF
+      CALL Y_q_on_owned_rows(ri_rs_kp, B_lP_q, Z_lP_q, owned_q, weighted_q, Y_rows)
 
       CALL image_cells_with_ao_values(ri_rs_kp, active_cells)
       CALL cell_differences(ri_rs_kp%ao_image_cells(:, active_cells), &
@@ -343,8 +319,6 @@ CONTAINS
 !>        V_rec is the reciprocal Ewald part of add_ewald_reciprocal. With AUTO_RI both adjoints
 !>        stay in the contracted basis. The fixed, real U commutes with the q sum, so we expand
 !>        Γ̃(R) only for local atom pairs. The reciprocal sum applies U to Fourier vectors.
-!>        On even k meshes Γ^M(0) of the charge neutralisation is the q point N_k + 1 with
-!>        w_q = 1 and p = 1.
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
 !> \param qs_env Quickstep environment
 !> \param gamma_M Γ^M(q) of the solved q points owned in para_env, MOD(q,P), in the order of local_index_of_q
@@ -451,27 +425,23 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief q points of the energy sums and the q points this rank owns. Every q with
 !>        index_of_minus_q(q) > q stands for itself and -q, which contributes the complex conjugate
-!>        (w_q = 2); q = -q has w_q = 1. On even k meshes q = 0 is not a mesh point and is the extra
-!>        q point N_k + 1 (charge neutralisation of χ), with partner N_k + 1.
+!>        (w_q = 2); q = -q has w_q = 1.
 !> \param ri_rs_kp k mesh, index_of_minus_q of the mesh points and para_env
-!> \param index_of_minus_q index of -q of every q point, including the extra q = 0 point
+!> \param index_of_minus_q index of -q of every q point
 !> \param owned_q q points with index_of_minus_q(q) >= q owned by this rank, MOD(q,P)
 ! **************************************************************************************************
    SUBROUTINE q_points_with_partners(ri_rs_kp, index_of_minus_q, owned_q)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: index_of_minus_q(:), owned_q(:)
 
-      INTEGER                                            :: iq, n_q, nkp
+      INTEGER                                            :: iq, nkp
 
       nkp = ri_rs_kp%nkp
-      n_q = nkp + MERGE(1, 0, ri_rs_kp%iq_zero == 0)
-      ALLOCATE (index_of_minus_q(n_q))
-      index_of_minus_q(1:nkp) = ri_rs_kp%index_of_minus_q
-      IF (n_q > nkp) index_of_minus_q(n_q) = n_q
-      ALLOCATE (owned_q, SOURCE=PACK([(iq, iq=1, n_q)], &
+      ALLOCATE (index_of_minus_q, SOURCE=ri_rs_kp%index_of_minus_q(1:nkp))
+      ALLOCATE (owned_q, SOURCE=PACK([(iq, iq=1, nkp)], &
                                      [(MODULO(iq, ri_rs_kp%ri_rs%para_env%num_pe) == ri_rs_kp% &
                                        ri_rs%para_env%mepos &
-                                       .AND. index_of_minus_q(iq) >= iq, iq=1, n_q)]))
+                                       .AND. index_of_minus_q(iq) >= iq, iq=1, nkp)]))
 
    END SUBROUTINE q_points_with_partners
 
@@ -670,7 +640,7 @@ CONTAINS
 !>        the sum for its cells only.
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
 !> \param values_q values(q) of the owned q points
-!> \param owned_q indices of the owned q points; N_k + 1 is q = 0 on shifted q meshes
+!> \param owned_q indices of the owned q points
 !> \param q_weights w_q of the owned q points
 !> \param cells integer cell vectors T, indexed (3, cell)
 !> \param lattice result for the cells of this rank, indexed as values_q with the cell as last index
@@ -716,7 +686,7 @@ CONTAINS
          CPASSERT(SIZE(values_q, 2) <= HUGE(0)/n_rows)
       END IF
       IF (n_phase > 0) THEN
-         CALL cell_phases_of_q(ri_rs_kp, owned_q, cells, phases)
+         CALL cell_phases_at_k_points(ri_rs_kp, cells, ri_rs_kp%qpoints%xkp(:, owned_q), phases)
          ! Re[conjg(Γ) p] = Re[Γ] Re[p] + Im[Γ] Im[p]. Pack a few RI columns at a
          ! time to avoid a second copy of the full complex matrix on the local q mesh.
          ALLOCATE (weights(n_phase, n_cell))
@@ -775,8 +745,7 @@ CONTAINS
 !> \param active_cells image cells R with nonzero AO values on the grid
 !> \param cells_D translations Δ = R - R' of D_ll'(Δ)
 !> \param Y_rows Y(q) of the weighted q on the rows of this rank, see Y_q_on_owned_rows
-!> \param weighted_q ascending indices of all q points with w_q > 0 (index_of_minus_q(q) >= q); N_k + 1 is
-!>        q = 0 on shifted q meshes
+!> \param weighted_q ascending indices of all q points with w_q > 0 (index_of_minus_q(q) >= q)
 !> \param index_of_minus_q index of -q of every q point
 !> \param prefactor factor in front of the sum
 !> \param dE_dR dE/dR_A of this rank, indexed (Cartesian direction, atom); the term is added
@@ -998,10 +967,8 @@ CONTAINS
 !> \param cells_d cells T of d(T)
 !> \param B_lP_q B(q) of the q points owned in para_env, MOD(q,P); deallocated once B(T) of the
 !>        columns of this rank is formed (B_lattice_of_own_ri_columns)
-!> \param owned_q indices of the q points of B_lP_q, in their order; N_k + 1 is q = 0 on shifted q
-!>        meshes
-!> \param weighted_q ascending indices of all q points with w_q > 0 (index_of_minus_q(q) >= q); N_k + 1 is
-!>        q = 0 on shifted q meshes
+!> \param owned_q indices of the q points of B_lP_q, in their order
+!> \param weighted_q ascending indices of all q points with w_q > 0 (index_of_minus_q(q) >= q)
 !> \param index_of_minus_q index of -q of every q point
 !> \param prefactor factor in front of the sum
 !> \param dE_dR dE/dR_A of this rank, indexed (Cartesian direction, atom); the term is added
@@ -2317,10 +2284,8 @@ CONTAINS
 !>        Otherwise send the reference columns of each rank, B_lp(q) = Σ_P B_lP(q) U_pP.
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
 !> \param B_lP_q B(q) of the q points owned in para_env, MOD(q,P)
-!> \param owned_q indices of the q points of B_lP_q, in their order; N_k + 1 is q = 0 on shifted q
-!>        meshes
-!> \param weighted_q ascending indices of all q points with w_q > 0 (index_of_minus_q(q) >= q); N_k + 1 is
-!>        q = 0 on shifted q meshes
+!> \param owned_q indices of the q points of B_lP_q, in their order
+!> \param weighted_q ascending indices of all q points with w_q > 0 (index_of_minus_q(q) >= q)
 !> \param class_phases weighted phases of the cells with different phases, indexed (2m, class)
 !> \param n_ranks_per_rank_group ranks per rank group, consecutive ranks
 !> \param rank_in_rank_group position of this rank in its rank group, counted from zero
@@ -2714,7 +2679,7 @@ CONTAINS
 !>        cell_to_k_transform, so that for X(q) with real and imaginary parts at 2m - 1 and 2m, Σ_m
 !>        X_m cell_phases(m, T) = Re Σ_q w_q X(q)* p(q,T).
 !> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
-!> \param weighted_q indices of the q points with w_q > 0; N_k + 1 is q = 0 on shifted q meshes
+!> \param weighted_q indices of the q points with w_q > 0
 !> \param index_of_minus_q index of -q
 !> \param cells integer cell vectors T, indexed (3, cell)
 !> \param cell_phases weighted phases, indexed (2m - 1 and 2m for the m-th q point, cell T)
@@ -2729,7 +2694,7 @@ CONTAINS
       INTEGER                                            :: m
       REAL(KIND=dp)                                      :: weight
 
-      CALL cell_phases_of_q(ri_rs_kp, weighted_q, cells, phases)
+      CALL cell_phases_at_k_points(ri_rs_kp, cells, ri_rs_kp%qpoints%xkp(:, weighted_q), phases)
       ALLOCATE (cell_phases(2*SIZE(weighted_q), SIZE(cells, 2)))
       DO m = 1, SIZE(weighted_q)
          weight = MERGE(2.0_dp, 1.0_dp, index_of_minus_q(weighted_q(m)) > weighted_q(m))
@@ -2738,33 +2703,6 @@ CONTAINS
       END DO
 
    END SUBROUTINE weighted_cell_phases
-
-! **************************************************************************************************
-!> \brief Phases p(q, T) of cell_to_k_transform for q points of the mesh of χ and, on even k
-!>        meshes where q = 0 is not a mesh point, for q = 0 as the q point N_k + 1 (p = 1).
-!> \param ri_rs_kp RI-RS k-point data: basis sets, cell, k mesh, RI-RS grid (ri_rs) and para_env
-!> \param q_indices ascending indices of the q points
-!> \param cells integer cell vectors T, indexed (3, cell)
-!> \param phases indexed (cell, q)
-! **************************************************************************************************
-   SUBROUTINE cell_phases_of_q(ri_rs_kp, q_indices, cells, phases)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      INTEGER, INTENT(IN)                                :: q_indices(:), cells(:, :)
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: phases(:, :)
-
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: phases_mesh(:, :)
-      INTEGER                                            :: n_mesh
-
-      n_mesh = COUNT(q_indices <= ri_rs_kp%nkp)
-      ALLOCATE (phases(SIZE(cells, 2), SIZE(q_indices)))
-      phases(:, n_mesh + 1:) = z_one
-      IF (n_mesh == 0) RETURN
-      CALL cell_phases_at_k_points(ri_rs_kp, cells, &
-                                   ri_rs_kp%qpoints%xkp(:, q_indices(1:n_mesh)), &
-                                   phases_mesh)
-      phases(:, 1:n_mesh) = phases_mesh
-
-   END SUBROUTINE cell_phases_of_q
 
 ! **************************************************************************************************
 !> \brief Phases p(k,R) with which cell_to_k_transform forms F(k) = Σ_R p(k,R) F(R), obtained as
@@ -3063,10 +3001,8 @@ CONTAINS
 !> \param active_cells image cells R with nonzero AO values on the grid
 !> \param cells_d cells T of d(T)
 !> \param B_lP_q B(q) of the q points owned in para_env, MOD(q,P), released after forming B(T)
-!> \param owned_q indices of the q points of B_lP_q, in their order; N_k + 1 is q = 0 on even k
-!>        meshes
-!> \param weighted_q ascending indices of all q points with w_q > 0 (index_of_minus_q(q) >= q); N_k + 1 is
-!>        q = 0 on even k meshes
+!> \param owned_q indices of the q points of B_lP_q, in their order
+!> \param weighted_q ascending indices of all q points with w_q > 0 (index_of_minus_q(q) >= q)
 !> \param index_of_minus_q index of -q of every q point
 !> \param prefactor factor in front of the sum
 !> \param dE_dR dE/dR_A of this rank, indexed (Cartesian direction, atom); the term is added
@@ -3546,8 +3482,7 @@ CONTAINS
 !>        where M^+ scales rows and columns with f(λ), and Γ^M, Γ^V are rotated to the RI basis.
 !> \param ri_rs_kp eigenvectors and eigenvalues of M(q), Uᴴ V(q) U and the regularization of M
 !> \param gamma_K Γ_K(q) in the eigenbasis of M(q), indexed (P, Q, solved q owned by this rank)
-!> \param gamma_M Γ^M(q) in the RI basis, same q points in the first entries of the last index;
-!>        on even k meshes the owner of the q point N_k + 1 (q = 0) has one more entry, zero here
+!> \param gamma_M Γ^M(q) in the RI basis, same q points
 !> \param gamma_V Γ^V(q), same layout
 ! **************************************************************************************************
    SUBROUTINE metric_and_coulomb_adjoints(ri_rs_kp, gamma_K, gamma_M, gamma_V)
@@ -3563,12 +3498,6 @@ CONTAINS
 
       n_RI = ri_rs_kp%n_RI
       n_q_local = SIZE(ri_rs_kp%coulomb_in_metric_eigenbasis_q, 3)
-      IF (ri_rs_kp%iq_zero == 0) THEN
-         IF (MODULO(ri_rs_kp%nkp + 1, &
-                    ri_rs_kp%ri_rs%para_env%num_pe) == ri_rs_kp%ri_rs%para_env%mepos) THEN
-            n_q_local = n_q_local + 1
-         END IF
-      END IF
       ALLOCATE (gamma_M(n_RI, n_RI, n_q_local), gamma_V(n_RI, n_RI, n_q_local), SOURCE=z_zero)
       ALLOCATE (adjoint_inverse(n_RI, n_RI), adjoint_metric(n_RI, n_RI), &
                 inverse_gamma_K(n_RI, n_RI), f_lambda(n_RI))

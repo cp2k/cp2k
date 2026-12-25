@@ -192,8 +192,7 @@ CONTAINS
       !    correction of the 1/q² singularity of E^EXX
       !
       CALL forces_stress_from_fit_coefficients(bs_env%ri_rs_kp, bs_env%ri_rs_kp%Z_lP_q, fs%chi_z_adjoint, &
-                                               bs_env%ri_rs_kp%Z_lP_zero, &
-                                               gwkp_env%chi_z_adjoint_zero, fs%dE_dR, fs%virial)
+                                               fs%dE_dR, fs%virial)
       IF (.NOT. ALLOCATED(bs_env%valence_aos)) THEN
          CALL exchange_singular_correction_virial( &
             bs_env%hmat, bs_env%periodic, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)), &

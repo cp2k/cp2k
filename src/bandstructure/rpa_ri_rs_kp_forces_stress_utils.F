@@ -15,7 +15,6 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type
    USE gw_ri_rs_kp_utils,               ONLY: band_weights_follow_eigenvalues,&
                                               band_weights_of_greens_function,&
-                                              chi_zero_times_grid_vectors,&
                                               compute_G_ll_k_tau,&
                                               cosine_transform_ri_q,&
                                               count_time_loop_k_points,&
@@ -29,11 +28,8 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
    USE mathlib,                         ONLY: inv_3x3
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_para_env_type
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type,&
-                                              stabilize_exp
-   USE post_scf_bandstructure_utils,    ONLY: greens_function_half_exponent,&
-                                              occupied_and_empty_band_range,&
-                                              orbital_occupation
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,    ONLY: orbital_occupation
    USE ri_rs_api,                       ONLY: &
         G_ll_minus_k_from_conjugate_G_ll_k, X_ll_fft_batch_bytes, X_ll_fft_create, &
         X_ll_fft_execute, X_ll_fft_release, X_ll_fft_type, X_ll_k_to_cells, &
@@ -316,10 +312,6 @@ CONTAINS
                                                      k_counts, &
                                                      gwkp_env%psi_lm_k(:, :, :, ispin), &
                                                      J_psi)
-                  IF (ALLOCATED(gwkp_env%chi_zero_adjoint_g) .AND. i_batch == 1) THEN
-                     CALL add_chi_zero_adjoint_times_greens_function(bs_env, gwkp_env, i_t, ispin, &
-                                                                     i_component == 1, J_psi)
-                  END IF
                   CALL band_weights_of_greens_function(bs_env, para_env, ispin, tau, &
                                                        i_component == 2, band_weights, &
                                                        band_weight_derivatives)
@@ -371,9 +363,6 @@ CONTAINS
          DEALLOCATE (values_k, W_R)
       END DO
       gwkp_env%k_points_total = 0
-      IF (ALLOCATED(gwkp_env%chi_zero_adjoint_g)) THEN
-         DEALLOCATE (gwkp_env%chi_zero_adjoint_g, gwkp_env%chi_zero_adjoint_beta)
-      END IF
       ! finite temperature: the correction of the 1/q² singularity of E^EXX depends on ε_nk
       ! through d(f_nk²)/dε_nk = 2 f_nk f'_nk, f' = -f (1 - f)/k_BT
       ! (slab and wire: in the orbital term of W above)
@@ -763,11 +752,7 @@ CONTAINS
       ! fixed ρ is (1/N_k) 2 Re Σ_lP R_lP(0)* dZ_lP(0) with R(0) = N_k ρ aᴴ
       IF (ALLOCATED(gwkp_env%dE_c_d_fitted_density)) THEN
          iq_zero = bs_env%ri_rs_kp%iq_zero
-         IF (iq_zero == 0) THEN
-            CALL zgerc(n_grid, n_RI, CMPLX(REAL(nkp, dp), 0.0_dp, dp), &
-                       CMPLX(gwkp_env%density_f_one_minus_f, 0.0_dp, dp), 1, &
-                       gwkp_env%dE_c_d_fitted_density, 1, gwkp_env%chi_z_adjoint_zero, n_grid)
-         ELSE IF (MODULO(iq_zero, para_env%num_pe) == para_env%mepos) THEN
+         IF (MODULO(iq_zero, para_env%num_pe) == para_env%mepos) THEN
             CALL zgerc(n_grid, n_RI, CMPLX(REAL(nkp, dp), 0.0_dp, dp), &
                        CMPLX(gwkp_env%density_f_one_minus_f, 0.0_dp, dp), 1, &
                        gwkp_env%dE_c_d_fitted_density, 1, &
@@ -778,14 +763,9 @@ CONTAINS
       ! Slab or wire: R(0) = N_k |c| a* v0ᴴ of Λ W (chi_adjoint_to_time), on the ranks that hold it
       IF (ALLOCATED(gwkp_env%exchange_singular_ri_adjoint)) THEN
          iq_zero = bs_env%ri_rs_kp%iq_zero
-         IF (iq_zero == 0) THEN
-            CALL zgerc(n_grid, n_RI, z_one, CONJG(gwkp_env%exchange_singular_charge_adjoint), 1, &
-                       gwkp_env%exchange_singular_ri_adjoint, 1, gwkp_env%chi_z_adjoint_zero, n_grid)
-         ELSE
-            CALL zgerc(n_grid, n_RI, z_one, CONJG(gwkp_env%exchange_singular_charge_adjoint), 1, &
-                       gwkp_env%exchange_singular_ri_adjoint, 1, &
-                       chi_z_adjoint(:, :, bs_env%ri_rs_kp%local_index_of_q(iq_zero)), n_grid)
-         END IF
+         CALL zgerc(n_grid, n_RI, z_one, CONJG(gwkp_env%exchange_singular_charge_adjoint), 1, &
+                    gwkp_env%exchange_singular_ri_adjoint, 1, &
+                    chi_z_adjoint(:, :, bs_env%ri_rs_kp%local_index_of_q(iq_zero)), n_grid)
          DEALLOCATE (gwkp_env%exchange_singular_ri_adjoint)
       END IF
       IF (ALLOCATED(gwkp_env%exchange_singular_charge_adjoint)) THEN
@@ -795,90 +775,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_chi_z_adjoint
-
-! **************************************************************************************************
-!> \brief Even k meshes: adds the q = 0 term
-!>
-!>          (1/N_k) Σ_l' A0_ll'(iτ_t) G_ll'(k,iτ_t) ψ_nk(r_l')
-!>
-!>        to A G ψ_nk (J_psi) of compute_rpa_theta, with the adjoint of χ_ll'(q=0,iτ_t) on the grid
-!>
-!>          A0_ll'(iτ_t) = β_t g_l g_l'*
-!>
-!>        (g, β_t of chi_zero_adjoint_without_mesh_point) and
-!>        G_ll'(k,iτ) = Σ_m ψ_mk(r_l) g_m(τ) ψ_mk(r_l')* of the occupied or empty band range of
-!>        occupied_and_empty_band_range with the band weights g_m(τ) of
-!>        band_weights_of_greens_function.
-!>
-!> \param bs_env SCF mesh, occupations, Fermi level, imaginary times and para_env that owns the k
-!>        points
-!> \param gwkp_env chi_zero_adjoint_g, chi_zero_adjoint_beta, ψ_nk(r_l) of the SCF mesh
-!> \param i_t index t of the imaginary time
-!> \param ispin spin of the orbitals
-!> \param occupied G of the occupied orbitals
-!> \param J_psi A G ψ_nk on the grid for the k points owned in bs_env%para_env, MOD(k-1,P), indexed
-!>        (l, n, local k)
-! **************************************************************************************************
-   SUBROUTINE add_chi_zero_adjoint_times_greens_function(bs_env, gwkp_env, i_t, ispin, occupied, J_psi)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(gwkp_type), INTENT(IN)                        :: gwkp_env
-      INTEGER, INTENT(IN)                                :: i_t, ispin
-      LOGICAL, INTENT(IN)                                :: occupied
-      COMPLEX(KIND=dp), INTENT(INOUT)                    :: J_psi(:, :, :)
-
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: G_times_psi(:, :), overlap(:, :), &
-                                                            psi_g(:, :)
-      INTEGER                                            :: first_band, first_empty, ikp, ikp_local, &
-                                                            last_occupied, m, n, n_ao, n_bands, &
-                                                            n_grid, n_rank, nkp
-      REAL(KIND=dp)                                      :: tau_E
-      REAL(KIND=dp), ALLOCATABLE                         :: band_weights(:)
-
-      n_grid = bs_env%ri_rs%n_grid_points
-      n_ao = bs_env%n_ao
-      nkp = bs_env%nkp_scf_desymm
-      n_rank = bs_env%para_env%num_pe
-      CALL occupied_and_empty_band_range(bs_env, gwkp_env%eigenvalues_G(:, :, ispin), ispin, &
-                                         last_occupied, first_empty)
-      first_band = MERGE(1, first_empty, occupied)
-      n_bands = MERGE(last_occupied, n_ao - first_empty + 1, occupied)
-      IF (n_bands == 0) RETURN
-      ALLOCATE (band_weights(n_bands), psi_g(n_grid, n_bands), &
-                overlap(n_bands, n_ao), G_times_psi(n_grid, n_ao))
-      DO ikp = bs_env%para_env%mepos + 1, nkp, n_rank
-         ikp_local = (ikp - 1)/n_rank + 1
-         band_weights(:) = 0.0_dp
-         DO m = 1, n_bands
-            tau_E = gwkp_env%eigenvalues_G(first_band + m - 1, ikp, ispin) - bs_env%e_fermi(ispin)
-            tau_E = greens_function_half_exponent(bs_env, MERGE(tau_E, -tau_E, occupied), &
-                                                  bs_env%time_frequency_grid%imaginary_time(i_t))
-            IF (tau_E < stabilize_exp) band_weights(m) = EXP(-2.0_dp*tau_E)
-         END DO
-         IF (occupied) band_weights(1:bs_env%n_frozen_core_bands) = 0.0_dp
-         ASSOCIATE (psi => gwkp_env%psi_lm_k(:, :, ikp_local, ispin), &
-                    psi_of_G => gwkp_env%psi_lm_k(:, first_band:first_band + n_bands - 1, &
-                                                  ikp_local, ispin))
-            ! Σ_l' g_l'* G_ll' ψ_n(r_l') = Σ_m ψ_m(r_l) f_m ⟨ψ_m g|ψ_n⟩
-            DO m = 1, n_bands
-               psi_g(:, m) = psi_of_G(:, m)*gwkp_env%chi_zero_adjoint_g
-            END DO
-            CALL zgemm('C', 'N', n_bands, n_ao, n_grid, z_one, psi_g, n_grid, psi, n_grid, &
-                       z_zero, overlap, n_bands)
-            DO n = 1, n_ao
-               overlap(:, n) = overlap(:, n)*band_weights
-            END DO
-            CALL zgemm('N', 'N', n_grid, n_ao, n_bands, z_one, psi_of_G, n_grid, overlap, &
-                       n_bands, z_zero, G_times_psi, n_grid)
-            DO n = 1, n_ao
-               J_psi(:, n, ikp_local) = J_psi(:, n, ikp_local) + &
-                                        gwkp_env%chi_zero_adjoint_beta(i_t)/REAL(nkp, dp)* &
-                                        gwkp_env%chi_zero_adjoint_g*G_times_psi(:, n)
-            END DO
-         END ASSOCIATE
-      END DO
-      DEALLOCATE (band_weights, psi_g, overlap, G_times_psi)
-
-   END SUBROUTINE add_chi_zero_adjoint_times_greens_function
 
 ! **************************************************************************************************
 !> \brief Divided differences g_pq = (g_p - g_q)/(ε_p - ε_q) and (εg)_pq of a function g(ε) of the
@@ -930,8 +826,7 @@ CONTAINS
 !> \param gwkp_env gamma_K, gamma_metric, eigenvectors and eigenvalues of M(q), Uᴴ V(q) U; released
 !>        here
 !> \param gamma_M Γ^M_PQ(q), indexed
-!>        (P, Q, solved q owned by this rank, MOD(q,P), in the order of bs_env%ri_rs_kp%local_index_of_q); on even k
-!>        meshes followed by Γ^M(0) as the q point N_k + 1 on its owner
+!>        (P, Q, solved q owned by this rank, MOD(q,P), in the order of bs_env%ri_rs_kp%local_index_of_q)
 !> \param gamma_V Γ^V(q), same layout
 !> \param dE_dR dE/dR_A, indexed (Cartesian direction, atom); receives the derivative of the
 !>        Bloch phases exp(i q.τ_A) of the charge-neutralisation vectors, (1/N_k)
@@ -946,20 +841,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'metric_coulomb_adjoint'
 
-      INTEGER                                            :: handle, iq_local, n_q_solved
+      INTEGER                                            :: handle, iq_local
       REAL(KIND=dp)                                      :: scale
 
       CALL timeset(routineN, handle)
 
-      ! solved q points owned by this rank
-      n_q_solved = SIZE(bs_env%ri_rs_kp%coulomb_in_metric_eigenbasis_q, 3)
       CALL metric_and_coulomb_adjoints(bs_env%ri_rs_kp, gwkp_env%gamma_K, gamma_M, gamma_V)
-      ! Even k meshes: Γ^M(0) of chi_adjoint_to_time as the q point N_k + 1 on its owner,
-      ! without Γ^V
-      IF (SIZE(gamma_M, 3) > n_q_solved .AND. ALLOCATED(gwkp_env%gamma_metric_zero)) THEN
-         gamma_M(:, :, n_q_solved + 1) = gwkp_env%gamma_metric_zero
-      END IF
-      gamma_M(:, :, 1:n_q_solved) = gamma_M(:, :, 1:n_q_solved) + gwkp_env%gamma_metric
+      gamma_M(:, :, :) = gamma_M + gwkp_env%gamma_metric
       ! (dE_c/dμ) dμ of add_coulomb_zero_shift_to_metric_adjoint, V = M + V_rec
       IF (ALLOCATED(bs_env%ri_rs_kp%coulomb_zero_inverse_charge)) THEN
          iq_local = bs_env%ri_rs_kp%local_index_of_q(bs_env%ri_rs_kp%iq_zero)
@@ -979,7 +867,6 @@ CONTAINS
                   gwkp_env%gamma_metric, gwkp_env%leak_charge_direction, gwkp_env%leak_x_zero, &
                   gwkp_env%leak_bloch_phases, gwkp_env%leak_bloch_phase_gradient, &
                   gwkp_env%ri_function_atom)
-      IF (ALLOCATED(gwkp_env%gamma_metric_zero)) DEALLOCATE (gwkp_env%gamma_metric_zero)
 
       CALL timestop(handle)
 
@@ -1040,8 +927,7 @@ CONTAINS
 !> χ(0) receives in addition β v0 v0ᴴ, β = -Σ_q e(q)ᴴ A(q) e(q), where the q sum runs over the whole
 !> mesh and -q contributes the same as q. Then
 !> dE_c/dχ(q,iτ_t) = Σ_j c_jt dE_c/dχ(q,iω_j) with the cosine weights c_jt of χ(iτ) -> χ(iω).
-!> If q = 0 is a mesh point, the adjoint of χ(0) is added to A(0); otherwise (even k meshes)
-!> chi_zero_adjoint_without_mesh_point stores it for the k sum of compute_charge_leak_q0.
+!> The adjoint of χ(0) is added to A(0).
 !> At finite temperature, the terms n = m of compute_charge_leak_q0 change L0_j through Ŷ = Z(0)ᴴ ρ
 !> and N. With dE_c = (1/N_k) Σ_j β_j dL0_j (A without 1/N_k) this gives
 !>
@@ -1076,12 +962,8 @@ CONTAINS
 
       CALL add_coulomb_zero_shift_to_metric_adjoint(bs_env, gwkp_env)
 
-      ! with core functions, χ is not neutralised (compute_W0); even meshes then have no
-      ! derivative with respect to Z(0)
+      ! with core functions, χ is not neutralised (compute_W0)
       IF (ALLOCATED(bs_env%valence_aos)) THEN
-         IF (iq_zero == 0) THEN
-            ALLOCATE (gwkp_env%chi_z_adjoint_zero(bs_env%ri_rs%n_grid_points, n_RI), SOURCE=z_zero)
-         END IF
          CALL cosine_transform_of_owned_q(bs_env, gwkp_env)
          DEALLOCATE (gwkp_env%leak_charge_coefficients, gwkp_env%leak_e, &
                      bs_env%ri_rs_kp%metric_zero_vectors, bs_env%ri_rs_kp%metric_zero_eigenvalues)
@@ -1105,9 +987,8 @@ CONTAINS
       END DO
       CALL bs_env%para_env%sum(beta)
 
-      ! The adjoints of χ(0) and of M(0): on the owner of q = 0, or on every rank if q = 0 is not a
-      ! mesh point
-      IF (iq_zero == 0 .OR. MODULO(iq_zero, num_pe) == bs_env%para_env%mepos) THEN
+      ! The adjoints of χ(0) and of M(0) on the owner of q = 0
+      IF (MODULO(iq_zero, num_pe) == bs_env%para_env%mepos) THEN
          ! M(0) enters through v0 = M(0)⁻¹ c in L0: Tr[G d(M(0)⁻¹)] with
          ! G = Σ_j β (c X0ᴴ + X0 cᴴ), X0 = χ(0) v0. G is formed from the vectors in the eigenbasis
          ! of M(0) = U λ Uᴴ.
@@ -1119,7 +1000,6 @@ CONTAINS
             x0(:) = MATMUL(CONJG(TRANSPOSE(U)), MATMUL(gwkp_env%leak_x_zero, beta))
             CALL zgerc(n_RI, n_RI, z_one, c, 1, x0, 1, adjoint_inverse, n_RI)
             CALL zgerc(n_RI, n_RI, z_one, x0, 1, c, 1, adjoint_inverse, n_RI)
-            IF (iq_zero == 0) CALL chi_zero_adjoint_without_mesh_point(bs_env, gwkp_env, beta)
             IF (ALLOCATED(gwkp_env%exchange_singular_charge_adjoint)) THEN
                ! Slab or wire: E^EXX ∋ Λ W(q) with q = Z(0) M(0)⁻¹ c, dE = 2 Re Σ_l a_l dq_l,
                ! a = Λ ∂W/∂q: G += N_k |c| (ĉ wᴴ + w ĉᴴ) with w = Z(0)ᴴ a*, and the derivative
@@ -1139,22 +1019,18 @@ CONTAINS
             adjoint_inverse(:, :) = adjoint_metric
             CALL similarity_transform(U, .FALSE., adjoint_inverse, adjoint_metric)
          END ASSOCIATE
-         IF (iq_zero == 0) THEN
-            CALL MOVE_ALLOC(adjoint_metric, gwkp_env%gamma_metric_zero)
-         ELSE
-            ikp_local = bs_env%ri_rs_kp%local_index_of_q(iq_zero)
-            gwkp_env%gamma_metric(:, :, ikp_local) = gwkp_env%gamma_metric(:, :, ikp_local) + &
-                                                     adjoint_metric
-            DO j_w = 1, n_w
-               A(:, :) = z_zero
-               ASSOCIATE (v0 => gwkp_env%leak_charge_coefficients)
-                  CALL zgerc(n_RI, n_RI, CMPLX(beta(j_w), 0.0_dp, dp), v0, 1, v0, 1, A, n_RI)
-               END ASSOCIATE
-               CALL add_hermitian_columns_to_real(A, 1, n_RI, &
-                                                  gwkp_env%W_PQ_tau(ikp_local)%values(:, :, j_w))
-            END DO
-            DEALLOCATE (adjoint_metric)
-         END IF
+         ikp_local = bs_env%ri_rs_kp%local_index_of_q(iq_zero)
+         gwkp_env%gamma_metric(:, :, ikp_local) = gwkp_env%gamma_metric(:, :, ikp_local) + &
+                                                  adjoint_metric
+         DO j_w = 1, n_w
+            A(:, :) = z_zero
+            ASSOCIATE (v0 => gwkp_env%leak_charge_coefficients)
+               CALL zgerc(n_RI, n_RI, CMPLX(beta(j_w), 0.0_dp, dp), v0, 1, v0, 1, A, n_RI)
+            END ASSOCIATE
+            CALL add_hermitian_columns_to_real(A, 1, n_RI, &
+                                               gwkp_env%W_PQ_tau(ikp_local)%values(:, :, j_w))
+         END DO
+         DEALLOCATE (adjoint_metric)
          DEALLOCATE (adjoint_inverse, c, x0)
       END IF
 
@@ -1185,8 +1061,9 @@ CONTAINS
 !>
 !>          dE_c = 2 μ Re[(Γ_K v0)ᴴ dM(0)⁺ ĉ] + (v0ᴴ Γ_K v0) dμ,   dμ = -(μ²/2) yᴴ dV(0) y,
 !>
-!>        y = V(0)⁻¹ ĉ. Adds the first term to gamma_metric and stores v0ᴴ Γ_K v0 for
-!>        metric_coulomb_adjoint.
+!>        y = V(0)⁻¹ ĉ. V(0)⁻¹ leaves out the smallest eigenvalues of V(0); the change of their
+!>        eigenvectors is not in dμ (less than 1.0E-6 Ha/bohr in the forces of polyacetylene).
+!>        Adds the first term to gamma_metric and stores v0ᴴ Γ_K v0 for metric_coulomb_adjoint.
 !> \param bs_env eigenvectors and eigenvalues of M(0), weight -μ
 !> \param gwkp_env gamma_K of E_c; gamma_metric and dE_c_d_coulomb_zero_shift are updated
 ! **************************************************************************************************
@@ -1242,47 +1119,5 @@ CONTAINS
       END DO
 
    END SUBROUTINE cosine_transform_of_owned_q
-
-! **************************************************************************************************
-!> \brief Even k meshes: the adjoint β_j v0 v0ᴴ of χ_PQ(q=0,iω_j) (chi_adjoint_to_time) for
-!>        χ_PQ(0) = Z(0)ᴴ χ(0) Z(0) with the k sum χ(0) of chi_zero_times_grid_vectors. In imaginary
-!>        time it is A0(iτ_t) = β_t v0 v0ᴴ with β_t = Σ_j c_jt β_j and the cosine weights c_jt of
-!>        χ(iτ) -> χ(iω). Stored are g = Z(0) v0 and β_t, which give the adjoint β_t g gᴴ of
-!>        χ(0,iτ_t) on the grid for compute_rpa_theta, and
-!>        R(q=0) = Σ_t χ(0,iτ_t) Z(0) A0(iτ_t) = Σ_t β_t [χ(0,iτ_t) g] v0ᴴ,
-!>        the right-hand side of the adjoint RI-RS equations at q = 0 with
-!>        dE_c = (1/N_k) 2 Re Σ_lP R_lP(0)* dZ_lP(0).
-!> \param bs_env RI-RS grid, number of RI functions, time-frequency grid with the cosine weights
-!>        c_jt
-!> \param gwkp_env chi_zero_adjoint_g, chi_zero_adjoint_beta, chi_z_adjoint_zero are set
-!> \param beta β_j, indexed (frequency point j)
-! **************************************************************************************************
-   SUBROUTINE chi_zero_adjoint_without_mesh_point(bs_env, gwkp_env, beta)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(gwkp_type), INTENT(INOUT)                     :: gwkp_env
-      REAL(KIND=dp), INTENT(IN)                          :: beta(:)
-
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: chi_g(:, :, :)
-      INTEGER                                            :: n_grid, n_RI
-
-      n_grid = bs_env%ri_rs%n_grid_points
-      n_RI = bs_env%n_RI
-      ALLOCATE (gwkp_env%chi_zero_adjoint_g(n_grid), &
-                gwkp_env%chi_zero_adjoint_beta(bs_env%num_time_freq_points))
-      gwkp_env%chi_zero_adjoint_beta(:) = &
-         MATMUL(beta, bs_env%time_frequency_grid%cosine_time_to_frequency)
-      ASSOCIATE (v0 => gwkp_env%leak_charge_coefficients)
-         gwkp_env%chi_zero_adjoint_g(:) = MATMUL(bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), v0)
-         CALL chi_zero_times_grid_vectors(bs_env, gwkp_env, &
-                                          RESHAPE(gwkp_env%chi_zero_adjoint_g, [n_grid, 1, 1]), &
-                                          chi_g)
-         ALLOCATE (gwkp_env%chi_z_adjoint_zero(n_grid, n_RI), SOURCE=z_zero)
-         CALL zgerc(n_grid, n_RI, z_one, &
-                    MATMUL(chi_g(:, 1, :), gwkp_env%chi_zero_adjoint_beta), 1, &
-                    v0, 1, gwkp_env%chi_z_adjoint_zero, n_grid)
-      END ASSOCIATE
-      DEALLOCATE (chi_g)
-
-   END SUBROUTINE chi_zero_adjoint_without_mesh_point
 
 END MODULE rpa_ri_rs_kp_forces_stress_utils

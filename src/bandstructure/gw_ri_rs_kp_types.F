@@ -101,11 +101,6 @@ MODULE gw_ri_rs_kp_types
       COMPLEX(dp), ALLOCATABLE                  :: leak_bloch_phases(:, :)
       INTEGER, ALLOCATABLE                      :: ri_function_atom(:)
       REAL(dp), ALLOCATABLE                     :: leak_bloch_phase_gradient(:, :)
-      ! Even k meshes (q = 0 is not a mesh point): dE_c/dχ_PQ(0,iτ_t) on the grid is
-      ! β_t g gᴴ; dE_c/dZ(0) (chi_z_adjoint_zero) and dE_c/dM(0)
-      COMPLEX(dp), ALLOCATABLE                  :: chi_zero_adjoint_g(:), &
-                                                   chi_z_adjoint_zero(:, :), gamma_metric_zero(:, :)
-      REAL(dp), ALLOCATABLE                     :: chi_zero_adjoint_beta(:)
       ! Finite temperature, terms n = m of χ(q=0) (compute_charge_leak_q0):
       ! ρ_l = (s/N_k) Σ_σ Σ_nk f_nk (1 - f_nk) |ψ_nk(r_l)|²
       REAL(dp), ALLOCATABLE                     :: density_f_one_minus_f(:)

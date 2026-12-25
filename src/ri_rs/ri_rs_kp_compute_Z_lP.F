@@ -823,32 +823,26 @@ CONTAINS
 !>
 !>          Σ_l' D_ll'(q) B_l'P(q) = R_lP(q),
 !>
-!>        with the regularized D(q) of compute_Z_lP_q, on the q points of the SCF mesh in the
-!>        layout of Z_lP_q (local_index_of_q), and, on shifted q meshes, at q = 0 with the D(0)
-!>        of Z_lP_zero.
+!>        with the regularized D(q) of compute_Z_lP_q, in the layout of Z_lP_q
+!>        (local_index_of_q).
 !>
 !> \param ri_rs_kp RI-RS k-point data
 !> \param grid_points RI-RS points r_l, indexed (Cartesian direction, l)
 !> \param local_index_of_q compact owner-local index of each q point, zero for omitted points
 !> \param rhs_q R(q) of the q points of this rank
 !> \param B_lP_q B(q) of the q points of this rank
-!> \param rhs_zero R(q=0) on every rank; allocated on shifted q meshes
-!> \param B_lP_zero B(q=0) on every rank, allocated with rhs_zero
 ! **************************************************************************************************
-   SUBROUTINE solve_adjoint_Z_lP_q(ri_rs_kp, grid_points, local_index_of_q, rhs_q, B_lP_q, rhs_zero, B_lP_zero)
+   SUBROUTINE solve_adjoint_Z_lP_q(ri_rs_kp, grid_points, local_index_of_q, rhs_q, B_lP_q)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: grid_points
       INTEGER, INTENT(IN)                                :: local_index_of_q(:)
       COMPLEX(KIND=dp), INTENT(IN)                       :: rhs_q(:, :, :)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: B_lP_q(:, :, :)
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(IN)          :: rhs_zero(:, :)
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: B_lP_zero(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_adjoint_Z_lP_q'
 
       INTEGER                                            :: first_l, handle, last_l
       INTEGER, ALLOCATABLE                               :: cells_R_D_llp(:, :)
-      REAL(KIND=dp)                                      :: zero_q(3, 1)
       REAL(KIND=dp), ALLOCATABLE                         :: D_gamma(:, :, :), D_llp_R(:, :, :)
 
       CALL timeset(routineN, handle)
@@ -860,21 +854,6 @@ CONTAINS
                             last_l=last_l, &
                             qpoints=ri_rs_kp%qpoints%xkp(:, 1:ri_rs_kp%nkp), &
                             local_index_of_q=local_index_of_q, Z_lP_q=B_lP_q, distributed=.TRUE., rhs_q=rhs_q)
-      IF (ALLOCATED(rhs_zero)) THEN
-         ! D(0) as for Z_lP_zero in compute_Z_lP_q
-         zero_q(:, :) = 0.0_dp
-         IF (ALLOCATED(D_gamma)) THEN
-            CALL solve_for_Z_lP_q(ri_rs_kp, RESHAPE([0, 0, 0], [3, 1]), D_llp_R=D_gamma, &
-                                  first_l=first_l, last_l=last_l, qpoints=zero_q, local_index_of_q=[1], &
-                                  Z_lP_q=B_lP_zero, distributed=.FALSE., &
-                                  rhs_q=RESHAPE(rhs_zero, [SHAPE(rhs_zero), 1]))
-         ELSE
-            CALL solve_for_Z_lP_q(ri_rs_kp, cells_R_D_llp, D_llp_R=D_llp_R, &
-                                  first_l=first_l, last_l=last_l, qpoints=zero_q, local_index_of_q=[1], &
-                                  Z_lP_q=B_lP_zero, distributed=.FALSE., &
-                                  rhs_q=RESHAPE(rhs_zero, [SHAPE(rhs_zero), 1]))
-         END IF
-      END IF
 
       CALL timestop(handle)
 

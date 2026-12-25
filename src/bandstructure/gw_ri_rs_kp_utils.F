@@ -106,7 +106,6 @@ MODULE gw_ri_rs_kp_utils
              band_weights_of_greens_function, &
              band_weights_follow_eigenvalues, &
              collect_band_bloch_orbitals, &
-             chi_zero_times_grid_vectors, &
              cosine_transform_ri_q
 
    ! Blocking limits and named slots in the six existing CP2K matrix workspaces.
@@ -1116,8 +1115,8 @@ CONTAINS
 !>        cosine transform of compute_chi over all (r_l, r_l'), |m|² gives L0(iω) = v0ᴴ χ(q=0,iω) v0
 !>        in the projection space Z(0)ᴴ ρ. On meshes that contain q = 0 it is taken from
 !>        χ_PQ(q=0,iω) itself, so that E_c depends on the orbitals only through χ_PQ(q,iω), as the
-!>        RPA derivatives require; otherwise (even k meshes) it is summed over the orbitals with
-!>        chi_zero_times_grid_vectors. The RPA derivatives also need X0(iω) = χ(q=0,iω) v0.
+!>        RPA derivatives require; otherwise (GW on shifted k meshes) it is summed over the orbitals
+!>        with chi_zero_times_grid_vectors. The RPA derivatives also need X0(iω) = χ(q=0,iω) v0.
 !>
 !>        At finite temperature, χ(q=0) also contains the terms n = m, ψ_nk(r) ψ*_nk(r), of every
 !>        partially occupied state, with the weight f_nk (1 - f_nk) at every time point, i.e.
@@ -1134,7 +1133,8 @@ CONTAINS
 !> \param bs_env q mesh of χ, imaginary-time grid with the cosine weights, number of RI functions,
 !>        para_env that owns the q points
 !> \param gwkp_env χ_PQ(q,iω) of the owned q points or Z_lP(q=0) and ψ_nk(r_l) of the SCF
-!>        mesh; leak_l0 = L0(iω) is set here, and for the RPA derivatives leak_x_zero = X0(iω) and
+!>        mesh; leak_l0 = L0(iω) is set here, and for the RPA derivatives leak_x_zero = X0(iω) (on
+!>        the owner of q = 0) and
 !>        at finite temperature ρ and t
 !> \param v0 M(0)⁻¹ c/|c|
 !> \param exact_ll_charge t = 1/|c|, the exact charge of |ψ_nk|² in units of |c|
@@ -1148,7 +1148,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_charge_leak_q0'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: chi(:, :), g0(:, :, :), T_tau(:, :, :), &
-                                                            X0(:, :), X_tau(:, :), Y_fit(:)
+                                                            X0(:), Y_fit(:)
       INTEGER                                            :: handle, iq_zero, j_t, j_w, n_t
       REAL(KIND=dp)                                      :: sum_f_one_minus_f
       REAL(KIND=dp), ALLOCATABLE                         :: cosine_weight_sum(:), &
@@ -1157,40 +1157,35 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       n_t = bs_env%num_time_freq_points
-      ALLOCATE (X0(bs_env%n_RI, n_t), SOURCE=z_zero)
       ALLOCATE (gwkp_env%leak_l0(n_t), SOURCE=0.0_dp)
+      IF (gwkp_env%rpa_derivative) ALLOCATE (gwkp_env%leak_x_zero(bs_env%n_RI, n_t), SOURCE=z_zero)
       iq_zero = bs_env%ri_rs_kp%iq_zero
       IF (iq_zero > 0) THEN
          ! X0(iω) = χ_PQ(q=0,iω) v0 and L0(iω) = v0ᴴ X0(iω) on the owner of q = 0
          IF (MODULO(iq_zero, bs_env%para_env%num_pe) == bs_env%para_env%mepos) THEN
-            ALLOCATE (chi(bs_env%n_RI, bs_env%n_RI))
+            ALLOCATE (chi(bs_env%n_RI, bs_env%n_RI), X0(bs_env%n_RI))
             DO j_w = 1, n_t
                ASSOCIATE (chi_q0 => gwkp_env%chi_q_frequency(bs_env%ri_rs_kp%local_index_of_q(iq_zero))% &
                           values(:, :, j_w))
                   CALL hermitian_columns_from_real(chi_q0, 1, bs_env%n_RI, chi)
                END ASSOCIATE
-               X0(:, j_w) = MATMUL(chi, v0)
-               gwkp_env%leak_l0(j_w) = REAL(DOT_PRODUCT(v0, X0(:, j_w)), dp)
+               X0(:) = MATMUL(chi, v0)
+               gwkp_env%leak_l0(j_w) = REAL(DOT_PRODUCT(v0, X0), dp)
+               IF (gwkp_env%rpa_derivative) gwkp_env%leak_x_zero(:, j_w) = X0
             END DO
-            DEALLOCATE (chi)
+            DEALLOCATE (chi, X0)
          END IF
-         CALL bs_env%para_env%sum(X0)
          CALL bs_env%para_env%sum(gwkp_env%leak_l0)
       ELSE
-         ! T(iτ) = χ(q=0,iτ) g on the grid, X(iτ) = Z(0)ᴴ T(iτ), L(iτ) = gᴴ T(iτ), then the cosine
-         ! transform to iω
-         ALLOCATE (g0(bs_env%ri_rs%n_grid_points, 1, 1), X_tau(bs_env%n_RI, n_t), L_tau(n_t))
+         ! T(iτ) = χ(q=0,iτ) g on the grid, L(iτ) = gᴴ T(iτ), then the cosine transform to iω
+         ALLOCATE (g0(bs_env%ri_rs%n_grid_points, 1, 1), L_tau(n_t))
          g0(:, 1, 1) = MATMUL(bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), v0)
          CALL chi_zero_times_grid_vectors(bs_env, gwkp_env, g0, T_tau)
-         CALL ZGEMM("C", "N", bs_env%n_RI, n_t, bs_env%ri_rs%n_grid_points, z_one, &
-                    bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), bs_env%ri_rs%n_grid_points, T_tau(:, 1, :), &
-                    bs_env%ri_rs%n_grid_points, z_zero, X_tau, bs_env%n_RI)
          DO j_t = 1, n_t
             L_tau(j_t) = REAL(DOT_PRODUCT(g0(:, 1, 1), T_tau(:, 1, j_t)), dp)
          END DO
-         X0(:, :) = MATMUL(X_tau, TRANSPOSE(bs_env%time_frequency_grid%cosine_time_to_frequency))
          gwkp_env%leak_l0(:) = MATMUL(bs_env%time_frequency_grid%cosine_time_to_frequency, L_tau)
-         DEALLOCATE (g0, L_tau, T_tau, X_tau)
+         DEALLOCATE (g0, L_tau, T_tau)
       END IF
       IF (bs_env%temperature > 0.0_dp) THEN
          CALL density_f_one_minus_f_on_grid(bs_env, gwkp_env, density_f_one_minus_f, &
@@ -1202,7 +1197,10 @@ CONTAINS
          ALLOCATE (cosine_weight_sum(n_t))
          cosine_weight_sum(:) = SUM(bs_env%time_frequency_grid%cosine_time_to_frequency, DIM=2)
          DO j_w = 1, n_t
-            X0(:, j_w) = X0(:, j_w) - exact_ll_charge*cosine_weight_sum(j_w)*Y_fit
+            IF (gwkp_env%rpa_derivative) THEN
+               gwkp_env%leak_x_zero(:, j_w) = gwkp_env%leak_x_zero(:, j_w) - &
+                                              exact_ll_charge*cosine_weight_sum(j_w)*Y_fit
+            END IF
             gwkp_env%leak_l0(j_w) = gwkp_env%leak_l0(j_w) + &
                                     cosine_weight_sum(j_w)*exact_ll_charge* &
                                     (exact_ll_charge*sum_f_one_minus_f - &
@@ -1216,7 +1214,6 @@ CONTAINS
          END IF
          DEALLOCATE (cosine_weight_sum, Y_fit)
       END IF
-      IF (gwkp_env%rpa_derivative) CALL MOVE_ALLOC(X0, gwkp_env%leak_x_zero)
 
       CALL timestop(handle)
 
