@@ -165,14 +165,19 @@ CONTAINS
 !> \param relative_cut_corr optional x_c of the second inverse
 !> \param matrix_corr M⁺_c, created here only if n_removed_corr > 0 (otherwise M⁺_c = M⁺)
 !> \param n_removed_corr number of eigenvectors with λ_i < x_c λ_max
+!> \param eigenvectors U, created here
+!> \param eigenvalues λ_i
 ! **************************************************************************************************
    SUBROUTINE fm_regularized_metric_inverse(matrix, relative_eps, relative_cut_corr, matrix_corr, &
-                                            n_removed_corr)
+                                            n_removed_corr, eigenvectors, eigenvalues)
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix
       REAL(KIND=dp), INTENT(IN)                          :: relative_eps
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: relative_cut_corr
       TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL          :: matrix_corr
       INTEGER, INTENT(OUT), OPTIONAL                     :: n_removed_corr
+      TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL          :: eigenvectors
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT), OPTIONAL                           :: eigenvalues
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'fm_regularized_metric_inverse'
 
@@ -211,9 +216,15 @@ CONTAINS
          END IF
       END IF
 
+      IF (PRESENT(eigenvectors)) THEN
+         CALL cp_fm_create(eigenvectors, matrix%matrix_struct)
+         CALL cp_fm_to_fm(fm_U, eigenvectors)
+      END IF
+      IF (PRESENT(eigenvalues)) CALL MOVE_ALLOC(eigval, eigenvalues)
+
       CALL cp_fm_release(fm_U)
       CALL cp_fm_release(fm_U_scaled)
-      DEALLOCATE (eigval, f)
+      DEALLOCATE (f)
 
       CALL timestop(handle)
 

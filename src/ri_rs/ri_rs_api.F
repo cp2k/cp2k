@@ -18,12 +18,19 @@ MODULE ri_rs_api
                                                    store_auto_ri_basis_of_first_geometry,&
                                                    store_grid_and_auto_ri_of_first_geometry
    USE ri_rs_gamma_dbcsr_matrices,           ONLY: choose_grid_block_batches,&
+                                                   dbcsr_to_rows_of_rank,&
+                                                   fm_to_rows_of_rank,&
                                                    ri_2c_matrix_gamma
    USE ri_rs_gamma_exchange,                 ONLY: add_madelung_exchange_term,&
                                                    create_ao_matrix_in_phi_layout,&
+                                                   exchange_interaction_forces_stress,&
                                                    exchange_interaction_in_ri_basis,&
                                                    exchange_matrix_gamma,&
                                                    madelung_constant_3d
+   USE ri_rs_gamma_forces_stress,            ONLY: exchange_energy_derivatives_on_grid,&
+                                                   forces_stress_from_ao_values_gamma,&
+                                                   forces_stress_from_fit_coefficients_gamma,&
+                                                   forces_stress_from_two_centre_integrals
    USE ri_rs_grid_optimization,              ONLY: rs_ao_ratio_of_kind
    USE ri_rs_input,                          ONLY: read_ri_rs_input,&
                                                    set_ri_rs_gamma_ri_metric,&
@@ -113,6 +120,15 @@ MODULE ri_rs_api
    PUBLIC :: add_madelung_exchange_term, choose_grid_block_batches, &
              create_ao_matrix_in_phi_layout, exchange_interaction_in_ri_basis, &
              exchange_matrix_gamma, madelung_constant_3d, ri_2c_matrix_gamma
+
+   ! complete rows of the matrices with a grid index on every rank
+   PUBLIC :: dbcsr_to_rows_of_rank, fm_to_rows_of_rank
+
+   ! forces and stress of a molecule or of the Γ-point from the derivatives of an energy with
+   ! respect to ϕ_μ(r_l), Z_lP and Ṽ
+   PUBLIC :: exchange_energy_derivatives_on_grid, exchange_interaction_forces_stress, &
+             forces_stress_from_ao_values_gamma, forces_stress_from_fit_coefficients_gamma, &
+             forces_stress_from_two_centre_integrals
 
    ! three-centre integrals (μν|P) of all or selected atom triples
    PUBLIC :: build_3c_integral_block

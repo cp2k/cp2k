@@ -13,10 +13,11 @@ MODULE ri_rs_types
    USE basis_set_types,                 ONLY: gto_basis_set_p_type
    USE cell_types,                      ONLY: cell_type
    USE coulomb_integral_interface,      ONLY: coulomb_integral_context_type
-   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
                                               dbcsr_release,&
                                               dbcsr_type
+   USE cp_fm_types,                     ONLY: cp_fm_release,&
+                                              cp_fm_type
    USE input_constants,                 ONLY: do_potential_id
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: default_path_length,&
@@ -48,6 +49,9 @@ MODULE ri_rs_types
       LOGICAL                                          :: available = .FALSE.
       LOGICAL                                          :: forces_in_run = .FALSE.
       LOGICAL                                          :: d_lP_by_quadrature = .FALSE.
+      ! without k-points: Z_lP is fitted on all grid points instead of the spheres of the atoms
+      LOGICAL                                          :: fit_domain_available = .FALSE.
+      LOGICAL                                          :: fit_on_all_grid_points = .FALSE.
       ! grid points relative to their atoms, and as fractional coordinates (input order of atoms)
       TYPE(ri_rs_atomic_grid_type), ALLOCATABLE        :: atomic_grids(:)
       REAL(KIND=dp), ALLOCATABLE                       :: fractional_grid(:, :)
@@ -150,7 +154,15 @@ MODULE ri_rs_types
 
       ! Memory of the Z_lP fit (D_ll', ϕ_μ(r_l), d_lP with one copy per thread), collected during setup.
       INTEGER                                          :: fit_max_grid = 0
+      ! Z_lP is fitted on all grid points instead of the spheres of the atoms, as in the first
+      ! geometry of an MD or optimisation
+      LOGICAL                                          :: fit_domain_of_first_geometry = .FALSE.
+      LOGICAL                                          :: fit_on_all_grid_points = .FALSE.
       REAL(KIND=dp)                                    :: fit_peak_bytes = 0.0_dp
+      ! Fit on all grid points, kept for the forces: Cholesky factor of the fit matrix
+      ! d_l D_ll' d_l' + λ δ_ll' and its scaling d_l
+      TYPE(cp_fm_type)                                 :: fit_matrix_cholesky = cp_fm_type()
+      REAL(KIND=dp), ALLOCATABLE                       :: fit_matrix_scaling(:)
 
       ! Spatial extent of most diffuse Gaussian primitive of AO/RI basis for each atom
       REAL(KIND=dp), ALLOCATABLE                       :: radius_ao_per_atom(:)
@@ -164,7 +176,7 @@ MODULE ri_rs_types
 
 ! **************************************************************************************************
 !> \brief Shared read-only context for repeated 3-center integral block builds: screening
-!>        parameters, basis maxima, contracted sphi tables, and the one-time Γ-function /
+!>        parameters, basis sets, and the one-time Γ-function /
 !>        truncated-Coulomb table initializations. Create and release OUTSIDE any OMP parallel
 !>        region; creation is MPI-collective when the potential is truncated.
 ! **************************************************************************************************
@@ -176,11 +188,7 @@ MODULE ri_rs_types
                                                             dr_ik = 0.0_dp
       INTEGER                                            :: maxli = 0, maxlj = 0, maxlk = 0, &
                                                             max_am = 0, m_max = 0
-      INTEGER                                            :: max_ncoi = 0, max_ncoj = 0, max_ncok = 0
-      INTEGER                                            :: max_nsgfi = 0, max_nsgfj = 0, &
-                                                            max_nsgfk = 0, max_nset = 0, natom = 0
-      TYPE(cp_2d_r_p_type), DIMENSION(:, :), POINTER     :: spi => NULL(), tspj => NULL(), &
-                                                            spk => NULL()
+      INTEGER                                            :: natom = 0
       TYPE(gto_basis_set_p_type), ALLOCATABLE            :: basis_i(:), basis_j(:), basis_k(:)
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set => NULL()
@@ -260,6 +268,8 @@ CONTAINS
          CALL dbcsr_release(ri_rs%mat_phi_mu_l)
          CALL dbcsr_release(ri_rs%mat_Z_lP)
       END IF
+      CALL cp_fm_release(ri_rs%fit_matrix_cholesky)
+      IF (ALLOCATED(ri_rs%fit_matrix_scaling)) DEALLOCATE (ri_rs%fit_matrix_scaling)
       IF (ALLOCATED(ri_rs%grid_points)) DEALLOCATE (ri_rs%grid_points)
       IF (ALLOCATED(ri_rs%atomic_grids)) DEALLOCATE (ri_rs%atomic_grids)
       IF (ALLOCATED(ri_rs%grid_opt%grid_rep)) DEALLOCATE (ri_rs%grid_opt%grid_rep)

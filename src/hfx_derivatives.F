@@ -43,6 +43,7 @@ MODULE hfx_derivatives
                                               hfx_update_load_balance
    USE hfx_pair_list_methods,           ONLY: build_atomic_pair_list,&
                                               build_pair_list
+   USE hfx_ri_rs_gamma_forces,          ONLY: hfx_ri_rs_gamma_forces_stress
    USE hfx_screening_methods,           ONLY: update_pmax_mat
    USE hfx_types,                       ONLY: &
         alloc_containers, dealloc_containers, hfx_basis_info_type, hfx_basis_type, hfx_cache_type, &
@@ -238,10 +239,14 @@ CONTAINS
 
       my_x_data => qs_env%x_data
       IF (PRESENT(external_x_data)) my_x_data => external_x_data
-      ! RI-RS HFX without k-points (DFT%XC%HF%RI_RS) has no forces and stress
-      IF (my_x_data(1, 1)%do_hfx_ri_rs_gamma) THEN
-         CALL cp_abort(__LOCATION__, "Forces and stress of DFT%XC%HF%RI_RS without k-points "// &
-                       "are not implemented")
+      ! RI-RS HFX without k-points (DFT%XC%HF%RI_RS)
+      IF (my_x_data(irep, 1)%do_hfx_ri_rs_gamma) THEN
+         CALL hfx_ri_rs_gamma_forces_stress(qs_env, my_x_data(irep, 1)%ri_rs_hfx_gamma, rho_ao, &
+                                            rho_ao_resp, &
+                                            my_x_data(irep, 1)%general_parameter%fraction, &
+                                            my_x_data(irep, 1)%potential_parameter, use_virial, &
+                                            my_resp_only)
+         RETURN
       END IF
 
       !! One atom systems have no contribution to forces

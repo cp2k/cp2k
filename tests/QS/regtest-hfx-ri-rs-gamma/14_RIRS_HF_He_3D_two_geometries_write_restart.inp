@@ -1,0 +1,80 @@
+# RI-RS HF at the Gamma point of a 3D He crystal, AUTO_RI: two geometries with the RI-RS grid and the RI basis of the first one
+&GLOBAL
+  PRINT_LEVEL MEDIUM
+  PROJECT 14_RIRS_HF_He_3D_two_geometries_write_restart
+  RUN_TYPE MD
+&END GLOBAL
+
+&MOTION
+  &MD
+    ENSEMBLE REFTRAJ
+    STEPS 2
+    &REFTRAJ
+      EVAL ENERGY
+      TRAJ_FILE_NAME He2_two_geometries.xyz
+    &END REFTRAJ
+  &END MD
+&END MOTION
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    BASIS_SET_FILE_NAME BASIS_RI_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 30
+    &END MGRID
+    &POISSON
+      PERIODIC XYZ
+      POISSON_SOLVER PERIODIC
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.0E-10
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-7
+      MAX_SCF 100
+      SCF_GUESS ATOMIC
+      &OT ON
+        MINIMIZER DIIS
+        PRECONDITIONER FULL_ALL
+      &END OT
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &HF
+        FRACTION 1.0
+        &INTERACTION_POTENTIAL
+          OMEGA 1.0
+          POTENTIAL_TYPE SHORTRANGE
+        &END INTERACTION_POTENTIAL
+        &RI_RS
+          &AUTO_RI
+            RI_AO_RATIO 2
+          &END AUTO_RI
+        &END RI_RS
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 3.0 3.0 3.0
+      PERIODIC XYZ
+    &END CELL
+    &COORD
+      He 0.0 0.0 0.0
+      He 1.4 1.5 1.6
+    &END COORD
+    &KIND He
+      BASIS_SET DZVP-MOLOPT-SR-GTH
+      POTENTIAL GTH-PBE-q2
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

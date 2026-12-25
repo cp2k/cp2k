@@ -88,9 +88,10 @@ MODULE ri_rs_setup
    ! Largest number of elements of the local ScaLAPACK slice of a rank (32-bit indices)
    REAL(KIND=dp), PARAMETER, PRIVATE :: scalapack_loc_limit = 2.0E9_dp
    ! Threshold of the terms of d_lP relative to the Jacobi scale S_l = Σ_μ ϕ_μ(r_l)² of the fit
-   REAL(KIND=dp), PARAMETER, PRIVATE :: d_lp_row_threshold = 1.0E-16_dp
+   REAL(KIND=dp), PARAMETER         :: d_lp_row_threshold = 1.0E-16_dp
 
-   PUBLIC :: build_ri_rs_grid_and_Z_lP_gamma, ri_sizes_of_atoms
+   PUBLIC :: assign_global_fit_atoms, build_phi_on_sphere, build_ri_rs_grid_and_Z_lP_gamma, &
+             d_lp_row_threshold, ri_sizes_of_atoms
 
    ! Fitted Z_lP columns of one atom on the sphere rows grid_idx, kept for its translated images
    TYPE z_lp_fit_type
@@ -412,6 +413,7 @@ CONTAINS
                                       atom_j_mepos_all, atom_j_stride_all)
          CALL choose_fit_on_all_grid_points(ri_rs, n_local_grid_atom, n_ao_sphere, n_rhs_atom, &
                                             my_atoms_all, n_trans > 1, mem_avail_GB, global_fit)
+         ri_rs%fit_on_all_grid_points = global_fit
          DEALLOCATE (n_ao_sphere)
 
          IF (global_fit) THEN
@@ -824,7 +826,8 @@ CONTAINS
 
       CHARACTER(LEN=10)                                  :: domain
       INTEGER                                            :: iatom, my_cols, n_ao_atoms, nthreads
-      LOGICAL                                            :: fits_memory, global_is_cheaper
+      LOGICAL                                            :: fits_index_range, fits_memory, &
+                                                            global_is_cheaper
       REAL(KIND=dp)                                      :: c_global, c_local, mem_bytes, n_ao, ng, &
                                                             ns, num_pe
 
@@ -858,19 +861,31 @@ CONTAINS
                   global_fit_buffer_bytes
       fits_memory = mem_avail_GB <= 0.0_dp .OR. mem_bytes <= z_lp_mem_safety*mem_avail_GB*bytes_per_GB
       ! 32-bit indices: local slices of D'_ll' and of the right-hand sides, row tables
-      fits_memory = fits_memory .AND. ng*ng/num_pe < scalapack_loc_limit .AND. &
-                    ng*REAL(SUM(n_rhs_atom), dp)/num_pe < scalapack_loc_limit .AND. &
-                    ng*REAL(n_ao_atoms, dp) < scalapack_loc_limit
+      fits_index_range = ng*ng/num_pe < scalapack_loc_limit .AND. &
+                         ng*REAL(SUM(n_rhs_atom), dp)/num_pe < scalapack_loc_limit .AND. &
+                         ng*REAL(n_ao_atoms, dp) < scalapack_loc_limit
       global_is_cheaper = global_fit_cost_factor*c_global < c_local
 
-      global_fit = global_is_cheaper .AND. fits_memory
+      global_fit = global_is_cheaper .AND. fits_memory .AND. fits_index_range
+      ! later geometries of an MD or optimisation keep the fit domain, for a smooth energy
+      IF (ri_rs%fit_domain_of_first_geometry) THEN
+         global_fit = ri_rs%fit_on_all_grid_points
+         IF (global_fit .AND. .NOT. fits_index_range) THEN
+            CALL cp_abort(__LOCATION__, "RI-RS: the fit of Z_lP on all grid points, chosen at the "// &
+                          "first geometry of the run, needs more MPI ranks.")
+         END IF
+         IF (global_fit .AND. .NOT. fits_memory) THEN
+            CALL cp_warn(__LOCATION__, "RI-RS: the fit of Z_lP on all grid points, chosen at the "// &
+                         "first geometry of the run, may need more memory than available.")
+         END IF
+      END IF
 
       IF (ri_rs%unit_nr > 0) THEN
          domain = MERGE("ALL POINTS", "SPHERES   ", global_fit)
          WRITE (ri_rs%unit_nr, '(T2,A,ES9.2,A,T71,A10)') &
             'Z_lP fit domain (operation count all points/spheres ', c_global/MAX(c_local, 1.0_dp), ')', &
             ADJUSTR(domain)
-         IF (global_is_cheaper .AND. .NOT. fits_memory) THEN
+         IF (global_is_cheaper .AND. .NOT. (global_fit .OR. ri_rs%fit_domain_of_first_geometry)) THEN
             WRITE (ri_rs%unit_nr, '(T2,A)') &
                'Z_lP fit on all grid points: not enough memory per MPI rank, fit on the spheres'
          END IF
@@ -908,7 +923,7 @@ CONTAINS
                                           n_rhs_atom, ri_blk_sizes, ref_blk_sizes, my_atoms, &
                                           atom_j_mepos, atom_j_stride, r_blk_sizes, row_offset, &
                                           z_lp_buf, fits, n_fits)
-      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: ri_rs_grid_points
@@ -1033,7 +1048,14 @@ CONTAINS
                        "Z_lP failed. Increase RI_RS%TIKHONOV.")
       END IF
       CALL timestop(handle2)
-      CALL cp_fm_release(fm_D)
+      IF (ri_rs%forces_in_run) THEN
+         CALL cp_fm_release(ri_rs%fit_matrix_cholesky)
+         ri_rs%fit_matrix_cholesky = fm_D
+         IF (ALLOCATED(ri_rs%fit_matrix_scaling)) DEALLOCATE (ri_rs%fit_matrix_scaling)
+         ALLOCATE (ri_rs%fit_matrix_scaling, SOURCE=d_vec)
+      ELSE
+         CALL cp_fm_release(fm_D)
+      END IF
 
       ! Z_lP = d_l Z'_lP in batches; the first rank of the group of every atom stores its fit
       DO i_batch = 1, n_batches

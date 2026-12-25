@@ -1,0 +1,77 @@
+# RI-RS HF of two distant H2 molecules, Coulomb interaction, AUTO_RI, force against finite differences
+&GLOBAL
+  PRINT_LEVEL MEDIUM
+  PROJECT 11_RIRS_HF_H2_dimer_0D_AUTO_RI_force_debug
+  RUN_TYPE DEBUG
+&END GLOBAL
+
+&DEBUG
+  CHECK_ATOM_FORCE 3 X
+  DEBUG_FORCES T
+  DEBUG_STRESS_TENSOR F
+  DX 0.002
+  STOP_ON_MISMATCH F
+&END DEBUG
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 30
+    &END MGRID
+    &POISSON
+      PERIODIC NONE
+      POISSON_SOLVER MT
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.0E-10
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-7
+      MAX_SCF 100
+      SCF_GUESS ATOMIC
+      &OT ON
+        MINIMIZER DIIS
+        PRECONDITIONER FULL_ALL
+      &END OT
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &HF
+        FRACTION 1.0
+        &INTERACTION_POTENTIAL
+          POTENTIAL_TYPE COULOMB
+        &END INTERACTION_POTENTIAL
+        &RI_RS
+          &AUTO_RI
+            RI_AO_RATIO 2
+          &END AUTO_RI
+        &END RI_RS
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 11.0 7.0 7.0
+      PERIODIC NONE
+    &END CELL
+    &COORD
+      H  2.90 3.50 3.50
+      H  3.10 3.50 4.25
+      H  7.90 3.50 3.50
+      H  8.10 4.20 3.50
+    &END COORD
+    &KIND H
+      BASIS_SET DZVP-MOLOPT-SR-GTH
+      POTENTIAL GTH-PBE-q1
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

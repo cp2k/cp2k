@@ -1,11 +1,30 @@
 # Hartree-Fock exchange with RI-RS without k-points: molecules and periodic cells at the Gamma point
-"01_RIRS_HF_H2O_0D_COULOMB.inp"            = [{matcher = "M011", tol = 1e-8, ref = -16.910510858870438}]
-"02_RIRS_PBE0_OH_0D_UKS_MIX_CL.inp"        = [{matcher = "M011", tol = 1e-8, ref = -15.952492362018630}]
-"03_RIRS_HF_H2O_1D_SHORTRANGE.inp"         = [{matcher = "M011", tol = 1e-8, ref = -15.555200732432262}]
-"04_RIRS_HF_H2O_2D_TRUNCATED.inp"          = [{matcher = "M011", tol = 1e-8, ref = -16.872334641039906}]
-"05_RIRS_HF_He_3D_COULOMB.inp"             = [{matcher = "M011", tol = 1e-8, ref = -5.793885330946492}]
-"06_RIRS_PBE0_OH_3D_UKS_MIX_CL.inp"        = [{matcher = "M011", tol = 1e-8, ref = -15.953403490023875}]
-"07_RIRS_HF_He_3D_COULOMB_AUTO_RI.inp"     = [{matcher = "M011", tol = 1e-8, ref = -5.809937575908463}]
-"08_RIRS_PBE0_CH4_0D_ADMM_AUTO_RI.inp"     = [{matcher = "M011", tol = 1e-8, ref = -8.076282022505829}]
-"09_RIRS_HF_He_3D_SHORTRANGE.inp"          = [{matcher = "M011", tol = 1e-8, ref = -5.084070845489001}]
-"10_RIRS_HF_H2O_2D_SHORTRANGE_AUTO_RI.inp" = [{matcher = "M011", tol = 1e-8, ref = -15.553764793277157}]
+"01_RIRS_HF_H2O_0D_COULOMB.inp"                     = [{matcher = "M011", tol = 1e-8, ref = -16.910510858870438}]
+"02_RIRS_PBE0_OH_0D_UKS_MIX_CL.inp"                 = [{matcher = "M011", tol = 1e-8, ref = -15.952492362018630}]
+"03_RIRS_HF_H2O_1D_SHORTRANGE.inp"                  = [{matcher = "M011", tol = 1e-8, ref = -15.555200732432262}]
+"04_RIRS_HF_H2O_2D_TRUNCATED.inp"                   = [{matcher = "M011", tol = 1e-8, ref = -16.872334641039906}]
+"05_RIRS_HF_He_3D_COULOMB.inp"                      = [{matcher = "M011", tol = 1e-8, ref = -5.793885330946492}]
+"06_RIRS_PBE0_OH_3D_UKS_MIX_CL.inp"                 = [{matcher = "M011", tol = 1e-8, ref = -15.953403490023875}]
+"07_RIRS_HF_He_3D_COULOMB_AUTO_RI.inp"              = [{matcher = "M011", tol = 1e-8, ref = -5.809937575908463}]
+"08_RIRS_PBE0_CH4_0D_ADMM_AUTO_RI.inp"              = [{matcher = "M011", tol = 1e-8, ref = -8.076282022505829}]
+"09_RIRS_HF_He_3D_SHORTRANGE.inp"                   = [{matcher = "M011", tol = 1e-8, ref = -5.084070845489001}]
+"10_RIRS_HF_H2O_2D_SHORTRANGE_AUTO_RI.inp"          = [{matcher = "M011", tol = 1e-8, ref = -15.553764793277157}]
+"11_RIRS_HF_H2_dimer_0D_AUTO_RI_force_debug.inp"    = [{matcher = "DEBUG_force_sum", tol = 1.0E-5, ref = 0.0000000}]
+"12_RIRS_HF_He_3D_SHORTRANGE_forces_stress.inp"     = [
+  {matcher = "M011", tol = 1e-8, ref = -5.083393761948294},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -1.74988894E-03},
+  {matcher = "M031", tol = 1e-4, ref = -2.58611789854E+05}
+]
+"13_RIRS_HF_He8_3D_SHORTRANGE_forces_stress.inp"    = [
+  {matcher = "M011", tol = 1e-8, ref = -20.13989031159082},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 1.77188496E-03},
+  {matcher = "M031", tol = 1e-4, ref = 1.20725502180E+04}
+]
+# 14 computes two geometries with the RI-RS grid and the RI basis of the first one. 15 computes the second geometry
+# with the restart file of 14 (which runs first) and gives the same energy.
+"14_RIRS_HF_He_3D_two_geometries_write_restart.inp" = [{matcher = "M011", tol = 1e-8, ref = -4.352265144201841}]
+"15_RIRS_HF_He_3D_read_restart_forces_stress.inp"   = [
+  {matcher = "M011", tol = 1e-8, ref = -4.352265144201841},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -6.87139835E-03},
+  {matcher = "M031", tol = 1e-4, ref = -1.12997801815E+05}
+]

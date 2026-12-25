@@ -15,6 +15,7 @@ MODULE ri_rs_gamma_dbcsr_matrices
                                               gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
+   USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, &
         dbcsr_distribution_release, dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_data_size, &
@@ -23,12 +24,15 @@ MODULE ri_rs_gamma_dbcsr_matrices
         dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, &
         dbcsr_p_type, dbcsr_put_block, dbcsr_release, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_hadamard_product_inplace
-   USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+                                              copy_fm_to_dbcsr,&
                                               max_elements_per_block
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
+   USE cp_fm_types,                     ONLY: cp_fm_copy_general,&
+                                              cp_fm_create,&
+                                              cp_fm_get_info,&
                                               cp_fm_release,&
                                               cp_fm_to_fm,&
                                               cp_fm_type
@@ -61,7 +65,8 @@ MODULE ri_rs_gamma_dbcsr_matrices
              print_matrix_occupation, contract_grid_block_batches, mask_grid_blocks_near_batch, &
              count_elements_of_batch_template, memory_of_grid_block_batch_GB, &
              choose_grid_block_batches, build_coulomb_matrix_in_ri_basis, &
-             pair_images, ri_2c_matrix_gamma, ri_matrix_in_z_layout
+             pair_images, ri_2c_matrix_gamma, ri_matrix_in_z_layout, dbcsr_to_rows_of_rank, &
+             fm_to_rows_of_rank
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_gamma_dbcsr_matrices'
 
@@ -1993,5 +1998,74 @@ CONTAINS
       END FUNCTION gb_str
 
    END SUBROUTINE choose_grid_block_batches
+
+! **************************************************************************************************
+!> \brief Complete rows of a sparse matrix on every rank
+!> \param matrix the sparse matrix
+!> \param blacs_env square process grid
+!> \param blacs_env_rows process grid (ranks) x 1
+!> \param rows the rows of this rank
+!> \param row_indices global indices of the rows of this rank
+! **************************************************************************************************
+   SUBROUTINE dbcsr_to_rows_of_rank(matrix, blacs_env, blacs_env_rows, rows, row_indices)
+      TYPE(dbcsr_type), INTENT(IN)                       :: matrix
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env, blacs_env_rows
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: rows
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT), &
+         OPTIONAL                                        :: row_indices
+
+      INTEGER                                            :: n_cols, n_rows
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
+      TYPE(cp_fm_type)                                   :: fm
+
+      CALL dbcsr_get_info(matrix, nfullrows_total=n_rows, nfullcols_total=n_cols)
+      NULLIFY (fm_struct)
+      CALL cp_fm_struct_create(fm_struct, context=blacs_env, nrow_global=n_rows, ncol_global=n_cols)
+      CALL cp_fm_create(fm, fm_struct)
+      CALL cp_fm_struct_release(fm_struct)
+      CALL copy_dbcsr_to_fm(matrix, fm)
+      CALL fm_to_rows_of_rank(fm, blacs_env_rows, rows, row_indices)
+      CALL cp_fm_release(fm)
+
+   END SUBROUTINE dbcsr_to_rows_of_rank
+
+! **************************************************************************************************
+!> \brief Complete rows of a distributed matrix on every rank
+!> \param fm the distributed matrix
+!> \param blacs_env_rows process grid (ranks) x 1
+!> \param rows the rows of this rank
+!> \param row_indices global indices of the rows of this rank
+! **************************************************************************************************
+   SUBROUTINE fm_to_rows_of_rank(fm, blacs_env_rows, rows, row_indices)
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_rows
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: rows
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT), &
+         OPTIONAL                                        :: row_indices
+
+      INTEGER                                            :: n_cols, n_rows, n_rows_local
+      INTEGER, DIMENSION(:), POINTER                     :: indices
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
+      TYPE(cp_fm_type)                                   :: fm_rows
+
+      CALL cp_fm_get_info(fm, nrow_global=n_rows, ncol_global=n_cols)
+      NULLIFY (fm_struct)
+      CALL cp_fm_struct_create(fm_struct, context=blacs_env_rows, nrow_global=n_rows, &
+                               ncol_global=n_cols)
+      CALL cp_fm_create(fm_rows, fm_struct)
+      CALL cp_fm_struct_release(fm_struct)
+      CALL cp_fm_copy_general(fm, fm_rows, blacs_env_rows%para_env)
+      CALL cp_fm_get_info(fm_rows, nrow_local=n_rows_local, row_indices=indices)
+      ALLOCATE (rows(n_rows_local, n_cols))
+      rows(:, :) = fm_rows%local_data(1:n_rows_local, 1:n_cols)
+      IF (PRESENT(row_indices)) THEN
+         ALLOCATE (row_indices(n_rows_local))
+         row_indices(:) = indices(1:n_rows_local)
+      END IF
+      CALL cp_fm_release(fm_rows)
+
+   END SUBROUTINE fm_to_rows_of_rank
 
 END MODULE ri_rs_gamma_dbcsr_matrices

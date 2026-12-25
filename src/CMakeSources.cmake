@@ -290,6 +290,7 @@ list(
   hfx_ri_kp.F
   hfx_ri_rs_common.F
   hfx_ri_rs_gamma.F
+  hfx_ri_rs_gamma_forces.F
   hfx_ri_rs_gamma_types.F
   hfx_ri_rs_kp.F
   hfx_ri_rs_kp_types.F
@@ -1415,6 +1416,7 @@ list(
   ri_rs/ri_rs_first_geometry_restart.F
   ri_rs/ri_rs_gamma_dbcsr_matrices.F
   ri_rs/ri_rs_gamma_exchange.F
+  ri_rs/ri_rs_gamma_forces_stress.F
   ri_rs/ri_rs_grid_atomic_clusters.F
   ri_rs/ri_rs_grid_optimization.F
   ri_rs/ri_rs_grid_read_from_file.F

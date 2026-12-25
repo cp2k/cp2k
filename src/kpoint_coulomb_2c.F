@@ -2109,9 +2109,11 @@ CONTAINS
 !>        -dE/dε_ij = -δ_ij Σ_p dc/d ln Ω f^H Γ f + Σ_p p_i dE_p/dp_j
 !> \param without_q_plus_G_zero leave out the term of q + G = 0, as in add_ewald_reciprocal
 !> \param contraction Atom-local reference-to-optimized basis transformations
+!> \param para_env_k ranks that all hold gamma_k and share the vectors G of a 3D cell
 ! **************************************************************************************************
    SUBROUTINE ewald_reciprocal_forces_stress(gamma_k, qs_env, kpoints, basis_type, omega, owned_k, &
-                                             weights, dE_dR, virial, without_q_plus_G_zero, contraction)
+                                             weights, dE_dR, virial, without_q_plus_G_zero, contraction, &
+                                             para_env_k)
       COMPLEX(KIND=dp), INTENT(IN)                       :: gamma_k(:, :, :)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -2123,13 +2125,14 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: virial(3, 3)
       LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
       TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
+      TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_k
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_reciprocal_forces_stress'
 
-      INTEGER                                            :: axis(3), first, g(3), handle, ikp, &
-                                                            ikp_local, ix, iy, j, lmax, max_prim, &
-                                                            n(3), n_atom, n_batch, n_bf, n_nodes, &
-                                                            n_opt, ndim
+      INTEGER                                            :: axis(3), first, g(3), handle, i_batch, &
+                                                            ikp, ikp_local, ix, iy, j, lmax, &
+                                                            max_prim, n(3), n_atom, n_batch, n_bf, &
+                                                            n_nodes, n_opt, ndim
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bf_end, bf_start
       LOGICAL                                            :: strained(3)
       REAL(KIND=dp) :: a(3, 3), b(3, 3), cutoff, factor_derivatives(2, ewald_batch_size), &
@@ -2183,10 +2186,15 @@ CONTAINS
             ! Small cells have too few waves per k point to amortize the upload.
             IF (n_opt >= 1024) CALL factor%upload(gamma_k(:, :, ikp_local), para_env%num_pe)
             g = 0
+            i_batch = 0
             DO
                CALL next_ewald_batch(cell, kpoints%xkp(:, ikp), omega, cutoff, without_q_plus_G_zero, &
                                      g, waves, factors, n_batch)
                IF (n_batch == 0) EXIT
+               i_batch = i_batch + 1
+               IF (PRESENT(para_env_k)) THEN
+                  IF (MOD(i_batch, para_env_k%num_pe) /= para_env_k%mepos) CYCLE
+               END IF
                ! c(p) = 4π exp(-p²/(4ω²))/(Ω p²)
                DO j = 1, n_batch
                   p2 = DOT_PRODUCT(waves(:, j), waves(:, j))

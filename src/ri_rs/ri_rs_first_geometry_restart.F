@@ -77,6 +77,8 @@ CONTAINS
       ri_rs%atomic_grids = first_geometry%atomic_grids
       ALLOCATE (ri_rs%fractional_grid_first_geometry, SOURCE=first_geometry%fractional_grid)
       ri_rs%d_lP_by_quadrature = first_geometry%d_lP_by_quadrature
+      ri_rs%fit_domain_of_first_geometry = first_geometry%fit_domain_available
+      ri_rs%fit_on_all_grid_points = first_geometry%fit_on_all_grid_points
 
    END SUBROUTINE grid_and_auto_ri_from_first_geometry
 
@@ -138,6 +140,8 @@ CONTAINS
          first_geometry%d_lP_by_quadrature = ri_rs%d_lP_by_quadrature
          first_geometry%available = .TRUE.
       END IF
+      first_geometry%fit_domain_available = .TRUE.
+      first_geometry%fit_on_all_grid_points = ri_rs%fit_on_all_grid_points
       CALL store_auto_ri_basis_of_first_geometry(first_geometry, auto_ri)
       IF ((grid_is_new .OR. auto_ri_basis_is_new) .AND. para_env%is_source()) THEN
          CALL write_first_geometry_restart_file(first_geometry, particle_set, method)
@@ -224,6 +228,7 @@ CONTAINS
       ELSE
          WRITE (unit_nr, '(A,1X,I0)') "AUTO_RI_CONTRACTION", 0
       END IF
+      WRITE (unit_nr, '(A,1X,L1)') "FIT_ON_ALL_GRID_POINTS", first_geometry%fit_on_all_grid_points
       CALL close_file(unit_number=unit_nr)
 
    END SUBROUTINE write_first_geometry_restart_file
@@ -243,9 +248,10 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(LEN=default_string_length)               :: element, label
-      INTEGER                                            :: i_atom, n_atom, n_atom_in_file, &
-                                                            n_contraction, n_grid, unit_nr
+      CHARACTER(LEN=default_string_length)               :: element, label, record
+      INTEGER                                            :: i_atom, io_status, n_atom, &
+                                                            n_atom_in_file, n_contraction, n_grid, &
+                                                            unit_nr
       INTEGER, ALLOCATABLE                               :: n_grid_of_atom(:), RI_sizes(:, :)
 
       n_atom = SIZE(particle_set)
@@ -282,11 +288,25 @@ CONTAINS
             READ (unit_nr, *) RI_sizes
             READ (unit_nr, *) first_geometry%U_Pp_atom
          END IF
+         ! not in the restart files of older CP2K versions: chosen again
+         READ (unit_nr, '(A)', IOSTAT=io_status) record
+         first_geometry%fit_domain_available = .NOT. IS_IOSTAT_END(io_status)
+         first_geometry%fit_on_all_grid_points = .FALSE.
+         IF (first_geometry%fit_domain_available) THEN
+            IF (io_status == 0) READ (record, *, IOSTAT=io_status) label, &
+               first_geometry%fit_on_all_grid_points
+            IF (io_status /= 0 .OR. label /= "FIT_ON_ALL_GRID_POINTS") THEN
+               CALL cp_abort(__LOCATION__, "RI-RS restart file "//file_name// &
+                             ": FIT_ON_ALL_GRID_POINTS cannot be read")
+            END IF
+         END IF
          CALL close_file(unit_number=unit_nr)
       END IF
 
       CALL para_env%bcast(first_geometry%d_lP_by_quadrature)
       CALL para_env%bcast(first_geometry%forces_in_run)
+      CALL para_env%bcast(first_geometry%fit_domain_available)
+      CALL para_env%bcast(first_geometry%fit_on_all_grid_points)
       CALL para_env%bcast(n_grid_of_atom)
       CALL para_env%bcast(n_grid)
       CALL para_env%bcast(n_contraction)

@@ -87,7 +87,7 @@ MODULE ri_rs_grid_optimization
 
    ! Share of the available memory (in GB of 1.0E9 bytes) for the cluster integrals.
    REAL(KIND=dp), PARAMETER :: integral_memory_share = 0.8_dp, bytes_per_GB = 1.0E9_dp
-   REAL(KIND=dp), PARAMETER, PRIVATE :: jacobi_floor = 1.0E-16_dp
+   REAL(KIND=dp), PARAMETER, PUBLIC  :: jacobi_floor = 1.0E-16_dp
    ! Largest fit matrix K of the grid optimization that every rank factors itself (LAPACK).
    INTEGER, PARAMETER, PRIVATE :: max_grid_points_of_replicated_K = 2000
 

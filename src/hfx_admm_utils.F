@@ -1269,9 +1269,6 @@ CONTAINS
          ELSE IF (x_data(irep, 1)%do_hfx_ri_rs_gamma) THEN
 
             ! RI-RS HFX of a molecule or at the Γ-point: exchange matrix and energy
-            IF (calculate_forces) THEN
-               CPABORT("Forces and stress of DFT%XC%HF%RI_RS without k-points are not implemented")
-            END IF
             IF (qs_env%run_rtp) CPABORT("DFT%XC%HF%RI_RS is not implemented for RTP/EMD")
             IF (do_adiabatic_rescaling) THEN
                CPABORT("DFT%XC%HF%RI_RS is not implemented with DFT%XC%ADIABATIC_RESCALING")
@@ -1282,7 +1279,7 @@ CONTAINS
                                            x_data(irep, 1)%ri_rs_first_geometry, &
                                            matrix_ks_orb, rho_ao_orb, ehfx, s_mstruct_changed, &
                                            x_data(irep, 1)%general_parameter%fraction, &
-                                           x_data(irep, 1)%potential_parameter)
+                                           x_data(irep, 1)%potential_parameter, calculate_forces)
 
          ELSE
 

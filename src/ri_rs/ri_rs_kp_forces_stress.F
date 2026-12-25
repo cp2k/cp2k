@@ -24,7 +24,8 @@ MODULE ri_rs_kp_forces_stress
                                                    coulomb_integral_init
    USE cp_array_utils,                       ONLY: cp_2d_r_p_type
    USE input_constants,                      ONLY: do_potential_short
-   USE integral_library_types,               ONLY: cutoff_screen_factor,&
+   USE integral_library_types,               ONLY: coulomb_operator_type,&
+                                                   cutoff_screen_factor,&
                                                    library_libint
    USE kinds,                                ONLY: dp,&
                                                    int_8
@@ -137,7 +138,7 @@ MODULE ri_rs_kp_forces_stress
    PUBLIC :: forces_stress_from_ao_values, &
              forces_stress_from_fit_coefficients, &
              forces_stress_from_metric_and_coulomb, &
-             metric_and_coulomb_adjoints
+             metric_and_coulomb_adjoints, two_centre_derivative_of_atom_pair
 
    INTEGER, PARAMETER :: message_elements = INT(message_chunk_GB*bytes_per_GB/8.0_dp)
 
@@ -503,12 +504,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_stress_from_metric_lattice_sum'
 
       INTEGER                                            :: a, b, first_P, first_Q, handle, i_cell, &
-                                                            i_xyz, iset, jset, max_am, max_ref, &
-                                                            n_a, n_b, ncoi, ncoj, nsgfi, nsgfj, &
-                                                            sgfi, sgfj
-      REAL(KIND=dp)                                      :: dab, dr_ab, ra(3), rb(3), term(3)
-      REAL(KIND=dp), ALLOCATABLE                         :: contracted(:, :), derivatives(:, :, :), &
-                                                            work(:, :)
+                                                            max_am, max_ref, n_a, n_b
+      REAL(KIND=dp)                                      :: dr_ab, ra(3), rb(3), term(3)
+      REAL(KIND=dp), ALLOCATABLE                         :: work(:, :)
       REAL(KIND=dp), ALLOCATABLE, TARGET                 :: gamma_ref(:, :)
       REAL(KIND=dp), POINTER                             :: gamma_ab(:, :)
       TYPE(coulomb_integral_context_type)                :: context
@@ -532,10 +530,9 @@ CONTAINS
          dr_ab = ri_rs%ri_metric%cutoff_radius*cutoff_screen_factor
       END IF
       !$OMP PARALLEL DEFAULT(NONE) &
-      !$OMP SHARED(ri_rs_kp, ri_rs, first_cell, gamma_lattice, cells, prefactor, ncoset, max_am, contraction, dr_ab) &
-      !$OMP PRIVATE(context, A, b, basis_a, basis_b, first_P, first_Q, n_a, n_b, ra, rb, dab, i_cell, &
-      !$OMP         iset, jset, ncoi, ncoj, sgfi, sgfj, nsgfi, nsgfj, i_xyz, term, &
-      !$OMP         max_ref, gamma_ab, gamma_ref, work, derivatives, contracted) &
+      !$OMP SHARED(ri_rs_kp, ri_rs, first_cell, gamma_lattice, cells, prefactor, max_am, contraction, dr_ab) &
+      !$OMP PRIVATE(context, A, b, basis_a, basis_b, first_P, first_Q, n_a, n_b, ra, rb, i_cell, &
+      !$OMP         term, max_ref, gamma_ab, gamma_ref, work) &
       !$OMP REDUCTION(+:dE_dR, virial)
       IF (PRESENT(contraction)) THEN
          max_ref = MAXVAL(ri_rs_kp%auto_ri%sizes_ref_RI)
@@ -559,8 +556,7 @@ CONTAINS
             DO i_cell = 1, SIZE(gamma_lattice, 3)
                IF (a == b .AND. ALL(cells(:, first_cell + i_cell - 1) == 0)) CYCLE
                rb = image_position(ri_rs_kp, b, cells(:, first_cell + i_cell - 1))
-               dab = NORM2(rb - ra)
-               IF (basis_a%kind_radius + basis_b%kind_radius + dr_ab < dab) CYCLE
+               IF (basis_a%kind_radius + basis_b%kind_radius + dr_ab < NORM2(rb - ra)) CYCLE
                IF (PRESENT(contraction)) THEN
                   ! U_A Γ̃_AB(R) U_Bᵀ. Read the contracted block with its lattice leading dimension.
                   CALL dgemm('N', 'N', basis_a%nsgf, n_b, n_a, 1.0_dp, contraction(a)%array, basis_a%nsgf, &
@@ -570,34 +566,12 @@ CONTAINS
                ELSE
                   gamma_ab => gamma_lattice(first_P:first_P + n_a - 1, first_Q:first_Q + n_b - 1, i_cell)
                END IF
-               DO iset = 1, basis_a%nset
-                  ncoi = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset))
-                  sgfi = basis_a%first_sgf(1, iset)
-                  nsgfi = basis_a%nsgf_set(iset)
-                  DO jset = 1, basis_b%nset
-                     IF (basis_a%set_radius(iset) + basis_b%set_radius(jset) + dr_ab < dab) CYCLE
-                     ncoj = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset))
-                     sgfj = basis_b%first_sgf(1, jset)
-                     nsgfj = basis_b%nsgf_set(jset)
-                     ALLOCATE (derivatives(ncoi, ncoj, 3), contracted(nsgfi, nsgfj))
-                     derivatives = 0.0_dp
-                     CALL compute_coulomb_2c_derivs(derivatives, basis_a%lmin(iset), basis_a%lmax(iset), &
-                                                    basis_a%npgf(iset), basis_a%zet(:, iset), basis_a%pgf_radius(:, iset), &
-                                                    ra, basis_b%lmin(jset), basis_b%lmax(jset), basis_b%npgf(jset), &
-                                                    basis_b%zet(:, jset), basis_b%pgf_radius(:, jset), rb, dab, &
-                                                    context, ri_rs%ri_metric)
-                     DO i_xyz = 1, 3
-                        contracted = 0.0_dp
-                        CALL ab_contract(contracted, derivatives(:, :, i_xyz), basis_a%sphi(:, sgfi:), &
-                                         basis_b%sphi(:, sgfj:), ncoi, ncoj, nsgfi, nsgfj)
-                        term(i_xyz) = prefactor*SUM(contracted*gamma_ab(sgfi:sgfi + nsgfi - 1, sgfj:sgfj + nsgfj - 1))
-                     END DO
-                     dE_dR(:, a) = dE_dR(:, a) + term
-                     dE_dR(:, b) = dE_dR(:, b) - term
-                     CALL add_virial(virial, term, ra - rb)
-                     DEALLOCATE (derivatives, contracted)
-                  END DO
-               END DO
+               CALL two_centre_derivative_of_atom_pair(basis_a, basis_b, ra, rb, dr_ab, &
+                                                       ri_rs%ri_metric, context, gamma_ab, term)
+               term(:) = prefactor*term
+               dE_dR(:, a) = dE_dR(:, a) + term
+               dE_dR(:, b) = dE_dR(:, b) - term
+               CALL add_virial(virial, term, ra - rb)
             END DO
             !$OMP END DO NOWAIT
          END DO
@@ -609,6 +583,67 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE forces_stress_from_metric_lattice_sum
+
+! **************************************************************************************************
+!> \brief Derivative of the two-centre integrals of the RI basis functions P of an atom A and Q of
+!>        an atom B with respect to the position of A (minus that with respect to B),
+!>
+!>          Σ_PQ Γ_PQ d(P|v|Q)/dR_A
+!> \param basis_a RI basis of A
+!> \param basis_b RI basis of B
+!> \param ra position of A
+!> \param rb position of B
+!> \param dr_ab range of v in the screening of the basis function sets
+!> \param v_operator interaction v
+!> \param context initialized for first derivatives of v
+!> \param gamma_ab Γ_PQ
+!> \param term the derivative
+! **************************************************************************************************
+   SUBROUTINE two_centre_derivative_of_atom_pair(basis_a, basis_b, ra, rb, dr_ab, v_operator, &
+                                                 context, gamma_ab, term)
+      TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b
+      REAL(KIND=dp), INTENT(IN)                          :: ra(3), rb(3), dr_ab
+      TYPE(coulomb_operator_type), INTENT(IN)            :: v_operator
+      TYPE(coulomb_integral_context_type), INTENT(INOUT) :: context
+      REAL(KIND=dp), INTENT(IN)                          :: gamma_ab(:, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: term(3)
+
+      INTEGER                                            :: i_xyz, iset, jset, ncoi, ncoj, nsgfi, &
+                                                            nsgfj, sgfi, sgfj
+      REAL(KIND=dp)                                      :: dab
+      REAL(KIND=dp), ALLOCATABLE                         :: contracted(:, :), derivatives(:, :, :)
+
+      term(:) = 0.0_dp
+      dab = NORM2(rb - ra)
+      DO iset = 1, basis_a%nset
+         ncoi = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset))
+         sgfi = basis_a%first_sgf(1, iset)
+         nsgfi = basis_a%nsgf_set(iset)
+         DO jset = 1, basis_b%nset
+            IF (basis_a%set_radius(iset) + basis_b%set_radius(jset) + dr_ab < dab) CYCLE
+            ncoj = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset))
+            sgfj = basis_b%first_sgf(1, jset)
+            nsgfj = basis_b%nsgf_set(jset)
+            ALLOCATE (derivatives(ncoi, ncoj, 3), contracted(nsgfi, nsgfj))
+            derivatives = 0.0_dp
+            CALL compute_coulomb_2c_derivs(derivatives, basis_a%lmin(iset), basis_a%lmax(iset), &
+                                           basis_a%npgf(iset), basis_a%zet(:, iset), &
+                                           basis_a%pgf_radius(:, iset), ra, basis_b%lmin(jset), &
+                                           basis_b%lmax(jset), basis_b%npgf(jset), &
+                                           basis_b%zet(:, jset), basis_b%pgf_radius(:, jset), rb, &
+                                           dab, context, v_operator)
+            DO i_xyz = 1, 3
+               contracted = 0.0_dp
+               CALL ab_contract(contracted, derivatives(:, :, i_xyz), basis_a%sphi(:, sgfi:), &
+                                basis_b%sphi(:, sgfj:), ncoi, ncoj, nsgfi, nsgfj)
+               term(i_xyz) = term(i_xyz) + &
+                             SUM(contracted*gamma_ab(sgfi:sgfi + nsgfi - 1, sgfj:sgfj + nsgfj - 1))
+            END DO
+            DEALLOCATE (derivatives, contracted)
+         END DO
+      END DO
+
+   END SUBROUTINE two_centre_derivative_of_atom_pair
 
 ! **************************************************************************************************
 !> \brief virial -= term ⊗ separation: -dE/dε of a force term along the relative position of its

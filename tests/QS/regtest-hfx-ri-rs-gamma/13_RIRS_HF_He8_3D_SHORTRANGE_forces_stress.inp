@@ -1,0 +1,81 @@
+# RI-RS HF at the Gamma point of a 3D He crystal with 8 atoms, short-range interaction, forces and
+# stress with the fit of Z_lP on all grid points
+&GLOBAL
+  PRINT_LEVEL MEDIUM
+  PROJECT 13_RIRS_HF_He8_3D_SHORTRANGE_forces_stress
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  STRESS_TENSOR ANALYTICAL
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    BASIS_SET_FILE_NAME BASIS_RI_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 30
+    &END MGRID
+    &POISSON
+      PERIODIC XYZ
+      POISSON_SOLVER PERIODIC
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.0E-10
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-7
+      MAX_SCF 100
+      SCF_GUESS ATOMIC
+      &OT ON
+        MINIMIZER DIIS
+        PRECONDITIONER FULL_ALL
+      &END OT
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &HF
+        FRACTION 1.0
+        &INTERACTION_POTENTIAL
+          OMEGA 0.33
+          POTENTIAL_TYPE SHORTRANGE
+        &END INTERACTION_POTENTIAL
+        &RI_RS
+        &END RI_RS
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PRINT
+    &FORCES ON
+    &END FORCES
+    &STRESS_TENSOR ON
+    &END STRESS_TENSOR
+  &END PRINT
+  &SUBSYS
+    &CELL
+      ABC 6.0 5.2 5.2
+      PERIODIC XYZ
+    &END CELL
+    &COORD
+      He -0.219 0.208 0.158
+      He 1.353 -0.003 2.570
+      He 1.591 2.773 -0.244
+      He -0.283 2.801 2.560
+      He 3.157 -0.299 -0.033
+      He 4.633 -0.163 2.867
+      He 4.741 2.318 -0.285
+      He 3.025 2.863 2.529
+    &END COORD
+    &KIND He
+      BASIS_SET DZVP-MOLOPT-SR-GTH
+      BASIS_SET RI_AUX RI_12_3_3_0_0_0_0_0_8.2e-07
+      POTENTIAL GTH-PBE-q2
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
