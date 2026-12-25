@@ -1,0 +1,82 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT zro2_monoclinic_pme
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD FIST
+  STRESS_TENSOR ANALYTICAL
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM O
+        CHARGE -2.0
+      &END CHARGE
+      &CHARGE
+        ATOM Zr
+        CHARGE 4.0
+      &END CHARGE
+      &NONBONDED
+        &WILLIAMS
+          A [eV] 22764.30
+          ATOMS O O
+          B [angstrom^-1] 1/0.1490
+          C [eV*angstrom^6] 27.890
+          RCUT [angstrom] 5.0
+        &END WILLIAMS
+        &WILLIAMS
+          A [eV] 985.869
+          ATOMS O Zr
+          B [angstrom^-1] 1/0.3760
+          C [eV*angstrom^6] 0.0
+          RCUT [angstrom] 5.0
+        &END WILLIAMS
+        &WILLIAMS
+          A [eV] 0.0
+          ATOMS Zr Zr
+          B [angstrom^-1] 0.0
+          C [eV*angstrom^6] 0.0
+          RCUT [angstrom] 5.0
+        &END WILLIAMS
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      # C has a component along x, and the PME grid has more points along C than along A
+      &EWALD
+        ALPHA [angstrom^-1] 1.2
+        EWALD_TYPE PME
+        NS_MAX 25
+      &END EWALD
+    &END POISSON
+  &END MM
+  &PRINT
+    &STRESS_TENSOR ON
+    &END STRESS_TENSOR
+  &END PRINT
+  &SUBSYS
+    &CELL
+      ABC 5.21 5.26 5.37
+      ALPHA_BETA_GAMMA 90.0 80.53 90.0
+      MULTIPLE_UNIT_CELL 1 1 2
+    &END CELL
+    &COORD
+      SCALED
+      Zr 0.000 0.00 0.00
+      Zr 0.000 0.50 0.50
+      Zr 0.500 0.50 0.00
+      Zr 0.500 0.00 0.50
+      O 0.200 0.22 0.21
+      O 0.800 0.72 0.29
+      O 0.800 0.78 0.79
+      O 0.200 0.28 0.71
+      O 0.288 0.75 0.21
+      O 0.712 0.25 0.29
+      O 0.712 0.25 0.79
+      O 0.288 0.75 0.71
+    &END COORD
+    &TOPOLOGY
+      MULTIPLE_UNIT_CELL 1 1 2
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL
