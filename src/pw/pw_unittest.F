@@ -23,7 +23,7 @@ PROGRAM pw_unittest
                                               mp_comm_type,&
                                               mp_comm_world,&
                                               mp_para_env_type
-   USE mt_util,                         ONLY: mt2d_kernel_strain
+   USE mt_util,                         ONLY: slab_kernel_strain
    USE offload_api,                     ONLY: offload_get_device_count,&
                                               offload_set_chosen_device
    USE pw_copy_all,                     ONLY: pw_copy_match
@@ -628,12 +628,11 @@ CONTAINS
 
       INTEGER                                            :: alpha, beta, ip, iz, jp, miller(3), &
                                                             mode, modes(3, 5), sign_step
-      REAL(dp)                                           :: derivative, g(3), h_inv(3, 3), kernel, &
+      REAL(dp)                                           :: derivative, g(3), h_inv(3, 3), &
                                                             lengths(3), shifted_g(3), &
                                                             shifted_kernel(4), strain(3, 3)
 
-      ! Rotate the Cartesian vacuum axis. A shear within the periodic plane is
-      ! permitted; only normal/periodic mixing is excluded by the MT2D kernel.
+      ! Rotate the Cartesian vacuum axis, with a shear within the periodic plane.
       DO iz = 1, 3
          ip = MOD(iz, 3) + 1
          jp = MOD(iz + 1, 3) + 1
@@ -652,8 +651,7 @@ CONTAINS
          DO mode = 1, SIZE(modes, 2)
             miller = modes(:, mode)
             g = 2.0_dp*pi*MATMUL(TRANSPOSE(h_inv), REAL(miller, dp))
-            CALL mt2d_kernel_strain(g, iz, lengths(iz), kernel, strain)
-            CALL check_error(kernel, mt2d_kernel_reference(g, iz, lengths(iz)), 3.e-14_dp)
+            CALL slab_kernel_strain(g, iz, lengths(iz), mt2d_kernel_reference(g, iz, lengths(iz)), strain)
             CALL check_error(MAXVAL(ABS(strain(iz, :))), 0.0_dp, 0.0_dp)
             CALL check_error(MAXVAL(ABS(strain(:, iz))), 0.0_dp, 0.0_dp)
             IF (mode <= 3) CALL check_error(MAXVAL(ABS(strain)), 0.0_dp, 0.0_dp)
