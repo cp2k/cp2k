@@ -24,13 +24,12 @@ MODULE gw_ri_rs_chi_sigma_kernels
                                               cp_fm_type
    USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao,&
                                               q0_corr_ao_head_sigma
-   USE gw_utils,                        ONLY: G_occ_vir
+   USE gw_utils,                        ONLY: G_occ_vir,&
+                                              project_gamma_mo_diag
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
-   USE parallel_gemm_api,               ONLY: contract_ABA_diag
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,    ONLY: cfm_ikp_from_fm_Gamma
    USE qs_environment_types,            ONLY: qs_environment_type
    USE ri_rs_gamma_dbcsr_matrices,      ONLY: build_coulomb_matrix_in_ri_basis,&
                                               choose_grid_block_batches,&
@@ -44,7 +43,7 @@ MODULE gw_ri_rs_chi_sigma_kernels
    PRIVATE
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_chi_sigma_kernels'
    PUBLIC :: get_mat_chi_Gamma_tau, compute_Sigma_x, compute_Sigma_c, compute_Sigma_c_static, &
-             sigma_mo_diag_type, sigma_mo_diag_at_k, sigma_mo_diag_release
+             sigma_mo_diag_type, sigma_mo_diag_release
 
 ! **************************************************************************************************
 !> \brief MO diagonals of Σ^c at the band/DOS k-points (Γ-only RI-RS GW). Each dense
@@ -66,8 +65,6 @@ MODULE gw_ri_rs_chi_sigma_kernels
       ! (S C) diag(ΔΣ_n) (S C)ᵀ before the k-transform; not allocated without the correction
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: dSigma
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_SC
-      ! work: Σ(k) and Σ(k) C(k) (complex AO x AO)
-      TYPE(cp_cfm_type)                                  :: cfm_ikp, cfm_work
    END TYPE sigma_mo_diag_type
 CONTAINS
 
@@ -589,12 +586,11 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'sigma_mo_diag_add'
 
       INTEGER                                            :: handle, i_kd, i_sector
+      TYPE(cp_cfm_type)                                  :: cfm_ikp, cfm_work
 
       CALL timeset(routineN, handle)
 
-      ! work matrices of this step only: Σ(k), Σ(k) C(k) (complex)
-      CALL cp_cfm_create(mo_diag%cfm_ikp, bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_create(mo_diag%cfm_work, bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_cfm_create(cfm_work, bs_env%fm_s_Gamma%matrix_struct)
       DO i_sector = 1, 2
          ! ΔΣ^c_µν(±iτ) = (S C) diag(ΔΣ_n) (S C)ᵀ, folded onto the k-points like Σ^c (Cᵀ S C = 1)
          IF (ALLOCATED(mo_diag%dSigma)) THEN
@@ -602,50 +598,18 @@ CONTAINS
                                            fm_Sigma_pair(i_sector), fm_SC=mo_diag%fm_SC(ispin))
          END IF
          DO i_kd = 1, mo_diag%n_kp_distinct
-            CALL sigma_mo_diag_at_k(bs_env, mo_diag, fm_Sigma_pair(i_sector), i_kd, ispin, &
-                                    mo_diag%Sigma_c_n_time(:, i_t, i_sector, i_kd, ispin))
+            CALL project_gamma_mo_diag(mo_diag%qs_env, bs_env%kpoints_DOS, mo_diag%ikp_distinct(i_kd), &
+                                       fm_Sigma_pair(i_sector), mo_diag%cfm_mos(i_kd, ispin), cfm_ikp, cfm_work, &
+                                       mo_diag%Sigma_c_n_time(:, i_t, i_sector, i_kd, ispin))
          END DO
       END DO
 
-      CALL cp_cfm_release(mo_diag%cfm_ikp)
-      CALL cp_cfm_release(mo_diag%cfm_work)
+      CALL cp_cfm_release(cfm_ikp)
+      CALL cp_cfm_release(cfm_work)
 
       CALL timestop(handle)
 
    END SUBROUTINE sigma_mo_diag_add
-
-! **************************************************************************************************
-!> \brief Real MO diagonal of a real Γ-point AO operator at distinct k-point i_kd, with one complex
-!>        n_AO³ product; the real part selects the Hermitian part of the operator:
-!>          O_µν(k) = Σ_R e^{ik·R} O_µν(R)   (MIC phase, cfm_ikp_from_fm_Gamma)
-!>          X = O(k) C(k),   o_n = Re Σ_µ C*_µn(k) X_µn
-!> \param bs_env band-structure environment (k-point list kpoints_DOS)
-!> \param mo_diag C(k), k-point map and work matrices
-!> \param fm_Gamma O_µν at the Γ-point (the sum over images of the MIC)
-!> \param i_kd distinct k-point
-!> \param ispin spin of C(k)
-!> \param diag o_n, n = 1 .. n_ao
-! **************************************************************************************************
-   SUBROUTINE sigma_mo_diag_at_k(bs_env, mo_diag, fm_Gamma, i_kd, ispin, diag)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(sigma_mo_diag_type), INTENT(INOUT)            :: mo_diag
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm_Gamma
-      INTEGER, INTENT(IN)                                :: i_kd, ispin
-      REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: diag(:)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'sigma_mo_diag_at_k'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      CALL cfm_ikp_from_fm_Gamma(mo_diag%cfm_ikp, fm_Gamma, mo_diag%ikp_distinct(i_kd), &
-                                 mo_diag%qs_env, bs_env%kpoints_DOS, "ORB")
-      CALL contract_ABA_diag(mo_diag%cfm_mos(i_kd, ispin), mo_diag%cfm_ikp, diag, mo_diag%cfm_work)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE sigma_mo_diag_at_k
 
 ! **************************************************************************************************
 !> \brief Releases the matrices and arrays of a sigma_mo_diag_type.
@@ -665,8 +629,6 @@ CONTAINS
          DEALLOCATE (mo_diag%cfm_mos)
       END IF
       IF (ALLOCATED(mo_diag%fm_SC)) CALL cp_fm_release(mo_diag%fm_SC)
-      CALL cp_cfm_release(mo_diag%cfm_ikp)
-      CALL cp_cfm_release(mo_diag%cfm_work)
       IF (ALLOCATED(mo_diag%ikp_distinct)) DEALLOCATE (mo_diag%ikp_distinct)
       IF (ALLOCATED(mo_diag%i_kd_of_ikp)) DEALLOCATE (mo_diag%i_kd_of_ikp)
       IF (ALLOCATED(mo_diag%Sigma_c_n_time)) DEALLOCATE (mo_diag%Sigma_c_n_time)

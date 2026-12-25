@@ -11,7 +11,6 @@
 !>      04.2026 created [Ritaj Tyagi]
 ! **************************************************************************************************
 MODULE gw_ri_rs_Gamma
-   USE cp_cfm_diag,                     ONLY: cp_cfm_geeig
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_release,&
                                               cp_cfm_type
@@ -24,7 +23,6 @@ MODULE gw_ri_rs_Gamma
    USE gw_ri_rs_chi_sigma_kernels,      ONLY: compute_Sigma_c,&
                                               compute_Sigma_x,&
                                               get_mat_chi_Gamma_tau,&
-                                              sigma_mo_diag_at_k,&
                                               sigma_mo_diag_release,&
                                               sigma_mo_diag_type
    USE gw_ri_rs_evgw0,                  ONLY: init_evGW0,&
@@ -35,6 +33,7 @@ MODULE gw_ri_rs_Gamma
                                               gamma_only_restore_work_matrices,&
                                               gamma_only_setup
    USE gw_utils,                        ONLY: de_init_bs_env,&
+                                              prepare_gamma_mos_at_k,&
                                               qp_energies_at_k
    USE gw_utils_compute_V_and_W,        ONLY: delete_unnecessary_files,&
                                               get_W_MIC
@@ -43,8 +42,7 @@ MODULE gw_ri_rs_Gamma
    USE kinds,                           ONLY: dp
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,    ONLY: cfm_ikp_from_fm_Gamma,&
-                                              get_all_VBM_CBM_bandgaps
+   USE post_scf_bandstructure_utils,    ONLY: get_all_VBM_CBM_bandgaps
    USE qs_environment_types,            ONLY: qs_environment_type
 #include "../base/base_uses.f90"
 
@@ -285,7 +283,7 @@ CONTAINS
       REAL(KIND=dp), PARAMETER                           :: eps_k = 1.0E-10_dp
 
       INTEGER                                            :: handle, i_kd, ikp, ispin, n_ao, n_kd, nkp
-      TYPE(cp_cfm_type)                                  :: cfm_ks_ikp, cfm_s_ikp
+      TYPE(cp_cfm_type)                                  :: cfm_ikp, cfm_s_ikp, cfm_work
 
       CALL timeset(routineN, handle)
 
@@ -313,8 +311,7 @@ CONTAINS
       mo_diag%n_kp_distinct = n_kd
       mo_diag%qs_env => qs_env
 
-      CALL cp_cfm_create(mo_diag%cfm_ikp, bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_create(mo_diag%cfm_work, bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_cfm_create(cfm_work, bs_env%fm_s_Gamma%matrix_struct)
       ALLOCATE (mo_diag%cfm_mos(n_kd, bs_env%n_spin))
       ALLOCATE (Sigma_x_n(n_ao, n_kd, bs_env%n_spin), V_xc_n(n_ao, n_kd, bs_env%n_spin))
       ALLOCATE (mo_diag%Sigma_c_n_time(n_ao, bs_env%num_time_freq_points, 2, n_kd, bs_env%n_spin))
@@ -324,33 +321,19 @@ CONTAINS
          DO i_kd = 1, n_kd
             ikp = mo_diag%ikp_distinct(i_kd)
 
-            ! H^KS_µν(k), S_µν(k) from the Γ-point matrices
-            CALL cfm_ikp_from_fm_Gamma(cfm_ks_ikp, bs_env%fm_ks_Gamma(ispin), &
-                                       ikp, qs_env, bs_env%kpoints_DOS, "ORB")
-            CALL cfm_ikp_from_fm_Gamma(cfm_s_ikp, bs_env%fm_s_Gamma, &
-                                       ikp, qs_env, bs_env%kpoints_DOS, "ORB")
-
-            ! Roothaan-Hall: H(k) C(k) = S(k) C(k) ϵ(k)
             CALL cp_cfm_create(mo_diag%cfm_mos(i_kd, ispin), bs_env%fm_s_Gamma%matrix_struct)
-            CALL cp_cfm_geeig(cfm_ks_ikp, cfm_s_ikp, mo_diag%cfm_mos(i_kd, ispin), &
-                              bs_env%eigenval_scf(:, ikp, ispin), mo_diag%cfm_work)
-
-            ! v^xc_nn(k), Σ^x_nn(k)
-            CALL sigma_mo_diag_at_k(bs_env, mo_diag, bs_env%fm_V_xc_Gamma(ispin), i_kd, ispin, &
-                                    V_xc_n(:, i_kd, ispin))
-            CALL sigma_mo_diag_at_k(bs_env, mo_diag, fm_Sigma_x_Gamma(ispin), i_kd, ispin, &
-                                    Sigma_x_n(:, i_kd, ispin))
+            CALL prepare_gamma_mos_at_k(bs_env, qs_env, ikp, ispin, fm_Sigma_x_Gamma(ispin), &
+                                        mo_diag%cfm_mos(i_kd, ispin), cfm_ikp, cfm_s_ikp, cfm_work, &
+                                        V_xc_n(:, i_kd, ispin), Sigma_x_n(:, i_kd, ispin))
          END DO
          DO ikp = 1, nkp
             bs_env%eigenval_scf(:, ikp, ispin) = &
                bs_env%eigenval_scf(:, mo_diag%ikp_distinct(mo_diag%i_kd_of_ikp(ikp)), ispin)
          END DO
       END DO
-      CALL cp_cfm_release(cfm_ks_ikp)
+      CALL cp_cfm_release(cfm_ikp)
       CALL cp_cfm_release(cfm_s_ikp)
-      ! the work matrices are created again inside every diagonal step (sigma_mo_diag_add)
-      CALL cp_cfm_release(mo_diag%cfm_ikp)
-      CALL cp_cfm_release(mo_diag%cfm_work)
+      CALL cp_cfm_release(cfm_work)
       ! v^xc and Σ^x enter only through their MO diagonals taken above: release the dense AO
       ! matrices (bs_env%fm_V_xc_Gamma is used by no later step of the Γ-only driver)
       DO ispin = 1, bs_env%n_spin
