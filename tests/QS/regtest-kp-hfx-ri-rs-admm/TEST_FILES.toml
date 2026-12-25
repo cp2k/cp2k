@@ -18,4 +18,4 @@
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0104194988},
   {matcher = "M031", tol = 1e-4, ref = -42534.53113}
 ]
-"05_RIRS_HSE06_Si_ADMMS_band_structure.inp"        = [{matcher = "BS_band_5_energy", tol = 1e-6, ref = 6.55950519}]
+"05_RIRS_HSE06_Si_ADMMS_band_structure.inp"        = [{matcher = "BS_band_5_energy", tol = 1e-6, ref = 6.55959922}]

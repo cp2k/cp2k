@@ -36,11 +36,13 @@ MODULE ri_rs_kp_X_ll_fft
    USE mathconstants,                   ONLY: twopi,&
                                               z_one,&
                                               z_zero
+   USE mathlib,                         ONLY: inv_3x3
    USE message_passing,                 ONLY: mp_para_env_type
    USE ri_rs_kp_setup,                  ONLY: local_index_of_q_points_of_rank
    USE ri_rs_kp_types,                  ONLY: X_ll_fft_batch_type,&
                                               X_ll_fft_type,&
                                               ll_segment_type,&
+                                              nearest_cell_search_type,&
                                               ri_matrix_of_q_type,&
                                               ri_rs_kp_type
    USE ri_rs_memory_budget,             ONLY: bytes_per_GB,&
@@ -59,7 +61,7 @@ MODULE ri_rs_kp_X_ll_fft
              mesh_points_in_exchange_order, X_ll_fft_execute, hermitian_columns_from_real, &
              X_ll_k_to_cells, columns_per_mpi_batch, X_ll_fft_create, project_ri_matrix_to_X_ll, &
              project_X_ll_to_ri_basis, unpack_ll_columns, ri_columns_per_batch, &
-             X_ll_fft_batch_bytes, ll_indices, image_weights_of_ll, ll_images_at_k_points, &
+             X_ll_fft_batch_bytes, ll_indices, ll_images_at_k_points, max_number_of_nearest_cells, &
              fill_conjugate_ll, mpi_batches_of_ll, pack_ll_columns, send_receive_ll_batch
 
    ! RI columns per column_batch of the projection of (r_l, r_l') onto the RI basis
@@ -68,9 +70,14 @@ MODULE ri_rs_kp_X_ll_fft
    REAL(KIND=dp), PARAMETER :: projection_round_bytes = 512.0_dp*1024.0_dp**2
    INTEGER(KIND=int_8), PARAMETER :: X_ll_fft_batch_bytes = 32_int_8*1024_int_8**2
    INTEGER, PARAMETER, PUBLIC :: ll_stencil_denominator = 4**3
+   ! up to 6 or 8 equally near cells R share the weight: their weights times 120 are integers.
+   ! 7 cells are equally near only within equal_distance_tolerance: rounding error below 0.5/120
+   INTEGER, PARAMETER :: nearest_cell_denominator = 120
    INTEGER, PARAMETER, PUBLIC :: ll_batch_cols = 32
    ! (r_l, r_l') per thread batch of the image sums of ll_images_at_k_points
    INTEGER, PARAMETER, PUBLIC :: ll_images_batch = 256
+   ! relative tolerance on |L|²/2 within which two cells count as equally near
+   REAL(KIND=dp), PARAMETER :: equal_distance_tolerance = 1.0E-6_dp
 
    TYPE, EXTENDS(lattice_fft_real_sink_type) :: ll_extraction_type
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER :: panel(:) => NULL()
@@ -585,9 +592,12 @@ CONTAINS
 !> \param reuse earlier plan sharing FFT buffers and packed inputs. The plans run in sequence and
 !>        are released in reverse order.
 !> \param batch_output return the full mesh in the same rank blocks as the inverse FFT input
+!> \param nearest_cells the forward transform uses X_ll'(R) at the cells R nearest to r_l - r_l'
+!>        (nearest_cells_of_ll) instead of the nearest ones per lattice direction
 ! **************************************************************************************************
    SUBROUTINE X_ll_fft_create(ri_rs_kp, i_batch, n_batches, env, plan, apply_cutoff, q_indices, &
-                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh, reuse, batch_output)
+                              index_of_minus_q, inverse_on_q_mesh, forward_on_q_mesh, reuse, batch_output, &
+                              nearest_cells)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       INTEGER, INTENT(IN)                                :: i_batch, n_batches
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
@@ -596,25 +606,27 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: q_indices(:), index_of_minus_q(:)
       LOGICAL, INTENT(IN), OPTIONAL                      :: inverse_on_q_mesh, forward_on_q_mesh
       TYPE(X_ll_fft_type), INTENT(IN), OPTIONAL          :: reuse
-      LOGICAL, INTENT(IN), OPTIONAL                      :: batch_output
+      LOGICAL, INTENT(IN), OPTIONAL                      :: batch_output, nearest_cells
 
       INTEGER :: count, fft_count, first, first_col, half_shift(3), i, i_col, i_extract, i_first, &
          i_rank, ibatch, icell, idir, ik, il, ilp, iq, isource, last_col, ll_first, ll_last, &
-         lower(3), n_extract, n_k, n_ll, n_rank, n_round, n_segments, ngrid, nmesh(3), &
+         lower(3), n_extract, n_k, n_ll, n_nearest, n_rank, n_round, n_segments, ngrid, nmesh(3), &
          partner_output, rank_end, reflected(3), row_first, row_last, width
       INTEGER(KIND=int_8)                                :: first_ll, ll_before, n_ll_in_batch, &
                                                             n_ll_of_grid, nfft_grid, &
                                                             spectrum_columns
-      INTEGER, ALLOCATABLE :: extract_partner(:), extract_q(:), grid_linear(:), &
-         input_to_native(:), native_to_input(:), partner_linear(:), q_position(:)
+      INTEGER, ALLOCATABLE :: extract_partner(:), extract_q(:), grid_linear(:), i_c(:), &
+         i_mesh_cell(:), input_to_native(:), native_to_input(:), partner_linear(:), q_position(:)
       INTEGER, POINTER                                   :: cells(:, :)
-      LOGICAL                                            :: tie(3), weighted
+      LOGICAL                                            :: nearest_cells_weights, tie(3), weighted
       REAL(KIND=dp)                                      :: cutoff_squared, hmat(3, 3), started, &
                                                             total_started
-      REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :), &
+                                                            nearest_weight(:), sum_of_weights(:)
       TYPE(k_grid_to_cell_work_type), POINTER            :: forward
       TYPE(k_grid_to_cell_work_type), TARGET             :: forward_on_other_mesh
       TYPE(kpoint_type), POINTER                         :: forward_mesh, kpoints
+      TYPE(nearest_cell_search_type)                     :: search
       TYPE(ri_rs_env), POINTER                           :: ri_rs
       TYPE(X_ll_fft_batch_type), POINTER                 :: batch
 
@@ -821,7 +833,13 @@ CONTAINS
       ! of 1/2 for unpacking two real transforms is needed in both cases.
       weighted = cutoff_squared > 0.0_dp .OR. ANY(half_shift /= 0)
       plan%product_phase(:) = 0.5_dp*plan%product_phase
-      IF (weighted) plan%product_phase(:) = plan%product_phase/REAL(ll_stencil_denominator, dp)
+      nearest_cells_weights = .FALSE.
+      IF (PRESENT(nearest_cells)) nearest_cells_weights = weighted .AND. nearest_cells
+      ! the weights per lattice direction do not know the distance
+      CPASSERT(nearest_cells_weights .OR. cutoff_squared <= 0.0_dp)
+      IF (weighted) plan%product_phase(:) = plan%product_phase/ &
+                                            REAL(MERGE(nearest_cell_denominator, ll_stencil_denominator, &
+                                                       nearest_cells_weights), dp)
       IF (fft_profile_enabled) started = m_walltime()
       ALLOCATE (plan%batches((INT(n_ll, int_8) + width - 1)/width))
       DO ibatch = 1, SIZE(plan%batches)
@@ -843,7 +861,8 @@ CONTAINS
       IF (fft_profile_enabled) started = m_walltime()
       IF (weighted) ALLOCATE (plan%weight(n_ll, SIZE(cells, 2)))
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-      !$OMP SHARED(n_ll, first_ll, fractional_grid, ri_rs, cells, nmesh, half_shift, cutoff_squared, plan, hmat, weighted) &
+      !$OMP SHARED(n_ll, first_ll, fractional_grid, ri_rs, cells, nmesh, half_shift, plan, weighted) &
+      !$OMP SHARED(nearest_cells_weights) &
       !$OMP PRIVATE(i, il, ilp, tie, icell)
       DO i = 1, n_ll
          CALL ll_indices(first_ll + i - 1, il, ilp)
@@ -851,13 +870,32 @@ CONTAINS
          CALL ll_nearest_image(il, ilp, fractional_grid, plan%image_shift(:, i), tie)
          plan%image_tie(:, i) = MERGE(1_int_1, 0_int_1, tie)
          plan%displacement(:, i) = ri_rs%grid_points(:, il) - ri_rs%grid_points(:, ilp)
-         IF (.NOT. weighted) CYCLE
+         IF (.NOT. weighted .OR. nearest_cells_weights) CYCLE
          DO icell = 1, SIZE(cells, 2)
             plan%weight(i, icell) = INT(ll_stencil_weight(cells(:, icell), plan%image_shift(:, i), tie, nmesh, &
-                                                          half_shift, plan%displacement(:, i), hmat, cutoff_squared), int_1)
+                                                          half_shift), int_1)
          END DO
       END DO
       !$OMP END PARALLEL DO
+      IF (nearest_cells_weights) THEN
+         CALL prepare_nearest_cell_search(search, hmat, ri_rs%cell%perd, nmesh, plan, half_shift, cutoff_squared)
+         !$OMP PARALLEL DEFAULT(NONE) SHARED(hmat, n_ll, plan, search) &
+         !$OMP PRIVATE(i, i_c, i_mesh_cell, icell, n_nearest, nearest_weight, sum_of_weights)
+         ALLOCATE (i_c(SIZE(search%cells, 2)), i_mesh_cell(SIZE(search%cells, 2)), &
+                   nearest_weight(SIZE(search%cells, 2)), sum_of_weights(SIZE(plan%weight, 2)))
+         !$OMP DO SCHEDULE(STATIC)
+         DO i = 1, n_ll
+            CALL nearest_cells_of_ll(search, plan, i, hmat, n_nearest, i_c, i_mesh_cell, nearest_weight)
+            sum_of_weights(:) = 0.0_dp
+            DO icell = 1, n_nearest
+               sum_of_weights(i_mesh_cell(icell)) = sum_of_weights(i_mesh_cell(icell)) + nearest_weight(icell)
+            END DO
+            plan%weight(i, :) = NINT(nearest_cell_denominator*sum_of_weights, int_1)
+         END DO
+         !$OMP END DO
+         DEALLOCATE (i_c, i_mesh_cell, nearest_weight, sum_of_weights)
+         !$OMP END PARALLEL
+      END IF
       IF (fft_profile_enabled) plan%setup_seconds = plan%setup_seconds + m_walltime() - started
       CALL MOVE_ALLOC(grid_linear, plan%grid_linear)
       CALL MOVE_ALLOC(partner_linear, plan%partner_linear)
@@ -1682,22 +1720,15 @@ CONTAINS
 !> \param tie half-cell ties
 !> \param nmesh Born-von Karman mesh
 !> \param half_shift twice the mesh-scaled reciprocal offset
-!> \param displacement grid-point displacement in Cartesian coordinates
-!> \param hmat lattice matrix
-!> \param cutoff_squared squared distance cutoff; nonpositive disables truncation
 !> \return signed image-weight numerator
 ! **************************************************************************************************
-   PURE INTEGER FUNCTION ll_stencil_weight(cell, shift, tie, nmesh, half_shift, &
-                                           displacement, hmat, cutoff_squared) RESULT(numerator)
+   PURE INTEGER FUNCTION ll_stencil_weight(cell, shift, tie, nmesh, half_shift) RESULT(numerator)
       INTEGER, INTENT(IN)                                :: cell(3), shift(3)
       LOGICAL, INTENT(IN)                                :: tie(3)
       INTEGER, INTENT(IN)                                :: nmesh(3), half_shift(3)
-      REAL(KIND=dp), INTENT(IN)                          :: displacement(3), hmat(3, 3), &
-                                                            cutoff_squared
 
-      INTEGER                                            :: base(3), ix, iy, iz, translated(3), &
-                                                            weight, weights(0:1, 3)
-      REAL(KIND=dp)                                      :: boundary(3), distance(3)
+      INTEGER                                            :: base(3), ix, weights(0:1, 3)
+      REAL(KIND=dp)                                      :: boundary(3)
 
       base = MODULO(cell - shift + nmesh/2, nmesh) - nmesh/2
       boundary = 0.5_dp*REAL(1 - MODULO(half_shift, 2), dp)
@@ -1705,28 +1736,8 @@ CONTAINS
          weights(:, ix) = NINT(4.0_dp*[image_weight(base(ix), nmesh(ix), tie(ix), boundary(ix)), &
                                        image_weight(base(ix) + nmesh(ix), nmesh(ix), tie(ix), boundary(ix))])
       END DO
-      ! Without a distance cutoff, the image sum separates into three one-axis sums.
-      IF (cutoff_squared <= 0.0_dp) THEN
-         numerator = PRODUCT(weights(0, :) + (1 - 2*MODULO(half_shift, 2))*weights(1, :))
-         IF (MODULO(DOT_PRODUCT(half_shift, (shift + base - cell)/nmesh), 2) /= 0) numerator = -numerator
-         RETURN
-      END IF
-      numerator = 0
-      DO iz = 0, 1
-         IF (weights(iz, 3) == 0) CYCLE
-         DO iy = 0, 1
-            IF (weights(iy, 2) == 0) CYCLE
-            DO ix = 0, 1
-               weight = weights(ix, 1)*weights(iy, 2)*weights(iz, 3)
-               IF (weight == 0) CYCLE
-               translated = shift + base + nmesh*[ix, iy, iz]
-               distance = displacement - MATMUL(hmat, REAL(translated, dp))
-               IF (SUM(distance**2) > cutoff_squared) CYCLE
-               IF (MODULO(DOT_PRODUCT(half_shift, (translated - cell)/nmesh), 2) /= 0) weight = -weight
-               numerator = numerator + weight
-            END DO
-         END DO
-      END DO
+      numerator = PRODUCT(weights(0, :) + (1 - 2*MODULO(half_shift, 2))*weights(1, :))
+      IF (MODULO(DOT_PRODUCT(half_shift, (shift + base - cell)/nmesh), 2) /= 0) numerator = -numerator
    END FUNCTION ll_stencil_weight
 
 ! **************************************************************************************************
@@ -1760,191 +1771,235 @@ CONTAINS
    END SUBROUTINE ll_products_of_columns
 
 ! **************************************************************************************************
-!> \brief Range of the cells c around the nearest lattice image of a (r_l, r_l')
-!>        (r_l, r_l') that enter a sum over the images of the supercell of the k mesh, and the
-!>        weight of every such cell: 1 inside the supercell, the boundary weight
-!>        (1 + cos(2π q_1 N))/4 of the first point q_1 of the q mesh on its two end points (the
-!>        summands e^{iq·R} X_ll'(R) Y_ll'(R) of the stencil products are periodic on a Γ-centred
-!>        q mesh), averaged
-!>        over the two nearest images in the directions in which a (r_l, r_l') has two
-!>        equidistant images.
-!>        All (r_l, r_l') share one range, with one more cell in every direction in which any (r_l,
-!>        r_l') has two equidistant images.
-!> \param ri_rs_kp RI-RS grid points, cell and q mesh
-!> \param env ranks that share all (r_l, r_l')
-!> \param first_image first cell c in every direction
-!> \param last_image last cell c in every direction
-!> \param image_weights weight of the cell c in direction i_dim, indexed
-!>        (c - first_image(i_dim) + 1, i_dim, tied), tied = 1 for a (r_l, r_l') with two equidistant
-!>        images in this direction, else 0
+!> \brief Prepare the search for the cells R nearest to r_l - r_l' (nearest_cells_of_ll). With the
+!>        lattice vector s nearest to r_l - r_l' per direction (image_shift), δ = r_l - r_l' - s and
+!>        R = s + c, no other cell R + L is nearer than R if δ - c lies in the Wigner-Seitz cell of the
+!>        supercell of the k mesh, (δ - c)·L <= |L|²/2 for all lattice vectors L of the supercell.
+!> \param search the L that bound the Wigner-Seitz cell, the c that are nearest for at least one δ
+!> \param hmat cell matrix
+!> \param periodic periodic directions (1) of the cell
+!> \param nmesh k mesh
+!> \param fft (r_l, r_l') of this rank; without it, all δ up to half a cell
+!>            vector per periodic direction and one cell vector per non-periodic direction
+!> \param sign_of_wrap 1 in the directions i in which the summand changes sign from R to R + N_i a_i
+!> \param cutoff_squared cells with |r_l - r_l' - R|² above this value are left out
 ! **************************************************************************************************
-   SUBROUTINE image_weights_of_ll(ri_rs_kp, env, first_image, last_image, image_weights)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      TYPE(mp_para_env_type), INTENT(IN)                 :: env
-      INTEGER, INTENT(OUT)                               :: first_image(3), last_image(3)
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: image_weights(:, :, :)
+   SUBROUTINE prepare_nearest_cell_search(search, hmat, periodic, nmesh, fft, sign_of_wrap, cutoff_squared)
+      TYPE(nearest_cell_search_type), INTENT(OUT)        :: search
+      REAL(KIND=dp), INTENT(IN)                          :: hmat(3, 3)
+      INTEGER, INTENT(IN)                                :: periodic(3), nmesh(3)
+      TYPE(X_ll_fft_type), INTENT(IN), OPTIONAL          :: fft
+      INTEGER, INTENT(IN), OPTIONAL                      :: sign_of_wrap(3)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cutoff_squared
 
-      INTEGER                                            :: i_dim, i_image, il, ilp, n_grid, &
-                                                            nmesh(3), shift(3), tied, &
-                                                            tied_directions(3)
-      INTEGER(KIND=int_8)                                :: first_ll, i_ll, n_ll
-      LOGICAL                                            :: tie(3)
-      REAL(KIND=dp)                                      :: boundary(3)
-      REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :)
+      INTEGER                                            :: i, i_ll, n_max(3)
+      INTEGER, ALLOCATABLE                               :: box(:, :)
+      LOGICAL, ALLOCATABLE                               :: is_kept(:)
+      REAL(KIND=dp)                                      :: delta(3), h_inv_row_norms(3), &
+                                                            half_diagonal, longest_delta, &
+                                                            supercell(3, 3)
+      REAL(KIND=dp), ALLOCATABLE                         :: half_squares(:), reach(:), vectors(:, :)
 
-      n_grid = ri_rs_kp%ri_rs%n_grid_points
-      n_ll = INT(n_grid, int_8)*(n_grid + 1_int_8)/2
-      first_ll = ll_boundary(n_ll, env%mepos, env%num_pe) + 1
-      n_ll = ll_boundary(n_ll, env%mepos + 1, env%num_pe) - first_ll + 1
-      ALLOCATE (fractional_grid(3, n_grid))
-      fractional_grid(:, :) = MATMUL(ri_rs_kp%ri_rs%cell%h_inv, ri_rs_kp%ri_rs%grid_points)
-      DO i_dim = 1, 3
-         IF (ri_rs_kp%ri_rs%cell%perd(i_dim) == 0) fractional_grid(i_dim, :) = 0.0_dp
+      IF (PRESENT(sign_of_wrap)) search%sign_of_wrap(:) = sign_of_wrap
+      IF (PRESENT(cutoff_squared)) search%cutoff_squared = cutoff_squared
+      h_inv_row_norms(:) = NORM2(inv_3x3(hmat), DIM=2)
+      supercell(:, :) = hmat*SPREAD(REAL(nmesh*periodic, dp), 1, 3)
+      ! every point is within half_diagonal of a lattice point of the supercell
+      half_diagonal = 0.5_dp*SUM(NORM2(supercell, DIM=1))
+      ! L bounds the Wigner-Seitz cell if L/2 lies in it
+      n_max(:) = periodic*CEILING(2.0_dp*half_diagonal*h_inv_row_norms/REAL(nmesh, dp))
+      ALLOCATE (box, SOURCE=integer_vectors(n_max))
+      ALLOCATE (vectors(3, SIZE(box, 2)), is_kept(SIZE(box, 2)))
+      vectors(:, :) = MATMUL(supercell, REAL(box, dp))
+      half_squares = 0.5_dp*(1.0_dp + equal_distance_tolerance)*SUM(vectors**2, DIM=1)
+      DO i = 1, SIZE(box, 2)
+         is_kept(i) = ANY(box(:, i) /= 0) .AND. ALL(0.5_dp*MATMUL(vectors(:, i), vectors) <= half_squares)
       END DO
-      tied_directions(:) = 0
-      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-      !$OMP SHARED(first_ll, fractional_grid, n_ll) PRIVATE(i_ll, il, ilp, shift, tie) &
-      !$OMP REDUCTION(MAX:tied_directions)
-      DO i_ll = 1, n_ll
-         CALL ll_indices(first_ll + i_ll - 1, il, ilp)
-         CALL ll_nearest_image(il, ilp, fractional_grid, shift, tie)
-         tied_directions(:) = MAX(tied_directions, MERGE(1, 0, tie))
-      END DO
-      !$OMP END PARALLEL DO
-      CALL env%max(tied_directions)
-      DEALLOCATE (fractional_grid)
+      search%supercell_vectors = RESHAPE(PACK(vectors, SPREAD(is_kept, 1, 3)), [3, COUNT(is_kept)])
+      search%half_squares = PACK(half_squares, is_kept)
+      DEALLOCATE (box, half_squares, is_kept, vectors)
 
-      nmesh = ri_rs_kp%qpoints%nkp_grid
-      boundary = 0.25_dp*(1.0_dp + COS(twopi*ri_rs_kp%qpoints%xkp(:, 1)*nmesh))
-      ! Leave out the end points with zero weight for both nearest images.
-      first_image = -nmesh/2
-      DO i_dim = 1, 3
-         IF (image_weight(first_image(i_dim), nmesh(i_dim), .FALSE., boundary(i_dim)) == 0.0_dp) THEN
-            first_image(i_dim) = first_image(i_dim) + 1
-         END IF
+      ! reach(L) = largest -δ·L
+      IF (PRESENT(fft)) THEN
+         ALLOCATE (reach(SIZE(search%half_squares)), SOURCE=0.0_dp)
+         longest_delta = 0.0_dp
+         DO i_ll = 1, SIZE(fft%displacement, 2)
+            delta(:) = fft%displacement(:, i_ll) - MATMUL(hmat, REAL(fft%image_shift(:, i_ll), dp))
+            longest_delta = MAX(longest_delta, NORM2(delta))
+            reach(:) = MAX(reach, -MATMUL(delta, search%supercell_vectors))
+         END DO
+      ELSE
+         longest_delta = DOT_PRODUCT(1.0_dp - 0.5_dp*periodic, NORM2(hmat, DIM=1))
+         reach = MATMUL(1.0_dp - 0.5_dp*periodic, ABS(MATMUL(TRANSPOSE(hmat), search%supercell_vectors)))
+      END IF
+      n_max(:) = periodic*CEILING((half_diagonal + longest_delta)*h_inv_row_norms)
+      ALLOCATE (box, SOURCE=integer_vectors(n_max))
+      ALLOCATE (is_kept(SIZE(box, 2)))
+      DO i = 1, SIZE(box, 2)
+         is_kept(i) = ALL(-MATMUL(MATMUL(hmat, REAL(box(:, i), dp)), search%supercell_vectors) <= &
+                          search%half_squares + reach)
       END DO
-      last_image = -first_image + tied_directions
-      ALLOCATE (image_weights(MAXVAL(last_image - first_image + 1), 3, 0:1))
-      DO tied = 0, 1
-         DO i_dim = 1, 3
-            DO i_image = first_image(i_dim), last_image(i_dim)
-               image_weights(i_image - first_image(i_dim) + 1, i_dim, tied) = &
-                  image_weight(i_image, nmesh(i_dim), tied == 1, boundary(i_dim))
+      search%cells = RESHAPE(PACK(box, SPREAD(is_kept, 1, 3)), [3, COUNT(is_kept)])
+      search%cell_vectors = MATMUL(hmat, REAL(search%cells, dp))
+      search%projections = MATMUL(TRANSPOSE(search%supercell_vectors), search%cell_vectors)
+
+   END SUBROUTINE prepare_nearest_cell_search
+
+! **************************************************************************************************
+!> \brief Upper bound of the number of cells c of prepare_nearest_cell_search, for memory estimates.
+!> \param hmat cell matrix
+!> \param periodic periodic directions (1) of the cell
+!> \param nmesh k mesh
+!> \return number of cells
+! **************************************************************************************************
+   INTEGER FUNCTION max_number_of_nearest_cells(hmat, periodic, nmesh) RESULT(n_cells)
+      REAL(KIND=dp), INTENT(IN)                          :: hmat(3, 3)
+      INTEGER, INTENT(IN)                                :: periodic(3), nmesh(3)
+
+      TYPE(nearest_cell_search_type)                     :: search
+
+      CALL prepare_nearest_cell_search(search, hmat, periodic, nmesh)
+      n_cells = SIZE(search%cells, 2)
+
+   END FUNCTION max_number_of_nearest_cells
+
+! **************************************************************************************************
+!> \brief Cells R nearest to r_l - r_l' for one (r_l, r_l') and every cell of the k mesh. Equally
+!>        near cells share the weight.
+!> \param search prepared search
+!> \param fft lattice vector s and r_l - r_l' of the (r_l, r_l') of this rank, k mesh
+!> \param i_ll the (r_l, r_l')
+!> \param hmat cell matrix
+!> \param n_nearest number of nearest cells R = s + c
+!> \param i_c index of c in search%cells
+!> \param i_mesh_cell index of the cell of the k mesh that differs from R by an L
+!> \param weight weight of R, with the sign of its wrap back to the cell of the k mesh
+! **************************************************************************************************
+   PURE SUBROUTINE nearest_cells_of_ll(search, fft, i_ll, hmat, n_nearest, i_c, i_mesh_cell, weight)
+      TYPE(nearest_cell_search_type), INTENT(IN)         :: search
+      TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
+      INTEGER, INTENT(IN)                                :: i_ll
+      REAL(KIND=dp), INTENT(IN)                          :: hmat(3, 3)
+      INTEGER, INTENT(OUT)                               :: n_nearest
+      INTEGER, INTENT(INOUT)                             :: i_c(:), i_mesh_cell(:)
+      REAL(KIND=dp), INTENT(INOUT)                       :: weight(:)
+
+      INTEGER                                            :: cell(3), i, lower(3), n_wraps(3), &
+                                                            wrapped(3)
+      REAL(KIND=dp) :: delta(3), bounds(SIZE(search%half_squares))
+      INTEGER :: number_of_nearest(PRODUCT(fft%nmesh))
+
+      lower = -fft%nmesh/2
+      delta(:) = fft%displacement(:, i_ll) - MATMUL(hmat, REAL(fft%image_shift(:, i_ll), dp))
+      bounds(:) = MATMUL(delta, search%supercell_vectors) - search%half_squares
+      number_of_nearest(:) = 0
+      n_nearest = 0
+      DO i = 1, SIZE(search%cells, 2)
+         IF (ANY(bounds > search%projections(:, i))) CYCLE
+         IF (search%cutoff_squared > 0.0_dp .AND. &
+             SUM((delta - search%cell_vectors(:, i))**2) > search%cutoff_squared) CYCLE
+         n_nearest = n_nearest + 1
+         i_c(n_nearest) = i
+         cell(:) = fft%image_shift(:, i_ll) + search%cells(:, i)
+         wrapped(:) = MODULO(cell - lower, fft%nmesh)
+         n_wraps(:) = (cell - lower - wrapped)/fft%nmesh
+         weight(n_nearest) = REAL(1 - 2*MODULO(DOT_PRODUCT(search%sign_of_wrap, n_wraps), 2), dp)
+         i_mesh_cell(n_nearest) = 1 + wrapped(3) + fft%nmesh(3)*(wrapped(2) + fft%nmesh(2)*wrapped(1))
+         number_of_nearest(i_mesh_cell(n_nearest)) = number_of_nearest(i_mesh_cell(n_nearest)) + 1
+      END DO
+      DO i = 1, n_nearest
+         weight(i) = weight(i)/REAL(number_of_nearest(i_mesh_cell(i)), dp)
+      END DO
+
+   END SUBROUTINE nearest_cells_of_ll
+
+! **************************************************************************************************
+!> \brief All integer vectors with components between -n_max(i) and n_max(i).
+!> \param n_max largest component in every direction
+!> \return integer vectors, indexed (direction, vector)
+! **************************************************************************************************
+   PURE FUNCTION integer_vectors(n_max) RESULT(vectors)
+      INTEGER, INTENT(IN)                                :: n_max(3)
+      INTEGER :: vectors(3, PRODUCT(2*n_max + 1))
+
+      INTEGER                                            :: i, i1, i2, i3
+
+      i = 0
+      DO i3 = -n_max(3), n_max(3)
+         DO i2 = -n_max(2), n_max(2)
+            DO i1 = -n_max(1), n_max(1)
+               i = i + 1
+               vectors(:, i) = [i1, i2, i3]
             END DO
          END DO
       END DO
 
-   END SUBROUTINE image_weights_of_ll
+   END FUNCTION integer_vectors
 
 ! **************************************************************************************************
 !> \brief X_ll'(k) = Σ_R e^{2πik·R} X_ll'(R) of the (r_l, r_l') of this rank at any k points.
-!>        Every (r_l, r_l') sums its images R = s + c around the lattice shift s nearest to
-!>        H⁻¹(r_l - r_l'), weighted by image_weights in each direction (image_weights_of_ll); on the
-!>        k mesh this is the lattice FFT of X_ll_fft_execute. All (r_l, r_l') share the phases
-!>        e^{2πik·c}, so batches of (r_l, r_l') are summed by two real GEMMs.
-!> \param fft image shift s, ties and displacement of the (r_l, r_l') of this rank
+!>        A k mesh gives X_ll'(R) up to a sign for all cells R + L, L = lattice vectors of its
+!>        supercell, but e^{2πik·R} differs between the mesh points. X_ll'(R) is used at the cell R
+!>        nearest to r_l - r_l' (nearest_cells_of_ll). With R = s + c, all (r_l, r_l') share the phases
+!>        e^{2πik·c}: batches of (r_l, r_l') are summed by two real GEMMs.
+!> \param fft lattice vector s and r_l - r_l' of the (r_l, r_l') of this rank, k mesh of values_R
 !> \param values_R X_ll'(R) on the cells of the k mesh, indexed (ll', 1, cell)
-!> \param nmesh k mesh of values_R
-!> \param first_image first cell c in every direction
-!> \param last_image last cell c in every direction
-!> \param image_weights weights of the cells c of image_weights_of_ll
+!> \param hmat cell matrix
+!> \param periodic periodic directions (1) of the cell
 !> \param xkp k points in units of the reciprocal lattice vectors
 !> \param values_k X_ll'(k) is written to the columns of values_k, indexed (ll', column)
 !> \param columns column of values_k of every k point
-!> \param hmat cell matrix, given with cutoff_squared
-!> \param cutoff_squared images with |r_l - r_l' - R|² above this value are left out
+!> \param cutoff_squared cells with |r_l - r_l' - R|² above this value are left out
 !> \param antiperiodic directions i in which X_ll'(R + N_i a_i) = -X_ll'(R)
 ! **************************************************************************************************
-   SUBROUTINE ll_images_at_k_points(fft, values_R, nmesh, first_image, last_image, image_weights, &
-                                    xkp, &
-                                    values_k, columns, hmat, cutoff_squared, antiperiodic)
+   SUBROUTINE ll_images_at_k_points(fft, values_R, hmat, periodic, xkp, values_k, columns, &
+                                    cutoff_squared, antiperiodic)
       TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
-      REAL(KIND=dp), INTENT(IN)                          :: values_R(:, :, :)
-      INTEGER, INTENT(IN)                                :: nmesh(3), first_image(3), last_image(3)
-      REAL(KIND=dp), INTENT(IN)                          :: image_weights(:, :, 0:), xkp(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: values_R(:, :, :), hmat(3, 3)
+      INTEGER, INTENT(IN)                                :: periodic(3)
+      REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: values_k(:, :)
       INTEGER, INTENT(IN)                                :: columns(:)
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: hmat(3, 3), cutoff_squared
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cutoff_squared
       LOGICAL, INTENT(IN), OPTIONAL                      :: antiperiodic(3)
 
-      INTEGER                                            :: c1, c2, c3, i_c, i_first, i_k, i_ll, &
-                                                            i_local, lower(3), n_c, n_k, n_ll, &
-                                                            shift(3), sign_of_wrap(3), tied(3), &
-                                                            wrapped(3)
-      REAL(KIND=dp)                                      :: angle, cell(3, 3), cutoff, distance(3), &
-                                                            weight
+      INTEGER                                            :: i, i_first, i_k, i_ll, n_c, n_k, n_ll, &
+                                                            n_nearest, sign_of_wrap(3)
+      INTEGER, ALLOCATABLE                               :: i_c(:), i_mesh_cell(:)
+      REAL(KIND=dp)                                      :: angle
       REAL(KIND=dp), ALLOCATABLE                         :: cos_c(:, :), images(:, :), sin_c(:, :), &
-                                                            sum_im(:, :), sum_re(:, :)
+                                                            sum_im(:, :), sum_re(:, :), weight(:)
+      TYPE(nearest_cell_search_type)                     :: search
 
       n_k = SIZE(xkp, 2)
       IF (n_k == 0) RETURN
-      cutoff = -1.0_dp
-      cell(:, :) = 0.0_dp
-      IF (PRESENT(cutoff_squared)) THEN
-         cutoff = cutoff_squared
-         cell(:, :) = hmat
-      END IF
-      lower = -nmesh/2
-      ! X_ll'(R + n N_i a_i) = (-1)^(n sign_of_wrap(i)) X_ll'(R)
       sign_of_wrap(:) = 0
       IF (PRESENT(antiperiodic)) sign_of_wrap(:) = MERGE(1, 0, antiperiodic)
-      n_c = PRODUCT(last_image - first_image + 1)
+      CALL prepare_nearest_cell_search(search, hmat, periodic, fft%nmesh, fft, sign_of_wrap, cutoff_squared)
+      n_c = SIZE(search%cells, 2)
       ALLOCATE (cos_c(n_c, n_k), sin_c(n_c, n_k))
       DO i_k = 1, n_k
-         i_c = 0
-         DO c3 = first_image(3), last_image(3)
-            DO c2 = first_image(2), last_image(2)
-               DO c1 = first_image(1), last_image(1)
-                  i_c = i_c + 1
-                  angle = twopi*DOT_PRODUCT(xkp(:, i_k), REAL([c1, c2, c3], dp))
-                  cos_c(i_c, i_k) = COS(angle)
-                  sin_c(i_c, i_k) = SIN(angle)
-               END DO
-            END DO
+         DO i = 1, n_c
+            angle = twopi*DOT_PRODUCT(xkp(:, i_k), REAL(search%cells(:, i), dp))
+            cos_c(i, i_k) = COS(angle)
+            sin_c(i, i_k) = SIN(angle)
          END DO
       END DO
 
       !$OMP PARALLEL DEFAULT(NONE) &
-      !$OMP SHARED(cell, columns, cos_c, cutoff, fft, first_image, image_weights, last_image) &
-      !$OMP SHARED(lower, n_c, n_k, nmesh, sign_of_wrap, sin_c, values_k, values_R, xkp) &
-      !$OMP PRIVATE(angle, c1, c2, c3, distance, i_c, i_first, i_k, i_ll, i_local, images) &
-      !$OMP PRIVATE(n_ll, shift) &
-      !$OMP PRIVATE(sum_im, sum_re, tied, weight, wrapped)
+      !$OMP SHARED(columns, cos_c, fft, hmat, n_c, n_k, search, sin_c, values_k, values_R, xkp) &
+      !$OMP PRIVATE(angle, i, i_c, i_first, i_k, i_ll, i_mesh_cell, images, n_ll, n_nearest) &
+      !$OMP PRIVATE(sum_im, sum_re, weight)
       ALLOCATE (images(n_c, ll_images_batch), sum_re(ll_images_batch, n_k), &
-                sum_im(ll_images_batch, n_k))
+                sum_im(ll_images_batch, n_k), i_c(n_c), i_mesh_cell(n_c), weight(n_c))
       !$OMP DO SCHEDULE(DYNAMIC)
       DO i_first = 1, SIZE(values_R, 1), ll_images_batch
          n_ll = MIN(ll_images_batch, SIZE(values_R, 1) - i_first + 1)
+         images(:, :) = 0.0_dp
          DO i_ll = 1, n_ll
-            i_local = i_first + i_ll - 1
-            shift = fft%image_shift(:, i_local)
-            tied = INT(fft%image_tie(:, i_local))
-            i_c = 0
-            DO c3 = first_image(3), last_image(3)
-               DO c2 = first_image(2), last_image(2)
-                  DO c1 = first_image(1), last_image(1)
-                     i_c = i_c + 1
-                     images(i_c, i_ll) = 0.0_dp
-                     weight = image_weights(c1 - first_image(1) + 1, 1, tied(1))* &
-                              image_weights(c2 - first_image(2) + 1, 2, tied(2))* &
-                              image_weights(c3 - first_image(3) + 1, 3, tied(3))
-                     IF (weight == 0.0_dp) CYCLE
-                     IF (cutoff > 0.0_dp) THEN
-                        distance = fft%displacement(:, i_local) - &
-                                   MATMUL(cell, REAL(shift + [c1, c2, c3], dp))
-                        IF (SUM(distance**2) > cutoff) CYCLE
-                     END IF
-                     wrapped = MODULO(shift + [c1, c2, c3] - lower, nmesh) + lower
-                     IF (MODULO(DOT_PRODUCT(sign_of_wrap, &
-                                            (shift + [c1, c2, c3] - wrapped)/nmesh), 2) /= 0) THEN
-                        weight = -weight
-                     END IF
-                     images(i_c, i_ll) = &
-                        weight*values_R(i_local, 1, 1 + wrapped(3) - lower(3) + &
-                                        nmesh(3)*(wrapped(2) - lower(2) + &
-                                                  nmesh(2)*(wrapped(1) - lower(1))))
-                  END DO
-               END DO
+            CALL nearest_cells_of_ll(search, fft, i_first + i_ll - 1, hmat, n_nearest, i_c, i_mesh_cell, weight)
+            DO i = 1, n_nearest
+               images(i_c(i), i_ll) = weight(i)*values_R(i_first + i_ll - 1, 1, i_mesh_cell(i))
             END DO
          END DO
          CALL dgemm('T', 'N', n_ll, n_k, n_c, 1.0_dp, images, n_c, cos_c, n_c, 0.0_dp, sum_re, &
@@ -1962,7 +2017,7 @@ CONTAINS
          END DO
       END DO
       !$OMP END DO
-      DEALLOCATE (images, sum_re, sum_im)
+      DEALLOCATE (i_c, i_mesh_cell, images, sum_re, sum_im, weight)
       !$OMP END PARALLEL
       DEALLOCATE (cos_c, sin_c)
 

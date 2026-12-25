@@ -33,9 +33,10 @@ MODULE ri_rs_api
    USE ri_rs_kp_X_ll_fft,                    ONLY: &
         X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_k_to_cells, &
         add_hermitian_columns_to_real, add_ll_matrices_times_vectors, columns_per_mpi_batch, &
-        hermitian_columns_from_real, image_weights_of_ll, ll_batch_cols, ll_images_at_k_points, &
-        ll_images_batch, ll_indices, mesh_points_in_exchange_order, project_X_ll_to_ri_basis, &
-        project_ri_matrix_to_X_ll, ri_columns_per_batch, unpack_ll_columns
+        hermitian_columns_from_real, ll_batch_cols, ll_images_at_k_points, ll_images_batch, &
+        ll_indices, max_number_of_nearest_cells, mesh_points_in_exchange_order, &
+        project_X_ll_to_ri_basis, project_ri_matrix_to_X_ll, ri_columns_per_batch, &
+        unpack_ll_columns
    USE ri_rs_kp_compute_d_lP_numeric,        ONLY: write_ri_rs_progress
    USE ri_rs_kp_exchange_energy,             ONLY: &
         accumulate_exchange_phi_z, add_exchange_energy_singular_correction, &
@@ -141,8 +142,8 @@ MODULE ri_rs_api
 
    ! matrices X_ll'(k) and X_ll'(R) on (r_l, r_l'): FFT, projection on the RI basis
    PUBLIC :: add_hermitian_columns_to_real, add_ll_matrices_times_vectors, columns_per_mpi_batch, &
-             hermitian_columns_from_real, image_weights_of_ll, ll_batch_cols, &
-             ll_images_at_k_points, ll_images_batch, ll_indices, mesh_points_in_exchange_order, &
+             hermitian_columns_from_real, ll_batch_cols, ll_images_at_k_points, ll_images_batch, &
+             ll_indices, max_number_of_nearest_cells, mesh_points_in_exchange_order, &
              project_ri_matrix_to_X_ll, project_X_ll_to_ri_basis, ri_columns_per_batch, &
              unpack_ll_columns, X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, &
              X_ll_fft_release, X_ll_k_to_cells
