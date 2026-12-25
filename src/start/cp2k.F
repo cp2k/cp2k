@@ -82,7 +82,6 @@ PROGRAM cp2k
    INTEGER                              :: ierr, i_arg
    LOGICAL                              :: check, usage, echo_input, command_line_error, info_only, is_source
    LOGICAL                              :: run_it, force_run, has_input, xml, print_version, print_license, shell_mode
-   LOGICAL                              :: warn_omp_num_threads
    TYPE(mp_comm_type)                   :: info_comm
    TYPE(section_type), POINTER          :: input_declaration
 
@@ -164,15 +163,11 @@ PROGRAM cp2k
       command_line_error = .TRUE.
    END IF
 
-   CALL GET_ENVIRONMENT_VARIABLE("OMP_NUM_THREADS", STATUS=ierr)
-   warn_omp_num_threads = ierr == 1
-
    ! Check if binary was invoked as sopt or popt alias
    l = LEN_TRIM(command)
    IF (l >= 5) THEN
       IF (command(l - 4:l) == ".sopt" .OR. command(l - 4:l) == ".popt") THEN
          CALL omp_set_num_threads(1)
-         warn_omp_num_threads = .FALSE.
       END IF
    END IF
 
@@ -408,12 +403,6 @@ PROGRAM cp2k
          END IF
 
          IF (run_it .OR. force_run) THEN
-            IF (warn_omp_num_threads .AND. default_para_env%is_source()) THEN
-               CALL cp_warn(__LOCATION__, &
-                            "OMP_NUM_THREADS is not set. See the CP2K CPU affinity guide:")
-               WRITE (output_unit, "(T2,A)") &
-                  "https://manual.cp2k.org/trunk/getting-started/parallel_run.html"
-            END IF
             CALL run_input(input_declaration, input_file_name, output_file_name, initial_variables)
          END IF
 

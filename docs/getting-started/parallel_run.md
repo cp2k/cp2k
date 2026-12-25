@@ -47,14 +47,13 @@ See the
 and [Slurm CPU binding guide](https://slurm.schedmd.com/resource_binding.html#srun) for placement
 options and scheduler integration.
 
-## Startup Warnings
+## Startup Warning
 
-On Linux, CP2K checks the actual OpenMP team at startup and warns once when:
+On Linux, CP2K checks the CPU affinity of each OpenMP thread at startup. It warns once if an MPI
+rank or a node has more threads than distinct logical CPUs available to those threads.
 
-- Multiple threads in a rank are all confined to one physical core, including its SMT siblings.
-- All ranks use one thread and every rank on a node (at least two) shares the same effective CPU
-  mask spanning multiple physical cores.
+For example, two ranks with two threads each sharing the same two logical CPUs trigger a warning.
+Sharing four logical CPUs is fine for this check. SMT siblings count as separate logical CPUs.
 
-These checks do not change binding and skip unavailable affinity or topology information. They only
-compare ranks within the current CP2K run, so they cannot detect overlapping allocations between
-independent jobs or later changes in affinity.
+CP2K skips the check if affinity information is unavailable. It leaves binding unchanged and cannot
+detect independent jobs using the same CPUs or changes in affinity later in the run.
