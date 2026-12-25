@@ -148,6 +148,8 @@ MODULE qs_scf_types
       TYPE(kpoint_operator_context_type), ALLOCATABLE :: ot_operator_ctx
       LOGICAL :: ace_compressed = .FALSE.
       LOGICAL :: ot_ks_valid = .FALSE.
+      ! RELAX_MULTIPLICITY with k-points could not be used in the last SCF step
+      LOGICAL :: relax_multiplicity_failed = .FALSE.
       TYPE(qs_diis_buffer_type), POINTER :: scf_diis_buffer => NULL()
       TYPE(qs_scf_subspace_buffer_type), POINTER :: scf_subspace_buffer => NULL()
       TYPE(subspace_env_type), POINTER :: subspace_env => NULL()

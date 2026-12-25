@@ -139,7 +139,7 @@ MODULE kpoint_methods
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_methods'
    ! Largest accepted error of the number of electrons per cell when MOs are filled without smearing
-   REAL(KIND=dp), PARAMETER, PRIVATE :: electron_number_tolerance = 1.0E-6_dp
+   REAL(KIND=dp), PARAMETER, PRIVATE :: electron_number_tolerance = 1.0E-10_dp
 
    ! Non-owning view of one symmetry contribution; valid while kpoint metadata is unchanged.
    TYPE :: kp_symmetry_op_type
@@ -1386,9 +1386,11 @@ CONTAINS
 !> \param added_mos_auto ...
 !> \param added_mos_auto_grow ...
 !> \param separate_spin_occupations enforce the electron count of each spin channel
+!> \param relax_multiplicity_failed RELAX_MULTIPLICITY could not be used, the multiplicity was kept
 ! **************************************************************************************************
    SUBROUTINE kpoint_set_mo_occupation( &
-      kpoint, smear, probe, added_mos_auto, added_mos_auto_grow, separate_spin_occupations)
+      kpoint, smear, probe, added_mos_auto, added_mos_auto_grow, separate_spin_occupations, &
+      relax_multiplicity_failed)
 
       TYPE(kpoint_type), POINTER                         :: kpoint
       TYPE(smear_type)                                   :: smear
@@ -1397,6 +1399,7 @@ CONTAINS
       LOGICAL, DIMENSION(:), INTENT(IN), OPTIONAL        :: added_mos_auto
       LOGICAL, INTENT(OUT), OPTIONAL                     :: added_mos_auto_grow
       LOGICAL, INTENT(IN), OPTIONAL                      :: separate_spin_occupations
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: relax_multiplicity_failed
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_set_mo_occupation'
 
@@ -1404,8 +1407,9 @@ CONTAINS
       INTEGER                                            :: handle, ik, ikpgr, ispin, kplocal, nao, &
                                                             nb, ncol_global, ne_a, ne_b, &
                                                             nelectron, nkp, nmo, nrow_global, nspin
-      INTEGER, DIMENSION(2)                              :: kp_range
-      LOGICAL                                            :: my_added_mos_auto_grow, &
+      INTEGER, DIMENSION(2)                              :: kp_range, n_occupied
+      LOGICAL                                            :: multiplicity_is_kept, &
+                                                            my_added_mos_auto_grow, &
                                                             my_separate_spin_occupations
       REAL(KIND=dp)                                      :: kTS, kTS_spin(2), mu, mus(2), nel, &
                                                             relax_multiplicity
@@ -1422,6 +1426,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      multiplicity_is_kept = .FALSE.
       my_added_mos_auto_grow = .FALSE.
       IF (PRESENT(added_mos_auto_grow)) added_mos_auto_grow = .FALSE.
 
@@ -1600,11 +1605,25 @@ CONTAINS
                                "RELAX_MULTIPLICITY: the highest calculated MO is occupied. Increase "// &
                                "SCF%ADDED_MOS to allow for a change of the multiplicity.")
                END IF
-               ! A level can only be filled at a k-point and its symmetry-equivalent k-points together
-               IF (ABS(SUM(MATMUL(wkp, SUM(wocc, DIM=1))) - nel) > electron_number_tolerance) THEN
+               ! No common level gives the right number of electrons if the highest occupied orbitals are
+               ! degenerate, also at symmetry-equivalent k-points, which can only be filled together
+               multiplicity_is_kept = ABS(SUM(MATMUL(wkp, SUM(wocc, DIM=1))) - nel) > electron_number_tolerance
+               IF (multiplicity_is_kept) THEN
                   CALL cp_warn(__LOCATION__, &
-                               "RELAX_MULTIPLICITY: the number of electrons is wrong, because the highest "// &
-                               "occupied level can only be filled partially. Use SCF%SMEAR.")
+                               "RELAX_MULTIPLICITY: degenerate orbitals, no common level of both spins gives "// &
+                               "the right number of electrons. The multiplicity is kept in this SCF step.")
+                  ! The same number of MOs at every k-point
+                  n_occupied(:) = [ne_a, ne_b]
+                  wocc(:, :, :) = 0.0_dp
+                  DO ispin = 1, nspin
+                     wocc(1:n_occupied(ispin), :, ispin) = 1.0_dp
+                     IF (n_occupied(ispin) > 0) THEN
+                        mus(ispin) = MAXVAL(weig(n_occupied(ispin), :, ispin), MASK=wkp > 0.0_dp)
+                     ELSE
+                        ! Below all MOs of the empty spin
+                        mus(ispin) = MINVAL(weig(1, :, ispin), MASK=wkp > 0.0_dp) - relax_multiplicity
+                     END IF
+                  END DO
                END IF
             ELSE
                nel = REAL(ne_a, KIND=dp)
@@ -1617,6 +1636,7 @@ CONTAINS
                kTS_spin(2) = kTS
             END IF
          END IF
+         IF (PRESENT(relax_multiplicity_failed)) relax_multiplicity_failed = multiplicity_is_kept
          IF (smear%do_smear .AND. PRESENT(added_mos_auto)) THEN
             CALL kpoint_check_added_mos_auto_occupation( &
                wocc, wkp, smear, nspin, added_mos_auto, nao, my_added_mos_auto_grow)
