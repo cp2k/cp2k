@@ -172,6 +172,7 @@ MODULE qs_upf_inverse_types
       TYPE(qs_upf_inverse_lattice_type) :: lattice
       COMPLEX(dp), ALLOCATABLE :: exchange_k(:, :, :, :)
       LOGICAL :: charge_admm = .FALSE.
+      REAL(dp) :: admm_ace_offset = 0.0_dp
       REAL(dp), ALLOCATABLE :: admm_lambda(:)
       COMPLEX(dp), ALLOCATABLE :: admm_operator(:, :, :, :)
       COMPLEX(dp), ALLOCATABLE :: metric_k(:, :, :), core_k(:, :, :), kinetic_k(:, :, :), ks_k(:, :, :, :)
