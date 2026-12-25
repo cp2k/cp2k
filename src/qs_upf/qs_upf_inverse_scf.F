@@ -10,8 +10,10 @@
 !>        Scalar semilocal GPW with USPP and PAW at Gamma and on full Bloch meshes.
 ! **************************************************************************************************
 MODULE qs_upf_inverse_scf
+   USE atomic_kind_types,               ONLY: atomic_kind_type
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type
+   USE core_ppl,                        ONLY: build_core_ppl
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_release,&
                                               cp_cfm_type
@@ -60,6 +62,7 @@ MODULE qs_upf_inverse_scf
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
                                               pw_r3d_rs_type
    USE qs_collocate_density,            ONLY: calculate_rho_elec
+   USE qs_force_types,                  ONLY: qs_force_type
    USE qs_integrate_potential_product,  ONLY: integrate_v_rspace
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
@@ -118,6 +121,8 @@ MODULE qs_upf_inverse_scf
    USE qs_uspp_types,                   ONLY: qs_uspp_init,&
                                               qs_uspp_release,&
                                               qs_uspp_type
+   USE semilocal_ecp,                   ONLY: ecp_cache,&
+                                              ecp_rule_cache
    USE skala_model_selection,           ONLY: xc_section_uses_native_skala_grid
    USE upf_inverse,                     ONLY: upf_inverse_fields_init,&
                                               upf_inverse_kinetic_init
@@ -125,11 +130,13 @@ MODULE qs_upf_inverse_scf
                                               upf_local_init
    USE upf_radial_fields,               ONLY: upf_radial_fields_type
    USE upf_types,                       ONLY: upf_nlcc_kinetic
+   USE virial_types,                    ONLY: virial_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: qs_upf_inverse_scf_weighted_images
+   PUBLIC :: qs_upf_inverse_scf_gth_ppl
    PUBLIC :: qs_upf_inverse_scf_prepare, qs_upf_inverse_scf_active
    PUBLIC :: qs_upf_inverse_scf_collocate, qs_upf_inverse_scf_integrate, qs_upf_inverse_scf_core
    PUBLIC :: qs_upf_inverse_scf_initialize, qs_upf_inverse_scf_reset
@@ -289,7 +296,7 @@ CONTAINS
       END IF
       ! Full GAPW builds the DIRECT density from the soft grid and atomic corrections.
       IF (PRESENT(direct)) state%native_gaussian = direct .AND. .NOT. control%qs_control%gapw
-      IF (state%native_gaussian) THEN
+      IF (state%native_gaussian .OR. has_gth) THEN
          CALL direct_prepare(ks_env, state)
       END IF
       state%has_gth = has_gth
@@ -576,7 +583,8 @@ CONTAINS
       TYPE(qs_ks_env_type), INTENT(INOUT)                :: ks_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: symmetrize_guess
 
-      COMPLEX(dp), ALLOCATABLE                           :: atomic_m(:, :), atomic_t(:, :)
+      COMPLEX(dp), ALLOCATABLE                           :: atomic_m(:, :), atomic_t(:, :), &
+                                                            gth_operator(:, :, :)
       INTEGER                                            :: axis
       TYPE(dbcsr_p_type), POINTER                        :: h(:), kinetic(:), overlap(:)
       TYPE(dbcsr_type)                                   :: imaginary, real_part
@@ -584,6 +592,7 @@ CONTAINS
       TYPE(pw_grid_type), POINTER                        :: grid
       TYPE(pw_pool_type), POINTER                        :: pool
       TYPE(pw_r3d_rs_type)                               :: local_r, unit_tau, zeros(3)
+      TYPE(pw_r3d_rs_type), ALLOCATABLE                  :: gth_r
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
       CALL get_ks_env(ks_env, upf_inverse=state)
@@ -613,17 +622,26 @@ CONTAINS
       CALL dbcsr_release(real_part)
       CALL dbcsr_release(imaginary)
       CALL local_potential(ks_env, grid, state%frame%ao%positions, local_r)
+      IF (state%has_gth) THEN
+         CALL qs_upf_inverse_scf_gth_ppl(ks_env, state, gth_operator)
+         ALLOCATE (gth_r)
+         CALL gth_r%create(grid)
+         CALL local_potential(ks_env, grid, state%frame%ao%positions, gth_r, gth_only=.TRUE.)
+      END IF
+      IF (state%native_gaussian) CALL direct_integrate(ks_env, state, local_r)
+      IF (state%has_gth) local_r%array = local_r%array + gth_r%array
       CALL qs_upf_inverse_grid_integrate_dense(state%frame, local_r, zeros, unit_tau, atomic_t, &
                                                projector_operator=state%frame%ao%dion, &
-                                               augmentation=state%augmentation, fourier_charge=.TRUE.)
+                                               augmentation=state%augmentation, fourier_charge=.TRUE., analytic_local=gth_r)
       IF (state%has_gth) THEN
+         CALL gth_r%release()
+         atomic_t(:, :) = atomic_t + gth_operator(:, :, 1)
          CALL gth_core_operator(ks_env, state, state%frame, OPERATOR=atomic_t)
          CALL gth_paw_core_energy(ks_env, state, state%frame, state%gth_paw_energy)
       END IF
       CALL qs_upf_inverse_matrix_scatter(state%frame%ao, atomic_t, overlap(1)%matrix, real_part, imaginary)
       CALL check_real(state, real_part, imaginary)
       IF (state%native_gaussian) THEN
-         CALL direct_integrate(ks_env, state, local_r)
          CALL dbcsr_add(real_part, state%direct_potential(1)%matrix, 1.0_dp, 1.0_dp)
       END IF
       CALL dbcsr_copy(h(1)%matrix, real_part)
@@ -862,8 +880,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Joint geometry response of the inverse core Hamiltonian and its charge metric.
-!>        Differentiates soft kinetic energy, original Dion, all short-range ionic potentials and Q.
-!>        Gaussian ionic/core electrostatics remains in the native Poisson and core-energy terms.
+!>        Includes the reconstruction terms, original Dion and Q. Native integral routines
+!>        differentiate the Gaussian kinetic and local GTH matrices against the accepted density.
 !> \param ks_env Native kinds and their original radial potentials; geometry is not modified.
 !> \param frame Prepared inverse fields at the geometry being differentiated.
 !> \param augmentation Original charge kernels shared with the density map.
@@ -893,6 +911,7 @@ CONTAINS
       REAL(dp)                                           :: cell_inverse(3, 3), strain(3, 3)
       TYPE(pw_r3d_rs_type)                               :: local_r, local_response, unit_tau, zero, &
                                                             zeros(3)
+      TYPE(pw_r3d_rs_type), ALLOCATABLE                  :: gth_r, gth_response
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
       cell_inverse = frame%ao%cell
@@ -911,14 +930,25 @@ CONTAINS
          zeros(axis)%array = 0.0_dp
       END DO
       CALL local_potential(ks_env, grid, frame%ao%positions, local_r, local_response, atom_response, strain)
+      CALL get_ks_env(ks_env, upf_inverse=state)
+      IF (state%has_gth) THEN
+         ALLOCATE (gth_r, gth_response)
+         CALL gth_r%create(grid)
+         CALL gth_response%create(grid)
+         CALL local_potential(ks_env, grid, frame%ao%positions, gth_r, gth_response, atom_response, strain, gth_only=.TRUE.)
+         local_r%array = local_r%array + gth_r%array
+         local_response%array = local_response%array + gth_response%array
+      END IF
       CALL qs_upf_inverse_grid_response(frame, augmentation, frame%ao%radial_q, local_r, zeros, unit_tau, &
                                         atom_response, cell_response, reduced_k_response, local_response, zeros, zero, &
-                                        core_response, metric_response, frame%ao%dion, dw)
+                                        core_response, metric_response, frame%ao%dion, dw, &
+                                        analytic_local=gth_r, analytic_response=gth_response)
       CALL qs_upf_inverse_atomic_operators(frame%ao, frame%ao%radial_q, atomic_t, atomic_m, dt, dm, &
                                            atom_response, cell_response, reduced_k_response, dw)
       core_response(:, :) = core_response + dt
-      CALL get_ks_env(ks_env, upf_inverse=state)
       IF (state%has_gth) THEN
+         CALL gth_r%release()
+         CALL gth_response%release()
          CALL gth_core_operator(ks_env, state, frame, response=core_response, coefficients_response=dw, &
                                 atom_response=atom_response, cell_response=cell_response, reduced_k_response=reduced_k_response)
       END IF
@@ -1140,6 +1170,75 @@ CONTAINS
    END SUBROUTINE gaussian_kinetic_response
 
 ! **************************************************************************************************
+!> \brief Evaluate the local GTH potential between all Gaussian basis functions.
+!>        Use the same image phases for the matrix and the spin-summed density. The native
+!>        integral routine accumulates forces and the virial before the final reduction.
+!> \param ks_env Quickstep orbital bases, lists and force owners.
+!> \param state Image matrices and physical Bloch ordering shared with DIRECT.
+!> \param operators Return the analytic matrices. If absent, accumulate the geometry derivatives.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_scf_gth_ppl(ks_env, state, operators)
+      TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
+      TYPE(qs_upf_inverse_scf_type), INTENT(INOUT)       :: state
+      COMPLEX(dp), ALLOCATABLE, INTENT(OUT), OPTIONAL    :: operators(:, :, :)
+
+      COMPLEX(dp), ALLOCATABLE                           :: component(:, :, :), total(:, :, :)
+      INTEGER                                            :: image, nimages, spin
+      INTEGER, POINTER                                   :: cell_to_index(:, :, :)
+      LOGICAL                                            :: calculate_forces, use_virial
+      TYPE(atomic_kind_type), POINTER                    :: atomic_kinds(:)
+      TYPE(dbcsr_p_type), POINTER                        :: density(:, :), occupied(:, :), &
+                                                            potential(:, :)
+      TYPE(ecp_cache), ALLOCATABLE                       :: cache(:)
+      TYPE(ecp_rule_cache), ALLOCATABLE                  :: rules(:)
+      TYPE(neighbor_list_set_p_type), POINTER            :: centers(:), overlap(:)
+      TYPE(particle_type), POINTER                       :: atoms(:)
+      TYPE(qs_force_type), POINTER                       :: force(:)
+      TYPE(qs_kind_type), POINTER                        :: kinds(:)
+      TYPE(qs_rho_type), POINTER                         :: rho
+      TYPE(virial_type), POINTER                         :: virial
+
+      NULLIFY (force, virial, cell_to_index)
+      CALL get_ks_env(ks_env, atomic_kind_set=atomic_kinds, qs_kind_set=kinds, particle_set=atoms, &
+                      sab_orb=overlap, sac_ppl=centers)
+      calculate_forces = .NOT. PRESENT(operators)
+      use_virial = .FALSE.
+      IF (calculate_forces) THEN
+         CALL get_ks_env(ks_env, force=force, virial=virial, rho=rho)
+         use_virial = virial%pv_availability .AND. .NOT. virial%pv_numer
+         CALL qs_rho_get(rho, rho_ao_kp=occupied)
+         IF (ASSOCIATED(state%bloch%kpoints)) THEN
+            CALL qs_upf_inverse_kpoints_density(state%bloch, 1, total)
+            DO spin = 2, SIZE(occupied, 1)
+               CALL qs_upf_inverse_kpoints_density(state%bloch, spin, component)
+               total(:, :, :) = total + component
+            END DO
+            CALL direct_set_density(state, total)
+         ELSE
+            CALL dbcsr_copy(state%direct_density(1)%matrix, occupied(1, 1)%matrix)
+            DO spin = 2, SIZE(occupied, 1)
+               CALL dbcsr_add(state%direct_density(1)%matrix, occupied(spin, 1)%matrix, 1.0_dp, 1.0_dp)
+            END DO
+         END IF
+      END IF
+      nimages = SIZE(state%direct_potential)
+      ALLOCATE (potential(1, nimages), density(1, nimages))
+      DO image = 1, nimages
+         CALL dbcsr_set(state%direct_potential(image)%matrix, 0.0_dp)
+         potential(1, image)%matrix => state%direct_potential(image)%matrix
+         density(1, image)%matrix => state%direct_density(image)%matrix
+      END DO
+      IF (ASSOCIATED(state%bloch%kpoints)) cell_to_index => state%bloch%kpoints%cell_to_index
+      IF (ASSOCIATED(centers)) THEN
+         CALL build_core_ppl(potential, density, force, virial, calculate_forces, use_virial, MERGE(1, 0, calculate_forces), &
+                             kinds, atomic_kinds, atoms, overlap, centers, nimages, cell_to_index, "ORB", &
+                             cache=cache, rules=rules, gth_only=.TRUE.)
+      END IF
+      DEALLOCATE (potential, density)
+      IF (PRESENT(operators)) CALL direct_operator(state, operators)
+   END SUBROUTINE qs_upf_inverse_scf_gth_ppl
+
+! **************************************************************************************************
 !> \brief Original short-range ionic potential and its optional fixed-fractional-row response.
 !>        The same Fourier-to-real projection is used for the core operator and its derivative.
 !> \param ks_env Native kind mapping and prepared original UPF radial potentials.
@@ -1149,18 +1248,21 @@ CONTAINS
 !> \param local_response Optional allocated response, including the inverse-volume derivative.
 !> \param atom_response Required with local_response, Cartesian center displacements.
 !> \param strain Required with local_response, cell_response times inverse cell.
+!> \param gth_only Select the GTH local potential instead of the UPF potentials.
 ! **************************************************************************************************
-   SUBROUTINE local_potential(ks_env, grid, positions, local_r, local_response, atom_response, strain)
+   SUBROUTINE local_potential(ks_env, grid, positions, local_r, local_response, atom_response, strain, gth_only)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(pw_grid_type), POINTER                        :: grid
       REAL(dp), INTENT(IN)                               :: positions(:, :)
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: local_r
       TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: local_response
       REAL(dp), INTENT(IN), OPTIONAL                     :: atom_response(:, :), strain(3, 3)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: gth_only
 
       COMPLEX(dp), ALLOCATABLE                           :: center_derivative(:, :), ionic_g(:), &
                                                             reciprocal_derivative(:, :)
       INTEGER                                            :: atom, axis, ikind, ng
+      LOGICAL                                            :: select_gth
       REAL(dp)                                           :: volume_response
       REAL(dp), ALLOCATABLE                              :: g_response(:, :)
       TYPE(gth_local_fields_type)                        :: gth_fields
@@ -1171,6 +1273,8 @@ CONTAINS
       CALL get_ks_env(ks_env, qs_kind_set=kinds, particle_set=atoms)
       CPASSERT(ALL(SHAPE(positions) == [3, SIZE(atoms)]))
       CPASSERT(ASSOCIATED(local_r%pw_grid, grid))
+      select_gth = .FALSE.
+      IF (PRESENT(gth_only)) select_gth = gth_only
       CALL local_g%create(grid)
       ng = SIZE(local_g%array)
       ALLOCATE (ionic_g(ng))
@@ -1188,7 +1292,8 @@ CONTAINS
       DO atom = 1, SIZE(atoms)
          ikind = atoms(atom)%atomic_kind%kind_number
          IF (kinds(ikind)%ghost) CYCLE
-         IF (ASSOCIATED(kinds(ikind)%gth_potential)) THEN
+         IF (ASSOCIATED(kinds(ikind)%gth_potential) .NEQV. select_gth) CYCLE
+         IF (select_gth) THEN
             CALL gth_local_fields_init(kinds(ikind)%gth_potential, gth_fields)
             IF (PRESENT(local_response)) THEN
                CALL gth_local_fourier(gth_fields, grid%g, positions(:, atom), grid%vol, ionic_g, &
@@ -1436,7 +1541,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: symmetrize_guess
 
       COMPLEX(dp), ALLOCATABLE                           :: atomic_m(:, :), gaussian(:, :, :), &
-                                                            matrix(:, :)
+                                                            gth_operator(:, :, :), matrix(:, :)
       INTEGER                                            :: axis, ik, n, nk, spin
       TYPE(dbcsr_p_type), POINTER                        :: kinetic(:, :), source(:, :)
       TYPE(dft_control_type), POINTER                    :: control
@@ -1444,6 +1549,7 @@ CONTAINS
       TYPE(pw_grid_type), POINTER                        :: grid
       TYPE(pw_pool_type), POINTER                        :: pool
       TYPE(pw_r3d_rs_type)                               :: local_r, unit_tau, zero, zeros(3)
+      TYPE(pw_r3d_rs_type), ALLOCATABLE                  :: gth_r
 
       CALL check_geometry(ks_env, state)
       CALL get_ks_env(ks_env, dft_control=control, pw_env=pw_env, kinetic_kp=kinetic, matrix_ks_kp=source)
@@ -1473,6 +1579,13 @@ CONTAINS
          CALL direct_integrate(ks_env, state, local_r)
          CALL direct_operator(state, gaussian)
       END IF
+      IF (state%has_gth) THEN
+         CALL qs_upf_inverse_scf_gth_ppl(ks_env, state, gth_operator)
+         ALLOCATE (gth_r)
+         CALL gth_r%create(grid)
+         CALL local_potential(ks_env, grid, state%bloch%frames(1)%ao%positions, gth_r, gth_only=.TRUE.)
+         local_r%array = local_r%array + gth_r%array
+      END IF
       DO ik = 1, nk
          CALL qs_upf_inverse_atomic_operators(state%bloch%frames(ik)%ao, state%bloch%frames(ik)%ao%radial_q, &
                                               matrix, atomic_m)
@@ -1480,13 +1593,20 @@ CONTAINS
          state%kinetic_k(:, :, ik) = matrix
          CALL qs_upf_inverse_grid_integrate_dense(state%bloch%frames(ik), local_r, zeros, unit_tau, matrix, &
                                                   projector_operator=state%bloch%frames(ik)%ao%dion, &
-                                                  augmentation=state%bloch%augmentation, fourier_charge=.TRUE.)
-         IF (state%has_gth) CALL gth_core_operator(ks_env, state, state%bloch%frames(ik), OPERATOR=matrix)
+                                                  augmentation=state%bloch%augmentation, fourier_charge=.TRUE., &
+                                                  analytic_local=gth_r)
+         IF (state%has_gth) THEN
+            matrix(:, :) = matrix + gth_operator(:, :, ik)
+            CALL gth_core_operator(ks_env, state, state%bloch%frames(ik), OPERATOR=matrix)
+         END IF
          state%core_k(:, :, ik) = matrix
          state%core_k(:, :, ik) = state%core_k(:, :, ik) + state%kinetic_k(:, :, ik)
          IF (state%native_gaussian) state%core_k(:, :, ik) = state%core_k(:, :, ik) + gaussian(:, :, ik)
       END DO
-      IF (state%has_gth) CALL gth_paw_core_energy(ks_env, state, state%bloch%frames(1), state%gth_paw_energy)
+      IF (state%has_gth) THEN
+         CALL gth_r%release()
+         CALL gth_paw_core_energy(ks_env, state, state%bloch%frames(1), state%gth_paw_energy)
+      END IF
       DO spin = 1, SIZE(state%ks_k, 4)
          state%ks_k(:, :, :, spin) = state%core_k
       END DO
@@ -1669,7 +1789,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Allocate native matrix workspaces on the Gaussian overlap sparsity pattern.
 !> \param ks_env Quickstep environment owning the overlap matrices.
-!> \param state DIRECT density and potential workspaces.
+!> \param state Gaussian density and potential workspaces for DIRECT and the local GTH integrals.
 ! **************************************************************************************************
    SUBROUTINE direct_prepare(ks_env, state)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env

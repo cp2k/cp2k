@@ -103,10 +103,11 @@ CONTAINS
 !> \param atcore ...
 !> \param cache Displacement-dependent angular projections shared with the force build.
 !> \param rules Radial rules shared by all centres of each ECP kind.
+!> \param gth_only Integrate GTH centers only, retaining the orbital bases of all kinds.
 ! **************************************************************************************************
    SUBROUTINE build_core_ppl(matrix_h, matrix_p, force, virial, calculate_forces, use_virial, nder, &
                              qs_kind_set, atomic_kind_set, particle_set, sab_orb, sac_ppl, &
-                             nimages, cell_to_index, basis_type, deltaR, atcore, cache, rules)
+                             nimages, cell_to_index, basis_type, deltaR, atcore, cache, rules, gth_only)
 
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_h, matrix_p
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
@@ -129,6 +130,7 @@ CONTAINS
       TYPE(ecp_cache), ALLOCATABLE, INTENT(INOUT), &
          TARGET                                          :: cache(:)
       TYPE(ecp_rule_cache), ALLOCATABLE, INTENT(INOUT)   :: rules(:)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: gth_only
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_core_ppl'
 
@@ -144,7 +146,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa, first_sgfb
       LOGICAL                                            :: do_dR, do_upf, doat, dokp, ecp_local, &
                                                             ecp_semi_local, found, have_upf, &
-                                                            lpotextended, only_gaussians
+                                                            lpotextended, only_gaussians, only_gth
       REAL(KIND=dp)                                      :: alpha, dab, dac, dbc, f0, ppl_radius
       REAL(KIND=dp), ALLOCATABLE                         :: ppl_fwork(:, :, :), ppl_work(:, :, :)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: upf_v, work
@@ -191,6 +193,8 @@ CONTAINS
 !$    INTEGER(KIND=int_8)                                :: iatom8
 !$    INTEGER, PARAMETER                                 :: nlock = 501
 
+      only_gth = .FALSE.
+      IF (PRESENT(gth_only)) only_gth = gth_only
       do_dR = PRESENT(deltaR)
       doat = PRESENT(atcore)
       IF ((calculate_forces .OR. doat) .AND. do_dR) THEN
@@ -252,7 +256,7 @@ CONTAINS
       ALLOCATE (basis_set_list(nkind), plans(nkind))
       DO ikind = 1, nkind
          CALL get_qs_kind(qs_kind_set(ikind), sgp_potential=sgp_potential)
-         IF (ASSOCIATED(sgp_potential)) THEN
+         IF (.NOT. only_gth .AND. ASSOCIATED(sgp_potential)) THEN
             nexp_max = MAX(nexp_max, sgp_potential%nloc)
             CALL ecp_init(plans(ikind), sgp_potential, maxlgto + MERGE(1, 0, calculate_forces), &
                           prepare_forces=.NOT. calculate_forces)
@@ -265,7 +269,8 @@ CONTAINS
          END IF
       END DO
 
-      CALL prepare_upf_local(qs_kind_set, 2*maxlgto + 1, have_upf)
+      have_upf = .FALSE.
+      IF (.NOT. only_gth) CALL prepare_upf_local(qs_kind_set, 2*maxlgto + 1, have_upf)
 
       pv_thread = 0.0_dp
 
@@ -292,7 +297,7 @@ CONTAINS
 !$OMP SHARED  (ap_iterator, basis_set_list, calculate_forces, use_virial, &
 !$OMP          matrix_h, matrix_p, atomic_kind_set, qs_kind_set, particle_set, &
 !$OMP          sab_orb, sac_ppl, nthread, ncoset, nkind, cell_to_index, nexp_max, &
-!$OMP          ldsab, maxnset, maxder, ncomp, do_dR, deltaR, doat, &
+!$OMP          ldsab, maxnset, maxder, ncomp, do_dR, deltaR, doat, only_gth, &
 !$OMP          maxlgto, nder, maxco, dokp, locks, natom, have_upf, plans, centers, tasks, ntasks, cache, rules) &
 #if !defined(__NO_OFFLOAD_ECP) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
 !$OMP SHARED (packets) &
@@ -452,6 +457,10 @@ CONTAINS
 
             CALL get_qs_kind(qs_kind_set(kkind), gth_potential=gth_potential, &
                              sgp_potential=sgp_potential)
+            IF (only_gth) THEN
+               IF (.NOT. ASSOCIATED(gth_potential) .OR. qs_kind_set(kkind)%ghost) CYCLE
+               IF (gth_potential%nexp_ppl == 0 .AND. .NOT. gth_potential%lpotextended) CYCLE
+            END IF
             ecp_semi_local = .FALSE.
             do_upf = .FALSE.
             only_gaussians = .TRUE.
@@ -763,7 +772,7 @@ CONTAINS
       DEALLOCATE (basis_set_list)
 
       ! The scalar outer-core correction uses the total density before UKS restoration.
-      IF (has_grpp(qs_kind_set)) THEN
+      IF (.NOT. only_gth .AND. has_grpp(qs_kind_set)) THEN
          CALL build_core_grpp(matrix_h, matrix_p, force, virial, calculate_forces, use_virial, &
                               qs_kind_set, atomic_kind_set, sab_orb, sac_ppl, nimages, cell_to_index, &
                               basis_type, .FALSE., deltaR, atcore)

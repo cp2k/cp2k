@@ -17,7 +17,7 @@
   {matcher = "Atomic_force_2_y", tol = 1e-6, ref = 0.004159343},
 ]
 # H USPP, Br NC projectors on the soft orbitals and C GTH with a nonlinear core correction.
-"CHBr_USPP_NC_GTH.inp"   = [{matcher = "M011", tol = 1e-10, ref = -24.275659966270236}]
+"CHBr_USPP_NC_GTH.inp"   = [{matcher = "M011", tol = 1e-10, ref = -23.896152890122970}]
 # Matched USPP representations with energy, atomic force and analytical stress.
 "H2_USPP_DIRECT.inp"     = [
   {matcher = "Hirshfeld_total_charge", tol = 1e-8, ref = 0.0},

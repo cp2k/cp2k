@@ -725,15 +725,18 @@ CONTAINS
 !> \param coefficients_response Response of W=K^-1 B.
 !> \param soft_response Optional response of the inverse AO values.
 !> \param gradient_response Optional response of their physical spatial gradients.
+!> \param gaussian_response Retain the Gaussian part of the soft response for analytic local integrals.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_response(frame, point_response, atom_response, cell_response, reduced_k_response, &
-                                      weights_response, coefficients_response, soft_response, gradient_response)
+                                      weights_response, coefficients_response, soft_response, gradient_response, &
+                                      gaussian_response)
       TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
       REAL(dp), INTENT(IN) :: point_response(:, :), atom_response(:, :), cell_response(3, 3), &
          reduced_k_response(3), weights_response(:)
       COMPLEX(dp), INTENT(OUT)                           :: coefficients_response(:, :)
       COMPLEX(dp), INTENT(OUT), OPTIONAL                 :: soft_response(:, :), &
                                                             gradient_response(:, :, :)
+      COMPLEX(dp), ALLOCATABLE, INTENT(OUT), OPTIONAL    :: gaussian_response(:, :)
 
       COMPLEX(dp), ALLOCATABLE                           :: chi(:, :), dchi(:, :), ddelta(:, :), &
                                                             delta(:, :), dgc(:, :, :), &
@@ -751,7 +754,8 @@ CONTAINS
       nproj = SIZE(frame%coefficients, 1)
       CPASSERT(ALL(SHAPE(coefficients_response) == [nproj, nao]))
       CALL qs_upf_inverse_coefficients_response(frame, atom_response, cell_response, reduced_k_response, coefficients_response)
-      IF (.NOT. PRESENT(soft_response) .AND. .NOT. PRESENT(gradient_response)) RETURN
+      IF (.NOT. PRESENT(soft_response) .AND. .NOT. PRESENT(gradient_response) .AND. &
+          .NOT. PRESENT(gaussian_response)) RETURN
       IF (PRESENT(soft_response)) THEN
          CPASSERT(ALL(SHAPE(soft_response) == [npoint, nao]))
       END IF
@@ -835,6 +839,7 @@ CONTAINS
                                             frame%coefficients, coefficients_response, gradient_response(:, :, axis))
          END DO
       END IF
+      IF (PRESENT(gaussian_response)) CALL MOVE_ALLOC(dchi, gaussian_response)
    END SUBROUTINE qs_upf_inverse_response
 
 ! **************************************************************************************************
