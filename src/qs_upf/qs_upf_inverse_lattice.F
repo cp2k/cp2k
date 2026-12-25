@@ -197,17 +197,17 @@ CONTAINS
                                                             cell_geometry(3, 3)
 
       COMPLEX(dp), ALLOCATABLE                           :: beta(:, :), delta(:, :), delta_gradient(:, :, :), &
-                                                            g_delta(:, :), overlap(:, :), overlap_gradient(:, :)
+                                                            g_delta(:, :), overlap(:, :), overlap_gradient(:, :, :)
       INTEGER                                            :: atom, axis, center, first, home, image, ir, kind, last, &
-                                                            na, nao, nproj, p, q, single_image(3, 1)
-      REAL(dp)                                           :: response, direction(3)
+                                                            na, max_ao, nproj, p, q, single_image(3, 1)
+      REAL(dp)                                           :: response
       REAL(dp), ALLOCATABLE                              :: angular_weights(:), directions(:, :), points(:, :), &
                                                             radial_beta(:), weights(:)
       TYPE(grid_atom_type), POINTER                      :: grid
 
       atom_geometry = 0.0_dp
       cell_geometry = 0.0_dp
-      nao = SIZE(frame%coefficients, 2)
+      max_ao = MAXVAL(frame%ao_last - frame%ao_first + 1)
       nproj = SIZE(frame%coefficients, 1)
       DO center = frame%point_comm%mepos + 1, SIZE(frame%center_atoms), frame%point_comm%num_pe
          home = frame%center_atoms(center)
@@ -220,21 +220,19 @@ CONTAINS
          na = SIZE(angular_weights)
          ALLOCATE (points(3, na), weights(na), radial_beta(last - first + 1), beta(na, last - first + 1), &
                    delta(na, nproj), delta_gradient(na, nproj, 3), g_delta(na, nproj), &
-                   overlap(last - first + 1, nao), overlap_gradient(last - first + 1, nao))
+                   overlap(last - first + 1, max_ao), overlap_gradient(last - first + 1, max_ao, 3))
          DO image = 1, SIZE(images, 2)
             single_image(:, 1) = images(:, image)
             DO atom = 1, SIZE(frame%bases)
                p = frame%ao_first(atom)
                q = frame%ao_last(atom)
                IF (ALL(overlaps_covector(first:last, p:q, image) == 0.0_dp)) CYCLE
-               DO axis = 1, 3
-                  direction = 0.0_dp
-                  direction(axis) = 1.0_dp
-                  CALL qs_upf_inverse_atomic_overlap(frame%bases(atom)%gto_basis_set, &
+               CALL qs_upf_inverse_atomic_overlap(frame%bases(atom)%gto_basis_set, &
                                    frame%defining_atom_grids(kind)%projectors, frame%positions(:, home), frame%positions(:, atom), &
-                                                     frame%cell, single_image, [0.0_dp, 0.0_dp, 0.0_dp], overlap(:, p:q), &
-                                                     response=overlap_gradient(:, p:q), ao_response=direction)
-                  response = REAL(SUM(CONJG(overlaps_covector(first:last, p:q, image))*overlap_gradient(:, p:q)), dp)
+                                                  frame%cell, single_image, [0.0_dp, 0.0_dp, 0.0_dp], overlap(:, :q - p + 1), &
+                                                  gradient=overlap_gradient(:, :q - p + 1, :))
+               DO axis = 1, 3
+                  response = REAL(SUM(CONJG(overlaps_covector(first:last, p:q, image))*overlap_gradient(:, :q - p + 1, axis)), dp)
                   IF (home /= atom) THEN
                      atom_geometry(axis, home) = atom_geometry(axis, home) - response
                      atom_geometry(axis, atom) = atom_geometry(axis, atom) + response
