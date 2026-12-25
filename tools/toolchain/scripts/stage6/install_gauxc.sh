@@ -7,9 +7,9 @@
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
 gauxc_ver="1.1-skala-cp2k-fixes"
-gauxc_rev="2c236c4ac9133dc70a7d668af5750eb6017a2aa4"
+gauxc_rev="2c236c4"
 gauxc_pkg="GauXC-${gauxc_rev}.tar.gz"
-gauxc_sha256="7e9b17691ab342865f7c8c43a247e075650e3e7a180be45ddcff24745a246d8f"
+gauxc_sha256="272cc12c9d16d42e0d0eeb4c7b11c85a2f6b680c2c55f02d6bed958435931c5f"
 nlohmann_json_pkg="nlohmann-json-3.12.0-include.zip"
 nlohmann_json_sha256="b8cb0ef2dd7f57f18933997c9934bb1fa962594f701cd5a8d3c2c80541559372"
 nlohmann_json_urlpath="https://github.com/nlohmann/json/releases/download/v3.12.0"
@@ -52,7 +52,7 @@ stage_gauxc_dependency() {
   local archive="${name}-${rev}.tar.gz" dest="${gauxc_deps}/${name}"
   local key
   key=$(echo "${name}" | tr '[:lower:]' '[:upper:]')
-  retrieve_github_archive "${sha256}" "${rev}.tar.gz" "https://github.com/${repo}/archive" "${archive}"
+  retrieve_github_archive "${sha256}" "${rev}" "https://codeload.github.com/${repo}/tar.gz" "${archive}"
   mkdir -p "${dest}"
   tar -xzf "${archive}" -C "${dest}" --strip-components=1
   gauxc_sources+=("-DFETCHCONTENT_SOURCE_DIR_${key}=${dest}")
@@ -69,8 +69,8 @@ case "${with_gauxc}" in
     if verify_checksums "${install_lock_file}"; then
       echo "gauxc-${gauxc_ver} is already installed, skipping it."
     else
-      retrieve_github_archive "${gauxc_sha256}" "${gauxc_rev}.tar.gz" \
-        "https://github.com/wavefunction91/GauXC/archive" \
+      retrieve_github_archive "${gauxc_sha256}" "${gauxc_rev}" \
+        "https://codeload.github.com/wavefunction91/GauXC/tar.gz" \
         "${gauxc_pkg}"
       retrieve_github_archive "${nlohmann_json_sha256}" "include.zip" \
         "${nlohmann_json_urlpath}" \
@@ -85,10 +85,10 @@ case "${with_gauxc}" in
       gauxc_sources=("-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=${gauxc_deps}/nlohmann_json")
       mkdir -p "${gauxc_deps}/nlohmann_json"
       (cd "${gauxc_deps}/nlohmann_json" && cmake -E tar xf "${BUILDDIR}/${nlohmann_json_pkg}")
-      stage_gauxc_dependency wavefunction91/linalg-cmake-modules 9d2c273a671d6811e9fd432f6a4fa3d915b144b8 \
-        6e49c6c7c7df14b956d1fee77d9b6aad9ded3210cd639133c69a52b2e5ce4eae
-      stage_gauxc_dependency wavefunction91/IntegratorXX 1369be58d7a3235dac36d75dd964fef058830622 \
-        a2b168ba8721cf4969f2324dd363a52698f3f2a3b71ef451e1d72cce367b002a
+      stage_gauxc_dependency wavefunction91/linalg-cmake-modules 9d2c273 \
+        fc20481a6760c581b7c360bfb41c2e141383d48b247a9b5f5a8cfec77158ef90
+      stage_gauxc_dependency wavefunction91/IntegratorXX 1369be5 \
+        77906b68507e47ece1131806cb3b94254710a9e46fe7dcd8ec19ff10440180c7
       stage_gauxc_dependency wavefunction91/ExchCXX v1.0.0 \
         0ea38aab563ea5d11a03d80dc1bf909821091d903eb852c5cb350484753a847a
       if [ "${ENABLE_GAUXC_CUTLASS}" = "__TRUE__" ]; then
