@@ -1192,7 +1192,6 @@ CONTAINS
 
       IF (do_hfx) THEN
          IF (ace_active .AND. qs_upf_inverse_scf_active(ks_env)) THEN
-            IF (dft_control%do_admm) CPABORT("ACE with ADMM for USPP and PAW is not implemented yet")
             ! Rebuild on entry and as the density approaches convergence.
             IF (ASSOCIATED(qs_env%scf_env)) THEN
                IF (qs_env%scf_env%iter_count <= 1 .OR. &

@@ -13,6 +13,8 @@
   {matcher = "Atomic_force_1_z", tol = 1.0e-7, ref = -4.53307024e-2},
   {matcher = "M031", tol = 1.0e-7, ref = 1.67521642773e5},
 ]
+# One auxiliary RI build and two applications of the same frozen ACE operator.
+"H2-uspp-admm-ace.inp"                 = [{matcher = "M011", tol = 1.0e-10, ref = -1.403823703077990}]
 # Require the same stationary energy, force and stress with compressed exchange.
 "H2-uspp-ace.inp"                      = [
   {matcher = "M011", tol = 1.0e-10, ref = -1.662226559444508},

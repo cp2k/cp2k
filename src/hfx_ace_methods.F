@@ -56,7 +56,8 @@ MODULE hfx_ace_methods
                                               dbcsr_set,&
                                               dbcsr_type
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
-                                              cp_dbcsr_plus_fm_fm_t
+                                              cp_dbcsr_plus_fm_fm_t,&
+                                              cp_dbcsr_sm_fm_multiply
    USE cp_fm_basic_linalg,              ONLY: cp_fm_scale,&
                                               cp_fm_trace,&
                                               cp_fm_triangular_multiply
@@ -67,6 +68,7 @@ MODULE hfx_ace_methods
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_get_info,&
                                               cp_fm_release,&
+                                              cp_fm_set_submatrix,&
                                               cp_fm_to_fm,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
@@ -82,10 +84,12 @@ MODULE hfx_ace_methods
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
+   USE qs_ks_types,                     ONLY: get_ks_env
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE scf_control_types,               ONLY: scf_control_type
 #include "./base/base_uses.f90"
 
@@ -223,8 +227,7 @@ CONTAINS
          CALL hfx_call(qs_env, ks_matrix, rho, energy, &
                        calculate_forces, just_energy, &
                        v_rspace_new, v_tau_rspace, ext_xc_section)
-         ace_is_built = .FALSE.
-         ace_step_counter = 0
+         CALL clear_ace_projectors()
          ace_geo_step = ace_geo_step + 1   ! NEW: step 0 done, ACE active from now
          CALL timestop(handle)
          RETURN
@@ -282,10 +285,9 @@ CONTAINS
                WRITE (iw, '(T4,A)') 'ACE | W built. Projector live from next step.'
             END IF
          ELSE
-            ace_is_built = .FALSE.
-            ace_step_counter = 0
+            CALL clear_ace_projectors()
             IF (DBG_ROUTING .AND. iw > 0) THEN
-               WRITE (iw, '(T4,A)') 'ACE | Build deferred (C_occ=0). Full HFX in ks_matrix.'
+               WRITE (iw, '(T4,A)') 'ACE | Build deferred. Full HFX in ks_matrix.'
             END IF
          END IF
 
@@ -383,18 +385,19 @@ CONTAINS
       TYPE(cp_fm_struct_type), POINTER                   :: fmstruct
       TYPE(cp_fm_type)                                   :: A_ref_fm, C_occ_fm, K_fm, M_fm, xi_fm
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_aux_fit
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_aux_fit, p_aux
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_h
       TYPE(dbcsr_type)                                   :: K_ao_dbcsr
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos, mos_for_ace
       TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: upf
 
 ! A_ref_fm: temporary nocc x nocc scratch for DIAG A reference norm
 
       CALL timeset(routineN, handle)
       NULLIFY (blacs_env, para_env, mos, mo_coeff, matrix_h, occ_nums, fmstruct)
-      NULLIFY (dft_control, admm_env, mos_for_ace, ks_aux_fit)
+      NULLIFY (dft_control, admm_env, mos_for_ace, ks_aux_fit, upf, p_aux)
 
       build_succeeded = .FALSE.
 
@@ -409,6 +412,13 @@ CONTAINS
          CALL get_admm_env(admm_env, &
                            matrix_ks_aux_fit=ks_aux_fit, &
                            mos_aux_fit=mos_for_ace)
+         CALL get_ks_env(qs_env%ks_env, upf_inverse=upf)
+         IF (ASSOCIATED(upf)) THEN
+            CALL qs_rho_get(admm_env%rho_aux_fit, rho_ao=p_aux)
+            ! Charge-dependent ADMM projects the density directly. Use the same
+            ! metric projection for the occupied orbitals that define ACE.
+            IF (upf%charge_admm) CALL cp_fm_set_submatrix(admm_env%A, REAL(upf%bloch%admm(1)%projection, dp))
+         END IF
       ELSE
          mos_for_ace => mos
       END IF
@@ -418,6 +428,7 @@ CONTAINS
                     .FALSE., just_energy, &
                     v_rspace_new, v_tau_rspace, ext_xc_section)
       ehfx_full = energy%ex
+      IF (ASSOCIATED(upf)) upf%admm_ace_offset = ehfx_full
 
       IF (DBG_BUILD .AND. iw > 0) THEN
          WRITE (iw, '(/,T2,A,F20.10)') 'ACE BUILD | E_x(full HFX) = ', ehfx_full
@@ -425,7 +436,7 @@ CONTAINS
 
       ! Allocate / resize module storage
       IF (ALLOCATED(ace_W)) THEN
-         IF (SIZE(ace_W, 2) /= nspins) CALL hfx_ace_release()
+         IF (SIZE(ace_W, 2) /= nspins) CALL clear_ace_projectors()
       END IF
       IF (.NOT. ALLOCATED(ace_W)) ALLOCATE (ace_W(1, nspins))
 
@@ -446,6 +457,18 @@ CONTAINS
                          nao=nao, nmo=nmo, homo=nocc, &
                          occupation_numbers=occ_nums)
 
+         IF (ASSOCIATED(upf)) THEN
+            CALL get_mo_set(mos(ispin), homo=nocc)
+            IF (nocc <= 0 .OR. nocc > nao) THEN
+               CALL timestop(handle)
+               RETURN
+            END IF
+            IF (upf%charge_admm) THEN
+               IF (mos(ispin)%use_mo_coeff_b) CALL copy_dbcsr_to_fm(mos(ispin)%mo_coeff_b, mos(ispin)%mo_coeff)
+               CALL parallel_gemm('N', 'N', nao, nmo, admm_env%nao_orb, &
+                                  1.0_dp, admm_env%A, mos(ispin)%mo_coeff, 0.0_dp, mo_coeff)
+            END IF
+         END IF
          IF (nocc <= 0) CPABORT("ACE: homo <= 0.")
          IF (nocc > nmo) CPABORT("ACE: homo > nmo.")
          CPASSERT(ASSOCIATED(mo_coeff))
@@ -502,7 +525,11 @@ CONTAINS
          CALL cp_fm_create(xi_fm, fmstruct, name="xi")
          CALL cp_fm_struct_release(fmstruct)
 
-         CALL cp_fm_to_fm(mo_coeff, C_occ_fm)
+         IF (nocc == nmo) THEN
+            CALL cp_fm_to_fm(mo_coeff, C_occ_fm)
+         ELSE
+            CALL cp_fm_to_fm(mo_coeff, C_occ_fm, nocc)
+         END IF
 
          ! Step 4: xi = K_AO * C_occ
          CALL parallel_gemm('N', 'N', nao, nocc, nao, &
@@ -535,6 +562,13 @@ CONTAINS
          CALL cp_fm_cholesky_decompose(M_fm, n=nocc, info_out=info_chol)
 
          IF (info_chol /= 0) THEN
+            ! Rank-deficient auxiliary projections must retain the full RI exchange.
+            IF (ASSOCIATED(upf)) THEN
+               CALL cp_fm_release(xi_fm)
+               CALL cp_fm_release(M_fm)
+               CALL timestop(handle)
+               RETURN
+            END IF
             IF (iw > 0) THEN
                WRITE (iw, '(T4,A,I6)') 'ACE | Cholesky failed, info = ', info_chol
                WRITE (iw, '(T4,A,F20.10)') 'ACE | E_x(full) = ', ehfx_full
@@ -562,6 +596,12 @@ CONTAINS
                                         n_rows=nao, n_cols=nocc, &
                                         alpha=1.0_dp)
 
+         IF (ASSOCIATED(upf)) THEN
+            ! Anchor the frozen-operator energy at the actual mixed density.
+            CALL cp_dbcsr_sm_fm_multiply(p_aux(ispin)%matrix, ace_W(1, ispin), xi_fm, nocc)
+            CALL cp_fm_trace(ace_W(1, ispin), xi_fm, frob)
+            upf%admm_ace_offset = upf%admm_ace_offset + frob
+         END IF
          CALL cp_fm_release(xi_fm)
          CALL cp_fm_release(M_fm)
 
@@ -589,7 +629,7 @@ CONTAINS
                                      nrow_global=nao, ncol_global=nocc)
             CALL cp_fm_create(C_occ_fm, fmstruct, name="C_occ_ref_diag")
             CALL cp_fm_struct_release(fmstruct)
-            CALL cp_fm_to_fm(mo_coeff, C_occ_fm)
+            CALL cp_fm_to_fm(mo_coeff, C_occ_fm, nocc)
 
             NULLIFY (fmstruct)
             CALL cp_fm_struct_create(fmstruct, context=blacs_env, &
@@ -620,6 +660,12 @@ CONTAINS
       END IF
 
       build_succeeded = .TRUE.
+
+      ! UPF ADMM retains the full operator on rebuilds, including the final SCF step.
+      IF (ASSOCIATED(upf)) THEN
+         CALL timestop(handle)
+         RETURN
+      END IF
 
       ! Step 8: apply immediately (DIAG C ratio printed via ehfx_full_ref)
       CALL hfx_ace_apply_projector(qs_env, ks_matrix, rho, energy, &
@@ -666,6 +712,7 @@ CONTAINS
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos_aux_diag, mos_diag
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(qs_rho_type), POINTER                         :: rho_aux_fit
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: upf
 
 ! ------------------------------------------------------------------
 ! DIAG A local variables
@@ -756,6 +803,11 @@ CONTAINS
          END IF
       END DO
 
+      IF (do_admm) THEN
+         CALL get_ks_env(qs_env%ks_env, upf_inverse=upf)
+         ! For fixed K = -W W^T the derivative of E_ref + Tr[K (P - P_ref)] is K.
+         IF (ASSOCIATED(upf)) ehfx_ace = upf%admm_ace_offset + 2.0_dp*ehfx_ace
+      END IF
       energy%ex = ehfx_ace
 
       ! DIAG C: BUILD-step consistency check (printed when ehfx_full_ref present)
@@ -813,7 +865,7 @@ CONTAINS
                                      nrow_global=nao_d, ncol_global=nocc_d)
             CALL cp_fm_create(C_occ_diag, fmstruct_diag, name="C_stale")
             CALL cp_fm_struct_release(fmstruct_diag)
-            CALL cp_fm_to_fm(mo_coeff_diag, C_occ_diag)
+            CALL cp_fm_to_fm(mo_coeff_diag, C_occ_diag, nocc_d)
 
             NULLIFY (fmstruct_diag)
             CALL cp_fm_struct_create(fmstruct_diag, context=blacs_env, &
@@ -846,17 +898,10 @@ CONTAINS
    END SUBROUTINE hfx_ace_apply_projector
 
 ! **************************************************************************************************
-!> \brief Release all ACE storage and reset state flags.
-!> \param iw_opt ...
+!> \brief Discard every spin projector, including partial builds, without resetting geometry.
 ! **************************************************************************************************
-   SUBROUTINE hfx_ace_release(iw_opt)
-
-      INTEGER, INTENT(IN), OPTIONAL                      :: iw_opt
-
-      INTEGER                                            :: i, iw, j
-
-      iw = -1
-      IF (PRESENT(iw_opt)) iw = iw_opt
+   SUBROUTINE clear_ace_projectors()
+      INTEGER                                            :: i, j
 
       IF (ALLOCATED(ace_W)) THEN
          DO j = 1, SIZE(ace_W, 2)
@@ -870,6 +915,22 @@ CONTAINS
       ace_is_built = .FALSE.
       ace_step_counter = 0
       ace_W_ref_norm = 0.0_dp
+   END SUBROUTINE clear_ace_projectors
+
+! **************************************************************************************************
+!> \brief Release all ACE storage and reset state flags.
+!> \param iw_opt ...
+! **************************************************************************************************
+   SUBROUTINE hfx_ace_release(iw_opt)
+
+      INTEGER, INTENT(IN), OPTIONAL                      :: iw_opt
+
+      INTEGER                                            :: iw
+
+      iw = -1
+      IF (PRESENT(iw_opt)) iw = iw_opt
+
+      CALL clear_ace_projectors()
       ace_geo_step = 0
       ace_dynamic_mode = .FALSE.   ! ADDED: reset dynamic mode on release, so it must be explicitly re-enabled for GEO_OPT/MD runs
 
