@@ -147,6 +147,9 @@ MODULE hfx_ri_rs_kp
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri_rs_kp'
 
+   ! Natural orbitals: eigenvectors of S(k) with a smaller eigenvalue are left out (normalised AOs)
+   REAL(KIND=dp), PARAMETER, PRIVATE :: min_overlap_eigenvalue = 1.0E-10_dp
+
    PUBLIC :: add_hfx_response_forces_stress, add_hfx_response_matrix, &
              hfx_matrices_at_band_kpoints, hfx_ri_rs_kp_update_ks
 
@@ -1881,13 +1884,16 @@ CONTAINS
       DO ikp_local = 1, nkp_local
          work(:, :) = ri_rs_hfx%overlap_k(:, :, ikp_local)
          CALL cp_cfm_heevd_array(work, U, s_eigenvalues, layout)
+         ! The screening with EPS_DEFAULT can make the smallest eigenvalues of S(k) negative when the
+         ! AOs are nearly linearly dependent. S(k)^½ and S(k)^-½ do without these eigenvectors.
+         WHERE (s_eigenvalues < min_overlap_eigenvalue) s_eigenvalues = 0.0_dp
          s_eigenvalues(:) = SQRT(s_eigenvalues)
          DO i = 1, n_ao
             work(:, i) = U(:, i)*s_eigenvalues(i)
          END DO
          CALL gemm_square(work, 'N', U, 'C', S_half)
          DO i = 1, n_ao
-            work(:, i) = U(:, i)*(1.0_dp/s_eigenvalues(i))
+            IF (s_eigenvalues(i) > 0.0_dp) work(:, i) = U(:, i)*(1.0_dp/s_eigenvalues(i))
          END DO
          CALL gemm_square(work, 'N', U, 'C', S_minus_half)
          DO ispin = 1, nspins
