@@ -45,6 +45,7 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    USE kpoint_types,                    ONLY: kpoint_type
    USE mathconstants,                   ONLY: pi,&
                                               twopi,&
+                                              z_one,&
                                               z_zero
    USE mathlib,                         ONLY: gemm_square
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&

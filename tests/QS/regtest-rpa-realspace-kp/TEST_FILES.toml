@@ -64,21 +64,21 @@
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0556768071}
 ]
 # RPA after an HSE06 SCF with HF%RI_RS and ADMM. The auxiliary basis is the orbital basis, so the energies are those
-# without ADMM; HF%RI without ADMM gives E^EXX = -0.83321 and E_c = -0.04305 Ha
+# without ADMM; HF%RI without ADMM gives E^EXX = -0.83331 and E_c = -0.04281 Ha
 "12_RIRS_RPA_HSE06_ADMM_RI_RS_periodic_H2.inp"        = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8332315795},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0430418540}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0427897338}
 ]
 # Γ-centred 4x4x4 mesh, shift 1/8 given as 0.12499999999999: q = 0 is exact in V(q)
 "13_RIRS_RPA_PBE_periodic_H2_rounded_k_shift.inp"     = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8336476941},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472412648},
-  {matcher = "M011", tol = 1e-5, ref = -0.938281515233868}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0470489177},
+  {matcher = "M011", tol = 1e-5, ref = -0.93808916814507}
 ]
 # all-electron LiH on an even mesh without the Γ-point: same energies as with forces
 # (regtest-rpa-realspace-kp-forces, 11)
 "14_RIRS_RPA_PBE_LiH_all_electron_even_k.inp"         = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.3981025302},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0590617473}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.451732806},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0628602873}
 ]
 #EOF

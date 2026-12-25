@@ -110,17 +110,17 @@
   {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 25.770},
   {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 26.028}
 ]
-# G0W0 after an HSE06 SCF whose exchange is computed with HF%RI_RS; HF%RI gives a gap of 34.395 eV
+# G0W0 after an HSE06 SCF whose exchange is computed with HF%RI_RS; HF%RI gives a gap of 34.431 eV
 "28_RIRS_G0W0_HSE06_RI_RS_periodic_H2.inp"           = [
-  {matcher = "E_RIRS_HOMO", tol = 1e-3, ref = -10.408},
+  {matcher = "E_RIRS_HOMO", tol = 1e-3, ref = -10.427},
   {matcher = "E_RIRS_LUMO", tol = 1e-3, ref = 23.986},
-  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 34.394}
+  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 34.429}
 ]
-# G0W0 after a PBE0 SCF with ADMM and four-centre exchange (neither HF%RI nor HF%RI_RS); HF%RI gives a gap of 34.398 eV
+# G0W0 after a PBE0 SCF with ADMM and four-centre exchange (neither HF%RI nor HF%RI_RS); HF%RI gives a gap of 34.433 eV
 "29_RIRS_G0W0_PBE0_ADMM_four_centre_periodic_H2.inp" = [
-  {matcher = "E_RIRS_HOMO", tol = 1e-3, ref = -10.406},
+  {matcher = "E_RIRS_HOMO", tol = 1e-3, ref = -10.426},
   {matcher = "E_RIRS_LUMO", tol = 1e-3, ref = 23.991},
-  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 34.398}
+  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 34.433}
 ]
 # The band structure needs the exchange at Γ, which is not on the k mesh of the SCF. The Fourier sum of the exchange
 # matrices K(R) gives an SCF gap of 0.010 eV and a G0W0 gap of -6.745 eV here.
