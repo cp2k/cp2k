@@ -90,7 +90,7 @@ MODULE qs_collocate_density
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_ionic_charge,                 ONLY: ionic_charge_fourier,&
-                                              uses_augmented_gpw
+                                              use_fourier_ionic_charge
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               get_qs_kind_set,&
                                               qs_kind_type
@@ -853,7 +853,7 @@ CONTAINS
          CALL pw_env_get(pw_env, auxbas_rs_grid=rs_rho, &
                          auxbas_pw_pool=auxbas_pw_pool)
          IF (.NOT. PRESENT(calpha) .AND. .NOT. my_only_nopaw .AND. &
-             uses_augmented_gpw(dft_control%qs_control, qs_kind_set)) THEN
+             use_fourier_ionic_charge(dft_control%qs_control, qs_kind_set)) THEN
             #:if kind == "c1d_gs"
                CALL ionic_charge_fourier(particle_set, qs_kind_set, rho_core)
                total_rho = pw_integrate_function(rho_core, isign=-1)
@@ -1001,7 +1001,7 @@ CONTAINS
                       dft_control=dft_control, &
                       particle_set=particle_set, &
                       pw_env=pw_env)
-      IF (uses_augmented_gpw(dft_control%qs_control, qs_kind_set)) THEN
+      IF (use_fourier_ionic_charge(dft_control%qs_control, qs_kind_set)) THEN
          CALL ionic_charge_fourier(particle_set(lambda:lambda), qs_kind_set, drho_core, axis=beta)
          CALL timestop(handle)
          RETURN

@@ -68,7 +68,7 @@ MODULE qs_integrate_potential_single
                                               qs_environment_type
    USE qs_force_types,                  ONLY: qs_force_type
    USE qs_ionic_charge,                 ONLY: ionic_charge_geometry,&
-                                              uses_augmented_gpw
+                                              use_fourier_ionic_charge
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               get_qs_kind_set,&
                                               qs_kind_type
@@ -588,7 +588,7 @@ CONTAINS
       END IF
 
       CALL get_qs_env(qs_env=qs_env, dft_control=dft_control, qs_kind_set=qs_kind_set)
-      IF (.NOT. PRESENT(calpha) .AND. uses_augmented_gpw(dft_control%qs_control, qs_kind_set)) THEN
+      IF (.NOT. PRESENT(calpha) .AND. use_fourier_ionic_charge(dft_control%qs_control, qs_kind_set)) THEN
          CALL integrate_core_fourier(v_rspace, qs_env, atecc)
          CALL timestop(handle)
          RETURN
