@@ -575,7 +575,8 @@ CONTAINS
                           name="METHOD", &
                           description="Mixing method to be applied. For complete Bloch densities, "// &
                           "the Broyden methods mix the distributed complex density matrices "// &
-                          "using their k-point weights.", &
+                          "using their k-point weights. With USPP or PAW in GAPW and GAPW_XC at Gamma, "// &
+                          "both methods mix the real density matrix. Kerker screening applies only to grid mixing.", &
                           repeats=.FALSE., &
                           usage="METHOD KERKER_MIXING", &
                           default_i_val=default_mix, &

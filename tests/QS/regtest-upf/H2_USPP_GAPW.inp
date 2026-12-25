@@ -47,7 +47,7 @@
     &COORD
       UNIT bohr
       H 4 5 5
-      H 6 5 5
+      H ${SECOND_X-6} 5 5
     &END COORD
     &KIND H
       BASIS_SET SZV-MOLOPT-SR-GTH-q1

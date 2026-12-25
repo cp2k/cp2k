@@ -10,11 +10,10 @@ MODULE qs_mixing_utils
    USE bibliography,                    ONLY: Sundararaman2017,&
                                               cite_reference
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
-                                              dbcsr_p_type,&
-                                              dbcsr_set,&
-                                              dbcsr_type,&
-                                              dbcsr_type_symmetric
+   USE cp_dbcsr_api,                    ONLY: &
+        dbcsr_create, dbcsr_get_block_p, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
+        dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_set, &
+        dbcsr_type, dbcsr_type_symmetric
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
                                               dbcsr_nbl_pattern_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set
@@ -25,6 +24,7 @@ MODULE qs_mixing_utils
    USE mathconstants,                   ONLY: z_zero
    USE message_passing,                 ONLY: mp_para_env_type
    USE pw_types,                        ONLY: pw_c1d_gs_type
+   USE qs_charge_mixing,                ONLY: broyden_vector_mixing
    USE qs_density_mixing_types,         ONLY: &
         broyden_mixing_nr, cp_1d_z_p_type, gspace_mixing_nr, mixing_storage_type, &
         mixing_vector_history_release, modified_broyden_mixing_nr, multisecant_mixing_nr, &
@@ -47,7 +47,7 @@ MODULE qs_mixing_utils
                                            max_xtb_scc_vars = 28
 
    PUBLIC :: mixing_allocate, mixing_init, mixing_density, charge_mixing_init, &
-             self_consistency_check
+             self_consistency_check, broyden_density_matrix
 
 CONTAINS
 
@@ -96,6 +96,96 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE self_consistency_check
+
+! **************************************************************************************************
+!> \brief Mix a symmetric Gamma density in the same charge and magnetization coordinates as at k-points.
+!> \param density Current density, replaced with the mixed density on return.
+!> \param delta Unmixed output minus input in the fixed SCF sparsity pattern.
+!> \param store Broyden history and damping parameters.
+!> \param method Standard or modified Broyden.
+!> \param iteration Current SCF iteration.
+!> \param para_env Communicator over the distributed matrix blocks.
+! **************************************************************************************************
+   SUBROUTINE broyden_density_matrix(density, delta, store, method, iteration, para_env)
+      TYPE(dbcsr_p_type), INTENT(INOUT)                  :: density(:, :)
+      TYPE(dbcsr_p_type), INTENT(IN)                     :: delta(:, :)
+      TYPE(mixing_storage_type), POINTER                 :: store
+      INTEGER, INTENT(IN)                                :: method, iteration
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+
+      COMPLEX(dp), ALLOCATABLE                           :: input(:), trial(:)
+      INTEGER                                            :: col, first, last, n, nspin, offset, &
+                                                            pass, row, spin
+      LOGICAL                                            :: found
+      REAL(dp)                                           :: scale
+      REAL(dp), ALLOCATABLE                              :: alpha(:)
+      REAL(dp), DIMENSION(:, :), POINTER                 :: block, p, dp_block
+      TYPE(dbcsr_iterator_type)                          :: iter
+
+      nspin = SIZE(density, 1)
+      CPASSERT(SIZE(density, 2) == 1 .AND. (nspin == 1 .OR. nspin == 2))
+      ! Use one fixed ordering on each rank, including ranks without blocks.
+      n = 0
+      CALL dbcsr_iterator_start(iter, delta(1, 1)%matrix)
+      DO WHILE (dbcsr_iterator_blocks_left(iter))
+         CALL dbcsr_iterator_next_block(iter, row, col, block)
+         n = n + SIZE(block)
+      END DO
+      CALL dbcsr_iterator_stop(iter)
+      ALLOCATE (input(n*nspin), trial(n*nspin), alpha(n*nspin))
+      alpha = store%alpha
+      IF (nspin == 2 .AND. store%alpha_mag >= 0.0_dp) alpha(n + 1:) = store%alpha_mag
+      DO pass = 1, 2
+         offset = 0
+         CALL dbcsr_iterator_start(iter, delta(1, 1)%matrix)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, row, col, block)
+            ! Off-diagonal blocks occur twice in the full Frobenius product.
+            scale = MERGE(1.0_dp, SQRT(2.0_dp), row == col)
+            DO spin = 1, nspin
+               first = offset + (spin - 1)*n + 1
+               last = first + SIZE(block) - 1
+               CALL dbcsr_get_block_p(density(spin, 1)%matrix, row, col, p, found)
+               CPASSERT(found)
+               IF (pass == 1) THEN
+                  CALL dbcsr_get_block_p(delta(spin, 1)%matrix, row, col, dp_block, found)
+                  CPASSERT(found)
+                  input(first:last) = scale*RESHAPE(p, [SIZE(block)])
+                  trial(first:last) = input(first:last) + scale*RESHAPE(dp_block, [SIZE(block)])
+               ELSE
+                  p(:, :) = RESHAPE(REAL(trial(first:last), dp)/scale, SHAPE(p))
+               END IF
+            END DO
+            offset = offset + SIZE(block)
+         END DO
+         CALL dbcsr_iterator_stop(iter)
+         IF (pass == 1) THEN
+            IF (nspin == 2) THEN
+               CALL spin_transform(input)
+               CALL spin_transform(trial)
+            END IF
+            CALL broyden_vector_mixing(method, store, input, trial, para_env, iteration, alpha)
+            IF (nspin == 2) CALL spin_transform(trial)
+         END IF
+      END DO
+   CONTAINS
+! **************************************************************************************************
+!> \brief The orthonormal spin-to-charge and magnetization transform is its own inverse.
+!> \param values Two consecutive spin or charge and magnetization vectors.
+! **************************************************************************************************
+      SUBROUTINE spin_transform(values)
+         COMPLEX(dp), INTENT(INOUT)                         :: values(:)
+
+         COMPLEX(dp)                                        :: up
+         INTEGER                                            :: i
+
+         DO i = 1, n
+            up = values(i)
+            values(i) = (up + values(i + n))/SQRT(2.0_dp)
+            values(i + n) = (up - values(i + n))/SQRT(2.0_dp)
+         END DO
+      END SUBROUTINE spin_transform
+   END SUBROUTINE broyden_density_matrix
 
 ! **************************************************************************************************
 !> \brief  allocation needed when density mixing is used
