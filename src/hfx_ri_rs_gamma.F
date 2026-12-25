@@ -19,8 +19,8 @@ MODULE hfx_ri_rs_gamma
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_complete_redistribute, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, &
-        dbcsr_filter, dbcsr_get_info, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type, &
-        dbcsr_type_no_symmetry
+        dbcsr_filter, dbcsr_get_info, dbcsr_get_occupation, dbcsr_p_type, dbcsr_release, &
+        dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
    USE cp_fm_diag,                      ONLY: cp_fm_geeig
@@ -179,6 +179,16 @@ CONTAINS
          CALL ao_basis_overlap(qs_env, matrix_s)
          CALL dbcsr_create(S_nosym, template=P_nosym(1))
          CALL dbcsr_desymmetrize(matrix_s(1, 1)%matrix, S_nosym)
+      END IF
+      ! K^σ is added only to the blocks (pairs of atoms) that the Kohn-Sham matrix has
+      IF (ri_rs_hfx%n_ks_builds == 0) THEN
+         IF (dbcsr_get_occupation(ks_matrix(1, 1)%matrix) < 1.0_dp) THEN
+            CALL cp_warn(__LOCATION__, &
+                         "The Kohn-Sham matrix has no blocks for some distant pairs of "// &
+                         "atoms: their Hartree-Fock exchange is left out, the SCF may not "// &
+                         "converge and the energy may be wrong. MIN_PAIR_LIST_RADIUS -1 in "// &
+                         "the section DFT%QS normally keeps the blocks of all pairs of atoms.")
+         END IF
       END IF
       DO ispin = 1, nspins
          CALL dbcsr_create(K_nosym, template=P_nosym(ispin))
