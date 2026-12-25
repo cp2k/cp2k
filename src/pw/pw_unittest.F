@@ -23,7 +23,8 @@ PROGRAM pw_unittest
                                               mp_comm_type,&
                                               mp_comm_world,&
                                               mp_para_env_type
-   USE mt_util,                         ONLY: slab_kernel_strain
+   USE mt_util,                         ONLY: slab_kernel,&
+                                              slab_kernel_strain
    USE offload_api,                     ONLY: offload_get_device_count,&
                                               offload_set_chosen_device
    USE pw_copy_all,                     ONLY: pw_copy_match
@@ -621,57 +622,69 @@ CONTAINS
    END SUBROUTINE check_pw_products
 
 ! **************************************************************************************************
-!> \brief Compare the MT2D kernel and in-plane virial with independent strained-cell energies.
+!> \brief Compare the slab kernel with a numerical integration and its strain derivative with finite
+!>        differences, for a third cell vector normal to the slab and a tilted one.
 ! **************************************************************************************************
    SUBROUTINE check_mt2d_kernel()
-      REAL(dp), PARAMETER :: step = 3.e-4_dp, shifts(4) = [step, -step, 2.0_dp*step, -2.0_dp*step]
+      REAL(dp), PARAMETER :: step = 3.e-4_dp, &
+         shifts(4) = [step, -step, 2.0_dp*step, -2.0_dp*step], tilts(2) = [0.0_dp, 2.3_dp]
 
-      INTEGER                                            :: alpha, beta, ip, iz, jp, miller(3), &
-                                                            mode, modes(3, 5), sign_step
-      REAL(dp)                                           :: derivative, g(3), h_inv(3, 3), &
-                                                            lengths(3), shifted_g(3), &
-                                                            shifted_kernel(4), strain(3, 3)
+      INTEGER                                            :: alpha, beta, ip, itilt, iz, jp, &
+                                                            miller(3), mode, modes(3, 5), sign_step
+      REAL(dp) :: derivative, g(3), h_inv(3, 3), kernel, lengths(3), shifted_g(3), &
+         shifted_kernel(4), slab_normal(3), strain(3, 3), tilt
 
-      ! Rotate the Cartesian vacuum axis, with a shear within the periodic plane.
-      DO iz = 1, 3
-         ip = MOD(iz, 3) + 1
-         jp = MOD(iz + 1, 3) + 1
-         lengths = [9.0_dp, 13.0_dp, 17.0_dp]
-         h_inv = 0.0_dp
-         DO alpha = 1, 3
-            h_inv(alpha, alpha) = 1.0_dp/lengths(alpha)
-         END DO
-         h_inv(ip, jp) = -1.4_dp/(lengths(ip)*lengths(jp))
-         modes = 0
-         ! G=0, both odd and even normal-only modes, and several modes with
-         ! appreciable exponential truncation reject the periodic K**2 formula.
-         modes(iz, 2:3) = [1, 2]
-         modes(ip, 4) = 1
-         modes(:, 5) = [1, 2, 1]
-         DO mode = 1, SIZE(modes, 2)
-            miller = modes(:, mode)
-            g = 2.0_dp*pi*MATMUL(TRANSPOSE(h_inv), REAL(miller, dp))
-            CALL slab_kernel_strain(g, iz, lengths(iz), mt2d_kernel_reference(g, iz, lengths(iz)), strain)
-            CALL check_error(MAXVAL(ABS(strain(iz, :))), 0.0_dp, 0.0_dp)
-            CALL check_error(MAXVAL(ABS(strain(:, iz))), 0.0_dp, 0.0_dp)
-            IF (mode <= 3) CALL check_error(MAXVAL(ABS(strain)), 0.0_dp, 0.0_dp)
+      ! Rotate the Cartesian vacuum axis, with a shear within the periodic plane. The nonperiodic
+      ! cell vector is normal to the plane (tilt = 0) or shifted by tilt along the plane.
+      DO itilt = 1, SIZE(tilts)
+         tilt = tilts(itilt)
+         DO iz = 1, 3
+            ip = MOD(iz, 3) + 1
+            jp = MOD(iz + 1, 3) + 1
+            lengths = [9.0_dp, 13.0_dp, 17.0_dp]
+            h_inv = 0.0_dp
             DO alpha = 1, 3
-               IF (alpha == iz) CYCLE
-               DO beta = 1, 3
-                  IF (beta == iz) CYCLE
-                  DO sign_step = 1, 4
-                     ! g'=(I+epsilon_ab)^(-T) g, evaluated independently of dK.
-                     shifted_g = g
-                     IF (alpha == beta) THEN
-                        shifted_g(beta) = g(beta)/(1.0_dp + shifts(sign_step))
-                     ELSE
-                        shifted_g(beta) = g(beta) - shifts(sign_step)*g(alpha)
-                     END IF
-                     shifted_kernel(sign_step) = mt2d_kernel_reference(shifted_g, iz, lengths(iz))
+               h_inv(alpha, alpha) = 1.0_dp/lengths(alpha)
+            END DO
+            h_inv(ip, jp) = -1.4_dp/(lengths(ip)*lengths(jp))
+            h_inv(ip, iz) = -tilt/(lengths(ip)*lengths(iz))
+            modes = 0
+            ! G=0, both odd and even normal-only modes, and several modes with
+            ! appreciable exponential truncation reject the periodic K**2 formula.
+            modes(iz, 2:3) = [1, 2]
+            modes(ip, 4) = 1
+            modes(:, 5) = [1, 2, 1]
+            DO mode = 1, SIZE(modes, 2)
+               miller = modes(:, mode)
+               g = 2.0_dp*pi*MATMUL(TRANSPOSE(h_inv), REAL(miller, dp))
+               slab_normal = 0.0_dp
+               slab_normal(iz) = 1.0_dp
+               kernel = mt2d_kernel_reference(g, iz, lengths(iz))
+               IF (mode > 1) CALL check_error(slab_kernel(g, slab_normal, lengths(iz)), &
+                                              kernel, 1.e-9_dp)
+               CALL slab_kernel_strain(g, slab_normal, lengths(iz), kernel, strain)
+               CALL check_error(MAXVAL(ABS(strain(iz, :))), 0.0_dp, 0.0_dp)
+               CALL check_error(MAXVAL(ABS(strain(:, iz))), 0.0_dp, 0.0_dp)
+               IF (mode <= 3) CALL check_error(MAXVAL(ABS(strain)), 0.0_dp, 0.0_dp)
+               IF (mode == 1) CYCLE ! slab_kernel is not defined at G=0
+               DO alpha = 1, 3
+                  IF (alpha == iz) CYCLE
+                  DO beta = 1, 3
+                     IF (beta == iz) CYCLE
+                     DO sign_step = 1, 4
+                        ! g'=(I+epsilon_ab)^(-T) g, evaluated independently of dK.
+                        shifted_g = g
+                        IF (alpha == beta) THEN
+                           shifted_g(beta) = g(beta)/(1.0_dp + shifts(sign_step))
+                        ELSE
+                           shifted_g(beta) = g(beta) - shifts(sign_step)*g(alpha)
+                        END IF
+                        shifted_kernel(sign_step) = slab_kernel(shifted_g, slab_normal, lengths(iz))
+                     END DO
+                     derivative = (8.0_dp*(shifted_kernel(1) - shifted_kernel(2)) &
+                                   - shifted_kernel(3) + shifted_kernel(4))/(12.0_dp*step)
+                     CALL check_error(strain(alpha, beta), derivative, 3.e-9_dp)
                   END DO
-                  derivative = (8.0_dp*(shifted_kernel(1) - shifted_kernel(2)) &
-                                - shifted_kernel(3) + shifted_kernel(4))/(12.0_dp*step)
-                  CALL check_error(strain(alpha, beta), derivative, 3.e-9_dp)
                END DO
             END DO
          END DO
@@ -679,11 +692,13 @@ CONTAINS
    END SUBROUTINE check_mt2d_kernel
 
 ! **************************************************************************************************
-!> \brief Evaluate the original MT2D influence kernel independently of its strain derivative.
-!> \param g ...
-!> \param iz ...
-!> \param slab_size ...
-!> \return ...
+!> \brief Coulomb kernel of a slab, independent of slab_kernel. For G_parallel /= 0 it is integrated
+!>        numerically (Simpson rule) along the slab normal:
+!>        K(G) = 4 pi/G_parallel int_0^(L/2) dz exp(-G_parallel z) cos(G_n z)
+!> \param g reciprocal vector G
+!> \param iz direction of the slab normal
+!> \param slab_size cell thickness L
+!> \return K(G)
 ! **************************************************************************************************
    FUNCTION mt2d_kernel_reference(g, iz, slab_size) RESULT(kernel)
       REAL(dp), INTENT(IN)                               :: g(3)
@@ -691,16 +706,27 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: slab_size
       REAL(dp)                                           :: kernel
 
-      REAL(dp)                                           :: g2, g_parallel(3), radius
+      INTEGER, PARAMETER                                 :: n_intervals = 2000
 
-      g2 = SUM(g**2)
-      IF (g2 == 0.0_dp) THEN
+      INTEGER                                            :: i, weight
+      REAL(dp)                                           :: dz, g_parallel(3), k
+
+      g_parallel = g
+      g_parallel(iz) = 0.0_dp
+      k = NORM2(g_parallel)
+      IF (g(iz) == 0.0_dp .AND. k == 0.0_dp) THEN
          kernel = pi*slab_size**2/2.0_dp
+      ELSE IF (k == 0.0_dp) THEN
+         kernel = fourpi/g(iz)**2*(1.0_dp - COS(0.5_dp*g(iz)*slab_size))
       ELSE
-         g_parallel = g
-         g_parallel(iz) = 0.0_dp
-         radius = slab_size/2.0_dp
-         kernel = fourpi/g2 - fourpi/g2*COS(g(iz)*radius)*EXP(-NORM2(g_parallel)*radius)
+         dz = 0.5_dp*slab_size/n_intervals
+         kernel = 0.0_dp
+         DO i = 0, n_intervals
+            weight = 2 + 2*MOD(i, 2)
+            IF (i == 0 .OR. i == n_intervals) weight = 1
+            kernel = kernel + weight*EXP(-k*i*dz)*COS(g(iz)*i*dz)
+         END DO
+         kernel = fourpi/k*kernel*dz/3.0_dp
       END IF
    END FUNCTION mt2d_kernel_reference
 

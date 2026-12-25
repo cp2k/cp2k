@@ -7,4 +7,13 @@
 "C_pbe_uks_analytic.inp" = [{matcher = "DEBUG_periodic_stress_sum", tol = 5.0E-02, ref = 8.53480579000E-04}]
 "C_pbe_uks_MT.inp"       = [{matcher = "DEBUG_periodic_stress_sum", tol = 5.0E-02, ref = 8.51145028000E-04}]
 "HF_lda_wide_cell.inp"   = [{matcher = "M031", tol = 1.0E-06, ref = 4597.14050259}]
+"H2O_gfn1_slab.inp"      = [{matcher = "M031", tol = 1.0E-06, ref = -510.009907508}]
+"H2O_fist_tilt.inp"      = [
+  {matcher = "M011", tol = 1.0E-08, ref = -0.300495712766},
+  {matcher = "M031", tol = 1.0E-06, ref = -15279.7433}
+]
+"H2O_gfn1_tilt.inp"      = [
+  {matcher = "M011", tol = 1.0E-08, ref = -5.767522737971},
+  {matcher = "M031", tol = 1.0E-06, ref = -2101.30038}
+]
 #EOF

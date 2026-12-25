@@ -44,6 +44,7 @@ MODULE pw_poisson_methods
                                               pw_grid_release,&
                                               pw_grid_retain
    USE pw_methods,                      ONLY: pw_copy,&
+                                              pw_derive,&
                                               pw_integral_ab,&
                                               pw_multiply_with,&
                                               pw_transfer
@@ -67,7 +68,7 @@ MODULE pw_poisson_methods
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pw_poisson_methods'
 
    PUBLIC :: pw_poisson_rebuild, &
-             pw_poisson_solve, pw_poisson_set, pw_func_u_convolution
+             pw_poisson_solve, pw_poisson_set, pw_func_u_convolution, ewald_gaussian_stress
 
    INTEGER, PARAMETER                       :: use_rs_grid = 0, &
                                                use_gs_grid = 1
@@ -1323,8 +1324,8 @@ CONTAINS
          TYPE(pw_${kind}$_type), INTENT(IN), OPTIONAL       :: aux_density
          TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: greenfn
 
-         INTEGER                                            :: alpha, beta, ig, iz
-         REAL(KIND=dp)                                      :: energy, strain(3, 3), tolerance
+         INTEGER                                            :: alpha, beta, ig
+         REAL(KIND=dp)                                      :: energy, slab_normal(3), strain(3, 3)
          TYPE(pw_c1d_gs_type)                               :: rho_aux_g, rho_g, weighted_g
          TYPE(pw_grid_type), POINTER                        :: grid
          TYPE(pw_pool_type), POINTER                        :: pool
@@ -1334,20 +1335,6 @@ CONTAINS
          IF (poisson_env%green_fft%method /= ANALYTIC2D .AND. poisson_env%green_fft%method /= MT2D) RETURN
          IF (PRESENT(greenfn)) THEN
             CPABORT("Slab stress for a custom Green function is not implemented")
-         END IF
-         iz = poisson_env%green_fft%special_dimension
-         CPASSERT(iz >= 1 .AND. iz <= 3)
-         IF (poisson_env%green_fft%method == MT2D) THEN
-            ! The existing MT2D kernel uses a Cartesian slab normal. Permit shear
-            ! within the periodic plane, but not mixing the vacuum axis with it.
-            tolerance = 64.0_dp*EPSILON(1.0_dp)*MAXVAL(ABS(poisson_env%cell_hmat))
-            DO alpha = 1, 3
-               IF (alpha == iz) CYCLE
-               IF (ABS(poisson_env%cell_hmat(alpha, iz)) > tolerance .OR. &
-                   ABS(poisson_env%cell_hmat(iz, alpha)) > tolerance) THEN
-                  CPABORT("MT2D stress requires a Cartesian slab normal")
-               END IF
-            END DO
          END IF
          pool => poisson_env%pw_pools(poisson_env%pw_level)%pool
          CALL pool%create_pw(rho_g)
@@ -1376,20 +1363,22 @@ CONTAINS
                energy = 0.5_dp*pw_integral_ab(rho_g, weighted_g)
             END IF
          END IF
-         h_stress = 0.0_dp
+         slab_normal = poisson_env%green_fft%slab_normal
+         ! Volume term, only for strain in the periodic plane
          DO alpha = 1, 3
-            IF (alpha == iz) CYCLE
-            h_stress(alpha, alpha) = energy
+            h_stress(:, alpha) = -energy*slab_normal(:)*slab_normal(alpha)
+            h_stress(alpha, alpha) = h_stress(alpha, alpha) + energy
+         END DO
+         DO alpha = 1, 3
             DO beta = alpha, 3
-               IF (beta == iz) CYCLE
                ! The Maxwell K**2 identity holds for K=4*pi/G**2.
                ! The slab kernel has an extra factor that also depends on the strain:
                ! use -1/2 rho_aux* rho dK/dstrain instead. The PW
                ! integral supplies volume, reciprocal multiplicity and MPI sum.
 !$OMP PARALLEL DO IF(grid%ngpts_cut_local >= 8192) DEFAULT(NONE) SCHEDULE(STATIC) &
-!$OMP SHARED(grid,iz,poisson_env,weighted_g,rho_g,alpha,beta) PRIVATE(strain)
+!$OMP SHARED(grid,slab_normal,poisson_env,weighted_g,rho_g,alpha,beta) PRIVATE(strain)
                DO ig = 1, grid%ngpts_cut_local
-                  CALL slab_kernel_strain(grid%g(:, ig), iz, poisson_env%green_fft%slab_size, &
+                  CALL slab_kernel_strain(grid%g(:, ig), slab_normal, poisson_env%green_fft%slab_size, &
                                           REAL(poisson_env%green_fft%influence_fn%array(ig), KIND=dp), strain)
                   weighted_g%array(ig) = rho_g%array(ig)*strain(alpha, beta)
                END DO
@@ -1430,6 +1419,42 @@ CONTAINS
       END DO
 !$OMP END PARALLEL DO
    END SUBROUTINE hartree_gradient_g
+
+! **************************************************************************************************
+!> \brief Stress from the strain derivative of the Gaussian charges of the Ewald sum,
+!>        rho(G) = S(G) exp(-G**2/(8 alpha**2)), valid for every Coulomb kernel K(G):
+!>
+!>        stress_ab = -1/(4 alpha**2) V sum_G K(G) |rho(G)|**2 G_a G_b
+!>                  = -1/(4 alpha**2) V sum_G (i G_a phi(G))* i G_b rho(G)
+!>
+!> \param rho_g density rho(G) of the Gaussian charges
+!> \param dphi_g gradient i G_a phi(G) of the potential phi(G) = K(G) rho(G)
+!> \param alpha Ewald parameter
+!> \param pw_pool pool of the grid of rho_g and dphi_g
+!> \param stress stress_ab
+! **************************************************************************************************
+   SUBROUTINE ewald_gaussian_stress(rho_g, dphi_g, alpha, pw_pool, stress)
+      TYPE(pw_c1d_gs_type), INTENT(IN)                   :: rho_g
+      TYPE(pw_c1d_gs_type), DIMENSION(3), INTENT(IN)     :: dphi_g
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
+      TYPE(pw_pool_type), POINTER                        :: pw_pool
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT)        :: stress
+
+      INTEGER                                            :: i, j, nd(3)
+      TYPE(pw_c1d_gs_type)                               :: drho_g
+
+      CALL pw_pool%create_pw(drho_g)
+      DO j = 1, 3
+         nd = 0
+         nd(j) = 1
+         CALL pw_derive(drho_g, rho_g, nd)
+         DO i = 1, j
+            stress(i, j) = -(0.5_dp/alpha)**2*pw_integral_ab(dphi_g(i), drho_g)
+            stress(j, i) = stress(i, j)
+         END DO
+      END DO
+      CALL pw_pool%give_back_pw(drho_g)
+   END SUBROUTINE ewald_gaussian_stress
 
    #:for kind in ["c1d_gs", "r3d_rs"]
       SUBROUTINE calc_stress_and_gradient_${kind}$ (poisson_env, rhog, ehartree, rhog_aux, h_stress, dvhartree)

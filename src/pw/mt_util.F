@@ -35,53 +35,76 @@ MODULE mt_util
                                                MT1D = 1102, &
                                                MT0D = 1103
 
-   PUBLIC :: MTin_create_screen_fn, slab_kernel_strain
+   ! G_parallel*L (dimensionless) below which a reciprocal vector is taken as normal to the slab
+   REAL(KIND=dp), PARAMETER :: kL_zero_threshold = 1.0E-8_dp
+
+   PUBLIC :: MTin_create_screen_fn, slab_kernel, slab_kernel_strain
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief In-plane strain derivative of the Coulomb kernel of a slab (PSOLVER ANALYTIC or MT):
+!> \brief Coulomb kernel of a slab (PSOLVER ANALYTIC and MT) for G /= 0: Fourier transform of 1/r
+!>        cut off at the distance L/2 along the slab normal n.
 !>
 !>        K(G) = 4 pi/G**2 (1 - q)
+!>        q = (cos(G_n L/2) - G_n/G_parallel sin(G_n L/2)) exp(-G_parallel L/2)
 !>
-!>        with q = (-1)**n_z exp(-G_parallel L/2) for ANALYTIC (n_z: Miller index) and
-!>             q = cos(G_z L/2) exp(-G_parallel L/2) for MT, z: direction normal to the slab.
-!>        Both are the same if the nonperiodic cell vector is parallel to z.
-!>        In-plane strain changes neither n_z, G_z nor L:
-!>
-!>        dK/dstrain_ab = 4 pi/G**2 G_a G_b (2 (1 - q)/G**2 - q L/(2 G_parallel))
-!>
-!> \param g Reciprocal vector.
-!> \param special_dimension Cartesian direction normal to the slab.
-!> \param slab_size Cell thickness L in the nonperiodic direction, fixed for in-plane strain.
-!> \param kernel Coulomb kernel K(G) of the Poisson solver.
-!> \param strain dK/dstrain_ab, zero for the direction normal to the slab.
+!>        G_n: component of G along n, G_parallel: length of the part of G in the periodic plane.
+!>        The sine vanishes if the nonperiodic cell vector is parallel to n (G_n L/2 = pi times an
+!>        integer) and is needed if this cell vector is tilted against n.
+!> \param g Reciprocal vector G /= 0.
+!> \param slab_normal Unit vector n normal to the two periodic cell vectors.
+!> \param slab_size Cell thickness L along the slab normal.
+!> \return Coulomb kernel K(G).
 ! **************************************************************************************************
-   SUBROUTINE slab_kernel_strain(g, special_dimension, slab_size, kernel, strain)
-      REAL(KIND=dp), INTENT(IN)                          :: g(3)
-      INTEGER, INTENT(IN)                                :: special_dimension
-      REAL(KIND=dp), INTENT(IN)                          :: slab_size, kernel
+   PURE FUNCTION slab_kernel(g, slab_normal, slab_size) RESULT(kernel)
+      REAL(KIND=dp), INTENT(IN)                          :: g(3), slab_normal(3), slab_size
+      REAL(KIND=dp)                                      :: kernel
+
+      REAL(KIND=dp)                                      :: gn, k, q
+
+      gn = DOT_PRODUCT(g, slab_normal)
+      k = NORM2(g - gn*slab_normal)
+      q = COS(0.5_dp*gn*slab_size)
+      IF (k*slab_size > kL_zero_threshold) q = q - gn/k*SIN(0.5_dp*gn*slab_size)
+      kernel = fourpi/SUM(g**2)*(1.0_dp - q*EXP(-0.5_dp*k*slab_size))
+   END FUNCTION slab_kernel
+
+! **************************************************************************************************
+!> \brief Derivative of the Coulomb kernel K(G) of a slab, see slab_kernel, with respect to a strain
+!>        in the periodic plane, which changes neither G_n nor L:
+!>
+!>        dK/dstrain_ab = -G_parallel,a G_parallel,b/G_parallel dK/dG_parallel
+!>
+!>                      = 4 pi/G**2 G_parallel,a G_parallel,b
+!>                        (2 (1 - q)/G**2 + 1/G_parallel dq/dG_parallel)
+!>
+!>        dq/dG_parallel = -q L/2 + G_n/G_parallel**2 sin(G_n L/2) exp(-G_parallel L/2)
+!>
+!> \param g Reciprocal vector G.
+!> \param slab_normal Unit vector n normal to the two periodic cell vectors.
+!> \param slab_size Cell thickness L along the slab normal.
+!> \param kernel Coulomb kernel K(G) of the Poisson solver.
+!> \param strain dK/dstrain_ab, zero along the slab normal.
+! **************************************************************************************************
+   SUBROUTINE slab_kernel_strain(g, slab_normal, slab_size, kernel, strain)
+      REAL(KIND=dp), INTENT(IN)                          :: g(3), slab_normal(3), slab_size, kernel
       REAL(KIND=dp), INTENT(OUT)                         :: strain(3, 3)
 
-      INTEGER                                            :: alpha, beta
-      REAL(KIND=dp)                                      :: g2, k, parallel(3), q
+      INTEGER                                            :: alpha
+      REAL(KIND=dp)                                      :: dq_dk, g2, gn, k, parallel(3), q
 
-      CPASSERT(special_dimension >= 1 .AND. special_dimension <= 3)
       CPASSERT(slab_size > 0.0_dp)
       strain = 0.0_dp
-      parallel = g
-      parallel(special_dimension) = 0.0_dp
+      gn = DOT_PRODUCT(g, slab_normal)
+      parallel = g - gn*slab_normal
       k = NORM2(parallel)
       ! For k=0 (also G=0) the reciprocal vector is unchanged by every in-plane strain.
-      IF (k == 0.0_dp) RETURN
+      IF (k*slab_size <= kL_zero_threshold) RETURN
       g2 = SUM(g**2)
       q = 1.0_dp - kernel*g2/fourpi
+      dq_dk = -0.5_dp*slab_size*q + gn/k**2*SIN(0.5_dp*gn*slab_size)*EXP(-0.5_dp*k*slab_size)
       DO alpha = 1, 3
-         IF (alpha == special_dimension) CYCLE
-         DO beta = alpha, 3
-            IF (beta == special_dimension) CYCLE
-            strain(alpha, beta) = g(alpha)*g(beta)/g2*(2.0_dp*kernel - fourpi*q*slab_size/(2.0_dp*k))
-            strain(beta, alpha) = strain(alpha, beta)
-         END DO
+         strain(:, alpha) = parallel(:)*parallel(alpha)/g2*(2.0_dp*kernel + fourpi*dq_dk/k)
       END DO
    END SUBROUTINE slab_kernel_strain
 
@@ -92,24 +115,25 @@ CONTAINS
 !> \param method ...
 !> \param alpha ...
 !> \param special_dimension ...
+!> \param slab_normal ...
 !> \param slab_size ...
 !> \param super_ref_pw_grid ...
 !> \author Teodoro Laino (16.06.2004)
 ! **************************************************************************************************
    SUBROUTINE MTin_create_screen_fn(screen_function, pw_pool, method, alpha, &
-                                    special_dimension, slab_size, super_ref_pw_grid)
+                                    special_dimension, slab_normal, slab_size, super_ref_pw_grid)
       TYPE(pw_c1d_gs_type), POINTER                      :: screen_function
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       INTEGER, INTENT(IN)                                :: method
       REAL(KIND=dp), INTENT(IN)                          :: alpha
       INTEGER, INTENT(IN)                                :: special_dimension
-      REAL(KIND=dp), INTENT(IN)                          :: slab_size
+      REAL(KIND=dp), INTENT(IN)                          :: slab_normal(3), slab_size
       TYPE(pw_grid_type), POINTER                        :: super_ref_pw_grid
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'MTin_create_screen_fn'
 
       INTEGER                                            :: handle, ig, iz
-      REAL(KIND=dp)                                      :: alpha2, g2, g3d, gxy, gz, zlength
+      REAL(KIND=dp)                                      :: alpha2, g2, g3d
       TYPE(pw_c1d_gs_type), POINTER                      :: Vlocg
       TYPE(pw_pool_type), POINTER                        :: pw_pool_aux
       TYPE(pw_r3d_rs_type), POINTER                      :: Vloc
@@ -165,19 +189,14 @@ CONTAINS
             screen_function%array(1) = screen_function%array(1) + fourpi/(4.0E0_dp*alpha2)
          END IF
       CASE (MT2D)
-         iz = special_dimension ! iz is the direction with NO PBC
-         zlength = slab_size ! zlength is the thickness of the cell
 !$OMP PARALLEL DO IF(screen_function%pw_grid%ngpts_cut_local >= 8192) DEFAULT(NONE) SCHEDULE(STATIC) &
-!$OMP SHARED(screen_function,iz,zlength) PRIVATE(gz,g2,gxy,g3d)
+!$OMP SHARED(screen_function,slab_normal,slab_size)
          DO ig = screen_function%pw_grid%first_gne0, screen_function%pw_grid%ngpts_cut_local
-            gz = screen_function%pw_grid%g(iz, ig)
-            g2 = screen_function%pw_grid%gsq(ig)
-            gxy = SQRT(ABS(g2 - gz*gz))
-            g3d = fourpi/g2
-            screen_function%array(ig) = -g3d*COS(gz*zlength/2.0_dp)*EXP(-gxy*zlength/2.0_dp)
+            screen_function%array(ig) = slab_kernel(screen_function%pw_grid%g(:, ig), slab_normal, &
+                                                    slab_size) - fourpi/screen_function%pw_grid%gsq(ig)
          END DO
 !$OMP END PARALLEL DO
-         IF (screen_function%pw_grid%have_g0) screen_function%array(1) = pi*zlength*zlength/2.0_dp
+         IF (screen_function%pw_grid%have_g0) screen_function%array(1) = pi*slab_size**2/2.0_dp
       CASE (MT1D)
          iz = special_dimension ! iz is the direction with PBC
          CALL mt1din(screen_function)

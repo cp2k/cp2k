@@ -31,15 +31,14 @@ MODULE pme
    USE ewald_pw_types,                  ONLY: ewald_pw_get,&
                                               ewald_pw_type
    USE kinds,                           ONLY: dp
-   USE mathconstants,                   ONLY: fourpi
    USE message_passing,                 ONLY: mp_comm_type
    USE particle_types,                  ONLY: particle_type
    USE pme_tools,                       ONLY: get_center,&
                                               set_list
    USE pw_grid_types,                   ONLY: pw_grid_type
-   USE pw_methods,                      ONLY: pw_integral_a2b,&
-                                              pw_transfer
-   USE pw_poisson_methods,              ONLY: pw_poisson_solve
+   USE pw_methods,                      ONLY: pw_transfer
+   USE pw_poisson_methods,              ONLY: ewald_gaussian_stress,&
+                                              pw_poisson_solve
    USE pw_poisson_types,                ONLY: pw_poisson_type
    USE pw_pool_types,                   ONLY: pw_pool_type
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
@@ -110,15 +109,14 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pme_evaluate'
 
-      INTEGER                                            :: handle, i, ipart, j, npart, nshell, p1, &
-                                                            p2
+      INTEGER                                            :: handle, i, ipart, npart, nshell, p1, p2
       LOGICAL                                            :: is1_core, is2_core
-      REAL(KIND=dp)                                      :: alpha, dvols, fat1, ffa
+      REAL(KIND=dp)                                      :: alpha, dvols, fat1
       REAL(KIND=dp), DIMENSION(3)                        :: fat
       REAL(KIND=dp), DIMENSION(3, 3)                     :: f_stress, h_stress
-      TYPE(dg_rho0_type), POINTER                        :: dg_rho0
       TYPE(dg_type), POINTER                             :: dg
       TYPE(mp_comm_type)                                 :: group
+      TYPE(pw_c1d_gs_type)                               :: rhob_g
       TYPE(pw_c1d_gs_type), DIMENSION(3)                 :: dphi_g
       TYPE(pw_grid_type), POINTER                        :: grid_b, grid_s
       TYPE(pw_poisson_type), POINTER                     :: poisson_env
@@ -139,8 +137,6 @@ CONTAINS
 
       grid_b => pw_big_pool%pw_grid
       grid_s => pw_small_pool%pw_grid
-
-      CALL dg_get(dg, dg_rho0=dg_rho0)
 
       npart = SIZE(particle_set)
 
@@ -284,14 +280,10 @@ CONTAINS
       !------------- STRESS TENSOR CALCULATION ------------
 
       IF ((use_virial) .AND. (PRESENT(pv_g))) THEN
-         DO i = 1, 3
-            DO j = i, 3
-               f_stress(i, j) = pw_integral_a2b(dphi_g(i), dphi_g(j))
-               f_stress(j, i) = f_stress(i, j)
-            END DO
-         END DO
-         ffa = (1.0_dp/fourpi)*(0.5_dp/dg_rho0%zet(1))**2
-         f_stress = -ffa*f_stress
+         CALL pw_big_pool%create_pw(rhob_g)
+         CALL pw_transfer(rhob_r, rhob_g)
+         CALL ewald_gaussian_stress(rhob_g, dphi_g, alpha, pw_big_pool, f_stress)
+         CALL pw_big_pool%give_back_pw(rhob_g)
          pv_g = h_stress + f_stress
       END IF
 

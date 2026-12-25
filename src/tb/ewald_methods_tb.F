@@ -19,8 +19,7 @@ MODULE ewald_methods_tb
    USE ewald_pw_types,                  ONLY: ewald_pw_get,&
                                               ewald_pw_type
    USE kinds,                           ONLY: dp
-   USE mathconstants,                   ONLY: fourpi,&
-                                              oorootpi
+   USE mathconstants,                   ONLY: oorootpi
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
    USE particle_types,                  ONLY: particle_type
@@ -28,10 +27,10 @@ MODULE ewald_methods_tb
                                               set_list
    USE pw_grid_types,                   ONLY: pw_grid_type
    USE pw_grids,                        ONLY: get_pw_grid_info
-   USE pw_methods,                      ONLY: pw_integral_a2b,&
-                                              pw_multiply_with,&
+   USE pw_methods,                      ONLY: pw_multiply_with,&
                                               pw_transfer
-   USE pw_poisson_methods,              ONLY: pw_poisson_rebuild,&
+   USE pw_poisson_methods,              ONLY: ewald_gaussian_stress,&
+                                              pw_poisson_rebuild,&
                                               pw_poisson_solve
    USE pw_poisson_types,                ONLY: greens_fn_type,&
                                               pw_poisson_type
@@ -94,11 +93,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tb_spme_evaluate'
 
-      INTEGER                                            :: handle, i, ipart, j, n, npart, o_spline, &
-                                                            p1
+      INTEGER                                            :: handle, i, ipart, n, npart, o_spline, p1
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: center
       INTEGER, DIMENSION(3)                              :: npts
-      REAL(KIND=dp)                                      :: alpha, dvols, fat(3), ffa, fint, vgc
+      REAL(KIND=dp)                                      :: alpha, dvols, fat(3), fint, vgc
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: delta
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: rhos
       REAL(KIND=dp), DIMENSION(3, 3)                     :: f_stress, h_stress
@@ -181,6 +179,7 @@ CONTAINS
       CALL pw_pool%create_pw(phi_g)
       IF (use_virial) THEN
          CALL pw_poisson_solve(poisson_env, rhob_g, vgc, phi_g, dphi_g, h_stress=h_stress)
+         CALL ewald_gaussian_stress(rhob_g, dphi_g, alpha, pw_pool, f_stress)
       ELSE
          CALL pw_poisson_solve(poisson_env, rhob_g, vgc, phi_g, dphi_g)
       END IF
@@ -203,14 +202,7 @@ CONTAINS
       !------------- STRESS TENSOR CALCULATION ------------
 
       IF (use_virial) THEN
-         DO i = 1, 3
-            DO j = i, 3
-               f_stress(i, j) = pw_integral_a2b(dphi_g(i), dphi_g(j))
-               f_stress(j, i) = f_stress(i, j)
-            END DO
-         END DO
-         ffa = (1.0_dp/fourpi)*(0.5_dp/alpha)**2
-         virial%pv_virial = virial%pv_virial - (ffa*f_stress - h_stress)/REAL(para_env%num_pe, dp)
+         virial%pv_virial = virial%pv_virial + (h_stress + f_stress)/REAL(para_env%num_pe, dp)
       END IF
 
       !--------END OF STRESS TENSOR CALCULATION -----------

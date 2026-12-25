@@ -1,0 +1,58 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT H2O_gfn1_tilt
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  STRESS_TENSOR ANALYTICAL
+  &DFT
+    &POISSON
+      PERIODIC XY
+      PSOLVER MT
+      &EWALD
+        ALPHA 1.5
+        GMAX 48
+      &END EWALD
+    &END POISSON
+    &QS
+      METHOD XTB
+      &XTB
+        CHECK_ATOMIC_CHARGES F
+        DO_EWALD T
+        GFN_TYPE 1
+      &END XTB
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-08
+      MAX_SCF 60
+      &MIXING
+        ALPHA 0.2
+        METHOD BROYDEN_MIXING
+        NBROYDEN 8
+      &END MIXING
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+  &END DFT
+  &PRINT
+    &STRESS_TENSOR ON
+    &END STRESS_TENSOR
+  &END PRINT
+  &SUBSYS
+    &CELL
+      A 7.0 0.0 0.0
+      B 0.0 8.0 0.0
+      C 2.0 3.0 6.0
+      PERIODIC XY
+    &END CELL
+    &COORD
+      O 3.10 4.00 2.80
+      H 3.95 4.30 3.15
+      H 2.70 3.30 3.30
+    &END COORD
+  &END SUBSYS
+&END FORCE_EVAL

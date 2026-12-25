@@ -28,10 +28,12 @@ MODULE pw_poisson_types
    USE mathconstants,                   ONLY: fourpi,&
                                               twopi,&
                                               z_zero
+   USE mathlib,                         ONLY: vector_product
    USE mt_util,                         ONLY: MT0D,&
                                               MT1D,&
                                               MT2D,&
-                                              MTin_create_screen_fn
+                                              MTin_create_screen_fn,&
+                                              slab_kernel
    USE ps_implicit_types,               ONLY: MIXED_BC,&
                                               NEUMANN_BC,&
                                               ps_implicit_parameters,&
@@ -149,6 +151,7 @@ MODULE pw_poisson_types
       REAL(KIND=dp) :: radius = 0.0_dp
       REAL(KIND=dp) :: MT_alpha = 1.0_dp
       REAL(KIND=dp) :: MT_rel_cutoff = 1.0_dp
+      REAL(KIND=dp), DIMENSION(3) :: slab_normal = 0.0_dp
       REAL(KIND=dp) :: slab_size = 0.0_dp
       REAL(KIND=dp) :: alpha = 0.0_dp
       LOGICAL :: p3m = .FALSE.
@@ -186,9 +189,9 @@ CONTAINS
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       TYPE(pw_grid_type), POINTER                        :: mt_super_ref_pw_grid, dct_pw_grid
 
-      INTEGER                                            :: dim, i, ig, iz, n, nz
+      INTEGER                                            :: dim, i, ig, iz, n
       REAL(KIND=dp)                                      :: g2, g3d, gg, gxy, gz, j0g, j1g, k0g, &
-                                                            k1g, rlength, zlength
+                                                            k1g, rlength
       REAL(KIND=dp), DIMENSION(3)                        :: abc
       TYPE(pw_c1d_gs_type), POINTER                      :: dct_gf
       TYPE(pw_grid_type), POINTER                        :: dct_grid
@@ -228,7 +231,7 @@ CONTAINS
             green%method = ANALYTIC2D
             i = MINLOC(poisson_params%periodic, 1)
             green%special_dimension = i
-            green%slab_size = abc(i)
+            CALL slab_normal_and_size(cell_hmat, i, green%slab_normal, green%slab_size)
          CASE (3)
             green%method = PERIODIC3D
          CASE DEFAULT
@@ -254,7 +257,7 @@ CONTAINS
             green%method = MT2D
             i = MINLOC(poisson_params%periodic, 1)
             green%special_dimension = i
-            green%slab_size = abc(i)
+            CALL slab_normal_and_size(cell_hmat, i, green%slab_normal, green%slab_size)
          CASE (3)
             CPABORT("Illegal combination of periodicity and Poisson solver (MT)")
          CASE DEFAULT
@@ -291,7 +294,8 @@ CONTAINS
          CASE (MT0D, MT1D, MT2D)
             CALL MTin_create_screen_fn(green%screen_fn, pw_pool=pw_pool, method=green%method, &
                                        alpha=green%MT_alpha, &
-                                       special_dimension=green%special_dimension, slab_size=green%slab_size, &
+                                       special_dimension=green%special_dimension, &
+                                       slab_normal=green%slab_normal, slab_size=green%slab_size, &
                                        super_ref_pw_grid=mt_super_ref_pw_grid)
          CASE (PS_IMPLICIT)
             IF ((poisson_params%ps_implicit_params%boundary_condition == MIXED_BC) .OR. &
@@ -321,15 +325,8 @@ CONTAINS
 
          CASE (ANALYTIC2D)
 
-            iz = green%special_dimension ! iz is the direction with NO PBC
-            zlength = green%slab_size ! zlength is the thickness of the cell
             DO ig = grid%first_gne0, grid%ngpts_cut_local
-               nz = grid%g_hat(iz, ig)
-               g2 = grid%gsq(ig)
-               g3d = fourpi/g2
-               gxy = MAX(0.0_dp, g2 - grid%g(iz, ig)*grid%g(iz, ig))
-               gg = 0.5_dp*SQRT(gxy)
-               gf%array(ig) = g3d*(1.0_dp - (-1.0_dp)**nz*EXP(-gg*zlength))
+               gf%array(ig) = slab_kernel(grid%g(:, ig), green%slab_normal, green%slab_size)
             END DO
             IF (grid%have_g0) gf%array(1) = 0.0_dp
 
@@ -407,6 +404,25 @@ CONTAINS
       END ASSOCIATE
 
    END SUBROUTINE pw_green_create
+
+! **************************************************************************************************
+!> \brief Direction normal to the two periodic cell vectors of a slab and cell thickness along it.
+!> \param cell_hmat cell vectors (columns)
+!> \param nonperiodic index of the nonperiodic cell vector
+!> \param slab_normal unit vector normal to the two periodic cell vectors
+!> \param slab_size thickness of the cell along slab_normal
+! **************************************************************************************************
+   PURE SUBROUTINE slab_normal_and_size(cell_hmat, nonperiodic, slab_normal, slab_size)
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN)         :: cell_hmat
+      INTEGER, INTENT(IN)                                :: nonperiodic
+      REAL(KIND=dp), DIMENSION(3), INTENT(OUT)           :: slab_normal
+      REAL(KIND=dp), INTENT(OUT)                         :: slab_size
+
+      slab_normal = vector_product(cell_hmat(:, MOD(nonperiodic, 3) + 1), &
+                                   cell_hmat(:, MOD(nonperiodic + 1, 3) + 1))
+      slab_normal = slab_normal/NORM2(slab_normal)
+      slab_size = ABS(DOT_PRODUCT(slab_normal, cell_hmat(:, nonperiodic)))
+   END SUBROUTINE slab_normal_and_size
 
 ! **************************************************************************************************
 !> \brief destroys the type (deallocates data)

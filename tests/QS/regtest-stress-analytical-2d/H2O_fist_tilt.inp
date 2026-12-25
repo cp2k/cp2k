@@ -1,0 +1,72 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT H2O_fist_tilt
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD FIST
+  STRESS_TENSOR ANALYTICAL
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM O
+        CHARGE -0.8
+      &END CHARGE
+      &CHARGE
+        ATOM H
+        CHARGE 0.4
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS O O
+          EPSILON 78.0
+          SIGMA 3.166
+          RCUT 9.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS O H
+          EPSILON 0.0
+          SIGMA 3.1
+          RCUT 9.0
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS H H
+          EPSILON 0.0
+          SIGMA 3.1
+          RCUT 9.0
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      PERIODIC XY
+      PSOLVER MT
+      &EWALD
+        ALPHA 1.5
+        EWALD_TYPE SPME
+        GMAX 48
+        O_SPLINE 6
+      &END EWALD
+    &END POISSON
+  &END MM
+  &PRINT
+    &STRESS_TENSOR ON
+    &END STRESS_TENSOR
+  &END PRINT
+  &SUBSYS
+    &CELL
+      A 7.0 0.0 0.0
+      B 0.0 8.0 0.0
+      C 2.0 3.0 6.0
+      PERIODIC XY
+    &END CELL
+    &COORD
+      O 3.10 4.00 2.80000000
+      H 3.95 4.30 3.15000000
+      H 2.70 3.30 3.30000000
+    &END COORD
+    &TOPOLOGY
+      CONNECTIVITY OFF
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL

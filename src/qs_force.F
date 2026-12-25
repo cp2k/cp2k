@@ -99,6 +99,8 @@ MODULE qs_force
 ! *** Global parameters ***
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_force'
+   ! Largest component (bohr) of the periodic cell vectors of a slab along the vacuum direction
+   REAL(KIND=dp), PARAMETER, PRIVATE    :: slab_plane_threshold = 1.0E-10_dp
 
 ! *** Public subroutines ***
 
@@ -502,6 +504,11 @@ CONTAINS
             SELECT CASE (dft_control%qs_control%method_id)
             CASE (do_method_gapw, do_method_gapw_xc, do_method_gpw, &
                   do_method_lrigpw, do_method_ofgpw, do_method_rigpw)
+               ! The projection removes the Cartesian direction of the nonperiodic cell vector
+               i = MINLOC(cell%perd, 1)
+               IF (ANY(cell%perd /= 0 .AND. ABS(cell%hmat(i, :)) > slab_plane_threshold)) THEN
+                  CPABORT("Slab stress: periodic cell vectors must lie in a Cartesian plane")
+               END IF
                CALL project_virial_to_periodic_subspace(virial, cell%perd)
             END SELECT
          END IF
