@@ -1025,7 +1025,8 @@ CONTAINS
          ELSE
             CALL kpoint_set_mo_occupation(kpoints, scf_control%smear, &
                                           added_mos_auto=scf_control%added_mos_auto, &
-                                          added_mos_auto_grow=my_added_mos_auto_grow)
+                                          added_mos_auto_grow=my_added_mos_auto_grow, &
+                                          relax_multiplicity_failed=scf_env%relax_multiplicity_failed)
          END IF
          IF (my_added_mos_auto_grow) THEN
             IF (PRESENT(added_mos_auto_grow)) added_mos_auto_grow = .TRUE.
@@ -1484,7 +1485,8 @@ CONTAINS
 
       CALL kpoint_set_mo_occupation(kpoints, scf_control%smear, &
                                     added_mos_auto=scf_control%added_mos_auto, &
-                                    added_mos_auto_grow=grow)
+                                    added_mos_auto_grow=grow, &
+                                    relax_multiplicity_failed=scf_env%relax_multiplicity_failed)
       IF (grow) RETURN
       CALL kpoint_density_matrices(kpoints)
       CALL kpoint_density_transform(kpoints, scf_env%p_mix_new, .FALSE., &

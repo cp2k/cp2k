@@ -1039,6 +1039,12 @@ CONTAINS
       converged = inner_loop_converged .AND. outer_loop_converged
       total_scf_steps = total_steps
 
+      IF (converged .AND. scf_env%relax_multiplicity_failed) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RELAX_MULTIPLICITY: degenerate orbitals, no common level of both spins gives "// &
+                       "the right number of electrons. Use SCF%SMEAR.")
+      END IF
+
       IF (dft_control%qs_control%cdft) THEN
          dft_control%qs_control%cdft_control%total_steps = &
             dft_control%qs_control%cdft_control%total_steps + total_steps
@@ -1660,6 +1666,7 @@ CONTAINS
                ! Restore the fixed OT ranks before validating or reconstructing the active space.
                IF (.NOT. do_smear) THEN
                   CALL qs_kpoint_set_fixed_occupations(kpoints)
+                  scf_env%relax_multiplicity_failed = .FALSE.
                END IF
                kpoint_mos_initialized = qs_kpoint_mos_initialized( &
                                         kpoints, require_full_space=do_smear)
