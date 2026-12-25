@@ -403,20 +403,7 @@ CONTAINS
             CASE (do_ewald_pme)
                ! Parallelisation over grids --> allocate all atoms
                IF (shell_present) THEN
-                  ! Check if an array of chagres was provided and in case abort due to lack of implementation
-                  IF (ASSOCIATED(fist_nonbond_env%charges)) THEN
-                     CPABORT("Core-Shell and array charges not implemented!")
-                  END IF
-                  IF (do_multipoles) THEN
-                     CPABORT("Multipole Ewald and CORE-SHELL not yet implemented within a PME scheme!")
-                  ELSE
-                     CALL pme_evaluate(ewald_env, ewald_pw, cell, particle_set, vg_coulomb, fg_coulomb, &
-                                       pv_g, shell_particle_set=shell_particle_set, core_particle_set=core_particle_set, &
-                                       fgshell_coulomb=fgshell_coulomb, fgcore_coulomb=fgcore_coulomb, use_virial=use_virial, &
-                                       atprop=atprop_env)
-                     CALL para_env%sum(fgshell_coulomb)
-                     CALL para_env%sum(fgcore_coulomb)
-                  END IF
+                  CPABORT("PME is not implemented with the core-shell model, use EWALD_TYPE SPME.")
                ELSE
                   IF (do_multipoles) THEN
                      CPABORT("Multipole Ewald not yet implemented within a PME scheme!")
