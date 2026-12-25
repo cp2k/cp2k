@@ -505,9 +505,10 @@ CONTAINS
 !> \param augmentation ...
 !> \param fourier_charge ...
 !> \param kinetic Optional kind-indexed USPP valence kinetic kernels.
+!> \param analytic_local Part of vdensity integrated analytically for Gaussian pairs.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_grid_integrate_dense(frame, vdensity, vgradient, vtau, h, &
-                                                  projector_operator, augmentation, fourier_charge, kinetic)
+                                                  projector_operator, augmentation, fourier_charge, kinetic, analytic_local)
       TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frame
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: vdensity, vgradient(3), vtau
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: h(:, :)
@@ -517,11 +518,13 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: fourier_charge
       TYPE(upf_inverse_kinetic_type), INTENT(IN), &
          OPTIONAL                                        :: kinetic(:)
+      TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: analytic_local
 
-      COMPLEX(dp), ALLOCATABLE                           :: kinetic_operator(:, :), projected(:, :)
+      COMPLEX(dp), ALLOCATABLE                           :: base(:, :), kinetic_operator(:, :), &
+                                                            projected(:, :)
       INTEGER                                            :: axis, n, nao, nproj
       LOGICAL                                            :: use_fourier
-      REAL(dp), ALLOCATABLE                              :: dg(:, :), dn(:), dt(:)
+      REAL(dp), ALLOCATABLE                              :: dg(:, :), dn(:), dt(:), local(:)
 
       CPASSERT((frame%ao%atom_local .OR. frame%ao%inverse%ready))
       use_fourier = .FALSE.
@@ -542,6 +545,13 @@ CONTAINS
       ELSE
          CALL upf_inverse_semilocal_pair(frame%ao%soft, frame%ao%soft, frame%ao%soft_gradient, frame%ao%soft_gradient, &
                                          frame%ao%weights, dn, dg, dt, h, frame%ao%point_comm)
+         IF (PRESENT(analytic_local)) THEN
+            ! Keep the inverse reconstruction and Q terms on their original quadrature.
+            ALLOCATE (base(nao, nao), local(n))
+            CALL pack_grid(frame, analytic_local, local)
+            CALL upf_inverse_pair(frame%ao%gaussian, frame%ao%gaussian, frame%ao%weights*local, base, frame%ao%point_comm)
+            h(:, :) = h - base
+         END IF
       END IF
       IF (PRESENT(kinetic)) THEN
          ALLOCATE (kinetic_operator(nao, nao))
@@ -647,11 +657,13 @@ CONTAINS
 !> \param projector_operator Optional original geometry-independent operator, e.g. Dion.
 !> \param dw Optional geometry derivative of the inverse projector coefficients used in the operator response.
 !> \param kinetic Optional kind-indexed USPP valence kinetic kernels.
+!> \param analytic_local Local potential integrated separately between Gaussian functions.
+!> \param analytic_response Response of this potential at fixed fractional coordinates.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_grid_response(frame, augmentation, projector_metric, vdensity, vgradient, vtau, &
                                            atom_response, cell_response, reduced_k_response, vdensity_response, &
                                            vgradient_response, vtau_response, operator_response, metric_response, &
-                                           projector_operator, dw, kinetic)
+                                           projector_operator, dw, kinetic, analytic_local, analytic_response)
       TYPE(qs_upf_inverse_grid_type), INTENT(IN)         :: frame
       TYPE(qs_upf_inverse_augmentation_type), &
          INTENT(INOUT)                                   :: augmentation
@@ -668,19 +680,18 @@ CONTAINS
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT), OPTIONAL    :: dw(:, :)
       TYPE(upf_inverse_kinetic_type), INTENT(IN), &
          OPTIONAL                                        :: kinetic(:)
+      TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: analytic_local, analytic_response
 
-      COMPLEX(dp), ALLOCATABLE :: coefficients_response(:, :), gradient_response(:, :, :), &
-         kinetic_operator(:, :), kinetic_response(:, :), projected(:, :), &
-         projected_response(:, :), soft_response(:, :)
+      COMPLEX(dp), ALLOCATABLE :: base(:, :), coefficients_response(:, :), &
+         gaussian_response(:, :), gradient_response(:, :, :), kinetic_operator(:, :), &
+         kinetic_response(:, :), projected(:, :), projected_response(:, :), soft_response(:, :)
       INTEGER                                            :: atom, axis, center, info, n, nao, np, &
                                                             nproj, p, row
       REAL(dp)                                           :: cell_inverse(3, 3), inverse_dh(3, 3), &
                                                             relative(3), strain(3, 3), &
                                                             volume_response
-      REAL(dp), ALLOCATABLE                              :: dg(:, :), dn(:), dt(:), dvg(:, :), &
-                                                            dvn(:), dvt(:), motion(:, :), &
-                                                            points_response(:, :), &
-                                                            weights_response(:)
+      REAL(dp), ALLOCATABLE :: dg(:, :), dlocal(:), dn(:), dt(:), dvg(:, :), dvn(:), dvt(:), &
+         local(:), motion(:, :), points_response(:, :), weights_response(:)
 
       CPASSERT((frame%ao%atom_local .OR. frame%ao%inverse%ready))
       n = SIZE(frame%ao%weights)
@@ -739,17 +750,33 @@ CONTAINS
          ALLOCATE (soft_response(n, nao), gradient_response(n, nao, 3))
          IF (ANY(dg /= 0.0_dp) .OR. ANY(dt /= 0.0_dp) .OR. ANY(dvg /= 0.0_dp) .OR. ANY(dvt /= 0.0_dp)) THEN
             CALL qs_upf_inverse_response(frame%ao, points_response, atom_response, cell_response, reduced_k_response, &
-                                         weights_response, coefficients_response, soft_response, gradient_response)
+                                         weights_response, coefficients_response, soft_response, gradient_response, &
+                                         gaussian_response)
          ELSE
             ! Scalar potentials and the metric require field responses, but no spatial Hessians.
             gradient_response(:, :, :) = CMPLX(0.0_dp, 0.0_dp, dp)
             CALL qs_upf_inverse_response(frame%ao, points_response, atom_response, cell_response, reduced_k_response, &
-                                         weights_response, coefficients_response, soft_response)
+                                         weights_response, coefficients_response, soft_response, &
+                                         gaussian_response=gaussian_response)
          END IF
+         IF (.NOT. PRESENT(analytic_local)) DEALLOCATE (gaussian_response)
          CALL upf_inverse_semilocal_response(frame%ao%soft, frame%ao%soft, &
                                              frame%ao%soft_gradient, frame%ao%soft_gradient, frame%ao%weights, dn, dg, dt, &
                                              soft_response, soft_response, gradient_response, gradient_response, &
                                              weights_response, dvn, dvg, dvt, operator_response, frame%ao%point_comm)
+         IF (PRESENT(analytic_local)) THEN
+            CPASSERT(PRESENT(analytic_response))
+            ALLOCATE (base(nao, nao), local(n), dlocal(n))
+            CALL pack_grid(frame, analytic_local, local)
+            CALL pack_grid(frame, analytic_response, dlocal)
+            IF (ALLOCATED(motion)) THEN
+               IF (ANY(motion /= 0.0_dp)) CALL transfer_patch(frame, analytic_local, gathered=dlocal, motion=motion)
+            END IF
+            CALL upf_inverse_pair_response(frame%ao%gaussian, frame%ao%gaussian, frame%ao%weights*local, &
+                                           gaussian_response, gaussian_response, weights_response*local + frame%ao%weights*dlocal, &
+                                           base, frame%ao%point_comm)
+            operator_response(:, :) = operator_response - base
+         END IF
       END IF
       IF (PRESENT(kinetic)) THEN
          ALLOCATE (kinetic_operator(nao, nao), kinetic_response(nao, nao))

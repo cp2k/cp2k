@@ -32,7 +32,8 @@ MODULE qs_upf_inverse_forces
    USE qs_upf_inverse_gaussian,         ONLY: qs_upf_inverse_background_geometry
    USE qs_upf_inverse_grid,             ONLY: qs_upf_inverse_matrix_gather
    USE qs_upf_inverse_kpoints,          ONLY: qs_upf_inverse_kpoints_density
-   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_response
+   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_gth_ppl,&
+                                              qs_upf_inverse_scf_response
    USE qs_upf_inverse_scf_xc,           ONLY: qs_upf_inverse_scf_xc_response
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE virial_types,                    ONLY: virial_type
@@ -84,6 +85,7 @@ CONTAINS
                       particle_set=atoms, atomic_kind_set=atomic_kinds, para_env=para_env)
       CALL get_ks_env(ks_env, upf_inverse=state)
       CPASSERT(ASSOCIATED(state) .AND. ASSOCIATED(force))
+      IF (state%has_gth) CALL qs_upf_inverse_scf_gth_ppl(ks_env, state)
       complete_coulomb = ASSOCIATED(state%coulomb)
       CALL get_atomic_kind_set(atomic_kinds, atom_of_kind=atom_of_kind, kind_of=kind_of)
       nspin = SIZE(potential)
