@@ -652,7 +652,7 @@ CONTAINS
       height = n_rows
       width = n_grid
       IF (ALLOCATED(D_gamma)) THEN
-         ! Limit translation scratch to 64 MiB and at most the size of the active AO images.
+         ! Limit host BLAS scratch to 64 MiB and at most the size of the active AO images.
          ! Square tiles let a rank owning the whole grid reuse each AO panel on both sides.
          block_elements = MIN(work_elements, INT(n_grid, int_8)*ri_rs_kp%n_ao*n_active)/SIZE(slot)
          IF (local_grid) THEN
@@ -667,14 +667,20 @@ CONTAINS
       progress_start = m_walltime()
       next_progress = 1
       n_done = 0_int_8
-      resident_width = INT(MAX(1_int_8, MIN(INT(width, int_8), work_elements/(INT(height, int_8)*SIZE(slot)))))
       worker_count = 1
 !$    worker_count = omp_get_max_threads()
       ! Budget 1 MiB per batch for partner indices and any nonlocal AO panels.
       block_elements = SIZE(slot)
       IF (.NOT. local_grid) block_elements = block_elements + INT(width, int_8)*ri_rs_kp%n_ao
       batch_size = MIN(n_active, MAX(1, INT(panel_elements/block_elements)))
-      IF (.NOT. local_grid) batch_size = MIN(batch_size, max_images)
+      resident_width = width
+      IF (.NOT. local_grid) THEN
+         batch_size = MIN(batch_size, max_images)
+         ! Amortize device transfers and GEMM launches over as many columns as fit
+         ! in the same panel budget. Local grids need matching row and column tiles.
+         resident_width = MIN(n_grid, MAX(width, (panel_elements/batch_size - SIZE(slot))/ri_rs_kp%n_ao))
+      END IF
+      resident_width = INT(MAX(1_int_8, MIN(INT(resident_width, int_8), work_elements/(INT(height, int_8)*SIZE(slot)))))
       n_panels = MERGE(0, batch_size, local_grid)
       CALL prepare_matrices(image_pool, worker_count, ri_rs_kp%ri_rs%para_env%num_pe, &
                             [INT(n_rows, int_8)*ri_rs_kp%n_ao, INT(resident_width, int_8)*ri_rs_kp%n_ao, &
