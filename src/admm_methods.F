@@ -131,10 +131,12 @@ MODULE admm_methods
                                               qs_rho_set,&
                                               qs_rho_type
    USE qs_scf_types,                    ONLY: qs_scf_env_type
-   USE qs_upf_inverse_admm,             ONLY: qs_upf_admm_force,&
+   USE qs_upf_inverse_admm,             ONLY: qs_upf_admm_auxiliary,&
+                                              qs_upf_admm_force,&
                                               qs_upf_admm_force_kp
    USE qs_upf_inverse_grid,             ONLY: qs_upf_inverse_grid_metric_dense
-   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_grid_type,&
+                                              qs_upf_inverse_scf_type
    USE qs_vxc,                          ONLY: qs_vxc_create
    USE qs_vxc_atom,                     ONLY: calculate_vxc_atom
    USE task_list_types,                 ONLY: task_list_type
@@ -929,7 +931,7 @@ CONTAINS
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s_aux_fit, matrix_s_mixed
       TYPE(qs_upf_inverse_scf_type), INTENT(IN), &
-         OPTIONAL                                        :: upf
+         OPTIONAL, TARGET                                :: upf
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fit_mo_coeffs'
 
@@ -939,6 +941,7 @@ CONTAINS
       REAL(dp), DIMENSION(:, :), POINTER                 :: sparse_block
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_type), POINTER                          :: matrix_s_tilde
+      TYPE(qs_upf_inverse_grid_type), POINTER            :: aux
 
       CALL timeset(routineN, handle)
 
@@ -948,12 +951,11 @@ CONTAINS
       ! *** This part only depends on overlap matrices ==> needs only to be calculated if the geometry changed
 
       IF (PRESENT(upf)) THEN
-         ASSOCIATE (aux => upf%auxiliary)
-            CALL qs_upf_inverse_grid_metric_dense(aux, aux%ao%radial_q, metric)
-            CALL cp_fm_set_submatrix(admm_env%S_inv, REAL(metric, dp))
-            CALL qs_upf_inverse_grid_metric_dense(aux, aux%ao%radial_q, metric, right_frame=upf%frame)
-            CALL cp_fm_set_submatrix(admm_env%Q, REAL(metric, dp))
-         END ASSOCIATE
+         aux => qs_upf_admm_auxiliary(upf)
+         CALL qs_upf_inverse_grid_metric_dense(aux, aux%ao%radial_q, metric)
+         CALL cp_fm_set_submatrix(admm_env%S_inv, REAL(metric, dp))
+         CALL qs_upf_inverse_grid_metric_dense(aux, aux%ao%radial_q, metric, right_frame=upf%frame)
+         CALL cp_fm_set_submatrix(admm_env%Q, REAL(metric, dp))
       ELSE IF (.NOT. admm_env%block_fit) THEN
          CALL copy_dbcsr_to_fm(matrix_s_aux_fit(1)%matrix, admm_env%S_inv)
       ELSE
@@ -3398,8 +3400,6 @@ CONTAINS
          IF (ALLOCATED(w_aux)) THEN
             CALL cp_fm_get_submatrix(admm_env%work_aux_orb, work(:, :nao_orb))
             w_mixed(:, :) = w_mixed - work(:, :nao_orb)
-            CALL cp_fm_get_submatrix(admm_env%work_aux_aux, work(:, :nao_aux_fit))
-            w_aux(:, :) = w_aux - work(:, :nao_aux_fit)
          END IF
          CALL copy_fm_to_dbcsr(admm_env%work_aux_orb, matrix_w_q(ispin), keep_sparsity=.TRUE.)
 
@@ -3414,6 +3414,11 @@ CONTAINS
                                admm_env%work_aux_aux)
          END IF
 
+         ! The auxiliary overlap also enters the normalization of the projected orbitals.
+         IF (ALLOCATED(w_aux)) THEN
+            CALL cp_fm_get_submatrix(admm_env%work_aux_aux, work(:, :nao_aux_fit))
+            w_aux(:, :) = w_aux - work(:, :nao_aux_fit)
+         END IF
          ! *** copy to sparse matrix
          CALL copy_fm_to_dbcsr(admm_env%work_aux_aux, matrix_w_s(ispin), keep_sparsity=.TRUE.)
 

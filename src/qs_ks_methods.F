@@ -63,7 +63,8 @@ MODULE qs_ks_methods
                                               hfx_ks_matrix,&
                                               hfx_ks_matrix_kp
    USE hfx_types,                       ONLY: hfx_type
-   USE input_constants,                 ONLY: do_potential_id,&
+   USE input_constants,                 ONLY: do_admm_purify_none,&
+                                              do_potential_id,&
                                               do_potential_short,&
                                               do_ppl_grid,&
                                               outer_scf_becke_constraint,&
@@ -242,7 +243,7 @@ CONTAINS
          native_gapw_periodic_atom_composite, native_grid_diagnostics, native_grid_use_cuda, &
          native_skala_evaluator
       LOGICAL :: native_skala_restore_exc, paw_composite_representation, rigpw, upf_charge_admm, &
-         use_gauxc_matrix, use_virial
+         upf_density_projection, use_gauxc_matrix, use_virial
       LOGICAL, SAVE :: native_grid_cpu_kpoints_warned = .FALSE.
       REAL(KIND=dp) :: ecore_ppl, edisp, ee_ener, ekin_mol, mulliken_order_p, &
          native_skala_composite_contraction, native_skala_composite_rho_contraction, &
@@ -433,10 +434,12 @@ CONTAINS
       END IF
       ! Inverse GAPW_XC has its own density and atom operators, assembled with the native PW XC.
       upf_charge_admm = .FALSE.
+      upf_density_projection = .FALSE.
       IF (qs_upf_inverse_scf_active(ks_env)) THEN
          gapw_xc = .FALSE.
          CALL get_ks_env(ks_env, upf_inverse=upf_state)
          upf_charge_admm = upf_state%charge_admm
+         IF (upf_charge_admm) upf_density_projection = dft_control%admm_control%purification_method == do_admm_purify_none
       END IF
       IF (gapw_xc .AND. gapw) THEN
          CPABORT(" GAPW and GAPW_XC are not compatible")
@@ -662,7 +665,7 @@ CONTAINS
             CALL hfx_admm_init(qs_env, calculate_forces)
          END IF
 
-         IF (upf_charge_admm) THEN
+         IF (upf_density_projection) THEN
             CALL qs_upf_admm_project(qs_env, upf_state, nspins)
          ELSE IF (dft_control%do_admm_mo) THEN
             IF (qs_env%run_rtp) THEN
@@ -1569,7 +1572,7 @@ CONTAINS
       END IF
 
       ! ADMM overlap forces
-      IF (calculate_forces .AND. dft_control%do_admm .AND. .NOT. upf_charge_admm) THEN
+      IF (calculate_forces .AND. dft_control%do_admm .AND. .NOT. upf_density_projection) THEN
          IF (do_kpoints) THEN
             CALL calc_admm_ovlp_forces_kp(qs_env)
          ELSE
