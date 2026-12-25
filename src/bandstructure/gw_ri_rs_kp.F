@@ -10,9 +10,11 @@
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
 MODULE gw_ri_rs_kp
+   USE cp_log_handling,                 ONLY: cp_to_string
    USE gw_ri_rs_kp_q0_corr,             ONLY: gamma_point_correction
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type
-   USE gw_ri_rs_kp_utils,               ONLY: compute_Sigma_x,&
+   USE gw_ri_rs_kp_utils,               ONLY: band_weights_at_k_point,&
+                                              compute_Sigma_x,&
                                               compute_W0,&
                                               compute_chi,&
                                               compute_sigma_c_from_w_pq,&
@@ -118,11 +120,14 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gw_calc_ri_rs_kp'
 
       INTEGER                                            :: handle
+      REAL(dp)                                           :: e_fermi_scf(2)
       TYPE(gwkp_type), POINTER                           :: gwkp_env
 
       CALL timeset(routineN, handle)
 
       gwkp_env => bs_env%gwkp_env
+      ! G₀W₀ may change μ (Γ-point correction of metals, evGW₀); later stages use μ of the SCF
+      e_fermi_scf = bs_env%e_fermi
 
       ! Sample AO/Bloch orbitals and fit the auxiliary functions: Eqs. (1)-(2).
       CALL prepare_ri_rs(bs_env, gwkp_env)
@@ -139,6 +144,7 @@ CONTAINS
 
       ! Σᶜ_ll′(R,iτ), band projection, and quasiparticle equation: Eqs. (11)-(13).
       CALL compute_Sigma_c_and_QP(bs_env, gwkp_env)
+      bs_env%e_fermi = e_fermi_scf
 
       CALL release_gw_work(bs_env)
       NULLIFY (gwkp_env)
@@ -162,7 +168,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Sigma_c_and_QP'
 
       INTEGER                                            :: handle, i_iter, ispin, n_mo, nkp
-      REAL(dp)                                           :: cbm, e_fermi_scf(2), max_delta, vbm
+      REAL(dp)                                           :: cbm, max_delta, vbm
       REAL(dp), ALLOCATABLE                              :: eigenvalues_G_next(:, :, :)
 
       CALL timeset(routineN, handle)
@@ -170,7 +176,6 @@ CONTAINS
       ! k points of G (compute_Sigma_x)
       nkp = SIZE(gwkp_env%eigenvalues_G, 2)
       n_mo = bs_env%n_mo_retained
-      e_fermi_scf = bs_env%e_fermi
       IF (bs_env%gw_flavour == evGW0) ALLOCATE (eigenvalues_G_next(n_mo, nkp, bs_env%n_spin))
       CALL prepare_band_orbitals_of_sigma_c(bs_env, gwkp_env)
 
@@ -206,8 +211,6 @@ CONTAINS
 
       CALL get_all_VBM_CBM_bandgaps(bs_env)
       IF (bs_env%gw_flavour == evGW0) bs_env%eigenval_evGW0(:, :, :) = bs_env%eigenval_GW
-      ! G used an updated energy origin; subsequent post-SCF stages retain the SCF reference.
-      bs_env%e_fermi = e_fermi_scf
 
       CALL timestop(handle)
 
@@ -341,8 +344,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_QP_energies'
 
       INTEGER                                            :: handle, ikp, ispin
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: Sigma_x_ikp_n
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Sigma_c_ikp_n_time
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: free_carrier_occupation, Sigma_x_ikp_n
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Sigma_c_free_carriers, Sigma_c_ikp_n_time
       TYPE(gw_qp_summary_type)                           :: qp_summary
 
       CALL timeset(routineN, handle)
@@ -357,6 +360,10 @@ CONTAINS
 
       ALLOCATE (Sigma_x_ikp_n(bs_env%n_ao))
       ALLOCATE (Sigma_c_ikp_n_time(bs_env%n_ao, bs_env%num_time_freq_points, 2))
+      IF (ALLOCATED(bs_env%gwkp_env%free_carrier_W_tau)) THEN
+         ALLOCATE (Sigma_c_free_carriers, MOLD=Sigma_c_ikp_n_time)
+         ALLOCATE (free_carrier_occupation(bs_env%n_ao))
+      END IF
 
       qp_summary%n_kpoints = bs_env%nkp_bs_and_DOS
       DO ispin = 1, bs_env%n_spin
@@ -366,6 +373,9 @@ CONTAINS
             ! 1. Σ^x_nn(k) and Σ^c_nn(k,±i|τ_j|), projected in compute_Sigma_x / compute_Sigma_c
             Sigma_x_ikp_n(:) = sigma_x_bands(:, ikp, ispin)
             Sigma_c_ikp_n_time(:, :, :) = sigma_c_bands(:, ikp, :, :, ispin)
+            ! not allocated without free carriers, and then an absent argument of qp_energies_at_k
+            IF (ALLOCATED(Sigma_c_free_carriers)) CALL self_energy_of_free_carriers( &
+               bs_env, ikp, ispin, Sigma_c_free_carriers, free_carrier_occupation)
 
             ! 2. Σ^c_nn(k_i,iω) = ∫ from -∞ to ∞ dτ e^-iωτ Σ^c_nn(k_i,iτ); for k_B T > 0, we use
             !    fermionic Matsubara frequencies iω and the integral runs over (-β/2, β/2). States
@@ -373,14 +383,71 @@ CONTAINS
             ! 3. Analytic continuation Σ^c_nn(k_i,iω) -> Σ^c_nn(k_i,ϵ) and
             !    ϵ_nk_i^GW = ϵ_nk_i^DFT + Σ^c_nn(k_i,ϵ) + Σ^x_nn(k_i) - v^xc_nn(k_i)
             CALL qp_energies_at_k(bs_env, Sigma_c_ikp_n_time, Sigma_x_ikp_n, &
-                                  bs_env%v_xc_n(:, ikp, ispin), ikp, ispin, qp_summary, i_iter)
+                                  bs_env%v_xc_n(:, ikp, ispin), ikp, ispin, qp_summary, i_iter, &
+                                  Sigma_c_free_carriers, free_carrier_occupation)
 
          END DO ! ikp
 
       END DO ! ispin
 
+      IF (ALLOCATED(Sigma_c_free_carriers)) THEN
+         IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(T2,A,T61,I20)') &
+            'Free carriers: levels with a failed plasmon fit:', qp_summary%n_free_carrier_fits_failed
+         IF (qp_summary%n_free_carrier_fits_failed > 0) THEN
+            CALL cp_warn(__LOCATION__, &
+                         "The self-energy of the free carriers of "// &
+                         TRIM(cp_to_string(qp_summary%n_free_carrier_fits_failed))// &
+                         " levels is not described by one plasmon. It stays in the Pade "// &
+                         "continuation, which is less accurate next to its poles.")
+         END IF
+      END IF
+
       CALL timestop(handle)
 
    END SUBROUTINE compute_QP_energies
+
+! **************************************************************************************************
+!> \brief Part of Σ^c_nn(k,iτ) from the free carriers, with W_D of free_carrier_part_of_gamma_correction:
+!>
+!>          Σ_D,nn(k,-iτ) = -W_D(iτ) w⁻_nk(τ),   Σ_D,nn(k,iτ) = W_D(iτ) w⁺_nk(τ).
+!>
+!>        On the k mesh of G, the w∓_nk are the weights of the bands in G, which are averaged over the
+!>        cell of the k point near μ. At the other k points
+!>        w⁻_nk = f_nk e^{τ(ε_nk-μ)}, w⁺_nk = (1 - f_nk) e^{-τ(ε_nk-μ)}.
+!> \param bs_env ...
+!> \param ikp band-structure k point
+!> \param ispin ...
+!> \param Sigma_c_free_carriers indexed (n, j, empty 1 / occupied 2) as Σ^c
+!> \param occupation w⁻_nk(τ = 0), the occupation of band n in G
+! **************************************************************************************************
+   SUBROUTINE self_energy_of_free_carriers(bs_env, ikp, ispin, Sigma_c_free_carriers, occupation)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: ikp, ispin
+      REAL(KIND=dp), INTENT(OUT)                         :: Sigma_c_free_carriers(:, :, :), &
+                                                            occupation(:)
+
+      INTEGER                                            :: i_component, i_mesh, i_t
+      LOGICAL                                            :: occupied
+      REAL(KIND=dp), ALLOCATABLE                         :: band_weights(:), energies(:)
+
+      ! k point of the mesh of G, 0 for the other k points
+      i_mesh = bs_env%gwkp_env%sigma_projection%mesh_index(ikp)
+      ALLOCATE (band_weights(bs_env%n_ao), energies(bs_env%n_ao))
+      energies(:) = bs_env%eigenval_scf(:, ikp, ispin)
+      IF (bs_env%gw_flavour == evGW0) energies(:) = bs_env%eigenval_evGW0(:, ikp, ispin)
+      CALL band_weights_at_k_point(bs_env, energies, i_mesh, ispin, 0, .TRUE., bs_env%n_frozen_core_bands + 1, &
+                                   occupation)
+      DO i_component = 1, 2
+         occupied = i_component == 2
+         DO i_t = 1, bs_env%num_time_freq_points
+            CALL band_weights_at_k_point(bs_env, energies, i_mesh, ispin, i_t, occupied, &
+                                         bs_env%n_frozen_core_bands + 1, band_weights)
+            Sigma_c_free_carriers(:, i_t, i_component) = MERGE(-1.0_dp, 1.0_dp, occupied)*band_weights* &
+                                                         bs_env%gwkp_env%free_carrier_W_tau(i_t)
+         END DO
+      END DO
+      DEALLOCATE (band_weights, energies)
+
+   END SUBROUTINE self_energy_of_free_carriers
 
 END MODULE gw_ri_rs_kp

@@ -29,10 +29,8 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
    USE mathlib,                         ONLY: inv_3x3
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_para_env_type
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type,&
-                                              stabilize_exp
-   USE post_scf_bandstructure_utils,    ONLY: greens_function_half_exponent,&
-                                              occupied_and_empty_band_range,&
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,    ONLY: occupied_and_empty_band_range,&
                                               orbital_occupation
    USE ri_rs_api,                       ONLY: &
         G_ll_minus_k_from_conjugate_G_ll_k, X_ll_fft_batch_bytes, X_ll_fft_create, &
@@ -204,7 +202,7 @@ CONTAINS
                                                             nkp_local
       INTEGER, ALLOCATABLE                               :: k_counts(:), k_order(:)
       LOGICAL, ALLOCATABLE                               :: all_k(:), cell_active(:)
-      REAL(KIND=dp)                                      :: fixed_bytes, tau
+      REAL(KIND=dp)                                      :: fixed_bytes
       REAL(KIND=dp), ALLOCATABLE :: band_weight_derivatives(:, :), band_weights(:, :), &
          greens_function_norms(:, :), squared_occupation_derivatives(:, :, :), W_R(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -279,19 +277,18 @@ CONTAINS
                                            gwkp_env%W_PQ_tau, i_t, &
                                            para_env, fft_work, values_k)
             CALL X_ll_k_to_cells(values_k, fft_work, values_R=W_R)
-            tau = bs_env%time_frequency_grid%imaginary_time(i_t)
             DO ispin = 1, bs_env%n_spin
                ! The cells of χ in compute_chi need the norms of both G before the first product is
                ! transformed. X_ll_k_to_cells writes G A into the FFT input of fft_work, so each
                ! product is transformed at once. i_component = 1: J^occ from G^occ, multiplied by
                ! g^emp_pq; 2: J^emp, multiplied by g^occ_pq
-               CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, tau, &
+               CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, i_t, &
                                        ispin, .FALSE., &
                                        fft_work, values_k)
                CALL X_ll_k_to_cells(values_k, fft_work, norm_squared=greens_function_norms(:, 2))
                DO i_component = 1, 2
                   CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, &
-                                          tau, ispin, &
+                                          i_t, ispin, &
                                           i_component == 1, fft_work, values_k)
                   IF (i_component == 1) THEN
                      CALL X_ll_k_to_cells(values_k, fft_work, multiply_R=W_R, &
@@ -317,7 +314,7 @@ CONTAINS
                      CALL add_chi_zero_adjoint_times_greens_function(bs_env, gwkp_env, i_t, ispin, &
                                                                      i_component == 1, J_psi)
                   END IF
-                  CALL band_weights_of_greens_function(bs_env, para_env, ispin, tau, &
+                  CALL band_weights_of_greens_function(bs_env, para_env, ispin, i_t, &
                                                        i_component == 2, band_weights, &
                                                        band_weight_derivatives)
                   CALL accumulate_theta_and_xi(bs_env, gwkp_env, ispin, band_weights, &
@@ -331,13 +328,13 @@ CONTAINS
          ! V_ll'(R) in the array of W_ll'(R,iτ)
          CALL coulomb_interaction_of_ll(bs_env%ri_rs_kp, coulomb_q, fft_work, values_k, W_R)
          DO ispin = 1, bs_env%n_spin
-            CALL compute_G_ll_k_tau(bs_env, psi_exchange(:, :, :, ispin), para_env, 0.0_dp, &
+            CALL compute_G_ll_k_tau(bs_env, psi_exchange(:, :, :, ispin), para_env, 0, &
                                     ispin, .TRUE., fft_work, values_k, &
                                     with_frozen_core_bands=.TRUE.)
             J_psi(:, :, :) = z_zero
             CALL exchange_operator_times_orbitals(fft_work, W_R, values_k, para_env, k_counts, &
                                                   psi_exchange(:, :, :, ispin), J_psi)
-            CALL band_weights_of_greens_function(bs_env, para_env, ispin, 0.0_dp, .TRUE., &
+            CALL band_weights_of_greens_function(bs_env, para_env, ispin, 0, .TRUE., &
                                                  band_weights, band_weight_derivatives, &
                                                  with_frozen_core_bands=.TRUE.)
             ! Slab or wire: Λ ∂W/∂ψ_n*(k,r_l) = (s/N_k) f_nk Λ X_ln(k) of the weight W of the
@@ -648,7 +645,7 @@ CONTAINS
                                                             n_q_local, n_q_needed, n_RI, nkp
       INTEGER, ALLOCATABLE                               :: needed_q(:), q_counts(:)
       LOGICAL, ALLOCATABLE                               :: cell_active(:), needed(:)
-      REAL(KIND=dp)                                      :: fixed_bytes, tau
+      REAL(KIND=dp)                                      :: fixed_bytes
       REAL(KIND=dp), ALLOCATABLE                         :: greens_function_norms(:, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(ri_matrix_of_q_type), ALLOCATABLE             :: coulomb_interaction_q(:), &
@@ -703,14 +700,13 @@ CONTAINS
                           n_grid, interaction, &
                           n_RI, z_zero, z_interaction(:, :, iq_local), n_grid)
             END DO
-            tau = bs_env%time_frequency_grid%imaginary_time(i_t)
             DO ispin = 1, bs_env%n_spin
                ! χ_ll'(q,iτ) on the cells of compute_chi
-               CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, tau, &
+               CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, i_t, &
                                        ispin, &
                                        .TRUE., fft_work, G_grid_k)
                CALL X_ll_k_to_cells(G_grid_k, fft_work, norm_squared=greens_function_norms(:, 1))
-               CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, tau, &
+               CALL compute_G_ll_k_tau(bs_env, gwkp_env%psi_lm_k(:, :, :, ispin), para_env, i_t, &
                                        ispin, &
                                        .FALSE., fft_work, G_grid_k)
                CALL X_ll_k_to_cells(G_grid_k, fft_work, norm_squared=greens_function_norms(:, 2), &
@@ -732,7 +728,7 @@ CONTAINS
          ! After the time loop, reuse Z A for the spin sum of Φ Z of this batch.
          z_interaction(:, :, :) = z_zero
          DO ispin = 1, bs_env%n_spin
-            CALL compute_G_ll_k_tau(bs_env, psi_exchange(:, :, :, ispin), para_env, 0.0_dp, &
+            CALL compute_G_ll_k_tau(bs_env, psi_exchange(:, :, :, ispin), para_env, 0, &
                                     ispin, .TRUE., fft_work, G_grid_k, &
                                     with_frozen_core_bands=.TRUE.)
             CALL X_ll_k_to_cells(G_grid_k, fft_work, square_scale=-0.5_dp*bs_env%spin_degeneracy)
@@ -830,8 +826,7 @@ CONTAINS
       INTEGER                                            :: first_band, first_empty, i_term, ikp, &
                                                             ikp_local, last_occupied, m, n, n_ao, &
                                                             n_bands, n_grid, n_rank, nkp
-      REAL(KIND=dp)                                      :: tau_E
-      REAL(KIND=dp), ALLOCATABLE                         :: band_weights(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: band_weights(:, :)
 
       n_grid = bs_env%ri_rs%n_grid_points
       n_ao = bs_env%n_ao
@@ -843,7 +838,7 @@ CONTAINS
       n_bands = MERGE(last_occupied, n_ao - first_empty + 1, occupied)
       IF (n_bands == 0) RETURN
       ! A0 = Σ_term left_term right_termᴴ
-      ALLOCATE (left(n_grid, 2), right(n_grid, 2), band_weights(n_bands), &
+      ALLOCATE (left(n_grid, 2), right(n_grid, 2), band_weights(n_ao, (nkp - 1)/n_rank + 1), &
                 psi_right(n_grid, n_bands), &
                 overlap(n_bands, n_ao), G_times_psi(n_grid, n_ao))
       left(:, 1) = gwkp_env%chi_zero_adjoint_g
@@ -851,16 +846,10 @@ CONTAINS
                     gwkp_env%chi_zero_adjoint_h(:, i_t)
       left(:, 2) = -gwkp_env%chi_zero_adjoint_h(:, i_t)
       right(:, 2) = gwkp_env%chi_zero_adjoint_g
+      ! the same band weights as in the forward calculation, chi_zero_times_grid_vectors
+      CALL band_weights_of_greens_function(bs_env, bs_env%para_env, ispin, i_t, occupied, band_weights)
       DO ikp = bs_env%para_env%mepos + 1, nkp, n_rank
          ikp_local = (ikp - 1)/n_rank + 1
-         band_weights(:) = 0.0_dp
-         DO m = 1, n_bands
-            tau_E = gwkp_env%eigenvalues_G(first_band + m - 1, ikp, ispin) - bs_env%e_fermi(ispin)
-            tau_E = greens_function_half_exponent(bs_env, MERGE(tau_E, -tau_E, occupied), &
-                                                  bs_env%time_frequency_grid%imaginary_time(i_t))
-            IF (tau_E < stabilize_exp) band_weights(m) = EXP(-2.0_dp*tau_E)
-         END DO
-         IF (occupied) band_weights(1:bs_env%n_frozen_core_bands) = 0.0_dp
          ASSOCIATE (psi => gwkp_env%psi_lm_k(:, :, ikp_local, ispin), &
                     psi_of_G => gwkp_env%psi_lm_k(:, first_band:first_band + n_bands - 1, &
                                                   ikp_local, ispin))
@@ -872,7 +861,7 @@ CONTAINS
                CALL zgemm('C', 'N', n_bands, n_ao, n_grid, z_one, psi_right, n_grid, psi, n_grid, &
                           z_zero, overlap, n_bands)
                DO n = 1, n_ao
-                  overlap(:, n) = overlap(:, n)*band_weights
+                  overlap(:, n) = overlap(:, n)*band_weights(first_band:first_band + n_bands - 1, ikp_local)
                END DO
                CALL zgemm('N', 'N', n_grid, n_ao, n_bands, z_one, psi_of_G, n_grid, overlap, &
                           n_bands, &
@@ -1012,7 +1001,7 @@ CONTAINS
       ALLOCATE (gwkp_env%exchange_singular_charge_adjoint(bs_env%ri_rs%n_grid_points), SOURCE=z_zero)
       gwkp_env%exchange_singular_weight = 0.0_dp
       DO ispin = 1, bs_env%n_spin
-         CALL band_weights_of_greens_function(bs_env, bs_env%para_env, ispin, 0.0_dp, .TRUE., &
+         CALL band_weights_of_greens_function(bs_env, bs_env%para_env, ispin, 0, .TRUE., &
                                               occupations)
          CALL add_exchange_singular_weight(gwkp_env%psi_lm_k(:, :, 1:nkp_local, ispin), occupations, &
                                            gwkp_env%fitted_grid_charges, &

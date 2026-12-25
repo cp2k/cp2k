@@ -57,6 +57,7 @@ MODULE gw_ri_rs_kp_types
       ! Core functions with forces: ψ_nk(r_l) from the valence rows of the SCF coefficients, for E^EXX
       ! (psi_lm_k holds the orbitals projected onto the valence basis, for χ)
       COMPLEX(dp), ALLOCATABLE                  :: psi_valence_rows_lm_k(:, :, :, :)
+      ! Σ^c_nn(k,±i|τ_j|), indexed (n, k, j, sign of τ, spin)
       REAL(dp), ALLOCATABLE                     :: sigma_c_bands(:, :, :, :, :), sigma_x_bands(:, :, :)
       ! Band Bloch orbitals on the RI-RS grid, only of the band k points owned in the Σ ranks, MOD(k-1,P).
       COMPLEX(dp), ALLOCATABLE                  :: band_orbitals(:, :, :, :)
@@ -114,6 +115,18 @@ MODULE gw_ri_rs_kp_types
       ! Finite temperature, terms n = m of χ(q=0) (compute_charge_leak_q0):
       ! ρ_l = (s/N_k) Σ_σ Σ_nk f_nk (1 - f_nk) |ψ_nk(r_l)|²
       REAL(dp), ALLOCATABLE                     :: density_f_one_minus_f(:)
+      ! Finite temperature, 3D: band weights f e^{τξ} (occupied) and (1 - f) e^{-τξ} (empty) of
+      ! G(iτ) of the bands near μ, (1 - s_nk) times the value at the GW k point plus s_nk times the
+      ! average over its cell on the adaptive k mesh,
+      ! indexed (band, k, time point 0..n_t with τ_0 = 0, occupied 1 / empty 2, spin)
+      REAL(dp), ALLOCATABLE                     :: cell_averaged_band_weights(:, :, :, :, :)
+      ! The same on the mesh of G in Σ (kpoints_sigma_mesh), averaged over its smaller cells, when it is
+      ! finer than the k mesh; compute_Sigma_x moves it to cell_averaged_band_weights
+      REAL(dp), ALLOCATABLE                     :: sigma_mesh_band_weights(:, :, :, :, :)
+      ! The same as cell_averaged_band_weights for the product f_n e^{τξ_n} (1 - f_m) e^{-τξ_m} of two
+      ! bands n, m near μ, with the share 1 - (1 - s_nk)(1 - s_mk) (wings of the Γ-point
+      ! correction), indexed (n, m, k, time point 1..n_t, spin)
+      REAL(dp), ALLOCATABLE                     :: cell_averaged_pair_weights(:, :, :, :, :)
       ! dE_c/dŶ_P with Ŷ_P = Σ_l Z*_lP(q=0) ρ_l
       COMPLEX(dp), ALLOCATABLE                  :: dE_c_d_fitted_density(:)
       ! dE_c/dN with N = (s/N_k) Σ_σ Σ_nk f_nk (1 - f_nk)
@@ -141,11 +154,22 @@ MODULE gw_ri_rs_kp_types
       ! (kpoints_sigma_mesh); gamma_correction then only holds the model subtracted at the q mesh
       ! points.
       TYPE(gamma_correction_type)               :: gamma_zone_integral
+      ! W_D(iτ_j) of free_carrier_part_of_gamma_correction (3D, k_BT > 0); not allocated without free
+      ! carriers
+      REAL(dp), ALLOCATABLE                     :: free_carrier_W_tau(:)
       TYPE(ri_matrix_of_q_type), ALLOCATABLE :: chi_q_frequency(:), W_PQ_tau(:)
       ! AO image operators retained only until the Γ-point correction contraction.
       TYPE(dbcsr_p_type), POINTER               :: gamma_corr_d(:, :) => NULL(), &
                                                    gamma_corr_h(:, :) => NULL(), gamma_corr_s(:, :) => NULL()
       TYPE(kp_transform_plan_type)              :: gamma_corr_plan, gamma_corr_scf_plan
+      ! centres of the AOs, indexed (xyz, AO)
+      REAL(dp), ALLOCATABLE                     :: ao_centre(:, :)
+      ! Finite temperature: number of the symmetry orbit of each k point of the mesh of G in Σ, whose first
+      ! points are the GW k points (symmetry_orbits_of_k_points)
+      INTEGER, ALLOCATABLE                      :: symmetry_orbit_of_k(:)
+      ! Finite temperature, 3D: last band of the degenerate group of each band near μ, both counted from
+      ! the first of these bands, the same for k points equivalent by symmetry, indexed (band, k, spin)
+      INTEGER, ALLOCATABLE                      :: degenerate_group_end(:, :, :)
       INTEGER, POINTER                          :: gamma_corr_index_to_cell(:, :) => NULL(), &
                                                    gamma_corr_cell_to_index(:, :, :) => NULL()
    END TYPE gwkp_type

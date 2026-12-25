@@ -49,9 +49,9 @@
 # Metal at the electronic temperature of SMEAR: Matsubara frequencies, Padé continuation, metallic head of W;
 # no band gap is printed for a metal, but the lowest G0W0 energy of the band that crosses the chemical potential
 "18_RIRS_G0W0_PBE_H_finite_temperature.inp"           = [
-  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.103},
-  {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 6.700851},
-  {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 3.828862}
+  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.364},
+  {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 5.70877},
+  {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 3.362792}
 ]
 # Test 11 with Fermi-Dirac SMEAR (300 K): the SCF band gap of 18.8 eV is above 0.5 eV, so G0W0 runs at zero electronic
 # temperature and gives the values of test 11
@@ -59,15 +59,17 @@
   {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -10.318},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 34.076}
 ]
-# Metal with two spin channels (UKS, the H crystal of test 18 in a cell doubled along x) at 1000 K on an odd k-point mesh
+# Metal with two spin channels (UKS, H chains with alternating distances along x) at 4000 K on an odd k-point mesh;
+# two bands exchange their character near the Fermi level within the cell of a k point, and
+# some bands take part of their weight from the adaptive k mesh and the rest from the GW k mesh
 "20_RIRS_G0W0_PBE_H_finite_temperature_UKS.inp"       = [
-  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 2.045},
-  {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 7.765269},
-  {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 4.760164}
+  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 3.774},
+  {matcher = "RIRS_GW_plasma_frequency", tol = 1e-4, ref = 3.587086},
+  {matcher = "RIRS_GW_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 2.722429}
 ]
 # 2D metal (the H of test 18 on a triangular lattice, PERIODIC XY) at 3000 K: static screening κ/q of the free carriers in 2D
 "21_RIRS_G0W0_PBE_2D_H_finite_temperature.inp"        = [
-  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 0.933},
+  {matcher = "E_G0W0_metallic_band_minimum", tol = 1e-4, ref = 0.942},
   {matcher = "RIRS_GW_2D_Thomas_Fermi_wave_vector", tol = 1e-4, ref = 13.954034}
 ]
 # Test 14 with the reference RI pool of AUTO_RI limited to l <= 1 (LMAX): smaller pool, other RI basis.
@@ -100,15 +102,21 @@
 
 # Closed-shell H2Se on a 3x3x3 mesh. The thirteen pairs of opposite k-points share scalar
 # Green functions before SOC is added to the SCF and G0W0 spectra.
-"26_RIRS_G0W0_PBE_periodic_H2Se_SOC.inp" = [
+"26_RIRS_G0W0_PBE_periodic_H2Se_SOC.inp"                    = [
   {matcher = "E_SCF_SOC_gap", tol = 5e-04, ref = 8.241},
   {matcher = "E_G0W0_direct_gap", tol = 5e-04, ref = 17.318},
   {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 17.312}
 ]
 # 2D mesh of one point: V(q = 0) of the slab with all its eigenvalues, Γ-point model without neighbours
-"27_RIRS_G0W0_PBE_2D_AUTO_RI_H2_k1.inp"  = [
+"27_RIRS_G0W0_PBE_2D_AUTO_RI_H2_k1.inp"                     = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 8},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 21.206},
   {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 22.101}
+]
+# Distorted honeycomb slab at 5000 K with two bands at K 0.36 eV apart, less than k_BT: their part of the head of
+# χ(iω) is summed analytically with the complete velocity matrix element of the non-orthogonal basis.
+"28_RIRS_G0W0_PBE_2D_H2_close_bands_finite_temperature.inp" = [
+  {matcher = "E_RIRS_HOMO", tol = 1e-3, ref = 2.925},
+  {matcher = "E_RIRS_LUMO", tol = 1e-3, ref = 3.506}
 ]
 #EOF

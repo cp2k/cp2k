@@ -41,7 +41,7 @@
         &END RESTART
       &END PRINT
       &SMEAR ON
-        ELECTRONIC_TEMPERATURE [K] 1000
+        ELECTRONIC_TEMPERATURE [K] 4000
         METHOD FERMI_DIRAC
       &END SMEAR
     &END SCF
@@ -73,7 +73,7 @@
     &END CELL
     &COORD
       H 0.0 0.0 0.0
-      H 2.0 0.0 0.0
+      H 1.7 0.0 0.0
     &END COORD
     &KIND H
       BASIS_SET RIRS-KP-TEST

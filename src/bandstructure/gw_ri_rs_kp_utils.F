@@ -106,7 +106,7 @@ MODULE gw_ri_rs_kp_utils
              start_time_loop_progress, &
              count_time_loop_k_points, &
              compute_G_ll_k_tau, &
-             band_weights_of_greens_function, &
+             band_weights_at_k_point, band_weights_of_greens_function, &
              band_weights_follow_eigenvalues, &
              collect_band_bloch_orbitals, &
              chi_zero_times_grid_vectors, &
@@ -444,6 +444,9 @@ CONTAINS
       DEALLOCATE (gwkp_env%eigenvalues_G)
       ALLOCATE (gwkp_env%eigenvalues_G, &
                 SOURCE=bs_env%eigenval_scf(:, 1:bs_env%kpoints_sigma_mesh%nkp, :))
+      IF (ALLOCATED(gwkp_env%sigma_mesh_band_weights)) THEN
+         CALL MOVE_ALLOC(gwkp_env%sigma_mesh_band_weights, gwkp_env%cell_averaged_band_weights)
+      END IF
       CALL collect_band_bloch_orbitals(bs_env, bs_env%cfm_mo_coeff_kp, gwkp_env%band_orbitals)
       CALL prepare_sigma_projection(bs_env, bs_env%para_env, gwkp_env%band_orbitals, gwkp_env%sigma_projection)
       CALL compute_Sigma_x_from_V(bs_env, gwkp_env)
@@ -729,7 +732,7 @@ CONTAINS
       REAL(KIND=dp) :: available_GB, budget, chi_seconds(7), chi_started, common_bytes, fft_bytes, &
          G_ll_bytes, input_bytes, live_bytes, ll_bytes, n_ll_max, n_q_max, n_q_of_rank, &
          near_gamma_seconds, panel_bytes, peak, previous_peak, projection_bytes, rows_bytes, &
-         stage_budget, stage_started, tau, time_bytes
+         stage_budget, stage_started, time_bytes
       REAL(KIND=dp), ALLOCATABLE                         :: chi_R(:, :, :), &
                                                             greens_function_norms(:, :)
       TYPE(mp_comm_type)                                 :: column_env
@@ -920,7 +923,6 @@ CONTAINS
                                                  band_weights_follow_eigenvalues(bs_env))
          DO i_t = i_group + 1, bs_env%num_time_freq_points, n_groups
             i_time_local = (i_t - 1)/n_groups + 1
-            tau = bs_env%time_frequency_grid%imaginary_time(i_t)
             DO ispin = 1, bs_env%n_spin
                chi_seconds = 0.0_dp
                IF (fft_profile_enabled) THEN
@@ -928,14 +930,14 @@ CONTAINS
                   stage_started = chi_started
                END IF
                ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%kpoints_G%nkp))
-               CALL compute_G_ll_k_tau(bs_env, psi_values(:, :, :, ispin), chi_env, tau, ispin, &
+               CALL compute_G_ll_k_tau(bs_env, psi_values(:, :, :, ispin), chi_env, i_t, ispin, &
                                        .TRUE., fft_stencil_work, G_grid_k)
                IF (fft_profile_enabled) chi_seconds(1) = m_walltime() - stage_started
                IF (fft_profile_enabled) stage_started = m_walltime()
                CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, norm_squared=greens_function_norms(:, 1))
                IF (fft_profile_enabled) chi_seconds(2) = m_walltime() - stage_started
                IF (fft_profile_enabled) stage_started = m_walltime()
-               CALL compute_G_ll_k_tau(bs_env, psi_values(:, :, :, ispin), chi_env, tau, ispin, &
+               CALL compute_G_ll_k_tau(bs_env, psi_values(:, :, :, ispin), chi_env, i_t, ispin, &
                                        .FALSE., fft_stencil_work, G_grid_k)
                IF (fft_profile_enabled) chi_seconds(1) = chi_seconds(1) + m_walltime() - stage_started
                IF (fft_profile_enabled) stage_started = m_walltime()
@@ -1186,16 +1188,17 @@ CONTAINS
 !>        orbitals with chi_zero_times_grid_vectors.
 !>
 !>        At finite temperature, χ(q=0) also contains the terms n = m, ψ_nk(r) ψ*_nk(r), of every
-!>        partially occupied state, with the weight f_nk (1 - f_nk) at every time point, i.e.
-!>        f_nk (1 - f_nk) S_j at frequency point j, S_j = Σ_t c_jt the sum of the cosine weights.
-!>        The exact charge t of these terms is physical; only the fit error m_nn - t of their
-!>        charge is removed:
+!>        partially occupied state, with the product w⁻_nk(τ) w⁺_nk(τ) of the band weights of G
+!>        (band_weights_of_greens_function), f_nk (1 - f_nk) at every time point unless the weights
+!>        are averaged over the cells of the k mesh. The exact charge t of these terms is physical;
+!>        only the fit error m_nn - t of their charge is removed, with the cosine weights c_jt:
 !>
-!>          X0_j ← X0_j - t S_j Ŷ,   L0_j ← L0_j - 2 t S_j Re(v0ᴴ Ŷ) + t² S_j N,   Ŷ = Z(0)ᴴ ρ,
+!>          X0_j ← X0_j - t Σ_t c_jt Ŷ(τ_t),
+!>          L0_j ← L0_j + Σ_t c_jt (t² N(τ_t) - 2 t Re(v0ᴴ Ŷ(τ_t))),   Ŷ(τ) = Z(0)ᴴ ρ(τ),
 !>
 !>        with
 !>
-!>          ρ_l = (s/N_k) Σ_kn f_nk (1 - f_nk) |ψ_nk(r_l)|²,   N = (s/N_k) Σ_kn f_nk (1 - f_nk).
+!>          ρ_l(τ) = (s/N_k) Σ_kn w⁻_nk(τ) w⁺_nk(τ) |ψ_nk(r_l)|²,   N(τ) = (s/N_k) Σ_kn w⁻_nk(τ) w⁺_nk(τ).
 !>
 !> \param bs_env q mesh of χ, imaginary-time grid with the cosine weights, number of RI functions,
 !>        para_env that owns the q points
@@ -1219,8 +1222,7 @@ CONTAINS
                                                             X_tau(:, :), Y_fit(:)
       INTEGER                                            :: handle, iq_zero, j_t, j_w, n_t
       REAL(KIND=dp)                                      :: sum_f_one_minus_f
-      REAL(KIND=dp), ALLOCATABLE                         :: cosine_weight_sum(:), &
-                                                            density_f_one_minus_f(:), L_tau(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: density_f_one_minus_f(:), L_tau(:)
 
       CALL timeset(routineN, handle)
 
@@ -1261,20 +1263,23 @@ CONTAINS
          DEALLOCATE (g0, L_tau, T_tau, X_tau)
       END IF
       IF (bs_env%temperature > 0.0_dp) THEN
-         CALL density_f_one_minus_f_on_grid(bs_env, gwkp_env, density_f_one_minus_f, &
-                                            sum_f_one_minus_f)
          ALLOCATE (Y_fit(bs_env%n_RI))
-         Y_fit(:) = MATMUL(CONJG(TRANSPOSE(bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1))), &
-                           CMPLX(density_f_one_minus_f, 0.0_dp, dp))
-         ! S_j = Σ_t c_jt
-         ALLOCATE (cosine_weight_sum(n_t))
-         cosine_weight_sum(:) = SUM(bs_env%time_frequency_grid%cosine_time_to_frequency, DIM=2)
-         DO j_w = 1, n_t
-            X0(:, j_w) = X0(:, j_w) - exact_ll_charge*cosine_weight_sum(j_w)*Y_fit
-            gwkp_env%leak_l0(j_w) = gwkp_env%leak_l0(j_w) + &
-                                    cosine_weight_sum(j_w)*exact_ll_charge* &
-                                    (exact_ll_charge*sum_f_one_minus_f - &
-                                     2.0_dp*REAL(DOT_PRODUCT(v0, Y_fit), dp))
+         DO j_t = 1, n_t
+            ! without cell averages ρ and N are the same at all time points
+            IF (j_t == 1 .OR. ALLOCATED(gwkp_env%cell_averaged_band_weights)) THEN
+               CALL density_f_one_minus_f_on_grid(bs_env, gwkp_env, j_t, density_f_one_minus_f, &
+                                                  sum_f_one_minus_f)
+               Y_fit(:) = MATMUL(CONJG(TRANSPOSE(bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1))), &
+                                 CMPLX(density_f_one_minus_f, 0.0_dp, dp))
+            END IF
+            ASSOCIATE (c => bs_env%time_frequency_grid%cosine_time_to_frequency(:, j_t))
+               DO j_w = 1, n_t
+                  X0(:, j_w) = X0(:, j_w) - exact_ll_charge*c(j_w)*Y_fit
+               END DO
+               gwkp_env%leak_l0(:) = gwkp_env%leak_l0 + c*exact_ll_charge* &
+                                     (exact_ll_charge*sum_f_one_minus_f - &
+                                      2.0_dp*REAL(DOT_PRODUCT(v0, Y_fit), dp))
+            END ASSOCIATE
          END DO
          IF (gwkp_env%rpa_derivative) THEN
             CALL MOVE_ALLOC(density_f_one_minus_f, gwkp_env%density_f_one_minus_f)
@@ -1282,7 +1287,7 @@ CONTAINS
          ELSE
             DEALLOCATE (density_f_one_minus_f)
          END IF
-         DEALLOCATE (cosine_weight_sum, Y_fit)
+         DEALLOCATE (Y_fit)
       END IF
 
       CALL timestop(handle)
@@ -1290,21 +1295,25 @@ CONTAINS
    END SUBROUTINE compute_charge_leak_q0
 
 ! **************************************************************************************************
-!> \brief Terms n = m of χ(q=0) at finite temperature on the RI-RS grid,
+!> \brief Terms n = m of χ(q=0) at finite temperature on the RI-RS grid at the time point τ_t,
 !>
-!>          ρ_l = (s/N_k) Σ_σ Σ_kn f_nk (1 - f_nk) |ψ_nk(r_l)|²,
+!>          ρ_l = (s/N_k) Σ_σ Σ_kn w⁻_nk(τ_t) w⁺_nk(τ_t) |ψ_nk(r_l)|²,
 !>
-!>          N = (s/N_k) Σ_σ Σ_kn f_nk (1 - f_nk).
+!>          N = (s/N_k) Σ_σ Σ_kn w⁻_nk(τ_t) w⁺_nk(τ_t),
 !>
-!> \param bs_env k mesh, Fermi level, k_B T, spin degeneracy s and para_env that owns the
+!>        with w⁻_nk w⁺_nk = f_nk (1 - f_nk), or the product of the band weights averaged over the
+!>        cell of k for the bands near μ of a metal (cell_averaged_band_weights).
+!> \param bs_env mesh of G, Fermi level, k_B T, spin degeneracy s and para_env that owns the
 !>        k points
-!> \param gwkp_env ψ_nk(r_l) and ε_nk of the k-mesh points owned by this rank, MOD(k-1,P)
+!> \param gwkp_env ψ_nk(r_l) and ε_nk of the k points of G owned by this rank, MOD(k-1,P)
+!> \param i_t time point t
 !> \param density ρ_l, summed over all ranks
 !> \param sum_f_one_minus_f N
 ! **************************************************************************************************
-   SUBROUTINE density_f_one_minus_f_on_grid(bs_env, gwkp_env, density, sum_f_one_minus_f)
+   SUBROUTINE density_f_one_minus_f_on_grid(bs_env, gwkp_env, i_t, density, sum_f_one_minus_f)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gwkp_type), INTENT(IN)                        :: gwkp_env
+      INTEGER, INTENT(IN)                                :: i_t
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: density(:)
       REAL(KIND=dp), INTENT(OUT)                         :: sum_f_one_minus_f
 
@@ -1320,6 +1329,13 @@ CONTAINS
                CALL f_one_minus_f_and_derivative(gwkp_env%eigenvalues_G(n, ikp, ispin) - &
                                                  bs_env%e_fermi(ispin), bs_env%temperature, &
                                                  weight, derivative)
+               IF (ALLOCATED(gwkp_env%cell_averaged_band_weights)) THEN
+                  ASSOCIATE (averaged => gwkp_env%cell_averaged_band_weights)
+                     IF (n >= LBOUND(averaged, 1) .AND. n <= UBOUND(averaged, 1)) THEN
+                        weight = averaged(n, ikp, i_t, 1, ispin)*averaged(n, ikp, i_t, 2, ispin)
+                     END IF
+                  END ASSOCIATE
+               END IF
                IF (weight == 0.0_dp) CYCLE
                density(:) = density + weight*ABS(gwkp_env%psi_lm_k(:, n, ikp_local, ispin))**2
                sum_f_one_minus_f = sum_f_one_minus_f + weight
@@ -1381,10 +1397,10 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE                      :: pair_amplitude(:, :), psi_vector(:, :), &
                                                             virtual_sum(:, :)
       INTEGER                                            :: a, first_vir, handle, i, ikp, ikp_local, &
-                                                            ispin, n, n_ao, n_grid, n_occ, n_t, &
+                                                            ispin, n_ao, n_grid, n_occ, n_t, &
                                                             n_t_vectors, n_vectors, n_vir, t, v
-      REAL(KIND=dp)                                      :: tau, tau_E
-      REAL(KIND=dp), ALLOCATABLE                         :: occupied_weights(:), virtual_weights(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: occupied_weights(:, :, :), &
+                                                            virtual_weights(:, :, :)
 
       CALL timeset(routineN, handle)
 
@@ -1394,31 +1410,24 @@ CONTAINS
       n_t = bs_env%num_time_freq_points
       n_ao = bs_env%n_ao
       ALLOCATE (products(n_grid, n_vectors, n_t), SOURCE=z_zero)
-      ALLOCATE (occupied_weights(n_ao), virtual_weights(n_ao))
+      ALLOCATE (occupied_weights(n_ao, (bs_env%nkp_scf_desymm - 1)/bs_env%para_env%num_pe + 1, n_t), &
+                virtual_weights(n_ao, (bs_env%nkp_scf_desymm - 1)/bs_env%para_env%num_pe + 1, n_t))
       DO ispin = 1, bs_env%n_spin
          CALL occupied_and_empty_band_range(bs_env, gwkp_env%eigenvalues_G(:, :, ispin), ispin, n_occ, first_vir)
          n_vir = n_ao - first_vir + 1
          IF (n_occ == 0 .OR. n_vir == 0) CYCLE
+         DO t = 1, n_t
+            CALL band_weights_of_greens_function(bs_env, bs_env%para_env, ispin, t, .TRUE., &
+                                                 occupied_weights(:, :, t))
+            CALL band_weights_of_greens_function(bs_env, bs_env%para_env, ispin, t, .FALSE., &
+                                                 virtual_weights(:, :, t))
+         END DO
          ALLOCATE (pair_amplitude(n_occ, n_vir), psi_vector(n_grid, n_occ), &
                    virtual_sum(n_grid, n_occ))
          DO ikp = bs_env%para_env%mepos + 1, bs_env%kpoints_G%nkp, bs_env%para_env%num_pe
             ikp_local = (ikp - 1)/bs_env%para_env%num_pe + 1
             ASSOCIATE (psi_occ => gwkp_env%psi_lm_k(:, 1:n_occ, ikp_local, ispin))
                DO t = 1, n_t
-                  tau = bs_env%time_frequency_grid%imaginary_time(t)
-                  occupied_weights(:) = 0.0_dp
-                  virtual_weights(:) = 0.0_dp
-                  DO n = 1, n_ao
-                     tau_E = greens_function_half_exponent(bs_env, &
-                                                           gwkp_env%eigenvalues_G(n, ikp, ispin) - &
-                                                           bs_env%e_fermi(ispin), tau)
-                     IF (tau_E < stabilize_exp) occupied_weights(n) = EXP(-2.0_dp*tau_E)
-                     tau_E = greens_function_half_exponent(bs_env, bs_env%e_fermi(ispin) - &
-                                                           gwkp_env%eigenvalues_G(n, ikp, ispin), &
-                                                           tau)
-                     IF (tau_E < stabilize_exp) virtual_weights(n) = EXP(-2.0_dp*tau_E)
-                  END DO
-                  occupied_weights(1:bs_env%n_frozen_core_bands) = 0.0_dp
                   DO v = 1, n_vectors
                      ! Σ_l' ψ_i(r_l')* ψ_a(r_l') vector_l' f_i f_a,
                      ! then Σ_ia ψ_i(r_l) ψ_a(r_l)* of it
@@ -1429,8 +1438,8 @@ CONTAINS
                                 gwkp_env%psi_lm_k(:, first_vir:n_ao, ikp_local, ispin), n_grid, &
                                 z_zero, pair_amplitude, n_occ)
                      DO a = 1, n_vir
-                        pair_amplitude(:, a) = pair_amplitude(:, a)*occupied_weights(1:n_occ)* &
-                                               virtual_weights(first_vir + a - 1)
+                        pair_amplitude(:, a) = pair_amplitude(:, a)*occupied_weights(1:n_occ, ikp_local, t)* &
+                                               virtual_weights(first_vir + a - 1, ikp_local, t)
                      END DO
                      ! conjugate of ψ_a(r_l) pair_amplitudeᴴ
                      CALL ZGEMM("N", "C", n_grid, n_occ, n_vir, z_one, &
@@ -1565,7 +1574,7 @@ CONTAINS
          DO ispin = 1, bs_env%n_spin
             ! the density matrix of Σˣ holds all occupied bands, the frozen core bands included
             CALL compute_G_ll_k_tau(bs_env, gwkp_env%band_orbitals(:, :, :, ispin), bs_env%para_env, &
-                                    0.0_dp, ispin, .TRUE., fft_G, G_grid_k, &
+                                    0, ispin, .TRUE., fft_G, G_grid_k, &
                                     with_frozen_core_bands=.TRUE.)
             CALL X_ll_k_to_cells(G_grid_k, fft_G, values_R=Sigma_grid_R, multiply_R=V_grid_R, &
                                  product_scale=-1.0_dp)
@@ -1721,7 +1730,6 @@ CONTAINS
                                                             n_time_local
       LOGICAL                                            :: refined_mesh
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
-      REAL(KIND=dp)                                      :: tau
       REAL(KIND=dp), ALLOCATABLE                         :: greens_function_norms(:), &
                                                             Sigma_grid_R(:, :, :), &
                                                             W_grid_R(:, :, :)
@@ -1800,15 +1808,14 @@ CONTAINS
             ELSE
                CALL periodic_on_supercell_of_G(fft_W, fft_G, W_grid_R)
             END IF
-            tau = bs_env%time_frequency_grid%imaginary_time(i_t)
             DO ispin = 1, bs_env%n_spin
                ! Preserve the component order: occupied (2, -G W), then virtual (1, +G W).
                DO i_component = 2, 1, -1
                   CALL compute_G_ll_k_tau(bs_env, gwkp_env%band_orbitals(:, :, :, ispin), gwkp_env%group_env, &
-                                          tau, ispin, i_component == 2, fft_G, G_grid_k)
-                  CALL X_ll_k_to_cells(G_grid_k, fft_G, values_R=Sigma_grid_R, &
-                                       multiply_R=W_grid_R, &
-                                       product_scale=MERGE(-1.0_dp, 1.0_dp, i_component == 2), norm_squared=greens_function_norms)
+                                          i_t, ispin, i_component == 2, fft_G, G_grid_k)
+                  CALL X_ll_k_to_cells(G_grid_k, fft_G, values_R=Sigma_grid_R, multiply_R=W_grid_R, &
+                                       product_scale=MERGE(-1.0_dp, 1.0_dp, i_component == 2), &
+                                       norm_squared=greens_function_norms)
                   ! Cells are filtered by the Frobenius norm of G over the (r_l, r_l') of the batch,
                   ! scaled to
                   ! all (r_l, r_l'), so that the cells dropped in all batches stay below EPS_FILTER.
@@ -1938,20 +1945,19 @@ CONTAINS
 !> \param orbitals ψ_n(k,r_l) of one spin at the k points owned in env, MOD(k-1,P), indexed
 !>        (l, n, (k-1)/P+1)
 !> \param env Ranks that share the (r_l, r_l′) of the batch and the k points.
-!> \param tau |τ|
+!> \param i_t time point τ_t, 0 for τ = 0
 !> \param ispin spin of the orbitals
 !> \param occupied G(-i|τ|) of the occupied bands (.FALSE.: G(+i|τ|) of the empty bands)
 !> \param plan (r_l, r_l′) of the batch, their owners and the order of the k points
 !> \param G_ll_k G_ll′(k,iτ), indexed ((l,l′) of this rank, 1, k in the order of the plan)
 !> \param with_frozen_core_bands see band_weights_of_greens_function
 ! **************************************************************************************************
-   SUBROUTINE compute_G_ll_k_tau(bs_env, orbitals, env, tau, ispin, occupied, plan, G_ll_k, &
+   SUBROUTINE compute_G_ll_k_tau(bs_env, orbitals, env, i_t, ispin, occupied, plan, G_ll_k, &
                                  with_frozen_core_bands)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       COMPLEX(KIND=dp), INTENT(IN)                       :: orbitals(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: env
-      REAL(KIND=dp), INTENT(IN)                          :: tau
-      INTEGER, INTENT(IN)                                :: ispin
+      INTEGER, INTENT(IN)                                :: i_t, ispin
       LOGICAL, INTENT(IN)                                :: occupied
       TYPE(X_ll_fft_type), INTENT(IN)                    :: plan
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT), TARGET  :: G_ll_k(:, :, :)
@@ -1968,7 +1974,7 @@ CONTAINS
       gwkp_env => bs_env%gwkp_env
       ! k points of G owned in env, indexed (n, (k-1)/P+1)
       ALLOCATE (band_weights(bs_env%n_ao, (SIZE(gwkp_env%eigenvalues_G, 2) - 1)/env%num_pe + 1))
-      CALL band_weights_of_greens_function(bs_env, env, ispin, tau, occupied, band_weights, &
+      CALL band_weights_of_greens_function(bs_env, env, ispin, i_t, occupied, band_weights, &
                                            with_frozen_core_bands=with_frozen_core_bands)
       CALL compute_G_ll_k_from_MOs(plan, env, orbitals, band_weights, G_ll_k, bs_env%unit_nr, &
                                    TRIM(gwkp_env%progress_label), gwkp_env%k_points_done, &
@@ -1997,59 +2003,104 @@ CONTAINS
 !> \param bs_env ε_nk of G, Fermi level μ, k_B T, number of occupied bands n_occ
 !> \param env ranks that own the k points
 !> \param ispin spin of the bands
-!> \param tau |τ| (1/Hartree)
+!> \param i_t time point τ_t, 0 for τ = 0
 !> \param occupied weights of the occupied bands (.FALSE.: of the empty bands)
 !> \param band_weights w_nk(τ), indexed (n, (k-1)/P+1)
 !> \param band_weight_derivatives dw_nk/dε_nk, indexed (n, (k-1)/P+1)
 !> \param with_frozen_core_bands keep the frozen core bands (density matrix of Σˣ)
 ! **************************************************************************************************
-   SUBROUTINE band_weights_of_greens_function(bs_env, env, ispin, tau, occupied, band_weights, &
+   SUBROUTINE band_weights_of_greens_function(bs_env, env, ispin, i_t, occupied, band_weights, &
                                               band_weight_derivatives, with_frozen_core_bands)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
-      INTEGER, INTENT(IN)                                :: ispin
-      REAL(KIND=dp), INTENT(IN)                          :: tau
+      INTEGER, INTENT(IN)                                :: ispin, i_t
       LOGICAL, INTENT(IN)                                :: occupied
       REAL(KIND=dp), INTENT(OUT)                         :: band_weights(:, :)
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: band_weight_derivatives(:, :)
       LOGICAL, INTENT(IN), OPTIONAL                      :: with_frozen_core_bands
 
-      INTEGER                                            :: first_band, ikp, ikp_local, n
-      REAL(KIND=dp)                                      :: empty_part_per_kT, energy, &
-                                                            half_exponent, occupied_sign
+      INTEGER                                            :: first_band, ikp, ikp_local
 
-      ! energy = ε_n - μ (occupied) or μ - ε_n (empty); w_n = f(energy) e^{τ energy}
-      occupied_sign = MERGE(1.0_dp, -1.0_dp, occupied)
-      band_weights(:, :) = 0.0_dp
-      IF (PRESENT(band_weight_derivatives)) band_weight_derivatives(:, :) = 0.0_dp
       first_band = bs_env%n_frozen_core_bands + 1
       IF (PRESENT(with_frozen_core_bands)) THEN
          IF (with_frozen_core_bands) first_band = 1
       END IF
+      band_weights(:, :) = 0.0_dp
+      IF (PRESENT(band_weight_derivatives)) band_weight_derivatives(:, :) = 0.0_dp
       DO ikp = env%mepos + 1, SIZE(bs_env%gwkp_env%eigenvalues_G, 2), env%num_pe
          ikp_local = (ikp - 1)/env%num_pe + 1
-         DO n = first_band, MIN(bs_env%n_mo_retained, bs_env%n_ao)
-            IF (bs_env%temperature == 0.0_dp .AND. &
-                ((n <= bs_env%n_occ(ispin)) .NEQV. occupied)) CYCLE
-            energy = occupied_sign*(bs_env%gwkp_env%eigenvalues_G(n, ikp, ispin) - &
-                                    bs_env%e_fermi(ispin))
-            half_exponent = greens_function_half_exponent(bs_env, energy, tau)
-            IF (half_exponent >= stabilize_exp) CYCLE
-            band_weights(n, ikp_local) = EXP(-2.0_dp*half_exponent)
-            IF (PRESENT(band_weight_derivatives)) THEN
-               ! dw/dε = ±[τ - (1 - f(energy))/k_BT] w with f' = -f (1 - f)/k_BT; at T = 0 ±τ w
-               empty_part_per_kT = 0.0_dp
-               IF (bs_env%temperature > 0.0_dp) THEN
-                  empty_part_per_kT = orbital_occupation(-energy, bs_env%temperature)/ &
-                                      bs_env%temperature
-               END IF
-               band_weight_derivatives(n, ikp_local) = occupied_sign*(tau - empty_part_per_kT)* &
-                                                       band_weights(n, ikp_local)
-            END IF
-         END DO
+         IF (PRESENT(band_weight_derivatives)) THEN
+            CALL band_weights_at_k_point(bs_env, bs_env%gwkp_env%eigenvalues_G(:, ikp, ispin), ikp, ispin, i_t, &
+                                         occupied, first_band, band_weights(:, ikp_local), &
+                                         band_weight_derivatives(:, ikp_local))
+         ELSE
+            CALL band_weights_at_k_point(bs_env, bs_env%gwkp_env%eigenvalues_G(:, ikp, ispin), ikp, ispin, i_t, &
+                                         occupied, first_band, band_weights(:, ikp_local))
+         END IF
       END DO
 
    END SUBROUTINE band_weights_of_greens_function
+
+! **************************************************************************************************
+!> \brief Weights w_nk(τ) of band_weights_of_greens_function at one k point, which need not be on the k
+!>        mesh of G. On this mesh, the weights of the bands near μ in a metal are the averages over the
+!>        cell of the k point (Γ-point correction), but not for the derivatives.
+!> \param bs_env ...
+!> \param eigenvalues ε_nk
+!> \param ikp_mesh index of k in the k mesh of G, 0 for the other k points
+!> \param ispin spin of the bands
+!> \param i_t time point τ_t, 0 for τ = 0
+!> \param occupied weights of the occupied bands (.FALSE.: of the empty bands)
+!> \param first_band the bands below have the weight zero
+!> \param band_weights w_nk(τ)
+!> \param band_weight_derivatives dw_nk/dε_nk
+! **************************************************************************************************
+   SUBROUTINE band_weights_at_k_point(bs_env, eigenvalues, ikp_mesh, ispin, i_t, occupied, first_band, &
+                                      band_weights, band_weight_derivatives)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: eigenvalues(:)
+      INTEGER, INTENT(IN)                                :: ikp_mesh, ispin, i_t
+      LOGICAL, INTENT(IN)                                :: occupied
+      INTEGER, INTENT(IN)                                :: first_band
+      REAL(KIND=dp), INTENT(OUT)                         :: band_weights(:)
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: band_weight_derivatives(:)
+
+      INTEGER                                            :: n
+      REAL(KIND=dp)                                      :: empty_part_per_kT, energy, &
+                                                            half_exponent, occupied_sign, tau
+
+      tau = 0.0_dp
+      IF (i_t > 0) tau = bs_env%time_frequency_grid%imaginary_time(i_t)
+      ! energy = ε_n - μ (occupied) or μ - ε_n (empty); w_n = f(energy) e^{τ energy}
+      occupied_sign = MERGE(1.0_dp, -1.0_dp, occupied)
+      band_weights(:) = 0.0_dp
+      IF (PRESENT(band_weight_derivatives)) band_weight_derivatives(:) = 0.0_dp
+      DO n = first_band, MIN(bs_env%n_mo_retained, bs_env%n_ao)
+         IF (bs_env%temperature == 0.0_dp .AND. &
+             ((n <= bs_env%n_occ(ispin)) .NEQV. occupied)) CYCLE
+         energy = occupied_sign*(eigenvalues(n) - bs_env%e_fermi(ispin))
+         half_exponent = greens_function_half_exponent(bs_env, energy, tau)
+         IF (half_exponent >= stabilize_exp) CYCLE
+         band_weights(n) = EXP(-2.0_dp*half_exponent)
+         IF (PRESENT(band_weight_derivatives)) THEN
+            ! dw/dε = ±[τ - (1 - f(energy))/k_BT] w with f' = -f (1 - f)/k_BT; at T = 0 ±τ w
+            empty_part_per_kT = 0.0_dp
+            IF (bs_env%temperature > 0.0_dp) THEN
+               empty_part_per_kT = orbital_occupation(-energy, bs_env%temperature)/ &
+                                   bs_env%temperature
+            END IF
+            band_weight_derivatives(n) = occupied_sign*(tau - empty_part_per_kT)*band_weights(n)
+         END IF
+      END DO
+      IF (ikp_mesh > 0 .AND. ALLOCATED(bs_env%gwkp_env%cell_averaged_band_weights) .AND. &
+          .NOT. PRESENT(band_weight_derivatives)) THEN
+         ASSOCIATE (averaged => bs_env%gwkp_env%cell_averaged_band_weights)
+            band_weights(LBOUND(averaged, 1):UBOUND(averaged, 1)) = &
+               averaged(:, ikp_mesh, i_t, MERGE(1, 2, occupied), ispin)
+         END ASSOCIATE
+      END IF
+
+   END SUBROUTINE band_weights_at_k_point
 
 ! **************************************************************************************************
 !> \brief Evaluate the band Bloch orbitals of the k points owned by this rank, MOD(k-1,P), one AO
@@ -2584,7 +2635,8 @@ CONTAINS
 !>        scalar Kohn-Sham states even when spin-orbit coupling is added after GW.
 !>        The band selection in band_weights_of_greens_function must be insensitive to
 !>        numerical noise in ε_nk at every time point. Occupied and empty bands must not be degenerate.
-!>        Eigenvalue updates in evGW₀ may give k and -k different weights.
+!>        Eigenvalue updates in evGW₀ may give k and -k different weights. The weights averaged over
+!>        the cell of a k point are equal at k and -k (cell_averaged_band_and_pair_weights).
 !> \param bs_env eigenvalues ε_nk of G, Fermi level and time grid
 !> \return .TRUE. for the k points whose band weights are fixed by ε_nk, indexed (k)
 ! **************************************************************************************************

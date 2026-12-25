@@ -93,9 +93,10 @@ MODULE gw_utils_nevanlinna
 
 ! **************************************************************************************************
 !> \brief Nevanlinna diagnostics for one GW cycle. n_kpoints is the number of target k-points per spin.
+!>        n_free_carrier_fits_failed counts the levels of take_out_free_carrier_poles with a failed fit.
 ! **************************************************************************************************
    TYPE gw_qp_summary_type
-      INTEGER                                            :: n_kpoints = 1
+      INTEGER                                            :: n_kpoints = 1, n_free_carrier_fits_failed = 0
       INTEGER(KIND=int_8)                                :: n_reliable = 0_int_8, n_unstable = 0_int_8, &
                                                             n_multi = 0_int_8, n_pade = 0_int_8
       REAL(KIND=dp)                                      :: start_time = 0.0_dp

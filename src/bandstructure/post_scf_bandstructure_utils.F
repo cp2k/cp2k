@@ -751,7 +751,8 @@ CONTAINS
          IF (.NOT. on_k_mesh(path%xkp(:, ikp), n_coarse)) path_off_mesh = .TRUE.
       END DO
       n_sigma(:) = n_coarse
-      ! all-electron GW: the exchange with core functions sums over the k mesh, so G stays on it
+      ! G stays on the k mesh in all-electron GW, whose exchange with core functions sums over the
+      ! k mesh
       IF (bs_env%gw_implementation == ri_rs_kp .AND. bs_env%do_gw .AND. &
           .NOT. bs_env%do_ri_rs_rpa .AND. &
           bs_env%frozen_core_below_vbm <= 0.0_dp .AND. &
@@ -3977,7 +3978,9 @@ CONTAINS
 !>        G(-iτ) is above e^{-2 stabilize_exp} at any k point and time point (below this weight a
 !>        band is left out of G), first_empty the first band with such a weight
 !>        (1-f) e^{-τ(ε-μ)} in G(+iτ). The weights are monotonic in τ and are checked at the
-!>        smallest and the largest time point.
+!>        smallest and the largest time point. The weights of the bands near μ of a metal that are
+!>        averaged over the cells of the k mesh (cell_averaged_band_weights) are checked as well: a
+!>        pocket between the k points gives a weight that no ε_nk of the k mesh shows.
 !> \param bs_env ...
 !> \param eigenvalues ε_nk of spin ispin
 !> \param ispin ...
@@ -4010,6 +4013,18 @@ CONTAINS
                        stabilize_exp)) first_empty = MIN(first_empty, n)
             END DO
          END DO
+         IF (ALLOCATED(bs_env%gwkp_env%cell_averaged_band_weights)) THEN
+            ASSOCIATE (averaged => bs_env%gwkp_env%cell_averaged_band_weights)
+               DO n = LBOUND(averaged, 1), UBOUND(averaged, 1)
+                  IF (MAXVAL(averaged(n, :, 1:, 1, ispin)) > EXP(-2.0_dp*stabilize_exp)) THEN
+                     last_occupied = MAX(last_occupied, n)
+                  END IF
+                  IF (MAXVAL(averaged(n, :, 1:, 2, ispin)) > EXP(-2.0_dp*stabilize_exp)) THEN
+                     first_empty = MIN(first_empty, n)
+                  END IF
+               END DO
+            END ASSOCIATE
+         END IF
       END IF
 
    END SUBROUTINE occupied_and_empty_band_range

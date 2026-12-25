@@ -170,7 +170,8 @@ MODULE gw_utils
    USE rpa_gw,                          ONLY: continuation_pade
    USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
    USE scf_control_types,               ONLY: scf_control_type
-   USE smearing_utils,                  ONLY: Smearkp
+   USE smearing_utils,                  ONLY: Smearkp,&
+                                              smearing_separate_spin
    USE time_frequency_grids,            ONLY: build_finite_temperature_minimax_grid,&
                                               build_finite_temperature_sigma_grid,&
                                               build_minimax_time_frequency_grid,&
@@ -200,6 +201,9 @@ MODULE gw_utils
    ! grid points per order of magnitude of the energy range: numerically stable weights of the
    ! minimax Fourier integration
    INTEGER, PARAMETER, PRIVATE :: num_points_per_magnitude = 200
+   ! range of the plasma frequency (eV) in the fit of the self-energy of the free carriers
+   REAL(KIND=dp), PARAMETER, PRIVATE :: plasma_frequency_min_ev = 0.05_dp, &
+                                        plasma_frequency_max_ev = 100.0_dp
 
 CONTAINS
 
@@ -4023,10 +4027,10 @@ CONTAINS
       END IF
 
       CALL get_qs_env(qs_env, scf_control=scf_control)
-      IF (scf_control%smear%fixed_mag_mom > 0.0_dp) THEN
+      IF (bs_env%n_spin == 2 .AND. smearing_separate_spin(scf_control%smear%fixed_mag_mom)) THEN
          CALL cp_abort(__LOCATION__, "RI_RS_RPA and periodic RI-RS GW with SMEAR use one "// &
                        "chemical potential for both spin channels and need a free magnetic "// &
-                       "moment (FIXED_MAGNETIC_MOMENT < 0)")
+                       "moment (FIXED_MAGNETIC_MOMENT -100, the default)")
       END IF
       n_kp = bs_env%kpoints_G%nkp
       ALLOCATE (occupation(bs_env%n_ao, n_kp, bs_env%n_spin))
@@ -4124,8 +4128,9 @@ CONTAINS
          DEALLOCATE (matsubara_index)
          bs_env%num_freq_points_pade = COUNT(bs_env%time_frequency_grid_sigma%frequency < &
                                              bs_env%freq_max_fit)
-         IF (bs_env%num_freq_points_pade == 0) THEN
-            CPABORT("FREQ_MAX_FIT lies below the lowest Matsubara frequency of the continuation")
+         ! a Padé fit needs at least two points
+         IF (bs_env%num_freq_points_pade < 2) THEN
+            CPABORT("Fewer than two Matsubara frequencies lie below FREQ_MAX_FIT")
          END IF
          bs_env%nparam_pade = MIN(bs_env%nparam_pade, bs_env%num_freq_points_pade)
          bs_env%num_freq_points_fit = bs_env%num_freq_points_pade
@@ -4409,9 +4414,14 @@ CONTAINS
 !> \param ispin ...
 !> \param summary Nevanlinna diagnostics, accumulated over one GW cycle.
 !> \param i_iter ...
+!> \param Sigma_c_free_carriers_freq part of Sigma_c_ikp_n_freq from the free carriers. Its two poles
+!>        (take_out_free_carrier_poles) are taken out of the continuation, and the quasiparticle
+!>        equation has their value at the level
+!> \param free_carrier_occupation occupations of the bands in this part
 ! **************************************************************************************************
    SUBROUTINE analyt_conti_and_print(bs_env, Sigma_c_ikp_n_freq, Sigma_x_ikp_n, V_xc_ikp_n, &
-                                     eigenval_scf, ikp, ispin, summary, i_iter)
+                                     eigenval_scf, ikp, ispin, summary, i_iter, &
+                                     Sigma_c_free_carriers_freq, free_carrier_occupation)
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: Sigma_c_ikp_n_freq
@@ -4419,25 +4429,35 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ikp, ispin
       TYPE(gw_qp_summary_type), INTENT(INOUT)            :: summary
       INTEGER, INTENT(IN), OPTIONAL                      :: i_iter
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN), &
+         OPTIONAL                                        :: Sigma_c_free_carriers_freq
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: free_carrier_occupation
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'analyt_conti_and_print'
-      INTEGER, PARAMETER                                 :: max_pade_orders = 7
+      INTEGER, PARAMETER                                 :: max_pade_orders = 7, &
+                                                            spread_pade_orders = 5, &
+                                                            spread_pade_points = 12
 
       CHARACTER(LEN=3)                                   :: occ_vir
       CHARACTER(LEN=default_path_length)                 :: fname
       CHARACTER(LEN=default_string_length)               :: gw_label
-      INTEGER :: ac_used, first_mo, handle, i_central, i_mo, i_order, icycle, ikp_for_print, &
-         iunit, n_ac_pade, n_below, n_central, n_mo, n_orders, n_ranks, n_window, nkp
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: multi_count
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: Sigma_c_rest
+      INTEGER :: ac_used, first_mo, handle, i, i_central, i_mo, i_order, icycle, ikp_for_print, &
+         iunit, n_ac_pade, n_below, n_central, n_mo, n_orders, n_pade, n_ranks, n_window, nkp
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: multi_count, points
       INTEGER, DIMENSION(max_pade_orders)                :: order_index
-      LOGICAL                                            :: do_nevanlinna, is_bandstruc_kpoint, &
-                                                            multi_i, print_DOS_kpoints, print_ikp
+      LOGICAL                                            :: do_nevanlinna, fit_failed, &
+                                                            is_bandstruc_kpoint, multi_i, &
+                                                            print_DOS_kpoints, print_ikp
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: multi, unstable
       REAL(KIND=dp)                                      :: ac_pick, pick_min
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval_G, m_value, Sigma_c_ikp_n_qp, &
                                                             Sigma_x_minus_vxc, z_value
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: Sigma_c_orders
       REAL(KIND=dp), DIMENSION(max_pade_orders)          :: Sigma_c_sorted
+
+! spread_pade_*: number of Padé orders and largest number of points for k_BT > 0, where the
+! points are spread evenly over the Matsubara frequencies of the fit
 
       CALL timeset(routineN, handle)
 
@@ -4531,26 +4551,52 @@ CONTAINS
 
       ELSE
 
+         ALLOCATE (Sigma_c_rest, SOURCE=Sigma_c_ikp_n_freq)
+         IF (PRESENT(Sigma_c_free_carriers_freq)) THEN
+            DO i_mo = 1, n_mo
+               CALL take_out_free_carrier_poles(MERGE(-1.0_dp, 1.0_dp, i_mo <= n_below)* &
+                                                bs_env%imag_freq_points_fit, &
+                                                Sigma_c_free_carriers_freq(i_mo, :), &
+                                                eigenval_G(i_mo) - bs_env%e_fermi(ispin), &
+                                                free_carrier_occupation(i_mo), &
+                                                Sigma_c_rest(i_mo, :), Sigma_x_minus_vxc(i_mo), fit_failed)
+               IF (fit_failed) summary%n_free_carrier_fits_failed = summary%n_free_carrier_fits_failed + 1
+            END DO
+         END IF
+
          ! Average the central Padé orders to discard outliers due to spurious poles near a QP root.
-         n_orders = MAX(1, MIN(max_pade_orders, bs_env%nparam_pade - 1))
+         n_pade = bs_env%nparam_pade
+         n_orders = MAX(1, MIN(max_pade_orders, n_pade - 1))
+         IF (bs_env%temperature > 0.0_dp) THEN
+            n_pade = MIN(n_pade, spread_pade_points)
+            n_orders = MAX(1, MIN(spread_pade_orders, n_pade - 1))
+         END IF
          n_central = MIN(n_orders, 3 - MODULO(n_orders + 1, 2))
          i_central = (n_orders - n_central)/2 + 1
          ALLOCATE (Sigma_c_orders(n_mo, n_orders))
          Sigma_c_orders(:, :) = 0.0_dp
 
-         DO i_mo = first_mo, n_mo, n_ranks
-            DO i_order = 1, n_orders
+         DO i_order = 1, n_orders
+            ALLOCATE (points(MERGE(n_pade - i_order + 1, bs_env%num_freq_points_fit, bs_env%temperature > 0.0_dp)))
+            IF (bs_env%temperature > 0.0_dp) THEN
+               points(:) = [(1 + NINT(REAL((i - 1)*(bs_env%num_freq_points_fit - 1), dp)/ &
+                                      REAL(MAX(1, SIZE(points) - 1), dp)), i=1, SIZE(points))]
+            ELSE
+               points(:) = [(i, i=1, bs_env%num_freq_points_fit)]
+            END IF
+            DO i_mo = first_mo, n_mo, n_ranks
                CALL continuation_pade(Sigma_c_orders(:, i_order), &
-                                      bs_env%imag_freq_points_fit, z_value, m_value, &
-                                      Sigma_c_ikp_n_freq(:, 1:bs_env%num_freq_points_fit), &
+                                      bs_env%imag_freq_points_fit(points), z_value, m_value, &
+                                      Sigma_c_rest(:, points), &
                                       Sigma_x_minus_vxc, &
                                       eigenval_G(:), eigenval_scf(:), &
                                       bs_env%do_hedin_shift, &
                                       i_mo, n_below, n_mo - n_below, &
-                                      bs_env%nparam_pade - i_order + 1, bs_env%num_freq_points_fit, &
+                                      n_pade - i_order + 1, SIZE(points), &
                                       ri_rpa_g0w0_crossing_newton, n_below, &
                                       0.0_dp, .TRUE., .FALSE., 1, e_fermi_ext=bs_env%e_fermi(ispin))
             END DO
+            DEALLOCATE (points)
          END DO
 
          CALL bs_env%para_env%sum(Sigma_c_orders)
@@ -4561,6 +4607,11 @@ CONTAINS
             Sigma_c_ikp_n_qp(i_mo) = SUM(Sigma_c_sorted(i_central:i_central + n_central - 1))/ &
                                      REAL(n_central, KIND=dp)
          END DO
+         ! the free carriers are in Sigma_x_minus_vxc of the quasiparticle equation, see
+         ! take_out_free_carrier_poles; Σ^c = ϵ^GW - ϵ - (Σ^x - v^xc) contains them
+         IF (PRESENT(Sigma_c_free_carriers_freq)) THEN
+            Sigma_c_ikp_n_qp(:) = Sigma_c_ikp_n_qp + Sigma_x_minus_vxc - (Sigma_x_ikp_n - V_xc_ikp_n)
+         END IF
 
       END IF
 
@@ -4664,6 +4715,91 @@ CONTAINS
    END SUBROUTINE analyt_conti_and_print
 
 ! **************************************************************************************************
+!> \brief Take the poles of the free-carrier self-energy Σ_D of one level ϵ (relative to μ) out of
+!>        Σ^c(iω). A plasmon of energy Ω gives with u = z - ϵ and the occupation f of the level
+!>          Σ_D(z) = R [(1-f)/(u - Ω) + f/(u + Ω)] = R (u + (1-2f)Ω)/(u² - Ω²).
+!>        R and Ω are fitted to Σ_D(iω): R is linear, Ω is found by a scan of ln Ω, refined around
+!>        its minimum. The poles move with the level when the levels of G are shifted to the
+!>        quasiparticle energies, so the quasiparticle equation gets their value at the level,
+!>          E - ϵ^DFT = Σ^x - v^xc + Σ_D(ϵ) + Σ_rest(E),  Σ_D(ϵ) = -R(1-2f)/Ω,  Σ_rest = Σ^c - Σ_D.
+!>        What the poles do not describe stays in Σ_rest. Nothing is taken out when the fit fails:
+!>        R < 0, Ω at an end of the scanned range, or a deviation above max_deviation.
+!> \param frequency ω, negative for the levels below μ
+!> \param sigma_free_carriers Σ_D(iω)
+!> \param level ϵ - μ
+!> \param occupation f, on the k mesh of G the average over the cell of the k point
+!> \param sigma_rest Σ^c(iω) on entry, Σ_rest(iω) on exit
+!> \param sigma_x_minus_vxc Σ^x - v^xc on entry, Σ^x - v^xc + Σ_D(ϵ) on exit
+!> \param fit_failed ...
+! **************************************************************************************************
+   SUBROUTINE take_out_free_carrier_poles(frequency, sigma_free_carriers, level, occupation, &
+                                          sigma_rest, sigma_x_minus_vxc, fit_failed)
+
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: frequency
+      COMPLEX(KIND=dp), DIMENSION(:), INTENT(IN)         :: sigma_free_carriers
+      REAL(KIND=dp), INTENT(IN)                          :: level, occupation
+      COMPLEX(KIND=dp), DIMENSION(:), INTENT(INOUT)      :: sigma_rest
+      REAL(KIND=dp), INTENT(INOUT)                       :: sigma_x_minus_vxc
+      LOGICAL, INTENT(OUT)                               :: fit_failed
+
+      INTEGER, PARAMETER                                 :: n_refine = 11, n_scan = 60, &
+                                                            n_scan_refine = 11
+      REAL(KIND=dp), PARAMETER :: max_deviation = 0.25_dp, negligible_sigma_ev = 1.0E-5_dp
+
+      INTEGER                                            :: i_pass, i_scan, n_points
+      REAL(KIND=dp)                                      :: best_error, best_log, error, first, &
+                                                            log_max, log_min, log_omega, &
+                                                            occupation_factor, omega, step, weight
+      COMPLEX(KIND=dp), DIMENSION(SIZE(frequency))       :: poles, u
+
+! largest |Σ_D - fit|/|Σ_D| (norms over the frequencies). The usual deviation is 0.04-0.08 and
+! changes a little with the k mesh, so a limit near it would treat a level differently from
+! mesh to mesh.
+! Σ_D below this value (eV) at all frequencies is left in Σ^c
+! scan points of the first pass and of the refinements; every refinement narrows the interval
+! to two steps of the previous one, ln Ω is converged to 1E-8 after 11 refinements
+
+      fit_failed = .FALSE.
+      IF (MAXVAL(ABS(sigma_free_carriers))*evolt < negligible_sigma_ev) RETURN
+
+      occupation_factor = 1.0_dp - 2.0_dp*occupation
+      u(:) = CMPLX(-level, frequency, KIND=dp)
+      log_min = LOG(plasma_frequency_min_ev/evolt)
+      log_max = LOG(plasma_frequency_max_ev/evolt)
+      first = log_min
+      step = (log_max - log_min)/REAL(n_scan - 1, dp)
+      n_points = n_scan
+      best_log = first
+      DO i_pass = 0, n_refine
+         best_error = HUGE(best_error)
+         DO i_scan = 1, n_points
+            log_omega = MIN(log_max, MAX(log_min, first + step*REAL(i_scan - 1, dp)))
+            omega = EXP(log_omega)
+            poles(:) = (u + occupation_factor*omega)/(u**2 - omega**2)
+            weight = SUM(REAL(CONJG(poles)*sigma_free_carriers, dp))/SUM(ABS(poles)**2)
+            error = SUM(ABS(sigma_free_carriers - weight*poles)**2)
+            IF (error < best_error) THEN
+               best_error = error
+               best_log = log_omega
+            END IF
+         END DO
+         first = best_log - step
+         step = 2.0_dp*step/REAL(n_scan_refine - 1, dp)
+         n_points = n_scan_refine
+      END DO
+
+      omega = EXP(best_log)
+      poles(:) = (u + occupation_factor*omega)/(u**2 - omega**2)
+      weight = SUM(REAL(CONJG(poles)*sigma_free_carriers, dp))/SUM(ABS(poles)**2)
+      fit_failed = weight < 0.0_dp .OR. best_log <= log_min .OR. best_log >= log_max .OR. &
+                   NORM2(ABS(sigma_free_carriers - weight*poles)) > max_deviation*NORM2(ABS(sigma_free_carriers))
+      IF (fit_failed) RETURN
+      sigma_rest(:) = sigma_rest - weight*poles
+      sigma_x_minus_vxc = sigma_x_minus_vxc - weight*occupation_factor/omega
+
+   END SUBROUTINE take_out_free_carrier_poles
+
+! **************************************************************************************************
 !> \brief Quasiparticle energies of one k-point and spin from Σ^c_nn(±i|τ_j|):
 !>          Σ^c_nn(iτ) -> Σ^c_nn(iω)   (transform_time_to_frequency; states below μ continue from
 !>                                      the lower half plane, Σ^c_nn(iω) -> Σ^c_nn(iω)*)
@@ -4676,9 +4812,11 @@ CONTAINS
 !> \param ispin spin
 !> \param qp_summary summary of the quasiparticle levels
 !> \param i_iter evGW0 iteration
+!> \param Sigma_c_free_carriers_n_time part of Sigma_c_n_time from the free carriers
+!> \param free_carrier_occupation occupations of the bands in this part
 ! **************************************************************************************************
    SUBROUTINE qp_energies_at_k(bs_env, Sigma_c_n_time, Sigma_x_n, V_xc_n, ikp, ispin, qp_summary, &
-                               i_iter)
+                               i_iter, Sigma_c_free_carriers_n_time, free_carrier_occupation)
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: Sigma_c_n_time
@@ -4686,8 +4824,12 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ikp, ispin
       TYPE(gw_qp_summary_type), INTENT(INOUT)            :: qp_summary
       INTEGER, INTENT(IN), OPTIONAL                      :: i_iter
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
+         OPTIONAL                                        :: Sigma_c_free_carriers_n_time
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: free_carrier_occupation
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: Sigma_c_n_freq
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: Sigma_c_free_carriers_freq, &
+                                                            Sigma_c_n_freq
       INTEGER                                            :: n_below
 
       ! Σ^c_nn(iω_k), (n_ao, num_freq_points_fit); for k_B T > 0, the iω_k are fermionic Matsubara
@@ -4696,9 +4838,17 @@ CONTAINS
       CALL transform_time_to_frequency(bs_env%time_frequency_grid_sigma, Sigma_c_n_time, Sigma_c_n_freq)
       n_below = states_below_chemical_potential(bs_env, bs_env%eigenval_scf(:, ikp, ispin), ispin)
       Sigma_c_n_freq(1:n_below, :) = CONJG(Sigma_c_n_freq(1:n_below, :))
+      ! not allocated without free carriers, and then an absent argument of analyt_conti_and_print
+      IF (PRESENT(Sigma_c_free_carriers_n_time)) THEN
+         ALLOCATE (Sigma_c_free_carriers_freq, MOLD=Sigma_c_n_freq)
+         CALL transform_time_to_frequency(bs_env%time_frequency_grid_sigma, Sigma_c_free_carriers_n_time, &
+                                          Sigma_c_free_carriers_freq)
+         Sigma_c_free_carriers_freq(1:n_below, :) = CONJG(Sigma_c_free_carriers_freq(1:n_below, :))
+      END IF
 
       CALL analyt_conti_and_print(bs_env, Sigma_c_n_freq, Sigma_x_n, V_xc_n, &
-                                  bs_env%eigenval_scf(:, ikp, ispin), ikp, ispin, qp_summary, i_iter)
+                                  bs_env%eigenval_scf(:, ikp, ispin), ikp, ispin, qp_summary, i_iter, &
+                                  Sigma_c_free_carriers_freq, free_carrier_occupation)
       DEALLOCATE (Sigma_c_n_freq)
 
    END SUBROUTINE qp_energies_at_k
