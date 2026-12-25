@@ -846,7 +846,11 @@ CONTAINS
          WRITE (u, '(T2,A,A78)') '-', '-'
          WRITE (u, '(T2,A)') REPEAT('-', 79)
          WRITE (u, '(T2,A)') ' '
-         WRITE (u, '(T2,A,I45)') 'Input: Number of time/freq. points', bs_env%num_time_freq_points
+         IF (bs_env%do_ri_rs_mp2) THEN
+            WRITE (u, '(T2,A,T71,I10)') 'Input: Number of Laplace quadrature points', bs_env%num_time_freq_points
+         ELSE
+            WRITE (u, '(T2,A,I45)') 'Input: Number of time/freq. points', bs_env%num_time_freq_points
+         END IF
          ! the RPA has no self-energy: no fit, analytic continuation or Hedin shift
          IF (.NOT. static_cohsex .AND. bs_env%do_gw) THEN
             WRITE (u, "(T2,A,F44.1,A)") 'Input: ω_max for fitting Σ(iω) (eV)', bs_env%freq_max_fit*evolt
@@ -1488,7 +1492,7 @@ CONTAINS
             WRITE (u, FMT="(T2,2A,F15.1,A)") "Cutoff radius for the truncated Coulomb ", &
                "operator in RI metric:", bs_env%ri_metric%cutoff_radius*angstrom, " Å"
          END SELECT
-         IF (bs_env%num_time_freq_points < 35) THEN
+         IF (bs_env%num_time_freq_points < 35 .AND. .NOT. bs_env%do_ri_rs_mp2) THEN
             WRITE (u, FMT="(T2,A,ES38.1)") "Regularization parameter of minimax grids", &
                bs_env%regularization_minimax
          END IF
@@ -4177,7 +4181,7 @@ CONTAINS
       CHARACTER(LEN=512)                                 :: message
       INTEGER                                            :: handle, homo, ispin, n_deep_bands, n_mo, &
                                                             n_top, num_time_freq_points, u
-      LOGICAL                                            :: static_cohsex
+      LOGICAL                                            :: need_frequency, static_cohsex
       REAL(KIND=dp)                                      :: E_max, E_max_grid, E_max_ispin, E_min, &
                                                             E_min_grid, E_min_ispin, E_range, &
                                                             max_error_min, max_error_sigma
@@ -4259,68 +4263,75 @@ CONTAINS
 
       E_range = E_max_grid/E_min_grid
 
-      ! num_points_per_magnitude: for numerically stable minimax Fourier integration weights
+      ! Laplace MP2 integrates exp[-(x+y)τ]. Both the nodes and the weights scale with
+      ! 1/(2 E_min) because the sum of the two excitation energies starts at 2 E_min.
+      need_frequency = .NOT. bs_env%do_ri_rs_mp2
       CALL build_minimax_time_frequency_grid(num_time_freq_points, E_min_grid, E_max_grid, &
                                              bs_env%regularization_minimax, &
                                              num_points_per_magnitude, bs_env%time_frequency_grid, &
-                                             build_frequency=.TRUE., build_time=.TRUE., build_transforms=.TRUE., &
-                                             build_sine=.TRUE., time_scaling=2.0_dp, time_weight_scaling=1.0_dp, &
+                                             build_frequency=need_frequency, build_time=.TRUE., &
+                                             build_transforms=need_frequency, &
+                                             build_sine=need_frequency, time_scaling=2.0_dp, &
+                                             time_weight_scaling=MERGE(2.0_dp, 1.0_dp, bs_env%do_ri_rs_mp2), &
                                              max_fit_error=max_error_min, print_warning=.FALSE., unit_nr=0, &
                                              prefer_external_backend=.FALSE.)
 
-      ! Σ^c(iτ) -> Σ^c(iω) has its own weights: for NEVANLINNA, a truncated SVD keeps the samples
-      ! of Σ^c(iω) causal, and the fit reaches up to sigma_fit_scale*E_max, as the poles of Σ^c at
-      ! ϵ_a + Ω_s lie beyond the largest KS transition; χ and W keep the regularized weights on
-      ! [E_min, E_max] and do not depend on the analytic continuation
-      IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
-         CALL build_minimax_time_frequency_grid(num_time_freq_points, E_min, E_max, bs_env%regularization_minimax, &
-                                                num_points_per_magnitude, bs_env%time_frequency_grid_sigma, &
-                                                build_frequency=.TRUE., build_time=.TRUE., build_transforms=.TRUE., &
-                                                build_sine=.TRUE., time_scaling=2.0_dp, time_weight_scaling=1.0_dp, &
-                                                max_fit_error=max_error_sigma, print_warning=.FALSE., unit_nr=0, &
-                                                prefer_external_backend=.FALSE., &
-                                                rcond=nevanlinna_rcond_weights, &
-                                                fit_energy_max=nevanlinna_sigma_fit_scale*E_max)
-      ELSE
-         bs_env%time_frequency_grid_sigma = bs_env%time_frequency_grid
+      IF (need_frequency) THEN
+         ! Σ^c(iτ) -> Σ^c(iω) has its own weights: for NEVANLINNA, a truncated SVD keeps the samples
+         ! of Σ^c(iω) causal, and the fit reaches up to sigma_fit_scale*E_max, as the poles of Σ^c at
+         ! ϵ_a + Ω_s lie beyond the largest KS transition; χ and W keep the regularized weights on
+         ! [E_min, E_max] and do not depend on the analytic continuation
+         IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
+            CALL build_minimax_time_frequency_grid(num_time_freq_points, E_min, E_max, bs_env%regularization_minimax, &
+                                                   num_points_per_magnitude, bs_env%time_frequency_grid_sigma, &
+                                                   build_frequency=.TRUE., build_time=.TRUE., build_transforms=.TRUE., &
+                                                   build_sine=.TRUE., time_scaling=2.0_dp, time_weight_scaling=1.0_dp, &
+                                                   max_fit_error=max_error_sigma, print_warning=.FALSE., unit_nr=0, &
+                                                   prefer_external_backend=.FALSE., &
+                                                   rcond=nevanlinna_rcond_weights, &
+                                                   fit_energy_max=nevanlinna_sigma_fit_scale*E_max)
+         ELSE
+            bs_env%time_frequency_grid_sigma = bs_env%time_frequency_grid
+         END IF
+
+         ! determine number of fit points in the interval [0,ω_max] for virt, or [-ω_max,0] for occ;
+         ! a Padé fit needs at least two points (get_pade_parameters divides by the number of
+         ! parameters minus one), so the two lowest frequencies are taken when fewer lie below ω_max
+         bs_env%num_freq_points_fit = MAX(MIN(2, num_time_freq_points), &
+                                          COUNT(bs_env%time_frequency_grid%frequency < bs_env%freq_max_fit))
+
+         ! iω values for the analytic continuation Σ^c_n(iω,k) -> Σ^c_n(ϵ,k)
+         ALLOCATE (bs_env%imag_freq_points_fit(bs_env%num_freq_points_fit))
+         bs_env%imag_freq_points_fit(:) = &
+            bs_env%time_frequency_grid%frequency(1:bs_env%num_freq_points_fit)
+
+         ! reset the number of Padé parameters if smaller than the number of
+         ! imaginary-frequency points for the fit
+         IF (bs_env%num_freq_points_fit < bs_env%nparam_pade) THEN
+            bs_env%nparam_pade = bs_env%num_freq_points_fit
+         END IF
+
+         ! the Nevanlinna interpolant goes through all imaginary frequencies; its Padé fallback keeps
+         ! the points below ω_max and the number of Padé parameters of the PADE continuation
+         bs_env%num_freq_points_pade = bs_env%num_freq_points_fit
+         IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
+            bs_env%num_freq_points_fit = num_time_freq_points
+            DEALLOCATE (bs_env%imag_freq_points_fit)
+            ALLOCATE (bs_env%imag_freq_points_fit(num_time_freq_points))
+            bs_env%imag_freq_points_fit(:) = bs_env%time_frequency_grid%frequency
+         END IF
+
+         ! PADE continuation with n <= n_fit_pade_warn fit points averages the Padé orders n, ..., 2
+         ! without outlier rejection, which biases Σ(ϵ); warn, do not change the fit.
+         IF (bs_env%ac_method /= gw_ac_nevanlinna .AND. bs_env%num_freq_points_fit <= n_fit_pade_warn) THEN
+            WRITE (message, '(A,I0,A)') 'Only ', bs_env%num_freq_points_fit, &
+               ' imaginary-frequency points lie below FREQ_MAX_FIT; the analytic continuation '// &
+               'then averages in very low Pade orders. Raise FREQ_MAX_FIT (e.g. 27.211 eV) or '// &
+               'NUM_TIME_FREQ_POINTS.'
+            CALL cp_warn(__LOCATION__, TRIM(message))
+         END IF
       END IF
 
-      ! determine number of fit points in the interval [0,ω_max] for virt, or [-ω_max,0] for occ;
-      ! a Padé fit needs at least two points (get_pade_parameters divides by the number of
-      ! parameters minus one), so the two lowest frequencies are taken when fewer lie below ω_max
-      bs_env%num_freq_points_fit = MAX(MIN(2, num_time_freq_points), &
-                                       COUNT(bs_env%time_frequency_grid%frequency < bs_env%freq_max_fit))
-
-      ! iω values for the analytic continuation Σ^c_n(iω,k) -> Σ^c_n(ϵ,k)
-      ALLOCATE (bs_env%imag_freq_points_fit(bs_env%num_freq_points_fit))
-      bs_env%imag_freq_points_fit(:) = &
-         bs_env%time_frequency_grid%frequency(1:bs_env%num_freq_points_fit)
-
-      ! reset the number of Padé parameters if smaller than the number of
-      ! imaginary-frequency points for the fit
-      IF (bs_env%num_freq_points_fit < bs_env%nparam_pade) THEN
-         bs_env%nparam_pade = bs_env%num_freq_points_fit
-      END IF
-
-      ! the Nevanlinna interpolant goes through all imaginary frequencies; its Padé fallback keeps
-      ! the points below ω_max and the number of Padé parameters of the PADE continuation
-      bs_env%num_freq_points_pade = bs_env%num_freq_points_fit
-      IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
-         bs_env%num_freq_points_fit = num_time_freq_points
-         DEALLOCATE (bs_env%imag_freq_points_fit)
-         ALLOCATE (bs_env%imag_freq_points_fit(num_time_freq_points))
-         bs_env%imag_freq_points_fit(:) = bs_env%time_frequency_grid%frequency
-      END IF
-
-      ! PADE continuation with n <= n_fit_pade_warn fit points averages the Padé orders n, ..., 2
-      ! without outlier rejection, which biases Σ(ϵ); warn, do not change the fit.
-      IF (bs_env%ac_method /= gw_ac_nevanlinna .AND. bs_env%num_freq_points_fit <= n_fit_pade_warn) THEN
-         WRITE (message, '(A,I0,A)') 'Only ', bs_env%num_freq_points_fit, &
-            ' imaginary-frequency points lie below FREQ_MAX_FIT; the analytic continuation '// &
-            'then averages in very low Pade orders. Raise FREQ_MAX_FIT (e.g. 27.211 eV) or '// &
-            'NUM_TIME_FREQ_POINTS.'
-         CALL cp_warn(__LOCATION__, TRIM(message))
-      END IF
       SELECT CASE (bs_env%gw_implementation)
       CASE (tensor_Gamma_static_cohsex, ri_rs_Gamma_static_cohsex, &
             ri_rs_non_periodic_static_cohsex)

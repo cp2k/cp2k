@@ -181,7 +181,8 @@ CONTAINS
 !> \brief Compute ε, Wᶜ and its imaginary-time transform, Eqs. (7)-(8), and the RPA correlation
 !>        energy per unit cell from the same Cholesky factors of ε(q,iω):
 !>        E_c^RPA = 1/(2π N_k) Σ_q ∫_0^∞ dω Tr[ln ε(q,iω) - ε(q,iω) + I],
-!>        or the opposite-spin MP2 energy from the quadratic term, stored in gwkp_env%e_corr.
+!>        or the opposite-spin MP2 energy from the Laplace integral of
+!>        -Tr[A_alpha(q,τ) A_beta(q,τ)] with A_s = Kᴴ χ_s K, stored in gwkp_env%e_corr.
 !>        The minimax weights w_j integrate 4 ∫_0^∞ dω (normalization of get_rpa_minimax_coeff),
 !>        and ε(-q) = ε(q)* contributes the same trace as ε(q). Wᶜ is computed for GW and for the
 !>        RPA derivatives, which store N_k dE_c/dχ(q,iω_j) = w_j/(8π) Wᶜ(q,iω_j), i.e. dE_c/dχ
@@ -198,9 +199,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_W0'
 
       CHARACTER(LEN=32)                                  :: progress_label
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: chi_k_w(:, :), MWM_k_w(:, :)
-      INTEGER :: handle, i_batch, i_group_size, i_spin, ikp, ikp_local, j_chi, j_w, my_qgroup, &
-         n_qgroups, n_RI, next_progress, nkp, nkp_local, q_group, q_owner, q_root
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: chi_k_w(:, :), leak(:, :), MWM_k_w(:, :)
+      INTEGER :: handle, i_batch, i_group_size, i_root, i_spin, ikp, ikp_local, j_chi, j_local, &
+         j_w, my_qgroup, n_qgroups, n_RI, next_progress, nkp, nkp_local, q_group, q_owner, q_root
       INTEGER, ALLOCATABLE                               :: group_load(:), q_batch(:, :), q_roots(:)
       LOGICAL                                            :: need_W, neutralise_charge
       REAL(KIND=dp)                                      :: available_GB, integrand, required_bytes, &
@@ -208,7 +209,8 @@ CONTAINS
       TYPE(cp_blacs_env_type), POINTER                   :: w_blacs
       TYPE(cp_cfm_type)                                  :: w_matrices(n_w_matrices)
       TYPE(cp_fm_struct_type), POINTER                   :: w_matrix_struct
-      TYPE(mp_para_env_type), POINTER                    :: w_group_env
+      TYPE(mp_comm_type)                                 :: column_env
+      TYPE(mp_para_env_type), POINTER                    :: q_env, w_group_env
 
       CALL timeset(routineN, handle)
 
@@ -231,29 +233,34 @@ CONTAINS
               bs_env%kpoints_scf_desymm%nkp_grid)) THEN
          CPABORT("Periodic RI-RS GW requires the SCF mesh dimensions for W")
       END IF
+      q_env => gwkp_env%group_env
       nkp_local = SIZE(bs_env%ri_rs_kp%K_q, 3)
+      IF (gwkp_env%ngroups > 1) THEN
+         CALL column_env%from_split(bs_env%para_env, q_env%mepos)
+         IF (neutralise_charge) ALLOCATE (leak(n_RI, 0:gwkp_env%n_chi_spin*bs_env%num_time_freq_points))
+      END IF
       ! Distributed solver matrices plus equal workspace reserve; owner buffers remain local.
       ! Select the smallest feasible divisor, independently of the number of q points.
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
-      DO i_group_size = 1, bs_env%para_env%num_pe
-         IF (MODULO(bs_env%para_env%num_pe, i_group_size) /= 0) CYCLE
+      DO i_group_size = 1, q_env%num_pe
+         IF (MODULO(q_env%num_pe, i_group_size) /= 0) CYCLE
          required_bytes = REAL(n_RI, dp)**2*(2.0_dp*complex_bytes + &
                                              2.0_dp*complex_bytes*n_w_matrices/REAL(i_group_size, dp)) + &
                           complex_bytes*REAL(n_RI, dp)*REAL(column_block_cols, dp)
          IF (required_bytes <= stage_memory_share*MAX(0.0_dp, available_GB)*bytes_per_GB) EXIT
       END DO
-      IF (i_group_size > bs_env%para_env%num_pe) THEN
-         ! All ranks solve each q.
+      IF (i_group_size > q_env%num_pe) THEN
+         ! All ranks of this time group solve each q.
          CPWARN('RI-RS: estimated memory exceeds the available memory')
-         i_group_size = bs_env%para_env%num_pe
-      ELSE IF (required_bytes + &
+         i_group_size = q_env%num_pe
+      ELSE IF (.NOT. bs_env%do_ri_rs_mp2 .AND. required_bytes + &
                real_bytes*REAL(bs_env%num_time_freq_points, dp)*REAL(n_RI, dp)**2 > &
                budget_after_reserve(available_GB)) THEN
          ! W(q,iω) of the q in transit comes on top of the solver matrices.
          CPWARN('RI-RS: estimated memory exceeds the available memory')
       END IF
-      n_qgroups = bs_env%para_env%num_pe/i_group_size
-      CALL grouped_w_partition(bs_env%para_env, n_qgroups, my_qgroup, q_roots)
+      n_qgroups = q_env%num_pe/i_group_size
+      CALL grouped_w_partition(q_env, n_qgroups, my_qgroup, q_roots)
       ! Store W only at the first q of each inversion pair. Its conjugate is
       ! reconstructed after projecting to (r_l, r_l') in the correlation step.
       ALLOCATE (group_load(0:n_qgroups - 1), SOURCE=0)
@@ -275,52 +282,69 @@ CONTAINS
                    gwkp_env%gamma_metric(n_RI, n_RI, nkp_local), &
                    SOURCE=z_zero)
       END IF
-      IF (nkp_local > 0 .OR. bs_env%para_env%mepos == q_roots(my_qgroup + 1)) THEN
+      IF (nkp_local > 0 .OR. gwkp_env%ngroups > 1 .OR. q_env%mepos == q_roots(my_qgroup + 1)) THEN
          ALLOCATE (chi_k_w(n_RI, n_RI), MWM_k_w(n_RI, n_RI))
       ELSE
          ALLOCATE (chi_k_w(0, 0), MWM_k_w(0, 0))
       END IF
 
       ALLOCATE (w_group_env)
-      CALL w_group_env%from_split(bs_env%para_env, my_qgroup)
+      CALL w_group_env%from_split(q_env, my_qgroup)
       CALL grouped_w_create(w_matrices, w_blacs, w_matrix_struct, w_group_env, n_RI)
       next_progress = 1
       t_start = m_walltime()
       progress_label = "RPA ε(q,iω) q points"
       IF (bs_env%do_gw) progress_label = "GW W(q,iω) q points"
-      IF (bs_env%do_ri_rs_mp2) progress_label = "MP2 A(q,iω) q points"
-      ! Each group holds one q at a time, reusing K(q) for all frequencies. Group MODULO(q, n_qgroups)
+      IF (bs_env%do_ri_rs_mp2) progress_label = "MP2 A(q,iτ) q points"
+      ! Each group holds one q at a time, reusing K(q) for its slices. Group MODULO(q, n_qgroups)
       ! handles q, so with one rank per group the owner of q solves it without communication.
-      ! Ordered world transfers also cover incomplete batches and idle groups.
+      ! Ordered transfers within q_env also cover incomplete batches and idle groups.
       DO i_batch = 1, SIZE(q_batch, 1)
          DO q_group = 0, n_qgroups - 1
             ikp = q_batch(i_batch, q_group)
             IF (ikp == 0) CYCLE
             q_root = q_roots(q_group + 1)
-            q_owner = MODULO(ikp, bs_env%para_env%num_pe)
+            q_owner = MODULO(ikp, q_env%num_pe)
             ikp_local = bs_env%ri_rs_kp%local_index_of_q(ikp)
-            IF (bs_env%para_env%mepos == q_owner) THEN
-               CALL grouped_w_copy_matrix(bs_env%para_env, n_RI, q_owner, q_root, &
+            IF (q_env%mepos == q_owner .AND. gwkp_env%ngroups == 1) THEN
+               CALL grouped_w_copy_matrix(q_env, n_RI, q_owner, q_root, &
                                           bs_env%ri_rs_kp%K_q(:, :, ikp_local), chi_k_w)
                IF (need_W) ALLOCATE (gwkp_env%W_PQ_tau(ikp_local)%values( &
                                      n_RI, n_RI, bs_env%num_time_freq_points), SOURCE=0.0_dp)
             ELSE
-               CALL grouped_w_copy_matrix(bs_env%para_env, n_RI, q_owner, q_root, MWM_k_w, chi_k_w)
+               ! K and the neutralisation vectors were built once on the world q owner.
+               ! Each rank owns at most one q per batch. Share it along the time column.
+               IF (q_env%mepos == q_owner) THEN
+                  i_root = MODULO(ikp, bs_env%para_env%num_pe)/q_env%num_pe
+                  IF (column_env%mepos == i_root) THEN
+                     MWM_k_w(:, :) = bs_env%ri_rs_kp%K_q(:, :, ikp_local)
+                     IF (neutralise_charge) THEN
+                        leak(:, 0) = gwkp_env%leak_e(:, ikp_local)
+                        leak(:, 1:) = gwkp_env%leak_x(:, :, ikp_local)
+                     END IF
+                  END IF
+                  CALL column_env%bcast(MWM_k_w, i_root)
+                  IF (neutralise_charge) CALL column_env%bcast(leak, i_root)
+               END IF
+               CALL grouped_w_copy_matrix(q_env, n_RI, q_owner, q_root, MWM_k_w, chi_k_w)
             END IF
             IF (q_group == my_qgroup) THEN
                CALL set_owner_matrix(w_matrices(w_metric), chi_k_w, w_group_env, 0, n_RI)
             END IF
          END DO
+         j_local = 0
          DO j_chi = 1, gwkp_env%n_chi_spin*bs_env%num_time_freq_points
             j_w = (j_chi - 1)/gwkp_env%n_chi_spin + 1
+            IF (MODULO(j_w - 1, gwkp_env%ngroups) /= gwkp_env%my_group) CYCLE
+            j_local = j_local + 1
             i_spin = MODULO(j_chi - 1, gwkp_env%n_chi_spin) + 1
             DO q_group = 0, n_qgroups - 1
                ikp = q_batch(i_batch, q_group)
                IF (ikp == 0) CYCLE
-               q_owner = MODULO(ikp, bs_env%para_env%num_pe)
+               q_owner = MODULO(ikp, q_env%num_pe)
                ikp_local = bs_env%ri_rs_kp%local_index_of_q(ikp)
-               IF (bs_env%para_env%mepos == q_owner) THEN
-                  CALL hermitian_columns_from_real(gwkp_env%chi_q_frequency(ikp_local)%values(:, :, j_chi), &
+               IF (q_env%mepos == q_owner) THEN
+                  CALL hermitian_columns_from_real(gwkp_env%chi_q_frequency(ikp)%values(:, :, j_local), &
                                                    1, n_RI, MWM_k_w)
                   ! The RI fit gives occupied-virtual pair densities a spurious charge m_ia that makes
                   ! ε_00 - 1 ~ C(ω)/q and the q sum log-divergent. As in the Γ-point model (P = 1 - c c^H),
@@ -328,33 +352,39 @@ CONTAINS
                   ! χ' = χ - e X^H - X e^H + L0 e e^H. m and d are taken at q = 0, so the physical
                   ! O(q) dipole charge is kept; the error is O(q). e and X carry the Bloch phases
                   ! exp(i q.τ_A) of the atoms (compute_K_q_from_metric_and_coulomb).
-                  IF (neutralise_charge) THEN
+                  IF (ALLOCATED(leak)) THEN
+                     CALL neutralise_fitted_ll_charge(gwkp_env%leak_l0(j_chi), leak(:, 0), leak(:, j_chi), MWM_k_w)
+                  ELSE IF (neutralise_charge) THEN
                      CALL neutralise_fitted_ll_charge(gwkp_env%leak_l0(j_chi), &
                                                       gwkp_env%leak_e(:, ikp_local), &
                                                       gwkp_env%leak_x(:, j_chi, ikp_local), MWM_k_w)
                   END IF
                END IF
-               CALL grouped_w_copy_matrix(bs_env%para_env, n_RI, q_owner, q_roots(q_group + 1), MWM_k_w, chi_k_w)
+               CALL grouped_w_copy_matrix(q_env, n_RI, q_owner, q_roots(q_group + 1), MWM_k_w, chi_k_w)
             END DO
             ikp = q_batch(i_batch, my_qgroup)
             IF (ikp > 0) THEN
                CALL grouped_w_solve(w_matrices, w_group_env, n_RI, 0, chi_k_w, MWM_k_w, integrand, &
                                     need_W, bs_env, i_spin)
                IF (w_group_env%mepos == 0 .AND. i_spin == gwkp_env%n_chi_spin) THEN
+                  IF (bs_env%do_ri_rs_mp2) THEN
+                     integrand = bs_env%time_frequency_grid%time_weights_at_zero_frequency(j_w)*integrand/REAL(nkp, dp)
+                  ELSE
+                     integrand = bs_env%time_frequency_grid%frequency_weights(j_w)*integrand/(8.0_dp*pi*REAL(nkp, dp))
+                  END IF
                   gwkp_env%e_corr = gwkp_env%e_corr + MERGE(1.0_dp, 2.0_dp, bs_env%ri_rs_kp%index_of_minus_q(ikp) == ikp)* &
-                                    bs_env%time_frequency_grid%frequency_weights(j_w)*integrand/ &
-                                    (8.0_dp*pi*REAL(nkp, dp))
+                                    integrand
                END IF
             END IF
             IF (i_spin < gwkp_env%n_chi_spin) CYCLE
             DO q_group = 0, n_qgroups - 1
                ikp = q_batch(i_batch, q_group)
                IF (ikp == 0) CYCLE
-               q_owner = MODULO(ikp, bs_env%para_env%num_pe)
+               q_owner = MODULO(ikp, q_env%num_pe)
                ikp_local = bs_env%ri_rs_kp%local_index_of_q(ikp)
                IF (need_W) THEN
-                  CALL grouped_w_copy_matrix(bs_env%para_env, n_RI, q_roots(q_group + 1), q_owner, MWM_k_w, chi_k_w)
-                  IF (bs_env%para_env%mepos == q_owner) THEN
+                  CALL grouped_w_copy_matrix(q_env, n_RI, q_roots(q_group + 1), q_owner, MWM_k_w, chi_k_w)
+                  IF (q_env%mepos == q_owner) THEN
                      IF (gwkp_env%rpa_derivative) THEN
                         chi_k_w(:, :) = chi_k_w*bs_env%time_frequency_grid%frequency_weights(j_w)/ &
                                         (8.0_dp*pi)
@@ -363,15 +393,15 @@ CONTAINS
                      CALL add_hermitian_columns_to_real(chi_k_w, 1, n_RI, gwkp_env%W_PQ_tau(ikp_local)%values(:, :, j_w))
                   END IF
                END IF
-               IF (bs_env%para_env%mepos == q_owner .AND. j_w == bs_env%num_time_freq_points) THEN
-                  DEALLOCATE (gwkp_env%chi_q_frequency(ikp_local)%values)
+               IF (q_env%mepos == q_owner .AND. j_w + gwkp_env%ngroups > bs_env%num_time_freq_points) THEN
+                  DEALLOCATE (gwkp_env%chi_q_frequency(ikp)%values)
                END IF
             END DO
          END DO
          DO q_group = 0, n_qgroups - 1
             ikp = q_batch(i_batch, q_group)
             IF (ikp == 0 .OR. .NOT. bs_env%do_gw) CYCLE
-            IF (bs_env%para_env%mepos /= MODULO(ikp, bs_env%para_env%num_pe)) CYCLE
+            IF (q_env%mepos /= MODULO(ikp, q_env%num_pe)) CYCLE
             CALL cosine_transform_ri_q(gwkp_env%W_PQ_tau(bs_env%ri_rs_kp%local_index_of_q(ikp)), &
                                        bs_env%time_frequency_grid%cosine_frequency_to_time)
          END DO
@@ -388,9 +418,7 @@ CONTAINS
       ! its q group.
       DEALLOCATE (chi_k_w, MWM_k_w)
 
-      CPASSERT(gwkp_env%ngroups == 1 .AND. gwkp_env%my_group == 0)
-      CPASSERT(gwkp_env%group_env%num_pe == bs_env%para_env%num_pe)
-      CPASSERT(gwkp_env%group_env%mepos == bs_env%para_env%mepos)
+      IF (gwkp_env%ngroups > 1) CALL column_env%free()
 
       DEALLOCATE (group_load, q_batch, gwkp_env%leak_x, gwkp_env%leak_l0)
       ! RPA forces and stress: e(q) is used once more in chi_adjoint_to_time
@@ -678,11 +706,10 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: psi_time(:, :, :, :), Z_group(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: Z_time(:, :, :)
       COMPLEX(KIND=dp), POINTER                          :: psi_values(:, :, :, :)
-      INTEGER :: handle, i_batch, i_group, i_needed, i_q_world, i_rank, i_root, i_size, i_source, &
-         i_t, i_tag, i_time_group, i_time_local, iq, iq_local, ispin, max_batches, n_aux, n_cells, &
-         n_chi_spin, n_grid, n_groups, n_ll_batches, n_local, n_needed_local, n_ref, n_slices, &
-         n_threads, n_time_local, n_world, previous_batches, projection_workers, q_batch, q_room, &
-         unit_nr
+      INTEGER :: handle, i_batch, i_group, i_needed, i_rank, i_root, i_size, i_source, i_t, i_tag, &
+         i_time_group, i_time_local, iq, iq_local, ispin, max_batches, n_aux, n_cells, n_chi_spin, &
+         n_grid, n_groups, n_ll_batches, n_needed_local, n_ref, n_slices, n_threads, n_time_local, &
+         n_world, previous_batches, projection_workers, q_batch, q_room, unit_nr
       INTEGER(KIND=int_8)                                :: n_ll_in_batch, n_ll_total
       INTEGER, ALLOCATABLE                               :: needed_q(:), q_counts(:)
       LOGICAL, ALLOCATABLE                               :: cell_active(:), needed(:)
@@ -777,7 +804,9 @@ CONTAINS
             live_bytes = MAX(fft_bytes + rows_bytes + G_ll_bytes + &
                              complex_bytes*REAL(n_threads, dp)*REAL(n_grid, dp)*REAL(bs_env%n_ao + 32, dp), &
                              projection_bytes + ll_bytes*MIN(1.0_dp, n_q_max))
-            peak = common_bytes + MAX(live_bytes, real_bytes*REAL(n_aux, dp)**2*REAL(n_slices, dp))
+            ! Laplace MP2 retains the local time slices without a frequency buffer.
+            IF (.NOT. bs_env%do_ri_rs_mp2) live_bytes = MAX(live_bytes, real_bytes*REAL(n_aux, dp)**2*REAL(n_slices, dp))
+            peak = common_bytes + live_bytes
             CALL gwkp_env%group_env%max(peak)
             ! Without replicated inputs, accept a batch that fits the single-stage share even
             ! if the fixed reserve leaves no budget. Keep the original stopping rule otherwise.
@@ -798,15 +827,16 @@ CONTAINS
       IF (peak > budget) THEN
          CPWARN("RI-RS χ(iτ): estimated memory exceeds the available memory")
       END IF
-      ! The step after χ(iτ) keeps χ(q,iω) of the q of the rank, adds K(q) (and for the RPA
-      ! derivatives the eigenvectors of M(q) and V(q)) of every q of the rank, the work matrices
+      ! After projection, retain local time slices for MP2 or frequencies on the q owner.
+      ! Add K(q) (and for the RPA derivatives the eigenvectors of M(q) and V(q)), the work matrices
       ! of compute_K_q_from_metric_and_coulomb, W(q,iω) of the q in transit in compute_W0 and, for
       ! a slab on a Γ-centred mesh, V(0) of Σˣ.
       n_q_of_rank = REAL(COUNT([(MODULO(iq, n_world) == gwkp_env%group_env%mepos .AND. needed(iq), &
                                  iq=1, bs_env%nkp_scf_desymm)]), dp)
       n_ref = n_aux
       IF (bs_env%auto_ri%enabled) n_ref = SUM(bs_env%auto_ri%sizes_ref_RI)
-      peak = real_bytes*REAL(n_slices, dp)*REAL(n_aux, dp)**2*(n_q_of_rank + 1.0_dp) + &
+      IF (.NOT. bs_env%do_ri_rs_mp2) time_bytes = real_bytes*REAL(n_slices, dp)*REAL(n_aux, dp)**2*(n_q_of_rank + 1.0_dp)
+      peak = time_bytes + &
              complex_bytes*REAL(n_aux, dp)**2*n_q_of_rank*MERGE(3.0_dp, 1.0_dp, &
                                                                 gwkp_env%rpa_derivative) + &
              complex_bytes*(4.0_dp*REAL(n_aux, dp)**2 + 2.0_dp*REAL(n_ref, dp)**2)
@@ -960,16 +990,20 @@ CONTAINS
       bs_env%gwkp_env%k_points_total = 0
 
       IF (ALLOCATED(psi_time)) DEALLOCATE (psi_time)
-      n_local = SIZE(bs_env%ri_rs_kp%Z_lP_q, 3)
-      ALLOCATE (gwkp_env%chi_q_frequency(n_local))
+      ! Index the descriptors by global q. Only the owner in the relevant communicator
+      ! allocates values: one time group for Laplace MP2, the world for GW and RPA.
+      ALLOCATE (gwkp_env%chi_q_frequency(SIZE(needed)))
       iq_local = 0
       DO iq = MODULO(chi_env%mepos - 1, i_size) + 1, bs_env%nkp_scf_desymm, i_size
          IF (.NOT. needed(iq)) CYCLE
          iq_local = iq_local + 1
+         IF (bs_env%do_ri_rs_mp2) THEN
+            CALL MOVE_ALLOC(chi_partial(iq_local)%values, gwkp_env%chi_q_frequency(iq)%values)
+            CYCLE
+         END IF
          i_root = MODULO(iq, n_world)/i_size
-         i_q_world = bs_env%ri_rs_kp%local_index_of_q(iq)
          IF (column_env%mepos == i_root) THEN
-            ALLOCATE (gwkp_env%chi_q_frequency(i_q_world)%values(n_aux, n_aux, n_slices))
+            ALLOCATE (gwkp_env%chi_q_frequency(iq)%values(n_aux, n_aux, n_slices))
          END IF
          ! Send each computed time slice once, point to point, to the world q owner, which alone
          ! forms the complete frequency result; slices and frequency sets are never replicated.
@@ -979,19 +1013,19 @@ CONTAINS
             i_time_local = ((i_t - 1)/(n_groups*n_chi_spin))*n_chi_spin + MODULO(i_t - 1, n_chi_spin) + 1
             IF (column_env%mepos == i_root) THEN
                IF (i_time_group == i_root) THEN
-                  gwkp_env%chi_q_frequency(i_q_world)%values(:, :, i_t) = &
+                  gwkp_env%chi_q_frequency(iq)%values(:, :, i_t) = &
                      chi_partial(iq_local)%values(:, :, i_time_local)
                ELSE
                   i_source = i_time_group
                   i_tag = 0
-                  CALL column_env%recv(gwkp_env%chi_q_frequency(i_q_world)%values(:, :, i_t), i_source, i_tag)
+                  CALL column_env%recv(gwkp_env%chi_q_frequency(iq)%values(:, :, i_t), i_source, i_tag)
                END IF
             ELSE IF (column_env%mepos == i_time_group) THEN
                CALL column_env%send(chi_partial(iq_local)%values(:, :, i_time_local), i_root, 0)
             END IF
          END DO
          IF (column_env%mepos == i_root) THEN
-            CALL cosine_transform_ri_q(gwkp_env%chi_q_frequency(i_q_world), &
+            CALL cosine_transform_ri_q(gwkp_env%chi_q_frequency(iq), &
                                        bs_env%time_frequency_grid%cosine_time_to_frequency)
          END IF
          DEALLOCATE (chi_partial(iq_local)%values)
@@ -1000,7 +1034,15 @@ CONTAINS
       NULLIFY (Z_time)
       IF (ALLOCATED(Z_group)) DEALLOCATE (Z_group)
       CALL column_env%free()
-      CALL mp_para_env_release(chi_env)
+      IF (bs_env%do_ri_rs_mp2 .AND. n_groups > 1) THEN
+         ! The two spin channels of a time point stay together through the trace.
+         CALL mp_para_env_release(gwkp_env%group_env)
+         gwkp_env%group_env => chi_env
+         gwkp_env%ngroups = n_groups
+         gwkp_env%my_group = i_group
+      ELSE
+         CALL mp_para_env_release(chi_env)
+      END IF
       DEALLOCATE (needed, needed_q, greens_function_norms, cell_active)
 
       CALL timestop(handle)
@@ -1184,14 +1226,14 @@ CONTAINS
       ALLOCATE (gwkp_env%leak_l0(n_t), SOURCE=0.0_dp)
       iq_zero = bs_env%ri_rs_kp%iq_zero
       IF (iq_zero > 0) THEN
-         ! X0(iω) = χ_PQ(q=0,iω) v0 and L0(iω) = v0ᴴ X0(iω) on the owner of q = 0
-         IF (MODULO(iq_zero, bs_env%para_env%num_pe) == bs_env%para_env%mepos) THEN
+         ! Each owner of q = 0 contributes X0 = χ(0) v0 and L0 = v0ᴴ X0 for its own slices.
+         IF (ALLOCATED(gwkp_env%chi_q_frequency(iq_zero)%values)) THEN
             ALLOCATE (chi(bs_env%n_RI, bs_env%n_RI))
+            j_t = 0
             DO j_w = 1, n_t
-               ASSOCIATE (chi_q0 => gwkp_env%chi_q_frequency(bs_env%ri_rs_kp%local_index_of_q(iq_zero))% &
-                          values(:, :, j_w))
-                  CALL hermitian_columns_from_real(chi_q0, 1, bs_env%n_RI, chi)
-               END ASSOCIATE
+               IF (MODULO((j_w - 1)/n_chi_spin, gwkp_env%ngroups) /= gwkp_env%my_group) CYCLE
+               j_t = j_t + 1
+               CALL hermitian_columns_from_real(gwkp_env%chi_q_frequency(iq_zero)%values(:, :, j_t), 1, bs_env%n_RI, chi)
                X0(:, j_w) = MATMUL(chi, v0)
                gwkp_env%leak_l0(j_w) = REAL(DOT_PRODUCT(v0, X0(:, j_w)), dp)
             END DO
@@ -1200,8 +1242,8 @@ CONTAINS
          CALL bs_env%para_env%sum(X0)
          CALL bs_env%para_env%sum(gwkp_env%leak_l0)
       ELSE
-         ! T(iτ) = χ(q=0,iτ) g on the grid, X(iτ) = Z(0)ᴴ T(iτ), L(iτ) = gᴴ T(iτ), then the cosine
-         ! transform to iω
+         ! T(iτ) = χ(q=0,iτ) g on the grid, X(iτ) = Z(0)ᴴ T(iτ), L(iτ) = gᴴ T(iτ).
+         ! Only GW and RPA need the cosine transform to iω.
          ALLOCATE (g0(bs_env%ri_rs%n_grid_points, 1, 1), X_tau(bs_env%n_RI, n_t), L_tau(n_t))
          g0(:, 1, 1) = MATMUL(bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), v0)
          CALL chi_zero_times_grid_vectors(bs_env, gwkp_env, g0, T_tau)
@@ -1211,13 +1253,19 @@ CONTAINS
          DO j_t = 1, n_t
             L_tau(j_t) = REAL(DOT_PRODUCT(g0(:, 1, 1), T_tau(:, 1, j_t)), dp)
          END DO
-         DO ispin = 1, n_chi_spin
-            X0(:, ispin::n_chi_spin) = MATMUL(X_tau(:, ispin::n_chi_spin), &
-                                              TRANSPOSE(bs_env%time_frequency_grid%cosine_time_to_frequency))
-            gwkp_env%leak_l0(ispin::n_chi_spin) = MATMUL(bs_env%time_frequency_grid%cosine_time_to_frequency, &
-                                                         L_tau(ispin::n_chi_spin))
-         END DO
-         DEALLOCATE (g0, L_tau, T_tau, X_tau)
+         IF (bs_env%do_ri_rs_mp2) THEN
+            CALL MOVE_ALLOC(X_tau, X0)
+            CALL MOVE_ALLOC(L_tau, gwkp_env%leak_l0)
+         ELSE
+            DO ispin = 1, n_chi_spin
+               X0(:, ispin::n_chi_spin) = MATMUL(X_tau(:, ispin::n_chi_spin), &
+                                                 TRANSPOSE(bs_env%time_frequency_grid%cosine_time_to_frequency))
+               gwkp_env%leak_l0(ispin::n_chi_spin) = MATMUL(bs_env%time_frequency_grid%cosine_time_to_frequency, &
+                                                            L_tau(ispin::n_chi_spin))
+            END DO
+            DEALLOCATE (L_tau, X_tau)
+         END IF
+         DEALLOCATE (g0, T_tau)
       END IF
       IF (bs_env%temperature > 0.0_dp) THEN
          CALL density_f_one_minus_f_on_grid(bs_env, gwkp_env, density_f_one_minus_f, &
@@ -2690,7 +2738,7 @@ CONTAINS
 !> \param integrand correlation integrand on all ranks of the group
 !> \param compute_W W is needed by GW and by the RPA derivatives
 !> \param bs_env method, spin count and GW eigenvalue threshold
-!> \param i_spin channel of χ at this frequency (two for UKS MP2, one otherwise)
+!> \param i_spin channel of χ at this time or frequency (two for UKS MP2, one otherwise)
 ! **************************************************************************************************
    SUBROUTINE grouped_w_solve(matrices, group_env, n, root, chi_owner, output_owner, integrand, &
                               compute_W, bs_env, i_spin)
@@ -2936,7 +2984,7 @@ CONTAINS
       ALLOCATE (chi(n_RI, n_RI), screened_coulomb(n_RI, n_RI), partial_product(n_RI, n_RI), &
                 u_vector(n_RI), A_e(n_RI), &
                 f_lambda(n_RI), a_q(n_RI), c_q(n_RI), M_u(n_RI), M_A_e(n_RI))
-      CALL hermitian_columns_from_real(gwkp_env%chi_q_frequency(ikp_local)%values(:, :, j_w), 1, &
+      CALL hermitian_columns_from_real(gwkp_env%chi_q_frequency(ikp)%values(:, :, j_w), 1, &
                                        n_RI, chi)
       IF (ikp == bs_env%ri_rs_kp%iq_zero .AND. neutralised) THEN
          IF (.NOT. ALLOCATED(gwkp_env%chi_zero)) THEN

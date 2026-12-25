@@ -106,7 +106,8 @@ CONTAINS
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="NUM_TIME_FREQ_POINTS", &
                           description="Number of discrete points for the imaginary-time "// &
-                          "grid and the imaginary-frequency grid. The more points, the more "// &
+                          "grid and the imaginary-frequency grid. RI_RS_MP2 uses only the "// &
+                          "imaginary-time grid for Laplace quadrature. The more points, the more "// &
                           "precise is the calculation. Typically, 10 points are good "// &
                           "for 0.1 eV precision of band structures and molecular energy "// &
                           "levels, 20 points for 0.03 eV precision, "// &
@@ -120,7 +121,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="REGULARIZATION_MINIMAX", &
                           description="Parameter to regularize the Fourier transformation with minimax grids. "// &
-                          "In case the parameter 0.0 is chosen, no regularization is performed.", &
+                          "A value of 0.0 disables regularization. Unused in RI_RS_MP2.", &
                           usage="REGULARIZATION_MINIMAX 1.0E-4", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)

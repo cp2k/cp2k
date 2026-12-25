@@ -52,6 +52,8 @@
         &RI_RS_MP2
           EPS_FILTER 1.0E-10
           NUM_TIME_FREQ_POINTS 20
+          ! A deliberately large Fourier regularizer must have no effect on Laplace MP2.
+          REGULARIZATION_MINIMAX 1.0E-2
           &RI_RS
             TIKHONOV 1.0E-8
             &AUTO_RI

@@ -133,7 +133,7 @@ MODULE gw_ri_rs_kp_types
       REAL(dp)                                  :: progress_start = 0.0_dp
       CHARACTER(LEN=32)                         :: progress_label = ''
       TYPE(gamma_correction_type)               :: gamma_correction
-      ! UKS OS-MP2 keeps spin-resolved χ, with the two spins adjacent at each time or frequency.
+      ! χ is indexed by global q. Laplace MP2 stores local time slices with adjacent spins instead of frequencies.
       INTEGER                                   :: n_chi_spin = 1
       TYPE(ri_matrix_of_q_type), ALLOCATABLE :: chi_q_frequency(:), W_PQ_tau(:)
       ! AO image operators retained only until the Γ-point correction contraction.
