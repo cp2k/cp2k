@@ -79,8 +79,7 @@ MODULE rpa_ri_rs_kp_forces_stress
                                               forces_stress_from_ao_values,&
                                               forces_stress_from_fit_coefficients,&
                                               forces_stress_from_metric_and_coulomb,&
-                                              mo_coefficients_of_rank,&
-                                              similarity_transform
+                                              mo_coefficients_of_rank
    USE rpa_ri_rs_kp_forces_stress_utils,ONLY: chi_adjoint_to_time,&
                                               compute_chi_z_adjoint,&
                                               compute_rpa_theta,&
@@ -204,7 +203,7 @@ CONTAINS
       ! 8. Unrelaxed density matrices in the basis of the SCF orbitals ψ_pk of the k points of the
       !    SCF (coefficients C^SCF_μp(k), ADDED_MOS -1), as kpoint_z_vector_solver needs them
       !
-      !      P⁰_pq(k) = (N_k/s) Σ_μν [C^SCF(k)ᴴ S(k)]_pμ [C(k) Θ(k) C(k)ᴴ]_μν [S(k) C^SCF(k)]_νq
+      !      P⁰_pq(k) = (N_k/s) Σ_mn U*_mp(k) Θ_mn(k) U_nq(k),   U(k) = C(k)ᴴ S(k) C^SCF(k)
       !
       !    and W⁰_pq(k) the same with Θ̃(k); C(k): orbitals of bs_env, s: spin degeneracy
       !
@@ -363,7 +362,7 @@ CONTAINS
 !> \brief Unrelaxed density matrices of E_c^RPA + E^EXX - E^xc[n] in the basis of the SCF orbitals
 !>        ψ_pk of the k points of the SCF, as kpoint_z_vector_solver needs them,
 !>
-!>          P⁰_pq(k) = (N_k/s) Σ_μν [C^SCF(k)ᴴ S(k)]_pμ [C(k) Θ(k) C(k)ᴴ]_μν [S(k) C^SCF(k)]_νq,
+!>          P⁰_pq(k) = (N_k/s) Σ_mn U*_mp(k) Θ_mn(k) U_nq(k),   U(k) = C(k)ᴴ S(k) C^SCF(k),
 !>
 !>        and W⁰_pq(k) the same with Θ̃(k). C(k): orbitals of bs_env on the k mesh of the SCF
 !>        without symmetry, C^SCF(k): all orbitals of the SCF (ADDED_MOS -1), S(k): overlap matrix,
@@ -380,7 +379,8 @@ CONTAINS
 !> \param unrelaxed P⁰_pq(k), indexed (k point of the k-point group, spin), created here
 !> \param unrelaxed_energy_weighted W⁰_pq(k), same indices, created here
 !> \param projection_overlap core functions: Ω(k) + Ω(k)ᴴ with dE_c = Σ_k Tr[dS (Ω + Ωᴴ)] (AO basis,
-!>        layout of theta), added to W⁰ as -(N_k/s) S (Ω + Ωᴴ) S
+!>        layout of theta), added to W⁰ as
+!>        -(N_k/s) [S C^SCF]ᴴ (Ω + Ωᴴ) S C^SCF
 ! **************************************************************************************************
    SUBROUTINE unrelaxed_density_matrices_in_scf_orbitals(qs_env, bs_env, kpoints, coefficients, &
                                                          theta, theta_energy, unrelaxed, &
@@ -398,15 +398,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'unrelaxed_density_matrices_in_scf_orbitals'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: ao_matrices(:, :, :), overlap(:, :), &
-                                                            s_omega_s(:, :), s_times_c(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: matrices_k(:, :, :), overlap(:, :)
       INTEGER                                            :: handle, ikp_local, ikp_mesh, ikp_scf, &
-                                                            ispin, jkp_mesh, n_ao, nkp_scf, owner
+                                                            ispin, jkp_mesh, n_ao, n_matrices, &
+                                                            nkp_scf, owner
       INTEGER, DIMENSION(2)                              :: kp_range
       REAL(KIND=dp)                                      :: n_k_times_weight, scale, shift(3)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp_scf
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: xkp_scf
-      TYPE(cp_cfm_type)                                  :: ao_matrix, ao_matrix_times_c_scf
+      TYPE(cp_cfm_type)                                  :: matrix, orbital_overlap, s_times_c_scf
 
       CALL timeset(routineN, handle)
 
@@ -415,8 +415,8 @@ CONTAINS
       CALL orbital_basis_matrices_create(qs_env, kpoints, unrelaxed)
       CALL orbital_basis_matrices_create(qs_env, kpoints, unrelaxed_energy_weighted)
       scale = REAL(bs_env%nkp_scf_desymm, dp)/bs_env%spin_degeneracy
-      ALLOCATE (ao_matrices(n_ao, n_ao, 2), overlap(n_ao, n_ao), &
-                s_omega_s(n_ao, n_ao), s_times_c(n_ao, n_ao))
+      n_matrices = MERGE(4, 3, ALLOCATED(projection_overlap))
+      ALLOCATE (matrices_k(n_ao, n_ao, n_matrices), overlap(n_ao, n_ao))
       DO ikp_scf = 1, nkp_scf
          ! k point of the mesh of bs_env that equals the SCF k point
          ikp_mesh = 0
@@ -437,55 +437,93 @@ CONTAINS
             CALL cp_abort(__LOCATION__, &
                           "RI_RS_RPA forces: the SCF k-point weights are not those of a k mesh")
          END IF
-         ! cp_cfm_get_submatrix is collective; the rank of bs_env that owns the mesh k point
-         ! computes S C Θ Cᴴ S and S C Θ̃ Cᴴ S and sends them to all ranks
+         ! cp_cfm_get_submatrix is collective; the rank of bs_env that owns the mesh k point sends
+         ! matrices_k to all ranks: 1: C(k), 2: (N_k/s) Θ(k), 3: (N_k/s) Θ̃(k) and, with core
+         ! functions, 4: (N_k/s) [Ω(k) + Ω(k)ᴴ]
          CALL cp_cfm_get_submatrix(bs_env%cfm_s_kp(ikp_mesh), overlap)
          owner = MODULO(ikp_mesh - 1, bs_env%para_env%num_pe)
          DO ispin = 1, bs_env%n_spin
             IF (bs_env%para_env%mepos == owner) THEN
                ikp_local = (ikp_mesh - 1)/bs_env%para_env%num_pe + 1
-               CALL ZGEMM("N", "N", n_ao, n_ao, n_ao, z_one, overlap, n_ao, &
-                          coefficients(:, :, ikp_local, ispin), n_ao, z_zero, s_times_c, n_ao)
-               CALL similarity_transform(s_times_c, .FALSE., theta(:, :, ikp_local, ispin), &
-                                         ao_matrices(:, :, 1))
-               CALL similarity_transform(s_times_c, .FALSE., &
-                                         theta_energy(:, :, ikp_local, ispin), &
-                                         ao_matrices(:, :, 2))
-               IF (ALLOCATED(projection_overlap)) THEN
-                  CALL similarity_transform(overlap, .FALSE., projection_overlap(:, :, ikp_local, ispin), &
-                                            s_omega_s)
-                  ao_matrices(:, :, 2) = ao_matrices(:, :, 2) - s_omega_s
+               matrices_k(:, :, 1) = coefficients(:, :, ikp_local, ispin)
+               matrices_k(:, :, 2) = scale*theta(:, :, ikp_local, ispin)
+               matrices_k(:, :, 3) = scale*theta_energy(:, :, ikp_local, ispin)
+               IF (n_matrices == 4) THEN
+                  matrices_k(:, :, 4) = scale*projection_overlap(:, :, ikp_local, ispin)
                END IF
-               ao_matrices(:, :, :) = scale*ao_matrices
             END IF
-            CALL bs_env%para_env%bcast(ao_matrices, owner)
+            CALL bs_env%para_env%bcast(matrices_k, owner)
             IF (ikp_scf < kp_range(1) .OR. ikp_scf > kp_range(2)) CYCLE
-            ! P⁰(k) = C^SCF(k)ᴴ [S C Θ Cᴴ S] C^SCF(k) in the k-point group of the SCF k point
+            ! In the k-point group of the SCF k point, with U(k) = C(k)ᴴ S(k) C^SCF(k):
+            !
+            !   P⁰(k) = (N_k/s) U(k)ᴴ Θ(k) U(k),   W⁰(k) = (N_k/s) U(k)ᴴ Θ̃(k) U(k)
+            !
+            ! The AO matrix S C Θ Cᴴ S must not be formed: with nearly linearly dependent AOs,
+            ! C^SCF is as large as λ^(-1/2) (λ: smallest eigenvalue of S that the SCF keeps), and
+            ! rounding errors of the AO matrix can grow by 1/λ in the basis of the orbitals.
             ikp_local = ikp_scf - kp_range(1) + 1
-            ASSOCIATE (c_scf => kpoints%kp_env(ikp_local)%mos(ispin)%cmo_coeff)
-               CALL cp_cfm_create(ao_matrix, unrelaxed(ikp_local, ispin)%matrix_struct)
-               CALL cp_cfm_create(ao_matrix_times_c_scf, unrelaxed(ikp_local, ispin)%matrix_struct)
-               CALL cp_cfm_set_submatrix(ao_matrix, ao_matrices(:, :, 1))
-               CALL parallel_gemm('N', 'N', n_ao, n_ao, n_ao, z_one, ao_matrix, c_scf, z_zero, &
-                                  ao_matrix_times_c_scf)
-               CALL parallel_gemm('C', 'N', n_ao, n_ao, n_ao, z_one, c_scf, ao_matrix_times_c_scf, &
-                                  z_zero, unrelaxed(ikp_local, ispin))
-               CALL cp_cfm_set_submatrix(ao_matrix, ao_matrices(:, :, 2))
-               CALL parallel_gemm('N', 'N', n_ao, n_ao, n_ao, z_one, ao_matrix, c_scf, z_zero, &
-                                  ao_matrix_times_c_scf)
-               CALL parallel_gemm('C', 'N', n_ao, n_ao, n_ao, z_one, c_scf, ao_matrix_times_c_scf, &
-                                  z_zero, unrelaxed_energy_weighted(ikp_local, ispin))
-               CALL cp_cfm_release(ao_matrix)
-               CALL cp_cfm_release(ao_matrix_times_c_scf)
+            ASSOCIATE (c_scf => kpoints%kp_env(ikp_local)%mos(ispin)%cmo_coeff, &
+                       matrix_struct => unrelaxed(ikp_local, ispin)%matrix_struct)
+               CALL cp_cfm_create(matrix, matrix_struct)
+               CALL cp_cfm_create(orbital_overlap, matrix_struct)
+               CALL cp_cfm_create(s_times_c_scf, matrix_struct)
+               CALL cp_cfm_set_submatrix(matrix, overlap)
+               CALL parallel_gemm('N', 'N', n_ao, n_ao, n_ao, z_one, matrix, c_scf, z_zero, &
+                                  s_times_c_scf)
+               CALL cp_cfm_set_submatrix(matrix, matrices_k(:, :, 1))
+               CALL parallel_gemm('C', 'N', n_ao, n_ao, n_ao, z_one, matrix, s_times_c_scf, &
+                                  z_zero, orbital_overlap)
+               CALL cp_cfm_release(matrix)
+               CALL add_matrix_in_scf_orbitals(z_one, matrices_k(:, :, 2), orbital_overlap, &
+                                               unrelaxed(ikp_local, ispin))
+               CALL add_matrix_in_scf_orbitals(z_one, matrices_k(:, :, 3), orbital_overlap, &
+                                               unrelaxed_energy_weighted(ikp_local, ispin))
+               IF (n_matrices == 4) THEN
+                  CALL add_matrix_in_scf_orbitals(-z_one, matrices_k(:, :, 4), s_times_c_scf, &
+                                                  unrelaxed_energy_weighted(ikp_local, ispin))
+               END IF
+               CALL cp_cfm_release(orbital_overlap)
+               CALL cp_cfm_release(s_times_c_scf)
             END ASSOCIATE
          END DO
       END DO
-      DEALLOCATE (ao_matrices, overlap, s_omega_s, s_times_c, theta, theta_energy)
+      DEALLOCATE (matrices_k, overlap, theta, theta_energy)
       IF (ALLOCATED(projection_overlap)) DEALLOCATE (projection_overlap)
 
       CALL timestop(handle)
 
    END SUBROUTINE unrelaxed_density_matrices_in_scf_orbitals
+
+! **************************************************************************************************
+!> \brief Adds a density matrix D(k), transformed to the SCF orbitals ψ_pk, to P(k),
+!>
+!>          P_pq(k) = P_pq(k) + a Σ_mn V*_mp(k) D_mn(k) V_nq(k)
+!>
+!> \param factor a
+!> \param density_matrix D_mn(k) in the orbitals of bs_env or in the AOs, on all ranks
+!> \param transformation V_np(k): overlap of these orbitals or AOs with the SCF orbitals
+!> \param in_scf_orbitals P_pq(k)
+! **************************************************************************************************
+   SUBROUTINE add_matrix_in_scf_orbitals(factor, density_matrix, transformation, in_scf_orbitals)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: factor, density_matrix(:, :)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: transformation
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: in_scf_orbitals
+
+      INTEGER                                            :: n_ao
+      TYPE(cp_cfm_type)                                  :: matrix, matrix_times_transformation
+
+      n_ao = SIZE(density_matrix, 1)
+      CALL cp_cfm_create(matrix, in_scf_orbitals%matrix_struct)
+      CALL cp_cfm_create(matrix_times_transformation, in_scf_orbitals%matrix_struct)
+      CALL cp_cfm_set_submatrix(matrix, density_matrix)
+      CALL parallel_gemm('N', 'N', n_ao, n_ao, n_ao, z_one, matrix, transformation, z_zero, &
+                         matrix_times_transformation)
+      CALL parallel_gemm('C', 'N', n_ao, n_ao, n_ao, factor, transformation, &
+                         matrix_times_transformation, z_one, in_scf_orbitals)
+      CALL cp_cfm_release(matrix)
+      CALL cp_cfm_release(matrix_times_transformation)
+
+   END SUBROUTINE add_matrix_in_scf_orbitals
 
 ! **************************************************************************************************
 !> \brief -E^xc[n] of the SCF density n: adds its forces and stress at the fixed SCF density matrix
