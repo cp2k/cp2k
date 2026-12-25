@@ -597,6 +597,11 @@ class   = 'GenericMatcher'
 pattern = 'Total electronic charge (R-space):'
 column  = 5
 
+[Total_gapw_source_charge]
+class   = 'GenericMatcher'
+pattern = 'Total charge of the complete source:'
+column  = 7
+
 [M028]
 class   = 'GenericMatcher'
 pattern = 'Total spin density (R-space)           :'

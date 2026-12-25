@@ -106,6 +106,7 @@ MODULE qs_scf_loop_utils
                                               kpoint_slot_ks
    USE qs_kpp1_env_types,               ONLY: kpp1_release,&
                                               qs_kpp1_env_type
+   USE qs_ks_methods,                   ONLY: qs_ks_update_qs_env
    USE qs_ks_types,                     ONLY: qs_ks_did_change,&
                                               qs_ks_env_type
    USE qs_linres_kernel,                ONLY: apply_hxc_kernel_kp
@@ -147,6 +148,7 @@ MODULE qs_scf_loop_utils
         block_davidson_diag_method_nr, block_krylov_diag_method_nr, filter_matrix_diag_method_nr, &
         general_diag_method_nr, ot_diag_method_nr, ot_method_nr, qs_scf_env_type, &
         scf_env_release_ot_operators, smeagol_method_nr, special_diag_method_nr
+   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active
    USE scf_control_types,               ONLY: scf_control_type,&
                                               smear_type
    USE smeagol_interface,               ONLY: run_smeagol_emtrans
@@ -3266,6 +3268,7 @@ CONTAINS
       LOGICAL                                            :: diis_step
       INTEGER, INTENT(IN)                                :: output_unit
 
+      LOGICAL                                            :: refresh_upf
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -3281,9 +3284,15 @@ CONTAINS
 
       CALL cleanup_scf_loop(scf_env)
 
-      ! now, print out energies and charges corresponding to the obtained wfn
-      ! (this actually is not 100% consistent at this point)!
-      CALL qs_scf_print_summary(output_unit, qs_env)
+      ! In UPF GAPW only the smooth field is mixed. The density matrix can converge
+      ! while that field still differs from the one belonging to the accepted orbitals.
+      refresh_upf = .FALSE.
+      IF (dft_control%qs_control%gapw .AND. scf_env%mixing_method >= gspace_mixing_nr .AND. &
+          .NOT. kpoint_density_state_active(kpoints)) THEN
+         refresh_upf = qs_upf_inverse_scf_active(ks_env) .AND. &
+                       scf_env%iter_count > MAX(1, scf_env%mixing_store%nskip_mixing)
+      END IF
+      IF (.NOT. refresh_upf) CALL qs_scf_print_summary(output_unit, qs_env)
 
       CALL qs_scf_undo_mixing(scf_env, rho, dft_control, para_env, diis_step, kpoints)
       CALL plus_u_kp_population(kpoints, alpha=1.0_dp)
@@ -3292,6 +3301,10 @@ CONTAINS
       !   *** this might not always be needed (i.e. no post calculation / no forces )
       !   *** but guarantees that rho and wfn are consistent at this point
       CALL qs_scf_rho_update(rho, qs_env, scf_env, ks_env, mix_rho=.FALSE.)
+      IF (refresh_upf) THEN
+         CALL qs_ks_update_qs_env(qs_env, just_energy=.TRUE., calculate_forces=.FALSE., print_active=.FALSE.)
+         CALL qs_scf_print_summary(output_unit, qs_env)
+      END IF
 
    END SUBROUTINE qs_scf_inner_finalize
 

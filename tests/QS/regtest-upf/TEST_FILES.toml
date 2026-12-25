@@ -81,6 +81,12 @@
   {matcher = "M031", tol = 1e-7, ref = 122000.940888},
 ]
 
+# The atomic guess and Broyden mixing must recover the same energy and complete charge.
+"H2_USPP_GAPW_Broyden.inp" = [
+  {matcher = "M011", tol = 1e-10, ref = -1.627944719362284},
+  {matcher = "Total_gapw_source_charge", tol = 1e-9, ref = 0.0},
+]
+
 # Mixed Fe PAW and H USPP with atom-centered XC on the same initial density.
 "FeH2_PAW_GAPW_XC.inp" = [
   {matcher = "M011", tol = 1e-10, ref = -1256.122366176939},
