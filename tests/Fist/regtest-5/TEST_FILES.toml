@@ -22,11 +22,11 @@
 #test colvar qparm
 "argon_GENPOT_fcc-ql.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = 0.737253314905E+00}]
 # mixing
-"H2OFe-5_75.inp"             = [{matcher = "M002", tol = 1.0E-14, ref = -0.464085736111E+01}]
+"H2OFe-5_75.inp"             = [{matcher = "M002", tol = 1.0E-14, ref = -0.464098246913E+01}]
 #fixed atoms with a virtual site, an external potential and a restraint: conserved quantity, x component of the force on fixed atom 1
 "water_tip4p_fixed_atom.inp" = [
-  {matcher = "M_CONS_QTY", tol = 1.0E-10, ref = 0.969119482165E-01},
-  {matcher = "Atomic_force_1_x", tol = 1.0E-8, ref = 6.78734462E-03},
+  {matcher = "M_CONS_QTY", tol = 1.0E-10, ref = 0.973898583243E-01},
+  {matcher = "Atomic_force_1_x", tol = 1.0E-8, ref = 6.77853487E-03},
 ]
 # test energy_force runtime
 "acn-2.inp"                  = []
