@@ -9,6 +9,7 @@
 !> \brief Prepare the atomic Hartree and exchange-correlation data of a PAW kind.
 ! **************************************************************************************************
 MODULE paw_dataset
+   USE kinds,                           ONLY: dp
    USE paw_onecenter,                   ONLY: paw_onecenter_init
    USE paw_types,                       ONLY: paw_kind_type
    USE paw_xc,                          ONLY: paw_xc_init
@@ -29,17 +30,19 @@ CONTAINS
 !> \param projectors Matching radial and magnetic projector mapping.
 !> \param nang Requested atomic angular quadrature.
 !> \param cache Owned per-kind PAW data.
+!> \param rotations Cartesian point group of the fixed angular reference cell.
 ! **************************************************************************************************
-   SUBROUTINE paw_kind_init(pot, projectors, nang, cache)
+   SUBROUTINE paw_kind_init(pot, projectors, nang, cache, rotations)
       TYPE(atom_upfpot_type), INTENT(IN)                 :: pot
       TYPE(upf_projector_type), INTENT(IN)               :: projectors
       INTEGER, INTENT(IN)                                :: nang
       TYPE(paw_kind_type), INTENT(OUT)                   :: cache
+      REAL(dp), INTENT(IN), OPTIONAL                     :: rotations(:, :, :)
 
       CPASSERT(pot%is_paw .AND. .NOT. pot%has_so)
       CPASSERT(ALLOCATED(pot%paw))
       CALL paw_onecenter_init(pot, projectors, cache%onecenter)
-      CALL paw_xc_init(pot, nang, cache%xcgrid)
+      CALL paw_xc_init(pot, nang, cache%xcgrid, rotations)
       cache%core_energy = pot%paw%core_energy
       cache%active = .TRUE.
    END SUBROUTINE paw_kind_init

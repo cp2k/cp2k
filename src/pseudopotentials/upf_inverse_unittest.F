@@ -17,6 +17,8 @@ PROGRAM upf_inverse_unittest
    USE ieee_arithmetic,                 ONLY: ieee_quiet_nan,&
                                               ieee_value
    USE kinds,                           ONLY: dp
+   USE lebedev,                         ONLY: deallocate_lebedev_grids,&
+                                              init_lebedev_grids
    USE mathconstants,                   ONLY: pi
    USE mathlib,                         ONLY: det_3x3,&
                                               invmat
@@ -25,9 +27,9 @@ PROGRAM upf_inverse_unittest
    USE paw_core_kinetic,                ONLY: paw_core_field_type,&
                                               paw_core_tau,&
                                               paw_core_tau_value
-   USE paw_onecenter,                   ONLY: paw_onecenter_hartree,&
-                                              paw_onecenter_init,&
-                                              paw_onecenter_type
+   USE paw_dataset,                     ONLY: paw_kind_init
+   USE paw_onecenter,                   ONLY: paw_onecenter_hartree
+   USE paw_types,                       ONLY: paw_kind_type
    USE periodic_table,                  ONLY: init_periodic_table
    USE upf_core,                        ONLY: upf_core_fourier
    USE upf_inverse,                     ONLY: &
@@ -49,20 +51,21 @@ PROGRAM upf_inverse_unittest
    CALL check_gaussian_fields()
    CALL check_core_fourier()
    CALL check_fourier_coulomb()
-   CALL check_paw_hartree()
+   CALL check_paw_onecenter()
    CALL check_paw_core_tau()
    WRITE (*, '(A)') 'upf_inverse_unittest PASS'
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Analytic PAW Hartree correction and projector derivative for one s partial wave.
+!> \brief PAW angular symmetry, analytic Hartree correction and projector derivative for one s partial wave.
 ! **************************************************************************************************
-   SUBROUTINE check_paw_hartree()
-      REAL(dp), PARAMETER                                :: occupation = 0.8_dp
+   SUBROUTINE check_paw_onecenter()
+      REAL(dp), PARAMETER                                :: c = SQRT(0.5_dp), occupation = 0.8_dp
 
-      REAL(dp)                                           :: energy, potential(1, 1)
+      REAL(dp)                                           :: energy, potential(1, 1), &
+                                                            rotations(3, 3, 2)
       TYPE(atom_upfpot_type)                             :: pot
-      TYPE(paw_onecenter_type)                           :: onecenter
+      TYPE(paw_kind_type)                                :: cache
       TYPE(upf_projector_type)                           :: projectors
 
       pot%is_paw = .TRUE.
@@ -71,16 +74,28 @@ CONTAINS
       pot%lbeta = 0
       ALLOCATE (pot%r, SOURCE=[0.0_dp, 0.25_dp, 0.5_dp, 0.75_dp, 1.0_dp])
       pot%paw%cutoff_index = SIZE(pot%r)
+      ALLOCATE (pot%rab(5), SOURCE=0.25_dp)
+      ALLOCATE (pot%paw%rho_core(5), SOURCE=0.0_dp)
       ALLOCATE (pot%paw%ae_wfc, SOURCE=RESHAPE(SQRT(pot%r), [5, 1]))
       ALLOCATE (pot%paw%ps_wfc, SOURCE=0.5_dp*pot%paw%ae_wfc)
       pot%qijl(:, 1, 0) = 0.25_dp*pot%r
       CALL upf_projector_angular_init(pot%lbeta, 0, projectors)
-      CALL paw_onecenter_init(pot, projectors, onecenter)
-      CALL paw_onecenter_hartree(onecenter, RESHAPE([occupation], [1, 1]), energy, potential)
+      ! A half-turn exchanges the x axis with the xy diagonal. The six-point rule alone
+      ! gives different fourth moments along these directions.
+      rotations(:, :, 1) = RESHAPE([1.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp], [3, 3])
+      rotations(:, :, 2) = RESHAPE([c, c, 0.0_dp, c, -c, 0.0_dp, 0.0_dp, 0.0_dp, -1.0_dp], [3, 3])
+      CALL init_lebedev_grids()
+      CALL paw_kind_init(pot, projectors, 6, cache, rotations)
+      CALL deallocate_lebedev_grids()
+      ASSOCIATE (x => cache%xcgrid%directions(1, :), y => cache%xcgrid%directions(2, :), w => cache%xcgrid%wa)
+         CALL check(ABS(SUM(w) - 4.0_dp*pi), 'PAW angular normalization')
+         CALL check(ABS(SUM(w*(x**4 - (c*(x + y))**4))), 'PAW angular symmetry')
+      END ASSOCIATE
+      CALL paw_onecenter_hartree(cache%onecenter, RESHAPE([occupation], [1, 1]), energy, potential)
       ! The two radial sources are r and r/2. The s harmonic cancels the kernel's 4*pi factor.
       CALL check(ABS(energy - occupation**2/8.0_dp), 'PAW compensated Hartree energy', 2.e-15_dp)
       CALL check(ABS(potential(1, 1) - occupation/4.0_dp), 'PAW compensated Hartree derivative', 2.e-15_dp)
-   END SUBROUTINE check_paw_hartree
+   END SUBROUTINE check_paw_onecenter
 
 ! **************************************************************************************************
 !> \brief Signed shell/PW coupling, reciprocal zero limit and joint geometry response.

@@ -19,6 +19,7 @@ MODULE paw_xc
                                               twofold_value
    USE kinds,                           ONLY: dp
    USE lebedev,                         ONLY: get_number_of_lebedev_grid,&
+                                              lebedev_average_points,&
                                               lebedev_grid
    USE mathconstants,                   ONLY: fourpi
    USE orbital_pointers,                ONLY: indco,&
@@ -60,11 +61,13 @@ CONTAINS
 !> \param pot Original scalar PAW UPF data.
 !> \param nang Minimum number of angular points; the selected rule also resolves harmonic products.
 !> \param grid Immutable per-kind one-center XC data.
+!> \param rotations Cartesian point group of the fixed angular reference cell.
 ! **************************************************************************************************
-   SUBROUTINE paw_xc_init(pot, nang, grid)
+   SUBROUTINE paw_xc_init(pot, nang, grid, rotations)
       TYPE(atom_upfpot_type), INTENT(IN)                 :: pot
       INTEGER, INTENT(IN)                                :: nang
       TYPE(paw_xc_type), INTENT(OUT)                     :: grid
+      REAL(dp), INTENT(IN), OPTIONAL                     :: rotations(:, :, :)
 
       INTEGER                                            :: a, axis, first, i, j, l, lm, m, nb, nr, &
                                                             ns, pair, powers(3), reduced(3), rule, &
@@ -82,8 +85,7 @@ CONTAINS
       grid%npair = nb*(nb + 1)/2
       grid%lmax = 2*MAXVAL(pot%lbeta)
       rule = MAX(get_number_of_lebedev_grid(n=nang), get_number_of_lebedev_grid(l=2*grid%lmax))
-      ALLOCATE (grid%directions, SOURCE=lebedev_grid(rule)%r)
-      ALLOCATE (grid%wa, SOURCE=lebedev_grid(rule)%w)
+      CALL lebedev_average_points(lebedev_grid(rule)%r, lebedev_grid(rule)%w, grid%directions, grid%wa, rotations)
       grid%na = SIZE(grid%wa)
       ALLOCATE (grid%r(nr), grid%wr(nr), &
                 grid%harmonics(grid%na, (grid%lmax + 1)**2), &
