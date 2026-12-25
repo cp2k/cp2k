@@ -13,11 +13,14 @@ MODULE qs_scf_subspace
    USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
                                               dbcsr_copy,&
                                               dbcsr_create,&
+                                              dbcsr_get_info,&
                                               dbcsr_p_type,&
                                               dbcsr_set
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_dot
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_dot,&
+                                              dbcsr_dot_batch
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE kinds,                           ONLY: dp
+   USE message_passing,                 ONLY: mp_comm_type
    USE qs_scf_subspace_math,            ONLY: qs_scf_subspace_build_adiis_model,&
                                               qs_scf_subspace_fifo_slot,&
                                               simplex_qp_nonfinite_input,&
@@ -308,8 +311,8 @@ CONTAINS
       TYPE(qs_scf_subspace_buffer_type), INTENT(INOUT)   :: buffer
       INTEGER, INTENT(IN)                                :: failure_status
 
-      INTEGER                                            :: icell, ispin, newest
-      REAL(KIND=dp)                                      :: contribution, newest_energy, newest_pf
+      INTEGER                                            :: newest
+      REAL(KIND=dp)                                      :: newest_energy, newest_pf
 
       IF (buffer%nstored < 1) THEN
          buffer%last_status = failure_status
@@ -321,14 +324,7 @@ CONTAINS
       END IF
       newest = MAXLOC(buffer%generation, DIM=1)
       newest_energy = buffer%state_energy(newest)
-      newest_pf = 0.0_dp
-      DO icell = 1, SIZE(buffer%fock, 3)
-         DO ispin = 1, SIZE(buffer%fock, 2)
-            CALL dbcsr_dot(buffer%density(newest, ispin, icell)%matrix, &
-                           buffer%fock(newest, ispin, icell)%matrix, contribution)
-            newest_pf = newest_pf + contribution
-         END DO
-      END DO
+      CALL paired_matrix_dot(buffer%density(newest, :, :), buffer%fock(newest, :, :), newest_pf)
       IF (ALLOCATED(buffer%density_aux)) THEN
          newest_pf = newest_pf + SUM(buffer%density_aux(:, :, newest)*buffer%fock_aux(:, :, newest))
       END IF
@@ -499,7 +495,8 @@ CONTAINS
       DO islot = 1, buffer%nbuffer
          retained = buffer%generation(islot) > 0 .AND. islot /= target_slot
          IF (.NOT. retained) CYCLE
-         CALL history_current_dot(buffer, islot, fock, density, old_current(islot), current_old(islot))
+         CALL paired_matrix_dot(buffer%density(islot, :, :), fock, old_current(islot))
+         CALL paired_matrix_dot(density, buffer%fock(islot, :, :), current_old(islot))
          IF (PRESENT(density_aux)) THEN
             old_current(islot) = old_current(islot) + SUM(buffer%density_aux(:, :, islot)*fock_aux)
             current_old(islot) = current_old(islot) + SUM(density_aux*buffer%fock_aux(:, :, islot))
@@ -545,55 +542,30 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE paired_matrix_dot(density, fock, value)
 
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density, fock
+      TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(IN)    :: density, fock
       REAL(KIND=dp), INTENT(OUT)                         :: value
 
-      INTEGER                                            :: icell, ispin
-      REAL(KIND=dp)                                      :: contribution
+      INTEGER                                            :: i, n
+      REAL(KIND=dp), ALLOCATABLE                         :: traces(:)
+      TYPE(mp_comm_type)                                 :: group
 
+      n = SIZE(fock)
+      IF (n == 1) THEN
+         CALL dbcsr_dot(density(1, 1)%matrix, fock(1, 1)%matrix, value)
+         RETURN
+      END IF
+
+      ! Flatten only the matrix pointers. All spins and images share the SCF communicator.
+      ALLOCATE (traces(n))
+      CALL dbcsr_get_info(density(1, 1)%matrix, group=group)
+      CALL dbcsr_dot_batch(RESHAPE(density, [n]), RESHAPE(fock, [n]), traces, comm=group)
+      ! Keep the original spin and image accumulation order.
       value = 0.0_dp
-      DO icell = 1, SIZE(fock, 2)
-         DO ispin = 1, SIZE(fock, 1)
-            CALL dbcsr_dot(density(ispin, icell)%matrix, fock(ispin, icell)%matrix, contribution)
-            value = value + contribution
-         END DO
+      DO i = 1, n
+         value = value + traces(i)
       END DO
 
    END SUBROUTINE paired_matrix_dot
-
-! **************************************************************************************************
-!> \brief Compute both cross contractions between one old and the current state.
-!> \param buffer Persistent SCF subspace history.
-!> \param islot Physical old-history slot.
-!> \param current_fock Current F[P].
-!> \param current_density Current P.
-!> \param old_current Tr(P_old F_current).
-!> \param current_old Tr(P_current F_old).
-! **************************************************************************************************
-   SUBROUTINE history_current_dot(buffer, islot, current_fock, current_density, old_current, current_old)
-
-      TYPE(qs_scf_subspace_buffer_type), INTENT(IN)      :: buffer
-      INTEGER, INTENT(IN)                                :: islot
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: current_fock, current_density
-      REAL(KIND=dp), INTENT(OUT)                         :: old_current, current_old
-
-      INTEGER                                            :: icell, ispin
-      REAL(KIND=dp)                                      :: contribution
-
-      old_current = 0.0_dp
-      current_old = 0.0_dp
-      DO icell = 1, SIZE(current_fock, 2)
-         DO ispin = 1, SIZE(current_fock, 1)
-            CALL dbcsr_dot(buffer%density(islot, ispin, icell)%matrix, &
-                           current_fock(ispin, icell)%matrix, contribution)
-            old_current = old_current + contribution
-            CALL dbcsr_dot(current_density(ispin, icell)%matrix, &
-                           buffer%fock(islot, ispin, icell)%matrix, contribution)
-            current_old = current_old + contribution
-         END DO
-      END DO
-
-   END SUBROUTINE history_current_dot
 
 ! **************************************************************************************************
 !> \brief Return physical slots ordered from oldest to newest.
