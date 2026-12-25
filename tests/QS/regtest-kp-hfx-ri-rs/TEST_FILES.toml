@@ -8,7 +8,8 @@
 # 09 HF HI with DFT%SOC PERTURBATIVE, forces and stress (Z-vector equation without an
 # exchange-correlation functional); 10 HF energy with AUTO_RI%REBUILD_INTERVAL 3 and
 # REBUILD_EPS_SCF_FACTOR (one rebuild of the AUTO_RI basis on the grid of the start)
-# and OCC_EMPTY_FRONTIER_ORBITAL_WINDOW. ADMM: QS/regtest-kp-hfx-ri-rs-admm
+# and OCC_EMPTY_FRONTIER_ORBITAL_WINDOW; 11 nearly linearly dependent AOs with a negative
+# eigenvalue of the overlap matrix from the screening. ADMM: QS/regtest-kp-hfx-ri-rs-admm
 "01_RIRS_HF_Si_energy.inp"                    = [{matcher = "M011", tol = 1e-8, ref = -7.614258473}]
 "02_RIRS_PBE0_Si_UKS_GAPW_forces_stress.inp"  = [
   {matcher = "M011", tol = 1e-8, ref = -7.827075743},
@@ -46,6 +47,7 @@
   {matcher = "M031", tol = 1e-4, ref = -5179.09292}
 ]
 "10_RIRS_HF_Si_rebuild_auto_ri.inp"           = [{matcher = "M011", tol = 1e-8, ref = -7.582070912}]
+"11_RIRS_HF_He_overlap_eigenvalue.inp"        = [{matcher = "M011", tol = 1e-8, ref = -2.808120619}]
 # Atoms of the H chain more than 5 Angstrom apart are outside the range of the overlap: their density matrix
 # elements must not get lost in the SCF (13 Broyden mixing, 14 ADIIS)
 "13_RIRS_HF_H_chain_distant_atoms.inp"        = [{matcher = "M011", tol = 1e-8, ref = -4.924307631}]
