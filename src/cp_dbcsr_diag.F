@@ -16,28 +16,42 @@
 ! **************************************************************************************************
 MODULE cp_dbcsr_diag
 
-   USE cp_blacs_env,                    ONLY: cp_blacs_env_type
-   USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
-                                              cp_cfm_release,&
-                                              cp_cfm_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_get_info,&
-                                              dbcsr_type
-   USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
-                                              copy_dbcsr_to_cfm,&
-                                              copy_dbcsr_to_fm,&
-                                              copy_fm_to_dbcsr
-   USE cp_fm_diag,                      ONLY: choose_eigv_solver,&
-                                              cp_fm_power,&
-                                              cp_fm_syevx
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release,&
-                                              cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_release,&
-                                              cp_fm_type
-   USE kinds,                           ONLY: dp
-   USE message_passing,                 ONLY: mp_para_env_type
+   USE cp_blacs_env, ONLY: cp_blacs_env_type
+   USE cp_cfm_diag, ONLY: cp_cfm_heevd
+   USE cp_cfm_types, ONLY: cp_cfm_create, &
+                           cp_cfm_release, &
+                           cp_cfm_type
+   USE cp_dbcsr_api, ONLY: dbcsr_get_info, &
+                           dbcsr_type, &
+                           dbcsr_type_no_symmetry, &
+                           dbcsr_type_symmetric
+   USE cp_dbcsr_operations, ONLY: copy_cfm_to_dbcsr, &
+                                  copy_dbcsr_to_cfm, &
+                                  copy_dbcsr_to_fm, &
+                                  copy_dbcsr_to_local, &
+                                  copy_fm_to_dbcsr, &
+                                  copy_local_to_dbcsr
+   USE cp_fm_diag, ONLY: choose_eigv_solver, &
+                         cp_fm_power, &
+                         cp_fm_syevx, &
+                         diag_check_requested, &
+                         diag_lib_explicit
+   USE cp_fm_struct, ONLY: cp_fm_struct_create, &
+                           cp_fm_struct_release, &
+                           cp_fm_struct_type
+   USE cp_fm_types, ONLY: cp_fm_create, &
+                          cp_fm_release, &
+                          cp_fm_type
+   USE kinds, ONLY: dp
+   USE mathlib, ONLY: diamat_all
+   USE message_passing, ONLY: mp_comm_type, &
+                              mp_comm_unequal, &
+                              mp_para_env_type
+#if defined (__HAS_IEEE_EXCEPTIONS)
+   USE ieee_exceptions, ONLY: ieee_get_halting_mode, &
+                              ieee_set_halting_mode, &
+                              IEEE_ALL
+#endif
 #include "base/base_uses.f90"
 
    IMPLICIT NONE
@@ -45,6 +59,7 @@ MODULE cp_dbcsr_diag
    PRIVATE
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_diag'
+   INTEGER, PARAMETER, PRIVATE          :: small_syevd_max = 64
 
    ! Public subroutines
 
@@ -77,14 +92,65 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_dbcsr_syevd'
 
-      INTEGER                                            :: handle, nfullrows_total
+      CHARACTER                                          :: eig_type, mat_type
+      INTEGER                                            :: eig_cols, eig_rows, handle, &
+                                                            nfullcols_total, nfullrows_total, nmo
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eig
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: a_loc
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(cp_fm_type)                                   :: fm_eigenvectors, fm_matrix
+      TYPE(mp_comm_type)                                 :: eig_group, mat_group
+#if defined (__HAS_IEEE_EXCEPTIONS)
+      LOGICAL, DIMENSION(5)                              :: halt
+#endif
 
       CALL timeset(routineN, handle)
 
       NULLIFY (fm_struct)
       CALL dbcsr_get_info(matrix, nfullrows_total=nfullrows_total)
+
+      ! Small square DBCSR matrices bypass FM creation, redistribution, and BLACS context churn.
+      IF (nfullrows_total > 0 .AND. nfullrows_total <= small_syevd_max .AND. &
+          ASSOCIATED(para_env) .AND. .NOT. diag_lib_explicit .AND. .NOT. diag_check_requested()) THEN
+         CALL dbcsr_get_info(matrix, nfullcols_total=nfullcols_total, &
+                             matrix_type=mat_type, group=mat_group)
+         CALL dbcsr_get_info(eigenvectors, nfullrows_total=eig_rows, &
+                             nfullcols_total=eig_cols, matrix_type=eig_type, group=eig_group)
+
+         IF (nfullcols_total == nfullrows_total .AND. &
+             eig_rows == nfullrows_total .AND. eig_cols == nfullrows_total .AND. &
+             (mat_type == dbcsr_type_no_symmetry .OR. mat_type == dbcsr_type_symmetric) .AND. &
+             eig_type == dbcsr_type_no_symmetry .AND. &
+             mat_group%compare(eig_group) /= mp_comm_unequal .AND. &
+             mat_group%compare(para_env) /= mp_comm_unequal) THEN
+            ! CP2K's distributed DBCSR matrices have unique block ownership.
+            ALLOCATE (a_loc(nfullrows_total, nfullrows_total), eig(nfullrows_total))
+            CALL copy_dbcsr_to_local(matrix, a_loc)
+            CALL mat_group%sum(a_loc)
+
+            IF (mat_group%mepos == 0) THEN
+#if defined (__HAS_IEEE_EXCEPTIONS)
+               CALL ieee_get_halting_mode(IEEE_ALL, halt)
+               CALL ieee_set_halting_mode(IEEE_ALL, .FALSE.)
+#endif
+               CALL diamat_all(a_loc, eig, dac=.TRUE.)
+#if defined (__HAS_IEEE_EXCEPTIONS)
+               CALL ieee_set_halting_mode(IEEE_ALL, halt)
+#endif
+            END IF
+            CALL mat_group%bcast(eig, 0)
+            CALL mat_group%bcast(a_loc, 0)
+
+            CALL copy_local_to_dbcsr(eigenvectors, a_loc)
+
+            nmo = MIN(SIZE(eigenvalues), nfullrows_total)
+            eigenvalues(1:nmo) = eig(1:nmo)
+
+            DEALLOCATE (a_loc, eig)
+            CALL timestop(handle)
+            RETURN
+         END IF
+      END IF
 
       CALL cp_fm_struct_create(fm_struct, context=blacs_env, nrow_global=nfullrows_total, &
                                ncol_global=nfullrows_total, para_env=para_env)
