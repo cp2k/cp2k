@@ -97,7 +97,7 @@ CONTAINS
       !    memory and peak estimates
       ! ==============================================================================
       NULLIFY (fm_struct_ao)
-      CALL gamma_only_setup(qs_env, bs_env, fm_struct_ao)
+      CALL gamma_only_setup(qs_env, bs_env, fm_struct_ao, n_k=1)
 
       IF (bs_env%Sigma_c_freq_zero_exists) THEN
 

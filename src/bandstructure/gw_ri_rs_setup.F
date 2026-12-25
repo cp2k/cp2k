@@ -70,11 +70,13 @@ CONTAINS
 !> \param qs_env QS environment
 !> \param bs_env band-structure environment
 !> \param fm_struct_ao AO x AO layout, retained here for gamma_only_restore_work_matrices
+!> \param n_k number of distinct band and DOS k-points in the quasiparticle step
 ! **************************************************************************************************
-   SUBROUTINE gamma_only_setup(qs_env, bs_env, fm_struct_ao)
+   SUBROUTINE gamma_only_setup(qs_env, bs_env, fm_struct_ao, n_k)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_ao
+      INTEGER, INTENT(IN)                                :: n_k
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gamma_only_setup'
 
@@ -86,7 +88,7 @@ CONTAINS
       ! AO and RI work matrices of the generic set-up that the Γ-only drivers do not use
       CALL gamma_only_release_work_matrices(bs_env, fm_struct_ao)
 
-      CALL gamma_only_memory_estimate(qs_env, bs_env, dense_GB)
+      CALL gamma_only_memory_estimate(qs_env, bs_env, n_k, dense_GB)
 
       ! Γ-point correction: frequency set and wire, slab or bulk geometry (aborts for a cell that
       ! the correction does not support before the grid and the Z_lP fit are computed)
@@ -209,30 +211,33 @@ CONTAINS
 !>        representation is built: peak = max(W step, Σ^c and QP step, Γ-point correction) + replicated
 !>        arrays, with dense matrices in units of R = 8 n_RI²/n_proc and A = 8 n_AO²/n_proc bytes;
 !>        aborts when it cannot fit. Static COHSEX (one frequency ω = 0, no Σ^c(iτ), no W files):
-!>        Σ^c and QP step 2 R + (15 + 2 n_spin) A, X(iτ) and X(0) only, tables at one frequency.
+!>        Σ^c and QP step 2 R + (10 + 2 n_spin) A, X(iτ) and X(0) only, tables at one frequency.
 !>        GPW slab: Σ^c step + (3 n_spin + 3) A, no wing remainder tables.
 !> \param qs_env QS environment, for the atoms (form-factor classes) and the input
 !> \param bs_env band-structure environment
+!> \param n_k number of distinct band and DOS k-points in the quasiparticle step
 !> \param dense_GB the dense and replicated peak of the governing phase per process (GB)
 ! **************************************************************************************************
-   SUBROUTINE gamma_only_memory_estimate(qs_env, bs_env, dense_GB)
+   SUBROUTINE gamma_only_memory_estimate(qs_env, bs_env, n_k, dense_GB)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: n_k
       REAL(KIND=dp), INTENT(OUT)                         :: dense_GB
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_only_memory_estimate'
       INTEGER, PARAMETER                                 :: n_ao_dos_warn = 10000, &
                                                             n_tab_rem = q0_corr_n_tab_rem, &
                                                             n_w_extra = 9
-      REAL(KIND=dp), PARAMETER :: bytes_dp = 8.0_dp, eps_kp_duplicate = 1.0E-10_dp, &
-         mem_fraction = 0.9_dp, to_GB = 1.0E-9_dp, W_restart_warn_GB = 100.0_dp
+      REAL(KIND=dp), PARAMETER                           :: bytes_dp = 8.0_dp, &
+                                                            mem_fraction = 0.9_dp, &
+                                                            to_GB = 1.0E-9_dp, &
+                                                            W_restart_warn_GB = 100.0_dp
 
       CHARACTER(LEN=1024)                                :: msg
-      INTEGER                                            :: handle, ikp, jkp, n_class, n_k, n_mo, &
-                                                            n_occ, n_proc, n_t, n_t_max, n_vir, n_w
+      INTEGER                                            :: handle, n_class, n_mo, n_occ, n_proc, &
+                                                            n_t, n_t_max, n_vir, n_w
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_class, rep_atom
-      LOGICAL                                            :: bulk, dos_default, duplicate, slab, &
-                                                            static, write_W
+      LOGICAL                                            :: bulk, dos_default, slab, static, write_W
       REAL(KIND=dp) :: A, corr_GB, d_grid, d_occ, d_vir, distributed_GB, mem_avail_GB, peak_GB, &
          qp_GB, qp_work, R, rem_GB, repl_GB, sig_GB, w_GB, W_restart_GB, w_work
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: d_class
@@ -264,20 +269,8 @@ CONTAINS
       R = bytes_dp*REAL(bs_env%n_RI, dp)**2/REAL(n_proc, dp)*to_GB
       A = bytes_dp*REAL(bs_env%n_ao, dp)**2/REAL(n_proc, dp)*to_GB
 
-      ! distinct k-points of the quasiparticle step and its work relative to the W step
-      n_k = 0
-      dos_default = .FALSE.
-      IF (ASSOCIATED(bs_env%kpoints_DOS)) THEN
-         DO ikp = 1, bs_env%kpoints_DOS%nkp
-            duplicate = .FALSE.
-            DO jkp = 1, ikp - 1
-               IF (ALL(ABS(bs_env%kpoints_DOS%xkp(:, ikp) - bs_env%kpoints_DOS%xkp(:, jkp)) &
-                       < eps_kp_duplicate)) duplicate = .TRUE.
-            END DO
-            IF (.NOT. duplicate) n_k = n_k + 1
-         END DO
-         dos_default = ANY(bs_env%nkp_grid_DOS_input < 0)
-      END IF
+      dos_default = ANY(bs_env%nkp_grid_DOS_input < 0)
+
       ! distributed dense matrices per phase
       w_GB = REAL(n_t + n_w_extra, dp)*R + REAL(2 + 3*bs_env%n_spin, dp)*A
       IF (static) THEN

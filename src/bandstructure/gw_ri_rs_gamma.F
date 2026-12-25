@@ -73,12 +73,30 @@ CONTAINS
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_calc_ri_rs_Gamma'
+      REAL(KIND=dp), PARAMETER                           :: eps_k = 1.0E-10_dp
 
-      INTEGER                                            :: handle
+      INTEGER                                            :: handle, i_kd, ikp, nkp
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_ao
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_Sigma_x_Gamma, fm_W_time
+      TYPE(sigma_mo_diag_type)                           :: mo_diag
 
       CALL timeset(routineN, handle)
+
+      ! The memory estimate and the MO cache must count the same band/DOS representatives.
+      nkp = bs_env%nkp_bs_and_DOS
+      ALLOCATE (mo_diag%i_kd_of_ikp(nkp), mo_diag%ikp_distinct(nkp))
+      ASSOCIATE (xkp => bs_env%kpoints_DOS%xkp)
+         DO ikp = 1, nkp
+            DO i_kd = 1, mo_diag%n_kp_distinct
+               IF (MAXVAL(ABS(xkp(:, ikp) - xkp(:, mo_diag%ikp_distinct(i_kd)))) < eps_k) EXIT
+            END DO
+            IF (i_kd > mo_diag%n_kp_distinct) THEN
+               mo_diag%n_kp_distinct = i_kd
+               mo_diag%ikp_distinct(i_kd) = ikp
+            END IF
+            mo_diag%i_kd_of_ikp(ikp) = i_kd
+         END DO
+      END ASSOCIATE
 
       ! ==============================================================================
       ! 1.-3. RI-RS grid r_l, AOs on the grid and fit coefficients Z_lP (periodic cell)
@@ -88,7 +106,7 @@ CONTAINS
       !      Σ_l' D_ll' Z_l'P = d_lP                               (Tikhonov-regularized)
       !    and the Γ-point correction set-up (q0_corr_init), with the memory estimates
       ! ==============================================================================
-      CALL gamma_only_setup(qs_env, bs_env, fm_struct_ao)
+      CALL gamma_only_setup(qs_env, bs_env, fm_struct_ao, mo_diag%n_kp_distinct)
 
       ! ==============================================================================
       ! 4. Polarizability matrix χ on the imaginary-time grid
@@ -165,7 +183,7 @@ CONTAINS
       !        Σ^c_nn(k, iτ) -> Σ^c_nn(k, iω) -> Σ^c_nn(k, ϵ)   (ANALYTIC_CONTINUATION)
       !        ϵ_nk^GW,(i) = ϵ_nk^DFT + Σ^c_nn[G^(i-1),W](ϵ_nk^GW,(i)) + Σ^x_nn(k) - v^xc_nn(k)
       ! ==============================================================================
-      CALL compute_Sigma_c_and_QP_energies(bs_env, qs_env, fm_W_time, fm_Sigma_x_Gamma)
+      CALL compute_Sigma_c_and_QP_energies(bs_env, qs_env, fm_W_time, fm_Sigma_x_Gamma, mo_diag)
 
       ! recreate the AO and RI work matrices released at the start
       CALL gamma_only_restore_work_matrices(bs_env, fm_struct_ao)
@@ -185,12 +203,14 @@ CONTAINS
 !> \param fm_W_time W_f(iτ_j) = M⁺ W(iτ_j) M⁺, one dense RI x RI matrix per time point;
 !>        released here
 !> \param fm_Sigma_x_Gamma Σ^x_λσ at the Γ-point per spin; released after its MO diagonals are taken
+!> \param mo_diag distinct k-point map and storage for the projected self-energy
 ! **************************************************************************************************
-   SUBROUTINE compute_Sigma_c_and_QP_energies(bs_env, qs_env, fm_W_time, fm_Sigma_x_Gamma)
+   SUBROUTINE compute_Sigma_c_and_QP_energies(bs_env, qs_env, fm_W_time, fm_Sigma_x_Gamma, mo_diag)
 
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_W_time, fm_Sigma_x_Gamma
+      TYPE(sigma_mo_diag_type), INTENT(INOUT)            :: mo_diag
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Sigma_c_and_QP_energies'
 
@@ -201,7 +221,6 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(2)                        :: e_fermi_dft
       REAL(KIND=dp), DIMENSION(3, 2)                     :: band_prev
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: fm_Sigma_c_Gamma_time
-      TYPE(sigma_mo_diag_type)                           :: mo_diag
 
       CALL timeset(routineN, handle)
 
@@ -268,7 +287,7 @@ CONTAINS
 !> \param bs_env band-structure environment (H^KS, S, v^xc and MOs at the Γ-point, k-point list)
 !> \param qs_env QS environment, for the MIC phases of cfm_ikp_from_fm_Gamma
 !> \param fm_Sigma_x_Gamma Σ^x_µν at the Γ-point per spin; released here after its MO diagonals are taken
-!> \param mo_diag set up here; filled by compute_Sigma_c
+!> \param mo_diag k-point map on entry, MO cache and storage for compute_Sigma_c on return
 !> \param Sigma_x_n Σ^x_nn(k), (n_ao, n_kp_distinct, n_spin)
 !> \param V_xc_n v^xc_nn(k), (n_ao, n_kp_distinct, n_spin)
 ! **************************************************************************************************
@@ -282,7 +301,6 @@ CONTAINS
          INTENT(OUT)                                     :: Sigma_x_n, V_xc_n
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'sigma_mo_diag_setup'
-      REAL(KIND=dp), PARAMETER                           :: eps_k = 1.0E-10_dp
 
       INTEGER                                            :: handle, i_kd, ikp, ispin, n_ao, n_kd, nkp
       TYPE(cp_cfm_type)                                  :: cfm_ks_ikp, cfm_s_ikp
@@ -291,26 +309,7 @@ CONTAINS
 
       n_ao = bs_env%n_ao
       nkp = bs_env%nkp_bs_and_DOS
-
-      ! Distinct k-points: ikp copies the first earlier point with the same coordinates.
-      ALLOCATE (mo_diag%i_kd_of_ikp(nkp), mo_diag%ikp_distinct(nkp))
-      n_kd = 0
-      DO ikp = 1, nkp
-         mo_diag%i_kd_of_ikp(ikp) = 0
-         DO i_kd = 1, n_kd
-            IF (MAXVAL(ABS(bs_env%kpoints_DOS%xkp(:, ikp) - &
-                           bs_env%kpoints_DOS%xkp(:, mo_diag%ikp_distinct(i_kd)))) < eps_k) THEN
-               mo_diag%i_kd_of_ikp(ikp) = i_kd
-               EXIT
-            END IF
-         END DO
-         IF (mo_diag%i_kd_of_ikp(ikp) == 0) THEN
-            n_kd = n_kd + 1
-            mo_diag%ikp_distinct(n_kd) = ikp
-            mo_diag%i_kd_of_ikp(ikp) = n_kd
-         END IF
-      END DO
-      mo_diag%n_kp_distinct = n_kd
+      n_kd = mo_diag%n_kp_distinct
       mo_diag%qs_env => qs_env
 
       CALL cp_cfm_create(mo_diag%cfm_ikp, bs_env%fm_s_Gamma%matrix_struct)
