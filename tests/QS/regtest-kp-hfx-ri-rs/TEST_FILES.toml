@@ -46,3 +46,7 @@
   {matcher = "M031", tol = 1e-4, ref = -5179.09292}
 ]
 "10_RIRS_HF_Si_rebuild_auto_ri.inp"           = [{matcher = "M011", tol = 1e-8, ref = -7.582070912}]
+# Atoms of the H chain more than 5 Angstrom apart are outside the range of the overlap: their density matrix
+# elements must not get lost in the SCF (13 Broyden mixing, 14 ADIIS)
+"13_RIRS_HF_H_chain_distant_atoms.inp"        = [{matcher = "M011", tol = 1e-8, ref = -4.924307631}]
+"14_RIRS_HF_H_chain_distant_atoms_ADIIS.inp"  = [{matcher = "M011", tol = 1e-8, ref = -4.924307934}]
