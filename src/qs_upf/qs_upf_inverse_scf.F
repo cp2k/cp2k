@@ -241,12 +241,6 @@ CONTAINS
       IF (.NOT. (control%qs_control%gpw .OR. control%qs_control%gapw_xc .OR. control%qs_control%gapw)) THEN
          CPABORT("Scalar UPF SCF requires GPW, GAPW_XC or GAPW")
       END IF
-      IF (control%qs_control%gapw .AND. control%use_model_backend) THEN
-         CPABORT("Full UPF GAPW does not yet support model XC")
-      END IF
-      IF (control%qs_control%gapw .AND. control%use_kinetic_energy_density) THEN
-         CPABORT("Full UPF GAPW does not yet support tau-dependent XC")
-      END IF
       IF (control%drho_by_collocation) THEN
          CPABORT("Inverse SCF needs spectral XC gradients")
       END IF
@@ -681,7 +675,12 @@ CONTAINS
                ALLOCATE (matrix(SIZE(gamma, 1), SIZE(gamma, 2), 1))
                matrix(:, :, 1) = gamma
             END IF
-            CALL qs_upf_inverse_background_collocate(state%coulomb%background, native_ks, matrix, rho_r(spin), rho_g(spin))
+            IF (ASSOCIATED(tau_r)) THEN
+               CALL qs_upf_inverse_background_collocate(state%coulomb%background, native_ks, matrix, rho_r(spin), &
+                                                        rho_g(spin), kinetic=tau_r(spin), kinetic_gspace=tau_g(spin))
+            ELSE
+               CALL qs_upf_inverse_background_collocate(state%coulomb%background, native_ks, matrix, rho_r(spin), rho_g(spin))
+            END IF
             ! The center contributions are absent from the soft grid but included in the metric.
             total(spin) = 0.0_dp
             DO k = 1, SIZE(matrix, 3)
@@ -691,6 +690,7 @@ CONTAINS
             DEALLOCATE (matrix)
          END DO
          CALL qs_rho_set(rho_struct, rho_r_valid=.TRUE., rho_g_valid=.TRUE.)
+         IF (ASSOCIATED(tau_r)) CALL qs_rho_set(rho_struct, tau_r_valid=.TRUE., tau_g_valid=.TRUE.)
          state%density_evaluations = state%density_evaluations + 1
          RETURN
       END IF
