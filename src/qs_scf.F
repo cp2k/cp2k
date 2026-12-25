@@ -186,7 +186,8 @@ MODULE qs_scf
    USE qs_matrix_pools,                 ONLY: mpools_get,&
                                               mpools_rebuild_fm_pools,&
                                               mpools_release
-   USE qs_mixing_utils,                 ONLY: mixing_init
+   USE qs_mixing_utils,                 ONLY: broyden_density_matrix,&
+                                              mixing_init
    USE qs_mo_io,                        ONLY: write_mo_set_to_restart
    USE qs_mo_methods,                   ONLY: complete_mo_basis,&
                                               make_basis_simple,&
@@ -250,7 +251,8 @@ MODULE qs_scf
         block_davidson_diag_method_nr, block_krylov_diag_method_nr, filter_matrix_diag_method_nr, &
         general_diag_method_nr, ot_diag_method_nr, ot_method_nr, qs_scf_env_type, &
         scf_env_release_ot_operators, smeagol_method_nr, special_diag_method_nr
-   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_core
+   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active,&
+                                              qs_upf_inverse_scf_core
    USE qs_vxc_atom,                     ONLY: gapw_cdft_one_center
    USE qs_wf_history_methods,           ONLY: wfi_purge_history,&
                                               wfi_update
@@ -469,7 +471,7 @@ CONTAINS
       LOGICAL :: added_mos_auto_grow, adiis_pushed, adiis_restarted, adiis_stagnated, &
          adiis_validation, density_full_step, diis_step, do_kpoints, energy_only, exit_inner_loop, &
          exit_outer_loop, fixed_ot_virtuals, inner_loop_converged, &
-         internal_tblite_density_full_step, internal_tblite_mixer, just_energy, &
+         internal_tblite_density_full_step, internal_tblite_mixer, just_energy, matrix_broyden, &
          ot_kp_subspace_refresh, ot_kp_subspace_refresh_pending, outer_loop_converged, rotated, &
          tblite_native_mixer, u_changed
       REAL(dp), POINTER                                  :: subspace_density(:, :), &
@@ -992,8 +994,17 @@ CONTAINS
                t1 = m_walltime()
             END IF
 
-            ! mixing methods have the new density matrix in p_mix_new
-            IF (scf_env%mixing_method > 0 .AND. .NOT. kpoint_density_state_active(kpoints)) THEN
+            ! The UPF one-center terms and the smooth field must use the same mixed density.
+            matrix_broyden = .FALSE.
+            IF (.NOT. do_kpoints .AND. (dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) .AND. &
+                ANY(scf_env%mixing_method == [broyden_mixing_nr, modified_broyden_mixing_nr]) .AND. &
+                scf_control%diagonalization%update_method /= diag_update_method_adiis) THEN
+               matrix_broyden = qs_upf_inverse_scf_active(ks_env)
+            END IF
+            IF (matrix_broyden) THEN
+               CALL broyden_density_matrix(rho_ao_kp, scf_env%p_delta, scf_env%mixing_store, &
+                                           scf_env%mixing_method, scf_env%iter_count, para_env)
+            ELSE IF (scf_env%mixing_method > 0 .AND. .NOT. kpoint_density_state_active(kpoints)) THEN
                DO ic = 1, SIZE(rho_ao_kp, 2)
                   DO ispin = 1, dft_control%nspins
                      CALL dbcsr_get_info(rho_ao_kp(ispin, ic)%matrix, name=name) ! keep the name
@@ -1003,7 +1014,7 @@ CONTAINS
             END IF
 
             CALL qs_scf_rho_update(rho, qs_env, scf_env, ks_env, &
-                                   mix_rho=scf_env%mixing_method >= gspace_mixing_nr)
+                                   mix_rho=scf_env%mixing_method >= gspace_mixing_nr .AND. .NOT. matrix_broyden)
 
             CALL timestop(handle2)
 

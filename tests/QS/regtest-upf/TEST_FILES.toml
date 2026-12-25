@@ -81,9 +81,10 @@
   {matcher = "M031", tol = 1e-7, ref = 122000.940888},
 ]
 
-# The atomic guess and Broyden mixing must recover the same energy and complete charge.
+# An asymmetric grid placement requires consistent mixing of the smooth and atomic terms.
+# Energy from direct density matrix mixing at the same geometry.
 "H2_USPP_GAPW_Broyden.inp" = [
-  {matcher = "M011", tol = 1e-10, ref = -1.627944719362284},
+  {matcher = "M011", tol = 1e-10, ref = -1.574327160810855},
   {matcher = "Total_gapw_source_charge", tol = 1e-9, ref = 0.0},
 ]
 
