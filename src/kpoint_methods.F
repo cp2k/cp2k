@@ -138,6 +138,8 @@ MODULE kpoint_methods
    PRIVATE
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_methods'
+   ! Largest accepted error of the number of electrons per cell when MOs are filled without smearing
+   REAL(KIND=dp), PARAMETER, PRIVATE :: electron_number_tolerance = 1.0E-6_dp
 
    ! Non-owning view of one symmetry contribution; valid while kpoint metadata is unchanged.
    TYPE :: kp_symmetry_op_type
@@ -1405,7 +1407,8 @@ CONTAINS
       INTEGER, DIMENSION(2)                              :: kp_range
       LOGICAL                                            :: my_added_mos_auto_grow, &
                                                             my_separate_spin_occupations
-      REAL(KIND=dp)                                      :: kTS, kTS_spin(2), mu, mus(2), nel
+      REAL(KIND=dp)                                      :: kTS, kTS_spin(2), mu, mus(2), nel, &
+                                                            relax_multiplicity
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: smatrix
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: weig, wocc
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: icoeff, rcoeff
@@ -1431,7 +1434,8 @@ CONTAINS
          my_separate_spin_occupations = my_separate_spin_occupations .OR. separate_spin_occupations
       END IF
       mo_set => kp%mos(1)
-      CALL get_mo_set(mo_set, nmo=nmo, nao=nao, nelectron=nelectron)
+      CALL get_mo_set(mo_set, nmo=nmo, nao=nao, nelectron=nelectron, &
+                      flexible_electron_count=relax_multiplicity)
       ne_a = nelectron
       ne_b = 0
       IF (nspin == 2) THEN
@@ -1581,6 +1585,27 @@ CONTAINS
                CALL Smearkp(wocc(:, :, 1:1), mus(1), kTS, weig(:, :, 1:1), nel, wkp, &
                             0.0_dp, 2.0_dp, smear_gaussian)
                kTS_spin(1) = kTS
+            ELSE IF (relax_multiplicity > 0.0_dp) THEN
+               ! Both spins are filled up to one common level. The alpha MOs are lowered by the
+               ! tolerance, so that they are preferred if alpha and beta MOs are degenerate.
+               nel = REAL(ne_a, KIND=dp) + REAL(ne_b, KIND=dp)
+               weig(:, :, 1) = weig(:, :, 1) - relax_multiplicity
+               CALL Smearkp(wocc(:, :, :), mu, kTS, weig(:, :, :), nel, wkp, &
+                            0.0_dp, 1.0_dp, smear_gaussian)
+               weig(:, :, 1) = weig(:, :, 1) + relax_multiplicity
+               mus(1) = mu + relax_multiplicity
+               mus(2) = mu
+               IF (nmo < nao .AND. ANY(MATMUL(wkp, wocc(nmo, :, :)) > 0.0_dp)) THEN
+                  CALL cp_warn(__LOCATION__, &
+                               "RELAX_MULTIPLICITY: the highest calculated MO is occupied. Increase "// &
+                               "SCF%ADDED_MOS to allow for a change of the multiplicity.")
+               END IF
+               ! A level can only be filled at a k-point and its symmetry-equivalent k-points together
+               IF (ABS(SUM(MATMUL(wkp, SUM(wocc, DIM=1))) - nel) > electron_number_tolerance) THEN
+                  CALL cp_warn(__LOCATION__, &
+                               "RELAX_MULTIPLICITY: the number of electrons is wrong, because the highest "// &
+                               "occupied level can only be filled partially. Use SCF%SMEAR.")
+               END IF
             ELSE
                nel = REAL(ne_a, KIND=dp)
                CALL Smearkp(wocc(:, :, 1:1), mus(1), kTS, weig(:, :, 1:1), nel, wkp, &
