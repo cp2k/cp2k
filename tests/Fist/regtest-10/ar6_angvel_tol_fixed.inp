@@ -1,0 +1,60 @@
+# Two fixed atoms: only the rotation about the line through them is removed
+&GLOBAL
+  PROJECT ar6_angvel_tol_fixed
+  RUN_TYPE md
+&END GLOBAL
+
+&MOTION
+  &CONSTRAINT
+    &FIXED_ATOMS
+      LIST 1 2
+    &END FIXED_ATOMS
+  &END CONSTRAINT
+  &MD
+    ANGVEL_TOL 0.0
+    ENSEMBLE NVE
+    STEPS 20
+    TEMPERATURE 300
+    TIMESTEP 0.5
+  &END MD
+&END MOTION
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      # PARAMETERS BELOW ARE CRAP! THIS IS ONLY USEFUL FOR A QUICK TEST!
+      &CHARGE
+        ATOM Ar
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS Ar Ar
+          EPSILON 119.8
+          RCUT 8.4
+          SIGMA 3.405
+        &END LENNARD-JONES
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE none
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 30.0 30.0 30.0
+      PERIODIC NONE
+    &END CELL
+    &COORD
+      Ar      5.000000     5.000000     5.000000
+      Ar      6.500000     7.600000     7.400000
+      Ar      8.000000    11.200000     9.800000
+      Ar      1.600000     5.900000     6.700000
+      Ar      9.700000     5.600000     5.100000
+      Ar      4.400000     8.900000     3.300000
+    &END COORD
+  &END SUBSYS
+&END FORCE_EVAL

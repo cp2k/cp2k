@@ -72,6 +72,8 @@
 # restart with fixed atoms: 5 degrees of freedom in both runs
 "Ag5_fixd_restart-1.inp"   = [{matcher = "M070", tol = 1.0E-7, ref = 291.139692}]
 "Ag5_fixd_restart-2.inp"   = [{matcher = "M070", tol = 1.0E-7, ref = 293.524910}]
+# one thermostat per molecule: the start temperature includes the motion of the center of mass
+"water_3_drift.inp"        = [{matcher = "M070", tol = 1.0E-7, ref = 297.794236}]
 #Cell opt
 "argon_opt_cell.inp"       = [{matcher = "M007", tol = 2e-04, ref = -0.1916266492}]
 "argon_opt_cell_ks.inp"    = [{matcher = "M007", tol = 8e-05, ref = -0.1705456252}]

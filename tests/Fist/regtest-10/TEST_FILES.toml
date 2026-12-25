@@ -3,6 +3,7 @@
 "ar3_angvel_zero_001.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.281894421237E-03}]
 "ar3_angvel_zero_002.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.187969911467E-03}]
 "ar3_angvel_zero_fixed.inp"   = [{matcher = "M002", tol = 1.0E-12, ref = -0.194703522035E-03}]
+"ar6_angvel_tol_fixed.inp"    = [{matcher = "M070", tol = 1.0E-7, ref = 283.834783}]
 "water_2_angvel_zero_000.inp" = [{matcher = "M002", tol = 1.0E-14, ref = 0.419276310080E-02}]
 "water_2_angvel_zero_001.inp" = [{matcher = "M002", tol = 1.0E-14, ref = 0.434526284501E-02}]
 "water_2_angvel_zero_002.inp" = [{matcher = "M002", tol = 1.0E-14, ref = 0.654998307196E-03}]
