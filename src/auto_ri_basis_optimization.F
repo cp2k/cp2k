@@ -68,7 +68,7 @@ MODULE auto_ri_basis_optimization
 
    ! Reject non-positive-semidefinite M_PQ or B_PQ spectra.
    REAL(KIND=dp), PARAMETER :: conditioned_negative_eigenval_tolerance = SQRT(EPSILON(1.0_dp))
-   ! Largest accepted deviation of the periodic AA metric from the identity after refinement.
+   ! Largest accepted deviation of the AA metric from the identity after refinement.
    REAL(KIND=dp), PARAMETER :: eps_metric_defect = 1.0E-7_dp
    ! Target eigenvalues that agree to this relative tolerance belong to one degenerate multiplet
    ! (site symmetry of an atom, symmetry-equivalent atoms); a multiplet is kept as a whole.
@@ -678,7 +678,7 @@ CONTAINS
       LOGICAL                                            :: periodic
       REAL(KIND=dp)                                      :: noise_floor_atom, target_norm
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval_atom, noise_floor_AA
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: B_PQ, eigenval_AA, M_PQ, U_Pp_A_atom, &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: B_ij, eigenval_AA, M_PQ, U_Pp_A_atom, &
                                                             X_Pi
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: M_PQ_by_kind
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: Int_3c
@@ -728,33 +728,25 @@ CONTAINS
             ! Eqs. (3)-(5): form B^{A,C}, B^{A,X}, and their weighted sum B^A.
             CALL compute_B_ij_AA_kaveraged(auto_ri, density_owned(1:nAO_kind, 1:nAO_kind, :, :, iowned), &
                                            Int_3c(1:nAO_kind, 1:nAO_kind, 1:nRI_kind, ikind), &
-                                           M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), B_PQ, target_norm, X_Pi)
-            ! Eq. (6): solve B^A U^A = M^A U^A λ^A.
-            CALL solve_AA_eigenproblem_periodic(M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), &
-                                                X_Pi, B_PQ, target_norm, U_Pp_A_atom, eigenval_atom, &
-                                                noise_floor_atom)
-            DEALLOCATE (X_Pi)
+                                           M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), &
+                                           B_ij, target_norm, X_Pi)
          ELSE
-            ALLOCATE (M_PQ(nRI_kind, nRI_kind))
-            M_PQ(:, :) = M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind)
             ! Eqs. (3)-(5): form B^{A,C}, B^{A,X}, and their weighted sum B^A.
-            CALL compute_B_PQ_AA(auto_ri, ri_rs, iatom, root_rank, &
+            CALL compute_B_ij_AA(auto_ri, ri_rs, iatom, root_rank, &
                                  Int_3c(1:nAO_kind, 1:nAO_kind, 1:nRI_kind, ikind), &
-                                 M_PQ, mo_coeff, eigenval, n_occ, B_PQ, target_norm)
-            DEALLOCATE (M_PQ)
-            IF (root_rank /= ri_rs%para_env%mepos) THEN
-               IF (ALLOCATED(B_PQ)) DEALLOCATE (B_PQ)
-               CYCLE
-            END IF
-            ! Eq. (6): solve B^A U^A = M^A U^A λ^A.
-            CALL solve_AA_eigenproblem(M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), &
-                                       B_PQ, target_norm, U_Pp_A_atom, eigenval_atom, noise_floor_atom)
+                                 M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), mo_coeff, eigenval, &
+                                 n_occ, B_ij, target_norm, X_Pi)
+            IF (root_rank /= ri_rs%para_env%mepos) CYCLE
          END IF
+         ! Eq. (6): solve B^A U^A = M^A U^A λ^A.
+         CALL solve_AA_eigenproblem(M_PQ_by_kind(1:nRI_kind, 1:nRI_kind, ikind), &
+                                    X_Pi, B_ij, target_norm, U_Pp_A_atom, eigenval_atom, &
+                                    noise_floor_atom)
          eigenval_AA(1:SIZE(U_Pp_A_atom, 2), iatom) = eigenval_atom(1:SIZE(U_Pp_A_atom, 2))
          noise_floor_AA(iatom) = noise_floor_atom
          auto_ri%sizes_opt_RI(iatom) = SIZE(U_Pp_A_atom, 2)
          U_Pp_A(1:SIZE(U_Pp_A_atom, 1), 1:SIZE(U_Pp_A_atom, 2), iatom) = U_Pp_A_atom
-         DEALLOCATE (U_Pp_A_atom, eigenval_atom, B_PQ)
+         DEALLOCATE (U_Pp_A_atom, eigenval_atom, B_ij, X_Pi)
       END DO
       CALL ri_rs%para_env%sum(auto_ri%sizes_opt_RI)
       CALL ri_rs%para_env%sum(U_Pp_A)
@@ -897,112 +889,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE print_auto_ri_summary
-
-! **************************************************************************************************
-!> \brief Solves eigenvalue problem B^A U^A=M^A U^A λ^A in Eq. (6).
-!>
-!>        Columns are ordered from the largest to the smallest λ^A.
-!>        Directions with λ_i below the rounding noise of B_ij are ordered by
-!>        order_unseen_directions instead of by noise.
-!> \param M_PQ metric of the large reference RI basis
-!> \param B_PQ normalized atom-local target matrix B^A
-!> \param target_normalization ...
-!> \param U_Pp_A selected AA contractions from the large RI basis P to optimized functions p
-!> \param eigenval normalized target eigenvalues in descending order
-!> \param noise_floor rounding noise of the eigenvalues, see target_rounding_noise_threshold
-! **************************************************************************************************
-   SUBROUTINE solve_AA_eigenproblem(M_PQ, B_PQ, target_normalization, U_Pp_A, eigenval, noise_floor)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: M_PQ, B_PQ
-      REAL(KIND=dp), INTENT(IN)                          :: target_normalization
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: U_Pp_A
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
-         INTENT(OUT)                                     :: eigenval
-      REAL(KIND=dp), INTENT(OUT)                         :: noise_floor
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_AA_eigenproblem'
-
-      INTEGER                                            :: handle, i, j, M_PQ_rank, n, nret
-      REAL(KIND=dp)                                      :: largest_score, relative_fitting_defect
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval_B, eigenval_M
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: B_ij, M_pp_check, U_ij, U_Pp_A_rotated, &
-                                                            X_Pi
-
-      CALL timeset(routineN, handle)
-
-      n = SIZE(M_PQ, 1)
-      CPASSERT(n > 0)
-      CPASSERT(SIZE(M_PQ, 2) == n)
-      CPASSERT(ALL(SHAPE(B_PQ) == [n, n]))
-      CPASSERT(target_normalization > 0.0_dp)
-      CALL compute_reference_M_PQ_inv_factor(M_PQ, X_Pi, M_PQ_rank)
-
-      ALLOCATE (B_ij(M_PQ_rank, M_PQ_rank))
-      B_ij(:, :) = MATMUL(TRANSPOSE(X_Pi), &
-                          MATMUL(0.5_dp*(B_PQ + TRANSPOSE(B_PQ)), X_Pi))/target_normalization
-      ALLOCATE (U_ij, source=B_ij)
-      ALLOCATE (eigenval_B(M_PQ_rank))
-      CALL diamat_all(U_ij, eigenval_B, dac=.TRUE.)
-      largest_score = MAXVAL(eigenval_B)
-      IF (largest_score <= 0.0_dp) THEN
-         CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
-      END IF
-      IF (MINVAL(eigenval_B) < -conditioned_negative_eigenval_tolerance*largest_score) THEN
-         CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
-      END IF
-      eigenval_B(:) = MAX(eigenval_B, 0.0_dp)
-      noise_floor = target_rounding_noise_threshold(X_Pi)*largest_score
-      CALL order_unseen_directions(X_Pi, noise_floor, U_ij, eigenval_B)
-      nret = COUNT(eigenval_B > 0.0_dp)
-      ALLOCATE (U_Pp_A(n, nret), eigenval(M_PQ_rank))
-      DO i = 1, M_PQ_rank
-         eigenval(i) = eigenval_B(M_PQ_rank - i + 1)
-      END DO
-      DO i = 1, nret
-         j = M_PQ_rank - i + 1
-         U_Pp_A(:, i) = MATMUL(X_Pi, U_ij(:, j))
-      END DO
-
-      relative_fitting_defect = 1.0_dp
-      DO i = 1, nret
-         j = M_PQ_rank - i + 1
-         relative_fitting_defect = relative_fitting_defect - &
-                                   DOT_PRODUCT(U_ij(:, j), MATMUL(B_ij, U_ij(:, j)))
-      END DO
-      IF (ABS(relative_fitting_defect) < 100.0_dp*EPSILON(1.0_dp)) THEN
-         relative_fitting_defect = 0.0_dp
-      END IF
-      ! A projection cannot capture more than the exact product norm.
-      IF (relative_fitting_defect < -1.0E-8_dp .OR. &
-          relative_fitting_defect > 1.0_dp + 1.0E-8_dp) THEN
-         CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
-      END IF
-      IF (nret > 0) THEN
-         ALLOCATE (M_pp_check(nret, nret), eigenval_M(nret), U_Pp_A_rotated(n, nret))
-         M_pp_check(:, :) = MATMUL(TRANSPOSE(U_Pp_A), &
-                                   MATMUL(0.5_dp*(M_PQ + TRANSPOSE(M_PQ)), U_Pp_A))
-         CALL diamat_all(M_pp_check, eigenval_M, dac=.TRUE.)
-         IF (MINVAL(eigenval_M) <= reference_M_eigenval_threshold) THEN
-            CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
-         END IF
-         U_Pp_A_rotated(:, :) = MATMUL(U_Pp_A, M_pp_check)
-         DO i = 1, nret
-            U_Pp_A_rotated(:, i) = U_Pp_A_rotated(:, i)/SQRT(eigenval_M(i))
-         END DO
-         U_Pp_A(:, :) = MATMUL(U_Pp_A_rotated, TRANSPOSE(M_pp_check))
-         M_pp_check(:, :) = MATMUL(TRANSPOSE(U_Pp_A), &
-                                   MATMUL(0.5_dp*(M_PQ + TRANSPOSE(M_PQ)), U_Pp_A))
-         DO i = 1, nret
-            M_pp_check(i, i) = M_pp_check(i, i) - 1.0_dp
-         END DO
-         IF (MAXVAL(ABS(M_pp_check)) >= 1.0E-7_dp) THEN
-            CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
-         END IF
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE solve_AA_eigenproblem
 
 ! **************************************************************************************************
 !> \brief Orders the directions of the reference RI basis that the target does not see.
@@ -1352,57 +1238,55 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Adds separately normalized transition and exchange matrices, and the empty-empty
-!>        matrix of Eq. (4a) when an RT-BSE follows.
-!> \param X_Pi inverse metric factor, X_Pi X_Qi = M_PQ^+
-!> \param B_PQ_transition transition matrix, replaced by the combined target
-!> \param B_PQ_exchange unnormalized hard-window exchange covariance
+!>        matrix of Eq. (4a) when an RT-BSE follows. The RI functions i are orthonormal, so the
+!>        norm of each matrix is its trace Σ_i B_ii.
+!> \param B_transition transition matrix, replaced by the combined target
+!> \param B_exchange unnormalized hard-window exchange covariance
 !> \param target_norm number of nonzero normalized terms
-!> \param B_PQ_empty_empty unnormalized empty-empty matrix of Eq. (4a)
+!> \param B_empty_empty unnormalized empty-empty matrix of Eq. (4a)
 ! **************************************************************************************************
-   SUBROUTINE combine_transition_and_exchange_targets( &
-      X_Pi, B_PQ_transition, B_PQ_exchange, target_norm, B_PQ_empty_empty)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: X_Pi(:, :)
-      REAL(KIND=dp), INTENT(INOUT)                       :: B_PQ_transition(:, :)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: B_PQ_exchange(:, :)
+   SUBROUTINE combine_transition_and_exchange_targets(B_transition, B_exchange, target_norm, &
+                                                      B_empty_empty)
+      REAL(KIND=dp), INTENT(INOUT)                       :: B_transition(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: B_exchange(:, :)
       REAL(KIND=dp), INTENT(OUT)                         :: target_norm
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN), OPTIONAL    :: B_PQ_empty_empty(:, :)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: B_empty_empty(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'combine_transition_and_exchange_targets'
 
-      INTEGER                                            :: handle, k
+      INTEGER                                            :: handle, i, n
       REAL(KIND=dp)                                      :: empty_empty_norm, exchange_norm, &
                                                             transition_norm
-      REAL(KIND=dp), ALLOCATABLE                         :: work(:, :)
 
       CALL timeset(routineN, handle)
 
-      ALLOCATE (work(SIZE(X_Pi, 1), SIZE(X_Pi, 2)))
-      work(:, :) = MATMUL(B_PQ_transition, X_Pi)
-      transition_norm = 0.0_dp
-      DO k = 1, SIZE(X_Pi, 2)
-         transition_norm = transition_norm + DOT_PRODUCT(X_Pi(:, k), work(:, k))
-      END DO
-      work(:, :) = MATMUL(B_PQ_exchange, X_Pi)
-      exchange_norm = 0.0_dp
-      DO k = 1, SIZE(X_Pi, 2)
-         exchange_norm = exchange_norm + DOT_PRODUCT(X_Pi(:, k), work(:, k))
-      END DO
-      CALL normalize_transition_and_exchange_targets(B_PQ_transition, B_PQ_exchange, &
-                                                     transition_norm, exchange_norm, target_norm)
-      IF (PRESENT(B_PQ_empty_empty)) THEN
-         ! B = B + B_ab / Tr(M^+ B_ab), omitted when the trace is zero.
-         work(:, :) = MATMUL(B_PQ_empty_empty, X_Pi)
-         empty_empty_norm = 0.0_dp
-         DO k = 1, SIZE(X_Pi, 2)
-            empty_empty_norm = empty_empty_norm + DOT_PRODUCT(X_Pi(:, k), work(:, k))
-         END DO
-         IF (.NOT. ieee_is_finite(empty_empty_norm) .OR. empty_empty_norm < 0.0_dp) THEN
-            CPABORT("AUTO_RI empty-empty normalization is invalid")
-         END IF
-         IF (empty_empty_norm > 0.0_dp) THEN
-            B_PQ_transition(:, :) = B_PQ_transition + B_PQ_empty_empty/empty_empty_norm
-            target_norm = target_norm + 1.0_dp
-         END IF
+      n = SIZE(B_transition, 1)
+      transition_norm = SUM([(B_transition(i, i), i=1, n)])
+      exchange_norm = SUM([(B_exchange(i, i), i=1, n)])
+      empty_empty_norm = 0.0_dp
+      IF (PRESENT(B_empty_empty)) empty_empty_norm = SUM([(B_empty_empty(i, i), i=1, n)])
+      IF (.NOT. ALL(ieee_is_finite([transition_norm, exchange_norm, empty_empty_norm])) .OR. &
+          MIN(transition_norm, exchange_norm, empty_empty_norm) < 0.0_dp) THEN
+         CPABORT("AUTO_RI target normalization is invalid")
+      END IF
+      ! B = B_ia / Tr(B_ia) + B_ni / Tr(B_ni) + B_ab / Tr(B_ab), with zero-norm terms omitted.
+      target_norm = 0.0_dp
+      IF (transition_norm > 0.0_dp) THEN
+         B_transition(:, :) = B_transition/transition_norm
+         target_norm = target_norm + 1.0_dp
+      ELSE
+         B_transition(:, :) = 0.0_dp
+      END IF
+      IF (exchange_norm > 0.0_dp) THEN
+         B_transition(:, :) = B_transition + B_exchange/exchange_norm
+         target_norm = target_norm + 1.0_dp
+      END IF
+      IF (empty_empty_norm > 0.0_dp) THEN
+         B_transition(:, :) = B_transition + B_empty_empty/empty_empty_norm
+         target_norm = target_norm + 1.0_dp
+      END IF
+      IF (target_norm <= 0.0_dp .OR. .NOT. ALL(ieee_is_finite(B_transition))) THEN
+         CPABORT("AUTO_RI target normalization is invalid")
       END IF
 
       CALL timestop(handle)
@@ -1410,47 +1294,36 @@ CONTAINS
    END SUBROUTINE combine_transition_and_exchange_targets
 
 ! **************************************************************************************************
-!> \brief Combine the transition and exchange targets using their squared-norm traces.
-!> \param B_PQ_transition ...
-!> \param B_PQ_exchange ...
-!> \param transition_norm ...
-!> \param exchange_norm ...
-!> \param target_norm ...
-! **************************************************************************************************
-   SUBROUTINE normalize_transition_and_exchange_targets(B_PQ_transition, B_PQ_exchange, &
-                                                        transition_norm, exchange_norm, target_norm)
-      REAL(KIND=dp), INTENT(INOUT)                       :: B_PQ_transition(:, :)
-      REAL(KIND=dp), INTENT(IN)                          :: B_PQ_exchange(:, :), transition_norm, &
-                                                            exchange_norm
-      REAL(KIND=dp), INTENT(OUT)                         :: target_norm
-
-      target_norm = 0.0_dp
-      IF (.NOT. ieee_is_finite(transition_norm) .OR. &
-          .NOT. ieee_is_finite(exchange_norm) .OR. &
-          transition_norm < 0.0_dp .OR. exchange_norm < 0.0_dp) THEN
-         CPABORT("AUTO_RI target normalization is invalid")
-      END IF
-      ! B = B_ia / Tr(M^+ B_ia) + B_ni / Tr(M^+ B_ni), with zero-norm terms omitted.
-      IF (transition_norm > 0.0_dp) THEN
-         B_PQ_transition(:, :) = B_PQ_transition/transition_norm
-         target_norm = target_norm + 1.0_dp
-      ELSE
-         B_PQ_transition(:, :) = 0.0_dp
-      END IF
-      IF (exchange_norm > 0.0_dp) THEN
-         B_PQ_transition(:, :) = B_PQ_transition + B_PQ_exchange/exchange_norm
-         target_norm = target_norm + 1.0_dp
-      END IF
-      IF (target_norm <= 0.0_dp .OR. .NOT. ALL(ieee_is_finite(B_PQ_transition))) THEN
-         CPABORT("AUTO_RI target normalization is invalid")
-      END IF
-
-   END SUBROUTINE normalize_transition_and_exchange_targets
-
-! **************************************************************************************************
-!> \brief Computes the atom-local matrix B_PQ^A in Eqs. (3)-(6).
+!> \brief Transforms the integrals of one atom to orthonormal RI functions i (X^T M X = I).
 !>
-!>        B_PQ^A = B_PQ^{A,C}/N_C^A + B_PQ^{A,X}/N_X^A [+ B_PQ^{A,E}/N_E^A if an RT-BSE follows].
+!>        (μν|i) = Σ_P (μν|P) X_Pi
+!>
+!>        B_ij has to be computed from (μν|i). The equivalent X^T B X with B_PQ amplifies the
+!>        rounding errors of B_PQ by up to the condition number of M_PQ (up to 1E10).
+!> \param Int_3c atom-local integrals (μν|P)
+!> \param M_PQ metric of the large reference RI basis
+!> \param X_Pi inverse metric factor with X^T M X = I
+!> \param Int_3c_metric transformed integrals (μν|i)
+! **************************************************************************************************
+   SUBROUTINE transform_Int_3c_to_orthonormal_RI(Int_3c, M_PQ, X_Pi, Int_3c_metric)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: Int_3c(:, :, :), M_PQ(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: X_Pi(:, :), Int_3c_metric(:, :, :)
+
+      INTEGER                                            :: n_ao, n_ri, rank
+
+      n_ao = SIZE(Int_3c, 1)
+      n_ri = SIZE(Int_3c, 3)
+      CALL compute_reference_M_PQ_inv_factor(M_PQ, X_Pi, rank)
+      ALLOCATE (Int_3c_metric(n_ao, n_ao, rank))
+      Int_3c_metric(:, :, :) = RESHAPE(MATMUL(RESHAPE(Int_3c, [n_ao*n_ao, n_ri]), X_Pi), &
+                                       [n_ao, n_ao, rank])
+
+   END SUBROUTINE transform_Int_3c_to_orthonormal_RI
+
+! **************************************************************************************************
+!> \brief Computes the atom-local matrix B^A of Eqs. (3)-(6) between the orthonormal RI functions i.
+!>
+!>        B_ij^A = B_ij^{A,C}/N_C^A + B_ij^{A,X}/N_X^A [+ B_ij^{A,E}/N_E^A if an RT-BSE follows].
 !>
 !>        The molecular-orbital coefficient rows belonging to one atom are
 !>        collected on one MPI rank. No global AO-pair matrix is formed.
@@ -1463,11 +1336,12 @@ CONTAINS
 !> \param mo_coeff C_μn of the spins
 !> \param eigenval ε_n of the states n, indexed (n, spin)
 !> \param n_occ number of occupied states of every spin
-!> \param B_PQ normalized atom-local matrix B_PQ^A
+!> \param B_ij normalized atom-local matrix B_ij^A
 !> \param target_norm number of nonzero normalized contributions
+!> \param X_Pi inverse metric factor with X^T M X = I
 ! **************************************************************************************************
-   SUBROUTINE compute_B_PQ_AA(auto_ri, ri_rs, iatom, root_rank, Int_3c, M_PQ, mo_coeff, eigenval, &
-                              n_occ, B_PQ, target_norm)
+   SUBROUTINE compute_B_ij_AA(auto_ri, ri_rs, iatom, root_rank, Int_3c, M_PQ, mo_coeff, eigenval, &
+                              n_occ, B_ij, target_norm, X_Pi)
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
       INTEGER, INTENT(IN)                                :: iatom, root_rank
@@ -1475,30 +1349,33 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: mo_coeff
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: eigenval
       INTEGER, DIMENSION(:), INTENT(IN)                  :: n_occ
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: B_PQ(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: B_ij(:, :)
       REAL(KIND=dp), INTENT(OUT)                         :: target_norm
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: X_Pi(:, :)
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_B_PQ_AA'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_B_ij_AA'
 
-      INTEGER                                            :: column, first, handle, i, j, nAO, nRI, &
+      INTEGER                                            :: column, first, handle, i, j, nAO, &
                                                             nstates, rank, row, spin
       INTEGER, POINTER                                   :: cols(:), rows(:)
-      REAL(KIND=dp), ALLOCATABLE                         :: B_PQ_empty_empty(:, :), &
-                                                            B_PQ_exchange(:, :), B_PQ_spin(:, :), &
-                                                            C_mu_n(:, :), weights(:), X_Pi(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: B_empty_empty(:, :), B_exchange(:, :), &
+                                                            B_spin(:, :), C_mu_n(:, :), &
+                                                            Int_3c_metric(:, :, :), weights(:)
 
       CALL timeset(routineN, handle)
       NULLIFY (rows, cols)
       nAO = SIZE(Int_3c, 1)
-      nRI = SIZE(Int_3c, 3)
       nstates = SIZE(eigenval, 1)
       first = 1 + SUM(ri_rs%sizes_AO(:iatom - 1))
-      ALLOCATE (B_PQ(nRI, nRI), source=0.0_dp)
-      ALLOCATE (C_mu_n(nAO, nstates), weights(nstates), B_PQ_spin(nRI, nRI))
+      ALLOCATE (C_mu_n(nAO, nstates), weights(nstates))
       target_norm = 0.0_dp
-      ALLOCATE (B_PQ_exchange(nRI, nRI), source=0.0_dp)
-      IF (auto_ri%include_empty_empty_products) THEN
-         ALLOCATE (B_PQ_empty_empty(nRI, nRI), source=0.0_dp)
+      IF (ri_rs%para_env%mepos == root_rank) THEN
+         CALL transform_Int_3c_to_orthonormal_RI(Int_3c, M_PQ, X_Pi, Int_3c_metric)
+         rank = SIZE(X_Pi, 2)
+         ALLOCATE (B_ij(rank, rank), B_exchange(rank, rank), B_spin(rank, rank), source=0.0_dp)
+         IF (auto_ri%include_empty_empty_products) THEN
+            ALLOCATE (B_empty_empty(rank, rank), source=0.0_dp)
+         END IF
       END IF
       DO spin = 1, SIZE(eigenval, 2)
          ! a spin without electrons adds no orbital pair to Eqs. (3)-(4a)
@@ -1517,35 +1394,30 @@ CONTAINS
          END DO
          CALL ri_rs%para_env%sum(C_mu_n, root_rank)
          IF (ri_rs%para_env%mepos /= root_rank) CYCLE
-         CALL compute_B_PQ_transition(Int_3c, C_mu_n, weights, n_occ(spin), B_PQ_spin)
-         B_PQ(:, :) = B_PQ + B_PQ_spin
-         CALL compute_B_PQ_exchange(Int_3c, C_mu_n, &
+         CALL compute_B_PQ_transition(Int_3c_metric, C_mu_n, weights, n_occ(spin), B_spin)
+         B_ij(:, :) = B_ij + B_spin
+         CALL compute_B_PQ_exchange(Int_3c_metric, C_mu_n, &
                                     eigenval(:, spin), &
                                     n_occ(spin), auto_ri%energy_window_below_homo, &
                                     auto_ri%energy_window_above_lumo, &
-                                    auto_ri%fit_all_occ_occ_pairs, B_PQ_spin)
-         B_PQ_exchange(:, :) = B_PQ_exchange + B_PQ_spin
+                                    auto_ri%fit_all_occ_occ_pairs, B_spin)
+         B_exchange(:, :) = B_exchange + B_spin
          IF (auto_ri%include_empty_empty_products) THEN
-            CALL compute_B_PQ_empty_empty(Int_3c, C_mu_n, eigenval(:, spin), &
+            CALL compute_B_PQ_empty_empty(Int_3c_metric, C_mu_n, eigenval(:, spin), &
                                           n_occ(spin), auto_ri%energy_window_above_lumo, &
-                                          B_PQ_spin)
-            B_PQ_empty_empty(:, :) = B_PQ_empty_empty + B_PQ_spin
+                                          B_spin)
+            B_empty_empty(:, :) = B_empty_empty + B_spin
          END IF
       END DO
       IF (ri_rs%para_env%mepos /= root_rank) THEN
          CALL timestop(handle)
          RETURN
       END IF
-      CALL compute_reference_M_PQ_inv_factor(M_PQ, X_Pi, rank)
-      IF (auto_ri%include_empty_empty_products) THEN
-         CALL combine_transition_and_exchange_targets(X_Pi, B_PQ, B_PQ_exchange, target_norm, &
-                                                      B_PQ_empty_empty)
-      ELSE
-         CALL combine_transition_and_exchange_targets(X_Pi, B_PQ, B_PQ_exchange, target_norm)
-      END IF
+      ! B_empty_empty is not allocated, i.e. an absent argument, unless an RT-BSE follows
+      CALL combine_transition_and_exchange_targets(B_ij, B_exchange, target_norm, B_empty_empty)
       CALL timestop(handle)
 
-   END SUBROUTINE compute_B_PQ_AA
+   END SUBROUTINE compute_B_ij_AA
 
 ! **************************************************************************************************
 !> \brief Normalizes each contraction coefficient vector U_Pp.
@@ -1866,19 +1738,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_B_ij_AA_kaveraged'
 
-      INTEGER                                            :: handle, i, ispin, n_ao, n_ri, rank
-      REAL(KIND=dp)                                      :: exchange_norm, transition_norm
+      INTEGER                                            :: handle, ispin, rank
       REAL(KIND=dp), ALLOCATABLE                         :: B_exchange(:, :), B_spin(:, :), &
                                                             B_transition(:, :), &
                                                             Int_3c_metric(:, :, :)
 
       CALL timeset(routineN, handle)
 
-      n_ao = SIZE(Int_3c, 1)
-      n_ri = SIZE(Int_3c, 3)
-      CALL compute_reference_M_PQ_inv_factor(M_PQ, X_Pi, rank)
-      ALLOCATE (Int_3c_metric(n_ao, n_ao, rank))
-      Int_3c_metric(:, :, :) = RESHAPE(MATMUL(RESHAPE(Int_3c, [n_ao*n_ao, n_ri]), X_Pi), [n_ao, n_ao, rank])
+      CALL transform_Int_3c_to_orthonormal_RI(Int_3c, M_PQ, X_Pi, Int_3c_metric)
+      rank = SIZE(X_Pi, 2)
       ALLOCATE (B_ij(rank, rank), B_exchange(rank, rank), B_spin(rank, rank), B_transition(rank, rank), SOURCE=0.0_dp)
 
       DO ispin = 1, SIZE(density, 4)
@@ -1898,11 +1766,8 @@ CONTAINS
          B_exchange(:, :) = B_exchange + B_spin
       END DO
 
-      transition_norm = SUM([(B_transition(i, i), i=1, rank)])
-      exchange_norm = SUM([(B_exchange(i, i), i=1, rank)])
       ! B_ij = B_transition_ij/transition_norm + B_exchange_ij/exchange_norm
-      CALL normalize_transition_and_exchange_targets(B_transition, B_exchange, &
-                                                     transition_norm, exchange_norm, target_norm)
+      CALL combine_transition_and_exchange_targets(B_transition, B_exchange, target_norm)
       B_ij(:, :) = B_transition
       CALL timestop(handle)
 
@@ -2014,8 +1879,8 @@ CONTAINS
 !> \param eigenval normalized target eigenvalues in descending order
 !> \param noise_floor rounding noise of the eigenvalues, see target_rounding_noise_threshold
 ! **************************************************************************************************
-   SUBROUTINE solve_AA_eigenproblem_periodic(M_PQ, X_Pi, B_PQ, target_normalization, U_Pp_A, &
-                                             eigenval, noise_floor)
+   SUBROUTINE solve_AA_eigenproblem(M_PQ, X_Pi, B_PQ, target_normalization, U_Pp_A, &
+                                    eigenval, noise_floor)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: M_PQ, X_Pi, B_PQ
       REAL(KIND=dp), INTENT(IN)                          :: target_normalization
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
@@ -2024,7 +1889,7 @@ CONTAINS
          INTENT(OUT)                                     :: eigenval
       REAL(KIND=dp), INTENT(OUT)                         :: noise_floor
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_AA_eigenproblem_periodic'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_AA_eigenproblem'
 
       CHARACTER(LEN=256)                                 :: diagnostic
       INTEGER                                            :: handle, i, iortho, j, M_PQ_rank, n, nret
@@ -2052,8 +1917,10 @@ CONTAINS
       IF (largest_score <= 0.0_dp) THEN
          CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
       END IF
-      ! Only positive target modes can contribute to the optimized RI basis.
-      ! Discard negative modes after diagonalization; they are never selected.
+      ! B_ij is positive semidefinite: negative eigenvalues can only be small rounding errors
+      IF (MINVAL(eigenval_B) < -conditioned_negative_eigenval_tolerance*largest_score) THEN
+         CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
+      END IF
       eigenval_B(:) = MAX(eigenval_B, 0.0_dp)
       noise_floor = target_rounding_noise_threshold(X_Pi)*largest_score
       CALL order_unseen_directions(X_Pi, noise_floor, U_ij, eigenval_B)
@@ -2131,12 +1998,12 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE solve_AA_eigenproblem_periodic
+   END SUBROUTINE solve_AA_eigenproblem
 
 ! **************************************************************************************************
 !> \brief Smallest relative target eigenvalue λ_i/λ_max that is above the rounding noise.
 !>
-!>        B_ij = X^T B X carries relative rounding errors up to EPSILON(1.0_dp)*κ(M), with κ(M) the
+!>        The rounding errors of the integrals enter B_ij multiplied by up to κ(M), with κ(M) the
 !>        condition number of the kept reference metric. The columns of X are u_i/sqrt(m_i), so
 !>        κ(M) = max_i |X_i|^2 / min_i |X_i|^2. Target directions below 10*EPSILON(1.0_dp)*κ(M)
 !>        are rounding noise that changes from run to run; keeping them would make the number of
