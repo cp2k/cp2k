@@ -29,7 +29,6 @@ MODULE gw_ri_rs_kp_utils
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
-   USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
    USE gw_ri_rs_kp_q0_corr,             ONLY: add_gamma_corr_ll,&
                                               q_mesh_and_gamma_shell_average,&
                                               ri_metric_head_zero,&
@@ -46,7 +45,6 @@ MODULE gw_ri_rs_kp_utils
    USE kinds,                           ONLY: dp,&
                                               int_1_size,&
                                               int_8
-   USE kpoint_lattice_fft,              ONLY: fft_profile_enabled
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
    USE mathconstants,                   ONLY: fourpi,&
@@ -674,14 +672,13 @@ CONTAINS
       INTEGER :: handle, i_batch, i_group, i_needed, i_q_world, i_rank, i_root, i_size, i_source, &
          i_t, i_tag, i_time_group, i_time_local, iq, iq_local, ispin, max_batches, n_aux, n_cells, &
          n_grid, n_groups, n_ll_batches, n_local, n_needed_local, n_ref, n_threads, n_time_local, &
-         n_world, previous_batches, projection_workers, q_batch, q_room, unit_nr
+         n_world, previous_batches, projection_workers, q_batch, q_room
       INTEGER(KIND=int_8)                                :: n_ll_in_batch, n_ll_total
       INTEGER, ALLOCATABLE                               :: needed_q(:), q_counts(:)
       LOGICAL, ALLOCATABLE                               :: cell_active(:), needed(:)
-      REAL(KIND=dp) :: available_GB, budget, chi_seconds(7), chi_started, common_bytes, fft_bytes, &
-         G_ll_bytes, input_bytes, live_bytes, ll_bytes, n_ll_max, n_q_max, n_q_of_rank, &
-         panel_bytes, peak, previous_peak, projection_bytes, rows_bytes, stage_budget, &
-         stage_started, tau, time_bytes
+      REAL(KIND=dp) :: available_GB, budget, common_bytes, fft_bytes, G_ll_bytes, input_bytes, &
+         live_bytes, ll_bytes, n_ll_max, n_q_max, n_q_of_rank, panel_bytes, peak, previous_peak, &
+         projection_bytes, rows_bytes, stage_budget, tau, time_bytes
       REAL(KIND=dp), ALLOCATABLE                         :: greens_function_norms(:, :)
       TYPE(mp_comm_type)                                 :: column_env
       TYPE(mp_para_env_type), POINTER                    :: chi_env
@@ -885,27 +882,14 @@ CONTAINS
             i_time_local = (i_t - 1)/n_groups + 1
             tau = bs_env%time_frequency_grid%imaginary_time(i_t)
             DO ispin = 1, bs_env%n_spin
-               chi_seconds = 0.0_dp
-               IF (fft_profile_enabled) THEN
-                  chi_started = m_walltime()
-                  stage_started = chi_started
-               END IF
                ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%nkp_scf_desymm))
                CALL compute_G_ll_k_tau(bs_env, psi_values(:, :, :, ispin), chi_env, tau, ispin, &
                                        .TRUE., fft_stencil_work, G_grid_k)
-               IF (fft_profile_enabled) chi_seconds(1) = m_walltime() - stage_started
-               IF (fft_profile_enabled) stage_started = m_walltime()
                CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, norm_squared=greens_function_norms(:, 1))
-               IF (fft_profile_enabled) chi_seconds(2) = m_walltime() - stage_started
-               IF (fft_profile_enabled) stage_started = m_walltime()
                CALL compute_G_ll_k_tau(bs_env, psi_values(:, :, :, ispin), chi_env, tau, ispin, &
                                        .FALSE., fft_stencil_work, G_grid_k)
-               IF (fft_profile_enabled) chi_seconds(1) = chi_seconds(1) + m_walltime() - stage_started
-               IF (fft_profile_enabled) stage_started = m_walltime()
                CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, norm_squared=greens_function_norms(:, 2), &
                                     product_scale=bs_env%spin_degeneracy)
-               IF (fft_profile_enabled) chi_seconds(2) = chi_seconds(2) + m_walltime() - stage_started
-               IF (fft_profile_enabled) stage_started = m_walltime()
                ! Each Green's function is filtered by its own Frobenius norm over the (r_l, r_l') of
                ! the batch,
                ! scaled to all (r_l, r_l'), so that the cells dropped in all batches stay below
@@ -916,33 +900,13 @@ CONTAINS
                greens_function_norms(:, :) = greens_function_norms/fft_stencil_work%fraction_of_all_ll
                cell_active(:) = .NOT. (SQRT(greens_function_norms(:, 1))/REAL(bs_env%n_atom, dp)**2 < bs_env%eps_filter) .AND. &
                                 .NOT. (SQRT(greens_function_norms(:, 2))/REAL(bs_env%n_atom, dp)**2 < bs_env%eps_filter)
-               IF (fft_profile_enabled) chi_seconds(3) = m_walltime() - stage_started
-               IF (fft_profile_enabled) stage_started = m_walltime()
                DEALLOCATE (G_grid_k)
                ALLOCATE (chi_grid_q(fft_stencil_work%n_ll, 1, SIZE(needed_q)))
-               CALL X_ll_fft_execute(fft_stencil_work, chi_grid_q, cell_active, &
-                                     'GW chi (K2R extraction feeds R2K input)')
-               IF (fft_profile_enabled) chi_seconds(4) = m_walltime() - stage_started
+               CALL X_ll_fft_execute(fft_stencil_work, chi_grid_q, cell_active)
 
-               IF (fft_profile_enabled) stage_started = m_walltime()
                CALL project_X_ll_to_ri_basis(chi_grid_q, chi_env, fft_stencil_work, q_counts, n_grid, n_aux, &
-                                             Z_time, chi_partial, i_time_local, q_batch, projection_workers, &
-                                             chi_seconds(6))
+                                             Z_time, chi_partial, i_time_local, q_batch, projection_workers)
                DEALLOCATE (chi_grid_q)
-               IF (fft_profile_enabled) chi_seconds(5) = MAX(0.0_dp, m_walltime() - stage_started - chi_seconds(6))
-               IF (fft_profile_enabled) chi_seconds(7) = m_walltime() - chi_started
-               unit_nr = 0
-               IF (fft_profile_enabled) unit_nr = cp_logger_get_default_io_unit()
-               IF (unit_nr > 0) THEN
-                  WRITE (unit_nr, '(T2,A)') 'GW_CHI_PROFILE| logger-rank wall seconds, no MPI reduction'
-                  WRITE (unit_nr, '(T2,A,4I12)') "GW_CHI_PROFILE| time/spin/(r_l, r_l')/cells: ", &
-                     i_t, ispin, fft_stencil_work%n_ll, n_cells
-                  WRITE (unit_nr, '(T2,A,2I12)') 'GW_CHI_PROFILE| received q batch capacity / full local: ', &
-                     MIN(q_batch, n_needed_local), n_needed_local
-                  ! product+R2K includes allocations, input release and nested FFT profile output.
-                  WRITE (unit_nr, '(T2,A,7F12.6)') &
-                     'GW_CHI_PROFILE| build+alloc/K2R/filter/product+R2K/transfer/projection/total: ', chi_seconds
-               END IF
                CALL count_time_loop_k_points(bs_env, INT(COUNT(needed), int_8))
             END DO
          END DO
@@ -1475,8 +1439,7 @@ CONTAINS
                                     with_frozen_core_bands=.TRUE.)
             CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, values_R=Sigma_grid_R, multiply_R=V_grid_R, &
                                  product_scale=-1.0_dp)
-            CALL X_ll_fft_execute(fft_stencil_work, G_grid_k, cell_active, &
-                                  'GW self-energy (K2R extraction feeds R2K input)', Sigma_grid_R)
+            CALL X_ll_fft_execute(fft_stencil_work, G_grid_k, cell_active, Sigma_grid_R)
             CALL self_energy_ll_to_Bloch(bs_env, G_grid_k, Sigma_grid_R, bs_env%para_env, &
                                          fft_stencil_work, gwkp_env%sigma_projection, gwkp_env%band_orbitals, &
                                          ispin, gwkp_env%sigma_x_bands(:, :, ispin), .FALSE.)
@@ -1681,8 +1644,7 @@ CONTAINS
                   CALL gwkp_env%group_env%sum(greens_function_norms)
                   greens_function_norms(:) = greens_function_norms/fft_stencil_work%fraction_of_all_ll
                   cell_active(:) = .NOT. (SQRT(greens_function_norms)/REAL(bs_env%n_atom, dp)**2 < bs_env%eps_filter)
-                  CALL X_ll_fft_execute(fft_stencil_work, G_grid_k, cell_active, &
-                                        'GW self-energy (K2R extraction feeds R2K input)', Sigma_grid_R)
+                  CALL X_ll_fft_execute(fft_stencil_work, G_grid_k, cell_active, Sigma_grid_R)
                   CALL self_energy_ll_to_Bloch(bs_env, G_grid_k, Sigma_grid_R, gwkp_env%group_env, &
                                                fft_stencil_work, gwkp_env%sigma_projection, gwkp_env%band_orbitals, &
                                                ispin, gwkp_env%sigma_c_bands(:, :, i_t, i_component, ispin), .TRUE.)

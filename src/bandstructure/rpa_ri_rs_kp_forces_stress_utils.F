@@ -306,8 +306,7 @@ CONTAINS
                   ELSE
                      CALL X_ll_k_to_cells(values_k, fft_work, multiply_R=W_R, product_scale=1.0_dp)
                   END IF
-                  CALL X_ll_fft_execute(fft_work, values_k, cell_active, &
-                                        'RPA Θ: product A G of a time point')
+                  CALL X_ll_fft_execute(fft_work, values_k, cell_active)
                   J_psi(:, :, :) = z_zero
                   CALL add_ll_matrices_times_vectors(values_k, para_env, fft_work, &
                                                      k_counts, &
@@ -721,8 +720,7 @@ CONTAINS
                                        bs_env%eps_filter) .AND. &
                                 .NOT. (SQRT(greens_function_norms(:, 2))/REAL(bs_env%n_atom, dp)**2 < &
                                        bs_env%eps_filter)
-               CALL X_ll_fft_execute(fft_work, chi_grid_q, cell_active, &
-                                     'RPA χ Z A: product G^occ G^emp of a time point')
+               CALL X_ll_fft_execute(fft_work, chi_grid_q, cell_active)
                CALL add_ll_matrices_times_vectors(chi_grid_q, para_env, fft_work, &
                                                   q_counts, z_interaction, &
                                                   chi_z_adjoint)

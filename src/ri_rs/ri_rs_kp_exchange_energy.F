@@ -631,7 +631,7 @@ CONTAINS
       ALLOCATE (cell_active(SIZE(V_R, 3)), SOURCE=.TRUE.)
       CALL X_ll_k_to_cells(D_ll_k, plan, multiply_R=V_R, product_scale=-1.0_dp, &
                            square_scale=square_scale, square_plan=plan_q)
-      CALL X_ll_fft_execute(plan, D_ll_k, cell_active, 'E^EXX: product V D of the exchange operator')
+      CALL X_ll_fft_execute(plan, D_ll_k, cell_active)
       CALL add_ll_matrices_times_vectors(D_ll_k, para_env, plan, k_counts, orbitals, &
                                          exchange_times_orbitals, plan%output_batch, project)
       DEALLOCATE (cell_active)
@@ -659,7 +659,7 @@ CONTAINS
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
 
       ALLOCATE (cell_active(SIZE(ri_rs_kp%cells_R_of_k_mesh, 2)), SOURCE=.TRUE.)
-      CALL X_ll_fft_execute(plan, Phi_ll_q, cell_active, 'E^EXX: product D D of dE^EXX/dZ_lP')
+      CALL X_ll_fft_execute(plan, Phi_ll_q, cell_active)
       CALL add_ll_matrices_times_vectors(Phi_ll_q, ri_rs_kp%ri_rs%para_env, plan, q_counts, &
                                          ri_rs_kp%Z_lP_q, Phi_Z, batch_width)
       DEALLOCATE (cell_active)

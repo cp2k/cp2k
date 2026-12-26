@@ -23,7 +23,6 @@ MODULE ri_rs_kp_orbitals_on_grid
    USE kinds,                           ONLY: dp,&
                                               dp_size,&
                                               int_8
-   USE kpoint_lattice_fft,              ONLY: fft_profile_enabled
    USE kpoint_transform,                ONLY: cell_to_k_transform,&
                                               rskp_backend_gemm
    USE mathconstants,                   ONLY: z_zero
@@ -93,7 +92,7 @@ CONTAINS
             CALL cell_to_k_transform(phi_R(:, :, 1:last - first + 1), &
                                      ri_rs_kp%ao_image_cells(:, first:last), &
                                      k_points, ri_rs_kp%kpoints%nkp_grid, phi_lmu_k, backend, &
-                                     accumulate=.TRUE., profile_fft=fft_profile_enabled)
+                                     accumulate=.TRUE.)
          END DO
       END IF
 

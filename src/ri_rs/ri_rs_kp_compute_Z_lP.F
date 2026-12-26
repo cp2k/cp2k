@@ -14,7 +14,6 @@ MODULE ri_rs_kp_compute_Z_lP
                                               rskp_backend_gemm
    USE kinds,                           ONLY: dp,&
                                               int_8
-   USE kpoint_lattice_fft,              ONLY: fft_profile_enabled
    USE kpoint_transform,                ONLY: cell_to_k_transform
    USE local_gemm_api,                  ONLY: local_dmatrix,&
                                               local_gemm_pool_type,&
@@ -324,14 +323,12 @@ CONTAINS
 
          CALL timeset('ri_rs_D_R_to_q', d_timer)
          CALL cell_to_k_transform(D_llp_R, cells_R_D_llp, -qpoints(:, indices), &
-                                  ri_rs_kp%kpoints%nkp_grid, D_llp_batch(:, :, :SIZE(indices)), backend, &
-                                  profile_fft=fft_profile_enabled, profile_label='RI-RS D_R -> D_q')
+                                  ri_rs_kp%kpoints%nkp_grid, D_llp_batch(:, :, :SIZE(indices)), backend)
          CALL timestop(d_timer)
          IF (PRESENT(rhs_q)) RETURN
          CALL timeset('ri_rs_d_lP_R_to_q', d_timer)
          CALL cell_to_k_transform(d_lP_R, cells_R_d_lP, qpoints(:, indices), &
-                                  ri_rs_kp%kpoints%nkp_grid, rhs, backend, &
-                                  profile_fft=fft_profile_enabled, profile_label='RI-RS d_lP_R -> d_lP_q')
+                                  ri_rs_kp%kpoints%nkp_grid, rhs, backend)
          CALL timestop(d_timer)
       END SUBROUTINE transform_batch
 

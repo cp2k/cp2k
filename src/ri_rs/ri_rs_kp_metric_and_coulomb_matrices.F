@@ -42,7 +42,6 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp
    USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal
-   USE kpoint_lattice_fft,              ONLY: fft_profile_enabled
    USE kpoint_transform,                ONLY: cell_to_k_transform
    USE kpoint_types,                    ONLY: kpoint_type
    USE mathconstants,                   ONLY: pi,&
@@ -565,8 +564,7 @@ CONTAINS
       IF (n_send > 0) THEN
          values_q(1:nrows, 1:ncols, 1:SIZE(q_order)) => sent
          CALL cell_to_k_transform(values_R, ri_rs_kp%metric_lattice_cells, ri_rs_kp%qpoints%xkp(:, q_order), &
-                                  ri_rs_kp%kpoints%nkp_grid, values_q, ri_rs_kp%kpoints%rskp_transform, &
-                                  profile_fft=fft_profile_enabled)
+                                  ri_rs_kp%kpoints%nkp_grid, values_q, ri_rs_kp%kpoints%rskp_transform)
       END IF
       CALL para_env%alltoall(sent, send_counts, send_displs, received, recv_counts, recv_displs)
 

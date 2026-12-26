@@ -22,8 +22,7 @@ MODULE ri_rs_kp_types
                                               int_1,&
                                               int_8
    USE kpoint_lattice_fft,              ONLY: k_grid_to_cell_release,&
-                                              k_grid_to_cell_work_type,&
-                                              lattice_fft_profile_type
+                                              k_grid_to_cell_work_type
    USE kpoint_types,                    ONLY: kpoint_type
    USE local_gemm_api,                  ONLY: local_gemm_pool_type
    USE ri_rs_types,                     ONLY: ri_rs_env
@@ -109,8 +108,7 @@ MODULE ri_rs_kp_types
       REAL(KIND=dp)                          :: fraction_of_all_ll = 1.0_dp
       INTEGER                                :: n_ll = 0, width = 0, k_batch = 0, output_batch = 1, &
                                                 n_G_ll_from_conjugate = 0, nmesh(3) = 0
-      INTEGER(KIND=int_8)                    :: nfft_grid = 0_int_8, spectrum_columns = 0_int_8
-      LOGICAL                                :: cache_hit = .FALSE.
+      INTEGER(KIND=int_8)                    :: nfft_grid = 0_int_8
       COMPLEX(KIND=dp), ALLOCATABLE          :: product_phase(:)
       INTEGER, ALLOCATABLE                   :: grid_linear(:), partner_linear(:), extract_q(:), &
                                                 extract_partner(:), mirror_cell(:)
@@ -127,8 +125,6 @@ MODULE ri_rs_kp_types
       REAL(KIND=dp), ALLOCATABLE             :: displacement(:, :)
       TYPE(k_grid_to_cell_work_type)         :: inverse = k_grid_to_cell_work_type()
       TYPE(X_ll_fft_batch_type), ALLOCATABLE :: batches(:)
-      TYPE(lattice_fft_profile_type)         :: profile = lattice_fft_profile_type()
-      REAL(KIND=dp)                          :: setup_seconds = 0.0_dp
    END TYPE X_ll_fft_type
 
    !> values(P,Q,j) stores the Hermitian matrix A(q) of one q point in real numbers, with j an
