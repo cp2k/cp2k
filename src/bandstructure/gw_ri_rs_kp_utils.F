@@ -333,11 +333,9 @@ CONTAINS
                CALL grouped_w_solve(w_matrices, w_group_env, n_RI, 0, chi_k_w, &
                                     bs_env%eps_eigval_mat_RI, MWM_k_w, rpa_integrand, need_W, &
                                     bs_env%do_gw)
-               IF (w_group_env%mepos == 0) THEN
-                  gwkp_env%e_c_rpa = gwkp_env%e_c_rpa + MERGE(1.0_dp, 2.0_dp, bs_env%ri_rs_kp%index_of_minus_q(ikp) == ikp)* &
-                                     bs_env%time_frequency_grid%frequency_weights(j_w)*rpa_integrand/ &
-                                     (8.0_dp*pi*REAL(nkp, dp))
-               END IF
+               gwkp_env%e_c_rpa = gwkp_env%e_c_rpa + MERGE(1.0_dp, 2.0_dp, bs_env%ri_rs_kp%index_of_minus_q(ikp) == ikp)* &
+                                  bs_env%time_frequency_grid%frequency_weights(j_w)*rpa_integrand/ &
+                                  (8.0_dp*pi*REAL(nkp, dp))
             END IF
             DO q_group = 0, n_qgroups - 1
                ikp = q_batch(i_batch, q_group)
@@ -2668,7 +2666,7 @@ CONTAINS
 !> \param chi_owner χ_PQ(q,iω) on the root rank
 !> \param cutoff eigenvalue threshold of the χ filter (GW only)
 !> \param output_owner W on the root rank, only computed with compute_W
-!> \param rpa_integrand Tr[ln ε - ε + I] on all ranks of the group
+!> \param rpa_integrand local contribution to Tr[ln ε - ε + I], summed over all ranks in compute_W0
 !> \param compute_W W is needed by GW and by the RPA derivatives; the RPA energy needs only the RPA
 !>        integrand
 !> \param do_gw GW drops the eigenvalues of χ below cutoff
@@ -2685,7 +2683,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: compute_W, do_gw
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: diag_eps(:), diag_U(:)
-      INTEGER                                            :: info
+      INTEGER                                            :: i, info
 
       CPASSERT(root >= 0 .AND. root < group_env%num_pe)
       CALL set_owner_matrix(matrices(w_chi), chi_owner, group_env, root, n)
@@ -2703,7 +2701,7 @@ CONTAINS
       CALL cp_cfm_add_on_diag(matrices(w_dielectric), z_one)
       CALL cp_cfm_hermitian_part(matrices(w_dielectric), matrices(w_output))
       ALLOCATE (diag_eps(n), diag_U(n))
-      CALL cp_cfm_get_diag(matrices(w_dielectric), diag_eps)
+      CALL cp_cfm_get_diag(matrices(w_dielectric), diag_eps, local=.TRUE.)
       ! GW: χ is positive semidefinite after the eigenvalue filter, so ε = I + Kᴴ χ K has
       ! λ_min >= 1. RPA: χ is not filtered and may have tiny negative eigenvalues; the factorization
       ! below aborts if ε is not positive definite.
@@ -2711,8 +2709,14 @@ CONTAINS
       IF (info /= 0) THEN
          CPABORT("Screened dielectric Cholesky factorization failed")
       END IF
-      CALL cp_cfm_get_diag(matrices(w_dielectric), diag_U)
-      rpa_integrand = SUM(2.0_dp*LOG(REAL(diag_U, dp)) - REAL(diag_eps, dp) + 1.0_dp)
+      CALL cp_cfm_get_diag(matrices(w_dielectric), diag_U, local=.TRUE.)
+      ! The in-place Cholesky keeps each ε_PP and U_PP on the same rank.
+      ! U_PP is positive on its owner and zero elsewhere.
+      rpa_integrand = 0.0_dp
+      DO i = 1, n
+         IF (REAL(diag_U(i), dp) == 0.0_dp) CYCLE
+         rpa_integrand = rpa_integrand + (2.0_dp*LOG(REAL(diag_U(i), dp)) - REAL(diag_eps(i), dp) + 1.0_dp)
+      END DO
       DEALLOCATE (diag_eps, diag_U)
       IF (.NOT. compute_W) RETURN
       CALL cp_cfm_cholesky_invert(matrices(w_dielectric), info_out=info)
