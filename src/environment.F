@@ -15,6 +15,7 @@
 !> \author JGH,MK
 ! **************************************************************************************************
 MODULE environment
+   USE ISO_C_BINDING,                   ONLY: C_INT
    USE bibliography,                    ONLY: Frigo2005,&
                                               Marek2014,&
                                               Solca2024,&
@@ -92,9 +93,12 @@ MODULE environment
                                               print_kind_info
    USE local_gemm_api,                  ONLY: local_gemm_set_library
    USE machine,                         ONLY: &
-        flush_should_flush, m_cpuid, m_cpuid_name, m_cpuid_static, m_cpuid_vlen, m_cpuinfo, &
-        m_energy, m_getexe, m_memory_details, m_omp_get_stacksize, m_omp_trace_issues, m_procrun
+        flush_should_flush, m_affinity_size, m_cpuid, m_cpuid_name, m_cpuid_static, m_cpuid_vlen, &
+        m_cpuinfo, m_energy, m_get_affinity, m_getexe, m_memory_details, m_omp_get_stacksize, &
+        m_omp_trace_issues, m_procrun
    USE message_passing,                 ONLY: mp_collect_timings,&
+                                              mp_comm_split_type_shared,&
+                                              mp_comm_type,&
                                               mp_para_env_type
    USE mp_perf_env,                     ONLY: add_mp_perf_env,&
                                               describe_mp_perf_env,&
@@ -259,7 +263,51 @@ CONTAINS
          FLUSH (my_output_unit) ! ignore &GLOBAL / FLUSH_SHOULD_FLUSH
       END IF
 
+      CALL check_cpu_affinity(para_env, my_output_unit)
+
    END SUBROUTINE cp2k_init
+
+! **************************************************************************************************
+!> \brief Warn if an MPI rank or node has more threads than allowed logical CPUs.
+!> \param para_env MPI ranks in this run
+!> \param output_unit Output unit on the source rank
+! **************************************************************************************************
+   SUBROUTINE check_cpu_affinity(para_env, output_unit)
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
+      INTEGER, INTENT(IN)                                :: output_unit
+
+      INTEGER                                            :: failed, warn
+      INTEGER(C_INT)                                     :: mask(m_affinity_size())
+      INTEGER                                            :: counts(0:SIZE(mask))
+      TYPE(mp_comm_type)                                 :: node_comm
+
+      IF (SIZE(mask) == 0) RETURN
+      ! Entry zero counts threads. Each other entry counts threads allowed on one CPU.
+      counts = 0
+      failed = 0
+!$OMP PARALLEL DEFAULT(NONE) PRIVATE(mask) REDUCTION(+:counts) REDUCTION(MAX:failed)
+      IF (m_get_affinity(mask) == 0) THEN
+         failed = 1
+      ELSE
+         counts(0) = counts(0) + 1
+         counts(1:) = counts(1:) + mask
+      END IF
+!$OMP END PARALLEL
+      CALL para_env%max(failed)
+      IF (failed /= 0) RETURN
+
+      warn = MERGE(1, 0, counts(0) > COUNT(counts(1:) > 0))
+      CALL node_comm%from_split_type(para_env, mp_comm_split_type_shared, key=para_env%mepos)
+      CALL node_comm%sum(counts)
+      CALL node_comm%free()
+      IF (counts(0) > COUNT(counts(1:) > 0)) warn = 1
+      CALL para_env%max(warn)
+      IF (warn /= 0 .AND. output_unit > 0) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "More threads than allowed logical CPUs on an MPI rank or node. Check CPU binding.")
+         WRITE (output_unit, "(T2,A)") "https://manual.cp2k.org/trunk/getting-started/parallel_run.html"
+      END IF
+   END SUBROUTINE check_cpu_affinity
 
 ! **************************************************************************************************
 !> \brief echoes the list of host names and pids

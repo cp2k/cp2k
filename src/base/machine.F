@@ -82,9 +82,21 @@ MODULE machine
              m_getcwd, m_getexe, m_getlog, m_getpid, m_procrun, m_abort, &
              m_chdir, m_mov, m_unlink, m_memory, m_memory_details, m_energy, &
              m_cpuinfo, m_cpuid_static, m_cpuid, m_cpuid_name, &
-             m_cpuid_vlen, m_omp_get_stacksize, m_omp_trace_issues
+             m_cpuid_vlen, m_omp_get_stacksize, m_omp_trace_issues, &
+             m_affinity_size, m_get_affinity
 
    INTERFACE
+      PURE FUNCTION m_affinity_size() BIND(C)
+         IMPORT :: C_INT
+         INTEGER(C_INT) :: m_affinity_size
+      END FUNCTION m_affinity_size
+
+      FUNCTION m_get_affinity(mask) BIND(C)
+         IMPORT :: C_INT
+         INTEGER(C_INT), INTENT(OUT) :: mask(*)
+         INTEGER(C_INT) :: m_get_affinity
+      END FUNCTION m_get_affinity
+
       ! **********************************************************************************************
       !> \brief Target architecture or instruction set extension according to compiler target flags.
       !> \return cpuid according to MACHINE_* integer-parameter.
