@@ -143,10 +143,11 @@ CONTAINS
 !> \param reduced_k_response Optional reduced Bloch-vector displacement.
 !> \param kinetic Optional projector overlaps with the Gaussian kinetic operator.
 !> \param kinetic_response Optional joint first response of the kinetic overlaps.
+!> \param gradient Optional Cartesian derivatives with respect to the AO center at fixed Bloch phase.
 ! **************************************************************************************************
    SUBROUTINE upf_projector_bloch_overlap(basis, hard, center, ao_center, cell, images, reduced_k, overlaps, &
                                           response, center_response, ao_response, cell_response, reduced_k_response, &
-                                          kinetic, kinetic_response)
+                                          kinetic, kinetic_response, gradient)
       USE basis_set_types, ONLY: gto_basis_set_type
       USE mathconstants, ONLY: twopi
       TYPE(gto_basis_set_type), INTENT(IN)               :: basis
@@ -159,11 +160,13 @@ CONTAINS
       REAL(dp), INTENT(IN), OPTIONAL                     :: center_response(3), ao_response(3), &
                                                             cell_response(3, 3), &
                                                             reduced_k_response(3)
-      COMPLEX(dp), INTENT(OUT), OPTIONAL                 :: kinetic(:, :), kinetic_response(:, :)
+      COMPLEX(dp), INTENT(OUT), OPTIONAL                 :: kinetic(:, :), kinetic_response(:, :), &
+                                                            gradient(:, :, :)
 
       COMPLEX(dp)                                        :: phase, phase_response
       INTEGER                                            :: axis, derivative_index, first, image, &
                                                             iset, last, nder, np, nshell, powers(3)
+      LOGICAL                                            :: moving
       REAL(dp)                                           :: direction(3), displacement(3), dk(3), &
                                                             shift(3)
       REAL(dp), ALLOCATABLE                              :: contracted(:, :), derivative(:, :), &
@@ -171,22 +174,22 @@ CONTAINS
 
       CPASSERT(SIZE(images, 1) == 3)
       CPASSERT(ALL(SHAPE(overlaps) == [hard%nproj, basis%nsgf]))
-      nder = 0
       IF (PRESENT(response)) THEN
          CPASSERT(ALL(SHAPE(response) == SHAPE(overlaps)))
          response = CMPLX(0.0_dp, 0.0_dp, dp)
-         nder = 1
+      END IF
+      IF (PRESENT(gradient)) THEN
+         CPASSERT(ALL(SHAPE(gradient) == [hard%nproj, basis%nsgf, 3]))
+         gradient = CMPLX(0.0_dp, 0.0_dp, dp)
       END IF
       IF (PRESENT(kinetic)) THEN
          CPASSERT(ALL(SHAPE(kinetic) == SHAPE(overlaps)))
          kinetic = CMPLX(0.0_dp, 0.0_dp, dp)
-         nder = MAX(nder, 2)
       END IF
       IF (PRESENT(kinetic_response)) THEN
          CPASSERT(PRESENT(kinetic))
          CPASSERT(ALL(SHAPE(kinetic_response) == SHAPE(overlaps)))
          kinetic_response = CMPLX(0.0_dp, 0.0_dp, dp)
-         nder = 3
       END IF
       overlaps = CMPLX(0.0_dp, 0.0_dp, dp)
       dk = 0.0_dp
@@ -200,6 +203,12 @@ CONTAINS
          IF (PRESENT(cell_response)) direction = direction + MATMUL(cell_response, REAL(images(:, image), dp))
          phase = EXP(CMPLX(0.0_dp, twopi*DOT_PRODUCT(reduced_k, REAL(images(:, image), dp)), dp))
          phase_response = CMPLX(0.0_dp, twopi*DOT_PRODUCT(dk, REAL(images(:, image), dp)), dp)*phase
+         ! With no relative motion the directional response only differentiates the Bloch phase.
+         moving = ANY(direction /= 0.0_dp)
+         nder = 0
+         IF (PRESENT(gradient) .OR. (PRESENT(response) .AND. moving)) nder = 1
+         IF (PRESENT(kinetic)) nder = 2
+         IF (PRESENT(kinetic_response) .AND. moving) nder = 3
          DO iset = 1, basis%nset
             ! Twice the native Gaussian radius retains a margin beyond the native tail threshold.
             IF (NORM2(displacement) > 2.0_dp*basis%set_radius(iset) + hard%radius) CYCLE
@@ -212,11 +221,18 @@ CONTAINS
                                        displacement, nder, integrals)
             contracted(:, :) = MATMUL(TRANSPOSE(basis%sphi(:np, first:last)), integrals(:, :, 1))
             overlaps(:, first:last) = overlaps(:, first:last) + phase*TRANSPOSE(contracted)
-            IF (PRESENT(response)) THEN
-               response(:, first:last) = response(:, first:last) + phase_response*TRANSPOSE(contracted)
+            IF (PRESENT(gradient)) THEN
+               DO axis = 1, 3
+                  gradient(:, first:last, axis) = gradient(:, first:last, axis) + phase* &
+                                                TRANSPOSE(MATMUL(TRANSPOSE(basis%sphi(:np, first:last)), integrals(:, :, axis + 1)))
+               END DO
+            END IF
+            IF (PRESENT(response)) response(:, first:last) = response(:, first:last) + phase_response*TRANSPOSE(contracted)
+            IF (PRESENT(response) .AND. moving) THEN
                ALLOCATE (derivative(last - first + 1, hard%nproj))
                derivative = 0.0_dp
                DO axis = 1, 3
+                  IF (direction(axis) == 0.0_dp) CYCLE
                   derivative(:, :) = derivative + direction(axis)* &
                                      MATMUL(TRANSPOSE(basis%sphi(:np, first:last)), integrals(:, :, axis + 1))
                END DO
@@ -235,10 +251,13 @@ CONTAINS
                kinetic(:, first:last) = kinetic(:, first:last) + phase*TRANSPOSE(contracted)
                IF (PRESENT(kinetic_response)) THEN
                   kinetic_response(:, first:last) = kinetic_response(:, first:last) + phase_response*TRANSPOSE(contracted)
+               END IF
+               IF (PRESENT(kinetic_response) .AND. moving) THEN
                   ALLOCATE (derivative(last - first + 1, hard%nproj))
                   derivative = 0.0_dp
                   DO axis = 1, 3
                      DO derivative_index = 1, 3
+                        IF (direction(derivative_index) == 0.0_dp) CYCLE
                         powers = 0
                         powers(axis) = 2
                         powers(derivative_index) = powers(derivative_index) + 1

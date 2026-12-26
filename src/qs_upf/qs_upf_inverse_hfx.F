@@ -409,10 +409,10 @@ CONTAINS
       COMPLEX(dp), INTENT(INOUT), OPTIONAL               :: covector(:, :, :)
       REAL(dp), INTENT(INOUT), OPTIONAL                  :: atoms(:, :), cell(3, 3)
 
-      COMPLEX(dp), ALLOCATABLE                           :: deriv(:, :), val(:, :)
+      COMPLEX(dp), ALLOCATABLE                           :: gradient(:, :, :), val(:, :)
       INTEGER                                            :: atom, axis, b, c, first, hi, i, ik, &
                                                             image(3, 1), last, lo, nao, p, q, t
-      REAL(dp)                                           :: direction(3), total
+      REAL(dp)                                           :: total
 
       c = source%center
       ik = frame%center_kinds(c)
@@ -429,7 +429,10 @@ CONTAINS
       DO b = 1, SIZE(frame%bases)
          first = frame%ao_first(b)
          last = frame%ao_last(b)
-         IF (frame%atom_local) ALLOCATE (val(q - p + 1, last - first + 1), deriv(q - p + 1, last - first + 1))
+         IF (frame%atom_local) THEN
+            ALLOCATE (val(q - p + 1, last - first + 1))
+            IF (PRESENT(atoms)) ALLOCATE (gradient(q - p + 1, last - first + 1, 3))
+         END IF
          DO i = 0, UBOUND(cols, 3)
             lo = first + i*nao
             hi = last + i*nao
@@ -457,13 +460,11 @@ CONTAINS
             IF (.NOT. frame%atom_local) CYCLE
             IF (PRESENT(atoms)) THEN
                IF (ALL(source%dw(:, lo:hi) == 0.0_dp)) CYCLE
+               CALL qs_upf_inverse_atomic_overlap(frame%bases(b)%gto_basis_set, frame%atomic_cache(ik)%hard, &
+                                                  frame%positions(:, atom), frame%positions(:, b), frame%cell, image, &
+                                                  [0.0_dp, 0.0_dp, 0.0_dp], val, gradient=gradient)
                DO axis = 1, 3
-                  direction = 0.0_dp
-                  direction(axis) = 1.0_dp
-                  CALL qs_upf_inverse_atomic_overlap(frame%bases(b)%gto_basis_set, frame%atomic_cache(ik)%hard, &
-                         frame%positions(:, atom), frame%positions(:, b), frame%cell, image, [0.0_dp, 0.0_dp, 0.0_dp], val, deriv, &
-                                                     ao_response=direction)
-                  total = SUM(REAL(deriv, dp)*source%dw(:, lo:hi))
+                  total = SUM(REAL(gradient(:, :, axis), dp)*source%dw(:, lo:hi))
                   atoms(axis, b) = atoms(axis, b) + total
                   atoms(axis, atom) = atoms(axis, atom) - total
                   cell(axis, :) = cell(axis, :) + total*REAL(image(:, 1), dp)
@@ -474,7 +475,8 @@ CONTAINS
                source%w(:, lo:hi) = REAL(val, dp)
             END IF
          END DO
-         IF (frame%atom_local) DEALLOCATE (val, deriv)
+         IF (ALLOCATED(val)) DEALLOCATE (val)
+         IF (ALLOCATED(gradient)) DEALLOCATE (gradient)
       END DO
    END SUBROUTINE project
 
