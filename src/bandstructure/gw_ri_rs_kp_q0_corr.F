@@ -273,21 +273,11 @@ CONTAINS
       END DO
       ! Γ-correction matrix elements in the actual SCF MO gauge.  q_x cancels analytically against
       ! the 1/q and 1/q² factors, so q_x=1 is used after the limit has been taken.
-      IF (ALLOCATED(bs_env%cfm_mo_coeff_kp_valence)) THEN
-         ! all-electron GW: the transition moments need the eigenvectors of H(k); the orbitals
-         ! projected onto the valence basis are none (∂H/∂k of the hard functions does not cancel)
-         CALL gw_gamma_transition_moments(bs_env, gwkp_env, bs_env%kpoints_scf_desymm, &
-                                          bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
-                                          gwkp_env%eigenvalues_G, last_occupied(1:bs_env%n_spin), &
-                                          first_empty(1:bs_env%n_spin), volume, dipole, &
-                                          intraband_head, dense_head)
-      ELSE
-         CALL gw_gamma_transition_moments(bs_env, gwkp_env, bs_env%kpoints_scf_desymm, &
-                                          bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
-                                          gwkp_env%eigenvalues_G, last_occupied(1:bs_env%n_spin), &
-                                          first_empty(1:bs_env%n_spin), volume, dipole, &
-                                          intraband_head)
-      END IF
+      ! Use the original eigenvectors of H(k) even when GW uses valence-projected orbitals.
+      CALL gw_gamma_transition_moments(bs_env, gwkp_env, bs_env%kpoints_scf_desymm, &
+                                       bs_env%cfm_mo_coeff_kp, gwkp_env%eigenvalues_G, &
+                                       last_occupied(1:bs_env%n_spin), first_empty(1:bs_env%n_spin), &
+                                       volume, dipole, intraband_head, dense_head)
       ! Static screening of the free carriers at the electronic temperature (Thomas-Fermi, Debye),
       !
       !   3D: ε_00(q, ω = 0) = ... + k²/q²,  k² = 4π s/V Σ_k w_k Σ_n (-∂f_nk/∂ε)
@@ -2182,21 +2172,18 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :, :, :, :), INTENT(OUT)           :: dipole
       COMPLEX(KIND=dp), ALLOCATABLE, &
-         DIMENSION(:, :, :), INTENT(OUT)                 :: intraband_head
-      COMPLEX(KIND=dp), ALLOCATABLE, &
-         DIMENSION(:, :, :), INTENT(OUT), OPTIONAL       :: dense_head
+         DIMENSION(:, :, :), INTENT(OUT)                 :: intraband_head, dense_head
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_gamma_transition_moments'
 
-      COMPLEX(KIND=dp)                                   :: velocity, velocity_product(3, 3)
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: analytic_pair_velocity(:, :), &
-                                                            coeff_owned(:, :, :, :), &
+      COMPLEX(KIND=dp)                                   :: velocity, velocity_pair(3), &
+                                                            velocity_product(3, 3)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: coeff_owned(:, :, :, :), &
                                                             projected(:, :, :)
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: buffer(:), recv_buffer(:)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: operators_k(:, :, :)
-      INTEGER :: first_k, handle, i_dir, i_k, i_k_local, i_mo_a, i_mo_i, i_pair, i_spin, j_w, &
-         n_analytic, n_ao, n_batch, n_img, n_k, n_k_local, n_mo, n_mo_matrix, n_row_matrix, &
-         n_spin, n_virt, nocc
+      INTEGER :: first_k, handle, i_dir, i_k, i_k_local, i_mo_a, i_mo_i, i_spin, j_w, n_ao, &
+         n_batch, n_img, n_k, n_k_local, n_mo, n_mo_matrix, n_row_matrix, n_spin, n_virt, nocc
       INTEGER, DIMENSION(3)                              :: periodic
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
@@ -2273,28 +2260,18 @@ CONTAINS
             n_virt = n_mo - first_empty(i_spin) + 1
             IF (nocc == 0 .OR. n_virt == 0) CYCLE
             ALLOCATE (projected(n_virt, nocc, 3))
-            ! P^α_nm of the pairs that are summed analytically in frequency, in the order of the
-            ! loops over n and m
-            n_analytic = 0
-            DO i_mo_i = 1, nocc
-               n_analytic = n_analytic + &
-                            COUNT(ABS(eigenvalues(first_empty(i_spin):n_mo, i_k, i_spin) - &
-                                      eigenvalues(i_mo_i, i_k, i_spin)) <= analytic_pair_energy)
-            END DO
-            ALLOCATE (analytic_pair_velocity(3, n_analytic), SOURCE=z_zero)
             DO i_dir = 1, 3
                IF (periodic(i_dir) == 0) CYCLE
                CALL project_virtual_occupied(operators_k, coeff_owned(:, 1:n_mo, i_k_local, i_spin), &
                                              first_empty(i_spin), i_spin, i_dir, projected)
-               i_pair = 0
                DO i_mo_i = 1, nocc
                   DO i_mo_a = 1, n_virt
                      energy_a = eigenvalues(first_empty(i_spin) + i_mo_a - 1, i_k, i_spin)
                      energy_diff = energy_a - eigenvalues(i_mo_i, i_k, i_spin)
                      velocity = projected(i_mo_a, i_mo_i, grad_h) - energy_a*projected(i_mo_a, i_mo_i, grad_s)
                      IF (ABS(energy_diff) <= analytic_pair_energy) THEN
-                        i_pair = i_pair + 1
-                        analytic_pair_velocity(i_dir, i_pair) = velocity
+                        ! At finite T these slots hold velocities until the analytic sum below.
+                        IF (bs_env%temperature > 0.0_dp) dipole(i_spin, i_k_local, i_dir, i_mo_i, i_mo_a) = velocity
                      ELSE
                         dipole(i_spin, i_k_local, i_dir, i_mo_i, i_mo_a) = &
                            projected(i_mo_a, i_mo_i, moment) - gaussi*velocity/energy_diff
@@ -2305,19 +2282,18 @@ CONTAINS
             IF (bs_env%temperature > 0.0_dp) THEN
                mu = bs_env%e_fermi(i_spin)
                k_weight = bs_env%spin_degeneracy*kpoints%wkp(i_k)/volume
-               i_pair = 0
                DO i_mo_i = 1, nocc
                   DO i_mo_a = 1, n_virt
                      energy_a = eigenvalues(first_empty(i_spin) + i_mo_a - 1, i_k, i_spin)
                      energy_i = eigenvalues(i_mo_i, i_k, i_spin)
                      energy_diff = energy_a - energy_i
                      IF (ABS(energy_diff) > analytic_pair_energy) CYCLE
-                     i_pair = i_pair + 1
+                     velocity_pair(:) = dipole(i_spin, i_k_local, :, i_mo_i, i_mo_a)
+                     dipole(i_spin, i_k_local, :, i_mo_i, i_mo_a) = z_zero
                      occupation_i = orbital_occupation(energy_i - mu, bs_env%temperature)
                      occupation_a = orbital_occupation(energy_a - mu, bs_env%temperature)
                      DO i_dir = 1, 3
-                        velocity_product(:, i_dir) = CONJG(analytic_pair_velocity(:, i_pair))* &
-                                                     analytic_pair_velocity(i_dir, i_pair)
+                        velocity_product(:, i_dir) = CONJG(velocity_pair)*velocity_pair(i_dir)
                      END DO
                      DO j_w = 1, bs_env%num_time_freq_points
                         omega = bs_env%time_frequency_grid%frequency(j_w)
@@ -2336,12 +2312,12 @@ CONTAINS
                   END DO
                END DO
             END IF
-            DEALLOCATE (projected, analytic_pair_velocity)
+            DEALLOCATE (projected)
          END DO
       END DO
       DEALLOCATE (buffer, recv_buffer, coeff_owned)
-      CALL para_env%sum(intraband_head)
-      IF (PRESENT(dense_head) .AND. ALL(periodic == 1)) THEN
+      IF (bs_env%temperature > 0.0_dp) CALL para_env%sum(intraband_head)
+      IF (ALLOCATED(bs_env%cfm_mo_coeff_kp_valence) .AND. ALL(periodic == 1)) THEN
          CALL dense_k_mesh_chi_head(bs_env, s_cols, h_cols, d_cols, index_to_cell, cell_cartesian, &
                                     n_ao, dense_head)
       END IF
