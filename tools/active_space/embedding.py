@@ -12,6 +12,14 @@ from spin_complete import solve_space
 
 
 @dataclass
+class Trial:
+    """A density proposal for the next field, without a physical two-body density."""
+
+    energy: float
+    rdm1: np.ndarray
+
+
+@dataclass
 class Solution:
     energy: float
     rdm1: np.ndarray
@@ -116,7 +124,12 @@ def receive(sock, shape, dtype=np.float64):
     return data
 
 
-def serve(sock, args, prepare):
+def receive_one_body(sock, n, unrestricted):
+    first = receive(sock, (n, n))
+    return np.stack([first, receive(sock, (n, n))]) if unrestricted else first
+
+
+def serve(sock, args, prepare, prepare_ensemble=None):
     """Prepare a solver once and solve each new embedding potential."""
     eri = result = None
     while True:
@@ -125,7 +138,20 @@ def serve(sock, args, prepare):
             return
         if command == b"STATUS":
             sock.sendall(b"HAVEDATA    " if result is not None else b"READY       ")
-        elif command == b"TWOBODY" and eri is None:
+        elif command in (b"TWOBODY", b"ENSEMBLE") and eri is None:
+            ensemble = command == b"ENSEMBLE"
+            if ensemble:
+                if prepare_ensemble is None:
+                    raise ValueError("This client does not support FCI_ENSEMBLE")
+                roks = receive(sock, 1, np.int32)[0]
+                gap, eps_e, eps_p = receive(sock, 3)
+                if roks not in (0, 1) or not (
+                    np.isfinite([gap, eps_e, eps_p]).all()
+                    and gap > 0
+                    and eps_e >= 0
+                    and eps_p > 0
+                ):
+                    raise ValueError("Invalid FCI_ENSEMBLE settings")
             nspin, n, electrons, mult = map(int, receive(sock, 4, np.int32))
             unrestricted = getattr(args, "uhf", False)
             if nspin != (2 if unrestricted else 1):
@@ -151,24 +177,39 @@ def serve(sock, args, prepare):
                 eri = receive(sock, (n,) * 4)
             if not np.isfinite(eri).all():
                 raise ValueError("Nonfinite two-electron integrals")
-            solve = (
-                prepare(eri, nelec, args, sab)
-                if unrestricted
-                else prepare(eri, nelec, args)
-            )
+            if ensemble:
+                solve = prepare_ensemble(
+                    eri,
+                    nelec,
+                    args,
+                    sab if unrestricted else None,
+                    bool(roks),
+                    gap,
+                    eps_e,
+                    eps_p,
+                )
+            elif unrestricted:
+                solve = prepare(eri, nelec, args, sab)
+            else:
+                solve = prepare(eri, nelec, args)
             sock.sendall(b"RECEIVED    ")
         elif command == b"ONEBODY" and eri is not None and result is None:
             inactive = receive(sock, 1)[0]
-            h1 = receive(sock, (n, n))
-            if unrestricted:
-                h1 = np.stack([h1, receive(sock, (n, n))])
+            h1 = receive_one_body(sock, n, unrestricted)
             if not np.isfinite(inactive) or not np.isfinite(h1).all():
                 raise ValueError("Nonfinite embedding potential or inactive energy")
             transpose = h1.swapaxes(-1, -2)
             if not np.allclose(h1, transpose, atol=1.0e-9, rtol=0.0):
                 raise ValueError("The embedding potential is not symmetric")
             h1 = 0.5 * (h1 + transpose)
-            result, extra = solve(h1)
+            if ensemble:
+                pin = receive_one_body(sock, n, unrestricted)
+                result, extra = solve(h1, pin, inactive)
+                if isinstance(result, Trial):
+                    sock.sendall(b"HAVEDATA    ")
+                    continue
+            else:
+                result, extra = solve(h1)
             if args.spin_analysis:
                 extra.update(
                     local_spin.analyze(
@@ -198,8 +239,16 @@ def serve(sock, args, prepare):
             sock.sendall(b"HAVEDATA    ")
         elif command == b"GETDENSITY" and result is not None:
             sock.sendall(np.float64(result.energy).tobytes())
-            for block in (result.rdm1s if unrestricted else (result.rdm1,)):
+            for block in (result.rdm1 if unrestricted else (result.rdm1,)):
                 sock.sendall(np.asarray(block, dtype=np.float64).tobytes(order="F"))
+            if ensemble:
+                if isinstance(result, Trial):
+                    sock.sendall(np.int32(0).tobytes())
+                else:
+                    weights = np.asarray(extra["ensemble_weights"], dtype=np.float64)
+                    sock.sendall(np.int32(len(weights)).tobytes())
+                    sock.sendall(np.float64(extra["ensemble_width"]).tobytes())
+                    sock.sendall(weights.tobytes())
             result = None
         else:
             raise ValueError(f"Unexpected active-space command {command!r}")
@@ -246,7 +295,7 @@ def check_positive(parser, args, *names):
             parser.error(f"{name} must be finite and positive")
 
 
-def connect(args, prepare):
+def connect(args, prepare, prepare_ensemble=None):
     deadline = time.monotonic() + args.wait
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         while True:
@@ -257,4 +306,4 @@ def connect(args, prepare):
                 if time.monotonic() >= deadline:
                     raise TimeoutError(f"CP2K socket not ready: {args.socket}")
                 time.sleep(0.2)
-        serve(sock, args, prepare)
+        serve(sock, args, prepare, prepare_ensemble)

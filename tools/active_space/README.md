@@ -266,6 +266,40 @@ multiplicity. Total spin need not be pure. The client returns separate densities
 first axis of `h1`, `rdm1` and `rdm1s` is alpha, beta. For `eri` and `rdm2` it is alpha-alpha,
 alpha-beta, beta-beta. Local spin analysis requires a common restricted basis.
 
+## Zero-temperature FCI ensembles
+
+With `AS_SOLVER SOCKET`, set `FCI_ENSEMBLE T`, `SCF_EMBEDDING T`, a positive `EPS_RDM` and
+`MAX_ITER` of at least two. Omit active-space `ALPHA` and `MIXING`. This uses PySCF, NumPy and SciPy
+and works with CP2K built without LibFCI. For example, from a new run directory:
+
+```sh
+sed 's/AS_SOLVER FCI/AS_SOLVER SOCKET/' "$CP2K_ROOT/tests/QS/regtest-as-ensemble/h4_ensemble.inp" > h4.inp
+python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client fci --output state.npz -- cp2k.psmp -i h4.inp
+```
+
+Use the default client for RKS singlets and add `--uhf` for both UKS and high-spin ROKS. CP2K
+identifies ROKS explicitly so the client projects the Hamiltonian onto total spin S = M_s. UKS fixes
+only M_s. Omit `--state-avg`, `--nroots` and `--print-ci`. The client finds the ground manifold
+within `EPS_FCI_GAP`, predicts its statistical matrix from the response of the embedding field and
+checks the resulting density in the next CP2K field. Only a verified step provides physical density
+matrices for local spin analysis and NPZ output. The file includes `ensemble_weights` (eigenvalues
+of the statistical matrix), `ensemble_width` and `root_energies`. Check convergence in CP2K. Full CI
+and the density response can be expensive for large spaces.
+
+### Socket extension for other ensemble clients
+
+Commands are space-padded to 12 bytes. Integers are native 32-bit, reals are native 64-bit and each
+matrix is in Fortran order. With `FCI_ENSEMBLE` enabled, three transfers change:
+
+- `ENSEMBLE` replaces `TWOBODY`. CP2K sends the ROKS flag (integer), then `EPS_FCI_GAP`, `EPS_ITER`
+  and `EPS_RDM` (reals), followed by the usual two-body payload.
+- CP2K appends the input density to `ONEBODY`, one matrix per spin channel in the same order as the
+  one-body operators.
+- After the usual active energy and density in response to `GETDENSITY`, the client sends an
+  integer. Zero marks a trial step. A positive value gives the number of verified states and is
+  followed by the energy width in hartree and the normalized weights. CP2K checks the energy change
+  and the maximum absolute density residual before accepting convergence.
+
 For the embedding framework and earlier FCI and variational examples see
 [Battaglia et al.](https://doi.org/10.1038/s41524-024-01477-2) and the associated
 [Materials Cloud data](https://doi.org/10.24435/materialscloud:47-6g).

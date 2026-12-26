@@ -124,6 +124,16 @@ def prepare(eri, nelec, args, sab=None):
     return solve
 
 
+def prepare_ensemble(eri, nelec, args, sab, roks, gap, eps_e, eps_p):
+    if args.backend != "pyscf" or args.nroots != 1 or args.state_avg or args.print_ci:
+        raise ValueError(
+            "FCI_ENSEMBLE requires PySCF without fixed roots, --state-avg or --print-ci"
+        )
+    from fci_ensemble import Ensemble, PySCFSpace
+
+    return Ensemble(PySCFSpace(eri, nelec, args, sab, roks), gap, eps_e, eps_p)
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     socket_options(parser)
@@ -164,4 +174,4 @@ def parse_args(argv=None):
 
 
 if __name__ == "__main__":
-    connect(parse_args(), prepare)
+    connect(parse_args(), prepare, prepare_ensemble)
