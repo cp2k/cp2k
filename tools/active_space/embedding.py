@@ -132,8 +132,10 @@ def serve(sock, args, prepare):
                 raise ValueError("CP2K spin channels do not match the solver")
             if not unrestricted and (mult != 1 or electrons % 2):
                 raise ValueError("Expected a restricted singlet (one spin channel)")
-            if not 0 < electrons < 2 * n or n > 63:
-                raise ValueError("Invalid active space or 63-orbital limit exceeded")
+            if not 0 < electrons < 2 * n:
+                raise ValueError("Invalid active space")
+            if n > 63 and getattr(args, "bitstrings", True):
+                raise ValueError("Determinant bit strings support at most 63 orbitals")
             if mult < 1 or (electrons + mult - 1) % 2:
                 raise ValueError("Invalid electron count and multiplicity")
             na = (electrons + mult - 1) // 2
@@ -174,6 +176,11 @@ def serve(sock, args, prepare):
                     )
                 )
             if args.output:
+                # The dimension of a pair space can exceed uint64. Keep the
+                # exact count readable with np.load's default allow_pickle=False.
+                count = result.size
+                if count > np.iinfo(np.uint64).max:
+                    count = str(count)
                 np.savez_compressed(
                     args.output,
                     h1=h1,
@@ -183,7 +190,7 @@ def serve(sock, args, prepare):
                     rdm1=result.rdm1,
                     rdm2=result.rdm2,
                     rdm1s=result.rdm1s,
-                    determinants=result.size,
+                    determinants=count,
                     spin_square=result.spin_square,
                     projected_residual=result.residual,
                     **extra,
@@ -198,7 +205,8 @@ def serve(sock, args, prepare):
             raise ValueError(f"Unexpected active-space command {command!r}")
 
 
-def socket_options(parser):
+def socket_options(parser, *, bitstrings=True):
+    parser.set_defaults(bitstrings=bitstrings)
     parser.add_argument(
         "--spin-analysis",
         action="store_true",
