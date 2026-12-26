@@ -42,6 +42,7 @@ MODULE gw_ri_rs_kp_q0_corr
                                               cp_fm_release,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_to_string
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_ri_charge_vector
    USE gw_ri_rs_kp_types,               ONLY: gamma_atom_projection_type,&
                                               gamma_correction_type,&
                                               gwkp_type
@@ -70,6 +71,7 @@ MODULE gw_ri_rs_kp_q0_corr
                                               diag_complex,&
                                               diamat_all,&
                                               gauss_legendre,&
+                                              gemm_square,&
                                               get_pseudo_inverse_diag,&
                                               inv_3x3,&
                                               vector_product
@@ -89,9 +91,9 @@ MODULE gw_ri_rs_kp_q0_corr
    USE qs_moments,                      ONLY: build_local_moment_matrix_rs_img
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE ri_rs_api,                       ONLY: &
-        X_ll_fft_type, charges_of_ri_functions, complex_bytes, ll_indices, local_complex_power, &
-        mo_coefficients_of_rank, regularized_inverse_eigenvalues, regularized_metric_inverse, &
-        ri_2c_integrals_cells_to_q, ri_2c_integrals_of_all_cells, rows_of_rank
+        X_ll_fft_type, complex_bytes, ll_indices, local_complex_power, mo_coefficients_of_rank, &
+        regularized_inverse_eigenvalues, regularized_metric_inverse, ri_2c_integrals_cells_to_q, &
+        ri_2c_integrals_of_all_cells, rows_of_rank
    USE util,                            ONLY: sort
 #include "../base/base_uses.f90"
 
@@ -1029,43 +1031,41 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'slab_gamma_F_density_and_F_external'
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: body_inverse(:, :), body_sqrt(:, :), charge(:), &
-         charge_contracted(:), metric_inverse(:, :), projector(:, :), U(:, :), V_regular(:, :)
-      INTEGER                                            :: handle, i_col, i_row, n_ref, n_ri
+      COMPLEX(dp), ALLOCATABLE                           :: body_inverse(:, :), body_sqrt(:, :), &
+                                                            c(:), metric_inverse(:, :), v(:), &
+                                                            V_regular(:, :)
+      INTEGER                                            :: handle, n_ri
+      REAL(dp), ALLOCATABLE                              :: charge(:)
 
       CALL timeset(routineN, handle)
 
       n_ri = bs_env%n_RI
-      n_ref = n_ri
-      IF (bs_env%auto_ri%enabled) n_ref = SUM(bs_env%auto_ri%sizes_ref_RI)
       CALL coulomb_matrix_gamma(qs_env, bs_env, V_regular)
-      ALLOCATE (charge(n_ref))
-      CALL charges_of_ri_functions(qs_env, charge)
-      IF (bs_env%auto_ri%enabled) THEN
-         CALL auto_ri_contraction_of_all_atoms(bs_env%auto_ri, U)
-         ALLOCATE (charge_contracted(n_ri))
-         charge_contracted(:) = MATMUL(CONJG(TRANSPOSE(U)), charge)
-         CALL MOVE_ALLOC(charge_contracted, charge)
-         DEALLOCATE (U)
-      END IF
-      CPASSERT(REAL(DOT_PRODUCT(charge, charge), dp) > 0.0_dp)
-      charge(:) = charge/SQRT(REAL(DOT_PRODUCT(charge, charge), dp))
-      ALLOCATE (projector(n_ri, n_ri), body_sqrt(n_ri, n_ri), body_inverse(n_ri, n_ri), metric_inverse(n_ri, n_ri))
-      DO i_col = 1, n_ri
-         DO i_row = 1, n_ri
-            projector(i_row, i_col) = -charge(i_row)*CONJG(charge(i_col))
-         END DO
-         projector(i_col, i_col) = projector(i_col, i_col) + z_one
-      END DO
-      body_sqrt(:, :) = MATMUL(projector, MATMUL(V_regular, projector))
-      body_inverse(:, :) = body_sqrt
-      CALL local_complex_power(body_sqrt, 0.5_dp, 0.0_dp, relative_eps=bs_env%regularization_RI)
-      CALL local_complex_power(body_inverse, -0.5_dp, 0.0_dp, relative_eps=bs_env%regularization_RI)
+      ALLOCATE (charge(n_ri), c(n_ri), v(n_ri), body_sqrt(n_ri, n_ri), body_inverse(n_ri, n_ri))
+      CALL q0_corr_ri_charge_vector(qs_env, bs_env, charge)
+      c(:) = CMPLX(charge, 0.0_dp, dp)
+
+      ! V_b = P V_reg P with P = I - c cᵀ and real, normalized charges c.
+      body_sqrt(:, :) = V_regular
+      v(:) = MATMUL(V_regular, c)
+      CALL zgeru(n_ri, n_ri, -z_one, v, 1, c, 1, body_sqrt, n_ri)
+      v(:) = MATMUL(c, body_sqrt)
+      CALL zgeru(n_ri, n_ri, -z_one, c, 1, v, 1, body_sqrt, n_ri)
+      CALL local_complex_power(body_sqrt, 0.5_dp, 0.0_dp, relative_eps=bs_env%regularization_RI, &
+                               inverse_power=body_inverse)
+
+      ! Apply P on the left of both powers with the same charge vector.
+      v(:) = MATMUL(c, body_sqrt)
+      CALL zgeru(n_ri, n_ri, -z_one, c, 1, v, 1, body_sqrt, n_ri)
+      v(:) = MATMUL(c, body_inverse)
+      CALL zgeru(n_ri, n_ri, -z_one, c, 1, v, 1, body_inverse, n_ri)
+      ALLOCATE (metric_inverse(n_ri, n_ri))
       CALL regularized_metric_inverse(metric, bs_env%regularization_RI, metric_inverse)
-      F_density = MATMUL(metric_inverse, MATMUL(projector, body_sqrt))
+      CALL gemm_square(metric_inverse, 'N', body_sqrt, 'N', F_density)
       ALLOCATE (F_external(n_ri, n_ri))
-      F_external(:, :) = MATMUL(metric_inverse, MATMUL(V_regular, MATMUL(projector, body_inverse)))
-      DEALLOCATE (V_regular, charge, projector, body_sqrt, body_inverse, metric_inverse)
+      CALL gemm_square(V_regular, 'N', body_inverse, 'N', body_sqrt)
+      CALL gemm_square(metric_inverse, 'N', body_sqrt, 'N', F_external)
+      DEALLOCATE (V_regular, charge, c, v, body_sqrt, body_inverse, metric_inverse)
 
       CALL timestop(handle)
 
