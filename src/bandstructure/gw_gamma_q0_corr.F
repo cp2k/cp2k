@@ -253,16 +253,14 @@ CONTAINS
       CALL cp_fm_create(fm_sqrt, bs_env%fm_struct_RI_RI)
       scaling(:) = 0.0_dp
       WHERE (eigenvalues > cut) scaling = SQRT(eigenvalues)
-      CALL cp_fm_to_fm(fm_vec, fm_work)
-      CALL cp_fm_column_scale(fm_work, scaling)
+      CALL cp_fm_column_scale(fm_work, scaling, source=fm_vec)
       CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, fm_work, fm_vec, 0.0_dp, fm_sqrt)
       ! V_b^(-1/2) = (U diag(λ^(-1/2))) Uᵀ on the same retained subspace (wings only)
       IF (.NOT. qc%ao_head) THEN
          CALL cp_fm_create(fm_inv_sqrt, bs_env%fm_struct_RI_RI)
          scaling(:) = 0.0_dp
          WHERE (eigenvalues > cut) scaling = 1.0_dp/SQRT(eigenvalues)
-         CALL cp_fm_to_fm(fm_vec, fm_work)
-         CALL cp_fm_column_scale(fm_work, scaling)
+         CALL cp_fm_column_scale(fm_work, scaling, source=fm_vec)
          CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, fm_work, fm_vec, 0.0_dp, fm_inv_sqrt)
       END IF
       CALL cp_fm_release(fm_vec)
@@ -1621,20 +1619,14 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: shift
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_SC, fm_ao
 
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: scaling
       TYPE(cp_fm_type)                                   :: fm_C_scaled
 
-      ! (S C) diag(shift), zero beyond n_mo
-      ALLOCATE (scaling(n_ao))
-      scaling(:) = 0.0_dp
-      scaling(1:n_mo) = shift(1:n_mo)
+      ! The product uses only the first n_mo columns of S C.
       CALL cp_fm_create(fm_C_scaled, fm_SC%matrix_struct)
-      CALL cp_fm_to_fm(fm_SC, fm_C_scaled)
-      CALL cp_fm_column_scale(fm_C_scaled, scaling)
+      CALL cp_fm_column_scale(fm_C_scaled, shift(:n_mo), source=fm_SC)
       ! fm_ao += [(S C) diag(shift)] (S C)ᵀ
       CALL parallel_gemm('N', 'T', n_ao, n_ao, n_mo, 1.0_dp, fm_C_scaled, fm_SC, 1.0_dp, fm_ao)
 
-      DEALLOCATE (scaling)
       CALL cp_fm_release(fm_C_scaled)
 
    END SUBROUTINE add_SC_diag_SCt

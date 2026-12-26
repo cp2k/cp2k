@@ -26,7 +26,6 @@ MODULE gw_ri_rs_kp_q0_corr
                                               cp_cfm_get_submatrix,&
                                               cp_cfm_release,&
                                               cp_cfm_set_submatrix,&
-                                              cp_cfm_to_cfm,&
                                               cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
                                               dbcsr_get_info,&
@@ -2125,8 +2124,7 @@ CONTAINS
       ELSE
          scales(:) = CMPLX(SQRT(MAX(eigenvalues, 0.0_dp)), 0.0_dp, dp)
       END IF
-      CALL cp_cfm_to_cfm(eigenvectors, work)
-      CALL cp_cfm_column_scale(work, scales)
+      CALL cp_cfm_column_scale(work, scales, source=eigenvectors)
       CALL parallel_gemm('N', 'C', n, n, n, z_one, work, eigenvectors, z_zero, matrix)
       DEALLOCATE (eigenvalues, scales)
    END SUBROUTINE hermitian_spectral_function
