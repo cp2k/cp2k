@@ -32,7 +32,8 @@ MODULE gw_utils
                                               scaled_to_real
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_type
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm,&
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_contract_AB_diag,&
+                                              cp_cfm_gemm,&
                                               cp_cfm_solve
    USE cp_cfm_diag,                     ONLY: cp_cfm_geeig
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
@@ -1247,12 +1248,11 @@ CONTAINS
       REAL(KIND=dp), PARAMETER :: valence_weight_threshold = 0.1_dp
 
       INTEGER                                            :: handle, i_col, i_kp, i_mo, i_row, ispin, &
-                                                            n_ao, n_col_local, n_mo, &
-                                                            n_mo_col_local, n_row_local
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, mo_col_indices, row_indices
+                                                            n_ao, n_col_local, n_mo, n_row_local
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       LOGICAL, ALLOCATABLE                               :: ao_is_valence(:)
       REAL(KIND=dp), ALLOCATABLE                         :: valence_weight(:), valence_weight_k(:)
-      TYPE(cp_cfm_type)                                  :: masked_overlap, overlap_times_projected
+      TYPE(cp_cfm_type)                                  :: masked_overlap, rhs
 
       CALL timeset(routineN, handle)
 
@@ -1260,9 +1260,7 @@ CONTAINS
       ALLOCATE (ao_is_valence(n_ao), SOURCE=.FALSE.)
       ao_is_valence(bs_env%valence_aos) = .TRUE.
       CALL cp_cfm_create(masked_overlap, bs_env%cfm_s_kp(1)%matrix_struct)
-      CALL cp_cfm_create(overlap_times_projected, bs_env%cfm_mo_coeff_kp(1, 1)%matrix_struct)
-      CALL cp_cfm_get_info(overlap_times_projected, ncol_local=n_mo_col_local, &
-                           col_indices=mo_col_indices)
+      CALL cp_cfm_create(rhs, bs_env%cfm_mo_coeff_kp(1, 1)%matrix_struct)
       ALLOCATE (valence_weight(n_mo), SOURCE=HUGE(1.0_dp))
       ALLOCATE (valence_weight_k(n_mo))
       CALL cp_cfm_get_info(masked_overlap, nrow_local=n_row_local, ncol_local=n_col_local, &
@@ -1292,23 +1290,16 @@ CONTAINS
                         MERGE(z_one, z_zero, row_indices(i_row) == col_indices(i_col))
                   END DO
                END DO
+               ! M X = P S C and P X = X, so X† S X = X† (P S C). Save the right-hand side before the solve.
+               CALL cp_cfm_to_cfm(projected, rhs)
                CALL cp_cfm_solve(masked_overlap, projected)
-               ! w_n(k) = C̃_n† S C̃_n; the hard rows of C̃ are zero
-               CALL cp_cfm_gemm('N', 'N', n_ao, n_mo, n_ao, z_one, bs_env%cfm_s_kp(i_kp), &
-                                projected, z_zero, overlap_times_projected)
-               valence_weight_k(:) = 0.0_dp
-               DO i_col = 1, n_mo_col_local
-                  valence_weight_k(mo_col_indices(i_col)) = &
-                     REAL(SUM(CONJG(projected%local_data(:, i_col)) &
-                              *overlap_times_projected%local_data(:, i_col)), dp)
-               END DO
-               CALL projected%matrix_struct%para_env%sum(valence_weight_k)
+               CALL cp_cfm_contract_AB_diag(projected, rhs, valence_weight_k)
                valence_weight(:) = MIN(valence_weight, valence_weight_k)
             END ASSOCIATE
          END DO
       END DO
       CALL cp_cfm_release(masked_overlap)
-      CALL cp_cfm_release(overlap_times_projected)
+      CALL cp_cfm_release(rhs)
 
       DO i_mo = MIN(bs_env%n_mo_retained, n_mo), MAXVAL(bs_env%n_occ(1:bs_env%n_spin)) + 2, -1
          IF (valence_weight(i_mo) >= valence_weight_threshold) EXIT
