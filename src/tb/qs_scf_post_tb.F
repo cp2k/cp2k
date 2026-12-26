@@ -15,8 +15,7 @@
 MODULE qs_scf_post_tb
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind
-   USE cell_types,                      ONLY: cell_type,&
-                                              pbc
+   USE cell_types,                      ONLY: cell_type
    USE cp_array_utils,                  ONLY: cp_1d_r_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_control_types,                ONLY: dft_control_type
@@ -63,9 +62,7 @@ MODULE qs_scf_post_tb
                                               default_string_length,&
                                               dp
    USE machine,                         ONLY: m_flush
-   USE mathconstants,                   ONLY: twopi,&
-                                              z_one,&
-                                              z_zero
+   USE mathconstants,                   ONLY: twopi
    USE memory_utilities,                ONLY: reallocate
    USE message_passing,                 ONLY: mp_para_env_type
    USE molden_utils,                    ONLY: write_mos_molden
@@ -109,7 +106,8 @@ MODULE qs_scf_post_tb
    USE qs_elf_methods,                  ONLY: qs_elf_calc
    USE qs_energy_window,                ONLY: energy_windows
    USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_environment_type
+                                              qs_environment_type,&
+                                              tb_dipole_history_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
    USE qs_ks_types,                     ONLY: get_ks_env,&
@@ -764,11 +762,11 @@ CONTAINS
    END SUBROUTINE scf_post_calculation_tb
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param qs_env ...
-!> \param input ...
-!> \param unit_nr ...
-!> \param charges ...
+!> \brief Compute the tight-binding dipole and print its time derivative.
+!> \param qs_env Quickstep environment
+!> \param input MOMENTS print section
+!> \param unit_nr Output unit
+!> \param charges Atomic partial charges
 ! **************************************************************************************************
    SUBROUTINE tb_dipole(qs_env, input, unit_nr, charges)
 
@@ -778,85 +776,40 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: charges
 
       CHARACTER(LEN=default_string_length)               :: description, dipole_type
-      COMPLEX(KIND=dp)                                   :: dzeta, dzphase(3), zeta, zphase(3)
-      COMPLEX(KIND=dp), DIMENSION(3)                     :: dggamma, ggamma
-      INTEGER                                            :: i, iat, ikind, j, nat, reference
-      LOGICAL                                            :: do_berry
-      REAL(KIND=dp)                                      :: charge_tot, ci(3), dci(3), dipole(3), &
-                                                            dipole_deriv(3), drcc(3), dria(3), &
-                                                            dtheta, gvec(3), q, rcc(3), ria(3), &
-                                                            theta, via(3)
+      INTEGER                                            :: i, reference
+      LOGICAL                                            :: do_berry, have_rate
+      REAL(KIND=dp)                                      :: dipole(3), dipole_deriv(3), drcc(3), &
+                                                            phase(3), rcc(3), unwrapped(3)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: ref_point
-      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_result_type), POINTER                      :: results
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      NULLIFY (atomic_kind_set, cell, results)
-      CALL get_qs_env(qs_env, atomic_kind_set=atomic_kind_set, &
-                      particle_set=particle_set, cell=cell, results=results)
+      NULLIFY (cell, results)
+      CALL get_qs_env(qs_env, particle_set=particle_set, cell=cell, results=results)
 
-      ! Reference point
       reference = section_get_ival(input, keyword_name="REFERENCE")
       NULLIFY (ref_point)
       description = '[DIPOLE]'
       CALL section_vals_val_get(input, "REF_POINT", r_vals=ref_point)
       CALL section_vals_val_get(input, "PERIODIC", l_val=do_berry)
 
-      CALL get_reference_point(rcc, drcc, qs_env=qs_env, reference=reference, ref_point=ref_point)
+      ! Use the same continuous images for fractional charges and for a moving origin.
+      CALL get_reference_point(rcc, drcc, qs_env=qs_env, reference=reference, ref_point=ref_point, &
+                               wrap_positions=.FALSE.)
+      unwrapped = 0.0_dp
+      DO i = 1, SIZE(particle_set)
+         unwrapped = unwrapped + charges(i)*(particle_set(i)%r - rcc)
+      END DO
 
-      ! Dipole deriv will be the derivative of the Dipole(dM/dt=\sum e_j v_j)
-      dipole_deriv = 0.0_dp
-      dipole = 0.0_dp
+      ! The product of the atomic phases is exp(i*phase). Fold only the reported moment.
       IF (do_berry) THEN
          dipole_type = "periodic (Berry phase)"
-         rcc = pbc(rcc, cell)
-         charge_tot = 0._dp
-         charge_tot = SUM(charges)
-         ria = twopi*MATMUL(cell%h_inv, rcc)
-         zphase = CMPLX(COS(charge_tot*ria), -SIN(charge_tot*ria), KIND=dp)
-
-         dria = twopi*MATMUL(cell%h_inv, drcc)
-         dzphase = -charge_tot*CMPLX(SIN(charge_tot*ria), COS(charge_tot*ria), KIND=dp)*dria
-
-         ggamma = z_one
-         dggamma = z_zero
-         DO ikind = 1, SIZE(atomic_kind_set)
-            CALL get_atomic_kind(atomic_kind_set(ikind), natom=nat)
-            DO i = 1, nat
-               iat = atomic_kind_set(ikind)%atom_list(i)
-               ! no pbc(particle_set(iat)%r(:),cell) since the charges are fractional: the dipole would
-               ! jump by a fraction of a lattice vector whenever an atom leaves the cell
-               ria = particle_set(iat)%r(:)
-               via = particle_set(iat)%v(:)
-               q = charges(iat)
-               DO j = 1, 3
-                  gvec = twopi*cell%h_inv(j, :)
-                  theta = SUM(ria(:)*gvec(:))
-                  dtheta = SUM(via(:)*gvec(:))
-                  zeta = CMPLX(COS(q*theta), SIN(q*theta), KIND=dp)
-                  dzeta = q*CMPLX(-SIN(q*theta), COS(q*theta), KIND=dp)*dtheta
-                  dggamma(j) = dggamma(j)*zeta + ggamma(j)*dzeta
-                  ggamma(j) = ggamma(j)*zeta
-               END DO
-            END DO
-         END DO
-         dggamma = dggamma*zphase + ggamma*dzphase
-         ggamma = ggamma*zphase
-         ci = ATAN2(AIMAG(ggamma), REAL(ggamma, KIND=dp))
-         dci = (REAL(ggamma, KIND=dp)*AIMAG(dggamma) - &
-                AIMAG(ggamma)*REAL(dggamma, KIND=dp))/ABS(ggamma)**2
-         dipole = MATMUL(cell%hmat, ci)/twopi
-         dipole_deriv = MATMUL(cell%hmat, dci)/twopi
+         phase = twopi*MATMUL(cell%h_inv, unwrapped)
+         dipole = MATMUL(cell%hmat, ATAN2(SIN(phase), COS(phase)))/twopi
       ELSE
          dipole_type = "non-periodic"
-         DO i = 1, SIZE(particle_set)
-            ! no pbc(particle_set(i)%r(:),cell) so that the total dipole is the sum of the molecular dipoles
-            ria = particle_set(i)%r(:)
-            q = charges(i)
-            dipole = dipole + q*(ria - rcc)
-            dipole_deriv(:) = dipole_deriv(:) + q*(particle_set(i)%v(:) - drcc)
-         END DO
+         dipole = unwrapped
       END IF
       CALL cp_results_erase(results=results, description=description)
       CALL put_results(results=results, description=description, &
@@ -869,11 +822,63 @@ CONTAINS
             'TB_DIPOLE| Moment [a.u.]', dipole(1:3)
          WRITE (unit_nr, '(T2,A,T30,3(1X,F16.8))') &
             'TB_DIPOLE| Moment [Debye]', dipole(1:3)*debye
-         WRITE (unit_nr, '(T2,A,T30,3(1X,F16.8))') &
-            'TB_DIPOLE| Derivative [a.u.]', dipole_deriv(1:3)
+
+         CALL tb_dipole_rate(qs_env%tb_dipole_history, unwrapped, dipole_deriv, have_rate)
+         IF (have_rate) THEN
+            WRITE (unit_nr, '(T2,A,T30,3(1X,ES20.12))') &
+               'TB_DIPOLE| Derivative [a.u.]', dipole_deriv
+         ELSE IF (.NOT. qs_env%tb_dipole_history%reftraj) THEN
+            ! REFTRAJ reads positions only. Its initial velocities are unrelated to the trajectory.
+            dipole_deriv = 0.0_dp
+            DO i = 1, SIZE(particle_set)
+               dipole_deriv = dipole_deriv + charges(i)*(particle_set(i)%v - drcc)
+            END DO
+            WRITE (unit_nr, '(T2,A,3(1X,F16.8))') 'TB_DIPOLE| Fixed-charge term [a.u.]', dipole_deriv
+         END IF
       END IF
 
    END SUBROUTINE tb_dipole
+
+! **************************************************************************************************
+!> \brief Differentiate the full moment, including charge redistribution, before phase folding.
+!> \param history Dipoles and sampling times for this MD run
+!> \param moment Current unwrapped dipole
+!> \param rate Backward difference at the current output time
+!> \param have_rate Whether two or more distinct times are available
+! **************************************************************************************************
+   SUBROUTINE tb_dipole_rate(history, moment, rate, have_rate)
+      TYPE(tb_dipole_history_type), INTENT(INOUT)        :: history
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: moment
+      REAL(KIND=dp), DIMENSION(3), INTENT(OUT)           :: rate
+      LOGICAL, INTENT(OUT)                               :: have_rate
+
+      REAL(KIND=dp)                                      :: dt, dt_prev, prev_rate(3), t
+
+      have_rate = .FALSE.
+      IF (.NOT. ASSOCIATED(history%md_time)) RETURN
+      t = history%md_time
+
+      ! Repeated force evaluations at one time replace the current sample.
+      IF (t < history%time(1)) history%nsamples = 0
+      IF (history%nsamples == 0 .OR. t > history%time(1)) THEN
+         history%time(2:3) = history%time(1:2)
+         history%moment(:, 2:3) = history%moment(:, 1:2)
+         history%nsamples = MIN(3, history%nsamples + 1)
+      END IF
+      history%time(1) = t
+      history%moment(:, 1) = moment
+      IF (history%nsamples < 2) RETURN
+
+      have_rate = .TRUE.
+      dt = t - history%time(2)
+      rate = (moment - history%moment(:, 2))/dt
+      IF (history%nsamples == 3) THEN
+         ! Differentiate the quadratic interpolant, allowing unequal output intervals.
+         dt_prev = history%time(2) - history%time(3)
+         prev_rate = (history%moment(:, 2) - history%moment(:, 3))/dt_prev
+         rate = rate + dt/(dt + dt_prev)*(rate - prev_rate)
+      END IF
+   END SUBROUTINE tb_dipole_rate
 
 ! **************************************************************************************************
 !> \brief computes the MOs and calls the wavefunction mixing routine.

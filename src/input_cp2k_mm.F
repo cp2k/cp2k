@@ -2897,7 +2897,11 @@ CONTAINS
                           name="PERIODIC", &
                           description="Use Berry phase formula (PERIODIC=T) or simple operator (PERIODIC=F). "// &
                           "For the simple dipole operator, only components perpendicular to the periodic "// &
-                          "lattice vectors are well-defined. All components are well-defined for CELL PERIODIC NONE.", &
+                          "lattice vectors are well-defined. All components are well-defined for CELL PERIODIC NONE. "// &
+                          "For xTB and DFTB, use continuous, unwrapped coordinates for both operators. "// &
+                          "MD derivatives use backward differences of the last two or three printed dipoles "// &
+                          "before phase folding, including changes in the atomic charges. With only one frame, "// &
+                          "only the fixed-charge contribution is available.", &
                           usage="PERIODIC {logical}", &
                           repeats=.FALSE., &
                           n_var=1, &

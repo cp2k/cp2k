@@ -7,7 +7,8 @@
 &MOTION
   &MD
     ENSEMBLE NVE
-    STEPS 0
+    STEPS 2
+    TIMESTEP 0.1
   &END MD
 &END MOTION
 
@@ -21,9 +22,6 @@
     &END PRINT
     &QS
       METHOD xTB
-      &XTB
-        DO_EWALD T
-      &END XTB
     &END QS
     &SCF
       EPS_SCF 1.E-8
