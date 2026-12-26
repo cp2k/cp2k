@@ -102,8 +102,7 @@ MODULE cp2k_runs
                                               m_chdir,&
                                               m_flush,&
                                               m_getcwd,&
-                                              m_memory,&
-                                              m_memory_max,&
+                                              m_memory_peak,&
                                               m_walltime
    USE mc_run,                          ONLY: do_mon_car
    USE md_run,                          ONLY: qs_mol_dyn
@@ -422,9 +421,6 @@ CONTAINS
          CPABORT("Unknown run type")
       END SELECT
 
-      ! Sample peak memory
-      CALL m_memory()
-
       CALL dbcsr_print_statistics()
       CALL dbm_library_print_stats(mpi_comm=mpi_comm, output_unit=output_unit)
       CALL dbt_library_print_stats(mpi_comm=mpi_comm, output_unit=output_unit)
@@ -432,7 +428,7 @@ CONTAINS
       CALL fft_print_timing_report(0.0_dp, output_unit, mpi_comm)
       CALL offload_mempool_stats_print(mpi_comm=mpi_comm, output_unit=output_unit)
 
-      m_memory_max_mpi = m_memory_max
+      m_memory_max_mpi = m_memory_peak()
       CALL mpi_comm%max(m_memory_max_mpi)
       IF (output_unit > 0) THEN
          WRITE (output_unit, *)

@@ -21,7 +21,6 @@ MODULE realspace_grid_types
    USE kahan_sum,                       ONLY: accurate_sum
    USE kinds,                           ONLY: dp,&
                                               int_8
-   USE machine,                         ONLY: m_memory
    USE mathlib,                         ONLY: det_3x3
    USE message_passing,                 ONLY: mp_comm_null,&
                                               mp_comm_type,&
@@ -784,9 +783,6 @@ CONTAINS
          ALLOCATE (sendbuf(nma), recvbuf(nma))
          sendbuf = 1.0E99_dp; recvbuf = 1.0E99_dp ! init mpi'ed buffers to silence warnings under valgrind
 
-         !sample peak memory
-         CALL m_memory()
-
          dest = MODULO(mepos + 1, np)
          source = MODULO(mepos - 1, np)
          sendbuf = 0.0_dp
@@ -856,9 +852,6 @@ CONTAINS
          nma = MAXVAL(rcount(0:np - 1))
          ALLOCATE (sendbuf(nma), recvbuf(nma))
          sendbuf = 1.0E99_dp; recvbuf = 1.0E99_dp ! init mpi'ed buffers to silence warnings under valgrind
-
-         !sample peak memory
-         CALL m_memory()
 
          nn = rcount(mepos)
          CALL dcopy(nn, pw%array, 1, sendbuf, 1)

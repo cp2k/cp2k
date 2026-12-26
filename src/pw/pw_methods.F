@@ -37,7 +37,6 @@ MODULE pw_methods
                         parallel_accurate_real_dot_product, &
                         parallel_accurate_sum
    USE kinds, ONLY: dp
-   USE machine, ONLY: m_memory
    USE mathconstants, ONLY: gaussi, &
                             twopi, &
                             z_zero

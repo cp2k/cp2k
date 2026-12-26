@@ -32,7 +32,6 @@ MODULE fist_nonbond_force
                                               fist_nonbond_env_type,&
                                               pos_type
    USE kinds,                           ONLY: dp
-   USE machine,                         ONLY: m_memory
    USE mathconstants,                   ONLY: oorootpi,&
                                               sqrthalf
    USE message_passing,                 ONLY: mp_comm_type
@@ -558,9 +557,6 @@ CONTAINS
 !$OMP           END PARALLEL
          END DO Kind_Group_Loop
       END DO Lists
-
-      !sample peak memory
-      CALL m_memory()
 
       DEALLOCATE (mm_radius)
       DEALLOCATE (qeff)

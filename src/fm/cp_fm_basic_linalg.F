@@ -24,7 +24,6 @@ MODULE cp_fm_basic_linalg
                         accurate_sum
    USE kinds, ONLY: dp, &
                     int_8
-   USE machine, ONLY: m_memory
    USE mathlib, ONLY: get_pseudo_inverse_svd, &
                       invert_matrix
    USE message_passing, ONLY: mp_comm_type
@@ -498,9 +497,6 @@ CONTAINS
 #endif
 
       CALL timeset(routineN, handle)
-
-      !sample peak memory
-      CALL m_memory()
 
       a => matrix_a%local_data
       b => matrix_b%local_data
