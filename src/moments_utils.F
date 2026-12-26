@@ -55,9 +55,10 @@ CONTAINS
 !> \param ref_point ...
 !> \param ifirst ...
 !> \param ilast ...
+!> \param wrap_positions Fold positions into the cell before averaging (default true).
 ! **************************************************************************************************
    SUBROUTINE get_reference_point(rpoint, drpoint, qs_env, fist_env, reference, ref_point, &
-                                  ifirst, ilast)
+                                  ifirst, ilast, wrap_positions)
       REAL(dp), DIMENSION(3), INTENT(OUT)                :: rpoint
       REAL(dp), DIMENSION(3), INTENT(OUT), OPTIONAL      :: drpoint
       TYPE(qs_environment_type), OPTIONAL, POINTER       :: qs_env
@@ -65,10 +66,11 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: reference
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: ref_point
       INTEGER, INTENT(IN), OPTIONAL                      :: ifirst, ilast
+      LOGICAL, INTENT(IN), OPTIONAL                      :: wrap_positions
 
       INTEGER                                            :: akind, first_atom, ia, iatom, ikind, &
                                                             last_atom, n_kinds
-      LOGICAL                                            :: do_molecule
+      LOGICAL                                            :: do_molecule, wrap
       REAL(dp)                                           :: mass, mass_max, weight
       REAL(dp), DIMENSION(3)                             :: center, ria
       REAL(dp), DIMENSION(7)                             :: sums
@@ -80,6 +82,8 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       CPASSERT(PRESENT(ifirst) .EQV. PRESENT(ilast))
+      wrap = .TRUE.
+      IF (PRESENT(wrap_positions)) wrap = wrap_positions
       NULLIFY (cell, particle_set, qs_kind_set, local_particles, para_env)
       IF (PRESENT(qs_env)) THEN
          CALL get_qs_env(qs_env, cell=cell, particle_set=particle_set, &
@@ -137,7 +141,8 @@ CONTAINS
                ELSE
                   CALL get_atomic_kind(atomic_kind, qeff=weight)
                END IF
-               ria = pbc(particle_set(iatom)%r - center, cell) + center
+               ria = particle_set(iatom)%r
+               IF (wrap) ria = pbc(ria - center, cell) + center
                sums(1:3) = sums(1:3) + weight*ria
                sums(4) = sums(4) + weight
                IF (PRESENT(drpoint)) sums(5:7) = sums(5:7) + weight*particle_set(iatom)%v

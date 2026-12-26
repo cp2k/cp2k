@@ -1,0 +1,46 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT oh_com
+  RUN_TYPE MD
+&END GLOBAL
+
+&MOTION
+  &MD
+    ENSEMBLE NVE
+    STEPS 1
+    TIMESTEP 0.1
+  &END MD
+&END MOTION
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    CHARGE -1
+    &PRINT
+      &MOMENTS ON
+        REFERENCE COM
+      &END MOMENTS
+    &END PRINT
+    &QS
+      METHOD xTB
+    &END QS
+    &SCF
+      EPS_SCF 1.E-9
+      SCF_GUESS MOPAC
+    &END SCF
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 8.0 8.0 8.0
+    &END CELL
+    # Translate OH- across the cell boundary perpendicular to the bond.
+    &COORD
+      O   3.9998  0.00  0.0
+      H   3.9998  0.97  0.0
+    &END COORD
+    &VELOCITY
+      0.0002 0.0 0.0
+      0.0002 0.0 0.0
+    &END VELOCITY
+  &END SUBSYS
+&END FORCE_EVAL
