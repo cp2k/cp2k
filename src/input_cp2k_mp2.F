@@ -899,10 +899,12 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="SC_GW0_ITER", &
                           description="Maximum number of iterations for GW0 "// &
-                          "self-consistency cycle. The computational effort "// &
+                          "self-consistency cycle. Without PEAK_WEIGHTED_GW, the computational effort "// &
                           "of GW is not much affected by the number of scGW0 cycles. "// &
-                          "In case of choosing "// &
-                          "GW_SELF_CONSISTENCY EVGW0, the code sets SC_GW0_ITER 10.", &
+                          "With PEAK_WEIGHTED_GW, every cycle evaluates the spectral functions of "// &
+                          "all corrected orbitals again, and the effort of this step is proportional "// &
+                          "to the number of cycles carried out. In case of choosing "// &
+                          "SELF_CONSISTENCY EVGW0, the code sets SC_GW0_ITER 10.", &
                           usage="SC_GW0_ITER 3", &
                           default_i_val=1)
       CALL section_add_keyword(section, keyword)
@@ -912,8 +914,10 @@ CONTAINS
                           description="Target accuracy for the eigenvalue self-consistency. "// &
                           "If the G0W0 HOMO-LUMO gap differs by less than the "// &
                           "target accuracy during the iteration, the eigenvalue "// &
-                          "self-consistency cycle stops. Unit: Hartree.", &
-                          usage="EPS_ITER 0.00005", &
+                          "self-consistency cycle stops. With PEAK_WEIGHTED_GW, the largest "// &
+                          "change of a corrected orbital energy is compared instead. A value "// &
+                          "without unit is read in eV.", &
+                          usage="EPS_ITER [eV] 0.00136", &
                           default_r_val=cp_unit_to_cp2k(value=0.00136_dp, unit_str="eV"), &
                           unit_str="eV")
 
@@ -1098,6 +1102,10 @@ CONTAINS
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 
+      CALL create_peak_weighted_gw_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
       ! here we generate a subsection for the periodic GW correction
       CALL create_periodic_gw_correction_section(subsection)
       CALL section_add_subsection(section, subsection)
@@ -1136,7 +1144,8 @@ CONTAINS
       NULLIFY (keyword)
       CALL section_create(section, __LOCATION__, name="EXACT_RPA_DIAG", &
                           description="Compute GW self-energies by full RPA diagonalization, without analytic continuation. "// &
-                          "Available for closed-shell molecular, conventional one-shot GW."//CHAR(10)//CHAR(10)// &
+                          "Available for closed-shell molecular, conventional one-shot GW, and for one-shot GW "// &
+                          "and evGW0 together with PEAK_WEIGHTED_GW."//CHAR(10)//CHAR(10)// &
                           "**RPA excitations.** Indices $i,j$ denote occupied orbitals, $a,b$ virtual orbitals, "// &
                           "$P$ an auxiliary RI index, and $\varepsilon_p$ an SCF orbital energy. "// &
                           "Coulomb factors satisfy $(pq|rt)\approx\sum_P B_{P,pq}B_{P,rt}$. "// &
@@ -1172,13 +1181,75 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="BROADENING_ETA", &
                           description="Positive $\eta$ in the retarded self-energy denominators shown above. "// &
                           "Smaller values resolve narrower poles and require a finer frequency grid. "// &
-                          "The Green-function broadening is set separately by PRINT/GW_DOS/BROADENING.", &
+                          "The Green-function broadening of the printed spectra is set separately by "// &
+                          "PRINT/GW_DOS/BROADENING. The spectral means of PEAK_WEIGHTED_GW use "// &
+                          "BROADENING_ETA for the self-energy and for the Green function.", &
                           usage="BROADENING_ETA [eV] 0.1", &
                           default_r_val=cp_unit_to_cp2k(value=0.1_dp, unit_str="eV"), unit_str="eV")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
    END SUBROUTINE create_exact_rpa_diag_section
+
+! **************************************************************************************************
+!> \brief Input for peak-weighted GW orbital energies: one-shot, or eigenvalue self-consistent in G.
+!> \param section ...
+! **************************************************************************************************
+   SUBROUTINE create_peak_weighted_gw_section(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+
+      NULLIFY (keyword)
+      CALL section_create(section, __LOCATION__, name="PEAK_WEIGHTED_GW", &
+                          description="Computes the GW energy of an orbital as a weighted mean of its "// &
+                          "spectral function $A_n(\omega)$,"//CHAR(10)//CHAR(10)// &
+                          "$$E_n=\frac{\int\omega\,A_n(\omega)^\gamma\,d\omega} "// &
+                          "{\int A_n(\omega)^\gamma\,d\omega},\qquad\gamma=\text{EXPONENT}.$$"// &
+                          CHAR(10)//CHAR(10)// &
+                          "This can help when the quasiparticle equation has several solutions and the "// &
+                          "orbital energy jumps between them. Requires EXACT_RPA_DIAG, a closed-shell "// &
+                          "molecule in a non-periodic cell and correction of all occupied orbitals. "// &
+                          "SC_GW0_ITER 1 (default) gives peak-weighted $G_0W_0$ energies. Larger values "// &
+                          "update the energies in $G$ while keeping $W_0$ fixed (ev$GW_0$). The iteration "// &
+                          "stops when every corrected energy changes by less than EPS_ITER or after "// &
+                          "SC_GW0_ITER cycles.", &
+                          n_keywords=5, n_subsections=0, repeats=.FALSE.)
+      CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
+                          description="Compute peak-weighted orbital energies with EXACT_RPA_DIAG.", &
+                          usage="&PEAK_WEIGHTED_GW", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="EXPONENT", &
+                          description="Exponent $\gamma$ of the spectral function in the weight of the mean. "// &
+                          "It has to be larger than 1; larger values give more weight to the tallest peak.", &
+                          usage="EXPONENT 2.0", default_r_val=2.0_dp)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="ENERGY_STEP", &
+                          description="Spacing of the frequency grid of every corrected orbital. It should "// &
+                          "not exceed half of EXACT_RPA_DIAG/BROADENING_ETA.", &
+                          usage="ENERGY_STEP [eV] 0.02", &
+                          default_r_val=cp_unit_to_cp2k(value=0.02_dp, unit_str="eV"), unit_str="eV")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="ENERGY_WINDOW", &
+                          description="Full width of the frequency grid of every corrected orbital. The grid "// &
+                          "is centered on the energy of the orbital in $G$. The width is rounded up to an "// &
+                          "even multiple of ENERGY_STEP.", &
+                          usage="ENERGY_WINDOW [eV] 1000.0", &
+                          default_r_val=cp_unit_to_cp2k(value=1000.0_dp, unit_str="eV"), unit_str="eV")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="PRINT_ENERGIES", &
+                          description="Write the SCF energy, the energy in $G$ and the peak-weighted energy "// &
+                          "of every corrected orbital and cycle to the file GW_peak_weighted_energies.dat, "// &
+                          "in eV with 14 significant digits.", &
+                          usage="PRINT_ENERGIES", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+   END SUBROUTINE create_peak_weighted_gw_section
 
 ! **************************************************************************************************
 !> \brief ...

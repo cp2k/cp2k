@@ -15,3 +15,26 @@
   {matcher = "E_G0W0_gap", tol = 1e-4, ref = 22.5897},
   {matcher = "GW_orbital_self_energy", file = "GW_level_2_self_energy.dat", method = "EXACT_RPA_DIAG", points = 80, tol = 1e-4, ref = -0.25208860533},
 ]
+
+# peak-weighted G0W0 (one cycle)
+"G0W0_H2_PBE_exact_rpa_peak_weighted.inp" = [
+  {matcher = "E_peak_weighted_gap_last_cycle", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = 22.687451729},
+]
+
+# peak-weighted evGW0 of two H2 molecules: EXPONENT 1.5, 3 of 18 virtual MOs corrected, converged in the fourth cycle.
+# With 60 eV grids the energy of MO 1 in the second cycle depends on the grid centers and on the shift of the
+# virtual MOs without correction
+"evGW0_H2_dimer_PBE_exact_rpa_peak_weighted.inp" = [
+  {matcher = "E_peak_weighted_gap_last_cycle", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = 21.682615748},
+  {matcher = "E_evGW0_peak_weighted_mo_1", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = -16.483494125},
+  {matcher = "N_evGW0_peak_weighted_converged_cycle", file = "GW_peak_weighted_energies.dat", tol = 0.0, ref = 4},
+]
+
+# the same two H2 molecules with CORR_MOS_VIRT 1; both inputs are kept because they respond differently. Here 17
+# virtual MOs have no correction and follow the change of MO 3 alone; MO 4 is one of them, 0.49 eV above MO 3 in the
+# SCF. Left at its SCF energy, MO 4 would be below the corrected MO 3: the gap would be 21.7098 eV between the
+# corrected MOs and 18.0205 eV with MO 4. With three corrected virtual MOs the shift is a mean and MO 4 is corrected
+"evGW0_H2_dimer_PBE_exact_rpa_peak_weighted_virt1.inp" = [
+  {matcher = "E_peak_weighted_gap_last_cycle", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = 21.683818228},
+  {matcher = "E_evGW0_peak_weighted_mo_1", file = "GW_peak_weighted_energies.dat", tol = 1e-5, ref = -16.485284906},
+]

@@ -26,6 +26,7 @@ MODULE mp2
                                               Stein2024,&
                                               cite_reference
    USE bse_main,                        ONLY: bse_fulldiag_memory_check_from_mos
+   USE cell_types,                      ONLY: cell_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
@@ -97,6 +98,7 @@ MODULE mp2
    USE qs_scf_methods,                  ONLY: eigensolver,&
                                               eigensolver_symm
    USE qs_scf_types,                    ONLY: qs_scf_env_type
+   USE rpa_gw_peak_weighted,            ONLY: check_peak_weighted_gw
    USE rpa_gw_sigma_x,                  ONLY: compute_vec_Sigma_x_minus_vxc_gw
    USE scf_control_types,               ONLY: scf_control_type
    USE virial_types,                    ONLY: virial_type
@@ -143,6 +145,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: mo_eigenvalues
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
+      TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(cp_fm_type)                                   :: evecs, fm_matrix_ks, fm_matrix_s, &
@@ -182,6 +185,11 @@ CONTAINS
       NULLIFY (virial, dft_control, blacs_env, kpoints, fm_matrix_s_red, fm_matrix_ks_red, fm_work_red)
       CALL timeset(routineN, handle)
       logger => cp_get_default_logger()
+
+      IF (qs_env%mp2_env%ri_rpa%do_ri_g0w0 .AND. qs_env%mp2_env%ri_g0w0%peak_weighted%enabled) THEN
+         CALL get_qs_env(qs_env, cell=cell, dft_control=dft_control)
+         CALL check_peak_weighted_gw(qs_env%mp2_env, dft_control%nspins, cell%perd)
+      END IF
 
       CALL cite_reference(DelBen2012)
 

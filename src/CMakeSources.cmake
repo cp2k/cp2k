@@ -824,6 +824,7 @@ list(
   rpa_gw_ic.F
   rpa_gw_im_time_util.F
   rpa_gw_kpoints_util.F
+  rpa_gw_peak_weighted.F
   rpa_gw_sigma_x.F
   rpa_gw_static_cohsex.F
   rpa_im_time.F

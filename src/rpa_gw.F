@@ -172,6 +172,9 @@ MODULE rpa_gw
              compute_QP_energies, deallocate_matrices_gw_im_time, deallocate_matrices_gw, &
              compute_minus_vxc_kpoints, trafo_to_mo_and_kpoints, get_fermi_level_offset, &
              compute_W_cubic_GW, continuation_pade
+   PUBLIC :: exact_rpa_modes_type, prepare_exact_rpa_modes, release_exact_rpa_modes, &
+             contract_exact_rpa_orbital, evaluate_exact_rpa, exact_rpa_orbital_spectrum, &
+             write_gw_level_self_energy, setup_gw_dos, write_gw_dos, shift_unshifted_levels
 
    TYPE exact_rpa_modes_type
       TYPE(cp_fm_type)                                   :: fm_T, fm_U, fm_nm, fm_G, fm_H
@@ -1207,13 +1210,12 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_QP_energies'
 
       INTEGER :: count_ev_sc_GW_print, count_sc_GW0, count_sc_GW0_print, crossing_search, handle, &
-         idos, ikp, ispin, iunit, n_level_gw, ndos, nspins, num_points_corr, num_poles
+         ikp, ispin, n_level_gw, ndos, nspins, num_points_corr, num_poles
       LOGICAL                                            :: do_kpoints_Sigma, my_open_shell
-      REAL(KIND=dp) :: dos_lower_bound, dos_precision, dos_upper_bound, E_CBM_GW, E_CBM_GW_beta, &
-         E_CBM_SCF, E_CBM_SCF_beta, E_VBM_GW, E_VBM_GW_beta, E_VBM_SCF, E_VBM_SCF_beta, stop_crit
+      REAL(KIND=dp) :: E_CBM_GW, E_CBM_GW_beta, E_CBM_SCF, E_CBM_SCF_beta, E_VBM_GW, &
+         E_VBM_GW_beta, E_VBM_SCF, E_VBM_SCF_beta, stop_crit
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: vec_gw_dos
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: m_value, vec_gw_energ, z_value
-      TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(kpoint_type), POINTER                         :: kpoints_Sigma
 
       CALL timeset(routineN, handle)
@@ -1299,24 +1301,7 @@ CONTAINS
          E_VBM_SCF_beta = -1.0E3_dp
          E_CBM_SCF_beta = 1.0E3_dp
 
-         ndos = 0
-         dos_precision = mp2_env%ri_g0w0%dos_prec
-         dos_upper_bound = mp2_env%ri_g0w0%dos_upper
-         dos_lower_bound = mp2_env%ri_g0w0%dos_lower
-
-         IF (dos_lower_bound >= dos_upper_bound) THEN
-            CALL cp_abort(__LOCATION__, "Invalid settings for GW_DOS calculation!")
-         END IF
-
-         IF (dos_precision < 0.0_dp .OR. mp2_env%ri_g0w0%dos_eta < 0.0_dp) THEN
-            CPABORT("GW_DOS STEP and BROADENING must be nonnegative")
-         END IF
-         IF (dos_precision /= 0) THEN
-            ndos = INT(((dos_upper_bound - dos_lower_bound)/dos_precision)*(1.0_dp + 10.0_dp*EPSILON(1.0_dp)))
-            IF (ndos < 1) CPABORT("GW_DOS STEP must be smaller than the frequency interval")
-            ALLOCATE (vec_gw_dos(ndos))
-            vec_gw_dos = 0.0_dp
-         END IF
+         CALL setup_gw_dos(mp2_env%ri_g0w0, vec_gw_dos, ndos)
 
          ! for the normal code for molecules or Gamma only: nkp = 1
          DO ikp = 1, nkp_self_energy
@@ -1353,7 +1338,7 @@ CONTAINS
                                             gw_corr_lev_occ(1), gw_corr_lev_virt(1), mp2_env%ri_g0w0%nparam_pade, &
                                             num_fit_points, crossing_search, homo(1), fermi_level_offset, &
                                             do_im_time, mp2_env%ri_g0w0%print_self_energy, count_ev_sc_GW, &
-                                            vec_gw_dos, dos_lower_bound, dos_precision, ndos, &
+                                            vec_gw_dos, mp2_env%ri_g0w0%dos_lower, mp2_env%ri_g0w0%dos_prec, ndos, &
                                             mp2_env%ri_g0w0%min_level_self_energy, &
                                             mp2_env%ri_g0w0%max_level_self_energy, mp2_env%ri_g0w0%dos_eta, &
                                             mp2_env%ri_g0w0%dos_min, mp2_env%ri_g0w0%dos_max, &
@@ -1384,7 +1369,7 @@ CONTAINS
                                                num_fit_points, crossing_search, homo(2), &
                                                fermi_level_offset, do_im_time, &
                                                mp2_env%ri_g0w0%print_self_energy, count_ev_sc_GW, &
-                                               vec_gw_dos, dos_lower_bound, dos_precision, ndos, &
+                                               vec_gw_dos, mp2_env%ri_g0w0%dos_lower, mp2_env%ri_g0w0%dos_prec, ndos, &
                                                mp2_env%ri_g0w0%min_level_self_energy, &
                                                mp2_env%ri_g0w0%max_level_self_energy, mp2_env%ri_g0w0%dos_eta, &
                                                mp2_env%ri_g0w0%dos_min, mp2_env%ri_g0w0%dos_max, &
@@ -1401,7 +1386,7 @@ CONTAINS
                CALL para_env%sum(z_value)
                CALL para_env%sum(m_value)
 
-               IF (dos_precision /= 0.0_dp) THEN
+               IF (ALLOCATED(vec_gw_dos)) THEN
                   CALL para_env%sum(vec_gw_dos)
                END IF
 
@@ -1488,26 +1473,8 @@ CONTAINS
                                          homo, unit_nr, do_soc_gw=.TRUE., do_soc_scf=.FALSE.)
          END IF
 
-         logger => cp_get_default_logger()
-         IF (logger%para_env%is_source()) THEN
-            iunit = cp_logger_get_default_unit_nr()
-         ELSE
-            iunit = -1
-         END IF
-
-         IF (dos_precision /= 0.0_dp) THEN
-            IF (iunit > 0) THEN
-               CALL open_file('spectral.dat', unit_number=iunit, file_status="UNKNOWN", file_action="WRITE")
-               DO idos = 1, ndos
-                  ! 1/pi
-                  ! [1/Hartree] -> [1/evolt]
-                  WRITE (iunit, '(E17.10, E17.10)') (dos_lower_bound + REAL(idos - 1, KIND=dp)*dos_precision)*evolt, &
-                     vec_gw_dos(idos)/evolt/pi
-               END DO
-               CALL close_file(iunit)
-            END IF
-            DEALLOCATE (vec_gw_dos)
-         END IF
+         CALL write_gw_dos(mp2_env%ri_g0w0, vec_gw_dos)
+         IF (ALLOCATED(vec_gw_dos)) DEALLOCATE (vec_gw_dos)
 
          DEALLOCATE (z_value)
          DEALLOCATE (m_value)
@@ -6756,6 +6723,63 @@ CONTAINS
    END SUBROUTINE trace_sigma_gw
 
 ! **************************************************************************************************
+!> \brief Set up the optional summed spectrum on the PRINT/GW_DOS grid.
+!> \param gw GW settings.
+!> \param spectral Zeroed spectrum, unallocated if the grid is disabled.
+!> \param ndos Number of points on the grid, zero if disabled.
+! **************************************************************************************************
+   SUBROUTINE setup_gw_dos(gw, spectral, ndos)
+      TYPE(ri_g0w0_type), INTENT(IN)                     :: gw
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: spectral
+      INTEGER, INTENT(OUT), OPTIONAL                     :: ndos
+
+      INTEGER                                            :: nfreq
+
+      IF (gw%dos_lower >= gw%dos_upper) THEN
+         CALL cp_abort(__LOCATION__, "Invalid settings for GW_DOS calculation!")
+      END IF
+      IF (gw%dos_prec < 0.0_dp .OR. gw%dos_eta < 0.0_dp) THEN
+         CPABORT("GW_DOS STEP and BROADENING must be nonnegative")
+      END IF
+      nfreq = 0
+      IF (gw%dos_prec /= 0.0_dp) THEN
+         nfreq = INT(((gw%dos_upper - gw%dos_lower)/gw%dos_prec)*(1.0_dp + 10.0_dp*EPSILON(1.0_dp)))
+         IF (nfreq < 1) CPABORT("GW_DOS STEP must be smaller than the frequency interval")
+         ALLOCATE (spectral(nfreq))
+         spectral = 0.0_dp
+      END IF
+      IF (PRESENT(ndos)) ndos = nfreq
+
+   END SUBROUTINE setup_gw_dos
+
+! **************************************************************************************************
+!> \brief Write the summed spectral function in inverse eV on the PRINT/GW_DOS grid.
+!> \param gw GW settings.
+!> \param spectral Summed spectrum in inverse Hartree, unallocated if disabled.
+! **************************************************************************************************
+   SUBROUTINE write_gw_dos(gw, spectral)
+      TYPE(ri_g0w0_type), INTENT(IN)                     :: gw
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(IN)                                      :: spectral
+
+      INTEGER                                            :: idos, iunit
+      TYPE(cp_logger_type), POINTER                      :: logger
+
+      IF (.NOT. ALLOCATED(spectral)) RETURN
+      logger => cp_get_default_logger()
+      IF (.NOT. logger%para_env%is_source()) RETURN
+      IF (cp_logger_get_default_unit_nr() <= 0) RETURN
+      CALL open_file('spectral.dat', unit_number=iunit, file_status="UNKNOWN", file_action="WRITE")
+      DO idos = 1, SIZE(spectral)
+         WRITE (iunit, '(E17.10, E17.10)') (gw%dos_lower + REAL(idos - 1, KIND=dp)*gw%dos_prec)*evolt, &
+            spectral(idos)/evolt/pi
+      END DO
+      CALL close_file(iunit)
+
+   END SUBROUTINE write_gw_dos
+
+! **************************************************************************************************
 !> \brief Compute GW quasiparticles and spectra by full singlet RPA diagonalization.
 !> i,j label occupied orbitals; a,b virtual orbitals; n the output orbital;
 !> m any intermediate orbital; P an RI function; s an excitation mode.
@@ -6849,7 +6873,9 @@ CONTAINS
       IF (homo < 1 .OR. homo >= nmo) CPABORT("EXACT_RPA_DIAG needs occupied and virtual orbitals")
       IF (gw%exact_rpa_diag%broadening_eta <= 0.0_dp) CPABORT("BROADENING_ETA must be positive")
       IF (gw%do_hedin_shift) CPABORT("HEDIN_SHIFT is not supported with EXACT_RPA_DIAG")
-      IF (gw%crossing_search /= ri_rpa_g0w0_crossing_z_shot .AND. &
+      ! no quasiparticle equation is solved with PEAK_WEIGHTED_GW: CROSSING_SEARCH is not used there
+      IF (.NOT. gw%peak_weighted%enabled .AND. &
+          gw%crossing_search /= ri_rpa_g0w0_crossing_z_shot .AND. &
           gw%crossing_search /= ri_rpa_g0w0_crossing_newton) THEN
          CPABORT("EXACT_RPA_DIAG supports CROSSING_SEARCH Z_SHOT or NEWTON")
       END IF
@@ -6900,9 +6926,11 @@ CONTAINS
    END SUBROUTINE contract_exact_rpa_orbital
 
 ! **************************************************************************************************
-!> \brief Evaluate Eq. (4) and its real-frequency derivative from distributed pole residues.
+!> \brief Evaluate Eq. (4) and optionally its derivative from distributed pole residues. The loop over
+!>        blocks of frequencies is threaded; every frequency accumulates the poles in the same order
+!>        for any number of threads.
 !> \param modes Distributed RPA modes and orbital contractions.
-!> \param eigenval SCF orbital energies in atomic units.
+!> \param eigenval Orbital energies in G in atomic units.
 !> \param homo Number of occupied orbitals.
 !> \param eta Positive broadening in atomic units.
 !> \param omega Real-frequency evaluation points in atomic units.
@@ -6918,39 +6946,66 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: omega
       TYPE(mp_para_env_type), POINTER                    :: para_env
       COMPLEX(KIND=dp), DIMENSION(:), INTENT(OUT)        :: sigma
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: derivative
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT), OPTIONAL :: derivative
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'evaluate_exact_rpa'
+      INTEGER, PARAMETER                                 :: block_size = 512
 
-      INTEGER                                            :: handle, icol, im, irow, is, iw, ncol, &
-                                                            nrow
+      INTEGER                                            :: first, handle, iblock, icol, im, irow, &
+                                                            is, iw, last, nblock, ncol, nfreq, nrow
       INTEGER, DIMENSION(:), POINTER                     :: cols, rows
-      REAL(KIND=dp)                                      :: denominator, excitation, pole, residue, x
+      REAL(KIND=dp)                                      :: eta_sq, excitation, pole, residue, &
+                                                            weight, x
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: sigma_im, sigma_re
 
       CALL timeset(routineN, handle)
 
-      sigma = CMPLX(0.0_dp, 0.0_dp, KIND=dp)
-      derivative = 0.0_dp
+      nfreq = SIZE(omega)
+      nblock = (nfreq + block_size - 1)/block_size
+      eta_sq = eta*eta
+      ! real and imaginary part are accumulated separately: the innermost loop vectorizes
+      ALLOCATE (sigma_re(nfreq), sigma_im(nfreq))
       CALL cp_fm_get_info(modes%fm_H, nrow_local=nrow, ncol_local=ncol, &
                           row_indices=rows, col_indices=cols)
-      DO icol = 1, ncol
-         is = cols(icol)
-         excitation = SQRT(modes%excitation_sq(is))
-         DO irow = 1, nrow
-            im = rows(irow)
-            residue = 2.0_dp*modes%fm_H%local_data(irow, icol)**2/excitation
-            pole = eigenval(im) - MERGE(excitation, -excitation, im <= homo)
-            DO iw = 1, SIZE(omega)
-               x = omega(iw) - pole
-               denominator = x*x + eta*eta
-               sigma(iw) = sigma(iw) + residue*CMPLX(x, -eta, KIND=dp)/denominator
-               ! d Re Σ/dω = Σ_ms R_nm,s (η²-x²)/(x²+η²)².
-               derivative(iw) = derivative(iw) + residue*(eta*eta - x*x)/denominator**2
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) IF(nblock > 1) &
+!$OMP             SHARED(nblock, nfreq, ncol, nrow, cols, rows, modes, eigenval, homo, eta, eta_sq) &
+!$OMP             SHARED(omega, sigma_re, sigma_im, derivative) &
+!$OMP             PRIVATE(iblock, first, last, icol, is, excitation, irow, im, residue, pole, iw, x) &
+!$OMP             PRIVATE(weight)
+      DO iblock = 1, nblock
+         first = (iblock - 1)*block_size + 1
+         last = MIN(iblock*block_size, nfreq)
+         sigma_re(first:last) = 0.0_dp
+         sigma_im(first:last) = 0.0_dp
+         IF (PRESENT(derivative)) derivative(first:last) = 0.0_dp
+         DO icol = 1, ncol
+            is = cols(icol)
+            excitation = SQRT(modes%excitation_sq(is))
+            DO irow = 1, nrow
+               im = rows(irow)
+               residue = 2.0_dp*modes%fm_H%local_data(irow, icol)**2/excitation
+               pole = eigenval(im) - MERGE(excitation, -excitation, im <= homo)
+               DO iw = first, last
+                  x = omega(iw) - pole
+                  weight = residue/(x*x + eta_sq)
+                  sigma_re(iw) = sigma_re(iw) + weight*x
+                  sigma_im(iw) = sigma_im(iw) - weight*eta
+               END DO
+               IF (PRESENT(derivative)) THEN
+                  ! d Re Σ/dω = Σ_ms R_nm,s (η²-x²)/(x²+η²)².
+                  DO iw = first, last
+                     x = omega(iw) - pole
+                     derivative(iw) = derivative(iw) + residue*(eta_sq - x*x)/(x*x + eta_sq)**2
+                  END DO
+               END IF
             END DO
          END DO
       END DO
+!$OMP END PARALLEL DO
+      sigma(:) = CMPLX(sigma_re(:), sigma_im(:), KIND=dp)
+      DEALLOCATE (sigma_re, sigma_im)
       CALL para_env%sum(sigma)
-      CALL para_env%sum(derivative)
+      IF (PRESENT(derivative)) CALL para_env%sum(derivative)
 
       CALL timestop(handle)
 
@@ -7005,8 +7060,12 @@ CONTAINS
 !> \param para_env Parallel environment for distributed matrices and reductions.
 !> \param unit_nr Main output unit; nonpositive values disable text output.
 !> \param spectral Summed orbital spectral function on the GW_DOS grid.
+!> \param eigenval_g Optional orbital energies in G of a peak-weighted evGW0 cycle. Only the summed
+!>        spectrum is accumulated then: the orbital files of these cycles are written on the frequency
+!>        grids of the spectral means by exact_rpa_peak_weighted_energy.
 ! **************************************************************************************************
-   SUBROUTINE exact_rpa_orbital_spectrum(modes, eigenval, homo, ilevel, gw, para_env, unit_nr, spectral)
+   SUBROUTINE exact_rpa_orbital_spectrum(modes, eigenval, homo, ilevel, gw, para_env, unit_nr, spectral, &
+                                         eigenval_g)
       TYPE(exact_rpa_modes_type), INTENT(IN)             :: modes
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenval
       INTEGER, INTENT(IN)                                :: homo, ilevel
@@ -7015,24 +7074,32 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
          INTENT(INOUT)                                   :: spectral
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: eigenval_g
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: sigma(:)
       INTEGER                                            :: iw, nfreq
       LOGICAL                                            :: write_orbital
       REAL(KIND=dp)                                      :: delta_x, gamma
-      REAL(KIND=dp), ALLOCATABLE                         :: derivative(:), omega(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: omega(:)
 
       write_orbital = (gw%print_self_energy .OR. gw%max_level_self_energy > 0) .AND. ilevel >= gw%min_level_self_energy .AND. &
                       (gw%max_level_self_energy == 0 .OR. ilevel <= gw%max_level_self_energy)
+      IF (PRESENT(eigenval_g)) write_orbital = .FALSE.
       IF (.NOT. ALLOCATED(spectral)) THEN
          IF (write_orbital) CPABORT("PRINT_SELF_ENERGY requires a positive PRINT/GW_DOS/STEP")
          RETURN
       END IF
       nfreq = SIZE(spectral)
-      ALLOCATE (omega(nfreq), derivative(nfreq), sigma(nfreq))
+      ALLOCATE (omega(nfreq), sigma(nfreq))
       omega(:) = [(gw%dos_lower + (iw - 1)*gw%dos_prec, iw=1, nfreq)]
-      CALL evaluate_exact_rpa(modes, eigenval, homo, gw%exact_rpa_diag%broadening_eta, &
-                              omega, para_env, sigma, derivative)
+      IF (PRESENT(eigenval_g)) THEN
+         ! poles of G at eigenval_g; RPA modes and the bare term eigenval(ilevel) are those of the SCF reference
+         CALL evaluate_exact_rpa(modes, eigenval_g, homo, gw%exact_rpa_diag%broadening_eta, &
+                                 omega, para_env, sigma)
+      ELSE
+         CALL evaluate_exact_rpa(modes, eigenval, homo, gw%exact_rpa_diag%broadening_eta, &
+                                 omega, para_env, sigma)
+      END IF
       IF (write_orbital .AND. unit_nr > 0) THEN
          CALL write_gw_level_self_energy(ilevel, 1, 'EXACT_RPA_DIAG', eigenval(ilevel), &
                                          gw%vec_Sigma_x_minus_vxc_gw(ilevel, 1, 1), gw%dos_eta, &

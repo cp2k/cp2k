@@ -200,6 +200,65 @@ larger molecules can then be estimated using the *N*<sup>4</sup> scaling for com
 
 When facing out-of-memory, please increase the number of nodes of your calculation.
 
+### 3.2 Peak-weighted orbital energies
+
+The quasiparticle equation of an orbital can have several solutions. When the molecular geometry
+changes, the selected solution can switch and the orbital energy jumps
+([Véril 2018](https://doi.org/10.1021/acs.jctc.8b00745)). The section
+[PEAK_WEIGHTED_GW](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.PEAK_WEIGHTED_GW) computes
+the energy of an orbital as a weighted mean of its spectral function $A_n(\omega)$ instead,
+
+$$ E_n = \frac{\int \omega\, A_n(\omega)^\gamma\, d\omega}{\int A_n(\omega)^\gamma\, d\omega} , $$
+
+with the exponent $\gamma$ =
+[EXPONENT](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.PEAK_WEIGHTED_GW.EXPONENT) larger
+than 1. The spectral function is computed on the real frequency axis with
+[EXACT_RPA_DIAG](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.EXACT_RPA_DIAG), for
+closed-shell molecules in a non-periodic cell. All occupied orbitals have to be corrected.
+
+```
+&GW
+  CORR_MOS_OCC  -1          ! all occupied orbitals are required
+  CORR_MOS_VIRT 10
+  SC_GW0_ITER   30          ! 1 (default): one-shot; larger: the means are fed back into G
+  &EXACT_RPA_DIAG
+    BROADENING_ETA [eV] 0.1
+  &END EXACT_RPA_DIAG
+  &PEAK_WEIGHTED_GW
+    EXPONENT 2.0
+    ENERGY_STEP [eV] 0.02
+    ENERGY_WINDOW [eV] 1000.0
+  &END PEAK_WEIGHTED_GW
+&END GW
+```
+
+- [SC_GW0_ITER](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.SC_GW0_ITER): one cycle gives
+  peak-weighted $G_0W_0$ energies. With more cycles the means replace the orbital energies in $G$
+  while $W_0$ stays fixed (ev$GW_0$). As in conventional ev$GW_0$, the virtual orbitals without
+  correction are shifted by the mean change of the corrected virtual orbitals. The iteration stops
+  when every corrected energy changes by less than
+  [EPS_ITER](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.EPS_ITER) or after `SC_GW0_ITER`
+  cycles. Every cycle evaluates the spectral functions again.
+
+- [ENERGY_STEP](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.PEAK_WEIGHTED_GW.ENERGY_STEP)
+  and
+  [ENERGY_WINDOW](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.PEAK_WEIGHTED_GW.ENERGY_WINDOW):
+  spacing and full width of the frequency grid of every orbital, which is centered on the energy of
+  the orbital in $G$. The step should not exceed half of the broadening, and the window has to
+  contain the satellites that carry weight.
+
+- [BROADENING_ETA](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.EXACT_RPA_DIAG.BROADENING_ETA):
+  broadening of the self-energy and of the Green function.
+
+The output lists the energies of the corrected orbitals after every cycle and the gap between the
+lowest corrected virtual and the highest occupied orbital. With
+[PRINT_ENERGIES](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.GW.PEAK_WEIGHTED_GW.PRINT_ENERGIES),
+the file `GW_peak_weighted_energies.dat` holds the SCF energy, the energy in $G$ and the
+peak-weighted energy of every cycle and corrected orbital in eV with 14 significant digits.
+
+The full RPA diagonalization scales as $N^6$. For large molecules the frequency grids dominate the
+run time; they are evaluated with MPI and OpenMP.
+
 ## 4. *GW* band structures of solids with *k*-point sampling
 
 CP2K computes *GW* band structures of 2D materials (`PERIODIC XY`) and of 3D bulk crystals
