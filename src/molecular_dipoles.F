@@ -19,6 +19,8 @@ MODULE molecular_dipoles
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr
    USE distribution_1d_types,           ONLY: distribution_1d_type
+   USE input_constants,                 ONLY: use_mom_ref_coac,&
+                                              use_mom_ref_com
    USE input_section_types,             ONLY: section_get_ival,&
                                               section_vals_type,&
                                               section_vals_val_get
@@ -66,7 +68,8 @@ CONTAINS
                                                             natom, nkind, nmol, nspins, reference
       LOGICAL                                            :: do_berry, floating, ghost
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: added
-      REAL(KIND=dp)                                      :: dipole(3), dr(3), zeff, zwfc
+      REAL(KIND=dp)                                      :: dipole(3), dr(3), weight, weight_tot, &
+                                                            zeff, zwfc
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: charge_set, dist
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dipole_set, r_mol
       REAL(KIND=dp), DIMENSION(3)                        :: rcc
@@ -112,11 +115,6 @@ CONTAINS
             first_atom = molecule_set(imol_now)%first_atom
             CALL get_molecule_kind(molecule_kind=molecule_kind, natom=natom)
 
-            ! Get reference point for this molecule
-            CALL get_reference_point(rcc, qs_env=qs_env, reference=reference, &
-                                     ref_point=ref_point, ifirst=first_atom, &
-                                     ilast=first_atom + natom - 1)
-
             ! Make the molecule whole: add the atoms one by one, always the one closest to the atoms added
             ! before
             ALLOCATE (added(natom), dist(natom), r_mol(3, natom))
@@ -137,6 +135,23 @@ CONTAINS
                END DO
                i = MINLOC(dist, DIM=1, MASK=.NOT. added)
             END DO
+
+            ! Get reference point for this molecule from the same positions
+            IF (reference == use_mom_ref_com .OR. reference == use_mom_ref_coac) THEN
+               rcc = 0.0_dp
+               weight_tot = 0.0_dp
+               DO iatom = 1, natom
+                  atomic_kind => particle_set(first_atom + iatom - 1)%atomic_kind
+                  CALL get_atomic_kind(atomic_kind, kind_number=akind, mass=weight)
+                  IF (reference == use_mom_ref_coac) CALL get_qs_kind(qs_kind_set(akind), core_charge=weight)
+                  rcc = rcc + weight*r_mol(:, iatom)
+                  weight_tot = weight_tot + weight
+               END DO
+               IF (weight_tot > 0.0_dp) rcc = rcc/weight_tot
+            ELSE
+               CALL get_reference_point(rcc, qs_env=qs_env, reference=reference, ref_point=ref_point)
+            END IF
+
             dipole = 0.0_dp
 
             ! Nuclear charges
@@ -171,7 +186,7 @@ CONTAINS
             END DO
 
             ! Shift the total charge to the reference point
-            dipole = dipole + charge_set(imol_now)*pbc(r_mol(:, 1) - rcc, cell)
+            dipole = dipole + charge_set(imol_now)*(r_mol(:, 1) - rcc)
             ! The charges are integers: this is the same as the Berry phase formula
             IF (do_berry) dipole = pbc(dipole, cell)
             dipole_set(:, imol_now) = dipole ! a.u.
