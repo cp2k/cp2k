@@ -73,7 +73,11 @@ MODULE exstates_types
       TYPE(local_rho_type), POINTER                      :: local_rho_set_admm => NULL()
       TYPE(wfn_history_type)                             :: wfn_history = wfn_history_type()
       TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_w_matrix_MO => NULL()
+      TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_v_matrix_MO => NULL()
+      TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_vijia_matrix_MO => NULL()
+      TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_viabc_matrix_MO => NULL()
       TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_a_matrix_MO => NULL()
+      TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_mocoeffs => NULL()
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: gw_eigen
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks => NULL()
    END TYPE excited_energy_type
@@ -93,6 +97,10 @@ CONTAINS
          CALL cp_fm_release(ex_env%cpmos)
          !
          CALL cp_fm_release(ex_env%bse_w_matrix_MO)
+         CALL cp_fm_release(ex_env%bse_v_matrix_MO)
+         CALL cp_fm_release(ex_env%bse_vijia_matrix_MO)
+         CALL cp_fm_release(ex_env%bse_viabc_matrix_MO)
+         CALL cp_fm_release(ex_env%bse_mocoeffs)
          CALL cp_fm_release(ex_env%bse_a_matrix_MO)
          !
          CALL exstate_matrix_release(ex_env)

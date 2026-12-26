@@ -115,6 +115,7 @@ MODULE qs_tddfpt2_methods
    USE qs_tddfpt2_restart,              ONLY: tddfpt_read_restart,&
                                               tddfpt_write_newtonx_output,&
                                               tddfpt_write_restart
+   USE qs_tddfpt2_sbse_utils,           ONLY: release_sbse_integrals
    USE qs_tddfpt2_smearing_methods,     ONLY: tddfpt_smeared_occupation
    USE qs_tddfpt2_soc,                  ONLY: tddfpt_soc
    USE qs_tddfpt2_stda_types,           ONLY: allocate_stda_env,&
@@ -449,7 +450,7 @@ CONTAINS
          CALL stda_create_work_matrices(work_matrices, gs_mos, nstates, qs_env, sub_env)
          !
          CALL stda_init_matrices(qs_env, stda_kernel, sub_env, &
-                                 work_matrices, tddfpt_control)
+                                 work_matrices, tddfpt_control, gs_mos)
          !
          kernel_env%stda_kernel => stda_kernel
          NULLIFY (kernel_env%full_kernel)
@@ -623,6 +624,9 @@ CONTAINS
          END IF
          CALL release_kernel_env(kernel_env%full_kernel)
       ELSE IF (tddfpt_control%kernel == tddfpt_kernel_stda) THEN
+         IF (tddfpt_control%do_bse) THEN
+            CALL release_sbse_integrals(stda_kernel, work_matrices)
+         END IF
          CALL deallocate_stda_env(stda_kernel)
       ELSE IF (tddfpt_control%kernel == tddfpt_kernel_none) THEN
          !

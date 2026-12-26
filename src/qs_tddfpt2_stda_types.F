@@ -13,6 +13,7 @@ MODULE qs_tddfpt2_stda_types
                                               get_atomic_kind
    USE cp_control_types,                ONLY: dft_control_type,&
                                               stda_control_type
+   USE cp_fm_types,                     ONLY: cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
@@ -55,6 +56,9 @@ MODULE qs_tddfpt2_stda_types
       !number of atomic orbitals, number of occupied orbitals
       INTEGER, DIMENSION(2)                        :: n_ao = -1
       INTEGER, DIMENSION(2)                        :: nactive = -1
+      TYPE(cp_fm_type), POINTER                    :: bse_vijia_semi => NULL(), &
+                                                      bse_viabc_semi => NULL(), &
+                                                      bse_v_semi => NULL()
    END TYPE stda_env_type
 
    !PARAMETERS

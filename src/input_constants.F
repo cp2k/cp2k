@@ -635,6 +635,9 @@ MODULE input_constants
    INTEGER, PARAMETER, PUBLIC               :: tddfpt_kernel_none = 2, &
                                                tddfpt_kernel_full = 1, &
                                                tddfpt_kernel_stda = 0
+   INTEGER, PARAMETER, PUBLIC               :: bse_kernel_none = 2, &
+                                               bse_kernel_full = 1, &
+                                               bse_kernel_sbse = 0
    INTEGER, PARAMETER, PUBLIC               :: no_sf_tddfpt = 0, &
                                                tddfpt_sf_col = 1, &
                                                tddfpt_sf_noncol = 2

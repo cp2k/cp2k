@@ -52,6 +52,7 @@ MODULE qs_tddfpt2_fhxc
    USE qs_tddfpt2_lri_utils,            ONLY: tddfpt2_lri_Amat
    USE qs_tddfpt2_operators,            ONLY: tddfpt_apply_coulomb,&
                                               tddfpt_apply_xc_potential
+   USE qs_tddfpt2_sbse_utils,           ONLY: sbse_calculate_kernel
    USE qs_tddfpt2_stda_types,           ONLY: stda_env_type
    USE qs_tddfpt2_stda_utils,           ONLY: stda_calculate_kernel
    USE qs_tddfpt2_subgroups,            ONLY: tddfpt_subgroup_env_type
@@ -250,6 +251,7 @@ CONTAINS
          IF (spinflip /= tddfpt_sf_col) THEN
             IF ((.NOT. dft_control%tddfpt2_control%do_bse) .AND. (.NOT. dft_control%tddfpt2_control%do_bse_w_only)) THEN
             IF ((.NOT. dft_control%tddfpt2_control%do_bse_gw_only)) THEN
+            IF ((.NOT. dft_control%tddfpt2_control%bse_control%do_explicit)) THEN
                ! C_x d^{2}E_{x}^{DFT}[\rho] / d\rho^2
                ! + C_{HF} d^{2}E_{x, ADMM}^{DFT}[\rho] / d\rho^2 in case of ADMM calculation
                IF (do_onecenter) THEN
@@ -303,6 +305,7 @@ CONTAINS
                END IF
 
             END IF ! do_bse
+            END IF
             END IF  ! do_bse
          END IF ! spin-flip
 
@@ -324,6 +327,7 @@ CONTAINS
          ! ADMM correction
          IF ((.NOT. dft_control%tddfpt2_control%do_bse) .AND. (.NOT. dft_control%tddfpt2_control%do_bse_w_only) &
              .AND. (.NOT. dft_control%tddfpt2_control%do_bse_gw_only)) THEN
+         IF (.NOT. dft_control%tddfpt2_control%bse_control%do_explicit) THEN
          IF (do_admm .AND. admm_xc_correction) THEN
             IF (dft_control%admm_control%aux_exch_func /= do_admm_aux_exch_func_none) THEN
                CALL tddfpt_construct_aux_fit_density(rho_orb_struct=work_matrices%rho_orb_struct_sub, &
@@ -426,6 +430,7 @@ CONTAINS
 
                END IF
             END IF
+         END IF
          END IF
          END IF
 
@@ -557,10 +562,15 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'stda_kernel'
 
       INTEGER                                            :: handle, ivect, nvects
+      LOGICAL                                            :: do_sbse
+      TYPE(dft_control_type), POINTER                    :: dft_control
 
       CALL timeset(routineN, handle)
 
       nvects = SIZE(evects, 2)
+      NULLIFY (dft_control)
+      CALL get_qs_env(qs_env, dft_control=dft_control)
+      do_sbse = dft_control%tddfpt2_control%do_bse
 
       DO ivect = 1, nvects
          IF (ALLOCATED(work_matrices%evects_sub)) THEN
@@ -576,6 +586,11 @@ CONTAINS
             CALL stda_calculate_kernel(qs_env, stda_control, stda_env, sub_env, work_matrices, &
                                        is_rks_triplets, evects(:, ivect), Aop_evects(:, ivect))
          END IF
+         IF (do_sbse) THEN ! add screened exchange W
+            CALL sbse_calculate_kernel(qs_env, stda_control, stda_env, sub_env, work_matrices, &
+                                       is_rks_triplets, evects(:, ivect), Aop_evects(:, ivect))
+         END IF
+
       END DO
 
       CALL timestop(handle)
