@@ -69,7 +69,8 @@ PROGRAM pw_unittest
    CALL check_grid_mapping()
    max_error = 0.0_dp
    CALL check_real_fourier_aliases()
-   CALL check_real_fft()
+   CALL check_real_fft(mp_comm_self)
+   CALL check_real_fft(para_env)
    CALL check_pw_integral_and_poisson()
    CALL check_pw_products()
    CALL check_mt2d_kernel()
@@ -80,9 +81,12 @@ PROGRAM pw_unittest
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Compare local real transforms with the complex FFT, including non-Hermitian inputs.
+!> \brief Compare real transforms with the complex FFT, including non-Hermitian inputs.
+!> \param comm ...
 ! **************************************************************************************************
-   SUBROUTINE check_real_fft()
+   SUBROUTINE check_real_fft(comm)
+      CLASS(mp_comm_type), INTENT(IN)                    :: comm
+
       INTEGER                                            :: i, span, status
       REAL(dp)                                           :: cell(3, 3)
       TYPE(pw_c1d_gs_type)                               :: coefficients, reference
@@ -100,7 +104,7 @@ CONTAINS
       END DO
       NULLIFY (grid)
       DO span = FULLSPACE, HALFSPACE, -1
-         CALL pw_grid_create(grid, mp_comm_self, cell, grid_span=span, npts=[6, 8, 4], &
+         CALL pw_grid_create(grid, comm, cell, grid_span=span, npts=[6, 8, 4], &
                              odd=span == HALFSPACE, fft_usage=.TRUE.)
          CALL coefficients%create(grid)
          CALL reference%create(grid)
