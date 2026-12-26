@@ -768,11 +768,7 @@ CONTAINS
                END DO
             END IF
             IF (actual_x_data%do_hfx_ri_rs) THEN
-               IF (ANY(nkp_grid < 1) .OR. ALL(nkp_grid == 1)) THEN
-                  CALL cp_abort(__LOCATION__, &
-                                "DFT%XC%HF%RI_RS requires a regular mesh with at least two "// &
-                                "k-points in total. For the Gamma point alone remove DFT%KPOINTS.")
-               END IF
+               IF (ANY(nkp_grid < 1)) CPABORT("DFT%XC%HF%RI_RS requires a regular k-point mesh")
                IF (ANY(cell%perd /= 1)) THEN
                   CPABORT("DFT%XC%HF%RI_RS with k-points requires PERIODIC XYZ")
                END IF

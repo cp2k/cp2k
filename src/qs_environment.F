@@ -116,14 +116,10 @@ MODULE qs_environment
    USE kpoint_methods,                  ONLY: kpoint_env_initialize,&
                                               kpoint_initialize,&
                                               kpoint_initialize_mos
-   USE kpoint_types,                    ONLY: get_kpoint_info,&
-                                              kpoint_add_band_samples,&
-                                              kpoint_create,&
-                                              kpoint_reset_initialization,&
-                                              kpoint_type,&
-                                              read_kpoint_section,&
-                                              set_kpoint_info,&
-                                              write_kpoint_info
+   USE kpoint_types,                    ONLY: &
+        get_kpoint_info, kpoint_add_band_samples, kpoint_create, kpoint_grid_shape, &
+        kpoint_reset_initialization, kpoint_type, read_kpoint_section, set_kpoint_info, &
+        write_kpoint_info
    USE lri_environment_init,            ONLY: lri_env_basis,&
                                               lri_env_init
    USE lri_environment_types,           ONLY: lri_environment_type
@@ -730,10 +726,7 @@ CONTAINS
       CALL section_vals_get(hfx_section, explicit=do_hfx)
       CALL get_qs_env(qs_env, dft_control=dft_control, scf_control=scf_control, nelectron_total=nelectron_total)
       IF (do_hfx) THEN
-         IF (do_kpoints) THEN
-            ALLOCATE (nkp_grid, SOURCE=kpoints%nkp_grid)
-            IF (kpoints%kp_scheme == "GAMMA") nkp_grid(:) = 1
-         END IF
+         IF (do_kpoints) ALLOCATE (nkp_grid, SOURCE=kpoint_grid_shape(kpoints))
          IF (dft_control%do_admm) THEN
             basis_type = 'AUX_FIT'
          ELSE

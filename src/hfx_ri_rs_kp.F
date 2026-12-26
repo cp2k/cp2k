@@ -1584,6 +1584,9 @@ CONTAINS
       CALL setup_hfx_ri_rs_basis(qs_env, ri_rs_hfx, ri_metric, .TRUE., matrix_s, sab_ao)
       para_env => ri_rs_hfx%ri_rs%para_env
       CALL full_k_mesh_of_scf(kpoints_scf, ri_rs_hfx%kpoints)
+      IF (ri_rs_hfx%kpoints%nkp == 1 .AND. ANY(ABS(kpoints_scf%kp_shift) > 0.0_dp)) THEN
+         CPABORT("RI-RS exchange requires an unshifted 1x1x1 mesh")
+      END IF
       ! q = k - k' runs over the Γ-centred mesh also when the k mesh is shifted
       CALL full_k_mesh_of_scf(kpoints_scf, ri_rs_hfx%qpoints, gamma_centred=.TRUE.)
       ALLOCATE (ri_rs_hfx%k_counts(0:para_env%num_pe - 1), SOURCE=0)

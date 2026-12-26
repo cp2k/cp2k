@@ -15,6 +15,7 @@ MODULE ri_rs_kp_setup
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE kinds,                           ONLY: dp
    USE kpoint_types,                    ONLY: kpoint_create,&
+                                              kpoint_grid_shape,&
                                               kpoint_type
    USE ri_rs_ao_on_grid,                ONLY: compute_ao_and_ri_support_radii
    USE ri_rs_grid_setup,                ONLY: setup_ri_rs_grid
@@ -217,7 +218,7 @@ CONTAINS
       IF (PRESENT(gamma_centred)) no_shift = gamma_centred
       NULLIFY (kpoints)
       CALL kpoint_create(kpoints)
-      n_mesh(:) = kpoints_scf%nkp_grid
+      n_mesh(:) = kpoint_grid_shape(kpoints_scf)
       kpoints%kp_scheme = "GENERAL"
       kpoints%nkp_grid(:) = n_mesh
       kpoints%nkp = PRODUCT(n_mesh)

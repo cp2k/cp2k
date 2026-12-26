@@ -64,7 +64,7 @@ MODULE kpoint_types
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_types'
 
-   PUBLIC :: kpoint_type
+   PUBLIC :: kpoint_type, kpoint_grid_shape
    PUBLIC :: kpoint_create, kpoint_release, kpoint_reset_initialization, get_kpoint_info, &
              set_kpoint_info
    PUBLIC :: read_kpoint_section, write_kpoint_info
@@ -314,6 +314,19 @@ MODULE kpoint_types
 ! **************************************************************************************************
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Full regular mesh before symmetry reduction. SCHEME GAMMA has no input grid dimensions.
+!> \param kpoint SCF k-point settings
+!> \return Mesh dimensions, leaving non-mesh schemes unchanged
+! **************************************************************************************************
+   PURE FUNCTION kpoint_grid_shape(kpoint) RESULT(mesh)
+      TYPE(kpoint_type), INTENT(IN)                      :: kpoint
+      INTEGER                                            :: mesh(3)
+
+      mesh(:) = kpoint%nkp_grid
+      IF (kpoint%kp_scheme == "GAMMA") mesh(:) = 1
+   END FUNCTION kpoint_grid_shape
 
 ! **************************************************************************************************
 !> \brief Release the real or complex Bloch densities owned by one k point.

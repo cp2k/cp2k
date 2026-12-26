@@ -51,7 +51,8 @@ MODULE hfx_four_center_kp
                                               dp_size,&
                                               int_8,&
                                               int_size
-   USE kpoint_types,                    ONLY: kpoint_type
+   USE kpoint_types,                    ONLY: kpoint_grid_shape,&
+                                              kpoint_type
    USE machine,                         ONLY: m_flush,&
                                               m_memory
    USE mathconstants,                   ONLY: pi
@@ -202,8 +203,7 @@ CONTAINS
       IF (COUNT(cell%perd /= 0) < 2 .OR. hfx%periodic_parameter%mode /= do_hfx_auto_shells) THEN
          CPABORT("Four-center HFX k-points require 2D or 3D PBC and automatic image shells")
       END IF
-      mesh = kp%nkp_grid
-      IF (kp%kp_scheme == "GAMMA") mesh = 1
+      mesh = kpoint_grid_shape(kp)
       IF (kp%kp_scheme == "GENERAL" .OR. ANY(mesh < 1)) THEN
          CPABORT("Four-center HFX with k-points requires a regular mesh")
       END IF
