@@ -13,14 +13,10 @@ MODULE ri_rs_gamma_exchange
    USE auto_ri_types,                        ONLY: auto_ri_contract_ri_matrix,&
                                                    auto_ri_type
    USE cell_types,                           ONLY: cell_type
-   USE cp_dbcsr_api,                         ONLY: dbcsr_add,&
-                                                   dbcsr_create,&
-                                                   dbcsr_distribution_type,&
-                                                   dbcsr_multiply,&
-                                                   dbcsr_p_type,&
-                                                   dbcsr_release,&
-                                                   dbcsr_type,&
-                                                   dbcsr_type_no_symmetry
+   USE cp_dbcsr_api,                         ONLY: &
+        dbcsr_add, dbcsr_complete_redistribute, dbcsr_create, dbcsr_desymmetrize, &
+        dbcsr_distribution_type, dbcsr_multiply, dbcsr_p_type, dbcsr_release, dbcsr_type, &
+        dbcsr_type_no_symmetry
    USE cp_fm_basic_linalg,                   ONLY: cp_fm_scale,&
                                                    cp_fm_scale_and_add
    USE cp_fm_struct,                         ONLY: cp_fm_struct_create,&
@@ -32,9 +28,9 @@ MODULE ri_rs_gamma_exchange
                                                    cp_fm_set_all,&
                                                    cp_fm_to_fm,&
                                                    cp_fm_type
-   USE hfx_types,                            ONLY: eps_long_range_weight
+   USE hfx_types,                            ONLY: eps_long_range_weight,&
+                                                   ri_rs_exchange_weights
    USE input_constants,                      ONLY: do_potential_coulomb,&
-                                                   do_potential_mix_cl,&
                                                    do_potential_short,&
                                                    do_potential_truncated
    USE integral_library_types,               ONLY: coulomb_operator_type
@@ -108,8 +104,7 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell
       TYPE(coulomb_operator_type)                        :: coulomb
       TYPE(cp_fm_struct_type), POINTER                   :: struct_V
-      TYPE(cp_fm_type)                                   :: fm_V_opt
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_V
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_V, fm_V_opt
 
       CALL timeset(routineN, handle)
 
@@ -120,20 +115,7 @@ CONTAINS
       volume = cell%deth
       kappa = 0.0_dp
 
-      ! v(r) = a/r + b erf(ω r)/r
-      scale_coulomb = 1.0_dp
-      scale_long_range = 0.0_dp
-      SELECT CASE (potential%potential_type)
-      CASE (do_potential_coulomb, do_potential_truncated)
-      CASE (do_potential_short)
-         scale_long_range = -1.0_dp
-      CASE (do_potential_mix_cl)
-         scale_coulomb = potential%scale_coulomb
-         scale_long_range = potential%scale_longrange
-      CASE DEFAULT
-         CALL cp_abort(__LOCATION__, "RI-RS exchange without k-points: POTENTIAL_TYPE must be "// &
-                       "COULOMB, TRUNCATED, SHORTRANGE or MIX_CL")
-      END SELECT
+      CALL ri_rs_exchange_weights(potential, scale_coulomb, scale_long_range)
 
       ! V of the RI_AUX functions (AUTO_RI: reference functions, contracted below); AUTO_RI of a
       ! molecule with the Coulomb interaction: V_pq = (p|1/r|q) of the AUTO_RI basis
@@ -221,12 +203,11 @@ CONTAINS
 
       ! AUTO_RI: V_pq = Σ_PQ U_Pp V_PQ U_Qq
       IF (contract) THEN
-         CALL cp_fm_create(fm_V_opt, metric_inverse%matrix_struct)
-         CALL auto_ri_contract_ri_matrix(auto_ri, fm_V(1, 1), fm_V_opt)
-         CALL cp_fm_release(fm_V(1, 1))
-         CALL cp_fm_create(fm_V(1, 1), metric_inverse%matrix_struct)
-         CALL cp_fm_to_fm(fm_V_opt, fm_V(1, 1))
-         CALL cp_fm_release(fm_V_opt)
+         ALLOCATE (fm_V_opt(1, 1))
+         CALL cp_fm_create(fm_V_opt(1, 1), metric_inverse%matrix_struct)
+         CALL auto_ri_contract_ri_matrix(auto_ri, fm_V(1, 1), fm_V_opt(1, 1))
+         CALL cp_fm_release(fm_V)
+         CALL MOVE_ALLOC(fm_V_opt, fm_V)
          CALL cp_fm_struct_release(struct_V)
       END IF
 
@@ -367,7 +348,7 @@ CONTAINS
 !> \param ri_rs grid, ϕ_µ(r_l), Z_lP and the grid panels (choose_grid_block_batches)
 !> \param matrix_P P_i, AO x AO in the layout of create_ao_matrix_in_phi_layout (one or two)
 !> \param matrix_V_aux Ṽ in the column layout of Z_lP
-!> \param matrix_K K_i in the layout of create_ao_matrix_in_phi_layout, overwritten
+!> \param matrix_K K_i, created in the layout of matrix_P
 !> \param factor f (sign, spin factor and fraction of exact exchange)
 !> \param eps_filter filter threshold of the DBCSR multiplications
 !> \param para_env ranks of the matrices
@@ -378,7 +359,8 @@ CONTAINS
       TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
       TYPE(dbcsr_type), DIMENSION(:), INTENT(INOUT)      :: matrix_P
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_V_aux
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_K
+      TYPE(dbcsr_type), DIMENSION(:), INTENT(OUT), &
+         TARGET                                          :: matrix_K
       REAL(KIND=dp), INTENT(IN)                          :: factor, eps_filter
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(grid_panel_cache_type), INTENT(INOUT), &
@@ -386,15 +368,21 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'exchange_matrix_gamma'
 
-      INTEGER                                            :: handle
+      INTEGER                                            :: handle, i
+      TYPE(dbcsr_p_type)                                 :: outputs(SIZE(matrix_K))
 
       CALL timeset(routineN, handle)
 
       CPASSERT(ALLOCATED(ri_rs%pan_first))
+      CPASSERT(SIZE(matrix_K) == SIZE(matrix_P))
+      DO i = 1, SIZE(matrix_K)
+         CALL dbcsr_create(matrix_K(i), name="K", template=matrix_P(i))
+         outputs(i)%matrix => matrix_K(i)
+      END DO
       ! K_i = f Σ_p ϕ_pᵀ [(ϕ_p P_i ϕᵀ) ∘ (Z_p Ṽ Zᵀ)] ϕ over the grid panels p
       CALL contract_grid_block_batches(L_A=ri_rs%mat_phi_mu_l, M_A=matrix_P, &
                                        L_B=ri_rs%mat_Z_lP, M_B=matrix_V_aux, &
-                                       L_out=ri_rs%mat_phi_mu_l, mat_out=matrix_K, &
+                                       L_out=ri_rs%mat_phi_mu_l, mat_out=outputs, &
                                        scale=factor, eps=eps_filter, para_env=para_env, &
                                        pan_first=ri_rs%pan_first, pan_last=ri_rs%pan_last, &
                                        lb_eq_la=.FALSE., lout_eq_la=.TRUE., zero_out=.TRUE., &
@@ -440,24 +428,33 @@ CONTAINS
    END SUBROUTINE add_madelung_exchange_term
 
 ! **************************************************************************************************
-!> \brief Creates an empty AO x AO matrix without symmetry with the AO blocks and process grid of
+!> \brief Creates an AO x AO matrix without symmetry with the AO blocks and process grid of
 !>        the columns of ϕ_µ(r_l)
 !> \param ri_rs grid matrices
 !> \param matrix the matrix, created here
 !> \param name name of the matrix
+!> \param source optional symmetric matrix in the SCF layout
 ! **************************************************************************************************
-   SUBROUTINE create_ao_matrix_in_phi_layout(ri_rs, matrix, name)
+   SUBROUTINE create_ao_matrix_in_phi_layout(ri_rs, matrix, name, source)
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
       TYPE(dbcsr_type), INTENT(OUT)                      :: matrix
       CHARACTER(LEN=*), INTENT(IN)                       :: name
+      TYPE(dbcsr_type), INTENT(IN), OPTIONAL             :: source
 
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_ao, dist_row_ao
       TYPE(dbcsr_distribution_type)                      :: dist_ao_ao
+      TYPE(dbcsr_type)                                   :: full
 
       CALL create_square_dbcsr_distribution(ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, dist_row_ao)
       CALL dbcsr_create(matrix, name=name, dist=dist_ao_ao, matrix_type=dbcsr_type_no_symmetry, &
                         row_blk_size=blk_ao, col_blk_size=blk_ao)
       CALL release_dbcsr_distribution_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao)
+      IF (PRESENT(source)) THEN
+         CALL dbcsr_create(full, template=source, matrix_type=dbcsr_type_no_symmetry)
+         CALL dbcsr_desymmetrize(source, full)
+         CALL dbcsr_complete_redistribute(full, matrix)
+         CALL dbcsr_release(full)
+      END IF
 
    END SUBROUTINE create_ao_matrix_in_phi_layout
 
