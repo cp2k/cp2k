@@ -72,6 +72,8 @@ MODULE fist_environment_types
       PRIVATE
       LOGICAL                                      :: qmmm = .FALSE.
       LOGICAL                                      :: shell_model = .FALSE., shell_model_ad = .FALSE.
+      ! During MD the dipole is printed after the update of the velocities
+      LOGICAL                                      :: print_after_step = .FALSE.
       TYPE(qmmm_env_mm_type), POINTER              :: qmmm_env => NULL()
       TYPE(cell_type), POINTER                     :: cell_ref => NULL()
       TYPE(ewald_environment_type), POINTER        :: ewald_env => NULL()
@@ -128,6 +130,7 @@ CONTAINS
 !> \param results ...
 !> \param exclusions ...
 !> \param efield ...
+!> \param print_after_step ...
 !> \par History
 !>      11/03
 !> \author CJM
@@ -136,7 +139,7 @@ CONTAINS
                            local_particles, local_molecules, molecule_kind_set, molecule_set, cell, &
                            cell_ref, ewald_env, fist_nonbond_env, thermo, para_env, subsys, qmmm, &
                            qmmm_env, input, shell_model, shell_model_ad, shell_particle_set, &
-                           core_particle_set, multipoles, results, exclusions, efield)
+                           core_particle_set, multipoles, results, exclusions, efield, print_after_step)
 
       TYPE(fist_environment_type), INTENT(IN)            :: fist_env
       TYPE(atomic_kind_type), OPTIONAL, POINTER          :: atomic_kind_set(:)
@@ -162,6 +165,7 @@ CONTAINS
       TYPE(exclusion_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: exclusions
       TYPE(fist_efield_type), OPTIONAL, POINTER          :: efield
+      LOGICAL, OPTIONAL                                  :: print_after_step
 
       TYPE(atomic_kind_list_type), POINTER               :: atomic_kinds
       TYPE(molecule_kind_list_type), POINTER             :: molecule_kinds
@@ -186,6 +190,7 @@ CONTAINS
       IF (PRESENT(shell_model_ad)) shell_model_ad = fist_env%shell_model_ad
       IF (PRESENT(subsys)) subsys => fist_env%subsys
       IF (PRESENT(efield)) efield => fist_env%efield
+      IF (PRESENT(print_after_step)) print_after_step = fist_env%print_after_step
 
       IF (ASSOCIATED(fist_env%subsys)) THEN
          CALL cp_subsys_get(fist_env%subsys, &
@@ -266,6 +271,7 @@ CONTAINS
 !> \param shell_model_ad ...
 !> \param exclusions ...
 !> \param efield ...
+!> \param print_after_step ...
 !> \par History
 !>      11/03
 !> \author CJM
@@ -274,7 +280,8 @@ CONTAINS
                            local_particles, local_molecules, molecule_kind_set, &
                            molecule_set, cell_ref, ewald_env, &
                            fist_nonbond_env, thermo, subsys, qmmm, qmmm_env, &
-                           input, shell_model, shell_model_ad, exclusions, efield)
+                           input, shell_model, shell_model_ad, exclusions, efield, &
+                           print_after_step)
 
       TYPE(fist_environment_type), INTENT(INOUT)         :: fist_env
       TYPE(atomic_kind_type), OPTIONAL, POINTER          :: atomic_kind_set(:)
@@ -295,6 +302,7 @@ CONTAINS
       TYPE(exclusion_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: exclusions
       TYPE(fist_efield_type), OPTIONAL, POINTER          :: efield
+      LOGICAL, OPTIONAL                                  :: print_after_step
 
       TYPE(atomic_kind_list_type), POINTER               :: atomic_kinds
       TYPE(molecule_kind_list_type), POINTER             :: molecule_kinds
@@ -302,6 +310,7 @@ CONTAINS
       TYPE(particle_list_type), POINTER                  :: particles
 
       IF (PRESENT(qmmm)) fist_env%qmmm = qmmm
+      IF (PRESENT(print_after_step)) fist_env%print_after_step = print_after_step
       IF (PRESENT(qmmm_env)) THEN
          IF (ASSOCIATED(fist_env%qmmm_env)) THEN
             CALL qmmm_env_mm_release(fist_env%qmmm_env)

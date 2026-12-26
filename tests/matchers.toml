@@ -262,7 +262,6 @@ first   = true
 class   = 'GenericMatcher'
 pattern = 'MM_DIPOLE| Derivative [a.u.]'
 column  = 4
-first   = true
 
 [FIST_atom_1_force_x]
 class   = 'GenericMatcher'
