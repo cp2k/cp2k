@@ -31,4 +31,5 @@
   {matcher = "M024", tol = 1e-08, ref = 0.01252854309},
   {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
 ]
+"H2O-u_ramping-kp-lowdin.inp"        = [{matcher = "E_total", tol = 1e-8, ref = -17.123341398}]
 #EOF
