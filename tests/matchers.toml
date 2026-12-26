@@ -1879,6 +1879,16 @@ class   = 'GenericMatcher'
 pattern = 'SPECTRAL_LOCALIZER| Gap [hartree]:'
 column  = 4
 
+[TB_periodic_dipole_x]
+class   = 'GenericMatcher'
+pattern = 'TB_DIPOLE| Moment [a.u.]'
+column  = 4
+
+[TB_periodic_dipole_derivative_x]
+class   = 'GenericMatcher'
+pattern = 'TB_DIPOLE| Derivative [a.u.]'
+column  = 4
+
 [QUADRATIC_GAP]
 class   = 'GenericMatcher'
 pattern = 'QUADRATIC_PSEUDOSPECTRUM| Gap [hartree]:'

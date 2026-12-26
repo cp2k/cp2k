@@ -782,8 +782,10 @@ CONTAINS
       COMPLEX(KIND=dp), DIMENSION(3)                     :: dggamma, ggamma
       INTEGER                                            :: i, iat, ikind, j, nat, reference
       LOGICAL                                            :: do_berry
-      REAL(KIND=dp) :: charge_tot, ci(3), dci(3), dipole(3), dipole_deriv(3), drcc(3), dria(3), &
-         dtheta, gvec(3), q, rcc(3), ria(3), theta, tmp(3), via(3)
+      REAL(KIND=dp)                                      :: charge_tot, ci(3), dci(3), dipole(3), &
+                                                            dipole_deriv(3), drcc(3), dria(3), &
+                                                            dtheta, gvec(3), q, rcc(3), ria(3), &
+                                                            theta, via(3)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: ref_point
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
@@ -812,10 +814,10 @@ CONTAINS
          charge_tot = 0._dp
          charge_tot = SUM(charges)
          ria = twopi*MATMUL(cell%h_inv, rcc)
-         zphase = CMPLX(COS(ria), SIN(ria), dp)**charge_tot
+         zphase = CMPLX(COS(charge_tot*ria), -SIN(charge_tot*ria), KIND=dp)
 
          dria = twopi*MATMUL(cell%h_inv, drcc)
-         dzphase = charge_tot*CMPLX(-SIN(ria), COS(ria), dp)**(charge_tot - 1.0_dp)*dria
+         dzphase = -charge_tot*CMPLX(SIN(charge_tot*ria), COS(charge_tot*ria), KIND=dp)*dria
 
          ggamma = z_one
          dggamma = z_zero
@@ -823,16 +825,17 @@ CONTAINS
             CALL get_atomic_kind(atomic_kind_set(ikind), natom=nat)
             DO i = 1, nat
                iat = atomic_kind_set(ikind)%atom_list(i)
+               ! no pbc(particle_set(iat)%r(:),cell) since the charges are fractional: the dipole would
+               ! jump by a fraction of a lattice vector whenever an atom leaves the cell
                ria = particle_set(iat)%r(:)
-               ria = pbc(ria, cell)
                via = particle_set(iat)%v(:)
                q = charges(iat)
                DO j = 1, 3
                   gvec = twopi*cell%h_inv(j, :)
                   theta = SUM(ria(:)*gvec(:))
                   dtheta = SUM(via(:)*gvec(:))
-                  zeta = CMPLX(COS(theta), SIN(theta), KIND=dp)**(-q)
-                  dzeta = -q*CMPLX(-SIN(theta), COS(theta), KIND=dp)**(-q - 1.0_dp)*dtheta
+                  zeta = CMPLX(COS(q*theta), SIN(q*theta), KIND=dp)
+                  dzeta = q*CMPLX(-SIN(q*theta), COS(q*theta), KIND=dp)*dtheta
                   dggamma(j) = dggamma(j)*zeta + ggamma(j)*dzeta
                   ggamma(j) = ggamma(j)*zeta
                END DO
@@ -840,14 +843,11 @@ CONTAINS
          END DO
          dggamma = dggamma*zphase + ggamma*dzphase
          ggamma = ggamma*zphase
-         IF (ALL(REAL(ggamma, KIND=dp) /= 0.0_dp)) THEN
-            tmp = AIMAG(ggamma)/REAL(ggamma, KIND=dp)
-            ci = -ATAN(tmp)
-            dci = -(1.0_dp/(1.0_dp + tmp**2))* &
-                  (AIMAG(dggamma)*REAL(ggamma, KIND=dp) - AIMAG(ggamma)*REAL(dggamma, KIND=dp))/(REAL(ggamma, KIND=dp))**2
-            dipole = MATMUL(cell%hmat, ci)/twopi
-            dipole_deriv = MATMUL(cell%hmat, dci)/twopi
-         END IF
+         ci = ATAN2(AIMAG(ggamma), REAL(ggamma, KIND=dp))
+         dci = (REAL(ggamma, KIND=dp)*AIMAG(dggamma) - &
+                AIMAG(ggamma)*REAL(dggamma, KIND=dp))/ABS(ggamma)**2
+         dipole = MATMUL(cell%hmat, ci)/twopi
+         dipole_deriv = MATMUL(cell%hmat, dci)/twopi
       ELSE
          dipole_type = "non-periodic"
          DO i = 1, SIZE(particle_set)
