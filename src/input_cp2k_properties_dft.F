@@ -2543,7 +2543,7 @@ CONTAINS
          "correction, with the erfc RI metric (RI_CUTOFF_ATTENUATION) and the "// &
          "smooth regularized inverse of the RI metric (REGULARIZATION_RI). It requires "// &
          "KPOINTS_W 1 1 1, which is its default; any other mesh is rejected. RI-RS GW with "// &
-         "k-points in the SCF uses the SCF k-point mesh.", &
+         "k-points in the SCF uses a Gamma-centred mesh with the same dimensions as the SCF mesh.", &
          usage="KPOINTS_W N_x  N_y  N_z", &
          n_var=3, type_of_var=integer_t, default_i_vals=[-1, -1, -1])
       CALL section_add_keyword(section, keyword)
@@ -2927,8 +2927,11 @@ CONTAINS
          "values, i.e. KPOINTS_DOS -1 -1 -1 (automatic choice: N_α = 1 in non-periodic "// &
          "direction, 2 k-points in periodic direction). The quasiparticle step of the "// &
          "large-cell Gamma GW computes the self-energy at every point of this mesh and of "// &
-         "the band-structure path, so for a Gamma-only result use KPOINTS 1 1 1. The "// &
-         "small-cell full-k GW uses the SCF k-points instead. If you like to compute a "// &
+         "the band-structure path, so for a Gamma-only result use KPOINTS 1 1 1. "// &
+         "With k-points in the SCF, RI-RS GW uses instead a Gamma-centred mesh for the DOS and the "// &
+         "self-energy: with the dimensions of the SCF mesh or, for slabs and for band paths off "// &
+         "this mesh, with twice as many k-points in each periodic direction (not with "// &
+         "FROZEN_CORE_BELOW_VBM). If you like to compute a "// &
          "band structure along a k-path, you can specify the k-path in "// &
          "&KPOINT_SET.", &
          usage="KPOINTS N_x  N_y  N_z", &

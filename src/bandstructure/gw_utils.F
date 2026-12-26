@@ -509,7 +509,9 @@ CONTAINS
       CALL section_vals_val_get(gw_sec, "ANALYTIC_CONTINUATION", i_val=bs_env%ac_method)
       CALL section_vals_val_get(cohsex_sec, "SCALE_OCC", r_val=bs_env%cohsex_scale_occ)
       CALL section_vals_val_get(cohsex_sec, "SCALE_VIRT", r_val=bs_env%cohsex_scale_virt)
-      CALL section_vals_val_get(chi_sec, "FROZEN_CORE_BELOW_VBM", r_val=bs_env%frozen_core_below_vbm)
+      ! GW: read in read_bandstructure_input_parameters
+      IF (bs_env%do_ri_rs_rpa) CALL section_vals_val_get(chi_sec, "FROZEN_CORE_BELOW_VBM", &
+                                                         r_val=bs_env%frozen_core_below_vbm)
       CALL section_vals_val_get(chi_sec, "SEPARATE_CORE_VALENCE_BASIS", r_vals=threshold_per_l)
       ! one value per l = 0, 1, ...; the last value holds for all higher l
       n_l = MIN(SIZE(threshold_per_l), SIZE(bs_env%core_valence_exponent_threshold))
@@ -1438,7 +1440,7 @@ CONTAINS
                        bs_env%gw_implementation == ri_rs_kp
          SELECT CASE (bs_env%gw_implementation)
          CASE (ri_rs_kp)
-            ! The Born-von Karman cell follows the SCF k mesh, not the AO image-list extent.
+            ! The Born-von Karman cell follows the k mesh, not the AO image-list extent.
             exchange_grid = bs_env%kpoints_scf_desymm%nkp_grid
          CASE DEFAULT
             exchange_grid = bs_env%cell_grid_scf_desymm
@@ -1607,9 +1609,10 @@ CONTAINS
    END SUBROUTINE set_AO_RI_basis_function_indices
 
 ! **************************************************************************************************
-!> \brief Sets the reciprocal mesh used for χ, ε, and W: the SCF mesh for full-k RI-RS GW, the mesh
-!>        KPOINTS_W and a twice finer mesh for the k-point extrapolation of W in tensor-based small-cell
-!>        GW, and the single point q = 0 otherwise (large-cell Γ-point GW and molecules).
+!> \brief Sets the reciprocal mesh used for χ, ε, and W: the Γ-centred mesh of the size of the SCF
+!>        mesh for full-k RI-RS GW, the mesh KPOINTS_W and a twice finer mesh for the k-point
+!>        extrapolation of W in tensor-based small-cell GW, and the single point q = 0 otherwise
+!>        (large-cell Γ-point GW and molecules).
 !> \param bs_env ...
 !> \param kpoints_chi_eps_W reciprocal mesh used for χ, ε, and W
 ! **************************************************************************************************
@@ -1641,7 +1644,8 @@ CONTAINS
       SELECT CASE (bs_env%gw_implementation)
       CASE (ri_rs_kp)
 
-         ! periodic RI-RS evaluates χ, ε and W on the SCF mesh
+         ! periodic RI-RS evaluates χ, ε and W on the mesh of kpoints_scf_desymm: Γ-centred mesh of
+         ! the size of the SCF mesh for GW, the SCF mesh for RPA
          nkp_grid(1:3) = bs_env%kpoints_scf_desymm%nkp_grid(1:3)
          nkp_grid_extra(1:3) = 1
 
@@ -3940,7 +3944,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: cbm, gap, n_filled_real, vbm
       REAL(KIND=dp), ALLOCATABLE                         :: energies(:)
 
-      n_kp = bs_env%nkp_scf_desymm
+      n_kp = bs_env%kpoints_G%nkp
       n_states = bs_env%n_ao*bs_env%n_spin
       n_filled_real = REAL(SUM(bs_env%n_electron(1:bs_env%n_spin)), dp)/bs_env%spin_degeneracy
       n_filled = NINT(n_filled_real)
@@ -4005,7 +4009,7 @@ CONTAINS
 
       INTEGER                                            :: handle, n_kp, u
       REAL(KIND=dp)                                      :: cbm, kTS, mu, vbm
-      REAL(KIND=dp), ALLOCATABLE                         :: occupation(:, :, :), weights_k(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: occupation(:, :, :)
       TYPE(scf_control_type), POINTER                    :: scf_control
 
       IF (bs_env%temperature == 0.0_dp) RETURN
@@ -4024,21 +4028,20 @@ CONTAINS
                        "chemical potential for both spin channels and need a free magnetic "// &
                        "moment (FIXED_MAGNETIC_MOMENT < 0)")
       END IF
-      n_kp = bs_env%nkp_scf_desymm
-      ALLOCATE (weights_k(n_kp), SOURCE=1.0_dp/REAL(n_kp, dp))
+      n_kp = bs_env%kpoints_G%nkp
       ALLOCATE (occupation(bs_env%n_ao, n_kp, bs_env%n_spin))
       CALL Smearkp(occupation, mu, kTS, bs_env%eigenval_scf(:, 1:n_kp, :), &
-                   REAL(SUM(bs_env%n_electron(1:bs_env%n_spin)), dp), weights_k, &
+                   REAL(SUM(bs_env%n_electron(1:bs_env%n_spin)), dp), bs_env%kpoints_G%wkp, &
                    bs_env%temperature, bs_env%spin_degeneracy, smear_fermi_dirac)
       ! In a gap wider than 72 k_BT the occupations at both band edges are below ε_mach for μ in the
       ! middle, the electron count fixes μ only to some point of the gap, and G(±iτ), Σ(iν) and the
-      ! orbital weights of AUTO_RI depend on that point: μ is the middle of the gap as at T = 0 (SCF
+      ! orbital weights of AUTO_RI depend on that point: μ is the middle of the gap as at T = 0 (k
       ! mesh and band path).
       vbm = MAXVAL(bs_env%eigenval_scf, MASK=bs_env%eigenval_scf <= mu)
       cbm = MINVAL(bs_env%eigenval_scf, MASK=bs_env%eigenval_scf > mu)
       IF (cbm - vbm > -2.0_dp*LOG(EPSILON(1.0_dp))*bs_env%temperature) mu = 0.5_dp*(vbm + cbm)
       bs_env%e_fermi(:) = mu
-      DEALLOCATE (occupation, weights_k)
+      DEALLOCATE (occupation)
 
       u = bs_env%unit_nr
       IF (u > 0) THEN
@@ -4074,7 +4077,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      n_kp = bs_env%nkp_scf_desymm
+      n_kp = bs_env%kpoints_G%nkp
       n_top = MIN(bs_env%n_mo_retained, bs_env%n_ao)
       ! the frozen core bands are not in G
       energy_span = MAXVAL(bs_env%eigenval_scf(n_top, 1:n_kp, :)) - &
@@ -4086,7 +4089,7 @@ CONTAINS
                                                  largest_energy, bs_env%time_frequency_grid, &
                                                  x_max, table_errors, fit_errors)
       IF (bs_env%do_gw) THEN
-         ! band edges as at T = 0: SCF mesh and band path
+         ! band edges as at T = 0: k mesh and band path
          vbm = MAXVAL(bs_env%eigenval_scf, MASK=bs_env%eigenval_scf <= bs_env%e_fermi(1))
          cbm = MINVAL(bs_env%eigenval_scf, MASK=bs_env%eigenval_scf > bs_env%e_fermi(1))
          energy_min = MAX(cbm - vbm, pi*bs_env%temperature)

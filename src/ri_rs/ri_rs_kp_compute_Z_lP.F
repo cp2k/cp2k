@@ -75,8 +75,7 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: cells_R_D_llp(:, :), cells_R_d_lP(:, :)
       REAL(KIND=dp)                                      :: d_build_time, elapsed, start_time
       REAL(KIND=dp), ALLOCATABLE                         :: D_gamma(:, :, :), D_llp_R(:, :, :), &
-                                                            d_lP_R(:, :, :), qpoints_head(:, :), &
-                                                            qpoints_scf(:, :)
+                                                            d_lP_R(:, :, :), qpoints_head(:, :)
 
       CALL timeset(routineN, handle)
 
@@ -108,10 +107,9 @@ CONTAINS
       CALL timestop(d_timer)
       CALL mp_print_mem_per_rank(ri_rs_kp%ri_rs%para_env, ri_rs_kp%ri_rs%unit_nr, &
                                  "After distribution of D_ll'^R:")
-      ALLOCATE (qpoints_scf(3, ri_rs_kp%nkp))
-      qpoints_scf(:, :) = ri_rs_kp%qpoints%xkp(:, 1:ri_rs_kp%nkp)
       ALLOCATE (qpoints_head(3, 1), SOURCE=0.0_dp)
-      CALL compute_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints_head, charge_lq, qpoints_scf)
+      CALL compute_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints_head, charge_lq, &
+                          ri_rs_kp%qpoints%xkp(:, 1:ri_rs_kp%n_q))
       ! On a shifted q mesh, q = 0 is not a mesh point: d_lP(q=0), needed for the head at the
       ! Γ-point, is then the last block of d_lP_R.
       n_regular = SIZE(cells_R_d_lP, 2)
@@ -119,7 +117,9 @@ CONTAINS
       IF (SIZE(d_lP_R, 3) > n_regular) head_first = SIZE(d_lP_R, 3)
       head_count = SIZE(d_lP_R, 3) - head_first + 1
 
-     CALL solve_for_Z_lP_q(ri_rs_kp, cells_R_D_llp, cells_R_d_lP, D_llp_R, d_lP_R(:, :, :n_regular), first_l, last_l, qpoints_scf, &
+      CALL solve_for_Z_lP_q(ri_rs_kp, cells_R_D_llp, cells_R_d_lP, D_llp_R, &
+                            d_lP_R(:, :, :n_regular), &
+                            first_l, last_l, ri_rs_kp%qpoints%xkp(:, 1:ri_rs_kp%n_q), &
                             local_index_of_q, Z_lP_q, distributed=.TRUE.)
       IF (ALLOCATED(D_gamma)) THEN
          CALL solve_for_Z_lP_q(ri_rs_kp, RESHAPE([0, 0, 0], [3, 1]), cells_R_d_lP(:, :head_count), D_gamma, &
@@ -131,7 +131,7 @@ CONTAINS
                                qpoints_head, [1], Z_lP_zero, distributed=.FALSE., charge_lq=charge_lq)
       END IF
 
-      DEALLOCATE (cells_R_d_lP, cells_R_D_llp, D_llp_R, qpoints_scf, d_lP_R)
+      DEALLOCATE (cells_R_d_lP, cells_R_D_llp, D_llp_R, d_lP_R)
       DEALLOCATE (qpoints_head)
 
       elapsed = m_walltime() - start_time
@@ -205,7 +205,7 @@ CONTAINS
       n_q = SIZE(qpoints, 2)
       n_rank = ri_rs_kp%ri_rs%para_env%num_pe
       CPASSERT(SIZE(local_index_of_q) == n_q)
-      backend = MERGE(ri_rs_kp%kpoints%rskp_transform, rskp_backend_gemm, distributed)
+      backend = MERGE(ri_rs_kp%qpoints%rskp_transform, rskp_backend_gemm, distributed)
 
       ! Group q points by their compact local index. Each column is one parallel solve
       ! round, with at most one q per owner. The separate Gamma head belongs to rank zero.
@@ -574,7 +574,7 @@ CONTAINS
       END DO
 
       CALL map_cells_under_lattice_translations(cells_work(:, :n_half), map, ri_rs_kp%kpoints%nkp_grid, &
-                                                ri_rs_kp%qpoints%xkp(:, :ri_rs_kp%nkp))
+                                                ri_rs_kp%qpoints%xkp(:, :ri_rs_kp%n_q))
       n_rows = last_l - first_l + 1
       IF (ALLOCATED(map%cells)) THEN
          CALL MOVE_ALLOC(map%cells, cells_R_D_llp)
@@ -826,7 +826,7 @@ CONTAINS
 !>
 !>          Σ_l' D_ll'(q) B_l'P(q) = R_lP(q),
 !>
-!>        with the regularized D(q) of compute_Z_lP_q, on the q points of the SCF mesh in the
+!>        with the regularized D(q) of compute_Z_lP_q, on the q points of the k mesh in the
 !>        layout of Z_lP_q (local_index_of_q), and, on shifted q meshes, at q = 0 with the D(0)
 !>        of Z_lP_zero.
 !>

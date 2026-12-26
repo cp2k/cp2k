@@ -217,9 +217,8 @@ CONTAINS
          ALLOCATE (matrices(0, 0, 0))
       END IF
 
-      ! Coulomb matrix of the compensation Gaussians at q = k - k' of the k mesh: q = R/N on the
-      ! Γ-centred
-      ! mesh also for even N (the k mesh itself is shifted then), stored at the class of R
+      ! Coulomb matrix of the compensation Gaussians at q = k - k' of the Γ-centred k mesh: q = R/N,
+      ! stored at the class of R
       mesh = bs_env%kpoints_scf_desymm%nkp_grid
       CPASSERT(PRODUCT(mesh) == n_kp_scf)
       ALLOCATE (coulomb_mesh(n_comp, n_comp, n_kp_scf))
@@ -407,7 +406,7 @@ CONTAINS
       n_own = SIZE(own_coeff, 3)
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
-      ! k' of the SCF mesh and k of the band k-points of this rank
+      ! k' of the k mesh and k of the band k-points of this rank
       ALLOCATE (scf_kpoints((n_kp_scf - env%mepos + env%num_pe - 1)/env%num_pe), own_kpoints(n_own))
       scf_kpoints(:) = [(i_kp, i_kp=env%mepos + 1, n_kp_scf, env%num_pe)]
       own_kpoints(:) = [(env%mepos + 1 + (i_local - 1)*env%num_pe, i_local=1, n_own)]

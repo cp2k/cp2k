@@ -31,11 +31,13 @@ MODULE ri_rs_api
    USE ri_rs_kp_G_ll,                        ONLY: G_ll_minus_k_from_conjugate_G_ll_k,&
                                                    compute_G_ll_k_from_MOs
    USE ri_rs_kp_X_ll_fft,                    ONLY: &
-        X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_k_to_cells, &
-        add_hermitian_columns_to_real, add_ll_matrices_times_vectors, columns_per_mpi_batch, &
-        hermitian_columns_from_real, image_weights_of_ll, ll_batch_cols, ll_images_at_k_points, &
-        ll_images_batch, ll_indices, mesh_points_in_exchange_order, project_X_ll_to_ri_basis, &
-        project_ri_matrix_to_X_ll, ri_columns_per_batch, unpack_ll_columns
+        X_ll_at_q_from_shortest_images, X_ll_at_shortest_images_only, X_ll_fft_batch_bytes, &
+        X_ll_fft_create, X_ll_fft_execute, X_ll_k_to_cells, add_hermitian_columns_to_real, &
+        add_ll_matrices_times_vectors, columns_per_mpi_batch, eps_equal_image_length, &
+        find_shortest_images, hermitian_columns_from_real, image_weights_of_ll, ll_batch_cols, &
+        ll_images_at_k_points, ll_images_batch, ll_indices, mesh_points_in_exchange_order, &
+        project_X_ll_to_ri_basis, project_ri_matrix_to_X_ll, ri_columns_per_batch, &
+        supercell_lattice_vectors, unpack_ll_columns
    USE ri_rs_kp_compute_d_lP_numeric,        ONLY: write_ri_rs_progress
    USE ri_rs_kp_exchange_energy,             ONLY: &
         accumulate_exchange_phi_z, add_exchange_energy_singular_correction, &
@@ -60,7 +62,10 @@ MODULE ri_rs_api
                                                    ao_image_values_on_grid,&
                                                    bloch_orbitals_on_grid,&
                                                    mo_coefficients_of_rank
-   USE ri_rs_kp_setup,                       ONLY: full_k_mesh_of_scf,&
+   USE ri_rs_kp_setup,                       ONLY: cells_of_k_mesh,&
+                                                   eps_kpoint,&
+                                                   full_k_mesh_of_scf,&
+                                                   index_of_cell_of_k_mesh,&
                                                    ri_rs_kp_create
    USE ri_rs_kp_types,                       ONLY: X_ll_fft_release,&
                                                    X_ll_fft_type,&
@@ -124,8 +129,9 @@ MODULE ri_rs_api
    ! RI-RS data of a k-point calculation
    PUBLIC :: ri_matrix_of_q_type, ri_rs_kp_release, X_ll_fft_type
 
-   ! set-up of the RI-RS data of a k-point calculation: grid, Z_lP(q), ±q
-   PUBLIC :: full_k_mesh_of_scf, ri_rs_kp_create
+   ! set-up of the RI-RS data of a k-point calculation: grid, Z_lP(q), ±q, cells of a k mesh
+   PUBLIC :: cells_of_k_mesh, eps_kpoint, full_k_mesh_of_scf, index_of_cell_of_k_mesh, &
+             ri_rs_kp_create
 
    ! progress line of long loops
    PUBLIC :: write_ri_rs_progress
@@ -141,8 +147,10 @@ MODULE ri_rs_api
 
    ! matrices X_ll'(k) and X_ll'(R) on (r_l, r_l'): FFT, projection on the RI basis
    PUBLIC :: add_hermitian_columns_to_real, add_ll_matrices_times_vectors, columns_per_mpi_batch, &
+             eps_equal_image_length, find_shortest_images, supercell_lattice_vectors, &
              hermitian_columns_from_real, image_weights_of_ll, ll_batch_cols, &
-             ll_images_at_k_points, ll_images_batch, ll_indices, mesh_points_in_exchange_order, &
+             X_ll_at_q_from_shortest_images, X_ll_at_shortest_images_only, ll_images_at_k_points, &
+             ll_images_batch, ll_indices, mesh_points_in_exchange_order, &
              project_ri_matrix_to_X_ll, project_X_ll_to_ri_basis, ri_columns_per_batch, &
              unpack_ll_columns, X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, &
              X_ll_fft_release, X_ll_k_to_cells

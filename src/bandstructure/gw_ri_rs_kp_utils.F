@@ -30,7 +30,8 @@ MODULE gw_ri_rs_kp_utils
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
    USE gw_ri_rs_kp_q0_corr,             ONLY: add_gamma_corr_ll,&
-                                              q_mesh_and_gamma_shell_average,&
+                                              gamma_value_from_shell_average,&
+                                              q_mesh_and_gamma_shell_weights,&
                                               ri_metric_head_zero,&
                                               singular_head_cell_coefficients
    USE gw_ri_rs_kp_sigma_x_steep_terms, ONLY: add_sigma_x_of_steep_functions,&
@@ -45,6 +46,7 @@ MODULE gw_ri_rs_kp_utils
    USE kinds,                           ONLY: dp,&
                                               int_1_size,&
                                               int_8
+   USE kpoint_types,                    ONLY: kpoint_type
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
    USE mathconstants,                   ONLY: fourpi,&
@@ -68,17 +70,18 @@ MODULE gw_ri_rs_kp_utils
                                               orbital_occupation
    USE qs_environment_types,            ONLY: qs_environment_type
    USE ri_rs_api,                       ONLY: &
-        G_ll_minus_k_from_conjugate_G_ll_k, X_ll_fft_batch_bytes, X_ll_fft_create, &
-        X_ll_fft_execute, X_ll_fft_release, X_ll_fft_type, X_ll_k_to_cells, &
-        add_hermitian_columns_to_real, ao_image_values_on_grid, bloch_orbitals_on_grid, &
-        budget_after_reserve, bytes_per_GB, columns_per_mpi_batch, complex_bytes, &
-        compute_G_ll_k_from_MOs, compute_K_q_from_metric_and_coulomb, &
-        compute_metric_inverse_at_q_zero, coulomb_matrix_from_K_q, hermitian_columns_from_real, &
-        image_weights_of_ll, library_bytes, ll_batch_cols, ll_images_at_k_points, ll_images_batch, &
-        mo_coefficients_of_rank, neutralise_fitted_ll_charge, project_X_ll_to_ri_basis, &
-        project_ri_matrix_to_X_ll, real_bytes, regularized_inverse_eigenvalues, &
-        ri_columns_per_batch, ri_matrix_of_q_type, ri_rs_kp_create, ri_rs_kp_release, &
-        unpack_ll_columns, write_ri_rs_progress
+        G_ll_minus_k_from_conjugate_G_ll_k, X_ll_at_q_from_shortest_images, &
+        X_ll_at_shortest_images_only, X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, &
+        X_ll_fft_release, X_ll_fft_type, X_ll_k_to_cells, add_hermitian_columns_to_real, &
+        ao_image_values_on_grid, bloch_orbitals_on_grid, budget_after_reserve, bytes_per_GB, &
+        cells_of_k_mesh, columns_per_mpi_batch, complex_bytes, compute_G_ll_k_from_MOs, &
+        compute_K_q_from_metric_and_coulomb, compute_metric_inverse_at_q_zero, &
+        coulomb_matrix_from_K_q, hermitian_columns_from_real, image_weights_of_ll, &
+        index_of_cell_of_k_mesh, library_bytes, ll_batch_cols, ll_images_at_k_points, &
+        ll_images_batch, mesh_points_in_exchange_order, mo_coefficients_of_rank, &
+        neutralise_fitted_ll_charge, project_X_ll_to_ri_basis, project_ri_matrix_to_X_ll, &
+        real_bytes, regularized_inverse_eigenvalues, ri_columns_per_batch, ri_matrix_of_q_type, &
+        ri_rs_kp_create, ri_rs_kp_release, unpack_ll_columns, write_ri_rs_progress
 
 !$ USE omp_lib, ONLY: omp_get_max_threads, omp_get_thread_num
 #include "../base/base_uses.f90"
@@ -130,11 +133,12 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'prepare_ri_rs'
 
-      INTEGER                                            :: handle
+      INTEGER                                            :: handle, n_near_gamma
 
       CALL timeset(routineN, handle)
 
-      ! Green's functions, χ and W use the same native reciprocal mesh.
+      ! χ(q) and W(q) use the k mesh; G uses it as well or, for slabs, the refined mesh of
+      ! kpoints_G.
       IF (.NOT. ALL(bs_env%kpoints_chi_eps_W%xkp(:, 1:bs_env%nkp_scf_desymm) == bs_env%kpoints_scf_desymm%xkp)) THEN
          CPABORT('GW lattice transforms require one native reciprocal mesh')
       END IF
@@ -142,10 +146,31 @@ CONTAINS
          CPASSERT(ALL(kp_W%nkp_grid == kp_scf%nkp_grid))
          CPASSERT(kp_W%rskp_transform == kp_scf%rskp_transform)
       END ASSOCIATE
+      ! Slab without smearing, i.e. with a band gap: Wᶜ also at points next to the Γ-point. Not with
+      ! free carriers, whose χ(q,0) is not smooth in q, and not with core functions, whose χ is not
+      ! charge-neutral.
+      IF (bs_env%do_gw .AND. ALL(bs_env%periodic == [1, 1, 0]) .AND. &
+          bs_env%nkp_scf_desymm > 1 .AND. &
+          bs_env%temperature == 0.0_dp .AND. .NOT. ALLOCATED(bs_env%valence_aos)) THEN
+         CALL q_mesh_and_gamma_shell_weights(bs_env, q_near_gamma=gwkp_env%q_near_gamma, &
+                                             weights_near_gamma=gwkp_env%weights_near_gamma)
+         IF (bs_env%unit_nr > 0) THEN
+            n_near_gamma = 0
+            IF (ALLOCATED(gwkp_env%q_near_gamma)) n_near_gamma = SIZE(gwkp_env%q_near_gamma, 2)
+            WRITE (bs_env%unit_nr, &
+                   '(T2,A,T72,I9)') 'q points of W next to the Γ-point, besides the q mesh', &
+               n_near_gamma
+         END IF
+      END IF
+      ! Slab: V(q) of Σˣ on the mesh of G, whose first points are the k mesh. The error of V on the
+      ! k mesh is not screened by W in 2D, in contrast to 3D, where the errors of V and Wᶜ cancel.
+      ! An unallocated q_near_gamma is an absent optional argument.
       CALL ri_rs_kp_create(bs_env%ri_rs_kp, bs_env%ri_rs, bs_env%kpoints_scf_desymm, &
                            bs_env%nkp_scf_desymm, bs_env%auto_ri, bs_env%index_to_cell_3c, &
                            bs_env%fm_RI_RI%matrix_struct, bs_env%eps_filter, &
-                           bs_env%regularization_RI, gwkp_env%rpa_derivative)
+                           bs_env%regularization_RI, gwkp_env%rpa_derivative, &
+                           q_near_gamma=gwkp_env%q_near_gamma, &
+                           q_only_coulomb=bs_env%kpoints_G%xkp(:, bs_env%nkp_scf_desymm + 1:))
       IF (ALLOCATED(bs_env%valence_aos)) THEN
          ! all-electron GW: χ, W and Σᶜ from the orbitals projected onto the valence basis
          CALL bloch_orbitals_on_grid(bs_env%ri_rs_kp, &
@@ -156,6 +181,10 @@ CONTAINS
                                         bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
                                         gwkp_env%psi_valence_rows_lm_k, bs_env%valence_aos)
          END IF
+      ELSE IF (bs_env%kpoints_G%nkp > bs_env%nkp_scf_desymm) THEN
+         CALL collect_band_bloch_orbitals(bs_env, &
+                                          bs_env%cfm_mo_coeff_kp(1:bs_env%kpoints_G%nkp, :), &
+                                          gwkp_env%psi_lm_k)
       ELSE
          CALL bloch_orbitals_on_grid(bs_env%ri_rs_kp, &
                                      bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
@@ -192,8 +221,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_W0'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: chi_k_w(:, :), MWM_k_w(:, :)
-      INTEGER :: handle, i_batch, i_group_size, ikp, ikp_local, j_w, my_qgroup, n_qgroups, n_RI, &
-         next_progress, nkp, nkp_local, q_group, q_owner, q_root
+      INTEGER :: handle, i_batch, i_group_size, ikp, ikp_local, j_w, my_qgroup, n_q, n_qgroups, &
+         n_RI, next_progress, nkp, nkp_local, q_group, q_owner, q_root
       INTEGER, ALLOCATABLE                               :: group_load(:), q_batch(:, :), q_roots(:)
       LOGICAL                                            :: need_W, neutralise_charge
       REAL(KIND=dp)                                      :: available_GB, required_bytes, &
@@ -209,20 +238,21 @@ CONTAINS
       neutralise_charge = .NOT. ALLOCATED(bs_env%valence_aos)
 
       CALL compute_K_q_and_charge_neutralisation_of_chi(bs_env, qs_env, gwkp_env)
-      ! Σˣ and Σᶜ use the band-path orbitals, which include the SCF mesh. The RPA derivatives use
-      ! the orbitals of the SCF mesh.
+      ! Σˣ and Σᶜ use the band-path orbitals, which include the k mesh. The RPA derivatives use
+      ! the orbitals of the k mesh, which is the SCF mesh for RPA.
       IF (.NOT. gwkp_env%rpa_derivative) DEALLOCATE (gwkp_env%psi_lm_k)
       ! GW needs Wᶜ(q,iτ); the RPA derivatives need dE_c/dχ(q,iω_j) = w_j/(8π N_k) Wᶜ(q,iω_j),
       ! Wᶜ = K(ε⁻¹ - I)Kᴴ, which is stored without the factor 1/N_k
       need_W = bs_env%do_gw .OR. gwkp_env%rpa_derivative
       n_RI = bs_env%n_RI
       nkp = bs_env%nkp_scf_desymm
+      n_q = bs_env%ri_rs_kp%n_q_chi_W
       IF (bs_env%nkp_chi_eps_W_orig_plus_extra /= nkp) THEN
-         CPABORT("Periodic RI-RS GW requires the complete SCF transfer mesh")
+         CPABORT("Periodic RI-RS GW requires the complete transfer mesh")
       END IF
       IF (ANY(bs_env%nkp_grid_chi_eps_W_orig /= &
               bs_env%kpoints_scf_desymm%nkp_grid)) THEN
-         CPABORT("Periodic RI-RS GW requires the SCF mesh dimensions for W")
+         CPABORT("Periodic RI-RS GW requires the k-mesh dimensions for W")
       END IF
       nkp_local = SIZE(bs_env%ri_rs_kp%K_q, 3)
       ! Distributed solver matrices plus equal workspace reserve; owner buffers remain local.
@@ -250,12 +280,12 @@ CONTAINS
       ! Store W only at the first q of each inversion pair. Its conjugate is
       ! reconstructed after projecting to (r_l, r_l') in the correlation step.
       ALLOCATE (group_load(0:n_qgroups - 1), SOURCE=0)
-      DO ikp = 1, nkp
+      DO ikp = 1, n_q
          IF (bs_env%ri_rs_kp%local_index_of_q(ikp) > 0) group_load(MODULO(ikp, n_qgroups)) = group_load(MODULO(ikp, n_qgroups)) + 1
       END DO
       ALLOCATE (q_batch(MAXVAL(group_load), 0:n_qgroups - 1), SOURCE=0)
       group_load(:) = 0
-      DO ikp = 1, nkp
+      DO ikp = 1, n_q
          IF (bs_env%ri_rs_kp%local_index_of_q(ikp) == 0) CYCLE
          q_group = MODULO(ikp, n_qgroups)
          group_load(q_group) = group_load(q_group) + 1
@@ -330,7 +360,7 @@ CONTAINS
                CALL grouped_w_solve(w_matrices, w_group_env, n_RI, 0, chi_k_w, &
                                     bs_env%eps_eigval_mat_RI, MWM_k_w, rpa_integrand, need_W, &
                                     bs_env%do_gw)
-               IF (w_group_env%mepos == 0) THEN
+               IF (w_group_env%mepos == 0 .AND. ikp <= nkp) THEN
                   gwkp_env%e_c_rpa = gwkp_env%e_c_rpa + MERGE(1.0_dp, 2.0_dp, bs_env%ri_rs_kp%index_of_minus_q(ikp) == ikp)* &
                                      bs_env%time_frequency_grid%frequency_weights(j_w)*rpa_integrand/ &
                                      (8.0_dp*pi*REAL(nkp, dp))
@@ -407,6 +437,11 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! G of Σ = G W on the mesh of kpoints_sigma_mesh, the first band k points; χ used G on the
+      ! mesh of kpoints_G
+      DEALLOCATE (gwkp_env%eigenvalues_G)
+      ALLOCATE (gwkp_env%eigenvalues_G, &
+                SOURCE=bs_env%eigenval_scf(:, 1:bs_env%kpoints_sigma_mesh%nkp, :))
       CALL collect_band_bloch_orbitals(bs_env, bs_env%cfm_mo_coeff_kp, gwkp_env%band_orbitals)
       CALL prepare_sigma_projection(bs_env, bs_env%para_env, gwkp_env%band_orbitals, gwkp_env%sigma_projection)
       CALL compute_Sigma_x_from_V(bs_env, gwkp_env)
@@ -465,8 +500,8 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: Z_group(:, :, :)
       INTEGER :: handle, i_dest, i_group_size, i_root, i_source, i_tag, iq, iq_local, it, &
-         it_local, n_ao, n_aux, n_grid, n_images, n_jobs, n_k, n_local_k, n_local_q, n_local_time, &
-         n_offmesh, n_q_exchange, n_spin, n_stored_q, n_threads, n_time, n_world
+         it_local, n_ao, n_aux, n_grid, n_images, n_jobs, n_k, n_k_sigma, n_local_k, n_local_q, &
+         n_local_time, n_offmesh, n_q, n_q_exchange, n_spin, n_stored_q, n_threads, n_time, n_world
       INTEGER(KIND=int_8)                                :: n_ll_total
       REAL(KIND=dp) :: available_GB, block_bytes, budget_bytes, grid_bytes, input_bytes, n_ll, &
          peak_bytes, persistent_bytes, result_bytes, sigma_geometry_bytes
@@ -484,10 +519,13 @@ CONTAINS
       n_spin = bs_env%n_spin
       n_aux = bs_env%n_RI
       n_k = bs_env%nkp_scf_desymm
+      n_q = bs_env%ri_rs_kp%n_q_chi_W
       n_time = bs_env%num_time_freq_points
       n_jobs = SUM(gwkp_env%sigma_projection%counts)
       n_offmesh = COUNT(gwkp_env%sigma_projection%mesh_index == 0)
-      n_images = PRODUCT(bs_env%kpoints_scf_desymm%nkp_grid + 2)
+      ! G and Σ on the mesh of kpoints_sigma_mesh
+      n_k_sigma = bs_env%kpoints_sigma_mesh%nkp
+      n_images = PRODUCT(bs_env%kpoints_sigma_mesh%nkp_grid + 2)
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
       CALL bs_env%para_env%min(available_GB)
       input_bytes = complex_bytes*REAL(SIZE(bs_env%ri_rs_kp%Z_lP_q, KIND=int_8), dp) + &
@@ -508,7 +546,8 @@ CONTAINS
          n_local_time = (n_time + gwkp_env%ngroups - 1)/gwkp_env%ngroups
          n_stored_q = 0
          DO iq = 1, MIN(n_k, i_group_size)
-            n_stored_q = MAX(n_stored_q, COUNT(bs_env%ri_rs_kp%local_index_of_q(iq:n_k:i_group_size) > 0))
+            n_stored_q = MAX(n_stored_q, &
+                             COUNT(bs_env%ri_rs_kp%local_index_of_q(iq:n_q:i_group_size) > 0))
          END DO
          persistent_bytes = complex_bytes*REAL(n_stored_q, dp)*REAL(n_grid, dp)*REAL(n_aux, dp) + &
                             real_bytes*REAL(n_aux, dp)**2*REAL(n_stored_q*n_local_time, dp)
@@ -521,10 +560,12 @@ CONTAINS
          ! G(k), W(R), the retained off-mesh product, and the prepared FFT input coexist.
          ! Count the band orbitals of the owned band k points alongside these panels.
          ! q matrices, band projection, and G_ll' blocks belong to separate stages.
-         grid_bytes = (n_ll*(complex_bytes + 3.0_dp*real_bytes) + real_bytes)*REAL(n_k, dp) + &
-                      REAL(int_1_size, dp)*n_ll*REAL(n_k, dp) + &
-                      MAX(REAL(X_ll_fft_batch_bytes, dp), 3.0_dp*complex_bytes*REAL(n_k, dp)) + &
-                      real_bytes*(n_ll + REAL(n_k, dp)) + &
+         grid_bytes = (n_ll*(complex_bytes + 3.0_dp*real_bytes) + real_bytes)* &
+                      REAL(n_k_sigma, dp) + &
+                      REAL(int_1_size, dp)*n_ll*REAL(n_k_sigma, dp) + &
+                      MAX(REAL(X_ll_fft_batch_bytes, dp), 3.0_dp*complex_bytes* &
+                          REAL(n_k_sigma, dp)) + &
+                      real_bytes*(n_ll + REAL(n_k_sigma, dp)) + &
                       complex_bytes*REAL(n_grid, dp)*REAL(n_ao, dp)*REAL(n_spin, dp)* &
                       REAL((bs_env%nkp_bs_and_DOS + i_group_size - 1)/i_group_size + n_stored_q, dp) + &
                       MAX(complex_bytes*REAL(n_grid, dp)*REAL(n_grid + 1, dp)*REAL(n_local_k, dp)/2.0_dp + &
@@ -534,7 +575,9 @@ CONTAINS
                           block_bytes*REAL(MAX(0, n_q_exchange - n_threads), dp), &
                           projection_workspace_bytes(n_grid, n_ll_total, i_group_size, bs_env%nkp_bs_and_DOS, &
                                                      n_jobs, n_offmesh, n_images, n_ao, n_threads)) + &
-                      2.0_dp*complex_bytes*REAL(n_threads*n_k, dp) + sigma_geometry_bytes + library_bytes
+                      2.0_dp*complex_bytes*REAL(n_threads*n_k, dp) + sigma_geometry_bytes + &
+                      library_bytes + &
+                      n_ll*complex_bytes*REAL(n_q - n_k, dp) ! W at the points next to the Γ-point
          peak_bytes = MAX(persistent_bytes + block_bytes, &
                           persistent_bytes - input_bytes + grid_bytes + result_bytes)
          IF (gwkp_env%ngroups == 1) peak_bytes = grid_bytes + result_bytes
@@ -560,7 +603,7 @@ CONTAINS
       n_local_time = (n_time - gwkp_env%my_group + gwkp_env%ngroups - 1)/gwkp_env%ngroups
       ALLOCATE (W_group(n_local_q))
       iq_local = 0
-      DO iq = MODULO(gwkp_env%group_env%mepos - 1, i_group_size) + 1, n_k, i_group_size
+      DO iq = MODULO(gwkp_env%group_env%mepos - 1, i_group_size) + 1, n_q, i_group_size
          IF (bs_env%ri_rs_kp%local_index_of_q(iq) == 0) CYCLE
          i_root = MODULO(iq, n_world)/i_group_size
          iq_local = iq_local + 1
@@ -617,14 +660,15 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: psi_block(:, :, :)
       INTEGER                                            :: handle, i_root, ik, ik_local, iq, &
-                                                            iq_first, iq_local, n_grid, n_k, &
+                                                            iq_first, iq_local, n_grid, n_k, n_q, &
                                                             n_world
 
       CALL timeset(routineN, handle)
 
       n_world = bs_env%para_env%num_pe
       n_grid = bs_env%ri_rs%n_grid_points
-      n_k = bs_env%nkp_scf_desymm
+      n_k = bs_env%kpoints_G%nkp
+      n_q = bs_env%ri_rs_kp%n_q_chi_W
       IF (PRESENT(psi_group)) THEN
          ALLOCATE (psi_group(n_grid, bs_env%n_ao, COUNT([(MODULO(ik - 1, group_size) == group_rank, ik=1, n_k)]), &
                              bs_env%n_spin))
@@ -640,9 +684,10 @@ CONTAINS
          DEALLOCATE (psi_block)
       END IF
       iq_first = MODULO(group_rank - 1, group_size) + 1
-      ALLOCATE (Z_group(n_grid, bs_env%n_RI, COUNT(bs_env%ri_rs_kp%local_index_of_q(iq_first:n_k:group_size) > 0)))
+      ALLOCATE (Z_group(n_grid, bs_env%n_RI, &
+                        COUNT(bs_env%ri_rs_kp%local_index_of_q(iq_first:n_q:group_size) > 0)))
       iq_local = 0
-      DO iq = iq_first, n_k, group_size
+      DO iq = iq_first, n_q, group_size
          IF (bs_env%ri_rs_kp%local_index_of_q(iq) == 0) CYCLE
          i_root = MODULO(iq, n_world)/group_size
          iq_local = iq_local + 1
@@ -669,17 +714,21 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: psi_time(:, :, :, :), Z_group(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: Z_time(:, :, :)
       COMPLEX(KIND=dp), POINTER                          :: psi_values(:, :, :, :)
-      INTEGER :: handle, i_batch, i_group, i_needed, i_q_world, i_rank, i_root, i_size, i_source, &
-         i_t, i_tag, i_time_group, i_time_local, iq, iq_local, ispin, max_batches, n_aux, n_cells, &
-         n_grid, n_groups, n_ll_batches, n_local, n_needed_local, n_ref, n_threads, n_time_local, &
-         n_world, previous_batches, projection_workers, q_batch, q_room
+      INTEGER :: handle, i_batch, i_group, i_q_world, i_rank, i_root, i_size, i_source, i_t, &
+         i_tag, i_time_group, i_time_local, iq, iq_local, ispin, max_batches, n_aux, n_cells, &
+         n_grid, n_groups, n_ll_batches, n_local, n_needed_local, n_q, n_ref, n_threads, &
+         n_time_local, n_world, previous_batches, projection_workers, q_batch, q_room
       INTEGER(KIND=int_8)                                :: n_ll_in_batch, n_ll_total
-      INTEGER, ALLOCATABLE                               :: needed_q(:), q_counts(:)
-      LOGICAL, ALLOCATABLE                               :: cell_active(:), needed(:)
+      INTEGER, ALLOCATABLE                               :: near_gamma_counts(:), &
+                                                            near_gamma_order(:), needed_q(:), &
+                                                            q_counts(:)
+      LOGICAL, ALLOCATABLE                               :: cell_active(:), needed(:), &
+                                                            needed_near_gamma(:)
       REAL(KIND=dp) :: available_GB, budget, common_bytes, fft_bytes, G_ll_bytes, input_bytes, &
          live_bytes, ll_bytes, n_ll_max, n_q_max, n_q_of_rank, panel_bytes, peak, previous_peak, &
          projection_bytes, rows_bytes, stage_budget, tau, time_bytes
-      REAL(KIND=dp), ALLOCATABLE                         :: greens_function_norms(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: chi_R(:, :, :), &
+                                                            greens_function_norms(:, :)
       TYPE(mp_comm_type)                                 :: column_env
       TYPE(mp_para_env_type), POINTER                    :: chi_env
       TYPE(ri_matrix_of_q_type), ALLOCATABLE             :: chi_partial(:)
@@ -694,13 +743,16 @@ CONTAINS
       n_ll_total = INT(n_grid, int_8)*(n_grid + 1)/2
       n_aux = bs_env%n_RI
       n_world = gwkp_env%group_env%num_pe
-      ALLOCATE (needed(bs_env%nkp_scf_desymm))
-      needed(:) = bs_env%ri_rs_kp%local_index_of_q > 0
-      ALLOCATE (needed_q(COUNT(needed)))
+      n_q = bs_env%ri_rs_kp%n_q_chi_W
+      ALLOCATE (needed(bs_env%nkp_scf_desymm), needed_near_gamma(n_q))
+      needed(:) = bs_env%ri_rs_kp%local_index_of_q(:bs_env%nkp_scf_desymm) > 0
+      needed_near_gamma(:) = bs_env%ri_rs_kp%local_index_of_q(:n_q) > 0
+      needed_near_gamma(:bs_env%nkp_scf_desymm) = .FALSE.
       CALL mp_mem_avail_per_rank_GB(gwkp_env%group_env, available_GB)
       budget = budget_after_reserve(available_GB)
       stage_budget = stage_memory_share*available_GB*bytes_per_GB
-      n_cells = SIZE(bs_env%ri_rs_kp%cells_R_of_k_mesh, 2)
+      ! G on the mesh of kpoints_G, q of χ on the k mesh, whose points are the first of kpoints_G
+      n_cells = bs_env%kpoints_G%nkp
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
       projection_workers = MIN(n_threads, MAX(1, n_grid/ll_batch_cols, n_aux/ri_columns_per_batch))
@@ -720,21 +772,23 @@ CONTAINS
          i_rank = MODULO(gwkp_env%group_env%mepos, i_size)
          i_group = gwkp_env%group_env%mepos/i_size
          n_time_local = (bs_env%num_time_freq_points + n_groups - 1 - i_group)/n_groups
-         n_q_max = REAL(COUNT([(MODULO(iq, i_size) == i_rank .AND. needed(iq), &
-                                iq=1, bs_env%nkp_scf_desymm)]), dp)
+         n_q_max = REAL(COUNT([(MODULO(iq, i_size) == i_rank .AND. &
+                                bs_env%ri_rs_kp%local_index_of_q(iq) > 0, &
+                                iq=1, n_q)]), dp)
          input_bytes = 0.0_dp
          IF (n_groups > 1) THEN
             input_bytes = complex_bytes*REAL(n_grid, dp)*REAL(n_aux, dp)*n_q_max
             input_bytes = input_bytes + &
                           complex_bytes*REAL(n_grid, dp)*REAL(bs_env%n_ao*bs_env%n_spin, dp)* &
-                          REAL((bs_env%nkp_scf_desymm + i_size - 1 - i_rank)/i_size, dp)
+                          REAL((bs_env%kpoints_G%nkp + i_size - 1 - i_rank)/i_size, dp)
          END IF
          time_bytes = real_bytes*REAL(n_aux, dp)**2*n_q_max*REAL(n_time_local, dp)
          ! Keep only this group's time slices, not a full frequency set per group.
          ! The shared lattice backend uses bounded matrix blocks; library_bytes reserves its scratch.
          ! The occupied K2R stores directly in the persistent input; the virtual K2R updates it.
          common_bytes = input_bytes + time_bytes + &
-                        2.0_dp*complex_bytes*REAL(n_threads*bs_env%nkp_scf_desymm, dp) + library_bytes
+                        2.0_dp*complex_bytes*REAL(n_threads*bs_env%kpoints_G%nkp, dp) + &
+                        library_bytes
          previous_peak = HUGE(0.0_dp)
          previous_batches = 0
          DO
@@ -743,7 +797,7 @@ CONTAINS
             n_ll_in_batch = MIN(n_ll_total, n_ll_total/n_ll_batches + n_grid)
             n_ll_max = REAL(n_ll_in_batch*(i_rank + 1)/i_size - n_ll_in_batch*i_rank/i_size, dp)
             ll_bytes = complex_bytes*REAL(n_ll_in_batch, dp)
-            rows_bytes = n_ll_max*complex_bytes*REAL(bs_env%nkp_scf_desymm, dp) + &
+            rows_bytes = n_ll_max*complex_bytes*REAL(bs_env%kpoints_G%nkp, dp) + &
                          real_bytes*(n_ll_max + 1.0_dp)*REAL(n_cells, dp)
             fft_bytes = REAL(int_1_size, dp)*n_ll_max*REAL(n_cells, dp) + &
                         MAX(REAL(X_ll_fft_batch_bytes, dp), 3.0_dp*complex_bytes*REAL(n_cells, dp)) + &
@@ -751,7 +805,12 @@ CONTAINS
             ! The (r_l, r_l')-local FFT output remains live while a bounded received batch is
             ! projected.
             projection_bytes = fft_bytes + real_bytes*(n_ll_max + 1.0_dp)*REAL(n_cells, dp) + &
-                               complex_bytes*n_ll_max*REAL(SIZE(needed_q), dp)
+                               complex_bytes*n_ll_max*REAL(COUNT(needed), dp)
+            ! χ_ll'(R) for the q points next to the Γ-point, from the second Green's function on
+            IF (ANY(needed_near_gamma)) THEN
+               rows_bytes = rows_bytes + real_bytes*n_ll_max*REAL(n_cells, dp)
+               projection_bytes = projection_bytes + real_bytes*n_ll_max*REAL(n_cells, dp)
+            END IF
             IF (n_q_max > 0.0_dp) THEN
                projection_bytes = projection_bytes + complex_bytes*REAL(n_grid + n_aux, dp)*REAL(n_aux, dp) + panel_bytes
             END IF
@@ -760,9 +819,11 @@ CONTAINS
                peak = previous_peak
                EXIT
             END IF
-            G_ll_bytes = ll_bytes*REAL(columns_per_mpi_batch(n_ll_in_batch, bs_env%nkp_scf_desymm, i_size), dp)
+            G_ll_bytes = ll_bytes* &
+                         REAL(columns_per_mpi_batch(n_ll_in_batch, bs_env%kpoints_G%nkp, i_size), dp)
             live_bytes = MAX(fft_bytes + rows_bytes + G_ll_bytes + &
-                             complex_bytes*REAL(n_threads, dp)*REAL(n_grid, dp)*REAL(bs_env%n_ao + 32, dp), &
+                             complex_bytes*REAL(n_threads, dp)*REAL(n_grid, dp)* &
+                             REAL(bs_env%n_ao + ll_batch_cols, dp), &
                              projection_bytes + ll_bytes*MIN(1.0_dp, n_q_max))
             peak = common_bytes + MAX(live_bytes, real_bytes*REAL(n_aux, dp)**2*REAL(bs_env%num_time_freq_points, dp))
             CALL gwkp_env%group_env%max(peak)
@@ -789,8 +850,7 @@ CONTAINS
       ! derivatives the eigenvectors of M(q) and V(q)) of every q of the rank, the work matrices
       ! of compute_K_q_from_metric_and_coulomb, W(q,iω) of the q in transit in compute_W0 and, for
       ! a slab on a Γ-centred mesh, V(0) of Σˣ.
-      n_q_of_rank = REAL(COUNT([(MODULO(iq, n_world) == gwkp_env%group_env%mepos .AND. needed(iq), &
-                                 iq=1, bs_env%nkp_scf_desymm)]), dp)
+      n_q_of_rank = REAL(SIZE(bs_env%ri_rs_kp%Z_lP_q, 3), dp)
       n_ref = n_aux
       IF (bs_env%auto_ri%enabled) n_ref = SUM(bs_env%auto_ri%sizes_ref_RI)
       peak = real_bytes*REAL(bs_env%num_time_freq_points, dp)*REAL(n_aux, dp)**2*(n_q_of_rank + &
@@ -813,53 +873,30 @@ CONTAINS
                                           MAX(0.0_dp, budget - common_bytes - projection_bytes - ll_bytes)/panel_bytes))
          projection_bytes = projection_bytes + panel_bytes*REAL(projection_workers - 1, dp)
       END IF
-      q_batch = columns_per_mpi_batch(n_ll_in_batch, SIZE(needed), i_size)
+      q_batch = columns_per_mpi_batch(n_ll_in_batch, bs_env%nkp_scf_desymm, i_size)
       q_room = MAX(1, INT(MIN(REAL(q_batch, dp), MAX(0.0_dp, budget - common_bytes - projection_bytes)/ll_bytes)))
       IF (REAL(q_room, dp) < n_q_max) q_batch = q_room
       CALL chi_env%min(q_batch)
 
-      ALLOCATE (q_counts(0:i_size - 1))
-      BLOCK
-         INTEGER :: first_q, job, n_send, next_q(0:i_size - 1)
-
-         DO i_rank = 0, i_size - 1
-            first_q = MODULO(i_rank - 1, i_size) + 1
-            q_counts(i_rank) = COUNT(needed(first_q:SIZE(needed):i_size))
-            next_q(i_rank) = first_q
-         END DO
-         q_batch = MIN(q_batch, MAX(1, MAXVAL(q_counts)))
-         ! R2K writes the compact q columns directly in the order of the outgoing messages.
-         i_needed = 0
-         DO first_q = 1, MAXVAL(q_counts), q_batch
-            DO i_rank = 0, i_size - 1
-               n_send = MAX(0, MIN(q_batch, q_counts(i_rank) - first_q + 1))
-               iq = next_q(i_rank)
-               DO job = 1, n_send
-                  DO WHILE (.NOT. needed(iq))
-                     iq = iq + i_size
-                  END DO
-                  i_needed = i_needed + 1
-                  needed_q(i_needed) = iq
-                  iq = iq + i_size
-               END DO
-               next_q(i_rank) = iq
-            END DO
-         END DO
-         CPASSERT(i_needed == SIZE(needed_q))
-      END BLOCK
+      CALL mesh_points_in_exchange_order(needed, i_size, 0, needed_q, q_counts, q_batch)
+      q_batch = MIN(q_batch, MAX(1, MAXVAL(q_counts)))
+      CALL mesh_points_in_exchange_order(needed_near_gamma, i_size, 0, near_gamma_order, &
+                                         near_gamma_counts)
       IF (n_groups > 1) THEN
          CALL gather_group_columns(bs_env, gwkp_env, column_env, i_size, chi_env%mepos, Z_group, psi_time)
          psi_values => psi_time
          Z_time => Z_group
       ELSE
          psi_values => gwkp_env%psi_lm_k
-         Z_time => bs_env%ri_rs_kp%Z_lP_q
+         ! the q points of this rank for χ and W, without those of V alone, which follow them
+         Z_time => bs_env%ri_rs_kp%Z_lP_q(:, :, :q_counts(chi_env%mepos) + &
+                                          near_gamma_counts(chi_env%mepos))
       END IF
       n_time_local = (bs_env%num_time_freq_points + n_groups - 1 - i_group)/n_groups
-      n_needed_local = SIZE(Z_time, 3)
-      CPASSERT(n_needed_local == q_counts(chi_env%mepos))
-      ALLOCATE (chi_partial(n_needed_local))
-      DO iq_local = 1, n_needed_local
+      n_needed_local = q_counts(chi_env%mepos)
+      ALLOCATE (chi_partial(n_needed_local + near_gamma_counts(chi_env%mepos)))
+      CPASSERT(SIZE(chi_partial) == SIZE(Z_time, 3))
+      DO iq_local = 1, SIZE(chi_partial)
          ALLOCATE (chi_partial(iq_local)%values(n_aux, n_aux, n_time_local), SOURCE=0.0_dp)
       END DO
       ALLOCATE (greens_function_norms(n_cells, 2), cell_active(n_cells))
@@ -870,26 +907,28 @@ CONTAINS
       END IF
       CALL start_time_loop_progress(bs_env, 'χ(iτ)', 'k points of G and q points of χ', n_groups, i_size, &
                                     INT(n_ll_batches*n_time_local*bs_env%n_spin, int_8)* &
-                                    INT(2*bs_env%nkp_scf_desymm + COUNT(needed), int_8))
+                                    INT(2*bs_env%kpoints_G%nkp + COUNT(needed), int_8))
       ! χ_PQ(q) = Σ_ll' Z_lP(q)* χ_ll'(q) Z_l'Q(q) is a sum over (r_l, r_l'): each batch of grid
       ! columns adds its (r_l, r_l') to the stored time slices.
       DO i_batch = 1, n_ll_batches
          CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, chi_env, fft_stencil_work, &
-                              .FALSE., needed_q)
+                              .FALSE., needed_q, k_mesh=bs_env%kpoints_G)
          CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_stencil_work, bs_env%gwkp_env%eigenvalues_G(:, :, 1), &
                                                  band_weights_follow_eigenvalues(bs_env))
          DO i_t = i_group + 1, bs_env%num_time_freq_points, n_groups
             i_time_local = (i_t - 1)/n_groups + 1
             tau = bs_env%time_frequency_grid%imaginary_time(i_t)
             DO ispin = 1, bs_env%n_spin
-               ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%nkp_scf_desymm))
+               ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%kpoints_G%nkp))
                CALL compute_G_ll_k_tau(bs_env, psi_values(:, :, :, ispin), chi_env, tau, ispin, &
                                        .TRUE., fft_stencil_work, G_grid_k)
                CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, norm_squared=greens_function_norms(:, 1))
                CALL compute_G_ll_k_tau(bs_env, psi_values(:, :, :, ispin), chi_env, tau, ispin, &
                                        .FALSE., fft_stencil_work, G_grid_k)
+               IF (SIZE(near_gamma_order) > 0) ALLOCATE (chi_R(fft_stencil_work%n_ll, 1, n_cells))
+               ! an unallocated chi_R is an absent optional argument
                CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, norm_squared=greens_function_norms(:, 2), &
-                                    product_scale=bs_env%spin_degeneracy)
+                                    product_scale=bs_env%spin_degeneracy, values_R=chi_R)
                ! Each Green's function is filtered by its own Frobenius norm over the (r_l, r_l') of
                ! the batch,
                ! scaled to all (r_l, r_l'), so that the cells dropped in all batches stay below
@@ -902,11 +941,26 @@ CONTAINS
                                 .NOT. (SQRT(greens_function_norms(:, 2))/REAL(bs_env%n_atom, dp)**2 < bs_env%eps_filter)
                DEALLOCATE (G_grid_k)
                ALLOCATE (chi_grid_q(fft_stencil_work%n_ll, 1, SIZE(needed_q)))
-               CALL X_ll_fft_execute(fft_stencil_work, chi_grid_q, cell_active)
+               CALL X_ll_fft_execute(fft_stencil_work, chi_grid_q, cell_active, values_R=chi_R)
 
                CALL project_X_ll_to_ri_basis(chi_grid_q, chi_env, fft_stencil_work, q_counts, n_grid, n_aux, &
-                                             Z_time, chi_partial, i_time_local, q_batch, projection_workers)
+                                             Z_time, chi_partial(:n_needed_local), i_time_local, &
+                                             q_batch, projection_workers)
                DEALLOCATE (chi_grid_q)
+               IF (ALLOCATED(chi_R)) THEN
+                  ALLOCATE (chi_grid_q(fft_stencil_work%n_ll, 1, SIZE(near_gamma_order)))
+                  CALL X_ll_at_q_from_shortest_images(fft_stencil_work, chi_R, bs_env%hmat, &
+                                                      bs_env%periodic, &
+                                                      bs_env%ri_rs_kp%qpoints%xkp(:, &
+                                                                                  near_gamma_order), chi_grid_q)
+                  DEALLOCATE (chi_R)
+                  CALL project_X_ll_to_ri_basis(chi_grid_q, chi_env, fft_stencil_work, &
+                                                near_gamma_counts, n_grid, n_aux, &
+                                                Z_time(:, :, n_needed_local + 1:), &
+                                                chi_partial(n_needed_local + 1:), &
+                                                i_time_local, 1, projection_workers)
+                  DEALLOCATE (chi_grid_q)
+               END IF
                CALL count_time_loop_k_points(bs_env, INT(COUNT(needed), int_8))
             END DO
          END DO
@@ -918,8 +972,8 @@ CONTAINS
       n_local = SIZE(bs_env%ri_rs_kp%Z_lP_q, 3)
       ALLOCATE (gwkp_env%chi_q_frequency(n_local))
       iq_local = 0
-      DO iq = MODULO(chi_env%mepos - 1, i_size) + 1, bs_env%nkp_scf_desymm, i_size
-         IF (.NOT. needed(iq)) CYCLE
+      DO iq = MODULO(chi_env%mepos - 1, i_size) + 1, n_q, i_size
+         IF (bs_env%ri_rs_kp%local_index_of_q(iq) == 0) CYCLE
          iq_local = iq_local + 1
          i_root = MODULO(iq, n_world)/i_size
          i_q_world = bs_env%ri_rs_kp%local_index_of_q(iq)
@@ -956,7 +1010,7 @@ CONTAINS
       IF (ALLOCATED(Z_group)) DEALLOCATE (Z_group)
       CALL column_env%free()
       CALL mp_para_env_release(chi_env)
-      DEALLOCATE (needed, needed_q, greens_function_norms, cell_active)
+      DEALLOCATE (needed, needed_near_gamma, needed_q, greens_function_norms, cell_active)
 
       CALL timestop(handle)
 
@@ -1054,8 +1108,7 @@ CONTAINS
          CALL coulomb_of_ri_functions_and_compensation_gaussians(bs_env, qs_env, &
                                                                  gwkp_env%compensation_potential_fit)
       END IF
-      gwkp_env%full_slab_coulomb_at_q_zero = bs_env%do_gw .AND. slab_without_frozen_core .AND. &
-                                             bs_env%ri_rs_kp%iq_zero > 0
+      gwkp_env%full_slab_coulomb_at_q_zero = bs_env%do_gw .AND. slab_without_frozen_core
       ! Slab (Σˣ) or slab and wire (E^EXX of RPA) on a Γ-centred mesh: V(0) in full. RPA makes K(0)
       ! positive with μ ĉ ĉᴴ, which ε(0,iω) does not see.
       CALL compute_K_q_from_metric_and_coulomb(bs_env%ri_rs_kp, qs_env, charge_hat, &
@@ -1090,8 +1143,8 @@ CONTAINS
 !>        and the overlap with the fitted pair densities X0(iω) = χ(q=0,iω) v0, both in the
 !>        projection space Z(0)ᴴ ρ. On meshes that contain q = 0 they are taken from χ_PQ(q=0,iω)
 !>        itself, so that E_c depends on the orbitals only through χ_PQ(q,iω), as the RPA
-!>        derivatives require; otherwise (even k meshes) they are summed over the orbitals with
-!>        chi_zero_times_grid_vectors.
+!>        derivatives require; otherwise (shifted RPA meshes) they are summed over the
+!>        orbitals with chi_zero_times_grid_vectors.
 !>
 !>        At finite temperature, χ(q=0) also contains the terms n = m, ψ_nk(r) ψ*_nk(r), of every
 !>        partially occupied state, with the weight f_nk (1 - f_nk) at every time point, i.e.
@@ -1107,7 +1160,7 @@ CONTAINS
 !>
 !> \param bs_env q mesh of χ, imaginary-time grid with the cosine weights, number of RI functions,
 !>        para_env that owns the q points
-!> \param gwkp_env χ_PQ(q,iω) of the owned q points or Z_lP(q=0) and ψ_nk(r_l) of the SCF
+!> \param gwkp_env χ_PQ(q,iω) of the owned q points or Z_lP(q=0) and ψ_nk(r_l) of the k
 !>        mesh; leak_l0 = L0(iω) is set here, and for the RPA derivatives at finite temperature
 !>        ρ and t
 !> \param v0 M(0)⁻¹ c/|c|
@@ -1204,9 +1257,9 @@ CONTAINS
 !>
 !>          N = (s/N_k) Σ_σ Σ_kn f_nk (1 - f_nk).
 !>
-!> \param bs_env SCF mesh, Fermi level, k_B T, spin degeneracy s and para_env that owns the
+!> \param bs_env k mesh, Fermi level, k_B T, spin degeneracy s and para_env that owns the
 !>        k points
-!> \param gwkp_env ψ_nk(r_l) and ε_nk of the SCF mesh k points owned by this rank, MOD(k-1,P)
+!> \param gwkp_env ψ_nk(r_l) and ε_nk of the k-mesh points owned by this rank, MOD(k-1,P)
 !> \param density ρ_l, summed over all ranks
 !> \param sum_f_one_minus_f N
 ! **************************************************************************************************
@@ -1222,7 +1275,7 @@ CONTAINS
       ALLOCATE (density(bs_env%ri_rs%n_grid_points), SOURCE=0.0_dp)
       sum_f_one_minus_f = 0.0_dp
       DO ispin = 1, bs_env%n_spin
-         DO ikp = bs_env%para_env%mepos + 1, bs_env%nkp_scf_desymm, bs_env%para_env%num_pe
+         DO ikp = bs_env%para_env%mepos + 1, bs_env%kpoints_G%nkp, bs_env%para_env%num_pe
             ikp_local = (ikp - 1)/bs_env%para_env%num_pe + 1
             DO n = 1, bs_env%n_ao
                CALL f_one_minus_f_and_derivative(gwkp_env%eigenvalues_G(n, ikp, ispin) - &
@@ -1236,8 +1289,8 @@ CONTAINS
       END DO
       CALL bs_env%para_env%sum(density)
       CALL bs_env%para_env%sum(sum_f_one_minus_f)
-      density(:) = bs_env%spin_degeneracy/REAL(bs_env%nkp_scf_desymm, dp)*density
-      sum_f_one_minus_f = bs_env%spin_degeneracy/REAL(bs_env%nkp_scf_desymm, dp)*sum_f_one_minus_f
+      density(:) = bs_env%spin_degeneracy/REAL(bs_env%kpoints_G%nkp, dp)*density
+      sum_f_one_minus_f = bs_env%spin_degeneracy/REAL(bs_env%kpoints_G%nkp, dp)*sum_f_one_minus_f
 
    END SUBROUTINE density_f_one_minus_f_on_grid
 
@@ -1271,9 +1324,9 @@ CONTAINS
 !>        the q = 0 term of χ_ll'(R,iτ) = s G^occ_ll'(R,iτ) G^emp_ll'(R,iτ) of compute_chi with the
 !>        band weights f_nk(τ) of band_weights_of_greens_function; at finite temperature i and a run over
 !>        the occupied and empty band ranges, including the pairs i = a, as in χ_PQ(q=0).
-!> \param bs_env SCF mesh, Fermi level, imaginary-time grid, spin degeneracy s and para_env that
+!> \param bs_env k mesh, Fermi level, imaginary-time grid, spin degeneracy s and para_env that
 !>        owns the k points
-!> \param gwkp_env ψ_nk(r_l) of the SCF mesh k points owned by this rank, MOD(k-1,P)
+!> \param gwkp_env ψ_nk(r_l) of the k-mesh points owned by this rank, MOD(k-1,P)
 !> \param vectors indexed (grid point l, vector, time point); with one time point the same vectors
 !>        are used at all time points
 !> \param products summed over all ranks, indexed (grid point l, vector, time point)
@@ -1309,7 +1362,7 @@ CONTAINS
          IF (n_occ == 0 .OR. n_vir == 0) CYCLE
          ALLOCATE (pair_amplitude(n_occ, n_vir), psi_vector(n_grid, n_occ), &
                    virtual_sum(n_grid, n_occ))
-         DO ikp = bs_env%para_env%mepos + 1, bs_env%nkp_scf_desymm, bs_env%para_env%num_pe
+         DO ikp = bs_env%para_env%mepos + 1, bs_env%kpoints_G%nkp, bs_env%para_env%num_pe
             ikp_local = (ikp - 1)/bs_env%para_env%num_pe + 1
             ASSOCIATE (psi_occ => gwkp_env%psi_lm_k(:, 1:n_occ, ikp_local, ispin))
                DO t = 1, n_t
@@ -1353,7 +1406,7 @@ CONTAINS
          DEALLOCATE (pair_amplitude, psi_vector, virtual_sum)
       END DO
       CALL bs_env%para_env%sum(products)
-      products(:, :, :) = bs_env%spin_degeneracy/REAL(bs_env%nkp_scf_desymm, dp)*products
+      products(:, :, :) = bs_env%spin_degeneracy/REAL(bs_env%kpoints_G%nkp, dp)*products
       DEALLOCATE (occupied_weights, virtual_weights)
 
       CALL timestop(handle)
@@ -1376,15 +1429,20 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Sigma_x_from_V'
 
       COMPLEX(KIND=dp), ALLOCATABLE :: G_grid_k(:, :, :), head_cell_coefficient(:), &
-         potential_of_compensation(:, :, :)
-      INTEGER                                            :: first_own_point, handle, i_batch, ispin, &
-                                                            n_cells, n_grid, n_ll_batches
-      LOGICAL                                            :: with_core_functions
+         potential_of_compensation(:, :, :), V_coarse_k(:, :, :), V_further_k(:, :, :), &
+         V_grid_k(:, :, :)
+      INTEGER                                            :: first_own_point, handle, i_batch, i_k, &
+                                                            iq, ispin, n_cells_sigma, n_grid, &
+                                                            n_ll_batches, n_near_gamma, nkp
+      LOGICAL                                            :: refined_mesh, refined_mesh_of_V, &
+                                                            with_core_functions
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
       REAL(KIND=dp)                                      :: head_metric_zero
       REAL(KIND=dp), ALLOCATABLE                         :: Sigma_grid_R(:, :, :), V_grid_R(:, :, :)
+      TYPE(kpoint_type), POINTER                         :: mesh_V
       TYPE(ri_matrix_of_q_type), ALLOCATABLE             :: coulomb_q(:)
-      TYPE(X_ll_fft_type)                                :: fft_stencil_work
+      TYPE(X_ll_fft_type), POINTER                       :: fft_G, fft_mesh_V
+      TYPE(X_ll_fft_type), TARGET                        :: fft_refined, fft_V
 
       CALL timeset(routineN, handle)
 
@@ -1396,56 +1454,90 @@ CONTAINS
       END IF
       CPASSERT(SIZE(bs_env%ri_rs_kp%Z_lP_q, 2) == bs_env%n_RI)
       CPASSERT(ALLOCATED(bs_env%ri_rs_kp%K_q))
-      n_cells = SIZE(bs_env%ri_rs_kp%cells_R_of_k_mesh, 2)
-      CALL singular_head_cell_coefficients(bs_env, bs_env%ri_rs_kp%cells_R_of_k_mesh, &
-                                           gwkp_env%full_slab_coulomb_at_q_zero, head_cell_coefficient)
+      nkp = bs_env%nkp_scf_desymm
+      n_near_gamma = bs_env%ri_rs_kp%n_q_chi_W - nkp
+      ! Slab: V(q) on the refined mesh of G (prepare_ri_rs), otherwise on the k mesh
+      mesh_V => bs_env%kpoints_G
+      refined_mesh_of_V = mesh_V%nkp > nkp
+      CALL singular_head_cell_coefficients(bs_env, mesh_V, gwkp_env%full_slab_coulomb_at_q_zero, &
+                                           head_cell_coefficient)
       head_metric_zero = ri_metric_head_zero(bs_env%ri_metric)
       head_cell_coefficient = (MERGE(twopi, fourpi, ALL(bs_env%periodic == [1, 1, 0]))/head_metric_zero**2)*head_cell_coefficient
       CALL coulomb_matrix_from_K_q(bs_env%ri_rs_kp, coulomb_q)
       DEALLOCATE (bs_env%ri_rs_kp%K_q)
       IF (ALLOCATED(bs_env%ri_rs_kp%coulomb_zero_vector)) DEALLOCATE (bs_env%ri_rs_kp%coulomb_zero_vector)
-      ALLOCATE (cell_active(n_cells), SOURCE=.TRUE.)
+      refined_mesh = ANY(bs_env%kpoints_sigma_mesh%nkp_grid /= bs_env%kpoints_scf_desymm%nkp_grid)
+      n_cells_sigma = bs_env%kpoints_sigma_mesh%nkp
+      ALLOCATE (cell_active(n_cells_sigma), SOURCE=.TRUE.)
       ! Same (r_l, r_l') distribution as Σc with q owners MOD(q,P), one batch of grid columns at a
-      ! time.
+      ! time. V(q) on mesh_V; G and Σˣ on the mesh of kpoints_sigma_mesh, with the same (r_l, r_l')
+      ! on every rank.
       n_ll_batches = self_energy_ll_batches(bs_env, gwkp_env, bs_env%para_env, 'Σˣ')
       DO i_batch = 1, n_ll_batches
          CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, bs_env%para_env, &
-                              fft_stencil_work, .FALSE., index_of_minus_q=bs_env%ri_rs_kp%index_of_minus_q)
-         CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_stencil_work, bs_env%gwkp_env%eigenvalues_G(:, :, 1), &
+                              fft_V, .FALSE., index_of_minus_q=bs_env%ri_rs_kp%index_of_minus_q)
+         fft_G => fft_V
+         IF (refined_mesh) THEN
+            CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, bs_env%para_env, &
+                                 fft_refined, .FALSE., k_mesh=bs_env%kpoints_sigma_mesh)
+            fft_G => fft_refined
+         END IF
+         CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_G, bs_env%gwkp_env%eigenvalues_G(:, :, 1), &
                                                  band_weights_follow_eigenvalues(bs_env))
-         ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%nkp_scf_desymm))
-         ALLOCATE (V_grid_R(fft_stencil_work%n_ll, 1, n_cells))
-         ALLOCATE (Sigma_grid_R, MOLD=V_grid_R)
+         ALLOCATE (V_grid_k(fft_V%n_ll, 1, bs_env%nkp_scf_desymm))
+         ALLOCATE (V_grid_R(fft_V%n_ll, 1, mesh_V%nkp))
          CALL project_ri_matrix_to_X_ll(n_grid, bs_env%n_RI, bs_env%ri_rs_kp%Z_lP_q, coulomb_q, 1, bs_env%para_env, &
-                                        fft_stencil_work, G_grid_k)
+                                        fft_V, V_grid_k)
          ! all-electron GW: V(q = 0) without its G = 0 term and no Γ-point correction; the q → 0
          ! limit of the whole pair densities, valence and steep parts, is added in
-         ! add_sigma_x_of_steep_functions. Slab on a Γ-centred mesh: V(q = 0) keeps its own value.
+         ! add_sigma_x_of_steep_functions. Slab: V(q = 0) keeps its own value.
          IF (.NOT. (with_core_functions .OR. gwkp_env%full_slab_coulomb_at_q_zero)) THEN
-            CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, &
-                                                q_order=fft_stencil_work%input_to_native, &
-                                                ll_displacement=fft_stencil_work%displacement)
+            CALL gamma_value_from_shell_average(bs_env, V_grid_k, fft_V)
          END IF
-         CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, values_R=V_grid_R)
+         fft_mesh_V => fft_V
+         IF (refined_mesh_of_V) THEN
+            fft_mesh_V => fft_G
+            ! V(q) of the refined mesh in the order of fft_G: the k mesh and the points of V alone
+            ALLOCATE (V_further_k(fft_V%n_ll, 1, bs_env%ri_rs_kp%n_q - nkp))
+            CALL project_ri_matrix_to_X_ll(n_grid, bs_env%n_RI, bs_env%ri_rs_kp%Z_lP_q, coulomb_q, &
+                                           1, &
+                                           bs_env%para_env, fft_V, V_further_k, further_q=.TRUE.)
+            CALL MOVE_ALLOC(V_grid_k, V_coarse_k)
+            ALLOCATE (V_grid_k(fft_G%n_ll, 1, mesh_V%nkp))
+            DO i_k = 1, mesh_V%nkp
+               iq = fft_G%input_to_native(i_k)
+               IF (iq <= nkp) THEN
+                  V_grid_k(:, :, i_k) = V_coarse_k(:, :, fft_V%native_to_input(iq))
+               ELSE
+                  V_grid_k(:, :, i_k) = V_further_k(:, :, fft_V%native_to_input(iq + n_near_gamma))
+               END IF
+            END DO
+            DEALLOCATE (V_coarse_k, V_further_k)
+         END IF
+         CALL X_ll_k_to_cells(V_grid_k, fft_mesh_V, values_R=V_grid_R)
          IF (.NOT. with_core_functions) THEN
-            CALL add_gamma_corr_ll(bs_env, bs_env%ri_rs_kp%cells_R_of_k_mesh, &
-                                   head_cell_coefficient, &
-                                   gwkp_env%gamma_model_charges, fft_stencil_work, V_grid_R)
+            CALL add_gamma_corr_ll(bs_env, head_cell_coefficient, gwkp_env%gamma_model_charges, &
+                                   fft_mesh_V, V_grid_R)
          END IF
+         CALL periodic_on_supercell_of_G(fft_mesh_V, fft_G, V_grid_R)
+         DEALLOCATE (V_grid_k)
+         ALLOCATE (G_grid_k(fft_G%n_ll, 1, bs_env%kpoints_sigma_mesh%nkp))
+         ALLOCATE (Sigma_grid_R, MOLD=V_grid_R)
          DO ispin = 1, bs_env%n_spin
             ! the density matrix of Σˣ holds all occupied bands, the frozen core bands included
             CALL compute_G_ll_k_tau(bs_env, gwkp_env%band_orbitals(:, :, :, ispin), bs_env%para_env, &
-                                    0.0_dp, ispin, .TRUE., fft_stencil_work, G_grid_k, &
+                                    0.0_dp, ispin, .TRUE., fft_G, G_grid_k, &
                                     with_frozen_core_bands=.TRUE.)
-            CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, values_R=Sigma_grid_R, multiply_R=V_grid_R, &
+            CALL X_ll_k_to_cells(G_grid_k, fft_G, values_R=Sigma_grid_R, multiply_R=V_grid_R, &
                                  product_scale=-1.0_dp)
-            CALL X_ll_fft_execute(fft_stencil_work, G_grid_k, cell_active, Sigma_grid_R)
+            CALL X_ll_fft_execute(fft_G, G_grid_k, cell_active, Sigma_grid_R)
             CALL self_energy_ll_to_Bloch(bs_env, G_grid_k, Sigma_grid_R, bs_env%para_env, &
-                                         fft_stencil_work, gwkp_env%sigma_projection, gwkp_env%band_orbitals, &
+                                         fft_G, gwkp_env%sigma_projection, gwkp_env%band_orbitals, &
                                          ispin, gwkp_env%sigma_x_bands(:, :, ispin), .FALSE.)
          END DO
          DEALLOCATE (G_grid_k, V_grid_R, Sigma_grid_R)
-         CALL X_ll_fft_release(fft_stencil_work)
+         IF (refined_mesh) CALL X_ll_fft_release(fft_refined)
+         CALL X_ll_fft_release(fft_V)
       END DO
 
       ! all-electron GW: the terms with a steep function in a pair density; their compensation
@@ -1581,25 +1673,31 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Sigma_c_from_W_PQ'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: G_grid_k(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: G_grid_k(:, :, :), W_grid_k(:, :, :), &
+                                                            W_near_gamma(:, :, :)
       INTEGER                                            :: handle, i_batch, i_component, i_t, &
-                                                            i_time_local, ispin, n_cells, n_grid, &
-                                                            n_ll_batches, n_time_local
+                                                            i_time_local, ispin, n_cells, &
+                                                            n_cells_sigma, n_grid, n_ll_batches, &
+                                                            n_time_local
+      LOGICAL                                            :: refined_mesh
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
       REAL(KIND=dp)                                      :: tau
       REAL(KIND=dp), ALLOCATABLE                         :: greens_function_norms(:), &
                                                             Sigma_grid_R(:, :, :), &
                                                             W_grid_R(:, :, :)
       REAL(KIND=dp), CONTIGUOUS, POINTER                 :: sigma_result_buffer(:)
-      TYPE(X_ll_fft_type)                                :: fft_stencil_work
+      TYPE(X_ll_fft_type), POINTER                       :: fft_G
+      TYPE(X_ll_fft_type), TARGET                        :: fft_refined, fft_W
 
       CALL timeset(routineN, handle)
 
       CPASSERT(ALLOCATED(gwkp_env%band_orbitals))
       IF (ALLOCATED(gwkp_env%sigma_c_bands)) DEALLOCATE (gwkp_env%sigma_c_bands)
       n_cells = SIZE(bs_env%ri_rs_kp%cells_R_of_k_mesh, 2)
+      n_cells_sigma = bs_env%kpoints_sigma_mesh%nkp
+      refined_mesh = ANY(bs_env%kpoints_sigma_mesh%nkp_grid /= bs_env%kpoints_scf_desymm%nkp_grid)
       n_grid = bs_env%ri_rs%n_grid_points
-      ALLOCATE (greens_function_norms(n_cells), cell_active(n_cells))
+      ALLOCATE (greens_function_norms(n_cells_sigma), cell_active(n_cells_sigma))
       CPASSERT(bs_env%n_atom > 0)
       ALLOCATE (gwkp_env%sigma_c_bands(bs_env%n_ao, bs_env%nkp_bs_and_DOS, &
                                        bs_env%num_time_freq_points, 2, bs_env%n_spin), SOURCE=0.0_dp)
@@ -1608,51 +1706,87 @@ CONTAINS
       n_time_local = (bs_env%num_time_freq_points - gwkp_env%my_group + gwkp_env%ngroups - 1)/gwkp_env%ngroups
       CALL start_time_loop_progress(bs_env, 'Σ_c(iτ)', 'k points of G and Σ_c', gwkp_env%ngroups, &
                                     gwkp_env%group_env%num_pe, INT(2*n_ll_batches*n_time_local*bs_env%n_spin, int_8)* &
-                                    INT(bs_env%nkp_scf_desymm + bs_env%nkp_bs_and_DOS, int_8))
+                                    INT(bs_env%kpoints_sigma_mesh%nkp + bs_env%nkp_bs_and_DOS, &
+                                        int_8))
       ! Σ_ll'(R,τ) = G_ll'(R,τ) W_ll'(R,τ) and its projection on the band orbitals are local in the
       ! (r_l, r_l'): each batch of grid columns adds its (r_l, r_l') to Σc of the band points.
+      ! W(q) on the k mesh; G and Σc on the mesh of kpoints_sigma_mesh, with the same (r_l, r_l') on
+      ! every rank.
       DO i_batch = 1, n_ll_batches
          CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, gwkp_env%group_env, &
-                              fft_stencil_work, .TRUE., index_of_minus_q=bs_env%ri_rs_kp%index_of_minus_q)
-         CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_stencil_work, bs_env%gwkp_env%eigenvalues_G(:, :, 1), &
+                              fft_W, .TRUE., &
+                              index_of_minus_q=bs_env%ri_rs_kp%index_of_minus_q(:bs_env%ri_rs_kp%n_q_chi_W))
+         fft_G => fft_W
+         IF (refined_mesh) THEN
+            CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, gwkp_env%group_env, &
+                                 fft_refined, .TRUE., k_mesh=bs_env%kpoints_sigma_mesh)
+            fft_G => fft_refined
+         END IF
+         CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_G, bs_env%gwkp_env%eigenvalues_G(:, :, 1), &
                                                  band_weights_follow_eigenvalues(bs_env))
-         ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%nkp_scf_desymm))
-         ALLOCATE (W_grid_R(fft_stencil_work%n_ll, 1, n_cells))
-         ALLOCATE (Sigma_grid_R, MOLD=W_grid_R)
+         ALLOCATE (W_grid_k(fft_W%n_ll, 1, bs_env%nkp_scf_desymm))
+         ALLOCATE (G_grid_k(fft_G%n_ll, 1, bs_env%kpoints_sigma_mesh%nkp))
+         ALLOCATE (Sigma_grid_R(fft_G%n_ll, 1, n_cells_sigma))
          DO i_t = gwkp_env%my_group + 1, bs_env%num_time_freq_points, gwkp_env%ngroups
             i_time_local = (i_t - gwkp_env%my_group - 1)/gwkp_env%ngroups + 1
             CALL project_ri_matrix_to_X_ll(n_grid, bs_env%n_RI, bs_env%ri_rs_kp%Z_lP_q, gwkp_env%W_PQ_tau, i_time_local, &
-                                           gwkp_env%group_env, fft_stencil_work, G_grid_k)
-            CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, q_order=fft_stencil_work%input_to_native, &
-                                                ll_displacement=fft_stencil_work%displacement)
-            CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, values_R=W_grid_R)
-            CALL add_gamma_corr_ll(bs_env, bs_env%ri_rs_kp%cells_R_of_k_mesh, &
+                                           gwkp_env%group_env, fft_W, W_grid_k)
+            IF (ALLOCATED(gwkp_env%q_near_gamma)) THEN
+               ALLOCATE (W_near_gamma(fft_W%n_ll, 1, SIZE(gwkp_env%q_near_gamma, 2)))
+               CALL project_ri_matrix_to_X_ll(n_grid, bs_env%n_RI, bs_env%ri_rs_kp%Z_lP_q, &
+                                              gwkp_env%W_PQ_tau, i_time_local, &
+                                              gwkp_env%group_env, fft_W, W_near_gamma, &
+                                              further_q=.TRUE.)
+            END IF
+            ! an unallocated W_near_gamma is an absent optional argument
+            CALL gamma_value_from_shell_average(bs_env, W_grid_k, fft_W, &
+                                                values_near_gamma=W_near_gamma, gwkp_env=gwkp_env)
+            IF (ALLOCATED(W_near_gamma)) DEALLOCATE (W_near_gamma)
+            ALLOCATE (W_grid_R(fft_W%n_ll, 1, n_cells))
+            CALL X_ll_k_to_cells(W_grid_k, fft_W, values_R=W_grid_R)
+            CALL add_gamma_corr_ll(bs_env, &
                                    gwkp_env%gamma_correction%head_cell_tau(:, i_t), &
-                                   gwkp_env%gamma_model_charges, fft_stencil_work, W_grid_R, &
+                                   gwkp_env%gamma_model_charges, fft_W, W_grid_R, &
                                    gwkp_env%gamma_correction, i_t)
+            IF (ALLOCATED(gwkp_env%gamma_zone_integral%head_cell_tau)) THEN
+               ! slab: W without the Γ-point model is short-ranged, the model decays beyond the
+               ! supercell of the q mesh
+               CALL X_ll_at_shortest_images_only(fft_W, fft_G%nmesh, bs_env%hmat, bs_env%periodic, &
+                                                 W_grid_R)
+               CALL add_gamma_corr_ll(bs_env, &
+                                      gwkp_env%gamma_zone_integral%head_cell_tau(:, i_t), &
+                                      gwkp_env%gamma_model_charges, fft_G, W_grid_R, &
+                                      gwkp_env%gamma_zone_integral, i_t)
+            ELSE
+               CALL periodic_on_supercell_of_G(fft_W, fft_G, W_grid_R)
+            END IF
             tau = bs_env%time_frequency_grid%imaginary_time(i_t)
             DO ispin = 1, bs_env%n_spin
                ! Preserve the component order: occupied (2, -G W), then virtual (1, +G W).
                DO i_component = 2, 1, -1
                   CALL compute_G_ll_k_tau(bs_env, gwkp_env%band_orbitals(:, :, :, ispin), gwkp_env%group_env, &
-                                          tau, ispin, i_component == 2, fft_stencil_work, G_grid_k)
-                  CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, values_R=Sigma_grid_R, multiply_R=W_grid_R, &
+                                          tau, ispin, i_component == 2, fft_G, G_grid_k)
+                  CALL X_ll_k_to_cells(G_grid_k, fft_G, values_R=Sigma_grid_R, &
+                                       multiply_R=W_grid_R, &
                                        product_scale=MERGE(-1.0_dp, 1.0_dp, i_component == 2), norm_squared=greens_function_norms)
                   ! Cells are filtered by the Frobenius norm of G over the (r_l, r_l') of the batch,
                   ! scaled to
                   ! all (r_l, r_l'), so that the cells dropped in all batches stay below EPS_FILTER.
                   CALL gwkp_env%group_env%sum(greens_function_norms)
-                  greens_function_norms(:) = greens_function_norms/fft_stencil_work%fraction_of_all_ll
+                  greens_function_norms(:) = greens_function_norms/fft_G%fraction_of_all_ll
                   cell_active(:) = .NOT. (SQRT(greens_function_norms)/REAL(bs_env%n_atom, dp)**2 < bs_env%eps_filter)
-                  CALL X_ll_fft_execute(fft_stencil_work, G_grid_k, cell_active, Sigma_grid_R)
+                  CALL X_ll_fft_execute(fft_G, G_grid_k, cell_active, Sigma_grid_R)
                   CALL self_energy_ll_to_Bloch(bs_env, G_grid_k, Sigma_grid_R, gwkp_env%group_env, &
-                                               fft_stencil_work, gwkp_env%sigma_projection, gwkp_env%band_orbitals, &
+                                               fft_G, gwkp_env%sigma_projection, &
+                                               gwkp_env%band_orbitals, &
                                                ispin, gwkp_env%sigma_c_bands(:, :, i_t, i_component, ispin), .TRUE.)
                END DO
             END DO
+            DEALLOCATE (W_grid_R)
          END DO
-         DEALLOCATE (G_grid_k, W_grid_R, Sigma_grid_R)
-         CALL X_ll_fft_release(fft_stencil_work)
+         DEALLOCATE (G_grid_k, W_grid_k, Sigma_grid_R)
+         IF (refined_mesh) CALL X_ll_fft_release(fft_refined)
+         CALL X_ll_fft_release(fft_W)
       END DO
       gwkp_env%k_points_total = 0
 
@@ -1665,6 +1799,34 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_Sigma_c_from_W_PQ
+
+! **************************************************************************************************
+!> \brief V or W of the cells R of the k mesh (N1 x N2 x N3 cells) on the cells R' of the larger
+!>        mesh of G in Σ = G W: W is periodic with the k-mesh supercell, W(R') = W(R' mod N).
+!> \param fft_W plan of the k mesh
+!> \param fft_G plan of the mesh of G, the same (r_l, r_l') as fft_W
+!> \param W_grid_R W_ll'(R), on return W_ll'(R') of the cells of fft_G
+! **************************************************************************************************
+   SUBROUTINE periodic_on_supercell_of_G(fft_W, fft_G, W_grid_R)
+      TYPE(X_ll_fft_type), INTENT(IN)                    :: fft_W, fft_G
+      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: W_grid_R(:, :, :)
+
+      INTEGER                                            :: i_cell
+      INTEGER, ALLOCATABLE                               :: cells_G(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: W_of_G_cells(:, :, :)
+
+      IF (ALL(fft_G%nmesh == fft_W%nmesh)) RETURN
+      CPASSERT(fft_G%n_ll == fft_W%n_ll .AND. fft_G%first_ll == fft_W%first_ll)
+      ALLOCATE (cells_G, SOURCE=cells_of_k_mesh(fft_G%nmesh))
+      ALLOCATE (W_of_G_cells(fft_G%n_ll, 1, SIZE(cells_G, 2)))
+      DO i_cell = 1, SIZE(cells_G, 2)
+         W_of_G_cells(:, 1, i_cell) = W_grid_R(:, 1, &
+                                               index_of_cell_of_k_mesh(cells_G(:, i_cell), &
+                                                                       fft_W%nmesh))
+      END DO
+      CALL MOVE_ALLOC(W_of_G_cells, W_grid_R)
+
+   END SUBROUTINE periodic_on_supercell_of_G
 
 ! **************************************************************************************************
 !> \brief Print how the imaginary-time points of χ or Σc are split into groups of MPI ranks and
@@ -1763,8 +1925,8 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       gwkp_env => bs_env%gwkp_env
-      ! k points owned in env, indexed (n, (k-1)/P+1)
-      ALLOCATE (band_weights(bs_env%n_ao, (bs_env%nkp_scf_desymm - 1)/env%num_pe + 1))
+      ! k points of G owned in env, indexed (n, (k-1)/P+1)
+      ALLOCATE (band_weights(bs_env%n_ao, (SIZE(gwkp_env%eigenvalues_G, 2) - 1)/env%num_pe + 1))
       CALL band_weights_of_greens_function(bs_env, env, ispin, tau, occupied, band_weights, &
                                            with_frozen_core_bands=with_frozen_core_bands)
       CALL compute_G_ll_k_from_MOs(plan, env, orbitals, band_weights, G_ll_k, bs_env%unit_nr, &
@@ -1823,7 +1985,7 @@ CONTAINS
       IF (PRESENT(with_frozen_core_bands)) THEN
          IF (with_frozen_core_bands) first_band = 1
       END IF
-      DO ikp = env%mepos + 1, bs_env%nkp_scf_desymm, env%num_pe
+      DO ikp = env%mepos + 1, SIZE(bs_env%gwkp_env%eigenvalues_G, 2), env%num_pe
          ikp_local = (ikp - 1)/env%num_pe + 1
          DO n = first_band, MIN(bs_env%n_mo_retained, bs_env%n_ao)
             IF (bs_env%temperature == 0.0_dp .AND. &
@@ -1854,7 +2016,7 @@ CONTAINS
 !>        All-electron GW: the RI-RS grid knows the valence functions only, so the bands are formed
 !>        from the valence rows of the coefficients.
 !> \param bs_env ...
-!> \param mo_coeff C_μn(k) of all band k points, indexed (k, spin)
+!> \param mo_coeff C_μn(k) of the first or all band k points, indexed (k, spin)
 !> \param orbitals orbitals(:, :, (k-1)/P+1, spin) on the RI-RS grid
 ! **************************************************************************************************
    SUBROUTINE collect_band_bloch_orbitals(bs_env, mo_coeff, orbitals)
@@ -1876,16 +2038,14 @@ CONTAINS
 
       env => bs_env%para_env
       n_grid = bs_env%ri_rs%n_grid_points
-      IF (ALLOCATED(bs_env%valence_aos)) THEN
-         CALL mo_coefficients_of_rank(bs_env%para_env, mo_coeff, coefficients, bs_env%valence_aos)
-      ELSE
-         CALL mo_coefficients_of_rank(bs_env%para_env, mo_coeff, coefficients)
-      END IF
+      ! unallocated valence_aos are an absent optional argument
+      CALL mo_coefficients_of_rank(bs_env%para_env, mo_coeff, coefficients, bs_env%valence_aos)
       n_ao_grid = bs_env%ri_rs_kp%n_ao
       n_own = SIZE(coefficients, 3)
       n_partner = 0
-      DO i_kp = env%mepos + 1, bs_env%nkp_scf_desymm, env%num_pe
-         IF (bs_env%ri_rs_kp%index_of_minus_q(i_kp) > i_kp) n_partner = n_partner + 1
+      DO i_kp = env%mepos + 1, bs_env%kpoints_sigma_mesh%nkp, env%num_pe
+         IF (sigma_mesh_index(bs_env, -bs_env%kpoints_DOS%xkp(:, i_kp)) > i_kp) n_partner = &
+            n_partner + 1
       END DO
       orbital_bytes = REAL(n_grid, dp)*REAL(bs_env%n_ao, dp)* &
                       (complex_bytes*REAL((n_own + n_partner)*bs_env%n_spin, dp) + complex_bytes + real_bytes)
@@ -1979,31 +2139,35 @@ CONTAINS
    END SUBROUTINE band_orbitals_to_groups
 
 ! **************************************************************************************************
-!> \brief Return the SCF-mesh index of a band k point, or 0 if it lies off the mesh.
-!> The first nkp_scf_desymm band points are the SCF mesh in the same order.
+!> \brief Index of a k point in the mesh of G and Σ (kpoints_sigma_mesh, the first band k points),
+!>        or 0 if it lies off this mesh.
 !> \param bs_env ...
-!> \param i_kp_eval Band k point.
+!> \param xkp k point in units of the reciprocal lattice vectors
 !> \return ...
 ! **************************************************************************************************
-   FUNCTION native_q_index(bs_env, i_kp_eval) RESULT(native_iq)
+   FUNCTION sigma_mesh_index(bs_env, xkp) RESULT(i_mesh)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      INTEGER, INTENT(IN)                                :: i_kp_eval
-      INTEGER                                            :: native_iq
+      REAL(KIND=dp), INTENT(IN)                          :: xkp(3)
+      INTEGER                                            :: i_mesh
+
+      REAL(KIND=dp), PARAMETER :: same_k_tolerance = 64.0_dp*EPSILON(1.0_dp)
 
       INTEGER                                            :: iq
       REAL(KIND=dp)                                      :: delta_k(3)
 
-      native_iq = 0
-      DO iq = 1, bs_env%nkp_scf_desymm
-         IF (i_kp_eval <= bs_env%nkp_scf_desymm .AND. iq /= i_kp_eval) CYCLE
-         delta_k = bs_env%kpoints_DOS%xkp(:, i_kp_eval) - bs_env%kpoints_scf_desymm%xkp(:, iq)
-         IF (MAXVAL(ABS(delta_k - ANINT(delta_k))) <= 64.0_dp*EPSILON(1.0_dp)) THEN
-            native_iq = iq
+! difference of two k points, in units of the reciprocal lattice vectors, below which they
+! are the same point
+
+      i_mesh = 0
+      DO iq = 1, bs_env%kpoints_sigma_mesh%nkp
+         delta_k = xkp - bs_env%kpoints_sigma_mesh%xkp(:, iq)
+         IF (MAXVAL(ABS(delta_k - ANINT(delta_k))) <= same_k_tolerance) THEN
+            i_mesh = iq
             RETURN
          END IF
       END DO
 
-   END FUNCTION native_q_index
+   END FUNCTION sigma_mesh_index
 
 ! **************************************************************************************************
 !> \brief Schedule one Σ matrix per native inversion pair and cache the actual partner orbitals.
@@ -2030,7 +2194,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
       n_kp = bs_env%nkp_bs_and_DOS
-      n_mesh = bs_env%nkp_scf_desymm
+      n_mesh = bs_env%kpoints_sigma_mesh%nkp
       n_rank = env%num_pe
       ALLOCATE (plan%counts(0:n_rank - 1), plan%mesh_index(n_kp), plan%partner(n_kp), plan%partner_slot(n_kp))
       ALLOCATE (plan%jobs((n_kp + n_rank - 1)/n_rank, 0:n_rank - 1))
@@ -2038,12 +2202,12 @@ CONTAINS
       plan%partner(:) = 0
       plan%partner_slot(:) = 0
       DO i_kp = 1, n_kp
-         plan%mesh_index(i_kp) = native_q_index(bs_env, i_kp)
+         plan%mesh_index(i_kp) = sigma_mesh_index(bs_env, bs_env%kpoints_DOS%xkp(:, i_kp))
       END DO
       n_partner = 0
       DO i_kp = 1, n_kp
          IF (i_kp <= n_mesh) THEN
-            i_partner = bs_env%ri_rs_kp%index_of_minus_q(i_kp)
+            i_partner = sigma_mesh_index(bs_env, -bs_env%kpoints_DOS%xkp(:, i_kp))
             ! Σ comes from the real-output K2R and a real-space product. Its R2K
             ! conjugacy also holds when evGW0 constructs both Green's functions separately.
             ! Keep independent band-path targets even when they land on the mesh.
@@ -2098,7 +2262,7 @@ CONTAINS
       ! The image geometry is common to Σx and every Σc time slice.
       IF (ANY(plan%mesh_index == 0)) THEN
          CALL image_weights_of_ll(bs_env%ri_rs_kp, env, plan%first_image, plan%last_image, &
-                                  plan%image_weights)
+                                  plan%image_weights, k_mesh=bs_env%kpoints_sigma_mesh)
       END IF
       CALL timestop(handle)
    END SUBROUTINE prepare_sigma_projection
@@ -2366,7 +2530,7 @@ CONTAINS
       IF (apply_cutoff .AND. bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp) THEN
          cutoff_squared = bs_env%ri_rs%cutoff_radius_v_w**2
       END IF
-      CALL ll_images_at_k_points(fft, sigma_R, bs_env%kpoints_scf_desymm%nkp_grid, &
+      CALL ll_images_at_k_points(fft, sigma_R, bs_env%kpoints_sigma_mesh%nkp_grid, &
                                  plan%first_image, plan%last_image, plan%image_weights, &
                                  bs_env%kpoints_DOS%xkp(:, k_targets(offmesh_col(1:n_off))), &
                                  sigma_k, offmesh_col(1:n_off), bs_env%hmat, cutoff_squared)
@@ -2385,7 +2549,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION band_weights_follow_eigenvalues(bs_env) RESULT(weights_follow_eigenvalues)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      LOGICAL :: weights_follow_eigenvalues(bs_env%nkp_scf_desymm)
+      LOGICAL :: weights_follow_eigenvalues(SIZE(bs_env%gwkp_env%eigenvalues_G, 2))
 
       INTEGER                                            :: first_empty, i_time, ik, last_occupied
       REAL(KIND=dp)                                      :: energy_tolerance, tau
@@ -2394,7 +2558,7 @@ CONTAINS
       IF (bs_env%gw_flavour == G0W0 .AND. bs_env%n_spin == 1) THEN
          ASSOCIATE (energies => bs_env%gwkp_env%eigenvalues_G(:, :, 1))
             CALL occupied_and_empty_band_range(bs_env, energies, 1, last_occupied, first_empty)
-            DO ik = 1, bs_env%nkp_scf_desymm
+            DO ik = 1, SIZE(energies, 2)
                energy_tolerance = 1024.0_dp*EPSILON(1.0_dp)* &
                                   MAX(1.0_dp, MAXVAL(ABS(energies(:, ik))))
                IF (last_occupied > 0 .AND. last_occupied < first_empty .AND. &
@@ -2771,12 +2935,14 @@ CONTAINS
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
       n_grid = bs_env%ri_rs%n_grid_points
-      n_k = bs_env%nkp_scf_desymm
-      n_cells = PRODUCT(bs_env%kpoints_scf_desymm%nkp_grid)
+      ! G, Σ and V of a slab on the mesh of kpoints_sigma_mesh, W and otherwise V on the k mesh
+      n_k = bs_env%kpoints_sigma_mesh%nkp
+      n_cells = PRODUCT(bs_env%kpoints_sigma_mesh%nkp_grid)
       n_ll_total = INT(n_grid, int_8)*(n_grid + 1)/2
-      ! Per (l,l') of this rank: G(k), the FFT input, W(R) or V(R), Σ(R), stencil weights and
-      ! lattice images
-      ll_bytes = complex_bytes*REAL(n_k, dp) + real_bytes*REAL(n_k + 2*n_cells + 3, dp) + &
+      ! Per (l,l') of this rank: G(k), V(q) or W(q), the FFT input, W(R) or V(R), Σ(R), stencil
+      ! weights and lattice images; W(q) also at the points next to the Γ-point
+      ll_bytes = complex_bytes*REAL(n_k + bs_env%ri_rs_kp%n_q, dp) + real_bytes* &
+                 REAL(n_k + 2*n_cells + 3, dp) + &
                  REAL(int_1_size*(n_cells + 3) + 3*STORAGE_SIZE(0)/8 + 1, dp)
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
       budget = budget_after_reserve(available_GB)
@@ -2801,7 +2967,8 @@ CONTAINS
                 projection_workspace_bytes(n_grid, n_ll_in_batch, env%num_pe, bs_env%nkp_bs_and_DOS, &
                                            SUM(gwkp_env%sigma_projection%counts), &
                                            COUNT(gwkp_env%sigma_projection%mesh_index == 0), &
-                                           PRODUCT(bs_env%kpoints_scf_desymm%nkp_grid + 2), bs_env%n_ao, n_threads) + &
+                                           PRODUCT(bs_env%kpoints_sigma_mesh%nkp_grid + 2), &
+                                           bs_env%n_ao, n_threads) + &
                 complex_bytes*REAL(n_threads, dp)*REAL(n_grid, dp)*REAL(bs_env%n_ao + column_block_cols, dp) + &
                 complex_bytes*REAL(bs_env%n_RI, dp)*REAL(MAX(bs_env%n_RI, 64*n_threads), dp) + &
                 REAL(X_ll_fft_batch_bytes, dp) + library_bytes
