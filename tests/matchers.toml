@@ -1883,6 +1883,12 @@ column  = 4
 class   = 'GenericMatcher'
 pattern = 'TB_DIPOLE| Moment [a.u.]'
 column  = 4
+first   = true
+
+[TB_fixed_charge_x]
+class   = 'GenericMatcher'
+pattern = 'TB_DIPOLE| Fixed-charge term [a.u.]'
+column  = 5
 
 [TB_periodic_dipole_derivative_x]
 class   = 'GenericMatcher'

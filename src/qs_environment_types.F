@@ -184,7 +184,15 @@ MODULE qs_environment_types
 
    ! Public data types
 
-   PUBLIC :: qs_environment_type
+   PUBLIC :: qs_environment_type, tb_dipole_history_type
+
+   ! Unwrapped tight-binding dipoles at the last three MOMENTS output times.
+   TYPE tb_dipole_history_type
+      REAL(KIND=dp), POINTER :: md_time => NULL()
+      LOGICAL :: reftraj = .FALSE.
+      INTEGER :: nsamples = 0
+      REAL(KIND=dp) :: time(3) = 0.0_dp, moment(3, 3) = 0.0_dp
+   END TYPE tb_dipole_history_type
 
    ! Public subroutines
 
@@ -346,6 +354,7 @@ MODULE qs_environment_types
       TYPE(cp_gauxc_cache_type), POINTER                    :: gauxc_cache => NULL()
       TYPE(skala_gpw_state_type), POINTER                   :: skala => NULL()
       TYPE(xtb_ewald_type)                                  :: xtb_ewald_cache
+      TYPE(tb_dipole_history_type)                          :: tb_dipole_history
    END TYPE qs_environment_type
 
 CONTAINS

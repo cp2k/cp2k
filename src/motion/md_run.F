@@ -102,7 +102,8 @@ MODULE md_run
    USE qs_electrons_workfunction,       ONLY: qs_electrons_compute_workfunction
    USE qs_environment_methods,          ONLY: qs_env_time_update
    USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_environment_type
+                                              qs_environment_type,&
+                                              tb_dipole_history_type
    USE reftraj_types,                   ONLY: create_reftraj,&
                                               reftraj_type
    USE reftraj_util,                    ONLY: initialize_reftraj,&
@@ -375,6 +376,12 @@ CONTAINS
 
       ! Attach the time counter of the meta_env to the one of the MD
       CALL set_meta_env(force_env%meta_env, time=time)
+
+      ! Use the MD clock also for the initial restart frame and REFTRAJ snapshots.
+      IF (ASSOCIATED(force_env%qs_env)) THEN
+         force_env%qs_env%tb_dipole_history = tb_dipole_history_type(md_time=time, &
+                                                                     reftraj=simpar%ensemble == reftraj_ensemble)
+      END IF
 
       ! Initialize the md_ener structure
       CALL initialize_md_ener(md_ener, force_env, simpar)
@@ -707,6 +714,8 @@ CONTAINS
 
 ! if we need the final kinetic energy for Hybrid Monte Carlo
       IF (PRESENT(hmc_e_final)) hmc_e_final = md_ener%ekin
+
+      IF (ASSOCIATED(force_env%qs_env)) force_env%qs_env%tb_dipole_history = tb_dipole_history_type()
 
       ! Remove the iteration level
       CALL cp_rm_iter_level(logger, "MD")
