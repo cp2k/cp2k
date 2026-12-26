@@ -258,7 +258,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Release the inverse FFT workspace and the aligned inputs of the product column_batches.
-!>        Here and not in ri_rs_kp_X_ll_fft.F: hfx_ri_rs_kp_types.F releases its plan, and
+!>        Here and not in ri_rs_kp_X_ll_fft.F: hfx_ri_rs_types.F releases its plan, and
 !>        ri_rs_kp_X_ll_fft.F depends on the RI-RS setup, which hfx_types.F must not depend on.
 !> \param work plan of the k ↔ R transforms of the matrices of grid-point pairs (r_l, r_l')
 ! **************************************************************************************************

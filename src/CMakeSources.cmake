@@ -290,9 +290,8 @@ list(
   hfx_ri_kp.F
   hfx_ri_rs_common.F
   hfx_ri_rs_gamma.F
-  hfx_ri_rs_gamma_types.F
   hfx_ri_rs_kp.F
-  hfx_ri_rs_kp_types.F
+  hfx_ri_rs_types.F
   hfx_screening_methods.F
   hfx_types.F
   hirshfeld_methods.F

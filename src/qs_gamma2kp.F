@@ -14,7 +14,7 @@
 MODULE qs_gamma2kp
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
                                               dbcsr_p_type
    USE cp_subsys_types,                 ONLY: cp_subsys_type
    USE input_constants,                 ONLY: atomic_guess,&
@@ -171,7 +171,7 @@ CONTAINS
       TYPE(qs_rho_type), INTENT(IN)                      :: source
       TYPE(qs_rho_type), INTENT(INOUT)                   :: destination
 
-      INTEGER                                            :: idir, ispin
+      INTEGER                                            :: idir, iimage, ispin
       LOGICAL                                            :: drho_g_valid, drho_r_valid, rho_g_valid, &
                                                             rho_r_valid, soft_valid, tau_g_valid, &
                                                             tau_r_valid
@@ -197,8 +197,10 @@ CONTAINS
       DO ispin = 1, SIZE(rho_r_in)
          CALL pw_copy(rho_r_in(ispin), rho_r_out(ispin))
          CALL pw_copy(rho_g_in(ispin), rho_g_out(ispin))
-         CALL dbcsr_add(matrix_a=ao_out(ispin, 1)%matrix, alpha_scalar=0.0_dp, &
-                        matrix_b=ao_in(ispin, 1)%matrix, beta_scalar=1.0_dp)
+         ! At Gamma all images have the same density matrix, but each has its own block pattern.
+         DO iimage = 1, SIZE(ao_out, 2)
+            CALL dbcsr_copy(ao_out(ispin, iimage)%matrix, ao_in(ispin, 1)%matrix, keep_sparsity=.TRUE.)
+         END DO
          ! XC fields need not be allocated when with_xc_terms is false.
          IF (ASSOCIATED(tau_r_out) .AND. tau_r_valid) THEN
             CPASSERT(ASSOCIATED(tau_r_in))

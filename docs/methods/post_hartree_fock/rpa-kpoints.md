@@ -290,7 +290,7 @@ $\phi_\mu(\mathbf{r}_\ell)$ are sparse matrices in a large cell \[[](#Tyagi2026b
 response $\chi$ and $E^\text{EXX}$ then follow from multiplications of sparse matrices, as in the
 [*GW* algorithm for large molecules and large cells](../electronic_structure/band/gw.md).
 $E^\text{EXX}$ is the exchange energy of the
-[RI-RS Hartree-Fock exchange without *k*-points](../dft/hartree-fock/ri_rs_kpoints.md#molecules-and-large-cells-without-k-points)
+[RI-RS Hartree-Fock exchange without *k*-points](../dft/hartree-fock/ri_rs.md#molecules-and-large-cells-without-k-points)
 with the SCF density matrix and the full exchange ($\alpha_\text{x}=1$).
 
 ### Input and example
@@ -308,9 +308,9 @@ keywords that differ are:
   sparse matrices. A smaller value is more accurate and more expensive.
 
 As an example, the table lists the energies of the cubic silicon supercell with 64 atoms of the
-[HFX example](../dft/hartree-fock/ri_rs_kpoints.md#example-hse06-for-a-silicon-supercell) (PBE
-orbitals, basis set `DZVP-MOLOPT-SR-GTH`, `RI_AO_RATIO 3`, 10 time and frequency points) for three
-RI-RS grids, in Hartree, and the computation time on 32 cores:
+[HFX example](../dft/hartree-fock/ri_rs.md#example-hse06-for-a-silicon-supercell) (PBE orbitals,
+basis set `DZVP-MOLOPT-SR-GTH`, `RI_AO_RATIO 3`, 10 time and frequency points) for three RI-RS
+grids, in Hartree, and the computation time on 32 cores:
 
 | RI-RS grid                       | Grid points | $E^\text{EXX}$ | $E_\text{c}^\text{RPA}$ | Total energy | Time    |
 | -------------------------------- | ----------- | -------------- | ----------------------- | ------------ | ------- |

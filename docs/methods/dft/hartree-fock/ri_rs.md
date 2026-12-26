@@ -243,11 +243,12 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
 - **ADMM**: RI-RS HFX works together with [ADMM](./admm) (`ADMM2`, `ADMMQ`, `ADMMP`, `ADMMS`), which
   makes the calculation much faster for large basis sets, also for the band structure
   ([BAND_STRUCTURE](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.BAND_STRUCTURE)).
-- **k-point mesh**: at least 2 k-points along every direction are needed, for example
-  `SCHEME MONKHORST-PACK 2 2 2`, and the cell has to be periodic in all three directions. A
-  calculation at the $\Gamma$-point alone is run without the section
-  [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS), see
-  [Molecules and large cells without k-points](#molecules-and-large-cells-without-k-points).
+- **k-point mesh**: use a regular mesh and a cell periodic in all three directions (`PERIODIC XYZ`).
+  The mesh can have one k-point along any axis, for example `SCHEME MONKHORST-PACK 6 6 1` or
+  `SCHEME MONKHORST-PACK 6 1 1`. At $\Gamma$, both `SCHEME GAMMA` and `SCHEME MONKHORST-PACK 1 1 1`
+  use the k-point implementation, including forces and stress. Omitting
+  [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS) selects the separate implementation for
+  [molecules and large cells](#molecules-and-large-cells-without-k-points).
 - **Integrals** $d_{\ell P}$:
   [D_LP_COMPUTATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.D_LP_COMPUTATION) selects how they are
   computed. `ANALYTIC` uses analytic three-center integrals with lattice sums, `NUMERIC` integrates

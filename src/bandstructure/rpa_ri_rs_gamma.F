@@ -12,7 +12,6 @@
 MODULE rpa_ri_rs_gamma
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_filter,&
-                                              dbcsr_p_type,&
                                               dbcsr_release,&
                                               dbcsr_type
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot
@@ -145,11 +144,8 @@ CONTAINS
       REAL(KIND=dp)                                      :: e_grid, madelung_scale, t1, trace_D_K
       TYPE(coulomb_operator_type)                        :: coulomb
       TYPE(cp_fm_type)                                   :: fm_D
-      TYPE(dbcsr_p_type), ALLOCATABLE, DIMENSION(:)      :: matrix_K_p
       TYPE(dbcsr_type)                                   :: matrix_S, matrix_V_aux
-      TYPE(dbcsr_type), ALLOCATABLE, DIMENSION(:)        :: matrix_D
-      TYPE(dbcsr_type), ALLOCATABLE, DIMENSION(:), &
-         TARGET                                          :: matrix_K
+      TYPE(dbcsr_type), ALLOCATABLE, DIMENSION(:)        :: matrix_D, matrix_K
 
       CALL timeset(routineN, handle)
 
@@ -170,7 +166,7 @@ CONTAINS
       CALL dbcsr_filter(matrix_V_aux, bs_env%eps_filter)
 
       ! D^σ = C^σ_occ C^σ_occᵀ in the AO layout of ϕ_µ(r_l)
-      ALLOCATE (matrix_D(n_spin), matrix_K(n_spin), matrix_K_p(n_spin))
+      ALLOCATE (matrix_D(n_spin), matrix_K(n_spin))
       CALL cp_fm_create(fm_D, bs_env%fm_s_Gamma%matrix_struct)
       DO ispin = 1, n_spin
          CALL parallel_gemm('N', 'T', bs_env%n_ao, bs_env%n_ao, bs_env%n_occ(ispin), 1.0_dp, &
@@ -179,14 +175,12 @@ CONTAINS
          CALL create_ao_matrix_in_phi_layout(bs_env%ri_rs, matrix_D(ispin), "D")
          CALL copy_fm_to_dbcsr(fm_D, matrix_D(ispin), keep_sparsity=.FALSE.)
          CALL dbcsr_filter(matrix_D(ispin), bs_env%eps_filter)
-         CALL create_ao_matrix_in_phi_layout(bs_env%ri_rs, matrix_K(ispin), "K")
-         matrix_K_p(ispin)%matrix => matrix_K(ispin)
       END DO
       CALL cp_fm_release(fm_D)
 
       ! K^σ = −ϕᵀ [(ϕ D^σ ϕᵀ) ∘ (Z Ṽ Zᵀ)] ϕ, one pass over the grid panels for all spins
       CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, cutoff=0.0_dp, unit_nr=u)
-      CALL exchange_matrix_gamma(bs_env%ri_rs, matrix_D, matrix_V_aux, matrix_K_p, -1.0_dp, &
+      CALL exchange_matrix_gamma(bs_env%ri_rs, matrix_D, matrix_V_aux, matrix_K, -1.0_dp, &
                                  bs_env%eps_filter, bs_env%para_env)
       CALL dbcsr_release(matrix_V_aux)
 
@@ -210,7 +204,7 @@ CONTAINS
          CALL dbcsr_release(matrix_K(ispin))
       END DO
       IF (madelung_scale /= 0.0_dp) CALL dbcsr_release(matrix_S)
-      DEALLOCATE (matrix_D, matrix_K, matrix_K_p)
+      DEALLOCATE (matrix_D, matrix_K)
 
       IF (u > 0) THEN
          IF (madelung_scale /= 0.0_dp) THEN

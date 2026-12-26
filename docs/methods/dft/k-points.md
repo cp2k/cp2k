@@ -67,7 +67,7 @@ support.
 | Atomic symmetry reduction     | **Experimental.** Validate against an equivalent unreduced calculation.                                                  |
 | WFN extrapolation             | **Supported.**                                                                                                           |
 | Other diagonalization methods | **Unsupported.** No k-point path available.                                                                              |
-| Hybrid functionals            | **Supported via [RI-HFXk](hartree-fock/ri_kpoints) and [RI-RS HFX](hartree-fock/ri_rs_kpoints).**                        |
+| Hybrid functionals            | **Supported via [RI-HFXk](hartree-fock/ri_kpoints) and [RI-RS HFX](hartree-fock/ri_rs).**                                |
 | DFT+U                         | **Limited.** Lowdin and Tensorial methods does not support space-group symmetry reduction and `ENFORCE_OCCUPATION`.      |
 | SCCS                          | **Not validated.** Use with caution.                                                                                     |
 | Constrained DFT (CDFT)        | **Unsupported.** No k-point path available.                                                                              |
@@ -229,8 +229,8 @@ additional requirements are documented separately:
   k-point MO output. Molden output is not available for k-point calculations.
 - [](hartree-fock/ri_kpoints) documents RI-HFX with k-point sampling and includes a band-structure
   example.
-- [](hartree-fock/ri_rs_kpoints) documents HFX with RI-RS and k-point sampling, made for small cells
-  with dense k-point meshes and diffuse basis sets.
+- [](hartree-fock/ri_rs) documents HFX with RI-RS and k-point sampling, made for small cells with
+  dense k-point meshes and diffuse basis sets.
 - [](../electronic_structure/wannier90) documents the experimental Wannier90 interface, including
   export from the SCF k-point mesh and the treatment of symmetry-reduced SCF meshes.
 - [](../optimization/geometry_and_cell_opt) describes geometry and cell optimization. Their

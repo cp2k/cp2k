@@ -55,9 +55,9 @@ MODULE hfx_types
                                               hfx_screen_coeff_type => eri4_screen_coeff_type
    USE hfx_helpers,                     ONLY: count_cells_perd,&
                                               next_image_cell_perd
-   USE hfx_ri_rs_gamma_types,           ONLY: hfx_ri_rs_gamma_release,&
-                                              hfx_ri_rs_gamma_type
-   USE hfx_ri_rs_kp_types,              ONLY: hfx_ri_rs_kp_release,&
+   USE hfx_ri_rs_types,                 ONLY: hfx_ri_rs_gamma_release,&
+                                              hfx_ri_rs_gamma_type,&
+                                              hfx_ri_rs_kp_release,&
                                               hfx_ri_rs_kp_type
    USE input_constants,                 ONLY: &
         do_hfx_auto_shells, do_potential_coulomb, do_potential_gaussian, do_potential_id, &
@@ -102,6 +102,7 @@ MODULE hfx_types
 
    IMPLICIT NONE
    PRIVATE
+   PUBLIC :: ri_rs_exchange_weights
    PUBLIC :: hfx_type, hfx_create, hfx_release, hfx_set_distr_energy, hfx_set_distr_forces, &
              hfx_cell_type, hfx_distribution, hfx_potential_type, hfx_screening_type, &
              hfx_memory_type, hfx_load_balance_type, hfx_general_type, hfx_container_type, &
@@ -605,6 +606,32 @@ MODULE hfx_types
 CONTAINS
 
 ! **************************************************************************************************
+!> \brief Weights of 1/r and erf(ωr)/r in RI-RS exchange. Truncation is handled separately.
+!> \param potential exchange interaction
+!> \param scale_coulomb coefficient of 1/r
+!> \param scale_long_range coefficient of erf(ωr)/r
+! **************************************************************************************************
+   SUBROUTINE ri_rs_exchange_weights(potential, scale_coulomb, scale_long_range)
+      TYPE(coulomb_operator_type), INTENT(IN)            :: potential
+      REAL(dp), INTENT(OUT)                              :: scale_coulomb, scale_long_range
+
+      SELECT CASE (potential%potential_type)
+      CASE (do_potential_coulomb, do_potential_truncated)
+         scale_coulomb = 1.0_dp
+         scale_long_range = 0.0_dp
+      CASE (do_potential_short)
+         scale_coulomb = 1.0_dp
+         scale_long_range = -1.0_dp
+      CASE (do_potential_mix_cl)
+         scale_coulomb = potential%scale_coulomb
+         scale_long_range = potential%scale_longrange
+      CASE DEFAULT
+         CALL cp_abort(__LOCATION__, "RI-RS exchange requires POTENTIAL_TYPE COULOMB, SHORTRANGE "// &
+                       "or MIX_CL. TRUNCATED is also supported without DFT%KPOINTS.")
+      END SELECT
+   END SUBROUTINE ri_rs_exchange_weights
+
+! **************************************************************************************************
 !> \brief - This routine allocates and initializes all types in hfx_data
 !> \param x_data contains all relevant data structures for hfx runs
 !> \param para_env ...
@@ -657,7 +684,8 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind
       LOGICAL                                            :: do_ri, explicit, four_center_kp, &
                                                             logic_val, screen_p
-      REAL(dp)                                           :: half_height, real_val
+      REAL(dp)                                           :: half_height, real_val, scale_coulomb, &
+                                                            scale_long_range
       TYPE(hfx_type), POINTER                            :: actual_x_data
       TYPE(section_vals_type), POINTER                   :: hf_sub_section, hfx_ri_section
 
@@ -740,11 +768,7 @@ CONTAINS
                END DO
             END IF
             IF (actual_x_data%do_hfx_ri_rs) THEN
-               IF (ANY(nkp_grid < 1) .OR. ALL(nkp_grid == 1)) THEN
-                  CALL cp_abort(__LOCATION__, &
-                                "DFT%XC%HF%RI_RS requires a regular mesh with at least two "// &
-                                "k-points in total. For the Gamma point alone remove DFT%KPOINTS.")
-               END IF
+               IF (ANY(nkp_grid < 1)) CPABORT("DFT%XC%HF%RI_RS requires a regular k-point mesh")
                IF (ANY(cell%perd /= 1)) THEN
                   CPABORT("DFT%XC%HF%RI_RS with k-points requires PERIODIC XYZ")
                END IF
@@ -807,16 +831,24 @@ CONTAINS
             actual_x_data%potential_parameter%scale_longrange = real_val
             CALL section_vals_val_get(hf_sub_section, "SCALE_GAUSSIAN", r_val=real_val)
             actual_x_data%potential_parameter%scale_gaussian = real_val
+            IF (actual_x_data%do_hfx_ri_rs .OR. actual_x_data%do_hfx_ri_rs_gamma) THEN
+               CALL ri_rs_exchange_weights(actual_x_data%potential_parameter, scale_coulomb, scale_long_range)
+               IF (actual_x_data%potential_parameter%potential_type == do_potential_truncated) THEN
+                  IF (actual_x_data%do_hfx_ri_rs) THEN
+                     CPABORT("RI-RS exchange with TRUNCATED requires omitting DFT%KPOINTS")
+                  END IF
+               ELSE IF (COUNT(cell%perd /= 0) == 1 .OR. COUNT(cell%perd /= 0) == 2) THEN
+                  IF (ABS(scale_coulomb + scale_long_range) > eps_long_range_weight) THEN
+                     CALL cp_abort(__LOCATION__, "DFT%XC%HF%RI_RS at the Gamma point of a 1D or "// &
+                                   "2D cell needs an interaction without long-range Coulomb tail: "// &
+                                   "POTENTIAL_TYPE TRUNCATED or SHORTRANGE")
+                  END IF
+               END IF
+            END IF
             ! RI-RS: the images R of K(R) reach CUTOFF_RADIUS beyond the AO overlap, by default half
             ! the shortest edge of the Born-von Karman supercell of the cell at the start of the
             ! run, kept in a cell optimisation (the same atom pairs at all cells)
             IF (actual_x_data%do_hfx_ri_rs) THEN
-               IF (actual_x_data%potential_parameter%potential_type /= do_potential_coulomb .AND. &
-                   actual_x_data%potential_parameter%potential_type /= do_potential_short .AND. &
-                   actual_x_data%potential_parameter%potential_type /= do_potential_mix_cl) THEN
-                  CALL cp_abort(__LOCATION__, "DFT%XC%HF%RI_RS is implemented for "// &
-                                "POTENTIAL_TYPE COULOMB, SHORTRANGE and MIX_CL")
-               END IF
                CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS", explicit=explicit)
                IF (explicit) THEN
                   CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS", &
@@ -824,28 +856,6 @@ CONTAINS
                ELSE
                   actual_x_data%potential_parameter%cutoff_radius = &
                      0.5_dp*MINVAL(REAL(nkp_grid, dp)*NORM2(cell%hmat, DIM=1))
-               END IF
-            END IF
-            ! RI-RS without k-points: allowed potentials; in 1D and 2D the long-range weight a + b of
-            ! v = a/r + b erf(ωr)/r must vanish
-            IF (actual_x_data%do_hfx_ri_rs_gamma) THEN
-               SELECT CASE (actual_x_data%potential_parameter%potential_type)
-               CASE (do_potential_coulomb, do_potential_short, do_potential_mix_cl, &
-                     do_potential_truncated)
-               CASE DEFAULT
-                  CALL cp_abort(__LOCATION__, "DFT%XC%HF%RI_RS without k-points is implemented "// &
-                                "for POTENTIAL_TYPE COULOMB, SHORTRANGE, MIX_CL and TRUNCATED")
-               END SELECT
-               IF (COUNT(cell%perd /= 0) == 1 .OR. COUNT(cell%perd /= 0) == 2) THEN
-                  IF (actual_x_data%potential_parameter%potential_type == do_potential_coulomb .OR. &
-                      (actual_x_data%potential_parameter%potential_type == do_potential_mix_cl .AND. &
-                       ABS(actual_x_data%potential_parameter%scale_coulomb + &
-                           actual_x_data%potential_parameter%scale_longrange) > &
-                       eps_long_range_weight)) THEN
-                     CALL cp_abort(__LOCATION__, "DFT%XC%HF%RI_RS at the Gamma point of a 1D or "// &
-                                   "2D cell needs an interaction without long-range Coulomb tail: "// &
-                                   "POTENTIAL_TYPE TRUNCATED or SHORTRANGE")
-                  END IF
                END IF
             END IF
             IF (actual_x_data%potential_parameter%potential_type == do_potential_truncated .OR. &

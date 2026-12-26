@@ -560,7 +560,7 @@ non-periodic (molecules, Sec. 5.2) or periodic in one, two or three directions (
 periodic cell is computed at the $\Gamma$-point only and has to be large. The same RI basis, RI-RS
 grid and fit coefficients $Z_{\ell P}$ are used by the
 [RI-RS RPA](../../post_hartree_fock/rpa-kpoints) and by the
-[RI-RS Hartree-Fock exchange](../../dft/hartree-fock/ri_rs_kpoints) without *k*-points.
+[RI-RS Hartree-Fock exchange](../../dft/hartree-fock/ri_rs) without *k*-points.
 
 ### 5.1 RI-RS with sparse matrices
 

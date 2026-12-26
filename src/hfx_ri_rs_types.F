@@ -6,13 +6,15 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Data of the Hartree-Fock exchange with k-points and the real-space resolution of the
-!>        identity (RI-RS) for one geometry
+!> \brief RI-RS Hartree-Fock exchange data for one geometry, with and without k-points
 ! **************************************************************************************************
-MODULE hfx_ri_rs_kp_types
-   USE auto_ri_types,                   ONLY: auto_ri_type
+MODULE hfx_ri_rs_types
+   USE auto_ri_types,                   ONLY: auto_ri_release,&
+                                              auto_ri_type
    USE basis_set_types,                 ONLY: gto_basis_set_p_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
+   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
+                                              dbcsr_release,&
+                                              dbcsr_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE cp_fm_struct,                    ONLY: cp_fm_struct_release,&
                                               cp_fm_struct_type
@@ -24,16 +26,19 @@ MODULE hfx_ri_rs_kp_types
                                               ri_matrix_of_q_type,&
                                               ri_rs_kp_release,&
                                               ri_rs_kp_type
-   USE ri_rs_types,                     ONLY: ri_rs_env,&
+   USE ri_rs_types,                     ONLY: grid_panel_cache_release,&
+                                              grid_panel_cache_type,&
+                                              ri_rs_env,&
                                               ri_rs_release
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri_rs_kp_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri_rs_types'
 
-   PUBLIC :: hfx_ri_rs_kp_type, hfx_ri_rs_kp_release
+   PUBLIC :: hfx_ri_rs_base_type, hfx_ri_rs_gamma_type, hfx_ri_rs_kp_type
+   PUBLIC :: hfx_ri_rs_gamma_release, hfx_ri_rs_kp_release
 
    ! memory per rank of one batch of k points in X_μν(k) = Σ_R e^{ik·R} X_μν(R)
    REAL(KIND=dp), PARAMETER, PUBLIC :: bloch_batch_bytes = 128.0_dp*1024.0_dp**2
@@ -48,21 +53,31 @@ MODULE hfx_ri_rs_kp_types
       REAL(KIND=dp), ALLOCATABLE                         :: V_R(:, :, :)
    END TYPE hfx_ll_batch_type
 
-   ! RI-RS HFX of the current geometry: RI-RS grid, AUTO_RI basis, Coulomb interaction
-   ! V_ll'(R) of the grid points and the AO Bloch sums ϕ_μ(k,r_l) on the full k mesh
-   TYPE hfx_ri_rs_kp_type
+   ! Both implementations own their AO and RI basis lists. The RI-RS grid borrows them.
+   TYPE hfx_ri_rs_base_type
       TYPE(ri_rs_env)                                    :: ri_rs = ri_rs_env()
       TYPE(auto_ri_type)                                 :: auto_ri = auto_ri_type()
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_AO => NULL(), &
                                                             basis_set_RI => NULL()
-      ! number of spins, of cells R of the matrices X_μν(R) of the SCF and of AOs ϕ_μ in the
-      ! unit cell
-      INTEGER                                            :: nspins = 0, &
-                                                            nimages = 0, &
-                                                            n_ao = 0
-      ! EPS_FILTER and REGULARIZATION_RI of the input section DFT%XC%HF%RI_RS
-      REAL(KIND=dp)                                      :: eps_filter = 0.0_dp, &
-                                                            regularization_RI = 0.0_dp
+      REAL(KIND=dp)                                      :: regularization_RI = 0.0_dp
+      ! AUTO_RI refits the basis every rebuild_interval KS builds until the SCF is close to convergence.
+      INTEGER                                            :: n_ks_builds = 0, rebuild_interval = 0
+      REAL(KIND=dp)                                      :: rebuild_eps_scf_factor = 0.0_dp
+   END TYPE hfx_ri_rs_base_type
+
+   ! Molecules and periodic cells without DFT%KPOINTS
+   TYPE, EXTENDS(hfx_ri_rs_base_type) :: hfx_ri_rs_gamma_type
+      ! Ṽ = M⁺ V M⁺ (exchange_interaction_in_ri_basis)
+      TYPE(dbcsr_type)                                   :: matrix_V_aux = dbcsr_type()
+      ! panels Z_p Ṽ Zᵀ kept between the exchange builds
+      TYPE(grid_panel_cache_type)                        :: panel_cache = grid_panel_cache_type()
+      ! m = (a + b) ξ − κ of the G = 0 term m S P S (zero for 1D cells and molecules)
+      REAL(KIND=dp)                                      :: madelung_scale = 0.0_dp
+   END TYPE hfx_ri_rs_gamma_type
+
+   ! Full k mesh and Bloch sums of the AOs on the grid
+   TYPE, EXTENDS(hfx_ri_rs_base_type) :: hfx_ri_rs_kp_type
+      INTEGER                                            :: nspins = 0, nimages = 0, n_ao = 0
       ! full N1 x N2 x N3 k mesh of the SCF and the Γ-centred N1 x N2 x N3 mesh of the momentum
       ! transfers q = k - k'
       TYPE(kpoint_type), POINTER                         :: kpoints => NULL(), qpoints => NULL()
@@ -94,11 +109,6 @@ MODULE hfx_ri_rs_kp_types
                                                             omega_long_range = 0.0_dp
       ! s = 1/2 for the density matrix of both spins, 1 for the density matrix of one spin
       REAL(KIND=dp)                                      :: spin_factor = 0.0_dp
-      ! AUTO_RI%REBUILD_INTERVAL (0: never) and AUTO_RI%REBUILD_EPS_SCF_FACTOR
-      INTEGER                                            :: auto_ri_rebuild_interval = 0
-      REAL(KIND=dp)                                      :: auto_ri_rebuild_eps_scf_factor = 0.0_dp
-      ! number of Kohn-Sham builds of the SCF with the present AUTO_RI basis
-      INTEGER                                            :: n_ks_builds = 0
       ! image blocks X(R) of this rank: (image, row atom, column atom, s) with row <= column, sorted
       ! by atom pair; the block enters X(k) at (row, column) with e^{s ik·R}, s = -1 for a pair
       ! stored transposed
@@ -111,6 +121,34 @@ MODULE hfx_ri_rs_kp_types
    END TYPE hfx_ri_rs_kp_type
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Release the RI-RS grid before the basis lists it refers to
+!> \param hfx exchange data of this geometry
+! **************************************************************************************************
+   SUBROUTINE release_basis_and_grid(hfx)
+      CLASS(hfx_ri_rs_base_type), INTENT(INOUT)          :: hfx
+
+      CALL ri_rs_release(hfx%ri_rs)
+      CALL auto_ri_release(hfx%auto_ri)
+      IF (ASSOCIATED(hfx%basis_set_AO)) DEALLOCATE (hfx%basis_set_AO)
+      IF (ASSOCIATED(hfx%basis_set_RI)) DEALLOCATE (hfx%basis_set_RI)
+   END SUBROUTINE release_basis_and_grid
+
+! **************************************************************************************************
+!> \brief Releases the RI-RS exchange data without k-points
+!> \param ri_rs_hfx the data, deallocated and nullified
+! **************************************************************************************************
+   SUBROUTINE hfx_ri_rs_gamma_release(ri_rs_hfx)
+      TYPE(hfx_ri_rs_gamma_type), POINTER                :: ri_rs_hfx
+
+      IF (.NOT. ASSOCIATED(ri_rs_hfx)) RETURN
+      CALL dbcsr_release(ri_rs_hfx%matrix_V_aux)
+      CALL grid_panel_cache_release(ri_rs_hfx%panel_cache)
+      CALL release_basis_and_grid(ri_rs_hfx)
+      DEALLOCATE (ri_rs_hfx)
+
+   END SUBROUTINE hfx_ri_rs_gamma_release
 
 ! **************************************************************************************************
 !> \brief Releases the RI-RS HFX data of a geometry
@@ -128,7 +166,6 @@ CONTAINS
          END DO
       END IF
       CALL ri_rs_kp_release(ri_rs_hfx%ri_rs_kp)
-      CALL ri_rs_release(ri_rs_hfx%ri_rs)
       CALL kpoint_release(ri_rs_hfx%kpoints)
       CALL kpoint_release(ri_rs_hfx%qpoints)
       CALL cp_fm_struct_release(ri_rs_hfx%ri_matrix_struct)
@@ -139,10 +176,9 @@ CONTAINS
       IF (ASSOCIATED(ri_rs_hfx%density_matrix_images)) THEN
          CALL dbcsr_deallocate_matrix_set(ri_rs_hfx%density_matrix_images)
       END IF
-      IF (ASSOCIATED(ri_rs_hfx%basis_set_AO)) DEALLOCATE (ri_rs_hfx%basis_set_AO)
-      IF (ASSOCIATED(ri_rs_hfx%basis_set_RI)) DEALLOCATE (ri_rs_hfx%basis_set_RI)
+      CALL release_basis_and_grid(ri_rs_hfx)
       DEALLOCATE (ri_rs_hfx)
 
    END SUBROUTINE hfx_ri_rs_kp_release
 
-END MODULE hfx_ri_rs_kp_types
+END MODULE hfx_ri_rs_types

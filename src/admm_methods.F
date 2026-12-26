@@ -87,6 +87,7 @@ MODULE admm_methods
    USE kpoint_types,                    ONLY: get_kpoint_env,&
                                               get_kpoint_info,&
                                               kpoint_env_type,&
+                                              kpoint_grid_shape,&
                                               kpoint_type
    USE local_gemm_api,                  ONLY: local_gemm_pool_type
    USE mathconstants,                   ONLY: z_one,&
@@ -634,7 +635,6 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'bvk_wigner_seitz_weights'
       REAL(KIND=dp), PARAMETER                           :: eps_distance = 1.0E-6_dp
 
-      CHARACTER(LEN=default_string_length)               :: kp_scheme
       INTEGER                                            :: first, handle, iatom, ientry, jatom, &
                                                             last, natom, nentry, nshortest
       INTEGER(KIND=int_8)                                :: nclass
@@ -650,8 +650,8 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      CALL get_kpoint_info(kpoints, kp_scheme=kp_scheme, nkp_grid=nkp_grid, cell_to_index=cell_to_index)
-      IF (TRIM(kp_scheme) == "GAMMA") nkp_grid(:) = 1
+      CALL get_kpoint_info(kpoints, cell_to_index=cell_to_index)
+      nkp_grid(:) = kpoint_grid_shape(kpoints)
       CPASSERT(ALL(nkp_grid >= 1))
       nclass = INT(nkp_grid(1), int_8)*INT(nkp_grid(2), int_8)*INT(nkp_grid(3), int_8)
 

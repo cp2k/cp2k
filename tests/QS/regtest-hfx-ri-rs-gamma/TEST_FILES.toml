@@ -9,3 +9,4 @@
 "08_RIRS_PBE0_CH4_0D_ADMM_AUTO_RI.inp"     = [{matcher = "M011", tol = 1e-8, ref = -8.076282022505829}]
 "09_RIRS_HF_He_3D_SHORTRANGE.inp"          = [{matcher = "M011", tol = 1e-8, ref = -5.084070845489001}]
 "10_RIRS_HF_H2O_2D_SHORTRANGE_AUTO_RI.inp" = [{matcher = "M011", tol = 1e-8, ref = -15.553764793277157}]
+"11_RIRS_H2_band_structure.inp"            = [{matcher = "Band_first_eigenvalue", tol = 1e-6, ref = -13.96215553}]

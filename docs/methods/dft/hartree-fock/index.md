@@ -8,7 +8,7 @@ maxdepth: 1
 admm
 ri_gamma
 ri_kpoints
-ri_rs_kpoints
+ri_rs
 ```
 
 ```{youtube} snG4fbpI0_g
