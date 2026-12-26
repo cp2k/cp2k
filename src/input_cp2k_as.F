@@ -250,7 +250,8 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="FCI_ENSEMBLE", &
                           description="Use zero-temperature ensemble FCI for RKS singlets, fixed-Ms UKS "// &
                           "or high-spin ROKS (projected onto S = Ms). "// &
-                          "Requires LibFCI built with ensemble support, AS_SOLVER FCI, SCF_EMBEDDING and positive EPS_RDM. "// &
+                          "Use AS_SOLVER FCI with ensemble-enabled LibFCI or AS_SOLVER SOCKET with an ensemble client "// &
+                          "such as PySCF. Requires SCF_EMBEDDING and positive EPS_RDM. "// &
                           "The solver determines the weights and density updates. Omit MIXING and ALPHA. "// &
                           "EPS_FCI applies only to the iterative single-state solver.", &
                           usage="FCI_ENSEMBLE T", type_of_var=logical_t, default_l_val=.FALSE.)

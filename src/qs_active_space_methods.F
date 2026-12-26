@@ -407,8 +407,8 @@ CONTAINS
       CALL section_vals_val_get(as_input, "AS_SOLVER", i_val=as_solver)
       CALL section_vals_val_get(as_input, "FCI_ENSEMBLE", l_val=ensemble)
       IF (ensemble) THEN
-         IF (as_solver /= fci_solver) THEN
-            CPABORT("FCI_ENSEMBLE requires AS_SOLVER FCI.")
+         IF (as_solver /= fci_solver .AND. as_solver /= socket_solver) THEN
+            CPABORT("FCI_ENSEMBLE requires AS_SOLVER FCI or SOCKET.")
          END IF
          ASSOCIATE (ms2 => active_space_env%multiplicity - 1)
             IF (dft_control%roks .AND. (nspins /= 2 .OR. ms2 <= 0)) THEN
@@ -1177,11 +1177,8 @@ CONTAINS
             CALL m_flush(iw)
          END IF
          CALL para_env%sync()
-      CASE (socket_solver)
-         CALL rsdft_embedding(qs_env, active_space_env, as_input)
-         CALL qs_scf_compute_properties(qs_env, wf_type="MC-DFT", do_mp2=.FALSE.)
-      CASE (fci_solver)
-         CALL local_fci_embedding(qs_env, active_space_env, as_input)
+      CASE (socket_solver, fci_solver)
+         CALL rsdft_embedding(qs_env, active_space_env, as_input, as_solver == socket_solver)
          CALL qs_scf_compute_properties(qs_env, wf_type="MC-DFT", do_mp2=.FALSE.)
       CASE DEFAULT
          CPABORT("Unknown active space solver")
@@ -3318,18 +3315,23 @@ CONTAINS
    END SUBROUTINE print_pmat_noon
 
 ! **************************************************************************************************
-!> \brief Run range-separated DFT embedding with the local FCI active-space solver.
+!> \brief Run range-separated DFT embedding with a local or external active-space solver.
 !> \param qs_env Quickstep environment
 !> \param active_space_env active-space environment
 !> \param as_input ACTIVE_SPACE input section
+!> \param use_socket communicate with an external solver
 ! **************************************************************************************************
-   SUBROUTINE local_fci_embedding(qs_env, active_space_env, as_input)
+   SUBROUTINE rsdft_embedding(qs_env, active_space_env, as_input, use_socket)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(active_space_type), POINTER                   :: active_space_env
       TYPE(section_vals_type), POINTER                   :: as_input
+      LOGICAL, INTENT(IN)                                :: use_socket
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'local_fci_embedding'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rsdft_embedding'
 
+#ifndef __NO_SOCKETS
+      INTEGER                                            :: client_fd, socket_fd
+#endif
       CHARACTER(LEN=15)                                  :: update_label
       INTEGER                                            :: handle, iter, iw, max_iter
       LOGICAL                                            :: converged, do_scf_embedding, ensemble
@@ -3340,7 +3342,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(fci_ensemble_type)                            :: state
+      TYPE(fci_ensemble_type), ALLOCATABLE               :: state
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos_active
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(qs_energy_type), POINTER                      :: energy
@@ -3369,22 +3371,35 @@ CONTAINS
 
       CALL section_vals_val_get(as_input, "FCI_ENSEMBLE", l_val=ensemble)
       IF (ensemble) THEN
+         ALLOCATE (state)
          CALL section_vals_val_get(as_input, "EPS_FCI_GAP", r_val=state%gap)
          IF (.NOT. (state%gap > 0.0_dp .AND. eps_rdm > 0.0_dp) .OR. max_iter < 2) THEN
             CPABORT("FCI_ENSEMBLE requires positive EPS_FCI_GAP and EPS_RDM and MAX_ITER >= 2.")
          END IF
       END IF
+      IF (use_socket) THEN
+#ifdef __NO_SOCKETS
+         CPABORT("CP2K was compiled with the __NO_SOCKETS option!")
+#else
+         CALL initialize_socket(socket_fd, client_fd, as_input, para_env%is_source())
+         CALL para_env%sync()
+         CALL send_eri_to_client(client_fd, active_space_env, para_env, eps_iter, eps_rdm, state)
+#endif
+      END IF
       IF (iw > 0) THEN
-         WRITE (UNIT=iw, FMT="(/,T2,A,/)") &
-            "RANGE-SEPARATED DFT EMBEDDING WITH LIBFCI SOLVER"
+         IF (use_socket) THEN
+            WRITE (iw, "(/,T2,A,/)") "RANGE-SEPARATED DFT EMBEDDING SELF-CONSISTENT OPTIMIZATION"
+         ELSE
+            WRITE (iw, "(/,T2,A,/)") "RANGE-SEPARATED DFT EMBEDDING WITH LIBFCI SOLVER"
+         END IF
          WRITE (iw, '(T3,A,T68,I12)') "Max. iterations", max_iter
          WRITE (iw, '(T3,A,T68,E12.4)') "Energy threshold", eps_iter
          WRITE (iw, '(T3,A,T68,E12.4)') "1-RDM threshold", eps_rdm
          IF (ensemble) THEN
             IF (active_space_env%nspins == 1) THEN
-               WRITE (iw, '(T3,A,T68,E12.4)') "T=0 singlet ensemble (Davidson) gap threshold [Ha]", state%gap
+               WRITE (iw, '(T3,A,T68,E12.4)') "T=0 singlet ensemble gap threshold [Ha]", state%gap
             ELSE
-               WRITE (iw, '(T3,A,T68,E12.4)') "T=0 ensemble (Davidson) gap threshold [Ha]", state%gap
+               WRITE (iw, '(T3,A,T68,E12.4)') "T=0 ensemble gap threshold [Ha]", state%gap
             END IF
             WRITE (iw, '(T3,A)') "Trial rows show proposed steps. Only Verified reports the raw ensemble residual."
          ELSE
@@ -3404,12 +3419,14 @@ CONTAINS
       DO WHILE (iter < max_iter)
          iter = iter + 1
 
-         IF (ensemble) THEN
+         IF (use_socket) THEN
+#ifndef __NO_SOCKETS
+            CALL send_fock_to_client(client_fd, active_space_env, para_env, p_act_mo_a, p_act_mo_b, state)
+#endif
+         ELSE IF (ensemble) THEN
             CALL solve_fci_ensemble(state, active_space_env, para_env, eps_iter, eps_rdm, p_act_mo_a, p_act_mo_b)
-            update_label = MERGE("Verified", "Trial   ", state%verified)
          ELSE
             CALL solve_active_space_fci(active_space_env, para_env, p_act_mo_a, p_act_mo_b)
-            update_label = active_space_mixing_label(active_space_env)
          END IF
          active_space_env%energy_total = active_space_env%energy_inactive + active_space_env%energy_active
 
@@ -3418,7 +3435,12 @@ CONTAINS
          energy_corr = energy_new - energy_scf
          delta_E = energy_new - energy_old
          converged = do_scf_embedding .AND. ABS(delta_E) <= eps_iter
-         IF (ensemble) converged = converged .AND. state%verified
+         IF (ensemble) THEN
+            update_label = MERGE("Verified", "Trial   ", state%verified)
+            converged = converged .AND. iter > 1 .AND. state%verified
+         ELSE
+            update_label = active_space_mixing_label(active_space_env)
+         END IF
          CALL update_active_density(p_act_mo_a, active_space_env, eps_rdm, rdm_residual, converged, p_act_mo_b)
 
          t2 = t1
@@ -3435,7 +3457,7 @@ CONTAINS
                   WRITE (iw, '(T3,A,I6)') "Ensemble states:", state%cluster_size
                END IF
                WRITE (iw, '(T3,A,ES18.10)') "Ensemble width [Ha]:", state%width
-               WRITE (iw, '(T3,A,ES18.10)') "Ensemble residual:", state%residual
+               WRITE (iw, '(T3,A,ES18.10)') "Ensemble residual:", rdm_residual
                WRITE (iw, '(T3,A,*(1X,F16.12))') "Ensemble weights:", state%weights
             END IF
             CALL m_flush(iw)
@@ -3467,8 +3489,11 @@ CONTAINS
          IF (converged) EXIT
       END DO
 
+#ifndef __NO_SOCKETS
+      IF (use_socket) CALL finalize_socket(socket_fd, client_fd, as_input, para_env%is_source())
+#endif
       IF (ensemble) THEN
-         CALL release_fci_ensemble(state)
+         IF (.NOT. use_socket) CALL release_fci_ensemble(state)
          IF (.NOT. converged) CPABORT("FCI_ENSEMBLE failed to converge.")
       END IF
       IF (iw > 0 .AND. do_scf_embedding) THEN
@@ -3500,199 +3525,6 @@ CONTAINS
          CALL print_pmat_noon(active_space_env, iw)
       END IF
       CALL para_env%sync()
-      CALL timestop(handle)
-
-   END SUBROUTINE local_fci_embedding
-
-! **************************************************************************************************
-!> \brief ...
-!> \param qs_env ...
-!> \param active_space_env ...
-!> \param as_input ...
-! **************************************************************************************************
-   SUBROUTINE rsdft_embedding(qs_env, active_space_env, as_input)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(active_space_type), POINTER                   :: active_space_env
-      TYPE(section_vals_type), POINTER                   :: as_input
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rsdft_embedding'
-      INTEGER                                            :: handle
-
-#ifdef __NO_SOCKETS
-      CALL timeset(routineN, handle)
-      CPABORT("CP2K was compiled with the __NO_SOCKETS option!")
-      MARK_USED(qs_env)
-      MARK_USED(active_space_env)
-      MARK_USED(as_input)
-#else
-
-      INTEGER                                            :: iw, client_fd, socket_fd, iter, max_iter
-      LOGICAL                                            :: converged, do_scf_embedding, ionode
-      REAL(KIND=dp)                                      :: delta_E, energy_corr, energy_new, &
-                                                            energy_old, energy_scf, eps_iter, eps_rdm, &
-                                                            rdm_residual, t1, t2
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: p_act_mo_a, p_act_mo_b
-      TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao
-      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos_active
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(qs_energy_type), POINTER                      :: energy
-      TYPE(qs_ks_env_type), POINTER                      :: ks_env
-      TYPE(qs_rho_type), POINTER                         :: rho
-      TYPE(dft_control_type), POINTER                    :: dft_control
-
-      CALL timeset(routineN, handle)
-
-      t1 = m_walltime()
-
-      logger => cp_get_default_logger()
-      iw = cp_logger_get_default_io_unit(logger)
-
-      CALL get_qs_env(qs_env, para_env=para_env, dft_control=dft_control)
-      ionode = para_env%is_source()
-
-      ! get info from the input
-      CALL section_vals_val_get(as_input, "SCF_EMBEDDING", l_val=do_scf_embedding)
-      active_space_env%do_scf_embedding = do_scf_embedding
-      CALL section_vals_val_get(as_input, "MAX_ITER", i_val=max_iter)
-      IF (max_iter < 0) CPABORT("Specify a non-negative number of max iterations.")
-      CALL section_vals_val_get(as_input, "EPS_ITER", r_val=eps_iter)
-      IF (eps_iter < 0.0_dp) CPABORT("Specify a non-negative convergence threshold.")
-      CALL section_vals_val_get(as_input, "EPS_RDM", r_val=eps_rdm)
-      IF (.NOT. (eps_rdm >= 0.0_dp)) CPABORT("EPS_RDM must be non-negative.")
-
-      ! create the socket and wait for the client to connect
-      CALL initialize_socket(socket_fd, client_fd, as_input, ionode)
-      CALL para_env%sync()
-
-      ! send two-electron integrals to the client
-      CALL send_eri_to_client(client_fd, active_space_env, para_env)
-
-      ! get pointer to density in ao basis
-      CALL get_qs_env(qs_env, rho=rho, energy=energy, ks_env=ks_env)
-      CALL qs_rho_get(rho, rho_ao=rho_ao)
-
-      IF (iw > 0) THEN
-         WRITE (UNIT=iw, FMT="(/,T2,A,/)") &
-            "RANGE-SEPARATED DFT EMBEDDING SELF-CONSISTENT OPTIMIZATION"
-
-         WRITE (iw, '(T3,A,T68,I12)') "Max. iterations", max_iter
-         WRITE (iw, '(T3,A,T68,E12.4)') "Energy threshold", eps_iter
-         WRITE (iw, '(T3,A,T68,E12.4)') "1-RDM threshold", eps_rdm
-         WRITE (iw, '(T3,A,T68,A)') "Density mixer", TRIM(active_space_mixing_label(active_space_env))
-         WRITE (iw, '(T3,A,T66,F14.2)') "Mixing alpha", active_space_env%alpha
-
-         WRITE (UNIT=iw, FMT="(/,T3,A,T11,A,T21,A,T34,A,T55,A,T75,A,T84,A,/,T3,A)") &
-            "Iter", "Update", "Time", "Corr. energy", "Total energy", "Change", "Max |dP|", REPEAT("-", 90)
-      END IF
-      ! TODO: consider using an iteration level
-
-      iter = 0
-      converged = .FALSE.
-      ! store the scf energy
-      energy_scf = active_space_env%energy_ref
-      energy_new = energy_scf
-      mos_active => active_space_env%mos_active
-      ! CALL set_qs_env(qs_env, active_space=active_space_env)
-
-      ! start the self-consistent embedding loop
-      DO WHILE (iter < max_iter)
-         iter = iter + 1
-
-         ! send V_emb and E_ina to the active space solver and update
-         ! the active space environment with the new active energy and density
-         CALL send_fock_to_client(client_fd, active_space_env, para_env, p_act_mo_a, p_act_mo_b)
-
-         ! update energies
-         energy_old = energy_new
-         energy_new = active_space_env%energy_total
-         energy_corr = energy_new - energy_scf
-         delta_E = energy_new - energy_old
-         converged = do_scf_embedding .AND. ABS(delta_E) <= eps_iter
-         CALL update_active_density(p_act_mo_a, active_space_env, eps_rdm, rdm_residual, converged, p_act_mo_b)
-
-         ! get timer
-         t2 = t1
-         t1 = m_walltime()
-         ! print out progress
-         IF ((iw > 0)) THEN
-            WRITE (UNIT=iw, &
-                   FMT="(T3,I4,T11,A,T19,F6.1,T28,F18.10,T49,F18.10,T70,ES11.2,T82,ES11.2)") &
-               iter, TRIM(active_space_mixing_label(active_space_env)), &
-               t1 - t2, energy_corr, energy_new, delta_E, rdm_residual
-            CALL m_flush(iw)
-         END IF
-
-         ! Keep the Hamiltonian whose energy and density passed both tests.
-         IF (converged .AND. eps_rdm > 0.0_dp) EXIT
-
-         ! update total density in AO basis with the AS contribution
-         CALL update_density_ao(active_space_env, rho_ao) ! rho_ao is updated
-
-         ! calculate F_ks in AO basis (which contains Vxc) with the new density
-         CALL qs_rho_update_rho(rho, qs_env=qs_env) ! updates rho_r and rho_g using rho_ao
-         CALL qs_ks_did_change(qs_env%ks_env, rho_changed=.TRUE.) ! set flags about the change
-         ! Re-evaluate the traces between the density matrix and the core Hamiltonians
-         CALL evaluate_core_matrix_traces(qs_env)
-         ! the ks matrix will be rebuilt so this is fine now
-         ! CALL set_ks_env(qs_env%ks_env, potential_changed=.FALSE.)
-         CALL qs_ks_build_kohn_sham_matrix(qs_env, calculate_forces=.FALSE., &
-                                           just_energy=.FALSE., &
-                                           ext_xc_section=active_space_env%xc_section)
-
-         ! update the reference energy
-         active_space_env%energy_ref = energy%total
-
-         ! transform KS/Fock, Vxc and Hcore from AO to MO basis
-         CALL calculate_operators(mos_active, qs_env, active_space_env)
-
-         ! calculate the new inactive energy and embedding potential
-         CALL subspace_fock_matrix(active_space_env, dft_control%roks)
-
-         ! check if it is a one-shot correction
-         IF (.NOT. active_space_env%do_scf_embedding) THEN
-            IF (iw > 0) THEN
-               WRITE (UNIT=iw, FMT="(/,T3,A,I5,A)") &
-                  "*** one-shot embedding correction finished ***"
-            END IF
-            converged = .TRUE.
-            EXIT
-         END IF
-         IF (converged) EXIT
-      END DO
-
-      IF (iw > 0 .AND. do_scf_embedding) THEN
-         IF (converged) THEN
-            WRITE (iw, "(/,T3,A,I5,A)") "*** rs-DFT embedding run converged in ", iter, " iteration(s) ***"
-         ELSE
-            WRITE (iw, "(/,T3,A,I5,A)") "*** rs-DFT embedding did not converge after ", iter, " iteration(s) ***"
-         END IF
-      END IF
-
-      ! update qs total energy to the final rs-DFT energy
-      energy%total = active_space_env%energy_total
-
-      ! print final energy contributions
-      IF (iw > 0) THEN
-         WRITE (UNIT=iw, FMT="(/,T3,A)") &
-            "Final energy contributions:"
-         WRITE (UNIT=iw, FMT="(T6,A,T56,F20.10)") &
-            "Inactive energy:", active_space_env%energy_inactive
-         WRITE (UNIT=iw, FMT="(T6,A,T56,F20.10)") &
-            "Active energy:", active_space_env%energy_active
-         WRITE (UNIT=iw, FMT="(T6,A,T56,F20.10)") &
-            "Correlation energy:", energy_corr
-         WRITE (UNIT=iw, FMT="(T6,A,T56,F20.10)") &
-            "Total rs-DFT energy:", active_space_env%energy_total
-      END IF
-
-      ! print the AS rdm and the natural orbital occupation numbers
-      CALL print_pmat_noon(active_space_env, iw)
-
-      CALL finalize_socket(socket_fd, client_fd, as_input, ionode)
-      CALL para_env%sync()
-#endif
-
       CALL timestop(handle)
 
    END SUBROUTINE rsdft_embedding
@@ -3788,15 +3620,20 @@ CONTAINS
    END SUBROUTINE finalize_socket
 
 ! **************************************************************************************************
-!> \brief Sends the two-electron integrals to the client vie the socket
+!> \brief Send the two-electron integrals and optional ensemble settings to the client.
 !> \param client_fd the client file descriptor
 !> \param active_space_env active space environment
 !> \param para_env parallel environment
+!> \param eps_iter energy convergence threshold
+!> \param eps_rdm density convergence threshold
+!> \param state present for ensemble calculations
 ! **************************************************************************************************
-   SUBROUTINE send_eri_to_client(client_fd, active_space_env, para_env)
+   SUBROUTINE send_eri_to_client(client_fd, active_space_env, para_env, eps_iter, eps_rdm, state)
       INTEGER, INTENT(IN)                                :: client_fd
       TYPE(active_space_type), INTENT(IN), POINTER       :: active_space_env
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
+      REAL(KIND=dp), INTENT(IN)                          :: eps_iter, eps_rdm
+      TYPE(fci_ensemble_type), INTENT(IN), OPTIONAL      :: state
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'send_eri_to_client'
       INTEGER, PARAMETER                                 :: header_len = 12
@@ -3851,7 +3688,15 @@ CONTAINS
             ! if the client is ready, send the data
             CALL para_env%sync()
             IF (ionode) THEN
-               CALL writebuffer(client_fd, "TWOBODY     ", header_len)
+               IF (PRESENT(state)) THEN
+                  CALL writebuffer(client_fd, "ENSEMBLE    ", header_len)
+                  CALL writebuffer(client_fd, MERGE(1, 0, restricted_orbitals))
+                  CALL writebuffer(client_fd, state%gap)
+                  CALL writebuffer(client_fd, eps_iter)
+                  CALL writebuffer(client_fd, eps_rdm)
+               ELSE
+                  CALL writebuffer(client_fd, "TWOBODY     ", header_len)
+               END IF
                CALL writebuffer(client_fd, active_space_env%nspins)
                CALL writebuffer(client_fd, active_space_env%nmo_active)
                CALL writebuffer(client_fd, active_space_env%nelec_active)
@@ -3890,13 +3735,15 @@ CONTAINS
 !> \param para_env parallel environment
 !> \param p_act_mo_a alpha or spin-summed active-space 1-RDM
 !> \param p_act_mo_b beta active-space 1-RDM for spin-resolved calculations
+!> \param state present for ensemble calculations
 ! **************************************************************************************************
-   SUBROUTINE send_fock_to_client(client_fd, active_space_env, para_env, p_act_mo_a, p_act_mo_b)
+   SUBROUTINE send_fock_to_client(client_fd, active_space_env, para_env, p_act_mo_a, p_act_mo_b, state)
       INTEGER, INTENT(IN)                                :: client_fd
       TYPE(active_space_type), INTENT(INOUT), POINTER    :: active_space_env
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
          INTENT(OUT)                                     :: p_act_mo_a, p_act_mo_b
+      TYPE(fci_ensemble_type), INTENT(INOUT), OPTIONAL   :: state
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'send_fock_to_client'
       INTEGER, PARAMETER                                 :: header_len = 12
@@ -3926,11 +3773,13 @@ CONTAINS
       ! get the fock matrix into Fortran arrays
       ASSOCIATE (act_indices => active_space_env%active_orbitals(:, 1))
          CALL subspace_matrix_to_array(active_space_env%fock_sub(1), fock_a, act_indices, act_indices)
+         IF (PRESENT(state)) CALL subspace_matrix_to_array(active_space_env%p_active(1), p_act_mo_a, act_indices, act_indices)
       END ASSOCIATE
 
       IF (active_space_env%nspins == 2) THEN
          ASSOCIATE (act_indices => active_space_env%active_orbitals(:, 2))
             CALL subspace_matrix_to_array(active_space_env%fock_sub(2), fock_b, act_indices, act_indices)
+            IF (PRESENT(state)) CALL subspace_matrix_to_array(active_space_env%p_active(2), p_act_mo_b, act_indices, act_indices)
          END ASSOCIATE
       END IF
 
@@ -3960,6 +3809,10 @@ CONTAINS
                IF (active_space_env%nspins == 2) THEN
                   CALL writebuffer(client_fd, fock_b, SIZE(fock_b))
                END IF
+               IF (PRESENT(state)) THEN
+                  CALL writebuffer(client_fd, p_act_mo_a, SIZE(p_act_mo_a))
+                  IF (ALLOCATED(p_act_mo_b)) CALL writebuffer(client_fd, p_act_mo_b, SIZE(p_act_mo_b))
+               END IF
             END IF
 
          ELSE IF (TRIM(header) == "HAVEDATA") THEN
@@ -3984,7 +3837,7 @@ CONTAINS
                CALL para_env%bcast(p_act_mo_b, para_env%source)
             END IF
 
-            active_space_env%energy_total = active_space_env%energy_inactive + active_space_env%energy_active
+            IF (PRESENT(state)) CALL receive_ensemble(client_fd, para_env, state)
             EXIT
          END IF
 
@@ -3998,6 +3851,40 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE send_fock_to_client
+
+! **************************************************************************************************
+!> \brief A trial has zero states. Only a verified density carries a width and weights.
+!> \param client_fd the client file descriptor
+!> \param para_env parallel environment
+!> \param state ensemble diagnostics
+! **************************************************************************************************
+   SUBROUTINE receive_ensemble(client_fd, para_env, state)
+      INTEGER, INTENT(IN)                                :: client_fd
+      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
+      TYPE(fci_ensemble_type), INTENT(INOUT)             :: state
+
+      IF (para_env%is_source()) CALL readbuffer(client_fd, state%cluster_size)
+      CALL para_env%bcast(state%cluster_size, para_env%source)
+      ! The socket interface transfers the byte count in a signed integer.
+      IF (state%cluster_size < 0 .OR. state%cluster_size > ISHFT(HUGE(0), -3)) THEN
+         CPABORT("Invalid ensemble size from socket client.")
+      END IF
+      state%verified = state%cluster_size > 0
+      IF (ALLOCATED(state%weights)) DEALLOCATE (state%weights)
+      IF (.NOT. state%verified) RETURN
+
+      ALLOCATE (state%weights(state%cluster_size))
+      IF (para_env%is_source()) THEN
+         CALL readbuffer(client_fd, state%width)
+         CALL readbuffer(client_fd, state%weights, state%cluster_size)
+      END IF
+      CALL para_env%bcast(state%width, para_env%source)
+      CALL para_env%bcast(state%weights, para_env%source)
+      IF (.NOT. (state%width >= 0.0_dp .AND. state%width <= state%gap .AND. &
+                 ALL(state%weights >= 0.0_dp) .AND. ABS(SUM(state%weights) - 1.0_dp) < 1.0E-10_dp)) THEN
+         CPABORT("Invalid ensemble width or weights from socket client.")
+      END IF
+   END SUBROUTINE receive_ensemble
 #endif
 
 END MODULE qs_active_space_methods
