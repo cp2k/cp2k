@@ -2370,6 +2370,21 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, &
+                          name="EPS_WORKFUNCTION", &
+                          description="Convergence criterion of the grand-canonical SCF: in addition to EPS_SCF, "// &
+                          "the work function has to agree with TARGET_WORKFUNCTION within this value. The "// &
+                          "difference decays with (1 - MIXING_COEF) per SCF iteration, independently of the "// &
+                          "SCF error, so that EPS_SCF alone can be met far from the target.", &
+                          repeats=.FALSE., &
+                          n_var=1, &
+                          type_of_var=real_t, &
+                          default_r_val=cp_unit_to_cp2k(1.0E-4_dp, "eV"), &
+                          unit_str="eV", &
+                          usage="EPS_WORKFUNCTION [eV] 1.0E-4")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, &
                           name="WARMUP_STEPS", &
                           description="Number of initial SCF iterations of the run that are performed "// &
                           "canonically at the reference charge (input CHARGE plus WARMUP_CHARGE) before the "// &

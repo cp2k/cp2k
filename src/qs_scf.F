@@ -147,6 +147,7 @@ MODULE qs_scf
    USE qs_density_mixing_types,         ONLY: broyden_mixing_nr,&
                                               direct_mixing_nr,&
                                               gspace_mixing_nr,&
+                                              mixing_storage_restart,&
                                               modified_broyden_mixing_nr,&
                                               no_mixing_nr
    USE qs_diis,                         ONLY: qs_diis_b_clear,&
@@ -660,8 +661,7 @@ CONTAINS
                         ! iteration belongs to a different occupation rule and destabilises the
                         ! grand-canonical iterations: restart the mixing here
                         IF (ASSOCIATED(scf_env%mixing_store)) THEN
-                           scf_env%mixing_store%ncall = 0
-                           scf_env%mixing_store%ncall_p = 0
+                           CALL mixing_storage_restart(scf_env%mixing_store, scf_env%mixing_method)
                         END IF
                         IF (output_unit > 0) WRITE (UNIT=output_unit, FMT="(T8,A,I0,A,ES10.2)") &
                            "GCE| warm-up finished after ", scf_control%gce%scf_iter - 1, &

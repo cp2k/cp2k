@@ -54,7 +54,7 @@ MODULE qs_density_mixing_types
                                  multisecant_mixing_nr = 6, &
                                  new_pulay_mixing_nr = 7
    PUBLIC :: cp_1d_z_p_type, mixing_storage_create, mixing_storage_type, mixing_storage_release, &
-             create_mixing_section, mixing_vector_history_release
+             create_mixing_section, mixing_vector_history_release, mixing_storage_restart
 
    TYPE cp_1d_z_p_type
       COMPLEX(dp), DIMENSION(:), POINTER :: cc => NULL()
@@ -115,6 +115,46 @@ MODULE qs_density_mixing_types
    END TYPE mixing_storage_type
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Restart the history of the density mixing and keep the present input density, so
+!>        that the first residual after the restart refers to the density that entered the
+!>        last SCF iteration.
+!>        Broyden and multisecant mixing keep that density in rhoin. Pulay mixing keeps it
+!>        only in its ring buffer, while rhoin still holds the density of the first SCF
+!>        iteration: it is copied back here before the counters are reset.
+!> \param mixing_store ...
+!> \param mixing_method ...
+! **************************************************************************************************
+   SUBROUTINE mixing_storage_restart(mixing_store, mixing_method)
+      TYPE(mixing_storage_type), INTENT(INOUT)           :: mixing_store
+      INTEGER, INTENT(IN)                                :: mixing_method
+
+      INTEGER                                            :: iatom, ib, ispin
+
+      IF (mixing_method == pulay_mixing_nr .OR. mixing_method == new_pulay_mixing_nr) THEN
+         IF (ASSOCIATED(mixing_store%rhoin_buffer) .AND. ASSOCIATED(mixing_store%rhoin)) THEN
+            DO ispin = 1, SIZE(mixing_store%rhoin)
+               IF (mixing_store%ncall_p(ispin) < 1) CYCLE
+               ! slot of the density that entered the last iteration, see pulay_mixing
+               ib = MODULO(mixing_store%ncall_p(ispin), mixing_store%nbuffer) + 1
+               mixing_store%rhoin(ispin)%cc = mixing_store%rhoin_buffer(ib, ispin)%cc
+               IF (ASSOCIATED(mixing_store%cpc_h_in_buffer) .AND. ASSOCIATED(mixing_store%cpc_h_in)) THEN
+                  DO iatom = 1, SIZE(mixing_store%cpc_h_in, 1)
+                     IF (.NOT. mixing_store%paw(iatom)) CYCLE
+                     mixing_store%cpc_h_in(iatom, ispin)%r_coef = &
+                        mixing_store%cpc_h_in_buffer(ib, iatom, ispin)%r_coef
+                     mixing_store%cpc_s_in(iatom, ispin)%r_coef = &
+                        mixing_store%cpc_s_in_buffer(ib, iatom, ispin)%r_coef
+                  END DO
+               END IF
+            END DO
+         END IF
+      END IF
+      mixing_store%ncall = 0
+      mixing_store%ncall_p = 0
+
+   END SUBROUTINE mixing_storage_restart
 
 ! **************************************************************************************************
 !> \brief Release a local-vector history at an SCF, geometry or distribution boundary.

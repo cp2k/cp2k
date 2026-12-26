@@ -329,6 +329,14 @@ CONTAINS
                CALL timestop(handle)
                RETURN
             END IF
+            ! FIXED_MAGNETIC_MOMENT -1 keeps the electron number of each spin channel
+            IF (PRESENT(gce)) THEN
+               IF (ASSOCIATED(gce)) THEN
+                  IF (gce%do_gce) THEN
+                     CPABORT("GCE is not supported together with SMEAR%FIXED_MAGNETIC_MOMENT -1.")
+                  END IF
+               END IF
+            END IF
          ELSE
             IF (PRESENT(gce)) THEN
                IF (ASSOCIATED(gce)) THEN

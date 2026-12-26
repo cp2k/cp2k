@@ -640,6 +640,8 @@ CONTAINS
 !> \param eval_error ...
 !> \param option ...
 !> \param improve ...
+!> \param singular if present: a numerically singular matrix is reported here instead of
+!>                 aborting, a_inverse is then not defined
 !> \date   23.03.1999
 !> \par Variables
 !>       - a        : Real matrix to be inverted (input).
@@ -654,12 +656,13 @@ CONTAINS
 !> \version 1.0
 !> \note NB add improve argument, used to disable call to dgerfs
 ! **************************************************************************************************
-   SUBROUTINE invert_matrix_d(a, a_inverse, eval_error, option, improve)
+   SUBROUTINE invert_matrix_d(a, a_inverse, eval_error, option, improve, singular)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: a
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: a_inverse
       REAL(KIND=dp), INTENT(OUT)                         :: eval_error
       CHARACTER(LEN=1), INTENT(IN), OPTIONAL             :: option
       LOGICAL, INTENT(IN), OPTIONAL                      :: improve
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: singular
 
       CHARACTER(LEN=1)                                   :: norm, trans
       CHARACTER(LEN=default_string_length)               :: message
@@ -685,6 +688,8 @@ CONTAINS
       ELSE
          do_improve = .TRUE.
       END IF
+
+      IF (PRESENT(singular)) singular = .FALSE.
 
       ! Get the dimension of matrix a
       n = SIZE(a, 1)
@@ -717,6 +722,12 @@ CONTAINS
       ! Compute the LU factorization of the matrix a
       CALL dgetrf(n, n, a_lu, n, ipiv, info)
 
+      IF (info > 0 .AND. PRESENT(singular)) THEN
+         ! an exactly singular factor U
+         singular = .TRUE.
+         eval_error = 0.0_dp
+         RETURN
+      END IF
       IF (info /= 0) THEN
          CPABORT("The LU factorization in dgetrf failed")
       END IF
@@ -740,6 +751,11 @@ CONTAINS
       END IF
 
       IF (r_cond < EPSILON(0.0_dp)) THEN
+         IF (PRESENT(singular)) THEN
+            singular = .TRUE.
+            eval_error = 0.0_dp
+            RETURN
+         END IF
          WRITE (message, "(A,ES10.3)") "R_COND =", r_cond
          CALL cp_abort(__LOCATION__, &
                        "Bad condition number "//TRIM(message)//" (smaller than the machine "// &

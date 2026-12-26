@@ -179,6 +179,8 @@ MODULE scf_control_types
                                                wf_warned = .FALSE.
       ! additional net charge (e, positive = fewer electrons) of the canonical warm-up steps
       REAL(KIND=dp)                         :: warmup_charge = 0.0_dp
+      ! SCF convergence is accepted only if |WF - TWF| (a.u.) is below this value
+      REAL(KIND=dp)                         :: eps_workfunction = 1.0E-4_dp/evolt
    END TYPE gce_type
 
    ! |WF - TWF| (a.u.) after the warm-up above which a warning is issued (1 eV)
@@ -675,6 +677,7 @@ CONTAINS
       gce%scf_iter = 0
       gce%wf_warned = .FALSE.
       gce%warmup_charge = 0.0_dp
+      gce%eps_workfunction = 1.0E-4_dp/evolt
    END SUBROUTINE init_gce
 
 ! **************************************************************************************************
@@ -701,6 +704,11 @@ CONTAINS
                                    i_val=gce%warmup_max_steps)
          CALL section_vals_val_get(gce_section, "WARMUP_EPS_SCF", &
                                    r_val=gce%warmup_eps_scf)
+         CALL section_vals_val_get(gce_section, "EPS_WORKFUNCTION", &
+                                   r_val=gce%eps_workfunction)
+         IF (gce%eps_workfunction <= 0.0_dp) THEN
+            CPABORT("GCE%EPS_WORKFUNCTION has to be positive.")
+         END IF
          gce%warmup_max_steps = MAX(gce%warmup_max_steps, gce%warmup_steps)
       END IF ! do gce
    END SUBROUTINE read_gce_section
