@@ -14,18 +14,15 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE ri_rs_kp_forces_stress
-   USE ai_contraction,                       ONLY: ab_contract
    USE basis_set_types,                      ONLY: gto_basis_set_type
    USE cell_types,                           ONLY: cell_type,&
                                                    pbc
-   USE coulomb_integral_interface,           ONLY: compute_coulomb_2c_derivs,&
-                                                   coulomb_integral_cleanup,&
+   USE coulomb_integral_interface,           ONLY: coulomb_integral_cleanup,&
                                                    coulomb_integral_context_type,&
                                                    coulomb_integral_init
    USE cp_array_utils,                       ONLY: cp_2d_r_p_type
    USE input_constants,                      ONLY: do_potential_short
-   USE integral_library_types,               ONLY: coulomb_operator_type,&
-                                                   cutoff_screen_factor,&
+   USE integral_library_types,               ONLY: cutoff_screen_factor,&
                                                    library_libint
    USE kinds,                                ONLY: dp,&
                                                    int_8
@@ -37,7 +34,6 @@ MODULE ri_rs_kp_forces_stress
    USE message_passing,                      ONLY: mp_mem_avail_per_rank_GB
    USE omp_lib,                              ONLY: omp_get_max_threads,&
                                                    omp_get_thread_num
-   USE orbital_pointers,                     ONLY: ncoset
    USE qs_environment_types,                 ONLY: qs_environment_type
    USE r12_fundamentals,                     ONLY: r12_fundamentals_init
    USE ri_rs_ao_on_grid,                     ONLY: evaluate_ao_basis_on_grid
@@ -76,6 +72,7 @@ MODULE ri_rs_kp_forces_stress
                                                    three_centre_integral_derivatives_of_atom_triple,&
                                                    three_centre_workspace_create,&
                                                    three_centre_workspace_release
+   USE ri_rs_two_centre_derivatives,         ONLY: two_centre_derivative_of_atom_pair
    USE ri_rs_types,                          ONLY: ri_rs_env,&
                                                    rows_of_rank,&
                                                    three_centre_context_type,&
@@ -138,7 +135,7 @@ MODULE ri_rs_kp_forces_stress
    PUBLIC :: forces_stress_from_ao_values, &
              forces_stress_from_fit_coefficients, &
              forces_stress_from_metric_and_coulomb, &
-             metric_and_coulomb_adjoints, two_centre_derivative_of_atom_pair
+             metric_and_coulomb_adjoints
 
    INTEGER, PARAMETER :: message_elements = INT(message_chunk_GB*bytes_per_GB/8.0_dp)
 
@@ -583,67 +580,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE forces_stress_from_metric_lattice_sum
-
-! **************************************************************************************************
-!> \brief Derivative of the two-centre integrals of the RI basis functions P of an atom A and Q of
-!>        an atom B with respect to the position of A (minus that with respect to B),
-!>
-!>          Σ_PQ Γ_PQ d(P|v|Q)/dR_A
-!> \param basis_a RI basis of A
-!> \param basis_b RI basis of B
-!> \param ra position of A
-!> \param rb position of B
-!> \param dr_ab range of v in the screening of the basis function sets
-!> \param v_operator interaction v
-!> \param context initialized for first derivatives of v
-!> \param gamma_ab Γ_PQ
-!> \param term the derivative
-! **************************************************************************************************
-   SUBROUTINE two_centre_derivative_of_atom_pair(basis_a, basis_b, ra, rb, dr_ab, v_operator, &
-                                                 context, gamma_ab, term)
-      TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b
-      REAL(KIND=dp), INTENT(IN)                          :: ra(3), rb(3), dr_ab
-      TYPE(coulomb_operator_type), INTENT(IN)            :: v_operator
-      TYPE(coulomb_integral_context_type), INTENT(INOUT) :: context
-      REAL(KIND=dp), INTENT(IN)                          :: gamma_ab(:, :)
-      REAL(KIND=dp), INTENT(OUT)                         :: term(3)
-
-      INTEGER                                            :: i_xyz, iset, jset, ncoi, ncoj, nsgfi, &
-                                                            nsgfj, sgfi, sgfj
-      REAL(KIND=dp)                                      :: dab
-      REAL(KIND=dp), ALLOCATABLE                         :: contracted(:, :), derivatives(:, :, :)
-
-      term(:) = 0.0_dp
-      dab = NORM2(rb - ra)
-      DO iset = 1, basis_a%nset
-         ncoi = basis_a%npgf(iset)*ncoset(basis_a%lmax(iset))
-         sgfi = basis_a%first_sgf(1, iset)
-         nsgfi = basis_a%nsgf_set(iset)
-         DO jset = 1, basis_b%nset
-            IF (basis_a%set_radius(iset) + basis_b%set_radius(jset) + dr_ab < dab) CYCLE
-            ncoj = basis_b%npgf(jset)*ncoset(basis_b%lmax(jset))
-            sgfj = basis_b%first_sgf(1, jset)
-            nsgfj = basis_b%nsgf_set(jset)
-            ALLOCATE (derivatives(ncoi, ncoj, 3), contracted(nsgfi, nsgfj))
-            derivatives = 0.0_dp
-            CALL compute_coulomb_2c_derivs(derivatives, basis_a%lmin(iset), basis_a%lmax(iset), &
-                                           basis_a%npgf(iset), basis_a%zet(:, iset), &
-                                           basis_a%pgf_radius(:, iset), ra, basis_b%lmin(jset), &
-                                           basis_b%lmax(jset), basis_b%npgf(jset), &
-                                           basis_b%zet(:, jset), basis_b%pgf_radius(:, jset), rb, &
-                                           dab, context, v_operator)
-            DO i_xyz = 1, 3
-               contracted = 0.0_dp
-               CALL ab_contract(contracted, derivatives(:, :, i_xyz), basis_a%sphi(:, sgfi:), &
-                                basis_b%sphi(:, sgfj:), ncoi, ncoj, nsgfi, nsgfj)
-               term(i_xyz) = term(i_xyz) + &
-                             SUM(contracted*gamma_ab(sgfi:sgfi + nsgfi - 1, sgfj:sgfj + nsgfj - 1))
-            END DO
-            DEALLOCATE (derivatives, contracted)
-         END DO
-      END DO
-
-   END SUBROUTINE two_centre_derivative_of_atom_pair
 
 ! **************************************************************************************************
 !> \brief virial -= term ⊗ separation: -dE/dε of a force term along the relative position of its

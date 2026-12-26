@@ -91,7 +91,7 @@ MODULE ri_rs_setup
    REAL(KIND=dp), PARAMETER         :: d_lp_row_threshold = 1.0E-16_dp
 
    PUBLIC :: assign_global_fit_atoms, build_phi_on_sphere, build_ri_rs_grid_and_Z_lP_gamma, &
-             d_lp_row_threshold, ri_sizes_of_atoms
+             d_lp_row_threshold, ranks_of_largest_fit, ri_sizes_of_atoms
 
    ! Fitted Z_lP columns of one atom on the sphere rows grid_idx, kept for its translated images
    TYPE z_lp_fit_type
@@ -769,13 +769,15 @@ CONTAINS
 !> \param my_atoms atoms of the group of this rank
 !> \param atom_j_mepos rank of this rank in its group
 !> \param atom_j_stride number of ranks of the group
+!> \param min_ranks_per_group smallest number of ranks of a group (default 1)
 ! **************************************************************************************************
    SUBROUTINE assign_global_fit_atoms(para_env, n_rhs_atom, n_local_grid_atom, my_atoms, &
-                                      atom_j_mepos, atom_j_stride)
+                                      atom_j_mepos, atom_j_stride, min_ranks_per_group)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER, DIMENSION(:), INTENT(IN)                  :: n_rhs_atom, n_local_grid_atom
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: my_atoms
       INTEGER, INTENT(OUT)                               :: atom_j_mepos, atom_j_stride
+      INTEGER, INTENT(IN), OPTIONAL                      :: min_ranks_per_group
 
       INTEGER                                            :: first_rank, iatom, my_group, n_fit, &
                                                             n_groups
@@ -789,7 +791,9 @@ CONTAINS
          n_fit = n_fit + 1
          fit_list(n_fit) = iatom
       END DO
-      n_groups = MAX(1, MIN(n_fit, para_env%num_pe))
+      n_groups = para_env%num_pe
+      IF (PRESENT(min_ranks_per_group)) n_groups = para_env%num_pe/min_ranks_per_group
+      n_groups = MAX(1, MIN(n_fit, n_groups))
       ! largest g with floor(g num_pe/n_groups) ≤ mepos
       my_group = ((para_env%mepos + 1)*n_groups - 1)/para_env%num_pe
       first_rank = (my_group*para_env%num_pe)/n_groups
@@ -1779,7 +1783,7 @@ CONTAINS
 
       INTEGER                                            :: handle
 
-      INTEGER                                            :: G_atom, G_int32, i_fit, n_fit, natom, &
+      INTEGER                                            :: G_atom, i_fit, n_fit, natom, &
                                                             nthreads_cls, P_loop_atom
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: fit_list, n_ao_used
       REAL(KIND=dp)                                      :: budget_bytes, dlp_bytes, mem_avail, ng, &
@@ -1853,10 +1857,7 @@ CONTAINS
             big_list(n_big) = P_loop_atom
             phi_bytes = 8.0_dp*ng*REAL(n_ao_used(P_loop_atom), dp)
             dlp_bytes = 8.0_dp*ng*nri*REAL(1 + nthreads_cls, dp)
-            ! Bound both memory and ScaLAPACK's 32-bit local indexing.
-            G_int32 = CEILING(ng*ng/scalapack_loc_limit)
-            G_atom = MAX(G_atom, G_int32, &
-                         CEILING(8.0_dp*ng*ng/MAX(budget_bytes - phi_bytes - dlp_bytes, 1.0_dp)))
+            G_atom = MAX(G_atom, ranks_of_fit_matrix(ng, budget_bytes - phi_bytes - dlp_bytes))
          END IF
       END DO
       CALL MOVE_ALLOC(n_ao_used, n_ao_in_sphere)
@@ -1874,6 +1875,53 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE classify_z_lp_atoms
+
+! **************************************************************************************************
+!> \brief Number of ranks that share the matrix D_ll' of a fit, bound by the memory and by ScaLAPACK's
+!>        32-bit local indexing
+!> \param n_grid number of grid points l of the fit
+!> \param budget_bytes memory per rank for D_ll'
+!> \return number of ranks
+! **************************************************************************************************
+   PURE FUNCTION ranks_of_fit_matrix(n_grid, budget_bytes) RESULT(n_ranks)
+      REAL(KIND=dp), INTENT(IN)                          :: n_grid, budget_bytes
+      INTEGER                                            :: n_ranks
+
+      n_ranks = CEILING(MIN(MAX(n_grid**2/scalapack_loc_limit, &
+                                real_bytes*n_grid**2/MAX(budget_bytes, 1.0_dp)), &
+                            REAL(HUGE(1), dp)))
+
+   END FUNCTION ranks_of_fit_matrix
+
+! **************************************************************************************************
+!> \brief Number of ranks that solve the largest sphere of the Z_lP fit of this geometry together,
+!>        from the memory that is available now: 1 if it fits on a single rank. Collective.
+!> \param ri_rs sizes of the fits (record_fit_memory) and ranks
+!> \param other_bytes memory per rank of the arrays that the caller needs next to the fit
+!> \return number of ranks
+! **************************************************************************************************
+   FUNCTION ranks_of_largest_fit(ri_rs, other_bytes) RESULT(n_ranks)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      REAL(KIND=dp), INTENT(IN)                          :: other_bytes
+      INTEGER                                            :: n_ranks
+
+      REAL(KIND=dp)                                      :: budget_bytes, matrix_bytes, &
+                                                            mem_avail_GB, n_grid
+
+      CALL mp_mem_avail_per_rank_GB(ri_rs%para_env, mem_avail_GB)
+      budget_bytes = z_lp_mem_safety*mem_avail_GB*bytes_per_GB - other_bytes
+      n_ranks = 1
+      IF (mem_avail_GB > 0.0_dp .AND. ri_rs%fit_peak_bytes > budget_bytes) THEN
+         n_grid = REAL(ri_rs%fit_max_grid, dp)
+         matrix_bytes = real_bytes*n_grid**2
+         n_ranks = MAX(2, ranks_of_fit_matrix(n_grid, &
+                                              budget_bytes - (ri_rs%fit_peak_bytes - matrix_bytes)))
+         n_ranks = MIN(n_ranks, ri_rs%para_env%num_pe)
+      END IF
+      ! fit_peak_bytes depends on the number of threads, which may differ between the ranks
+      CALL ri_rs%para_env%max(n_ranks)
+
+   END FUNCTION ranks_of_largest_fit
 
 ! **************************************************************************************************
 !> \brief Number of AO basis functions that can be non-zero inside the RI-RS integration sphere.

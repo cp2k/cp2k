@@ -204,7 +204,8 @@ MODULE ri_rs_types
       TYPE(coulomb_integral_context_type)                :: integrals = coulomb_integral_context_type()
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: cpp_buffer, ccp_buffer
       ! images r_j, r_k of the AO atoms j, k near the RI atom i (distances d_ij, d_ik) and the image
-      ! pairs img_rj, img_rk with img_dist = (|r_k − r_j|, |r_j − r_i|, |r_k − r_i|)
+      ! n_img pairs img_rj, img_rk with img_dist = (|r_k − r_j|, |r_j − r_i|, |r_k − r_i|)
+      INTEGER                                            :: n_img = 0
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: d_ij, d_ik
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: img_dist, img_rj, img_rk, r_j, r_k
    END TYPE three_centre_workspace_type

@@ -9,10 +9,10 @@
 !> \brief Forces and stress of the RI-RS Hartree-Fock exchange (HFX) of molecules and at the
 !>        Γ-point. The exchange energy of hfx_ri_rs_gamma is
 !>
-!>          E_x = -(α s/2) Σ_σ Σ_ll' [Σ_μν ϕ_μ(r_l) P^σ_μν ϕ_ν(r_l')]² Σ_PQ Z_lP Ṽ_PQ Z_l'Q
+!>          E_x = -(α s/2) Σ_σ Σ_ll' [Σ_μν ϕ_μ(r_l) P^σ_μν ϕ_ν(r_l')]² Σ_PQ Z̃_lP V_PQ Z̃_l'Q
 !>                + (α s m/2) Σ_σ Σ_μνλκ P^σ_μν S_νλ P^σ_λκ S_κμ,
 !>
-!>          Ṽ_PQ = Σ_RS M⁺_PR V_RS M⁺_SQ
+!>          Z̃_lP = Σ_Q Z_lQ M⁺_QP
 !>
 !>        and depends on the geometry through ϕ_μ(r_l), Z_lP, M_PQ, V_PQ, S_μν and m.
 !> \par History
@@ -32,9 +32,6 @@ MODULE hfx_ri_rs_gamma_forces
                                               dbcsr_type
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
-                                              cp_fm_scale_and_add,&
-                                              cp_fm_transpose
    USE cp_fm_diag,                      ONLY: cp_fm_geeig
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
@@ -46,14 +43,13 @@ MODULE hfx_ri_rs_gamma_forces
                                               cp_fm_set_submatrix,&
                                               cp_fm_to_fm,&
                                               cp_fm_type
+   USE hfx_ri_rs_common,                ONLY: add_hfx_forces_and_virial_to_fock_4c
    USE hfx_ri_rs_gamma,                 ONLY: ao_basis_overlap
    USE hfx_ri_rs_gamma_types,           ONLY: hfx_ri_rs_gamma_type
-   USE hfx_ri_rs_kp,                    ONLY: add_hfx_forces_and_virial_to_fock_4c
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_para_env_type
-   USE parallel_gemm_api,               ONLY: fm_contract_ABA,&
-                                              parallel_gemm
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_ks_types,                     ONLY: qs_ks_env_type
@@ -103,15 +99,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_ri_rs_gamma_forces_stress'
 
-      INTEGER                                            :: handle, ispin, n_ao, n_l, n_RI, natom, &
-                                                            nspins
+      INTEGER                                            :: handle, ispin, ld, n_ao, n_l, n_RI, &
+                                                            natom, nspins
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: grid_rows
       REAL(KIND=dp)                                      :: alpha_s, dE_dm, virial(3, 3)
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dE_dphi, dE_dR, dE_dZ, FZ, phi, V, Z_lP, &
-                                                            ZV
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dE_dphi, dE_dR, dE_dV, dE_dZ_M_inverse, &
+                                                            FZ, M_inverse, phi, V, Z_lP, &
+                                                            Z_M_inverse, Z_M_inverse_V
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: P, P_response
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env, blacs_env_rows
-      TYPE(cp_fm_type)                                   :: dE_dV
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       IF (hf_fraction == 0.0_dp) RETURN
@@ -143,19 +139,29 @@ CONTAINS
          IF (.NOT. response_only) P(:, :, :) = P - P_response
       END IF
 
-      ! 2. ∂E_x/∂ϕ_μ(r_l) and, with F_ll' = ∂E_x/∂W_ll', the derivatives
-      !    ∂E_x/∂Z_lP = 2 Σ_Q [Σ_l' F_ll' Z_l'Q] Ṽ_QP and ∂E_x/∂Ṽ_PQ = Σ_l Z_lP Σ_l' F_ll' Z_l'Q
+      ! 2. ∂E_x/∂ϕ_μ(r_l) and, with F_ll' = ∂E_x/∂W_ll' and W_ll' = Σ_PQ Z̃_lP V_PQ Z̃_l'Q,
+      !    ∂E_x/∂Z̃_lP = 2 Σ_Q [Σ_l' F_ll' Z̃_l'Q] V_QP and ∂E_x/∂V_PQ = Σ_l Z̃_lP Σ_l' F_ll' Z̃_l'Q
       n_l = SIZE(Z_lP, 1)
+      ld = MAX(1, n_l)
       n_RI = SIZE(Z_lP, 2)
-      ALLOCATE (V(n_RI, n_RI), ZV(n_l, n_RI), dE_dZ(n_l, n_RI), FZ(n_l, n_RI), dE_dphi(n_l, n_ao))
-      CALL full_matrix(ri_rs_hfx%matrix_V_aux, blacs_env, V)
-      IF (n_l > 0) CALL dgemm("N", "N", n_l, n_RI, n_RI, 1.0_dp, Z_lP, n_l, V, n_RI, 0.0_dp, ZV, n_l)
+      ALLOCATE (M_inverse(n_RI, n_RI), Z_M_inverse(n_l, n_RI))
+      CALL full_matrix(ri_rs_hfx%matrix_M_inverse, blacs_env, M_inverse)
+      CALL dgemm("N", "N", n_l, n_RI, n_RI, 1.0_dp, Z_lP, ld, M_inverse, n_RI, 0.0_dp, Z_M_inverse, ld)
+      DEALLOCATE (M_inverse)
+      ALLOCATE (V(n_RI, n_RI), Z_M_inverse_V(n_l, n_RI), FZ(n_l, n_RI), dE_dphi(n_l, n_ao))
+      CALL cp_fm_get_submatrix(ri_rs_hfx%interaction, V)
+      CALL dgemm("N", "N", n_l, n_RI, n_RI, 1.0_dp, Z_M_inverse, ld, V, n_RI, 0.0_dp, Z_M_inverse_V, ld)
       dE_dphi(:, :) = 0.0_dp
-      CALL exchange_energy_derivatives_on_grid(para_env, phi, Z_lP, ZV, P, alpha_s, &
+      CALL exchange_energy_derivatives_on_grid(para_env, phi, Z_M_inverse, Z_M_inverse_V, P, alpha_s, &
                                                response_only, dE_dphi, FZ, P_response)
-      IF (n_l > 0) CALL dgemm("N", "N", n_l, n_RI, n_RI, 2.0_dp, FZ, n_l, V, n_RI, 0.0_dp, dE_dZ, n_l)
-      CALL transposed_rows_times_rows(Z_lP, FZ, para_env, blacs_env, dE_dV)
-      DEALLOCATE (FZ, V, ZV)
+      DEALLOCATE (Z_M_inverse_V)
+      ALLOCATE (dE_dZ_M_inverse(n_l, n_RI), dE_dV(n_RI, n_RI))
+      CALL dgemm("N", "N", n_l, n_RI, n_RI, 2.0_dp, FZ, ld, V, n_RI, 0.0_dp, dE_dZ_M_inverse, ld)
+      DEALLOCATE (V)
+      CALL dgemm("T", "N", n_RI, n_RI, n_l, 1.0_dp, Z_M_inverse, ld, FZ, ld, 0.0_dp, dE_dV, n_RI)
+      DEALLOCATE (FZ, Z_M_inverse)
+      CALL para_env%sum(dE_dV)
+      CALL symmetrize(dE_dV)
 
       ! 3. Term of the overlap, E = α s m Σ_σ [½ Σ P^σ S P^σ S + Σ P'^σ S P^σ S]
       dE_dm = 0.0_dp
@@ -166,9 +172,8 @@ CONTAINS
 
       ! 4. dE/dR_A and -dE/dε_ij from the changes of ϕ_μ(r_l), Z_lP, M_PQ, V_PQ and m
       CALL forces_stress_from_ri_rs_derivatives(qs_env, ri_rs_hfx, potential_parameter, grid_rows, &
-                                                phi, Z_lP, dE_dphi, dE_dZ, dE_dV, dE_dm, dE_dR, &
-                                                virial)
-      CALL cp_fm_release(dE_dV)
+                                                phi, Z_lP, dE_dphi, dE_dZ_M_inverse, dE_dV, &
+                                                dE_dm, dE_dR, virial)
       CALL cp_blacs_env_release(blacs_env_rows)
 
       CALL para_env%sum(dE_dR)
@@ -189,15 +194,15 @@ CONTAINS
 !> \param phi ϕ_μ(r_l) of the grid points of this rank
 !> \param Z_lP Z_lP of the grid points of this rank
 !> \param dE_dphi ∂E/∂ϕ_μ(r_l); the changes of the fit coefficients are added
-!> \param dE_dZ ∂E/∂Z_lP
-!> \param dE_dV ∂E/∂Ṽ_PQ, symmetric
+!> \param dE_dZ_M_inverse ∂E/∂Z̃_lP with Z̃_lP = Σ_Q Z_lQ M⁺_QP, deallocated to save memory
+!> \param dE_dV ∂E/∂V_PQ, symmetric and complete on every rank, deallocated to save memory
 !> \param dE_dm ∂E/∂m with the factor m of the G = 0 term
 !> \param dE_dR dE/dR_A, the part of this rank is added
 !> \param virial -dE/dε_ij, the part of this rank is added
 ! **************************************************************************************************
    SUBROUTINE forces_stress_from_ri_rs_derivatives(qs_env, ri_rs_hfx, potential_parameter, &
-                                                   grid_rows, phi, Z_lP, dE_dphi, dE_dZ, dE_dV, &
-                                                   dE_dm, dE_dR, virial)
+                                                   grid_rows, phi, Z_lP, dE_dphi, &
+                                                   dE_dZ_M_inverse, dE_dV, dE_dm, dE_dR, virial)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(hfx_ri_rs_gamma_type), POINTER                :: ri_rs_hfx
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
@@ -206,163 +211,181 @@ CONTAINS
          INTENT(IN)                                      :: phi, Z_lP
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          INTENT(INOUT)                                   :: dE_dphi
-      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
-         INTENT(IN)                                      :: dE_dZ
-      TYPE(cp_fm_type), INTENT(IN)                       :: dE_dV
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(INOUT)                                   :: dE_dZ_M_inverse, dE_dV
       REAL(KIND=dp), INTENT(IN)                          :: dE_dm
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :), virial(3, 3)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_stress_from_ri_rs_derivatives'
 
       INTEGER                                            :: handle
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: gamma_M, gamma_V
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dE_dmetric, dE_dZ
 
       CALL timeset(routineN, handle)
 
-      ! 1. Z_lP from Σ_l' [D_ll' + λ δ_ll' max(D_ll, D_min)] Z_l'P = Σ_μν ϕ_μ(r_l) ϕ_ν(r_l) (μν|m|P)
+      ! 1. V_PQ and m
+      CALL exchange_interaction_forces_stress(qs_env, ri_rs_hfx%ri_rs, ri_rs_hfx%auto_ri, &
+                                              potential_parameter, dE_dV, dE_dm, dE_dR, virial)
+      DEALLOCATE (dE_dV)
+
+      ! 2. Z̃_lP = Σ_Q Z_lQ M⁺_QP:  Σ_lP ∂E/∂Z̃_lP dZ̃_lP = Σ_lP ∂E/∂Z_lP dZ_lP + Σ_PQ ∂E/∂M_PQ dM_PQ
+      !    with M_PQ = Σ_T (P|m|Q T)
+      CALL fit_and_metric_derivatives(qs_env, ri_rs_hfx, Z_lP, dE_dZ_M_inverse, dE_dZ, dE_dmetric)
+      CALL forces_stress_from_two_centre_integrals(ri_rs_hfx%ri_rs, ri_rs_hfx%auto_ri, &
+                                                   ri_rs_hfx%ri_rs%ri_metric, 1.0_dp, dE_dmetric, &
+                                                   dE_dR, virial)
+      DEALLOCATE (dE_dmetric)
+
+      ! 3. Z_lP from Σ_l' [D_ll' + λ δ_ll' max(D_ll, D_min)] Z_l'P = Σ_μν ϕ_μ(r_l) ϕ_ν(r_l) (μν|m|P)
       CALL forces_stress_from_fit_coefficients_gamma(ri_rs_hfx%ri_rs, ri_rs_hfx%auto_ri, grid_rows, &
                                                      phi, Z_lP, dE_dZ, dE_dphi, dE_dR, virial)
 
-      ! 2. ϕ_μ(r_l)
+      ! 4. ϕ_μ(r_l)
       CALL forces_stress_from_ao_values_gamma(ri_rs_hfx%ri_rs, grid_rows, dE_dphi, dE_dR, virial)
-
-      ! 3. Ṽ_PQ = Σ_RS M⁺_PR V_RS M⁺_SQ:  Σ_PQ ∂E/∂Ṽ_PQ dṼ_PQ = Σ_PQ [Γ^M_PQ dM_PQ + Γ^V_PQ dV_PQ]
-      CALL metric_and_interaction_derivatives(qs_env, ri_rs_hfx, dE_dV, gamma_M, gamma_V)
-
-      ! 4. M_PQ = Σ_T (P|m|Q T)
-      CALL forces_stress_from_two_centre_integrals(ri_rs_hfx%ri_rs, ri_rs_hfx%auto_ri, &
-                                                   ri_rs_hfx%ri_rs%ri_metric, 1.0_dp, gamma_M, &
-                                                   dE_dR, virial)
-
-      ! 5. V_PQ and m
-      CALL exchange_interaction_forces_stress(qs_env, ri_rs_hfx%ri_rs, ri_rs_hfx%auto_ri, &
-                                              potential_parameter, gamma_V, dE_dm, dE_dR, virial)
 
       CALL timestop(handle)
 
    END SUBROUTINE forces_stress_from_ri_rs_derivatives
 
 ! **************************************************************************************************
-!> \brief Derivatives with respect to the RI metric M_PQ and the interaction V_PQ,
+!> \brief Derivatives with respect to Z_lP and to the RI metric M_PQ of an energy that depends on
+!>        Z̃_lP = Σ_Q Z_lQ M⁺_QP. With the eigenvalues λ_i and eigenvectors X_Pi of M_PQ,
 !>
-!>          Γ^V_PQ = Σ_RS M⁺_PR Γ_RS M⁺_SQ,   Γ_RS = ∂E/∂Ṽ_RS,
-!>          Γ^M_PQ = Σ_ij X_Pi X_Qj F_ij Σ_RS X_Ri [Σ_TU (Γ_RT M⁺_TU V_US + V_RT M⁺_TU Γ_US)] X_Sj
-!>                   + δ_PQ (ε/n) ∂E/∂µ,
-!>          F_ij = (µ² - λ_i λ_j)/[(λ_i² + µ²)(λ_j² + µ²)]
+!>          M⁺_PQ = Σ_i X_Pi f_i X_Qi,   f_i = λ_i/(λ_i² + µ²),   µ = ε Σ_i λ_i/n,
+!>          A_li = Σ_P Z_lP X_Pi,   B_li = Σ_P ∂E/∂Z̃_lP X_Pi,   G_ij = Σ_l A_li B_lj,
+!>          ∂E/∂Z_lP = Σ_i B_li f_i X_Pi,
+!>          ∂E/∂M_PQ = Σ_ij X_Pi G_ij F_ij X_Qj + δ_PQ (ε/n) ∂E/∂µ,   symmetrised in P and Q,
+!>          F_ij = (f_i - f_j)/(λ_i - λ_j) = (µ² - λ_i λ_j)/[(λ_i² + µ²)(λ_j² + µ²)],
+!>          ∂E/∂µ = -2 Σ_i G_ii µ λ_i/(λ_i² + µ²)².
 !>
-!>        with M⁺_PQ = Σ_i X_Pi λ_i/(λ_i² + µ²) X_Qi, µ = ε Σ_i λ_i/n and the eigenvalues λ_i and
-!>        eigenvectors X_Pi of M_PQ. For a molecule with AUTO_RI, Σ_Q M_PQ X_Qi = λ_i Σ_Q M^A_PQ X_Qi
-!>        with the blocks M^A_PQ of M_PQ on one atom; they and µ do not change with the geometry.
+!>        For a molecule with AUTO_RI, Σ_Q M_PQ X_Qi = λ_i Σ_Q M^A_PQ X_Qi with the blocks M^A_PQ of
+!>        M_PQ on one atom; they and µ do not change with the geometry. The energy sets f_i = 0 for
+!>        λ_i < 0 (compute_optimized_M_pq_inv_factors), so F_ij = 0 for λ_i, λ_j < 0 and
+!>        F_ij = f_i/(λ_i - λ_j) for λ_j < 0 <= λ_i.
 !> \param qs_env cell, atoms and RI basis
-!> \param ri_rs_hfx RI-RS HFX data of the current geometry with V_PQ and ε
-!> \param dE_dV Γ_PQ
-!> \param gamma_M Γ^M_PQ, complete on every rank
-!> \param gamma_V Γ^V_PQ, complete on every rank
+!> \param ri_rs_hfx X_Pi, λ_i and ε of the current geometry
+!> \param Z_lP Z_lP of the grid points of this rank
+!> \param dE_dZ_M_inverse ∂E/∂Z̃_lP, deallocated to save memory
+!> \param dE_dZ ∂E/∂Z_lP
+!> \param dE_dmetric ∂E/∂M_PQ, complete on every rank
 ! **************************************************************************************************
-   SUBROUTINE metric_and_interaction_derivatives(qs_env, ri_rs_hfx, dE_dV, gamma_M, gamma_V)
+   SUBROUTINE fit_and_metric_derivatives(qs_env, ri_rs_hfx, Z_lP, dE_dZ_M_inverse, dE_dZ, dE_dmetric)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(hfx_ri_rs_gamma_type), POINTER                :: ri_rs_hfx
-      TYPE(cp_fm_type), INTENT(IN)                       :: dE_dV
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(IN)                                      :: Z_lP
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: gamma_M, gamma_V
+         INTENT(INOUT)                                   :: dE_dZ_M_inverse
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: dE_dZ, dE_dmetric
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'metric_and_interaction_derivatives'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fit_and_metric_derivatives'
 
-      INTEGER                                            :: handle, i, i_col, i_row, j, n, &
+      INTEGER                                            :: handle, i, i_col, i_row, j, ld, n, n_l, &
                                                             ncol_local, nrow_local
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       LOGICAL                                            :: atom_blocks
       REAL(KIND=dp)                                      :: dE_dmu, mu
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: lambda
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: f, lambda
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: A, B, G, X
       TYPE(cp_fm_struct_type), POINTER                   :: ri_struct
-      TYPE(cp_fm_type)                                   :: fm_1, fm_2, fm_D, fm_M, M_inverse, X
+      TYPE(cp_fm_type)                                   :: fm_D, fm_G, fm_work, fm_X
+      TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
 
-      ri_struct => dE_dV%matrix_struct
+      ri_struct => ri_rs_hfx%interaction%matrix_struct
+      para_env => ri_struct%para_env
       n = ri_struct%nrow_global
-      ALLOCATE (lambda(n), gamma_M(n, n), gamma_V(n, n))
-      CALL cp_fm_create(X, ri_struct)
-      CALL cp_fm_create(M_inverse, ri_struct)
-      CALL cp_fm_create(fm_1, ri_struct)
-      CALL cp_fm_create(fm_2, ri_struct)
-      CALL cp_fm_get_info(X, nrow_local=nrow_local, ncol_local=ncol_local, row_indices=row_indices, &
-                          col_indices=col_indices)
+      n_l = SIZE(Z_lP, 1)
+      ld = MAX(1, n_l)
+      ALLOCATE (f(n), lambda(n))
 
       ! 1. Eigenvalues λ_i and eigenvectors X_Pi of M_PQ
+      CALL cp_fm_create(fm_G, ri_struct)
+      CALL cp_fm_create(fm_work, ri_struct)
+      CALL cp_fm_create(fm_X, ri_struct)
+      CALL cp_fm_get_info(fm_G, nrow_local=nrow_local, ncol_local=ncol_local, &
+                          row_indices=row_indices, col_indices=col_indices)
       atom_blocks = ri_rs_hfx%auto_ri%enabled .AND. ALL(ri_rs_hfx%ri_rs%cell%perd == 0)
       IF (atom_blocks) THEN
-         ! M_PQ of the energy, with the constant AUTO_RI regularization of its atom blocks
-         CALL cp_fm_create(fm_M, ri_struct)
+         ! M_PQ of the energy (in fm_G), with the constant AUTO_RI regularization of its atom blocks
          CALL compute_contracted_RI_matrix(qs_env, ri_rs_hfx%auto_ri, ri_rs_hfx%ri_rs, fm_D, &
                                            coulomb=.FALSE.)
-         CALL cp_fm_to_fm(fm_D, fm_M)
+         CALL cp_fm_to_fm(fm_D, fm_G)
          CALL cp_fm_release(fm_D)
          CALL cp_fm_create(fm_D, ri_struct)
-         CALL copy_M_pq_AA_blocks(fm_M%local_data(:nrow_local, :ncol_local), &
+         CALL copy_M_pq_AA_blocks(fm_G%local_data(:nrow_local, :ncol_local), &
                                   fm_D%local_data(:nrow_local, :ncol_local), &
                                   row_indices(:nrow_local), col_indices(:ncol_local), &
                                   ri_rs_hfx%auto_ri%sizes_opt_RI)
-         CALL cp_fm_geeig(fm_M, fm_D, X, lambda, fm_1)
-         ! λ_i < 0 is round-off and contributes 0 to M⁺ of the energy (compute_optimized_M_pq_inv_factors)
-         lambda(:) = MAX(lambda, 0.0_dp)
+         CALL cp_fm_geeig(fm_G, fm_D, fm_X, lambda, fm_work)
          CALL cp_fm_release(fm_D)
-         CALL cp_fm_release(fm_M)
       ELSE
-         CALL cp_fm_to_fm(ri_rs_hfx%metric_eigenvectors, X)
+         CALL cp_fm_to_fm(ri_rs_hfx%metric_eigenvectors, fm_X)
          lambda(:) = ri_rs_hfx%metric_eigenvalues
       END IF
+      f(:) = regularized_inverse_eigenvalues(lambda, ri_rs_hfx%regularization_RI)
+      IF (atom_blocks) f(:) = MAX(f, 0.0_dp)
 
-      ! 2. M⁺_PQ = Σ_i X_Pi λ_i/(λ_i² + µ²) X_Qi
-      CALL cp_fm_to_fm(X, fm_1)
-      CALL cp_fm_column_scale(fm_1, regularized_inverse_eigenvalues(lambda, &
-                                                                    ri_rs_hfx%regularization_RI))
-      CALL parallel_gemm("N", "T", n, n, n, 1.0_dp, fm_1, X, 0.0_dp, M_inverse)
+      ! 2. A_li, B_li and G_ij
+      ALLOCATE (A(n_l, n), B(n_l, n), G(n, n), X(n, n))
+      CALL cp_fm_get_submatrix(fm_X, X)
+      CALL dgemm("N", "N", n_l, n, n, 1.0_dp, Z_lP, ld, X, n, 0.0_dp, A, ld)
+      CALL dgemm("N", "N", n_l, n, n, 1.0_dp, dE_dZ_M_inverse, ld, X, n, 0.0_dp, B, ld)
+      DEALLOCATE (dE_dZ_M_inverse)
+      CALL dgemm("T", "N", n, n, n_l, 1.0_dp, A, ld, B, ld, 0.0_dp, G, n)
+      DEALLOCATE (A)
+      CALL para_env%sum(G)
 
-      ! 3. Γ^V_PQ
-      CALL cp_fm_to_fm(dE_dV, fm_1)
-      CALL fm_contract_ABA(M_inverse, fm_1)
-      CALL cp_fm_get_submatrix(fm_1, gamma_V)
+      ! 3. ∂E/∂Z_lP
+      DO i = 1, n
+         B(:, i) = B(:, i)*f(i)
+      END DO
+      ALLOCATE (dE_dZ(n_l, n))
+      CALL dgemm("N", "T", n_l, n, n, 1.0_dp, B, ld, X, n, 0.0_dp, dE_dZ, ld)
+      DEALLOCATE (B, X)
 
-      ! 4. ∂E/∂M⁺_PQ = Σ_TU [Γ_PT M⁺_TU V_UQ + V_PT M⁺_TU Γ_UQ] in the basis of the X_Pi
-      CALL parallel_gemm("N", "N", n, n, n, 1.0_dp, M_inverse, ri_rs_hfx%interaction, 0.0_dp, fm_1)
-      CALL parallel_gemm("N", "N", n, n, n, 1.0_dp, dE_dV, fm_1, 0.0_dp, fm_2)
-      CALL cp_fm_transpose(fm_2, fm_1)
-      CALL cp_fm_scale_and_add(1.0_dp, fm_1, 1.0_dp, fm_2)
-      CALL fm_contract_ABA(X, fm_1)
-
-      ! 5. Γ^M_PQ
+      ! 4. ∂E/∂M_PQ
       mu = ri_rs_hfx%regularization_RI*SUM(lambda)/REAL(n, dp)
       dE_dmu = 0.0_dp
+      IF (.NOT. atom_blocks) THEN
+         DO i = 1, n
+            dE_dmu = dE_dmu - 2.0_dp*G(i, i)*mu*lambda(i)/(lambda(i)**2 + mu**2)**2
+         END DO
+      END IF
       DO i_col = 1, ncol_local
          j = col_indices(i_col)
          DO i_row = 1, nrow_local
             i = row_indices(i_row)
-            IF (i == j) dE_dmu = dE_dmu - fm_1%local_data(i_row, i_col)*2.0_dp*mu*lambda(i)/ &
-                                 (lambda(i)**2 + mu**2)**2
-            fm_1%local_data(i_row, i_col) = fm_1%local_data(i_row, i_col)* &
-                                            (mu**2 - lambda(i)*lambda(j))/ &
-                                            ((lambda(i)**2 + mu**2)*(lambda(j)**2 + mu**2))
+            IF (.NOT. atom_blocks .OR. MIN(lambda(i), lambda(j)) >= 0.0_dp) THEN
+               fm_G%local_data(i_row, i_col) = G(i, j)*(mu**2 - lambda(i)*lambda(j))/ &
+                                               ((lambda(i)**2 + mu**2)*(lambda(j)**2 + mu**2))
+            ELSE IF (MAX(lambda(i), lambda(j)) >= 0.0_dp) THEN
+               fm_G%local_data(i_row, i_col) = G(i, j)*(f(i) - f(j))/(lambda(i) - lambda(j))
+            ELSE
+               fm_G%local_data(i_row, i_col) = 0.0_dp
+            END IF
          END DO
       END DO
-      CALL ri_struct%para_env%sum(dE_dmu)
-      CALL parallel_gemm("N", "N", n, n, n, 1.0_dp, X, fm_1, 0.0_dp, fm_2)
-      CALL parallel_gemm("N", "T", n, n, n, 1.0_dp, fm_2, X, 0.0_dp, fm_1)
-      CALL cp_fm_get_submatrix(fm_1, gamma_M)
+      DEALLOCATE (G)
+      CALL parallel_gemm("N", "N", n, n, n, 1.0_dp, fm_X, fm_G, 0.0_dp, fm_work)
+      CALL parallel_gemm("N", "T", n, n, n, 1.0_dp, fm_work, fm_X, 0.0_dp, fm_G)
+      CALL cp_fm_release(fm_work)
+      CALL cp_fm_release(fm_X)
+      ALLOCATE (dE_dmetric(n, n))
+      CALL cp_fm_get_submatrix(fm_G, dE_dmetric)
+      CALL cp_fm_release(fm_G)
+      CALL symmetrize(dE_dmetric)
       IF (.NOT. atom_blocks) THEN
          DO i = 1, n
-            gamma_M(i, i) = gamma_M(i, i) + ri_rs_hfx%regularization_RI*dE_dmu/REAL(n, dp)
+            dE_dmetric(i, i) = dE_dmetric(i, i) + ri_rs_hfx%regularization_RI*dE_dmu/REAL(n, dp)
          END DO
       END IF
 
-      CALL cp_fm_release(X)
-      CALL cp_fm_release(M_inverse)
-      CALL cp_fm_release(fm_1)
-      CALL cp_fm_release(fm_2)
-
       CALL timestop(handle)
 
-   END SUBROUTINE metric_and_interaction_derivatives
+   END SUBROUTINE fit_and_metric_derivatives
 
 ! **************************************************************************************************
 !> \brief Forces and stress of the G = 0 term through the overlap,
@@ -473,37 +496,21 @@ CONTAINS
    END SUBROUTINE full_matrix
 
 ! **************************************************************************************************
-!> \brief Symmetric part of Σ_l A_lP B_lQ from the rows l of all ranks
-!> \param A rows of this rank
-!> \param B rows of this rank
-!> \param para_env ranks that share the rows
-!> \param blacs_env process grid of the product
-!> \param product the product, created here
+!> \brief Replaces a square matrix by its symmetric part (A + Aᵀ)/2
+!> \param A the matrix
 ! **************************************************************************************************
-   SUBROUTINE transposed_rows_times_rows(A, B, para_env, blacs_env, product)
-      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
-         INTENT(IN)                                      :: A, B
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_fm_type), INTENT(OUT)                      :: product
+   PURE SUBROUTINE symmetrize(A)
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: A
 
-      INTEGER                                            :: n, n_l
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: AB
-      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
+      INTEGER                                            :: i, j
 
-      n_l = SIZE(A, 1)
-      n = SIZE(A, 2)
-      ALLOCATE (AB(n, n))
-      AB(:, :) = 0.0_dp
-      IF (n_l > 0) CALL dgemm("T", "N", n, n, n_l, 1.0_dp, A, n_l, B, n_l, 0.0_dp, AB, n)
-      CALL para_env%sum(AB)
-      AB(:, :) = 0.5_dp*(AB + TRANSPOSE(AB))
-      NULLIFY (fm_struct)
-      CALL cp_fm_struct_create(fm_struct, context=blacs_env, nrow_global=n, ncol_global=n)
-      CALL cp_fm_create(product, fm_struct)
-      CALL cp_fm_struct_release(fm_struct)
-      CALL cp_fm_set_submatrix(product, AB)
+      DO j = 1, SIZE(A, 2)
+         DO i = 1, j - 1
+            A(i, j) = 0.5_dp*(A(i, j) + A(j, i))
+            A(j, i) = A(i, j)
+         END DO
+      END DO
 
-   END SUBROUTINE transposed_rows_times_rows
+   END SUBROUTINE symmetrize
 
 END MODULE hfx_ri_rs_gamma_forces

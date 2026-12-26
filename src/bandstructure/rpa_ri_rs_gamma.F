@@ -146,7 +146,7 @@ CONTAINS
       TYPE(coulomb_operator_type)                        :: coulomb
       TYPE(cp_fm_type)                                   :: fm_D
       TYPE(dbcsr_p_type), ALLOCATABLE, DIMENSION(:)      :: matrix_K_p
-      TYPE(dbcsr_type)                                   :: matrix_S, matrix_V_aux
+      TYPE(dbcsr_type)                                   :: matrix_M_inverse, matrix_S, matrix_VM
       TYPE(dbcsr_type), ALLOCATABLE, DIMENSION(:)        :: matrix_D
       TYPE(dbcsr_type), ALLOCATABLE, DIMENSION(:), &
          TARGET                                          :: matrix_K
@@ -164,10 +164,11 @@ CONTAINS
          coulomb%potential_type = do_potential_coulomb
       END IF
 
-      ! Ṽ = M⁺ V M⁺ in the column layout of Z_lP
+      ! M⁺ and V M⁺ in the column layout of Z_lP
       CALL exchange_interaction_in_ri_basis(qs_env, bs_env%fm_Minv_Gamma, coulomb, bs_env%auto_ri, &
-                                            bs_env%ri_rs%mat_Z_lP, matrix_V_aux, madelung_scale, u)
-      CALL dbcsr_filter(matrix_V_aux, bs_env%eps_filter)
+                                            bs_env%ri_rs%mat_Z_lP, matrix_M_inverse, matrix_VM, &
+                                            madelung_scale, u)
+      CALL dbcsr_filter(matrix_VM, bs_env%eps_filter)
 
       ! D^σ = C^σ_occ C^σ_occᵀ in the AO layout of ϕ_µ(r_l)
       ALLOCATE (matrix_D(n_spin), matrix_K(n_spin), matrix_K_p(n_spin))
@@ -184,11 +185,12 @@ CONTAINS
       END DO
       CALL cp_fm_release(fm_D)
 
-      ! K^σ = −ϕᵀ [(ϕ D^σ ϕᵀ) ∘ (Z Ṽ Zᵀ)] ϕ, one pass over the grid panels for all spins
+      ! K^σ = −ϕᵀ [(ϕ D^σ ϕᵀ) ∘ (Z M⁺ V M⁺ Zᵀ)] ϕ, one pass over the grid panels for all spins
       CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, cutoff=0.0_dp, unit_nr=u)
-      CALL exchange_matrix_gamma(bs_env%ri_rs, matrix_D, matrix_V_aux, matrix_K_p, -1.0_dp, &
-                                 bs_env%eps_filter, bs_env%para_env)
-      CALL dbcsr_release(matrix_V_aux)
+      CALL exchange_matrix_gamma(bs_env%ri_rs, matrix_D, matrix_M_inverse, matrix_VM, matrix_K_p, &
+                                 -1.0_dp, bs_env%eps_filter, bs_env%para_env)
+      CALL dbcsr_release(matrix_M_inverse)
+      CALL dbcsr_release(matrix_VM)
 
       ! E^EXX = (g_s/2) Σ_σ Tr[D^σ K^σ], with K^σ += m S D^σ S in 2D and 3D
       IF (madelung_scale /= 0.0_dp) THEN

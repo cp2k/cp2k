@@ -54,13 +54,14 @@ MODULE ri_rs_gamma_exchange
                                                    vector_product
    USE message_passing,                      ONLY: mp_para_env_type
    USE mp2_ri_2c,                            ONLY: RI_2c_integral_mat
+   USE parallel_gemm_api,                    ONLY: parallel_gemm
    USE physcon,                              ONLY: angstrom
    USE qs_environment_types,                 ONLY: get_qs_env,&
                                                    qs_environment_type
    USE ri_rs_gamma_dbcsr_matrices,           ONLY: contract_grid_block_batches,&
+                                                   copy_ri_matrix_to_z_layout,&
                                                    create_square_dbcsr_distribution,&
-                                                   release_dbcsr_distribution_and_matrices,&
-                                                   ri_matrix_in_z_layout
+                                                   release_dbcsr_distribution_and_matrices
    USE ri_rs_gamma_forces_stress,            ONLY: forces_stress_from_two_centre_integrals
    USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: atom_contractions,&
                                                    charges_of_ri_functions
@@ -86,41 +87,44 @@ MODULE ri_rs_gamma_exchange
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Ṽ = M⁺ V M⁺ of v(r) = a/r + b erf(ω r)/r or θ(R_c − r)/r in the column layout of Z_lP, with
+!> \brief M⁺ and V M⁺ of v(r) = a/r + b erf(ω r)/r or θ(R_c − r)/r in the column layout of Z_lP, with
 !>        V_PQ ← V_PQ − κ c_P c_Q, and the factor m = (a + b) ξ − κ of the G = 0 term m S P S.
+!>        The exchange matrix takes (Z M⁺) (V M⁺) Zᵀ: elements of M⁺ are as large as 1/µ, and with
+!>        M⁺ V M⁺ the rounding errors of the energy would grow as 1/µ².
 !> \param qs_env cell, atoms and the RI_AUX basis
 !> \param metric_inverse M⁺, the regularized inverse of the RI metric
 !> \param potential interaction v
 !> \param auto_ri optimized RI basis and its Coulomb matrix, if enabled
-!> \param mat_Z_lP Z_lP, defines the layout of Ṽ
-!> \param matrix_V_aux Ṽ = M⁺ V M⁺, created here
+!> \param mat_Z_lP Z_lP, defines the layout
+!> \param matrix_M_inverse M⁺, created here
+!> \param matrix_VM V M⁺, created here
 !> \param madelung_scale m = (a + b) ξ − κ
 !> \param unit_nr output unit (> 0 on the writing rank)
 !> \param interaction V_PQ, created here (optional)
 ! **************************************************************************************************
    SUBROUTINE exchange_interaction_in_ri_basis(qs_env, metric_inverse, potential, auto_ri, &
-                                               mat_Z_lP, matrix_V_aux, madelung_scale, unit_nr, &
-                                               interaction)
+                                               mat_Z_lP, matrix_M_inverse, matrix_VM, &
+                                               madelung_scale, unit_nr, interaction)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), INTENT(IN)                       :: metric_inverse
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(dbcsr_type), INTENT(IN)                       :: mat_Z_lP
-      TYPE(dbcsr_type), INTENT(OUT)                      :: matrix_V_aux
+      TYPE(dbcsr_type), INTENT(OUT)                      :: matrix_M_inverse, matrix_VM
       REAL(KIND=dp), INTENT(OUT)                         :: madelung_scale
       INTEGER, INTENT(IN)                                :: unit_nr
       TYPE(cp_fm_type), INTENT(OUT), OPTIONAL            :: interaction
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'exchange_interaction_in_ri_basis'
 
-      INTEGER                                            :: handle, n_periodic
+      INTEGER                                            :: handle, n_periodic, n_RI
       LOGICAL                                            :: contract, direct_erfc_sum, use_V_pq
       REAL(KIND=dp)                                      :: eta, kappa, scale_coulomb, &
                                                             scale_long_range, xi
       TYPE(cell_type), POINTER                           :: cell
       TYPE(coulomb_operator_type)                        :: coulomb
       TYPE(cp_fm_struct_type), POINTER                   :: struct_V
-      TYPE(cp_fm_type)                                   :: fm_V_opt
+      TYPE(cp_fm_type)                                   :: fm_V_opt, fm_VM
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_V
 
       CALL timeset(routineN, handle)
@@ -220,8 +224,13 @@ CONTAINS
          CALL cp_fm_to_fm(fm_V(1, 1), interaction)
       END IF
 
-      ! Ṽ = M⁺ V M⁺, copied to the column layout of Z_lP
-      CALL ri_matrix_in_z_layout(metric_inverse, fm_V, mat_Z_lP, matrix_V_aux)
+      CALL cp_fm_create(fm_VM, metric_inverse%matrix_struct)
+      n_RI = metric_inverse%matrix_struct%nrow_global
+      CALL parallel_gemm("N", "N", n_RI, n_RI, n_RI, 1.0_dp, fm_V(1, 1), metric_inverse, 0.0_dp, fm_VM)
+      CALL cp_fm_release(fm_V)
+      CALL copy_ri_matrix_to_z_layout(fm_VM, mat_Z_lP, "V_M_inverse", matrix_VM)
+      CALL cp_fm_release(fm_VM)
+      CALL copy_ri_matrix_to_z_layout(metric_inverse, mat_Z_lP, "M_inverse", matrix_M_inverse)
 
       CALL timestop(handle)
 
@@ -354,6 +363,14 @@ CONTAINS
          CALL cp_abort(__LOCATION__, "RI-RS exchange without k-points: POTENTIAL_TYPE must be "// &
                        "COULOMB, TRUNCATED, SHORTRANGE or MIX_CL")
       END SELECT
+      IF (scale_long_range /= 0.0_dp .AND. potential%omega <= 0.0_dp) THEN
+         CALL cp_abort(__LOCATION__, "RI-RS exchange: SHORTRANGE and MIX_CL need "// &
+                       "INTERACTION_POTENTIAL%OMEGA > 0")
+      END IF
+      IF (scale_coulomb == 0.0_dp .AND. scale_long_range == 0.0_dp) THEN
+         CALL cp_abort(__LOCATION__, "RI-RS exchange: SCALE_COULOMB and SCALE_LONGRANGE of MIX_CL "// &
+                       "are both zero")
+      END IF
 
       ! erfc(ω r)/r with ω < η in a 3D cell is computed as 1/r - erf(ω r)/r because its lattice sum
       ! has more terms than the one of erfc(η r)/r
@@ -615,22 +632,23 @@ CONTAINS
    END SUBROUTINE add_reciprocal_ewald_term
 
 ! **************************************************************************************************
-!> \brief Exchange matrices K_i = f ϕᵀ [(ϕ P_i ϕᵀ) ∘ (Z Ṽ Zᵀ)] ϕ of the density matrices P_i (spins)
+!> \brief Exchange matrices K_i = f ϕᵀ [(ϕ P_i ϕᵀ) ∘ (Z M⁺ V M⁺ Zᵀ)] ϕ of the density matrices P_i (spins)
 !>        in one pass over the grid panels.
 !> \param ri_rs grid, ϕ_µ(r_l), Z_lP and the grid panels (choose_grid_block_batches)
 !> \param matrix_P P_i, AO x AO in the layout of create_ao_matrix_in_phi_layout (one or two)
-!> \param matrix_V_aux Ṽ in the column layout of Z_lP
+!> \param matrix_M_inverse M⁺ in the column layout of Z_lP
+!> \param matrix_VM V M⁺ in the column layout of Z_lP
 !> \param matrix_K K_i in the layout of create_ao_matrix_in_phi_layout, overwritten
 !> \param factor f (sign, spin factor and fraction of exact exchange)
 !> \param eps_filter filter threshold of the DBCSR multiplications
 !> \param para_env ranks of the matrices
-!> \param panel_cache panels Z_p Ṽ Zᵀ kept between calls (optional)
+!> \param panel_cache panels Z_p M⁺ V M⁺ Zᵀ kept between calls (optional)
 ! **************************************************************************************************
-   SUBROUTINE exchange_matrix_gamma(ri_rs, matrix_P, matrix_V_aux, matrix_K, factor, eps_filter, &
-                                    para_env, panel_cache)
+   SUBROUTINE exchange_matrix_gamma(ri_rs, matrix_P, matrix_M_inverse, matrix_VM, matrix_K, factor, &
+                                    eps_filter, para_env, panel_cache)
       TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
       TYPE(dbcsr_type), DIMENSION(:), INTENT(INOUT)      :: matrix_P
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_V_aux
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_M_inverse, matrix_VM
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_K
       REAL(KIND=dp), INTENT(IN)                          :: factor, eps_filter
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -644,14 +662,15 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CPASSERT(ALLOCATED(ri_rs%pan_first))
-      ! K_i = f Σ_p ϕ_pᵀ [(ϕ_p P_i ϕᵀ) ∘ (Z_p Ṽ Zᵀ)] ϕ over the grid panels p
+      ! K_i = f Σ_p ϕ_pᵀ [(ϕ_p P_i ϕᵀ) ∘ (Z_p M⁺ V M⁺ Zᵀ)] ϕ over the grid panels p
       CALL contract_grid_block_batches(L_A=ri_rs%mat_phi_mu_l, M_A=matrix_P, &
-                                       L_B=ri_rs%mat_Z_lP, M_B=matrix_V_aux, &
+                                       L_B=ri_rs%mat_Z_lP, M_B=matrix_VM, &
                                        L_out=ri_rs%mat_phi_mu_l, mat_out=matrix_K, &
                                        scale=factor, eps=eps_filter, para_env=para_env, &
                                        pan_first=ri_rs%pan_first, pan_last=ri_rs%pan_last, &
                                        lb_eq_la=.FALSE., lout_eq_la=.TRUE., zero_out=.TRUE., &
-                                       cache=panel_cache, unit_nr=ri_rs%unit_nr)
+                                       cache=panel_cache, unit_nr=ri_rs%unit_nr, &
+                                       M_B_left=matrix_M_inverse)
 
       CALL timestop(handle)
 

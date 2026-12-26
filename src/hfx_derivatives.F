@@ -241,6 +241,10 @@ CONTAINS
       IF (PRESENT(external_x_data)) my_x_data => external_x_data
       ! RI-RS HFX without k-points (DFT%XC%HF%RI_RS)
       IF (my_x_data(irep, 1)%do_hfx_ri_rs_gamma) THEN
+         IF (PRESENT(adiabatic_rescale_factor) .OR. is_anti_symmetric) THEN
+            CALL cp_abort(__LOCATION__, "DFT%XC%HF%RI_RS without k-points: forces are not available "// &
+                          "for TDDFPT and for ADIABATIC_RESCALING")
+         END IF
          CALL hfx_ri_rs_gamma_forces_stress(qs_env, my_x_data(irep, 1)%ri_rs_hfx_gamma, rho_ao, &
                                             rho_ao_resp, &
                                             my_x_data(irep, 1)%general_parameter%fraction, &

@@ -32,8 +32,8 @@ MODULE hfx_ri_rs_gamma_types
    PUBLIC :: hfx_ri_rs_gamma_type, hfx_ri_rs_gamma_release
 
 ! **************************************************************************************************
-!> \brief RI-RS exchange data of one geometry: grid r_l, ϕ_µ(r_l) and Z_lP (ri_rs), Ṽ = M⁺ V M⁺,
-!>        the G = 0 factor m and the kept grid panels Z_p Ṽ Zᵀ
+!> \brief RI-RS exchange data of one geometry: grid r_l, ϕ_µ(r_l) and Z_lP (ri_rs), M⁺ and V M⁺,
+!>        the G = 0 factor m and the kept grid panels Z_p M⁺ V M⁺ Zᵀ
 ! **************************************************************************************************
    TYPE hfx_ri_rs_gamma_type
       TYPE(ri_rs_env)                                    :: ri_rs = ri_rs_env()
@@ -43,9 +43,10 @@ MODULE hfx_ri_rs_gamma_types
       REAL(KIND=dp)                                      :: auto_ri_rebuild_eps_scf_factor = 0.0_dp
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_AO => NULL(), &
                                                             basis_set_RI => NULL()
-      ! Ṽ = M⁺ V M⁺ (exchange_interaction_in_ri_basis)
-      TYPE(dbcsr_type)                                   :: matrix_V_aux = dbcsr_type()
-      ! panels Z_p Ṽ Zᵀ kept between the exchange builds
+      ! M⁺ and V M⁺ (exchange_interaction_in_ri_basis)
+      TYPE(dbcsr_type)                                   :: matrix_M_inverse = dbcsr_type(), &
+                                                            matrix_VM = dbcsr_type()
+      ! panels Z_p M⁺ V M⁺ Zᵀ kept between the exchange builds
       TYPE(grid_panel_cache_type)                        :: panel_cache = grid_panel_cache_type()
       ! m = (a + b) ξ − κ of the G = 0 term m S P S (zero for 1D cells and molecules)
       REAL(KIND=dp)                                      :: madelung_scale = 0.0_dp
@@ -72,7 +73,8 @@ CONTAINS
       IF (.NOT. ASSOCIATED(ri_rs_hfx)) RETURN
       CALL ri_rs_release(ri_rs_hfx%ri_rs)
       CALL auto_ri_release(ri_rs_hfx%auto_ri)
-      CALL dbcsr_release(ri_rs_hfx%matrix_V_aux)
+      CALL dbcsr_release(ri_rs_hfx%matrix_M_inverse)
+      CALL dbcsr_release(ri_rs_hfx%matrix_VM)
       CALL cp_fm_release(ri_rs_hfx%interaction)
       CALL cp_fm_release(ri_rs_hfx%metric_eigenvectors)
       CALL grid_panel_cache_release(ri_rs_hfx%panel_cache)

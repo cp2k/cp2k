@@ -303,41 +303,38 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: atom_j, atom_k, atom_i
       LOGICAL, INTENT(OUT)                               :: any_kept
 
-      INTEGER                                            :: n_img
       REAL(KIND=dp), DIMENSION(3)                        :: ri
 
-      IF (ctx%op_ij == do_potential_coulomb) THEN
+      IF (ctx%op_ij == do_potential_coulomb .AND. ANY(ctx%cell%perd /= 0)) THEN
          CALL cp_abort(__LOCATION__, &
                        "Image sums of three-centre integrals need an operator of finite range")
       END IF
-      CALL image_pairs_of_atom_triple(ctx, ws, atom_j, atom_k, atom_i, ri, n_img)
-      any_kept = n_img > 0
+      CALL image_pairs_of_atom_triple(ctx, ws, atom_j, atom_k, atom_i, ri)
+      any_kept = ws%n_img > 0
       IF (.NOT. any_kept) RETURN
 
       CALL build_3c_set_triples(int_3c, ctx, ws, atom_j, atom_k, atom_i, ri, &
-                                ws%img_rj(:, 1:n_img), ws%img_rk(:, 1:n_img), &
-                                ws%img_dist(:, 1:n_img), n_img, 0, 0, 0)
+                                ws%img_rj(:, 1:ws%n_img), ws%img_rk(:, 1:ws%n_img), &
+                                ws%img_dist(:, 1:ws%n_img), ws%n_img, 0, 0, 0)
 
    END SUBROUTINE three_centre_integrals_of_atom_triple_images
 
 ! **************************************************************************************************
 !> \brief Positions r_j + R and r_k + S of the image pairs (R, S) of the atoms j and k that pass the
 !>        kind-radius triangle screen with the RI atom i, stored in ws%img_rj, ws%img_rk and
-!>        ws%img_dist
+!>        ws%img_dist; ws%n_img is their number
 !> \param ctx shared context from three_centre_context_create
 !> \param ws per-thread workspace from three_centre_workspace_create
 !> \param atom_j atom of the AO function μ
 !> \param atom_k atom of the AO function ν
 !> \param atom_i atom of the RI function P
 !> \param ri position of atom_i
-!> \param n_img number of image pairs
 ! **************************************************************************************************
-   SUBROUTINE image_pairs_of_atom_triple(ctx, ws, atom_j, atom_k, atom_i, ri, n_img)
+   SUBROUTINE image_pairs_of_atom_triple(ctx, ws, atom_j, atom_k, atom_i, ri)
       TYPE(three_centre_context_type), INTENT(IN)        :: ctx
       TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
       INTEGER, INTENT(IN)                                :: atom_j, atom_k, atom_i
       REAL(KIND=dp), DIMENSION(3), INTENT(OUT)           :: ri
-      INTEGER, INTENT(OUT)                               :: n_img
 
       INTEGER                                            :: i_R, i_S, n_R, n_S
       REAL(KIND=dp)                                      :: djk, kind_radius_i, kind_radius_j, &
@@ -364,15 +361,15 @@ CONTAINS
 
       ! The pairs (R, S) that also pass |R_k + S − R_j − R| ≤ r_j + r_k + dr_jk, R outer, S inner
       radius_jk = kind_radius_j + kind_radius_k + ctx%dr_jk
-      n_img = 0
+      ws%n_img = 0
       DO i_R = 1, n_R
          DO i_S = 1, n_S
             djk = NORM2(ws%r_k(:, i_S) - ws%r_j(:, i_R))
             IF (radius_jk < djk) CYCLE
-            n_img = n_img + 1
-            ws%img_rj(:, n_img) = ws%r_j(:, i_R)
-            ws%img_rk(:, n_img) = ws%r_k(:, i_S)
-            ws%img_dist(:, n_img) = [djk, ws%d_ij(i_R), ws%d_ik(i_S)]
+            ws%n_img = ws%n_img + 1
+            ws%img_rj(:, ws%n_img) = ws%r_j(:, i_R)
+            ws%img_rk(:, ws%n_img) = ws%r_k(:, i_S)
+            ws%img_dist(:, ws%n_img) = [djk, ws%d_ij(i_R), ws%d_ik(i_S)]
          END DO
       END DO
 
@@ -561,9 +558,11 @@ CONTAINS
                ! 2. (μb|c) = Σ_a C_aμ (ab|c) and (μν|c) = Σ_b C_bν (μb|c)
                ALLOCATE (I_bc_mu(ncok*n_c, nj), I_c_munu(n_c, n_jk))
                CALL dgemm("T", "N", ncok*n_c, nj, ncoj, 1.0_dp, I_abc, ncoj, &
-                          basis_j%scon(1, sgfj), SIZE(basis_j%scon, 1), 0.0_dp, I_bc_mu, ncok*n_c)
+                          basis_j%scon(:, sgfj:sgfj + nj - 1), SIZE(basis_j%scon, 1), 0.0_dp, &
+                          I_bc_mu, ncok*n_c)
                CALL dgemm("T", "N", n_c*nj, nk, ncok, 1.0_dp, I_bc_mu, ncok, &
-                          basis_k%scon(1, sgfk), SIZE(basis_k%scon, 1), 0.0_dp, I_c_munu, n_c*nj)
+                          basis_k%scon(:, sgfk:sgfk + nk - 1), SIZE(basis_k%scon, 1), 0.0_dp, &
+                          I_c_munu, n_c*nj)
 
                ! 3. (μν|P) = Σ_c C_cP (μν|c)
                DO i_set = 1, n_sets
@@ -571,8 +570,9 @@ CONTAINS
                   ni = basis_i%nsgf_set(sets(i_set))
                   ALLOCATE (I_munuP(nj, nk, ni))
                   CALL dgemm("T", "N", n_jk, ni, n_c_of_set(sets(i_set)), 1.0_dp, &
-                             I_c_munu(first_c(i_set), 1), n_c, basis_i%scon(1, sgfi), &
-                             SIZE(basis_i%scon, 1), 0.0_dp, I_munuP, n_jk)
+                             I_c_munu(first_c(i_set), 1), n_c, &
+                             basis_i%scon(:, sgfi:sgfi + ni - 1), SIZE(basis_i%scon, 1), 0.0_dp, &
+                             I_munuP, n_jk)
                   int_3c(j_offset + sgfj:j_offset + sgfj + nj - 1, &
                          k_offset + sgfk:k_offset + sgfk + nk - 1, &
                          i_offset + sgfi:i_offset + sgfi + ni - 1) = &
@@ -885,24 +885,27 @@ CONTAINS
 !> \param density N_μνP, indexed (μ, ν, P)
 !> \param ctx shared context from three_centre_context_create
 !> \param ws per-thread workspace from three_centre_workspace_create with derivative_order = 1
+!> \param image_ws workspace of three_centre_integrals_of_atom_triple_images, which has to be called
+!>        for the same atom triple directly before: it stores the list of the images
 !> \param atom_j atom of μ
 !> \param atom_k atom of ν
 !> \param atom_i atom of P
 !> \param dE_dR dE/dR_A
 !> \param virial -dE/dε_ij
 ! **************************************************************************************************
-   SUBROUTINE add_three_centre_derivatives_times_density(density, ctx, ws, atom_j, atom_k, atom_i, &
-                                                         dE_dR, virial)
+   SUBROUTINE add_three_centre_derivatives_times_density(density, ctx, ws, image_ws, atom_j, &
+                                                         atom_k, atom_i, dE_dR, virial)
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: density
       TYPE(three_centre_context_type), INTENT(IN)        :: ctx
       TYPE(three_centre_workspace_type), INTENT(INOUT)   :: ws
+      TYPE(three_centre_workspace_type), INTENT(IN)      :: image_ws
       INTEGER, INTENT(IN)                                :: atom_j, atom_k, atom_i
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: dE_dR
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: virial
 
       INTEGER                                            :: first_i, first_j, first_k, i, img, iset, &
                                                             jset, kset, last_i, last_j, last_k, &
-                                                            n_img, ncoi, ncoj, ncok, ni, nj, nk, P
+                                                            ncoi, ncoj, ncok, ni, nj, nk, P
       LOGICAL                                            :: transformed
       REAL(KIND=dp)                                      :: dij, dik, djk, rmin_i, rmin_j, rmin_k
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: N_abc, N_abP, N_anuP
@@ -914,8 +917,7 @@ CONTAINS
       basis_i => ctx%basis_i(ctx%kind_of(atom_i))%gto_basis_set
       basis_j => ctx%basis_j(ctx%kind_of(atom_j))%gto_basis_set
       basis_k => ctx%basis_k(ctx%kind_of(atom_k))%gto_basis_set
-      CALL image_pairs_of_atom_triple(ctx, ws, atom_j, atom_k, atom_i, ri, n_img)
-      IF (n_img == 0) RETURN
+      ri = pbc(ctx%particle_set(atom_i)%r(1:3), ctx%cell)
 
       DO iset = 1, basis_i%nset
          ncoi = basis_i%npgf(iset)*(ncoset(basis_i%lmax(iset)) - ncoset(basis_i%lmin(iset) - 1))
@@ -938,10 +940,10 @@ CONTAINS
                rmin_k = MINVAL(basis_k%pgf_radius(1:basis_k%npgf(kset), kset))
 
                transformed = .FALSE.
-               DO img = 1, n_img
-                  djk = ws%img_dist(1, img)
-                  dij = ws%img_dist(2, img)
-                  dik = ws%img_dist(3, img)
+               DO img = 1, image_ws%n_img
+                  djk = image_ws%img_dist(1, img)
+                  dij = image_ws%img_dist(2, img)
+                  dik = image_ws%img_dist(3, img)
                   IF (basis_j%set_radius(jset) + basis_i%set_radius(iset) + ctx%dr_ij < dij) CYCLE
                   IF (basis_j%set_radius(jset) + basis_k%set_radius(kset) + ctx%dr_jk < djk) CYCLE
                   IF (basis_k%set_radius(kset) + basis_i%set_radius(iset) + ctx%dr_ik < dik) CYCLE
@@ -969,9 +971,9 @@ CONTAINS
                   CALL compute_coulomb_3c_derivs( &
                      derivatives(:, :, :, 1:3), derivatives(:, :, :, 4:6), basis_j%lmin(jset), &
                      basis_j%lmax(jset), basis_j%npgf(jset), basis_j%zet(:, jset), &
-                     basis_j%pgf_radius(:, jset), ws%img_rj(:, img), basis_k%lmin(kset), &
+                     basis_j%pgf_radius(:, jset), image_ws%img_rj(:, img), basis_k%lmin(kset), &
                      basis_k%lmax(kset), basis_k%npgf(kset), basis_k%zet(:, kset), &
-                     basis_k%pgf_radius(:, kset), ws%img_rk(:, img), basis_i%lmin(iset), &
+                     basis_k%pgf_radius(:, kset), image_ws%img_rk(:, img), basis_i%lmin(iset), &
                      basis_i%lmax(iset), basis_i%npgf(iset), basis_i%zet(:, iset), &
                      basis_i%pgf_radius(:, iset), ri, djk, dij, dik, ws%integrals, &
                      ctx%potential_parameter, compact=.TRUE.)
@@ -984,8 +986,8 @@ CONTAINS
                   dE_dR(:, atom_k) = dE_dR(:, atom_k) + term(4:6)
                   dE_dR(:, atom_i) = dE_dR(:, atom_i) - term(1:3) - term(4:6)
                   DO i = 1, 3
-                     virial(:, i) = virial(:, i) - term(1:3)*(ws%img_rj(i, img) - ri(i)) &
-                                    - term(4:6)*(ws%img_rk(i, img) - ri(i))
+                     virial(:, i) = virial(:, i) - term(1:3)*(image_ws%img_rj(i, img) - ri(i)) &
+                                    - term(4:6)*(image_ws%img_rk(i, img) - ri(i))
                   END DO
                END DO
                IF (transformed) DEALLOCATE (N_anuP, N_abP, N_abc, derivatives)

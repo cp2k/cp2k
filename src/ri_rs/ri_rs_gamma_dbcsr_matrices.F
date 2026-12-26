@@ -64,9 +64,9 @@ MODULE ri_rs_gamma_dbcsr_matrices
              release_dbcsr_distribution_and_matrices, reserve_blocks_within_radius, &
              print_matrix_occupation, contract_grid_block_batches, mask_grid_blocks_near_batch, &
              count_elements_of_batch_template, memory_of_grid_block_batch_GB, &
-             choose_grid_block_batches, build_coulomb_matrix_in_ri_basis, &
-             pair_images, ri_2c_matrix_gamma, ri_matrix_in_z_layout, dbcsr_to_rows_of_rank, &
-             fm_to_rows_of_rank
+             choose_grid_block_batches, build_coulomb_matrix_in_ri_basis, pair_images, &
+             ri_2c_matrix_gamma, ri_matrix_in_z_layout, copy_ri_matrix_to_z_layout, &
+             dbcsr_to_rows_of_rank, fm_to_rows_of_rank
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_gamma_dbcsr_matrices'
 
@@ -1276,7 +1276,8 @@ CONTAINS
 !> \brief Projects two operators onto grid batches, takes their Hadamard product, and
 !>        back-projects it:
 !>          out_i += scale · L_outᵀ (A_i,grid ∘ B_grid) L_out,
-!>          A_i,grid = L_A M_A,i L_Aᵀ,   B_grid = L_B M_B L_Bᵀ   (i = 1 or 1, 2).
+!>          A_i,grid = L_A M_A,i L_Aᵀ,   B_grid = L_B M_B L_Bᵀ   (i = 1 or 1, 2),
+!>        or B_grid = L_B M_B,left M_B L_Bᵀ if M_B,left is given.
 !>        Each L has shape (grid, basis), and its M has shape (basis, basis).
 !>        The three L matrices must share the ordered grid rows, row blocking and process grid.
 !>        Only batch × grid slabs are formed; contributions are accumulated over all batches p:
@@ -1291,6 +1292,7 @@ CONTAINS
 !>          χ:    L_A = L_B = ϕ, M_A = G^occ, M_B = G^vir, L_out = Z        → RI × RI
 !>                χ_PQ = Σ_ll' Z_lP (G^occ_ll' ∘ G^vir_ll') Z_l'Q
 !>          Σ^x:  L_A = ϕ, M_A = D, L_B = Z, M_B = M⁻¹ V^tr M⁻¹, L_out = ϕ  → AO × AO
+!>          Hartree-Fock exchange: as Σ^x with M_B,left = M⁺ and M_B = V M⁺
 !>          Σ^c:  L_A = ϕ, M_A = [G^occ, G^vir], L_B = Z, M_B = W, L_out = ϕ → two AO × AO outputs
 !>                Σ_λσ = Σ_ll' ϕ_λ(r_l) (G_ll' ∘ W_ll') ϕ_σ(r_l'),  W_ll' = Σ_PQ Z_lP W_PQ Z_l'Q
 !>        The second Σ^c output reuses the same W grid batch; its projection and back-projection
@@ -1315,10 +1317,12 @@ CONTAINS
 !> \param cell periodic cell (optional): the pair cutoff then uses minimum-image distances
 !> \param cache kept panels B_p of earlier calls with the same L_B and M_B (optional)
 !> \param unit_nr output unit (optional, > 0 on the writing rank)
+!> \param M_B_left square operator between L_B and M_B (optional, only if L_B is not L_A)
 ! **************************************************************************************************
    SUBROUTINE contract_grid_block_batches(L_A, M_A, L_B, M_B, L_out, mat_out, scale, eps, para_env, &
                                           pan_first, pan_last, lb_eq_la, lout_eq_la, zero_out, &
-                                          centroids, cutoff, grid_occupation, cell, cache, unit_nr)
+                                          centroids, cutoff, grid_occupation, cell, cache, unit_nr, &
+                                          M_B_left)
 
       TYPE(dbcsr_type), INTENT(INOUT), TARGET            :: L_A
       TYPE(dbcsr_type), DIMENSION(:), INTENT(INOUT)      :: M_A
@@ -1338,6 +1342,7 @@ CONTAINS
       TYPE(grid_panel_cache_type), INTENT(INOUT), &
          OPTIONAL                                        :: cache
       INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
+      TYPE(dbcsr_type), INTENT(INOUT), OPTIONAL          :: M_B_left
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'contract_grid_block_batches'
 
@@ -1500,9 +1505,19 @@ CONTAINS
                   have_LB_pan = .TRUE.
                END IF
                CALL extract_masked_blocks(LB_pan, usedB, LB_panC, compress_rows=.FALSE.)
-               CALL extract_masked_blocks(M_B, usedB, MB_sub, compress_rows=.TRUE.)
-               CALL create_product_matrix(LB_panC, MB_sub, 'N', tmpB)
-               CALL dbcsr_multiply('N', 'N', 1.0_dp, LB_panC, MB_sub, 0.0_dp, tmpB, filter_eps=eps)
+               IF (PRESENT(M_B_left)) THEN
+                  ! without filter: M_B can have large elements (M⁺), which multiply the error
+                  CALL extract_masked_blocks(M_B_left, usedB, MB_sub, compress_rows=.TRUE.)
+                  CALL create_product_matrix(LB_panC, MB_sub, 'N', tmp2)
+                  CALL dbcsr_multiply('N', 'N', 1.0_dp, LB_panC, MB_sub, 0.0_dp, tmp2)
+                  CALL create_product_matrix(tmp2, M_B, 'N', tmpB)
+                  CALL dbcsr_multiply('N', 'N', 1.0_dp, tmp2, M_B, 0.0_dp, tmpB, filter_eps=eps)
+                  CALL dbcsr_release(tmp2)
+               ELSE
+                  CALL extract_masked_blocks(M_B, usedB, MB_sub, compress_rows=.TRUE.)
+                  CALL create_product_matrix(LB_panC, MB_sub, 'N', tmpB)
+                  CALL dbcsr_multiply('N', 'N', 1.0_dp, LB_panC, MB_sub, 0.0_dp, tmpB, filter_eps=eps)
+               END IF
                CALL dbcsr_release(LB_panC)
             END IF
             CALL dbcsr_release(MB_sub)
@@ -1555,7 +1570,7 @@ CONTAINS
       ! number of kept B_p rebuilt for missing blocks of the A panels
       IF (n_rebuilt > 0 .AND. PRESENT(unit_nr)) THEN
          IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T76,I4,A,I6)') &
-            'RI-RS: kept panels Z_p Ṽ Zᵀ built again (new blocks of ϕ P ϕᵀ)', n_rebuilt, ' of', &
+            'RI-RS: kept grid panels built again (new blocks of ϕ P ϕᵀ)', n_rebuilt, ' of', &
             SIZE(pan_first)
       END IF
 
@@ -1794,17 +1809,34 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(IN)                       :: mat_Z_lP
       TYPE(dbcsr_type), INTENT(OUT)                      :: matrix_V_aux
 
+      CALL fm_contract_ABA(metric_inverse, fm_V(1, 1))
+      CALL copy_ri_matrix_to_z_layout(fm_V(1, 1), mat_Z_lP, "V_aux", matrix_V_aux)
+      CALL cp_fm_release(fm_V)
+
+   END SUBROUTINE ri_matrix_in_z_layout
+
+! **************************************************************************************************
+!> \brief Copies an RI x RI matrix to the column layout of Z_lP
+!> \param fm_matrix the matrix
+!> \param mat_Z_lP Z_lP, defines the layout
+!> \param name name of the copy
+!> \param matrix the copy, created here
+! **************************************************************************************************
+   SUBROUTINE copy_ri_matrix_to_z_layout(fm_matrix, mat_Z_lP, name, matrix)
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_matrix
+      TYPE(dbcsr_type), INTENT(IN)                       :: mat_Z_lP
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
+      TYPE(dbcsr_type), INTENT(OUT)                      :: matrix
+
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_aux, dist_row_aux
       TYPE(dbcsr_distribution_type)                      :: dist_aux_aux
 
-      CALL fm_contract_ABA(metric_inverse, fm_V(1, 1))
       CALL create_square_dbcsr_distribution(mat_Z_lP, 'COL', dist_aux_aux, blk_aux, dist_row_aux)
-      CALL dbcsr_create(matrix_V_aux, "V_aux", dist_aux_aux, dbcsr_type_no_symmetry, blk_aux, blk_aux)
-      CALL copy_fm_to_dbcsr(fm_V(1, 1), matrix_V_aux, keep_sparsity=.FALSE.)
-      CALL cp_fm_release(fm_V)
+      CALL dbcsr_create(matrix, name, dist_aux_aux, dbcsr_type_no_symmetry, blk_aux, blk_aux)
+      CALL copy_fm_to_dbcsr(fm_matrix, matrix, keep_sparsity=.FALSE.)
       CALL release_dbcsr_distribution_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
 
-   END SUBROUTINE ri_matrix_in_z_layout
+   END SUBROUTINE copy_ri_matrix_to_z_layout
 
 ! **************************************************************************************************
 !> \brief Resolve and cache grid-batch boundaries for RI-RS streaming contractions.

@@ -115,7 +115,7 @@ MODULE ri_rs_api
    ! RI-RS grid r_l, ϕ_μ(r_l) and Z_lP of the Γ-only and molecular RI-RS GW and RT-BSE
    PUBLIC :: build_ri_rs_grid_and_Z_lP_gamma, ri_sizes_of_atoms
 
-   ! Γ-point and molecular RI-RS exchange: Ṽ = M⁺ V M⁺, K = ϕᵀ[(ϕPϕᵀ) ∘ (ZṼZᵀ)]ϕ, the Madelung
+   ! Γ-point and molecular RI-RS exchange K = ϕᵀ[(ϕPϕᵀ) ∘ (ZM⁺VM⁺Zᵀ)]ϕ, the Madelung
    ! term, the panels of grid rows and the RI two-centre matrices
    PUBLIC :: add_madelung_exchange_term, choose_grid_block_batches, &
              create_ao_matrix_in_phi_layout, exchange_interaction_in_ri_basis, &
@@ -125,7 +125,7 @@ MODULE ri_rs_api
    PUBLIC :: dbcsr_to_rows_of_rank, fm_to_rows_of_rank
 
    ! forces and stress of a molecule or of the Γ-point from the derivatives of an energy with
-   ! respect to ϕ_μ(r_l), Z_lP and Ṽ
+   ! respect to ϕ_μ(r_l), Z_lP and V
    PUBLIC :: exchange_energy_derivatives_on_grid, exchange_interaction_forces_stress, &
              forces_stress_from_ao_values_gamma, forces_stress_from_fit_coefficients_gamma, &
              forces_stress_from_two_centre_integrals

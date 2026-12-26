@@ -127,7 +127,8 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       CHARACTER(LEN=*), INTENT(IN)                       :: method
 
-      LOGICAL                                            :: auto_ri_basis_is_new, grid_is_new
+      LOGICAL                                            :: auto_ri_basis_is_new, fit_domain_is_new, &
+                                                            grid_is_new
 
       grid_is_new = .NOT. first_geometry%available
       auto_ri_basis_is_new = auto_ri%enabled .AND. .NOT. ALLOCATED(first_geometry%U_Pp_atom)
@@ -140,10 +141,12 @@ CONTAINS
          first_geometry%d_lP_by_quadrature = ri_rs%d_lP_by_quadrature
          first_geometry%available = .TRUE.
       END IF
+      fit_domain_is_new = .NOT. first_geometry%fit_domain_available
       first_geometry%fit_domain_available = .TRUE.
       first_geometry%fit_on_all_grid_points = ri_rs%fit_on_all_grid_points
       CALL store_auto_ri_basis_of_first_geometry(first_geometry, auto_ri)
-      IF ((grid_is_new .OR. auto_ri_basis_is_new) .AND. para_env%is_source()) THEN
+      IF ((grid_is_new .OR. auto_ri_basis_is_new .OR. fit_domain_is_new) .AND. &
+          para_env%is_source()) THEN
          CALL write_first_geometry_restart_file(first_geometry, particle_set, method)
       END IF
 

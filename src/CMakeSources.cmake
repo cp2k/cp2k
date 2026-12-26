@@ -1439,6 +1439,7 @@ list(
   ri_rs/ri_rs_regularized_metric_inverse.F
   ri_rs/ri_rs_setup.F
   ri_rs/ri_rs_three_centre_integrals.F
+  ri_rs/ri_rs_two_centre_derivatives.F
   ri_rs/ri_rs_types.F)
 
 list(
