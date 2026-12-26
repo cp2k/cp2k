@@ -1,0 +1,79 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT C8H18-dipole
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    &LOCALIZE T
+      &PRINT
+        &MOLECULAR_DIPOLES
+          PERIODIC F
+          REFERENCE COM
+        &END MOLECULAR_DIPOLES
+      &END PRINT
+    &END LOCALIZE
+    &MGRID
+      CUTOFF 120
+    &END MGRID
+    &QS
+      METHOD GPW
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-5
+      SCF_GUESS ATOMIC
+      &OT ON
+        MINIMIZER DIIS
+        PRECONDITIONER FULL_SINGLE_INVERSE
+      &END OT
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL Pade
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 16.0 8.0 8.0
+    &END CELL
+    # The last atoms are more than half a cell away from the first atom. The dipole is zero by symmetry
+    &COORD
+      C    -4.439496    -0.427783     0.000000    C8H18
+      H    -4.439496    -1.057783     0.890000    C8H18
+      H    -4.439496    -1.057783    -0.890000    C8H18
+      H    -5.339496     0.192217     0.000000    C8H18
+      C    -3.171069     0.427783     0.000000    C8H18
+      H    -3.171069     1.057783     0.890000    C8H18
+      H    -3.171069     1.057783    -0.890000    C8H18
+      C    -1.902641    -0.427783     0.000000    C8H18
+      H    -1.902641    -1.057783     0.890000    C8H18
+      H    -1.902641    -1.057783    -0.890000    C8H18
+      C    -0.634214     0.427783     0.000000    C8H18
+      H    -0.634214     1.057783     0.890000    C8H18
+      H    -0.634214     1.057783    -0.890000    C8H18
+      C     0.634214    -0.427783     0.000000    C8H18
+      H     0.634214    -1.057783     0.890000    C8H18
+      H     0.634214    -1.057783    -0.890000    C8H18
+      C     1.902641     0.427783     0.000000    C8H18
+      H     1.902641     1.057783     0.890000    C8H18
+      H     1.902641     1.057783    -0.890000    C8H18
+      C     3.171069    -0.427783     0.000000    C8H18
+      H     3.171069    -1.057783     0.890000    C8H18
+      H     3.171069    -1.057783    -0.890000    C8H18
+      C     4.439496     0.427783     0.000000    C8H18
+      H     4.439496     1.057783     0.890000    C8H18
+      H     4.439496     1.057783    -0.890000    C8H18
+      H     5.339496    -0.192217     0.000000    C8H18
+    &END COORD
+    &KIND C
+      BASIS_SET SZV-GTH-PADE
+      POTENTIAL GTH-PADE-q4
+    &END KIND
+    &KIND H
+      BASIS_SET SZV-GTH-PADE
+      POTENTIAL GTH-PADE-q1
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

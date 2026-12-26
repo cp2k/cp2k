@@ -27,6 +27,8 @@
   {matcher = "Molecular_moment_x", tol = 2e-6, ref = -0.649054}
 ]
 "H2O-debug-8.inp"        = [{matcher = "M086", tol = 4e-10, ref = -0.482971230807}]
+# molecular dipole of a chain longer than half of the cell
+"C8H18-dipole.inp"       = [{matcher = "M086", tol = 1e-2, ref = 0.0}]
 # new colvar
 "C2H4-meta.inp"          = [{matcher = "E_total", tol = 7e-14, ref = -14.34745108304802}]
 # improved atomic_kind

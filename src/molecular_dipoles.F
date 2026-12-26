@@ -19,12 +19,12 @@ MODULE molecular_dipoles
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr
    USE distribution_1d_types,           ONLY: distribution_1d_type
+   USE input_constants,                 ONLY: use_mom_ref_coac,&
+                                              use_mom_ref_com
    USE input_section_types,             ONLY: section_get_ival,&
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp
-   USE mathconstants,                   ONLY: twopi,&
-                                              z_one
    USE message_passing,                 ONLY: mp_para_env_type
    USE molecule_kind_types,             ONLY: get_molecule_kind,&
                                               molecule_kind_type
@@ -63,18 +63,16 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: loc_print_key
       TYPE(molecule_type), POINTER                       :: molecule_set(:)
 
-      COMPLEX(KIND=dp)                                   :: zeta
-      COMPLEX(KIND=dp), DIMENSION(3)                     :: ggamma, zphase
       INTEGER                                            :: akind, first_atom, i, iatom, ikind, &
                                                             imol, imol_now, iounit, ispin, istate, &
-                                                            j, natom, nkind, nmol, nspins, nstate, &
-                                                            reference
+                                                            natom, nkind, nmol, nspins, reference
       LOGICAL                                            :: do_berry, floating, ghost
-      REAL(KIND=dp)                                      :: charge_tot, dipole(3), ria(3), theta, &
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: added
+      REAL(KIND=dp)                                      :: dipole(3), dr(3), weight, weight_tot, &
                                                             zeff, zwfc
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: charge_set
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dipole_set
-      REAL(KIND=dp), DIMENSION(3)                        :: ci, gvec, rcc
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: charge_set, dist
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dipole_set, r_mol
+      REAL(KIND=dp), DIMENSION(3)                        :: rcc
       REAL(KIND=dp), DIMENSION(:), POINTER               :: ref_point
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: center
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
@@ -109,108 +107,90 @@ CONTAINS
       dipole_set = 0.0_dp
       charge_set = 0.0_dp
 
-      DO ispin = 1, nspins
-         center => qs_loc_env%localized_wfn_control%centers_set(ispin)%array
-         nstate = SIZE(center, 2)
-         DO ikind = 1, nkind ! loop over different molecules
-            nmol = SIZE(local_molecules%list(ikind)%array)
-            DO imol = 1, nmol ! all the molecules of the kind
-               imol_now = local_molecules%list(ikind)%array(imol) ! index in the global array
-               IF (.NOT. ASSOCIATED(molecule_set(imol_now)%lmi(ispin)%states)) CYCLE
-               molecule_kind => molecule_set(imol_now)%molecule_kind
-               first_atom = molecule_set(imol_now)%first_atom
-               CALL get_molecule_kind(molecule_kind=molecule_kind, natom=natom)
+      DO ikind = 1, nkind ! loop over different molecules
+         nmol = SIZE(local_molecules%list(ikind)%array)
+         DO imol = 1, nmol ! all the molecules of the kind
+            imol_now = local_molecules%list(ikind)%array(imol) ! index in the global array
+            molecule_kind => molecule_set(imol_now)%molecule_kind
+            first_atom = molecule_set(imol_now)%first_atom
+            CALL get_molecule_kind(molecule_kind=molecule_kind, natom=natom)
 
-               ! Get reference point for this molecule
-               CALL get_reference_point(rcc, qs_env=qs_env, reference=reference, &
-                                        ref_point=ref_point, ifirst=first_atom, &
-                                        ilast=first_atom + natom - 1)
-
-               dipole = 0.0_dp
-               IF (do_berry) THEN
-                  rcc = pbc(rcc, cell)
-                  ! Find out the total charge of the molecule
-                  DO iatom = 1, natom
-                     i = first_atom + iatom - 1
-                     atomic_kind => particle_set(i)%atomic_kind
-                     CALL get_atomic_kind(atomic_kind, kind_number=akind)
-                     CALL get_qs_kind(qs_kind_set(akind), ghost=ghost, floating=floating)
-                     IF (.NOT. ghost .AND. .NOT. floating) THEN
-                        CALL get_qs_kind(qs_kind_set(akind), core_charge=zeff)
-                        charge_set(imol_now) = charge_set(imol_now) + zeff
-                     END IF
-                  END DO
-                  ! Charges of the wfc involved
-                  DO istate = 1, SIZE(molecule_set(imol_now)%lmi(ispin)%states)
-                     charge_set(imol_now) = charge_set(imol_now) - zwfc
-                  END DO
-
-                  charge_tot = charge_set(imol_now)
-                  ria = twopi*MATMUL(cell%h_inv, rcc)
-                  zphase = CMPLX(COS(ria), SIN(ria), KIND=dp)**charge_tot
-                  ggamma = z_one
-
-                  ! Nuclear charges
-                  IF (ispin == 1) THEN
-                  DO iatom = 1, natom
-                     i = first_atom + iatom - 1
-                     atomic_kind => particle_set(i)%atomic_kind
-                     CALL get_atomic_kind(atomic_kind, kind_number=akind)
-                     CALL get_qs_kind(qs_kind_set(akind), ghost=ghost, floating=floating)
-                     IF (.NOT. ghost .AND. .NOT. floating) THEN
-                        CALL get_qs_kind(qs_kind_set(akind), core_charge=zeff)
-                        ria = pbc(particle_set(i)%r, cell)
-                        DO j = 1, 3
-                           gvec = twopi*cell%h_inv(j, :)
-                           theta = SUM(ria(:)*gvec(:))
-                           zeta = CMPLX(COS(theta), SIN(theta), KIND=dp)**(zeff)
-                           ggamma(j) = ggamma(j)*zeta
-                        END DO
-                     END IF
-                  END DO
+            ! Make the molecule whole: add the atoms one by one, always the one closest to the atoms added
+            ! before
+            ALLOCATE (added(natom), dist(natom), r_mol(3, natom))
+            added = .FALSE.
+            dist = HUGE(0.0_dp)
+            r_mol(:, 1) = particle_set(first_atom)%r
+            i = 1
+            DO
+               added(i) = .TRUE.
+               IF (ALL(added)) EXIT
+               DO iatom = 1, natom
+                  IF (added(iatom)) CYCLE
+                  dr = pbc(particle_set(first_atom + iatom - 1)%r - r_mol(:, i), cell)
+                  IF (NORM2(dr) < dist(iatom)) THEN
+                     dist(iatom) = NORM2(dr)
+                     r_mol(:, iatom) = r_mol(:, i) + dr
                   END IF
-
-                  ! Charges of the wfc involved
-                  DO istate = 1, SIZE(molecule_set(imol_now)%lmi(ispin)%states)
-                     i = molecule_set(imol_now)%lmi(ispin)%states(istate)
-                     ria = pbc(center(1:3, i), cell)
-                     DO j = 1, 3
-                        gvec = twopi*cell%h_inv(j, :)
-                        theta = SUM(ria(:)*gvec(:))
-                        zeta = CMPLX(COS(theta), SIN(theta), KIND=dp)**(-zwfc)
-                        ggamma(j) = ggamma(j)*zeta
-                     END DO
-                  END DO
-
-                  ggamma = ggamma*zphase
-                  ci = AIMAG(LOG(ggamma))/twopi
-                  dipole = MATMUL(cell%hmat, ci)
-               ELSE
-                  IF (ispin == 1) THEN
-                     ! Nuclear charges
-                     DO iatom = 1, natom
-                        i = first_atom + iatom - 1
-                        atomic_kind => particle_set(i)%atomic_kind
-                        CALL get_atomic_kind(atomic_kind, kind_number=akind)
-                        CALL get_qs_kind(qs_kind_set(akind), ghost=ghost, floating=floating)
-                        IF (.NOT. ghost .AND. .NOT. floating) THEN
-                           CALL get_qs_kind(qs_kind_set(akind), core_charge=zeff)
-                           ria = pbc(particle_set(i)%r, cell) - rcc
-                           dipole = dipole + zeff*(ria - rcc)
-                           charge_set(imol_now) = charge_set(imol_now) + zeff
-                        END IF
-                     END DO
-                  END IF
-                  ! Charges of the wfc involved
-                  DO istate = 1, SIZE(molecule_set(imol_now)%lmi(ispin)%states)
-                     i = molecule_set(imol_now)%lmi(ispin)%states(istate)
-                     ria = pbc(center(1:3, i), cell)
-                     dipole = dipole - zwfc*(ria - rcc)
-                     charge_set(imol_now) = charge_set(imol_now) - zwfc
-                  END DO
-               END IF
-               dipole_set(:, imol_now) = dipole_set(:, imol_now) + dipole ! a.u.
+               END DO
+               i = MINLOC(dist, DIM=1, MASK=.NOT. added)
             END DO
+
+            ! Get reference point for this molecule from the same positions
+            IF (reference == use_mom_ref_com .OR. reference == use_mom_ref_coac) THEN
+               rcc = 0.0_dp
+               weight_tot = 0.0_dp
+               DO iatom = 1, natom
+                  atomic_kind => particle_set(first_atom + iatom - 1)%atomic_kind
+                  CALL get_atomic_kind(atomic_kind, kind_number=akind, mass=weight)
+                  IF (reference == use_mom_ref_coac) CALL get_qs_kind(qs_kind_set(akind), core_charge=weight)
+                  rcc = rcc + weight*r_mol(:, iatom)
+                  weight_tot = weight_tot + weight
+               END DO
+               IF (weight_tot > 0.0_dp) rcc = rcc/weight_tot
+            ELSE
+               CALL get_reference_point(rcc, qs_env=qs_env, reference=reference, ref_point=ref_point)
+            END IF
+
+            dipole = 0.0_dp
+
+            ! Nuclear charges
+            DO iatom = 1, natom
+               i = first_atom + iatom - 1
+               atomic_kind => particle_set(i)%atomic_kind
+               CALL get_atomic_kind(atomic_kind, kind_number=akind)
+               CALL get_qs_kind(qs_kind_set(akind), ghost=ghost, floating=floating)
+               IF (.NOT. ghost .AND. .NOT. floating) THEN
+                  CALL get_qs_kind(qs_kind_set(akind), core_charge=zeff)
+                  charge_set(imol_now) = charge_set(imol_now) + zeff
+                  dipole = dipole + zeff*(r_mol(:, iatom) - r_mol(:, 1))
+               END IF
+            END DO
+
+            ! Charges of the wfc involved
+            DO ispin = 1, nspins
+               IF (.NOT. ASSOCIATED(molecule_set(imol_now)%lmi(ispin)%states)) CYCLE
+               center => qs_loc_env%localized_wfn_control%centers_set(ispin)%array
+               DO istate = 1, SIZE(molecule_set(imol_now)%lmi(ispin)%states)
+                  i = molecule_set(imol_now)%lmi(ispin)%states(istate)
+                  charge_set(imol_now) = charge_set(imol_now) - zwfc
+                  ! Take the image of the center next to its closest atom
+                  DO iatom = 1, natom
+                     dr = pbc(center(1:3, i) - r_mol(:, iatom), cell)
+                     dist(iatom) = NORM2(dr)
+                  END DO
+                  iatom = MINLOC(dist, DIM=1)
+                  dr = pbc(center(1:3, i) - r_mol(:, iatom), cell)
+                  dipole = dipole - zwfc*(r_mol(:, iatom) + dr - r_mol(:, 1))
+               END DO
+            END DO
+
+            ! Shift the total charge to the reference point
+            dipole = dipole + charge_set(imol_now)*(r_mol(:, 1) - rcc)
+            ! The charges are integers: this is the same as the Berry phase formula
+            IF (do_berry) dipole = pbc(dipole, cell)
+            dipole_set(:, imol_now) = dipole ! a.u.
+            DEALLOCATE (added, dist, r_mol)
          END DO
       END DO
       CALL para_env%sum(dipole_set)

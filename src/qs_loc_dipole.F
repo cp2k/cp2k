@@ -108,7 +108,7 @@ CONTAINS
             rcc = pbc(rcc, cell)
             charge_tot = REAL(dft_control%charge, KIND=dp)
             ria = twopi*MATMUL(cell%h_inv, rcc)
-            zphase = CMPLX(COS(ria), SIN(ria), KIND=dp)**charge_tot
+            zphase = CMPLX(COS(ria), -SIN(ria), KIND=dp)**charge_tot
             ggamma = z_one
 
             ! Nuclear charges
