@@ -17,7 +17,8 @@ MODULE qs_upf_inverse_admm_charge
                                               dbcsr_p_type,&
                                               dbcsr_release,&
                                               dbcsr_type
-   USE input_constants,                 ONLY: do_admm_aux_exch_func_pbex
+   USE input_constants,                 ONLY: do_admm_aux_exch_func_pbex,&
+                                              do_admm_purify_mo_diag
    USE kinds,                           ONLY: dp
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -167,6 +168,38 @@ CONTAINS
 
       gamma = .NOT. ASSOCIATED(state%bloch%kpoints)
       IF (gamma) CALL get_admm_env(qs_env%admm_env, matrix_ks_aux_fit=matrices)
+      IF (qs_env%admm_env%purification_method == do_admm_purify_mo_diag) THEN
+         ! Add PBEX to the auxiliary Hamiltonian before the native OT and overlap derivatives.
+         BLOCK
+            TYPE(qs_rho_type), POINTER :: rho
+            TYPE(dbcsr_p_type), POINTER :: density(:)
+            TYPE(dbcsr_type) :: re, im
+
+            CALL get_admm_env(qs_env%admm_env, rho_aux_fit=rho)
+            CALL qs_rho_get(rho, rho_ao=density)
+            nspin = SIZE(density)
+            ALLOCATE (derivative(nspin))
+            ASSOCIATE (ao => state%bloch%admm(1)%auxiliary%ao)
+               IF (.NOT. ALLOCATED(state%bloch%charge_ratio)) THEN
+                  n = ao%ao_last(SIZE(ao%ao_last))
+                  ALLOCATE (state%bloch%charge_ratio(nspin), SOURCE=1.0_dp)
+                  ALLOCATE (state%bloch%projected_density(n, n, 1, nspin))
+               END IF
+               DO spin = 1, nspin
+                  CALL qs_upf_inverse_matrix_gather(ao, density(spin)%matrix, tmp)
+                  state%bloch%projected_density(:, :, 1, spin) = tmp
+               END DO
+               CALL qs_upf_admm_correction(qs_env, state, calculate_forces, grid_energy, atom_energy, correction, derivative)
+               DO spin = 1, nspin
+                  CALL qs_upf_inverse_matrix_scatter(ao, correction(:, :, 1, spin), matrices(spin)%matrix, re, im)
+                  CALL dbcsr_add(matrices(spin)%matrix, re, 1.0_dp, 1.0_dp)
+                  CALL dbcsr_release(re)
+                  CALL dbcsr_release(im)
+               END DO
+            END ASSOCIATE
+         END BLOCK
+         RETURN
+      END IF
       nspin = SIZE(state%bloch%charge_ratio)
       nk = SIZE(state%bloch%admm)
       n = SIZE(state%bloch%admm(1)%projection, 1)

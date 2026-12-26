@@ -34,8 +34,8 @@ MODULE qs_upf_inverse_scf
    USE input_constants,                 ONLY: &
         do_admm_aux_exch_func_none, do_admm_aux_exch_func_pbex, do_admm_basis_projection, &
         do_admm_charge_constrained_projection, do_admm_exch_scaling_merlot, &
-        do_admm_exch_scaling_none, do_admm_purify_none, sic_none, uspp_method_direct, &
-        uspp_method_inverse, uspp_method_inverse_1c
+        do_admm_exch_scaling_none, do_admm_purify_mo_diag, do_admm_purify_none, sic_none, &
+        uspp_method_direct, uspp_method_inverse, uspp_method_inverse_1c
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
@@ -259,8 +259,12 @@ CONTAINS
                 .NOT. ANY(admm%method == [do_admm_basis_projection, do_admm_charge_constrained_projection])) THEN
                CPABORT("USPP and PAW ADMM requires basis or charge-constrained projection")
             END IF
-            IF (admm%purification_method /= do_admm_purify_none) THEN
-               CPABORT("USPP and PAW ADMM requires ADMM_PURIFICATION_METHOD NONE")
+            IF (admm%purification_method == do_admm_purify_mo_diag) THEN
+               IF (do_kpoints .OR. admm%scaling_model /= do_admm_exch_scaling_none) THEN
+                  CPABORT("USPP/PAW MO_DIAG needs real Gamma and EXCH_SCALING_MODEL NONE")
+               END IF
+            ELSE IF (admm%purification_method /= do_admm_purify_none) THEN
+               CPABORT("USPP/PAW ADMM requires purification NONE or MO_DIAG")
             END IF
             IF (.NOT. ANY(admm%scaling_model == [do_admm_exch_scaling_none, do_admm_exch_scaling_merlot])) THEN
                CPABORT("Unsupported USPP and PAW ADMM scaling model")
@@ -405,7 +409,10 @@ CONTAINS
             ALLOCATE (state%bloch%admm(1))
             CALL qs_upf_inverse_grid_prepare(ks_env, grid, images, [0.0_dp, 0.0_dp, 0.0_dp], &
                                              state%bloch%admm(1)%auxiliary, info, atom_local, direct, 'AUX_FIT')
-            IF (info == 0) CALL qs_upf_admm_fit(state%frame, state%bloch%admm(1))
+            ! MO_DIAG builds the projection with the native ADMM orbital fit.
+            IF (info == 0 .AND. control%admm_control%purification_method == do_admm_purify_none) THEN
+               CALL qs_upf_admm_fit(state%frame, state%bloch%admm(1))
+            END IF
          ELSE
             ALLOCATE (state%auxiliary)
             CALL qs_upf_inverse_grid_prepare(ks_env, grid, images, [0.0_dp, 0.0_dp, 0.0_dp], state%auxiliary, &

@@ -30,9 +30,25 @@ MODULE qs_upf_inverse_admm
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: qs_upf_admm_force, qs_upf_admm_force_kp, qs_upf_admm_prepare_kpoints, &
-             qs_upf_admm_add_exchange, qs_upf_admm_fit, metric_force
+             qs_upf_admm_add_exchange, qs_upf_admm_fit, qs_upf_admm_auxiliary, metric_force
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Use the same auxiliary basis for the orbital fit and its geometry derivative at Gamma.
+!> \param state The charge-dependent ADMM terms keep their basis in a single mesh point.
+!> \return Auxiliary frame used for RI exchange.
+! **************************************************************************************************
+   FUNCTION qs_upf_admm_auxiliary(state) RESULT(aux)
+      TYPE(qs_upf_inverse_scf_type), INTENT(IN), TARGET  :: state
+      TYPE(qs_upf_inverse_grid_type), POINTER            :: aux
+
+      IF (state%charge_admm) THEN
+         aux => state%bloch%admm(1)%auxiliary
+      ELSE
+         aux => state%auxiliary
+      END IF
+   END FUNCTION qs_upf_admm_auxiliary
 
 ! **************************************************************************************************
 !> \brief Factor the auxiliary charge metric and solve S(k) A(k) = Q(k) on the full mesh.
@@ -163,10 +179,12 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: w_aux(:, :), w_mixed(:, :)
       REAL(dp), INTENT(INOUT)                            :: gradient(:, :)
 
+      TYPE(qs_upf_inverse_grid_type), POINTER            :: aux
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
       CALL get_ks_env(ks_env, upf_inverse=state)
-      CALL metric_force(ks_env, state%auxiliary%ao, state%frame%ao, CMPLX(w_aux, KIND=dp), CMPLX(w_mixed, KIND=dp), gradient)
+      aux => qs_upf_admm_auxiliary(state)
+      CALL metric_force(ks_env, aux%ao, state%frame%ao, CMPLX(w_aux, KIND=dp), CMPLX(w_mixed, KIND=dp), gradient)
    END SUBROUTINE qs_upf_admm_force
 
 ! **************************************************************************************************
