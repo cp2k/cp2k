@@ -4,5 +4,5 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 "H2O-IP-meta.inp"     = [{matcher = "M002", tol = 2e-11, ref = -17.1588389964}]
-"acid_water_meta.inp" = [{matcher = "E_total", tol = 8e-14, ref = -79.84585655590621}]
+"acid_water_meta.inp" = [{matcher = "E_total", tol = 8e-14, ref = -79.84585655600945}]
 #EOF

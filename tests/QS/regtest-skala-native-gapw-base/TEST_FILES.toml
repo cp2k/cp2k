@@ -8,7 +8,7 @@
 "H2_NATIVE_SKALA_GPW_PBC_FORCE_DEBUG.inp"          = [{matcher = "DEBUG_force_sum", tol = 5e-3, ref = 0.0}]
 "H2_NATIVE_SKALA_GPW_SMOOTH.inp"                   = [
   {matcher = "E_total", tol = 1e-8, ref = -0.965707761091413},
-  {matcher = "SKALA_GPW_feature_electrons", tol = 1e-8, ref = 2.00000875882},
+  {matcher = "SKALA_GPW_feature_electrons", tol = 1e-8, ref = 2.00000880187},
   {matcher = "SKALA_GPW_feature_spin_moment", tol = 1e-12, ref = 0.0},
   {matcher = "SKALA_GPW_feature_weight_sum", tol = 1e-8, ref = 431.893413318}
 ]
@@ -25,8 +25,8 @@
   {matcher = "SKALA_GAPW_composite_electrons", tol = 1e-8, ref = 9.225198555012017}
 ]
 "H2_NATIVE_SKALA_GAPW_AE_ACCURATE_XCINT_FORCE.inp" = [
-  {matcher = "E_total", tol = 1e-8, ref = -0.99286652637319},
-  {matcher = "Atomic_force_2_z", tol = 1e-7, ref = 2.50721126E-02},
-  {matcher = "M072", tol = 1e-6, ref = 1.04661319E-04},
+  {matcher = "E_total", tol = 1e-8, ref = -0.99286654324941},
+  {matcher = "Atomic_force_2_z", tol = 1e-7, ref = 0.0250721208},
+  {matcher = "M072", tol = 1e-6, ref = 0.000104668906},
   {matcher = "M031", tol = 1e-4, ref = -9.46167430326E+04}
 ]

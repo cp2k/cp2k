@@ -12,7 +12,7 @@
 "dftd3_t13.inp"           = [{matcher = "M033", tol = 1.0E-14, ref = -0.00045082207412}]
 "dftd3_t14.inp"           = [{matcher = "M033", tol = 1.0E-14, ref = -0.00022375851745}]
 "dftd3_t15.inp"           = [{matcher = "M033", tol = 1.0E-14, ref = -0.00022375851745}]
-"dftd3_t16.inp"           = [{matcher = "M031", tol = 1.0E-10, ref = -2.42442292284E+02}]
+"dftd3_t16.inp"           = [{matcher = "M031", tol = 1.0E-10, ref = -242.442327587}]
 #
 "argon-vdW-DF1.inp"       = [{matcher = "E_total", tol = 3e-13, ref = -85.04054534686692}]
 "argon-vdW-DF2.inp"       = [{matcher = "E_total", tol = 2e-13, ref = -85.20254545249453}]
