@@ -841,7 +841,7 @@ CONTAINS
       output_unit = cp_logger_get_default_io_unit()
 
       IF (fsign) THEN
-         norm = 1.0_dp/REAL(PRODUCT(n), KIND=dp)
+         norm = 1.0_dp/PRODUCT(REAL(n, KIND=dp))
       ELSE
          norm = 1.0_dp
       END IF
@@ -988,7 +988,7 @@ CONTAINS
       r_pos = rs_group%mepos_cart
 
       IF (fsign) THEN
-         norm = 1.0_dp/REAL(PRODUCT(n), KIND=dp)
+         norm = 1.0_dp/PRODUCT(REAL(n, KIND=dp))
       ELSE
          norm = 1.0_dp
       END IF
@@ -1454,7 +1454,7 @@ CONTAINS
       tbuf => fft_scratch%tbuf
 
       IF (fsign) THEN
-         norm = 1.0_dp/REAL(PRODUCT(n), KIND=dp)
+         norm = 1.0_dp/PRODUCT(REAL(n, KIND=dp))
 !$OMP PARALLEL DO DEFAULT(NONE) COLLAPSE(2) PRIVATE(i,j,k) SHARED(cbuf,rin,nx,ny,nz,npair,norm)
          DO k = 1, nz
             DO j = 1, ny
@@ -1563,7 +1563,7 @@ CONTAINS
       END IF
 
       IF (fsign) THEN
-         norm = 1.0_dp/REAL(PRODUCT(n), KIND=dp)
+         norm = 1.0_dp/PRODUCT(REAL(n, KIND=dp))
       ELSE
          norm = 1.0_dp
       END IF
