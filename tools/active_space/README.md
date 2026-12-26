@@ -8,11 +8,11 @@ chooses the method. For example, in the run directory:
 python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client vqe --two-qubit-reduce -- cp2k.psmp -i input.inp -o cp2k.out
 ```
 
-Choose `--client sci`, `sqd`, `vqe`, `fci` or `cisd`. Put client options before `--` and the
-complete CP2K command (including any MPI launcher) after it. Run the wrapper once, not once per MPI
-rank. Use one directory per calculation and the same host for the client and CP2K's socket rank. The
-wrapper refuses an existing socket path. Set `--socket` to match `SOCKET / HOST` for a nondefault
-path. The Python interpreter running the wrapper also runs the bundled client. External
+Choose `--client sci`, `sqd`, `vqe`, `fci`, `cisd` or `pybest`. Put client options before `--` and
+the complete CP2K command (including any MPI launcher) after it. Run the wrapper once, not once per
+MPI rank. Use one directory per calculation and the same host for the client and CP2K's socket rank.
+The wrapper refuses an existing socket path. Set `--socket` to match `SOCKET / HOST` for a
+nondefault path. The Python interpreter running the wrapper also runs the bundled client. External
 `--client fci` uses PySCF by default. For the built-in LibFCI solver, use `AS_SOLVER FCI` and start
 CP2K without the wrapper.
 
@@ -93,6 +93,33 @@ python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client fci --backend 
   the hard budget of `--backend native`. Check convergence and spin purity as the target changes.
 - `--client cisd` uses single and double excitations from the lowest-index doubly occupied orbitals
   with the vibe-qc backend. The reference depends on the active orbital order.
+
+## Pair coupled cluster doubles with PyBEST
+
+Use Python 3.11 or later with a compatible [PyBEST wheel](https://pypi.org/project/pybest/). For a
+four-electron example in six active orbitals, run in a fresh directory with `CP2K_ROOT` pointing to
+the CP2K source tree. The client refuses an existing `pybest-temp` directory because PyBEST can
+remove it at program exit even if its import fails.
+
+```sh
+python3 -m pip install 'pybest[einsum]==2.2.0'
+sed 's/AS_SOLVER FCI/AS_SOLVER SOCKET/' "$CP2K_ROOT/tests/QS/regtest-as-fci/h4_as_fci.inp" > h4.inp
+python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client pybest --method oo-pccd --output state.npz -- cp2k.psmp -i h4.inp -o h4.out
+```
+
+Both [pCCD methods](https://fizyka.umk.pl/~pybest/pybest-v2.2.0/user_pccd.html) require a real
+restricted singlet. The initial reference doubly occupies the first active orbitals in CP2K order.
+`--method pccd` (default) keeps these orbitals fixed. `--method oo-pccd` optimizes rotations within
+the active space and starts each subsequent step from the previous orbitals. The solution can depend
+on the initial orbitals.
+
+The client returns the active energy and spin-summed response density in the original CP2K basis.
+The NPZ includes `method`, the orbital coefficients `orbitals` in that basis and the symmetrized
+two-particle response density. `determinants` counts all configurations with only empty or doubly
+occupied orbitals in the solver basis. Counts beyond the unsigned 64-bit range are stored as decimal
+strings. The residual combines the pair amplitude and Lagrange multiplier equations and, for
+OO-pCCD, the orbital gradient. The client rejects unconverged orbital optimizations. Check embedding
+convergence separately in the CP2K output.
 
 ## Embedding results
 
