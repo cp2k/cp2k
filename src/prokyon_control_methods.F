@@ -1186,9 +1186,12 @@ CONTAINS
 
       CALL prokyon_send_geometry(prokyon_env, subsys)
 
-      pk_success = prokyon_set_step_number(prokyon_env%pk_instance, prokyon_env%md_step)
-      CALL prokyon_check(pk_success, __LOCATION__, &
-                         "Failed to send step number to Prokyon.", prokyon_env%pk_instance)
+      ! The step number is only known in MD, otherwise Prokyon counts the steps itself
+      IF (cp_get_iter_level_by_name(logger%iter_info, "MD") > 0) THEN
+         pk_success = prokyon_set_step_number(prokyon_env%pk_instance, prokyon_env%md_step)
+         CALL prokyon_check(pk_success, __LOCATION__, &
+                            "Failed to send step number to Prokyon.", prokyon_env%pk_instance)
+      END IF
 
       pk_success = prokyon_load_snapshot(prokyon_env%pk_instance)
       CALL prokyon_check(pk_success, __LOCATION__, &

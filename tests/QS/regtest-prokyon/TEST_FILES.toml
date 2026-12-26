@@ -1,4 +1,4 @@
-# On-the-fly machine learning with Prokyon. The reference values belong to Prokyon 0.1.0.
+# On-the-fly machine learning with Prokyon. The reference values belong to Prokyon 0.1.1.
 # H2O_predict.inp and H2O_restart.inp use the model of H2O_md.inp. H2O_restart.inp changes it and has to run last.
 "H2O_md.inp"                 = [
   {matcher = "M011", tol = 5.0E-9, ref = -68.861905642961830},

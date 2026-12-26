@@ -284,7 +284,8 @@ CONTAINS
                           description="Name of the Prokyon log file. The default is"// &
                           " PROJECT_NAME-prokyon.log. It contains all messages of Prokyon. Errors and"// &
                           " warnings are also printed in the CP2K output, the other messages only if"// &
-                          " PRINT_LEVEL is HIGH or DEBUG.", &
+                          " PRINT_LEVEL is HIGH or DEBUG. With DEBUG, the log also contains all data"// &
+                          " exchanged with CP2K and becomes long.", &
                           usage="OUTPUT_FILE <FILENAME>", &
                           repeats=.FALSE., &
                           default_lc_val="", &

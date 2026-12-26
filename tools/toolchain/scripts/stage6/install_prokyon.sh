@@ -6,8 +6,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-prokyon_ver="0.1.0"
-prokyon_sha256="4180d77c15921a79a8caf299f59a3bded06dba496a5ab7f9da319e90c6b82574"
+prokyon_ver="0.1.1"
+prokyon_sha256="8b680e84b9a8d62376517a10c2b0c2c1a3ff6a33210faa096c4aaadbcafa54ac"
 prokyon_pkg="prokyon-${prokyon_ver}.tar.gz"
 prokyon_urlpath="https://github.com/brehm-group/prokyon/archive/refs/tags"
 
