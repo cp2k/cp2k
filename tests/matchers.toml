@@ -1803,6 +1803,12 @@ class   = 'GenericMatcher'
 pattern = 'MD| Pressure [bar]'
 column  = 4
 
+# Sum of the isolated-atom energies that CP2K calculates for Prokyon
+[Prokyon_atomic_energy]
+class   = 'GenericMatcher'
+pattern = 'PROKYON| Total atomic energy [hartree]'
+column  = 6
+
 # REFTRAJ output must retain the frame index read from the trajectory, including
 # in nested print-key filenames.
 [REFTRAJ_first_frame_index]

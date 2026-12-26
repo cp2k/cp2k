@@ -285,6 +285,7 @@ CP2K_BUILD_TYPE="$(canonical_build_type "${CP2K_BUILD_TYPE:-Release}")"
 DEPS_BUILD_TYPE="$(canonical_build_type "${DEPS_BUILD_TYPE:-Release}")"
 CMAKE_FEATURE_FLAG_ALL="-DCP2K_USE_EVERYTHING=ON" # all features are activated by default
 CMAKE_FEATURE_FLAGS="-DCP2K_BLAS_VENDOR=OpenBLAS" # LAPACK/BLAS from OpenBLAS by default
+CMAKE_FEATURE_FLAGS+=" -DCP2K_USE_PROKYON=OFF"    # Prokyon is not available with Spack
 CMAKE_FEATURE_FLAG_MPI="-DCP2K_USE_MPI=ON"        # MPI is switched on by default
 CMAKE_FEATURE_FLAGS_GPU="-DCP2K_USE_SPLA_GEMM_OFFLOADING=ON"
 # Select the CMake preset for the CPU architecture (macOS reports arm64, Linux aarch64)
