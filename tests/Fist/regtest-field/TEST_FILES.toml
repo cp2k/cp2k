@@ -8,4 +8,11 @@
   {matcher = "FIST_periodic_dipole_derivative_x", tol = 1.0E-12, ref = 0.0002},
   {matcher = "FIST_atom_1_force_x", tol = 1.0E-8, ref = -0.101111111},
 ]
+"periodic_efield_fractional.inp" = [
+  {matcher = "M_INIT_ENERGY", tol = 1.0E-12, ref = -0.023916666666667},
+  {matcher = "FIST_periodic_dipole_x", tol = 1.0E-7, ref = 1.20497074},
+  {matcher = "FIST_periodic_dipole_derivative_x", tol = 1.0E-3, ref = 0.00007659},
+  {matcher = "FIST_atom_1_force_x", tol = 1.0E-8, ref = -0.0108888889},
+  {matcher = "M031", tol = 1.0E-9, ref = -2.75561051132E+03},
+]
 #EOF
