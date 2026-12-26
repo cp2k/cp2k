@@ -53,7 +53,7 @@ MODULE input_section_types
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_section_types'
 
    PUBLIC :: section_type
-   PUBLIC :: section_create, section_release, section_describe, &
+   PUBLIC :: section_create, section_retain, section_release, section_describe, &
              section_get_subsection, section_get_keyword, &
              section_add_keyword, section_add_subsection
    PUBLIC :: section_get_subsection_index, section_get_keyword_index

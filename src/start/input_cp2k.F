@@ -32,6 +32,8 @@ MODULE input_cp2k
    USE input_cp2k_negf,                 ONLY: create_negf_section
    USE input_cp2k_rsgrid,               ONLY: create_rsgrid_section
    USE input_cp2k_vib,                  ONLY: create_vib_section
+   USE input_cp2k_xc,                   ONLY: xc_section_cache_begin,&
+                                              xc_section_cache_end
    USE input_keyword_types,             ONLY: keyword_create,&
                                               keyword_release,&
                                               keyword_type
@@ -82,6 +84,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CPASSERT(.NOT. ASSOCIATED(root_section))
+      CALL xc_section_cache_begin()
       CALL section_create(root_section, __LOCATION__, name="__ROOT__", &
                           description="input file of cp2k", n_keywords=0, n_subsections=10, &
                           repeats=.FALSE.)
@@ -142,6 +145,7 @@ CONTAINS
       CALL create_atom_section(section)
       CALL section_add_subsection(root_section, section)
       CALL section_release(section)
+      CALL xc_section_cache_end()
       CALL timestop(handle)
 
    END SUBROUTINE create_cp2k_root_section
