@@ -962,7 +962,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Name of a GW restart matrix: with bs_env%q0_corr%ao_head, W(iτ) and Σ^c(±iτ) without the
-!>        2D Γ-point correction get the tag _wo_head, Σ^c(iω = 0) with the AO head the tag _ao_head.
+!>        2D Γ-point correction get the tag _wo_head, Σ^c(iω = 0) with it the tag _lowdin_head.
 !> \param bs_env band-structure environment
 !> \param mat_name plain matrix name, e.g. W_time_name
 !> \return the matrix name of the restart file
@@ -972,10 +972,10 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: mat_name
       CHARACTER(LEN=default_string_length)               :: name
 
-      CHARACTER(LEN=*), PARAMETER                        :: ao_head_tag = "_ao_head", &
+      CHARACTER(LEN=*), PARAMETER                        :: ao_head_tag = "_lowdin_head", &
                                                             wo_head_tag = "_wo_head"
 
-      ! tags: files without the 2D head in W (wo_head), Σ^c(iω = 0) with the AO head (ao_head)
+      ! tags: files without the 2D head in W (wo_head), Σ^c(iω = 0) with the AO head (lowdin_head)
       name = mat_name
       IF (bs_env%q0_corr%ao_head) THEN
          SELECT CASE (mat_name)

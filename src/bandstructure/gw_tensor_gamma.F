@@ -180,7 +180,7 @@ CONTAINS
       END IF
 
       ! GPW slab: head and zone remainder of the Γ-point correction in the AO basis (not in the restart files),
-      ! Σ^c(∓i|τ|) ∓= ΔS[G^occ/vir],  ΔS[G]_λσ = Σ_{n=0}^{2} K^(n)(iτ; A(λ), A(σ)) [E^n G E^n]_λσ
+      ! Σ^c(∓i|τ|) ∓= ΔS[G^occ/vir], ΔS of q0_corr_ao_head_sigma
       IF (bs_env%q0_corr%ao_head) THEN
          DO ispin = 1, bs_env%n_spin
             DO i_t = 1, bs_env%num_time_freq_points

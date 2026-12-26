@@ -287,8 +287,8 @@ CONTAINS
          qp_GB = REAL(n_t + 4, dp)*R + REAL(8 + 2*bs_env%n_spin + 2*n_k*bs_env%n_spin, dp)*A
       END IF
       IF (bulk) qp_GB = qp_GB + REAL(bs_env%n_spin + 1, dp)*A
-      ! GPW slab: E^n C per spin and the work matrices X, E^n C f, ΔS of q0_corr_ao_head_sigma
-      IF (bs_env%q0_corr%ao_head) qp_GB = qp_GB + REAL(3*bs_env%n_spin + 3, dp)*A
+      ! GPW slab: S^½, X^n per spin and three work matrices of q0_corr_ao_head_sigma
+      IF (bs_env%q0_corr%ao_head) qp_GB = qp_GB + REAL(3*bs_env%n_spin + 4, dp)*A
       corr_GB = 11.0_dp*R + bytes_dp*(2.0_dp*d_grid*d_occ + REAL(bs_env%n_ao, dp)*d_occ + &
                                       3.0_dp*d_occ*d_vir)/REAL(n_proc, dp)*to_GB
       distributed_GB = MAX(w_GB, qp_GB, corr_GB)

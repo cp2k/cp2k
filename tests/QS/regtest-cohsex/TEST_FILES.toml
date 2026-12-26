@@ -17,15 +17,15 @@
 ]
 
 "04_static_COHSEX_PBE_hBN_2D.inp" = [
-  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -2.395},
-  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 6.983},
-  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 9.378}
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -2.519},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 4.836},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 7.355}
 ]
 
 "05_static_COHSEX_PBE_Gamma_W_2D_H2.inp" = [
-  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -19.057},
-  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 8.729},
-  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 27.787}
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -19.075},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 8.705},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 27.780}
 ]
 
 "06_static_COHSEX_PBE_Gamma_W_3D_CH4.inp" = [
@@ -41,10 +41,11 @@
 ]
 
 # RI-RS twins of the tests 05-07 (static COHSEX in the RI-RS representation, Gamma-point W at iw = 0)
+# 08: diffuse basis, in which the atomic charges of high empty orbitals must stay bounded
 "08_static_COHSEX_PBE_RIRS_2D_H2.inp" = [
-  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -19.057},
-  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 8.729},
-  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 27.787}
+  {matcher = "E_static_COHSEX_HOMO", tol = 1e-03, ref = -18.231},
+  {matcher = "E_static_COHSEX_LUMO", tol = 1e-03, ref = 1.476},
+  {matcher = "E_static_COHSEX_gap", tol = 1e-03, ref = 19.707}
 ]
 
 "09_static_COHSEX_PBE_RIRS_3D_CH4.inp" = [
