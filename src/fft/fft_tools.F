@@ -170,7 +170,7 @@ MODULE fft_tools
    PUBLIC :: fft_scratch_sizes, fft_scratch_type
 
    INTERFACE fft3d
-      MODULE PROCEDURE fft3d_s, fft3d_ps, fft3d_pb
+      MODULE PROCEDURE fft3d_s, fft3d_ps, fft3d_ps_real, fft3d_pb
    END INTERFACE
 
 ! **************************************************************************************************
@@ -1360,6 +1360,141 @@ CONTAINS
    END SUBROUTINE fft3d_ps
 
 ! **************************************************************************************************
+!> \brief Same as fft3d_ps, for real data in real space. In a plane distribution two real yz planes
+!>        are transformed as the real and imaginary part of one complex plane.
+!> \param fsign ...
+!> \param n ...
+!> \param rin ...
+!> \param gin ...
+!> \param rs_group ...
+!> \param yzp ...
+!> \param nyzray ...
+!> \param bo ...
+!> \param debug ...
+!> \note  The backward transform returns the real part, also if gin is not Hermitian.
+! **************************************************************************************************
+   SUBROUTINE fft3d_ps_real(fsign, n, rin, gin, rs_group, yzp, nyzray, bo, debug)
+
+      LOGICAL, INTENT(IN)                                :: fsign
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: n
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+         INTENT(INOUT)                                   :: rin
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(INOUT)                                   :: gin
+      TYPE(mp_cart_type), INTENT(IN)                     :: rs_group
+      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), &
+         INTENT(IN)                                      :: yzp
+      INTEGER, CONTIGUOUS, DIMENSION(0:), INTENT(IN)     :: nyzray
+      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:, :), &
+         INTENT(IN)                                      :: bo
+      LOGICAL, INTENT(IN), OPTIONAL                      :: debug
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft3d_ps_real'
+
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: cin
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         POINTER                                         :: sbuf
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+         POINTER                                         :: cbuf, tbuf
+      INTEGER                                            :: g_pos, handle, i, j, k, mg, npair, nx, &
+                                                            ny, nz
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: p2p
+      LOGICAL                                            :: use_complex
+      REAL(KIND=dp)                                      :: norm
+      TYPE(fft_scratch_sizes)                            :: fft_scratch_size
+      TYPE(fft_scratch_type), POINTER                    :: fft_scratch
+
+      nx = SIZE(rin, 1)
+      ny = SIZE(rin, 2)
+      nz = SIZE(rin, 3)
+
+      ! fall back to fft3d_ps if the yz planes are not local, or for its debug output
+      use_complex = rs_group%num_pe_cart(2) > 1
+      IF (PRESENT(debug)) use_complex = use_complex .OR. debug
+      IF (use_complex) THEN
+         ALLOCATE (cin(nx, ny, nz))
+         IF (fsign) THEN
+!$OMP PARALLEL WORKSHARE DEFAULT(NONE) SHARED(cin, rin)
+            cin(:, :, :) = CMPLX(rin, KIND=dp)
+!$OMP END PARALLEL WORKSHARE
+         END IF
+         CALL fft3d_ps(fsign, n, cin, gin, rs_group, yzp, nyzray, bo, debug)
+         IF (.NOT. fsign) THEN
+!$OMP PARALLEL WORKSHARE DEFAULT(NONE) SHARED(cin, rin)
+            rin(:, :, :) = REAL(cin, KIND=dp)
+!$OMP END PARALLEL WORKSHARE
+         END IF
+         DEALLOCATE (cin)
+         RETURN
+      END IF
+
+      CALL timeset(routineN, handle)
+
+      ALLOCATE (p2p(0:rs_group%num_pe - 1))
+      CALL rs_group%rank_compare(rs_group, p2p)
+
+      g_pos = rs_group%mepos
+      mg = SIZE(gin, 2)
+      npair = (nx + 1)/2
+      fft_scratch_size%nx = npair
+      fft_scratch_size%ny = ny
+      fft_scratch_size%nz = nz
+      fft_scratch_size%mx2 = nx
+      fft_scratch_size%lg = SIZE(gin, 1)
+      fft_scratch_size%mg = mg
+      fft_scratch_size%mmax = MAX(mg, 1)
+      fft_scratch_size%lmax = MAX(SIZE(gin, 1), npair*ny*nz/MAX(mg, 1) + 1)
+      fft_scratch_size%nmray = MAXVAL(nyzray)
+      fft_scratch_size%nyzray = nyzray(g_pos)
+      fft_scratch_size%rs_group = rs_group
+      fft_scratch_size%numtask = rs_group%num_pe
+      CALL get_fft_scratch(fft_scratch, tf_type=200, n=n, fft_sizes=fft_scratch_size)
+      sbuf => fft_scratch%r1buf
+      cbuf(1:npair, 1:ny, 1:nz) => fft_scratch%r1buf
+      tbuf => fft_scratch%tbuf
+
+      IF (fsign) THEN
+         norm = 1.0_dp/REAL(PRODUCT(n), KIND=dp)
+!$OMP PARALLEL DO DEFAULT(NONE) COLLAPSE(2) PRIVATE(i,j,k) SHARED(cbuf,rin,nx,ny,nz,npair,norm)
+         DO k = 1, nz
+            DO j = 1, ny
+               DO i = 1, nx/2
+                  cbuf(i, j, k) = CMPLX(norm*rin(2*i - 1, j, k), norm*rin(2*i, j, k), KIND=dp)
+               END DO
+               IF (MODULO(nx, 2) == 1) cbuf(npair, j, k) = CMPLX(norm*rin(nx, j, k), KIND=dp)
+            END DO
+         END DO
+!$OMP END PARALLEL DO
+         CALL fft_2d(fft_scratch%fft_plan(1), cbuf, tbuf, 1.0_dp)
+         CALL yz_to_x(tbuf, rs_group, g_pos, p2p, yzp, nyzray, bo(:, :, :, 2), sbuf, fft_scratch, real_pairs=.TRUE.)
+         CALL fft_1d(fft_scratch%fft_plan(3), sbuf, gin, 1.0_dp)
+      ELSE
+         ! x_to_yz converts the whole buffer to single precision
+         IF (alltoall_sgl) sbuf = z_zero
+         CALL fft_1d(fft_scratch%fft_plan(4), gin, sbuf, 1.0_dp)
+         CALL x_to_yz(sbuf, rs_group, g_pos, p2p, yzp, nyzray, bo(:, :, :, 2), tbuf, fft_scratch, real_pairs=.TRUE.)
+         CALL fft_2d(fft_scratch%fft_plan(5), tbuf, cbuf, 1.0_dp)
+!$OMP PARALLEL DO DEFAULT(NONE) COLLAPSE(2) PRIVATE(i,j,k) SHARED(cbuf,rin,nx,ny,nz,npair)
+         DO k = 1, nz
+            DO j = 1, ny
+               DO i = 1, nx/2
+                  rin(2*i - 1, j, k) = REAL(cbuf(i, j, k), KIND=dp)
+                  rin(2*i, j, k) = AIMAG(cbuf(i, j, k))
+               END DO
+               IF (MODULO(nx, 2) == 1) rin(nx, j, k) = REAL(cbuf(npair, j, k), KIND=dp)
+            END DO
+         END DO
+!$OMP END PARALLEL DO
+      END IF
+
+      CALL release_fft_scratch(fft_scratch)
+      DEALLOCATE (p2p)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE fft3d_ps_real
+
+! **************************************************************************************************
 !> \brief ...
 !> \param fsign ...
 !> \param n ...
@@ -1773,11 +1908,12 @@ CONTAINS
 !> \param bo ...
 !> \param tb ...
 !> \param fft_scratch ...
+!> \param real_pairs tb holds two real planes in each complex plane
 !> \par History
 !>      15. Feb. 2006 : single precision all_to_all
 !> \author JGH (14-Jan-2001)
 ! **************************************************************************************************
-   SUBROUTINE x_to_yz(sb, group, my_pos, p2p, yzp, nray, bo, tb, fft_scratch)
+   SUBROUTINE x_to_yz(sb, group, my_pos, p2p, yzp, nray, bo, tb, fft_scratch, real_pairs)
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          INTENT(IN)                                      :: sb
@@ -1792,18 +1928,24 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          INTENT(INOUT)                                   :: tb
       TYPE(fft_scratch_type), INTENT(IN)                 :: fft_scratch
+      LOGICAL, INTENT(IN), OPTIONAL                      :: real_pairs
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'x_to_yz'
 
+      COMPLEX(KIND=dp)                                   :: fac, zz
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: rr
       COMPLEX(KIND=sp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: ss, tt
-      INTEGER                                            :: handle, ip, ir, ix, ixx, iy, iz, mpr, &
-                                                            nm, np, nr, nx
+      INTEGER                                            :: handle, ip, ipair, ir, ix, ixx, iy, iz, &
+                                                            mpr, my, mz, nm, np, nr, nx
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: rcount, rdispl, scount, sdispl
+      LOGICAL                                            :: my_real_pairs
 
       CALL timeset(routineN, handle)
+
+      my_real_pairs = .FALSE.
+      IF (PRESENT(real_pairs)) my_real_pairs = real_pairs
 
       np = SIZE(p2p)
       scount => fft_scratch%scount
@@ -1850,28 +1992,59 @@ CONTAINS
       END IF
 
       nx = bo(2, 1, mpr) - bo(1, 1, mpr) + 1
+      IF (my_real_pairs) THEN
+         ! real planes ix odd and ix + 1 are the real and imaginary part of plane ipair,
+         ! each ray also contributes to its image under inversion
+!$OMP PARALLEL DO DEFAULT(NONE) &
+!$OMP             PRIVATE(ip,ipair,ixx,ir,iy,iz,ix,my,mz,fac,zz) &
+!$OMP             SHARED(np,nray,nx,alltoall_sgl,yzp,tt,rr,tb)
+         DO ipair = 1, (nx + 1)/2
+            tb(:, :, ipair) = z_zero
+            DO ix = 2*ipair - 1, MIN(2*ipair, nx)
+               fac = MERGE(CMPLX(0.5_dp, 0.0_dp, KIND=dp), CMPLX(0.0_dp, 0.5_dp, KIND=dp), MODULO(ix, 2) == 1)
+               DO ip = 0, np - 1
+                  ixx = nray(ip)*(ix - 1)
+                  DO ir = 1, nray(ip)
+                     IF (alltoall_sgl) THEN
+                        zz = tt(ir + ixx, ip)
+                     ELSE
+                        zz = rr(ir + ixx, ip)
+                     END IF
+                     iy = yzp(1, ir, ip)
+                     iz = yzp(2, ir, ip)
+                     my = MERGE(1, SIZE(tb, 1) + 2 - iy, iy == 1)
+                     mz = MERGE(1, SIZE(tb, 2) + 2 - iz, iz == 1)
+                     tb(iy, iz, ipair) = tb(iy, iz, ipair) + fac*zz
+                     tb(my, mz, ipair) = tb(my, mz, ipair) + fac*CONJG(zz)
+                  END DO
+               END DO
+            END DO
+         END DO
+!$OMP END PARALLEL DO
+      ELSE
 !$OMP PARALLEL DO DEFAULT(NONE) COLLAPSE(2) &
 !$OMP             PRIVATE(ixx,ir,iy,iz,ix) &
 !$OMP             SHARED(np,nray,nx,alltoall_sgl,yzp,tt,rr,tb)
-      DO ip = 0, np - 1
-         DO ix = 1, nx
-            ixx = nray(ip)*(ix - 1)
-            IF (alltoall_sgl) THEN
-               DO ir = 1, nray(ip)
-                  iy = yzp(1, ir, ip)
-                  iz = yzp(2, ir, ip)
-                  tb(iy, iz, ix) = tt(ir + ixx, ip)
-               END DO
-            ELSE
-               DO ir = 1, nray(ip)
-                  iy = yzp(1, ir, ip)
-                  iz = yzp(2, ir, ip)
-                  tb(iy, iz, ix) = rr(ir + ixx, ip)
-               END DO
-            END IF
+         DO ip = 0, np - 1
+            DO ix = 1, nx
+               ixx = nray(ip)*(ix - 1)
+               IF (alltoall_sgl) THEN
+                  DO ir = 1, nray(ip)
+                     iy = yzp(1, ir, ip)
+                     iz = yzp(2, ir, ip)
+                     tb(iy, iz, ix) = tt(ir + ixx, ip)
+                  END DO
+               ELSE
+                  DO ir = 1, nray(ip)
+                     iy = yzp(1, ir, ip)
+                     iz = yzp(2, ir, ip)
+                     tb(iy, iz, ix) = rr(ir + ixx, ip)
+                  END DO
+               END IF
+            END DO
          END DO
-      END DO
 !$OMP END PARALLEL DO
+      END IF
 
       CALL timestop(handle)
 
@@ -1888,11 +2061,12 @@ CONTAINS
 !> \param bo ...
 !> \param sb ...
 !> \param fft_scratch ...
+!> \param real_pairs tb holds two real planes in each complex plane
 !> \par History
 !>      15. Feb. 2006 : single precision all_to_all
 !> \author JGH (14-Jan-2001)
 ! **************************************************************************************************
-   SUBROUTINE yz_to_x(tb, group, my_pos, p2p, yzp, nray, bo, sb, fft_scratch)
+   SUBROUTINE yz_to_x(tb, group, my_pos, p2p, yzp, nray, bo, sb, fft_scratch, real_pairs)
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          INTENT(IN)                                      :: tb
@@ -1906,18 +2080,24 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          INTENT(INOUT)                                   :: sb
       TYPE(fft_scratch_type), INTENT(IN)                 :: fft_scratch
+      LOGICAL, INTENT(IN), OPTIONAL                      :: real_pairs
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'yz_to_x'
 
+      COMPLEX(KIND=dp)                                   :: fac, zz
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: rr
       COMPLEX(KIND=sp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: ss, tt
-      INTEGER                                            :: handle, ip, ir, ix, ixx, iy, iz, mpr, &
-                                                            nm, np, nr, nx
+      INTEGER                                            :: handle, ip, ipair, ir, ix, ixx, iy, iz, &
+                                                            mpr, my, mz, nm, np, nr, nx
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: rcount, rdispl, scount, sdispl
+      LOGICAL                                            :: my_real_pairs
 
       CALL timeset(routineN, handle)
+
+      my_real_pairs = .FALSE.
+      IF (PRESENT(real_pairs)) my_real_pairs = real_pairs
 
       np = SIZE(p2p)
       mpr = p2p(my_pos)
@@ -1937,12 +2117,28 @@ CONTAINS
 
       nx = bo(2, 1, mpr) - bo(1, 1, mpr) + 1
 !$OMP PARALLEL DO DEFAULT(NONE) COLLAPSE(2) &
-!$OMP             PRIVATE(ip, ixx, ir, iy, iz, ix) &
-!$OMP             SHARED(np,nray,nx,alltoall_sgl,yzp,tb,tt,rr)
+!$OMP             PRIVATE(ip, ipair, ixx, ir, iy, iz, ix, my, mz, fac, zz) &
+!$OMP             SHARED(np,nray,nx,alltoall_sgl,yzp,tb,tt,rr,my_real_pairs)
       DO ip = 0, np - 1
          DO ix = 1, nx
             ixx = nray(ip)*(ix - 1)
-            IF (alltoall_sgl) THEN
+            IF (my_real_pairs) THEN
+               ! real plane ix is the real (ix odd) or imaginary (ix even) part of plane ipair
+               ipair = (ix + 1)/2
+               fac = MERGE(CMPLX(0.5_dp, 0.0_dp, KIND=dp), CMPLX(0.0_dp, -0.5_dp, KIND=dp), MODULO(ix, 2) == 1)
+               DO ir = 1, nray(ip)
+                  iy = yzp(1, ir, ip)
+                  iz = yzp(2, ir, ip)
+                  my = MERGE(1, SIZE(tb, 1) + 2 - iy, iy == 1)
+                  mz = MERGE(1, SIZE(tb, 2) + 2 - iz, iz == 1)
+                  zz = fac*tb(iy, iz, ipair) + CONJG(fac*tb(my, mz, ipair))
+                  IF (alltoall_sgl) THEN
+                     tt(ir + ixx, ip) = CMPLX(zz, KIND=sp)
+                  ELSE
+                     rr(ir + ixx, ip) = zz
+                  END IF
+               END DO
+            ELSE IF (alltoall_sgl) THEN
                DO ir = 1, nray(ip)
                   iy = yzp(1, ir, ip)
                   iz = yzp(2, ir, ip)
