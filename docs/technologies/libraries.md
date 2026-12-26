@@ -389,6 +389,18 @@ potentials support can be enabled by passing `-DCP2K_USE_ACE=ON` to CMake.
   example).
 - See [](../methods/machine_learning/ace) for more details of the usage.
 
+## Prokyon (on-the-fly machine learning of interatomic potentials)
+
+Prokyon trains machine-learning force fields on the fly during a CP2K simulation. To speed up the
+simulation, fast ML steps replace most of the expensive reference steps once the model is reliable.
+Support can be enabled by passing `-DCP2K_USE_PROKYON=ON` to CMake.
+
+- For more information see <https://prokyon-lib.org>.
+- The CP2K toolchain installs it with `--with-prokyon`.
+- Pass `-DProkyon_ROOT=/path/to/prokyon` to CMake if the library is not installed in a default
+  location. The OpenMP variant `libprokyon_omp` is preferred over the serial `libprokyon`.
+- See [&OTF_MLFF](#CP2K_INPUT.FORCE_EVAL.OTF_MLFF) for the input options.
+
 ## DFTD4 (dispersion correction)
 
 DFTD4 provides the Generally Applicable Atomic-Charge Dependent London Dispersion Correction. For

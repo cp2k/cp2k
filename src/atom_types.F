@@ -31,9 +31,9 @@ MODULE atom_types
                                               parser_release
    USE input_constants,                 ONLY: &
         barrier_conf, contracted_gto, do_analytic, do_gapw_log, do_nonrel_atom, do_numeric, &
-        do_potential_coulomb, do_potential_long, do_potential_mix_cl, do_potential_short, &
-        do_rks_atom, do_semi_analytic, ecp_pseudo, gaussian, geometrical_gto, gth_pseudo, no_conf, &
-        no_pseudo, numerical, poly_conf, sgp_pseudo, slater, upf_pseudo
+        do_potential_coulomb, do_potential_long, do_potential_mix_cl, do_potential_mix_cl_trunc, &
+        do_potential_short, do_rks_atom, do_semi_analytic, ecp_pseudo, gaussian, geometrical_gto, &
+        gth_pseudo, no_conf, no_pseudo, numerical, poly_conf, sgp_pseudo, slater, upf_pseudo
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_list_get,&
@@ -1235,7 +1235,8 @@ CONTAINS
             CASE (do_potential_short)
                atom%hfx_pot%scale_coulomb = 1.0_dp
                atom%hfx_pot%scale_longrange = -1.0_dp
-            CASE (do_potential_mix_cl)
+            CASE (do_potential_mix_cl, do_potential_mix_cl_trunc)
+               ! The truncation radius is ignored, it is usually much larger than the atom
                atom%hfx_pot%scale_coulomb = scale_coulomb
                atom%hfx_pot%scale_longrange = scale_longrange
             END SELECT

@@ -333,6 +333,7 @@ list(
   input_cp2k_nnp.F
   input_cp2k_poisson.F
   input_cp2k_projection_rtp.F
+  input_cp2k_prokyon.F
   input_cp2k_properties_dft.F
   input_cp2k_read.F
   input_cp2k_resp.F
@@ -512,6 +513,8 @@ list(
   pme.F
   pme_tools.F
   population_analyses.F
+  prokyon_control_methods.F
+  prokyon_interface_types.F
   lattice_preconditioner_operator.F
   low_rank_preconditioner_model.F
   preconditioner_apply.F

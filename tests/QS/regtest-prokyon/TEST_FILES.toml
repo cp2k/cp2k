@@ -1,0 +1,29 @@
+# On-the-fly machine learning with Prokyon. The reference values belong to Prokyon 0.1.0.
+# H2O_predict.inp and H2O_restart.inp use the model of H2O_md.inp. H2O_restart.inp changes it and has to run last.
+"H2O_md.inp"                 = [
+  {matcher = "M011", tol = 5.0E-9, ref = -68.861905642961830},
+  {matcher = "M031", tol = 5.0E-5, ref = -7.17449243635E+03},
+  {matcher = "Prokyon_atomic_energy", tol = 1.0E-10, ref = -66.411773344656}
+]
+"H2O_predict.inp"            = [
+  {matcher = "M011", tol = 5.0E-9, ref = -68.863766040154900},
+  {matcher = "M031", tol = 5.0E-5, ref = -7.49857695767E+03},
+  {matcher = "TextAbsent", text = "SCF run converged"}
+]
+"H2O_restart.inp"            = [
+  {matcher = "M011", tol = 5.0E-9, ref = -68.864190333536115},
+  {matcher = "M031", tol = 5.0E-5, ref = -8.93491278460E+03}
+]
+# The same kernels in the CP2K input and in a Prokyon input file, therefore the same reference value
+"H2O_kernels.inp"            = [{matcher = "M011", tol = 5.0E-9, ref = -23.106721647075585}]
+"H2O_input_file.inp"         = [{matcher = "M011", tol = 5.0E-9, ref = -23.106721647075585}]
+"H2O_npt.inp"                = [
+  {matcher = "M011", tol = 5.0E-9, ref = -23.079890851777069},
+  {matcher = "M031", tol = 5.0E-5, ref = 3.11419391921E+04}
+]
+"H2O_geo_opt.inp"            = [{matcher = "M011", tol = 5.0E-9, ref = -5.768722642284815}]
+"H2O_no_scf_convergence.inp" = [
+  {matcher = "TextPresent", text = "The SCF did not converge."},
+  {matcher = "TextAbsent", text = "PROKYON| Step type"}
+]
+#EOF

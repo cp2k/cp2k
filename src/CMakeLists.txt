@@ -294,6 +294,7 @@ target_link_libraries(
             DeePMD::deepmd_c>
             $<$<BOOL:${CP2K_USE_PEXSI}>:PEXSI::PEXSI>
             $<$<BOOL:${CP2K_USE_ACE}>:pace::pace>
+            $<$<BOOL:${CP2K_USE_PROKYON}>:cp2k::prokyon>
             $<$<BOOL:${CP2K_USE_TBLITE}>:cp2k::tblite>
             $<$<BOOL:${CP2K_USE_TBLITE}>:s-dftd3::s-dftd3>
             $<$<BOOL:${CP2K_USE_SIRIUS}>:sirius::sirius>
@@ -382,6 +383,7 @@ target_compile_definitions(
     $<$<BOOL:${CP2K_USE_DEEPMD}>:__DEEPMD>
     $<$<BOOL:${CP2K_USE_PEXSI}>:__PEXSI>
     $<$<BOOL:${CP2K_USE_ACE}>:__ACE>
+    $<$<BOOL:${CP2K_USE_PROKYON}>:__PROKYON>
     $<$<BOOL:${CP2K_USE_SIRIUS}>:__SIRIUS>
     $<$<BOOL:${CP2K_USE_LIBVDWXC}>:__LIBVDWXC>
     $<$<BOOL:${CP2K_USE_GAUXC}>:__GAUXC>
