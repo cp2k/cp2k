@@ -81,7 +81,6 @@ MODULE prokyon_control_methods
 ! --------------------------------------------------------------------------------------------------
 
    TYPE, BIND(C) :: prokyon_kernel_status_type
-      TYPE(C_PTR)                                         :: n_envs
       REAL(C_DOUBLE)                                      :: maxloc = 0.0_dp
       REAL(C_DOUBLE)                                      :: mae = 0.0_dp
       REAL(C_DOUBLE)                                      :: rmse = 0.0_dp
