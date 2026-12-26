@@ -1,22 +1,22 @@
 "h2_linrtbse_tda_full_rirs.inp"                   = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 17.4333},
-  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2197},
-  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 38.9739},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2126},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 38.9057},
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.8486545023}
 ]
 "h2_linrtbse_tda_full_rirs_gridsel3.inp"          = [
   {matcher = "RIRS_Grid", tol = 1e-03, ref = 272},
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 17.4333},
-  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2197},
-  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 38.9739},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2126},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 38.9057},
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.8486545023}
 ]
 # CUTOFF_RADIUS_W0 50 A is wider than the box, so it must reproduce h2_linrtbse_tda_full_rirs.inp
 # exactly; these refs are that file's, verbatim. A regression makes the two rows disagree.
 "h2_linrtbse_tda_full_rirs_w0cut_wide.inp"        = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 17.4333},
-  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2197},
-  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 38.9739},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2126},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 38.9057},
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.8486545023}
 ]
 # 0.5 A retains 44% of the W0 grid blocks and moves alpha_xx by 29% -- far above tol, so these
@@ -24,8 +24,8 @@
 # distances are discrete), which is what makes 0.5 a stable reference.
 "h2_linrtbse_tda_full_rirs_w0cut.inp"             = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 22.8396},
-  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 34.809},
-  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 44.7571},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 34.8024},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 44.6916},
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 1.1056835}
 ]
 # AUTO_RI and RI-RS grid optimization in the GW step and the RT-BSE kernels
@@ -48,8 +48,8 @@
 # printed only by the AO-RI kernel, so finding it means DEFAULT resolved to AO.
 "h2_linrtbse_tda_full_rirs_kernel_ri_default.inp" = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 17.4333},
-  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2197},
-  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 38.9739},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2126},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 38.9057},
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.8486545023},
   {matcher = "TextAbsent", text = "RTBSE| Approximate size of the 3c integrals"}
 ]

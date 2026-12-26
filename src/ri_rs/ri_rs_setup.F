@@ -64,7 +64,8 @@ MODULE ri_rs_setup
                                               three_centre_integrals_of_atom_triple_images,&
                                               three_centre_workspace_create,&
                                               three_centre_workspace_release
-   USE ri_rs_types,                     ONLY: ri_rs_ao_radius,&
+   USE ri_rs_types,                     ONLY: eps_factor_for_large_Z_lP,&
+                                              ri_rs_ao_radius,&
                                               ri_rs_env,&
                                               three_centre_context_type,&
                                               three_centre_workspace_type
@@ -107,8 +108,9 @@ CONTAINS
 !>        The basis sets, ranks, output unit, RI metric and sizes_AO are those of
 !>        ri_rs_set_basis_and_parallel_environment.
 !>        The settings of the build are those stored in ri_rs by the caller: eps_filter (filter
-!>        threshold of ϕ_μ(r_l) and Z_lP), restart_prefix and write_Z_lP_restart (Z_lP restart file
-!>        <restart_prefix>Z_lP.matrix, read if ri_rs%Z_lP_exists) and cutoff_radius_w0 (a positive value builds the grid-block
+!>        threshold of Z_lP; ϕ_μ(r_l): eps_factor_for_large_Z_lP*eps_filter), restart_prefix and
+!>        write_Z_lP_restart (Z_lP restart file <restart_prefix>Z_lP.matrix, read if
+!>        ri_rs%Z_lP_exists) and cutoff_radius_w0 (a positive value builds the grid-block
 !>        centroids that a cut of grid-block pairs needs, e.g. the W0 cut of RT-BSE).
 !> \param qs_env electronic-structure environment
 !> \param ri_rs RI-RS settings, geometry and owned output matrices
@@ -127,7 +129,7 @@ CONTAINS
       INTEGER                                            :: handle, n_RI
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: sizes_RI
       LOGICAL                                            :: periodic_images
-      REAL(KIND=dp)                                      :: build_start
+      REAL(KIND=dp)                                      :: build_start, eps_ao
 
       CALL timeset(routineN, handle)
       IF (.NOT. ri_rs%grid_built) THEN
@@ -137,9 +139,10 @@ CONTAINS
          ! image sums of ϕ_μ(r_l) and Z_lP in a cell with a periodic direction
          periodic_images = ANY(ri_rs%cell%perd /= 0)
          ! AO/RI support radii determine which atoms and grid points enter each local fit.
+         eps_ao = eps_factor_for_large_Z_lP*ri_rs%eps_filter
          IF (.NOT. ALLOCATED(ri_rs%radius_ao_per_atom)) THEN
             CALL compute_ao_and_ri_support_radii(ri_rs, ri_rs%basis_set_AO, ri_rs%basis_set_RI, &
-                                                 ri_rs%eps_filter, ri_rs%unit_nr)
+                                                 eps_ao, ri_rs%unit_nr)
          END IF
          ! Place atom-centered RI-RS grids at r_l = R_A + r_l^(A), then flatten them into one grid.
          CALL setup_ri_rs_grid(ri_rs)
@@ -154,7 +157,7 @@ CONTAINS
          END IF
          ! Collocation matrix ϕ_μl = ϕ_μ(r_l); Γ-point: Σ_R ϕ_μ(r_l − R) over all images within r_AO.
          CALL build_ao_values_on_grid_dbcsr(ri_rs, ri_rs%basis_set_AO, &
-                                            matrix_ao_template, ri_rs%para_env, ri_rs%eps_filter, &
+                                            matrix_ao_template, ri_rs%para_env, eps_ao, &
                                             ri_rs%unit_nr, &
                                             periodic_images=periodic_images, &
                                             cutoff_radius_w0=ri_rs%cutoff_radius_w0, &
@@ -212,7 +215,7 @@ CONTAINS
 !> \param ri_rs RI-RS settings, geometry and fitting statistics
 !> \param auto_ri AUTO_RI basis
 !> \param sizes_RI number of RI functions of every atom, the optimized contractions with AUTO_RI
-!> \param eps_filter filter threshold of the AO values and of Z_lP
+!> \param eps_filter filter threshold of Z_lP; AO values: eps_factor_for_large_Z_lP*eps_filter
 !> \param restart_prefix prefix of the Z_lP restart file
 !> \param write_Z_lP_restart write Z_lP to <restart_prefix>Z_lP.matrix after the fit
 !> \param ri_rs_grid_points ...
@@ -501,7 +504,7 @@ CONTAINS
                   ! ---------------------------------------------------------------------
                   ! A. Sphere-local AO matrix ϕ_μ(r_l): select the grid points with
                   !    |r_l - R_P| <= cutoff_ri(P), using minimum-image distances for the Γ-point.
-                  !    The molecular path drops rows below EPS_FILTER; the Γ-point path keeps all sphere rows.
+                  !    Molecules: points where all AO values are negligible are left out; Γ-point: none.
                   ! ---------------------------------------------------------------------
                   CALL build_phi_on_sphere(ri_rs, eps_filter, &
                                            ri_rs_grid_points, atom_P, cutoff_ri, &
@@ -884,7 +887,8 @@ CONTAINS
 !>        Σ_l' D'_ll' Z'_l'P = d_l d_lP,   Z_lP = d_l Z'_lP.
 !> \param ri_rs RI-RS grid, basis sets, ranks and output unit
 !> \param auto_ri AUTO_RI basis
-!> \param eps_filter filter threshold of the AO values (molecular row filter) and of Z_lP
+!> \param eps_filter filter threshold of Z_lP; AO values (molecular row filter):
+!>        eps_factor_for_large_Z_lP*eps_filter
 !> \param ri_rs_grid_points grid points r_l
 !> \param periodic_images Γ-point image sums
 !> \param ctx_3c three-center integral context
@@ -945,7 +949,7 @@ CONTAINS
       natom = ri_rs%n_atom
 
       ! ϕ_μ(r_l) of all AOs on all grid rows, replicated on every rank (molecular: rows with
-      ! some |ϕ_μ(r_l)| > EPS_FILTER), and the Jacobi scaling d_l
+      ! a relevant AO value, see build_phi_on_sphere), and the Jacobi scaling d_l
       CALL build_phi_on_sphere(ri_rs, eps_filter, ri_rs_grid_points, 1, 0.0_dp, grid_idx, n_rows, &
                                phi, ao_atoms, ao_col_start, periodic_images=periodic_images, &
                                ao_nonzero=ao_nonzero, all_points=.TRUE.)
@@ -1887,7 +1891,8 @@ CONTAINS
 !> \brief Builds the sphere-local AO matrix phi_local(l, μ) = ϕ_μ(r_l) for one RI atom P, or
 !>        with all_points the AO matrix of all grid points and all AOs
 !> \param ri_rs RI-RS geometry, AO basis sets and AO radii
-!> \param eps_filter rows below this AO value are dropped on the molecular path
+!> \param eps_filter EPS_FILTER; the molecular path drops the grid points r_l with
+!>        max_μ |ϕ_μ(r_l)| <= eps_factor_for_large_Z_lP*eps_filter
 !> \param ri_rs_grid_points ...
 !> \param atom_P ...
 !> \param cutoff_ri ...
@@ -1926,7 +1931,7 @@ CONTAINS
                                                             n_grid_total, n_keep, ri_atom
       INTEGER, ALLOCATABLE                               :: atom_candidates(:), grid_candidates(:)
       LOGICAL                                            :: all_rows, sum_images
-      REAL(KIND=dp)                                      :: r2_threshold
+      REAL(KIND=dp)                                      :: eps_ao, r2_threshold
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: grid_radius, w_pt
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: images, phi_keep, sphere_grid
       TYPE(cell_type), POINTER                           :: cell
@@ -2018,12 +2023,13 @@ CONTAINS
             END DO
          END DO
          !$OMP END PARALLEL DO
-         n_keep = COUNT(w_pt > eps_filter)
+         eps_ao = eps_factor_for_large_Z_lP*eps_filter
+         n_keep = COUNT(w_pt > eps_ao)
          IF (n_keep < n_local_grid) THEN
             ALLOCATE (phi_keep(n_keep, n_ao_used))
             k = 0
             DO l = 1, n_local_grid
-               IF (w_pt(l) > eps_filter) THEN
+               IF (w_pt(l) > eps_ao) THEN
                   k = k + 1
                   phi_keep(k, :) = phi_local(l, :)
                   local_grid_idx(k) = local_grid_idx(l)
