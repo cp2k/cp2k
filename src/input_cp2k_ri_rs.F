@@ -348,8 +348,9 @@ CONTAINS
                           "See details in \[Duchemin2019\]. "// &
                           "In DFT%XC%HF this section selects RI-RS Hartree-Fock exchange. "// &
                           "With DFT%KPOINTS it requires POTENTIAL_TYPE COULOMB, SHORTRANGE or "// &
-                          "MIX_CL, AUTO_RI and at least 2 k-points along each direction; without "// &
-                          "DFT%KPOINTS it runs for molecules and at the Gamma point of periodic cells.", &
+                          "MIX_CL, AUTO_RI, PERIODIC XYZ and a regular mesh with at least two "// &
+                          "k-points in total. Without DFT%KPOINTS it runs for molecules and at "// &
+                          "the Gamma point of periodic cells.", &
                           citations=[Duchemin2019, Duchemin2021, Tyagi2026b], &
                           n_keywords=12, n_subsections=2, repeats=.FALSE.)
 
