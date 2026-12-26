@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief USPP and PAW transition integrals in the native Gamma RI-RHO tensor.
+!> \brief USPP and PAW transition integrals for RI-RHO and RI-RS exchange at Gamma.
 !>        For the identity fitting metric the test functions are the auxiliary Gaussians.
 !>        The physical exchange interaction enters the separate two-center RI contraction.
 ! **************************************************************************************************
@@ -46,7 +46,9 @@ MODULE qs_upf_inverse_ri
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: qs_upf_ri_screening
+   INTEGER, PARAMETER :: batch_words = 8*1024*1024
+
+   PUBLIC :: qs_upf_ri_screening, qs_upf_ri_rs_gamma, qs_upf_ri_q_matrix
    PUBLIC :: qs_upf_inverse_ri_integrals, qs_upf_inverse_ri_forces
 
    PUBLIC :: qs_upf_ri_transfer_blocks, qs_upf_ri_angular_grid, qs_upf_ri_integrate_q
@@ -112,8 +114,6 @@ CONTAINS
       TYPE(transition_gradient_type), INTENT(INOUT), &
          OPTIONAL                                        :: gradient
 
-      INTEGER, PARAMETER                                 :: batch_words = 8*1024*1024
-
       INTEGER                                            :: batch, center, first, ik, nao, naux, &
                                                             offset, site
       REAL(dp)                                           :: omega, support
@@ -164,6 +164,71 @@ CONTAINS
       CALL deallocate_lebedev_grids()
       IF (.NOT. PRESENT(gradient)) CALL dbt_finalize(tensor)
    END SUBROUTINE qs_upf_inverse_ri_integrals
+
+! **************************************************************************************************
+!> \brief Add the physical transition density to the Gamma RI-RS fit before solving for Z.
+!>        Only the diagonal of phi DeltaB(P) phi^T enters the right-hand side.
+!> \param state UPF orbitals at Gamma
+!> \param kinds Atomic data
+!> \param basis Reference RI basis on site
+!> \param metric Three-center fitting metric
+!> \param site Auxiliary atom
+!> \param phi Gaussian values in the fitting domain
+!> \param ao_atoms Atoms retained in this domain
+!> \param start First column of each retained atom
+!> \param rhs Right-hand side in the uncontracted RI basis
+! **************************************************************************************************
+   SUBROUTINE qs_upf_ri_rs_gamma(state, kinds, basis, metric, site, phi, ao_atoms, start, rhs)
+      TYPE(qs_upf_inverse_scf_type), INTENT(IN), TARGET  :: state
+      TYPE(qs_kind_type), INTENT(IN)                     :: kinds(:)
+      TYPE(gto_basis_set_type), INTENT(IN)               :: basis
+      TYPE(coulomb_operator_type), INTENT(IN)            :: metric
+      INTEGER, INTENT(IN)                                :: site
+      REAL(dp), INTENT(IN)                               :: phi(:, :)
+      INTEGER, INTENT(IN)                                :: ao_atoms(:), start(:)
+      REAL(dp), INTENT(OUT)                              :: rhs(:, :)
+
+      INTEGER                                            :: atom, batch, center, first, i, ik, nao, &
+                                                            naux
+      REAL(dp)                                           :: omega, support
+      REAL(dp), ALLOCATABLE                              :: slice(:, :, :), values(:, :)
+      TYPE(qs_upf_inverse_type), POINTER                 :: frame
+      TYPE(uspp_augmentation_type), ALLOCATABLE, TARGET  :: paw(:)
+      TYPE(uspp_augmentation_type), POINTER              :: aug
+
+      frame => state%frame%ao
+      nao = SIZE(frame%coefficients, 2)
+      ALLOCATE (values(SIZE(phi, 1), nao), SOURCE=0.0_dp)
+      DO i = 1, SIZE(ao_atoms)
+         atom = ao_atoms(i)
+         values(:, frame%ao_first(atom):frame%ao_last(atom)) = phi(:, start(i):start(i + 1) - 1)
+      END DO
+      CALL init_lebedev_grids()
+      CALL qs_upf_ri_screening(basis, metric, support, omega)
+      ALLOCATE (paw(SIZE(kinds)))
+      batch = MAX(1, batch_words/nao/nao)
+      DO first = 1, basis%nsgf, batch
+         naux = MIN(batch, basis%nsgf - first + 1)
+         ALLOCATE (slice(nao, nao, naux), SOURCE=0.0_dp)
+         DO center = 1, SIZE(frame%center_atoms)
+            ik = frame%center_kinds(center)
+            aug => state%augmentation%kinds(ik)
+            ASSOCIATE (source => kinds(ik)%sgp_potential)
+               IF (source%upf_data%is_paw) THEN
+                  IF (paw(ik)%nproj == 0) CALL paw_valence_augmentation_init(source%upf_data, source%upf_projectors, paw(ik))
+                  aug => paw(ik)
+               END IF
+            END ASSOCIATE
+            IF (aug%nproj == 0) CYCLE
+            CALL center_integrals(frame, kinds(ik), center, site, basis, first, aug, slice, support, omega)
+         END DO
+         DO i = 1, naux
+            rhs(:, first + i - 1) = SUM(values*MATMUL(values, slice(:, :, i)), DIM=2)
+         END DO
+         DEALLOCATE (slice)
+      END DO
+      CALL deallocate_lebedev_grids()
+   END SUBROUTINE qs_upf_ri_rs_gamma
 
 ! **************************************************************************************************
 !> \brief Transfer the local blocks intersecting one auxiliary site. RI can split any basis block.
@@ -259,6 +324,31 @@ CONTAINS
    END SUBROUTINE qs_upf_ri_angular_grid
 
 ! **************************************************************************************************
+!> \brief Angular coefficient of the radially weighted augmentation matrix.
+!> \param aug Transition densities
+!> \param ir Radial row
+!> \param l Angular momentum
+!> \param lm Real harmonic index
+!> \return Matrix in projector order
+! **************************************************************************************************
+   PURE FUNCTION qs_upf_ri_q_matrix(aug, ir, l, lm) RESULT(factor)
+      TYPE(uspp_augmentation_type), INTENT(IN)           :: aug
+      INTEGER, INTENT(IN)                                :: ir, l, lm
+      REAL(dp)                                           :: factor(aug%nproj, aug%nproj)
+
+      INTEGER                                            :: i, j, p, pair, q
+
+      DO q = 1, aug%nproj
+         j = aug%radial_index(q)
+         DO p = 1, aug%nproj
+            i = aug%radial_index(p)
+            pair = MAX(i, j)*(MAX(i, j) - 1)/2 + MIN(i, j)
+            factor(p, q) = aug%gaunt(p, q, lm)*aug%weighted_q(ir, pair, l)
+         END DO
+      END DO
+   END FUNCTION qs_upf_ri_q_matrix
+
+! **************************************************************************************************
 !> \brief Integrate one radial row of Q against a batch of RI functions or apply its transpose.
 !> \param aug Transition densities and angular couplings.
 !> \param ir UPF radial index.
@@ -276,7 +366,7 @@ CONTAINS
       REAL(dp), ALLOCATABLE, INTENT(IN)                  :: dq(:, :, :)
       REAL(dp), ALLOCATABLE, INTENT(INOUT)               :: daux(:, :)
 
-      INTEGER                                            :: a, i, j, l, lm, naux, npr, p, pair, q
+      INTEGER                                            :: a, l, lm, naux
       LOGICAL                                            :: derivatives
       REAL(dp) :: dag(SIZE(ylm, 2), SIZE(aux, 2)), angular(SIZE(ylm, 2), SIZE(aux, 2)), &
          factor(aug%nproj, aug%nproj)
@@ -284,21 +374,13 @@ CONTAINS
       derivatives = ALLOCATED(dq)
       IF (derivatives) daux = 0.0_dp
       IF (ir > SIZE(aug%weighted_q, 1)) RETURN
-      npr = aug%nproj
       naux = SIZE(aux, 2)
       angular = MATMUL(TRANSPOSE(ylm), aux)
       IF (derivatives) dag = 0.0_dp
       DO l = 0, aug%lmax
          DO lm = l*l + 1, (l + 1)**2
             IF (ALL(aug%gaunt(:, :, lm) == 0.0_dp)) CYCLE
-            DO q = 1, npr
-               j = aug%radial_index(q)
-               DO p = 1, npr
-                  i = aug%radial_index(p)
-                  pair = MAX(i, j)*(MAX(i, j) - 1)/2 + MIN(i, j)
-                  factor(p, q) = aug%gaunt(p, q, lm)*aug%weighted_q(ir, pair, l)
-               END DO
-            END DO
+            factor = qs_upf_ri_q_matrix(aug, ir, l, lm)
             DO a = 1, naux
                qaux(:, :, a) = qaux(:, :, a) + angular(lm, a)*factor
                IF (derivatives) dag(lm, a) = SUM(dq(:, :, a)*factor)

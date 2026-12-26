@@ -12,11 +12,18 @@
 ! **************************************************************************************************
 MODULE ri_rs_kp_setup
    USE auto_ri_types,                   ONLY: auto_ri_type
+   USE cp_control_types,                ONLY: dft_control_type
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE kinds,                           ONLY: dp
    USE kpoint_types,                    ONLY: kpoint_create,&
                                               kpoint_grid_shape,&
                                               kpoint_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_kind_types,                   ONLY: qs_kind_type
+   USE qs_ks_types,                     ONLY: get_ks_env
+   USE qs_upf_inverse_hfx,              ONLY: qs_upf_ri_rs_kp
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE ri_rs_ao_on_grid,                ONLY: compute_ao_and_ri_support_radii
    USE ri_rs_grid_setup,                ONLY: setup_ri_rs_grid
    USE ri_rs_kp_compute_Z_lP,           ONLY: compute_Z_lP_q
@@ -55,10 +62,11 @@ CONTAINS
 !> \param derivatives keep the intermediates of the derivatives with respect to Z_lP, M and V
 !> \param qpoints mesh of the momentum transfers q = k - k' with the size of the k mesh; default:
 !>        the k mesh
+!> \param hfx_env SCF environment for the USPP/PAW exchange fit
 ! **************************************************************************************************
    SUBROUTINE ri_rs_kp_create(ri_rs_kp, ri_rs, kpoints, nkp, auto_ri, ao_image_cells, &
                               ri_matrix_struct, eps_filter, regularization_RI, derivatives, &
-                              qpoints)
+                              qpoints, hfx_env)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -69,11 +77,16 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter, regularization_RI
       LOGICAL, INTENT(IN)                                :: derivatives
       TYPE(kpoint_type), OPTIONAL, POINTER               :: qpoints
+      TYPE(qs_environment_type), OPTIONAL, POINTER       :: hfx_env
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ri_rs_kp_create'
 
+      COMPLEX(dp), ALLOCATABLE                           :: correction(:, :, :)
       INTEGER                                            :: handle, i1, i2, i3, i_cell, iatom, &
                                                             ikind, ikp, lower(3), n_atom
+      TYPE(dft_control_type), POINTER                    :: control
+      TYPE(qs_kind_type), POINTER                        :: kinds(:)
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
       CALL timeset(routineN, handle)
 
@@ -142,8 +155,14 @@ CONTAINS
       CALL indices_of_minus_q(ri_rs_kp%qpoints%xkp(:, :nkp), ri_rs_kp%index_of_minus_q)
       CALL local_index_of_q_points_of_rank(ri_rs_kp%index_of_minus_q, ri_rs%para_env%num_pe, &
                                            ri_rs_kp%local_index_of_q)
+      IF (ri_rs%use_upf_augmentation) THEN
+         CPASSERT(PRESENT(hfx_env))
+         CALL get_qs_env(hfx_env, qs_kind_set=kinds, dft_control=control)
+         CALL get_ks_env(hfx_env%ks_env, upf_inverse=state)
+         CALL qs_upf_ri_rs_kp(state, kinds, ri_rs_kp, control%qs_control%eps_ppnl, correction)
+      END IF
       CALL compute_Z_lP_q(ri_rs_kp, ri_rs%grid_points, ri_rs_kp%local_index_of_q, &
-                          Z_lP_q=ri_rs_kp%Z_lP_q, Z_lP_zero=ri_rs_kp%Z_lP_zero)
+                          Z_lP_q=ri_rs_kp%Z_lP_q, Z_lP_zero=ri_rs_kp%Z_lP_zero, correction=correction)
 
       CALL timestop(handle)
 

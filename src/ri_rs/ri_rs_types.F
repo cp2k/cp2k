@@ -73,6 +73,8 @@ MODULE ri_rs_types
    TYPE ri_rs_env
 
       ! Input parameters for RI-RS
+      ! Only the SCF exchange fit uses the augmented USPP/PAW transition densities.
+      LOGICAL                                          :: use_upf_augmentation = .FALSE.
       INTEGER                                          :: grid_select = 1
       INTEGER                                          :: d_lP_computation = 0
       ! d_lP is computed by quadrature (.FALSE.: analytic integrals)

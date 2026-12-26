@@ -46,6 +46,10 @@ MODULE ri_rs_setup
    USE physcon,                         ONLY: angstrom
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
+   USE qs_kind_types,                   ONLY: qs_kind_type
+   USE qs_ks_types,                     ONLY: get_ks_env
+   USE qs_upf_inverse_ri,               ONLY: qs_upf_ri_rs_gamma
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE ri_rs_ao_on_grid,                ONLY: compute_ao_and_ri_support_radii,&
                                               evaluate_ao_basis_on_grid
    USE ri_rs_gamma_dbcsr_matrices,      ONLY: build_ao_values_on_grid_dbcsr,&
@@ -456,7 +460,7 @@ CONTAINS
          !    is built on the fly to avoid replicating a global grid x AO matrix.
          ! =========================================================================
          IF (global_fit) THEN
-            CALL fit_Z_lP_on_all_grid_points(ri_rs, auto_ri, eps_filter, ri_rs_grid_points, &
+            CALL fit_Z_lP_on_all_grid_points(qs_env, ri_rs, auto_ri, eps_filter, ri_rs_grid_points, &
                                              periodic_images, ctx_3c, max_ao_size, fit_ref, &
                                              n_trans > 1, n_rhs_atom, ri_blk_sizes, ref_blk_sizes, &
                                              my_atoms_all, atom_j_mepos_all, atom_j_stride_all, &
@@ -515,7 +519,7 @@ CONTAINS
                   ALLOCATE (d_lp_local(n_local_grid, n_rhs_atom(atom_P)))
                   d_lp_local = 0.0_dp
 
-                  CALL compute_d_lp_of_atom(auto_ri, fit_ref, ctx_3c, phi_local, ao_atoms, ao_col_start, &
+                  CALL compute_d_lp_of_atom(qs_env, ri_rs, auto_ri, fit_ref, ctx_3c, phi_local, ao_atoms, ao_col_start, &
                                             ao_nonzero, d_lp_local, n_local_grid, n_ref_ri, n_loc_ri, &
                                             atom_P, max_ao_size, atom_j_mepos, atom_j_stride, &
                                             periodic_images)
@@ -709,6 +713,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief d_lP of atom P (compute_d_lp); AUTO_RI without translation orbits: d_lp with
 !>        (μν|p) = Σ_P (μν|P) U_Pp.
+!> \param qs_env Quickstep environment
+!> \param ri_rs Grid, atoms and fitting metric
 !> \param auto_ri AUTO_RI basis
 !> \param fit_ref fit the reference functions of AUTO_RI (translation orbits)
 !> \param ctx_3c three-center integral context
@@ -726,9 +732,11 @@ CONTAINS
 !> \param atom_j_stride number of ranks of the group
 !> \param periodic_images Γ-point image sums
 ! **************************************************************************************************
-   SUBROUTINE compute_d_lp_of_atom(auto_ri, fit_ref, ctx_3c, phi, ao_atoms, ao_col_start, ao_nonzero, &
+   SUBROUTINE compute_d_lp_of_atom(qs_env, ri_rs, auto_ri, fit_ref, ctx_3c, phi, ao_atoms, ao_col_start, ao_nonzero, &
                                    d_lp, n_rows, n_ref_ri, n_loc_ri, atom_P, max_ao_size, atom_j_mepos, &
                                    atom_j_stride, periodic_images)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       LOGICAL, INTENT(IN)                                :: fit_ref
       TYPE(three_centre_context_type), INTENT(IN)        :: ctx_3c
@@ -741,7 +749,22 @@ CONTAINS
                                                             atom_j_stride
       LOGICAL, INTENT(IN)                                :: periodic_images
 
+      INTEGER                                            :: ik
+      REAL(dp), ALLOCATABLE                              :: correction(:, :)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: U_Pp
+      TYPE(qs_kind_type), POINTER                        :: kinds(:)
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
+
+      ! Each subgroup sums its partial AO-pair contractions. Add the complete
+      ! on-site correction only once, before the same AUTO_RI contraction.
+      IF (ri_rs%use_upf_augmentation .AND. atom_j_mepos == 0) THEN
+         CALL get_qs_env(qs_env, qs_kind_set=kinds)
+         CALL get_ks_env(qs_env%ks_env, upf_inverse=state)
+         ik = ri_rs%particle_set(atom_P)%atomic_kind%kind_number
+         ALLOCATE (correction(n_rows, n_ref_ri))
+         CALL qs_upf_ri_rs_gamma(state, kinds, ri_rs%basis_set_RI(ik)%gto_basis_set, &
+                                 ri_rs%ri_metric, atom_P, phi, ao_atoms, ao_col_start, correction)
+      END IF
 
       IF (auto_ri%enabled .AND. .NOT. fit_ref) THEN
          CPASSERT(SIZE(d_lp, 2) == n_loc_ri)
@@ -749,11 +772,13 @@ CONTAINS
          CALL compute_d_lp(ctx_3c, phi, ao_atoms, ao_col_start, ao_nonzero, d_lp, n_rows, n_ref_ri, &
                            n_loc_ri, atom_P, max_ao_size, atom_j_mepos, atom_j_stride, &
                            periodic_images, contraction=U_Pp)
+         IF (ALLOCATED(correction)) d_lp = d_lp + MATMUL(correction, U_Pp)
          DEALLOCATE (U_Pp)
       ELSE
          CPASSERT(SIZE(d_lp, 2) == n_ref_ri)
          CALL compute_d_lp(ctx_3c, phi, ao_atoms, ao_col_start, ao_nonzero, d_lp, n_rows, n_ref_ri, &
                            n_ref_ri, atom_P, max_ao_size, atom_j_mepos, atom_j_stride, periodic_images)
+         IF (ALLOCATED(correction)) d_lp = d_lp + correction
       END IF
 
    END SUBROUTINE compute_d_lp_of_atom
@@ -882,6 +907,7 @@ CONTAINS
 !> \brief Fit of Z_lP of all RI atoms on all grid points with one ScaLAPACK
 !>        factorization, D'_ll' = d_l [Σ_μ ϕ_μ(r_l) ϕ_μ(r_l')]² d_l' + λ δ_ll',
 !>        Σ_l' D'_ll' Z'_l'P = d_l d_lP,   Z_lP = d_l Z'_lP.
+!> \param qs_env Quickstep environment
 !> \param ri_rs RI-RS grid, basis sets, ranks and output unit
 !> \param auto_ri AUTO_RI basis
 !> \param eps_filter filter threshold of the AO values (molecular row filter) and of Z_lP
@@ -903,11 +929,12 @@ CONTAINS
 !> \param fits fits kept for the translated images
 !> \param n_fits number of kept fits
 ! **************************************************************************************************
-   SUBROUTINE fit_Z_lP_on_all_grid_points(ri_rs, auto_ri, eps_filter, ri_rs_grid_points, &
+   SUBROUTINE fit_Z_lP_on_all_grid_points(qs_env, ri_rs, auto_ri, eps_filter, ri_rs_grid_points, &
                                           periodic_images, ctx_3c, max_ao_size, fit_ref, keep_fits, &
                                           n_rhs_atom, ri_blk_sizes, ref_blk_sizes, my_atoms, &
                                           atom_j_mepos, atom_j_stride, r_blk_sizes, row_offset, &
                                           z_lp_buf, fits, n_fits)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
@@ -969,7 +996,7 @@ CONTAINS
          owner(atom_P) = atom_j_mepos == 0
          ALLOCATE (d_lp(n_rows, n_rhs_atom(atom_P)))
          d_lp(:, :) = 0.0_dp
-         CALL compute_d_lp_of_atom(auto_ri, fit_ref, ctx_3c, phi, ao_atoms, ao_col_start, ao_nonzero, &
+         CALL compute_d_lp_of_atom(qs_env, ri_rs, auto_ri, fit_ref, ctx_3c, phi, ao_atoms, ao_col_start, ao_nonzero, &
                                    d_lp, n_rows, n_ref_ri, n_loc_ri, atom_P, max_ao_size, atom_j_mepos, &
                                    atom_j_stride, periodic_images)
          d_lp_mine(i_my)%atom = atom_P

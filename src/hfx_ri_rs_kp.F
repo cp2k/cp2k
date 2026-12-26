@@ -69,6 +69,7 @@ MODULE hfx_ri_rs_kp
    USE cp_fm_types,                     ONLY: cp_fm_get_info,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_to_string
+   USE hfx_ri,                          ONLY: hfx_ri_upf_state
    USE hfx_ri_rs_common,                ONLY: ao_basis_overlap,&
                                               check_auto_ri_rebuild,&
                                               prepare_auto_ri_fit,&
@@ -112,6 +113,10 @@ MODULE hfx_ri_rs_kp
                                               neighbor_list_iterator_release,&
                                               neighbor_list_set_p_type
    USE qs_overlap,                      ONLY: build_overlap_force
+   USE qs_upf_inverse_kpoints,          ONLY: qs_upf_inverse_kpoints_density
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_kpoints_type,&
+                                              qs_upf_inverse_scf_type,&
+                                              qs_upf_inverse_type
    USE ri_rs_api,                       ONLY: &
         X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_fft_release, X_ll_fft_type, &
         X_ll_k_to_cells, accumulate_exchange_phi_z, add_exchange_energy_singular_correction, &
@@ -180,8 +185,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_ri_rs_kp_update_ks'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: K_k(:, :, :, :), P_k(:, :, :, :)
-      INTEGER                                            :: handle, n_ks_builds
+      INTEGER                                            :: handle, n_ks_builds, spin
       LOGICAL                                            :: setup
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
       CALL timeset(routineN, handle)
 
@@ -216,7 +222,7 @@ CONTAINS
       !
       !      P_μν(k) = Σ_R e^{ik·R} P_μν(R)
       !
-      CALL density_matrix_at_k_points(ri_rs_hfx, rho_ao, P_k)
+      CALL density_matrix_at_k_points(ri_rs_hfx, rho_ao, P_k, qs_env)
 
       ! 3. HFX matrix at the k points: the density matrix on the pairs (r_l, r_l') of grid
       !    points, multiplied in every cell R with the Coulomb interaction of the grid points,
@@ -227,6 +233,15 @@ CONTAINS
       !                 + 2 α s a Σ_λκ S_μλ(k) P_λκ(k) S_κν(k)
       !
       CALL hfx_matrix_at_k_points(ri_rs_hfx, P_k, hf_fraction, K_k)
+      IF (hfx_ri_upf_state(qs_env, state)) THEN
+         IF (.NOT. ALLOCATED(state%exchange_k)) THEN
+            ALLOCATE (state%exchange_k(ri_rs_hfx%n_ao, ri_rs_hfx%n_ao, ri_rs_hfx%kpoints%nkp, ri_rs_hfx%nspins))
+         END IF
+         ! RI-RS accepts a single HF section. Gather directly into the SCF operator.
+         DO spin = 1, ri_rs_hfx%nspins
+            CALL upf_mesh(ri_rs_hfx, state%bloch, K_k(:, :, :, spin), exchange=state%exchange_k(:, :, :, spin))
+         END DO
+      END IF
 
       ! 4. Add the exchange energy and the image matrices, as in the final force build.
       CALL add_hfx_to_ks(ri_rs_hfx, P_k, K_k, rho_ao, ks_matrix, ehfx)
@@ -243,22 +258,91 @@ CONTAINS
 !> \param ri_rs_hfx full k mesh and image blocks of the SCF
 !> \param rho_ao density matrix P_μν(R), indexed (spin, image)
 !> \param P_k P_μν(k), allocated here, indexed (μ, ν, local k, spin)
+!> \param qs_env Read the live UPF density in an SCF build, if present
 ! **************************************************************************************************
-   SUBROUTINE density_matrix_at_k_points(ri_rs_hfx, rho_ao, P_k)
+   SUBROUTINE density_matrix_at_k_points(ri_rs_hfx, rho_ao, P_k, qs_env)
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(IN)    :: rho_ao
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: P_k(:, :, :, :)
+      TYPE(qs_environment_type), OPTIONAL, POINTER       :: qs_env
 
+      COMPLEX(dp), ALLOCATABLE                           :: density(:, :, :)
       INTEGER                                            :: ispin, n_ao, nkp_local
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
       n_ao = ri_rs_hfx%n_ao
       nkp_local = ri_rs_hfx%k_counts(ri_rs_hfx%ri_rs%para_env%mepos)
       ALLOCATE (P_k(n_ao, n_ao, nkp_local, ri_rs_hfx%nspins))
+      IF (PRESENT(qs_env)) THEN
+         IF (hfx_ri_upf_state(qs_env, state)) THEN
+            DO ispin = 1, ri_rs_hfx%nspins
+               CALL qs_upf_inverse_kpoints_density(state%bloch, ispin, density)
+               CALL upf_mesh(ri_rs_hfx, state%bloch, P_k(:, :, :, ispin), full=density)
+            END DO
+            RETURN
+         END IF
+      END IF
       DO ispin = 1, ri_rs_hfx%nspins
          CALL transform_bloch_images(ri_rs_hfx, rho_ao(ispin, :), .TRUE., to_k=P_k(:, :, :, ispin))
       END DO
 
    END SUBROUTINE density_matrix_at_k_points
+
+! **************************************************************************************************
+!> \brief Move between the full UPF star and the rank-local RI-RS mesh.
+!>        The UPF basis uses the original positions. RI-RS folds the atoms into the cell.
+!>        The inverse phase rotation returns the derivative to the orbital coefficients.
+!> \param rs RI-RS k mesh
+!> \param bloch UPF orbitals on the full star
+!> \param local Local RI-RS matrix
+!> \param full Source density or overlap on the star
+!> \param exchange Destination for the exchange operator on the star
+! **************************************************************************************************
+   SUBROUTINE upf_mesh(rs, bloch, local, full, exchange)
+      TYPE(hfx_ri_rs_kp_type), INTENT(IN)                :: rs
+      TYPE(qs_upf_inverse_kpoints_type), INTENT(IN), &
+         TARGET                                          :: bloch
+      COMPLEX(dp), INTENT(INOUT)                         :: local(:, :, :)
+      COMPLEX(dp), INTENT(IN), OPTIONAL                  :: full(:, :, :)
+      COMPLEX(dp), INTENT(OUT), OPTIONAL                 :: exchange(:, :, :)
+
+      COMPLEX(dp), ALLOCATABLE                           :: phase(:)
+      INTEGER                                            :: atom, i, j, k
+      REAL(dp)                                           :: angle, diff(3)
+      TYPE(qs_upf_inverse_type), POINTER                 :: ao
+
+      ao => bloch%frames(1)%ao
+      ALLOCATE (phase(rs%n_ao))
+      CPASSERT(PRESENT(full) .NEQV. PRESENT(exchange))
+      IF (SIZE(bloch%weights) /= rs%kpoints%nkp) THEN
+         CPABORT("USPP/PAW RI-RS exchange requires FULL_GRID TRUE in &KPOINTS")
+      END IF
+      IF (PRESENT(exchange)) exchange = z_zero
+      ASSOCIATE (comm => rs%ri_rs%para_env)
+         DO i = 1, SIZE(local, 3)
+            j = comm%mepos + 1 + (i - 1)*comm%num_pe
+            DO k = 1, SIZE(bloch%weights)
+               diff = bloch%reduced_k(:, k) - rs%kpoints%xkp(:, j)
+               IF (MAXVAL(ABS(diff - ANINT(diff))) < 1.0e-10_dp) EXIT
+            END DO
+            IF (k > SIZE(bloch%weights)) THEN
+               CPABORT("The UPF star does not cover the RI-RS k mesh")
+            END IF
+            DO atom = 1, SIZE(ao%ao_first)
+               angle = twopi*DOT_PRODUCT(bloch%reduced_k(:, k), REAL(bloch%native_cell_shifts(:, atom), dp))
+               phase(ao%ao_first(atom):ao%ao_last(atom)) = CMPLX(COS(angle), SIN(angle), dp)
+            END DO
+            DO j = 1, rs%n_ao
+               IF (PRESENT(full)) THEN
+                  local(:, j, i) = CONJG(phase)*full(:, j, k)*phase(j)
+               ELSE
+                  exchange(:, j, k) = phase*local(:, j, i)*CONJG(phase(j))
+               END IF
+            END DO
+         END DO
+         IF (PRESENT(exchange)) CALL comm%sum(exchange)
+      END ASSOCIATE
+   END SUBROUTINE upf_mesh
 
 ! **************************************************************************************************
 !> \brief HFX matrix K_μν(k) = N_k ∂E_x/∂P_νμ(k) of the owned k points for the density matrix
@@ -1579,6 +1663,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_ao, sab_images
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
       CALL get_qs_env(qs_env, kpoints=kpoints_scf, dft_control=dft_control)
       CALL setup_hfx_ri_rs_basis(qs_env, ri_rs_hfx, ri_metric, .TRUE., matrix_s, sab_ao)
@@ -1606,7 +1691,11 @@ CONTAINS
       END IF
       CALL image_blocks_and_supercell_weights(kpoints_scf, sab_images, ri_rs_hfx, rho_ao(1, :))
       ALLOCATE (ri_rs_hfx%overlap_k(n_ao, n_ao, ri_rs_hfx%k_counts(para_env%mepos)))
-      CALL transform_bloch_images(ri_rs_hfx, matrix_s(1, :), .FALSE., to_k=ri_rs_hfx%overlap_k)
+      IF (hfx_ri_upf_state(qs_env, state)) THEN
+         CALL upf_mesh(ri_rs_hfx, state%bloch, ri_rs_hfx%overlap_k, full=state%metric_k)
+      ELSE
+         CALL transform_bloch_images(ri_rs_hfx, matrix_s(1, :), .FALSE., to_k=ri_rs_hfx%overlap_k)
+      END IF
 
    END SUBROUTINE setup_basis_and_k_mesh
 
@@ -1638,7 +1727,7 @@ CONTAINS
       CALL get_qs_env(qs_env, blacs_env=blacs_env)
       n_ao = ri_rs_hfx%n_ao
       chemical_potential(:) = 0.0_dp
-      CALL density_matrix_at_k_points(ri_rs_hfx, rho_ao, P_k)
+      CALL density_matrix_at_k_points(ri_rs_hfx, rho_ao, P_k, qs_env)
       CALL natural_orbitals_on_full_mesh(ri_rs_hfx, P_k, n_occ, blacs_env, mo_coeff_kp, eigenval_kp)
       CALL generate_auto_ri_basis(qs_env, ri_rs_hfx%auto_ri, ri_rs_hfx%ri_rs, .TRUE., n_occ, n_ao, &
                                   mo_coeff_kp=mo_coeff_kp, eigenval_kp=eigenval_kp, &
@@ -1677,7 +1766,7 @@ CONTAINS
                            ri_rs_hfx%kpoints%nkp, ri_rs_hfx%auto_ri, ao_image_cells, &
                            ri_rs_hfx%ri_matrix_struct, ri_rs_hfx%ri_rs%eps_filter, &
                            ri_rs_hfx%regularization_RI, ri_rs_hfx%ri_rs%forces_in_run, &
-                           qpoints=ri_rs_hfx%qpoints)
+                           qpoints=ri_rs_hfx%qpoints, hfx_env=qs_env)
       CALL ri_2c_integrals_of_all_cells(ri_rs_hfx%ri_rs_kp%metric_lattice, &
                                         ri_rs_hfx%ri_rs_kp%metric_lattice_cells, &
                                         ri_rs_hfx%ri_rs%ri_metric, 0.0_dp, qs_env, &

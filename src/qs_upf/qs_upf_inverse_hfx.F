@@ -6,28 +6,39 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Real-space USPP and PAW three-center corrections to k-point RI-RHO exchange.
+!> \brief USPP and PAW three-center corrections to k-point RI-RHO and RI-RS exchange.
 !>        Bloch phases and exchange weights are applied in the native RI contraction.
 ! **************************************************************************************************
 MODULE qs_upf_inverse_hfx
+   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_atom
    USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
                                               gto_basis_set_type
    USE dbt_api,                         ONLY: dbt_finalize,&
                                               dbt_type
-   USE gaussian_basis_fields,           ONLY: gaussian_basis_fields_evaluate
+   USE gaussian_basis_fields,           ONLY: gaussian_basis_fields_evaluate,&
+                                              gaussian_basis_fields_periodic
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp
    USE lebedev,                         ONLY: deallocate_lebedev_grids,&
                                               init_lebedev_grids,&
                                               lebedev_grid
+   USE mathconstants,                   ONLY: gaussi,&
+                                              twopi
+   USE mathlib,                         ONLY: inv_3x3
    USE paw_exchange,                    ONLY: paw_valence_augmentation_init
    USE qs_kind_types,                   ONLY: qs_kind_type
    USE qs_upf_inverse,                  ONLY: qs_upf_inverse_atomic_overlap
+   USE qs_upf_inverse_lattice,          ONLY: qs_upf_inverse_lattice_prepare
    USE qs_upf_inverse_ri,               ONLY: qs_upf_ri_angular_grid,&
                                               qs_upf_ri_integrate_q,&
+                                              qs_upf_ri_q_matrix,&
                                               qs_upf_ri_screening,&
                                               qs_upf_ri_transfer_blocks
-   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_type
+   USE qs_upf_inverse_types,            ONLY: qs_upf_exchange_ao,&
+                                              qs_upf_inverse_scf_type,&
+                                              qs_upf_inverse_type
+   USE ri_rs_kp_orbitals_on_grid,       ONLY: ao_image_values_on_grid
+   USE ri_rs_kp_types,                  ONLY: ri_rs_kp_type
    USE upf_radial_fields,               ONLY: upf_radial_fields_evaluate
    USE upf_types,                       ONLY: upf_radial_weights
    USE uspp_augmentation,               ONLY: uspp_augmentation_type
@@ -39,6 +50,14 @@ MODULE qs_upf_inverse_hfx
    PUBLIC :: qs_upf_inverse_hfx_lattice_centers, qs_upf_inverse_hfx_lattice_tensor
    PUBLIC :: qs_upf_inverse_hfx_lattice_adjoint, qs_upf_inverse_hfx_lattice_gradient
 
+   PUBLIC :: qs_upf_ri_rs_kp
+
+   TYPE grid_fit_type
+      TYPE(ri_rs_kp_type), POINTER :: rs => NULL()
+      REAL(dp), ALLOCATABLE :: phi(:, :)
+      COMPLEX(dp), ALLOCATABLE :: rhs(:, :, :)
+   END TYPE grid_fit_type
+
    TYPE reconstruction_type
       INTEGER :: center = 0, image(3) = 0
       LOGICAL :: active = .FALSE., left_active = .FALSE.
@@ -46,6 +65,239 @@ MODULE qs_upf_inverse_hfx
    END TYPE reconstruction_type
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Project the USPP or PAW change of the three-center integrals onto the RI-RS grid.
+!> \param state Projectors and orbital representations at the k points
+!> \param kinds Atomic data
+!> \param rs RI-RS collocation grid and q mesh
+!> \param eps_ppnl Accuracy of the general inverse on the lattice
+!> \param correction Additional fit right-hand sides at the q points owned by this rank
+! **************************************************************************************************
+   SUBROUTINE qs_upf_ri_rs_kp(state, kinds, rs, eps_ppnl, correction)
+      TYPE(qs_upf_inverse_scf_type), INTENT(INOUT), &
+         TARGET                                          :: state
+      TYPE(qs_kind_type), INTENT(IN)                     :: kinds(:)
+      TYPE(ri_rs_kp_type), POINTER                       :: rs
+      REAL(dp), INTENT(IN)                               :: eps_ppnl
+      COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: correction(:, :, :)
+
+      COMPLEX(dp), POINTER                               :: coefficients(:, :, :)
+      INTEGER                                            :: first_q, i, ia, ik, info, j, n, nao, nl, &
+                                                            nq
+      INTEGER, ALLOCATABLE                               :: cells(:, :), centers(:, :), indices(:), &
+                                                            shifted(:, :)
+      INTEGER, POINTER                                   :: images(:, :)
+      REAL(dp), ALLOCATABLE                              :: phi(:, :)
+      TYPE(dbt_type)                                     :: empty(0)
+      TYPE(grid_fit_type)                                :: fit
+      TYPE(gto_basis_set_p_type), ALLOCATABLE            :: bases(:)
+      TYPE(qs_upf_inverse_type), POINTER                 :: frame
+
+      frame => qs_upf_exchange_ao(state%bloch)
+      IF (.NOT. frame%atom_local .AND. .NOT. state%lattice%ready) THEN
+         CALL qs_upf_inverse_lattice_prepare(frame, state%lattice, eps_ppnl, info)
+         IF (info /= 0) THEN
+            CPABORT("Could not converge the lattice inverse for RI-RS exchange")
+         END IF
+      END IF
+      fit%rs => rs
+      ASSOCIATE (comm => rs%ri_rs%para_env)
+         first_q = MODULO(comm%mepos - 1, comm%num_pe) + 1
+         nq = COUNT(rs%local_index_of_q(first_q::comm%num_pe) > 0)
+      END ASSOCIATE
+      nl = rs%ri_rs%n_grid_points
+      ALLOCATE (fit%rhs(nl, rs%n_RI, nq), SOURCE=CMPLX(0.0_dp, 0.0_dp, dp))
+      IF (nq > 0) THEN
+         ! Keep only AO images with support on the collocation grid.
+         nao = rs%n_ao
+         ALLOCATE (phi(nl, nao), indices(SIZE(rs%ao_image_cells, 2)))
+         n = 0
+         DO i = 1, SIZE(indices)
+            CALL ao_image_values_on_grid(rs, rs%ri_rs%grid_points, i, phi)
+            IF (ALL(phi == 0.0_dp)) CYCLE
+            n = n + 1
+            indices(n) = i
+         END DO
+         ALLOCATE (cells, SOURCE=rs%ao_image_cells(:, indices(:n)))
+         ALLOCATE (fit%phi(nao*n, nl))
+         DO i = 1, n
+            CALL ao_image_values_on_grid(rs, rs%ri_rs%grid_points, indices(i), phi)
+            fit%phi((i - 1)*nao + 1:i*nao, :) = TRANSPOSE(phi)
+         END DO
+         ALLOCATE (bases(rs%ri_rs%n_atom), shifted(3, n*rs%ri_rs%n_atom))
+         DO ia = 1, SIZE(bases)
+            ik = rs%ri_rs%particle_set(ia)%atomic_kind%kind_number
+            bases(ia)%gto_basis_set => rs%ri_rs%basis_set_RI(ik)%gto_basis_set
+            j = (ia - 1)*n
+            shifted(:, j + 1:j + n) = cells - SPREAD(state%bloch%native_cell_shifts(:, ia), 2, n)
+         END DO
+         NULLIFY (coefficients)
+         images => frame%images
+         IF (.NOT. frame%atom_local) THEN
+            images => state%lattice%inverse%images
+            coefficients => state%lattice%coefficients
+         END IF
+         CALL qs_upf_inverse_hfx_lattice_centers(images, shifted, centers)
+         CALL lattice_integrals(frame, kinds, state%bloch%augmentation%kinds, bases, cells, cells, centers, empty, &
+                                state%bloch%native_cell_shifts, rs%ri_rs%ri_metric, images, coefficients, fit=fit)
+      END IF
+      CALL MOVE_ALLOC(fit%rhs, correction)
+   END SUBROUTINE qs_upf_ri_rs_kp
+
+! **************************************************************************************************
+!> \brief Contract transition densities with the Gaussian collocation values on both sides.
+!>        For each grid row l the coefficients are phi_mu(r_l-R), for all AO images R at once.
+!>        A physical auxiliary image T relative to reconstruction cell C has the Bloch phase
+!>        of T+C plus the folding shift of its atom in the RI-RS basis.
+!> \param frame Orbital geometry
+!> \param kind Kind of the augmentation center
+!> \param aug Ultrasoft or PAW valence products
+!> \param sources Difference functions overlapping this center
+!> \param bases Auxiliary bases by atom
+!> \param ao_images Nonzero AO images on the grid
+!> \param centers Physical reconstruction cells
+!> \param shifts Integer atom folding vectors
+!> \param metric Short-range fitting metric
+!> \param fit Local q points and their fit right-hand sides
+!> \param images General inverse coefficient translations
+!> \param coefficients General inverse projector coefficients
+! **************************************************************************************************
+   SUBROUTINE fit_center(frame, kind, aug, sources, bases, ao_images, centers, shifts, metric, fit, images, coefficients)
+      TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
+      TYPE(qs_kind_type), INTENT(IN)                     :: kind
+      TYPE(uspp_augmentation_type), INTENT(IN)           :: aug
+      TYPE(reconstruction_type), INTENT(INOUT)           :: sources(:)
+      TYPE(gto_basis_set_p_type), INTENT(IN)             :: bases(:)
+      INTEGER, INTENT(IN)                                :: ao_images(:, :), centers(:, :), &
+                                                            shifts(:, :)
+      TYPE(coulomb_operator_type), INTENT(IN)            :: metric
+      TYPE(grid_fit_type), INTENT(INOUT)                 :: fit
+      INTEGER, INTENT(IN), OPTIONAL                      :: images(:, :)
+      COMPLEX(dp), INTENT(IN), OPTIONAL                  :: coefficients(:, :, :)
+
+      COMPLEX(dp)                                        :: phase
+      COMPLEX(dp), ALLOCATABLE                           :: aux(:, :), density(:, :, :)
+      INTEGER                                            :: batch, c, first, hi, i, ia, ik, &
+                                                            image(3), iq, ir, ix, iy, iz, j, l, &
+                                                            last, lm, lo, lower(3), n, nang, nl, &
+                                                            np, nq, nr, rule, site, slot, upper(3)
+      INTEGER, ALLOCATABLE                               :: cells(:, :), cols(:, :, :)
+      REAL(dp)                                           :: delta_radius, frac(3), hinv(3, 3), &
+                                                            omega, radius, reach(3), shift(3), &
+                                                            support
+      REAL(dp), ALLOCATABLE                              :: field(:, :), local(:, :), &
+                                                            moments_lm(:, :), points(:, :), &
+                                                            profile(:, :), u(:, :), w(:, :), &
+                                                            wa(:), wr(:), ylm(:, :)
+
+      ia = frame%center_atoms(sources(1)%center)
+      ik = frame%center_kinds(sources(1)%center)
+      delta_radius = frame%delta_cache(ik)%radius
+      nq = SIZE(aug%weighted_q, 1)
+      radius = MAX(aug%r(nq), delta_radius)
+      hinv = inv_3x3(frame%cell)
+      nl = SIZE(fit%phi, 2)
+      ALLOCATE (cols(3, SIZE(bases), 0:SIZE(ao_images, 2)), w(aug%nproj, nl))
+      ASSOCIATE (pot => kind%sgp_potential%upf_data, rs => fit%rs)
+         ALLOCATE (wr(SIZE(pot%r)))
+         wr(:) = upf_radial_weights(pot)*pot%r**2
+         nr = MAX(nq, COUNT(pot%r < delta_radius))
+         DO site = 1, SIZE(bases)
+            lo = rs%i_RI_start_from_atom(site)
+            hi = rs%i_RI_end_from_atom(site)
+            IF (hi < lo) CYCLE
+            ASSOCIATE (basis => bases(site)%gto_basis_set)
+               CALL auto_ri_contraction_of_atom(rs%auto_ri, site, u)
+               CALL qs_upf_ri_screening(basis, metric, support, omega)
+               CALL qs_upf_ri_angular_grid(kind, basis, aug, rule, wa, ylm)
+               nang = SIZE(wa)
+               ALLOCATE (moments_lm(SIZE(ylm, 2), nl))
+               shift = frame%positions(:, ia) - frame%positions(:, site)
+               frac = MATMUL(hinv, shift)
+               reach = (radius + support)*NORM2(hinv, DIM=2)
+               lower = CEILING(frac - reach)
+               upper = FLOOR(frac + reach)
+               n = 0
+               IF (ANY(upper < lower)) THEN
+                  DEALLOCATE (moments_lm)
+                  CYCLE
+               END IF
+               ALLOCATE (cells(3, PRODUCT(upper - lower + 1)))
+               DO iz = lower(3), upper(3)
+               DO iy = lower(2), upper(2)
+               DO ix = lower(1), upper(1)
+                  image = [ix, iy, iz]
+                  IF (NORM2(shift - MATMUL(frame%cell, REAL(image, dp))) > radius + support) CYCLE
+                  n = n + 1
+                  cells(:, n) = image
+               END DO
+               END DO
+               END DO
+               ! Bound the auxiliary values and the rows of the fit to about 64 MiB or one shell.
+               batch = MAX(1, (4*1024*1024)/nang/(basis%nsgf + nl*(1 + SIZE(fit%rhs, 3))))
+               DO first = 1, nr, batch
+                  last = MIN(nr, first + batch - 1)
+                  np = (last - first + 1)*nang
+                  ALLOCATE (points(3, np), profile(np, nl), density(np, nl, SIZE(fit%rhs, 3)), aux(np, basis%nsgf))
+                  DO ir = first, last
+                     i = (ir - first)*nang
+                     points(:, i + 1:i + nang) = pot%r(ir)*lebedev_grid(rule)%r
+                  END DO
+                  density = 0.0_dp
+                  DO c = 1, SIZE(centers, 2)
+                     DO j = 1, SIZE(bases)
+                        cols(:, j, 1:) = ao_images - SPREAD(centers(:, c) + shifts(:, j), 2, SIZE(ao_images, 2))
+                     END DO
+                     cols(:, :, 0) = cols(:, :, 1)
+                     CALL project(frame, cols, sources(1), images, coefficients)
+                     IF (.NOT. sources(1)%active) CYCLE
+                     w(:, :) = MATMUL(sources(1)%w(:, rs%n_ao + 1:), fit%phi)
+                     IF (ALL(w == 0.0_dp)) CYCLE
+                     DO j = 2, SIZE(sources)
+                        CALL project(frame, cols, sources(j), images, coefficients)
+                     END DO
+                     profile = 0.0_dp
+                     DO ir = first, last
+                        i = (ir - first)*nang
+                        ASSOCIATE (rho => profile(i + 1:i + nang, :))
+                           IF (ir <= nq) THEN
+                              DO l = 0, aug%lmax
+                                 DO lm = l*l + 1, (l + 1)**2
+                                    moments_lm(lm, :) = SUM(w*MATMUL(qs_upf_ri_q_matrix(aug, ir, l, lm), w), DIM=1)
+                                 END DO
+                              END DO
+                              rho = MATMUL(ylm, moments_lm)
+                           END IF
+                           IF (.NOT. frame%direct .AND. pot%r(ir) < delta_radius) THEN
+                              CALL transition_fields(frame, sources, cols, points(:, i + 1:i + nang), field, local)
+                              rho = rho + SPREAD(2.0_dp*wr(ir)*wa, 2, nl)*MATMUL(local, w)* &
+                                    MATMUL(field(:, rs%n_ao + 1:), fit%phi)
+                           END IF
+                        END ASSOCIATE
+                     END DO
+                     DO iq = 1, rs%nkp
+                        slot = rs%local_index_of_q(iq)
+                        IF (slot == 0 .OR. MODULO(iq, rs%ri_rs%para_env%num_pe) /= rs%ri_rs%para_env%mepos) CYCLE
+                        phase = EXP(gaussi*twopi*DOT_PRODUCT(rs%qpoints%xkp(:, iq), REAL(centers(:, c) + shifts(:, site), dp)))
+                        density(:, :, slot) = density(:, :, slot) + phase*profile
+                     END DO
+                  END DO
+                  points(:, :) = points + SPREAD(frame%positions(:, ia), 2, np)
+                  DO iq = 1, rs%nkp
+                     slot = rs%local_index_of_q(iq)
+                     IF (slot == 0 .OR. MODULO(iq, rs%ri_rs%para_env%num_pe) /= rs%ri_rs%para_env%mepos) CYCLE
+                     CALL gaussian_basis_fields_periodic(basis, points, frame%positions(:, site), frame%cell, cells(:, :n), &
+                                                         rs%qpoints%xkp(:, iq), aux, cutoff_squared=support**2, omega=omega)
+                     fit%rhs(:, lo:hi, slot) = fit%rhs(:, lo:hi, slot) + MATMUL(TRANSPOSE(density(:, :, slot)), MATMUL(aux, u))
+                  END DO
+                  DEALLOCATE (points, profile, density, aux)
+               END DO
+               DEALLOCATE (cells, moments_lm)
+            END ASSOCIATE
+         END DO
+      END ASSOCIATE
+   END SUBROUTINE fit_center
 
 ! **************************************************************************************************
 !> \brief Enclose every retained reconstruction center for the left and right physical AO images.
@@ -240,9 +492,10 @@ CONTAINS
 !> \param covector Derivative with respect to the general inverse coefficients.
 !> \param atoms Cartesian derivatives.
 !> \param cell Lattice-vector derivatives at fixed Cartesian positions.
+!> \param fit Contract the transition integrals with RI-RS grid values instead of storing tensors.
 ! **************************************************************************************************
    SUBROUTINE lattice_integrals(frame, kinds, augmentation, bases, ri_images, ao_images, centers, tensors, shifts, metric, &
-                                images, coefficients, covector, atoms, cell)
+                                images, coefficients, covector, atoms, cell, fit)
       TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
       TYPE(qs_kind_type), INTENT(IN)                     :: kinds(:)
       TYPE(uspp_augmentation_type), INTENT(IN), TARGET   :: augmentation(:)
@@ -256,6 +509,7 @@ CONTAINS
       COMPLEX(dp), INTENT(IN), OPTIONAL                  :: coefficients(:, :, :)
       COMPLEX(dp), INTENT(INOUT), OPTIONAL               :: covector(:, :, :)
       REAL(dp), INTENT(INOUT), OPTIONAL                  :: atoms(:, :), cell(3, 3)
+      TYPE(grid_fit_type), INTENT(INOUT), OPTIONAL       :: fit
 
       INTEGER                                            :: aux_image(3), c, g, ia, ic, ik, ir, j, &
                                                             k, lower(3), nao, ngroup, nimg, nsite, &
@@ -272,10 +526,11 @@ CONTAINS
 
       derivatives = PRESENT(atoms)
       nao = SIZE(frame%coefficients, 2)
-      nimg = SIZE(tensors)
+      nimg = SIZE(ao_images, 2)
       nsite = SIZE(bases)
       CPASSERT(ALL(SHAPE(shifts) == SHAPE(frame%positions)))
-      CPASSERT(SIZE(shifts, 2) == nsite .AND. SIZE(ao_images, 2) == nimg)
+      CPASSERT(SIZE(shifts, 2) == nsite)
+      CPASSERT(PRESENT(fit) .OR. SIZE(tensors) == nimg)
       CPASSERT(frame%atom_local .OR. (PRESENT(images) .AND. PRESENT(coefficients)))
       CPASSERT(.NOT. derivatives .OR. (frame%atom_local .NEQV. PRESENT(covector)))
       ALLOCATE (paw(SIZE(kinds)), cols(3, nsite, 0:nimg), groups(3, nsite), left(nao))
@@ -324,6 +579,12 @@ CONTAINS
             ALLOCATE (sources(j)%w(frame%projector_last(k) - frame%projector_first(k) + 1, nao*(nimg + 1)))
             IF (derivatives) ALLOCATE (sources(j)%dw, MOLD=sources(j)%w)
          END DO
+         IF (PRESENT(fit)) THEN
+            CALL fit_center(frame, kinds(ik), aug, sources(:nsource), bases, ao_images, centers, shifts, &
+                            metric, fit, images, coefficients)
+            DEALLOCATE (sources)
+            CYCLE
+         END IF
          DO g = 1, ngroup
             left = .NOT. frame%atom_local
             DO j = 1, nsite
@@ -627,6 +888,61 @@ CONTAINS
    END SUBROUTINE site_integrals
 
 ! **************************************************************************************************
+!> \brief Return Delta of this center and Delta W/2 - G over all overlapping centers and AO images.
+!> \param frame Geometry and radial functions
+!> \param sources Reconstruction coefficients of overlapping centers
+!> \param cols Physical AO images
+!> \param points Cartesian displacements from the integration center
+!> \param field Half the negative sum of soft and Gaussian orbital values
+!> \param local Difference functions of the integration center
+! **************************************************************************************************
+   SUBROUTINE transition_fields(frame, sources, cols, points, field, local)
+      TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
+      TYPE(reconstruction_type), INTENT(IN)              :: sources(:)
+      INTEGER, INTENT(IN)                                :: cols(:, :, 0:)
+      REAL(dp), INTENT(IN)                               :: points(:, :)
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: field(:, :), local(:, :)
+
+      INTEGER                                            :: atom, b, first, i, ik, j, last, nang, &
+                                                            nao, np, origin
+      REAL(dp)                                           :: radius, shift(3)
+      REAL(dp), ALLOCATABLE                              :: delta(:, :), g(:, :)
+
+      origin = frame%center_atoms(sources(1)%center)
+      nang = SIZE(points, 2)
+      nao = SIZE(frame%coefficients, 2)
+      radius = NORM2(points(:, 1))
+      ALLOCATE (field(nang, SIZE(sources(1)%w, 2)), SOURCE=0.0_dp)
+      DO j = 1, SIZE(sources)
+         ik = frame%center_kinds(sources(j)%center)
+         atom = frame%center_atoms(sources(j)%center)
+         shift = frame%positions(:, origin) - frame%positions(:, atom) - MATMUL(frame%cell, REAL(sources(j)%image, dp))
+         np = SIZE(sources(j)%w, 1)
+         ALLOCATE (delta(nang, np))
+         DO i = 1, nang
+            CALL upf_radial_fields_evaluate(frame%delta_cache(ik), points(:, i) + shift, delta(i, :))
+         END DO
+         field(:, :) = field + 0.5_dp*MATMUL(delta, sources(j)%w)
+         IF (j == 1) CALL MOVE_ALLOC(delta, local)
+         IF (ALLOCATED(delta)) DEALLOCATE (delta)
+      END DO
+      DO b = 1, SIZE(frame%bases)
+         ASSOCIATE (basis => frame%bases(b)%gto_basis_set)
+            ALLOCATE (g(nang, basis%nsgf))
+            DO i = 0, UBOUND(cols, 3)
+               shift = frame%positions(:, origin) - frame%positions(:, b) - MATMUL(frame%cell, REAL(cols(:, b, i), dp))
+               IF (NORM2(shift) > radius + 2.0_dp*basis%kind_radius) CYCLE
+               first = frame%ao_first(b) + i*nao
+               last = frame%ao_last(b) + i*nao
+               CALL gaussian_basis_fields_evaluate(basis, points + SPREAD(shift, 2, nang), g)
+               field(:, first:last) = field(:, first:last) - g
+            END DO
+            DEALLOCATE (g)
+         END ASSOCIATE
+      END DO
+   END SUBROUTINE transition_fields
+
+! **************************************************************************************************
 !> \brief Integrate the difference between the soft and Gaussian orbital products.
 !>        The sphere moves rigidly with its atom. Only relative center positions enter.
 !> \param frame Reconstruction geometry.
@@ -664,36 +980,9 @@ CONTAINS
       ncol = SIZE(h, 2)
       nao = SIZE(frame%coefficients, 2)
       radius = NORM2(points(:, 1))
-      ALLOCATE (field(nang, ncol), SOURCE=0.0_dp)
       ALLOCATE (weighted(nang, SIZE(h, 1)))
       IF (derivatives) ALLOCATE (dW(nang, ncol), work(nang, ncol), SOURCE=0.0_dp)
-      DO j = 1, SIZE(sources)
-         ik = frame%center_kinds(sources(j)%center)
-         atom = frame%center_atoms(sources(j)%center)
-         shift = frame%positions(:, origin) - frame%positions(:, atom) - MATMUL(frame%cell, REAL(sources(j)%image, dp))
-         np = SIZE(sources(j)%w, 1)
-         ALLOCATE (delta(nang, np))
-         DO i = 1, nang
-            CALL upf_radial_fields_evaluate(frame%delta_cache(ik), points(:, i) + shift, delta(i, :))
-         END DO
-         field(:, :) = field + 0.5_dp*MATMUL(delta, sources(j)%w)
-         IF (j == 1) CALL MOVE_ALLOC(delta, local)
-         IF (ALLOCATED(delta)) DEALLOCATE (delta)
-      END DO
-      DO b = 1, SIZE(frame%bases)
-         ASSOCIATE (basis => frame%bases(b)%gto_basis_set)
-            ALLOCATE (g(nang, basis%nsgf))
-            DO i = 0, UBOUND(cols, 3)
-               shift = frame%positions(:, origin) - frame%positions(:, b) - MATMUL(frame%cell, REAL(cols(:, b, i), dp))
-               IF (NORM2(shift) > radius + 2.0_dp*basis%kind_radius) CYCLE
-               first = frame%ao_first(b) + i*nao
-               last = frame%ao_last(b) + i*nao
-               CALL gaussian_basis_fields_evaluate(basis, points + SPREAD(shift, 2, nang), g)
-               field(:, first:last) = field(:, first:last) - g
-            END DO
-            DEALLOCATE (g)
-         END ASSOCIATE
-      END DO
+      CALL transition_fields(frame, sources, cols, points, field, local)
       DO a = 1, SIZE(aux, 2)
          weighted(:, :) = local*SPREAD(weights*aux(:, a), 2, SIZE(local, 2))
          h(:, :, a) = h(:, :, a) + MATMUL(TRANSPOSE(weighted), field)
