@@ -1898,18 +1898,25 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: f_cells(:, :, :)
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: cells(:, :)
 
-      INTEGER                                            :: batch, first, i, j, k, n, n_c, n_f, &
-                                                            n_rows, offset, pos, rank, width
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'distribute_one_centre_rows'
+
+      INTEGER                                            :: batch, first, handle, i, j, n_c, &
+                                                            n_cells_batch, n_f, n_own_cells, &
+                                                            n_rows, n_rows_of_rank, offset, pos, &
+                                                            rank
       INTEGER, ALLOCATABLE                               :: counts(:), displs(:), first_row(:), &
                                                             indices(:), n_cells(:)
       REAL(KIND=dp), ALLOCATABLE                         :: send(:)
       REAL(KIND=dp), ALLOCATABLE, TARGET                 :: rows(:, :, :)
       REAL(KIND=dp), CONTIGUOUS, POINTER                 :: receive(:)
 
+      CALL timeset(routineN, handle)
+
       n_c = SIZE(f_cells, 1)
       n_f = SIZE(f_cells, 2)
       IF (env%num_pe == 1) THEN
          ALLOCATE (cells, SOURCE=index_to_cell(:, used_cells))
+         CALL timestop(handle)
          RETURN
       END IF
       ALLOCATE (first_row(0:env%num_pe), counts(0:env%num_pe - 1), displs(0:env%num_pe - 1), &
@@ -1918,7 +1925,8 @@ CONTAINS
       n_rows = first_row(env%mepos + 1) - first_row(env%mepos)
       CALL env%allgather(SIZE(used_cells), n_cells)
       ALLOCATE (indices(SUM(n_cells)), rows(n_rows, n_f, SUM(n_cells)))
-      batch = MAX(1, bloch_batch_elements/((n_c + env%num_pe - 1)/env%num_pe)/env%num_pe/n_f)
+      ! cells per rank and round
+      batch = MAX(1, bloch_batch_elements/((n_c + env%num_pe - 1)/env%num_pe)/env%num_pe/MAX(1, n_f))
       ALLOCATE (send(n_c*n_f*MIN(batch, SIZE(used_cells))))
       offset = 0
       DO first = 1, MAXVAL(n_cells), batch
@@ -1927,27 +1935,33 @@ CONTAINS
          DO i = 1, env%num_pe - 1
             displs(i) = displs(i - 1) + counts(i - 1)
          END DO
-         n = counts(env%mepos)
-         width = SUM(counts)
-         CALL env%allgatherv(used_cells(first:first + n - 1), indices(offset + 1:offset + width), counts, displs)
+         n_own_cells = counts(env%mepos)
+         n_cells_batch = SUM(counts)
+         CALL env%allgatherv(used_cells(first:first + n_own_cells - 1), &
+                             indices(offset + 1:offset + n_cells_batch), counts, displs)
          ! Each source contributes a contiguous list of cells, in the same order as indices.
          pos = 0
          DO rank = 0, env%num_pe - 1
-            k = first_row(rank + 1) - first_row(rank)
-            DO i = first, first + n - 1
+            n_rows_of_rank = first_row(rank + 1) - first_row(rank)
+            DO i = first, first + n_own_cells - 1
                DO j = 1, n_f
-                  send(pos + 1:pos + k) = f_cells(first_row(rank):first_row(rank + 1) - 1, j, i)
-                  pos = pos + k
+                  send(pos + 1:pos + n_rows_of_rank) &
+                     = f_cells(first_row(rank):first_row(rank + 1) - 1, j, i)
+                  pos = pos + n_rows_of_rank
                END DO
             END DO
          END DO
-         receive(1:n_rows*n_f*width) => rows(:, :, offset + 1:offset + width)
-         CALL env%alltoall(send, (first_row(1:) - first_row(:env%num_pe - 1))*n_f*n, &
-                           (first_row(:env%num_pe - 1) - 1)*n_f*n, receive, counts*n_rows*n_f, displs*n_rows*n_f)
-         offset = offset + width
+         receive(1:n_rows*n_f*n_cells_batch) => rows(:, :, offset + 1:offset + n_cells_batch)
+         CALL env%alltoall(send, (first_row(1:) - first_row(:env%num_pe - 1))*n_f*n_own_cells, &
+                           (first_row(:env%num_pe - 1) - 1)*n_f*n_own_cells, receive, &
+                           counts*n_rows*n_f, displs*n_rows*n_f)
+         offset = offset + n_cells_batch
       END DO
       CALL MOVE_ALLOC(rows, f_cells)
       ALLOCATE (cells, SOURCE=index_to_cell(:, indices))
+
+      CALL timestop(handle)
+
    END SUBROUTINE distribute_one_centre_rows
 
 ! **************************************************************************************************
@@ -1961,7 +1975,8 @@ CONTAINS
 !> \param coeff_occ occupied MO coefficients of this batch, for the density matrix
 !> \param valence_functions rows of coeff_occ corresponding to the columns of f_cells
 ! **************************************************************************************************
-   SUBROUTINE bloch_sums_on_k_owners(env, k_frac, cells, f_cells, n_c, f_k, coeff_occ, valence_functions)
+   SUBROUTINE bloch_sums_on_k_owners(env, k_frac, cells, f_cells, n_c, f_k, coeff_occ, &
+                                     valence_functions)
       TYPE(mp_para_env_type), POINTER                    :: env
       REAL(KIND=dp), INTENT(IN)                          :: k_frac(:, :)
       INTEGER, INTENT(IN)                                :: cells(:, :)
@@ -1971,10 +1986,14 @@ CONTAINS
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: coeff_occ(:, :, :)
       INTEGER, INTENT(IN), OPTIONAL                      :: valence_functions(:)
 
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'bloch_sums_on_k_owners'
+
       COMPLEX(KIND=dp), ALLOCATABLE                      :: blocks(:, :, :), c_valence(:, :), &
                                                             occupied(:, :, :)
-      INTEGER                                            :: i, n_k, n_occ, n_rows, n_valence, &
-                                                            owner(SIZE(k_frac, 2))
+      INTEGER                                            :: handle, i, n_k, n_occ, n_rows, &
+                                                            n_valence, owner(SIZE(k_frac, 2))
+
+      CALL timeset(routineN, handle)
 
       n_k = SIZE(k_frac, 2)
       CALL bloch_sums_of_cells(k_frac, cells, f_cells, blocks)
@@ -1988,7 +2007,8 @@ CONTAINS
          ALLOCATE (occupied(n_rows, n_occ, n_k), c_valence(n_valence, n_occ))
          IF (n_rows > 0) THEN
             !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-            !$OMP SHARED(blocks, coeff_occ, n_k, n_occ, n_rows, n_valence, occupied, valence_functions) &
+            !$OMP SHARED(blocks, coeff_occ, n_k, n_occ, n_rows, n_valence, occupied) &
+            !$OMP SHARED(valence_functions) &
             !$OMP PRIVATE(c_valence)
             DO i = 1, n_k
                c_valence(:, :) = coeff_occ(valence_functions, :, i)
@@ -2001,11 +2021,15 @@ CONTAINS
       END IF
       IF (env%num_pe == 1) THEN
          CALL MOVE_ALLOC(blocks, f_k)
+         CALL timestop(handle)
          RETURN
       END IF
       owner(:) = [(MODULO(i - 1, env%num_pe), i=1, n_k)]
       ALLOCATE (f_k(n_c, SIZE(blocks, 2), COUNT(owner == env%mepos)))
       CALL exchange_grid_blocks_and_columns(env, owner, f_k, blocks, to_blocks=.FALSE.)
+
+      CALL timestop(handle)
+
    END SUBROUTINE bloch_sums_on_k_owners
 
 ! **************************************************************************************************
@@ -2085,7 +2109,7 @@ CONTAINS
 !> \param hard coefficients of the steep functions of atom a in cell 0 (local function, function)
 !> \param valence_cells coefficients of the valence functions of the cells R of this rank (local
 !>        function, diffuse function, cell); without it only cell 0 is expanded
-!> \param valence_functions indices of the columns retained in valence_cells
+!> \param valence_functions indices of the functions in the columns of valence_cells
 !> \param grid_points points r_i r̂_a + R_A of the atom grid, index (i-1) n_angular + a
 !> \param y_lm_weighted 4π w_a Y_lm(r̂_a)
 !> \param first_shell first radial shell needed per cell of index_to_cell_3c, zero for unused cells
