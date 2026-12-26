@@ -13,40 +13,32 @@
 ! **************************************************************************************************
 MODULE rpa_ri_rs_kp_forces_stress_utils
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type
-   USE gw_ri_rs_kp_utils,               ONLY: band_weights_follow_eigenvalues,&
-                                              band_weights_of_greens_function,&
-                                              chi_zero_times_grid_vectors,&
-                                              compute_G_ll_k_tau,&
-                                              cosine_transform_ri_q,&
-                                              count_time_loop_k_points,&
-                                              f_one_minus_f_and_derivative,&
-                                              start_time_loop_progress
+   USE gw_ri_rs_kp_utils,               ONLY: &
+        band_weights_follow_eigenvalues, band_weights_of_greens_function, &
+        chi_zero_times_grid_vectors, choose_ll_batches, compute_G_ll_k_tau, cosine_transform_ri_q, &
+        count_time_loop_k_points, f_one_minus_f_and_derivative, start_time_loop_progress
    USE kinds,                           ONLY: dp,&
-                                              int_1_size,&
                                               int_8
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE mathlib,                         ONLY: inv_3x3
-   USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
-                                              mp_para_env_type
+   USE message_passing,                 ONLY: mp_para_env_type
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type,&
                                               stabilize_exp
    USE post_scf_bandstructure_utils,    ONLY: greens_function_half_exponent,&
                                               occupied_and_empty_band_range,&
                                               orbital_occupation
    USE ri_rs_api,                       ONLY: &
-        G_ll_minus_k_from_conjugate_G_ll_k, X_ll_fft_batch_bytes, X_ll_fft_create, &
-        X_ll_fft_execute, X_ll_fft_release, X_ll_fft_type, X_ll_k_to_cells, &
-        accumulate_exchange_phi_z, add_exchange_singular_correction_orbital_energy_derivative, &
-        add_exchange_singular_weight, add_hermitian_columns_to_real, &
-        add_ll_matrices_times_vectors, budget_after_reserve, columns_per_mpi_batch, complex_bytes, &
+        G_ll_minus_k_from_conjugate_G_ll_k, X_ll_fft_create, X_ll_fft_execute, X_ll_fft_release, &
+        X_ll_fft_type, X_ll_k_to_cells, accumulate_exchange_phi_z, &
+        add_exchange_singular_correction_orbital_energy_derivative, add_exchange_singular_weight, &
+        add_hermitian_columns_to_real, add_ll_matrices_times_vectors, complex_bytes, &
         coulomb_interaction_of_ll, coulomb_matrix_from_K_q, &
         exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
         exchange_singular_mesh_sum, finish_exchange_derivatives, hermitian_columns_from_real, &
-        library_bytes, ll_batch_cols, mesh_points_in_exchange_order, metric_and_coulomb_adjoints, &
-        mo_coefficients_of_rank, project_ri_matrix_to_X_ll, real_bytes, &
-        regularized_inverse_eigenvalues, regularized_metric_inverse_adjoint, ri_matrix_of_q_type, &
-        similarity_transform
+        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, mo_coefficients_of_rank, &
+        project_ri_matrix_to_X_ll, real_bytes, regularized_inverse_eigenvalues, &
+        regularized_metric_inverse_adjoint, ri_matrix_of_q_type, similarity_transform
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -61,82 +53,6 @@ MODULE rpa_ri_rs_kp_forces_stress_utils
              metric_coulomb_adjoint
 
 CONTAINS
-
-! **************************************************************************************************
-!> \brief Fewest batches of grid columns of the packed (r_l, r_l') triangle for Θ or χ Z A of the
-!>        RPA
-!>        derivatives whose (r_l, r_l') arrays and exchange buffers fit into the free memory per
-!>        rank, as self_energy_ll_batches. If (n_grid+1)/2 batches do not fit either, a warning is
-!>        printed.
-!> \param bs_env number of grid points, k points, owned q points, RI functions, ranks; output unit
-!> \param fixed_bytes bytes per rank of the arrays that do not depend on the (r_l, r_l')
-!> \param quantity Θ(iτ) or χ Z A, for the output
-!> \return number of batches
-! **************************************************************************************************
-   FUNCTION rpa_derivative_ll_batches(bs_env, fixed_bytes, quantity) RESULT(n_batches)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      REAL(KIND=dp), INTENT(IN)                          :: fixed_bytes
-      CHARACTER(LEN=*), INTENT(IN)                       :: quantity
-      INTEGER                                            :: n_batches
-
-      INTEGER                                            :: k_batch, max_batches, n_batch_cols, &
-                                                            n_cells, n_grid, n_k, n_rank, &
-                                                            previous_batches
-      INTEGER(KIND=int_8)                                :: n_ll_in_batch, n_ll_total
-      REAL(KIND=dp)                                      :: available_GB, budget, ll_bytes, peak, &
-                                                            previous_peak
-
-      n_grid = bs_env%ri_rs%n_grid_points
-      n_k = bs_env%nkp_scf_desymm
-      n_rank = bs_env%para_env%num_pe
-      n_cells = PRODUCT(bs_env%kpoints_scf_desymm%nkp_grid)
-      n_ll_total = INT(n_grid, int_8)*(n_grid + 1)/2
-      ! Per (l,l') of this rank: values on the k or q mesh, the FFT input, W(R) of Θ or the FFT
-      ! output of χ, stencil weights and lattice images
-      ll_bytes = complex_bytes*REAL(2*n_k, dp) + real_bytes*REAL(n_k + n_cells + 3, dp) + &
-                 REAL(int_1_size*(n_cells + 3) + 3*STORAGE_SIZE(0)/8 + 1, dp)
-      CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
-      budget = budget_after_reserve(available_GB)
-      max_batches = MAX(1, (n_grid + 1)/2)
-      n_batches = 1
-      previous_peak = HUGE(0.0_dp)
-      DO
-         ! A batch ends with a full column, so it holds at most n_(r_l, r_l') more than its share.
-         n_ll_in_batch = MIN(n_ll_total, n_ll_total/n_batches + n_grid)
-         k_batch = columns_per_mpi_batch(n_ll_in_batch, n_k, n_rank)
-         n_batch_cols = MIN(n_grid, CEILING(SQRT(2.0_dp*REAL(n_ll_in_batch, dp))) + 1)
-         ! (r_l, r_l') arrays, the exchange of G and of Z W Zᴴ, Z W on the batch rows, the receive
-         ! buffer and the block of grid columns of the products with the grid vectors
-         peak = fixed_bytes + ll_bytes*REAL((n_ll_in_batch + n_rank - 1)/n_rank, dp) + &
-                complex_bytes*REAL(n_ll_in_batch, dp)*REAL(k_batch + 1, dp) + &
-                complex_bytes*REAL(n_batch_cols, dp)*REAL(bs_env%n_RI, &
-                                                          dp)*REAL(MIN(SIZE(bs_env%ri_rs_kp%Z_lP_q, 3), &
-                                                                       k_batch), dp) + &
-                complex_bytes*REAL(n_grid, dp)*REAL(MIN(n_grid, ll_batch_cols), dp) + &
-                REAL(X_ll_fft_batch_bytes, dp) + library_bytes
-         CALL bs_env%para_env%max(peak)
-         IF (peak <= budget .OR. n_batches == max_batches) EXIT
-         ! More batches only repeat the per-batch work once the memory left is not held by the grid
-         ! (r_l, r_l').
-         IF (previous_peak - peak < 0.01_dp*budget) THEN
-            n_batches = previous_batches
-            peak = previous_peak
-            EXIT
-         END IF
-         previous_peak = peak
-         previous_batches = n_batches
-         n_batches = MIN(max_batches, 2*n_batches)
-      END DO
-      IF (peak > budget) THEN
-         CALL cp_warn(__LOCATION__, &
-                      "RPA "//quantity//": estimated memory exceeds the available memory")
-      END IF
-      IF (bs_env%unit_nr > 0 .AND. n_batches > 1) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T71,I10)') &
-            'RPA '//quantity//": batches of grid columns of the (r_l, r_l')", n_batches
-      END IF
-
-   END FUNCTION rpa_derivative_ll_batches
 
 ! **************************************************************************************************
 !> \brief Θ_pq(k) and Θ̃_pq(k): the first-order change of E_c^RPA with the Kohn-Sham orbitals and
@@ -230,7 +146,7 @@ CONTAINS
                                                                  dp) + &
                     complex_bytes*REAL(n_ao, dp)**2*REAL(nkp_local*MERGE(6, 3, ALLOCATED(bs_env%valence_aos))* &
                                                          bs_env%n_spin, dp)
-      n_ll_batches = rpa_derivative_ll_batches(bs_env, fixed_bytes, 'Θ(iτ)')
+      n_ll_batches = choose_ll_batches(bs_env, n_rank, 'RPA Θ(iτ)', derivative_bytes=fixed_bytes)
       ALLOCATE (J_psi(n_grid, n_ao, nkp_local))
       ALLOCATE (theta(n_ao, n_ao, nkp_local, bs_env%n_spin), SOURCE=z_zero)
       ALLOCATE (theta_energy, MOLD=theta)
@@ -674,7 +590,7 @@ CONTAINS
       ! available memory.
       fixed_bytes = complex_bytes*REAL(n_grid, dp)*REAL(n_RI, dp)*REAL(2*n_q_local, dp) + &
                     2.0_dp*real_bytes*REAL(n_RI, dp)**2*REAL(n_q_local, dp)
-      n_ll_batches = rpa_derivative_ll_batches(bs_env, fixed_bytes, 'dE_c/dZ_lP(q)')
+      n_ll_batches = choose_ll_batches(bs_env, para_env%num_pe, 'RPA dE_c/dZ_lP(q)', derivative_bytes=fixed_bytes)
       IF (.NOT. ALLOCATED(chi_z_adjoint)) ALLOCATE (chi_z_adjoint(n_grid, n_RI, n_q_local), SOURCE=z_zero)
       ALLOCATE (z_interaction(n_grid, n_RI, n_q_local), interaction(n_RI, n_RI))
       ALLOCATE (greens_function_norms(n_cells, 2), cell_active(n_cells))

@@ -197,13 +197,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'q0_corr_build_coulomb_maps'
 
-      INTEGER                                            :: col, handle, i_col, i_row, n_RI, &
-                                                            ncol_local, nrow_local, row
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      INTEGER                                            :: handle, n_RI
       REAL(KIND=dp)                                      :: cut, t_start
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, scaling
-      TYPE(cp_fm_type)                                   :: fm_inv_sqrt, fm_Pi, fm_sqrt, fm_Vb, &
-                                                            fm_vec, fm_work
+      TYPE(cp_fm_type)                                   :: fm_power, fm_vec, fm_work
       TYPE(q0_corr_type), POINTER                        :: qc
 
       CALL timeset(routineN, handle)
@@ -222,75 +219,77 @@ CONTAINS
       ALLOCATE (qc%charge(n_RI))
       CALL q0_corr_ri_charge_vector(qs_env, bs_env, qc%charge, qc%charge_norm)
 
-      ! Π_PQ = δ_PQ − ĉ_P ĉ_Q (slab, wire), Π_PQ = δ_PQ (bulk), on the local block.
-      CALL cp_fm_create(fm_Pi, bs_env%fm_struct_RI_RI)
-      CALL cp_fm_get_info(fm_Pi, nrow_local=nrow_local, ncol_local=ncol_local, &
-                          row_indices=row_indices, col_indices=col_indices)
-      DO i_col = 1, ncol_local
-         col = col_indices(i_col)
-         DO i_row = 1, nrow_local
-            row = row_indices(i_row)
-            fm_Pi%local_data(i_row, i_col) = 0.0_dp
-            IF (qc%geometry == q0_corr_slab .OR. qc%geometry == q0_corr_wire) THEN
-               fm_Pi%local_data(i_row, i_col) = -qc%charge(row)*qc%charge(col)
-            END IF
-            IF (row == col) fm_Pi%local_data(i_row, i_col) = fm_Pi%local_data(i_row, i_col) + 1.0_dp
-         END DO
-      END DO
-
-      ! 3. V_b = Π V(0) Π
+      ! 3. V_b = Π V(0) Π. Keep V(0) for the wings and the regular W calculation.
       CALL cp_fm_create(fm_work, bs_env%fm_struct_RI_RI)
-      CALL cp_fm_create(fm_Vb, bs_env%fm_struct_RI_RI)
-      CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, qc%fm_V_zero, fm_Pi, 0.0_dp, fm_work)
-      CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_Pi, fm_work, 0.0_dp, fm_Vb)
+      CALL cp_fm_to_fm(qc%fm_V_zero, fm_work)
+      CALL project_out_charge(qc, fm_work, right=.TRUE.)
+      CALL project_out_charge(qc, fm_work, right=.FALSE.)
 
-      ! V_b = U diag(λ) Uᵀ; eigenvalues λ ≤ cut = eps_null_V_b λ_max are dropped.
       CALL cp_fm_create(fm_vec, bs_env%fm_struct_RI_RI)
       ALLOCATE (eigenvalues(n_RI), scaling(n_RI))
-      CALL cp_fm_syevd(fm_Vb, fm_vec, eigenvalues)
+      CALL cp_fm_syevd(fm_work, fm_vec, eigenvalues)
       cut = MAX(eps_null_V_b*MAXVAL(eigenvalues), 0.0_dp)
-      ! V_b^(1/2) = (U diag(λ^(1/2))) Uᵀ
-      CALL cp_fm_create(fm_sqrt, bs_env%fm_struct_RI_RI)
       scaling(:) = 0.0_dp
       WHERE (eigenvalues > cut) scaling = SQRT(eigenvalues)
-      CALL cp_fm_to_fm(fm_vec, fm_work)
-      CALL cp_fm_column_scale(fm_work, scaling)
-      CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, fm_work, fm_vec, 0.0_dp, fm_sqrt)
-      ! V_b^(-1/2) = (U diag(λ^(-1/2))) Uᵀ on the same retained subspace (wings only)
-      IF (.NOT. qc%ao_head) THEN
-         CALL cp_fm_create(fm_inv_sqrt, bs_env%fm_struct_RI_RI)
-         scaling(:) = 0.0_dp
-         WHERE (eigenvalues > cut) scaling = 1.0_dp/SQRT(eigenvalues)
-         CALL cp_fm_to_fm(fm_vec, fm_work)
-         CALL cp_fm_column_scale(fm_work, scaling)
-         CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, fm_work, fm_vec, 0.0_dp, fm_inv_sqrt)
-      END IF
-      CALL cp_fm_release(fm_vec)
-      CALL cp_fm_release(fm_Vb)
-      DEALLOCATE (eigenvalues, scaling)
 
-      ! 4. F_density = M⁺_c Π V_b^(1/2), with the correction's inverse metric M⁺_c.
+      ! 4. F_density = M⁺_c Π V_b^(1/2)
+      CALL cp_fm_create(fm_power, bs_env%fm_struct_RI_RI)
+      CALL cp_fm_column_scale(fm_work, scaling, source=fm_vec)
+      CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, fm_work, fm_vec, 0.0_dp, fm_power)
+      CALL project_out_charge(qc, fm_power, right=.FALSE.)
       CALL cp_fm_create(qc%fm_F_density, bs_env%fm_struct_RI_RI)
-      CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_Pi, fm_sqrt, 0.0_dp, fm_work)
-      ! F_density = M⁺_c (Π V_b^(1/2))
-      CALL q0_corr_minv_c_fm(bs_env, fm_work, qc%fm_F_density)
-      ! G_extern = V(0) Π V_b^(−1/2), the full V(0) on the left, no metric inverse (wings only).
-      IF (.NOT. qc%ao_head) THEN
-         CALL cp_fm_create(qc%fm_G_extern, bs_env%fm_struct_RI_RI)
-         CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_Pi, fm_inv_sqrt, 0.0_dp, fm_work)
-         CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, qc%fm_V_zero, fm_work, &
-                            0.0_dp, qc%fm_G_extern)
-         CALL cp_fm_release(fm_inv_sqrt)
-      END IF
+      CALL q0_corr_minv_c_fm(bs_env, fm_power, qc%fm_F_density)
 
-      CALL cp_fm_release(fm_Pi)
+      ! G_extern = V(0) Π V_b^(−1/2) on the same retained subspace (wings only).
+      IF (.NOT. qc%ao_head) THEN
+         WHERE (eigenvalues > cut) scaling = 1.0_dp/scaling
+         CALL cp_fm_column_scale(fm_work, scaling, source=fm_vec)
+         CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, fm_work, fm_vec, 0.0_dp, fm_power)
+         CALL project_out_charge(qc, fm_power, right=.FALSE.)
+         CALL cp_fm_create(qc%fm_G_extern, bs_env%fm_struct_RI_RI)
+         CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, qc%fm_V_zero, fm_power, &
+                            0.0_dp, qc%fm_G_extern)
+      END IF
+      DEALLOCATE (eigenvalues, scaling)
+      CALL cp_fm_release(fm_vec)
       CALL cp_fm_release(fm_work)
-      CALL cp_fm_release(fm_sqrt)
+      CALL cp_fm_release(fm_power)
 
       qc%wall_time = qc%wall_time + m_walltime() - t_start
       CALL timestop(handle)
 
    END SUBROUTINE q0_corr_build_coulomb_maps
+
+! **************************************************************************************************
+!> \brief Apply Π = I − ĉ ĉᵀ to a distributed RI matrix. In bulk Π is the identity.
+!> \param qc geometry and normalized RI charges
+!> \param matrix square RI matrix updated in place
+!> \param right apply Π on the right for A Π, on the left for Π A
+! **************************************************************************************************
+   SUBROUTINE project_out_charge(qc, matrix, right)
+      TYPE(q0_corr_type), INTENT(IN)                     :: qc
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      LOGICAL, INTENT(IN)                                :: right
+
+      INTEGER                                            :: nc, nr
+      INTEGER, POINTER                                   :: cols(:), rows(:)
+      REAL(dp), ALLOCATABLE                              :: Ac(:, :), c(:, :), u(:), v(:)
+
+      IF (qc%geometry /= q0_corr_slab .AND. qc%geometry /= q0_corr_wire) RETURN
+      CALL cp_fm_get_info(matrix, nrow_local=nr, ncol_local=nc, row_indices=rows, col_indices=cols)
+      ALLOCATE (c(SIZE(qc%charge), 1), Ac(SIZE(qc%charge), 1), u(nr), v(nc))
+      c(:, 1) = qc%charge
+      CALL q0_corr_fm_times_rep(MERGE('N', 'T', right), matrix, c, Ac)
+      IF (nr == 0 .OR. nc == 0) RETURN
+      IF (right) THEN
+         u(:) = Ac(rows(:nr), 1)
+         v(:) = c(cols(:nc), 1)
+      ELSE
+         u(:) = c(rows(:nr), 1)
+         v(:) = Ac(cols(:nc), 1)
+      END IF
+      CALL dger(nr, nc, -1.0_dp, u, 1, v, 1, matrix%local_data, SIZE(matrix%local_data, 1))
+   END SUBROUTINE project_out_charge
 
 ! **************************************************************************************************
 !> \brief V_PQ(q = 0) of the RI basis, the Ewald sum with the singular G = 0 term omitted.
@@ -1621,20 +1620,14 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: shift
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_SC, fm_ao
 
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: scaling
       TYPE(cp_fm_type)                                   :: fm_C_scaled
 
-      ! (S C) diag(shift), zero beyond n_mo
-      ALLOCATE (scaling(n_ao))
-      scaling(:) = 0.0_dp
-      scaling(1:n_mo) = shift(1:n_mo)
+      ! The product uses only the first n_mo columns of S C.
       CALL cp_fm_create(fm_C_scaled, fm_SC%matrix_struct)
-      CALL cp_fm_to_fm(fm_SC, fm_C_scaled)
-      CALL cp_fm_column_scale(fm_C_scaled, scaling)
+      CALL cp_fm_column_scale(fm_C_scaled, shift(:n_mo), source=fm_SC)
       ! fm_ao += [(S C) diag(shift)] (S C)ᵀ
       CALL parallel_gemm('N', 'T', n_ao, n_ao, n_mo, 1.0_dp, fm_C_scaled, fm_SC, 1.0_dp, fm_ao)
 
-      DEALLOCATE (scaling)
       CALL cp_fm_release(fm_C_scaled)
 
    END SUBROUTINE add_SC_diag_SCt

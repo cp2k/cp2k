@@ -32,8 +32,10 @@ MODULE gw_utils
                                               scaled_to_real
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_type
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm,&
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_contract_AB_diag,&
+                                              cp_cfm_gemm,&
                                               cp_cfm_solve
+   USE cp_cfm_diag,                     ONLY: cp_cfm_geeig
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_release,&
@@ -135,6 +137,7 @@ MODULE gw_utils
                                               chi_name,&
                                               post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: G_occ_vir_column_factors,&
+                                              cfm_ikp_from_fm_Gamma,&
                                               compute_xkp,&
                                               gw_flavour_label,&
                                               prepare_bandstructure_transform,&
@@ -187,6 +190,7 @@ MODULE gw_utils
 
    PUBLIC :: create_and_init_bs_env_for_gw, &
              de_init_bs_env, &
+             prepare_gamma_mos_at_k, project_gamma_mo_diag, &
              qp_energies_at_k, &
              add_R, &
              is_cell_in_index_to_cell, &
@@ -1244,12 +1248,11 @@ CONTAINS
       REAL(KIND=dp), PARAMETER :: valence_weight_threshold = 0.1_dp
 
       INTEGER                                            :: handle, i_col, i_kp, i_mo, i_row, ispin, &
-                                                            n_ao, n_col_local, n_mo, &
-                                                            n_mo_col_local, n_row_local
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, mo_col_indices, row_indices
+                                                            n_ao, n_col_local, n_mo, n_row_local
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       LOGICAL, ALLOCATABLE                               :: ao_is_valence(:)
       REAL(KIND=dp), ALLOCATABLE                         :: valence_weight(:), valence_weight_k(:)
-      TYPE(cp_cfm_type)                                  :: masked_overlap, overlap_times_projected
+      TYPE(cp_cfm_type)                                  :: masked_overlap, rhs
 
       CALL timeset(routineN, handle)
 
@@ -1257,9 +1260,7 @@ CONTAINS
       ALLOCATE (ao_is_valence(n_ao), SOURCE=.FALSE.)
       ao_is_valence(bs_env%valence_aos) = .TRUE.
       CALL cp_cfm_create(masked_overlap, bs_env%cfm_s_kp(1)%matrix_struct)
-      CALL cp_cfm_create(overlap_times_projected, bs_env%cfm_mo_coeff_kp(1, 1)%matrix_struct)
-      CALL cp_cfm_get_info(overlap_times_projected, ncol_local=n_mo_col_local, &
-                           col_indices=mo_col_indices)
+      CALL cp_cfm_create(rhs, bs_env%cfm_mo_coeff_kp(1, 1)%matrix_struct)
       ALLOCATE (valence_weight(n_mo), SOURCE=HUGE(1.0_dp))
       ALLOCATE (valence_weight_k(n_mo))
       CALL cp_cfm_get_info(masked_overlap, nrow_local=n_row_local, ncol_local=n_col_local, &
@@ -1289,23 +1290,16 @@ CONTAINS
                         MERGE(z_one, z_zero, row_indices(i_row) == col_indices(i_col))
                   END DO
                END DO
+               ! M X = P S C and P X = X, so X† S X = X† (P S C). Save the right-hand side before the solve.
+               CALL cp_cfm_to_cfm(projected, rhs)
                CALL cp_cfm_solve(masked_overlap, projected)
-               ! w_n(k) = C̃_n† S C̃_n; the hard rows of C̃ are zero
-               CALL cp_cfm_gemm('N', 'N', n_ao, n_mo, n_ao, z_one, bs_env%cfm_s_kp(i_kp), &
-                                projected, z_zero, overlap_times_projected)
-               valence_weight_k(:) = 0.0_dp
-               DO i_col = 1, n_mo_col_local
-                  valence_weight_k(mo_col_indices(i_col)) = &
-                     REAL(SUM(CONJG(projected%local_data(:, i_col)) &
-                              *overlap_times_projected%local_data(:, i_col)), dp)
-               END DO
-               CALL projected%matrix_struct%para_env%sum(valence_weight_k)
+               CALL cp_cfm_contract_AB_diag(projected, rhs, valence_weight_k)
                valence_weight(:) = MIN(valence_weight, valence_weight_k)
             END ASSOCIATE
          END DO
       END DO
       CALL cp_cfm_release(masked_overlap)
-      CALL cp_cfm_release(overlap_times_projected)
+      CALL cp_cfm_release(rhs)
 
       DO i_mo = MIN(bs_env%n_mo_retained, n_mo), MAXVAL(bs_env%n_occ(1:bs_env%n_spin)) + 2, -1
          IF (valence_weight(i_mo) >= valence_weight_threshold) EXIT
@@ -4659,6 +4653,68 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE analyt_conti_and_print
+
+! **************************************************************************************************
+!> \brief Solve H(k) C(k) = S(k) C(k) ε(k) and project the static GW operators for one
+!>        band/DOS k-point. The caller keeps C(k) for the projection of Σ^c(±iτ).
+!> \param bs_env Γ-point KS matrices, target k-points and resulting DFT spectrum
+!> \param qs_env geometry for the minimum-image phases
+!> \param ikp target k-point
+!> \param ispin spin channel
+!> \param fm_Sigma_x exchange self-energy at Γ
+!> \param mos C(k)
+!> \param operator_k H(k), then the AO operator being projected
+!> \param overlap_k S(k), overwritten by the eigensolver
+!> \param work eigensolver and projection workspace
+!> \param V_xc_n MO diagonal of the exchange-correlation potential
+!> \param Sigma_x_n MO diagonal of the exchange self-energy
+! **************************************************************************************************
+   SUBROUTINE prepare_gamma_mos_at_k(bs_env, qs_env, ikp, ispin, fm_Sigma_x, mos, operator_k, overlap_k, work, &
+                                     V_xc_n, Sigma_x_n)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      INTEGER, INTENT(IN)                                :: ikp, ispin
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_Sigma_x
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: mos, operator_k, overlap_k, work
+      REAL(dp), CONTIGUOUS, INTENT(OUT)                  :: V_xc_n(:), Sigma_x_n(:)
+
+      CALL cfm_ikp_from_fm_Gamma(operator_k, bs_env%fm_ks_Gamma(ispin), ikp, qs_env, bs_env%kpoints_DOS, "ORB")
+      CALL cfm_ikp_from_fm_Gamma(overlap_k, bs_env%fm_s_Gamma, ikp, qs_env, bs_env%kpoints_DOS, "ORB")
+      CALL cp_cfm_geeig(operator_k, overlap_k, mos, bs_env%eigenval_scf(:, ikp, ispin), work)
+      CALL project_gamma_mo_diag(qs_env, bs_env%kpoints_DOS, ikp, bs_env%fm_V_xc_Gamma(ispin), mos, operator_k, work, V_xc_n)
+      CALL project_gamma_mo_diag(qs_env, bs_env%kpoints_DOS, ikp, fm_Sigma_x, mos, operator_k, work, Sigma_x_n)
+   END SUBROUTINE prepare_gamma_mos_at_k
+
+! **************************************************************************************************
+!> \brief Reconstruct A(k) with minimum-image phases and compute Re diag(Cᴴ A(k) C)
+!>        with one complex matrix product and a contraction of matching columns.
+!> \param qs_env geometry for the minimum-image phases
+!> \param kpoints band/DOS k-points
+!> \param ikp target k-point
+!> \param fm_Gamma real AO operator at Γ
+!> \param mos C(k)
+!> \param operator_k AO workspace for A(k)
+!> \param work MO workspace for A(k) C(k)
+!> \param diag real MO diagonal
+! **************************************************************************************************
+   SUBROUTINE project_gamma_mo_diag(qs_env, kpoints, ikp, fm_Gamma, mos, operator_k, work, diag)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      INTEGER, INTENT(IN)                                :: ikp
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_Gamma
+      TYPE(cp_cfm_type), INTENT(IN)                      :: mos
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: operator_k, work
+      REAL(dp), CONTIGUOUS, INTENT(OUT)                  :: diag(:)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'project_gamma_mo_diag'
+
+      INTEGER                                            :: handle
+
+      CALL timeset(routineN, handle)
+      CALL cfm_ikp_from_fm_Gamma(operator_k, fm_Gamma, ikp, qs_env, kpoints, "ORB")
+      CALL contract_ABA_diag(mos, operator_k, diag, work)
+      CALL timestop(handle)
+   END SUBROUTINE project_gamma_mo_diag
 
 ! **************************************************************************************************
 !> \brief Quasiparticle energies of one k-point and spin from Σ^c_nn(±i|τ_j|):

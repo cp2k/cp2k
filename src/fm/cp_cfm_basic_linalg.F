@@ -1579,21 +1579,23 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief returns the diagonal of a complex full matrix: diag(i)= A_{ii}.
-!>        Each diagonal entry is owned by one process. The sum over the
-!>        process grid collects the entries.
+!>        By default, a sum over the process grid collects the entries on every rank.
 !> \param matrix ...
 !> \param diag ...
 !> \param n_active optional number of leading diagonal elements to return
+!> \param local if true, skip the reduction and leave entries owned by other ranks at zero
 ! **************************************************************************************************
-   SUBROUTINE cp_cfm_get_diag(matrix, diag, n_active)
+   SUBROUTINE cp_cfm_get_diag(matrix, diag, n_active, local)
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix
       COMPLEX(KIND=dp), DIMENSION(:), INTENT(OUT)        :: diag
       INTEGER, INTENT(IN), OPTIONAL                      :: n_active
+      LOGICAL, INTENT(IN), OPTIONAL                      :: local
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_get_diag'
 
       INTEGER                                            :: handle, i_global, n_diag, ncol_global, &
                                                             nrow_global
+      LOGICAL                                            :: reduce
 #if defined(__parallel)
       INTEGER                                            :: icol_local, ipcol, iprow, irow, irow_local, &
                                                             mypcol, myprow, npcol, nprow, nrow_local
@@ -1635,7 +1637,9 @@ CONTAINS
          diag(i_global) = matrix%local_data(i_global, i_global)
       END DO
 #endif
-      CALL matrix%matrix_struct%para_env%sum(diag)
+      reduce = .TRUE.
+      IF (PRESENT(local)) reduce = .NOT. local
+      IF (reduce) CALL matrix%matrix_struct%para_env%sum(diag)
 
       CALL timestop(handle)
    END SUBROUTINE cp_cfm_get_diag

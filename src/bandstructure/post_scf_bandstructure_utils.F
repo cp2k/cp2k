@@ -1388,8 +1388,8 @@ CONTAINS
 
       CHARACTER(LEN=default_string_length)               :: gw_label, gw_soc_label
       INTEGER                                            :: handle, homo, homo_1, homo_2, ikp, &
-                                                            ikp_for_file, ispin, n_ao, n_E, nkind, &
-                                                            nkp
+                                                            ikp_for_file, ispin, last_mo_solve, &
+                                                            n_ao, n_E, nkind, nkp
       INTEGER, ALLOCATABLE                               :: kind_of_row(:)
       LOGICAL                                            :: have_kp_mos, is_bandstruc_kpoint, &
                                                             print_DOS_kpoints, print_ikp
@@ -1627,7 +1627,19 @@ CONTAINS
          CPASSERT(bs_env%int_ldos_xyz == int_ldos_z)
       END IF
 
-      IF (.NOT. have_kp_mos) THEN
+      ! Both periodic Γ GW drivers have already obtained the KS spectrum at every target.
+      ! SOC and LDOS need all orbitals. PDOS needs only the leading DOS points.
+      last_mo_solve = bs_env%nkp_bs_and_DOS
+      IF (have_kp_mos) THEN
+         last_mo_solve = 0
+      ELSE IF (bs_env%do_gw .AND. .NOT. bs_env%do_soc .AND. .NOT. bs_env%do_ldos) THEN
+         SELECT CASE (bs_env%gw_implementation)
+         CASE (tensor_Gamma, ri_rs_Gamma)
+            last_mo_solve = MERGE(bs_env%nkp_only_DOS, 0, bs_env%do_dos_pdos)
+         END SELECT
+      END IF
+
+      IF (last_mo_solve > 0) THEN
          DO ispin = 1, bs_env%n_spin
             CALL cp_cfm_create(mos_from_Gamma(ispin), bs_env%fm_s_Gamma%matrix_struct)
          END DO
@@ -1643,7 +1655,7 @@ CONTAINS
          IF (have_kp_mos) THEN
             cfm_mos_ikp => bs_env%cfm_mo_coeff_kp(ikp, :)
             cfm_s_ikp => bs_env%cfm_s_kp(ikp)
-         ELSE
+         ELSE IF (ikp <= last_mo_solve) THEN
             CALL cfm_ikp_from_fm_Gamma(s_from_Gamma, bs_env%fm_s_Gamma, &
                                        ikp, qs_env, bs_env%kpoints_DOS, "ORB")
             cfm_mos_ikp => mos_from_Gamma(:bs_env%n_spin)
@@ -1651,7 +1663,7 @@ CONTAINS
          END IF
 
          DO ispin = 1, bs_env%n_spin
-            IF (have_kp_mos) THEN
+            IF (ikp > last_mo_solve) THEN
                eigenval(:) = bs_env%eigenval_scf(:, ikp, ispin)
             ELSE
                ! The generalized eigensolver overwrites its copy of the spin-independent overlap.

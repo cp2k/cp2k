@@ -15,7 +15,6 @@
 MODULE gw_tensor_Gamma
    USE bibliography,                    ONLY: Graml2024,&
                                               cite_reference
-   USE cp_cfm_diag,                     ONLY: cp_cfm_geeig
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_release,&
                                               cp_cfm_type
@@ -48,6 +47,8 @@ MODULE gw_tensor_Gamma
                                               tensor_q0_corr_sigma_shifts
    USE gw_utils,                        ONLY: G_occ_vir,&
                                               de_init_bs_env,&
+                                              prepare_gamma_mos_at_k,&
+                                              project_gamma_mo_diag,&
                                               qp_energies_at_k
    USE gw_utils_compute_V_and_W,        ONLY: delete_unnecessary_files,&
                                               fm_read,&
@@ -59,16 +60,14 @@ MODULE gw_tensor_Gamma
                                               int_8
    USE machine,                         ONLY: m_walltime
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
-   USE parallel_gemm_api,               ONLY: contract_ABA_diag,&
-                                              fm_contract_ABA,&
+   USE parallel_gemm_api,               ONLY: fm_contract_ABA,&
                                               parallel_gemm
    USE post_scf_bandstructure_types,    ONLY: Sigma_n_name,&
                                               Sigma_p_name,&
                                               Sigma_x_name,&
                                               chi_name,&
                                               post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,    ONLY: cfm_ikp_from_fm_Gamma,&
-                                              get_all_VBM_CBM_bandgaps
+   USE post_scf_bandstructure_utils,    ONLY: get_all_VBM_CBM_bandgaps
    USE qs_environment_types,            ONLY: qs_environment_type
    USE time_frequency_grids,            ONLY: negative_time,&
                                               positive_time
@@ -1299,17 +1298,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_QP_energies'
 
-      INTEGER                                            :: handle, ikp, ispin, j_t
+      INTEGER                                            :: handle, i_sector, ikp, ispin, j_t
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: Sigma_x_ikp_n, V_xc_ikp_n
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Sigma_c_ikp_n_time
-      TYPE(cp_cfm_type)                                  :: cfm_ks_ikp, cfm_mos_ikp, cfm_s_ikp, &
-                                                            cfm_work_ikp
+      TYPE(cp_cfm_type)                                  :: cfm_mos_ikp, cfm_s_ikp
       TYPE(gw_qp_summary_type)                           :: qp_summary
 
       CALL timeset(routineN, handle)
 
       CALL cp_cfm_create(cfm_mos_ikp, bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_create(cfm_work_ikp, bs_env%fm_s_Gamma%matrix_struct)
       ! JW TODO: fully distribute these arrays at given time; also eigenvalues in bs_env
       ALLOCATE (V_xc_ikp_n(bs_env%n_ao), Sigma_x_ikp_n(bs_env%n_ao))
       ALLOCATE (Sigma_c_ikp_n_time(bs_env%n_ao, bs_env%num_time_freq_points, 2))
@@ -1319,38 +1316,18 @@ CONTAINS
 
          DO ikp = 1, bs_env%nkp_bs_and_DOS
 
-            ! 1. get H^KS_µν(k_i) from H^KS_µν(k=0)
-            CALL cfm_ikp_from_fm_Gamma(cfm_ks_ikp, bs_env%fm_ks_Gamma(ispin), &
-                                       ikp, qs_env, bs_env%kpoints_DOS, "ORB")
+            CALL prepare_gamma_mos_at_k(bs_env, qs_env, ikp, ispin, fm_Sigma_x_Gamma(ispin), cfm_mos_ikp, &
+                                        bs_env%cfm_work_mo_2, cfm_s_ikp, bs_env%cfm_work_mo, V_xc_ikp_n, Sigma_x_ikp_n)
 
-            ! 2. get S_µν(k_i) from S_µν(k=0)
-            CALL cfm_ikp_from_fm_Gamma(cfm_s_ikp, bs_env%fm_s_Gamma, &
-                                       ikp, qs_env, bs_env%kpoints_DOS, "ORB")
-
-            ! 3. Diagonalize (Roothaan-Hall): H_KS(k_i)*C(k_i) = S(k_i)*C(k_i)*ϵ(k_i)
-            CALL cp_cfm_geeig(cfm_ks_ikp, cfm_s_ikp, cfm_mos_ikp, &
-                              bs_env%eigenval_scf(:, ikp, ispin), cfm_work_ikp)
-
-            ! 4. V^xc_µν(k=0) -> V^xc_µν(k_i) -> V^xc_nn(k_i)
-            CALL to_ikp_and_mo(V_xc_ikp_n, bs_env%fm_V_xc_Gamma(ispin), &
-                               ikp, qs_env, bs_env, cfm_mos_ikp, cfm_ks_ikp, cfm_work_ikp)
-
-            ! 5. Σ^x_µν(k=0) -> Σ^x_µν(k_i) -> Σ^x_nn(k_i)
-            CALL to_ikp_and_mo(Sigma_x_ikp_n, fm_Sigma_x_Gamma(ispin), &
-                               ikp, qs_env, bs_env, cfm_mos_ikp, cfm_ks_ikp, cfm_work_ikp)
-
-            ! 6. Σ^c_µν(k=0,+/-i|τ_j|) -> Σ^c_µν(k_i,+/-i|τ_j|) -> Σ^c_nn(k_i,+/-i|τ_j|)
+            ! Project all time slices before reusing C(k) for the next k-point.
             DO j_t = 1, bs_env%num_time_freq_points
-               CALL to_ikp_and_mo(Sigma_c_ikp_n_time(:, j_t, positive_time), &
-                                  fm_Sigma_c_Gamma_time(j_t, positive_time, ispin), &
-                                  ikp, qs_env, bs_env, cfm_mos_ikp, cfm_ks_ikp, cfm_work_ikp)
-               CALL to_ikp_and_mo(Sigma_c_ikp_n_time(:, j_t, negative_time), &
-                                  fm_Sigma_c_Gamma_time(j_t, negative_time, ispin), &
-                                  ikp, qs_env, bs_env, cfm_mos_ikp, cfm_ks_ikp, cfm_work_ikp)
+               DO i_sector = 1, 2
+                  CALL project_gamma_mo_diag(qs_env, bs_env%kpoints_DOS, ikp, fm_Sigma_c_Gamma_time(j_t, i_sector, ispin), &
+                                             cfm_mos_ikp, bs_env%cfm_work_mo_2, bs_env%cfm_work_mo, &
+                                             Sigma_c_ikp_n_time(:, j_t, i_sector))
+               END DO
             END DO
 
-            ! 7. Σ^c_nn(k_i,iτ) -> Σ^c_nn(k_i,iω), analytic continuation Σ^c_nn(k_i,iω) -> Σ^c_nn(k_i,ϵ)
-            !    and ϵ_nk_i^GW = ϵ_nk_i^DFT + Σ^c_nn(k_i,ϵ) + Σ^x_nn(k_i) - v^xc_nn(k_i)
             CALL qp_energies_at_k(bs_env, Sigma_c_ikp_n_time, Sigma_x_ikp_n, V_xc_ikp_n, &
                                   ikp, ispin, qp_summary)
 
@@ -1363,50 +1340,12 @@ CONTAINS
       ! Σ^x is released here (the tensor code is G0W0 only, check_gw_input)
       CALL cp_fm_release(fm_Sigma_x_Gamma)
       CALL cp_fm_release(fm_Sigma_c_Gamma_time)
-      CALL cp_cfm_release(cfm_ks_ikp)
       CALL cp_cfm_release(cfm_s_ikp)
       CALL cp_cfm_release(cfm_mos_ikp)
-      CALL cp_cfm_release(cfm_work_ikp)
 
       CALL timestop(handle)
 
    END SUBROUTINE compute_QP_energies
-
-! **************************************************************************************************
-!> \brief Reconstruct a k-point Hermitian operator and return its real MO diagonal.
-!> \param array_ikp_n Real diagonal elements in the MO basis.
-!> \param fm_Gamma Real AO operator at the Γ-point.
-!> \param ikp Index of the target k-point.
-!> \param qs_env Quantum simulation environment.
-!> \param bs_env Band-structure environment containing the target k-points.
-!> \param cfm_mos_ikp Complex MO coefficients at the target k-point.
-!> \param cfm_ikp Reusable AO operator buffer at the target k-point.
-!> \param workspace Reusable projection scratch matrix with the MO coefficient layout.
-! **************************************************************************************************
-   SUBROUTINE to_ikp_and_mo(array_ikp_n, fm_Gamma, ikp, qs_env, bs_env, cfm_mos_ikp, cfm_ikp, workspace)
-
-      REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: array_ikp_n(:)
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm_Gamma
-      INTEGER, INTENT(IN)                                :: ikp
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(cp_cfm_type), INTENT(IN)                      :: cfm_mos_ikp
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: cfm_ikp, workspace
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'to_ikp_and_mo'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      ! get cfm_µν(k_i) from fm_µν(k=0)
-      CALL cfm_ikp_from_fm_Gamma(cfm_ikp, fm_Gamma, ikp, qs_env, bs_env%kpoints_DOS, "ORB")
-
-      CALL contract_ABA_diag(cfm_mos_ikp, cfm_ikp, array_ikp_n, workspace)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE to_ikp_and_mo
 
 ! **************************************************************************************************
 !> \brief Computes bounds (AO or RI) for given atom intervals atoms_1 and atoms_2 from indices_min
