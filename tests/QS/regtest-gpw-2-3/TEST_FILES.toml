@@ -17,8 +17,11 @@
 "hcn_meta_chaincoord_kind.inp" = [{matcher = "E_total", tol = 2e-13, ref = -16.64019903532844}]
 # Population colvar
 "H2O_meta_pop.inp"             = [{matcher = "E_total", tol = 5e-08, ref = -17.155197480118499}]
-# Metadynamics with langevin on COLVAR
-"H2O_meta_langevin.inp"        = [{matcher = "E_total", tol = 2e-07, ref = -17.16840571384963}]
+# Metadynamics with langevin on COLVAR; the MD potential energy (M002) contains the energy of the hills
+"H2O_meta_langevin.inp"        = [
+  {matcher = "E_total", tol = 2e-07, ref = -17.16840585222},
+  {matcher = "M002", tol = 2e-07, ref = -17.1550625244}
+]
 #gyration radius
 "Au13ico_mtd.inp"              = [{matcher = "E_total", tol = 5e-09, ref = -431.97171024118893}]
 # rmsd AB

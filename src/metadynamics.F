@@ -710,10 +710,8 @@ CONTAINS
       IF (meta_env%langevin) CALL cite_reference(VandenCic2006)
 
       dt = meta_env%dt
-      ! History dependent forces (evaluated at s0)
-      IF (meta_env%do_hills) CALL hills(meta_env)
 
-      ! Evolve Velocities
+      ! Evolve Velocities (metadyn_forces has already computed ff_hills at the current ss0)
       meta_env%ekin_s = 0.0_dp
       meta_env%epot_walls = 0.0_dp
       DO i_c = 1, meta_env%n_colvar
