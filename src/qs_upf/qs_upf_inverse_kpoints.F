@@ -232,7 +232,8 @@ CONTAINS
       INTEGER                                            :: a, b, first_a, first_b, image, k, &
                                                             last_a, last_b, naux, owner
       REAL(dp)                                           :: angle
-      REAL(dp), ALLOCATABLE                              :: matrix(:, :)
+      REAL(dp), ALLOCATABLE, TARGET                      :: buffer(:)
+      REAL(dp), CONTIGUOUS, POINTER                      :: block(:, :)
       TYPE(mp_comm_type)                                 :: comm
       TYPE(qs_upf_inverse_type), POINTER                 :: ao
 
@@ -256,7 +257,7 @@ CONTAINS
          END IF
       END IF
       ao => qs_upf_exchange_ao(frame)
-      ALLOCATE (matrix(MAXVAL(ao%ao_last - ao%ao_first + 1), MAXVAL(ao%ao_last - ao%ao_first + 1)))
+      ALLOCATE (buffer(MAXVAL(ao%ao_last - ao%ao_first + 1)**2))
       DO image = 1, SIZE(matrices)
          CALL dbcsr_get_info(matrices(image)%matrix, group=comm)
          CALL dbcsr_clear(matrices(image)%matrix)
@@ -268,17 +269,17 @@ CONTAINS
                IF (owner /= comm%mepos) CYCLE
                first_a = ao%ao_first(a)
                last_a = ao%ao_last(a)
-               ASSOCIATE (block => matrix(1:last_a - first_a + 1, 1:last_b - first_b + 1))
-                  block = 0.0_dp
-                  DO k = 1, SIZE(frame%weights)
-                     angle = twopi*DOT_PRODUCT(frame%reduced_k(:, k), &
-                                               REAL(images(:, image) + frame%native_cell_shifts(:, a) - &
-                                                    frame%native_cell_shifts(:, b), dp))
-                     phase = CMPLX(COS(angle), -SIN(angle), dp)
-                     block = block + frame%weights(k)*REAL(phase*density(first_a:last_a, first_b:last_b, k), dp)
-                  END DO
-                  CALL dbcsr_put_block(matrices(image)%matrix, a, b, block)
-               END ASSOCIATE
+               ! Keep each image block contiguous even when atoms have different basis sizes.
+               block(1:last_a - first_a + 1, 1:last_b - first_b + 1) => buffer
+               block = 0.0_dp
+               DO k = 1, SIZE(frame%weights)
+                  angle = twopi*DOT_PRODUCT(frame%reduced_k(:, k), &
+                                            REAL(images(:, image) + frame%native_cell_shifts(:, a) - &
+                                                 frame%native_cell_shifts(:, b), dp))
+                  phase = CMPLX(COS(angle), -SIN(angle), dp)
+                  block = block + frame%weights(k)*REAL(phase*density(first_a:last_a, first_b:last_b, k), dp)
+               END DO
+               CALL dbcsr_put_block(matrices(image)%matrix, a, b, block)
             END DO
          END DO
          CALL dbcsr_finalize(matrices(image)%matrix)
