@@ -36,6 +36,8 @@ typedef struct {
  * \author Ole Schuett
  ******************************************************************************/
 typedef struct {
+  int first_block;
+  int nblocks;
   int npts_global[3];
   int npts_local[3];
   int shift_local[3];
@@ -54,15 +56,13 @@ typedef struct {
   int nlevels;
   int natoms;
   int nkinds;
-  int nblocks;
   int *block_offsets;
   double *atom_positions;
   int *atom_kinds;
   grid_basis_set **basis_sets;
   grid_cpu_task *tasks;
   grid_cpu_layout *layouts;
-  int *first_level_block_task;
-  int *last_level_block_task;
+  int *block_starts;
   int maxco;
   double **threadlocals;
   size_t *threadlocal_sizes;
