@@ -639,6 +639,11 @@ void cp_fm_cusolver_solve(void **context, int fortran_comm, const int desc[9],
       CUDA_CHECK(cudaMallocHost(&hwork, hsize ? hsize : 1));
     }
 
+#if defined(__CUSOLVERMP_NCCL)
+    // Finish pending MPI point-to-point transfers (such as pdtradd/pztradd)
+    // before entering a blocking NCCL-backed cuSOLVERMp collective.
+    MPI_Barrier(ctx->comm);
+#endif
     if (generalized) {
       CUSOLVER_CHECK(cusolverMpSygvd(
           ctx->handle, CUSOLVER_EIG_TYPE_1, CUSOLVER_EIG_MODE_VECTOR,
@@ -652,9 +657,11 @@ void cp_fm_cusolver_solve(void **context, int fortran_comm, const int desc[9],
                                      info_dev));
     }
 
-#if !defined(__CUSOLVERMP_NCCL)
     CUDA_CHECK(cudaStreamSynchronize(ctx->stream));
+#if !defined(__CUSOLVERMP_NCCL)
     CAL_CHECK(cal_stream_sync(ctx->cal_comm, ctx->stream));
+#else
+    MPI_Barrier(ctx->comm);
 #endif
 #endif
   }
