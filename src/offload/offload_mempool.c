@@ -350,7 +350,7 @@ static offload_memchunk_t *mempool_take_fit(offload_mempool_t *pool,
 }
 
 /*******************************************************************************
- * \brief Trim the largest idle chunks after a backend allocation. A cache hit
+ * \brief Trim idle chunks after a backend allocation. A cache hit
  *        or return only transfers capacity between the idle and live sets.
  ******************************************************************************/
 static offload_memchunk_t *internal_mempool_trim(offload_mempool_t *pool) {
@@ -358,7 +358,18 @@ static offload_memchunk_t *internal_mempool_trim(offload_mempool_t *pool) {
   uint64_t total = pool->available_size + pool->allocated_size;
   while (pool->available != NULL && total > pool->used_peak &&
          total - pool->used_peak > pool->used_peak / OFFLOAD_MEMPOOL_SLACK) {
-    if (pool->available->right != NULL) {
+    if (pool == &mempool_device) {
+      // Take the largest chunk within the excess, else the smallest.
+      const uint64_t excess =
+          total - pool->used_peak - pool->used_peak / OFFLOAD_MEMPOOL_SLACK;
+      offload_memchunk_t *root =
+          mempool_splay(pool->available, excess > SIZE_MAX ? SIZE_MAX : excess);
+      if (root->size > excess && root->left != NULL) {
+        // The search ended at the successor. Promote its predecessor.
+        root = mempool_splay(root, root->size - 1);
+      }
+      pool->available = root;
+    } else if (pool->available->right != NULL) {
       pool->available = mempool_splay(pool->available, SIZE_MAX);
     }
     offload_memchunk_t *chunk = mempool_take_root(pool);
