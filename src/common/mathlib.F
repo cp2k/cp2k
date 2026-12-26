@@ -435,6 +435,7 @@ CONTAINS
       INTEGER, EXTERNAL                                  :: ilaenv
       LOGICAL                                            :: divide_and_conquer
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: work
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: a_input
 
       EXTERNAL dsyev, dsyevd
 
@@ -482,8 +483,17 @@ CONTAINS
 
       info = 0
       IF (divide_and_conquer) THEN
+         ALLOCATE (a_input, source=a)
          CALL dsyevd("V", "U", n, a, n, eigval, work, lwork, iwork, liwork, info)
-      ELSE
+         IF (info > 0) THEN
+            ! dsyevd does not converge for a few valid matrices in several LAPACK libraries, e.g.
+            ! OpenBLAS before 0.3.32 (Reference-LAPACK issue 1166): use dsyev for the same matrix
+            a(:, :) = a_input
+            divide_and_conquer = .FALSE.
+         END IF
+         DEALLOCATE (a_input, iwork)
+      END IF
+      IF (.NOT. divide_and_conquer) THEN
          CALL dsyev("V", "U", n, a, n, eigval, work, lwork, info)
       END IF
 
@@ -497,10 +507,6 @@ CONTAINS
 
       ! Release work storage
       DEALLOCATE (work)
-
-      IF (divide_and_conquer) THEN
-         DEALLOCATE (iwork)
-      END IF
 
       CALL timestop(handle)
 
