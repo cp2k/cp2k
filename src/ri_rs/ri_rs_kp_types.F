@@ -70,7 +70,7 @@ MODULE ri_rs_kp_types
       INTEGER, ALLOCATABLE                      :: cells_R_of_k_mesh(:, :)
       ! Z_lP(q) of the owned q and the fit at q = 0 with the charge column
       COMPLEX(dp), ALLOCATABLE                  :: Z_lP_q(:, :, :), Z_lP_zero(:, :, :)
-      ! K(q) = M(q)^-1 V(q)^1/2 of the owned q, in the order of local_index_of_q
+      ! GW and RPA: K(q) = M(q)^-1 V(q)^1/2 of the owned q, in the order of local_index_of_q
       COMPLEX(dp), ALLOCATABLE                  :: K_q(:, :, :)
       ! Slab or wire on a Γ-centred mesh, on the rank that owns q = 0: V(0) is indefinite, and
       ! M(0)⁻¹ V(0) M(0)⁻¹ = K(0) K(0)ᴴ + w v vᴴ (split_indefinite_coulomb_zero)
@@ -84,7 +84,7 @@ MODULE ri_rs_kp_types
       ! Blocks (a 0, b S'|c T') of the analytic d_lP of this rank that enter its derivative
       INTEGER(KIND=int_8), ALLOCATABLE          :: d_lP_derivative_blocks(:)
       ! M_PQ(R) of the RI metric, from compute_metric_inverse_at_q_zero to
-      ! compute_K_q_from_metric_and_coulomb
+      ! compute_ri_interaction_q
       TYPE(cp_fm_type), ALLOCATABLE             :: metric_lattice(:)
       INTEGER, ALLOCATABLE                      :: metric_lattice_cells(:, :)
    END TYPE ri_rs_kp_type

@@ -2558,7 +2558,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Coulomb integrals of the RI functions P with the periodic compensation Gaussians c at the
-!>        q of this rank, in the convention of V_PQ(q) of compute_K_q_from_metric_and_coulomb (the
+!>        q of this rank, in the convention of V_PQ(q) of compute_ri_interaction_q (the
 !>        K = 0 term left out as in V(q = 0)),
 !>
 !>           (φ_P|v|g_c)(q) = 1/Ω Σ_(K = q+G ≠ 0) 4π/K² φ̃_P(K)* g̃_c(K).
