@@ -13,12 +13,20 @@
       CUTOFF 6
       REL_CUTOFF 10
     &END MGRID
+    &PRINT
+      &MO_CUBES
+        NHOMO 1
+        NLUMO 1
+        WRITE_CUBE F
+      &END MO_CUBES
+    &END PRINT
     &QS
       EPS_DEFAULT 1.E-10
       METHOD GPW
       USPP_METHOD INVERSE
     &END QS
     &SCF
+      EPS_LUMO 1.E-7
       EPS_SCF 1.E-11
       MAX_SCF 60
       &OT
