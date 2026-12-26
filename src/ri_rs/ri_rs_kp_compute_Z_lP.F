@@ -19,11 +19,11 @@ MODULE ri_rs_kp_compute_Z_lP
                                               local_gemm_pool_type,&
                                               prepare_matrices
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: pi,&
-                                              z_one,&
+   USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_print_mem_per_rank
    USE ri_rs_kp_compute_d_lP,           ONLY: compute_d_lP_R
+   USE ri_rs_kp_compute_d_lP_analytic,  ONLY: plane_wave_integrals_of_squared_grid_functions
    USE ri_rs_kp_compute_d_lP_numeric,   ONLY: map_cells_under_lattice_translations,&
                                               write_ri_rs_progress
    USE ri_rs_kp_orbitals_on_grid,       ONLY: ao_image_values_on_grid
@@ -53,12 +53,16 @@ MODULE ri_rs_kp_compute_Z_lP
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Build explicit-cell AO values and periodic RI-RS coefficients Z_lP(q).
+!> \brief Build explicit-cell AO values and periodic RI-RS coefficients Z_lP(q). With conserve_charge also the
+!>        charge weights n_l(q) of the grid points: Σ_l ψ_nk(r_l)* ψ_mk'(r_l) n_l(q) is the charge of the product of
+!>        two orbitals. They are fitted with the matrix D_ll'(q) and the regularization of Z_lP(q),
+!>
+!>          Σ_l' D_ll'(q) n_l'(q) = Q_l(q) = ∫ dr exp(iq·r) f_l(r)² ,   f_l(r) = Σ_μR ϕ_μ(r_l - R) ϕ_μ(r - R) .
 !> \param ri_rs_kp RI-RS k-point data.
 !> \param grid_points Reference-cell RI-RS points r_l.
 !> \param local_index_of_q Compact owner-local index of each retained q, zero for omitted points.
 !> \param Z_lP_q Gaussian RI-RS coefficients at the retained q points.
-!> \param Z_lP_zero ...
+!> \param Z_lP_zero fit at q = 0; column 1: charge weights n_l(0), columns 2, 3, ...: Z_lP(0)
 ! **************************************************************************************************
    SUBROUTINE compute_Z_lP_q(ri_rs_kp, grid_points, local_index_of_q, &
                              Z_lP_q, Z_lP_zero)
@@ -68,15 +72,17 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: Z_lP_q(:, :, :), Z_lP_zero(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_Z_lP_q'
+      REAL(KIND=dp), PARAMETER                           :: q_zero(3, 1) = 0.0_dp
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: charge_lq(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: charge_rhs_q(:, :), &
+                                                            charge_rhs_zero(:, :), &
+                                                            solution_q(:, :, :)
       INTEGER                                            :: d_timer, first_l, handle, head_count, &
                                                             head_first, last_l, n_grid, n_regular
       INTEGER, ALLOCATABLE                               :: cells_R_D_llp(:, :), cells_R_d_lP(:, :)
       REAL(KIND=dp)                                      :: d_build_time, elapsed, start_time
       REAL(KIND=dp), ALLOCATABLE                         :: D_gamma(:, :, :), D_llp_R(:, :, :), &
-                                                            d_lP_R(:, :, :), qpoints_head(:, :), &
-                                                            qpoints_scf(:, :)
+                                                            d_lP_R(:, :, :), qpoints_scf(:, :)
 
       CALL timeset(routineN, handle)
 
@@ -90,6 +96,7 @@ CONTAINS
       CPASSERT(n_grid > 0)
       CPASSERT(SIZE(grid_points, 2) == n_grid)
       CPASSERT(ri_rs_kp%nkp > 0)
+      IF (ri_rs_kp%ri_rs%ri_metric%potential_type /= do_potential_short) CPABORT('Unsupported RI metric')
 
       ! Each rank owns the same (l,l') rectangle for all retained translations.
       CALL rows_of_rank(n_grid, ri_rs_kp%ri_rs%para_env%mepos, ri_rs_kp%ri_rs%para_env%num_pe, &
@@ -108,10 +115,8 @@ CONTAINS
       CALL timestop(d_timer)
       CALL mp_print_mem_per_rank(ri_rs_kp%ri_rs%para_env, ri_rs_kp%ri_rs%unit_nr, &
                                  "After distribution of D_ll'^R:")
-      ALLOCATE (qpoints_scf(3, ri_rs_kp%nkp))
-      qpoints_scf(:, :) = ri_rs_kp%qpoints%xkp(:, 1:ri_rs_kp%nkp)
-      ALLOCATE (qpoints_head(3, 1), SOURCE=0.0_dp)
-      CALL compute_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints_head, charge_lq, qpoints_scf)
+      ALLOCATE (qpoints_scf, SOURCE=ri_rs_kp%qpoints%xkp(:, 1:ri_rs_kp%nkp))
+      CALL compute_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints_scf)
       ! On a shifted q mesh, q = 0 is not a mesh point: d_lP(q=0), needed for the head at the
       ! Γ-point, is then the last block of d_lP_R.
       n_regular = SIZE(cells_R_d_lP, 2)
@@ -119,20 +124,34 @@ CONTAINS
       IF (SIZE(d_lP_R, 3) > n_regular) head_first = SIZE(d_lP_R, 3)
       head_count = SIZE(d_lP_R, 3) - head_first + 1
 
-     CALL solve_for_Z_lP_q(ri_rs_kp, cells_R_D_llp, cells_R_d_lP, D_llp_R, d_lP_R(:, :, :n_regular), first_l, last_l, qpoints_scf, &
-                            local_index_of_q, Z_lP_q, distributed=.TRUE.)
+      ! n_l is one more column of the linear equations of Z_lP: always at q = 0, and at the q of the mesh for GW.
+      ! Otherwise charge_rhs_q is not allocated and counts as an absent argument.
+      CALL plane_wave_integrals_of_squared_grid_functions(ri_rs_kp, grid_points, q_zero, [.TRUE.], charge_rhs_zero)
+      IF (ri_rs_kp%conserve_charge) THEN
+         CALL plane_wave_integrals_of_squared_grid_functions(ri_rs_kp, grid_points, qpoints_scf, &
+                                                             local_index_of_q > 0, charge_rhs_q)
+      END IF
+      CALL solve_for_Z_lP_q(ri_rs_kp, cells_R_D_llp, cells_R_d_lP, D_llp_R, d_lP_R(:, :, :n_regular), &
+                            first_l, last_l, qpoints_scf, local_index_of_q, solution_q, &
+                            distributed=.TRUE., charge_rhs=charge_rhs_q)
       IF (ALLOCATED(D_gamma)) THEN
          CALL solve_for_Z_lP_q(ri_rs_kp, RESHAPE([0, 0, 0], [3, 1]), cells_R_d_lP(:, :head_count), D_gamma, &
                                d_lP_R(:, :, head_first:), first_l, last_l, &
-                               qpoints_head, [1], Z_lP_zero, distributed=.FALSE., charge_lq=charge_lq)
+                               q_zero, [1], Z_lP_zero, distributed=.FALSE., charge_rhs=charge_rhs_zero)
       ELSE
          CALL solve_for_Z_lP_q(ri_rs_kp, cells_R_D_llp, cells_R_d_lP(:, :head_count), D_llp_R, &
                                d_lP_R(:, :, head_first:), first_l, last_l, &
-                               qpoints_head, [1], Z_lP_zero, distributed=.FALSE., charge_lq=charge_lq)
+                               q_zero, [1], Z_lP_zero, distributed=.FALSE., charge_rhs=charge_rhs_zero)
       END IF
 
       DEALLOCATE (cells_R_d_lP, cells_R_D_llp, D_llp_R, qpoints_scf, d_lP_R)
-      DEALLOCATE (qpoints_head)
+      IF (ri_rs_kp%conserve_charge) THEN
+         ! D_ll'(R) and d_lP(R), released above, take more memory than this copy
+         ALLOCATE (ri_rs_kp%charge_weights_q, SOURCE=solution_q(:, 1, :))
+         ALLOCATE (Z_lP_q, SOURCE=solution_q(:, 2:, :))
+      ELSE
+         CALL MOVE_ALLOC(solution_q, Z_lP_q)
+      END IF
 
       elapsed = m_walltime() - start_time
       CALL ri_rs_kp%ri_rs%para_env%max(elapsed)
@@ -159,12 +178,12 @@ CONTAINS
 !> \param local_index_of_q compact local indices; zero omits a q point
 !> \param Z_lP_q solution Z_lP(q), indexed (l, P, local_index_of_q)
 !> \param distributed q points distributed over the ranks; otherwise every rank holds all q
-!> \param charge_lq Q_l(q) of the additional charge column (first column of Z_lP_q)
+!> \param charge_rhs right-hand side Q_l(q) of the additional charge column (first column of Z_lP_q)
 !> \param rhs_q right-hand sides in place of d_lP, in the layout of Z_lP_q; then Z_lP_q holds
 !>        the solution of the same regularized equations, e.g. B_lP(q) of manuscript Eq. (59)
 ! **************************************************************************************************
    SUBROUTINE solve_for_Z_lP_q(ri_rs_kp, cells_R_D_llp, cells_R_d_lP, D_llp_R, d_lP_R, first_l, last_l, qpoints, &
-                               local_index_of_q, Z_lP_q, distributed, charge_lq, rhs_q)
+                               local_index_of_q, Z_lP_q, distributed, charge_rhs, rhs_q)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: cells_R_D_llp
       INTEGER, DIMENSION(:, :), INTENT(IN), OPTIONAL     :: cells_R_d_lP
@@ -175,14 +194,14 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: local_index_of_q(:)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: Z_lP_q(:, :, :)
       LOGICAL, INTENT(IN)                                :: distributed
-      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: charge_lq(:, :), rhs_q(:, :, :)
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: charge_rhs(:, :), rhs_q(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'solve_for_Z_lP_q'
 
       COMPLEX(KIND=dp), ALLOCATABLE :: D_received(:, :, :), D_llp_batch(:, :, :), d_lP_batch(:, :, :), d_Pl_q(:, :), &
                                        send_D(:, :), send_d_lP(:, :)
       INTEGER :: backend, first, first_owner, first_slot, handle, i_buf, iq, j, last_owner, last_slot, me, n, n_batch, &
-                 n_d, n_grid, n_owners, n_q, n_q_local, n_rank, n_recv, n_RI, n_RI_solve, n_rounds, n_rows, n_slots, &
+                 n_charge, n_d, n_grid, n_owners, n_q, n_q_local, n_rank, n_recv, n_RI, n_RI_solve, n_rounds, n_rows, n_slots, &
                  n_threads, n_workers, next_progress, owner, rhs_first, send_rows, slot, start
       INTEGER(KIND=int_8)                                :: block_size, budget, n_local, &
                                                             solve_size
@@ -194,13 +213,8 @@ CONTAINS
 
       n_grid = ri_rs_kp%ri_rs%n_grid_points
       n_RI = ri_rs_kp%n_RI
-      n_RI_solve = n_RI
-      IF (PRESENT(charge_lq)) THEN
-         IF (ri_rs_kp%ri_rs%ri_metric%potential_type /= do_potential_short) THEN
-            CPABORT('Unsupported RI metric')
-         END IF
-         n_RI_solve = n_RI + 1
-      END IF
+      n_charge = MERGE(1, 0, PRESENT(charge_rhs))
+      n_RI_solve = n_RI + n_charge
       IF (PRESENT(rhs_q)) n_RI_solve = SIZE(rhs_q, 2)
       n_q = SIZE(qpoints, 2)
       n_rank = ri_rs_kp%ri_rs%para_env%num_pe
@@ -248,7 +262,7 @@ CONTAINS
       IF (ri_rs_kp%ri_rs%tikhonov <= 0.0_dp) solve_size = solve_size + INT(n_grid, int_8)*n_RI_solve
       n_workers = MAX(1, MIN(n_threads, n_rounds, n_q_local, INT(q_batch_elements/MAX(1_int_8, solve_size))))
       ALLOCATE (D_received(n_grid, n_recv, n_workers))
-      rhs_first = 1 + MERGE(1, 0, PRESENT(charge_lq))
+      rhs_first = 1 + n_charge
       send_rows = MERGE(n_rows*MIN(n_owners, n_batch), 0, n_rank > 1)
       ALLOCATE (d_lP_batch(n_rows, n_d, n_batch), d_Pl_q(n_d, n_recv), &
                 send_D(n_grid, send_rows), send_d_lP(n_d, send_rows), send_counts(n_rank), send_offsets(n_rank), &
@@ -391,28 +405,12 @@ CONTAINS
          COMPLEX(KIND=dp)                                   :: phase
          INTEGER                                            :: info, l, lp
          LOGICAL, ALLOCATABLE                               :: active_grid_point(:)
-         REAL(KIND=dp)                                      :: cut_factor, metric_head, volume
+         REAL(KIND=dp)                                      :: cut_factor
          REAL(KIND=dp), ALLOCATABLE                         :: scale(:)
 
          ALLOCATE (SCALE(n_grid), active_grid_point(n_grid))
          IF (PRESENT(rhs_q)) d_lP_q(:, :) = rhs_q(:, :, local_index_of_q(iq))
-         IF (PRESENT(charge_lq)) THEN
-            ! The scalar head of the Γ-point correction is separate. Keep all Gaussian RI functions.
-            volume = ri_rs_kp%ri_rs%cell%deth
-            IF (ALL(ri_rs_kp%ri_rs%cell%perd == [1, 1, 0])) THEN
-               ! The separated 2D charge channel is normalized by layer area,
-               ! independent of the vacuum-cell height.
-               volume = NORM2([ri_rs_kp%ri_rs%cell%hmat(2, 1)*ri_rs_kp%ri_rs%cell%hmat(3, 2) - &
-                               ri_rs_kp%ri_rs%cell%hmat(3, 1)*ri_rs_kp%ri_rs%cell%hmat(2, 2), &
-                               ri_rs_kp%ri_rs%cell%hmat(3, 1)*ri_rs_kp%ri_rs%cell%hmat(1, 2) - &
-                               ri_rs_kp%ri_rs%cell%hmat(1, 1)*ri_rs_kp%ri_rs%cell%hmat(3, 2), &
-                               ri_rs_kp%ri_rs%cell%hmat(1, 1)*ri_rs_kp%ri_rs%cell%hmat(2, 2) - &
-                               ri_rs_kp%ri_rs%cell%hmat(2, 1)*ri_rs_kp%ri_rs%cell%hmat(1, 2)])
-            END IF
-            CPASSERT(volume > 0.0_dp)
-            metric_head = pi/ri_rs_kp%ri_rs%ri_metric%omega**2
-            d_lP_q(:, 1) = metric_head/SQRT(volume)*charge_lq(:, iq)
-         END IF
+         IF (PRESENT(charge_rhs)) d_lP_q(:, 1) = charge_rhs(:, iq)
 
          ! Each nonzero representative carries weight two; its adjoint supplies the omitted -R.
          ! Only the MPI gather transposes D. For local rows use Hermitian(D^T) = conjg(Hermitian(D)).

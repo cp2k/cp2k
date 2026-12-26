@@ -20,8 +20,7 @@ MODULE ri_rs_kp_compute_d_lP_numeric
                                               int_8,&
                                               int_size
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: pi,&
-                                              twopi
+   USE mathconstants,                   ONLY: pi
    USE mathlib,                         ONLY: diamat_all,&
                                               gauss_legendre
    USE message_passing,                 ONLY: mp_comm_type,&
@@ -108,19 +107,14 @@ CONTAINS
 !> \param grid_points ...
 !> \param cells_R_d_lP Retained integer cell vectors R, indexed (3,R).
 !> \param d_lP_R Numerical integrals indexed by local point l, RI function P and cell R.
-!> \param qpoints ...
-!> \param charge_lq ...
 !> \param map Translation storage on the reciprocal mesh.
 !> \param plan MPI groups selected by plan_d_lP_quadrature.
 ! **************************************************************************************************
-   SUBROUTINE compute_d_lP_R_numeric(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, &
-                                     qpoints, charge_lq, map, plan)
+   SUBROUTINE compute_d_lP_R_numeric(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, map, plan)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: d_lP_R(:, :, :)
-      REAL(dp), INTENT(IN)                               :: qpoints(:, :)
-      COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: charge_lq(:, :)
       TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
       TYPE(d_lP_quadrature_plan_type), INTENT(IN)        :: plan
 
@@ -136,9 +130,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CALL prepare_d_lP_integration_grid(ri_rs_kp, grid_points, settings)
-      ALLOCATE (charge_lq(ri_rs_kp%ri_rs%n_grid_points, SIZE(qpoints, 2)))
-      CALL integrate_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, settings, d_lP_R, first_l, &
-                            qpoints, charge_lq, map, plan)
+      CALL integrate_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, settings, d_lP_R, first_l, map, plan)
 
       IF (.NOT. ALL(ieee_is_finite(d_lP_R))) CPABORT("Nonfinite d_lP value")
 
@@ -481,74 +473,6 @@ CONTAINS
    END SUBROUTINE distribute_d_lP_R_by_l
 
 ! **************************************************************************************************
-!> \brief Accumulate Q_lq += w SUM_g f_l(r_g)² exp(i q.r_g) with real BLAS products.
-!> The real field is the existing f_l(r_g)² on one quadrature integration-point block. Cosine and sine
-!> columns share a DGEMM; OpenMP partitions disjoint l rows without a reduction.
-!> The grid, phase convention, weights, and retained quadrature points are unchanged.
-!> \param points ...
-!> \param field ...
-!> \param q_cart ...
-!> \param weight ...
-!> \param charge_lq ...
-! **************************************************************************************************
-   SUBROUTINE accumulate_fourier_charge(points, field, q_cart, weight, charge_lq)
-      REAL(dp), INTENT(IN)                               :: points(:, :)
-      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: field(:, :)
-      REAL(dp), INTENT(IN)                               :: q_cart(:, :), weight
-      COMPLEX(dp), INTENT(INOUT)                         :: charge_lq(:, :)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'accumulate_fourier_charge'
-      INTEGER, PARAMETER                                 :: row_block = 64
-
-      COMPLEX(dp)                                        :: phase
-      INTEGER                                            :: first_l, handle, ig, il, iq, nblock, ng, &
-                                                            nl, nq
-      REAL(dp), ALLOCATABLE                              :: charge_parts(:, :), phase_parts(:, :)
-
-      CALL timeset(routineN, handle)
-
-      ng = SIZE(points, 2)
-      nl = SIZE(field, 2)
-      nq = SIZE(q_cart, 2)
-      IF (ng == 0 .OR. nl == 0 .OR. nq == 0) THEN
-         CALL timestop(handle)
-         RETURN
-      END IF
-      ALLOCATE (phase_parts(ng, 2*nq))
-      DO iq = 1, nq
-         DO ig = 1, ng
-            phase = EXP(CMPLX(0.0_dp, SUM(q_cart(:, iq)*points(:, ig)), dp))
-            phase_parts(ig, iq) = REAL(phase, dp)
-            phase_parts(ig, nq + iq) = AIMAG(phase)
-         END DO
-      END DO
-      !$OMP PARALLEL DEFAULT(NONE) IF(nl > row_block) &
-      !$OMP SHARED(field, phase_parts, charge_lq, ng, nl, nq, weight) &
-      !$OMP PRIVATE(charge_parts, first_l, il, iq, nblock)
-      ALLOCATE (charge_parts(row_block, 2*nq))
-      !$OMP DO SCHEDULE(STATIC)
-      DO first_l = 1, nl, row_block
-         nblock = MIN(row_block, nl - first_l + 1)
-         CALL dgemm('T', 'N', nblock, 2*nq, ng, weight, &
-                    field(:, first_l:first_l + nblock - 1), SIZE(field, 1), &
-                    phase_parts, ng, 0.0_dp, charge_parts, row_block)
-         DO iq = 1, nq
-            DO il = 1, nblock
-               charge_lq(first_l + il - 1, iq) = charge_lq(first_l + il - 1, iq) + &
-                                                 CMPLX(charge_parts(il, iq), charge_parts(il, nq + iq), dp)
-            END DO
-         END DO
-      END DO
-      !$OMP END DO
-      DEALLOCATE (charge_parts)
-      !$OMP END PARALLEL
-      DEALLOCATE (phase_parts)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE accumulate_fourier_charge
-
-! **************************************************************************************************
 !> \brief Validate the operator and define the integration box and mesh in Eq. (3).
 !> \param ri_rs_kp ...
 !> \param grid_points ...
@@ -816,21 +740,17 @@ CONTAINS
 !> \param settings ...
 !> \param d_lP_R Numerical integrals indexed by local point l, RI function P and cell R.
 !> \param first_l ...
-!> \param qpoints ...
-!> \param charge_lq ...
 !> \param map Translation storage on the reciprocal mesh.
 !> \param plan MPI groups selected by plan_d_lP_quadrature.
 ! **************************************************************************************************
    SUBROUTINE integrate_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, settings, d_lP_R, first_l, &
-                               qpoints, charge_lq, map, plan)
+                               map, plan)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
       TYPE(d_lP_quadrature_grid_type), INTENT(IN)        :: settings
       REAL(dp), INTENT(OUT)                              :: d_lP_R(:, :, :)
       INTEGER, INTENT(IN)                                :: first_l
-      REAL(dp), INTENT(IN)                               :: qpoints(:, :)
-      COMPLEX(dp), INTENT(OUT)                           :: charge_lq(:, :)
       TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
       TYPE(d_lP_quadrature_plan_type), INTENT(IN)        :: plan
 
@@ -853,8 +773,7 @@ CONTAINS
          mesh_index(3), points(3, quadrature_block_size), prep_start, RI_center_R(3), threshold, &
          weight
       REAL(dp), ALLOCATABLE :: cutoffs_lP(:), envelopes(:, :), field(:, :), group_points(:, :), &
-         local_d_lP_R(:, :, :), q_cart(:, :), receive_fields(:), send_fields(:), &
-         summed_rows(:, :, :)
+         local_d_lP_R(:, :, :), receive_fields(:), send_fields(:), summed_rows(:, :, :)
       TYPE(ao_image_type), ALLOCATABLE                   :: images(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(grid_blocks_type)                             :: blocks
@@ -871,9 +790,7 @@ CONTAINS
       group_points(:, :) = grid_points(:, first_group_l:last_group_l)
       cell => ri_rs_kp%ri_rs%cell
       particles => ri_rs_kp%ri_rs%particle_set
-      ALLOCATE (field(quadrature_block_size, nl), q_cart(3, SIZE(qpoints, 2)))
-      q_cart(:, :) = MATMUL(twopi*TRANSPOSE(cell%h_inv), qpoints)
-      charge_lq = CMPLX(0.0_dp, 0.0_dp, dp)
+      ALLOCATE (field(quadrature_block_size, nl))
       elapsed = m_walltime()
       prep_start = elapsed
       IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
@@ -980,8 +897,6 @@ CONTAINS
             CALL evaluate_rho_l_squared(images, points(:, 1:npoints), point_index(1:npoints), copy, ao_cache, &
                                         field(1:npoints, :), &
                                         settings%accuracy/(8.0_dp*weight*REAL(ntotal, dp)*MAX(1.0_dp, bound)))
-            CALL accumulate_fourier_charge(points(:, 1:npoints), field, q_cart, weight, &
-                                           charge_lq(first_group_l:last_group_l, :))
             nkeep = 0
             field_bound(1:npoints) = 0.0_dp
             DO il = 1, nl
@@ -1063,7 +978,6 @@ CONTAINS
       DEALLOCATE (summed_rows)
       CALL integration_comm%free()
       CALL field_comm%free()
-      CALL ri_rs_kp%ri_rs%para_env%sum(charge_lq)
       CALL ri_rs_kp%ri_rs%para_env%sum(potential_points)
       CALL ri_rs_kp%ri_rs%para_env%sum(contraction_products)
 

@@ -976,6 +976,7 @@ list(
   bandstructure/gw_ri_rs_chi_sigma_kernels.F
   bandstructure/gw_ri_rs_evgw0.F
   bandstructure/gw_ri_rs_gamma.F
+  bandstructure/gw_ri_rs_gamma_charge_correction.F
   bandstructure/gw_ri_rs_gamma_q0_corr.F
   bandstructure/gw_ri_rs_gamma_q0_corr_kernels.F
   bandstructure/gw_ri_rs_gamma_static_cohsex.F

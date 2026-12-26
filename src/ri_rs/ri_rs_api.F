@@ -48,14 +48,10 @@ MODULE ri_rs_api
                                                    forces_stress_from_fit_coefficients,&
                                                    forces_stress_from_metric_and_coulomb,&
                                                    metric_and_coulomb_adjoints
-   USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: atom_contractions,&
-                                                   charges_of_ri_functions,&
-                                                   compute_metric_inverse_at_q_zero,&
-                                                   compute_ri_interaction_q,&
-                                                   coulomb_matrix_from_K_q,&
-                                                   neutralise_fitted_ll_charge,&
-                                                   ri_2c_integrals_cells_to_q,&
-                                                   ri_2c_integrals_of_all_cells
+   USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: &
+        atom_contractions, charges_of_ri_functions, compute_metric_inverse_at_q_zero, &
+        compute_ri_interaction_q, conserve_charge_of_fit_kp, coulomb_matrix_from_K_q, &
+        neutralise_fitted_ll_charge, ri_2c_integrals_cells_to_q, ri_2c_integrals_of_all_cells
    USE ri_rs_kp_orbitals_on_grid,            ONLY: ao_bloch_sums_on_grid,&
                                                    ao_image_values_on_grid,&
                                                    bloch_orbitals_on_grid,&
@@ -136,7 +132,7 @@ MODULE ri_rs_api
 
    ! RI metric M(q), fitted interaction M(q)⁻¹ V(q) M(q)⁻¹, K(q) and charge neutralisation
    PUBLIC :: atom_contractions, charges_of_ri_functions, compute_ri_interaction_q, &
-             compute_metric_inverse_at_q_zero, coulomb_matrix_from_K_q, &
+             compute_metric_inverse_at_q_zero, conserve_charge_of_fit_kp, coulomb_matrix_from_K_q, &
              neutralise_fitted_ll_charge, ri_2c_integrals_cells_to_q, ri_2c_integrals_of_all_cells
 
    ! matrices X_ll'(k) and X_ll'(R) on (r_l, r_l'): FFT, projection on the RI basis

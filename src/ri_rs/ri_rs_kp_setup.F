@@ -55,10 +55,11 @@ CONTAINS
 !> \param derivatives keep the intermediates of the derivatives with respect to Z_lP, M and V
 !> \param qpoints mesh of the momentum transfers q = k - k' with the size of the k mesh; default:
 !>        the k mesh
+!> \param conserve_charge compute the charge weights n_l(q) for conserve_charge_of_fit_kp; default: no
 ! **************************************************************************************************
    SUBROUTINE ri_rs_kp_create(ri_rs_kp, ri_rs, kpoints, nkp, auto_ri, ao_image_cells, &
                               ri_matrix_struct, eps_filter, regularization_RI, derivatives, &
-                              qpoints)
+                              qpoints, conserve_charge)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -69,6 +70,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter, regularization_RI
       LOGICAL, INTENT(IN)                                :: derivatives
       TYPE(kpoint_type), OPTIONAL, POINTER               :: qpoints
+      LOGICAL, INTENT(IN), OPTIONAL                      :: conserve_charge
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ri_rs_kp_create'
 
@@ -95,6 +97,7 @@ CONTAINS
       ri_rs_kp%eps_filter = eps_filter
       ri_rs_kp%regularization_RI = regularization_RI
       ri_rs_kp%keep_derivative_intermediates = derivatives
+      IF (PRESENT(conserve_charge)) ri_rs_kp%conserve_charge = conserve_charge
       ALLOCATE (ri_rs_kp%ao_image_cells, SOURCE=ao_image_cells)
 
       ! AUTO_RI: the RI functions of an atom are the optimized contractions

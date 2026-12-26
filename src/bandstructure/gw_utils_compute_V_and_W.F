@@ -963,6 +963,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Name of a GW restart matrix: with bs_env%q0_corr%ao_head, W(iτ) and Σ^c(±iτ) without the
 !>        2D Γ-point correction get the tag _wo_head, Σ^c(iω = 0) with the AO head the tag _ao_head.
+!>        W and Σ^c with the charge correction of the RI-RS fit get the tag _charge_corrected, so that files
+!>        written without it are not read. The name is also needed before the correction is computed
+!>        (check_for_restart_files), so it depends on the input and not on ri_rs%scaled_charge_ri.
 !> \param bs_env band-structure environment
 !> \param mat_name plain matrix name, e.g. W_time_name
 !> \return the matrix name of the restart file
@@ -972,19 +975,19 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: mat_name
       CHARACTER(LEN=default_string_length)               :: name
 
-      CHARACTER(LEN=*), PARAMETER                        :: ao_head_tag = "_ao_head", &
-                                                            wo_head_tag = "_wo_head"
+      CHARACTER(LEN=*), PARAMETER :: ao_head_tag = "_ao_head", charge_tag = "_charge_corrected", &
+         wo_head_tag = "_wo_head"
 
-      ! tags: files without the 2D head in W (wo_head), Σ^c(iω = 0) with the AO head (ao_head)
       name = mat_name
-      IF (bs_env%q0_corr%ao_head) THEN
-         SELECT CASE (mat_name)
-         CASE (W_time_name, Sigma_p_name, Sigma_n_name)
-            name = TRIM(mat_name)//wo_head_tag
-         CASE (Sigma_c_freq_zero_name)
-            name = TRIM(mat_name)//ao_head_tag
-         END SELECT
-      END IF
+      SELECT CASE (mat_name)
+      CASE (W_time_name, Sigma_p_name, Sigma_n_name)
+         IF (bs_env%q0_corr%ao_head) name = TRIM(name)//wo_head_tag
+      CASE (Sigma_c_freq_zero_name)
+         IF (bs_env%q0_corr%ao_head) name = TRIM(name)//ao_head_tag
+      CASE DEFAULT
+         RETURN
+      END SELECT
+      IF (bs_env%ri_rs%periodic_chi_and_W .AND. .NOT. bs_env%do_ri_rs_rpa) name = TRIM(name)//charge_tag
 
    END FUNCTION restart_matrix_name
 

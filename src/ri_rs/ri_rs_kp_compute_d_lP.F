@@ -42,27 +42,23 @@ MODULE ri_rs_kp_compute_d_lP
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief d_lP(T) = (f_l | v | φ_P,T) on the cells T within the cutoff R_cut^(lP) and the charges
-!>        Q_l at q = 0. AUTO uses the faster method that fits the per-rank memory budget.
+!> \brief d_lP(T) = (f_l | v | φ_P,T) on the cells T within the cutoff R_cut^(lP).
+!>        AUTO uses the faster method that fits the per-rank memory budget.
 !>        If neither fits, it uses the smaller estimated peak. With no memory information
 !>        only the estimated times (including derivatives when requested) are compared.
 !> \param ri_rs_kp RI-RS k-point data.
 !> \param grid_points Reference-cell RI-RS points r_l.
 !> \param cells_R_d_lP Integer cell vectors T of d_lP(T), indexed (3,T).
 !> \param d_lP_R d_lP(T) indexed by local point l, RI function P and cell T.
-!> \param qpoints Must hold the single point q = 0.
-!> \param charge_lq Q_l at q = 0.
 !> \param mesh_qpoints Optional regular q points. When folded, cells_R_d_lP holds mesh representatives
 !>        and the last d_lP_R block holds the sum over all T without signs (q = 0, the Γ-point)
 !>        if q = 0 is not a point of the mesh.
 ! **************************************************************************************************
-   SUBROUTINE compute_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, mesh_qpoints)
+   SUBROUTINE compute_d_lP_R(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, mesh_qpoints)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: grid_points
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: cells_R_d_lP(:, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: d_lP_R(:, :, :)
-      REAL(KIND=dp), INTENT(IN)                          :: qpoints(:, :)
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: charge_lq(:, :)
       REAL(dp), INTENT(IN), OPTIONAL                     :: mesh_qpoints(:, :)
 
       INTEGER                                            :: first_l, last_l
@@ -108,8 +104,8 @@ CONTAINS
          analytic_d_lP = .FALSE.
          CALL plan_d_lP_quadrature(ri_rs_kp, map, budget_GB, quadrature)
       ELSE
-         CALL compute_d_lP_R_analytic(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
-                                      charge_lq, map, budget_GB, analytic_d_lP, quadrature)
+         CALL compute_d_lP_R_analytic(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, map, &
+                                      budget_GB, analytic_d_lP, quadrature)
       END IF
       IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,A9)') 'RI-RS d_lP computation:', &
@@ -121,7 +117,7 @@ CONTAINS
          IF (budget_GB >= 0.0_dp .AND. quadrature%peak_GB > budget_GB) THEN
             CPWARN("Estimated d_lP quadrature peak exceeds the per-rank memory budget")
          END IF
-         CALL compute_d_lP_R_numeric(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map, quadrature)
+         CALL compute_d_lP_R_numeric(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, map, quadrature)
       END IF
       IF (ALLOCATED(map%cells)) CALL MOVE_ALLOC(map%cells, cells_R_d_lP)
       CALL mp_print_mem_per_rank(ri_rs_kp%ri_rs%para_env, ri_rs_kp%ri_rs%unit_nr, &

@@ -32,6 +32,7 @@ MODULE gw_ri_rs_setup
    USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: q0_corr_classify_atoms,&
                                               q0_corr_n_tab_rem,&
                                               q0_corr_tabulate
+   USE gw_ri_rs_gamma_charge_correction,ONLY: conserve_charge_of_fit_gamma
    USE input_constants,                 ONLY: ri_rs_Gamma_static_cohsex
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp,&
@@ -64,9 +65,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Set-up of the periodic Γ-only RI-RS drivers: release of the unused work matrices, dense
-!>        memory estimate, Γ-point correction set-up and RI-RS grid r_l, ϕ_µ(r_l) and Z_lP
-!>        (q0_corr_init, build_ri_rs_grid_and_Z_lP_gamma), panel memory estimate and peak
-!>        estimate of the whole run.
+!>        memory estimate, Γ-point correction set-up (q0_corr_init), RI-RS grid r_l, ϕ_µ(r_l) and
+!>        Z_lP (build_ri_rs_grid_and_Z_lP_gamma) with conserved charge
+!>        (conserve_charge_of_fit_gamma), panel memory estimate and peak estimate of the whole run.
 !> \param qs_env QS environment
 !> \param bs_env band-structure environment
 !> \param fm_struct_ao AO x AO layout, retained here for gamma_only_restore_work_matrices
@@ -95,6 +96,8 @@ CONTAINS
       CALL q0_corr_init(bs_env)
 
       CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, bs_env%ri_rs, bs_env%auto_ri, bs_env%mat_ao_ao%matrix)
+      ! Z_lP + m_l c_P: the fit conserves the charge ∫ ϕ_µ(r) ϕ_ν(r) dr
+      CALL conserve_charge_of_fit_gamma(qs_env, bs_env)
       CALL print_ri_rs_memory_estimate(bs_env, panels_GB=panels_GB)
 
       CALL mp_print_mem_per_rank(bs_env%para_env, bs_env%unit_nr, &
@@ -485,7 +488,8 @@ CONTAINS
       CHARACTER(LEN=16)                                  :: step_names
       CHARACTER(LEN=max_line_length)                     :: msg
       INTEGER                                            :: handle, ipan, n_grid_total, n_procs, &
-                                                            n_RI, n_t, pan_rows, pan_width
+                                                            n_RI, n_t, n_Z_cols, pan_rows, &
+                                                            pan_width
       INTEGER(KIND=int_8)                                :: nze_tmpl
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: pan_first, pan_last
       INTEGER, DIMENSION(:), POINTER                     :: r_blk_sizes
@@ -502,11 +506,13 @@ CONTAINS
       CALL dbcsr_get_info(bs_env%ri_rs%mat_phi_mu_l, row_blk_size=r_blk_sizes)
       CPASSERT(SUM(r_blk_sizes) == n_grid_total)
       n_RI = bs_env%n_RI
+      ! with the additional column of the charge correction
+      CALL dbcsr_get_info(bs_env%ri_rs%mat_Z_lP, nfullcols_total=n_Z_cols)
       n_procs = bs_env%para_env%num_pe
 
-      ! Z_lP upper bound: dense n_grid × n_RI, distributed evenly across all ranks.
+      ! Z_lP upper bound: dense n_grid × n_Z_cols, distributed evenly across all ranks.
       ! The actual sparse Z_lP is smaller due to the per-atom locality cutoff.
-      mem_Z_lP_GB = REAL(n_grid_total, dp)*REAL(n_RI, dp)*8.0_dp/ &
+      mem_Z_lP_GB = REAL(n_grid_total, dp)*REAL(n_Z_cols, dp)*8.0_dp/ &
                     REAL(n_procs, dp)*1.0E-9_dp
 
       ! Peak panel memory during Σ^c: two G panels (A_occ, A_vir) + one W panel, the work buffers
@@ -519,7 +525,7 @@ CONTAINS
       CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, pan_first, pan_last, &
                                      bs_env%ri_rs%cutoff_radius_v_w, unit_nr=bs_env%unit_nr)
       nnz_row = dbcsr_get_occupation(bs_env%ri_rs%mat_phi_mu_l)*REAL(bs_env%n_ao, dp) + &
-                dbcsr_get_occupation(bs_env%ri_rs%mat_Z_lP)*REAL(n_RI, dp)
+                dbcsr_get_occupation(bs_env%ri_rs%mat_Z_lP)*REAL(n_Z_cols, dp)
       mem_panels_GB = 0.0_dp
       DO ipan = 1, SIZE(pan_first)
          pan_rows = SUM(r_blk_sizes(pan_first(ipan):pan_last(ipan)))
@@ -536,7 +542,7 @@ CONTAINS
             nze_tmpl = INT(pan_rows, int_8)*INT(pan_width, int_8)
          END IF
          CALL memory_of_grid_block_batch_GB(nze_tmpl, pan_rows, pan_width, n_grid_total, &
-                                            n_RI, bs_env%n_ao, n_procs, mem_pan_GB, nnz_row)
+                                            n_Z_cols, bs_env%n_ao, n_procs, mem_pan_GB, nnz_row)
          mem_panels_GB = MAX(mem_panels_GB, mem_pan_GB)
       END DO
       IF (PRESENT(panels_GB)) panels_GB = mem_panels_GB

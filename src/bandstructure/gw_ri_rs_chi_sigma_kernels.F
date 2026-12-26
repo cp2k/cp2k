@@ -32,12 +32,11 @@ MODULE gw_ri_rs_chi_sigma_kernels
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: cfm_ikp_from_fm_Gamma
    USE qs_environment_types,            ONLY: qs_environment_type
-   USE ri_rs_gamma_dbcsr_matrices,      ONLY: build_coulomb_matrix_in_ri_basis,&
-                                              choose_grid_block_batches,&
-                                              contract_grid_block_batches,&
-                                              create_square_dbcsr_distribution,&
-                                              print_matrix_occupation,&
-                                              release_dbcsr_distribution_and_matrices
+   USE ri_rs_gamma_dbcsr_matrices,      ONLY: &
+        build_coulomb_matrix_in_ri_basis, choose_grid_block_batches, contract_grid_block_batches, &
+        copy_chi_of_Z_columns_to_ri, copy_ri_matrix_to_Z_columns, create_matrix_of_Z_columns, &
+        create_square_dbcsr_distribution, print_matrix_occupation, &
+        release_dbcsr_distribution_and_matrices
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -85,8 +84,11 @@ CONTAINS
 
       INTEGER                                            :: handle, i_t, ispin, n_panels
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: pan_first, pan_last
+      LOGICAL                                            :: has_charge_column
       REAL(KIND=dp)                                      :: cutoff, first_grid_occ, t1, tau
+      TYPE(dbcsr_p_type)                                 :: mat_chi_out(1)
       TYPE(dbcsr_type)                                   :: matrix_G_occ_ao(1), matrix_G_vir_ao
+      TYPE(dbcsr_type), TARGET                           :: matrix_chi_ext
 
       CALL timeset(routineN, handle)
 
@@ -116,8 +118,17 @@ CONTAINS
       ! χ_PQ(iτ) = Σ_s g_s · Z^T ( (ϕ G^occ_s ϕ^T) ∘ (ϕ G^vir_s ϕ^T) ) Z
       ! (g_s = spin degeneracy)
       ! =========================================================================
+      ! With the charge correction, χ_ext of all columns of Z_lP is built first, then χ = E χ_ext Eᵀ
+      ! (gw_ri_rs_gamma_charge_correction)
+      has_charge_column = ALLOCATED(bs_env%ri_rs%scaled_charge_ri)
+      IF (has_charge_column) CALL create_matrix_of_Z_columns(bs_env%ri_rs%mat_Z_lP, matrix_chi_ext)
       DO i_t = 1, bs_env%num_time_freq_points
          t1 = m_walltime()
+         IF (has_charge_column) THEN
+            mat_chi_out(1)%matrix => matrix_chi_ext
+         ELSE
+            mat_chi_out(1)%matrix => mat_chi_Gamma_tau(i_t)%matrix
+         END IF
          tau = bs_env%time_frequency_grid%imaginary_time(i_t)
 
          DO ispin = 1, bs_env%n_spin
@@ -130,7 +141,7 @@ CONTAINS
             IF (i_t == 1) THEN
                CALL contract_grid_block_batches(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_occ_ao, &
                                                 L_B=bs_env%ri_rs%mat_phi_mu_l, M_B=matrix_G_vir_ao, &
-                                                L_out=bs_env%ri_rs%mat_Z_lP, mat_out=mat_chi_Gamma_tau(i_t:i_t), &
+                                                L_out=bs_env%ri_rs%mat_Z_lP, mat_out=mat_chi_out, &
                                                 scale=bs_env%spin_degeneracy, eps=bs_env%eps_filter, &
                                                 para_env=bs_env%para_env, &
                                                 pan_first=pan_first, pan_last=pan_last, &
@@ -141,7 +152,7 @@ CONTAINS
             ELSE
                CALL contract_grid_block_batches(L_A=bs_env%ri_rs%mat_phi_mu_l, M_A=matrix_G_occ_ao, &
                                                 L_B=bs_env%ri_rs%mat_phi_mu_l, M_B=matrix_G_vir_ao, &
-                                                L_out=bs_env%ri_rs%mat_Z_lP, mat_out=mat_chi_Gamma_tau(i_t:i_t), &
+                                                L_out=bs_env%ri_rs%mat_Z_lP, mat_out=mat_chi_out, &
                                                 scale=bs_env%spin_degeneracy, eps=bs_env%eps_filter, &
                                                 para_env=bs_env%para_env, &
                                                 pan_first=pan_first, pan_last=pan_last, &
@@ -155,6 +166,10 @@ CONTAINS
             CALL dbcsr_release(matrix_G_vir_ao)
 
          END DO ! ispin
+         IF (has_charge_column) THEN
+            CALL copy_chi_of_Z_columns_to_ri(matrix_chi_ext, bs_env%ri_rs%scaled_charge_ri, bs_env%fm_struct_RI_RI, &
+                                             mat_chi_Gamma_tau(i_t)%matrix)
+         END IF
 
          ! Sparsity reports
          IF (i_t == 1) THEN
@@ -183,6 +198,7 @@ CONTAINS
          END IF
 
       END DO ! i_t
+      IF (has_charge_column) CALL dbcsr_release(matrix_chi_ext)
 
       IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(A)') ' '
 
@@ -236,7 +252,8 @@ CONTAINS
       ! 1. COMPUTE V^tr_PQ (RI x RI)
       ! =========================================================================
       CALL build_coulomb_matrix_in_ri_basis(qs_env, bs_env%fm_Minv_Gamma, bs_env%trunc_coulomb, &
-                                            bs_env%auto_ri, bs_env%ri_rs%mat_Z_lP, matrix_V_aux)
+                                            bs_env%auto_ri, bs_env%ri_rs%mat_Z_lP, matrix_V_aux, &
+                                            bs_env%ri_rs%scaled_charge_ri)
       CALL dbcsr_filter(matrix_V_aux, bs_env%eps_filter)
 
       ! =========================================================================
@@ -312,11 +329,9 @@ CONTAINS
       CHARACTER(LEN=32)                                  :: sigma_label
       INTEGER                                            :: handle, i_sector, i_t, ispin
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: pan_first, pan_last
-      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_aux, dist_row_aux
       LOGICAL                                            :: release_w
       REAL(KIND=dp)                                      :: cutoff, t1, tau
       TYPE(cp_fm_type), DIMENSION(2)                     :: fm_Sigma_pair
-      TYPE(dbcsr_distribution_type)                      :: dist_aux_aux
       TYPE(dbcsr_type)                                   :: matrix_Sigma_tau(2), matrix_W_aux
 
       CALL timeset(routineN, handle)
@@ -328,9 +343,8 @@ CONTAINS
       IF (PRESENT(release_w_per_time)) release_w = release_w_per_time
 
       ! =========================================================================
-      ! 1. SETUP AUXILIARY TOPOLOGY AND PRE-ALLOCATE OUTPUT ARRAYS
+      ! 1. PANELS OF THE GRID CONTRACTION AND OUTPUT ARRAYS
       ! =========================================================================
-      CALL create_square_dbcsr_distribution(bs_env%ri_rs%mat_Z_lP, 'COL', dist_aux_aux, blk_aux, dist_row_aux)
 
       CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, pan_first, pan_last, cutoff, &
                                      unit_nr=bs_env%unit_nr)
@@ -349,9 +363,7 @@ CONTAINS
       DO i_t = 1, bs_env%num_time_freq_points
          tau = bs_env%time_frequency_grid%imaginary_time(i_t)
 
-         CALL dbcsr_create(matrix_W_aux, "W_aux", dist_aux_aux, dbcsr_type_no_symmetry, &
-                           blk_aux, blk_aux)
-         CALL copy_fm_to_dbcsr(fm_W_time(i_t), matrix_W_aux, keep_sparsity=.FALSE.)
+         CALL copy_ri_matrix_to_Z_columns(fm_W_time(i_t), bs_env%ri_rs%mat_Z_lP, matrix_W_aux, bs_env%ri_rs%scaled_charge_ri)
          CALL dbcsr_filter(matrix_W_aux, bs_env%eps_filter)
 
          ! The dense W_f(iτ_j) is not needed again once it lives in matrix_W_aux.
@@ -422,9 +434,6 @@ CONTAINS
 
       END DO ! i_t
 
-      ! The DBCSR topology is local to this contraction.
-      CALL release_dbcsr_distribution_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
-
       CALL timestop(handle)
 
    END SUBROUTINE compute_Sigma_c
@@ -450,10 +459,8 @@ CONTAINS
 
       INTEGER                                            :: handle, i_sector, ispin
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: pan_first, pan_last
-      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_aux, dist_row_aux
       REAL(KIND=dp)                                      :: cutoff, t1
       TYPE(cp_fm_type)                                   :: fm_work
-      TYPE(dbcsr_distribution_type)                      :: dist_aux_aux
       TYPE(dbcsr_type)                                   :: matrix_Sigma(2), matrix_W_aux
 
       CALL timeset(routineN, handle)
@@ -461,15 +468,12 @@ CONTAINS
       ! grid-centroid distance cutoff; zero disables geometric truncation
       cutoff = bs_env%ri_rs%cutoff_radius_v_w
 
-      ! RI x RI topology of W and the panels of the grid contraction (as in compute_Sigma_c)
-      CALL create_square_dbcsr_distribution(bs_env%ri_rs%mat_Z_lP, 'COL', dist_aux_aux, blk_aux, dist_row_aux)
+      ! panels of the grid contraction (as in compute_Sigma_c)
       CALL choose_grid_block_batches(bs_env%ri_rs, bs_env%para_env, pan_first, pan_last, cutoff, &
                                      unit_nr=bs_env%unit_nr)
 
       ! W_f(iω=0) as DBCSR
-      CALL dbcsr_create(matrix_W_aux, "W_aux", dist_aux_aux, dbcsr_type_no_symmetry, &
-                        blk_aux, blk_aux)
-      CALL copy_fm_to_dbcsr(fm_W_freq_zero(1), matrix_W_aux, keep_sparsity=.FALSE.)
+      CALL copy_ri_matrix_to_Z_columns(fm_W_freq_zero(1), bs_env%ri_rs%mat_Z_lP, matrix_W_aux, bs_env%ri_rs%scaled_charge_ri)
       CALL dbcsr_filter(matrix_W_aux, bs_env%eps_filter)
 
       CALL cp_fm_create(fm_work, bs_env%fm_s_Gamma%matrix_struct)
@@ -507,7 +511,6 @@ CONTAINS
 
       CALL cp_fm_release(fm_work)
       CALL dbcsr_release(matrix_W_aux)
-      CALL release_dbcsr_distribution_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
       CALL cp_fm_release(fm_W_freq_zero)
 
       CALL timestop(handle)

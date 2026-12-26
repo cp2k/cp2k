@@ -104,6 +104,8 @@ CONTAINS
       !      D_ll'     = [Σ_µ ϕ_µ(r_l) ϕ_µ(r_l')]²
       !      d_lP      = Σ_µν ϕ_µ(r_l) ϕ_ν(r_l) (µν|P)_m           (RI metric m)
       !      Σ_l' D_ll' Z_l'P = d_lP                               (Tikhonov-regularized)
+      !      Z_lP -> Z_lP + m_l c_P,  c_P = ∫ φ_P(r) dr           (conserves the charge ∫ ϕ_µ(r) ϕ_ν(r) dr;
+      !                                                            m_l: gw_ri_rs_gamma_charge_correction)
       !    and the Γ-point correction set-up (q0_corr_init), with the memory estimates
       ! ==============================================================================
       CALL gamma_only_setup(qs_env, bs_env, fm_struct_ao, mo_diag%n_kp_distinct)

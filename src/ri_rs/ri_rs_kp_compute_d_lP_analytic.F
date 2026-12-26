@@ -14,7 +14,8 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE ri_rs_kp_compute_d_lP_analytic
-   USE ai_overlap,                      ONLY: overlap_ab
+   USE ai_moments,                      ONLY: contract_expikr,&
+                                              expikr
    USE auto_ri_types,                   ONLY: auto_ri_contraction_of_atom
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
@@ -28,8 +29,11 @@ MODULE ri_rs_kp_compute_d_lP_analytic
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: pi,&
-                                              rootpi
+   USE mathconstants,                   ONLY: gaussi,&
+                                              pi,&
+                                              rootpi,&
+                                              twopi,&
+                                              z_zero
    USE message_passing,                 ONLY: mp_comm_split_type_shared,&
                                               mp_comm_type,&
                                               mp_mem_avail_per_rank_GB
@@ -113,7 +117,7 @@ MODULE ri_rs_kp_compute_d_lP_analytic
    REAL(dp), PARAMETER :: eps_rho_distance = 1.0E-6_dp
    REAL(dp), PARAMETER :: integer_bytes = 4.0_dp
 
-   PUBLIC :: compute_d_lP_R_analytic
+   PUBLIC :: compute_d_lP_R_analytic, plane_wave_integrals_of_squared_grid_functions
 
    PUBLIC :: inverse_operations, &
              cell_bounds, &
@@ -139,10 +143,10 @@ MODULE ri_rs_kp_compute_d_lP_analytic
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Analytic d_lP(T), folded onto the Born-von Karman cells of the q mesh, and the charges
-!> Q_l = INT f_l(r)² dr. d_lP^T enters only through Σ_T exp(iq·T) d_lP^T at the q of the mesh and at q = 0, so
-!> it is never stored for all cells T: the blocks are added to the accumulator in the signed mesh slots of the
-!> translation map (map_cells_under_lattice_translations), d_lP^slot = Σ_(T in slot) s(T) d_lP^T, and, if the map keeps it
+!> \brief Analytic d_lP(T), folded onto the Born-von Karman cells of the q mesh.
+!> d_lP^T enters only through Σ_T exp(iq·T) d_lP^T at the q of the mesh and at q = 0, so it is never stored for all
+!> cells T: the blocks are added to the accumulator in the signed mesh slots of the translation map
+!> (map_cells_under_lattice_translations), d_lP^slot = Σ_(T in slot) s(T) d_lP^T, and, if the map keeps it
 !> separate, to Σ_T d_lP^T.
 !> Translation, exchange of μ and ν and the space group of the crystal map every integral block
 !> (μ0 νS'|c T') onto a symmetry-unique block. The integrals of a symmetry-unique block are computed once per
@@ -161,21 +165,17 @@ CONTAINS
 !> \param grid_points ...
 !> \param cells_R_d_lP Integer cell vectors T of d_lP^T, indexed (3,T).
 !> \param d_lP_R d_lP indexed by local point l, RI function P and stored translation slot of map.
-!> \param qpoints Must hold the single point q = 0.
-!> \param charge_lq Q_l at q = 0.
 !> \param map Translation storage: signed slot s(T) slot(T) of every cell T and the separate Γ-point sum.
 !> \param budget_GB Per-rank budget after the RI-RS reserve, negative if unknown.
 !> \param computed False if AUTO selects quadrature.
 !> \param quadrature Quadrature layout if AUTO selects the numerical method.
 ! **************************************************************************************************
-   SUBROUTINE compute_d_lP_R_analytic(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, qpoints, &
-                                      charge_lq, map, budget_GB, computed, quadrature)
+   SUBROUTINE compute_d_lP_R_analytic(ri_rs_kp, grid_points, cells_R_d_lP, d_lP_R, map, &
+                                      budget_GB, computed, quadrature)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: d_lP_R(:, :, :)
-      REAL(dp), INTENT(IN)                               :: qpoints(:, :)
-      COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: charge_lq(:, :)
       TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
       REAL(dp), INTENT(IN)                               :: budget_GB
       LOGICAL, INTENT(OUT)                               :: computed
@@ -205,8 +205,8 @@ CONTAINS
          rows_ri, setup_GB, start_time, t_loop, threshold, time_analytic, time_quadrature, &
          workspace_bytes(2)
       REAL(dp), ALLOCATABLE :: accumulator(:, :), ao_envelope(:, :), ao_max(:, :), ao_norm(:, :), &
-         atom_position(:, :), charge(:), charge_thread(:), cutoffs(:), estimated_cost_of_row(:), &
-         flops(:), max_ao_product_of_kept_block(:), max_column_sum_abs_U(:), norm_bytes(:), &
+         atom_position(:, :), cutoffs(:), estimated_cost_of_row(:), flops(:), &
+         max_ao_product_of_kept_block(:), max_column_sum_abs_U(:), norm_bytes(:), &
          position_in_rank_group(:), ri_bound(:), ri_centers(:, :, :), ri_envelope(:, :), &
          U_atom(:, :, :)
       TYPE(analytic_pair_type), ALLOCATABLE              :: pairs(:)
@@ -231,8 +231,6 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       start_time = m_walltime()
-      CPASSERT(SIZE(qpoints, 2) == 1)
-      CPASSERT(ALL(qpoints == 0.0_dp))
       n_l = ri_rs_kp%ri_rs%n_grid_points
       n_RI = ri_rs_kp%n_RI
       n_T = SIZE(cells_R_d_lP, 2)
@@ -285,31 +283,23 @@ CONTAINS
       END DO
 
       ! Pair data of all pairs (μ0 νS') on every rank; this rank keeps its share of the candidate
-      ! blocks (c, T') to find the symmetry-unique blocks, and adds its share of the charges.
+      ! blocks (c, T') to find the symmetry-unique blocks.
       CALL list_unique_ao_pairs(ri_rs_kp, images, image_of, pair_atoms_and_cell)
       n_pairs = SIZE(pair_atoms_and_cell, 2)
-      ALLOCATE (pairs(n_pairs), charge(n_l))
-      charge = 0.0_dp
+      ALLOCATE (pairs(n_pairs))
       !$OMP PARALLEL DEFAULT(NONE) &
       !$OMP SHARED(ri_rs_kp, grid_points, images, image_of, row_of, cells_R_d_lP, ri_centers, cutoffs, ao_max, &
       !$OMP ri_bound, ao_envelope, ao_first, ri_envelope, ri_first, atom_position, pair_atoms_and_cell, n_pairs, &
       !$OMP mepos, num_pe, threshold, &
-      !$OMP pairs, charge, n_l) &
-      !$OMP PRIVATE(i_pair, charge_thread)
-      ALLOCATE (charge_thread(n_l))
-      charge_thread(:) = 0.0_dp
+      !$OMP pairs) &
+      !$OMP PRIVATE(i_pair)
       !$OMP DO SCHEDULE(DYNAMIC)
       DO i_pair = 1, n_pairs
          CALL prepare_ao_pair(ri_rs_kp, grid_points, images, image_of, row_of, cells_R_d_lP, ri_centers, &
                               cutoffs, ao_max, ri_bound, ao_envelope, ao_first, ri_envelope, ri_first, atom_position, &
-                              pair_atoms_and_cell(:, i_pair), mepos, num_pe, MODULO(i_pair - 1, num_pe) == mepos, &
-                              threshold, pairs(i_pair), charge_thread)
+                              pair_atoms_and_cell(:, i_pair), mepos, num_pe, threshold, pairs(i_pair))
       END DO
       !$OMP END DO
-      !$OMP CRITICAL(analytic_d_lP_charge_sum)
-      charge(:) = charge(:) + charge_thread(:)
-      !$OMP END CRITICAL(analytic_d_lP_charge_sum)
-      DEALLOCATE (charge_thread)
       !$OMP END PARALLEL
       ! Keep the pair data in place and look up the sorted codes by binary search.
       ALLOCATE (pair_code%code(n_pairs), pair_code%index(n_pairs))
@@ -568,9 +558,6 @@ CONTAINS
                                               accumulator_rows, accumulator, d_lP_R)
       CALL rank_group_comm%free()
       DEALLOCATE (accumulator)
-      CALL ri_rs_kp%ri_rs%para_env%sum(charge)
-      ALLOCATE (charge_lq(n_l, 1))
-      charge_lq(:, 1) = CMPLX(charge, 0.0_dp, dp)
 
       CALL ri_rs_kp%ri_rs%para_env%sum(n_blocks)
       CALL ri_rs_kp%ri_rs%para_env%sum(n_integral_evaluations)
@@ -618,14 +605,12 @@ CONTAINS
 !> \param key (a, b, S')
 !> \param part Only the candidate blocks with MOD(block - 1, n_parts) = part are kept.
 !> \param n_parts ...
-!> \param with_charge Add the contribution to Q_l.
 !> \param threshold ...
 !> \param pair ...
-!> \param charge ...
 ! **************************************************************************************************
    SUBROUTINE prepare_ao_pair(ri_rs_kp, grid_points, images, image_of, row_of, cells_R_d_lP, ri_centers, &
                               cutoffs, ao_max, ri_bound, ao_envelope, ao_first, ri_envelope, ri_first, atom_position, key, part, &
-                              n_parts, with_charge, threshold, pair, charge)
+                              n_parts, threshold, pair)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       TYPE(ao_image_type), INTENT(IN)                    :: images(:)
@@ -639,10 +624,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ri_first(:)
       REAL(dp), INTENT(IN)                               :: atom_position(:, :)
       INTEGER, INTENT(IN)                                :: key(5), part, n_parts
-      LOGICAL, INTENT(IN)                                :: with_charge
       REAL(dp), INTENT(IN)                               :: threshold
       TYPE(analytic_pair_type), INTENT(OUT)              :: pair
-      REAL(dp), INTENT(INOUT)                            :: charge(:)
 
       INTEGER :: block_cell(3), c, i, index_3d(3), iseg, it, j, k, lower_T(3), mu, n_a, n_b, &
          n_candidate, n_pair, n_rows, n_seg, nu, seg_high(3), seg_low(3), shift(3), upper(3), &
@@ -651,9 +634,8 @@ CONTAINS
                                                             kept_cell(:, :), kept_image(:, :), &
                                                             row_l(:), rows_a(:), rows_b(:)
       REAL(dp)                                           :: alpha, beta, center(3), distance_AB(3), &
-                                                            p, q, scale, shift_center(3), weight
-      REAL(dp), ALLOCATABLE                              :: overlap(:, :), work(:, :)
-      REAL(dp)                                           :: radius_sq(SIZE(ri_bound))
+                                                            p, q, scale, shift_center(3), weight, &
+                                                            radius_sq(SIZE(ri_bound))
 
       pair%atom_a = key(1)
       pair%atom_b = key(2)
@@ -690,11 +672,10 @@ CONTAINS
       CALL MOVE_ALLOC(kept_image, pair%seg_image)
       IF (n_seg == 0) RETURN
 
-      ! Bounding spheres of the segment rows, the largest AO coefficients per function and
-      ! Q_l = Σ fac ϕ_μ(r_l) S_(μ0,νS') ϕ_ν(r_l). The rows are not kept.
+      ! Bounding spheres of the segment rows, the largest AO coefficients per function.
+      ! The rows are not kept.
       ALLOCATE (pair%seg_center(3, n_seg), pair%seg_radius(n_seg), pair%seg_weight(n_seg), &
                 pair%seg_amax(n_seg), pair%amax_a(n_a, n_seg), pair%amax_b(n_b, n_seg), pair%seg_n_rows(n_seg))
-      IF (with_charge) CALL contracted_overlap(ri_rs_kp, pair%atom_a, pair%atom_b, pair%cell, overlap)
       DO iseg = 1, n_seg
          CALL shared_grid_rows(images, row_of, pair%seg_image(1, iseg), pair%seg_image(2, iseg), n_rows, &
                                row_l, rows_a, rows_b)
@@ -709,16 +690,6 @@ CONTAINS
                     primary_b => images(pair%seg_image(2, iseg))%primary(rows_b(1:n_rows), 1:n_b))
             pair%amax_a(:, iseg) = MAXVAL(ABS(primary_a), DIM=1)
             pair%amax_b(:, iseg) = MAXVAL(ABS(primary_b), DIM=1)
-            IF (with_charge) THEN
-               ALLOCATE (work(n_rows, n_b))
-               CALL dgemm('N', 'N', n_rows, n_b, n_a, 1.0_dp, primary_a, n_rows, overlap, n_a, 0.0_dp, &
-                          work, n_rows)
-               work(:, :) = work(:, :)*primary_b
-               DO k = 1, n_rows
-                  charge(row_l(k)) = charge(row_l(k)) + pair%fac*SUM(work(k, :))
-               END DO
-               DEALLOCATE (work)
-            END IF
          END ASSOCIATE
          pair%seg_amax(iseg) = pair%fac*MAXVAL(pair%amax_a(:, iseg))*MAXVAL(pair%amax_b(:, iseg))
          ! |ϕ_μ ϕ_ν (μ ν|P)| <= amax_a amax_b min(|μ|_inf, |ν|_inf) ri_bound
@@ -2251,58 +2222,158 @@ CONTAINS
    END SUBROUTINE ensure_buffer_size
 
 ! **************************************************************************************************
-!> \brief Contracted overlap S_(μ0,νS') between the AOs of atom a and atom b in cell S'.
-!> \param ri_rs_kp ...
-!> \param a ...
-!> \param b ...
-!> \param s ...
-!> \param overlap overlap(μ, ν).
+!> \brief Q_l(q) = ∫ dr exp(iq·r) f_l(r)² with f_l(r) = Σ_μR ϕ_μ(r_l - R) ϕ_μ(r - R), i.e. the sum over the AO pairs
+!>          Σ_μν Σ_RS ϕ_μ(r_l - R) ϕ_ν(r_l - R - S) exp(iq·R) ∫ dr ϕ_μ(r) exp(iq·r) ϕ_ν(r - S) .
+!> \param ri_rs_kp AO basis, atoms, cell and ranks
+!> \param grid_points r_l
+!> \param qpoints q in reciprocal fractional coordinates, indexed (direction, q)
+!> \param needed_q q points for which Q_l(q) is computed; the others are zero
+!> \param charge_rhs_q Q_l(q), indexed (l, q), on all ranks
 ! **************************************************************************************************
-   SUBROUTINE contracted_overlap(ri_rs_kp, a, b, s, overlap)
+   SUBROUTINE plane_wave_integrals_of_squared_grid_functions(ri_rs_kp, grid_points, qpoints, needed_q, charge_rhs_q)
+      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
+      REAL(dp), INTENT(IN)                               :: grid_points(:, :), qpoints(:, :)
+      LOGICAL, INTENT(IN)                                :: needed_q(:)
+      COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: charge_rhs_q(:, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'plane_wave_integrals_of_squared_grid_functions'
+
+      COMPLEX(dp), ALLOCATABLE                           :: integrals_thread(:, :), phase(:)
+      INTEGER                                            :: a, b, cell_b(3), handle, i, i_pair, iq, &
+                                                            j, lower(4), n_a, n_b, n_l, n_q, &
+                                                            n_rows, upper(4)
+      INTEGER, ALLOCATABLE :: cell_of_T(:, :, :), image_of(:, :, :, :), pair_atoms_and_cell(:, :), &
+         q_index(:), row_l(:), row_of(:, :), rows_a(:), rows_b(:)
+      REAL(dp)                                           :: pair_weight
+      REAL(dp), ALLOCATABLE                              :: pair_integrals(:, :, :), &
+                                                            projected(:, :), q_vectors(:, :), &
+                                                            work(:, :)
+      TYPE(ao_image_type), ALLOCATABLE                   :: images(:)
+
+      CALL timeset(routineN, handle)
+
+      n_l = SIZE(grid_points, 2)
+      ALLOCATE (q_index, SOURCE=PACK([(iq, iq=1, SIZE(qpoints, 2))], needed_q))
+      n_q = SIZE(q_index)
+      ALLOCATE (q_vectors, SOURCE=twopi*MATMUL(TRANSPOSE(ri_rs_kp%ri_rs%cell%h_inv), qpoints(:, q_index)))
+      CALL prepare_ao_images(ri_rs_kp, grid_points, images)
+      CALL index_images_and_cells(ri_rs_kp, images, RESHAPE([0, 0, 0], [3, 1]), image_of, row_of, cell_of_T)
+      lower = LBOUND(image_of)
+      upper = UBOUND(image_of)
+      CALL list_unique_ao_pairs(ri_rs_kp, images, image_of, pair_atoms_and_cell)
+      ALLOCATE (charge_rhs_q(n_l, SIZE(qpoints, 2)), SOURCE=z_zero)
+      !$OMP PARALLEL DEFAULT(NONE) &
+      !$OMP SHARED(ri_rs_kp, images, image_of, row_of, pair_atoms_and_cell, qpoints, q_index, q_vectors, n_l, n_q, &
+      !$OMP        lower, upper, charge_rhs_q) &
+      !$OMP PRIVATE(integrals_thread, phase, i_pair, A, b, cell_b, n_a, n_b, pair_weight, pair_integrals, i, j, &
+      !$OMP         n_rows, row_l, rows_a, rows_b, projected, work, iq)
+      ALLOCATE (integrals_thread(n_l, n_q), SOURCE=z_zero)
+      ALLOCATE (phase(n_q))
+      !$OMP DO SCHEDULE(DYNAMIC)
+      DO i_pair = ri_rs_kp%ri_rs%para_env%mepos + 1, SIZE(pair_atoms_and_cell, 2), ri_rs_kp%ri_rs%para_env%num_pe
+         a = pair_atoms_and_cell(1, i_pair)
+         b = pair_atoms_and_cell(2, i_pair)
+         ! a pair (a in cell 0, b in cell S) also stands for (b in cell 0, a in cell -S)
+         pair_weight = 2.0_dp
+         IF (a == b .AND. ALL(pair_atoms_and_cell(3:5, i_pair) == 0)) pair_weight = 1.0_dp
+         ! I_μν(q) = ∫ dr ϕ_μ(r) exp(iq·r) ϕ_ν(r - S)
+         CALL plane_wave_integrals_of_ao_pair(ri_rs_kp, a, b, pair_atoms_and_cell(3:5, i_pair), q_vectors, pair_integrals)
+         n_a = SIZE(pair_integrals, 1)
+         n_b = SIZE(pair_integrals, 2)
+         ! all cells R of atom a
+         DO i = 1, SIZE(images)
+            IF (images(i)%atom /= a) CYCLE
+            cell_b = images(i)%cell + pair_atoms_and_cell(3:5, i_pair)
+            IF (ANY(cell_b < lower(2:4)) .OR. ANY(cell_b > upper(2:4))) CYCLE
+            j = image_of(b, cell_b(1), cell_b(2), cell_b(3))
+            IF (j == 0) CYCLE
+            CALL shared_grid_rows(images, row_of, i, j, n_rows, row_l, rows_a, rows_b)
+            IF (n_rows == 0) CYCLE
+            ! Σ_μν ϕ_μ(r_l - R) I_μν(q) ϕ_ν(r_l - R - S) exp(iq·R)
+            ALLOCATE (work(n_rows, n_b), projected(n_rows, 2*n_q))
+            ASSOCIATE (phi_a => images(i)%primary(rows_a(1:n_rows), 1:n_a), &
+                       phi_b => images(j)%primary(rows_b(1:n_rows), 1:n_b))
+               DO iq = 1, 2*n_q
+                  CALL dgemm('N', 'N', n_rows, n_b, n_a, pair_weight, phi_a, n_rows, pair_integrals(:, :, iq), n_a, &
+                             0.0_dp, work, n_rows)
+                  projected(:, iq) = SUM(work*phi_b, DIM=2)
+               END DO
+            END ASSOCIATE
+            phase(:) = EXP(gaussi*twopi*MATMUL(REAL(images(i)%cell, dp), qpoints(:, q_index)))
+            DO iq = 1, n_q
+               integrals_thread(row_l(1:n_rows), iq) = integrals_thread(row_l(1:n_rows), iq) + &
+                                                       phase(iq)*CMPLX(projected(:, iq), projected(:, n_q + iq), dp)
+            END DO
+            DEALLOCATE (work, projected)
+         END DO
+      END DO
+      !$OMP END DO
+      !$OMP CRITICAL(plane_wave_integral_sum)
+      charge_rhs_q(:, q_index) = charge_rhs_q(:, q_index) + integrals_thread
+      !$OMP END CRITICAL(plane_wave_integral_sum)
+      DEALLOCATE (integrals_thread, phase)
+      !$OMP END PARALLEL
+      CALL ri_rs_kp%ri_rs%para_env%sum(charge_rhs_q)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE plane_wave_integrals_of_squared_grid_functions
+
+! **************************************************************************************************
+!> \brief ∫ dr ϕ_μ(r) exp(iq·r) ϕ_ν(r - S) of all AOs μ of atom a and ν of atom b.
+!> \param ri_rs_kp AO basis, atoms and cell
+!> \param a first atom
+!> \param b second atom
+!> \param s cell S of the second atom
+!> \param q_vectors q (Cartesian), indexed (direction, q)
+!> \param pair_integrals integrals, indexed (μ, ν, q): real parts of all q, then imaginary parts of all q
+! **************************************************************************************************
+   SUBROUTINE plane_wave_integrals_of_ao_pair(ri_rs_kp, a, b, s, q_vectors, pair_integrals)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       INTEGER, INTENT(IN)                                :: a, b, s(3)
-      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: overlap(:, :)
+      REAL(dp), INTENT(IN)                               :: q_vectors(:, :)
+      REAL(dp), ALLOCATABLE, INTENT(OUT), TARGET         :: pair_integrals(:, :, :)
 
-      INTEGER                                            :: first_a, first_b, iset, jset, n_a, n_b, &
-                                                            nco_a, nco_b
-      REAL(dp)                                           :: rab(3)
-      REAL(dp), ALLOCATABLE                              :: sab(:, :)
-      TYPE(cell_type), POINTER                           :: cell
+      COMPLEX(dp), ALLOCATABLE                           :: primitive(:, :)
+      INTEGER                                            :: iq, iset, jset, n_q, nco_a, nco_b
+      REAL(dp)                                           :: distance_ab, position_a(3), position_b(3)
+      REAL(dp), ALLOCATABLE                              :: work(:, :)
+      REAL(dp), DIMENSION(:, :), POINTER                 :: cos_block, sin_block
       TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b
 
-      cell => ri_rs_kp%ri_rs%cell
-      basis_a => ri_rs_kp%ri_rs%basis_set_AO(ri_rs_kp%ri_rs%particle_set(a)%atomic_kind% &
-                                             kind_number)%gto_basis_set
-      basis_b => ri_rs_kp%ri_rs%basis_set_AO(ri_rs_kp%ri_rs%particle_set(b)%atomic_kind% &
-                                             kind_number)%gto_basis_set
-      rab = pbc(ri_rs_kp%ri_rs%particle_set(b)%r, cell) + &
-            MATMUL(ri_rs_kp%ri_rs%cell%hmat, REAL(s, dp)) - &
-            pbc(ri_rs_kp%ri_rs%particle_set(a)%r, cell)
-      ALLOCATE (overlap(basis_a%nsgf, basis_b%nsgf))
-      overlap = 0.0_dp
+      ASSOCIATE (ri_rs => ri_rs_kp%ri_rs)
+         basis_a => ri_rs%basis_set_AO(ri_rs%particle_set(a)%atomic_kind%kind_number)%gto_basis_set
+         basis_b => ri_rs%basis_set_AO(ri_rs%particle_set(b)%atomic_kind%kind_number)%gto_basis_set
+         position_a = pbc(ri_rs%particle_set(a)%r, ri_rs%cell)
+         position_b = pbc(ri_rs%particle_set(b)%r, ri_rs%cell) + MATMUL(ri_rs%cell%hmat, REAL(s, dp))
+      END ASSOCIATE
+      distance_ab = NORM2(position_b - position_a)
+      n_q = SIZE(q_vectors, 2)
+      ALLOCATE (pair_integrals(basis_a%nsgf, basis_b%nsgf, 2*n_q), SOURCE=0.0_dp)
       DO iset = 1, basis_a%nset
-         nco_a = basis_a%npgf(iset)*(ncoset(basis_a%lmax(iset)) - ncoset(basis_a%lmin(iset) - 1))
-         first_a = basis_a%first_sgf(1, iset)
-         n_a = basis_a%nsgf_set(iset)
+         nco_a = ncoset(basis_a%lmax(iset))*basis_a%npgf(iset)
          DO jset = 1, basis_b%nset
-            IF (basis_a%set_radius(iset) + basis_b%set_radius(jset) < NORM2(rab)) CYCLE
-            nco_b = basis_b%npgf(jset)*(ncoset(basis_b%lmax(jset)) - ncoset(basis_b%lmin(jset) - 1))
-            first_b = basis_b%first_sgf(1, jset)
-            n_b = basis_b%nsgf_set(jset)
-            ALLOCATE (sab(nco_a, nco_b))
-            sab = 0.0_dp
-            CALL overlap_ab(basis_a%lmax(iset), basis_a%lmin(iset), basis_a%npgf(iset), &
-                            basis_a%pgf_radius(:, iset), basis_a%zet(:, iset), &
-                            basis_b%lmax(jset), basis_b%lmin(jset), basis_b%npgf(jset), &
-                            basis_b%pgf_radius(:, jset), basis_b%zet(:, jset), rab, sab=sab)
-            overlap(first_a:first_a + n_a - 1, first_b:first_b + n_b - 1) = &
-               MATMUL(TRANSPOSE(basis_a%scon(1:nco_a, first_a:first_a + n_a - 1)), &
-                      MATMUL(sab, basis_b%scon(1:nco_b, first_b:first_b + n_b - 1)))
-            DEALLOCATE (sab)
+            IF (basis_a%set_radius(iset) + basis_b%set_radius(jset) < distance_ab) CYCLE
+            nco_b = ncoset(basis_b%lmax(jset))*basis_b%npgf(jset)
+            ALLOCATE (primitive(nco_a, nco_b), work(nco_a, basis_b%nsgf_set(jset)))
+            DO iq = 1, n_q
+               CALL expikr(basis_a%lmax(iset), basis_a%npgf(iset), basis_a%zet(:, iset), basis_a%pgf_radius(:, iset), &
+                           basis_a%lmin(iset), basis_b%lmax(jset), basis_b%npgf(jset), basis_b%zet(:, jset), &
+                           basis_b%pgf_radius(:, jset), basis_b%lmin(jset), position_a, position_b, q_vectors(:, iq), &
+                           primitive)
+               cos_block => pair_integrals(:, :, iq)
+               sin_block => pair_integrals(:, :, n_q + iq)
+               CALL contract_expikr(cos_block, sin_block, &
+                                    a, nco_a, basis_a%nsgf_set(iset), basis_a%first_sgf(1, iset), basis_a%sphi, &
+                                    SIZE(basis_a%sphi, 1), &
+                                    b, nco_b, basis_b%nsgf_set(jset), basis_b%first_sgf(1, jset), basis_b%sphi, &
+                                    SIZE(basis_b%sphi, 1), primitive, work, nco_a, ordered=.TRUE.)
+            END DO
+            DEALLOCATE (primitive, work)
          END DO
       END DO
 
-   END SUBROUTINE contracted_overlap
+   END SUBROUTINE plane_wave_integrals_of_ao_pair
 
 ! **************************************************************************************************
 !> \brief Number of AO functions of an atom.

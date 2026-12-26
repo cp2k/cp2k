@@ -93,8 +93,8 @@ CONTAINS
 
       ! ==============================================================================
       ! 1. Set-up as in gw_calc_ri_rs_Gamma: release of unused work matrices, dense
-      !    estimate, q0_corr_init, RI-RS grid r_l, ϕ_µ(r_l), Z_lP (Σ_l' D_ll' Z_l'P = d_lP),
-      !    memory and peak estimates
+      !    estimate, q0_corr_init, RI-RS grid r_l, ϕ_µ(r_l), Z_lP (Σ_l' D_ll' Z_l'P = d_lP) with
+      !    conserved charge (gw_ri_rs_gamma_charge_correction), memory and peak estimates
       ! ==============================================================================
       NULLIFY (fm_struct_ao)
       CALL gamma_only_setup(qs_env, bs_env, fm_struct_ao, n_k=1)

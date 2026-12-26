@@ -46,9 +46,6 @@ MODULE gw_ri_rs_kp_q0_corr
    USE gw_ri_rs_kp_types,               ONLY: gamma_atom_projection_type,&
                                               gamma_correction_type,&
                                               gwkp_type
-   USE input_constants,                 ONLY: do_potential_short,&
-                                              do_potential_truncated
-   USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal,&
@@ -102,7 +99,7 @@ MODULE gw_ri_rs_kp_q0_corr
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_kp_q0_corr'
 
    PUBLIC :: add_gamma_corr_ll, gamma_point_correction, prepare_ri_rs_gamma_correction, &
-             q_mesh_and_gamma_shell_average, singular_head_cell_coefficients, ri_metric_head_zero
+             q_mesh_and_gamma_shell_average, singular_head_cell_coefficients
 
    INTEGER, PARAMETER :: gamma_reduce_elements = INT(32.0_dp*1024.0_dp**2/complex_bytes)
    ! Images q + G of a mesh point (or R + N·L of a cell) are equally short when their lengths
@@ -193,7 +190,7 @@ CONTAINS
 !> The q → 0 limit of the dielectric function is a quadratic form in q̂ per frequency,
 !> ε_00(q̂) = q̂ᵀ E q̂ in 3D and ε_00(q) = 1 + 2π|q| q̂ᵀ A q̂ in 2D. Head and wings follow from the
 !> SCF transition dipoles, the other elements from Z_lP(q=0), fitted at q = 0 with all Gaussian
-!> RI functions.
+!> RI functions. The charges of the grid points in the head and the wings are n_l(0)/√Ω.
 !> \param bs_env ...
 !> \param qs_env ...
 !> \param gwkp_env RI-RS work data and Γ-point correction.
@@ -227,6 +224,8 @@ CONTAINS
       is_slab = ALL(bs_env%periodic == [1, 1, 0])
       volume = bs_env%ri_rs%cell%deth
       IF (is_slab) CALL slab_reciprocal_vectors(bs_env, slab_b, volume)
+      ! n_l(0)/√Ω, for a slab Ω is the area of the layer
+      ALLOCATE (gwkp_env%gamma_model_charges, SOURCE=bs_env%ri_rs_kp%Z_lP_zero(:, 1, 1)/SQRT(volume))
       CALL q_mesh_and_gamma_shell_average(bs_env, q_mesh, shell_weights)
       ALLOCATE (response_tensor(3, 3, bs_env%num_time_freq_points))
       ! The finite RI metric at q=0 retains its complete Gaussian channel.
@@ -369,7 +368,7 @@ CONTAINS
                     F_external, bs_env%n_RI, response_cartesian, bs_env%n_RI, &
                     z_zero, F_response_cartesian, bs_env%n_RI)
          CALL zgemm('N', 'N', bs_env%ri_rs%n_grid_points, 3, bs_env%n_RI, &
-                    CMPLX(MERGE(twopi, fourpi, is_slab)/ri_metric_head_zero(bs_env%ri_metric), 0.0_dp, dp), &
+                    CMPLX(MERGE(twopi, fourpi, is_slab), 0.0_dp, dp), &
                     bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), bs_env%ri_rs%n_grid_points, F_response_cartesian, bs_env%n_RI, &
                     z_zero, gwkp_env%gamma_correction%wing_cartesian(:, :, j_w), bs_env%ri_rs%n_grid_points)
          ! The Schur complement S = 4π e† B⁻¹ e is Hermitian, so for real q̂ only the symmetric real
@@ -1134,8 +1133,8 @@ CONTAINS
                                                             n_dim, n_frequency, nk
       INTEGER, ALLOCATABLE                               :: cells(:, :)
       LOGICAL                                            :: is_slab
-      REAL(KIND=dp) :: alpha, bmat(3, 3), dy, dy_bare, eigenvalues(3), head, head_scale, measure, &
-         p(3), p_max, r(3), rho, tensor_inverse(3, 3), wing(3), y, y_bare
+      REAL(KIND=dp) :: alpha, bmat(3, 3), dy, dy_bare, eigenvalues(3), head, measure, p(3), p_max, &
+         r(3), rho, tensor_inverse(3, 3), wing(3), y, y_bare
       REAL(KIND=dp), ALLOCATABLE :: cell_image_weights(:), cell_images(:, :), determinant(:), &
          g_vectors(:, :), nodes(:, :), screened_exponent(:), tensor_eigenvectors(:, :), weights(:)
 
@@ -1146,7 +1145,6 @@ CONTAINS
       nk = PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)
       n_cells = SIZE(cells, 2)
       n_frequency = bs_env%num_time_freq_points
-      head_scale = 1.0_dp/ri_metric_head_zero(bs_env%ri_metric)**2
       CALL reciprocal_lattice_and_gaussian_exponent(bs_env, bmat, n_dim, measure, alpha)
       ! 3D: exponent a = α/λ_max(E) of the screened Gaussian, which reaches exp(-36) at
       ! |q| = 6/√(a λ_min(E)); 2D: α
@@ -1192,8 +1190,7 @@ CONTAINS
                                                         screened_exponent(i_frequency), alpha, &
                                                         head, wing)
                      head_frequency(i_cell, i_frequency) = head_frequency(i_cell, i_frequency) + &
-                                                           bloch_phase*node_phase(i_node)* &
-                                                           head_scale*head
+                                                           bloch_phase*node_phase(i_node)*head
                      model%wing_cell_frequency(:, i_frequency, i_cell) = &
                         model%wing_cell_frequency(:, i_frequency, i_cell) + &
                         bloch_phase*node_phase(i_node)*wing
@@ -1205,7 +1202,7 @@ CONTAINS
                                                         SQRT(free_carrier_screening(i_frequency)), &
                                                         y, dy)
                   head_frequency(i_cell, i_frequency) = head_frequency(i_cell, i_frequency) + &
-                                                        bloch_phase*measure*head_scale*fourpi* &
+                                                        bloch_phase*measure*fourpi* &
                                                         (y/SQRT(determinant(i_frequency)) - y_bare)
                   IF (rho > 0.0_dp) model%wing_cell_frequency(:, i_frequency, i_cell) = &
                      model%wing_cell_frequency(:, i_frequency, i_cell) - &
@@ -1236,7 +1233,7 @@ CONTAINS
                CALL gaussian_damped_head_and_wing(p, is_slab, response_tensor(:, :, i_frequency), &
                                                   free_carrier_screening(i_frequency), &
                                                   screened_exponent(i_frequency), alpha, head, wing)
-               mesh_values(1, i_frequency, iq) = mesh_values(1, i_frequency, iq) + head_scale*head
+               mesh_values(1, i_frequency, iq) = mesh_values(1, i_frequency, iq) + head
                mesh_values(2:4, i_frequency, iq) = mesh_values(2:4, i_frequency, iq) + wing
             END DO
          END DO
@@ -3057,27 +3054,5 @@ CONTAINS
       index_to_cell = list(:, 1:n)
       DEALLOCATE (list)
    END SUBROUTINE gw_gamma_cell_index_union
-
-! **************************************************************************************************
-!> \brief Zero-wave-vector Fourier value of the selected RI metric kernel.
-!> \param ri_metric ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION ri_metric_head_zero(ri_metric) RESULT(head)
-      TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
-      REAL(KIND=dp)                                      :: head
-
-      IF (ri_metric%potential_type == do_potential_short) THEN
-         IF (ri_metric%omega <= 0.0_dp) THEN
-            CPABORT('RI attenuation must be positive')
-         END IF
-         head = pi/ri_metric%omega**2
-      ELSE
-         IF (ri_metric%potential_type /= do_potential_truncated) THEN
-            CPABORT('Unsupported RI metric')
-         END IF
-         head = twopi*ri_metric%cutoff_radius**2
-      END IF
-   END FUNCTION ri_metric_head_zero
 
 END MODULE gw_ri_rs_kp_q0_corr

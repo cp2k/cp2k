@@ -40,9 +40,11 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    USE distribution_2d_types,           ONLY: distribution_2d_type
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp
-   USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal
+   USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal,&
+                                              basis_fourier_transforms
    USE kpoint_transform,                ONLY: cell_to_k_transform
    USE kpoint_types,                    ONLY: kpoint_type
+   USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: pi,&
                                               twopi,&
                                               z_one,&
@@ -92,7 +94,7 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    PUBLIC :: compute_ri_interaction_q, compute_metric_inverse_at_q_zero, &
              coulomb_matrix_from_K_q, atom_contractions, &
              ri_2c_integrals_of_all_cells, charges_of_ri_functions, ri_2c_integrals_cells_to_q, &
-             neutralise_fitted_ll_charge
+             neutralise_fitted_ll_charge, conserve_charge_of_fit_kp
 
 CONTAINS
 
@@ -156,6 +158,159 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_metric_inverse_at_q_zero
+
+! **************************************************************************************************
+!> \brief Coefficients Z_lP(q) that conserve the charge ∫ dr exp(iq·r) ψ_nk(r)* ψ_mk'(r), q = k - k', of the products of
+!>        two orbitals (GW); at q = 0 it is their overlap. The fitted function
+!>        Σ_PQ Z_lP(q) M⁺_PQ(q) φ_Q(r) of a grid point, with the regularized inverse M⁺(q) of the RI metric, has the
+!>        charge Σ_PQ Z_lP(q) M⁺_PQ(q) c_Q(q)* with
+!>
+!>          c_P(q) = ∫ dr exp(-iq·r) φ_P(r) .
+!>
+!>        It is set to the charge weight n_l(q) of compute_Z_lP_q by
+!>
+!>          Z_lP(q) -> Z_lP(q) + m_l(q) c_P(q) ,
+!>          m_l(q) = [n_l(q) - Σ_PQ Z_lP(q) M⁺_PQ(q) c_Q(q)*] / Σ_PQ c_P(q) M⁺_PQ(q) c_Q(q)* .
+!>
+!>        Of all changes of Z_lP(q) that give the charge n_l(q), this one changes the fitted function least,
+!>        measured with the RI metric M(q) (exact for M⁺ = M⁻¹).
+!> \param ri_rs_kp Z_lP(q) and n_l(q) of the owned q points and of q = 0, RI basis and RI metric; n_l(q) of the
+!>        owned q points is released
+!> \param qs_env cell, atoms and basis sets of the two-centre integrals
+! **************************************************************************************************
+   SUBROUTINE conserve_charge_of_fit_kp(ri_rs_kp, qs_env)
+      TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'conserve_charge_of_fit_kp'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: c_conjg(:, :), charge_direction(:), &
+                                                            M_inv(:, :), M_q(:, :, :)
+      INTEGER                                            :: handle, i
+      INTEGER, ALLOCATABLE                               :: q_by_rank(:, :)
+      REAL(KIND=dp)                                      :: charge_norm, t_start
+
+      CALL timeset(routineN, handle)
+      t_start = m_walltime()
+      CPASSERT(ALLOCATED(ri_rs_kp%charge_weights_q))
+
+      ! lattice sum M_PQ(R), M⁺(0) and the real c_P(0), then Z_lP(0) + m_l(0) c_P(0)
+      CALL compute_metric_inverse_at_q_zero(ri_rs_kp, qs_env, M_inv, charge_direction, charge_norm)
+      CALL add_missing_charge(M_inv, charge_norm*charge_direction, ri_rs_kp%Z_lP_zero(:, 1, 1), &
+                              ri_rs_kp%Z_lP_zero(:, 2:, 1))
+
+      ! c_P(q)* = ∫ dr exp(iq·r) φ_P(r) and M_PQ(q) of the q points of this rank
+      CALL q_points_of_all_ranks(ri_rs_kp, q_by_rank)
+      CALL fourier_transforms_of_ri_functions(ri_rs_kp, qs_env, q_by_rank, c_conjg)
+      CALL metric_at_q_points_of_rank(ri_rs_kp, q_by_rank, M_q)
+
+      ! Z_lP(q) + m_l(q) c_P(q) with M⁺(q)
+      DO i = 1, SIZE(M_q, 3)
+         CALL regularized_metric_inverse(M_q(:, :, i), ri_rs_kp%regularization_RI, M_inv)
+         CALL add_missing_charge(M_inv, c_conjg(:, i), ri_rs_kp%charge_weights_q(:, i), ri_rs_kp%Z_lP_q(:, :, i))
+      END DO
+      DEALLOCATE (ri_rs_kp%charge_weights_q)
+
+      IF (ri_rs_kp%ri_rs%unit_nr > 0) WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F10.1,A)') &
+         'Corrected the charge of the RI-RS fit, Exec. time:', m_walltime() - t_start, ' s'
+
+      CALL timestop(handle)
+
+   END SUBROUTINE conserve_charge_of_fit_kp
+
+! **************************************************************************************************
+!> \brief c_P(q)* = ∫ dr exp(iq·r) φ_P(r) at the q points of this rank.
+!> \param ri_rs_kp RI basis, cell and q mesh
+!> \param qs_env atoms and basis sets
+!> \param q_by_rank q points of every rank (q_points_of_all_ranks)
+!> \param c_conjg c_P(q)*, indexed (P, local q)
+! **************************************************************************************************
+   SUBROUTINE fourier_transforms_of_ri_functions(ri_rs_kp, qs_env, q_by_rank, c_conjg)
+      TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      INTEGER, INTENT(IN)                                :: q_by_rank(:, 0:)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: c_conjg(:, :)
+
+      INTEGER                                            :: n_q
+      REAL(KIND=dp), ALLOCATABLE                         :: q_vectors(:, :)
+      TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
+
+      n_q = SIZE(ri_rs_kp%Z_lP_q, 3)
+      IF (n_q == 0) RETURN
+      ALLOCATE (q_vectors, SOURCE=twopi*MATMUL(TRANSPOSE(ri_rs_kp%ri_rs%cell%h_inv), &
+                                               ri_rs_kp%qpoints%xkp(:, q_by_rank(:n_q, ri_rs_kp%ri_rs%para_env%mepos))))
+      CALL atom_contractions(ri_rs_kp%auto_ri, contraction)
+      CALL basis_fourier_transforms(qs_env, 'RI_AUX', q_vectors, c_conjg, contraction)
+
+   END SUBROUTINE fourier_transforms_of_ri_functions
+
+! **************************************************************************************************
+!> \brief RI metric M_PQ(q) at the q points of this rank. The lattice sum M_PQ(R) is released: its memory is needed for
+!>        χ, and compute_ri_interaction_q computes it again in little time. All M(q) of a rank take n_RI/n_grid
+!>        (about 1/5) of the memory of its Z_lP(q).
+!> \param ri_rs_kp lattice sum, cells and q mesh
+!> \param q_by_rank q points of every rank (q_points_of_all_ranks)
+!> \param M_q M_PQ(q), indexed (P, Q, local q)
+! **************************************************************************************************
+   SUBROUTINE metric_at_q_points_of_rank(ri_rs_kp, q_by_rank, M_q)
+      TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
+      INTEGER, INTENT(IN)                                :: q_by_rank(:, 0:)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: M_q(:, :, :)
+
+      REAL(KIND=dp), ALLOCATABLE                         :: values_R(:, :, :)
+      TYPE(metric_block_type), ALLOCATABLE               :: blocks(:)
+
+      CALL pack_metric_lattice(ri_rs_kp%metric_lattice, values_R, blocks)
+      CALL cp_fm_release(ri_rs_kp%metric_lattice)
+      ALLOCATE (M_q(ri_rs_kp%n_RI, ri_rs_kp%n_RI, SIZE(ri_rs_kp%Z_lP_q, 3)))
+      CALL ri_2c_integrals_cells_to_q_of_rank(ri_rs_kp, values_R, blocks, q_by_rank, M_q)
+      DEALLOCATE (ri_rs_kp%metric_lattice_cells)
+
+   END SUBROUTINE metric_at_q_points_of_rank
+
+! **************************************************************************************************
+!> \brief Z_lP -> Z_lP + m_l c_P at one q point,
+!>          m_l = [n_l - Σ_PQ Z_lP M⁺_PQ c_Q*]/A ,   A = Σ_PQ c_P M⁺_PQ c_Q* .
+!> \param M_inv M⁺_PQ
+!> \param c_conjg c_P*
+!> \param charge_weight n_l
+!> \param Z_lP coefficients of the fit, indexed (l, P)
+! **************************************************************************************************
+   SUBROUTINE add_missing_charge(M_inv, c_conjg, charge_weight, Z_lP)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: M_inv(:, :), c_conjg(:), charge_weight(:)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: Z_lP(:, :)
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: m_l(:), Minv_c(:)
+      REAL(KIND=dp)                                      :: A
+
+      ALLOCATE (Minv_c, SOURCE=MATMUL(M_inv, c_conjg))
+      ! DOT_PRODUCT conjugates its first argument: Σ_P c_P Σ_Q M⁺_PQ c_Q*
+      A = REAL(DOT_PRODUCT(c_conjg, Minv_c), dp)
+      IF (A <= 0.0_dp) CPABORT("RI-RS charge correction: SUM_PQ c_P M_PQ^-1 c_Q* must be positive")
+      ALLOCATE (m_l, SOURCE=(charge_weight - MATMUL(Z_lP, Minv_c))/A)
+      CALL zgerc(SIZE(Z_lP, 1), SIZE(Z_lP, 2), z_one, m_l, 1, c_conjg, 1, Z_lP, SIZE(Z_lP, 1))
+
+   END SUBROUTINE add_missing_charge
+
+! **************************************************************************************************
+!> \brief The q points of every rank, in the order of local_index_of_q.
+!> \param ri_rs_kp q mesh and ranks
+!> \param q_by_rank global index of the q point, indexed (local q, rank); zero if the rank has fewer q points
+! **************************************************************************************************
+   SUBROUTINE q_points_of_all_ranks(ri_rs_kp, q_by_rank)
+      TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: q_by_rank(:, :)
+
+      INTEGER                                            :: ikp, ilocal, n_rank
+
+      n_rank = ri_rs_kp%ri_rs%para_env%num_pe
+      ALLOCATE (q_by_rank(MAXVAL(ri_rs_kp%local_index_of_q), 0:n_rank - 1), SOURCE=0)
+      DO ikp = 1, ri_rs_kp%nkp
+         ilocal = ri_rs_kp%local_index_of_q(ikp)
+         IF (ilocal > 0) q_by_rank(ilocal, MODULO(ikp, n_rank)) = ikp
+      END DO
+
+   END SUBROUTINE q_points_of_all_ranks
 
 ! **************************************************************************************************
 !> \brief Build the fitted interaction M(q)⁻¹ V(q) M(q)⁻¹ for HFX or its factor K(q) = M(q)⁻¹ V(q)^½
@@ -222,7 +377,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE                      :: M_q(:, :, :), V_q(:, :, :), &
                                                             V_long_range(:, :, :)
       TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
-      INTEGER                                            :: first_local, handle, i_batch_q, ikp, &
+      INTEGER                                            :: first_local, handle, i_batch_q, &
                                                             ilocal, n_batch_local, n_q_batch, n_workers, &
                                                             n_RI, nkp_local, &
                                                             nkp_local_max
@@ -246,14 +401,16 @@ CONTAINS
       CALL atom_contractions(ri_rs_kp%auto_ri, contraction)
       ! The same cyclic map defines the local q coordinates and each batch's send order.
       nkp_local = SIZE(ri_rs_kp%Z_lP_q, 3)
-      nkp_local_max = MAXVAL(ri_rs_kp%local_index_of_q)
-      ALLOCATE (q_by_rank(nkp_local_max, 0:para_env%num_pe - 1), SOURCE=0)
-      DO ikp = 1, ri_rs_kp%nkp
-         ilocal = ri_rs_kp%local_index_of_q(ikp)
-         IF (ilocal > 0) q_by_rank(ilocal, MODULO(ikp, para_env%num_pe)) = ikp
-      END DO
+      CALL q_points_of_all_ranks(ri_rs_kp, q_by_rank)
+      nkp_local_max = SIZE(q_by_rank, 1)
       ALLOCATE (local_q(3, nkp_local))
       local_q(:, :) = ri_rs_kp%qpoints%xkp(:, q_by_rank(:nkp_local, para_env%mepos))
+      ! GW: conserve_charge_of_fit_kp has released the lattice sum of M
+      IF (.NOT. ALLOCATED(ri_rs_kp%metric_lattice)) THEN
+         CALL ri_2c_integrals_of_all_cells(ri_rs_kp%metric_lattice, ri_rs_kp%metric_lattice_cells, &
+                                           ri_rs_kp%ri_rs%ri_metric, 0.0_dp, qs_env, ri_rs_kp%ri_rs%basis_set_RI, &
+                                           ri_rs_kp%ri_matrix_struct, ri_rs_kp%auto_ri)
+      END IF
       ! All q batches use the same packed lattice and BLACS distribution.
       CALL pack_metric_lattice(ri_rs_kp%metric_lattice, values_R, blocks)
       CALL cp_fm_release(ri_rs_kp%metric_lattice)

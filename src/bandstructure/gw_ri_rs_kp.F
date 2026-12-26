@@ -31,6 +31,7 @@ MODULE gw_ri_rs_kp
                                               get_all_VBM_CBM_bandgaps,&
                                               write_band_edges
    USE qs_environment_types,            ONLY: qs_environment_type
+   USE ri_rs_api,                       ONLY: conserve_charge_of_fit_kp
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -64,6 +65,13 @@ CONTAINS
 !>      P(r) is an RI basis function, m(r-r′) the selected RI fitting kernel,
 !>      and η = RI_RS/TIKHONOV.
 !>
+!>  (2b) Z_lP(q) -> Z_lP(q) + m_l(q) c_P(q),  c_P(q) = ∫dr exp(-iq·r) P(r),
+!>       m_l(q) = [n_l(q) - Σ_PQ Z_lP(q) M⁺_PQ(q) c_Q(q)*] / Σ_PQ c_P(q) M⁺_PQ(q) c_Q(q)*,
+!>       Σ_l′ D_ll′(q) n_l′(q) = Q_l(q) = ∫dr exp(iq·r) ρ_l(r)²,
+!>       solved with the scaling S(q) and η of (2). The charge weights n_l(q) of the grid points give, for q = k-k′,
+!>       ∫dr exp(iq·r) ψ_nk(r)* ψ_mk′(r) = Σ_l ψ_nk(r_l)* ψ_mk′(r_l) n_l(q),
+!>       the overlap of the two orbitals at q = 0. M⁺(q) is the regularized inverse of the RI metric M(q).
+!>
 !>  (3) G^occ/vir_ll′(k,iτ;σ) = Σ_n∈occ/vir ψ_nkσ(r_l) ψ_nkσ(r_l′)*
 !>                                          × exp(-|ε_nkσ-ε_Fσ| τ),  τ≥0.
 !>
@@ -76,10 +84,10 @@ CONTAINS
 !>      χ_PQ(q,iω_j) = Σ_ll′ Z_lP(q)* χ_ll′(q,iω_j) Z_l′Q(q).
 !>      C_jt supplies the imaginary-time Fourier transformation by cosine quadrature.
 !>
-!>  (7) K(q) = M(q)⁻¹ V(q)½,
+!>  (7) K(q) = M⁺(q) V(q)½,
 !>      ε_PQ(q,iω) = δ_PQ + Σ_P′Q′ K_P′P(q)* χ_P′Q′(q,iω) K_Q′Q(q),
 !>      Wᶜ_PQ(q,iω) = Σ_P′Q′ K_PP′(q) [ε⁻¹_P′Q′(q,iω)-δ_P′Q′] K_QQ′(q)*.
-!>      M is the RI fitting metric and V the Coulomb matrix.
+!>      V is the Coulomb matrix, M⁺ as in (2b).
 !>
 !>  (8) Wᶜ_ll′(q,iτ) = Σ_PQ Z_lP(q) Wᶜ_PQ(q,iτ) Z_l′Q(q)*,
 !>      Wᶜ_ll′(R,iτ) = Re[Σ_q w_q exp(-iq·R) Wᶜ_ll′(q,iτ)] + ΔWᶜ_Γ,ll′(R,iτ).
@@ -127,8 +135,13 @@ CONTAINS
       ! Sample AO/Bloch orbitals and fit the auxiliary functions: Eqs. (1)-(2).
       CALL prepare_ri_rs(bs_env, gwkp_env)
 
-      ! ΔWᶜ_Γ, then G^occ/vir_ll′(R,iτ), χ_ll′(R,iτ), and χ_PQ(q,iω): Eqs. (3)-(6).
+      ! Z_lP(q) + m_l(q) c_P(q), the fit that conserves the charge of ψ_nk(r)* ψ_mk′(r): Eq. (2b).
+      CALL conserve_charge_of_fit_kp(bs_env%ri_rs_kp, qs_env)
+
+      ! Γ-point correction ΔWᶜ_Γ of the screened interaction.
       CALL gamma_point_correction(bs_env, qs_env, gwkp_env)
+
+      ! G^occ/vir_ll′(R,iτ), χ_ll′(R,iτ), and χ_PQ(q,iω): Eqs. (3)-(6).
       CALL compute_chi(bs_env, gwkp_env)
 
       ! Screen the Coulomb interaction and transform Wᶜ to imaginary time: Eqs. (7)-(8).

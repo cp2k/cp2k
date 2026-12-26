@@ -160,6 +160,10 @@ MODULE ri_rs_types
       ! or on-demand by the RT-BSE RI-RS kernel path).
       LOGICAL                                          :: grid_built = .FALSE.
 
+      ! c_P/√(Σ_PQ c_P M⁺_PQ c_Q) with c_P = ∫ φ_P(r) dr, belongs to the last column of Z_lP; allocated only
+      ! if GW without k-points corrects the charge of the fit (gw_ri_rs_gamma_charge_correction)
+      REAL(KIND=dp), ALLOCATABLE                       :: scaled_charge_ri(:)
+
    END TYPE ri_rs_env
 
 ! **************************************************************************************************
@@ -278,6 +282,7 @@ CONTAINS
       IF (ALLOCATED(ri_rs%grid_point_input_order)) DEALLOCATE (ri_rs%grid_point_input_order)
       IF (ALLOCATED(ri_rs%pan_first)) DEALLOCATE (ri_rs%pan_first)
       IF (ALLOCATED(ri_rs%pan_last)) DEALLOCATE (ri_rs%pan_last)
+      IF (ALLOCATED(ri_rs%scaled_charge_ri)) DEALLOCATE (ri_rs%scaled_charge_ri)
       ri_rs%batch_plan_cutoff = 0.0_dp
       NULLIFY (ri_rs%atomic_kind_set, ri_rs%cell, ri_rs%particle_set)
       ri_rs%fit_max_grid = 0

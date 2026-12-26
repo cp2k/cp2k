@@ -45,7 +45,8 @@ MODULE gw_ri_rs_Gamma_q0_corr
    USE cp_dbcsr_contrib,                ONLY: dbcsr_scale_by_vector
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
-                                              cp_dbcsr_sm_fm_multiply
+                                              cp_dbcsr_sm_fm_multiply,&
+                                              dbcsr_multiply_local
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
@@ -1188,38 +1189,44 @@ CONTAINS
    END SUBROUTINE q0_corr_eh_density_grid
 
 ! **************************************************************************************************
-!> \brief (Zᵀ X)_Qα = Σ_ℓ Z_ℓQ X_ℓα for a three-column grid quantity X, from the local blocks of
-!>        the sparse Z and one sum over the ranks.
+!> \brief (Zᵀ X)_Qα = Σ_ℓ (Z_ℓQ + m_ℓ c_Q) X_ℓα for a grid quantity X, from the local blocks of the sparse Z,
+!>        whose last column is the charge correction m_ℓ √A, and one sum over the ranks. ri_rs%scaled_charge_ri is
+!>        c_Q/√A; for m_ℓ, c_Q and A see gw_ri_rs_gamma_charge_correction.
 !> \param bs_env band-structure environment, for mat_Z_lP and the communicator
 !> \param X_grid X_ℓα, replicated over grid rows
-!> \param X_RI result, n_RI x 3, replicated
+!> \param X_RI result, indexed (Q, α), replicated
 ! **************************************************************************************************
    SUBROUTINE q0_corr_project_grid_to_RI(bs_env, X_grid, X_RI)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: X_grid
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: X_RI
 
-      INTEGER                                            :: col, col_end, col_start, row, row_end, &
-                                                            row_start
+      INTEGER                                            :: col, col_end, col_start, i_vec, n_RI, &
+                                                            row, row_end, row_start
+      REAL(KIND=dp), ALLOCATABLE                         :: X_columns(:, :)
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
       TYPE(dbcsr_iterator_type)                          :: iter
 
-      X_RI(:, :) = 0.0_dp
+      n_RI = SIZE(X_RI, 1)
+      ALLOCATE (X_columns(n_RI + 1, SIZE(X_RI, 2)), SOURCE=0.0_dp)
 
-      ! X_RI(Q, α) += Σ_{ℓ∈block} Z_ℓQ X_ℓα for each local block of Z
+      ! X_columns(Q, α) += Σ_{ℓ∈block} Z_ℓQ X_ℓα for each local block of Z
       CALL dbcsr_iterator_start(iter, bs_env%ri_rs%mat_Z_lP)
       DO WHILE (dbcsr_iterator_blocks_left(iter))
          CALL dbcsr_iterator_next_block(iter, row, col, block, &
                                         row_offset=row_start, col_offset=col_start)
          row_end = row_start + SIZE(block, 1) - 1
          col_end = col_start + SIZE(block, 2) - 1
-         X_RI(col_start:col_end, :) = X_RI(col_start:col_end, :) + &
-                                      MATMUL(TRANSPOSE(block), X_grid(row_start:row_end, :))
+         X_columns(col_start:col_end, :) = X_columns(col_start:col_end, :) + &
+                                           MATMUL(TRANSPOSE(block), X_grid(row_start:row_end, :))
       END DO
       CALL dbcsr_iterator_stop(iter)
 
       ! Each rank summed only its blocks of Z; complete the ℓ sum across ranks.
-      CALL bs_env%para_env%sum(X_RI)
+      CALL bs_env%para_env%sum(X_columns)
+      DO i_vec = 1, SIZE(X_RI, 2)
+         X_RI(:, i_vec) = X_columns(:n_RI, i_vec) + bs_env%ri_rs%scaled_charge_ri*X_columns(n_RI + 1, i_vec)
+      END DO
 
    END SUBROUTINE q0_corr_project_grid_to_RI
 
@@ -1526,33 +1533,25 @@ CONTAINS
    END SUBROUTINE q0_corr_sigma_shifts
 
 ! **************************************************************************************************
-!> \brief w_ℓα = Σ_Q Z_ℓQ u_Qα for a three-column RI quantity (the transpose of
-!>        q0_corr_project_grid_to_RI), by walking the local blocks of Z.
+!> \brief w_ℓα = Σ_Q (Z_ℓQ + m_ℓ c_Q) u_Qα for an RI quantity u, the transpose of q0_corr_project_grid_to_RI.
 !> \param bs_env band-structure environment, for mat_Z_lP and the communicator
-!> \param u_RI u_Qα, replicated, n_RI x 3
-!> \param w_grid result, replicated over grid rows, n_grid x 3
+!> \param u_RI u_Qα, replicated
+!> \param w_grid result, indexed (ℓ, α), replicated over grid rows
 ! **************************************************************************************************
    SUBROUTINE q0_corr_project_RI_to_grid(bs_env, u_RI, w_grid)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: u_RI
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: w_grid
 
-      INTEGER                                            :: col, col_start, n_col, n_row, row, &
-                                                            row_start
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
-      TYPE(dbcsr_iterator_type)                          :: iter
+      INTEGER                                            :: n_RI
+      REAL(KIND=dp), ALLOCATABLE                         :: u_columns(:, :)
 
+      n_RI = SIZE(u_RI, 1)
+      ALLOCATE (u_columns(n_RI + 1, SIZE(u_RI, 2)))
+      u_columns(:n_RI, :) = u_RI
+      u_columns(n_RI + 1, :) = MATMUL(bs_env%ri_rs%scaled_charge_ri, u_RI)
       w_grid(:, :) = 0.0_dp
-      CALL dbcsr_iterator_start(iter, bs_env%ri_rs%mat_Z_lP)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, row, col, block, &
-                                        row_offset=row_start, col_offset=col_start)
-         n_row = SIZE(block, 1)
-         n_col = SIZE(block, 2)
-         w_grid(row_start:row_start + n_row - 1, :) = w_grid(row_start:row_start + n_row - 1, :) + &
-                                                      MATMUL(block, u_RI(col_start:col_start + n_col - 1, :))
-      END DO
-      CALL dbcsr_iterator_stop(iter)
+      CALL dbcsr_multiply_local(bs_env%ri_rs%mat_Z_lP, u_columns, w_grid)
       CALL bs_env%para_env%sum(w_grid)
 
    END SUBROUTINE q0_corr_project_RI_to_grid

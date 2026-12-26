@@ -70,6 +70,10 @@ MODULE ri_rs_kp_types
       INTEGER, ALLOCATABLE                      :: cells_R_of_k_mesh(:, :)
       ! Z_lP(q) of the owned q and the fit at q = 0 with the charge column
       COMPLEX(dp), ALLOCATABLE                  :: Z_lP_q(:, :, :), Z_lP_zero(:, :, :)
+      ! GW: the fit conserves the charge of the products of two orbitals (conserve_charge_of_fit_kp). Until then
+      ! the charge weights n_l(q) of the grid points are kept for the owned q, indexed (l, q)
+      LOGICAL                                   :: conserve_charge = .FALSE.
+      COMPLEX(dp), ALLOCATABLE                  :: charge_weights_q(:, :)
       ! GW and RPA: K(q) = M(q)^-1 V(q)^1/2 of the owned q, in the order of local_index_of_q
       COMPLEX(dp), ALLOCATABLE                  :: K_q(:, :, :)
       ! Slab or wire on a Γ-centred mesh, on the rank that owns q = 0: V(0) is indefinite, and
@@ -83,8 +87,8 @@ MODULE ri_rs_kp_types
       REAL(dp), ALLOCATABLE                     :: metric_eigenvalues(:, :), metric_zero_eigenvalues(:)
       ! Blocks (a 0, b S'|c T') of the analytic d_lP of this rank that enter its derivative
       INTEGER(KIND=int_8), ALLOCATABLE          :: d_lP_derivative_blocks(:)
-      ! M_PQ(R) of the RI metric, from compute_metric_inverse_at_q_zero to
-      ! compute_ri_interaction_q
+      ! M_PQ(R) of the RI metric from compute_metric_inverse_at_q_zero for the next lattice sum:
+      ! compute_ri_interaction_q or, for GW, conserve_charge_of_fit_kp
       TYPE(cp_fm_type), ALLOCATABLE             :: metric_lattice(:)
       INTEGER, ALLOCATABLE                      :: metric_lattice_cells(:, :)
    END TYPE ri_rs_kp_type

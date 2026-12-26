@@ -23,15 +23,16 @@ MODULE ri_rs_gamma_dbcsr_matrices
         dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, &
         dbcsr_p_type, dbcsr_put_block, dbcsr_release, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_hadamard_product_inplace
-   USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+                                              copy_fm_to_dbcsr,&
                                               max_elements_per_block
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_matvec
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_release,&
-                                              cp_fm_to_fm,&
-                                              cp_fm_type
+   USE cp_fm_types,                     ONLY: &
+        cp_fm_create, cp_fm_get_info, cp_fm_get_submatrix, cp_fm_release, cp_fm_set_element, &
+        cp_fm_set_submatrix, cp_fm_to_fm, cp_fm_to_fm_submat_general, cp_fm_type
    USE input_constants,                 ONLY: do_potential_coulomb
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp,&
@@ -61,7 +62,9 @@ MODULE ri_rs_gamma_dbcsr_matrices
              print_matrix_occupation, contract_grid_block_batches, mask_grid_blocks_near_batch, &
              count_elements_of_batch_template, memory_of_grid_block_batch_GB, &
              choose_grid_block_batches, build_coulomb_matrix_in_ri_basis, &
-             pair_images, ri_2c_matrix_gamma, ri_matrix_in_z_layout
+             pair_images, ri_2c_matrix_gamma, ri_matrix_in_z_layout, &
+             copy_ri_matrix_to_Z_columns, copy_chi_of_Z_columns_to_ri, append_column_to_Z_lP, &
+             create_matrix_of_Z_columns
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_gamma_dbcsr_matrices'
 
@@ -1745,15 +1748,17 @@ CONTAINS
 !> \param auto_ri optimized auxiliary basis and its Coulomb matrix
 !> \param mat_Z_lP template defining the auxiliary blocking and process grid
 !> \param matrix_V_aux output bare interaction in the auxiliary basis
+!> \param scaled_charge_ri see copy_ri_matrix_to_Z_columns
 ! **************************************************************************************************
    SUBROUTINE build_coulomb_matrix_in_ri_basis(qs_env, metric_inverse, trunc_coulomb, auto_ri, &
-                                               mat_Z_lP, matrix_V_aux)
+                                               mat_Z_lP, matrix_V_aux, scaled_charge_ri)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), INTENT(IN)                       :: metric_inverse
       TYPE(coulomb_operator_type), INTENT(IN)            :: trunc_coulomb
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(dbcsr_type), INTENT(IN)                       :: mat_Z_lP
       TYPE(dbcsr_type), INTENT(OUT)                      :: matrix_V_aux
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scaled_charge_ri(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_coulomb_matrix_in_ri_basis'
 
@@ -1771,7 +1776,7 @@ CONTAINS
          ! V^tr_PQ of the RI_AUX functions, with AUTO_RI V^tr_pq = Σ_PQ U_Pp V^tr_PQ U_Qq
          CALL ri_2c_matrix_gamma(qs_env, fm_Vtr_Gamma, metric_inverse%matrix_struct, trunc_coulomb, auto_ri)
       END IF
-      CALL ri_matrix_in_z_layout(metric_inverse, fm_Vtr_Gamma, mat_Z_lP, matrix_V_aux)
+      CALL ri_matrix_in_z_layout(metric_inverse, fm_Vtr_Gamma, mat_Z_lP, matrix_V_aux, scaled_charge_ri)
       CALL timestop(handle)
    END SUBROUTINE build_coulomb_matrix_in_ri_basis
 
@@ -1781,25 +1786,191 @@ CONTAINS
 !> \param fm_V V, indexed (1, 1); released on exit
 !> \param mat_Z_lP Z_lP, defines the layout of Ṽ
 !> \param matrix_V_aux Ṽ, created here
+!> \param scaled_charge_ri see copy_ri_matrix_to_Z_columns
 ! **************************************************************************************************
-   SUBROUTINE ri_matrix_in_z_layout(metric_inverse, fm_V, mat_Z_lP, matrix_V_aux)
+   SUBROUTINE ri_matrix_in_z_layout(metric_inverse, fm_V, mat_Z_lP, matrix_V_aux, scaled_charge_ri)
       TYPE(cp_fm_type), INTENT(IN)                       :: metric_inverse
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :), &
          INTENT(INOUT)                                   :: fm_V
       TYPE(dbcsr_type), INTENT(IN)                       :: mat_Z_lP
       TYPE(dbcsr_type), INTENT(OUT)                      :: matrix_V_aux
-
-      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_aux, dist_row_aux
-      TYPE(dbcsr_distribution_type)                      :: dist_aux_aux
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scaled_charge_ri(:)
 
       CALL fm_contract_ABA(metric_inverse, fm_V(1, 1))
-      CALL create_square_dbcsr_distribution(mat_Z_lP, 'COL', dist_aux_aux, blk_aux, dist_row_aux)
-      CALL dbcsr_create(matrix_V_aux, "V_aux", dist_aux_aux, dbcsr_type_no_symmetry, blk_aux, blk_aux)
-      CALL copy_fm_to_dbcsr(fm_V(1, 1), matrix_V_aux, keep_sparsity=.FALSE.)
+      CALL copy_ri_matrix_to_Z_columns(fm_V(1, 1), mat_Z_lP, matrix_V_aux, scaled_charge_ri)
       CALL cp_fm_release(fm_V)
-      CALL release_dbcsr_distribution_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
 
    END SUBROUTINE ri_matrix_in_z_layout
+
+! **************************************************************************************************
+!> \brief Appends a column to Z_lP.
+!> \param mat_Z_lP Z_lP
+!> \param new_column values at all grid points l, indexed (l, 1), replicated
+! **************************************************************************************************
+   SUBROUTINE append_column_to_Z_lP(mat_Z_lP, new_column)
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: mat_Z_lP
+      REAL(KIND=dp), INTENT(IN)                          :: new_column(:, :)
+
+      INTEGER                                            :: col, first_l, i, last_l, my_pcol, n_blk, &
+                                                            npcols, row
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk, col_blk_new, col_dist, &
+                                                            col_dist_new, row_blk, row_dist
+      INTEGER, DIMENSION(:), POINTER                     :: local_rows, row_offset
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
+      TYPE(dbcsr_distribution_type)                      :: dist, dist_new
+      TYPE(dbcsr_iterator_type)                          :: iter
+      TYPE(dbcsr_type)                                   :: Z_new
+
+      CALL dbcsr_get_info(mat_Z_lP, row_blk_size=row_blk, col_blk_size=col_blk, distribution=dist, &
+                          local_rows=local_rows, row_blk_offset=row_offset, my_pcol=my_pcol)
+      CALL dbcsr_distribution_get(dist, row_dist=row_dist, col_dist=col_dist, npcols=npcols)
+      n_blk = SIZE(col_blk) + 1
+      ALLOCATE (col_blk_new(n_blk), col_dist_new(n_blk))
+      col_blk_new(:) = [col_blk, 1]
+      col_dist_new(:) = [col_dist, MOD(n_blk - 1, npcols)]
+      CALL dbcsr_distribution_new(dist_new, template=dist, row_dist=row_dist, col_dist=col_dist_new)
+      CALL dbcsr_create(Z_new, name="mat_Z_lP", dist=dist_new, matrix_type=dbcsr_type_no_symmetry, &
+                        row_blk_size=row_blk, col_blk_size=col_blk_new)
+
+      CALL dbcsr_iterator_start(iter, mat_Z_lP)
+      DO WHILE (dbcsr_iterator_blocks_left(iter))
+         CALL dbcsr_iterator_next_block(iter, row, col, block)
+         CALL dbcsr_put_block(Z_new, row, col, block)
+      END DO
+      CALL dbcsr_iterator_stop(iter)
+      IF (my_pcol == col_dist_new(n_blk)) THEN
+         DO i = 1, SIZE(local_rows)
+            row = local_rows(i)
+            first_l = row_offset(row)
+            last_l = first_l + row_blk(row) - 1
+            CALL dbcsr_put_block(Z_new, row, n_blk, new_column(first_l:last_l, :))
+         END DO
+      END IF
+      CALL dbcsr_finalize(Z_new)
+
+      CALL dbcsr_release(mat_Z_lP)
+      CALL dbcsr_copy(mat_Z_lP, Z_new)
+      CALL dbcsr_release(Z_new)
+      CALL dbcsr_distribution_release(dist_new)
+      DEALLOCATE (col_blk_new, col_dist_new)
+
+   END SUBROUTINE append_column_to_Z_lP
+
+! **************************************************************************************************
+!> \brief Creates an empty square matrix with the blocks of the columns of Z_lP as rows and columns.
+!> \param mat_Z_lP Z_lP
+!> \param matrix new matrix
+! **************************************************************************************************
+   SUBROUTINE create_matrix_of_Z_columns(mat_Z_lP, matrix)
+      TYPE(dbcsr_type), INTENT(IN)                       :: mat_Z_lP
+      TYPE(dbcsr_type), INTENT(OUT)                      :: matrix
+
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: column_blocks, row_dist
+      TYPE(dbcsr_distribution_type)                      :: dist
+
+      CALL create_square_dbcsr_distribution(mat_Z_lP, 'COL', dist, column_blocks, row_dist)
+      CALL dbcsr_create(matrix, "Z_columns", dist, dbcsr_type_no_symmetry, column_blocks, column_blocks)
+      CALL release_dbcsr_distribution_and_matrices(dist=dist, mapped_dist=row_dist)
+
+   END SUBROUTINE create_matrix_of_Z_columns
+
+! **************************************************************************************************
+!> \brief Copies a symmetric RI matrix W_PQ to DBCSR with the blocks of the columns of Z_lP. If the charge of the
+!>        fit is corrected (gw_ri_rs_gamma_charge_correction), Z_lP has an additional column and the result is
+!>          W_ext = Eᵀ W E ,   E = [I, s] ,   s_P = c_P/√A ,   I_PQ = δ_PQ .
+!> \param fm_W W_PQ
+!> \param mat_Z_lP Z_lP, defines the layout
+!> \param matrix_W W in DBCSR, created here
+!> \param scaled_charge_ri c_P/√A; absent, also as an array that is not allocated: no charge correction
+! **************************************************************************************************
+   SUBROUTINE copy_ri_matrix_to_Z_columns(fm_W, mat_Z_lP, matrix_W, scaled_charge_ri)
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_W
+      TYPE(dbcsr_type), INTENT(IN)                       :: mat_Z_lP
+      TYPE(dbcsr_type), INTENT(OUT)                      :: matrix_W
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scaled_charge_ri(:)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'copy_ri_matrix_to_Z_columns'
+
+      INTEGER                                            :: handle, n_col, n_RI
+      REAL(KIND=dp), ALLOCATABLE                         :: W_s(:, :)
+      TYPE(cp_fm_type)                                   :: fm_W_ext
+
+      CALL timeset(routineN, handle)
+
+      CALL create_matrix_of_Z_columns(mat_Z_lP, matrix_W)
+      IF (.NOT. PRESENT(scaled_charge_ri)) THEN
+         CALL copy_fm_to_dbcsr(fm_W, matrix_W, keep_sparsity=.FALSE.)
+      ELSE
+         n_RI = SIZE(scaled_charge_ri)
+         CALL dbcsr_get_info(mat_Z_lP, nfullcols_total=n_col)
+         CPASSERT(n_col == n_RI + 1)
+         ALLOCATE (W_s(n_RI, 1))
+         CALL cp_fm_matvec(fm_W, scaled_charge_ri, W_s(:, 1))
+         CALL cp_fm_create(fm_W_ext, fm_W%matrix_struct, nrow=n_col, ncol=n_col)
+         CALL cp_fm_to_fm_submat_general(fm_W, fm_W_ext, n_RI, n_RI, 1, 1, 1, 1, fm_W%matrix_struct%context)
+         CALL cp_fm_set_submatrix(fm_W_ext, W_s, start_col=n_col)
+         CALL cp_fm_set_submatrix(fm_W_ext, W_s, start_row=n_col, transpose=.TRUE.)
+         CALL cp_fm_set_element(fm_W_ext, n_col, n_col, DOT_PRODUCT(scaled_charge_ri, W_s(:, 1)))
+         CALL copy_fm_to_dbcsr(fm_W_ext, matrix_W, keep_sparsity=.FALSE.)
+         CALL cp_fm_release(fm_W_ext)
+      END IF
+
+      CALL timestop(handle)
+
+   END SUBROUTINE copy_ri_matrix_to_Z_columns
+
+! **************************************************************************************************
+!> \brief χ_PQ of the fit with corrected charge from χ_ext of all columns of Z_lP, of which the last one, 0, is the
+!>        charge correction (gw_ri_rs_gamma_charge_correction). With E = [I, s], s_P = c_P/√A and I_PQ = δ_PQ,
+!>          χ_PQ = (E χ_ext Eᵀ)_PQ = χ_ext,PQ + s_P χ_ext,0Q + (χ_ext,P0 + s_P χ_ext,00) s_Q .
+!> \param matrix_chi_ext χ_ext
+!> \param scaled_charge_ri c_P/√A
+!> \param fm_struct_RI_RI layout of the dense RI x RI matrices
+!> \param matrix_chi χ_PQ of the fit with corrected charge, overwritten
+! **************************************************************************************************
+   SUBROUTINE copy_chi_of_Z_columns_to_ri(matrix_chi_ext, scaled_charge_ri, fm_struct_RI_RI, matrix_chi)
+      TYPE(dbcsr_type), INTENT(IN)                       :: matrix_chi_ext
+      REAL(KIND=dp), INTENT(IN)                          :: scaled_charge_ri(:)
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_RI_RI
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_chi
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'copy_chi_of_Z_columns_to_ri'
+
+      INTEGER                                            :: handle, i_col, i_row, n_RI, ncol_local, &
+                                                            nrow_local
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      REAL(KIND=dp), ALLOCATABLE                         :: last_column(:, :), last_row(:, :)
+      TYPE(cp_fm_type)                                   :: fm_chi, fm_chi_ext
+
+      CALL timeset(routineN, handle)
+
+      n_RI = SIZE(scaled_charge_ri)
+      CALL cp_fm_create(fm_chi_ext, fm_struct_RI_RI, nrow=n_RI + 1, ncol=n_RI + 1)
+      CALL cp_fm_create(fm_chi, fm_struct_RI_RI)
+      CALL copy_dbcsr_to_fm(matrix_chi_ext, fm_chi_ext)
+      CALL cp_fm_to_fm_submat_general(fm_chi_ext, fm_chi, n_RI, n_RI, 1, 1, 1, 1, fm_struct_RI_RI%context)
+      ALLOCATE (last_column(n_RI + 1, 1), last_row(1, n_RI))
+      CALL cp_fm_get_submatrix(fm_chi_ext, last_column, start_col=n_RI + 1)
+      CALL cp_fm_get_submatrix(fm_chi_ext, last_row, start_row=n_RI + 1)
+      CALL cp_fm_release(fm_chi_ext)
+
+      ! χ_ext,P0 + s_P χ_ext,00
+      last_column(:n_RI, 1) = last_column(:n_RI, 1) + scaled_charge_ri*last_column(n_RI + 1, 1)
+      CALL cp_fm_get_info(fm_chi, nrow_local=nrow_local, ncol_local=ncol_local, &
+                          row_indices=row_indices, col_indices=col_indices)
+      DO i_col = 1, ncol_local
+         DO i_row = 1, nrow_local
+            fm_chi%local_data(i_row, i_col) = fm_chi%local_data(i_row, i_col) + &
+                                              scaled_charge_ri(row_indices(i_row))*last_row(1, col_indices(i_col)) + &
+                                              last_column(row_indices(i_row), 1)*scaled_charge_ri(col_indices(i_col))
+         END DO
+      END DO
+      CALL copy_fm_to_dbcsr(fm_chi, matrix_chi, keep_sparsity=.FALSE.)
+      CALL cp_fm_release(fm_chi)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE copy_chi_of_Z_columns_to_ri
 
 ! **************************************************************************************************
 !> \brief Resolve and cache grid-batch boundaries for RI-RS streaming contractions.
