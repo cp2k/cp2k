@@ -257,9 +257,11 @@ the GitHub repository
 ## Practical recommendations
 
 - ***k*-point mesh:** On an even *k*-point mesh, $E^\text{EXX}$ needs at least four *k*-points per
-  direction. A 2x2x2 mesh gives a wrong $E^\text{EXX}$, and CP2K stops with an error. On a mesh that
-  contains the $\Gamma$ point (odd mesh), the $\mathbf{q}=0$ term of $E^\text{EXX}$ is incomplete,
-  which causes an error that decreases as $1/N_k$, and CP2K prints a note in the output.
+  direction. A 2x2x2 mesh gives a wrong $E^\text{EXX}$, and CP2K stops with an error. The momentum
+  transfers $\mathbf{q}=\mathbf{k}-\mathbf{k}'$ always form a $\Gamma$-centred mesh, for even and
+  odd *k*-point meshes, so that the energies of both converge in the same way. In crystals periodic
+  in x, y and z, the $\mathbf{q}=0$ term of $E^\text{EXX}$ is incomplete, which causes an error that
+  decreases as $1/N_k$.
 - **Equation of state:** The RI-RS grid is geometry-specific, i.e. it is optimized for every
   geometry. The energy as a function of the lattice constant therefore scatters around a smooth
   curve, in the benchmark by less than 1 meV for Si, C, SiC, BN and LiF and by 3 meV for MgO. The

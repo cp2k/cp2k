@@ -77,6 +77,8 @@ MODULE ri_rs_kp_types
       ! M(0)⁻¹ V(0) M(0)⁻¹ = K(0) K(0)ᴴ + w v vᴴ (split_indefinite_coulomb_zero)
       COMPLEX(dp), ALLOCATABLE                  :: coulomb_zero_vector(:)
       REAL(dp)                                  :: coulomb_zero_weight = 0.0_dp
+      ! V(0)⁻¹ ĉ, from which the weight w = 2/(ĉᴴ V(0)⁻¹ ĉ) of the direction ĉ = c/|c| is formed
+      COMPLEX(dp), ALLOCATABLE                  :: coulomb_zero_inverse_charge(:)
       ! Derivatives: M(q) = U λ Uᴴ of the owned q, Uᴴ V(q) U, M(0) = U λ Uᴴ
       COMPLEX(dp), ALLOCATABLE                  :: metric_vectors(:, :, :), &
                                                    coulomb_in_metric_eigenbasis_q(:, :, :), &

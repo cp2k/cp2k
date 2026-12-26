@@ -62,9 +62,8 @@ MODULE gw_ri_rs_kp_types
       COMPLEX(dp), ALLOCATABLE                  :: band_orbitals(:, :, :, :)
       TYPE(sigma_projection_type)               :: sigma_projection
       ! Charge neutralisation of the fitted densities ψ*ψ in χ(q), see compute_W0: e(q) = M(q) c/|c|
-      ! and
-      ! X(q,iω) = M(q) (s/N_k) Σ_k,ia d_ia m_ia* w_ia(iω) per owned q, L0(iω) = (s/N_k) Σ_k,ia |m_ia|² w_ia(iω).
-      COMPLEX(dp), ALLOCATABLE                  :: leak_e(:, :), leak_x(:, :, :)
+      ! per owned q, L0(iω) = (s/N_k) Σ_k,ia |m_ia|² w_ia(iω).
+      COMPLEX(dp), ALLOCATABLE                  :: leak_e(:, :)
       REAL(dp), ALLOCATABLE                     :: leak_l0(:)
       ! Charges of the Γ-point model of V_ll'(q) and W_ll'(q): for a slab the charges
       ! Σ_P Z_lP(0) [M(0)⁻¹ c]_P of the RI-fitted densities of the grid points, scaled like Z_l0(0),
@@ -90,23 +89,18 @@ MODULE gw_ri_rs_kp_types
       ! v0 = M(0)⁻¹ c/|c| (unit charge)
       COMPLEX(dp), ALLOCATABLE                  :: leak_charge_coefficients(:)
       ! Per owned q, in the eigenbasis of M(q): dE_c/dK(q) for K = M⁻¹ V M⁻¹ (gamma_K); dE_c/dM(q)
-      ! through the charge neutralisation (gamma_metric). Charge direction c/|c|, X0(iω),
-      ! M(0)⁻¹ X0(iω) and χ_PQ(0,iω) of the charge neutralisation.
+      ! through the charge neutralisation (gamma_metric). Charge direction c/|c| and
+      ! X0(iω) = χ(0,iω) v0 of the charge neutralisation.
       COMPLEX(dp), ALLOCATABLE                  :: gamma_K(:, :, :), &
                                                    gamma_metric(:, :, :), &
-                                                   leak_charge_direction(:), leak_x_zero(:, :), &
-                                                   leak_x_coefficients(:, :), chi_zero(:, :, :)
+                                                   leak_charge_direction(:), leak_x_zero(:, :)
+      ! dE_c/dμ of the shift μ ĉ ĉᴴ of V(0) (split_indefinite_coulomb_zero), on the owner of q = 0
+      REAL(dp)                                  :: dE_c_d_coulomb_zero_shift = 0.0_dp
       ! Bloch phases exp(i q·τ_A(P)) of the atom A(P) of RI function P per owned q, and
       ! dE_c/d(fractional τ_A) through these phases
       COMPLEX(dp), ALLOCATABLE                  :: leak_bloch_phases(:, :)
       INTEGER, ALLOCATABLE                      :: ri_function_atom(:)
       REAL(dp), ALLOCATABLE                     :: leak_bloch_phase_gradient(:, :)
-      ! Even k meshes (q = 0 is not a mesh point): dE_c/dχ_PQ(0,iτ_t) on the grid is
-      ! g (β_t g - h_t)ᴴ - h_t gᴴ; dE_c/dZ(0) (chi_z_adjoint_zero) and dE_c/dM(0)
-      COMPLEX(dp), ALLOCATABLE                  :: chi_zero_adjoint_g(:), &
-                                                   chi_zero_adjoint_h(:, :), &
-                                                   chi_z_adjoint_zero(:, :), gamma_metric_zero(:, :)
-      REAL(dp), ALLOCATABLE                     :: chi_zero_adjoint_beta(:)
       ! Finite temperature, terms n = m of χ(q=0) (compute_charge_leak_q0):
       ! ρ_l = (s/N_k) Σ_σ Σ_nk f_nk (1 - f_nk) |ψ_nk(r_l)|²
       REAL(dp), ALLOCATABLE                     :: density_f_one_minus_f(:)

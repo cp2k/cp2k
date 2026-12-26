@@ -796,8 +796,9 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_ri_rs_kp_forces_stress'
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: dE_dZ(:, :, :), dE_dZ_zero(:, :), gamma_M(:, :, :), &
-         gamma_V(:, :, :), K_k(:, :, :, :), P_k(:, :, :, :), xi(:, :, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: dE_dZ(:, :, :), gamma_M(:, :, :), &
+                                                            gamma_V(:, :, :), K_k(:, :, :, :), &
+                                                            P_k(:, :, :, :), xi(:, :, :, :)
       INTEGER                                            :: handle
       LOGICAL                                            :: build_ks
       REAL(KIND=dp)                                      :: virial(3, 3)
@@ -844,7 +845,7 @@ CONTAINS
          END IF
       END IF
       CALL hfx_energy_derivatives_on_grid(ri_rs_hfx, P_k, hf_fraction, derivative_weight, &
-                                          xi, dE_dZ, dE_dZ_zero, Phi_PQ, build_ks, K_k)
+                                          xi, dE_dZ, Phi_PQ, build_ks, K_k)
       IF (build_ks) THEN
          CALL add_hfx_to_ks(ri_rs_hfx, P_k, K_k, rho_ao, ks_matrix, ehfx)
          DEALLOCATE (K_k)
@@ -879,8 +880,7 @@ CONTAINS
       !      dE_x/dR_A += (1/N_q) Σ_q 2 Re Σ_lP R_lP(q)* ∂Z_lP(q)/∂R_A
       !
       CALL forces_stress_from_fit_coefficients(ri_rs_hfx%ri_rs_kp, ri_rs_hfx%ri_rs_kp%Z_lP_q, &
-                                               dE_dZ, ri_rs_hfx%ri_rs_kp%Z_lP_zero, &
-                                               dE_dZ_zero, dE_dR, virial)
+                                               dE_dZ, dE_dR, virial)
 
       ! 8. Forces and stress from the term of the 1/q² singularity (zero for erfc(ω r)/r): the
       !    overlap and the cell volume in a,
@@ -911,20 +911,16 @@ CONTAINS
 !> \param derivative_weight spin factor s including g² for ADMMP explicit derivatives
 !> \param xi Ξ_lμ(k), allocated here, indexed (l, μ, local k, 1)
 !> \param dE_dZ R_lP(q), allocated here, indexed (l, P, owned q)
-!> \param dE_dZ_zero R_lP(q=0) when q = 0 is not a point of the q mesh but the
-!>        q point N_k + 1 of forces_stress_from_fit_coefficients; allocated here, zero because E_x
-!>        does not depend on Z_lP(q=0)
 !> \param Phi_PQ Φ_PQ(q), allocated here, indexed (owned q)
 !> \param build_ks project Yϕ onto the AOs for the final Kohn-Sham build
 !> \param K_k final exchange matrix at local k points, left unallocated for response forces
 ! **************************************************************************************************
    SUBROUTINE hfx_energy_derivatives_on_grid(ri_rs_hfx, P_k, hf_fraction, derivative_weight, &
-                                             xi, dE_dZ, dE_dZ_zero, Phi_PQ, build_ks, K_k)
+                                             xi, dE_dZ, Phi_PQ, build_ks, K_k)
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :, :)
       REAL(KIND=dp), INTENT(IN)                          :: hf_fraction, derivative_weight(:)
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: xi(:, :, :, :), dE_dZ(:, :, :), &
-                                                            dE_dZ_zero(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: xi(:, :, :, :), dE_dZ(:, :, :)
       TYPE(ri_matrix_of_q_type), ALLOCATABLE, &
          INTENT(OUT)                                     :: Phi_PQ(:)
       LOGICAL, INTENT(IN)                                :: build_ks
@@ -1003,7 +999,6 @@ CONTAINS
       END DO
 
       CALL finish_exchange_derivatives(ri_rs_hfx%ri_rs_kp, ri_rs_hfx%coulomb_q, hf_fraction, dE_dZ, Phi_PQ)
-      IF (ri_rs_hfx%ri_rs_kp%iq_zero == 0) ALLOCATE (dE_dZ_zero(n_grid, n_RI), SOURCE=z_zero)
 
       CALL timestop(handle)
 

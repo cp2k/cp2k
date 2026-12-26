@@ -76,11 +76,11 @@ MODULE gw_ri_rs_kp_utils
         budget_after_reserve, bytes_per_GB, columns_per_mpi_batch, complex_bytes, &
         compute_G_ll_k_from_MOs, compute_K_q_from_metric_and_coulomb, &
         compute_metric_inverse_at_q_zero, coulomb_matrix_from_K_q, hermitian_columns_from_real, &
-        image_weights_of_ll, library_bytes, ll_batch_cols, ll_images_at_k_points, ll_images_batch, &
-        mo_coefficients_of_rank, neutralise_fitted_ll_charge, project_X_ll_to_ri_basis, &
-        project_ri_matrix_to_X_ll, real_bytes, regularized_inverse_eigenvalues, &
-        ri_columns_per_batch, ri_matrix_of_q_type, ri_rs_kp_create, ri_rs_kp_release, &
-        unpack_ll_columns, write_ri_rs_progress
+        image_weights_of_ll, indices_of_minus_q, library_bytes, ll_batch_cols, &
+        ll_images_at_k_points, ll_images_batch, mo_coefficients_of_rank, &
+        neutralise_fitted_ll_charge, project_X_ll_to_ri_basis, project_ri_matrix_to_X_ll, &
+        real_bytes, regularized_inverse_eigenvalues, ri_columns_per_batch, ri_matrix_of_q_type, &
+        ri_rs_kp_create, ri_rs_kp_release, unpack_ll_columns, write_ri_rs_progress
 
 !$ USE omp_lib, ONLY: omp_get_max_threads, omp_get_thread_num
 #include "../base/base_uses.f90"
@@ -106,7 +106,6 @@ MODULE gw_ri_rs_kp_utils
              band_weights_of_greens_function, &
              band_weights_follow_eigenvalues, &
              collect_band_bloch_orbitals, &
-             chi_zero_times_grid_vectors, &
              cosine_transform_ri_q
 
    ! Blocking limits and named slots in the six existing CP2K matrix workspaces.
@@ -136,8 +135,10 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! Green's functions, χ and W use the same native reciprocal mesh.
-      IF (.NOT. ALL(bs_env%kpoints_chi_eps_W%xkp(:, 1:bs_env%nkp_scf_desymm) == bs_env%kpoints_scf_desymm%xkp)) THEN
+      ! In GW, the Green's functions, χ and W use the same native reciprocal mesh. RPA has χ on the
+      ! Γ-centred mesh of the momentum transfers.
+      IF (.NOT. bs_env%do_ri_rs_rpa .AND. &
+          .NOT. ALL(bs_env%kpoints_chi_eps_W%xkp(:, 1:bs_env%nkp_scf_desymm) == bs_env%kpoints_scf_desymm%xkp)) THEN
          CPABORT('GW lattice transforms require one native reciprocal mesh')
       END IF
       ASSOCIATE (kp_W => bs_env%kpoints_chi_eps_W, kp_scf => bs_env%kpoints_scf_desymm)
@@ -147,7 +148,8 @@ CONTAINS
       CALL ri_rs_kp_create(bs_env%ri_rs_kp, bs_env%ri_rs, bs_env%kpoints_scf_desymm, &
                            bs_env%nkp_scf_desymm, bs_env%auto_ri, bs_env%index_to_cell_3c, &
                            bs_env%fm_RI_RI%matrix_struct, bs_env%eps_filter, &
-                           bs_env%regularization_RI, gwkp_env%rpa_derivative)
+                           bs_env%regularization_RI, gwkp_env%rpa_derivative, &
+                           qpoints=bs_env%kpoints_chi_eps_W)
       IF (ALLOCATED(bs_env%valence_aos)) THEN
          ! all-electron GW: χ, W and Σᶜ from the orbitals projected onto the valence basis
          CALL bloch_orbitals_on_grid(bs_env%ri_rs_kp, &
@@ -314,15 +316,13 @@ CONTAINS
                   CALL hermitian_columns_from_real(gwkp_env%chi_q_frequency(ikp_local)%values(:, :, j_w), &
                                                    1, n_RI, MWM_k_w)
                   ! The RI fit gives occupied-virtual pair densities a spurious charge m_ia that makes
-                  ! ε_00 - 1 ~ C(ω)/q and the q sum log-divergent. As in the Γ-point model (P = 1 - c c^H),
-                  ! remove it from the fitted coefficients, d' = d - (c/|c|) m, i.e. Z^H ρ' = Z^H ρ - e m:
-                  ! χ' = χ - e X^H - X e^H + L0 e e^H. m and d are taken at q = 0, so the physical
-                  ! O(q) dipole charge is kept; the error is O(q). e and X carry the Bloch phases
-                  ! exp(i q.τ_A) of the atoms (compute_K_q_from_metric_and_coulomb).
+                  ! ε_00 - 1 ~ C(ω)/q and the q sum log-divergent. Remove it from the head of χ:
+                  ! χ' = χ - L0 e e^H with L0 = Σ |m_ia|² at q = 0, so the physical O(q) dipole
+                  ! charge is kept. e carries the Bloch phases exp(i q.τ_A) of the atoms
+                  ! (compute_K_q_from_metric_and_coulomb).
                   IF (neutralise_charge) THEN
                      CALL neutralise_fitted_ll_charge(gwkp_env%leak_l0(j_w), &
-                                                      gwkp_env%leak_e(:, ikp_local), &
-                                                      gwkp_env%leak_x(:, j_w, ikp_local), MWM_k_w)
+                                                      gwkp_env%leak_e(:, ikp_local), MWM_k_w)
                   END IF
                END IF
                CALL grouped_w_copy_matrix(bs_env%para_env, n_RI, q_owner, q_roots(q_group + 1), MWM_k_w, chi_k_w)
@@ -385,7 +385,7 @@ CONTAINS
       CPASSERT(gwkp_env%group_env%num_pe == bs_env%para_env%num_pe)
       CPASSERT(gwkp_env%group_env%mepos == bs_env%para_env%mepos)
 
-      DEALLOCATE (group_load, q_batch, gwkp_env%leak_x, gwkp_env%leak_l0)
+      DEALLOCATE (group_load, q_batch, gwkp_env%leak_l0)
       ! RPA forces and stress: e(q) is used once more in chi_adjoint_to_time
       IF (.NOT. gwkp_env%rpa_derivative) DEALLOCATE (gwkp_env%leak_e)
       IF (ALLOCATED(gwkp_env%chi_q_frequency)) DEALLOCATE (gwkp_env%chi_q_frequency)
@@ -878,7 +878,7 @@ CONTAINS
       ! columns adds its (r_l, r_l') to the stored time slices.
       DO i_batch = 1, n_ll_batches
          CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, chi_env, fft_stencil_work, &
-                              .FALSE., needed_q)
+                              .FALSE., needed_q, forward_on_q_mesh=.TRUE.)
          CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_stencil_work, bs_env%gwkp_env%eigenvalues_G(:, :, 1), &
                                                  band_weights_follow_eigenvalues(bs_env))
          DO i_t = i_group + 1, bs_env%num_time_freq_points, n_groups
@@ -999,11 +999,10 @@ CONTAINS
    END SUBROUTINE compute_chi
 
 ! **************************************************************************************************
-!> \brief K(q) = M(q)^-1 V(q)^1/2 and the vectors of the charge neutralisation of χ_PQ(q,iω),
-!>        e(q) = M(q) D(q) c/|c| and X(q,iω) = M(q) D(q) M(0)⁻¹ X0(iω) with the Bloch phases
-!>        D_PP(q) = exp(i q.τ_A(P)) of the atoms (compute_K_q_from_metric_and_coulomb) and
-!>        X0(iω) = χ(q=0,iω) M(0)⁻¹ c/|c| (compute_charge_leak_q0). For the RPA derivatives the
-!>        neutralisation vectors of q = 0 and the Bloch phases are kept.
+!> \brief K(q) = M(q)^-1 V(q)^1/2 and the charge neutralisation of χ_PQ(q,iω): the vectors
+!>        e(q) = M(q) D(q) c/|c| with the Bloch phases D_PP(q) = exp(i q.τ_A(P)) of the atoms
+!>        (compute_K_q_from_metric_and_coulomb) and L0(iω) (compute_charge_leak_q0). For the RPA
+!>        derivatives c/|c|, M(0)⁻¹ c/|c| and the Bloch phases are kept.
 !> The head of W in the mesh cell around the Γ-point is corrected separately from these operators,
 !> with the charges of the fitted densities of the grid points for a slab. For Σˣ of a slab on a
 !> Γ-centred mesh, M(0)⁻¹ V(0) M(0)⁻¹ is kept in full.
@@ -1020,8 +1019,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_K_q_and_charge_neutralisation_of_chi'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: charge_coefficients(:), charge_hat(:), &
-                                                            M_zero_inv(:, :), X0(:, :), &
-                                                            x_coefficients(:, :)
+                                                            M_zero_inv(:, :)
       INTEGER                                            :: handle, iq_local, iq_zero
       LOGICAL :: low_dimensional_without_frozen_core, slab_without_frozen_core
       REAL(KIND=dp)                                      :: area, charge_norm
@@ -1072,19 +1070,12 @@ CONTAINS
             gwkp_env%gamma_model_charges(:) = bs_env%ri_rs_kp%Z_lP_zero(:, 1, 1)
          END IF
       END IF
-      ! The fitted densities enter χ as Z^H ρ = M d. Neutralise the fitted coefficients d, which are
-      ! continuous in q: X0 = Σ (Z(0)^H ρ) m* becomes M(0)^-1 X0 = Σ d m*, and M(q) M(0)^-1 X0 at q.
-      ! Carrying X0 itself to q would let M(q)^-1 amplify its O(q) mismatch in ill-conditioned metrics.
-      CALL compute_charge_leak_q0(bs_env, gwkp_env, charge_coefficients, 1.0_dp/charge_norm, X0)
-      ALLOCATE (x_coefficients(bs_env%n_RI, bs_env%num_time_freq_points))
-      x_coefficients(:, :) = MATMUL(M_zero_inv, X0)
+      CALL compute_charge_leak_q0(bs_env, gwkp_env, charge_coefficients, 1.0_dp/charge_norm)
       IF (gwkp_env%rpa_derivative) THEN
          ALLOCATE (gwkp_env%leak_charge_coefficients, SOURCE=charge_coefficients)
          ALLOCATE (gwkp_env%leak_charge_direction, SOURCE=charge_hat)
-         ALLOCATE (gwkp_env%leak_x_zero, SOURCE=X0)
-         ALLOCATE (gwkp_env%leak_x_coefficients, SOURCE=x_coefficients)
       END IF
-      DEALLOCATE (X0, M_zero_inv)
+      DEALLOCATE (M_zero_inv)
       ! frozen core: (φ_P|v|g_c)(q) of the compensation Gaussians, turned into fit coefficients
       IF (ALLOCATED(bs_env%valence_aos)) THEN
          CALL coulomb_of_ri_functions_and_compensation_gaussians(bs_env, qs_env, &
@@ -1093,10 +1084,9 @@ CONTAINS
       gwkp_env%full_slab_coulomb_at_q_zero = bs_env%do_gw .AND. slab_without_frozen_core .AND. &
                                              bs_env%ri_rs_kp%iq_zero > 0
       ! Slab (Σˣ) or slab and wire (E^EXX of RPA) on a Γ-centred mesh: V(0) in full. RPA makes K(0)
-      ! positive with μ ĉ ĉᴴ, which ε(0,iω) does not see.
+      ! positive with μ ĉ ĉᴴ (split_indefinite_coulomb_zero).
       CALL compute_K_q_from_metric_and_coulomb(bs_env%ri_rs_kp, qs_env, charge_hat, &
-                                               x_coefficients, gwkp_env%leak_e, &
-                                               gwkp_env%leak_x, gwkp_env%leak_bloch_phases, &
+                                               gwkp_env%leak_e, gwkp_env%leak_bloch_phases, &
                                                gwkp_env%ri_function_atom, &
                                                full_coulomb_zero=MERGE(slab_without_frozen_core, &
                                                                        low_dimensional_without_frozen_core, &
@@ -1104,7 +1094,7 @@ CONTAINS
                                                positive_coulomb_zero=low_dimensional_without_frozen_core .AND. &
                                                .NOT. bs_env%do_gw, &
                                                coulomb_of_functions=gwkp_env%compensation_potential_fit)
-      DEALLOCATE (charge_coefficients, charge_hat, x_coefficients)
+      DEALLOCATE (charge_coefficients, charge_hat)
       IF (gwkp_env%rpa_derivative) THEN
          ALLOCATE (gwkp_env%leak_bloch_phase_gradient(3, bs_env%n_atom), SOURCE=0.0_dp)
       ELSE
@@ -1123,11 +1113,10 @@ CONTAINS
 !>
 !>        whose exact value is δ_nm t, t = 1/|c|. Summed with the time dependence and the
 !>        cosine transform of compute_chi over all (r_l, r_l'), |m|² gives L0(iω) = v0ᴴ χ(q=0,iω) v0
-!>        and the overlap with the fitted pair densities X0(iω) = χ(q=0,iω) v0, both in the
-!>        projection space Z(0)ᴴ ρ. On meshes that contain q = 0 they are taken from χ_PQ(q=0,iω)
-!>        itself, so that E_c depends on the orbitals only through χ_PQ(q,iω), as the RPA
-!>        derivatives require; otherwise (even k meshes) they are summed over the orbitals with
-!>        chi_zero_times_grid_vectors.
+!>        in the projection space Z(0)ᴴ ρ. On meshes that contain q = 0 it is taken from
+!>        χ_PQ(q=0,iω) itself, so that E_c depends on the orbitals only through χ_PQ(q,iω), as the
+!>        RPA derivatives require; otherwise (GW on shifted k meshes) it is summed over the orbitals
+!>        with chi_zero_times_grid_vectors. The RPA derivatives also need X0(iω) = χ(q=0,iω) v0.
 !>
 !>        At finite temperature, χ(q=0) also contains the terms n = m, ψ_nk(r) ψ*_nk(r), of every
 !>        partially occupied state, with the weight f_nk (1 - f_nk) at every time point, i.e.
@@ -1144,23 +1133,22 @@ CONTAINS
 !> \param bs_env q mesh of χ, imaginary-time grid with the cosine weights, number of RI functions,
 !>        para_env that owns the q points
 !> \param gwkp_env χ_PQ(q,iω) of the owned q points or Z_lP(q=0) and ψ_nk(r_l) of the SCF
-!>        mesh; leak_l0 = L0(iω) is set here, and for the RPA derivatives at finite temperature
-!>        ρ and t
+!>        mesh; leak_l0 = L0(iω) is set here, and for the RPA derivatives leak_x_zero = X0(iω) (on
+!>        the owner of q = 0) and
+!>        at finite temperature ρ and t
 !> \param v0 M(0)⁻¹ c/|c|
 !> \param exact_ll_charge t = 1/|c|, the exact charge of |ψ_nk|² in units of |c|
-!> \param X0 X0(iω), indexed (RI function, frequency point)
 ! **************************************************************************************************
-   SUBROUTINE compute_charge_leak_q0(bs_env, gwkp_env, v0, exact_ll_charge, X0)
+   SUBROUTINE compute_charge_leak_q0(bs_env, gwkp_env, v0, exact_ll_charge)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gwkp_type), INTENT(INOUT)                     :: gwkp_env
       COMPLEX(KIND=dp), INTENT(IN)                       :: v0(:)
       REAL(KIND=dp), INTENT(IN)                          :: exact_ll_charge
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: X0(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_charge_leak_q0'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: chi(:, :), g0(:, :, :), T_tau(:, :, :), &
-                                                            X_tau(:, :), Y_fit(:)
+                                                            X0(:), Y_fit(:)
       INTEGER                                            :: handle, iq_zero, j_t, j_w, n_t
       REAL(KIND=dp)                                      :: sum_f_one_minus_f
       REAL(KIND=dp), ALLOCATABLE                         :: cosine_weight_sum(:), &
@@ -1169,40 +1157,35 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       n_t = bs_env%num_time_freq_points
-      ALLOCATE (X0(bs_env%n_RI, n_t), SOURCE=z_zero)
       ALLOCATE (gwkp_env%leak_l0(n_t), SOURCE=0.0_dp)
+      IF (gwkp_env%rpa_derivative) ALLOCATE (gwkp_env%leak_x_zero(bs_env%n_RI, n_t), SOURCE=z_zero)
       iq_zero = bs_env%ri_rs_kp%iq_zero
       IF (iq_zero > 0) THEN
          ! X0(iω) = χ_PQ(q=0,iω) v0 and L0(iω) = v0ᴴ X0(iω) on the owner of q = 0
          IF (MODULO(iq_zero, bs_env%para_env%num_pe) == bs_env%para_env%mepos) THEN
-            ALLOCATE (chi(bs_env%n_RI, bs_env%n_RI))
+            ALLOCATE (chi(bs_env%n_RI, bs_env%n_RI), X0(bs_env%n_RI))
             DO j_w = 1, n_t
                ASSOCIATE (chi_q0 => gwkp_env%chi_q_frequency(bs_env%ri_rs_kp%local_index_of_q(iq_zero))% &
                           values(:, :, j_w))
                   CALL hermitian_columns_from_real(chi_q0, 1, bs_env%n_RI, chi)
                END ASSOCIATE
-               X0(:, j_w) = MATMUL(chi, v0)
-               gwkp_env%leak_l0(j_w) = REAL(DOT_PRODUCT(v0, X0(:, j_w)), dp)
+               X0(:) = MATMUL(chi, v0)
+               gwkp_env%leak_l0(j_w) = REAL(DOT_PRODUCT(v0, X0), dp)
+               IF (gwkp_env%rpa_derivative) gwkp_env%leak_x_zero(:, j_w) = X0
             END DO
-            DEALLOCATE (chi)
+            DEALLOCATE (chi, X0)
          END IF
-         CALL bs_env%para_env%sum(X0)
          CALL bs_env%para_env%sum(gwkp_env%leak_l0)
       ELSE
-         ! T(iτ) = χ(q=0,iτ) g on the grid, X(iτ) = Z(0)ᴴ T(iτ), L(iτ) = gᴴ T(iτ), then the cosine
-         ! transform to iω
-         ALLOCATE (g0(bs_env%ri_rs%n_grid_points, 1, 1), X_tau(bs_env%n_RI, n_t), L_tau(n_t))
+         ! T(iτ) = χ(q=0,iτ) g on the grid, L(iτ) = gᴴ T(iτ), then the cosine transform to iω
+         ALLOCATE (g0(bs_env%ri_rs%n_grid_points, 1, 1), L_tau(n_t))
          g0(:, 1, 1) = MATMUL(bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), v0)
          CALL chi_zero_times_grid_vectors(bs_env, gwkp_env, g0, T_tau)
-         CALL ZGEMM("C", "N", bs_env%n_RI, n_t, bs_env%ri_rs%n_grid_points, z_one, &
-                    bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), bs_env%ri_rs%n_grid_points, T_tau(:, 1, :), &
-                    bs_env%ri_rs%n_grid_points, z_zero, X_tau, bs_env%n_RI)
          DO j_t = 1, n_t
             L_tau(j_t) = REAL(DOT_PRODUCT(g0(:, 1, 1), T_tau(:, 1, j_t)), dp)
          END DO
-         X0(:, :) = MATMUL(X_tau, TRANSPOSE(bs_env%time_frequency_grid%cosine_time_to_frequency))
          gwkp_env%leak_l0(:) = MATMUL(bs_env%time_frequency_grid%cosine_time_to_frequency, L_tau)
-         DEALLOCATE (g0, L_tau, T_tau, X_tau)
+         DEALLOCATE (g0, L_tau, T_tau)
       END IF
       IF (bs_env%temperature > 0.0_dp) THEN
          CALL density_f_one_minus_f_on_grid(bs_env, gwkp_env, density_f_one_minus_f, &
@@ -1214,7 +1197,10 @@ CONTAINS
          ALLOCATE (cosine_weight_sum(n_t))
          cosine_weight_sum(:) = SUM(bs_env%time_frequency_grid%cosine_time_to_frequency, DIM=2)
          DO j_w = 1, n_t
-            X0(:, j_w) = X0(:, j_w) - exact_ll_charge*cosine_weight_sum(j_w)*Y_fit
+            IF (gwkp_env%rpa_derivative) THEN
+               gwkp_env%leak_x_zero(:, j_w) = gwkp_env%leak_x_zero(:, j_w) - &
+                                              exact_ll_charge*cosine_weight_sum(j_w)*Y_fit
+            END IF
             gwkp_env%leak_l0(j_w) = gwkp_env%leak_l0(j_w) + &
                                     cosine_weight_sum(j_w)*exact_ll_charge* &
                                     (exact_ll_charge*sum_f_one_minus_f - &
@@ -1446,9 +1432,8 @@ CONTAINS
       n_ll_batches = self_energy_ll_batches(bs_env, gwkp_env, bs_env%para_env, 'Σˣ')
       DO i_batch = 1, n_ll_batches
          CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, bs_env%para_env, &
-                              fft_stencil_work, .FALSE., index_of_minus_q=bs_env%ri_rs_kp%index_of_minus_q)
-         CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_stencil_work, bs_env%gwkp_env%eigenvalues_G(:, :, 1), &
-                                                 band_weights_follow_eigenvalues(bs_env))
+                              fft_stencil_work, .FALSE., index_of_minus_q=bs_env%ri_rs_kp%index_of_minus_q, &
+                              inverse_on_q_mesh=.TRUE.)
          ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%nkp_scf_desymm))
          ALLOCATE (V_grid_R(fft_stencil_work%n_ll, 1, n_cells))
          ALLOCATE (Sigma_grid_R, MOLD=V_grid_R)
@@ -1468,6 +1453,14 @@ CONTAINS
                                    head_cell_coefficient, &
                                    gwkp_env%gamma_model_charges, fft_stencil_work, V_grid_R)
          END IF
+         ! RPA: V(q) is on the Γ-centred q mesh, the density matrix on the k mesh
+         IF (.NOT. ASSOCIATED(bs_env%ri_rs_kp%qpoints, bs_env%ri_rs_kp%kpoints)) THEN
+            CALL X_ll_fft_release(fft_stencil_work)
+            CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, bs_env%para_env, &
+                                 fft_stencil_work, .FALSE.)
+         END IF
+         CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_stencil_work, bs_env%gwkp_env%eigenvalues_G(:, :, 1), &
+                                                 band_weights_follow_eigenvalues(bs_env))
          DO ispin = 1, bs_env%n_spin
             ! the density matrix of Σˣ holds all occupied bands, the frozen core bands included
             CALL compute_G_ll_k_tau(bs_env, gwkp_env%band_orbitals(:, :, :, ispin), bs_env%para_env, &
@@ -1906,6 +1899,7 @@ CONTAINS
       COMPLEX(dp), ALLOCATABLE                           :: coefficients(:, :, :, :), phi_k(:, :)
       INTEGER                                            :: handle, i_kp, i_local, i_R, ispin, &
                                                             n_ao_grid, n_grid, n_own, n_partner
+      INTEGER, ALLOCATABLE                               :: index_of_minus_k(:)
       REAL(dp)                                           :: available_GB, orbital_bytes
       REAL(dp), ALLOCATABLE                              :: phi_R(:, :)
       TYPE(mp_para_env_type), POINTER                    :: env
@@ -1921,9 +1915,10 @@ CONTAINS
       END IF
       n_ao_grid = bs_env%ri_rs_kp%n_ao
       n_own = SIZE(coefficients, 3)
+      CALL indices_of_minus_q(bs_env%kpoints_scf_desymm%xkp(:, 1:bs_env%nkp_scf_desymm), index_of_minus_k)
       n_partner = 0
       DO i_kp = env%mepos + 1, bs_env%nkp_scf_desymm, env%num_pe
-         IF (bs_env%ri_rs_kp%index_of_minus_q(i_kp) > i_kp) n_partner = n_partner + 1
+         IF (index_of_minus_k(i_kp) > i_kp) n_partner = n_partner + 1
       END DO
       orbital_bytes = REAL(n_grid, dp)*REAL(bs_env%n_ao, dp)* &
                       (complex_bytes*REAL((n_own + n_partner)*bs_env%n_spin, dp) + complex_bytes + real_bytes)
@@ -2064,9 +2059,11 @@ CONTAINS
                                                             i_rank, i_slot, ispin, n_kp, n_mesh, &
                                                             n_partner, n_rank, n_requests, &
                                                             partner_rank
+      INTEGER, ALLOCATABLE                               :: index_of_minus_k(:)
       TYPE(mp_request_type), ALLOCATABLE                 :: requests(:)
 
       CALL timeset(routineN, handle)
+      CALL indices_of_minus_q(bs_env%kpoints_scf_desymm%xkp(:, 1:bs_env%nkp_scf_desymm), index_of_minus_k)
       n_kp = bs_env%nkp_bs_and_DOS
       n_mesh = bs_env%nkp_scf_desymm
       n_rank = env%num_pe
@@ -2081,7 +2078,7 @@ CONTAINS
       n_partner = 0
       DO i_kp = 1, n_kp
          IF (i_kp <= n_mesh) THEN
-            i_partner = bs_env%ri_rs_kp%index_of_minus_q(i_kp)
+            i_partner = index_of_minus_k(i_kp)
             ! Σ comes from the real-output K2R and a real-space product. Its R2K
             ! conjugacy also holds when evGW0 constructs both Green's functions separately.
             ! Keep independent band-path targets even when they land on the mesh.
@@ -2866,17 +2863,16 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Adds the frequency term j of the adjoints of K(q) = M⁻¹ V M⁻¹ and of the direct M(q)
-!>        dependence of the neutralised χ' = χ + L0 e eᴴ - e Xᴴ - X eᴴ, e = M D c/|c|, X = M D a,
-!>        a = M(0)⁻¹ X0, with the Bloch phases D_PP(q) = exp(i q.τ_A(P)) of the atoms. With the
+!>        dependence of the neutralised χ' = χ - L0 e eᴴ, e = M D c/|c|, with the Bloch phases
+!>        D_PP(q) = exp(i q.τ_A(P)) of the atoms. With the
 !>        integrand c_j [ln det(I + χ' K) - Tr(χ' K)] and A = dE_c/dχ' = c_j [K (I + χ' K)⁻¹ - K]
-!>        (W_PQ_tau, without 1/N_k), dE_c/dK = -χ'(A + c_j K)χ' and, for the e and X of this q,
-!>        Tr[Γ dM] with Γ = Dc uᴴ + u (Dc)ᴴ - Da (A e)ᴴ - (A e) (Da)ᴴ, u = A (L0 e - X).
-!>        On the owner of q = 0, χ_PQ(0,iω_j) is kept. The phases depend on the atom positions:
-!>        with dD_PP = i q.dτ_A(P) D_PP,
-!>        Tr[A dχ'] = Σ_P q.dτ_A(P) 2 Im[(Dc)_P* (M u)_P - (Da)_P* (M A e)_P],
+!>        (W_PQ_tau, without 1/N_k), dE_c/dK = -χ'(A + c_j K)χ' and, for the e of this q,
+!>        Tr[Γ dM] with Γ = Dc uᴴ + u (Dc)ᴴ, u = -L0 A e. The phases depend on the atom positions:
+!>        with dD_PP = i q.dτ_A(P) D_PP, Tr[A dχ'] = Σ_P q.dτ_A(P) 2 Im[(Dc)_P* (M u)_P],
 !>        accumulated for both q and -q in leak_bloch_phase_gradient as the derivative with respect
 !>        to the fractional atom coordinates. dE_c/dK is accumulated in the eigenbasis of
 !>        M(q) = U λ Uᴴ, where K = f(λ) Uᴴ V U f(λ) with the regularized inverse eigenvalues f(λ).
+!>        At q = 0 of a slab or wire, V is V(0) - w ĉ ĉᴴ of split_indefinite_coulomb_zero, ĉ = c/|c|.
 !> \param bs_env q mesh, frequency weights w_j (c_j = w_j/(8π)), regularization of M
 !> \param gwkp_env chi_q_frequency of the owned q; gamma_K, gamma_metric updated
 !> \param ikp q index, owned by this rank
@@ -2889,8 +2885,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ikp, j_w
       COMPLEX(KIND=dp), INTENT(IN)                       :: A_j(:, :)
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: A_e(:), a_q(:), c_q(:), chi(:, :), &
-                                                            M_A_e(:), M_u(:), &
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: c_q(:), chi(:, :), M_u(:), &
                                                             partial_product(:, :), &
                                                             screened_coulomb(:, :), u_vector(:)
       INTEGER                                            :: i, i_RI, ikp_local, j, n_RI
@@ -2905,19 +2900,11 @@ CONTAINS
       q_multiplicity = MERGE(1.0_dp, 2.0_dp, bs_env%ri_rs_kp%index_of_minus_q(ikp) == ikp)
       weight = bs_env%time_frequency_grid%frequency_weights(j_w)/(8.0_dp*pi)
       ALLOCATE (chi(n_RI, n_RI), screened_coulomb(n_RI, n_RI), partial_product(n_RI, n_RI), &
-                u_vector(n_RI), A_e(n_RI), &
-                f_lambda(n_RI), a_q(n_RI), c_q(n_RI), M_u(n_RI), M_A_e(n_RI))
+                u_vector(n_RI), f_lambda(n_RI), c_q(n_RI), M_u(n_RI))
       CALL hermitian_columns_from_real(gwkp_env%chi_q_frequency(ikp_local)%values(:, :, j_w), 1, &
                                        n_RI, chi)
-      IF (ikp == bs_env%ri_rs_kp%iq_zero .AND. neutralised) THEN
-         IF (.NOT. ALLOCATED(gwkp_env%chi_zero)) THEN
-            ALLOCATE (gwkp_env%chi_zero(n_RI, n_RI, bs_env%num_time_freq_points))
-         END IF
-         gwkp_env%chi_zero(:, :, j_w) = chi
-      END IF
-      ASSOCIATE (e => gwkp_env%leak_e(:, ikp_local), X => gwkp_env%leak_x(:, j_w, ikp_local), &
-                 a => gwkp_env%leak_x_coefficients(:, j_w))
-         IF (neutralised) CALL neutralise_fitted_ll_charge(gwkp_env%leak_l0(j_w), e, X, chi)
+      ASSOCIATE (e => gwkp_env%leak_e(:, ikp_local))
+         IF (neutralised) CALL neutralise_fitted_ll_charge(gwkp_env%leak_l0(j_w), e, chi)
          chi(:, :) = 0.5_dp*(chi + CONJG(TRANSPOSE(chi)))
          ASSOCIATE (U => bs_env%ri_rs_kp%metric_vectors(:, :, ikp_local), &
                     V => bs_env%ri_rs_kp%coulomb_in_metric_eigenbasis_q(:, :, ikp_local))
@@ -2938,44 +2925,41 @@ CONTAINS
                                            weight*f_lambda(i)*V(i, j)*f_lambda(j)
                END DO
             END DO
+            IF (ikp == bs_env%ri_rs_kp%iq_zero) THEN
+               c_q(:) = f_lambda*MATMUL(CONJG(TRANSPOSE(U)), gwkp_env%leak_charge_direction)
+               CALL zgerc(n_RI, n_RI, CMPLX(-weight*bs_env%ri_rs_kp%coulomb_zero_weight, 0.0_dp, dp), &
+                          c_q, 1, c_q, 1, screened_coulomb, n_RI)
+            END IF
             CALL zgemm('N', 'N', n_RI, n_RI, n_RI, z_one, screened_coulomb, n_RI, chi, n_RI, &
                        z_zero, partial_product, n_RI)
             CALL zgemm('N', 'N', n_RI, n_RI, n_RI, -z_one, chi, n_RI, partial_product, n_RI, &
                        z_one, &
                        gwkp_env%gamma_K(:, :, ikp_local), n_RI)
          END ASSOCIATE
-         ! dE_c/dM through the neutralisation vectors e(q), X(q) and their Bloch phases
+         ! dE_c/dM through the neutralisation vector e(q) and its Bloch phases
          IF (neutralised) THEN
-            A_e(:) = MATMUL(A_j, e)
-            ! u = A (L0 e - X) of the header
-            u_vector(:) = MATMUL(A_j, gwkp_env%leak_l0(j_w)*e - X)
+            ! u = -L0 A e of the header
+            u_vector(:) = -gwkp_env%leak_l0(j_w)*MATMUL(A_j, e)
             c_q(:) = gwkp_env%leak_bloch_phases(:, ikp_local)*gwkp_env%leak_charge_direction
-            a_q(:) = gwkp_env%leak_bloch_phases(:, ikp_local)*a
             CALL zgerc(n_RI, n_RI, z_one, c_q, 1, u_vector, 1, &
                        gwkp_env%gamma_metric(:, :, ikp_local), n_RI)
             CALL zgerc(n_RI, n_RI, z_one, u_vector, 1, c_q, 1, &
                        gwkp_env%gamma_metric(:, :, ikp_local), n_RI)
-            CALL zgerc(n_RI, n_RI, -z_one, a_q, 1, A_e, 1, gwkp_env%gamma_metric(:, :, ikp_local), &
-                       n_RI)
-            CALL zgerc(n_RI, n_RI, -z_one, A_e, 1, a_q, 1, gwkp_env%gamma_metric(:, :, ikp_local), &
-                       n_RI)
             ASSOCIATE (vectors => bs_env%ri_rs_kp%metric_vectors(:, :, ikp_local), &
                        lambda => bs_env%ri_rs_kp%metric_eigenvalues(:, ikp_local))
                M_u(:) = MATMUL(vectors, lambda*MATMUL(CONJG(TRANSPOSE(vectors)), u_vector))
-               M_A_e(:) = MATMUL(vectors, lambda*MATMUL(CONJG(TRANSPOSE(vectors)), A_e))
             END ASSOCIATE
             DO i_RI = 1, n_RI
                ASSOCIATE (gradient => &
                           gwkp_env%leak_bloch_phase_gradient(:, gwkp_env%ri_function_atom(i_RI)))
                   gradient(:) = gradient + &
                                 q_multiplicity*twopi*bs_env%kpoints_chi_eps_W%xkp(1:3, ikp)*2.0_dp* &
-                                AIMAG(CONJG(c_q(i_RI))*M_u(i_RI) - CONJG(a_q(i_RI))*M_A_e(i_RI))
+                                AIMAG(CONJG(c_q(i_RI))*M_u(i_RI))
                END ASSOCIATE
             END DO
          END IF
       END ASSOCIATE
-      DEALLOCATE (chi, screened_coulomb, partial_product, u_vector, A_e, f_lambda, a_q, c_q, M_u, &
-                  M_A_e)
+      DEALLOCATE (chi, screened_coulomb, partial_product, u_vector, f_lambda, c_q, M_u)
 
    END SUBROUTINE accumulate_metric_coulomb_adjoint
 

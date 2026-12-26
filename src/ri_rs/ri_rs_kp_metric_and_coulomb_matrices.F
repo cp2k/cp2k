@@ -47,7 +47,6 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    USE kpoint_types,                    ONLY: kpoint_type
    USE mathconstants,                   ONLY: pi,&
                                               twopi,&
-                                              z_one,&
                                               z_zero
    USE mathlib,                         ONLY: gemm_square
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
@@ -165,20 +164,17 @@ CONTAINS
 !>        M(q)⁻¹ is the smoothly regularized inverse of regularized_metric_inverse; with derivatives
 !>        its eigenvectors and eigenvalues and Uᴴ V(q) U are kept. M(q) and V(q) in the working
 !>        RI basis are formed for batches of the q points of each rank that fit into the free
-!>        memory. Optionally the vectors of the charge neutralisation of a matrix A_PQ(q) built
+!>        memory. Optionally the vector of the charge neutralisation of a matrix A_PQ(q) built
 !>        from fitted functions of (r_l, r_l') (neutralise_fitted_ll_charge),
 !>
-!>          e_P(q) = Σ_Q M_PQ(q) D_QQ(q) c_Q/|c|,   X_P(q,j) = Σ_Q M_PQ(q) D_QQ(q) a_Q(j),
+!>          e_P(q) = Σ_Q M_PQ(q) D_QQ(q) c_Q/|c|,
 !>
 !>        with the Bloch phases D_PP(q) = exp(i q.τ_A(P)) of the atom A(P) of the RI function P
-!>        (ri_function_bloch_phases), the charges c_P of the RI functions and a(j) = M(0)⁻¹ X0(j),
-!>        X0_P(j) = Σ_Q A_PQ(q=0,j) [M(0)⁻¹ c/|c|]_Q for every index j (frequency) of A.
+!>        (ri_function_bloch_phases) and the charges c_P of the RI functions.
 !> \param ri_rs_kp q mesh, RI basis, RI metric, regularization of M and para_env; K(q) on exit
 !> \param qs_env cell, atoms and basis sets for the two-centre integrals of V
 !> \param charge_direction c_P/|c| of compute_metric_inverse_at_q_zero, indexed (P)
-!> \param fitted_charge_coefficients a_P(j), indexed (P, j)
 !> \param e_q e_P(q) of the owned q points, indexed (P, local q)
-!> \param X_q X_P(q,j) of the owned q points, indexed (P, j, local q)
 !> \param bloch_phases D_PP(q) of the owned q points, indexed (P, local q)
 !> \param ri_function_atom atom A(P) of every RI function P
 !> \param scale_coulomb a of the interaction v(r) = a/r + b erf(ω r)/r (default 1, Coulomb)
@@ -194,19 +190,16 @@ CONTAINS
 !> \param coulomb_of_functions (φ_P|v|f_c)(q) of further functions f_c of the owned q points,
 !>        indexed (P, c, local q); overwritten with their fit coefficients M(q)⁻¹ (φ|v|f_c)(q)
 ! **************************************************************************************************
-   SUBROUTINE compute_K_q_from_metric_and_coulomb(ri_rs_kp, qs_env, charge_direction, &
-                                                  fitted_charge_coefficients, e_q, X_q, &
+   SUBROUTINE compute_K_q_from_metric_and_coulomb(ri_rs_kp, qs_env, charge_direction, e_q, &
                                                   bloch_phases, ri_function_atom, scale_coulomb, &
                                                   scale_long_range, omega_long_range, layout, &
                                                   full_coulomb_zero, positive_coulomb_zero, &
                                                   coulomb_of_functions)
       TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL :: charge_direction(:), &
-                                                fitted_charge_coefficients(:, :)
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: charge_direction(:)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT), &
-         OPTIONAL                                        :: e_q(:, :), X_q(:, :, :), &
-                                                            bloch_phases(:, :)
+         OPTIONAL                                        :: e_q(:, :), bloch_phases(:, :)
       INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: ri_function_atom(:)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale_coulomb, scale_long_range, &
                                                             omega_long_range
@@ -265,8 +258,7 @@ CONTAINS
       IF (PRESENT(charge_direction)) THEN
          CALL ri_function_bloch_phases(qs_env, ri_rs_kp%ri_rs%basis_set_RI, ri_rs_kp%auto_ri, &
                                        local_q, bloch_phases, ri_function_atom)
-         ALLOCATE (e_q(n_RI, nkp_local), &
-                   X_q(n_RI, SIZE(fitted_charge_coefficients, 2), nkp_local), SOURCE=z_zero)
+         ALLOCATE (e_q(n_RI, nkp_local), SOURCE=z_zero)
       END IF
       ! M(q), V(q) and the send/receive buffers all use the contracted dimension.
       ! Each concurrent inverse needs M_inv, two matrices and the ZHEEVD workspace.
@@ -346,13 +338,9 @@ CONTAINS
          INTEGER, INTENT(IN)                                :: iq
 
          COMPLEX(KIND=dp), ALLOCATABLE                      :: direction(:), M_inv(:, :)
-         INTEGER                                            :: j
 
          IF (PRESENT(charge_direction)) THEN
             e_q(:, iq) = MATMUL(metric, bloch_phases(:, iq)*charge_direction)
-            DO j = 1, SIZE(fitted_charge_coefficients, 2)
-               X_q(:, j, iq) = MATMUL(metric, bloch_phases(:, iq)*fitted_charge_coefficients(:, j))
-            END DO
          END IF
          ALLOCATE (M_inv(n_RI, n_RI))
          IF (ri_rs_kp%keep_derivative_intermediates) THEN
@@ -367,7 +355,8 @@ CONTAINS
          IF (q_by_rank(iq, para_env%mepos) == ri_rs_kp%iq_zero .AND. keep_coulomb_zero) THEN
             ! M(0)⁻¹ V(0) M(0)⁻¹ itself loses digits to the small eigenvalues of M(0)
             CALL split_indefinite_coulomb_zero(coulomb, charge_direction, shift_coulomb_zero, &
-                                               ri_rs_kp%coulomb_zero_weight, direction, layout)
+                                               ri_rs_kp%coulomb_zero_weight, direction, &
+                                               ri_rs_kp%coulomb_zero_inverse_charge, layout)
             ri_rs_kp%coulomb_zero_vector(:) = MATMUL(M_inv, direction)
          END IF
          IF (PRESENT(coulomb_of_functions)) THEN
@@ -387,22 +376,25 @@ CONTAINS
 !>        the part V₊ that K(0) = M(0)⁻¹ V₊^1/2 takes and one rank-one term: V₊ = V(0) - λ₋ u₋ u₋ᴴ
 !>        (w = λ₋, u = u₋; the square root drops λ₋), or with shift_by_charge V₊ = V(0) + μ ĉ ĉᴴ,
 !>        μ = -2/(ĉᴴ V⁻¹ ĉ) > 0 (w = -μ, u = ĉ), which is positive definite: det(V + μ ĉ ĉᴴ) = det(V)
-!>        (1 + μ ĉᴴ V⁻¹ ĉ) = -det(V). The shift does not change ε(0,iω) = I + K(0)ᴴ χ(0,iω) K(0),
-!>        since the charge-neutralised χ(0,iω) annihilates M(0)⁻¹ ĉ.
+!>        (1 + μ ĉᴴ V⁻¹ ĉ) = -det(V). For exact fitted charges χ(0,iω) annihilates M(0)⁻¹ ĉ, and the
+!>        shift does not change ε(0,iω) = I + K(0)ᴴ χ(0,iω) K(0). In the charge-neutralised
+!>        χ(0,iω) the head v0ᴴ χ v0, v0 = M(0)⁻¹ ĉ, vanishes up to the regularization of M(0)⁻¹.
+!>        At finite temperature, the physical intraband part of the head stays.
 !> \param coulomb V_PQ(0); on exit V(0) + μ ĉ ĉᴴ with shift_by_charge
 !> \param charge_direction ĉ = c/|c| with the charges c_P of the RI functions
 !> \param shift_by_charge V₊ = V(0) + μ ĉ ĉᴴ
 !> \param weight w, zero if V(0) is positive definite
 !> \param direction u
+!> \param inverse_charge V⁻¹ ĉ; allocated with shift_by_charge if V(0) is indefinite
 !> \param layout optional single-rank eigensolver layout
 ! **************************************************************************************************
    SUBROUTINE split_indefinite_coulomb_zero(coulomb, charge_direction, shift_by_charge, weight, &
-                                            direction, layout)
+                                            direction, inverse_charge, layout)
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: coulomb(:, :)
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: charge_direction(:)
       LOGICAL, INTENT(IN)                                :: shift_by_charge
       REAL(KIND=dp), INTENT(OUT)                         :: weight
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: direction(:)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: direction(:), inverse_charge(:)
       TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, &
          TARGET                                          :: layout
 
@@ -431,9 +423,16 @@ CONTAINS
       direction(:) = z_zero
       IF (lambda(1) < -resolved) THEN
          IF (shift_by_charge) THEN
+            ALLOCATE (inverse_charge(n))
+            inverse_charge(:) = MATMUL(CONJG(TRANSPOSE(U)), charge_direction)
+            WHERE (ABS(lambda) > resolved)
+               inverse_charge(:) = inverse_charge/lambda
+            ELSE WHERE
+               inverse_charge(:) = z_zero
+            END WHERE
+            inverse_charge(:) = MATMUL(U, inverse_charge)
             ! ĉᴴ V⁻¹ ĉ
-            charge_inverse_charge = SUM(ABS(MATMUL(CONJG(TRANSPOSE(U)), charge_direction))**2/lambda, &
-                                        MASK=ABS(lambda) > resolved)
+            charge_inverse_charge = REAL(DOT_PRODUCT(charge_direction, inverse_charge), dp)
             IF (charge_inverse_charge >= 0.0_dp) THEN
                CPABORT("V(0) negative outside the charge direction")
             END IF
@@ -455,27 +454,28 @@ CONTAINS
 !> \brief Removes the spurious charge of the fitted functions of (r_l, r_l') from a Hermitian
 !>        matrix A_PQ(q), e.g. χ_PQ(q,iω) of the fitted densities ψ_nk*(r) ψ_mk(r):
 !>
-!>          A'_PQ = A_PQ + L0 e_P e_Q* - e_P X_Q* - X_P e_Q*
+!>          A'_PQ = A_PQ - L0 e_P e_Q*
 !>
-!>        with e_P(q), X_P(q) of compute_K_q_from_metric_and_coulomb and
-!>        L0 = Σ_PQ v0_P* A_PQ(q=0) v0_Q, v0 = M(0)⁻¹ c/|c|.
+!>        with e_P(q) of compute_K_q_from_metric_and_coulomb and
+!>        L0 = Σ_PQ v0_P* A_PQ(q=0) v0_Q, v0 = M(0)⁻¹ c/|c|. Only the head, which meets the
+!>        singularity of the Coulomb interaction, is corrected. The coupling X = A(0) v0 of the
+!>        spurious charge to the other RI functions stays: carried from q = 0 to q, it is not
+!>        accurate enough for nearly linearly dependent RI functions, and A' then gets negative
+!>        eigenvalues.
 !>
 !> \param L0 L0
 !> \param e e_P(q), indexed (P)
-!> \param X X_P(q), indexed (P)
 !> \param A A_PQ(q) on input, A'_PQ(q) on output, indexed (P, Q)
 ! **************************************************************************************************
-   SUBROUTINE neutralise_fitted_ll_charge(L0, e, X, A)
+   SUBROUTINE neutralise_fitted_ll_charge(L0, e, A)
       REAL(KIND=dp), INTENT(IN)                          :: L0
-      COMPLEX(KIND=dp), INTENT(IN)                       :: e(:), X(:)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: e(:)
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: A(:, :)
 
       INTEGER                                            :: n_RI
 
       n_RI = SIZE(e)
-      CALL zgerc(n_RI, n_RI, CMPLX(L0, 0.0_dp, dp), e, 1, e, 1, A, n_RI)
-      CALL zgerc(n_RI, n_RI, -z_one, e, 1, X, 1, A, n_RI)
-      CALL zgerc(n_RI, n_RI, -z_one, X, 1, e, 1, A, n_RI)
+      CALL zgerc(n_RI, n_RI, CMPLX(-L0, 0.0_dp, dp), e, 1, e, 1, A, n_RI)
 
    END SUBROUTINE neutralise_fitted_ll_charge
 
