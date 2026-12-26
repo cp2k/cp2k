@@ -54,10 +54,12 @@
 "14_RIRS_HF_H_chain_distant_atoms_ADIIS.inp"  = [{matcher = "M011", tol = 1e-8, ref = -4.924307934}]
 # The same Gamma point via two explicit KPOINTS schemes, including forces and stress.
 "15_RIRS_HF_H2_Gamma.inp"                     = [
-  {matcher = "M011", tol = 1e-8, ref = -1.177033462705454},
-  {matcher = "M031", tol = 1e-4, ref = -3.87234497391E-04}
+  {matcher = "M011", tol = 1e-8, ref = -1.177071633828807},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0370913073},
+  {matcher = "M031", tol = 1e-4, ref = -113928.272249}
 ]
 "16_RIRS_HF_H2_1x1x1.inp"                     = [
-  {matcher = "M011", tol = 1e-8, ref = -1.177033462705452},
-  {matcher = "M031", tol = 1e-4, ref = -3.87234497373E-04}
+  {matcher = "M011", tol = 1e-8, ref = -1.177071633828807},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0370913073},
+  {matcher = "M031", tol = 1e-4, ref = -113928.272249}
 ]
