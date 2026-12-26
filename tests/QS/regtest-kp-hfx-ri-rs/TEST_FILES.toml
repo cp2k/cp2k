@@ -52,18 +52,27 @@
 # elements must not get lost in the SCF (13 Broyden mixing, 14 ADIIS)
 "13_RIRS_HF_H_chain_distant_atoms.inp"        = [{matcher = "M011", tol = 1e-8, ref = -4.924307631}]
 "14_RIRS_HF_H_chain_distant_atoms_ADIIS.inp"  = [{matcher = "M011", tol = 1e-8, ref = -4.924307934}]
-# The same Gamma point via two explicit KPOINTS schemes, including forces and stress.
+# The same Gamma point via two explicit KPOINTS schemes. RUN_TYPE DEBUG stops if the analytic stress or the
+# analytic force on atom 1 (15 and 17: x, 16: y and z) deviates from finite differences of the energy by more
+# than the tolerance; the forces on atom 2 in 15 and 16 are compared with reference values.
+# M011 is the energy at the last displaced geometry and therefore differs between 15 and 16.
 "15_RIRS_HF_H2_Gamma.inp"                     = [
-  {matcher = "M011", tol = 1e-8, ref = -1.177033462705454},
-  {matcher = "M031", tol = 1e-4, ref = -3.87234497391E-04}
+  {matcher = "M011", tol = 1e-8, ref = -1.129207348826846},
+  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = 0.0542846589},
+  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = -0.0160360623},
+  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.0647286552},
+  {matcher = "M031", tol = 1e-4, ref = -4.62281580E-05}
 ]
 "16_RIRS_HF_H2_1x1x1.inp"                     = [
-  {matcher = "M011", tol = 1e-8, ref = -1.177033462705452},
-  {matcher = "M031", tol = 1e-4, ref = -3.87234497373E-04}
+  {matcher = "M011", tol = 1e-8, ref = -1.129246258762380},
+  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = 0.0542846589},
+  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = -0.0160360623},
+  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.0647286552},
+  {matcher = "M031", tol = 1e-4, ref = -4.62281580E-05}
 ]
 # Negative short-range exchange via MIX_CL. Reference from SHORTRANGE with FRACTION -1.
 "17_RIRS_H2_Gamma_signed_MIX_CL.inp"          = [
-  {matcher = "M011", tol = 1e-8, ref = -0.299653004980501},
+  {matcher = "M011", tol = 1e-8, ref = -0.256356769612711},
   {matcher = "DEBUG_force_sum", tol = 5e-5, ref = 0.0},
   {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
 ]
