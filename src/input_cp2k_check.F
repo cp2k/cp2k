@@ -34,11 +34,13 @@ MODULE input_cp2k_check
    USE input_keyword_types,             ONLY: keyword_type
    USE input_parsing,                   ONLY: section_vals_parse
    USE input_section_types,             ONLY: &
-        section_type, section_vals_create, section_vals_get, section_vals_get_subs_vals, &
-        section_vals_get_subs_vals2, section_vals_get_subs_vals3, section_vals_release, &
-        section_vals_remove_values, section_vals_set_subs_vals, section_vals_type, &
-        section_vals_val_get, section_vals_val_set, section_vals_val_unset
-   USE input_val_types,                 ONLY: logical_t
+        section_type, section_vals_add_values, section_vals_create, section_vals_get, &
+        section_vals_get_subs_vals, section_vals_get_subs_vals2, section_vals_get_subs_vals3, &
+        section_vals_release, section_vals_remove_values, section_vals_set_subs_vals, &
+        section_vals_type, section_vals_val_get, section_vals_val_set, section_vals_val_unset
+   USE input_val_types,                 ONLY: logical_t,&
+                                              val_duplicate,&
+                                              val_type
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
                                               dp
@@ -144,6 +146,7 @@ CONTAINS
          CALL xc_functionals_expand(section2, section1)
          CALL check_properties_bse(sections, iforce_eval)
          CALL check_rtbse_linearized_input(input_file, sections, iforce_eval)
+         CALL move_density_fitting_to_qs_ddapc(section)
       END DO
 
       ! additional checks for a MiMiC run
@@ -174,6 +177,51 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE check_cp2k_input
+
+! **************************************************************************************************
+!> \brief Moves the parameters of the fit of the DDAP charges from the deprecated section
+!>        DFT%DENSITY_FITTING to DFT%QS%DDAPC, where the code reads them
+!> \param dft_section the DFT section of one FORCE_EVAL
+! **************************************************************************************************
+   SUBROUTINE move_density_fitting_to_qs_ddapc(dft_section)
+      TYPE(section_vals_type), POINTER                   :: dft_section
+
+      CHARACTER(LEN=*), DIMENSION(5), PARAMETER :: &
+         fit_keywords = ["NUM_GAUSS ", "PFACTOR   ", "MIN_RADIUS", "RADII     ", "GCUT      "]
+
+      INTEGER                                            :: i
+      LOGICAL                                            :: ddapc_explicit, &
+                                                            density_fitting_explicit, &
+                                                            keyword_explicit
+      TYPE(section_vals_type), POINTER                   :: ddapc_section, density_fitting_section, &
+                                                            print_key
+      TYPE(val_type), POINTER                            :: fit_value, fit_value_copy
+
+      density_fitting_section => section_vals_get_subs_vals(dft_section, "DENSITY_FITTING")
+      CALL section_vals_get(density_fitting_section, explicit=density_fitting_explicit)
+      IF (.NOT. density_fitting_explicit) RETURN
+
+      ddapc_section => section_vals_get_subs_vals(dft_section, "QS%DDAPC")
+      CALL section_vals_get(ddapc_section, explicit=ddapc_explicit)
+      IF (ddapc_explicit) THEN
+         CPABORT("Give the DDAPC fit parameters only in DFT%QS%DDAPC, not also in DFT%DENSITY_FITTING.")
+      END IF
+
+      CALL section_vals_add_values(ddapc_section)
+      DO i = 1, SIZE(fit_keywords)
+         CALL section_vals_val_get(density_fitting_section, TRIM(fit_keywords(i)), &
+                                   explicit=keyword_explicit, val=fit_value)
+         IF (keyword_explicit) THEN
+            NULLIFY (fit_value_copy)
+            CALL val_duplicate(fit_value, fit_value_copy)
+            CALL section_vals_val_set(ddapc_section, TRIM(fit_keywords(i)), val=fit_value_copy)
+         END IF
+      END DO
+      print_key => section_vals_get_subs_vals(density_fitting_section, "PROGRAM_RUN_INFO")
+      CALL section_vals_set_subs_vals(ddapc_section, "PROGRAM_RUN_INFO", print_key)
+      CALL section_vals_remove_values(density_fitting_section)
+
+   END SUBROUTINE move_density_fitting_to_qs_ddapc
 
 ! **************************************************************************************************
 !> \brief Refuses, before the SCF, the input combinations PROPERTIES%BSE cannot run: no GW in

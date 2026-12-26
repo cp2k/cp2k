@@ -917,7 +917,9 @@ CONTAINS
                           description="Setup parameters for density fitting (Bloechl charges or density derived "// &
                           "atomic point charges (DDAPC) charges)", &
                           n_keywords=7, n_subsections=0, repeats=.FALSE., &
-                          citations=[Blochl1995])
+                          citations=[Blochl1995], &
+                          deprecation_notice="Use the section DFT/QS/DDAPC instead. CP2K copies "// &
+                          "the parameters given here to DFT/QS/DDAPC.")
 
       CALL keyword_create(keyword, __LOCATION__, name="NUM_GAUSS", &
                           description="Specifies the numbers of gaussian used to fit the QM density for each atomic site.", &

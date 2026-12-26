@@ -121,7 +121,7 @@ CONTAINS
 
       CALL cp_print_key_section_create(subsection, __LOCATION__, name="FIT_CHARGE", &
                                        description="This section is used to print the density derived atomic point charges. "// &
-                                       "The fit of the charges is controlled through the DENSITY_FITTING section", &
+                                       "The fit of the charges is controlled through the section DFT/QS/DDAPC", &
                                        print_level=high_print_level, filename="__STD_OUT__")
       CALL keyword_create(keyword, __LOCATION__, name="TYPE_OF_DENSITY", &
                           description="Specifies the type of density used for the fitting", &
