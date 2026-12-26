@@ -19,7 +19,7 @@
 
 # Overlap forces and stress after complex k-point DIIS.
 "H2_bloch_diis.inp" = [
-  {matcher = "Atomic_force_1_z", tol = 1e-7, ref = 0.0972474403},
-  {matcher = "M031", tol = 1e-7, ref = -64244.1847743},
+  {matcher = "Atomic_force_1_z", tol = 1e-7, ref = 0.0972468473},
+  {matcher = "M031", tol = 1e-7, ref = -64245.2763972},
 ]
 #EOF

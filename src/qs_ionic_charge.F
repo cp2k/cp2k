@@ -16,30 +16,29 @@ MODULE qs_ionic_charge
    USE pw_methods,                      ONLY: pw_real_fourier_aliases
    USE pw_types,                        ONLY: pw_c1d_gs_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              has_augmented_upf,&
+                                              has_gaussian_upf,&
                                               qs_kind_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: uses_augmented_gpw, ionic_charge_fourier, ionic_charge_geometry
+   PUBLIC :: use_fourier_ionic_charge, ionic_charge_fourier, ionic_charge_geometry
 
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Identify the GPW grid used for USPP or PAW densities.
+!> \brief Select the Fourier source for native Gaussian UPFs on the GPW Coulomb grid.
 !> \param control Quickstep method selection.
 !> \param kinds Gaussian kinds in the system.
-!> \return Whether GPW uses an ultrasoft or PAW dataset.
+!> \return Whether GPW or GAPW_XC uses at least one native UPF.
 ! **************************************************************************************************
-   LOGICAL FUNCTION uses_augmented_gpw(control, kinds) RESULT(enabled)
+   LOGICAL FUNCTION use_fourier_ionic_charge(control, kinds) RESULT(enabled)
       TYPE(qs_control_type), INTENT(IN)                  :: control
       TYPE(qs_kind_type), INTENT(IN)                     :: kinds(:)
 
-      enabled = .FALSE.
-      IF (control%gpw .OR. control%gapw_xc) enabled = has_augmented_upf(kinds)
-   END FUNCTION uses_augmented_gpw
+      enabled = (control%gpw .OR. control%gapw_xc) .AND. has_gaussian_upf(kinds)
+   END FUNCTION use_fourier_ionic_charge
 
 ! **************************************************************************************************
 !> \brief Evaluate the physical wave vectors represented by one real FFT coefficient.
