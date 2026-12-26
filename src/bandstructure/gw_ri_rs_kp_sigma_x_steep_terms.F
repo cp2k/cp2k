@@ -398,20 +398,13 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief One-centre terms Σ_a [(ρ|ρ)_a - (ρ̃|ρ̃)_a] of add_sigma_x_of_steep_functions and the
-!>        multipoles
-!>        of the pair densities with a steep function.
+!>        multipoles of the pair densities with a steep function.
 !>
-!>        All AO functions are expanded around atom a, ϕ_μ(r) = Σ_lm f_μ,lm(r) Y_lm(r̂) (l <=
-!>        l_function,
-!>        radial functions in an orthonormal basis on a logarithmic grid). The one-centre
-!>        coefficients
-!>        of the bands are G(k) = [F(k) C(k); H C(k)], F(k) = Σ_R e^{ik·R} F_R of the valence
-!>        functions,
-!>        H of the steep functions of atom a. The exchange X is built once from the local density
-!>        matrix
-!>        D = 1/N_k Σ_k' Re G_occ(k') G_occ(k')† and Σ_n(k) = Re [G(k)† X G(k)]_nn. All sums over k
-!>        are
-!>        matrix products over batches of k.
+!>        Expand each AO around atom a, ϕ_μ(r) = Σ_lm f_μ,lm(r) Y_lm(r̂), in an orthonormal
+!>        radial basis on a logarithmic grid. The two blocks of G(k) are F(k) C_valence(k)
+!>        and H C(k), with F(k) = Σ_R e^{ik·R} F_R for the diffuse functions and H for the
+!>        steep functions of atom a. Build X once from D = 1/N_k Σ_k' Re G_occ(k') G_occ(k')†,
+!>        then evaluate Σ_n(k) = Re [G(k)† X G(k)]_nn on the owner of k.
 !> \param bs_env ...
 !> \param atom_positions ...
 !> \param is_steep steep functions
@@ -456,7 +449,7 @@ CONTAINS
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: atom_adjoint
       INTEGER :: cols_per_thread, first_col, first_k, handle, i, i_atom, i_k, i_kp, i_local, j, &
          last_k, n_c, n_ch_atom, n_cols, n_function, n_k, n_k_batch, n_kp_scf, n_mo, n_occ, n_own, &
-         n_threads, n_valence, t, tp
+         n_threads, n_valence, rows_per_rank, t, tp
       INTEGER, ALLOCATABLE                               :: atom_ch(:), cells(:, :), n_rad(:), &
                                                             used_cells(:)
       LOGICAL                                            :: forces
@@ -517,8 +510,9 @@ CONTAINS
          hard_complex(:, :) = CMPLX(hard, KIND=dp)
          ! A round starts at rank zero. Bound the local row block and the phase table as well
          ! as the full matrices received by the cyclic k owners.
+         rows_per_rank = (n_c + env%num_pe - 1)/env%num_pe
          n_k_batch = env%num_pe*MAX(1, bloch_batch_elements/env%num_pe/ &
-                                    MAX(SIZE(cells, 2), ((n_c + env%num_pe - 1)/env%num_pe)*n_valence))
+                                    MAX(SIZE(cells, 2), rows_per_rank*MAX(n_valence, n_occ)))
 
          ! D = 1/N_k Σ_k' Re G_occ(k') G_occ(k')†; the k' of a batch on the OpenMP threads, then the
          ! product of the batch with blocks of columns of D on the threads
@@ -526,21 +520,21 @@ CONTAINS
          density_matrix_stacked = 0.0_dp
          cols_per_thread = (2*n_c + n_threads - 1)/n_threads
          DO first_k = 1, n_kp_scf, n_k_batch
+            IF (n_occ == 0) EXIT
             last_k = MIN(n_kp_scf, first_k + n_k_batch - 1)
             CALL bloch_sums_on_k_owners(env, bs_env%kpoints_DOS%xkp(:, first_k:last_k), cells, &
-                                        valence_cells, n_c, f_k)
+                                        valence_cells, n_c, f_k, &
+                                        coeff_occ(:, :, first_k:last_k), valence_functions)
             n_k = SIZE(f_k, 3)
             ALLOCATE (g_split(2*n_c, 2*n_occ*n_k))
             !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
             !$OMP SHARED(atom_ch, coeff_occ, f_k, first_k, g_split, hard_complex) &
-            !$OMP SHARED(env, multipole_columns, valence_functions, n_valence) &
+            !$OMP SHARED(env, multipole_columns) &
             !$OMP SHARED(multipole_all_occ, multipole_occ, n_c, n_ch_atom, n_function, n_k, n_occ) &
-            !$OMP PRIVATE(c_valence, g, i_kp, multipole_atom)
+            !$OMP PRIVATE(g, i_kp, multipole_atom)
             DO i_k = 1, n_k
                i_kp = first_k + env%mepos + (i_k - 1)*env%num_pe
-               c_valence(:, :n_occ) = coeff_occ(valence_functions, :, i_kp)
-               CALL zgemm('N', 'N', n_c, n_occ, n_valence, z_one, f_k(:, :, i_k), n_c, &
-                          c_valence, n_valence, z_zero, g, 2*n_c)
+               g(1:n_c, 1:n_occ) = f_k(:, :, i_k)
                CALL zgemm('N', 'N', n_c, n_occ, n_function, z_one, hard_complex, n_c, &
                           coeff_occ(:, :, i_kp), n_function, z_zero, g(n_c + 1, 1), 2*n_c)
                g_split(:, 2*n_occ*(i_k - 1) + 1:2*n_occ*(i_k - 1) + n_occ) = REAL(g(:, 1:n_occ), &
@@ -1964,24 +1958,52 @@ CONTAINS
 !> \param f_cells one-centre coefficients of this rank's rows
 !> \param n_c total number of one-centre rows
 !> \param f_k complete matrices for the k points of this rank
+!> \param coeff_occ occupied MO coefficients of this batch, for the density matrix
+!> \param valence_functions rows of coeff_occ corresponding to the columns of f_cells
 ! **************************************************************************************************
-   SUBROUTINE bloch_sums_on_k_owners(env, k_frac, cells, f_cells, n_c, f_k)
+   SUBROUTINE bloch_sums_on_k_owners(env, k_frac, cells, f_cells, n_c, f_k, coeff_occ, valence_functions)
       TYPE(mp_para_env_type), POINTER                    :: env
       REAL(KIND=dp), INTENT(IN)                          :: k_frac(:, :)
       INTEGER, INTENT(IN)                                :: cells(:, :)
       REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: f_cells(:, :, :)
       INTEGER, INTENT(IN)                                :: n_c
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: f_k(:, :, :)
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: coeff_occ(:, :, :)
+      INTEGER, INTENT(IN), OPTIONAL                      :: valence_functions(:)
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: blocks(:, :, :)
-      INTEGER                                            :: i, owner(SIZE(k_frac, 2))
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: blocks(:, :, :), c_valence(:, :), &
+                                                            occupied(:, :, :)
+      INTEGER                                            :: i, n_k, n_occ, n_rows, n_valence, &
+                                                            owner(SIZE(k_frac, 2))
 
+      n_k = SIZE(k_frac, 2)
       CALL bloch_sums_of_cells(k_frac, cells, f_cells, blocks)
+      ! The occupied coefficients are replicated. Project each row locally to send only
+      ! occupied columns. The full set of bands is available only on the k owner.
+      IF (PRESENT(coeff_occ)) THEN
+         CPASSERT(PRESENT(valence_functions))
+         n_rows = SIZE(blocks, 1)
+         n_valence = SIZE(blocks, 2)
+         n_occ = SIZE(coeff_occ, 2)
+         ALLOCATE (occupied(n_rows, n_occ, n_k), c_valence(n_valence, n_occ))
+         IF (n_rows > 0) THEN
+            !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
+            !$OMP SHARED(blocks, coeff_occ, n_k, n_occ, n_rows, n_valence, occupied, valence_functions) &
+            !$OMP PRIVATE(c_valence)
+            DO i = 1, n_k
+               c_valence(:, :) = coeff_occ(valence_functions, :, i)
+               CALL zgemm('N', 'N', n_rows, n_occ, n_valence, z_one, blocks(:, :, i), n_rows, &
+                          c_valence, n_valence, z_zero, occupied(:, :, i), n_rows)
+            END DO
+            !$OMP END PARALLEL DO
+         END IF
+         CALL MOVE_ALLOC(occupied, blocks)
+      END IF
       IF (env%num_pe == 1) THEN
          CALL MOVE_ALLOC(blocks, f_k)
          RETURN
       END IF
-      owner(:) = [(MODULO(i - 1, env%num_pe), i=1, SIZE(k_frac, 2))]
+      owner(:) = [(MODULO(i - 1, env%num_pe), i=1, n_k)]
       ALLOCATE (f_k(n_c, SIZE(blocks, 2), COUNT(owner == env%mepos)))
       CALL exchange_grid_blocks_and_columns(env, owner, f_k, blocks, to_blocks=.FALSE.)
    END SUBROUTINE bloch_sums_on_k_owners
