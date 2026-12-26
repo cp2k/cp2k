@@ -7,8 +7,7 @@
 
 ! **************************************************************************************************
 !> \brief Coulomb interaction of RI-RS with k-points in the RI basis: RI metric M(q), Coulomb matrix
-!>        V(q) and K(q) = M(q)^-1 V(q)^1/2, and the derivative of the regularized
-!>        inverse of M(q).
+!>        V(q), the fitted interaction M(q)⁻¹ V(q) M(q)⁻¹ and its factor K(q) = M(q)⁻¹ V(q)^½.
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE ri_rs_kp_metric_and_coulomb_matrices
@@ -90,7 +89,7 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
       INTEGER, ALLOCATABLE :: rows(:), cols(:)
    END TYPE metric_block_type
 
-   PUBLIC :: compute_K_q_from_metric_and_coulomb, compute_metric_inverse_at_q_zero, &
+   PUBLIC :: compute_ri_interaction_q, compute_metric_inverse_at_q_zero, &
              coulomb_matrix_from_K_q, atom_contractions, &
              ri_2c_integrals_of_all_cells, charges_of_ri_functions, ri_2c_integrals_cells_to_q, &
              neutralise_fitted_ll_charge
@@ -98,7 +97,7 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Lattice sum M_PQ(R) of the RI metric, kept in ri_rs_kp for compute_K_q_from_metric_and_coulomb,
+!> \brief Lattice sum M_PQ(R) of the RI metric, kept in ri_rs_kp for compute_ri_interaction_q,
 !>        the smoothly regularized inverse of M(q = 0) (regularized_metric_inverse) and the unit
 !>        charge direction c/|c| of the RI functions. With derivatives the eigenvectors and
 !>        eigenvalues of M(0) are kept.
@@ -159,8 +158,9 @@ CONTAINS
    END SUBROUTINE compute_metric_inverse_at_q_zero
 
 ! **************************************************************************************************
-!> \brief Build K(q) = M(q)^-1 V(q)^1/2 of the owned q points from the Gaussian RI metric M (lattice
-!>        sum of compute_metric_inverse_at_q_zero, released here) and the Ewald Coulomb matrix V.
+!> \brief Build the fitted interaction M(q)⁻¹ V(q) M(q)⁻¹ for HFX or its factor K(q) = M(q)⁻¹ V(q)^½
+!>        for GW and RPA from the Gaussian RI metric M and the Ewald Coulomb matrix V.
+!>        The lattice sum of compute_metric_inverse_at_q_zero is released here.
 !>        M(q)⁻¹ is the smoothly regularized inverse of regularized_metric_inverse; with derivatives
 !>        its eigenvectors and eigenvalues and Uᴴ V(q) U are kept. M(q) and V(q) in the working
 !>        RI basis are formed for batches of the q points of each rank that fit into the free
@@ -172,7 +172,7 @@ CONTAINS
 !>        with the Bloch phases D_PP(q) = exp(i q.τ_A(P)) of the atom A(P) of the RI function P
 !>        (ri_function_bloch_phases), the charges c_P of the RI functions and a(j) = M(0)⁻¹ X0(j),
 !>        X0_P(j) = Σ_Q A_PQ(q=0,j) [M(0)⁻¹ c/|c|]_Q for every index j (frequency) of A.
-!> \param ri_rs_kp q mesh, RI basis, RI metric, regularization of M and para_env; K(q) on exit
+!> \param ri_rs_kp q mesh, RI basis, RI metric, regularization of M and para_env; K(q) on exit if coulomb_q is absent
 !> \param qs_env cell, atoms and basis sets for the two-centre integrals of V
 !> \param charge_direction c_P/|c| of compute_metric_inverse_at_q_zero, indexed (P)
 !> \param fitted_charge_coefficients a_P(j), indexed (P, j)
@@ -192,13 +192,14 @@ CONTAINS
 !>        M(0)⁻¹ (V(0) + μ ĉ ĉᴴ) M(0)⁻¹, ĉ = c/|c|, instead of dropping the negative eigenvalue
 !> \param coulomb_of_functions (φ_P|v|f_c)(q) of further functions f_c of the owned q points,
 !>        indexed (P, c, local q); overwritten with their fit coefficients M(q)⁻¹ (φ|v|f_c)(q)
+!> \param coulomb_q HFX: store M(q)⁻¹ V(q) M(q)⁻¹ directly in real storage for each owned q
 ! **************************************************************************************************
-   SUBROUTINE compute_K_q_from_metric_and_coulomb(ri_rs_kp, qs_env, charge_direction, &
-                                                  fitted_charge_coefficients, e_q, X_q, &
-                                                  bloch_phases, ri_function_atom, scale_coulomb, &
-                                                  scale_long_range, omega_long_range, layout, &
-                                                  full_coulomb_zero, positive_coulomb_zero, &
-                                                  coulomb_of_functions)
+   SUBROUTINE compute_ri_interaction_q(ri_rs_kp, qs_env, charge_direction, &
+                                       fitted_charge_coefficients, e_q, X_q, &
+                                       bloch_phases, ri_function_atom, scale_coulomb, &
+                                       scale_long_range, omega_long_range, layout, &
+                                       full_coulomb_zero, positive_coulomb_zero, &
+                                       coulomb_of_functions, coulomb_q)
       TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL :: charge_direction(:), &
@@ -213,8 +214,10 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: full_coulomb_zero, &
                                                             positive_coulomb_zero
       COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL          :: coulomb_of_functions(:, :, :)
+      TYPE(ri_matrix_of_q_type), ALLOCATABLE, &
+         INTENT(OUT), OPTIONAL                           :: coulomb_q(:)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_K_q_from_metric_and_coulomb'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_ri_interaction_q'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: M_q(:, :, :), V_q(:, :, :), &
                                                             V_long_range(:, :, :)
@@ -254,8 +257,15 @@ CONTAINS
       ! All q batches use the same packed lattice and BLACS distribution.
       CALL pack_metric_lattice(ri_rs_kp%metric_lattice, values_R, blocks)
       CALL cp_fm_release(ri_rs_kp%metric_lattice)
-      ! Filled with zeros, so that the free memory read below already excludes K(q).
-      ALLOCATE (ri_rs_kp%K_q(n_RI, n_RI, nkp_local), SOURCE=z_zero)
+      ! Touch the output before measuring the free memory for q batches.
+      IF (PRESENT(coulomb_q)) THEN
+         ALLOCATE (coulomb_q(nkp_local))
+         DO ilocal = 1, nkp_local
+            ALLOCATE (coulomb_q(ilocal)%values(n_RI, n_RI, 1), SOURCE=0.0_dp)
+         END DO
+      ELSE
+         ALLOCATE (ri_rs_kp%K_q(n_RI, n_RI, nkp_local), SOURCE=z_zero)
+      END IF
       IF (ri_rs_kp%keep_derivative_intermediates) THEN
          ALLOCATE (ri_rs_kp%metric_vectors(n_RI, n_RI, nkp_local), &
                    ri_rs_kp%coulomb_in_metric_eigenbasis_q(n_RI, n_RI, nkp_local), SOURCE=z_zero)
@@ -287,13 +297,14 @@ CONTAINS
          CPASSERT(PRESENT(charge_direction))
       END IF
       IF (keep_coulomb_zero) THEN
+         CPASSERT(.NOT. PRESENT(coulomb_q))
          IF (MODULO(ri_rs_kp%iq_zero, para_env%num_pe) == para_env%mepos) THEN
             ALLOCATE (ri_rs_kp%coulomb_zero_vector(n_RI))
          END IF
       END IF
       IF (ri_rs_kp%ri_rs%unit_nr > 0 .AND. n_q_batch < nkp_local_max) THEN
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T71,I10)') &
-            'GW K(q): batches of q points', (nkp_local_max + n_q_batch - 1)/n_q_batch
+            'RI-RS interaction: batches of q points', (nkp_local_max + n_q_batch - 1)/n_q_batch
       END IF
       DO first_local = 1, nkp_local_max, n_q_batch
          n_batch_local = MAX(0, MIN(n_q_batch, nkp_local - first_local + 1))
@@ -321,7 +332,7 @@ CONTAINS
          !$OMP PARALLEL DO DEFAULT(NONE) IF(n_batch_local > 1 .AND. n_workers > 1) NUM_THREADS(n_workers) SCHEDULE(STATIC) &
          !$OMP SHARED(n_batch_local, first_local, M_q, V_q) PRIVATE(i_batch_q)
          DO i_batch_q = 1, n_batch_local
-            CALL factorize_q(M_q(:, :, i_batch_q), V_q(:, :, i_batch_q), first_local + i_batch_q - 1)
+            CALL compute_interaction(M_q(:, :, i_batch_q), V_q(:, :, i_batch_q), first_local + i_batch_q - 1)
          END DO
          !$OMP END PARALLEL DO
          DEALLOCATE (M_q, V_q)
@@ -334,14 +345,13 @@ CONTAINS
    CONTAINS
 
 ! **************************************************************************************************
-!> \brief Compute K for one owned q using private eigensolver workspace.
-!> \param metric M(q)
-!> \param coulomb V(q), overwritten with its square root
+!> \brief Compute the fitted interaction or its factor for one owned q.
+!> \param metric M(q), reused as workspace for HFX
+!> \param coulomb V(q), overwritten
 !> \param iq Local q slot
 ! **************************************************************************************************
-      RECURSIVE SUBROUTINE factorize_q(metric, coulomb, iq)
-         COMPLEX(KIND=dp), INTENT(IN)                       :: metric(:, :)
-         COMPLEX(KIND=dp), INTENT(INOUT)                    :: coulomb(:, :)
+      RECURSIVE SUBROUTINE compute_interaction(metric, coulomb, iq)
+         COMPLEX(KIND=dp), INTENT(INOUT)                    :: metric(:, :), coulomb(:, :)
          INTEGER, INTENT(IN)                                :: iq
 
          COMPLEX(KIND=dp), ALLOCATABLE                      :: direction(:), M_inv(:, :)
@@ -372,11 +382,19 @@ CONTAINS
          IF (PRESENT(coulomb_of_functions)) THEN
             coulomb_of_functions(:, :, iq) = MATMUL(M_inv, coulomb_of_functions(:, :, iq))
          END IF
+         IF (PRESENT(coulomb_q)) THEN
+            ! HFX needs only M⁻¹ V M⁻¹. Reuse M for M⁻¹ V and form the Hermitian part in the upper
+            ! triangle of V without taking a square root or discarding negative eigenvalues.
+            CALL gemm_square(M_inv, 'N', coulomb, 'N', metric)
+            CALL zher2k('U', 'N', n_RI, n_RI, 0.5_dp*z_one, metric, n_RI, M_inv, n_RI, 0.0_dp, coulomb, n_RI)
+            CALL add_hermitian_columns_to_real(coulomb, 1, n_RI, coulomb_q(iq)%values(:, :, 1))
+            RETURN
+         END IF
          CALL local_complex_power(coulomb, 0.5_dp, 0.0_dp, layout=layout)
          CALL gemm_square(M_inv, 'N', coulomb, 'N', ri_rs_kp%K_q(:, :, iq))
-      END SUBROUTINE factorize_q
+      END SUBROUTINE compute_interaction
 
-   END SUBROUTINE compute_K_q_from_metric_and_coulomb
+   END SUBROUTINE compute_ri_interaction_q
 
 ! **************************************************************************************************
 !> \brief V_PQ(0) of a slab or wire (Ewald sum without the term at q + G = 0) is the Coulomb
@@ -456,7 +474,7 @@ CONTAINS
 !>
 !>          A'_PQ = A_PQ + L0 e_P e_Q* - e_P X_Q* - X_P e_Q*
 !>
-!>        with e_P(q), X_P(q) of compute_K_q_from_metric_and_coulomb and
+!>        with e_P(q), X_P(q) of compute_ri_interaction_q and
 !>        L0 = Σ_PQ v0_P* A_PQ(q=0) v0_Q, v0 = M(0)⁻¹ c/|c|.
 !>
 !> \param L0 L0
@@ -591,17 +609,18 @@ CONTAINS
 !>        which Σx and E^EXX project on the (r_l, r_l') as Z K K^H Z^H; at q = 0 of a slab or
 !>        wire M(0)⁻¹ V(0) M(0)⁻¹ = K(0) K(0)ᴴ + w v vᴴ (split_indefinite_coulomb_zero), since V(0)
 !>        can be indefinite.
-!> \param ri_rs_kp K(q) of the q points of this rank
+!> \param ri_rs_kp K(q) of the q points of this rank, released here along with the q = 0 correction
 !> \param coulomb_q V(q) in real storage, in the order of local_index_of_q
 ! **************************************************************************************************
    SUBROUTINE coulomb_matrix_from_K_q(ri_rs_kp, coulomb_q)
-      TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
+      TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
       TYPE(ri_matrix_of_q_type), ALLOCATABLE, &
          INTENT(OUT)                                     :: coulomb_q(:)
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: interaction(:, :)
       INTEGER                                            :: iq, iq_zero, n
 
+      CPASSERT(ALLOCATED(ri_rs_kp%K_q))
       n = SIZE(ri_rs_kp%K_q, 1)
       iq_zero = 0
       IF (ALLOCATED(ri_rs_kp%coulomb_zero_vector)) iq_zero = ri_rs_kp%local_index_of_q(ri_rs_kp%iq_zero)
@@ -618,6 +637,8 @@ CONTAINS
          DEALLOCATE (interaction)
       END DO
       !$OMP END PARALLEL DO
+      DEALLOCATE (ri_rs_kp%K_q)
+      IF (ALLOCATED(ri_rs_kp%coulomb_zero_vector)) DEALLOCATE (ri_rs_kp%coulomb_zero_vector)
    END SUBROUTINE coulomb_matrix_from_K_q
 
 ! **************************************************************************************************

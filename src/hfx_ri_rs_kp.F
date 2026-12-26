@@ -116,17 +116,16 @@ MODULE hfx_ri_rs_kp
         X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_fft_release, X_ll_fft_type, &
         X_ll_k_to_cells, accumulate_exchange_phi_z, add_exchange_energy_singular_correction, &
         add_ll_matrices_times_vectors, ao_bloch_sums_on_grid, budget_after_reserve, &
-        columns_per_mpi_batch, complex_bytes, compute_G_ll_k_from_MOs, &
-        compute_K_q_from_metric_and_coulomb, exchange_energy_and_derivative_from_Phi_PQ, &
-        exchange_operator_times_orbitals, exchange_singular_correction_virial, &
-        finish_exchange_derivatives, forces_stress_from_ao_values, &
-        forces_stress_from_fit_coefficients, forces_stress_from_metric_and_coulomb, &
-        full_k_mesh_of_scf, grid_and_auto_ri_from_first_geometry, image_weights_of_ll, &
-        library_bytes, ll_fft_and_coulomb_matrices, ll_images_at_k_points, &
-        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, min_screening_exponent, &
-        read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, &
-        ri_rs_first_geometry_type, ri_rs_kp_create, set_ri_rs_kp_defaults, &
-        store_grid_and_auto_ri_of_first_geometry
+        columns_per_mpi_batch, complex_bytes, compute_G_ll_k_from_MOs, compute_ri_interaction_q, &
+        exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
+        exchange_singular_correction_virial, finish_exchange_derivatives, &
+        forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &
+        forces_stress_from_metric_and_coulomb, full_k_mesh_of_scf, &
+        grid_and_auto_ri_from_first_geometry, image_weights_of_ll, library_bytes, &
+        ll_fft_and_coulomb_matrices, ll_images_at_k_points, mesh_points_in_exchange_order, &
+        metric_and_coulomb_adjoints, min_screening_exponent, read_ri_rs_input, real_bytes, &
+        ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
+        ri_rs_kp_create, set_ri_rs_kp_defaults, store_grid_and_auto_ri_of_first_geometry
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
 
@@ -1084,7 +1083,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Energy per unit of (s/N_k) Σ_σ,nk f_nk² of the finite term v_0 = -π b/(Ω ω²) of
-!>        b erf(ω r)/r at q + G = 0, which compute_K_q_from_metric_and_coulomb leaves out of
+!>        b erf(ω r)/r at q + G = 0, which compute_ri_interaction_q leaves out of
 !>        V(q = 0) (with it, V(q = 0) is indefinite for b > 0). With the pair densities ψ_nk ψ*_mk
 !>        of charge δ_nm at q + G = 0,
 !>
@@ -1430,24 +1429,21 @@ CONTAINS
       !
       CALL ri_rs_grid_and_fit_coefficients(qs_env, ri_rs_hfx)
 
-      ! 6. RI metric M_PQ(q) of erfc(ω_RI r)/r and Coulomb matrix V_PQ(q) of the interaction
-      !    v(r) = 1/r or erfc(ω r)/r in the RI basis,
-      !
-      !      K_PQ(q) = [M⁻¹(q) V^½(q)]_PQ
-      !
+      ! 6. Fitted interaction W(q) = M⁻¹(q) V(q) M⁻¹(q) in the RI basis.
       CALL cp_fm_struct_create(ri_local, context=blacs_local, nrow_global=ri_rs_hfx%ri_rs_kp%n_RI, &
                                ncol_global=ri_rs_hfx%ri_rs_kp%n_RI)
       layout => cp_cfm_local_diag_layout(ri_local)
-      CALL compute_K_q_from_metric_and_coulomb(ri_rs_hfx%ri_rs_kp, qs_env, layout=layout, &
-                                               scale_coulomb=ri_rs_hfx%scale_coulomb, &
-                                               scale_long_range=ri_rs_hfx%scale_long_range, &
-                                               omega_long_range=ri_rs_hfx%omega_long_range)
+      CALL compute_ri_interaction_q(ri_rs_hfx%ri_rs_kp, qs_env, layout=layout, &
+                                    scale_coulomb=ri_rs_hfx%scale_coulomb, &
+                                    scale_long_range=ri_rs_hfx%scale_long_range, &
+                                    omega_long_range=ri_rs_hfx%omega_long_range, &
+                                    coulomb_q=ri_rs_hfx%coulomb_q)
       CALL cp_fm_struct_release(ri_local)
       CALL cp_blacs_env_release(blacs_local)
 
       ! 7. Coulomb interaction of the grid points; D_ll'(-k) = D_ll'(k)* for real P_μν(R),
       !
-      !      V_ll'(q) = Σ_PQ Z_lP(q) [K(q) K†(q)]_PQ Z_l'Q(q)*
+      !      V_ll'(q) = Σ_PQ Z_lP(q) W_PQ(q) Z_l'Q(q)*
       !      V_ll'(R) = (1/N_q) Σ_q e^{-iq·R} V_ll'(q)
       !
       n_batches = hfx_ll_batches(ri_rs_hfx)

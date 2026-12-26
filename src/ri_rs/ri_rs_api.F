@@ -50,8 +50,8 @@ MODULE ri_rs_api
                                                    metric_and_coulomb_adjoints
    USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: atom_contractions,&
                                                    charges_of_ri_functions,&
-                                                   compute_K_q_from_metric_and_coulomb,&
                                                    compute_metric_inverse_at_q_zero,&
+                                                   compute_ri_interaction_q,&
                                                    coulomb_matrix_from_K_q,&
                                                    neutralise_fitted_ll_charge,&
                                                    ri_2c_integrals_cells_to_q,&
@@ -134,8 +134,8 @@ MODULE ri_rs_api
    PUBLIC :: ao_bloch_sums_on_grid, ao_image_values_on_grid, bloch_orbitals_on_grid, &
              mo_coefficients_of_rank
 
-   ! RI metric M(q), Coulomb matrix V(q), K(q) = M(q)⁻¹ V(q)^½ and charge neutralisation
-   PUBLIC :: atom_contractions, charges_of_ri_functions, compute_K_q_from_metric_and_coulomb, &
+   ! RI metric M(q), fitted interaction M(q)⁻¹ V(q) M(q)⁻¹, K(q) and charge neutralisation
+   PUBLIC :: atom_contractions, charges_of_ri_functions, compute_ri_interaction_q, &
              compute_metric_inverse_at_q_zero, coulomb_matrix_from_K_q, &
              neutralise_fitted_ll_charge, ri_2c_integrals_cells_to_q, ri_2c_integrals_of_all_cells
 
