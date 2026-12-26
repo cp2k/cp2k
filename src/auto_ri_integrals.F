@@ -479,7 +479,7 @@ CONTAINS
       CPASSERT(n > 0 .AND. SIZE(M_PQ, 2) == n)
       ALLOCATE (eigenvec, source=0.5_dp*(M_PQ + TRANSPOSE(M_PQ)))
       ALLOCATE (eigenval(n))
-      CALL diamat_all(eigenvec, eigenval, dac=.TRUE.)
+      CALL diamat_all(eigenvec, eigenval)
       largest = MAXVAL(eigenval)
       IF (PRESENT(indefinite)) THEN
          indefinite = largest <= 0.0_dp .OR. MINVAL(eigenval) < -negative_eigenval_tolerance*largest

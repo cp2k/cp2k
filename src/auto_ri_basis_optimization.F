@@ -942,7 +942,7 @@ CONTAINS
                           MATMUL(0.5_dp*(B_PQ + TRANSPOSE(B_PQ)), X_Pi))/target_normalization
       ALLOCATE (U_ij, source=B_ij)
       ALLOCATE (eigenval_B(M_PQ_rank))
-      CALL diamat_all(U_ij, eigenval_B, dac=.TRUE.)
+      CALL diamat_all(U_ij, eigenval_B)
       largest_score = MAXVAL(eigenval_B)
       IF (largest_score <= 0.0_dp) THEN
          CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
@@ -981,7 +981,7 @@ CONTAINS
          ALLOCATE (M_pp_check(nret, nret), eigenval_M(nret), U_Pp_A_rotated(n, nret))
          M_pp_check(:, :) = MATMUL(TRANSPOSE(U_Pp_A), &
                                    MATMUL(0.5_dp*(M_PQ + TRANSPOSE(M_PQ)), U_Pp_A))
-         CALL diamat_all(M_pp_check, eigenval_M, dac=.TRUE.)
+         CALL diamat_all(M_pp_check, eigenval_M)
          IF (MINVAL(eigenval_M) <= reference_M_eigenval_threshold) THEN
             CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
          END IF
@@ -1034,7 +1034,7 @@ CONTAINS
       ALLOCATE (XU_unseen(SIZE(X_Pi, 1), n_unseen), G(n_unseen, n_unseen), coefficient_norm(n_unseen))
       XU_unseen(:, :) = MATMUL(X_Pi, U_ij(:, 1:n_unseen))
       G(:, :) = MATMUL(TRANSPOSE(XU_unseen), XU_unseen)
-      CALL diamat_all(G, coefficient_norm, dac=.TRUE.)
+      CALL diamat_all(G, coefficient_norm)
       ALLOCATE (U_unseen(SIZE(U_ij, 1), n_unseen))
       U_unseen(:, :) = MATMUL(U_ij(:, 1:n_unseen), G)
       ! ascending scores: the largest coefficient norm first, the smallest at position n_unseen
@@ -2047,7 +2047,7 @@ CONTAINS
       B_ij(:, :) = 0.5_dp*(B_PQ + TRANSPOSE(B_PQ))/target_normalization
       ALLOCATE (U_ij, source=B_ij)
       ALLOCATE (eigenval_B(M_PQ_rank))
-      CALL diamat_all(U_ij, eigenval_B, dac=.TRUE.)
+      CALL diamat_all(U_ij, eigenval_B)
       largest_score = MAXVAL(eigenval_B)
       IF (largest_score <= 0.0_dp) THEN
          CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
@@ -2090,7 +2090,7 @@ CONTAINS
          ALLOCATE (M_pp_check(nret, nret), eigenval_M(nret), U_Pp_A_rotated(n, nret))
          M_pp_check(:, :) = MATMUL(TRANSPOSE(U_Pp_A), &
                                    MATMUL(0.5_dp*(M_PQ + TRANSPOSE(M_PQ)), U_Pp_A))
-         CALL diamat_all(M_pp_check, eigenval_M, dac=.TRUE.)
+         CALL diamat_all(M_pp_check, eigenval_M)
          IF (MINVAL(eigenval_M) <= reference_M_eigenval_threshold) THEN
             CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
          END IF
@@ -2112,7 +2112,7 @@ CONTAINS
             DO i = 1, nret
                M_pp_check(i, i) = M_pp_check(i, i) + 1.0_dp
             END DO
-            CALL diamat_all(M_pp_check, eigenval_M, dac=.TRUE.)
+            CALL diamat_all(M_pp_check, eigenval_M)
             IF (MINVAL(eigenval_M) <= reference_M_eigenval_threshold) THEN
                CPABORT("AUTO_RI selected atom-local metric is singular")
             END IF
