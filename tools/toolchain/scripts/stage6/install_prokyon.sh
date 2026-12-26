@@ -62,6 +62,14 @@ case "$with_prokyon" in
         prokyon_math_flags+=("-DBLAS_LIBRARIES=${prokyon_blas}" "-DLAPACK_LIBRARIES=${prokyon_blas}")
       fi
 
+      # Export only the functions of the Prokyon interface. Otherwise, the Eigen functions in Prokyon are
+      # mixed at run time with those of other libraries, which can use another memory alignment.
+      prokyon_linker_flags=()
+      if [ "$(uname -s)" = "Linux" ]; then
+        echo "{ global: prokyon_*; local: *; };" > prokyon.map
+        prokyon_linker_flags+=("-DCMAKE_SHARED_LINKER_FLAGS=${LDFLAGS} -Wl,--version-script=${PWD}/prokyon.map")
+      fi
+
       mkdir -p build
       cd build
       cmake \
@@ -71,6 +79,7 @@ case "$with_prokyon" in
         -DBUILD_STATIC_LIB=OFF \
         -DUSE_MARCH_NATIVE=${prokyon_march_native} \
         "${prokyon_math_flags[@]}" \
+        "${prokyon_linker_flags[@]}" \
         .. > cmake.log 2>&1 || tail_excerpt cmake.log
       make install -j $(get_nprocs) > make.log 2>&1 || tail_excerpt make.log
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage6/$(basename ${SCRIPT_NAME})"
