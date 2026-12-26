@@ -34,7 +34,7 @@
 ]
 "07_RIRS_HSE06_Si_restart_band_structure.inp" = [
   {matcher = "M011", tol = 1e-8, ref = -7.820267221},
-  {matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.70093994}
+  {matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.66616102}
 ]
 "08_RIRS_HF_Si_numeric_dlp_forces_stress.inp" = [
   {matcher = "M011", tol = 1e-8, ref = -7.573919811},

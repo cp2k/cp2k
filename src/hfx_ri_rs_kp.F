@@ -23,10 +23,10 @@
 !>        points (coulomb_interaction_of_ll). The second term is the q → 0 limit of the 1/q²
 !>        singularity of the Coulomb interaction: a is its energy per unit of (s/N_k) Σ f², with the
 !>        occupation numbers f (add_exchange_energy_singular_correction). For the short-range
-!>        interaction erfc(ω r)/r (HSE), V_ll'(R) comes from V^SR(q), which is finite at q = 0, and
-!>        a = 0. E_x is the exact-exchange energy E^EXX of RI-RS RPA with k-points
-!>        (compute_exchange_energy_ri_rs) for a general density matrix instead of occupied orbitals,
-!>        derived here.
+!>        interaction erfc(ω r)/r (HSE), a = -π/(2 Ω ω² N_q) is the finite term of V^SR(q) at
+!>        q + G = 0, which V_ll'(R) leaves out (long_range_energy_at_q_zero_per_occupation). E_x is
+!>        the exact-exchange energy E^EXX of RI-RS RPA with k-points (compute_exchange_energy_ri_rs)
+!>        for a general density matrix instead of occupied orbitals, derived here.
 !>        The HFX matrix K(k) = N_k ∂E_x/∂P(k)ᵀ and its images K(R) are the exact derivative
 !>        of E_x with respect to the images P(R) of the SCF, so that E_x = 1/2 Σ_R Tr[K(R) P(R)].
 !>        The response forces of a linear-response kernel evaluate the forces twice, for P + D and
@@ -125,17 +125,18 @@ MODULE hfx_ri_rs_kp
         X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_fft_release, X_ll_fft_type, &
         X_ll_k_to_cells, accumulate_exchange_phi_z, add_exchange_energy_singular_correction, &
         add_ll_matrices_times_vectors, ao_bloch_sums_on_grid, budget_after_reserve, &
-        columns_per_mpi_batch, complex_bytes, compute_G_ll_k_from_MOs, &
+        charge_column_prefactor, columns_per_mpi_batch, complex_bytes, compute_G_ll_k_from_MOs, &
         compute_K_q_from_metric_and_coulomb, discard_auto_ri_basis_of_first_geometry, &
         exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
         exchange_singular_correction_virial, finish_exchange_derivatives, &
         forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &
         forces_stress_from_metric_and_coulomb, full_k_mesh_of_scf, &
         grid_and_auto_ri_from_first_geometry, image_weights_of_ll, library_bytes, &
-        ll_fft_and_coulomb_matrices, ll_images_at_k_points, mesh_points_in_exchange_order, &
-        metric_and_coulomb_adjoints, min_screening_exponent, read_ri_rs_input, real_bytes, &
-        ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
-        ri_rs_kp_create, set_ri_rs_kp_defaults, store_grid_and_auto_ri_of_first_geometry
+        ll_fft_and_coulomb_matrices, ll_images_at_k_points, ll_indices, &
+        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, min_screening_exponent, &
+        read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, &
+        ri_rs_first_geometry_type, ri_rs_kp_create, set_ri_rs_kp_defaults, &
+        store_grid_and_auto_ri_of_first_geometry
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
 
@@ -559,16 +560,23 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief HFX matrices of a band structure at its k points k′,
 !>
-!>          K(k′) = α s ϕ(k′)† Y(k′) ϕ(k′) + 2 α s a S(k′) P(k′) S(k′),
-!>          Y_ll'(k′) = -Σ_R e^{ik′·R} V_ll'(R) D_ll'(R),
+!>          K(k′) = α s ϕ(k′)† Y(k′) ϕ(k′),
+!>          Y_ll'(k′) = -Σ_R e^{ik′·R} [V_ll'(R) - 2 a q_l q_l'] D_ll'(R),
 !>
 !>        with the exact AO Bloch sums ϕ_μ(k′,r_l), D_ll'(R) of the density matrix P(R) of the last
 !>        Kohn-Sham build (the one of K(R) in H(R), not the one after the last diagonalisation) and
-!>        the same images R of every (r_l, r_l') as on the SCF k mesh, where K(k′) is the K(k) of
-!>        the SCF. Between the mesh points K(k′) replaces the Fourier sum of the images K(R), which
-!>        does not know S(k′): its error enters the band energies divided by the smallest eigenvalue
-!>        of S(k′). P(k′) is the Fourier sum of the images P(R); a = 0 for erfc(ω r)/r. With ADMM,
-!>        K(k′), S(k′) and P(k′) are those of the AUX_FIT basis, and admm_ks_matrices_at_band_kpoints
+!>        the same images R of every (r_l, r_l') as on the SCF k mesh. Between the mesh points, the
+!>        Fourier sum of the images K(R) can give large errors of the band energies when S(k′) has
+!>        small eigenvalues; K(k′) replaces it.
+!>
+!>        The charges q_l of the grid points are fitted to the overlap matrix,
+!>
+!>          Σ_l q_l ϕ_μ(k,r_l)* ϕ_ν(k,r_l) ≈ S_μν(k).
+!>
+!>        On the SCF k mesh, their term is therefore 2 α s a S(k) P(k) S(k) of the SCF up to the
+!>        error of this fit. Between the mesh points, S(k′) P(k′) S(k′) with the Fourier sum P(k′) of
+!>        P(R) is wrong, since P(R) decays slowly in a diffuse AO basis, while D_ll'(R) decays fast.
+!>        With ADMM, K(k′) is that of the AUX_FIT basis, and admm_ks_matrices_at_band_kpoints
 !>        brings K(k′) together with the rest of the auxiliary Kohn-Sham matrix into the orbital
 !>        basis. Nothing without DFT%XC%HF%RI_RS.
 !> \param qs_env HF data and overlap images
@@ -589,20 +597,20 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_matrices_at_band_kpoints'
 
       COMPLEX(KIND=dp), ALLOCATABLE :: D_k(:, :, :), exchange_times_ao(:, :, :), &
-         hfx_matrix_one_k(:, :), orbitals(:, :, :), P_band(:, :, :), P_mesh(:, :, :), &
-         phi_band(:, :, :), S_band(:, :, :), Y_band(:, :, :)
-      INTEGER :: first_band, first_image(3), handle, i_batch, i_img, ik, ik_band, ik_local, ispin, &
-         last_image(3), n_ao, n_band, n_band_kpoints_per_batch, n_ll_max, nimages, nspins, owner
+         hfx_matrix_one_k(:, :), orbitals(:, :, :), P_mesh(:, :, :), phi_band(:, :, :), &
+         Y_band(:, :, :)
+      INTEGER :: first_band, first_image(3), handle, i_batch, i_cell, i_img, i_ll, ik, ik_band, &
+         ik_local, il, ilp, ispin, last_image(3), n_ao, n_band, n_band_kpoints_per_batch, &
+         n_ll_max, nimages, nspins, owner
       INTEGER, ALLOCATABLE                               :: band_counts(:), band_order(:)
       LOGICAL                                            :: antiperiodic(3)
       REAL(KIND=dp)                                      :: alpha_s
       REAL(KIND=dp), ALLOCATABLE                         :: D_R(:, :, :), image_weights(:, :, :), &
-                                                            weights(:, :)
+                                                            q_zero_energy_ll(:), weights(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE                     :: hfx_matrix_ao(:, :)
       TYPE(cp_fm_pool_type), POINTER                     :: ao_ao_fm_pool
       TYPE(cp_fm_struct_type), POINTER                   :: ao_struct, matrix_struct
       TYPE(cp_fm_type)                                   :: fm_template
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       TYPE(hfx_type), DIMENSION(:, :), POINTER           :: x_data
@@ -623,11 +631,6 @@ CONTAINS
       nimages = dft_control%nimages
       n_ao = ri_rs_hfx%ri_rs_kp%n_ao
       alpha_s = x_data(1, 1)%general_parameter%fraction*ri_rs_hfx%spin_factor
-      IF (dft_control%do_admm) THEN
-         CALL get_admm_env(qs_env%admm_env, matrix_s_aux_fit_kp=matrix_s)
-      ELSE
-         CALL get_qs_env(qs_env, matrix_s_kp=matrix_s)
-      END IF
 
       ! K(k′) in the AO basis of the HFX: the orbital basis of H(k′), with ADMM the AUX_FIT basis
       CALL get_kpoint_info(kpoint, mpools=mpools)
@@ -662,13 +665,33 @@ CONTAINS
                                      .TRUE., to_k=P_mesh)
          CALL density_orbitals_on_grid(ri_rs_hfx, P_mesh, orbitals, weights)
          DO i_batch = 1, SIZE(ri_rs_hfx%ll)
-            ! Keep -D(R) V(R) for the current grid columns through all band k points.
+            ! Keep the product with D_ll'(R) for the current grid columns through all band k points.
             plan => ri_rs_hfx%ll(i_batch)%plan
             ALLOCATE (D_k(plan%n_ll, 1, ri_rs_hfx%kpoints%nkp))
             ALLOCATE (D_R, MOLD=ri_rs_hfx%ll(i_batch)%V_R)
             CALL compute_G_ll_k_from_MOs(plan, para_env, orbitals, weights, D_k)
-            CALL X_ll_k_to_cells(D_k, plan, values_R=D_R, multiply_R=ri_rs_hfx%ll(i_batch)%V_R, product_scale=-1.0_dp)
+            CALL X_ll_k_to_cells(D_k, plan, values_R=D_R)
             DEALLOCATE (D_k)
+
+            ! -[V_ll'(R) - 2 a q_l q_l'] D_ll'(R)
+            ALLOCATE (q_zero_energy_ll(plan%n_ll))
+            !$OMP PARALLEL DEFAULT(NONE) PRIVATE(i_ll, i_cell, il, ilp) &
+            !$OMP SHARED(plan, ri_rs_hfx, i_batch, q_zero_energy_ll, D_R)
+            !$OMP DO
+            DO i_ll = 1, plan%n_ll
+               CALL ll_indices(plan%first_ll + i_ll - 1, il, ilp)
+               q_zero_energy_ll(i_ll) = 2.0_dp*ri_rs_hfx%singular_energy_per_occupation* &
+                                        ri_rs_hfx%grid_charges(il)*ri_rs_hfx%grid_charges(ilp)
+            END DO
+            !$OMP END DO
+            !$OMP DO
+            DO i_cell = 1, SIZE(D_R, 3)
+               D_R(:, 1, i_cell) = D_R(:, 1, i_cell)* &
+                                   (q_zero_energy_ll(:) - ri_rs_hfx%ll(i_batch)%V_R(:, 1, i_cell))
+            END DO
+            !$OMP END DO
+            !$OMP END PARALLEL
+            DEALLOCATE (q_zero_energy_ll)
 
             ! Bound Y(k′) on the rank with the most pairs so that all ranks make the same passes.
             n_ll_max = MAXVAL(plan%ll_counts)
@@ -689,24 +712,12 @@ CONTAINS
                   ALLOCATE (exchange_times_ao, MOLD=phi_band)
                   exchange_times_ao(:, :, :) = z_zero
                   CALL add_ll_matrices_times_vectors(Y_band, para_env, plan, band_counts, phi_band, exchange_times_ao)
-                  IF (i_batch == 1) THEN
-                     ALLOCATE (S_band(n_ao, n_ao, band_counts(para_env%mepos)), &
-                               P_band(n_ao, n_ao, band_counts(para_env%mepos)))
-                     CALL transform_bloch_images(ri_rs_hfx, matrix_s(1, :), .FALSE., to_k=S_band, xkp=xkp_batch)
-                     CALL transform_bloch_images(ri_rs_hfx, ri_rs_hfx%density_matrix_images(ispin, :), &
-                                                 .TRUE., to_k=P_band, xkp=xkp_batch)
-                  END IF
                   DO ik = 1, n_band
                      owner = MODULO(ik - 1, para_env%num_pe)
                      IF (para_env%mepos == owner) THEN
                         ik_local = (ik - 1)/para_env%num_pe + 1
                         hfx_matrix_one_k(:, :) = alpha_s*MATMUL(CONJG(TRANSPOSE(phi_band(:, :, ik_local))), &
                                                                 exchange_times_ao(:, :, ik_local))
-                        IF (i_batch == 1) THEN
-                           hfx_matrix_one_k(:, :) = hfx_matrix_one_k + &
-                                                    2.0_dp*alpha_s*ri_rs_hfx%singular_energy_per_occupation* &
-                                              MATMUL(S_band(:, :, ik_local), MATMUL(P_band(:, :, ik_local), S_band(:, :, ik_local)))
-                        END IF
                      END IF
                      CALL para_env%bcast(hfx_matrix_one_k, owner)
                      ik_band = first_band + ik - 1
@@ -716,7 +727,6 @@ CONTAINS
                      END IF
                   END DO
                END ASSOCIATE
-               IF (i_batch == 1) DEALLOCATE (S_band, P_band)
                DEALLOCATE (exchange_times_ao, Y_band, phi_band, band_order, band_counts)
             END DO
             DEALLOCATE (D_R)
@@ -1523,6 +1533,8 @@ CONTAINS
                                           ri_rs_hfx%coulomb_q, ri_rs_hfx%ll(i)%V_R, reuse=previous)
          previous => ri_rs_hfx%ll(i)%plan
       END DO
+      ALLOCATE (ri_rs_hfx%grid_charges, SOURCE=REAL(ri_rs_hfx%ri_rs_kp%Z_lP_zero(:, 1, 1), dp)/ &
+                charge_column_prefactor(ri_rs_hfx%ri_rs_kp))
       ! Only the derivatives need the fit coefficients and RI Coulomb matrices after this point.
       IF (.NOT. ri_rs_hfx%ri_rs%forces_in_run) THEN
          DEALLOCATE (ri_rs_hfx%coulomb_q, ri_rs_hfx%ri_rs_kp%Z_lP_q, ri_rs_hfx%ri_rs_kp%Z_lP_zero)
@@ -2005,15 +2017,13 @@ CONTAINS
 !> \param periodic_images use Born-von Karman weights for density and HFX, unit weights for overlap
 !> \param to_k receive the Bloch matrices at the owned k points
 !> \param from_k add these Bloch matrices to the images by inverse transformation
-!> \param xkp optional band k points for the forward transform
 ! **************************************************************************************************
-   SUBROUTINE transform_bloch_images(ri_rs_hfx, images, periodic_images, to_k, from_k, xkp)
+   SUBROUTINE transform_bloch_images(ri_rs_hfx, images, periodic_images, to_k, from_k)
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       TYPE(dbcsr_p_type), INTENT(IN)                     :: images(:)
       LOGICAL, INTENT(IN)                                :: periodic_images
       COMPLEX(KIND=dp), OPTIONAL, INTENT(OUT)            :: to_k(:, :, :)
       COMPLEX(KIND=dp), OPTIONAL, INTENT(IN)             :: from_k(:, :, :)
-      REAL(KIND=dp), OPTIONAL, TARGET, INTENT(IN)        :: xkp(:, :)
 
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: local(:), by_rank(:, :)
       COMPLEX(KIND=dp), POINTER                          :: local_k(:, :, :), all_k(:, :, :)
@@ -2036,7 +2046,6 @@ CONTAINS
       n_rank = para_env%num_pe
       n_ao = ri_rs_hfx%n_ao
       k_points => ri_rs_hfx%kpoints%xkp(:, 1:ri_rs_hfx%kpoints%nkp)
-      IF (PRESENT(xkp)) k_points => xkp
       nk = SIZE(k_points, 2)
       n_local_max = (nk + n_rank - 1)/n_rank
       n_owned = (nk + n_rank - 1 - para_env%mepos)/n_rank
