@@ -346,7 +346,9 @@ CONTAINS
                END DO
             END IF
 
-            IF (mixing_store%gmix_p .AND. dft_control%qs_control%gapw) THEN
+            ! The density around the atoms is mixed only in GAPW
+            mixing_store%gmix_p = mixing_store%gmix_p .AND. dft_control%qs_control%gapw
+            IF (mixing_store%gmix_p) THEN
                CALL get_qs_env(qs_env=qs_env, rho_atom_set=rho_atom)
                natom = SIZE(rho_atom)
                IF (.NOT. ASSOCIATED(mixing_store%paw)) THEN
