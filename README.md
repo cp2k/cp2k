@@ -5,6 +5,9 @@
 [![Homebrew Status][homebrew-badge]][homebrew-link] [![Docker Status][docker-badge]][docker-link]
 [![Spack Status][spack-badge]][spack-link] [![Conda Status][conda-badge]][conda-link]
 
+[![License][license-badge]](LICENSE) [![Contributors][contributors-badge]][contributors-link]
+[![Commits][commits-since-badge]][commits-link]
+
 CP2K is a quantum chemistry and solid state physics software package that can perform atomistic
 simulations of solid state, liquid, molecular, periodic, material, crystal, and biological systems.
 CP2K provides a general framework for different modeling methods such as DFT using the mixed
@@ -67,8 +70,12 @@ the CP2K manual provide several methods for installing CP2K with dependencies:
 - [`tools`](./tools): Mixed collection of useful scripts related to CP2K
 - [`benchmarks`](./benchmarks): Inputs for benchmarks
 
+[commits-link]: https://github.com/cp2k/cp2k/commits/master/
+[commits-since-badge]: https://img.shields.io/github/commits-since/cp2k/cp2k/latest
 [conda-badge]: https://img.shields.io/conda/vn/conda-forge/cp2k
 [conda-link]: https://anaconda.org/conda-forge/cp2k
+[contributors-badge]: https://img.shields.io/github/contributors/cp2k/cp2k
+[contributors-link]: https://github.com/cp2k/cp2k/graphs/contributors
 [debian-badge]: https://img.shields.io/debian/v/cp2k
 [debian-link]: https://tracker.debian.org/pkg/cp2k
 [docker-badge]: https://img.shields.io/docker/v/cp2k/cp2k?label=docker
@@ -77,6 +84,7 @@ the CP2K manual provide several methods for installing CP2K with dependencies:
 [fedora-link]: https://src.fedoraproject.org/rpms/cp2k
 [homebrew-badge]: https://img.shields.io/homebrew/v/cp2k
 [homebrew-link]: https://formulae.brew.sh/formula/cp2k
+[license-badge]: https://img.shields.io/github/license/cp2k/cp2k
 [release-badge]: https://img.shields.io/github/v/release/cp2k/cp2k
 [release-link]: https://github.com/cp2k/cp2k/releases
 [spack-badge]: https://img.shields.io/spack/v/cp2k
