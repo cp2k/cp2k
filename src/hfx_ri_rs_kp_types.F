@@ -11,7 +11,8 @@
 ! **************************************************************************************************
 MODULE hfx_ri_rs_kp_types
    USE auto_ri_types,                   ONLY: auto_ri_type
-   USE basis_set_types,                 ONLY: gto_basis_set_p_type
+   USE basis_set_types,                 ONLY: deallocate_gto_basis_set,&
+                                              gto_basis_set_p_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE cp_fm_struct,                    ONLY: cp_fm_struct_release,&
@@ -55,6 +56,8 @@ MODULE hfx_ri_rs_kp_types
       TYPE(auto_ri_type)                                 :: auto_ri = auto_ri_type()
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_AO => NULL(), &
                                                             basis_set_RI => NULL()
+      ! Privately generated reference functions when a subsequent fit uses a different basis.
+      TYPE(gto_basis_set_p_type), ALLOCATABLE            :: local_ri_pool(:)
       ! number of spins, of cells R of the matrices X_μν(R) of the SCF and of AOs ϕ_μ in the
       ! unit cell
       INTEGER                                            :: nspins = 0, &
@@ -141,6 +144,13 @@ CONTAINS
       END IF
       IF (ASSOCIATED(ri_rs_hfx%basis_set_AO)) DEALLOCATE (ri_rs_hfx%basis_set_AO)
       IF (ASSOCIATED(ri_rs_hfx%basis_set_RI)) DEALLOCATE (ri_rs_hfx%basis_set_RI)
+      IF (ALLOCATED(ri_rs_hfx%local_ri_pool)) THEN
+         DO i = 1, SIZE(ri_rs_hfx%local_ri_pool)
+            IF (ASSOCIATED(ri_rs_hfx%local_ri_pool(i)%gto_basis_set)) THEN
+               CALL deallocate_gto_basis_set(ri_rs_hfx%local_ri_pool(i)%gto_basis_set)
+            END IF
+         END DO
+      END IF
       DEALLOCATE (ri_rs_hfx)
 
    END SUBROUTINE hfx_ri_rs_kp_release

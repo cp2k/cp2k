@@ -19,7 +19,8 @@ MODULE kpoint_coulomb_2c
                                               C_PTR
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
-   USE basis_set_types,                 ONLY: gto_basis_set_type
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
+                                              gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
                                               get_cell,&
                                               pbc
@@ -997,19 +998,21 @@ CONTAINS
 !> \param bf_start_from_atom ...
 !> \param bf_end_from_atom ...
 !> \param n_bf ...
+!> \param basis_sets explicit basis of each kind, if different from the registered basis
 ! **************************************************************************************************
-   SUBROUTINE get_basis_sizes(qs_env, n_atom, basis_type, bf_start_from_atom, bf_end_from_atom, n_bf)
+   SUBROUTINE get_basis_sizes(qs_env, n_atom, basis_type, bf_start_from_atom, bf_end_from_atom, n_bf, basis_sets)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER                                            :: n_atom
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bf_start_from_atom, bf_end_from_atom
       INTEGER                                            :: n_bf
+      TYPE(gto_basis_set_p_type), INTENT(IN), OPTIONAL   :: basis_sets(:)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_basis_sizes'
 
-      INTEGER                                            :: handle, iatom, ikind, n_kind, nsgf
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of
+      INTEGER                                            :: handle, iatom, ikind, n_kind
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of, nsgf
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(gto_basis_set_type), POINTER                  :: basis_set_a
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
@@ -1024,10 +1027,15 @@ CONTAINS
       n_atom = SIZE(particle_set)
       n_kind = SIZE(qs_kind_set)
 
+      ALLOCATE (nsgf(n_kind))
       DO ikind = 1, n_kind
-         CALL get_qs_kind(qs_kind=qs_kind_set(ikind), basis_set=basis_set_a, &
-                          basis_type=basis_type)
+         IF (PRESENT(basis_sets)) THEN
+            basis_set_a => basis_sets(ikind)%gto_basis_set
+         ELSE
+            CALL get_qs_kind(qs_kind_set(ikind), basis_set=basis_set_a, basis_type=basis_type)
+         END IF
          CPASSERT(ASSOCIATED(basis_set_a))
+         nsgf(ikind) = basis_set_a%nsgf
       END DO
 
       ALLOCATE (bf_start_from_atom(n_atom), bf_end_from_atom(n_atom))
@@ -1036,8 +1044,7 @@ CONTAINS
       DO iatom = 1, n_atom
          bf_start_from_atom(iatom) = n_bf + 1
          ikind = kind_of(iatom)
-         CALL get_qs_kind(qs_kind=qs_kind_set(ikind), nsgf=nsgf, basis_type=basis_type)
-         n_bf = n_bf + nsgf
+         n_bf = n_bf + nsgf(ikind)
          bf_end_from_atom(iatom) = n_bf
       END DO
 
@@ -1154,8 +1161,9 @@ CONTAINS
 !> \param omega range-separation parameter of the Ewald splitting
 !> \param without_q_plus_G_zero leave out the finite term -π/(Ω ω²) of q + G = 0 (default: kept)
 !> \param contraction Atom-local reference-to-optimized basis transformations.
+!> \param basis_sets explicit basis of each kind, if different from the registered basis
 ! **************************************************************************************************
-   SUBROUTINE add_ewald_dense(V_k, qs_env, local_q, basis_type, omega, without_q_plus_G_zero, contraction)
+   SUBROUTINE add_ewald_dense(V_k, qs_env, local_q, basis_type, omega, without_q_plus_G_zero, contraction, basis_sets)
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: V_k(:, :, :)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), INTENT(IN)                          :: local_q(:, :)
@@ -1163,11 +1171,13 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: omega
       LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
       TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
+      TYPE(gto_basis_set_p_type), INTENT(IN), OPTIONAL   :: basis_sets(:)
 
       CPASSERT(SIZE(local_q, 1) == 3 .AND. SIZE(local_q, 2) == SIZE(V_k, 3))
       IF (SIZE(V_k, 3) == 0) RETURN
       CALL sum_ewald_reciprocal(qs_env, basis_type, omega, local_q, V_k=V_k, &
-                                without_q_plus_G_zero=without_q_plus_G_zero, contraction=contraction)
+                                without_q_plus_G_zero=without_q_plus_G_zero, contraction=contraction, &
+                                basis_sets=basis_sets)
    END SUBROUTINE add_ewald_dense
 
 ! **************************************************************************************************
@@ -1267,9 +1277,10 @@ CONTAINS
 !> \param fm_V distributed real matrix at Gamma
 !> \param without_q_plus_G_zero leave out the term of q + G = 0 (3D only, default: kept)
 !> \param contraction Atom-local reference-to-optimized basis transformations.
+!> \param basis_sets explicit basis of each kind, if different from the registered basis
 ! **************************************************************************************************
    SUBROUTINE sum_ewald_reciprocal(qs_env, basis_type, omega, local_q, V_k, fm_V, &
-                                   without_q_plus_G_zero, contraction)
+                                   without_q_plus_G_zero, contraction, basis_sets)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       REAL(KIND=dp), INTENT(IN)                          :: omega, local_q(:, :)
@@ -1277,6 +1288,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: fm_V
       LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
       TYPE(cp_2d_r_p_type), OPTIONAL, INTENT(IN)         :: contraction(:)
+      TYPE(gto_basis_set_p_type), INTENT(IN), OPTIONAL   :: basis_sets(:)
 
       TYPE column_pairs
          COMPLEX(KIND=dp), ALLOCATABLE :: ref_left(:, :), ref_right(:, :)
@@ -1307,7 +1319,7 @@ CONTAINS
       CALL timeset(routineN, handle)
       CPASSERT(omega > 0.0_dp)
       CALL get_qs_env(qs_env, cell=cell, particle_set=particles)
-      CALL get_basis_sizes(qs_env, natom, basis_type, bf_start, bf_end, nb)
+      CALL get_basis_sizes(qs_env, natom, basis_type, bf_start, bf_end, nb, basis_sets)
       ndim = COUNT(cell%perd /= 0)
       CPASSERT(ndim >= 1 .AND. ndim <= 3)
       axis(1:ndim) = PACK([1, 2, 3], cell%perd /= 0)
@@ -1336,7 +1348,7 @@ CONTAINS
          nc = nr
          CPASSERT(SIZE(V_k, 1) == nr .AND. SIZE(V_k, 2) == nc)
       END IF
-      CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim, atom_needed)
+      CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim, atom_needed, basis_sets)
       cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + ewald_lmax_margin*REAL(lmax, dp))
       batch_size = MERGE(ewald_batch_fm, ewald_batch_dense, distributed)
       IF (ndim == 3) THEN
@@ -1941,14 +1953,16 @@ CONTAINS
 !> \param lmax largest angular momentum over all kinds, including masked ones
 !> \param max_prim largest primitive workspace for one set
 !> \param atom_mask atoms contributing to the local matrix rows or columns
+!> \param basis_sets explicit basis of each kind, if different from the registered basis
 ! **************************************************************************************************
-   SUBROUTINE init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim, atom_mask)
+   SUBROUTINE init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim, atom_mask, basis_sets)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       INTEGER, INTENT(IN)                                :: bf_start(:), bf_end(:)
       TYPE(fourier_kind_type), ALLOCATABLE, INTENT(OUT)  :: kinds(:)
       INTEGER, INTENT(OUT)                               :: lmax, max_prim
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_mask(:)
+      TYPE(gto_basis_set_p_type), INTENT(IN), OPTIONAL   :: basis_sets(:)
 
       INTEGER                                            :: i, iatom, ikind, n
       TYPE(atomic_kind_type), POINTER                    :: atomic_kinds(:)
@@ -1963,7 +1977,11 @@ CONTAINS
       lmax = 0
       max_prim = 0
       DO ikind = 1, SIZE(kinds)
-         CALL get_qs_kind(qs_kinds(ikind), basis_set=basis, basis_type=basis_type)
+         IF (PRESENT(basis_sets)) THEN
+            basis => basis_sets(ikind)%gto_basis_set
+         ELSE
+            CALL get_qs_kind(qs_kinds(ikind), basis_set=basis, basis_type=basis_type)
+         END IF
          lmax = MAX(lmax, MAXVAL(basis%lmax))
          ASSOCIATE (KIND => kinds(ikind), atoms => atomic_kinds(ikind))
             n = atoms%natom

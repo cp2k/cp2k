@@ -1,0 +1,26 @@
+# RKS on an even mesh. Omit RI_AUX to exercise automatic reference generation.
+"H2-pbe.inp"              = [
+  {matcher = "E_RIRS_MP2_OS", tol = 1e-5, ref = -0.030953323637},
+  {matcher = "M011", tol = 1e-6, ref = -0.957719079194}
+]
+# Keep the hybrid SCF energy and add SCALE_S times the OS correction on an odd mesh.
+"H2-pbe0.inp"             = [
+  {matcher = "E_RIRS_MP2_OS", tol = 1e-5, ref = -0.029121296175},
+  {matcher = "M011", tol = 1e-6, ref = -0.939967336312}
+]
+# UKS doublet with two alpha and one beta occupied bands. Evaluate the q=0 correction off mesh.
+"H3-uks-pbe.inp"          = [
+  {matcher = "E_RIRS_MP2_OS", tol = 1e-5, ref = -0.029938956137},
+  {matcher = "M011", tol = 1e-6, ref = -1.316805939279}
+]
+# UKS doublet with ADMM2. HFX and MP2 fit different orbital bases.
+"H3-uks-pbe0-admm.inp"    = [
+  {matcher = "E_RIRS_MP2_OS", tol = 1e-5, ref = -0.028641378001},
+  {matcher = "M011", tol = 1e-6, ref = -1.299431636861}
+]
+# RKS GAPW. The Li 1s contraction straddles the default AO exponent threshold.
+"LiH-pbe-frozen-core.inp" = [
+  {matcher = "E_RIRS_MP2_OS", tol = 1e-5, ref = -0.03354808276368},
+  {matcher = "M011", tol = 1e-6, ref = -8.053273279373709}
+]
+#EOF

@@ -64,8 +64,8 @@ MODULE post_scf_bandstructure_utils
                                               plus_u_kp_prepare
    USE input_constants,                 ONLY: &
         G0W0, bse_fulldiag, cohsex_off, evGW0, int_ldos_z, ri_rs_Gamma, ri_rs_Gamma_static_cohsex, &
-        ri_rs_kp, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex, smear_fermi_dirac, &
-        tensor_Gamma, tensor_Gamma_static_cohsex, tensor_kp
+        ri_rs_kp, ri_rs_mp2_method, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex, &
+        smear_fermi_dirac, tensor_Gamma, tensor_Gamma_static_cohsex, tensor_kp
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -149,13 +149,13 @@ CONTAINS
 !> \param qs_env ...
 !> \param bs_env ...
 !> \param post_scf_bandstructure_section ...
-!> \param rpa_sec WF_CORRELATION%RI_RS_RPA section; when present, the setup is for RI-RS RPA
+!> \param corr_sec RI_RS_MP2 or RI_RS_RPA section of WF_CORRELATION
 ! **************************************************************************************************
-   SUBROUTINE create_and_init_bs_env(qs_env, bs_env, post_scf_bandstructure_section, rpa_sec)
+   SUBROUTINE create_and_init_bs_env(qs_env, bs_env, post_scf_bandstructure_section, corr_sec)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(section_vals_type), POINTER                   :: post_scf_bandstructure_section
-      TYPE(section_vals_type), OPTIONAL, POINTER         :: rpa_sec
+      TYPE(section_vals_type), OPTIONAL, POINTER         :: corr_sec
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'create_and_init_bs_env'
 
@@ -164,7 +164,10 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ALLOCATE (bs_env)
-      bs_env%do_ri_rs_rpa = PRESENT(rpa_sec)
+      IF (PRESENT(corr_sec)) THEN
+         bs_env%do_ri_rs_mp2 = qs_env%mp2_env%method == ri_rs_mp2_method
+         bs_env%do_ri_rs_rpa = .NOT. bs_env%do_ri_rs_mp2
+      END IF
 
       CALL print_header(bs_env)
 
@@ -293,8 +296,11 @@ CONTAINS
       bs_env%do_gw_ri_rs = bs_env%do_gw_ri_rs .AND. bs_env%do_gw
       CALL section_vals_val_get(gw_sec, "EVGW0%_SECTION_PARAMETERS_", l_val=do_evgw0)
       IF (do_evgw0) bs_env%gw_flavour = evGW0
-      ! RI-RS RPA from WF_CORRELATION instead of GW from BANDSTRUCTURE%GW
-      IF (bs_env%do_ri_rs_rpa) bs_env%do_gw_ri_rs = .TRUE.
+      ! WF_CORRELATION and BANDSTRUCTURE%GW run separately on the same SCF state.
+      IF (bs_env%do_ri_rs_rpa .OR. bs_env%do_ri_rs_mp2) THEN
+         bs_env%do_gw = .FALSE.
+         bs_env%do_gw_ri_rs = .TRUE.
+      END IF
 
       NULLIFY (soc_sec)
       soc_sec => section_vals_get_subs_vals(bs_sec, "SOC")
@@ -402,7 +408,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Prints the header of the post-SCF module: "BANDSTRUCTURE CALCULATION" for GW and the
-!>        band structure, "SCF ORBITALS FOR THE RPA" for the RI-RS RPA
+!>        band structure, or the SCF orbitals for RI-RS MP2 and RPA
 !> \param bs_env ...
 ! **************************************************************************************************
    SUBROUTINE print_header(bs_env)
@@ -423,7 +429,9 @@ CONTAINS
          WRITE (u, '(T2,A)') ' '
          WRITE (u, '(T2,A)') REPEAT('-', 79)
          WRITE (u, '(T2,A,A78)') '-', '-'
-         IF (bs_env%do_ri_rs_rpa) THEN
+         IF (bs_env%do_ri_rs_mp2) THEN
+            WRITE (u, '(T2,A,A51,A27)') '-', 'SCF ORBITALS FOR RI-RS MP2', '-'
+         ELSE IF (bs_env%do_ri_rs_rpa) THEN
             WRITE (u, '(T2,A,A51,A27)') '-', 'SCF ORBITALS FOR THE RPA', '-'
          ELSE
             WRITE (u, '(T2,A,A51,A27)') '-', 'BANDSTRUCTURE CALCULATION', '-'
@@ -1311,7 +1319,7 @@ CONTAINS
       ! RPA sums over all virtual MOs: an AO combination removed by the SCF threshold EPS_EIGVAL
       ! (e.g. 1E-7) appears or vanishes when an overlap eigenvalue crosses the threshold as the
       ! cell changes, which makes E_c jump; 1E-12 removes only numerically singular combinations
-      IF (bs_env%do_ri_rs_rpa) bs_env%eps_eigval_mat_s = 1.0E-12_dp
+      IF (bs_env%do_ri_rs_rpa .OR. bs_env%do_ri_rs_mp2) bs_env%eps_eigval_mat_s = 1.0E-12_dp
 
       CALL timestop(handle)
 

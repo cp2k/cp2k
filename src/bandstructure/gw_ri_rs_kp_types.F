@@ -119,8 +119,8 @@ MODULE gw_ri_rs_kp_types
       ! Frozen core, from compute_K_q_and_charge_neutralisation_of_chi to compute_Sigma_x_from_V:
       ! fit coefficients M(q)⁻¹ (φ_P|v|g_c)(q) of the potential of the compensation Gaussians g_c
       COMPLEX(dp), ALLOCATABLE                  :: compensation_potential_fit(:, :, :)
-      ! RPA correlation energy per unit cell, summed from the Cholesky factors of ε(q,iω) in compute_W0
-      REAL(dp)                                  :: e_c_rpa = 0.0_dp
+      ! RPA or unscaled opposite-spin MP2 correlation energy per unit cell from compute_W0
+      REAL(dp)                                  :: e_corr = 0.0_dp
       ! E^EXX per unit cell without the correction of the 1/q² singularity,
       ! (1/N_k) Σ_q Tr[K(q) Φ_PQ(q)], from compute_chi_z_adjoint (runs with forces or stress)
       REAL(dp)                                  :: e_exx_from_exchange_adjoint = 0.0_dp
@@ -133,6 +133,8 @@ MODULE gw_ri_rs_kp_types
       REAL(dp)                                  :: progress_start = 0.0_dp
       CHARACTER(LEN=32)                         :: progress_label = ''
       TYPE(gamma_correction_type)               :: gamma_correction
+      ! χ is indexed by global q. Laplace MP2 stores local time slices with adjacent spins instead of frequencies.
+      INTEGER                                   :: n_chi_spin = 1
       TYPE(ri_matrix_of_q_type), ALLOCATABLE :: chi_q_frequency(:), W_PQ_tau(:)
       ! AO image operators retained only until the Γ-point correction contraction.
       TYPE(dbcsr_p_type), POINTER               :: gamma_corr_d(:, :) => NULL(), &

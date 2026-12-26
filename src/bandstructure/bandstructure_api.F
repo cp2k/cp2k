@@ -7,13 +7,13 @@
 
 ! **************************************************************************************************
 !> \brief Interface of the post-SCF band-structure code (GW, static COHSEX, SOC band structure,
-!>        Floquet) and of the RI-RS k-point RPA in src/bandstructure.
+!>        Floquet) and of the RI-RS k-point MP2 and RPA in src/bandstructure.
 ! **************************************************************************************************
 MODULE bandstructure_api
    USE gw_tensor_gamma_3c,              ONLY: compute_3c_integrals
    USE post_scf_bandstructure_methods,  ONLY: post_scf_bandstructure
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE rpa_ri_rs_kp,                    ONLY: run_ri_rs_rpa
+   USE rpa_ri_rs_kp,                    ONLY: run_ri_rs_correlation
 
    IMPLICIT NONE
 
@@ -28,7 +28,7 @@ MODULE bandstructure_api
    ! three-centre integrals (μν|P) of the tensor GW code
    PUBLIC :: compute_3c_integrals
 
-   ! RI-RS k-point RPA energy, forces and stress
-   PUBLIC :: run_ri_rs_rpa
+   ! RI-RS k-point MP2 and RPA energies and RPA derivatives
+   PUBLIC :: run_ri_rs_correlation
 
 END MODULE bandstructure_api

@@ -17,7 +17,7 @@ MODULE mp2
                                               admm_uncorrect_for_eigenvalues
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind_set
-   USE bandstructure_api,               ONLY: run_ri_rs_rpa
+   USE bandstructure_api,               ONLY: run_ri_rs_correlation
    USE bibliography,                    ONLY: Bussy2023,&
                                               DelBen2012,&
                                               DelBen2015b,&
@@ -60,8 +60,8 @@ MODULE mp2
         hfx_container_type, hfx_create_basis_types, hfx_init_container, hfx_release_basis_types, &
         hfx_type
    USE input_constants,                 ONLY: &
-        bse_fulldiag, cholesky_inverse, cholesky_off, do_eri_gpw, do_eri_mme, ri_rs_rpa_method, &
-        rpa_exchange_axk, rpa_exchange_none, rpa_exchange_sosex, sigma_none
+        bse_fulldiag, cholesky_inverse, cholesky_off, do_eri_gpw, do_eri_mme, ri_rs_mp2_method, &
+        ri_rs_rpa_method, rpa_exchange_axk, rpa_exchange_none, rpa_exchange_sosex, sigma_none
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type
@@ -182,6 +182,30 @@ CONTAINS
       NULLIFY (virial, dft_control, blacs_env, kpoints, fm_matrix_s_red, fm_matrix_ks_red, fm_work_red)
       CALL timeset(routineN, handle)
       logger => cp_get_default_logger()
+
+      ! RI-RS builds the full k-point orbital space itself. Skip the legacy Gamma
+      ! diagonalization and keep the SCF exchange and correlation energies intact.
+      IF (qs_env%mp2_env%method == ri_rs_mp2_method) THEN
+         IF (calc_forces) CPABORT("RI_RS_MP2 forces and stress are not implemented.")
+         CALL get_qs_env(qs_env, input=input, energy=energy, mp2_env=mp2_env, mos=mos)
+         unit_nr = cp_print_key_unit_nr(logger, input, "DFT%XC%WF_CORRELATION%PRINT", extension=".mp2Log")
+         ! Each spin needs an occupied and an empty orbital. Test before locating the band edges.
+         IF (ANY(mos%nelectron == 0) .OR. ANY(mos%nelectron == NINT(mos%maxocc)*mos%nao)) THEN
+            Emp2_S = 0.0_dp
+         ELSE
+            CALL run_ri_rs_correlation(qs_env, Emp2_S, calc_forces)
+         END IF
+         energy%mp2 = mp2_env%scale_S*Emp2_S
+         energy%total = energy%total + energy%mp2
+         IF (unit_nr > 0) THEN
+            WRITE (unit_nr, '(T2,A,T55,F26.14)') 'RI-RS-MP2| Opposite-spin energy (unscaled):', Emp2_S
+            WRITE (unit_nr, '(T2,A,T55,F26.14)') 'RI-RS-MP2| SCALE_S:', mp2_env%scale_S
+            WRITE (unit_nr, '(T2,A,T55,F26.14)') 'RI-RS-MP2| Second order perturbation energy:', energy%mp2
+         END IF
+         CALL cp_print_key_finished_output(unit_nr, logger, input, "DFT%XC%WF_CORRELATION%PRINT")
+         CALL timestop(handle)
+         RETURN
+      END IF
 
       CALL cite_reference(DelBen2012)
 
@@ -754,7 +778,7 @@ CONTAINS
 
       CASE (ri_rs_rpa_method)
          ! RPA correlation energy and exact exchange with RI-RS and k-point sampling
-         CALL run_ri_rs_rpa(qs_env, Emp2, calc_forces)
+         CALL run_ri_rs_correlation(qs_env, Emp2, calc_forces)
 
       CASE DEFAULT
          CPABORT("Unknown MP2 method")

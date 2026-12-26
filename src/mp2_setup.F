@@ -24,7 +24,7 @@ MODULE mp2_setup
    USE input_constants,                 ONLY: &
         cohsex_off, do_eri_mme, do_potential_short, evGW, evGW0, mp2_method_direct, &
         mp2_method_gpw, mp2_method_none, mp2_ri_optimize_basis, ri_mp2_laplace, ri_mp2_method_gpw, &
-        ri_rpa_method_gpw, ri_rs_rpa_method
+        ri_rpa_method_gpw, ri_rs_mp2_method, ri_rs_rpa_method
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
@@ -71,7 +71,8 @@ CONTAINS
                                                             unit_nr
       INTEGER, DIMENSION(:), POINTER                     :: tmplist
       LOGICAL                                            :: do_mp2, do_opt_ri_basis, do_ri_mp2, &
-                                                            do_ri_rs_rpa, do_ri_sos_mp2, do_rpa
+                                                            do_ri_rs_mp2, do_ri_rs_rpa, &
+                                                            do_ri_sos_mp2, do_rpa
       REAL(KIND=dp), DIMENSION(:), POINTER               :: r_vals
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: bse_section, cphf_section, &
@@ -452,6 +453,16 @@ CONTAINS
          mp2_env%method = ri_rs_rpa_method
       END IF
 
+      CALL section_vals_val_get(mp2_section, "RI_RS_MP2%_SECTION_PARAMETERS_", l_val=do_ri_rs_mp2)
+      IF (do_ri_rs_mp2) THEN
+         CALL check_method(mp2_env%method)
+         IF (mp2_env%scale_T /= 0.0_dp) THEN
+            CPABORT("RI_RS_MP2 currently supports only opposite spin. Set SCALE_T 0.")
+         END IF
+         IF (mp2_env%do_im_time) CPABORT("RI_RS_MP2 cannot be combined with LOW_SCALING.")
+         mp2_env%method = ri_rs_mp2_method
+      END IF
+
       ! print some info about the MP2 parameters
       unit_nr = cp_print_key_unit_nr(logger, mp2_section, "PRINT", &
                                      extension=".mp2Log")
@@ -470,6 +481,8 @@ CONTAINS
             WRITE (unit_nr, '(T2,A)') "RI-SOS-Laplace-MP2| using GPW style"
          CASE (mp2_ri_optimize_basis)
             WRITE (unit_nr, '(T2,A)') "MP2| Optimize RI auxiliary basis"
+         CASE (ri_rs_mp2_method)
+            WRITE (unit_nr, '(T2,A)') "RI-RS-MP2| Opposite-spin MP2 with k-point sampling"
          CASE (ri_rs_rpa_method)
             WRITE (unit_nr, '(T2,A)') "RI-RS-RPA| using the real-space resolution of the identity"
          CASE DEFAULT

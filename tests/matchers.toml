@@ -1655,6 +1655,12 @@ class   = 'GenericMatcher'
 pattern = 'G0W0 beta HOMO-LUMO gap (eV):'
 column  = 6
 
+# Unscaled opposite-spin correlation energy of WF_CORRELATION%RI_RS_MP2
+[E_RIRS_MP2_OS]
+class   = 'GenericMatcher'
+pattern = 'RI-RS-MP2| Opposite-spin energy (unscaled)'
+column  = 5
+
 # RI-RS RPA with k-points (WF_CORRELATION%RI_RS_RPA)
 [E_RIRS_RPA_EXX]
 class   = 'GenericMatcher'

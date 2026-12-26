@@ -1,0 +1,6 @@
+# UKS GAPW. Freeze Be 1s and add the scaled OS energy to the revDOD-PBEP86-D4/2021 reference.
+"BeH-uks-revDOD.inp" = [
+  {matcher = "E_RIRS_MP2_OS", tol = 1e-5, ref = -0.01972050745152},
+  {matcher = "M011", tol = 1e-6, ref = -15.137633050143535}
+]
+#EOF

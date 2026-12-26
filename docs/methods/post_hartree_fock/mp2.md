@@ -9,11 +9,10 @@ $$
 with the GPW method as described in [](#DelBen2012) and [](#DelBen2013). CP2K also implements
 double-hybrid functionals.
 
-CP2K provides three different implementations: A canonical implementation, a GPW-based
-implementation and a RI-based implementation. Different functionals require rescaling of different
-contributions (singulet, triplet). This is achieved using the keywords
+CP2K provides canonical, GPW and RI implementations. Double hybrids can scale the opposite-spin and
+same-spin contributions independently with
 [SCALE_S](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.SCALE_S) and
-[SCALE_T](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.SCALE_T) for all implementations.
+[SCALE_T](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.SCALE_T), respectively.
 
 ## Canonical Implementation
 
@@ -88,6 +87,63 @@ Obara-Saika integration does not implement any gradients. A simple WF_CORRELATIO
   &END
 &END
 ```
+
+## Opposite-spin RI-RS MP2 with *k*-points
+
+[RI_RS_MP2](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_MP2) adds
+$\mathrm{SCALE\_S} \, E_{\mathrm{OS}}^{(2)}$ to the converged SCF energy per cell. It uses the
+[*k*-point mesh](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS) of the reference calculation and the same RI-RS
+representation of the independent-particle response as [RI-RS RPA](rpa-kpoints.md). It evaluates the
+opposite-spin part of the second-order direct term on the imaginary-frequency grid. The SCF exchange
+and correlation energies are retained.
+
+Use an RKS or UKS reference with integer occupations and an explicit `&KPOINTS` section. For UKS,
+CP2K builds the two spin responses separately and contracts the alpha response with the beta
+response. Set `SCALE_T 0` explicitly. Same-spin correlation, ROKS, smearing, forces and stress are
+unavailable.
+
+For a double hybrid, specify the reference functional and exact-exchange fraction separately under
+`&XC`. ADMM can accelerate the SCF exchange using `AUX_FIT`. The MP2 step still uses the occupied
+and virtual orbitals in the primary basis. The example sets only the perturbative correction.
+
+```none
+&WF_CORRELATION
+  SCALE_S 0.269
+  SCALE_T 0
+  &RI_RS_MP2
+    NUM_TIME_FREQ_POINTS 20
+    &RI_RS
+      &AUTO_RI
+        RI_AO_RATIO 3
+      &END AUTO_RI
+      &GRID_OPTIMIZATION
+        RS_AO_RATIO 12
+      &END GRID_OPTIMIZATION
+    &END RI_RS
+  &END RI_RS_MP2
+&END WF_CORRELATION
+```
+
+With `&AUTO_RI`, CP2K generates a reference pool for each kind without a `BASIS_SET RI_AUX` entry.
+If supplied, `RI_AUX` defines the reference pool for that kind. The HFX and MP2 steps optimize their
+RI bases independently. Without `&AUTO_RI` in the MP2 section, supply a fixed `RI_AUX` basis for
+each kind.
+
+For a frozen core in a three-dimensional periodic cell, set
+[`FROZEN_CORE_BELOW_VBM`](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_MP2.FROZEN_CORE_BELOW_VBM)
+inside `&RI_RS_MP2`. A band is frozen if its highest energy over all *k*-points lies more than the
+specified energy below the valence band maximum of its spin channel. UKS requires the same number of
+frozen bands in both channels. Check the reported frozen bands per spin and correlated electrons per
+cell. The SCF orbitals and the full AO basis are retained.
+
+To also exclude steep functions from the RI-RS grid, explicitly set
+[`SEPARATE_CORE_VALENCE_BASIS`](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_MP2.SEPARATE_CORE_VALENCE_BASIS).
+Use this option only if each contracted set lies entirely on one side of the exponent threshold.
+Specify `SEPARATE_CORE_VALENCE_BASIS 10` to use the default threshold of RI-RS GW and RPA.
+
+Check convergence with respect to the orbital and auxiliary bases, *k*-point mesh, RI-RS grid and
+`NUM_TIME_FREQ_POINTS`. The output reports the unscaled opposite-spin energy and the correction
+added to the total energy in hartree.
 
 ## RI-MP2 Gradient Calculations
 
