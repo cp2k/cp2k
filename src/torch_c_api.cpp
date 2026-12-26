@@ -557,6 +557,7 @@ static void initialize_cuda_linalg(const torch::Device &device) {
   static_cast<void>(at::linalg_eigh(torch::eye(1, options)));
 }
 
+#if !defined(__SKALA_FTORCH)
 /*******************************************************************************
  * \brief Internal helper for creating a Torch tensor from an array.
  * \author Ole Schuett
@@ -570,6 +571,7 @@ static torch_c_tensor_t *tensor_from_array(const torch::Dtype dtype,
   const auto sizes_ref = c10::IntArrayRef(sizes, ndims);
   return new torch_c_tensor_t(torch::from_blob(source, sizes_ref, opts));
 }
+#endif
 
 struct grad_pinned_entry {
   torch::Tensor tensor;
@@ -762,6 +764,7 @@ static void copy_attr_string_to_fortran(const std::string &source, char *dest,
 extern "C" {
 #endif
 
+#if !defined(__SKALA_FTORCH)
 /*******************************************************************************
  * \brief Creates a Torch tensor from an array of int32s.
  *        The passed array has to outlive the tensor!
@@ -813,6 +816,7 @@ void torch_c_tensor_from_array_double(torch_c_tensor_t **tensor,
   *tensor = tensor_from_array(torch::kFloat64, req_grad, ndims, sizes, source);
   TORCH_C_CATCH("torch_c_tensor_from_array_double")
 }
+#endif
 
 /*******************************************************************************
  * \brief Releases a string returned from the Torch C API.

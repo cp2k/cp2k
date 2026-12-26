@@ -112,7 +112,6 @@ option(CP2K_USE_LIBINT2 "Enable Libint2 support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_LIBTORCH "Enable LibTorch support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_LIBXC "Enable LibXC support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_GAUXC "Enable GauXC support" ${CP2K_USE_EVERYTHING})
-option(CP2K_USE_SKALA_FTORCH "Enable Skala/FTorch support" OFF)
 option(CP2K_USE_MPI "Enable MPI support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_LIBXS
        "Enable LIBXS support; required if OpenCL backend enabled"
@@ -158,6 +157,9 @@ cmake_dependent_option(CP2K_USE_OPENPMD "Enable OpenPMD I/O support"
 
 cmake_dependent_option(CP2K_USE_LIBXSMM "Enable LIBXSMM JIT-kernel for LIBXS"
                        ${CP2K_USE_EVERYTHING} "CP2K_USE_LIBXS" OFF)
+
+cmake_dependent_option(CP2K_USE_SKALA_FTORCH "Enable Skala/FTorch support" OFF
+                       "CP2K_USE_LIBTORCH" OFF)
 
 cmake_dependent_option(CP2K_USE_LIBVDWXC "Enable libvdwxc support with SIRIUS"
                        ${CP2K_USE_EVERYTHING} "CP2K_USE_SIRIUS" OFF)
@@ -939,6 +941,34 @@ endif()
 set(CP2K_USE_LIBTORCH_CUDA OFF)
 if(CP2K_USE_LIBTORCH)
   find_package(Torch REQUIRED)
+  if(CP2K_USE_SKALA_FTORCH)
+    find_package(FTorch CONFIG REQUIRED)
+    # FTorch 2.0 does not install a package version file. Check its array API.
+    include(CheckFortranSourceCompiles)
+    function(cp2k_check_ftorch)
+      get_target_property(CMAKE_REQUIRED_INCLUDES FTorch::ftorch
+                          INTERFACE_INCLUDE_DIRECTORIES)
+      set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+      CHECK_Fortran_SOURCE_COMPILES(
+        "program check_ftorch
+           use ftorch, only: torch_tensor, torch_tensor_from_array, torch_kCPU
+           type(torch_tensor) :: tensor
+           real, pointer, contiguous :: data(:,:)
+           allocate(data(2,3))
+           call torch_tensor_from_array(tensor, data, torch_kCPU, permute_dims=[2,1])
+         end program"
+        CP2K_FTORCH_HAS_PERMUTE_DIMS
+        SRC_EXT
+        F90)
+    endfunction()
+    cp2k_check_ftorch()
+    if(NOT CP2K_FTORCH_HAS_PERMUTE_DIMS)
+      message(
+        FATAL_ERROR
+          "Skala requires FTorch 2 built with a compatible Fortran compiler and LibTorch."
+      )
+    endif()
+  endif()
   # Torch's CMake package disables CMAKE_CUDA_ARCHITECTURES after adding its own
   # NVCC flags. Restore CP2K's selected target for the targets below.
   if(CP2K_USE_ACCEL MATCHES CUDA)

@@ -115,12 +115,27 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
          SUBROUTINE torch_tensor_from_array_${typename}$_${ndims}$d(tensor, source, requires_grad)
+#if defined(__SKALA_FTORCH)
+            USE ftorch, ONLY: torch_tensor, torch_kCPU, ftorch_from_array => torch_tensor_from_array
+#endif
             TYPE(torch_tensor_type), INTENT(INOUT)             :: tensor
             #:set arraydims = ", ".join(":" for i in range(ndims))
-            ${type_f}$, DIMENSION(${arraydims}$), ALLOCATABLE, INTENT(IN)  :: source
+            ${type_f}$, DIMENSION(${arraydims}$), ALLOCATABLE, TARGET, INTENT(IN) :: source
             LOGICAL, OPTIONAL, INTENT(IN)                      :: requires_grad
 
-#if defined(__LIBTORCH)
+#if defined(__SKALA_FTORCH)
+            TYPE(torch_tensor)                                :: view
+
+            CPASSERT(.NOT. C_ASSOCIATED(tensor%c_ptr))
+            ! Reverse the axes to expose contiguous row-major data without a copy.
+            CALL ftorch_from_array(view, source, torch_kCPU, &
+                                   permute_dims=[${", ".join(str(i) for i in range(ndims, 0, -1))}$], &
+                                   requires_grad=requires_grad)
+            ! Move the at::Tensor handle to CP2K so the FTorch finalizer cannot release it.
+            tensor%c_ptr = view%p
+            view%p = C_NULL_PTR
+            CPASSERT(C_ASSOCIATED(tensor%c_ptr))
+#elif defined(__LIBTORCH)
             INTEGER(KIND=int_8), DIMENSION(${ndims}$)          :: sizes_c
             LOGICAL                                            :: my_req_grad
 

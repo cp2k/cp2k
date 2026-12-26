@@ -217,11 +217,12 @@ integrator.
 
 Skala/FTorch provides the machine learning based density functional Skala.
 
-- Pass `-DCP2K_USE_SKALA_FTORCH=ON` to CMake to enable Skala/FTorch support.
-- Requires FTorch, Skala, and libtorch libraries to be installed and available. See the
-  [Torch section](#torch-pytorch-c-library) for how to provide a matching libtorch; the libtorch
-  installed automatically by the toolchain is a prebuilt package for a specific GPU and CUDA version
-  and is not guaranteed to be optimal.
+- Pass both `-DCP2K_USE_LIBTORCH=ON` and `-DCP2K_USE_SKALA_FTORCH=ON` to CMake. Skala/FTorch remains
+  off by default even with `-DCP2K_USE_EVERYTHING=ON`.
+- Build FTorch 2 with the same Fortran compiler and [LibTorch](#torch-pytorch-c-library)
+  installation as CP2K. The toolchain installs FTorch 2 with `--with-skala-ftorch=install`.
+- Set `SKALA_MODEL` to the CPU model file and `SKALA_CUDA_MODEL` to the CUDA model file for GPU
+  runs.
 
 ## PEXSI (low scaling SCF method)
 

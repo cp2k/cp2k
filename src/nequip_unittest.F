@@ -30,7 +30,9 @@ PROGRAM nequip_unittest
    ! Inputs.
    INTEGER, PARAMETER  :: natoms = 96
    INTEGER :: iatom, nedges
-   REAL(sp), DIMENSION(:, :), ALLOCATABLE :: pos, cell
+   REAL(sp), DIMENSION(:, :), ALLOCATABLE, TARGET :: pos
+   REAL(sp), DIMENSION(:, :), ALLOCATABLE :: cell
+   REAL(sp), DIMENSION(:, :), POINTER :: pos_view
    REAL(dp), DIMENSION(3, 3) :: hinv
    INTEGER(KIND=int_8), DIMENSION(:), ALLOCATABLE :: atom_types
    INTEGER(KIND=int_8), DIMENSION(:, :), ALLOCATABLE :: edge_index
@@ -178,6 +180,10 @@ PROGRAM nequip_unittest
    CALL torch_dict_create(outputs)
 
    CALL torch_tensor_from_array(pos_tensor, pos)
+   ! A tensor view must preserve the shape and storage of the Fortran array.
+   NULLIFY (pos_view)
+   CALL torch_tensor_data_ptr(pos_tensor, pos_view)
+   CPASSERT(ASSOCIATED(pos_view, pos))
    CALL torch_dict_insert(inputs, "pos", pos_tensor)
    CALL torch_tensor_release(pos_tensor)
 

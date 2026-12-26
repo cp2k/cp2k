@@ -358,8 +358,10 @@ if(CP2K_USE_GAUXC)
     cp2k PUBLIC $<TARGET_PROPERTY:gauxc::gauxc,INTERFACE_INCLUDE_DIRECTORIES>)
 endif()
 target_link_libraries(
-  cp2k PRIVATE $<$<BOOL:${CP2K_USE_GAUXC}>:gauxc::gauxc>
-               $<$<BOOL:${CP2K_USE_LIBTORCH}>:${TORCH_LIBRARIES}>)
+  cp2k
+  PRIVATE $<$<BOOL:${CP2K_USE_GAUXC}>:gauxc::gauxc>
+          $<$<BOOL:${CP2K_USE_SKALA_FTORCH}>:FTorch::ftorch>
+          $<$<BOOL:${CP2K_USE_LIBTORCH}>:${TORCH_LIBRARIES}>)
 
 target_compile_definitions(
   cp2k
