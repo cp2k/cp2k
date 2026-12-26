@@ -51,17 +51,17 @@ MODULE prokyon_interface_types
       !opthyp_thresh=0.0_dp, &
       !opthyp_rtrust=0.0_dp
       INTEGER(C_INT)                                     :: ref_initial = 0, &
-                                                            n_atoms, n_species, &
+                                                            n_atoms = 0, n_species = 0, &
                                                             n_kernels = 0, &
                                                             md_step = -1_int_4, &
                                                             !opthyp_maxsteps=0_int_4, &
                                                             max_threads = 1_int_4, &
                                                             n_ml_steps = 0, & ! since last QS calculation
-                                                            pk_instance
+                                                            pk_instance = -1
       INTEGER                                            :: wf_memory = 10_int_4
       REAL(C_DOUBLE), DIMENSION(:), POINTER              :: forces => null(), coords => null(), uncertainty => null()
-      REAL(C_DOUBLE), DIMENSION(3, 3)                    :: stress_tensor, cell
-      CHARACTER(LEN=default_path_length)                 :: restart_file !, input_file
+      REAL(C_DOUBLE), DIMENSION(3, 3)                    :: stress_tensor = 0.0_dp, cell = 0.0_dp
+      CHARACTER(LEN=default_path_length)                 :: restart_file = "" !, input_file
       CHARACTER(LEN=2), ALLOCATABLE                      :: species_labels(:)
       TYPE(particle_list_type), POINTER                  :: particles => NULL()
       !TYPE(C_PTR)                                        :: mlsystem, mlmodel
