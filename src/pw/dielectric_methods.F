@@ -141,7 +141,7 @@ CONTAINS
 
          IF (.NOT. dielec_functiontype == rho_dependent .AND. &
              ((derivative_method == derivative_fft_use_deps) .OR. &
-              (derivative_method == derivative_fft_use_deps))) THEN
+              (derivative_method == derivative_fft_use_drho))) THEN
             CALL cp_abort(__LOCATION__, &
                           "The specified derivative method is not compatible with the type of "// &
                           "the dielectric constant function.")
@@ -330,7 +330,7 @@ CONTAINS
 
          IF (.NOT. dielec_functiontype == rho_dependent .AND. &
              ((derivative_method == derivative_fft_use_deps) .OR. &
-              (derivative_method == derivative_fft_use_deps))) THEN
+              (derivative_method == derivative_fft_use_drho))) THEN
             CALL cp_abort(__LOCATION__, &
                           "The specified derivative method is not compatible with the type of "// &
                           "the dielectric constant function.")
