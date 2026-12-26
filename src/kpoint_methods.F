@@ -54,7 +54,8 @@ MODULE kpoint_methods
         copy_info_type, cp_fm_cleanup_copy_general, cp_fm_create, cp_fm_finish_copy_general, &
         cp_fm_get_info, cp_fm_get_submatrix, cp_fm_release, cp_fm_start_copy_general, cp_fm_to_fm, &
         cp_fm_type
-   USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
+   USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit,&
+                                              cp_to_string
    USE cryssym,                         ONLY: crys_sym_gen,&
                                               csym_type,&
                                               kpoint_gen,&
@@ -114,8 +115,7 @@ MODULE kpoint_methods
    USE qs_mo_types,                     ONLY: allocate_mo_set,&
                                               get_mo_set,&
                                               init_mo_set,&
-                                              mo_set_type,&
-                                              set_mo_set
+                                              mo_set_type
    USE qs_neighbor_list_types,          ONLY: get_iterator_info,&
                                               get_neighbor_list_set_p,&
                                               neighbor_list_iterate,&
@@ -909,31 +909,22 @@ CONTAINS
 !> \param kpoint       Kpoint environment
 !> \param para_env ...
 !> \param blacs_env ...
-!> \param with_aux_fit ...
 ! **************************************************************************************************
-   SUBROUTINE kpoint_env_initialize(kpoint, para_env, blacs_env, with_aux_fit)
+   SUBROUTINE kpoint_env_initialize(kpoint, para_env, blacs_env)
 
       TYPE(kpoint_type), INTENT(INOUT)                   :: kpoint
       TYPE(mp_para_env_type), INTENT(IN), TARGET         :: para_env
       TYPE(cp_blacs_env_type), INTENT(IN), TARGET        :: blacs_env
-      LOGICAL, INTENT(IN), OPTIONAL                      :: with_aux_fit
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_env_initialize'
 
-      INTEGER                                            :: handle, igr, ngr, niogrp, nkp, &
+      INTEGER                                            :: handle, igr, ik, ikk, ngr, niogrp, nkp, &
                                                             nkp_grp, nkp_loc, npe, unit_nr
       INTEGER, DIMENSION(2)                              :: dims, pos
-      LOGICAL                                            :: aux_fit
       TYPE(mp_cart_type)                                 :: comm_cart
       TYPE(mp_para_env_type), POINTER                    :: para_env_inter_kp, para_env_kp
 
       CALL timeset(routineN, handle)
-
-      IF (PRESENT(with_aux_fit)) THEN
-         aux_fit = with_aux_fit
-      ELSE
-         aux_fit = .FALSE.
-      END IF
 
       kpoint%para_env => para_env
       CALL kpoint%para_env%retain()
@@ -941,9 +932,6 @@ CONTAINS
       CALL kpoint%blacs_env_all%retain()
 
       CPASSERT(.NOT. ASSOCIATED(kpoint%kp_env))
-      IF (aux_fit) THEN
-         CPASSERT(.NOT. ASSOCIATED(kpoint%kp_aux_env))
-      END IF
 
       nkp = kpoint%nkp
       npe = para_env%num_pe
@@ -1037,61 +1025,46 @@ CONTAINS
       END IF
 
       nkp_loc = kpoint%kp_range(2) - kpoint%kp_range(1) + 1
-      CALL create_local_environments(kpoint%kp_env)
-      IF (aux_fit) CALL create_local_environments(kpoint%kp_aux_env)
+      ALLOCATE (kpoint%kp_env(nkp_loc))
+      DO ik = 1, nkp_loc
+         ikk = kpoint%kp_range(1) + ik - 1
+         kpoint%kp_env(ik)%nkpoint = ikk
+         kpoint%kp_env(ik)%wkp = kpoint%wkp(ikk)
+         kpoint%kp_env(ik)%xkp(:) = kpoint%xkp(1:3, ikk)
+         kpoint%kp_env(ik)%is_local = (kpoint%para_env_kp%num_pe == 1)
+      END DO
 
       CALL timestop(handle)
-
-   CONTAINS
-
-! **************************************************************************************************
-!> \brief Allocate and initialize the states owned by this k-point group.
-!> \param env Owned local states for the orbital or ADMM basis.
-! **************************************************************************************************
-      SUBROUTINE create_local_environments(env)
-         TYPE(kpoint_env_type), INTENT(OUT), POINTER        :: env(:)
-
-         INTEGER                                            :: ik, ikk
-
-         ALLOCATE (env(nkp_loc))
-         DO ik = 1, nkp_loc
-            ikk = kpoint%kp_range(1) + ik - 1
-            env(ik)%nkpoint = ikk
-            env(ik)%wkp = kpoint%wkp(ikk)
-            env(ik)%xkp(:) = kpoint%xkp(1:3, ikk)
-            env(ik)%is_local = (kpoint%para_env_kp%num_pe == 1)
-         END DO
-      END SUBROUTINE create_local_environments
 
    END SUBROUTINE kpoint_env_initialize
 
 ! **************************************************************************************************
 !> \brief Initialize a set of MOs and density matrix for each kpoint (kpoint group)
 !> \param kpoint  Kpoint environment
-!> \param mos     Reference MOs (global)
+!> \param mos     Reference dimensions and electron counts for each spin
 !> \param added_mos ...
 !> \param for_aux_fit ...
-!> \param alloc_dm Allocate per-kpoint density and energy-weighted density matrices (default .TRUE.)
+!> \param alloc_dm Allocate local density matrices, including W(k) for the orbital basis (default .TRUE.)
 ! **************************************************************************************************
    SUBROUTINE kpoint_initialize_mos(kpoint, mos, added_mos, for_aux_fit, alloc_dm)
 
       TYPE(kpoint_type), POINTER                         :: kpoint
-      TYPE(mo_set_type), DIMENSION(:), INTENT(INOUT)     :: mos
+      TYPE(mo_set_type), DIMENSION(:), INTENT(IN)        :: mos
       INTEGER, INTENT(IN), OPTIONAL                      :: added_mos
       LOGICAL, OPTIONAL                                  :: for_aux_fit
       LOGICAL, INTENT(IN), OPTIONAL                      :: alloc_dm
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_initialize_mos'
 
-      INTEGER                                            :: handle, ik, is, nadd, nao, &
-                                                            nelectron, nkp_loc, nmo, nmorig(2), &
-                                                            nspin
+      INTEGER                                            :: handle, ik, is, nadd, nao, nelectron, &
+                                                            nkp_loc, nmo, nspin
       LOGICAL                                            :: aux_fit, my_alloc_dm
       REAL(KIND=dp)                                      :: flexible_electron_count, maxocc, n_el_f
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_fm_pool_type), POINTER     :: ao_ao_fm_pool
+      TYPE(cp_fm_pool_type), POINTER                     :: ao_ao_fm_pool
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
       TYPE(kpoint_env_type), POINTER                     :: kp
+      TYPE(mo_set_type), POINTER                         :: local_mos(:)
       TYPE(qs_matrix_pools_type), POINTER                :: mpools
 
       CALL timeset(routineN, handle)
@@ -1108,10 +1081,7 @@ CONTAINS
       END IF
 
       CPASSERT(ASSOCIATED(kpoint))
-
-      IF (aux_fit) THEN
-         CPASSERT(ASSOCIATED(kpoint%kp_aux_env))
-      END IF
+      CPASSERT(ASSOCIATED(kpoint%kp_env))
 
       IF (PRESENT(added_mos)) THEN
          nadd = added_mos
@@ -1120,32 +1090,30 @@ CONTAINS
       END IF
 
       nspin = SIZE(mos, 1)
-      nkp_loc = kpoint%kp_range(2) - kpoint%kp_range(1) + 1
+      nkp_loc = SIZE(kpoint%kp_env)
+      CPASSERT(nkp_loc == kpoint%kp_range(2) - kpoint%kp_range(1) + 1)
       IF (nkp_loc > 0) THEN
-         IF (aux_fit) THEN
-            CPASSERT(SIZE(kpoint%kp_aux_env) == nkp_loc)
-         ELSE
-            CPASSERT(SIZE(kpoint%kp_env) == nkp_loc)
-         END IF
          ! Allocate one MO set per spin; its coefficient matrix owns the scalar type.
          DO ik = 1, nkp_loc
+            kp => kpoint%kp_env(ik)
             IF (aux_fit) THEN
-               kp => kpoint%kp_aux_env(ik)
+               ALLOCATE (kp%admm)
+               ALLOCATE (kp%admm%mos(nspin))
+               local_mos => kp%admm%mos
             ELSE
-               kp => kpoint%kp_env(ik)
+               ALLOCATE (kp%mos(nspin))
+               local_mos => kp%mos
+               ! The solver cold-starts until an extrapolation refills the coefficients.
+               kp%mos_prefilled = .FALSE.
             END IF
-            ALLOCATE (kp%mos(nspin))
             DO is = 1, nspin
                CALL get_mo_set(mos(is), nao=nao, nmo=nmo, nelectron=nelectron, &
                                n_el_f=n_el_f, maxocc=maxocc, flexible_electron_count=flexible_electron_count)
                ! aux ADMM basis keeps the orbital nmo; do not cap at aux nao
                IF (.NOT. aux_fit) nmo = MIN(nao, nmo + nadd)
-               CALL allocate_mo_set(kp%mos(is), nao, nmo, nelectron, n_el_f, maxocc, &
+               CALL allocate_mo_set(local_mos(is), nao, nmo, nelectron, n_el_f, maxocc, &
                                     flexible_electron_count)
             END DO
-            ! freshly allocated MOS carry no coefficients: solvers must
-            ! cold-start again until an extrapolation refills them
-            kp%mos_prefilled = .FALSE.
          END DO
 
          ! generate the blacs environment for the kpoint group
@@ -1160,21 +1128,10 @@ CONTAINS
             kpoint%blacs_env => blacs_env
          END IF
 
-         ! set possible new number of MOs
-         DO is = 1, nspin
-            CALL get_mo_set(mos(is), nmo=nmorig(is))
-            IF (aux_fit) THEN
-               nmo = nmorig(is)
-            ELSE
-               nmo = MIN(nao, nmorig(is) + nadd)
-            END IF
-            CALL set_mo_set(mos(is), nmo=nmo)
-         END DO
-         ! matrix pools for the kpoint group, information on MOs is transferred using
-         ! generic mos structure
+         ! All local k-points have the same dimensions when initialized.
          NULLIFY (mpools)
          CALL mpools_create(mpools=mpools)
-         CALL mpools_rebuild_fm_pools(mpools=mpools, mos=mos, &
+         CALL mpools_rebuild_fm_pools(mpools=mpools, mos=local_mos, &
                                       blacs_env=blacs_env, para_env=kpoint%para_env_kp)
 
          IF (aux_fit) THEN
@@ -1183,20 +1140,25 @@ CONTAINS
             kpoint%mpools => mpools
          END IF
 
-         ! reset old number of MOs
-         DO is = 1, nspin
-            CALL set_mo_set(mos(is), nmo=nmorig(is))
-         END DO
-
          IF (my_alloc_dm) THEN
             ! allocate density matrices
             CALL mpools_get(mpools, ao_ao_fm_pool=ao_ao_fm_pool)
             matrix_struct => fm_pool_get_el_struct(ao_ao_fm_pool)
             DO ik = 1, nkp_loc
+               kp => kpoint%kp_env(ik)
                IF (aux_fit) THEN
-                  kp => kpoint%kp_aux_env(ik)
-               ELSE
-                  kp => kpoint%kp_env(ik)
+                  IF (kpoint%use_real_wfn) THEN
+                     ALLOCATE (kp%admm%pmat(nspin))
+                     DO is = 1, nspin
+                        CALL cp_fm_create(kp%admm%pmat(is), matrix_struct)
+                     END DO
+                  ELSE
+                     ALLOCATE (kp%admm%cpmat(nspin))
+                     DO is = 1, nspin
+                        CALL cp_cfm_create(kp%admm%cpmat(is), matrix_struct)
+                     END DO
+                  END IF
+                  CYCLE
                END IF
                CALL kp%release_density()
                kp%density_struct => matrix_struct
@@ -1223,29 +1185,57 @@ CONTAINS
    END SUBROUTINE kpoint_initialize_mos
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param kpoint ...
+!> \brief Initialize coefficients and occupations in the local MO sets.
+!> \param kpoint K-point environment with MO sets and matrix pools.
+!> \param for_aux_fit Initialize ADMM auxiliary-basis MOs when true.
 ! **************************************************************************************************
-   SUBROUTINE kpoint_initialize_mo_set(kpoint)
+   SUBROUTINE kpoint_initialize_mo_set(kpoint, for_aux_fit)
       TYPE(kpoint_type), POINTER                         :: kpoint
+      LOGICAL, INTENT(IN), OPTIONAL                      :: for_aux_fit
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_initialize_mo_set'
 
-      INTEGER                                            :: handle, ik, ispin
+      CHARACTER(LEN=11)                                  :: mo_name
+      INTEGER                                            :: handle, ik, ikk, ispin
+      LOGICAL                                            :: aux_fit
       TYPE(cp_fm_pool_p_type), DIMENSION(:), POINTER     :: ao_mo_fm_pools
+      TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: moskp
+      TYPE(qs_matrix_pools_type), POINTER                :: mpools
 
       CALL timeset(routineN, handle)
 
+      aux_fit = .FALSE.
+      IF (PRESENT(for_aux_fit)) aux_fit = for_aux_fit
+      IF (aux_fit) THEN
+         mpools => kpoint%mpools_aux_fit
+         mo_name = "%mo_aux_fit"
+      ELSE
+         mpools => kpoint%mpools
+         mo_name = "%mo"
+      END IF
+      IF (SIZE(kpoint%kp_env) > 0) CALL mpools_get(mpools, ao_mo_fm_pools=ao_mo_fm_pools)
       DO ik = 1, SIZE(kpoint%kp_env)
-         CALL mpools_get(kpoint%mpools, ao_mo_fm_pools=ao_mo_fm_pools)
-         moskp => kpoint%kp_env(ik)%mos
+         kp => kpoint%kp_env(ik)
+         ikk = kp%nkpoint
+         IF (aux_fit) THEN
+            CPASSERT(ALLOCATED(kp%admm))
+            moskp => kp%admm%mos
+         ELSE
+            moskp => kp%mos
+         END IF
          CPASSERT(ASSOCIATED(moskp))
          DO ispin = 1, SIZE(moskp)
-            IF (ASSOCIATED(moskp(ispin)%mo_coeff) .OR. &
-                ASSOCIATED(moskp(ispin)%cmo_coeff)) CYCLE
+            CPASSERT(.NOT. ASSOCIATED(moskp(ispin)%mo_coeff_b))
+            IF (kpoint%use_real_wfn) THEN
+               IF (ASSOCIATED(moskp(ispin)%mo_coeff)) CYCLE
+            ELSE
+               IF (ASSOCIATED(moskp(ispin)%cmo_coeff)) CYCLE
+            END IF
             CALL init_mo_set(moskp(ispin), fm_pool=ao_mo_fm_pools(ispin)%pool, &
-                             name="kpoints", complex_coeff=.NOT. kpoint%use_real_wfn)
+                             name="kpoints_"//TRIM(ADJUSTL(cp_to_string(ikk)))// &
+                             TRIM(mo_name)//TRIM(ADJUSTL(cp_to_string(ispin))), &
+                             complex_coeff=.NOT. kpoint%use_real_wfn)
          END DO
       END DO
 
@@ -1806,26 +1796,29 @@ CONTAINS
       TYPE(cp_fm_type), ALLOCATABLE                      :: work(:)
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(local_gemm_ctxt_type), ALLOCATABLE            :: gemm_ctx(:)
+      TYPE(mo_set_type), POINTER                         :: mos(:)
 
       CALL timeset(routineN, handle)
       wtype = .FALSE.
       IF (PRESENT(energy_weighted)) wtype = energy_weighted
       aux_fit = .FALSE.
       IF (PRESENT(for_aux_fit)) aux_fit = for_aux_fit
+      kp => kpoint%kp_env(1)
       IF (aux_fit) THEN
-         CPASSERT(ASSOCIATED(kpoint%kp_aux_env))
-         kp => kpoint%kp_aux_env(1)
+         CPASSERT(.NOT. wtype)
+         CPASSERT(ALLOCATED(kp%admm))
+         mos => kp%admm%mos
       ELSE
-         kp => kpoint%kp_env(1)
+         mos => kp%mos
       END IF
-      CALL get_mo_set(kp%mos(1), nao=nao, nmo=nmo)
+      CALL get_mo_set(mos(1), nao=nao, nmo=nmo)
       IF (kpoint%use_real_wfn) THEN
-         CALL cp_fm_get_info(kp%mos(1)%mo_coeff, matrix_struct=matrix_struct)
+         CALL cp_fm_get_info(mos(1)%mo_coeff, matrix_struct=matrix_struct)
       ELSE
-         CALL cp_cfm_get_info(kp%mos(1)%cmo_coeff, matrix_struct=matrix_struct)
+         CALL cp_cfm_get_info(mos(1)%cmo_coeff, matrix_struct=matrix_struct)
       END IF
       kplocal = kpoint%kp_range(2) - kpoint%kp_range(1) + 1
-      nspin = SIZE(kp%mos)
+      nspin = SIZE(mos)
       ! Only the group layout matters. Distributed GEMM stays on the calling thread.
       local = PRODUCT(matrix_struct%context%num_pe) == 1
       nworkers = 1
@@ -1957,21 +1950,25 @@ CONTAINS
       TYPE(cp_cfm_type), POINTER                         :: ccoeff, cdensity
       TYPE(cp_fm_type), POINTER                          :: coeff, rpmat
       TYPE(kpoint_env_type), POINTER                     :: kp
+      TYPE(mo_set_type), POINTER                         :: mo
 
+      kp => kpoint%kp_env(ikpgr)
       IF (aux_fit) THEN
-         kp => kpoint%kp_aux_env(ikpgr)
+         mo => kp%admm%mos(ispin)
       ELSE
-         kp => kpoint%kp_env(ikpgr)
+         mo => kp%mos(ispin)
       END IF
-      CALL get_mo_set(kp%mos(ispin), occupation_numbers=occupation, eigenvalues=eigenvalues)
+      CALL get_mo_set(mo, occupation_numbers=occupation, eigenvalues=eigenvalues)
       IF (kpoint%use_real_wfn) THEN
-         IF (wtype) THEN
+         IF (aux_fit) THEN
+            rpmat => kp%admm%pmat(ispin)
+         ELSE IF (wtype) THEN
             rpmat => kp%wmat(ispin)
          ELSE
             rpmat => kp%pmat(ispin)
          END IF
          CPASSERT(PRESENT(work))
-         coeff => kp%mos(ispin)%mo_coeff
+         coeff => mo%mo_coeff
          CALL cp_fm_to_fm(coeff, work)
          CALL cp_fm_column_scale(work, occupation)
          IF (wtype) CALL cp_fm_column_scale(work, eigenvalues)
@@ -1988,12 +1985,14 @@ CONTAINS
          END IF
       ELSE
          CPASSERT(PRESENT(cwork))
-         IF (wtype) THEN
+         IF (aux_fit) THEN
+            cdensity => kp%admm%cpmat(ispin)
+         ELSE IF (wtype) THEN
             cdensity => kp%cwmat(ispin)
          ELSE
             cdensity => kp%cpmat(ispin)
          END IF
-         ccoeff => kp%mos(ispin)%cmo_coeff
+         ccoeff => mo%cmo_coeff
          weights = CMPLX(occupation(1:nmo), 0.0_dp, KIND=dp)
          IF (wtype) weights = weights*eigenvalues(1:nmo)
          CALL cp_cfm_to_cfm(ccoeff, cwork)
@@ -2251,8 +2250,10 @@ CONTAINS
          mixed_aux_orb_local = .FALSE.
       END IF
 
+      kp => kpoint%kp_env
       IF (aux_fit) THEN
-         CPASSERT(ASSOCIATED(kpoint%kp_aux_env))
+         CPASSERT(.NOT. wtype)
+         CPASSERT(ALLOCATED(kp(1)%admm))
       END IF
 
       ! work storage
@@ -2270,11 +2271,6 @@ CONTAINS
                                         for_aux_fit=aux_fit, mixed_aux_orb=mixed_aux_orb_local)
       END IF
       ! initialize real space density matrices
-      IF (aux_fit) THEN
-         kp => kpoint%kp_aux_env
-      ELSE
-         kp => kpoint%kp_env
-      END IF
       nspin = SIZE(kp(1)%mos)
       nimg = SIZE(denmat, 2)
       CALL kp_transform_plan_create(transform_plan, sab_nl, cell_to_index, nimg, &
@@ -2302,6 +2298,14 @@ CONTAINS
                                                        pmat_ext(ikp, 2, ispin)%matrix_struct%first_p_pos)
                      CPASSERT(compatible)
                      src%im => pmat_ext(ikp, 2, ispin)%local_data
+                  END IF
+               ELSE IF (aux_fit) THEN
+                  IF (kpoint%use_real_wfn) THEN
+                     src%matrix_struct => kp(ikp)%admm%pmat(ispin)%matrix_struct
+                     src%re => kp(ikp)%admm%pmat(ispin)%local_data
+                  ELSE
+                     src%matrix_struct => kp(ikp)%admm%cpmat(ispin)%matrix_struct
+                     src%z => kp(ikp)%admm%cpmat(ispin)%local_data
                   END IF
                ELSE
                   src%matrix_struct => kp(ikp)%density_struct

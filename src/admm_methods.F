@@ -84,9 +84,8 @@ MODULE admm_methods
                                               rskp_transform_evaluate,&
                                               rskp_transform_prepare,&
                                               rskp_transform_release
-   USE kpoint_types,                    ONLY: get_kpoint_env,&
-                                              get_kpoint_info,&
-                                              kpoint_env_type,&
+   USE kpoint_types,                    ONLY: get_kpoint_info,&
+                                              kpoint_admm_type,&
                                               kpoint_type
    USE local_gemm_api,                  ONLY: local_gemm_pool_type
    USE mathconstants,                   ONLY: z_one,&
@@ -333,9 +332,9 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s, matrix_s_aux_fit, rho_ao_aux, &
                                                             rho_ao_orb, rho_ao_orb_ws
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(kpoint_env_type), POINTER                     :: kp
+      TYPE(kpoint_admm_type), POINTER                    :: kp
       TYPE(kpoint_type), POINTER                         :: kpoints
-      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos, mos_aux_fit, mos_aux_fit_kp, mos_kp
+      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos_kp
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_aux_fit, sab_kp
@@ -349,7 +348,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (ks_env, admm_env, mos, mos_aux_fit, matrix_s, rho_orb, &
+      NULLIFY (ks_env, admm_env, matrix_s, rho_orb, &
                matrix_s_aux_fit, rho_aux_fit, rho_ao_orb, &
                para_env, rho_g_aux, rho_r_aux, rho_ao_aux, tot_rho_r_aux, &
                kpoints, sab_aux_fit, sab_kp, kp, &
@@ -409,7 +408,7 @@ CONTAINS
       !need to get the KP Pmat from the RS ones (happens at first SCF step, for example)
       maxval_mos = 0.0_dp
       DO ikp = 1, kplocal
-         CALL get_kpoint_env(kpoints%kp_env(ikp), mos=mos_kp)
+         mos_kp => kpoints%kp_env(ikp)%mos
          DO ispin = 1, nspins
             IF (use_real_wfn) THEN
                maxval_mos = MAX(maxval_mos, MAXVAL(ABS(mos_kp(ispin)%mo_coeff%local_data)))
@@ -460,20 +459,15 @@ CONTAINS
                END IF
             END IF
             IF (ikp < 1 .OR. ikp > kplocal) CYCLE
+            kp => kpoints%kp_env(ikp)%admm
+            mos_kp => kpoints%kp_env(ikp)%mos
+            CALL get_mo_set(mos_kp(ispin), occupation_numbers=occ_num)
+            CALL get_mo_set(kp%mos(ispin), occupation_numbers=occ_num_aux)
+            nmo = admm_env%nmo(ispin)
             IF (use_real_wfn) THEN
 
-               nmo = admm_env%nmo(ispin)
-               !! Each kpoint group has now information on a kpoint for which to calculate the MOS_aux
-               CALL get_kpoint_env(kpoints%kp_env(ikp), mos=mos_kp)
-               CALL get_kpoint_env(kpoints%kp_aux_env(ikp), mos=mos_aux_fit_kp)
-               mos => mos_kp
-               mos_aux_fit => mos_aux_fit_kp
-
-               CALL get_mo_set(mos(ispin), mo_coeff=mo_coeff, occupation_numbers=occ_num)
-               CALL get_mo_set(mos_aux_fit(ispin), mo_coeff=mo_coeff_aux_fit, &
-                               occupation_numbers=occ_num_aux)
-
-               kp => kpoints%kp_aux_env(ikp)
+               mo_coeff => mos_kp(ispin)%mo_coeff
+               mo_coeff_aux_fit => kp%mos(ispin)%mo_coeff
                CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nao_orb, 1.0_dp, kp%amat, &
                                   mo_coeff, 0.0_dp, mo_coeff_aux_fit)
 
@@ -484,31 +478,22 @@ CONTAINS
                   CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, 1.0_dp, kp%amat, &
                                      work_orb_orb, 0.0_dp, work_aux_orb)
                   CALL parallel_gemm('N', 'T', nao_aux_fit, nao_aux_fit, nao_orb, 1.0_dp, work_aux_orb, &
-                                     kp%amat, 0.0_dp, kpoints%kp_aux_env(ikp)%pmat(ispin))
+                                     kp%amat, 0.0_dp, kp%pmat(ispin))
                END IF
 
             ELSE !complex wfn
 
-               nmo = admm_env%nmo(ispin)
-               CALL get_kpoint_env(kpoints%kp_env(ikp), mos=mos_kp)
-
-               !project
-               kp => kpoints%kp_aux_env(ikp)
                CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nao_orb, &
                                   z_one, kp%camat, mos_kp(ispin)%cmo_coeff, z_zero, &
                                   kp%mos(ispin)%cmo_coeff)
 
-               !write result back to KP MOs
-               CALL get_kpoint_env(kpoints%kp_aux_env(ikp), mos=mos_aux_fit_kp)
-               CALL get_mo_set(mos_kp(ispin), occupation_numbers=occ_num)
-               CALL get_mo_set(mos_aux_fit_kp(ispin), occupation_numbers=occ_num_aux)
                occ_num_aux(:) = occ_num(:)
 
                IF (pmat_from_rs) THEN
                   CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, z_one, kp%camat, &
                                      cpmatrix, z_zero, cwork_aux_orb)
                   CALL parallel_gemm('N', 'C', nao_aux_fit, nao_aux_fit, nao_orb, z_one, cwork_aux_orb, &
-                                     kp%camat, z_zero, kpoints%kp_aux_env(ikp)%cpmat(ispin))
+                                     kp%camat, z_zero, kp%cpmat(ispin))
                END IF
             END IF
 
@@ -2076,7 +2061,7 @@ CONTAINS
       TYPE(dbcsr_nbl_pattern_type)                       :: pattern
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(kpoint_env_type), POINTER                     :: kp
+      TYPE(kpoint_admm_type), POINTER                    :: kp
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_aux_fit, sab_kp
@@ -2115,7 +2100,7 @@ CONTAINS
          CALL cp_fm_create(work_aux_orb, struct_aux_orb)
          ALLOCATE (fm_ks(kplocal, 1, nspins))
          DO ikp = 1, kplocal
-            kp => kpoints%kp_aux_env(ikp)
+            kp => kpoints%kp_env(ikp)%admm
             ik = kp_range(1) + ikp - 1
             DO ispin = 1, nspins
                CALL cp_fm_create(fm_ks(ikp, 1, ispin), struct_orb_orb)
@@ -2141,7 +2126,7 @@ CONTAINS
             CALL cp_cfm_create(cwork_aux_orb, struct_aux_orb)
             CALL cp_cfm_create(cK, struct_aux_aux)
             DO ikp = 1, kplocal
-               kp => kpoints%kp_aux_env(ikp)
+               kp => kpoints%kp_env(ikp)%admm
                ik = kp_range(1) + ikp - 1
                DO ispin = 1, nspins
                   CALL kpoint_operator_evaluate(ctx, ispin, kpoint_slot_ks, ik, cK)
@@ -2198,7 +2183,7 @@ CONTAINS
          INTEGER(KIND=int_8)                                :: work_size
          REAL(KIND=dp), ALLOCATABLE                         :: scratch(:)
          TYPE(cp_cfm_type)                                  :: aux
-         TYPE(kpoint_env_type), POINTER                     :: point
+         TYPE(kpoint_admm_type), POINTER                    :: point
          TYPE(local_gemm_pool_type)                         :: pool
 
          nworkers = 1
@@ -2221,7 +2206,7 @@ CONTAINS
                                                    tile(:, :, :nbatch), scratch)
                DO j = 1, nbatch
                   k = first + j - 1
-                  point => kpoints%kp_aux_env(k)
+                  point => kpoints%kp_env(k)%admm
                   aux%local_data => tile(:, :, j)
                   CALL add_admm_overlap_terms_at_k(admm_env, spin, aux, point%csmat)
                   lda = SIZE(point%camat%local_data, 1)
@@ -2894,7 +2879,7 @@ CONTAINS
                                                             matrix_s_aux_fit_vs_orb, matrix_skap, &
                                                             matrix_skapa
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(kpoint_env_type), POINTER                     :: kp
+      TYPE(kpoint_admm_type), POINTER                    :: kp
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_aux_fit, sab_aux_fit_asymm, &
@@ -2980,7 +2965,7 @@ CONTAINS
 
       DO ik = kp_range(1), kp_range(2)
          ikp = ik - kp_range(1) + 1
-         kp => kpoints%kp_aux_env(ikp)
+         kp => kpoints%kp_env(ikp)%admm
          ! Both spins use the same auxiliary overlap at this k point.
          IF (use_real_wfn) THEN
             CALL cp_fm_to_fm(kp%smat, S_inv)
@@ -3756,7 +3741,7 @@ CONTAINS
                                                             rmat_aux_fit, rmat_aux_fit_vs_orb, &
                                                             work_aux_fit
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s_aux_fit, matrix_s_aux_fit_vs_orb
-      TYPE(kpoint_env_type), POINTER                     :: kp
+      TYPE(kpoint_admm_type), POINTER                    :: kp
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env_local
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
@@ -3843,7 +3828,7 @@ CONTAINS
          END DO
 
          IF (ikp > kplocal) CYCLE
-         kp => kpoints%kp_aux_env(ikp)
+         kp => kpoints%kp_env(ikp)%admm
 
          !Allocate local KP matrices
          CALL cp_fm_release(kp%amat)
