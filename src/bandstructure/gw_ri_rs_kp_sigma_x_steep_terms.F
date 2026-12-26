@@ -81,6 +81,8 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
    INTEGER, PARAMETER, PRIVATE :: l_of_lm_compensation(n_lm_compensation) = [0, 1, 1, 1, 2, 2, 2, 2, 2]
    ! largest l and number of radial points of the one-centre expansion around an atom
    INTEGER, PARAMETER, PRIVATE                          :: l_one_centre = 6, n_radial_one_centre = 260
+   ! Limit the number of elements per rank and batch of the one-centre transforms.
+   INTEGER, PARAMETER, PRIVATE                         :: bloch_batch_elements = 10000000
    ! exponent of the compensation Gaussians (bohr⁻²)
    REAL(KIND=dp), PARAMETER, PRIVATE                    :: compensation_exponent = 4.0_dp
    ! K = q + G with |K| below this (bohr⁻¹) is the q = 0, G = 0 term, left out of the K sums
@@ -445,7 +447,6 @@ CONTAINS
       TYPE(cp_3d_c_p_type), INTENT(INOUT), OPTIONAL      :: one_centre_adjoint(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'one_centre_exchange_and_multipoles'
-      REAL(KIND=dp), PARAMETER                           :: elements_per_batch = 1.0E7_dp
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: exchange_g(:, :), f_k(:, :, :), g(:, :), &
                                                             hard_complex(:, :), &
@@ -453,10 +454,9 @@ CONTAINS
                                                             multipole_columns(:, :)
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: atom_adjoint
       INTEGER :: cols_per_thread, first_col, first_k, handle, i, i_atom, i_k, i_kp, i_local, j, &
-         n_c, n_ch_atom, n_cols, n_function, n_k, n_k_batch, n_kp_scf, n_mo, n_occ, n_own, &
-         n_own_max, n_scf_kpoints_max, n_threads, t, tp
+         last_k, n_c, n_ch_atom, n_cols, n_function, n_k, n_k_batch, n_kp_scf, n_mo, n_occ, n_own, &
+         n_threads, t, tp
       INTEGER, ALLOCATABLE                               :: atom_ch(:), cells(:, :), n_rad(:), &
-                                                            own_kpoints(:), scf_kpoints(:), &
                                                             used_cells(:)
       LOGICAL                                            :: forces
       LOGICAL, ALLOCATABLE                               :: is_hard(:)
@@ -477,14 +477,6 @@ CONTAINS
       n_own = SIZE(own_coeff, 3)
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
-      ! k' of the SCF mesh and k of the band k-points of this rank
-      ALLOCATE (scf_kpoints((n_kp_scf - env%mepos + env%num_pe - 1)/env%num_pe), own_kpoints(n_own))
-      scf_kpoints(:) = [(i_kp, i_kp=env%mepos + 1, n_kp_scf, env%num_pe)]
-      own_kpoints(:) = [(env%mepos + 1 + (i_local - 1)*env%num_pe, i_local=1, n_own)]
-      n_scf_kpoints_max = SIZE(scf_kpoints)
-      n_own_max = n_own
-      CALL env%max(n_scf_kpoints_max)
-      CALL env%max(n_own_max)
       forces = PRESENT(one_centre_adjoint)
       adjoint_scale = 2.0_dp*bs_env%spin_degeneracy/REAL(n_kp_scf, dp)
       NULLIFY (atom_adjoint)
@@ -502,8 +494,7 @@ CONTAINS
                                                    radius, coulomb_kernel, gaunt, n_rad, &
                                                    radial_basis, used_cells, hard, &
                                                    valence_cells)
-         ALLOCATE (cells(3, SIZE(used_cells)))
-         cells(:, :) = bs_env%index_to_cell_3c(:, used_cells)
+         CALL distribute_one_centre_rows(env, bs_env%index_to_cell_3c, used_cells, valence_cells, cells)
          n_c = SIZE(hard, 1)
          CALL multipole_operator_in_one_centre_functions(l_one_centre, n_rad, radial_basis, radius, &
                                                          gaunt, hard, &
@@ -522,27 +513,29 @@ CONTAINS
                                             KIND=dp)
          END DO
          hard_complex(:, :) = CMPLX(hard, KIND=dp)
-         n_k_batch = MAX(1, INT(elements_per_batch/REAL(n_c*n_function, dp)))
+         ! A round starts at rank zero. Bound the local row block and the phase table as well
+         ! as the full matrices received by the cyclic k owners.
+         n_k_batch = env%num_pe*MAX(1, bloch_batch_elements/env%num_pe/ &
+                                    MAX(SIZE(cells, 2), ((n_c + env%num_pe - 1)/env%num_pe)*n_function))
 
          ! D = 1/N_k Σ_k' Re G_occ(k') G_occ(k')†; the k' of a batch on the OpenMP threads, then the
          ! product of the batch with blocks of columns of D on the threads
          ALLOCATE (density_matrix_stacked(2*n_c, 2*n_c), g(2*n_c, n_mo))
          density_matrix_stacked = 0.0_dp
          cols_per_thread = (2*n_c + n_threads - 1)/n_threads
-         ! the same number of batches on all ranks: bloch_sums_of_distributed_cells is collective
-         DO first_k = 1, n_scf_kpoints_max, n_k_batch
-            n_k = MAX(0, MIN(n_k_batch, SIZE(scf_kpoints) - first_k + 1))
-            CALL bloch_sums_of_distributed_cells( &
-               env, bs_env%kpoints_DOS%xkp(:, scf_kpoints(first_k:first_k + n_k - 1)), cells, &
-               valence_cells, f_k)
+         DO first_k = 1, n_kp_scf, n_k_batch
+            last_k = MIN(n_kp_scf, first_k + n_k_batch - 1)
+            CALL bloch_sums_on_k_owners(env, bs_env%kpoints_DOS%xkp(:, first_k:last_k), cells, &
+                                        valence_cells, n_c, f_k)
+            n_k = SIZE(f_k, 3)
             ALLOCATE (g_split(2*n_c, 2*n_occ*n_k))
             !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
             !$OMP SHARED(atom_ch, coeff_occ, f_k, first_k, g_split, hard_complex) &
-            !$OMP SHARED(multipole_columns, scf_kpoints) &
+            !$OMP SHARED(env, multipole_columns) &
             !$OMP SHARED(multipole_all_occ, multipole_occ, n_c, n_ch_atom, n_function, n_k, n_occ) &
             !$OMP PRIVATE(g, i_kp, multipole_atom)
             DO i_k = 1, n_k
-               i_kp = scf_kpoints(first_k + i_k - 1)
+               i_kp = first_k + env%mepos + (i_k - 1)*env%num_pe
                CALL zgemm('N', 'N', n_c, n_occ, n_function, z_one, f_k(:, :, i_k), n_c, &
                           coeff_occ(:, :, i_kp), n_function, z_zero, g, 2*n_c)
                CALL zgemm('N', 'N', n_c, n_occ, n_function, z_one, hard_complex, n_c, &
@@ -608,20 +601,20 @@ CONTAINS
             END IF
             atom_adjoint => one_centre_adjoint(i_atom)%array
          END IF
-         DO first_k = 1, n_own_max, n_k_batch
-            n_k = MAX(0, MIN(n_k_batch, n_own - first_k + 1))
-            CALL bloch_sums_of_distributed_cells( &
-               env, bs_env%kpoints_DOS%xkp(:, own_kpoints(first_k:first_k + n_k - 1)), cells, &
-               valence_cells, f_k)
+         DO first_k = 1, bs_env%kpoints_DOS%nkp, n_k_batch
+            last_k = MIN(bs_env%kpoints_DOS%nkp, first_k + n_k_batch - 1)
+            CALL bloch_sums_on_k_owners(env, bs_env%kpoints_DOS%xkp(:, first_k:last_k), cells, &
+                                        valence_cells, n_c, f_k)
+            n_k = SIZE(f_k, 3)
             !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
             !$OMP SHARED(adjoint_scale, atom_adjoint, atom_ch, exchange_stacked, f_k, first_k) &
-            !$OMP SHARED(forces, hard_complex, matrices, multipole_columns, n_occ, own_kpoints) &
+            !$OMP SHARED(env, forces, hard_complex, matrices, multipole_columns, n_occ) &
             !$OMP SHARED(multipole_own, n_c, n_ch_atom, n_function, n_k, n_mo, own_coeff) &
             !$OMP SHARED(sigma_one_centre) &
             !$OMP PRIVATE(exchange_g, g, g_split, i_kp, i_local, multipole_atom, y)
             DO i_k = 1, n_k
-               i_local = first_k + i_k - 1
-               i_kp = own_kpoints(i_local)
+               i_local = (first_k - 1)/env%num_pe + i_k
+               i_kp = first_k + env%mepos + (i_k - 1)*env%num_pe
                CALL zgemm('N', 'N', n_c, n_mo, n_function, z_one, f_k(:, :, i_k), n_c, &
                           own_coeff(:, :, i_local), n_function, z_zero, g, 2*n_c)
                CALL zgemm('N', 'N', n_c, n_mo, n_function, z_one, hard_complex, n_c, &
@@ -1837,6 +1830,11 @@ CONTAINS
       n_elements = SIZE(f_cells, 1)*SIZE(f_cells, 2)
       n_cells = SIZE(cells, 2)
       n_k = SIZE(k_frac, 2)
+      IF (n_elements == 0 .OR. n_k == 0) THEN
+         ALLOCATE (f_k(SIZE(f_cells, 1), SIZE(f_cells, 2), n_k))
+         CALL timestop(handle)
+         RETURN
+      END IF
       ALLOCATE (phase(n_cells, n_k), cos_phase(n_cells, n_k), sin_phase(n_cells, n_k))
       phase(:, :) = twopi*MATMUL(TRANSPOSE(REAL(cells, dp)), k_frac)
       cos_phase(:, :) = COS(phase)
@@ -1888,45 +1886,101 @@ CONTAINS
    END SUBROUTINE kpoints_of_all_ranks
 
 ! **************************************************************************************************
-!> \brief F(k) = Σ_R e^{ik·R} F_R for the k of this rank, with the cells R distributed over the
-!>        ranks: every rank sums its own cells for the k of each rank, and the partial sums are
-!>        added on the rank of the k. Collective: all ranks call it equally often, a rank without
-!>        k with an empty list.
+!> \brief Transpose the real one-centre coefficients from distributed cells to distributed
+!>        rows once per atom. Both Bloch transforms then sum complete rows locally.
 !> \param env ...
-!> \param k_frac k of this rank in fractional coordinates
-!> \param cells cells R of this rank
-!> \param f_cells F_R of the cells of this rank
-!> \param f_k F(k) of the k of this rank
+!> \param index_to_cell translations of the three-centre cells
+!> \param used_cells local indices into index_to_cell
+!> \param f_cells (row, function, local cell) on input, (local row, function, cell) on output
+!> \param cells translations in the order received
 ! **************************************************************************************************
-   SUBROUTINE bloch_sums_of_distributed_cells(env, k_frac, cells, f_cells, f_k)
+   SUBROUTINE distribute_one_centre_rows(env, index_to_cell, used_cells, f_cells, cells)
+      TYPE(mp_para_env_type), POINTER                    :: env
+      INTEGER, INTENT(IN)                                :: index_to_cell(:, :), used_cells(:)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: f_cells(:, :, :)
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: cells(:, :)
+
+      INTEGER                                            :: batch, first, i, j, k, n, n_c, n_f, &
+                                                            n_rows, offset, pos, rank, width
+      INTEGER, ALLOCATABLE                               :: counts(:), displs(:), first_row(:), &
+                                                            indices(:), n_cells(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: send(:)
+      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: rows(:, :, :)
+      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: receive(:)
+
+      n_c = SIZE(f_cells, 1)
+      n_f = SIZE(f_cells, 2)
+      IF (env%num_pe == 1) THEN
+         ALLOCATE (cells, SOURCE=index_to_cell(:, used_cells))
+         RETURN
+      END IF
+      ALLOCATE (first_row(0:env%num_pe), counts(0:env%num_pe - 1), displs(0:env%num_pe - 1), &
+                n_cells(0:env%num_pe - 1))
+      first_row(:) = first_grid_point_of_ranks(n_c, env%num_pe)
+      n_rows = first_row(env%mepos + 1) - first_row(env%mepos)
+      CALL env%allgather(SIZE(used_cells), n_cells)
+      ALLOCATE (indices(SUM(n_cells)), rows(n_rows, n_f, SUM(n_cells)))
+      batch = MAX(1, bloch_batch_elements/((n_c + env%num_pe - 1)/env%num_pe)/env%num_pe/n_f)
+      ALLOCATE (send(n_c*n_f*MIN(batch, SIZE(used_cells))))
+      offset = 0
+      DO first = 1, MAXVAL(n_cells), batch
+         counts(:) = MAX(0, MIN(batch, n_cells - first + 1))
+         displs(0) = 0
+         DO i = 1, env%num_pe - 1
+            displs(i) = displs(i - 1) + counts(i - 1)
+         END DO
+         n = counts(env%mepos)
+         width = SUM(counts)
+         CALL env%allgatherv(used_cells(first:first + n - 1), indices(offset + 1:offset + width), counts, displs)
+         ! Each source contributes a contiguous list of cells, in the same order as indices.
+         pos = 0
+         DO rank = 0, env%num_pe - 1
+            k = first_row(rank + 1) - first_row(rank)
+            DO i = first, first + n - 1
+               DO j = 1, n_f
+                  send(pos + 1:pos + k) = f_cells(first_row(rank):first_row(rank + 1) - 1, j, i)
+                  pos = pos + k
+               END DO
+            END DO
+         END DO
+         receive(1:n_rows*n_f*width) => rows(:, :, offset + 1:offset + width)
+         CALL env%alltoall(send, (first_row(1:) - first_row(:env%num_pe - 1))*n_f*n, &
+                           (first_row(:env%num_pe - 1) - 1)*n_f*n, receive, counts*n_rows*n_f, displs*n_rows*n_f)
+         offset = offset + width
+      END DO
+      CALL MOVE_ALLOC(rows, f_cells)
+      ALLOCATE (cells, SOURCE=index_to_cell(:, indices))
+   END SUBROUTINE distribute_one_centre_rows
+
+! **************************************************************************************************
+!> \brief Sum complete rows over R, then collect each k matrix on its cyclic owner.
+!> \param env ...
+!> \param k_frac batch of k points starting at the first rank
+!> \param cells translations
+!> \param f_cells one-centre coefficients of this rank's rows
+!> \param n_c total number of one-centre rows
+!> \param f_k complete matrices for the k points of this rank
+! **************************************************************************************************
+   SUBROUTINE bloch_sums_on_k_owners(env, k_frac, cells, f_cells, n_c, f_k)
       TYPE(mp_para_env_type), POINTER                    :: env
       REAL(KIND=dp), INTENT(IN)                          :: k_frac(:, :)
       INTEGER, INTENT(IN)                                :: cells(:, :)
       REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: f_cells(:, :, :)
+      INTEGER, INTENT(IN)                                :: n_c
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: f_k(:, :, :)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'bloch_sums_of_distributed_cells'
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: blocks(:, :, :)
+      INTEGER                                            :: i, owner(SIZE(k_frac, 2))
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: partial_sum(:, :, :)
-      INTEGER                                            :: handle, rank
-      INTEGER, ALLOCATABLE                               :: n_k_of_rank(:)
-      REAL(KIND=dp), ALLOCATABLE                         :: k_of_rank(:, :, :)
-
-      CALL timeset(routineN, handle)
-
-      CALL kpoints_of_all_ranks(env, k_frac, n_k_of_rank, k_of_rank)
-      DO rank = 0, env%num_pe - 1
-         IF (n_k_of_rank(rank) == 0) CYCLE
-         CALL bloch_sums_of_cells(k_of_rank(:, 1:n_k_of_rank(rank), rank), cells, f_cells, partial_sum)
-         CALL env%sum(partial_sum, rank)
-         IF (rank == env%mepos) CALL MOVE_ALLOC(partial_sum, f_k)
-         IF (ALLOCATED(partial_sum)) DEALLOCATE (partial_sum)
-      END DO
-      IF (.NOT. ALLOCATED(f_k)) ALLOCATE (f_k(SIZE(f_cells, 1), SIZE(f_cells, 2), 0))
-
-      CALL timestop(handle)
-
-   END SUBROUTINE bloch_sums_of_distributed_cells
+      CALL bloch_sums_of_cells(k_frac, cells, f_cells, blocks)
+      IF (env%num_pe == 1) THEN
+         CALL MOVE_ALLOC(blocks, f_k)
+         RETURN
+      END IF
+      owner(:) = [(MODULO(i - 1, env%num_pe), i=1, SIZE(k_frac, 2))]
+      ALLOCATE (f_k(n_c, SIZE(blocks, 2), COUNT(owner == env%mepos)))
+      CALL exchange_grid_blocks_and_columns(env, owner, f_k, blocks, to_blocks=.FALSE.)
+   END SUBROUTINE bloch_sums_on_k_owners
 
 ! **************************************************************************************************
 !> \brief G_R = Re Σ_k e^{ik·R} G(k) for the cells R of this rank, with the k distributed over the
