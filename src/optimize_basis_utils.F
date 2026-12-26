@@ -726,7 +726,7 @@ CONTAINS
          CALL fill_basis_template(kind_section, opt_bas%kind_basis(ikind)%flex_basis(0), opt_bas%template_basis_file, &
                                   opt_bas%kind_basis(ikind)%element, opt_bas%kind_basis(ikind)%basis_name, para_env, ikind)
 
-         CALL setup_exp_constraints(kind_section, opt_bas%kind_basis(ikind)%flex_basis(0))
+         CALL setup_exp_constraints(kind_section, opt_bas%kind_basis(ikind)%flex_basis(0), ikind)
 
          CALL parse_derived_basis(kind_section, opt_bas%kind_basis(ikind)%deriv_info, ikind)
 
@@ -802,19 +802,22 @@ CONTAINS
 !> \brief get low level information about constraint on exponents
 !> \param kind1_section ...
 !> \param flex_basis ...
+!> \param ikind index of the FIT_KIND section whose constraints are read
 !> \author Florian Schiffmann
 ! **************************************************************************************************
 
-   SUBROUTINE setup_exp_constraints(kind1_section, flex_basis)
+   SUBROUTINE setup_exp_constraints(kind1_section, flex_basis, ikind)
       TYPE(section_vals_type), POINTER                   :: kind1_section
       TYPE(flex_basis_type)                              :: flex_basis
+      INTEGER, INTENT(IN)                                :: ikind
 
       INTEGER                                            :: ipgf, irep, iset, nrep
       INTEGER, DIMENSION(:), POINTER                     :: def_exp
       LOGICAL                                            :: is_bound, is_varlim
       TYPE(section_vals_type), POINTER                   :: const_section
 
-      const_section => section_vals_get_subs_vals(kind1_section, "CONSTRAIN_EXPONENTS")
+      const_section => section_vals_get_subs_vals(kind1_section, "CONSTRAIN_EXPONENTS", &
+                                                  i_rep_section=ikind)
       CALL section_vals_get(const_section, n_repetition=nrep)
       DO irep = 1, nrep
          CALL section_vals_val_get(const_section, "USE_EXP", i_vals=def_exp, i_rep_section=irep)
@@ -835,7 +838,7 @@ CONTAINS
                      CALL set_constraint(flex_basis, iset, ipgf, const_section, is_bound, is_varlim, irep)
                   END DO
                ELSE
-                  IF (def_exp(2) <= flex_basis%subset(iset)%nexp) THEN
+                  IF (def_exp(2) > flex_basis%subset(iset)%nexp) THEN
                      CALL cp_abort(__LOCATION__, &
                                    "Exponent declared in constraint is larger than number of exponents in the set"// &
                                    " Please change input.")
@@ -850,7 +853,7 @@ CONTAINS
                              " Please change input.")
             END IF
             IF (def_exp(2) == -1) THEN
-               DO ipgf = 1, flex_basis%subset(iset)%nexp
+               DO ipgf = 1, flex_basis%subset(def_exp(1))%nexp
                   CALL set_constraint(flex_basis, def_exp(1), ipgf, const_section, is_bound, is_varlim, irep)
                END DO
             ELSE
