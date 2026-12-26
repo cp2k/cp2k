@@ -213,9 +213,9 @@ CONTAINS
          eps_P_cartesian(:, :), F_external(:, :), F_response_cartesian(:, :), F_zero(:, :), &
          intraband_head(:, :, :), metric_ref_zero(:, :), metric_rows(:, :), metric_zero(:, :), &
          pi_cartesian(:, :), response_cartesian(:, :), schur_cartesian(:, :), time_head(:, :, :), &
-         time_head_gw_k_mesh(:, :, :), time_response(:, :, :), V_sqrt_zero(:, :)
+         time_head_gw_k_mesh(:, :, :), time_response(:, :, :), V_zero(:, :)
       INTEGER                                            :: first_row, handle, i, ikp, ispin, j_w, &
-                                                            n_grid, t
+                                                            n_grid, n_rows, t
       INTEGER, ALLOCATABLE                               :: metric_cells(:, :)
       INTEGER, DIMENSION(2)                              :: first_empty, last_occupied
       LOGICAL                                            :: is_slab
@@ -235,7 +235,7 @@ CONTAINS
       ALLOCATE (response_tensor(3, 3, bs_env%num_time_freq_points))
       ! The finite RI metric at q=0 retains its complete Gaussian channel.
       ! The singular full-Coulomb Γ-correction head is integrated separately.
-      ALLOCATE (metric_zero(bs_env%n_RI, bs_env%n_RI), F_zero(bs_env%n_RI, bs_env%n_RI))
+      ALLOCATE (metric_zero(bs_env%n_RI, bs_env%n_RI))
       CALL ri_2c_integrals_of_all_cells(fm_metric, metric_cells, bs_env%ri_metric, &
                                         0.0_dp, qs_env, bs_env%basis_set_RI)
       IF (bs_env%auto_ri%enabled) THEN
@@ -246,22 +246,24 @@ CONTAINS
          END IF
       ELSE
          CALL ri_2c_integrals_cells_to_q(fm_metric, metric_cells, [0.0_dp, 0.0_dp, 0.0_dp], metric_zero)
-         IF (.NOT. is_slab) ALLOCATE (metric_ref_zero, SOURCE=metric_zero)
       END IF
       CALL cp_fm_release(fm_metric)
       DEALLOCATE (metric_cells)
+      ALLOCATE (F_zero(bs_env%n_RI, bs_env%n_RI))
       IF (is_slab) THEN
          CALL slab_gamma_F_density_and_F_external(qs_env, bs_env, metric_zero, F_zero, F_external)
       ELSE
-         CALL coulomb_matrix_gamma(qs_env, bs_env, V_sqrt_zero, metric_ref_zero)
-         DEALLOCATE (metric_ref_zero)
+         IF (ALLOCATED(metric_ref_zero)) THEN
+            CALL coulomb_matrix_gamma(qs_env, bs_env, V_zero, metric_ref_zero)
+            DEALLOCATE (metric_ref_zero)
+         ELSE
+            CALL coulomb_matrix_gamma(qs_env, bs_env, V_zero, metric_zero)
+         END IF
          CALL F_from_metric_and_coulomb_distributed(bs_env%para_env, bs_env%regularization_RI, &
-                                                    metric_zero, V_sqrt_zero, F_zero)
-         DEALLOCATE (V_sqrt_zero)
+                                                    metric_zero, V_zero, F_zero)
+         DEALLOCATE (V_zero)
       END IF
       DEALLOCATE (metric_zero)
-      ! In 3D the two matrices of the Γ-point correction are equal, F_external = F_density.
-      IF (.NOT. is_slab) ALLOCATE (F_external, SOURCE=F_zero)
 
       ! Bands 1, ..., last_occupied enter G(-iτ), bands first_empty, ..., n_mo G(+iτ); at T = 0
       ! n_occ and n_occ + 1.
@@ -323,14 +325,10 @@ CONTAINS
             bs_env%time_frequency_grid%frequency(bs_env%num_time_freq_points)*evolt
       END IF
 
-      ALLOCATE (eps_P_cartesian(bs_env%n_RI, 3), pi_cartesian(3, 3), &
-                response_cartesian(bs_env%n_RI, 3), schur_cartesian(3, 3), &
-                F_response_cartesian(bs_env%n_RI, 3))
-      ALLOCATE (gwkp_env%gamma_correction%wing_cartesian(bs_env%ri_rs%n_grid_points, 3, &
-                                                         bs_env%num_time_freq_points))
       n_grid = bs_env%ri_rs%n_grid_points
       CALL accumulate_time_state(bs_env, gwkp_env%psi_lm_k, dipole, volume, last_occupied, &
                                  first_empty, first_row, time_response, time_head)
+      DEALLOCATE (dipole)
       IF (ALLOCATED(dense_head)) THEN
          IF (bs_env%unit_nr > 0) THEN
             WRITE (bs_env%unit_nr, '(T2,A,T61,F10.3,F10.3)') &
@@ -344,7 +342,26 @@ CONTAINS
          CALL MOVE_ALLOC(time_head, time_head_gw_k_mesh)
          CALL MOVE_ALLOC(dense_head, time_head)
       END IF
-      CALL metric_grid_rows(bs_env%ri_rs_kp%Z_lP_zero(:, 2:, 1), F_zero, first_row, SIZE(time_response, 1), metric_rows)
+
+      ! Form T_lQ = sum_P Z_lP F_PQ directly from the owned rows of the full grid.
+      n_rows = SIZE(time_response, 1)
+      ALLOCATE (metric_rows(n_rows, bs_env%n_RI))
+      IF (n_rows > 0) THEN
+         CALL zgemm('N', 'N', n_rows, bs_env%n_RI, bs_env%n_RI, z_one, &
+                    bs_env%ri_rs_kp%Z_lP_zero(first_row, 2, 1), n_grid, F_zero, bs_env%n_RI, z_zero, metric_rows, n_rows)
+      END IF
+      IF (is_slab) THEN
+         DEALLOCATE (F_zero)
+      ELSE
+         ! The induced density and the external potential use the same map in 3D.
+         CALL MOVE_ALLOC(F_zero, F_external)
+      END IF
+
+      ALLOCATE (eps_P_cartesian(bs_env%n_RI, 3), pi_cartesian(3, 3), &
+                response_cartesian(bs_env%n_RI, 3), schur_cartesian(3, 3), &
+                F_response_cartesian(bs_env%n_RI, 3))
+      ALLOCATE (gwkp_env%gamma_correction%wing_cartesian(bs_env%ri_rs%n_grid_points, 3, &
+                                                         bs_env%num_time_freq_points))
       DO j_w = 1, bs_env%num_time_freq_points
          CALL gamma_ao_time_response(bs_env, time_response(:, :n_grid, :), time_response(:, n_grid + 1:, :), &
                                      time_head, metric_rows, first_row, j_w, &
@@ -391,17 +408,12 @@ CONTAINS
                                               TRANSPOSE(response_tensor(:, :, j_w)))
       END DO
 
+      DEALLOCATE (time_response, time_head, metric_rows, intraband_head, F_external, &
+                  eps_P_cartesian, pi_cartesian, response_cartesian, schur_cartesian, F_response_cartesian)
+      IF (ALLOCATED(time_head_gw_k_mesh)) DEALLOCATE (time_head_gw_k_mesh)
       CALL gamma_corr_cell_integrals(bs_env, q_mesh, shell_weights, response_tensor, &
                                      free_carrier_screening, gwkp_env%gamma_correction)
-      DEALLOCATE (free_carrier_screening, intraband_head, q_mesh, response_tensor, shell_weights)
-      DEALLOCATE (time_response, time_head, metric_rows)
-      IF (ALLOCATED(time_head_gw_k_mesh)) DEALLOCATE (time_head_gw_k_mesh)
-      DEALLOCATE (F_external)
-
-      DEALLOCATE (dipole, &
-                  eps_P_cartesian, F_zero, &
-                  pi_cartesian, response_cartesian, schur_cartesian, &
-                  F_response_cartesian)
+      DEALLOCATE (free_carrier_screening, q_mesh, response_tensor, shell_weights)
 
       CALL timestop(handle)
 
@@ -426,18 +438,17 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'coulomb_matrix_gamma'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: U(:, :), V_contracted(:, :), &
-                                                            V_owned(:, :, :)
-      INTEGER                                            :: handle, n_local, n_ref
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: U(:, :), V_owned(:, :, :)
+      INTEGER                                            :: handle, n_local, n_ref, owner
       TYPE(kpoint_type), POINTER                         :: gamma_kp
 
       CALL timeset(routineN, handle)
 
       n_ref = bs_env%n_RI
       IF (bs_env%auto_ri%enabled) n_ref = SUM(bs_env%auto_ri%sizes_ref_RI)
-      n_local = 0
-      IF (MODULO(1, bs_env%para_env%num_pe) == bs_env%para_env%mepos) n_local = 1
-      ALLOCATE (gamma_kp, V_owned(n_ref, n_ref, n_local), V_zero(n_ref, n_ref))
+      owner = MODULO(1, bs_env%para_env%num_pe)
+      n_local = MERGE(1, 0, bs_env%para_env%mepos == owner)
+      ALLOCATE (gamma_kp, V_owned(n_ref, n_ref, n_local), V_zero(bs_env%n_RI, bs_env%n_RI))
       ALLOCATE (gamma_kp%xkp(3, 1))
       gamma_kp%xkp = 0.0_dp
       gamma_kp%nkp = 1
@@ -451,18 +462,19 @@ CONTAINS
          IF (n_local == 1) V_owned(:, :, 1) = metric_ref_zero
          CALL add_ewald_reciprocal(V_owned, qs_env, gamma_kp%xkp(:, :n_local), 'RI_AUX', bs_env%ri_metric%omega)
       END IF
-      V_zero(:, :) = z_zero
-      IF (n_local == 1) V_zero(:, :) = V_owned(:, :, 1)
-      CALL bs_env%para_env%sum(V_zero)
+      ! Only the owner holds V(0). Contract it before broadcasting the fitted matrix.
+      IF (n_local == 1) THEN
+         IF (bs_env%auto_ri%enabled) THEN
+            CALL auto_ri_contraction_of_all_atoms(bs_env%auto_ri, U)
+            V_zero(:, :) = MATMUL(CONJG(TRANSPOSE(U)), MATMUL(V_owned(:, :, 1), U))
+            DEALLOCATE (U)
+         ELSE
+            V_zero(:, :) = V_owned(:, :, 1)
+         END IF
+      END IF
       DEALLOCATE (gamma_kp%xkp)
       DEALLOCATE (gamma_kp, V_owned)
-      IF (bs_env%auto_ri%enabled) THEN
-         CALL auto_ri_contraction_of_all_atoms(bs_env%auto_ri, U)
-         ALLOCATE (V_contracted(bs_env%n_RI, bs_env%n_RI))
-         V_contracted(:, :) = MATMUL(CONJG(TRANSPOSE(U)), MATMUL(V_zero, U))
-         CALL MOVE_ALLOC(V_contracted, V_zero)
-         DEALLOCATE (U)
-      END IF
+      CALL bs_env%para_env%bcast(V_zero, owner)
 
       CALL timestop(handle)
 
@@ -1745,39 +1757,6 @@ CONTAINS
       END DO
       DEALLOCATE (occ_weight, vir_weight, scaled, go, gv, block, xi)
    END SUBROUTINE accumulate_k_time_rows
-
-! **************************************************************************************************
-!> \brief Form T_lQ = sum_P Z_lP F_PQ once on the owned grid rows.
-!> The same T is reused for all frequencies; no replicated grid-by-RI map is formed.
-!> \param Z ...
-!> \param F ...
-!> \param first_row First owned grid row.
-!> \param nr Number of owned grid rows.
-!> \param metric_rows ...
-! **************************************************************************************************
-   SUBROUTINE metric_grid_rows(Z, F, first_row, nr, metric_rows)
-      COMPLEX(KIND=dp), INTENT(IN)                       :: Z(:, :), F(:, :)
-      INTEGER, INTENT(IN)                                :: first_row, nr
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: metric_rows(:, :)
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'metric_grid_rows'
-
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: Z_rows(:, :)
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      ALLOCATE (metric_rows(nr, SIZE(F, 2)))
-      IF (nr > 0) THEN
-         ALLOCATE (Z_rows, SOURCE=Z(first_row:first_row + nr - 1, :))
-         CALL zgemm('N', 'N', nr, SIZE(F, 2), SIZE(F, 1), z_one, &
-                    Z_rows, nr, F, SIZE(F, 1), z_zero, metric_rows, nr)
-         DEALLOCATE (Z_rows)
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE metric_grid_rows
 
 ! **************************************************************************************************
 !> \brief Apply T^H χ T with distributed rows and reductions of three-column vectors.
