@@ -56,15 +56,16 @@ MODULE sbe_io
 
 CONTAINS
 ! **************************************************************************************************
-!> \brief Prints the current field components into a file provided by input
+!> \brief Prints the electric field and the vector potential at the given time to the FIELD file
 !> \param timestep current timestep
 !> \param field field values
+!> \param vector_potential A(t), at the time of the field
 !> \param field_section input section corresponding to the field output
 !> \param header_opt when true, prints the header to a file, defaults to false
 ! **************************************************************************************************
-   SUBROUTINE output_field(timestep, field, field_section, header_opt)
+   SUBROUTINE output_field(timestep, field, vector_potential, field_section, header_opt)
       REAL(KIND=dp)                                      :: timestep
-      REAL(KIND=dp), DIMENSION(3)                        :: field
+      REAL(KIND=dp), DIMENSION(3)                        :: field, vector_potential
       TYPE(section_vals_type), POINTER                   :: field_section
       LOGICAL, OPTIONAL                                  :: header_opt
 
@@ -81,12 +82,13 @@ CONTAINS
 
       IF (field_unit > 0) THEN
          IF (header) THEN
-            WRITE (field_unit, '('//col_name_format//','//col_name_format//','// &
-                   col_name_format//','//col_name_format//')') &
-               "#          Time [fs]", "E_x[at.u.]", "E_y[at.u.]", "E_z[at.u.]"
+            WRITE (field_unit, '(7'//col_name_format//')') &
+               "#          Time [fs]", "E_x[at.u.]", "E_y[at.u.]", "E_z[at.u.]", &
+               "A_x[at.u.]", "A_y[at.u.]", "A_z[at.u.]"
          END IF
-         WRITE (field_unit, '('//dformat//','//dformat//','//dformat//','//dformat//')') &
-            timestep*femtoseconds, field(1), field(2), field(3)
+         WRITE (field_unit, '(7'//dformat//')') &
+            timestep*femtoseconds, field(1), field(2), field(3), &
+            vector_potential(1), vector_potential(2), vector_potential(3)
       END IF
 
       CALL cp_print_key_finished_output(field_unit, logger, field_section)
@@ -216,14 +218,16 @@ CONTAINS
 !> \param time Current simulation time
 !> \param current_print_section Section specifying the filename, iterations etc.
 !> \param do_headers when true, prints the header to a file, defaults to false
+!> \param prefix_opt line prefix when printed to the default unit, defaults to " SBE_CURRENT|"
 !> \date 11.2026
 !> \author Stepan Marek
 ! **************************************************************************************************
-   SUBROUTINE output_current(current, time, current_print_section, do_headers)
+   SUBROUTINE output_current(current, time, current_print_section, do_headers, prefix_opt)
       COMPLEX(KIND=dp), DIMENSION(3), INTENT(IN)         :: current
       REAL(KIND=dp), INTENT(IN)                          :: time
       TYPE(section_vals_type), INTENT(IN)                :: current_print_section
       LOGICAL, INTENT(IN)                                :: do_headers
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: prefix_opt
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'output_current'
       INTEGER, PARAMETER                                 :: both_flags = 3, header_flag = 2, &
@@ -253,7 +257,8 @@ CONTAINS
       ! If this is the default unit, add distinguishing prefix
       IF (unit_nr == cp_logger_get_default_io_unit(logger)) THEN
          prefix = " SBE_CURRENT|"
-         prefix_format = "(A13)"
+         IF (PRESENT(prefix_opt)) prefix = prefix_opt
+         WRITE (prefix_format, "(A2,I0,A1)") "(A", LEN_TRIM(prefix), ")"
          flags = IOR(flags, prefix_flag)
       END IF
 

@@ -117,6 +117,7 @@ MODULE sbe_types
                                                             bandstructure_section => null(), &
                                                             occ_section => null(), &
                                                             current_section => null(), &
+                                                            current_induced_section => null(), &
                                                             run_info_section => null()
    END TYPE sbe_env_type
 
@@ -175,6 +176,8 @@ CONTAINS
       sbe_env%occ_section => section_vals_get_subs_vals(force_input, "DFT%REAL_TIME_PROPAGATION%PRINT%OCCUPATIONS_MO")
       sbe_env%occ_kp_section => section_vals_get_subs_vals(force_input, "DFT%REAL_TIME_PROPAGATION%PRINT%OCCUPATIONS_KP")
       sbe_env%current_section => section_vals_get_subs_vals(force_input, "DFT%REAL_TIME_PROPAGATION%PRINT%CURRENT_INT")
+      sbe_env%current_induced_section => section_vals_get_subs_vals(force_input, &
+                                                                    "DFT%REAL_TIME_PROPAGATION%PRINT%CURRENT_INT_INDUCED")
       sbe_env%ham_rs_restart_section => section_vals_get_subs_vals(force_input, "DFT%REAL_TIME_PROPAGATION%PRINT%RESTART_HAM")
       sbe_env%bandstructure_section => section_vals_get_subs_vals(force_input, "DFT%REAL_TIME_PROPAGATION%PRINT%BANDSTRUCTURE")
       sbe_env%run_info_section => section_vals_get_subs_vals(force_input, "DFT%REAL_TIME_PROPAGATION%PRINT%PROGRAM_RUN_INFO")
