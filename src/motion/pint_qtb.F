@@ -110,7 +110,10 @@ CONTAINS
          ex = qtb_therm%c1(i)*qtb_therm%c1(i)
          qtb_therm%c2(i) = SQRT(1.0_dp - ex)
       END DO
+      ! massfact stays zero for coordinates held by FIXED_ATOMS: no random force
+      qtb_therm%massfact(:, :) = 0.0_dp
       DO j = 1, pint_env%ndim
+         IF (pint_env%coordinate_is_fixed(j)) CYCLE
          DO i = 1, pint_env%p
             qtb_therm%massfact(i, j) = SQRT(1.0_dp/pint_env%mass_fict(i, j))
          END DO

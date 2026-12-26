@@ -52,6 +52,8 @@ MODULE pint_types
    !> \param nsteps - number of PIMD steps to be performed
    !> \param iter current iteration number
    !> \param ndim number of coordinates per replica/bead
+   !> \param n_free_coordinates number of coordinates per replica/bead that are not held by FIXED_ATOMS
+   !> \param coordinate_is_fixed coordinates held by FIXED_ATOMS (3*N)
    !> \param transform type of transform (normalmode or staging)
    !> \param t_tol temperature tolerance for rescaling
    !> \param v_tol velocity tolerance for rescaling
@@ -110,7 +112,7 @@ MODULE pint_types
    !>      2018-02-13 added qtb_therm [Fabien Brieuc]
    ! ***************************************************************************
    TYPE pint_env_type
-      INTEGER :: p = 0, nnos = 0, nrespa = 0, iter = 0, ndim = 0, transform = 0
+      INTEGER :: p = 0, nnos = 0, nrespa = 0, iter = 0, ndim = 0, transform = 0, n_free_coordinates = 0
       INTEGER :: first_step = 0, last_step = 0, num_steps = 0, first_propagated_mode = 0
       INTEGER :: pimd_thermostat = 0, harm_integrator = 0, thermostat_rng_seed = 0
       REAL(KIND=dp) :: t_tol = 0.0_dp, v_tol = 0.0_dp, kT = 0.0_dp, beta = 0.0_dp, dt = 0.0_dp, &
@@ -133,6 +135,7 @@ MODULE pint_types
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER :: tx => NULL(), tv => NULL(), tv_t => NULL(), &
                                                     tv_old => NULL(), tv_new => NULL(), tf => NULL()
       REAL(KIND=dp), DIMENSION(:), POINTER :: Q => NULL() ! dim p, make it (p,ndim)?
+      LOGICAL, DIMENSION(:), POINTER :: coordinate_is_fixed => NULL()
       REAL(KIND=dp), DIMENSION(:), POINTER :: rtmp_ndim => NULL(), rtmp_natom => NULL()
       REAL(KIND=dp), DIMENSION(:), POINTER :: iwsinex => NULL(), wsinex => NULL(), cosex => NULL()
       TYPE(pile_therm_type), POINTER       :: pile_therm => NULL()
