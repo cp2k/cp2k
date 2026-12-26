@@ -3,6 +3,9 @@
 # e.g. 0 means do not compare anything, running is enough
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
-"H2O.inp"        = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-04, ref = 2.14632}]
-"H2O_W_only.inp" = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.952977}]
+"H2O.inp"         = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-04, ref = 2.14632}]
+"H2O_W_only.inp"  = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 0.952977}]
+"H2O_sbse.inp"    = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 2.4282771}]
+"H2O_bse_exp.inp" = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 2.1663110}]
+"H2O_bse_ao.inp"  = [{matcher = "TDDFPT_Check_Energy", tol = 2.0E-05, ref = 2.1646104}]
 #EOF

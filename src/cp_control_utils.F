@@ -2273,12 +2273,13 @@ CONTAINS
          DIMENSION(:), POINTER                           :: tmpstringlist
       INTEGER                                            :: handle, irep, isize, nrep
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: inds
-      LOGICAL                                            :: do_ewald, do_exchange, expl, explicit, &
+      LOGICAL                                            :: do_bse_ao, do_bse_explicit, do_ewald, &
+                                                            do_exchange, expl, explicit, &
                                                             multigrid_set
       REAL(KIND=dp)                                      :: filter, fval, hfx
-      TYPE(section_vals_type), POINTER                   :: dipole_section, mgrid_section, &
-                                                            soc_section, stda_section, xc_func, &
-                                                            xc_section
+      TYPE(section_vals_type), POINTER                   :: bse_section, dipole_section, &
+                                                            mgrid_section, soc_section, &
+                                                            stda_section, xc_func, xc_section
 
       CALL timeset(routineN, handle)
 
@@ -2465,6 +2466,22 @@ CONTAINS
          CALL xc_functionals_expand(xc_func, xc_section)
       END IF
 
+      ! (s)BSE subsection
+      bse_section => section_vals_get_subs_vals(t_section, "BSE")
+      CALL section_vals_get(bse_section, explicit=explicit)
+      IF (explicit) THEN
+         CALL section_vals_val_get(bse_section, "DO_EXPLICIT", l_val=do_bse_explicit, explicit=expl)
+         IF (expl) t_control%bse_control%do_explicit = do_bse_explicit
+         CALL section_vals_val_get(bse_section, "DO_AO", l_val=do_bse_ao, explicit=expl)
+         IF (expl) t_control%bse_control%do_ao = do_bse_ao
+         IF (do_bse_ao) do_bse_explicit = .TRUE.
+         IF (t_control%do_bse_w_only .AND. do_bse_explicit) THEN
+            CPABORT("W debug flag only within BSE module")
+         END IF
+         IF (do_bse_explicit .AND. (t_control%rks_triplets)) THEN
+            CPABORT("BSE triplets not yet implemented")
+         END IF
+      END IF ! explicit
       ! sTDA subsection
       stda_section => section_vals_get_subs_vals(t_section, "STDA")
       IF (t_control%kernel == tddfpt_kernel_stda) THEN

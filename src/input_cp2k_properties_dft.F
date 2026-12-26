@@ -2061,6 +2061,11 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      ! BSE subsection
+      CALL create_tddfpt_bse_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
       ! LRI subsection
       CALL create_lrigpw_section(subsection)
       CALL section_add_subsection(section, subsection)
@@ -2356,6 +2361,34 @@ CONTAINS
       CALL keyword_release(keyword)
 
    END SUBROUTINE create_stda_section
+! **************************************************************************************************
+!> \brief creates the (s)bse input section ((simplified) Bethe-Salpeter)
+!> \param section the section to create
+! **************************************************************************************************
+   SUBROUTINE create_tddfpt_bse_section(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+
+      CPASSERT(.NOT. ASSOCIATED(section))
+      CALL section_create(section, __LOCATION__, name="BSE", &
+                          description="parameters needed and setup for (s)BSE calculations", &
+                          n_keywords=3, n_subsections=0, repeats=.FALSE.)
+      NULLIFY (keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="DO_EXPLICIT", &
+                          description="Compute dynamic correlation from scratch.", &
+                          usage="DO_EXPLICIT", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="DO_AO", &
+                          description="Compute Sternheimer dynamic correlation from scratch.", &
+                          usage="DO_AO", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+   END SUBROUTINE create_tddfpt_bse_section
 
 ! **************************************************************************************************
 !> \brief creates the RES input section (Reduced Excitation Space)

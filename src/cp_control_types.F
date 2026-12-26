@@ -639,6 +639,16 @@ MODULE cp_control_types
    END TYPE stda_control_type
 
 ! **************************************************************************************************
+! \brief Control parameters for simplified Bethe-Salpeter equation (sBSE)
+! \par  ATTRIBUTES
+! \par  NOTES
+! **************************************************************************************************
+   TYPE bse_control_type
+      LOGICAL                                :: do_explicit = .FALSE.
+      LOGICAL                                :: do_ao = .FALSE.
+   END TYPE bse_control_type
+
+! **************************************************************************************************
 ! \brief Control parameters for smeared occupation
 ! \par  ATTRIBUTES
 ! \par  NOTES
@@ -698,6 +708,8 @@ MODULE cp_control_types
       LOGICAL                              :: do_exck = .FALSE.
       !> options used in sTDA calculation (Kernel)
       TYPE(stda_control_type)              :: stda_control = stda_control_type()
+      !> options used in sBSE or BSE calculation (Kernel)
+      TYPE(bse_control_type)              :: bse_control = bse_control_type()
       !> algorithm to correct orbital energies
       INTEGER                              :: oe_corr = 0
       !> eigenvalue shifts
@@ -910,6 +922,7 @@ MODULE cp_control_types
              rtp_control_type, &
              sccs_control_type, &
              stda_control_type, &
+             bse_control_type, &
              smeared_type, &
              hairy_probes_type, &
              paep_control_type, &

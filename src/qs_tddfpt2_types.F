@@ -192,6 +192,10 @@ MODULE qs_tddfpt2_types
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: gamma_exchange => NULL()
       !Lowdin MO coefficients: NAO*NOCC
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: ctransformed => NULL()
+      ! NAO*NVIRT
+      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: ctransformedvirt => NULL()
+      !Matrices for BSE kernels
+      TYPE(cp_fm_type), POINTER                          :: screenedex => NULL()
       !S^1/2
       TYPE(dbcsr_type), POINTER                          :: shalf => NULL()
       !Eigenvalues/eigenvectors of the overlap matrix, used in sTDA forces (Lowdin derivatives)
@@ -265,9 +269,13 @@ CONTAINS
       NULLIFY (work_matrices%ewald_pw)
       NULLIFY (work_matrices%gamma_exchange)
       NULLIFY (work_matrices%ctransformed)
+      NULLIFY (work_matrices%ctransformedvirt)
       NULLIFY (work_matrices%S_eigenvalues)
       NULLIFY (work_matrices%S_eigenvectors)
       NULLIFY (work_matrices%slambda)
+
+      ! BSE
+      NULLIFY (work_matrices%screenedex)
 
       ! GAPW
       NULLIFY (work_matrices%hartree_local)
@@ -470,6 +478,16 @@ CONTAINS
                                           qs_kind_set, dft_control, sub_env%para_env)
       END IF
 
+      IF ((dft_control%tddfpt2_control%bse_control%do_explicit) .AND. &
+          (.NOT. dft_control%tddfpt2_control%bse_control%do_ao)) THEN
+         NULLIFY (fm_struct)
+         CALL cp_fm_struct_create(fm_struct, nrow_global=nao*nao, ncol_global=nao*nao, &
+                                  context=blacs_env)
+         ALLOCATE (work_matrices%screenedex)
+         CALL cp_fm_create(work_matrices%screenedex, fm_struct, set_zero=.TRUE.)
+         CALL cp_fm_struct_release(fm_struct)
+      END IF
+
       ! HFX-related globally distributed matrices
       NULLIFY (work_matrices%hfx_fm_ao_ao, work_matrices%hfx_rho_ao_symm, work_matrices%hfx_hmat_symm, &
                work_matrices%hfx_rho_ao_asymm, work_matrices%hfx_hmat_asymm)
@@ -659,6 +677,7 @@ CONTAINS
       TYPE(cp_fm_struct_p_type), DIMENSION(maxspins)     :: fm_struct_evects
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
+      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
@@ -742,6 +761,18 @@ CONTAINS
       DO ispin = nspins, 1, -1
          CALL cp_fm_struct_release(fm_struct_evects(ispin)%struct)
       END DO
+
+      NULLIFY (dft_control)
+      CALL get_qs_env(qs_env, dft_control=dft_control)
+      IF ((dft_control%tddfpt2_control%bse_control%do_explicit) .AND. &
+          (.NOT. dft_control%tddfpt2_control%bse_control%do_ao)) THEN
+         NULLIFY (fm_struct)
+         CALL cp_fm_struct_create(fm_struct, nrow_global=nao*nao, ncol_global=nao*nao, &
+                                  context=blacs_env)
+         ALLOCATE (work_matrices%screenedex)
+         CALL cp_fm_create(work_matrices%screenedex, fm_struct, set_zero=.TRUE.)
+         CALL cp_fm_struct_release(fm_struct)
+      END IF
 
       NULLIFY (work_matrices%rho_ao_orb_fm_sub)
       NULLIFY (work_matrices%rho_ao_aux_fit_fm_sub, work_matrices%wfm_aux_orb_sub)
@@ -935,6 +966,11 @@ CONTAINS
       END IF
       IF (ASSOCIATED(work_matrices%S_eigenvalues)) THEN
          DEALLOCATE (work_matrices%S_eigenvalues)
+      END IF
+      ! BSE
+      IF (ASSOCIATED(work_matrices%screenedex)) THEN
+         CALL cp_fm_release(work_matrices%screenedex)
+         DEALLOCATE (work_matrices%screenedex)
       END IF
       ! Ewald
       IF (ASSOCIATED(work_matrices%ewald_env)) THEN
