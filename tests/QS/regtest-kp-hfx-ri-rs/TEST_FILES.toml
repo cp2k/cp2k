@@ -10,7 +10,7 @@
 # REBUILD_EPS_SCF_FACTOR (one rebuild of the AUTO_RI basis on the grid of the start)
 # and OCC_EMPTY_FRONTIER_ORBITAL_WINDOW; 11 nearly linearly dependent AOs with a negative
 # eigenvalue of the overlap matrix from the screening. ADMM: QS/regtest-kp-hfx-ri-rs-admm
-"01_RIRS_HF_Si_energy.inp"                    = [{matcher = "M011", tol = 1e-8, ref = -7.614258473}]
+"01_RIRS_HF_Si_energy.inp"                    = [{matcher = "M011", tol = 1e-8, ref = -7.614305533}]
 "02_RIRS_PBE0_Si_UKS_GAPW_forces_stress.inp"  = [
   {matcher = "M011", tol = 1e-8, ref = -7.827075743},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0147146211},
@@ -24,7 +24,7 @@
 ]
 "05_RIRS_HSE06_HI_soc_forces_stress.inp"      = [
   {matcher = "M011", tol = 1e-8, ref = -12.00467627},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0125154312},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0125155730},
   {matcher = "M031", tol = 1e-4, ref = 14944.82499}
 ]
 "06_RIRS_MIX_CL_Si_forces_stress.inp"         = [
@@ -33,7 +33,7 @@
   {matcher = "M031", tol = 1e-4, ref = -93403.6349}
 ]
 "07_RIRS_HSE06_Si_restart_band_structure.inp" = [
-  {matcher = "M011", tol = 1e-8, ref = -7.820267221},
+  {matcher = "M011", tol = 1e-8, ref = -7.820268738},
   {matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.70093994}
 ]
 "08_RIRS_HF_Si_numeric_dlp_forces_stress.inp" = [
@@ -46,11 +46,11 @@
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0158826985},
   {matcher = "M031", tol = 1e-4, ref = -5179.09292}
 ]
-"10_RIRS_HF_Si_rebuild_auto_ri.inp"           = [{matcher = "M011", tol = 1e-8, ref = -7.582070912}]
-"11_RIRS_HF_He_overlap_eigenvalue.inp"        = [{matcher = "M011", tol = 1e-8, ref = -2.808120619}]
+"10_RIRS_HF_Si_rebuild_auto_ri.inp"           = [{matcher = "M011", tol = 1e-8, ref = -7.58730884}]
+"11_RIRS_HF_He_overlap_eigenvalue.inp"        = [{matcher = "M011", tol = 1e-8, ref = -2.808117257}]
 # Atoms of the H chain more than 5 Angstrom apart are outside the range of the overlap: their density matrix
 # elements must not get lost in the SCF (13 Broyden mixing, 14 ADIIS)
-"13_RIRS_HF_H_chain_distant_atoms.inp"        = [{matcher = "M011", tol = 1e-8, ref = -4.924307631}]
+"13_RIRS_HF_H_chain_distant_atoms.inp"        = [{matcher = "M011", tol = 1e-8, ref = -4.924307224}]
 "14_RIRS_HF_H_chain_distant_atoms_ADIIS.inp"  = [{matcher = "M011", tol = 1e-8, ref = -4.924307934}]
 # The same Gamma point via two explicit KPOINTS schemes. RUN_TYPE DEBUG stops if the analytic stress or the
 # analytic force on atom 1 (15 and 17: x, 16: y and z) deviates from finite differences of the energy by more

@@ -1795,6 +1795,9 @@ CONTAINS
                       para_env=para_env, &
                       dft_control=dft_control)
 
+      ! update of density, the mixing starts from it
+      CALL qs_rho_update_rho(rho, qs_env=qs_env)
+
       ! mixing storage allocation
       IF (subspace_env%mixing_method >= gspace_mixing_nr) THEN
          CALL mixing_allocate(qs_env, subspace_env%mixing_method, scf_env%p_mix_new, &
@@ -1819,11 +1822,6 @@ CONTAINS
          WRITE (output_unit, "(T4,A,T13,A,T21,A,T38,A,T51,A,T65,A/,T4,A)") &
             "In-step", "Time", "Convergence", "Band ene.", "Total ene.", "Energy diff.", REPEAT("-", 74)
       END IF
-
-      ! recalculate density matrix here
-
-      ! update of density
-      CALL qs_rho_update_rho(rho, qs_env=qs_env)
 
       DO iloop = 1, subspace_env%max_iter
          t1 = m_walltime()
@@ -1920,7 +1918,7 @@ CONTAINS
       NULLIFY (subspace_env%p_matrix_mix)
       DO ispin = 1, nspin
          ! does not yet handle k-points
-         CALL dbcsr_copy(scf_env%p_mix_new(ispin, 1)%matrix, rho_ao(ispin)%matrix)
+         ! p_mix_new holds the new density matrix, rho_ao can hold the mixed one
          CALL dbcsr_copy(rho_ao(ispin)%matrix, subspace_env%p_matrix_store(ispin)%matrix)
 
          DEALLOCATE (eval_first(ispin)%array, occ_first(ispin)%array)
