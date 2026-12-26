@@ -4,6 +4,8 @@
 # 25.4.2025 : replaced improved potentials from POTENTIAL_UZH_final: Ca-q10, Cr-q14, Tc-q15, Ru-q16, Rh-q17, Pd-q18, Ba-q10, Au-q19, Ir-q17, He-q2, Ne-q8, Ar-q8, Kr-q8, Xe-q8, Rn-q8
 # 27.11.2026 : every potential for the default valence electron number of the element (the one of GTH-PBE in GTH_POTENTIALS)
 #              also has its names without -qX, e.g. GTH-PBE-q6 GTH-GGA-q6 GTH-PBE GTH-GGA
+# 26.12.2026 : replaced GTH-PBE0-q12 GTH-HYB-q12 of Ti, fitted to all-electron PBE0 (DKH3) data of the atom and its ions;
+#              use it with the Ti basis sets of the same date in BASIS_MOLOPT_UZH_2026.2 and BASIS_ccGRB_UZH
 #
 # All-electron (full nuclear potential) definitions in the GTH-format:
 #
@@ -6417,13 +6419,13 @@ Ti GTH-PBE0-q4 GTH-HYB-q4
 
 Ti GTH-PBE0-q12 GTH-HYB-q12 GTH-PBE0 GTH-HYB
     4    6    2    0
-    0.38066841603530       2    8.81981799484719   -0.40314716119960
+    0.37202204542462       2   13.64999111831461   -1.14716088234484
        3
-    0.32774389067410       2    2.55946187215343    3.69297570370904
-                                                   -4.59405520890242
-    0.27798274820173       2   -4.57330725114992    8.87087405614556
-                                                  -10.48612993346001
-    0.24414930976587       1   -9.40665135384814
+    0.29304444971395       2    5.02429708845538    3.65678735215219
+                                                   -5.34207725840398
+    0.24262618781336       2   -8.01391244192492   10.85638660241642
+                                                  -12.60497738284051
+    0.24211609409581       1  -10.90028221215297
 
 V GTH-PBE0-q5 GTH-HYB-q5
     2    0    3    0
