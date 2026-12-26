@@ -26,4 +26,9 @@
 #
 "H2-full.inp"                      = [{matcher = "E_total", tol = 1.0E-13, ref = -8.52236909126551}]
 "H2-ADMM-full.inp"                 = [{matcher = "E_total", tol = 1.0E-13, ref = -8.85571255294169}]
+# Hartree-Fock in a uniform electric field given with DFT%EXTERNAL_POTENTIAL
+"H2O-HF-extpot.inp"                = [
+  {matcher = "E_total", tol = 1.0E-10, ref = -16.85433207176},
+  {matcher = "Atomic_force_1_z", tol = 1.0E-6, ref = -0.162879129}
+]
 #EOF

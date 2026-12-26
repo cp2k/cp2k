@@ -1801,7 +1801,9 @@ CONTAINS
          CPASSERT(dft_control%sic_method_id == sic_none)
          CPASSERT(.NOT. dft_control%qs_control%ddapc_restraint_is_spin)
          DO ispin = 1, nspins
-            use_work_v_rspace = dft_control%qs_control%cdft .OR. inverse_coulomb
+            ! the Hartree potential itself is used again for the other spin and in GAPW
+            use_work_v_rspace = dft_control%qs_control%cdft .OR. inverse_coulomb .OR. &
+                                dft_control%apply_external_potential
             IF (use_work_v_rspace) THEN
                CALL auxbas_pw_pool%create_pw(v_rspace_work)
                IF (inverse_coulomb) THEN
@@ -1846,6 +1848,10 @@ CONTAINS
             ! Add SCCS contribution
             IF (dft_control%do_sccs) THEN
                CALL pw_axpy(v_sccs_rspace, v_rspace_used)
+            END IF
+            ! External electrostatic potential
+            IF (dft_control%apply_external_potential) THEN
+               CALL qmmm_modify_hartree_pot(v_hartree=v_rspace_used, v_qmmm=vee, scale=-1.0_dp)
             END IF
             ! DFT embedding
             IF (dft_control%apply_embed_pot) THEN
