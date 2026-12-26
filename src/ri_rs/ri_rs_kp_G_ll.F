@@ -14,11 +14,8 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE ri_rs_kp_G_ll
-   USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
    USE kinds,                           ONLY: dp,&
                                               int_8
-   USE kpoint_lattice_fft,              ONLY: fft_profile_enabled
-   USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_para_env_type
@@ -88,17 +85,12 @@ CONTAINS
                                                             sent(:)
       INTEGER :: chunk_first, first, handle, i_band, i_batch, i_col, i_first, i_job, i_k_local, &
          i_sign, k_batch, n_active, n_active_max, n_bands, n_chunk, n_cols, n_grid, n_jobs, n_k, &
-         n_ll, n_owned, n_rank, n_round, n_scheduled, unit_nr
-      INTEGER(KIND=int_8)                                :: active_bands, possible_bands
+         n_ll, n_owned, n_rank, n_round, n_scheduled
       INTEGER, ALLOCATABLE                               :: active_columns(:, :), k_jobs(:), &
                                                             recv_counts(:), recv_displs(:)
-      REAL(KIND=dp)                                      :: beta, seconds(4), started, total_started
+      REAL(KIND=dp)                                      :: beta
 
       CALL timeset(routineN, handle)
-      IF (fft_profile_enabled) total_started = m_walltime()
-      seconds = 0.0_dp
-      active_bands = 0_int_8
-      possible_bands = 0_int_8
 
       n_grid = SIZE(orbitals, 1)
       n_bands = SIZE(orbitals, 2)
@@ -117,21 +109,18 @@ CONTAINS
       active_columns(0, :) = 0
       IF (n_rank > 1) ALLOCATE (sent(MAX(1, n_ll*k_batch)))
       ALLOCATE (k_jobs(k_batch), recv_counts(0:n_rank - 1), recv_displs(0:n_rank - 1))
-      IF (fft_profile_enabled) seconds(1) = m_walltime() - total_started
       DO i_first = 1, n_k, n_rank*k_batch
          n_round = MIN(n_rank*k_batch, n_k - i_first + 1)
          CALL mpi_batches_of_ll(plan, plan%G_ll_source_k, env, i_first, n_round, 0, &
                                 k_jobs, n_owned, n_scheduled, recv_counts, recv_displs)
          IF (n_scheduled > 0) THEN
-            IF (fft_profile_enabled) started = m_walltime()
             ! Scale at most one k point per thread, then distribute the blocks of grid columns
             ! independently so one owned k point can occupy the whole team.
             !$OMP PARALLEL DEFAULT(NONE) IF(n_owned > 0) &
             !$OMP SHARED(band_weights, k_jobs, n_bands, n_chunk, n_grid, n_owned, n_rank) &
             !$OMP SHARED(active_columns, orbitals, scaled_orbitals, sent, plan, G_ll_k) &
             !$OMP PRIVATE(chunk_first, G_ll, i_band, i_batch, i_col, i_job, i_k_local, n_active) &
-            !$OMP PRIVATE(beta, first, i_sign, n_cols, n_jobs) &
-            !$OMP REDUCTION(+:active_bands, possible_bands)
+            !$OMP PRIVATE(beta, first, i_sign, n_cols, n_jobs)
             ALLOCATE (G_ll(n_grid, MIN(n_grid, ll_batch_cols)))
             DO chunk_first = 1, n_owned, n_chunk
                n_jobs = MIN(n_chunk, n_owned - chunk_first + 1)
@@ -148,10 +137,6 @@ CONTAINS
                      END DO
                      active_columns(i_sign, i_job) = n_active
                   END DO
-                  IF (fft_profile_enabled) THEN
-                     active_bands = active_bands + INT(n_active, int_8)
-                     possible_bands = possible_bands + INT(n_bands, int_8)
-                  END IF
                END DO
                !$OMP END DO
                ! Successive blocks of grid columns grow in cost. Interleave them among threads.
@@ -189,11 +174,8 @@ CONTAINS
             END DO
             DEALLOCATE (G_ll)
             !$OMP END PARALLEL
-            IF (fft_profile_enabled) seconds(2) = seconds(2) + m_walltime() - started
-            IF (fft_profile_enabled) started = m_walltime()
             IF (n_rank > 1) CALL send_receive_ll_batch(plan, plan%G_ll_source_k, env, i_first, n_round, 0, &
                                                        n_owned, sent, recv_counts, recv_displs, G_ll_k)
-            IF (fft_profile_enabled) seconds(3) = seconds(3) + m_walltime() - started
          END IF
          IF (PRESENT(k_points_total)) THEN
             IF (k_points_total > 0) THEN
@@ -203,25 +185,7 @@ CONTAINS
             END IF
          END IF
       END DO
-      IF (plan%n_G_ll_from_conjugate > 0) THEN
-         IF (fft_profile_enabled) started = m_walltime()
-         CALL fill_conjugate_ll(plan%G_ll_source_k, G_ll_k)
-         IF (fft_profile_enabled) seconds(3) = seconds(3) + m_walltime() - started
-      END IF
-      IF (fft_profile_enabled) seconds(4) = m_walltime() - total_started
-      unit_nr = 0
-      IF (fft_profile_enabled) unit_nr = cp_logger_get_default_io_unit()
-      IF (unit_nr > 0) THEN
-         WRITE (unit_nr, '(T2,A)') 'G_LL_PROFILE| logger-rank wall seconds, no MPI reduction'
-         WRITE (unit_nr, '(T2,A,2I12)') 'G_LL_PROFILE| k points / local (l,l''): ', n_k, &
-            SIZE(G_ll_k, 1)
-         WRITE (unit_nr, '(T2,A,2I16)') 'G_LL_PROFILE| active / possible local band columns: ', &
-            active_bands, possible_bands
-         WRITE (unit_nr, '(T2,A,I12)') 'G_LL_PROFILE| k points per rank / exchange: ', k_batch
-         WRITE (unit_nr, '(T2,A,I12)') 'G_LL_PROFILE| conjugate k points reused: ', &
-            plan%n_G_ll_from_conjugate
-         WRITE (unit_nr, '(T2,A,4F12.6)') 'G_LL_PROFILE| setup/build/transfer/total: ', seconds
-      END IF
+      IF (plan%n_G_ll_from_conjugate > 0) CALL fill_conjugate_ll(plan%G_ll_source_k, G_ll_k)
 
       CALL timestop(handle)
 

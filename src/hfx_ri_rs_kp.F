@@ -1239,7 +1239,6 @@ CONTAINS
             IF (i == SIZE(ri_rs_hfx%ll)) DEALLOCATE (orbitals, weights)
             native_to_input(batch%plan%input_to_native) = [(ik, ik=1, nk)]
             CALL X_ll_fft_execute(batch%plan, D_k, active, &
-                                  'E^EXX: product V D of the exchange operator', &
                                   output_indices=native_to_input(order), multiply_R=batch%V_R)
             CALL add_ll_matrices_times_vectors(D_k(:, :, :SIZE(order)), env, batch%plan, counts, &
                                                ri_rs_hfx%ao_on_grid, exchange, width, project=.TRUE., local_indices=local_k)
