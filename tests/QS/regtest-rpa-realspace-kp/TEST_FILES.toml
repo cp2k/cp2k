@@ -63,4 +63,9 @@
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.3712711116},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0556768071}
 ]
+# RPA after an HSE06 SCF whose exchange is computed with HF%RI_RS; HF%RI gives E^EXX = -0.83321 and E_c = -0.04305 Ha
+"12_RIRS_RPA_HSE06_RI_RS_periodic_H2.inp"             = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8332315795},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0430418540}
+]
 #EOF

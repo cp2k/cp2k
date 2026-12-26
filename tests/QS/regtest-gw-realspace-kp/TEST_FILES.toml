@@ -99,15 +99,27 @@
 
 # Closed-shell H2Se on a shifted 2x2x2 mesh. The four pairs of opposite k-points share
 # scalar Green functions before SOC is added to the SCF and G0W0 spectra.
-"26_RIRS_G0W0_PBE_periodic_H2Se_SOC.inp" = [
+"26_RIRS_G0W0_PBE_periodic_H2Se_SOC.inp"             = [
   {matcher = "E_SCF_SOC_gap", tol = 5e-04, ref = 8.982},
   {matcher = "E_G0W0_direct_gap", tol = 5e-04, ref = 14.481},
   {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 14.461}
 ]
 # 2D mesh of one point: V(q = 0) of the slab with all its eigenvalues, Γ-point model without neighbours
-"27_RIRS_G0W0_PBE_2D_AUTO_RI_H2_k1.inp"  = [
+"27_RIRS_G0W0_PBE_2D_AUTO_RI_H2_k1.inp"              = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 8},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 25.770},
   {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 26.028}
+]
+# G0W0 after an HSE06 SCF whose exchange is computed with HF%RI_RS; HF%RI gives a gap of 34.395 eV
+"28_RIRS_G0W0_HSE06_RI_RS_periodic_H2.inp"           = [
+  {matcher = "E_RIRS_HOMO", tol = 1e-3, ref = -10.408},
+  {matcher = "E_RIRS_LUMO", tol = 1e-3, ref = 23.986},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 34.394}
+]
+# G0W0 after a PBE0 SCF with ADMM and four-centre exchange (neither HF%RI nor HF%RI_RS); HF%RI gives a gap of 34.398 eV
+"29_RIRS_G0W0_PBE0_ADMM_four_centre_periodic_H2.inp" = [
+  {matcher = "E_RIRS_HOMO", tol = 1e-3, ref = -10.406},
+  {matcher = "E_RIRS_LUMO", tol = 1e-3, ref = 23.991},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 34.398}
 ]
 #EOF
