@@ -266,7 +266,8 @@ Without the section [DFT/KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.KPOINTS), the cell 
 or periodic in one, two or three directions
 ([PERIODIC](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.PERIODIC)). The exchange matrix of the SCF and the
 exchange energy are available, for restricted and unrestricted Kohn-Sham calculations and together
-with [ADMM](./admm). Forces and the stress tensor are not implemented yet; CP2K stops if they are
+with [ADMM](./admm). Real-time TDDFT at fixed atomic positions (`RUN_TYPE RT_PROPAGATION`) is
+implemented as well. Forces and the stress tensor are not implemented yet; CP2K stops if they are
 requested. The RI basis, the RI-RS grid and the fit coefficients are those of the
 [RI-RS *GW*](../../electronic_structure/band/gw) and of the
 [RI-RS RPA](../../post_hartree_fock/rpa-kpoints) without k-points.
@@ -274,7 +275,8 @@ requested. The RI basis, the RI-RS grid and the fit coefficients are those of th
 ### Differences to the k-point formulas
 
 The formulas of the [theory recap](#brief-theory-recap) hold with the single point
-$\mathbf{q}=\mathbf{0}$ and $N_k = 1$. All matrices are real, and in a periodic cell
+$\mathbf{q}=\mathbf{0}$ and $N_k = 1$. All matrices are real (in real-time TDDFT, the real and the
+imaginary part of the density matrix are treated one after the other), and in a periodic cell
 $\phi_\mu(\mathbf{r}_\ell)$ is the sum of the AO $\mu$ over all cells:
 
 $$
