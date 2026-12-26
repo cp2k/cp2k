@@ -40,6 +40,11 @@ Benchmarks currently available:
 - [QS_single_node](QS_single_node)
 - [QS_stmv](QS_stmv)
 
+For QMMM/GROMACS benchmark suite, download via
+[QMMM/download_benchmark.sh](QMMM/download_benchmark.sh), which fetch the benchmark suite from
+[bioexcel/qmmm_benchmark_suite](https://github.com/bioexcel/qmmm_benchmark_suite) that's licensed
+under CC0-1.0.
+
 ### Run Benchmarks
 
 Some benchmarks require a preliminary step to generate an input file, e.g. a wavefunction. When that
