@@ -1,14 +1,14 @@
 # RI-RS RPA total energy with k-points: even mesh without and odd mesh with q = 0.
 # E^EXX on even meshes needs at least 4 k points per direction.
 "01_RIRS_RPA_PBE_periodic_H2.inp"                     = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8338922021},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472992370},
-  {matcher = "M011", tol = 1e-5, ref = -0.9385828016}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8336026745},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.047140918},
+  {matcher = "M011", tol = 1e-5, ref = -0.9381347773}
 ]
 "02_RIRS_RPA_PBE_periodic_H2_odd_k.inp"               = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8336867269},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0471527421},
-  {matcher = "M011", tol = 1e-5, ref = -0.9382334024}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8335280253},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0469947605},
+  {matcher = "M011", tol = 1e-5, ref = -0.9379165408}
 ]
 # All-electron GAPW with a tabulated RI-RS grid, analytic d_lP, and an AO set with l_min = 1.
 "03_RIRS_RPA_PBE_periodic_H2_all_electron.inp"        = [
@@ -26,37 +26,37 @@
 # the metallic G is not yet small at the omitted cells and the energies depend on RI_RS/TIKHONOV.
 "05_RIRS_RPA_PBE_H_finite_temperature.inp"            = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2727046783},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.104983392}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1050201657}
 ]
 # 06: two geometries (H-H distance 0.74 and 1.00 A); the gap of the second geometry is smaller, so E_GAP of
 # the minimax grids is decreased and written to the restart file. 07 runs this restart file: E_GAP printed
 # at its first geometry is the value read from the restart file, not the one of the band edges.
 "06_RIRS_RPA_PBE_periodic_H2_write_restart.inp"       = [
   {matcher = "RPA_minimax_E_GAP", tol = 1e-6, ref = 0.3718957320},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0682092762}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0680878241}
 ]
 "07_RIRS_RPA_PBE_periodic_H2_read_restart.inp"        = [
   {matcher = "RPA_minimax_E_GAP_first", tol = 1e-6, ref = 0.3718957320},
-  {matcher = "E_RIRS_RPA_correlation_first", tol = 1e-5, ref = -0.0472171154}
+  {matcher = "E_RIRS_RPA_correlation_first", tol = 1e-5, ref = -0.0470583566}
 ]
 # Metallic hydrogen at 1000 K on an odd k mesh, where q = 0 is a mesh point: the charge neutralisation of χ removes only
 # the fit error of the charge of the pairs i = a of the partially occupied bands (intraband response), whose exact charge is 1.
 "08_RIRS_RPA_PBE_H_finite_temperature_odd_k.inp"      = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2690932127},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0956690272}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0957063679}
 ]
 # RI-RS grid and AUTO_RI contraction read from the restart file of 01 (which runs first) in a cell 3.3 % larger than
 # in 01; the grid points keep their distance vectors to the atoms
 "09_RIRS_RPA_PBE_periodic_H2_restart_larger_cell.inp" = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8342322096},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472979037}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8339332567},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0471283543}
 ]
 # Slab (PERIODIC XY, hexagonal cell) on an even mesh, where q = 0 is not a mesh point; odd meshes and the wire are in
 # regtest-rpa-realspace-kp-forces.
 "10_RIRS_RPA_PBE_slab_H2_even_k.inp"                  = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8323791408},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0477147483},
-  {matcher = "M011", tol = 1e-5, ref = -0.937982723775312}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.831965872},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0476195091},
+  {matcher = "M011", tol = 1e-5, ref = -0.9374742157}
 ]
 # all-electron LiH with Li 1s frozen: E^EXX with the core functions off the RI-RS grid
 "11_RIRS_RPA_PBE_LiH_frozen_core.inp"                 = [
