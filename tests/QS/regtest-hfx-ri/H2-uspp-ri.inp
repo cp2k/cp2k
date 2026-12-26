@@ -1,11 +1,11 @@
 &GLOBAL
   PROJECT H2-uspp-ri
-  RUN_TYPE ENERGY_FORCE
+  RUN_TYPE ${RUN-ENERGY_FORCE}
 &END GLOBAL
 
 &FORCE_EVAL
   METHOD QUICKSTEP
-  STRESS_TENSOR ANALYTICAL
+  STRESS_TENSOR ${STRESS-ANALYTICAL}
   &DFT
     &MGRID
       CUTOFF 6
@@ -48,11 +48,22 @@
           OMEGA 0.6
           POTENTIAL_TYPE SHORTRANGE
         &END INTERACTION_POTENTIAL
+        @IF ${RS-0} == 0
         &RI
           EPS_FILTER 1.E-13
           RI_FLAVOR RHO
           RI_METRIC IDENTITY
         &END RI
+        @ENDIF
+        @IF ${RS-0} == 1
+        &RI_RS
+          RI_CUTOFF_ATTENUATION 1.5
+          &GRID_OPTIMIZATION
+            MAX_ITER 2
+            RS_AO_RATIO 2
+          &END GRID_OPTIMIZATION
+        &END RI_RS
+        @ENDIF
       &END HF
       &XC_FUNCTIONAL
         &PBE
@@ -89,7 +100,7 @@
         1 0 0 1 1
         0.6 1.0
       &END BASIS
-      &BASIS RI_HFX
+      &BASIS ${AUX-RI_HFX}
         1
         1 0 0 1 1
         1.2 1.0

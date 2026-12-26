@@ -654,10 +654,12 @@ CONTAINS
             END DO
          END IF
       END IF
-      ! RI-RS HFX: K_μν(k) at every k point instead of the Fourier sum of the images K(R);
-      ! without DFT%XC%HF%RI_RS, hfx_matrix stays unallocated (absent in do_general_diag_kp)
-      CALL hfx_matrices_at_band_kpoints(qs_env, kpoint, matrix_ks, matrix_ks_bands, &
-                                        hfx_matrix)
+      IF (original_upf) THEN
+         ! Matched SCF operators already include the augmented exchange at each requested k point.
+         matrix_ks_bands => matrix_ks
+      ELSE
+         CALL hfx_matrices_at_band_kpoints(qs_env, kpoint, matrix_ks, matrix_ks_bands, hfx_matrix)
+      END IF
       CALL do_general_diag_kp(matrix_ks_bands, matrix_s, kpoint, scf_env, scf_control, .FALSE., &
                               diis_step, &
                               potential=potential, hfx_matrix=hfx_matrix)

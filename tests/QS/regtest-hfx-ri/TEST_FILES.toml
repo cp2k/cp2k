@@ -31,6 +31,11 @@
   {matcher = "Atomic_force_1_z", tol = 1.0e-7, ref = 0.0172330450},
   {matcher = "M031", tol = 1.0e-7, ref = 1.09399057528e5},
 ]
+"H2-uspp-ri-rs.inp"                    = [{matcher = "M011", tol = 1.0e-10, ref = -1.663028517069030}]
+"H2-uspp-ri-rs-kpoints.inp"            = [
+  {matcher = "M011", tol = 1.0e-9, ref = -0.125805828826859},
+  {matcher = "Band_first_eigenvalue", tol = 1.0e-8, ref = 20.03737321},
+]
 "H2-uspp-ri-kpoints.inp"               = [
   {matcher = "M011", tol = 1.0e-10, ref = -0.223271127949767},
   {matcher = "Atomic_force_1_z", tol = 1.0e-7, ref = 0.423921999},

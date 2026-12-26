@@ -59,13 +59,15 @@ CONTAINS
 !> \param local_index_of_q Compact owner-local index of each retained q, zero for omitted points.
 !> \param Z_lP_q Gaussian RI-RS coefficients at the retained q points.
 !> \param Z_lP_zero ...
+!> \param correction Optional contribution to the Gaussian fit, excluding the separate charge head
 ! **************************************************************************************************
    SUBROUTINE compute_Z_lP_q(ri_rs_kp, grid_points, local_index_of_q, &
-                             Z_lP_q, Z_lP_zero)
+                             Z_lP_q, Z_lP_zero, correction)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: grid_points
       INTEGER, INTENT(IN)                                :: local_index_of_q(:)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: Z_lP_q(:, :, :), Z_lP_zero(:, :, :)
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: correction(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_Z_lP_q'
 
@@ -120,7 +122,7 @@ CONTAINS
       head_count = SIZE(d_lP_R, 3) - head_first + 1
 
      CALL solve_for_Z_lP_q(ri_rs_kp, cells_R_D_llp, cells_R_d_lP, D_llp_R, d_lP_R(:, :, :n_regular), first_l, last_l, qpoints_scf, &
-                            local_index_of_q, Z_lP_q, distributed=.TRUE.)
+                            local_index_of_q, Z_lP_q, distributed=.TRUE., correction=correction)
       IF (ALLOCATED(D_gamma)) THEN
          CALL solve_for_Z_lP_q(ri_rs_kp, RESHAPE([0, 0, 0], [3, 1]), cells_R_d_lP(:, :head_count), D_gamma, &
                                d_lP_R(:, :, head_first:), first_l, last_l, &
@@ -162,9 +164,10 @@ CONTAINS
 !> \param charge_lq Q_l(q) of the additional charge column (first column of Z_lP_q)
 !> \param rhs_q right-hand sides in place of d_lP, in the layout of Z_lP_q; then Z_lP_q holds
 !>        the solution of the same regularized equations, e.g. B_lP(q) of manuscript Eq. (59)
+!> \param correction Additional right-hand sides in the owner-local layout of Z_lP_q
 ! **************************************************************************************************
    SUBROUTINE solve_for_Z_lP_q(ri_rs_kp, cells_R_D_llp, cells_R_d_lP, D_llp_R, d_lP_R, first_l, last_l, qpoints, &
-                               local_index_of_q, Z_lP_q, distributed, charge_lq, rhs_q)
+                               local_index_of_q, Z_lP_q, distributed, charge_lq, rhs_q, correction)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: cells_R_D_llp
       INTEGER, DIMENSION(:, :), INTENT(IN), OPTIONAL     :: cells_R_d_lP
@@ -176,6 +179,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: Z_lP_q(:, :, :)
       LOGICAL, INTENT(IN)                                :: distributed
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: charge_lq(:, :), rhs_q(:, :, :)
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: correction(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'solve_for_Z_lP_q'
 
@@ -396,6 +400,7 @@ CONTAINS
 
          ALLOCATE (SCALE(n_grid), active_grid_point(n_grid))
          IF (PRESENT(rhs_q)) d_lP_q(:, :) = rhs_q(:, :, local_index_of_q(iq))
+         IF (PRESENT(correction)) d_lP_q(:, :) = d_lP_q + correction(:, :, local_index_of_q(iq))
          IF (PRESENT(charge_lq)) THEN
             ! The scalar head of the Γ-point correction is separate. Keep all Gaussian RI functions.
             volume = ri_rs_kp%ri_rs%cell%deth

@@ -1149,7 +1149,18 @@ CONTAINS
          CALL get_qs_env(qs_env, x_data=exchange)
          CPASSERT(ASSOCIATED(exchange))
          DO contribution = 1, SIZE(exchange, 1)
-            IF (.NOT. exchange(contribution, 1)%do_hfx_ri) CPABORT("USPP and PAW exchange requires RI")
+            IF (exchange(contribution, 1)%do_hfx_ri_rs .OR. exchange(contribution, 1)%do_hfx_ri_rs_gamma) THEN
+               IF (dft_control%do_admm) THEN
+                  CPABORT("USPP and PAW RI-RS exchange with ADMM is not implemented")
+               END IF
+               IF (calculate_forces) THEN
+                  CPABORT("USPP and PAW RI-RS exchange derivatives are not implemented")
+               END IF
+               CYCLE
+            END IF
+            IF (.NOT. exchange(contribution, 1)%do_hfx_ri) THEN
+               CPABORT("USPP and PAW exchange requires RI or RI_RS")
+            END IF
             ASSOCIATE (ri => exchange(contribution, 1)%ri_data)
                IF (ri%input_flavor /= ri_pmat .OR. &
                    ri%orb_basis_type /= MERGE('AUX_FIT', 'ORB    ', dft_control%do_admm)) THEN

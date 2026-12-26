@@ -35,6 +35,7 @@ MODULE hfx_ri_rs_common
                                               mo_set_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_scf_types,                    ONLY: qs_scf_env_type
+   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active
    USE ri_rs_api,                       ONLY: discard_auto_ri_basis_of_first_geometry,&
                                               ri_rs_first_geometry_type,&
                                               ri_rs_set_basis_and_parallel_environment
@@ -99,7 +100,7 @@ CONTAINS
          CALL get_admm_env(qs_env%admm_env, matrix_s_aux_fit_kp=matrix_s, sab_aux_fit=sab_ao)
       ELSE
          IF (PRESENT(ao_basis_type)) ao_basis_type = "ORB"
-         CALL get_qs_env(qs_env, matrix_s_kp=matrix_s, sab_orb=sab_ao)
+         CALL get_qs_env(qs_env, matrix_metric_kp=matrix_s, sab_orb=sab_ao)
       END IF
    END SUBROUTINE ao_basis_overlap
 
@@ -159,6 +160,7 @@ CONTAINS
                       particle_set=hfx%ri_rs%particle_set)
       unit_nr = cp_logger_get_default_io_unit(cp_get_default_logger())
       CALL ao_basis_overlap(qs_env, matrix_s, ao_basis_type, sab_ao)
+      hfx%ri_rs%use_upf_augmentation = qs_upf_inverse_scf_active(qs_env%ks_env)
       IF (hfx%auto_ri%enabled) THEN
          CALL create_auto_ri_reference_pool(qs_env, TRIM(ao_basis_type), hfx%auto_ri, ri_metric, para_env, unit_nr)
       END IF
