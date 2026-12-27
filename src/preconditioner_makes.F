@@ -74,6 +74,7 @@ MODULE preconditioner_makes
    USE low_rank_preconditioner_model,   ONLY: low_rank_select_rank
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
+   USE mathlib,                         ONLY: abnormal_value
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE preconditioner_types,            ONLY: preconditioner_type
 #include "./base/base_uses.f90"
@@ -129,6 +130,10 @@ CONTAINS
          CALL cp_cfm_heevd(matrix_tmp, preconditioner_env%complex_fm, preconditioner_env%full_evals)
          CALL cp_cfm_triangular_multiply(matrix_s_copy, preconditioner_env%complex_fm)
       END IF
+      ! ScaLAPACK can return NaN without an error code.
+      IF (abnormal_value(cp_cfm_norm(preconditioner_env%complex_fm, 'F'))) THEN
+         CPABORT("NaN or Inf in the eigenvectors of the OT preconditioner FULL_ALL")
+      END IF
       k = SIZE(preconditioner_env%occ_evals)
       preconditioner_env%full_evals(1:k) = preconditioner_env%occ_evals(:)
       CALL cp_cfm_to_cfm(matrix_c0, preconditioner_env%complex_fm, k)
@@ -161,9 +166,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_complex_full_all'
       REAL(KIND=dp), PARAMETER                           :: fudge_factor = 0.25_dp
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: reference_evals
-      INTEGER                                            :: handle, k, n
-      REAL(KIND=dp)                                      :: error_estimate, reference_level
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: reference_evals, reference_levels
+      INTEGER                                            :: handle, i, k, n
+      REAL(KIND=dp)                                      :: error_estimate, spectrum_bound
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: residual_norm_sq
       TYPE(cp_cfm_type)                                  :: matrix_chc, matrix_hc0, matrix_sc0, &
                                                             matrix_sc_chc, matrix_shifted_sc
@@ -209,7 +214,7 @@ CONTAINS
       ! Estimate the S^-1 norm of the Ritz residual, R = H C - S C epsilon.
       ! As in the real FULL_ALL implementation, use it to prevent an inaccurate
       ! reference subspace from producing an overly aggressive preconditioner.
-      ALLOCATE (reference_evals(k), residual_norm_sq(k))
+      ALLOCATE (reference_evals(k), reference_levels(k), residual_norm_sq(k))
       IF (PRESENT(c0_evals)) THEN
          preconditioner_env%occ_evals(:) = c0_evals(1:k)
       ELSE
@@ -250,17 +255,22 @@ CONTAINS
       CALL cp_cfm_triangular_invert(matrix_s_copy)
       CALL cp_cfm_triangular_multiply(matrix_s_copy, reduced_h, side='R')
       CALL cp_cfm_triangular_multiply(matrix_s_copy, reduced_h, transa_tr='C')
-      reference_level = -2.0_dp*MAX(1.0_dp, cp_cfm_norm(reduced_h, 'I'))
+      spectrum_bound = MAX(1.0_dp, cp_cfm_norm(reduced_h, 'I'))
       IF (direct_generalized_diagonalization) THEN
          CALL cp_cfm_to_cfm(matrix_s, matrix_s_copy)
       ELSE
          CALL cp_cfm_triangular_multiply(matrix_s_copy, matrix_sc0, transa_tr='C')
       END IF
-      CALL cp_cfm_gemm('N', 'C', n, n, k, CMPLX(reference_level, KIND=dp), matrix_sc0, matrix_sc0, z_one, matrix_tmp)
+      ! Place the reference columns strictly below the complementary spectrum, each at its own level:
+      ! for k equal levels, the eigensolvers of LAPACK and ScaLAPACK sometimes fail or return NaN.
+      reference_levels(:) = [(CMPLX(-(1.0_dp + REAL(i, KIND=dp)/k)*spectrum_bound, KIND=dp), i=1, k)]
+      ! matrix_sc_chc is no longer needed: reuse it for matrix_sc0*diag(reference_levels).
+      CALL cp_cfm_column_scale(matrix_sc_chc, reference_levels, source=matrix_sc0)
+      CALL cp_cfm_gemm('N', 'C', n, n, k, z_one, matrix_sc_chc, matrix_sc0, z_one, matrix_tmp)
       preconditioner_env%in_use = ot_precond_full_all
       preconditioner_env%solver = ot_precond_solver_default
 
-      DEALLOCATE (residual_norm_sq, reference_evals)
+      DEALLOCATE (residual_norm_sq, reference_evals, reference_levels)
       CALL cp_cfm_release(matrix_shifted_sc)
       CALL cp_cfm_release(matrix_sc_chc)
       CALL cp_cfm_release(matrix_chc)
@@ -881,9 +891,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'make_full_all'
       REAL(KIND=dp), PARAMETER                           :: fudge_factor = 0.25_dp
 
-      INTEGER                                            :: handle, k, n
-      REAL(KIND=dp)                                      :: error_estimate, reference_level
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: diag
+      INTEGER                                            :: handle, i, k, n
+      REAL(KIND=dp)                                      :: error_estimate, spectrum_bound
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: diag, reference_levels
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_tmp
       TYPE(cp_fm_type)                                   :: matrix_hc0, matrix_left, matrix_sc0, &
                                                             matrix_shc0, matrix_tmp, ortho
@@ -996,9 +1006,16 @@ CONTAINS
       END IF
 
       ! Every complementary eigenvalue is >= -||H_projected||_inf in this basis.
-      ! Place all reference columns strictly below it before restoring their physical energies.
-      reference_level = -2.0_dp*MAX(1.0_dp, cp_fm_norm(matrix_tmp, 'I'))
-      CALL parallel_gemm('N', 'T', n, n, k, reference_level, matrix_sc0, matrix_sc0, 1.0_dp, matrix_tmp)
+      spectrum_bound = MAX(1.0_dp, cp_fm_norm(matrix_tmp, 'I'))
+      ! Place the reference columns strictly below them, each at its own level: for k equal levels,
+      ! the eigensolvers of LAPACK and ScaLAPACK sometimes fail or return NaN.
+      ! Their physical energies are restored below.
+      ALLOCATE (reference_levels(k))
+      reference_levels(:) = [(-(1.0_dp + REAL(i, KIND=dp)/k)*spectrum_bound, i=1, k)]
+      ! matrix_hc0 is no longer needed: reuse it for matrix_sc0*diag(reference_levels).
+      CALL cp_fm_column_scale(matrix_hc0, reference_levels, source=matrix_sc0)
+      CALL parallel_gemm('N', 'T', n, n, k, 1.0_dp, matrix_hc0, matrix_sc0, 1.0_dp, matrix_tmp)
+      DEALLOCATE (reference_levels)
       CALL choose_eigv_solver(matrix_tmp, matrix_pre, preconditioner_env%full_evals)
       IF (PRESENT(matrix_s)) THEN
          SELECT CASE (preconditioner_env%cholesky_use)
@@ -1010,6 +1027,11 @@ CONTAINS
             CALL cp_fm_to_fm(matrix_tmp, matrix_pre)
          END SELECT
          CALL cp_fm_release(ortho)
+      END IF
+
+      ! ScaLAPACK can return NaN without an error code.
+      IF (abnormal_value(cp_fm_norm(matrix_pre, 'F'))) THEN
+         CPABORT("NaN or Inf in the eigenvectors of the OT preconditioner FULL_ALL")
       END IF
 
       ! Restore the reference energies in the same column order as C0.
