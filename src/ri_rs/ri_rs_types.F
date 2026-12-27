@@ -10,7 +10,8 @@
 ! **************************************************************************************************
 MODULE ri_rs_types
    USE atomic_kind_types,               ONLY: atomic_kind_type
-   USE basis_set_types,                 ONLY: gto_basis_set_p_type
+   USE basis_set_types,                 ONLY: deallocate_gto_basis_set,&
+                                              gto_basis_set_p_type
    USE cell_types,                      ONLY: cell_type
    USE coulomb_integral_interface,      ONLY: coulomb_integral_context_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_release,&
@@ -32,7 +33,8 @@ MODULE ri_rs_types
              ri_rs_ao_radius, ri_rs_first_geometry_type, three_centre_context_type, &
              three_centre_workspace_type, rows_of_rank, atom_ao_block_type, &
              ri_rs_set_basis_and_parallel_environment, interaction_on_grid_release, &
-             interaction_on_grid_type
+             interaction_on_grid_type, steep_products_of_atom_type, steep_products_type, &
+             steep_products_release
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_types'
 
@@ -236,6 +238,44 @@ MODULE ri_rs_types
       REAL(KIND=dp), ALLOCATABLE           :: values(:, :) ! (AO, active point)
    END TYPE atom_ao_block_type
 
+! **************************************************************************************************
+!> \brief Products of atomic orbitals with a steep part h_λ on one atom (ri_rs_steep_products),
+!>
+!>          m_μ(r) h_λ(r) ≈ Σ_a T_aμ Σ_s X^s_aλ s(r),   s(r) = Σ_S Q_Ss S(r)
+! **************************************************************************************************
+   TYPE steep_products_of_atom_type
+      INTEGER                                            :: atom = 0
+      ! numbers of the a and of the s
+      INTEGER                                            :: n_a = 0, n_fit = 0
+      ! the λ
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: steep_aos
+      ! X^s_aλ as (s, a, λ), only on the ranks in the process row or column of the atom, and Q_Ss on
+      ! all ranks (the blocks of V_Ps, W_ss' and the contraction of {P, S} to {P, s} need it anywhere)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: X
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: Q
+   END TYPE steep_products_of_atom_type
+
+! **************************************************************************************************
+!> \brief All-electron basis sets in RI-RS Hartree-Fock: diffuse and steep parts of the atomic
+!>        orbitals and the products with a steep part. Allocated only if the basis has steep primitives
+! **************************************************************************************************
+   TYPE steep_products_type
+      ! diffuse part v_μ, steep part h_μ and m_μ = ½ (ϕ_μ + v_μ) of the atomic orbitals ϕ_μ, and the
+      ! steep auxiliary functions S, for every element
+      TYPE(gto_basis_set_p_type), ALLOCATABLE, &
+         DIMENSION(:)                                    :: basis_set_AO_valence, basis_set_AO_steep, &
+                                                            basis_set_AO_mean, basis_set_S
+      ! atomic orbitals with a diffuse and with a steep part
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: valence_aos, steep_aos
+      TYPE(steep_products_of_atom_type), ALLOCATABLE, &
+         DIMENSION(:)                                    :: atoms
+      ! rows: δ_νμ of the ν with a diffuse part, then T_aμ and δ_λμ of every atom; columns: all μ
+      TYPE(cp_fm_type)                                   :: T = cp_fm_type()
+      ! U_ls, potential of the s at the grid points, and W_ss' = (s|v|s')
+      TYPE(dbcsr_type)                                   :: potential_on_grid = dbcsr_type(), &
+                                                            interaction = dbcsr_type()
+   END TYPE steep_products_type
+
 CONTAINS
 
 ! **************************************************************************************************
@@ -304,6 +344,34 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE ri_rs_release
+
+! **************************************************************************************************
+!> \brief Releases the products with a steep part
+!> \param steep ...
+! **************************************************************************************************
+   SUBROUTINE steep_products_release(steep)
+      TYPE(steep_products_type), INTENT(INOUT)           :: steep
+
+      INTEGER                                            :: ikind
+
+      IF (ALLOCATED(steep%basis_set_AO_valence)) THEN
+         DO ikind = 1, SIZE(steep%basis_set_AO_valence)
+            CALL deallocate_gto_basis_set(steep%basis_set_AO_valence(ikind)%gto_basis_set)
+            CALL deallocate_gto_basis_set(steep%basis_set_AO_steep(ikind)%gto_basis_set)
+            CALL deallocate_gto_basis_set(steep%basis_set_AO_mean(ikind)%gto_basis_set)
+            CALL deallocate_gto_basis_set(steep%basis_set_S(ikind)%gto_basis_set)
+         END DO
+         DEALLOCATE (steep%basis_set_AO_valence, steep%basis_set_AO_steep, steep%basis_set_AO_mean, &
+                     steep%basis_set_S)
+      END IF
+      IF (ALLOCATED(steep%atoms)) THEN
+         CALL cp_fm_release(steep%T)
+         CALL dbcsr_release(steep%potential_on_grid)
+         CALL dbcsr_release(steep%interaction)
+         DEALLOCATE (steep%atoms)
+      END IF
+
+   END SUBROUTINE steep_products_release
 
 ! **************************************************************************************************
 !> \brief Releases the interaction W_ll' of the grid points

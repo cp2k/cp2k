@@ -21,6 +21,8 @@
 !>        fraction α of the exchange, s = 1/2 for one spin (P^σ of both spins) and 1 for two spins,
 !>        interaction V_PQ, overlap S_μν, metric M_PQ of the fit and its regularized inverse M⁺_PQ,
 !>        factor m of the G = 0 term, position R_A of the atom A, strain ε_ij.
+!>        With SEPARATE_CORE_VALENCE_BASIS, ϕ_μ in the first term is the diffuse part of the atomic
+!>        orbitals; ri_rs_steep_products_forces adds the products with a steep part.
 !> \par History
 !>      12.2026 created
 ! **************************************************************************************************
@@ -50,13 +52,12 @@ MODULE hfx_ri_rs_gamma_forces
    USE qs_ks_types,                     ONLY: qs_ks_env_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_overlap,                      ONLY: build_overlap_force
-   USE ri_rs_api,                       ONLY: add_elementwise_product_times_matrix,&
-                                              create_fm_from_dbcsr,&
-                                              exchange_interaction_forces_stress,&
-                                              forces_stress_from_ao_values_gamma,&
-                                              forces_stress_from_fit_coefficients_gamma,&
-                                              forces_stress_from_two_centre_integrals,&
-                                              regularized_inverse_eigenvalues
+   USE ri_rs_api,                       ONLY: &
+        add_elementwise_product_times_matrix, create_fm_from_dbcsr, &
+        density_matrix_of_steep_products, exchange_interaction_forces_stress, &
+        forces_stress_from_ao_values_gamma, forces_stress_from_fit_coefficients_gamma, &
+        forces_stress_from_two_centre_integrals, interaction_forces_stress_with_steep_functions, &
+        regularized_inverse_eigenvalues, steep_products_forces_stress
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -89,33 +90,66 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_ri_rs_gamma_forces_stress'
 
       INTEGER                                            :: handle
+      LOGICAL                                            :: steep_products
       REAL(KIND=dp)                                      :: alpha_s, dE_dm, virial(3, 3)
       REAL(KIND=dp), ALLOCATABLE                         :: dE_dR(:, :)
       TYPE(cp_fm_type)                                   :: dE_dmetric, dE_dphi, dE_dV, dE_dZ, &
                                                             dE_dZtilde
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: P_diffuse
+      TYPE(dbcsr_type)                                   :: dE_dV_Ps, dE_dW
+      TYPE(dbcsr_type), ALLOCATABLE, DIMENSION(:)        :: P_e_ao, P_ee, P_v_ao, P_ve
 
       IF (hf_fraction == 0.0_dp) RETURN
       CALL timeset(routineN, handle)
 
       alpha_s = hf_fraction*MERGE(0.5_dp, 1.0_dp, SIZE(rho_ao, 1) == 1)
 
+      ! P^σ_μν; all-electron basis sets: of the diffuse parts, and of the products with a steep part
+      steep_products = ALLOCATED(ri_rs_hfx%steep%atoms)
+      CALL density_matrices_of_all_products(ri_rs_hfx, rho_ao, steep_products, P_diffuse, P_ve, P_ee, &
+                                            P_v_ao, P_e_ao)
+
       ! ∂E/∂ϕ_μ(r_l), ∂E/∂Z̃_lP and ∂E/∂V_PQ
-      CALL exchange_energy_derivatives(ri_rs_hfx, rho_ao, alpha_s, dE_dphi, dE_dZtilde, dE_dV)
+      CALL exchange_energy_derivatives(ri_rs_hfx, P_diffuse, alpha_s, dE_dphi, dE_dZtilde, dE_dV)
 
       ! dE/dR_A = Σ_μν ∂E/∂S_μν dS_μν/dR_A (its stress is added inside), and ∂E/∂m
       ALLOCATE (dE_dR(3, ri_rs_hfx%ri_rs%n_atom), SOURCE=0.0_dp)
       CALL overlap_forces_stress(qs_env, ri_rs_hfx, rho_ao, alpha_s, dE_dm, dE_dR)
 
-      ! dE/dR_A += Σ_PQ ∂E/∂V_PQ dV_PQ/dR_A,   -dE/dε_ij = -Σ_PQ ∂E/∂V_PQ dV_PQ/dε_ij - ∂E/∂m dm/dε_ij
+      ! products with a steep part: dE/dR_A += Σ_Sμλ ∂E/∂D^S_μλ dD^S_μλ/dR_A, and their part of the
+      ! derivatives of E for v_ν(r_l), Z̃_lP and the interactions V_Ps and W_ss'
       virial(:, :) = 0.0_dp
-      CALL exchange_interaction_forces_stress(qs_env, ri_rs_hfx%ri_rs, ri_rs_hfx%auto_ri, &
-                                              potential_parameter, dE_dV, dE_dm, dE_dR, virial)
+      IF (steep_products) THEN
+         CALL steep_products_forces_stress(qs_env, ri_rs_hfx%ri_rs, ri_rs_hfx%steep, &
+                                           ri_rs_hfx%basis_set_RI, ri_rs_hfx%auto_ri, &
+                                           ri_rs_hfx%matrix_M_inverse, potential_parameter, P_ve, &
+                                           P_ee, P_v_ao, P_e_ao, -alpha_s, dE_dphi, dE_dZtilde, &
+                                           dE_dV_Ps, dE_dW, dE_dR, virial)
+      END IF
+      CALL release_density_matrices(steep_products, P_diffuse, P_ve, P_ee, P_v_ao, P_e_ao)
+
+      ! dE/dR_A += Σ_PQ ∂E/∂V_PQ dV_PQ/dR_A,   -dE/dε_ij += -Σ_PQ ∂E/∂V_PQ dV_PQ/dε_ij - ∂E/∂m dm/dε_ij
+      IF (steep_products) THEN
+         CALL interaction_forces_stress_with_steep_functions(qs_env, ri_rs_hfx%ri_rs, ri_rs_hfx%steep, &
+                                                             ri_rs_hfx%basis_set_RI, &
+                                                             ri_rs_hfx%auto_ri, potential_parameter, &
+                                                             dE_dV, dE_dV_Ps, dE_dW, dE_dm, dE_dR, &
+                                                             virial)
+         CALL dbcsr_release(dE_dV_Ps)
+         CALL dbcsr_release(dE_dW)
+      ELSE
+         CALL exchange_interaction_forces_stress(qs_env, ri_rs_hfx%ri_rs, &
+                                                 ri_rs_hfx%ri_rs%basis_set_RI, "RI_AUX", &
+                                                 ri_rs_hfx%auto_ri, potential_parameter, dE_dV, &
+                                                 dE_dm, dE_dR, virial)
+      END IF
 
       ! Σ_lP ∂E/∂Z̃_lP dZ̃_lP = Σ_lP ∂E/∂Z_lP dZ_lP + Σ_PQ ∂E/∂M_PQ dM_PQ for Z̃_lP = Σ_Q Z_lQ M⁺_QP
       CALL fit_and_metric_derivatives(ri_rs_hfx, dE_dZtilde, dE_dZ, dE_dmetric)
 
       ! dE/dR_A += Σ_PQ ∂E/∂M_PQ dM_PQ/dR_A
-      CALL forces_stress_from_two_centre_integrals(ri_rs_hfx%ri_rs, ri_rs_hfx%auto_ri, &
+      CALL forces_stress_from_two_centre_integrals(ri_rs_hfx%ri_rs, &
+                                                   ri_rs_hfx%ri_rs%basis_set_RI, ri_rs_hfx%auto_ri, &
                                                    ri_rs_hfx%ri_rs%ri_metric, 1.0_dp, dE_dmetric, &
                                                    dE_dR, virial)
 
@@ -138,6 +172,74 @@ CONTAINS
    END SUBROUTINE hfx_ri_rs_gamma_forces_stress
 
 ! **************************************************************************************************
+!> \brief Density matrices of every spin for the forces
+!> \param ri_rs_hfx RI-RS HFX data of the current geometry
+!> \param rho_ao density matrix P^σ_μν, indexed (spin, 1)
+!> \param steep_products all-electron basis set with products with a steep part
+!> \param P_diffuse P^σ of the functions on the RI-RS grid: rho_ao itself, or P^σ of the diffuse parts
+!> \param P_ve P^σ_νe, P_ee, P_v_ao and P_e_ao: see density_matrix_of_steep_products
+!> \param P_ee ...
+!> \param P_v_ao ...
+!> \param P_e_ao ...
+! **************************************************************************************************
+   SUBROUTINE density_matrices_of_all_products(ri_rs_hfx, rho_ao, steep_products, P_diffuse, P_ve, &
+                                               P_ee, P_v_ao, P_e_ao)
+      TYPE(hfx_ri_rs_gamma_type), INTENT(IN)             :: ri_rs_hfx
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rho_ao
+      LOGICAL, INTENT(IN)                                :: steep_products
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: P_diffuse
+      TYPE(dbcsr_type), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: P_ve, P_ee, P_v_ao, P_e_ao
+
+      INTEGER                                            :: ispin, nspins
+
+      nspins = SIZE(rho_ao, 1)
+      ALLOCATE (P_diffuse(nspins), P_ve(nspins), P_ee(nspins), P_v_ao(nspins), P_e_ao(nspins))
+      DO ispin = 1, nspins
+         IF (steep_products) THEN
+            ALLOCATE (P_diffuse(ispin)%matrix)
+            CALL density_matrix_of_steep_products(ri_rs_hfx%ri_rs, ri_rs_hfx%steep, &
+                                                  rho_ao(ispin, 1)%matrix, P_diffuse(ispin)%matrix, &
+                                                  P_ve(ispin), P_ee(ispin), P_v_ao(ispin), &
+                                                  P_e_ao(ispin))
+         ELSE
+            P_diffuse(ispin)%matrix => rho_ao(ispin, 1)%matrix
+         END IF
+      END DO
+
+   END SUBROUTINE density_matrices_of_all_products
+
+! **************************************************************************************************
+!> \brief Releases the matrices of density_matrices_of_all_products
+!> \param steep_products ...
+!> \param P_diffuse ...
+!> \param P_ve ...
+!> \param P_ee ...
+!> \param P_v_ao ...
+!> \param P_e_ao ...
+! **************************************************************************************************
+   SUBROUTINE release_density_matrices(steep_products, P_diffuse, P_ve, P_ee, P_v_ao, P_e_ao)
+      LOGICAL, INTENT(IN)                                :: steep_products
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: P_diffuse
+      TYPE(dbcsr_type), DIMENSION(:), INTENT(INOUT)      :: P_ve, P_ee, P_v_ao, P_e_ao
+
+      INTEGER                                            :: ispin
+
+      IF (steep_products) THEN
+         DO ispin = 1, SIZE(P_ve)
+            CALL dbcsr_release(P_diffuse(ispin)%matrix)
+            DEALLOCATE (P_diffuse(ispin)%matrix)
+            CALL dbcsr_release(P_ve(ispin))
+            CALL dbcsr_release(P_ee(ispin))
+            CALL dbcsr_release(P_v_ao(ispin))
+            CALL dbcsr_release(P_e_ao(ispin))
+         END DO
+      END IF
+      DEALLOCATE (P_diffuse)
+
+   END SUBROUTINE release_density_matrices
+
+! **************************************************************************************************
 !> \brief Derivatives of the exchange energy without its G = 0 term,
 !>
 !>          E = -(α s/2) Σ_σ Σ_ll' D^σ_ll' D^σ_ll' W_ll',
@@ -147,15 +249,16 @@ CONTAINS
 !>          F_lP = Σ_l' ∂E/∂W_ll' Z̃_l'P = -(α s/2) Σ_σ Σ_l' D^σ_ll' D^σ_ll' Z̃_l'P,
 !>          ∂E/∂Z̃_lP = 2 Σ_Q F_lQ V_QP,   ∂E/∂V_PQ = Σ_l Z̃_lP F_lQ.
 !> \param ri_rs_hfx ϕ_μ(r_l), Z_lP, M⁺_PQ and V_PQ
-!> \param rho_ao P^σ_μν, indexed (spin, 1)
+!> \param density_matrix P^σ_μν of the ϕ_μ on the RI-RS grid, for every spin
 !> \param alpha_s α s
 !> \param dE_dphi ∂E/∂ϕ_μ(r_l), created here
 !> \param dE_dZtilde ∂E/∂Z̃_lP with Z̃_lP = Σ_Q Z_lQ M⁺_QP, created here
 !> \param dE_dV ∂E/∂V_PQ, created here
 ! **************************************************************************************************
-   SUBROUTINE exchange_energy_derivatives(ri_rs_hfx, rho_ao, alpha_s, dE_dphi, dE_dZtilde, dE_dV)
+   SUBROUTINE exchange_energy_derivatives(ri_rs_hfx, density_matrix, alpha_s, dE_dphi, dE_dZtilde, &
+                                          dE_dV)
       TYPE(hfx_ri_rs_gamma_type), INTENT(IN)             :: ri_rs_hfx
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rho_ao
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: density_matrix
       REAL(KIND=dp), INTENT(IN)                          :: alpha_s
       TYPE(cp_fm_type), INTENT(OUT)                      :: dE_dphi, dE_dZtilde, dE_dV
 
@@ -186,9 +289,9 @@ CONTAINS
       CALL cp_fm_create(dE_dphi, phi%matrix_struct, set_zero=.TRUE.)
       CALL cp_fm_create(phi_P, phi%matrix_struct)
       CALL cp_fm_create(F, Z_M_inverse%matrix_struct, set_zero=.TRUE.)
-      DO ispin = 1, SIZE(rho_ao, 1)
+      DO ispin = 1, SIZE(density_matrix)
          ! Σ_ν P^σ_μν ϕ_ν(r_l)
-         CALL create_fm_from_dbcsr(rho_ao(ispin, 1)%matrix, blacs_env, P)
+         CALL create_fm_from_dbcsr(density_matrix(ispin)%matrix, blacs_env, P)
          CALL parallel_gemm("N", "N", n_l, n_ao, n_ao, 1.0_dp, phi, P, 0.0_dp, phi_P)
          CALL cp_fm_release(P)
          ! ∂E/∂ϕ_μ(r_l) -= 2 α s Σ_l' W_ll' D^σ_ll' Σ_ν P^σ_μν ϕ_ν(r_l')

@@ -15,8 +15,9 @@ MODULE hfx_ri_rs_gamma
    USE cell_types,                      ONLY: cell_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_complete_redistribute, dbcsr_copy, dbcsr_create, dbcsr_get_info, &
-        dbcsr_get_occupation, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type
+        dbcsr_add, dbcsr_complete_redistribute, dbcsr_copy, dbcsr_create, dbcsr_distribution_type, &
+        dbcsr_get_info, dbcsr_get_occupation, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type, &
+        dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
    USE cp_fm_diag,                      ONLY: cp_fm_geeig
@@ -26,6 +27,7 @@ MODULE hfx_ri_rs_gamma
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_type
+   USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
    USE gw_utils_fm,                     ONLY: fm_regularized_metric_inverse
    USE hfx_ri_rs_common,                ONLY: ao_basis_overlap,&
                                               check_auto_ri_rebuild,&
@@ -50,12 +52,14 @@ MODULE hfx_ri_rs_gamma
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE ri_rs_api,                       ONLY: &
-        add_madelung_exchange_term, build_ri_rs_grid_and_Z_lP_gamma, bytes_per_GB, &
-        choose_grid_block_batches, create_ao_matrix_in_phi_layout, &
-        exchange_interaction_in_ri_basis, exchange_matrix_gamma, &
-        grid_and_auto_ri_from_first_geometry, read_ri_rs_input, real_bytes, ri_2c_matrix_gamma, &
-        ri_rs_first_geometry_type, set_ri_rs_gamma_ri_metric, &
-        store_grid_and_auto_ri_of_first_geometry
+        add_exchange_of_steep_products, add_madelung_exchange_term, &
+        build_ri_rs_grid_and_Z_lP_gamma, bytes_per_GB, choose_grid_block_batches, &
+        create_ao_matrix_in_phi_layout, create_ao_matrix_without_symmetry, &
+        density_matrix_of_steep_products, diffuse_parts_of_orbitals, &
+        exchange_interaction_in_ri_basis, exchange_matrix_gamma, fit_steep_products, &
+        grid_and_auto_ri_from_first_geometry, interaction_of_steep_products, read_ri_rs_input, &
+        real_bytes, ri_2c_matrix_gamma, ri_rs_first_geometry_type, set_ri_rs_gamma_ri_metric, &
+        split_ao_basis_and_create_auxiliary_functions, store_grid_and_auto_ri_of_first_geometry
    USE ri_rs_types,                     ONLY: interaction_on_grid_release
 #include "./base/base_uses.f90"
 
@@ -75,6 +79,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Adds the RI-RS HFX matrix K^σ = −α s ϕᵀ [(ϕ P^σ ϕᵀ) ∘ (Z M⁺ V M⁺ Zᵀ)] ϕ + α s m S P^σ S
 !>        to the Kohn-Sham matrix and E_x = ½ Σ_σ Tr[P^σ K^σ] to ehfx (Γ-point or molecule).
+!>        With SEPARATE_CORE_VALENCE_BASIS, ϕ in the first term is the diffuse part of the atomic
+!>        orbitals; ri_rs_steep_products adds the exchange of all products with a steep part.
 !> \param qs_env cell, atoms, basis sets and the overlap matrix S_µν
 !> \param ri_rs_hfx RI-RS HFX data of the current geometry
 !> \param ri_rs_section DFT%XC%HF%RI_RS input section
@@ -105,11 +111,11 @@ CONTAINS
 
       INTEGER                                            :: handle, ispin, n_ks_builds, nspins, &
                                                             unit_nr
-      LOGICAL                                            :: setup
+      LOGICAL                                            :: setup, steep_products
       REAL(KIND=dp)                                      :: alpha_s, e_spin, t_start
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dbcsr_type)                                   :: K_ks, K_upper, S_phi
-      TYPE(dbcsr_type), DIMENSION(SIZE(rho_ao, 1))       :: K_phi, P_phi
+      TYPE(dbcsr_type), DIMENSION(SIZE(rho_ao, 1))       :: K_phi, P_ee, P_phi, P_ve
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
@@ -143,10 +149,22 @@ CONTAINS
       ! α s: s = 1/2 for RKS with the density matrix of both spins, 1 for UKS
       alpha_s = hf_fraction*MERGE(0.5_dp, 1.0_dp, nspins == 1)
 
-      ! 2. P^σ_µν without symmetry in the layout of ϕ_µ(r_l)
+      ! 2. P^σ_µν without symmetry in the layout of ϕ_µ(r_l). All-electron basis sets: P^σ of the
+      !    diffuse parts, and P^σ_νe and P^σ_ee' of the products with a steep part
+      steep_products = ALLOCATED(ri_rs_hfx%steep%atoms)
+      ! the exchange of the products with a steep part needs a symmetric density matrix
+      IF (steep_products .AND. qs_env%run_rtp) THEN
+         CPABORT("SEPARATE_CORE_VALENCE_BASIS in HF%RI_RS is not available for real-time propagation")
+      END IF
       DO ispin = 1, nspins
-         CALL create_ao_matrix_in_phi_layout(ri_rs_hfx%ri_rs, P_phi(ispin), "P_phi", &
-                                             rho_ao(ispin, 1)%matrix)
+         IF (steep_products) THEN
+            CALL density_matrix_of_steep_products(ri_rs_hfx%ri_rs, ri_rs_hfx%steep, &
+                                                  rho_ao(ispin, 1)%matrix, P_phi(ispin), &
+                                                  P_ve(ispin), P_ee(ispin))
+         ELSE
+            CALL create_ao_matrix_in_phi_layout(ri_rs_hfx%ri_rs, P_phi(ispin), "P_phi", &
+                                                rho_ao(ispin, 1)%matrix)
+         END IF
       END DO
 
       ! 3. K^σ = −α s ϕᵀ [(ϕ P^σ ϕᵀ) ∘ (Z M⁺ V M⁺ Zᵀ)] ϕ ; Z M⁺ V M⁺ Zᵀ is kept for the next
@@ -156,11 +174,28 @@ CONTAINS
                                  ri_rs_hfx%ri_rs%eps_filter, para_env, &
                                  interaction=ri_rs_hfx%interaction_on_grid)
 
+      ! All-electron basis sets: K^σ and P^σ of all atomic orbitals, not only of the diffuse parts
+      IF (steep_products) THEN
+         DO ispin = 1, nspins
+            CALL add_exchange_of_steep_products(ri_rs_hfx%ri_rs, ri_rs_hfx%steep, P_ve(ispin), &
+                                                P_ee(ispin), -alpha_s, rho_ao(ispin, 1)%matrix, &
+                                                K_phi(ispin))
+            IF (ri_rs_hfx%madelung_scale /= 0.0_dp) THEN
+               CALL dbcsr_release(P_phi(ispin))
+               CALL create_ao_matrix_without_symmetry(rho_ao(ispin, 1)%matrix, P_phi(ispin))
+            END IF
+         END DO
+      END IF
+
       ! 4. K^σ += α s m S P^σ S (G = 0 term, m = (a + b) ξ − κ), K^σ added to the Kohn-Sham
       !    matrix, E_x = ½ Σ_σ Tr[P^σ K^σ]
       IF (ri_rs_hfx%madelung_scale /= 0.0_dp) THEN
          CALL ao_basis_overlap(qs_env, matrix_s)
-         CALL create_ao_matrix_in_phi_layout(ri_rs_hfx%ri_rs, S_phi, "S_phi", matrix_s(1, 1)%matrix)
+         IF (steep_products) THEN
+            CALL create_ao_matrix_without_symmetry(matrix_s(1, 1)%matrix, S_phi)
+         ELSE
+            CALL create_ao_matrix_in_phi_layout(ri_rs_hfx%ri_rs, S_phi, "S_phi", matrix_s(1, 1)%matrix)
+         END IF
       END IF
       ! K^σ is added only to the blocks (pairs of atoms) that the Kohn-Sham matrix has
       IF (ri_rs_hfx%n_ks_builds == 0) THEN
@@ -252,7 +287,9 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_hfx_ri_rs_gamma'
 
+      CHARACTER(LEN=7)                                   :: ao_basis_type
       INTEGER                                            :: handle, n_grid, n_RI, unit_nr
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: sizes_AO
       LOGICAL                                            :: periodic
       REAL(KIND=dp)                                      :: t_start, time_setup
       TYPE(cell_type), POINTER                           :: cell
@@ -263,7 +300,9 @@ CONTAINS
          TARGET                                          :: fm_M
       TYPE(cp_fm_type), POINTER                          :: interaction, metric_eigenvectors, &
                                                             metric_inverse
+      TYPE(dbcsr_distribution_type)                      :: distribution
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s, matrix_w
+      TYPE(dbcsr_type)                                   :: matrix_diffuse_aos
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
@@ -284,10 +323,16 @@ CONTAINS
                                         ASSOCIATED(matrix_w), particle_set, para_env, ri_metric)
 
       ! 2. AO basis ϕ_µ (AUX_FIT with ADMM) and RI basis φ_P (RI_AUX; with AUTO_RI the reference
-      !    basis, created here if not given), the ranks and the geometry
+      !    basis, created here if not given), the ranks and the geometry.
+      !    All-electron basis sets: only the diffuse parts of the ϕ_µ go to the RI-RS grid
       IF (.NOT. periodic) ri_rs_hfx%auto_ri%regularization_reference_metric = ri_rs_hfx%regularization_RI
-      CALL setup_hfx_ri_rs_basis(qs_env, ri_rs_hfx, ri_metric, .FALSE., matrix_s)
-      unit_nr = ri_rs_hfx%ri_rs%unit_nr
+      unit_nr = cp_logger_get_default_io_unit()
+      CALL ao_basis_overlap(qs_env, matrix_s, ao_basis_type)
+      CALL split_ao_basis_and_create_auxiliary_functions(qs_env, ri_rs_section, TRIM(ao_basis_type), &
+                                                         ri_rs_hfx%ri_rs%eps_filter, unit_nr, &
+                                                         ri_rs_hfx%steep)
+      CALL setup_hfx_ri_rs_basis(qs_env, ri_rs_hfx, ri_metric, .FALSE., matrix_s, &
+                                 basis_set_AO_valence=ri_rs_hfx%steep%basis_set_AO_valence)
       ! reproducible tie rule of the grid selection for periodic cells
       ri_rs_hfx%ri_rs%grid_opt%reproducible_ties = periodic
 
@@ -297,8 +342,20 @@ CONTAINS
       END IF
 
       ! 4. The columns of Z_lP give the dimension of the final RI basis, including AUTO_RI.
-      CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, ri_rs_hfx%ri_rs, ri_rs_hfx%auto_ri, &
-                                           matrix_s(1, 1)%matrix)
+      IF (ALLOCATED(ri_rs_hfx%steep%valence_aos)) THEN
+         CALL dbcsr_get_info(matrix_s(1, 1)%matrix, distribution=distribution)
+         ALLOCATE (sizes_AO, SOURCE=ri_rs_hfx%ri_rs%sizes_AO)
+         CALL dbcsr_create(matrix_diffuse_aos, name="diffuse AOs", dist=distribution, &
+                           matrix_type=dbcsr_type_no_symmetry, row_blk_size=sizes_AO, &
+                           col_blk_size=sizes_AO)
+         CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, ri_rs_hfx%ri_rs, ri_rs_hfx%auto_ri, &
+                                              matrix_diffuse_aos)
+         CALL dbcsr_release(matrix_diffuse_aos)
+         DEALLOCATE (sizes_AO)
+      ELSE
+         CALL build_ri_rs_grid_and_Z_lP_gamma(qs_env, ri_rs_hfx%ri_rs, ri_rs_hfx%auto_ri, &
+                                              matrix_s(1, 1)%matrix)
+      END IF
       CALL dbcsr_get_info(ri_rs_hfx%ri_rs%mat_Z_lP, nfullcols_total=n_RI)
 
       ! the forces need V_PQ and the eigenvectors of M_PQ; NULL: optional argument not present
@@ -329,6 +386,13 @@ CONTAINS
                                             ri_rs_hfx%matrix_M_inverse, ri_rs_hfx%matrix_VM, &
                                             ri_rs_hfx%madelung_scale, unit_nr, interaction)
       CALL cp_fm_release(fm_M)
+      ! all-electron basis sets: products m_µ h_λ with a steep part, W_ss' = (s|v|s') and U_ls
+      IF (ALLOCATED(ri_rs_hfx%steep%steep_aos)) THEN
+         CALL fit_steep_products(ri_rs_hfx%ri_rs, blacs_env, ri_rs_hfx%steep)
+         CALL interaction_of_steep_products(qs_env, ri_rs_hfx%ri_rs, ri_rs_hfx%basis_set_RI, &
+                                            ri_rs_hfx%auto_ri, ri_rs_hfx%matrix_M_inverse, blacs_env, &
+                                            potential_parameter, ri_rs_hfx%steep)
+      END IF
 
       ! 7. Panels of grid rows, used if W_ll' does not fit into the memory; RI-RS grid and AUTO_RI
       !    basis stored for later geometries
@@ -397,7 +461,7 @@ CONTAINS
       END IF
       CALL get_qs_env(qs_env, blacs_env=blacs_env)
       nspins = SIZE(rho_ao, 1)
-      n_ao = SUM(ri_rs_hfx%ri_rs%sizes_AO)
+      CALL dbcsr_get_info(matrix_s(1, 1)%matrix, nfullrows_total=n_ao)
       ALLOCATE (occupation(n_ao), eigenval(n_ao, nspins), mo_coeff(nspins))
       chemical_potential(:) = 0.0_dp
       NULLIFY (ao_struct, no_kpoints)
@@ -415,6 +479,9 @@ CONTAINS
          CALL parallel_gemm("N", "N", n_ao, n_ao, n_ao, -1.0_dp, fm_SP, fm_S, 0.0_dp, fm_P)
          CALL cp_fm_create(mo_coeff(ispin), ao_struct)
          CALL cp_fm_geeig(fm_P, fm_S, mo_coeff(ispin), occupation, work=fm_SP)
+         IF (ALLOCATED(ri_rs_hfx%steep%valence_aos)) THEN
+            CALL diffuse_parts_of_orbitals(ri_rs_hfx%steep%valence_aos, mo_coeff(ispin))
+         END IF
       END DO
       CALL cp_fm_release(fm_S)
       CALL cp_fm_release(fm_P)

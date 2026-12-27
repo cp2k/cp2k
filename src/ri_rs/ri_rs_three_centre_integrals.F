@@ -126,10 +126,12 @@ CONTAINS
       ctx%basis_j = basis_j
       ctx%basis_k = basis_k
 
-      ! largest l of the basis functions
+      ! largest l of the basis functions; an element may have no functions i and k (steep parts of
+      ! all-electron basis sets)
       DO ibasis = 1, SIZE(basis_i)
-         ctx%maxli = MAX(ctx%maxli, MAXVAL(basis_i(ibasis)%gto_basis_set%lmax))
          ctx%maxlj = MAX(ctx%maxlj, MAXVAL(basis_j(ibasis)%gto_basis_set%lmax))
+         IF (.NOT. ASSOCIATED(basis_i(ibasis)%gto_basis_set)) CYCLE
+         ctx%maxli = MAX(ctx%maxli, MAXVAL(basis_i(ibasis)%gto_basis_set%lmax))
          ctx%maxlk = MAX(ctx%maxlk, MAXVAL(basis_k(ibasis)%gto_basis_set%lmax))
       END DO
       ! Grow the shared Boys table before any OpenMP thread can read it.

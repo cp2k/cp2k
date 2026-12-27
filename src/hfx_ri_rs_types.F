@@ -31,7 +31,9 @@ MODULE hfx_ri_rs_types
    USE ri_rs_types,                     ONLY: interaction_on_grid_release,&
                                               interaction_on_grid_type,&
                                               ri_rs_env,&
-                                              ri_rs_release
+                                              ri_rs_release,&
+                                              steep_products_release,&
+                                              steep_products_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -69,6 +71,9 @@ MODULE hfx_ri_rs_types
 
    ! Molecules and periodic cells without DFT%KPOINTS
    TYPE, EXTENDS(hfx_ri_rs_base_type) :: hfx_ri_rs_gamma_type
+      ! all-electron basis sets: diffuse and steep parts of ϕ_µ and the products with a steep part.
+      ! basis_set_AO belongs to ϕ_µ, ri_rs to the diffuse parts
+      TYPE(steep_products_type)                          :: steep = steep_products_type()
       ! M⁺ and V M⁺ (exchange_interaction_in_ri_basis)
       TYPE(dbcsr_type)                                   :: matrix_M_inverse = dbcsr_type(), &
                                                             matrix_VM = dbcsr_type()
@@ -157,6 +162,7 @@ CONTAINS
       CALL cp_fm_release(ri_rs_hfx%metric_eigenvectors)
       CALL interaction_on_grid_release(ri_rs_hfx%interaction_on_grid)
       CALL release_basis_and_grid(ri_rs_hfx)
+      CALL steep_products_release(ri_rs_hfx%steep)
       DEALLOCATE (ri_rs_hfx)
 
    END SUBROUTINE hfx_ri_rs_gamma_release

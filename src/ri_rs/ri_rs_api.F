@@ -22,6 +22,7 @@ MODULE ri_rs_api
                                                    ri_2c_matrix_gamma
    USE ri_rs_gamma_exchange,                 ONLY: add_madelung_exchange_term,&
                                                    create_ao_matrix_in_phi_layout,&
+                                                   create_ao_matrix_without_symmetry,&
                                                    exchange_interaction_forces_stress,&
                                                    exchange_interaction_in_ri_basis,&
                                                    exchange_matrix_gamma,&
@@ -84,6 +85,14 @@ MODULE ri_rs_api
                                                    similarity_transform
    USE ri_rs_setup,                          ONLY: build_ri_rs_grid_and_Z_lP_gamma,&
                                                    ri_sizes_of_atoms
+   USE ri_rs_steep_products,                 ONLY: add_exchange_of_steep_products,&
+                                                   density_matrix_of_steep_products,&
+                                                   diffuse_parts_of_orbitals,&
+                                                   fit_steep_products,&
+                                                   interaction_of_steep_products,&
+                                                   split_ao_basis_and_create_auxiliary_functions
+   USE ri_rs_steep_products_forces,          ONLY: interaction_forces_stress_with_steep_functions,&
+                                                   steep_products_forces_stress
    USE ri_rs_three_centre_integrals,         ONLY: build_3c_integral_block
    USE ri_rs_types,                          ONLY: ri_rs_env,&
                                                    ri_rs_first_geometry_type,&
@@ -117,8 +126,15 @@ MODULE ri_rs_api
    ! Γ-point and molecular RI-RS exchange K = ϕᵀ[(ϕPϕᵀ) ∘ (ZM⁺VM⁺Zᵀ)]ϕ, the Madelung
    ! term, the panels of grid rows and the RI two-centre matrices
    PUBLIC :: add_madelung_exchange_term, choose_grid_block_batches, &
-             create_ao_matrix_in_phi_layout, exchange_interaction_in_ri_basis, &
-             exchange_matrix_gamma, madelung_constant_3d, ri_2c_matrix_gamma
+             create_ao_matrix_in_phi_layout, create_ao_matrix_without_symmetry, &
+             exchange_interaction_in_ri_basis, exchange_matrix_gamma, madelung_constant_3d, &
+             ri_2c_matrix_gamma
+
+   ! all-electron basis sets: exchange of the products of atomic orbitals with a steep part
+   PUBLIC :: interaction_forces_stress_with_steep_functions, steep_products_forces_stress
+   PUBLIC :: add_exchange_of_steep_products, density_matrix_of_steep_products, &
+             diffuse_parts_of_orbitals, fit_steep_products, interaction_of_steep_products, &
+             split_ao_basis_and_create_auxiliary_functions
 
    ! forces and stress of a molecule or of the Γ-point from the derivatives of an energy with
    ! respect to ϕ_μ(r_l), Z_lP and V

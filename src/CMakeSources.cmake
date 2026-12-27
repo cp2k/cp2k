@@ -1412,6 +1412,7 @@ list(
   CP2K_SRCS_F
   ri_rs/ri_rs_ao_on_grid.F
   ri_rs/ri_rs_api.F
+  ri_rs/ri_rs_diffuse_steep_basis_sets.F
   ri_rs/ri_rs_first_geometry_restart.F
   ri_rs/ri_rs_gamma_dbcsr_matrices.F
   ri_rs/ri_rs_gamma_exchange.F
@@ -1437,6 +1438,8 @@ list(
   ri_rs/ri_rs_memory_budget.F
   ri_rs/ri_rs_regularized_metric_inverse.F
   ri_rs/ri_rs_setup.F
+  ri_rs/ri_rs_steep_products.F
+  ri_rs/ri_rs_steep_products_forces.F
   ri_rs/ri_rs_three_centre_integrals.F
   ri_rs/ri_rs_types.F)
 

@@ -17,6 +17,7 @@ MODULE hfx_ri_rs_common
                                               create_auto_ri_reference_pool
    USE auto_ri_integrals,               ONLY: compute_M_pq_inv_and_V_pq_molecular
    USE auto_ri_types,                   ONLY: read_auto_ri_input
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
@@ -143,8 +144,11 @@ CONTAINS
 !> \param with_kpoints use the basis-specific grid size defaults
 !> \param matrix_s overlap of the AO basis used in exchange
 !> \param sab_ao neighbour list of S(R) for k-point calculations
+!> \param basis_set_AO_valence all-electron basis sets: diffuse parts of the AOs, which the RI-RS
+!>        grid gets in place of the AOs
 ! **************************************************************************************************
-   SUBROUTINE setup_hfx_ri_rs_basis(qs_env, hfx, ri_metric, with_kpoints, matrix_s, sab_ao)
+   SUBROUTINE setup_hfx_ri_rs_basis(qs_env, hfx, ri_metric, with_kpoints, matrix_s, sab_ao, &
+                                    basis_set_AO_valence)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CLASS(hfx_ri_rs_base_type), INTENT(INOUT)          :: hfx
       TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
@@ -152,9 +156,12 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          OPTIONAL, POINTER                               :: sab_ao
+      TYPE(gto_basis_set_p_type), DIMENSION(:), &
+         INTENT(IN), OPTIONAL, TARGET                    :: basis_set_AO_valence
 
       CHARACTER(LEN=7)                                   :: ao_basis_type
       INTEGER                                            :: ikind, nkind, unit_nr
+      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_on_grid
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
@@ -164,7 +171,9 @@ CONTAINS
       unit_nr = cp_logger_get_default_io_unit(cp_get_default_logger())
       CALL ao_basis_overlap(qs_env, matrix_s, ao_basis_type, sab_ao)
       IF (hfx%auto_ri%enabled) THEN
-         CALL create_auto_ri_reference_pool(qs_env, TRIM(ao_basis_type), hfx%auto_ri, ri_metric, para_env, unit_nr)
+         CALL create_auto_ri_reference_pool(qs_env, TRIM(ao_basis_type), hfx%auto_ri, ri_metric, &
+                                            para_env, unit_nr, ao_basis_set=basis_set_AO_valence, &
+                                            up_to_steepest_product=PRESENT(basis_set_AO_valence))
       END IF
       ALLOCATE (hfx%basis_set_AO(nkind), hfx%basis_set_RI(nkind))
       CALL basis_set_list_setup(hfx%basis_set_AO, TRIM(ao_basis_type), qs_kind_set)
@@ -177,7 +186,9 @@ CONTAINS
          ! radii of the RI functions for the screening of the RI integrals
          CALL init_interaction_radii_orb_basis(hfx%basis_set_RI(ikind)%gto_basis_set, hfx%ri_rs%eps_filter)
       END DO
-      CALL ri_rs_set_basis_and_parallel_environment(hfx%ri_rs, para_env, unit_nr, hfx%basis_set_AO, &
+      basis_set_on_grid => hfx%basis_set_AO
+      IF (PRESENT(basis_set_AO_valence)) basis_set_on_grid => basis_set_AO_valence
+      CALL ri_rs_set_basis_and_parallel_environment(hfx%ri_rs, para_env, unit_nr, basis_set_on_grid, &
                                                     hfx%basis_set_RI, ri_metric, with_kpoints)
 
    END SUBROUTINE setup_hfx_ri_rs_basis
@@ -193,7 +204,7 @@ CONTAINS
       CLASS(hfx_ri_rs_base_type), INTENT(INOUT)          :: hfx
       INTEGER, INTENT(OUT)                               :: n_occ(:)
 
-      INTEGER                                            :: ispin, n_ao, nelectron
+      INTEGER                                            :: iatom, ispin, n_ao, nelectron
       REAL(KIND=dp)                                      :: maxocc
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
 
@@ -207,7 +218,11 @@ CONTAINS
          WRITE (hfx%ri_rs%unit_nr, '(T2,A)') "AUTO_RI| RI basis from the natural orbitals of the density matrix"
       END IF
       CALL get_qs_env(qs_env, mos=mos)
-      n_ao = SUM(hfx%ri_rs%sizes_AO)
+      ! all atomic orbitals; ri_rs%sizes_AO has only the ones with a diffuse part
+      n_ao = 0
+      DO iatom = 1, hfx%ri_rs%n_atom
+         n_ao = n_ao + hfx%basis_set_AO(hfx%ri_rs%particle_set(iatom)%atomic_kind%kind_number)%gto_basis_set%nsgf
+      END DO
       DO ispin = 1, SIZE(n_occ)
          CALL get_mo_set(mos(ispin), nelectron=nelectron, maxocc=maxocc)
          n_occ(ispin) = MIN(NINT(REAL(nelectron, dp)/maxocc), n_ao - 1)

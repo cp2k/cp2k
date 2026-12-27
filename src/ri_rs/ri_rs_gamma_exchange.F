@@ -10,19 +10,30 @@
 !>        at the Γ-point and for molecules with the real-space RI (RI-RS).
 ! **************************************************************************************************
 MODULE ri_rs_gamma_exchange
+   USE ai_contraction,                       ONLY: ab_contract
    USE auto_ri_types,                        ONLY: auto_ri_contract_ri_matrix,&
                                                    auto_ri_contract_ri_vector,&
                                                    auto_ri_type
-   USE cell_types,                           ONLY: cell_type
+   USE basis_set_types,                      ONLY: gto_basis_set_p_type,&
+                                                   gto_basis_set_type
+   USE cell_types,                           ONLY: cell_type,&
+                                                   pbc
+   USE coulomb_integral_interface,           ONLY: compute_coulomb_2c,&
+                                                   coulomb_integral_cleanup,&
+                                                   coulomb_integral_context_type,&
+                                                   coulomb_integral_init
    USE cp_array_utils,                       ONLY: cp_2d_r_p_type
    USE cp_blacs_env,                         ONLY: cp_blacs_env_create,&
                                                    cp_blacs_env_release,&
                                                    cp_blacs_env_type
    USE cp_dbcsr_api,                         ONLY: &
         dbcsr_add, dbcsr_complete_redistribute, dbcsr_create, dbcsr_desymmetrize, &
-        dbcsr_distribution_type, dbcsr_get_info, dbcsr_multiply, dbcsr_p_type, dbcsr_release, &
-        dbcsr_type, dbcsr_type_no_symmetry
-   USE cp_dbcsr_operations,                  ONLY: copy_fm_to_dbcsr
+        dbcsr_distribution_release, dbcsr_distribution_type, dbcsr_get_block_p, dbcsr_get_info, &
+        dbcsr_get_stored_coordinates, dbcsr_multiply, dbcsr_p_type, dbcsr_release, &
+        dbcsr_reserve_blocks, dbcsr_type, dbcsr_type_no_symmetry, dbcsr_type_symmetric
+   USE cp_dbcsr_operations,                  ONLY: copy_dbcsr_to_fm,&
+                                                   copy_fm_to_dbcsr,&
+                                                   cp_dbcsr_dist2d_to_dist
    USE cp_fm_basic_linalg,                   ONLY: cp_fm_scale,&
                                                    cp_fm_scale_and_add,&
                                                    cp_fm_transpose
@@ -33,12 +44,15 @@ MODULE ri_rs_gamma_exchange
    USE cp_fm_types,                          ONLY: &
         cp_fm_copy_general, cp_fm_create, cp_fm_get_info, cp_fm_get_submatrix, cp_fm_release, &
         cp_fm_set_all, cp_fm_to_fm, cp_fm_to_fm_submat_general, cp_fm_type
+   USE distribution_2d_types,                ONLY: distribution_2d_type
    USE hfx_types,                            ONLY: eps_long_range_weight,&
                                                    ri_rs_exchange_weights
    USE input_constants,                      ONLY: do_potential_coulomb,&
                                                    do_potential_short,&
                                                    do_potential_truncated
-   USE integral_library_types,               ONLY: coulomb_operator_type
+   USE integral_library_types,               ONLY: coulomb_operator_type,&
+                                                   cutoff_screen_factor,&
+                                                   library_libint
    USE kinds,                                ONLY: dp
    USE kpoint_coulomb_2c,                    ONLY: add_ewald_reciprocal,&
                                                    ewald_reciprocal_forces_stress
@@ -54,11 +68,17 @@ MODULE ri_rs_gamma_exchange
                                                    vector_product
    USE message_passing,                      ONLY: mp_mem_avail_per_rank_GB,&
                                                    mp_para_env_type
-   USE mp2_ri_2c,                            ONLY: RI_2c_integral_mat
+   USE orbital_pointers,                     ONLY: ncoset
    USE parallel_gemm_api,                    ONLY: parallel_gemm
+   USE particle_methods,                     ONLY: get_particle_set
+   USE particle_types,                       ONLY: particle_type
    USE physcon,                              ONLY: angstrom
    USE qs_environment_types,                 ONLY: get_qs_env,&
                                                    qs_environment_type
+   USE qs_integral_utils,                    ONLY: basis_set_list_setup
+   USE qs_kind_types,                        ONLY: qs_kind_type
+   USE r12_fundamentals,                     ONLY: r12_fundamentals_init
+   USE ri_rs_ao_on_grid,                     ONLY: lattice_images_in_range
    USE ri_rs_gamma_dbcsr_matrices,           ONLY: contract_grid_block_batches,&
                                                    copy_ri_matrix_to_z_layout,&
                                                    create_fm_from_dbcsr,&
@@ -80,8 +100,9 @@ MODULE ri_rs_gamma_exchange
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_gamma_exchange'
 
    PUBLIC :: exchange_interaction_in_ri_basis, exchange_matrix_gamma, add_madelung_exchange_term, &
-             create_ao_matrix_in_phi_layout, madelung_constant_3d, &
-             exchange_interaction_forces_stress
+             create_ao_matrix_in_phi_layout, create_ao_matrix_without_symmetry, &
+             madelung_constant_3d, exchange_interaction_forces_stress, &
+             exchange_interaction_of_basis_functions
 
    ! Images with erfc(ω r)/r below this value are left out of the lattice sums
    REAL(KIND=dp), PARAMETER, PRIVATE :: eps_erfc_range = 1.0E-12_dp
@@ -130,12 +151,9 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'exchange_interaction_in_ri_basis'
 
-      INTEGER                                            :: handle, n_periodic, n_RI
-      LOGICAL                                            :: contract, direct_erfc_sum, use_V_pq
-      REAL(KIND=dp)                                      :: eta, kappa, scale_coulomb, &
-                                                            scale_long_range, xi
+      INTEGER                                            :: handle, n_RI
+      LOGICAL                                            :: contract, use_V_pq
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(coulomb_operator_type)                        :: coulomb
       TYPE(cp_fm_struct_type), POINTER                   :: struct_V
       TYPE(cp_fm_type)                                   :: fm_VM
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_V, fm_V_opt
@@ -143,14 +161,9 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CALL get_qs_env(qs_env, cell=cell)
-      n_periodic = COUNT(cell%perd /= 0)
-      madelung_scale = 0.0_dp
-      CALL terms_of_exchange_interaction(potential, cell, scale_coulomb, scale_long_range, eta, &
-                                         direct_erfc_sum, kappa)
-
       ! V of the RI_AUX functions (AUTO_RI: reference functions, contracted below); AUTO_RI of a
       ! molecule with the Coulomb interaction: V_pq = (p|1/r|q) of the AUTO_RI basis
-      use_V_pq = auto_ri%enabled .AND. n_periodic == 0 .AND. &
+      use_V_pq = auto_ri%enabled .AND. ALL(cell%perd == 0) .AND. &
                  potential%potential_type == do_potential_coulomb
       contract = auto_ri%enabled .AND. .NOT. use_V_pq
       IF (auto_ri%enabled) THEN
@@ -168,57 +181,10 @@ CONTAINS
          ALLOCATE (fm_V(1, 1))
          CALL cp_fm_create(fm_V(1, 1), metric_inverse%matrix_struct)
          CALL cp_fm_to_fm(auto_ri%V_pq, fm_V(1, 1))
-      ELSE IF (potential%potential_type == do_potential_truncated) THEN
-         ! V_PQ = Σ_T (P|θ(R_c − r)/r|Q T)
-         CALL add_two_centre_matrix(qs_env, struct_V, potential, 1.0_dp, fm_V)
-         IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T72,F10.3)') &
-            'RI-RS exchange: truncated Coulomb operator, R_c (Å)', potential%cutoff_radius*angstrom
-      ELSE IF (n_periodic == 0) THEN
-         ! V_PQ = (a + b) (P|1/r|Q) − b (P|erfc(ω r)/r|Q)
-         IF (ABS(scale_coulomb + scale_long_range) > eps_long_range_weight) THEN
-            coulomb%potential_type = do_potential_coulomb
-            CALL add_two_centre_matrix(qs_env, struct_V, coulomb, &
-                                       scale_coulomb + scale_long_range, fm_V)
-         END IF
-         IF (scale_long_range /= 0.0_dp) THEN
-            CALL add_two_centre_matrix(qs_env, struct_V, erfc_operator(potential%omega), &
-                                       -scale_long_range, fm_V)
-         END IF
-      ELSE IF (direct_erfc_sum) THEN
-         ! V_PQ = a Σ_T (P|erfc(ω r)/r|Q T)
-         CALL add_two_centre_matrix(qs_env, struct_V, erfc_operator(potential%omega), &
-                                    scale_coulomb, fm_V)
-      ELSE IF (n_periodic == 3) THEN
-         ! V = a V^C + b V^erf(ω): V^C as Ewald sum with η, both without the G = 0 term
-         IF (scale_coulomb /= 0.0_dp) THEN
-            CALL add_two_centre_matrix(qs_env, struct_V, erfc_operator(eta), &
-                                       scale_coulomb, fm_V)
-            CALL add_reciprocal_ewald_term(qs_env, struct_V, eta, scale_coulomb, fm_V)
-            IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T75,F10.4)') &
-               'RI-RS exchange: Ewald splitting η (bohr⁻¹)', eta
-         END IF
-         IF (scale_long_range /= 0.0_dp) THEN
-            CALL add_reciprocal_ewald_term(qs_env, struct_V, potential%omega, &
-                                           scale_long_range, fm_V)
-         END IF
-         ! Madelung potential ξ < 0 of a unit point charge in its images and the background
-         xi = -madelung_constant_3d(cell%hmat)
-         madelung_scale = (scale_coulomb + scale_long_range)*xi
-         IF (unit_nr > 0 .AND. madelung_scale /= 0.0_dp) WRITE (unit_nr, '(T2,A,T66,ES15.6)') &
-            'RI-RS exchange: Madelung constant of the cell (Hartree)', xi
+         madelung_scale = 0.0_dp
       ELSE
-         CALL cp_abort(__LOCATION__, "RI-RS exchange without k-points in a 1D or 2D periodic "// &
-                       "cell: POTENTIAL_TYPE COULOMB and MIX_CL with SCALE_COULOMB + "// &
-                       "SCALE_LONGRANGE /= 0 are not available; use POTENTIAL_TYPE TRUNCATED "// &
-                       "or SHORTRANGE")
-      END IF
-
-      ! V_PQ ← V_PQ − κ c_P c_Q, m = (a + b) ξ − κ
-      IF (kappa /= 0.0_dp) THEN
-         CALL subtract_charge_outer_product(qs_env, kappa, fm_V(1, 1))
-         madelung_scale = madelung_scale - kappa
-         IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T67,ES15.6)') &
-            'RI-RS exchange: G = 0 term κ of the interaction (Hartree)', kappa
+         CALL exchange_interaction_of_basis_functions(qs_env, struct_V, potential, "RI_AUX", unit_nr, &
+                                                      fm_V, madelung_scale)
       END IF
 
       ! AUTO_RI: V_pq = Σ_PQ U_Pp V_PQ U_Qq
@@ -249,12 +215,104 @@ CONTAINS
    END SUBROUTINE exchange_interaction_in_ri_basis
 
 ! **************************************************************************************************
+!> \brief V_PQ of v(r) = a/r + b erf(ω r)/r or θ(R_c − r)/r between the functions of one basis set, with
+!>        V_PQ ← V_PQ − κ c_P c_Q, and the factor m = (a + b) ξ − κ of the G = 0 term m S P S
+!> \param qs_env cell, atoms and basis sets
+!> \param struct_V distribution of V_PQ
+!> \param potential interaction v
+!> \param basis_type basis set of the functions P and Q in KIND
+!> \param unit_nr output unit (> 0 on the writing rank)
+!> \param fm_V V_PQ, created here
+!> \param madelung_scale m = (a + b) ξ − κ
+! **************************************************************************************************
+   SUBROUTINE exchange_interaction_of_basis_functions(qs_env, struct_V, potential, basis_type, &
+                                                      unit_nr, fm_V, madelung_scale)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(cp_fm_struct_type), POINTER                   :: struct_V
+      TYPE(coulomb_operator_type), INTENT(IN)            :: potential
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
+      INTEGER, INTENT(IN)                                :: unit_nr
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: fm_V
+      REAL(KIND=dp), INTENT(OUT)                         :: madelung_scale
+
+      INTEGER                                            :: n_periodic
+      LOGICAL                                            :: direct_erfc_sum
+      REAL(KIND=dp)                                      :: eta, kappa, scale_coulomb, &
+                                                            scale_long_range, xi
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(coulomb_operator_type)                        :: coulomb
+
+      CALL get_qs_env(qs_env, cell=cell)
+      n_periodic = COUNT(cell%perd /= 0)
+      madelung_scale = 0.0_dp
+      CALL terms_of_exchange_interaction(potential, cell, scale_coulomb, scale_long_range, eta, &
+                                         direct_erfc_sum, kappa)
+
+      IF (potential%potential_type == do_potential_truncated) THEN
+         ! V_PQ = Σ_T (P|θ(R_c − r)/r|Q T)
+         CALL add_two_centre_matrix(qs_env, struct_V, basis_type, potential, 1.0_dp, fm_V)
+         IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T72,F10.3)') &
+            'RI-RS exchange: truncated Coulomb operator, R_c (Å)', potential%cutoff_radius*angstrom
+      ELSE IF (n_periodic == 0) THEN
+         ! V_PQ = (a + b) (P|1/r|Q) − b (P|erfc(ω r)/r|Q)
+         IF (ABS(scale_coulomb + scale_long_range) > eps_long_range_weight) THEN
+            coulomb%potential_type = do_potential_coulomb
+            CALL add_two_centre_matrix(qs_env, struct_V, basis_type, coulomb, &
+                                       scale_coulomb + scale_long_range, fm_V)
+         END IF
+         IF (scale_long_range /= 0.0_dp) THEN
+            CALL add_two_centre_matrix(qs_env, struct_V, basis_type, erfc_operator(potential%omega), &
+                                       -scale_long_range, fm_V)
+         END IF
+      ELSE IF (direct_erfc_sum) THEN
+         ! V_PQ = a Σ_T (P|erfc(ω r)/r|Q T)
+         CALL add_two_centre_matrix(qs_env, struct_V, basis_type, erfc_operator(potential%omega), &
+                                    scale_coulomb, fm_V)
+      ELSE IF (n_periodic == 3) THEN
+         ! V = a V^C + b V^erf(ω): V^C as Ewald sum with η, both without the G = 0 term
+         IF (scale_coulomb /= 0.0_dp) THEN
+            CALL add_two_centre_matrix(qs_env, struct_V, basis_type, erfc_operator(eta), &
+                                       scale_coulomb, fm_V)
+            CALL add_reciprocal_ewald_term(qs_env, struct_V, basis_type, eta, scale_coulomb, fm_V)
+            IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T75,F10.4)') &
+               'RI-RS exchange: Ewald splitting η (bohr⁻¹)', eta
+         END IF
+         IF (scale_long_range /= 0.0_dp) THEN
+            CALL add_reciprocal_ewald_term(qs_env, struct_V, basis_type, potential%omega, &
+                                           scale_long_range, fm_V)
+         END IF
+         ! Madelung potential ξ < 0 of a unit point charge in its images and the background
+         xi = -madelung_constant_3d(cell%hmat)
+         madelung_scale = (scale_coulomb + scale_long_range)*xi
+         IF (unit_nr > 0 .AND. madelung_scale /= 0.0_dp) WRITE (unit_nr, '(T2,A,T66,ES15.6)') &
+            'RI-RS exchange: Madelung constant of the cell (Hartree)', xi
+      ELSE
+         CALL cp_abort(__LOCATION__, "RI-RS exchange without k-points in a 1D or 2D periodic "// &
+                       "cell: POTENTIAL_TYPE COULOMB and MIX_CL with SCALE_COULOMB + "// &
+                       "SCALE_LONGRANGE /= 0 are not available; use POTENTIAL_TYPE TRUNCATED "// &
+                       "or SHORTRANGE")
+      END IF
+
+      ! V_PQ ← V_PQ − κ c_P c_Q, m = (a + b) ξ − κ
+      IF (kappa /= 0.0_dp) THEN
+         CALL subtract_charge_outer_product(qs_env, basis_type, kappa, fm_V(1, 1))
+         madelung_scale = madelung_scale - kappa
+         IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T67,ES15.6)') &
+            'RI-RS exchange: G = 0 term κ of the interaction (Hartree)', kappa
+      END IF
+
+   END SUBROUTINE exchange_interaction_of_basis_functions
+
+! **************************************************************************************************
 !> \brief Forces and stress from the interaction V_PQ of exchange_interaction_in_ri_basis and the
 !>        factor m of the G = 0 term,
 !>
 !>          dE/dR_A += Σ_PQ Γ_PQ dV_PQ/dR_A,   -dE/dε_ij += -Σ_PQ Γ_PQ dV_PQ/dε_ij - E' dm/dε_ij
 !> \param qs_env cell, atoms and the RI_AUX basis
 !> \param ri_rs cell, atoms, RI basis and ranks
+!> \param basis_set functions P and Q of every element
+!> \param basis_type name of this basis set in KIND
 !> \param auto_ri AUTO_RI contraction
 !> \param potential interaction v
 !> \param gamma_V Γ_PQ = ∂E/∂V_PQ
@@ -262,10 +320,13 @@ CONTAINS
 !> \param dE_dR dE/dR_A, the part of this rank is added
 !> \param virial -dE/dε_ij, the part of this rank is added
 ! **************************************************************************************************
-   SUBROUTINE exchange_interaction_forces_stress(qs_env, ri_rs, auto_ri, potential, gamma_V, dE_dm, &
-                                                 dE_dR, virial)
+   SUBROUTINE exchange_interaction_forces_stress(qs_env, ri_rs, basis_set, basis_type, auto_ri, &
+                                                 potential, gamma_V, dE_dm, dE_dR, virial)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(gto_basis_set_p_type), DIMENSION(:), &
+         INTENT(IN)                                      :: basis_set
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       TYPE(auto_ri_type), INTENT(IN), TARGET             :: auto_ri
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential
       TYPE(cp_fm_type), INTENT(IN)                       :: gamma_V
@@ -291,33 +352,33 @@ CONTAINS
                                          direct_erfc_sum, kappa)
 
       IF (potential%potential_type == do_potential_truncated) THEN
-         CALL forces_stress_from_two_centre_integrals(ri_rs, auto_ri, potential, 1.0_dp, gamma_V, &
+         CALL forces_stress_from_two_centre_integrals(ri_rs, basis_set, auto_ri, potential, 1.0_dp, gamma_V, &
                                                       dE_dR, virial)
       ELSE IF (n_periodic == 0) THEN
          IF (ABS(scale_coulomb + scale_long_range) > eps_long_range_weight) THEN
             coulomb%potential_type = do_potential_coulomb
-            CALL forces_stress_from_two_centre_integrals(ri_rs, auto_ri, coulomb, &
+            CALL forces_stress_from_two_centre_integrals(ri_rs, basis_set, auto_ri, coulomb, &
                                                          scale_coulomb + scale_long_range, &
                                                          gamma_V, dE_dR, virial)
          END IF
          IF (scale_long_range /= 0.0_dp) THEN
-            CALL forces_stress_from_two_centre_integrals(ri_rs, auto_ri, &
+            CALL forces_stress_from_two_centre_integrals(ri_rs, basis_set, auto_ri, &
                                                          erfc_operator(potential%omega), &
                                                          -scale_long_range, gamma_V, dE_dR, virial)
          END IF
       ELSE IF (direct_erfc_sum) THEN
-         CALL forces_stress_from_two_centre_integrals(ri_rs, auto_ri, &
+         CALL forces_stress_from_two_centre_integrals(ri_rs, basis_set, auto_ri, &
                                                       erfc_operator(potential%omega), &
                                                       scale_coulomb, gamma_V, dE_dR, virial)
       ELSE IF (n_periodic == 3) THEN
          IF (scale_coulomb /= 0.0_dp) THEN
-            CALL forces_stress_from_two_centre_integrals(ri_rs, auto_ri, erfc_operator(eta), &
+            CALL forces_stress_from_two_centre_integrals(ri_rs, basis_set, auto_ri, erfc_operator(eta), &
                                                          scale_coulomb, gamma_V, dE_dR, virial)
-            CALL reciprocal_ewald_forces_stress(qs_env, ri_rs, auto_ri, eta, scale_coulomb, &
+            CALL reciprocal_ewald_forces_stress(qs_env, ri_rs, basis_type, auto_ri, eta, scale_coulomb, &
                                                 gamma_V, dE_dR, virial)
          END IF
          IF (scale_long_range /= 0.0_dp) THEN
-            CALL reciprocal_ewald_forces_stress(qs_env, ri_rs, auto_ri, potential%omega, &
+            CALL reciprocal_ewald_forces_stress(qs_env, ri_rs, basis_type, auto_ri, potential%omega, &
                                                 scale_long_range, gamma_V, dE_dR, virial)
          END IF
          ! (a + b) ξ of m
@@ -333,7 +394,8 @@ CONTAINS
       IF (kappa /= 0.0_dp) THEN
          CALL projector_on_periodic_directions(cell, strain_projector)
          ! the part of this rank of the sum
-         virial(:, :) = virial - kappa*strain_projector*sum_over_ri_charges(qs_env, auto_ri, gamma_V)
+         virial(:, :) = virial - kappa*strain_projector*sum_over_ri_charges(qs_env, basis_type, auto_ri, &
+                                                                            gamma_V)
          IF (ri_rs%para_env%is_source()) virial(:, :) = virial - kappa*strain_projector*dE_dm
       END IF
 
@@ -401,6 +463,7 @@ CONTAINS
 !>        Γ_PQ
 !> \param qs_env cell, atoms and the RI_AUX basis
 !> \param ri_rs ranks
+!> \param basis_type basis set of the functions P and Q in KIND
 !> \param auto_ri AUTO_RI contraction
 !> \param eta Ewald splitting η
 !> \param factor factor of this part of V_PQ
@@ -408,10 +471,11 @@ CONTAINS
 !> \param dE_dR dE/dR_A, the part of this rank is added
 !> \param virial -dE/dε_ij, the part of this rank is added
 ! **************************************************************************************************
-   SUBROUTINE reciprocal_ewald_forces_stress(qs_env, ri_rs, auto_ri, eta, factor, gamma_V, dE_dR, &
-                                             virial)
+   SUBROUTINE reciprocal_ewald_forces_stress(qs_env, ri_rs, basis_type, auto_ri, eta, factor, gamma_V, &
+                                             dE_dR, virial)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       TYPE(auto_ri_type), INTENT(IN), TARGET             :: auto_ri
       REAL(KIND=dp), INTENT(IN)                          :: eta, factor
       TYPE(cp_fm_type), INTENT(IN)                       :: gamma_V
@@ -447,7 +511,7 @@ CONTAINS
       DEALLOCATE (gamma_columns)
       ! allocated only with AUTO_RI
       CALL atom_contractions(auto_ri, contraction)
-      CALL ewald_reciprocal_forces_stress(gamma_k, qs_env, gamma_point, "RI_AUX", eta, [1], &
+      CALL ewald_reciprocal_forces_stress(gamma_k, qs_env, gamma_point, basis_type, eta, [1], &
                                           [1.0_dp], dE_dR, virial, contraction=contraction, &
                                           first_col=first, share_of_G=[my_group, n_groups])
       CALL kpoint_release(gamma_point)
@@ -483,12 +547,14 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Σ_PQ Γ_PQ c_P c_Q with the charges c_P = ∫ φ_P(r) dr of the RI basis functions
 !> \param qs_env atoms and the RI_AUX basis
+!> \param basis_type basis set of the functions
 !> \param auto_ri AUTO_RI contraction
 !> \param gamma_V Γ_PQ
 !> \return the sum over the matrix elements of this rank
 ! **************************************************************************************************
-   FUNCTION sum_over_ri_charges(qs_env, auto_ri, gamma_V) RESULT(charge_sum)
+   FUNCTION sum_over_ri_charges(qs_env, basis_type, auto_ri, gamma_V) RESULT(charge_sum)
       TYPE(qs_environment_type), POINTER                 :: qs_env
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(cp_fm_type), INTENT(IN)                       :: gamma_V
       REAL(KIND=dp)                                      :: charge_sum
@@ -503,11 +569,11 @@ CONTAINS
       ALLOCATE (charge(n))
       IF (auto_ri%enabled) THEN
          ALLOCATE (charge_ref(SUM(auto_ri%sizes_ref_RI)))
-         CALL charges_of_ri_functions(qs_env, charge_ref)
+         CALL charges_of_ri_functions(qs_env, charge_ref, basis_type)
          CALL auto_ri_contract_ri_vector(auto_ri, REAL(charge_ref, dp), charge)
       ELSE
          ALLOCATE (charge_ref(n))
-         CALL charges_of_ri_functions(qs_env, charge_ref)
+         CALL charges_of_ri_functions(qs_env, charge_ref, basis_type)
          charge(:) = REAL(charge_ref, dp)
       END IF
       charge_sum = 0.0_dp
@@ -519,13 +585,16 @@ CONTAINS
    END FUNCTION sum_over_ri_charges
 
 ! **************************************************************************************************
-!> \brief V_PQ ← V_PQ − κ c_P c_Q with the charges c_P = ∫ φ_P(r) dr of the RI_AUX functions
-!> \param qs_env atoms and the RI_AUX basis
+!> \brief V_PQ ← V_PQ − κ c_P c_Q with the charges c_P = ∫ φ_P(r) dr of the functions of a
+!>        basis set
+!> \param qs_env atoms and basis sets
+!> \param basis_type basis set of the functions
 !> \param kappa κ
-!> \param fm_V V, n x n with n the functions of the RI_AUX basis
+!> \param fm_V V, n x n with n the functions of the basis set
 ! **************************************************************************************************
-   SUBROUTINE subtract_charge_outer_product(qs_env, kappa, fm_V)
+   SUBROUTINE subtract_charge_outer_product(qs_env, basis_type, kappa, fm_V)
       TYPE(qs_environment_type), POINTER                 :: qs_env
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       REAL(KIND=dp), INTENT(IN)                          :: kappa
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_V
 
@@ -536,7 +605,7 @@ CONTAINS
 
       ! c_P, real numbers returned as complex ones
       ALLOCATE (charge_cplx(fm_V%matrix_struct%nrow_global))
-      CALL charges_of_ri_functions(qs_env, charge_cplx)
+      CALL charges_of_ri_functions(qs_env, charge_cplx, basis_type)
       ALLOCATE (charge(SIZE(charge_cplx)))
       charge(:) = REAL(charge_cplx, dp)
       DEALLOCATE (charge_cplx)
@@ -585,45 +654,212 @@ CONTAINS
    END FUNCTION erfc_operator
 
 ! **************************************************************************************************
-!> \brief V += f (P|v|Q), lattice-summed in a periodic cell; creates V if not allocated
-!> \param qs_env RI_AUX basis, cell and atoms
-!> \param fm_struct layout of V, n x n with n the functions of the RI_AUX basis
-!> \param v_operator v
-!> \param factor f
-!> \param fm_V V, indexed (1, 1)
+!> \brief V_PQ += c Σ_T (P|v|Q T), all lattice vectors T within the range of v. The integrals of the
+!>        primitive Gaussians are summed over T before they are contracted: for GaAs with pob-TZVP
+!>        30 times faster than RI_2c_integral_mat, which contracts them for every T
+!> \param qs_env basis sets, cell and atoms
+!> \param fm_struct layout of V, n x n with n the functions of the basis set
+!> \param basis_type basis set of the functions
+!> \param v_operator interaction v
+!> \param factor c
+!> \param fm_V V, created if not allocated
 ! **************************************************************************************************
-   SUBROUTINE add_two_centre_matrix(qs_env, fm_struct, v_operator, factor, fm_V)
+   SUBROUTINE add_two_centre_matrix(qs_env, fm_struct, basis_type, v_operator, factor, fm_V)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       TYPE(coulomb_operator_type), INTENT(IN)            :: v_operator
       REAL(KIND=dp), INTENT(IN)                          :: factor
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_V
 
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_term
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'add_two_centre_matrix'
+
+      INTEGER                                            :: handle, i_block, i_pass, iatom, ikind, &
+                                                            iset, jatom, l_max, max_sets, &
+                                                            n_blocks, natom, nkind, owner
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: col, row, sizes
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_sizes
+      LOGICAL                                            :: found
+      REAL(KIND=dp)                                      :: dr_ab
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(coulomb_integral_context_type)                :: context
+      TYPE(cp_2d_r_p_type), ALLOCATABLE, DIMENSION(:)    :: block
+      TYPE(cp_fm_type)                                   :: fm_term
+      TYPE(dbcsr_distribution_type)                      :: distribution
+      TYPE(dbcsr_type)                                   :: matrix
+      TYPE(distribution_2d_type), POINTER                :: distribution_2d
+      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+
+      CALL timeset(routineN, handle)
+
+      CALL get_qs_env(qs_env, cell=cell, para_env=para_env, natom=natom, nkind=nkind, &
+                      particle_set=particle_set, qs_kind_set=qs_kind_set, &
+                      distribution_2d=distribution_2d)
+      ALLOCATE (basis_set(nkind), sizes(natom))
+      CALL basis_set_list_setup(basis_set, basis_type, qs_kind_set)
+      CALL get_particle_set(particle_set, qs_kind_set, nsgf=sizes, basis=basis_set)
+
+      ! one block for each pair of atoms, upper triangle
+      CALL cp_dbcsr_dist2d_to_dist(distribution_2d, distribution)
+      ALLOCATE (blk_sizes(natom))
+      blk_sizes(:) = sizes
+      CALL dbcsr_create(matrix, name="V", dist=distribution, matrix_type=dbcsr_type_symmetric, &
+                        row_blk_size=blk_sizes, col_blk_size=blk_sizes)
+      CALL dbcsr_distribution_release(distribution)
+      DEALLOCATE (blk_sizes)
+      ! the first pass counts the blocks of this rank
+      DO i_pass = 1, 2
+         n_blocks = 0
+         DO jatom = 1, natom
+            DO iatom = 1, jatom
+               CALL dbcsr_get_stored_coordinates(matrix, iatom, jatom, owner)
+               IF (owner /= para_env%mepos) CYCLE
+               n_blocks = n_blocks + 1
+               IF (i_pass == 1) CYCLE
+               row(n_blocks) = iatom
+               col(n_blocks) = jatom
+            END DO
+         END DO
+         IF (i_pass == 1) ALLOCATE (row(n_blocks), col(n_blocks))
+      END DO
+      CALL dbcsr_reserve_blocks(matrix, rows=row, cols=col)
+      ALLOCATE (block(n_blocks))
+      DO i_block = 1, n_blocks
+         CALL dbcsr_get_block_p(matrix, row(i_block), col(i_block), block(i_block)%array, found)
+         CPASSERT(found)
+      END DO
+
+      l_max = MAXVAL([(MAXVAL(basis_set(ikind)%gto_basis_set%lmax), ikind=1, nkind)])
+      max_sets = MAXVAL([(basis_set(ikind)%gto_basis_set%nset, ikind=1, nkind)])
+      CALL r12_fundamentals_init(2*l_max, v_operator, para_env)
+      ! range of the interaction, as in the screening of the forces
+      dr_ab = HUGE(1.0_dp)
+      IF (v_operator%potential_type /= do_potential_coulomb) THEN
+         dr_ab = v_operator%cutoff_radius*cutoff_screen_factor
+      END IF
+
+!$OMP PARALLEL DEFAULT(NONE) PRIVATE(context, i_block, iset) &
+!$OMP    SHARED(basis_set, block, cell, col, dr_ab, l_max, max_sets, n_blocks, particle_set, row, v_operator)
+      context = coulomb_integral_context_type()
+      CALL coulomb_integral_init(context, max_am_2c=l_max, derivative_order=0, library=library_libint)
+!$OMP DO SCHEDULE(DYNAMIC) COLLAPSE(2)
+      DO i_block = 1, n_blocks
+         DO iset = 1, max_sets
+            ASSOCIATE (atom_P => particle_set(row(i_block)), atom_Q => particle_set(col(i_block)))
+               CALL two_centre_integrals_of_set(basis_set(atom_P%atomic_kind%kind_number)%gto_basis_set, &
+                                                basis_set(atom_Q%atomic_kind%kind_number)%gto_basis_set, &
+                                                iset, pbc(atom_P%r, cell), pbc(atom_Q%r, cell), cell, &
+                                                dr_ab, v_operator, context, block(i_block)%array)
+            END ASSOCIATE
+         END DO
+      END DO
+!$OMP END DO
+      CALL coulomb_integral_cleanup(context)
+!$OMP END PARALLEL
 
       IF (ALLOCATED(fm_V)) THEN
-         CALL RI_2c_integral_mat(qs_env, fm_term, fm_struct, fm_struct%nrow_global, v_operator)
-         CALL cp_fm_scale_and_add(1.0_dp, fm_V(1, 1), factor, fm_term(1, 1))
+         CALL cp_fm_create(fm_term, fm_struct)
+         CALL copy_dbcsr_to_fm(matrix, fm_term)
+         CALL cp_fm_scale_and_add(1.0_dp, fm_V(1, 1), factor, fm_term)
          CALL cp_fm_release(fm_term)
       ELSE
-         CALL RI_2c_integral_mat(qs_env, fm_V, fm_struct, fm_struct%nrow_global, v_operator)
+         ALLOCATE (fm_V(1, 1))
+         CALL cp_fm_create(fm_V(1, 1), fm_struct)
+         CALL copy_dbcsr_to_fm(matrix, fm_V(1, 1))
          IF (factor /= 1.0_dp) CALL cp_fm_scale(factor, fm_V(1, 1))
       END IF
+      CALL dbcsr_release(matrix)
+      DEALLOCATE (basis_set)
+
+      CALL timestop(handle)
 
    END SUBROUTINE add_two_centre_matrix
 
 ! **************************************************************************************************
+!> \brief Σ_T (P|v|Q T) for the functions P of one set of an atom and all functions Q of another atom
+!> \param basis_P ...
+!> \param basis_Q ...
+!> \param iset the set of basis_P, nothing is done if basis_P has fewer sets
+!> \param r_P position of the atom of P
+!> \param r_Q position of the atom of Q
+!> \param cell ...
+!> \param dr_ab range of v
+!> \param v_operator v
+!> \param context work space of the integral library
+!> \param V (P, Q) of the two atoms, the rows of the set are changed
+! **************************************************************************************************
+   SUBROUTINE two_centre_integrals_of_set(basis_P, basis_Q, iset, r_P, r_Q, cell, dr_ab, v_operator, &
+                                          context, V)
+      TYPE(gto_basis_set_type), INTENT(IN)               :: basis_P, basis_Q
+      INTEGER, INTENT(IN)                                :: iset
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: r_P, r_Q
+      TYPE(cell_type), POINTER                           :: cell
+      REAL(KIND=dp), INTENT(IN)                          :: dr_ab
+      TYPE(coulomb_operator_type), INTENT(IN)            :: v_operator
+      TYPE(coulomb_integral_context_type), INTENT(INOUT) :: context
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: V
+
+      INTEGER                                            :: jset, n_co_P, n_co_Q, n_P, n_Q, sgf_P, &
+                                                            sgf_Q, T1, T2, T3
+      INTEGER, DIMENSION(3)                              :: T_first, T_last
+      REAL(KIND=dp)                                      :: distance, radius
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: contracted, integrals, summed
+      REAL(KIND=dp), DIMENSION(3)                        :: r_Q_T
+
+      IF (iset > basis_P%nset) RETURN
+      n_co_P = basis_P%npgf(iset)*ncoset(basis_P%lmax(iset))
+      n_P = basis_P%nsgf_set(iset)
+      sgf_P = basis_P%first_sgf(1, iset)
+      DO jset = 1, basis_Q%nset
+         n_co_Q = basis_Q%npgf(jset)*ncoset(basis_Q%lmax(jset))
+         n_Q = basis_Q%nsgf_set(jset)
+         sgf_Q = basis_Q%first_sgf(1, jset)
+         ALLOCATE (contracted(n_P, n_Q), integrals(n_co_P, n_co_Q), summed(n_co_P, n_co_Q))
+         summed(:, :) = 0.0_dp
+         radius = basis_P%set_radius(iset) + basis_Q%set_radius(jset) + dr_ab
+         CALL lattice_images_in_range(cell, r_Q - r_P, radius, T_first, T_last)
+         DO T1 = T_first(1), T_last(1)
+            DO T2 = T_first(2), T_last(2)
+               DO T3 = T_first(3), T_last(3)
+                  r_Q_T(:) = r_Q + MATMUL(cell%hmat, REAL([T1, T2, T3], KIND=dp))
+                  distance = NORM2(r_Q_T - r_P)
+                  IF (distance > radius) CYCLE
+                  integrals(:, :) = 0.0_dp
+                  CALL compute_coulomb_2c(context, basis_P%lmin(iset), basis_P%lmax(iset), &
+                                          basis_Q%lmin(jset), basis_Q%lmax(jset), basis_P%npgf(iset), &
+                                          basis_Q%npgf(jset), basis_P%zet(:, iset), &
+                                          basis_Q%zet(:, jset), basis_P%pgf_radius(:, iset), &
+                                          basis_Q%pgf_radius(:, jset), r_P, r_Q_T, integrals, &
+                                          v_operator, dab=distance)
+                  summed(:, :) = summed + integrals
+               END DO
+            END DO
+         END DO
+         CALL ab_contract(contracted, summed, basis_P%sphi(:, sgf_P:), basis_Q%sphi(:, sgf_Q:), &
+                          n_co_P, n_co_Q, n_P, n_Q)
+         V(sgf_P:sgf_P + n_P - 1, sgf_Q:sgf_Q + n_Q - 1) = contracted
+         DEALLOCATE (contracted, integrals, summed)
+      END DO
+
+   END SUBROUTINE two_centre_integrals_of_set
+
+! **************************************************************************************************
 !> \brief V += f V^erf(ω) of a 3D cell; creates V if not allocated,
 !>        V^erf(ω)_PQ = (4π/Ω) Σ_{G≠0} e^{−G²/4ω²}/G² ρ_P(G) ρ_Q(G)* − π/(Ω ω²) c_P c_Q.
-!> \param qs_env cell, atoms and RI_AUX basis
-!> \param fm_struct layout of V, n x n with n the functions of the RI_AUX basis
+!> \param qs_env cell, atoms and basis sets
+!> \param fm_struct layout of V, n x n with n the functions of the basis set
+!> \param basis_type basis set of the functions
 !> \param omega ω
 !> \param factor f
 !> \param fm_V V, indexed (1, 1)
 ! **************************************************************************************************
-   SUBROUTINE add_reciprocal_ewald_term(qs_env, fm_struct, omega, factor, fm_V)
+   SUBROUTINE add_reciprocal_ewald_term(qs_env, fm_struct, basis_type, omega, factor, fm_V)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       REAL(KIND=dp), INTENT(IN)                          :: omega, factor
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_V
 
@@ -631,7 +867,7 @@ CONTAINS
 
       CALL cp_fm_create(fm_term, fm_struct)
       CALL cp_fm_set_all(fm_term, 0.0_dp)
-      CALL add_ewald_reciprocal(fm_term, qs_env, "RI_AUX", omega)
+      CALL add_ewald_reciprocal(fm_term, qs_env, basis_type, omega)
       IF (.NOT. ALLOCATED(fm_V)) THEN
          ALLOCATE (fm_V(1, 1))
          CALL cp_fm_create(fm_V(1, 1), fm_struct)
@@ -765,13 +1001,26 @@ CONTAINS
                         row_blk_size=blk_ao, col_blk_size=blk_ao)
       CALL release_dbcsr_distribution_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao)
       IF (PRESENT(source)) THEN
-         CALL dbcsr_create(full, template=source, matrix_type=dbcsr_type_no_symmetry)
-         CALL dbcsr_desymmetrize(source, full)
+         CALL create_ao_matrix_without_symmetry(source, full)
          CALL dbcsr_complete_redistribute(full, matrix)
          CALL dbcsr_release(full)
       END IF
 
    END SUBROUTINE create_ao_matrix_in_phi_layout
+
+! **************************************************************************************************
+!> \brief Creates a copy of a symmetric AO x AO matrix with all blocks, in the layout of the SCF
+!> \param source the symmetric matrix
+!> \param matrix the copy without symmetry, created here
+! **************************************************************************************************
+   SUBROUTINE create_ao_matrix_without_symmetry(source, matrix)
+      TYPE(dbcsr_type), INTENT(IN)                       :: source
+      TYPE(dbcsr_type), INTENT(OUT)                      :: matrix
+
+      CALL dbcsr_create(matrix, template=source, matrix_type=dbcsr_type_no_symmetry)
+      CALL dbcsr_desymmetrize(source, matrix)
+
+   END SUBROUTINE create_ao_matrix_without_symmetry
 
 ! **************************************************************************************************
 !> \brief Minus the Madelung potential of a 3D lattice (Ewald sum without G = 0), independent of ω,

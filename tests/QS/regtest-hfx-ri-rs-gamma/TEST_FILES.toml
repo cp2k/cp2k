@@ -31,3 +31,13 @@
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -6.87139835E-03},
   {matcher = "M031", tol = 1e-4, ref = -1.12997801815E+05}
 ]
+# all electrons, products with steep functions separate from the RI-RS grid
+"17_RIRS_HF_LiH_3D_all_electron_forces_stress.inp"  = [
+  {matcher = "M011", tol = 1e-8, ref = -7.974074294981234},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 3.3856356677E-03},
+  {matcher = "M031", tol = 1e-4, ref = -8.40892253854E+04}
+]
+"18_RIRS_HF_BeH_0D_all_electron_UKS_forces.inp"     = [
+  {matcher = "M011", tol = 1e-8, ref = -15.127678107365336},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 4.38022146E-04}
+]

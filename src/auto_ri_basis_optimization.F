@@ -73,6 +73,8 @@ MODULE auto_ri_basis_optimization
    ! Target eigenvalues that agree to this relative tolerance belong to one degenerate multiplet
    ! (site symmetry of an atom, symmetry-equivalent atoms); a multiplet is kept as a whole.
    REAL(KIND=dp), PARAMETER :: degenerate_eigenval_tolerance = 1.0E-6_dp
+   ! ratio of neighbouring exponents above the only exponent of a set of the reference RI pool
+   REAL(KIND=dp), PARAMETER :: default_exponent_ratio = 1.8_dp
    ! Third index of the k-summed AA density matrices of the periodic AUTO_RI target
    INTEGER, PARAMETER :: d_empty_energy_weighted = 2, d_frontier = 4, d_occ = 3, d_occ_energy_weighted = 1
 
@@ -152,9 +154,11 @@ CONTAINS
 !> \param unit_nr output unit
 !> \param ao_basis_set basis sets whose products the RI basis fits, instead of ao_basis_type of the
 !>        kinds (the valence basis of all-electron GW)
+!> \param up_to_steepest_product exponents of the pool up to the steepest product of two AO
+!>        functions, see create_uncontracted_RI_pool (default: .FALSE.)
 ! **************************************************************************************************
    SUBROUTINE create_auto_ri_reference_pool(qs_env, ao_basis_type, auto_ri, ri_metric, para_env, &
-                                            unit_nr, ao_basis_set)
+                                            unit_nr, ao_basis_set, up_to_steepest_product)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: ao_basis_type
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
@@ -163,6 +167,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       TYPE(gto_basis_set_p_type), DIMENSION(:), &
          INTENT(IN), OPTIONAL                            :: ao_basis_set
+      LOGICAL, INTENT(IN), OPTIONAL                      :: up_to_steepest_product
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'create_auto_ri_reference_pool'
 
@@ -173,6 +178,7 @@ CONTAINS
                                                             pool_level, sort_basis
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: lmax_pool_of_kind, natom_of_kind
       LOGICAL                                            :: kind_pool_unusable, largest_pool, &
+                                                            my_up_to_steepest_product, &
                                                             pool_unusable
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: ri_aux_given
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -184,6 +190,8 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      my_up_to_steepest_product = .FALSE.
+      IF (PRESENT(up_to_steepest_product)) my_up_to_steepest_product = up_to_steepest_product
       CALL get_qs_env(qs_env, atomic_kind_set=atomic_kind_set, qs_kind_set=qs_kind_set, &
                       nkind=nkind, dft_control=dft_control)
       CALL section_vals_val_get(qs_env%input, "DFT%SORT_BASIS", i_val=sort_basis)
@@ -238,7 +246,7 @@ CONTAINS
                IF (PRESENT(ao_basis_set)) orb_basis => ao_basis_set(ikind)%gto_basis_set
                CALL create_uncontracted_RI_pool(pool_basis(ikind)%gto_basis_set, qs_kind_set(ikind), &
                                                 orb_basis, pool_level, lmax_pool_of_kind(ikind), &
-                                                sort_basis)
+                                                my_up_to_steepest_product, sort_basis)
                pool_basis(ikind)%gto_basis_set%norm_type = 2
                CALL init_orb_basis_set(pool_basis(ikind)%gto_basis_set)
                kind_pool_unusable = reference_RI_metric_is_indefinite( &
@@ -304,27 +312,34 @@ CONTAINS
 !>        with every exponent as its own function (no contraction, no summed diffuse function) and
 !>        angular momenta up to lmax_ref_pool. A level above 3 shrinks the ratio of
 !>        neighbouring exponents of every set from b to b^(3/pool_level) over the same exponent range.
+!>        The automatic RI_AUX basis ends below the steepest products of two AO functions. With
+!>        up_to_steepest_product, every set goes on with the same ratio up to twice the largest AO
+!>        exponent, which the diffuse parts of all-electron AO functions need.
 !> \param pool_basis ...
 !> \param qs_kind ...
 !> \param orb_basis basis whose products the RI basis fits
 !> \param pool_level ...
 !> \param lmax_ref_pool largest angular momentum of the pool functions
+!> \param up_to_steepest_product exponents up to twice the largest exponent of orb_basis
 !> \param sort_basis ...
 ! **************************************************************************************************
    SUBROUTINE create_uncontracted_RI_pool(pool_basis, qs_kind, orb_basis, pool_level, &
-                                          lmax_ref_pool, sort_basis)
+                                          lmax_ref_pool, up_to_steepest_product, sort_basis)
       TYPE(gto_basis_set_type), POINTER                  :: pool_basis
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis
-      INTEGER, INTENT(IN)                                :: pool_level, lmax_ref_pool, sort_basis
+      INTEGER, INTENT(IN)                                :: pool_level, lmax_ref_pool
+      LOGICAL, INTENT(IN)                                :: up_to_steepest_product
+      INTEGER, INTENT(IN)                                :: sort_basis
 
       CHARACTER(LEN=default_string_length)               :: bsname
       INTEGER                                            :: ipgf, iset, k, nset, nset_pool
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: lmax_pool, lmin_pool, npgf_dense, &
-                                                            npgf_pool
+                                                            npgf_pool, npgf_steeper
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: nl_pool
       INTEGER, DIMENSION(:), POINTER                     :: lmax, lmin, npgf
       REAL(KIND=dp)                                      :: zmax, zmin
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: exponent_ratio, largest_exponent
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: zet_pool
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: zet
       TYPE(gto_basis_set_type), POINTER                  :: ri_aux_basis
@@ -338,16 +353,32 @@ CONTAINS
       CALL get_gto_basis_set(ri_aux_basis, name=bsname, nset=nset, lmin=lmin, lmax=lmax, npgf=npgf, &
                              zet=zet)
 
-      ALLOCATE (npgf_dense(nset))
+      ALLOCATE (npgf_dense(nset), npgf_steeper(nset), exponent_ratio(nset), &
+                largest_exponent(nset))
+      npgf_steeper(:) = 0
+      exponent_ratio(:) = default_exponent_ratio
       DO iset = 1, nset
          npgf_dense(iset) = npgf(iset)
          IF (pool_level > 3 .AND. npgf(iset) > 1) THEN
             npgf_dense(iset) = CEILING(REAL((npgf(iset) - 1)*pool_level, dp)/3.0_dp) + 1
          END IF
+         IF (.NOT. up_to_steepest_product) CYCLE
+         zmin = MINVAL(zet(1:npgf(iset), iset))
+         zmax = MAXVAL(zet(1:npgf(iset), iset))
+         IF (npgf_dense(iset) > npgf(iset)) THEN
+            exponent_ratio(iset) = (zmax/zmin)**(3.0_dp/REAL(pool_level*(npgf(iset) - 1), dp))
+            ! the denser exponents can end above zmax
+            zmax = zmin*exponent_ratio(iset)**(npgf_dense(iset) - 1)
+         ELSE IF (npgf(iset) > 1) THEN
+            exponent_ratio(iset) = (zmax/zmin)**(1.0_dp/REAL(npgf(iset) - 1, dp))
+         END IF
+         largest_exponent(iset) = zmax
+         npgf_steeper(iset) = MAX(0, CEILING(LOG(2.0_dp*MAXVAL(orb_basis%zet)/zmax)/ &
+                                             LOG(exponent_ratio(iset))))
       END DO
 
       ! one set per exponent with one function per l
-      nset_pool = SUM(npgf_dense)
+      nset_pool = SUM(npgf_dense) + SUM(npgf_steeper)
       ALLOCATE (zet_pool(1, nset_pool), lmin_pool(nset_pool), lmax_pool(nset_pool), &
                 npgf_pool(nset_pool), nl_pool(0:lmax_ref_pool, nset_pool))
       npgf_pool(:) = 1
@@ -356,9 +387,11 @@ CONTAINS
       DO iset = 1, nset
          zmin = MINVAL(zet(1:npgf(iset), iset))
          zmax = MAXVAL(zet(1:npgf(iset), iset))
-         DO ipgf = 1, npgf_dense(iset)
+         DO ipgf = 1, npgf_dense(iset) + npgf_steeper(iset)
             k = k + 1
-            IF (npgf_dense(iset) > npgf(iset)) THEN
+            IF (ipgf > npgf_dense(iset)) THEN
+               zet_pool(1, k) = largest_exponent(iset)*exponent_ratio(iset)**(ipgf - npgf_dense(iset))
+            ELSE IF (npgf_dense(iset) > npgf(iset)) THEN
                zet_pool(1, k) = zmin*(zmax/zmin)**(3.0_dp*REAL(ipgf - 1, dp)/ &
                                                    REAL(pool_level*(npgf(iset) - 1), dp))
             ELSE
@@ -375,7 +408,8 @@ CONTAINS
                             zet_pool)
       CALL sort_gto_basis_set(pool_basis, sort_basis)
 
-      DEALLOCATE (lmax_pool, lmin_pool, nl_pool, npgf_dense, npgf_pool, zet_pool)
+      DEALLOCATE (exponent_ratio, largest_exponent, lmax_pool, lmin_pool, nl_pool, npgf_dense, &
+                  npgf_pool, npgf_steeper, zet_pool)
 
    END SUBROUTINE create_uncontracted_RI_pool
 
@@ -947,11 +981,13 @@ CONTAINS
       IF (largest_score <= 0.0_dp) THEN
          CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
       END IF
-      IF (MINVAL(eigenval_B) < -conditioned_negative_eigenval_tolerance*largest_score) THEN
+      ! eigenvalues within the rounding noise can be negative
+      noise_floor = target_rounding_noise_threshold(X_Pi)*largest_score
+      IF (MINVAL(eigenval_B) < &
+          -MAX(noise_floor, conditioned_negative_eigenval_tolerance*largest_score)) THEN
          CPABORT("AUTO_RI conditioned atom-local eigensolver failed")
       END IF
       eigenval_B(:) = MAX(eigenval_B, 0.0_dp)
-      noise_floor = target_rounding_noise_threshold(X_Pi)*largest_score
       CALL order_unseen_directions(X_Pi, noise_floor, U_ij, eigenval_B)
       nret = COUNT(eigenval_B > 0.0_dp)
       ALLOCATE (U_Pp_A(n, nret), eigenval(M_PQ_rank))

@@ -27,6 +27,7 @@ MODULE input_cp2k_hfx
    USE input_cp2k_ri_rs,                ONLY: add_eps_filter_keyword,&
                                               add_restart_file_name_keyword,&
                                               add_ri_keywords,&
+                                              add_separate_core_valence_basis_keyword,&
                                               create_ri_rs_section
    USE input_keyword_types,             ONLY: keyword_create,&
                                               keyword_release,&
@@ -877,6 +878,7 @@ CONTAINS
       CALL add_eps_filter_keyword(section)
       CALL add_ri_keywords(section)
       CALL add_restart_file_name_keyword(section, "HF_RI_RS")
+      CALL add_separate_core_valence_basis_keyword(section)
 
       ! Only HFX rebuilds the AUTO_RI basis during the SCF.
       auto_ri_section => section_get_subsection(section, "AUTO_RI")

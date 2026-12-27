@@ -1483,6 +1483,7 @@ CONTAINS
       TYPE(coulomb_operator_type), INTENT(OUT)           :: ri_metric
 
       CHARACTER(LEN=default_path_length)                 :: restart_file_name
+      LOGICAL                                            :: split_basis
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_w
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints_scf
@@ -1495,6 +1496,8 @@ CONTAINS
       CALL read_hfx_ri_rs_input(ri_rs_section, ri_rs_hfx)
       IF (.NOT. ri_rs_hfx%auto_ri%enabled) CPABORT("DFT%XC%HF%RI_RS requires the subsection AUTO_RI")
       IF (kpoints_scf%symmetry) CPABORT("DFT%XC%HF%RI_RS requires KPOINTS%SYMMETRY F")
+      CALL section_vals_val_get(ri_rs_section, "SEPARATE_CORE_VALENCE_BASIS", explicit=split_basis)
+      IF (split_basis) CPABORT("HF%RI_RS%SEPARATE_CORE_VALENCE_BASIS is not available with k-points")
       ri_rs_hfx%nspins = dft_control%nspins
       ri_rs_hfx%nimages = dft_control%nimages
       ri_rs_hfx%spin_factor = MERGE(0.5_dp, 1.0_dp, dft_control%nspins == 1)

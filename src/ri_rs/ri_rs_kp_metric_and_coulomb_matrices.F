@@ -40,7 +40,8 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
                                               cp_fm_type
    USE distribution_2d_types,           ONLY: distribution_2d_type
    USE integral_library_types,          ONLY: coulomb_operator_type
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp
    USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal
    USE kpoint_transform,                ONLY: cell_to_k_transform
    USE kpoint_types,                    ONLY: kpoint_type
@@ -883,11 +884,14 @@ CONTAINS
 !> Odd Cartesian moments vanish; the existing spherical contraction supplies normalization.
 !> \param qs_env Atomic auxiliary bases.
 !> \param charge Integrals of the reference auxiliary functions.
+!> \param basis_type basis set of the RI functions (default: RI_AUX)
 ! **************************************************************************************************
-   SUBROUTINE charges_of_ri_functions(qs_env, charge)
+   SUBROUTINE charges_of_ri_functions(qs_env, charge, basis_type)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), INTENT(OUT)                      :: charge(:)
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
 
+      CHARACTER(LEN=default_string_length)               :: my_basis_type
       INTEGER                                            :: first, iatom, ico, il, ipgf, iset, isgf, &
                                                             lmax, ncart, offset
       REAL(KIND=dp)                                      :: alpha
@@ -896,12 +900,14 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particles(:)
       TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
 
+      my_basis_type = 'RI_AUX'
+      IF (PRESENT(basis_type)) my_basis_type = basis_type
       CALL get_qs_env(qs_env, particle_set=particles, qs_kind_set=qs_kinds)
       charge = z_zero
       first = 0
       DO iatom = 1, SIZE(particles)
          CALL get_qs_kind(qs_kinds(particles(iatom)%atomic_kind%kind_number), &
-                          basis_set=basis, basis_type='RI_AUX')
+                          basis_set=basis, basis_type=my_basis_type)
          DO iset = 1, basis%nset
             lmax = basis%lmax(iset)
             ncart = ncoset(lmax)

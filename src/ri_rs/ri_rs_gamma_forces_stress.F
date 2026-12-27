@@ -25,7 +25,8 @@
 MODULE ri_rs_gamma_forces_stress
    USE auto_ri_types,                   ONLY: auto_ri_contraction_of_atom,&
                                               auto_ri_type
-   USE basis_set_types,                 ONLY: gto_basis_set_type
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
+                                              gto_basis_set_type
    USE cell_types,                      ONLY: pbc
    USE coulomb_integral_interface,      ONLY: coulomb_integral_cleanup,&
                                               coulomb_integral_context_type,&
@@ -171,6 +172,8 @@ CONTAINS
 !>
 !>        with AUTO_RI: G_PQ = Σ_pq U_Pp G_pq U_Qq
 !> \param ri_rs cell, atoms, RI basis (reference functions of AUTO_RI) and ranks
+!> \param basis_set basis functions P and Q of every element: the RI basis, or with an (AUTO_RI)
+!>        contraction any other basis set
 !> \param auto_ri AUTO_RI contraction
 !> \param v_operator interaction v
 !> \param prefactor c
@@ -178,9 +181,11 @@ CONTAINS
 !> \param dE_dR dE/dR_A, the part of this rank is added
 !> \param virial -dE/dε_ij, the part of this rank is added
 ! **************************************************************************************************
-   SUBROUTINE forces_stress_from_two_centre_integrals(ri_rs, auto_ri, v_operator, prefactor, G, &
-                                                      dE_dR, virial)
+   SUBROUTINE forces_stress_from_two_centre_integrals(ri_rs, basis_set, auto_ri, v_operator, prefactor, &
+                                                      G, dE_dR, virial)
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(gto_basis_set_p_type), DIMENSION(:), &
+         INTENT(IN)                                      :: basis_set
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(coulomb_operator_type), INTENT(IN)            :: v_operator
       REAL(KIND=dp), INTENT(IN)                          :: prefactor
@@ -209,7 +214,7 @@ CONTAINS
       first_RI(:) = [(SUM(sizes_RI(1:a - 1)) + 1, a=1, n_atom)]
       l_max = 0
       DO a = 1, n_atom
-         basis_a => ri_rs%basis_set_RI(ri_rs%particle_set(a)%atomic_kind%kind_number)%gto_basis_set
+         basis_a => basis_set(ri_rs%particle_set(a)%atomic_kind%kind_number)%gto_basis_set
          l_max = MAX(l_max, MAXVAL(basis_a%lmax))
       END DO
       CALL r12_fundamentals_init(2*l_max + 1, v_operator, ri_rs%para_env)
@@ -234,10 +239,10 @@ CONTAINS
       END IF
 
 !$OMP PARALLEL DEFAULT(NONE) REDUCTION(+:dE_dR, virial) &
-!$OMP    SHARED(n_atom, ri_rs, auto_ri, first_RI, first_P, last_P, first_row, sizes_RI, G_rows, &
-!$OMP           dr_ab, v_operator, prefactor, l_max) &
-!$OMP    PRIVATE(A, b, n_b, row, basis_a, basis_b, G_ab, G_block, U_a, U_b, U_G, ra, rb, radius, n_lo, n_hi, &
-!$OMP            ix, iy, iz, rb_image, term, context)
+!$OMP    SHARED(n_atom, ri_rs, basis_set, auto_ri, first_RI, first_P, last_P, first_row, &
+!$OMP           sizes_RI, G_rows, dr_ab, v_operator, prefactor, l_max) &
+!$OMP    PRIVATE(A, b, n_b, row, basis_a, basis_b, G_ab, G_block, U_a, U_b, U_G, ra, rb, radius, &
+!$OMP            n_lo, n_hi, ix, iy, iz, rb_image, term, context)
       context = coulomb_integral_context_type()
       CALL coulomb_integral_init(context, max_am_2c=l_max, derivative_order=1, library=library_libint)
 !$OMP DO SCHEDULE(DYNAMIC) COLLAPSE(2)
@@ -250,8 +255,8 @@ CONTAINS
          ! the pairs of an atom a are divided evenly over its rows P, so over the ranks that own them
          row = first_RI(a) + n_b*sizes_RI(a)/(n_atom/2 + 1)
          IF (row < first_P .OR. row > last_P) CYCLE
-         basis_a => ri_rs%basis_set_RI(ri_rs%particle_set(a)%atomic_kind%kind_number)%gto_basis_set
-         basis_b => ri_rs%basis_set_RI(ri_rs%particle_set(b)%atomic_kind%kind_number)%gto_basis_set
+         basis_a => basis_set(ri_rs%particle_set(a)%atomic_kind%kind_number)%gto_basis_set
+         basis_b => basis_set(ri_rs%particle_set(b)%atomic_kind%kind_number)%gto_basis_set
          ALLOCATE (G_block(sizes_RI(a), sizes_RI(b)))
          G_block(:, :) = G_rows(first_RI(a) - first_row + 1:first_RI(a) - first_row + sizes_RI(a), &
                                 first_RI(b):first_RI(b) + sizes_RI(b) - 1)
@@ -348,6 +353,8 @@ CONTAINS
       TYPE(three_centre_context_type)                    :: context
       TYPE(three_centre_workspace_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: derivative_ws, value_ws
+
+! matrices of the size (points of the sphere) x (AO + RI functions of one atom) in the fit
 
       CALL timeset(routineN, handle)
 

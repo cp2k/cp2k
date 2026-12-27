@@ -1,0 +1,78 @@
+# All-electron RI-RS HF of the BeH molecule with a given RI basis set, unrestricted, forces
+&GLOBAL
+  PRINT_LEVEL MEDIUM
+  PROJECT 18_RIRS_HF_BeH_0D_all_electron_UKS_forces
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME EMSL_BASIS_SETS
+    BASIS_SET_FILE_NAME BASIS_def2_QZVP_RI_ALL
+    MULTIPLICITY 2
+    POTENTIAL_FILE_NAME ALL_POTENTIALS
+    UKS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 40
+    &END MGRID
+    &POISSON
+      PERIODIC NONE
+      POISSON_SOLVER MT
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.0E-10
+      METHOD GAPW
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-7
+      MAX_SCF 60
+      SCF_GUESS ATOMIC
+    &END SCF
+    &XC
+      &HF
+        FRACTION 1.0
+        &INTERACTION_POTENTIAL
+          POTENTIAL_TYPE COULOMB
+        &END INTERACTION_POTENTIAL
+        &RI_RS
+          SEPARATE_CORE_VALENCE_BASIS 10
+          &GRID_OPTIMIZATION
+            MAX_ITER 2
+          &END GRID_OPTIMIZATION
+        &END RI_RS
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PRINT
+    &FORCES ON
+    &END FORCES
+  &END PRINT
+  &SUBSYS
+    &CELL
+      ABC 6.0 6.0 6.0
+      PERIODIC NONE
+    &END CELL
+    &COORD
+      Be 3.0 3.0 2.4
+      H 3.1 3.2 3.75
+    &END COORD
+    &KIND Be
+      BASIS_SET Ahlrichs-def2-SVP
+      BASIS_SET RI_AUX def2-QZVP
+      LEBEDEV_GRID 50
+      POTENTIAL ALL
+      RADIAL_GRID 40
+    &END KIND
+    &KIND H
+      BASIS_SET Ahlrichs-def2-SVP
+      BASIS_SET RI_AUX def2-QZVP
+      LEBEDEV_GRID 50
+      POTENTIAL ALL
+      RADIAL_GRID 40
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
