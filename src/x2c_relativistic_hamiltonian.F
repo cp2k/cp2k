@@ -43,7 +43,7 @@
 !>        not stored (steep functions of different atoms). The decoupling uses full matrices: at the
 !>        Γ point distributed over all MPI ranks; with k-points, S(k), T(k), V(k), W(k) come from
 !>        Bloch sums in k-point groups that are as small as the memory allows, and for the energy
-!>        every k-point is then decoupled by one OpenMP thread of one MPI rank of its group (forces:
+!>        every k-point is then decoupled with LAPACK on one MPI rank of its group (forces:
 !>        one k-point at a time in each group).
 !> \par History
 !>      12.2026 created [Jan Wilhelm]
@@ -127,7 +127,8 @@ MODULE x2c_relativistic_hamiltonian
                                               z_zero
    USE mathlib,                         ONLY: diag_complex,&
                                               diamat_all
-   USE message_passing,                 ONLY: mp_para_env_type
+   USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
+                                              mp_para_env_type
    USE orbital_pointers,                ONLY: coset,&
                                               init_orbital_pointers,&
                                               ncoset,&
@@ -154,6 +155,9 @@ MODULE x2c_relativistic_hamiltonian
                                               local_atoms_type,&
                                               pair_radius_setup
    USE rel_control_types,               ONLY: rel_control_type
+   USE ri_rs_memory_budget,             ONLY: budget_after_reserve,&
+                                              bytes_per_GB,&
+                                              complex_bytes
    USE util,                            ONLY: sort
    USE virial_methods,                  ONLY: virial_pair_force
    USE virial_types,                    ONLY: virial_type
@@ -176,6 +180,15 @@ MODULE x2c_relativistic_hamiltonian
    ! memory in bytes per MPI rank for the full matrices of one X2C decoupling; sets the size of the
    ! k-point groups of the decoupling
    REAL(KIND=dp), PARAMETER, PRIVATE    :: decoupling_memory_per_rank = 5.0E8_dp
+
+   ! complex n x n matrices (n primitive Gaussians in the cell) in memory for one k-point decoupled
+   ! with LAPACK, at its peak (in the diagonalisation of the 2n x 2n modified Dirac equation):
+   ! S, T, V, W (4), Δh_μν (1, counted as n x n), X and V' (2), the 2n x 2n matrix and its
+   ! eigenvectors (8), work arrays of ZHEEVD (8)
+   INTEGER, PARAMETER, PRIVATE          :: n_matrices_per_kpoint = 23
+
+   ! operators sent to the MPI rank that decouples a k-point: S, T, V, W
+   INTEGER, PARAMETER, PRIVATE          :: n_operators = 4
 
    ! largest number of real numbers of the primitive matrices sent in one MPI_Alltoallv (128 MiB);
    ! all blocks of a cell with few atoms go to a few ranks, whose counts must stay default integers
@@ -966,7 +979,10 @@ CONTAINS
 !>        all cells R and about 72 complex n x n matrices. Per MPI rank this is at most
 !>        decoupling_memory_per_rank bytes. The results Δh(k) (with forces also Ḡ^M(k)) of all
 !>        k-points of a group are kept until the transform k -> R; per MPI rank they take N_k n_kp
-!>        16 n^2/N_ranks bytes whatever the group size, printed with the memory of the decoupling.
+!>        16 n^2/N_ranks bytes whatever the group size, with forces printed with the memory of the
+!>        decoupling.
+!>        Energy only: n_matrices_per_kpoint complex n x n matrices for every k-point that an MPI
+!>        rank decouples at the same time, printed by x2c_correction_kpoints_lapack.
 !> \param qs_env ...
 !> \param sab_nl ...
 !> \param sab_x2c neighbor list of the blocks of the primitive Gaussians
@@ -1064,8 +1080,11 @@ CONTAINS
          WRITE (unit_nr, '(T3,A,T71,I10)') "X2C| Number of k-points of the decoupling", &
             x2c_kpoints%nkp, "X2C| MPI ranks per k-point group of the decoupling", &
             x2c_kpoints%parallel_group_size
-         WRITE (unit_nr, '(T3,A,T71,F10.1)') "X2C| Memory of the decoupling per MPI rank [GB]", &
-            1.0E-9_dp*(memory_per_group/REAL(x2c_kpoints%parallel_group_size, dp) + memory_kp)
+         ! energy only: x2c_correction_kpoints_lapack prints the memory
+         IF (.NOT. correction_in_atomic_orbitals) THEN
+            WRITE (unit_nr, '(T3,A,T71,F10.1)') "X2C| Memory of the decoupling per MPI rank [GB]", &
+               1.0E-9_dp*(memory_per_group/REAL(x2c_kpoints%parallel_group_size, dp) + memory_kp)
+         END IF
       END IF
 
       ! complex n_kp x n_kp matrices in the k-point groups (kp_env(:)%cpmat); the energy-weighted
@@ -2243,7 +2262,7 @@ CONTAINS
       ELSE
          ! energy only: S, T, V, W of all cells R are held by the transform; C_pμ of the cell,
          ! block diagonal in the atoms, one row block per block of primitive Gaussians; every
-         ! k-point decoupled by one OpenMP thread with LAPACK
+         ! k-point decoupled on one MPI rank with LAPACK
          DO img = 1, SIZE(primitive_rs, 2)
             DO imatrix = 1, nmatrix
                CALL dbcsr_clear(primitive_rs(imatrix, img)%matrix)
@@ -2258,8 +2277,7 @@ CONTAINS
                CMPLX(contraction(1:prim_size(iblock), 1:kp_size(iatom), block_kind(iblock)), &
                      KIND=dp)
          END DO
-         CALL x2c_correction_kpoints_one_thread_each(x2c_kpoints, transform, operator_k, &
-                                                     contraction_cell)
+         CALL x2c_correction_kpoints_lapack(x2c_kpoints, transform, operator_k, contraction_cell)
          DEALLOCATE (contraction_cell)
       END IF
       CALL rskp_transform_release(transform)
@@ -2305,33 +2323,33 @@ CONTAINS
    END SUBROUTINE x2c_correction_kpoints
 
 ! **************************************************************************************************
-!> \brief Δh_pq(k) at the k-points of this k-point group, every k-point decoupled with LAPACK by one
-!>        OpenMP thread of one MPI rank of the group. The k-points go in batches of (ranks in the
-!>        group) x (threads) k-points: S(k), T(k), V(k), W(k) of every k-point of a batch are
-!>        evaluated distributed over the group as before and their blocks are sent to the rank
-!>        that decouples the k-point; Δh_μν(k) = Σ_pq C_pμ Δh_pq(k) C_qν of the atomic orbitals is
-!>        sent back to the distributed kp_env(:)%cpmat.
+!> \brief Δh_μν(k) = Σ_pq C_pμ Δh_pq(k) C_qν at the k-points of this k-point group with LAPACK,
+!>        every k-point on one MPI rank of the group. Every rank decouples as many k-points at the
+!>        same time as it has threads, one thread per k-point, or fewer if their matrices do not fit
+!>        into the free memory of the node; for a single k-point, LAPACK is called outside of the
+!>        parallel region and may use all threads. The k-points go in batches of (ranks in the group) x (k-points at the same time
+!>        per rank): S(k), T(k), V(k), W(k) of every k-point of a batch are evaluated distributed
+!>        over the group as before and their blocks are sent to the rank that decouples the k-point;
+!>        Δh_μν(k) is sent back to the distributed kp_env(:)%cpmat.
 !> \param x2c_kpoints ...
 !> \param transform Bloch sums of S, T, V, W (rows 1-4 of the transform)
 !> \param operator_k distributed S(k), T(k), V(k), W(k), work matrices
 !> \param contraction_cell C_pμ of all atoms of the cell
 ! **************************************************************************************************
-   SUBROUTINE x2c_correction_kpoints_one_thread_each(x2c_kpoints, transform, operator_k, &
-                                                     contraction_cell)
+   SUBROUTINE x2c_correction_kpoints_lapack(x2c_kpoints, transform, operator_k, contraction_cell)
       TYPE(kpoint_type), POINTER                         :: x2c_kpoints
       TYPE(rskp_prepared_transform_type), INTENT(INOUT)  :: transform
       TYPE(cp_cfm_type), DIMENSION(:), INTENT(INOUT)     :: operator_k
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: contraction_cell
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_correction_kpoints_one_thread_each'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'x2c_correction_kpoints_lapack'
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: received, sent
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: correction, correction_ao, &
-                                                            correction_times_contraction
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: correction_ao
       COMPLEX(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :, :, :)                           :: operators
       INTEGER :: first, handle, ikp, imatrix, irank, islot, j, kplocal, my_rank, nao, nbatch, &
-         ncol_local, ncol_local_ao, nprim, nrank, nrow_local, nrow_local_ao, nslot, nthread, &
+         ncol_local, ncol_local_ao, nprim, nrank, nrow_local, nrow_local_ao, nslot, nslot_max, &
          offset, unit_nr
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: k_of_rank, ncol_of_rank, &
                                                             ncol_of_rank_ao, nrow_of_rank, &
@@ -2339,7 +2357,9 @@ CONTAINS
                                                             scount, sdisp
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: col_of_rank, col_of_rank_ao, &
                                                             row_of_rank, row_of_rank_ao
-      REAL(KIND=dp)                                      :: t1
+      REAL(KIND=dp)                                      :: available_GB, budget, local_size, &
+                                                            memory_per_kpoint, numbers_per_kpoint, &
+                                                            t1
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(mp_para_env_type), POINTER                    :: para_env_kp
 
@@ -2349,8 +2369,6 @@ CONTAINS
       para_env_kp => x2c_kpoints%para_env_kp
       nrank = para_env_kp%num_pe
       my_rank = para_env_kp%mepos
-      nthread = 1
-!$    nthread = omp_get_max_threads()
       kplocal = x2c_kpoints%kp_range(2) - x2c_kpoints%kp_range(1) + 1
 
       ! rows and columns of the distributed matrices of the primitive Gaussians and of the atomic
@@ -2363,17 +2381,50 @@ CONTAINS
                                          nrow_of_rank_ao, ncol_of_rank_ao, row_of_rank_ao, &
                                          col_of_rank_ao)
 
-      ALLOCATE (operators(nprim, nprim, 4, nthread), correction(nprim, nprim, nthread), &
-                correction_times_contraction(nprim, nao, nthread), &
-                correction_ao(nao, nao, nthread), &
+      ! k-points that every rank decouples at the same time: one per thread if there are enough
+      ! k-points, but at least one; the numbers of the MPI exchange below, sent and received, must
+      ! be counted by default integers
+      local_size = REAL(nrow_local, dp)*REAL(ncol_local, dp)
+      nslot_max = 1
+!$    nslot_max = omp_get_max_threads()
+      numbers_per_kpoint = REAL(n_operators, dp)* &
+                           MAX(REAL(nprim, dp)**2, REAL(nrank, dp)*local_size)
+      IF (numbers_per_kpoint > REAL(HUGE(nprim), dp)) THEN
+         CPABORT("X2C: matrices too large for the MPI exchange")
+      END IF
+      nslot_max = MIN(nslot_max, (kplocal + nrank - 1)/nrank, &
+                      INT(REAL(HUGE(nprim), dp)/numbers_per_kpoint))
+      ! fewer if the free memory (0: not known) is too small; the distributed S(k), T(k), V(k), W(k)
+      ! and Δh_μν(k) of all k-points of the group are allocated but not yet written, so that they
+      ! still count as free
+      memory_per_kpoint = REAL(n_matrices_per_kpoint, dp)*complex_bytes*REAL(nprim, dp)**2
+      CALL mp_mem_avail_per_rank_GB(x2c_kpoints%para_env, available_GB)
+      IF (available_GB > 0.0_dp) THEN
+         budget = budget_after_reserve(available_GB) - complex_bytes* &
+                  (REAL(n_operators, dp)*local_size + &
+                   REAL(kplocal, dp)*REAL(nrow_local_ao, dp)*REAL(ncol_local_ao, dp))
+         IF (memory_per_kpoint > budget) THEN
+            CPWARN("X2C: one k-point may not fit into the free memory")
+         END IF
+         nslot_max = MAX(1, INT(MIN(budget/memory_per_kpoint, REAL(nslot_max, dp))))
+      END IF
+      CALL para_env_kp%min(nslot_max)
+      IF (unit_nr > 0) THEN
+         WRITE (unit_nr, '(T3,A,T71,I10)') &
+            "X2C| Number of k-points decoupled at the same time per MPI rank", nslot_max
+         WRITE (unit_nr, '(T3,A,T71,F10.1)') "X2C| Memory of these k-points per MPI rank [GB]", &
+            REAL(nslot_max, dp)*memory_per_kpoint/bytes_per_GB
+      END IF
+
+      ALLOCATE (operators(nprim, nprim, n_operators, nslot_max), correction_ao(nao, nao, nslot_max), &
                 k_of_rank(0:nrank - 1), scount(0:nrank - 1), sdisp(0:nrank - 1), &
                 rcount(0:nrank - 1), rdisp(0:nrank - 1))
 
       ! batch of k-points first, ..., first + nbatch - 1 of the group; its j-th k-point is
-      ! decoupled on rank MOD(j - 1, nrank) by thread (j - 1)/nrank + 1
-      DO first = 1, kplocal, nrank*nthread
+      ! decoupled on rank MOD(j - 1, nrank) and is number islot = (j - 1)/nrank + 1 there
+      DO first = 1, kplocal, nrank*nslot_max
          t1 = m_walltime()
-         nbatch = MIN(nrank*nthread, kplocal - first + 1)
+         nbatch = MIN(nrank*nslot_max, kplocal - first + 1)
          DO irank = 0, nrank - 1
             k_of_rank(irank) = (nbatch - irank + nrank - 1)/nrank
          END DO
@@ -2381,8 +2432,8 @@ CONTAINS
 
          ! blocks of S(k), T(k), V(k), W(k) of the batch to the ranks that decouple the k-points
          DO irank = 0, nrank - 1
-            scount(irank) = k_of_rank(irank)*4*nrow_local*ncol_local
-            rcount(irank) = nslot*4*nrow_of_rank(irank)*ncol_of_rank(irank)
+            scount(irank) = k_of_rank(irank)*n_operators*nrow_local*ncol_local
+            rcount(irank) = nslot*n_operators*nrow_of_rank(irank)*ncol_of_rank(irank)
          END DO
          sdisp(0) = 0
          rdisp(0) = 0
@@ -2394,11 +2445,11 @@ CONTAINS
          DO j = 1, nbatch
             irank = MOD(j - 1, nrank)
             islot = (j - 1)/nrank + 1
-            DO imatrix = 1, 4
+            DO imatrix = 1, n_operators
                CALL rskp_transform_evaluate(transform, imatrix, &
                                             x2c_kpoints%kp_range(1) + first + j - 2, &
                                             x2c_kpoints%xkp, cfm=operator_k(imatrix))
-               offset = sdisp(irank) + ((islot - 1)*4 + imatrix - 1)* &
+               offset = sdisp(irank) + ((islot - 1)*n_operators + imatrix - 1)* &
                         nrow_local*ncol_local
                sent(offset + 1:offset + nrow_local*ncol_local) = &
                   RESHAPE(operator_k(imatrix)%local_data(1:nrow_local, &
@@ -2409,8 +2460,8 @@ CONTAINS
          CALL para_env_kp%alltoall(sent, scount, sdisp, received, rcount, rdisp)
          DO irank = 0, nrank - 1
             DO islot = 1, nslot
-               DO imatrix = 1, 4
-                  offset = rdisp(irank) + ((islot - 1)*4 + imatrix - 1)* &
+               DO imatrix = 1, n_operators
+                  offset = rdisp(irank) + ((islot - 1)*n_operators + imatrix - 1)* &
                            nrow_of_rank(irank)*ncol_of_rank(irank)
                   operators(row_of_rank(1:nrow_of_rank(irank), irank), &
                             col_of_rank(1:ncol_of_rank(irank), irank), imatrix, islot) = &
@@ -2421,21 +2472,23 @@ CONTAINS
          END DO
          DEALLOCATE (sent, received)
 
-!$OMP PARALLEL DO DEFAULT(NONE) SHARED(nslot, nprim, nao, operators, correction, contraction_cell, &
-!$OMP                                    correction_times_contraction, correction_ao) &
+         IF (nslot == 1) THEN
+            ! no parallel region, not even with an IF clause: OpenBLAS uses only one thread inside
+            CALL x2c_correction_at_k_lapack(operators(:, :, 1, 1), operators(:, :, 2, 1), &
+                                            operators(:, :, 3, 1), operators(:, :, 4, 1), &
+                                            contraction_cell, correction_ao(:, :, 1))
+         ELSE
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(nslot, operators, contraction_cell, correction_ao) &
 !$OMP            PRIVATE(islot) SCHEDULE(DYNAMIC, 1)
-         DO islot = 1, nslot
-            CALL x2c_correction_at_k_one_thread(operators(:, :, 1, islot), operators(:, :, 2, islot), &
-                                                operators(:, :, 3, islot), operators(:, :, 4, islot), &
-                                                correction(:, :, islot))
-            CALL zgemm('N', 'N', nprim, nao, nprim, z_one, correction(1, 1, islot), nprim, &
-                       contraction_cell, nprim, z_zero, &
-                       correction_times_contraction(1, 1, islot), nprim)
-            CALL zgemm('C', 'N', nao, nao, nprim, z_one, contraction_cell, nprim, &
-                       correction_times_contraction(1, 1, islot), nprim, z_zero, &
-                       correction_ao(1, 1, islot), nao)
-         END DO
+            DO islot = 1, nslot
+               CALL x2c_correction_at_k_lapack(operators(:, :, 1, islot), &
+                                               operators(:, :, 2, islot), &
+                                               operators(:, :, 3, islot), &
+                                               operators(:, :, 4, islot), &
+                                               contraction_cell, correction_ao(:, :, islot))
+            END DO
 !$OMP END PARALLEL DO
+         END IF
 
          ! blocks of Δh_μν(k) back to the distributed kp_env(:)%cpmat
          DO irank = 0, nrank - 1
@@ -2474,14 +2527,13 @@ CONTAINS
             "Time [s]", m_walltime() - t1
       END DO
 
-      DEALLOCATE (operators, correction, correction_times_contraction, correction_ao, &
-                  nrow_of_rank, ncol_of_rank, row_of_rank, col_of_rank, nrow_of_rank_ao, &
-                  ncol_of_rank_ao, row_of_rank_ao, col_of_rank_ao, k_of_rank, scount, sdisp, &
-                  rcount, rdisp)
+      DEALLOCATE (operators, correction_ao, nrow_of_rank, ncol_of_rank, row_of_rank, col_of_rank, &
+                  nrow_of_rank_ao, ncol_of_rank_ao, row_of_rank_ao, col_of_rank_ao, k_of_rank, &
+                  scount, sdisp, rcount, rdisp)
 
       CALL timestop(handle)
 
-   END SUBROUTINE x2c_correction_kpoints_one_thread_each
+   END SUBROUTINE x2c_correction_kpoints_lapack
 
 ! **************************************************************************************************
 !> \brief Global rows and columns of a distributed n x n matrix on every MPI rank of a group.
@@ -2529,12 +2581,13 @@ CONTAINS
    END SUBROUTINE rows_and_columns_of_all_ranks
 
 ! **************************************************************************************************
-!> \brief X2C at one k-point as x2c_correction_at_k (energy only), whole matrices on one thread,
-!>        LAPACK. Orthonormal basis X = X_S K: X_S = U λ^(-1/2) of the eigenvalues λ of S(k) above
-!>        the threshold, K the eigenvectors of T' = X_S^† T X_S with eigenvalues κ above the
-!>        kinetic threshold, so that X^† S X = 1 and X^† T X = diag(κ). The metric of the modified
-!>        Dirac equation is then diag(1, κ/(2c^2)) and the equation becomes the standard eigenvalue
-!>        problem (C_L, C̃_S) with C_S = (2c^2/κ)^(1/2) C̃_S,
+!> \brief X2C at one k-point as x2c_correction_at_k (energy only), whole matrices on one MPI rank,
+!>        LAPACK, result in the atomic orbitals. Orthonormal basis X = X_S K:
+!>        X_S = U λ^(-1/2) of the eigenvalues λ of S(k) above the threshold, K the eigenvectors of
+!>        T' = X_S^† T X_S with eigenvalues κ above the kinetic threshold, so that X^† S X = 1 and
+!>        X^† T X = diag(κ). The metric of the modified Dirac equation is then diag(1, κ/(2c^2)) and
+!>        the equation becomes the standard eigenvalue problem (C_L, C̃_S) with
+!>        C_S = (2c^2/κ)^(1/2) C̃_S,
 !>
 !>          [ V'                       diag((2c^2 κ)^(1/2))              ]
 !>          [ diag((2c^2 κ)^(1/2))     W'_ij/(2 (κ_i κ_j)^(1/2)) - 2c^2 δ_ij ],
@@ -2542,25 +2595,28 @@ CONTAINS
 !>        V' = X^† V X, W' = X^† W X. With C_L of the positive-energy solutions,
 !>
 !>          A = C_L (C_L^† C_L)^(-1/2),   Δh' = A ε_+ A^† - diag(κ) - V',
-!>          Δh = [S X] Δh' [S X]^†.
+!>          Δh_μν = Σ_ij [C^† S X]_μi Δh'_ij [C^† S X]*_νj.
 !> \param s S_pq(k)
 !> \param t T_pq(k)
 !> \param v V_pq(k)
 !> \param w W_pq(k)
-!> \param correction h^X2C_pq(k) - T_pq(k) - V_pq(k)
+!> \param contraction C_pμ of all atoms of the cell
+!> \param correction_ao Σ_pq C_pμ [h^X2C_pq(k) - T_pq(k) - V_pq(k)] C_qν
 ! **************************************************************************************************
-   SUBROUTINE x2c_correction_at_k_one_thread(s, t, v, w, correction)
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: s, t, v, w
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: correction
+   SUBROUTINE x2c_correction_at_k_lapack(s, t, v, w, contraction, correction_ao)
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: s, t, v, w, contraction
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: correction_ao
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: a, correction_m, dirac, dirac_vectors, &
-                                                            eigenvectors, metric_x, t_s, v_m, w_m, &
-                                                            work_m, work_nm, x, x_s
-      INTEGER                                            :: i, j, m, m_s, n
+                                                            eigenvectors, metric_x, metric_x_ao, &
+                                                            t_s, v_m, w_m, work_ao, work_m, &
+                                                            work_nm, x, x_s
+      INTEGER                                            :: i, j, m, m_s, n, nao
       REAL(KIND=dp)                                      :: c2
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dirac_energies, eigenvalues, kinetic
 
-      n = SIZE(s, 1)
+      n = SIZE(contraction, 1)
+      nao = SIZE(contraction, 2)
       c2 = c_light_au**2
 
       ! X_S = U λ^(-1/2) of the m_s largest eigenvalues of S(k), ascending order
@@ -2604,8 +2660,9 @@ CONTAINS
          END DO
          dirac(m + j, m + j) = dirac(m + j, m + j) - 2.0_dp*c2
       END DO
+      DEALLOCATE (w_m, work_nm)
       CALL diag_complex(dirac, dirac_vectors, dirac_energies)
-      DEALLOCATE (dirac, w_m)
+      DEALLOCATE (dirac)
 
       ! A = C_L (C_L^† C_L)^(-1/2), C_L = rows 1..m, columns m+1..2m of the eigenvectors
       ALLOCATE (work_m(m, m), eigenvectors(m, m), eigenvalues(m), a(m, m))
@@ -2630,16 +2687,19 @@ CONTAINS
          correction_m(i, i) = correction_m(i, i) - kinetic(i)
       END DO
 
-      ! Δh = [S X] Δh' [S X]^†
-      ALLOCATE (metric_x(n, m))
+      ! Δh_μν = Σ_ij [C^† S X]_μi Δh'_ij [C^† S X]*_νj
+      ALLOCATE (metric_x(n, m), metric_x_ao(nao, m), work_ao(nao, m))
       CALL zgemm('N', 'N', n, m, n, z_one, s, n, x, n, z_zero, metric_x, n)
-      CALL zgemm('N', 'N', n, m, m, z_one, metric_x, n, correction_m, m, z_zero, work_nm, n)
-      CALL zgemm('N', 'C', n, n, m, z_one, work_nm, n, metric_x, n, z_zero, correction, n)
+      CALL zgemm('C', 'N', nao, m, n, z_one, contraction, n, metric_x, n, z_zero, metric_x_ao, nao)
+      CALL zgemm('N', 'N', nao, m, m, z_one, metric_x_ao, nao, correction_m, m, z_zero, &
+                 work_ao, nao)
+      CALL zgemm('N', 'C', nao, nao, m, z_one, work_ao, nao, metric_x_ao, nao, z_zero, &
+                 correction_ao, nao)
 
       DEALLOCATE (a, correction_m, dirac_vectors, dirac_energies, eigenvectors, eigenvalues, &
-                  kinetic, metric_x, v_m, work_m, work_nm, x)
+                  kinetic, metric_x, metric_x_ao, v_m, work_ao, work_m, x)
 
-   END SUBROUTINE x2c_correction_at_k_one_thread
+   END SUBROUTINE x2c_correction_at_k_lapack
 
 ! **************************************************************************************************
 !> \brief X2C at one k-point, full matrices of one k-point group. In the crystal, diffuse primitive
