@@ -73,8 +73,8 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    USE ri_rs_memory_budget,             ONLY: budget_after_reserve,&
                                               complex_bytes
    USE ri_rs_regularized_metric_inverse,ONLY: local_complex_power,&
-                                              regularized_metric_inverse,&
-                                              similarity_transform
+                                              regularized_metric_factor,&
+                                              regularized_metric_inverse
 
 !$ USE omp_lib, ONLY: omp_get_max_threads
 #include "../base/base_uses.f90"
@@ -227,7 +227,8 @@ CONTAINS
                                                             n_RI, nkp_local, &
                                                             nkp_local_max
       INTEGER, ALLOCATABLE                               :: q_by_rank(:, :)
-      LOGICAL                                            :: keep_coulomb_zero, shift_coulomb_zero
+      LOGICAL                                            :: fit_in_eigenbasis, keep_coulomb_zero, &
+                                                            shift_coulomb_zero
       TYPE(metric_block_type), ALLOCATABLE               :: blocks(:)
       REAL(KIND=dp)                                      :: a_coulomb, available_GB, b_long_range, &
                                                             budget, q_bytes, work_bytes
@@ -277,12 +278,16 @@ CONTAINS
          ALLOCATE (e_q(n_RI, nkp_local), &
                    X_q(n_RI, SIZE(fitted_charge_coefficients, 2), nkp_local), SOURCE=z_zero)
       END IF
+      ! HFX derivatives already need V' = Uᴴ V U. With B = U diag(f(λ)), W = B V' Bᴴ.
+      ! Fitting additional functions and constructing K still require the full M⁺.
+      fit_in_eigenbasis = PRESENT(coulomb_q) .AND. ri_rs_kp%keep_derivative_intermediates .AND. &
+                          .NOT. PRESENT(coulomb_of_functions)
       ! M(q), V(q) and the send/receive buffers all use the contracted dimension.
-      ! Each concurrent inverse needs M_inv, two matrices and the ZHEEVD workspace.
       CALL mp_mem_avail_per_rank_GB(para_env, available_GB)
       budget = budget_after_reserve(available_GB)
       q_bytes = MERGE(5.0_dp, 4.0_dp, b_long_range /= 0.0_dp)*complex_bytes*REAL(n_RI, dp)**2
-      work_bytes = 5.0_dp*complex_bytes*REAL(n_RI, dp)**2
+      ! ZHEEVD workspace plus B. A full inverse also allocates U and M⁺.
+      work_bytes = MERGE(3.0_dp, 5.0_dp, fit_in_eigenbasis)*complex_bytes*REAL(n_RI, dp)**2
       n_workers = 1
 !$    n_workers = MIN(omp_get_max_threads(), nkp_local_max, MAX(1, INT(budget/(q_bytes + work_bytes))))
       n_q_batch = MAX(1, MIN(nkp_local_max, INT(MAX(0.0_dp, budget - n_workers*work_bytes)/q_bytes)))
@@ -346,7 +351,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Compute the fitted interaction or its factor for one owned q.
-!> \param metric M(q), reused as workspace for HFX
+!> \param metric M(q), reused as workspace
 !> \param coulomb V(q), overwritten
 !> \param iq Local q slot
 ! **************************************************************************************************
@@ -354,7 +359,7 @@ CONTAINS
          COMPLEX(KIND=dp), INTENT(INOUT)                    :: metric(:, :), coulomb(:, :)
          INTEGER, INTENT(IN)                                :: iq
 
-         COMPLEX(KIND=dp), ALLOCATABLE                      :: direction(:), M_inv(:, :)
+         COMPLEX(KIND=dp), ALLOCATABLE                      :: direction(:), factor(:, :)
          INTEGER                                            :: j
 
          IF (PRESENT(charge_direction)) THEN
@@ -363,35 +368,42 @@ CONTAINS
                X_q(:, j, iq) = MATMUL(metric, bloch_phases(:, iq)*fitted_charge_coefficients(:, j))
             END DO
          END IF
-         ALLOCATE (M_inv(n_RI, n_RI))
+         ALLOCATE (factor(n_RI, n_RI))
          IF (ri_rs_kp%keep_derivative_intermediates) THEN
-            ASSOCIATE (U => ri_rs_kp%metric_vectors(:, :, iq))
-               CALL regularized_metric_inverse(metric, ri_rs_kp%regularization_RI, M_inv, U, &
-                                               ri_rs_kp%metric_eigenvalues(:, iq), layout)
-               CALL similarity_transform(U, .TRUE., coulomb, ri_rs_kp%coulomb_in_metric_eigenbasis_q(:, :, iq))
+            ASSOCIATE (U => ri_rs_kp%metric_vectors(:, :, iq), lambda => ri_rs_kp%metric_eigenvalues(:, iq))
+               IF (fit_in_eigenbasis) THEN
+                  CALL regularized_metric_factor(metric, ri_rs_kp%regularization_RI, factor, U, lambda, layout)
+               ELSE
+                  CALL regularized_metric_inverse(metric, ri_rs_kp%regularization_RI, factor, U, lambda, layout)
+               END IF
+               CALL gemm_square(coulomb, 'N', U, 'N', metric)
+               CALL gemm_square(U, 'C', metric, 'N', ri_rs_kp%coulomb_in_metric_eigenbasis_q(:, :, iq))
             END ASSOCIATE
          ELSE
-            CALL regularized_metric_inverse(metric, ri_rs_kp%regularization_RI, M_inv, layout=layout)
+            CALL regularized_metric_inverse(metric, ri_rs_kp%regularization_RI, factor, layout=layout)
          END IF
          IF (q_by_rank(iq, para_env%mepos) == ri_rs_kp%iq_zero .AND. keep_coulomb_zero) THEN
             ! M(0)⁻¹ V(0) M(0)⁻¹ itself loses digits to the small eigenvalues of M(0)
             CALL split_indefinite_coulomb_zero(coulomb, charge_direction, shift_coulomb_zero, &
                                                ri_rs_kp%coulomb_zero_weight, direction, layout)
-            ri_rs_kp%coulomb_zero_vector(:) = MATMUL(M_inv, direction)
+            ri_rs_kp%coulomb_zero_vector(:) = MATMUL(factor, direction)
          END IF
          IF (PRESENT(coulomb_of_functions)) THEN
-            coulomb_of_functions(:, :, iq) = MATMUL(M_inv, coulomb_of_functions(:, :, iq))
+            coulomb_of_functions(:, :, iq) = MATMUL(factor, coulomb_of_functions(:, :, iq))
          END IF
          IF (PRESENT(coulomb_q)) THEN
-            ! HFX needs only M⁻¹ V M⁻¹. Reuse M for M⁻¹ V and form the Hermitian part in the upper
-            ! triangle of V without taking a square root or discarding negative eigenvalues.
-            CALL gemm_square(M_inv, 'N', coulomb, 'N', metric)
-            CALL zher2k('U', 'N', n_RI, n_RI, 0.5_dp*z_one, metric, n_RI, M_inv, n_RI, 0.0_dp, coulomb, n_RI)
+            IF (fit_in_eigenbasis) THEN
+               CALL gemm_square(factor, 'N', ri_rs_kp%coulomb_in_metric_eigenbasis_q(:, :, iq), 'N', metric)
+            ELSE
+               CALL gemm_square(factor, 'N', coulomb, 'N', metric)
+            END IF
+            ! Form the Hermitian part in the upper triangle, retaining negative eigenvalues.
+            CALL zher2k('U', 'N', n_RI, n_RI, 0.5_dp*z_one, metric, n_RI, factor, n_RI, 0.0_dp, coulomb, n_RI)
             CALL add_hermitian_columns_to_real(coulomb, 1, n_RI, coulomb_q(iq)%values(:, :, 1))
             RETURN
          END IF
          CALL local_complex_power(coulomb, 0.5_dp, 0.0_dp, layout=layout)
-         CALL gemm_square(M_inv, 'N', coulomb, 'N', ri_rs_kp%K_q(:, :, iq))
+         CALL gemm_square(factor, 'N', coulomb, 'N', ri_rs_kp%K_q(:, :, iq))
       END SUBROUTINE compute_interaction
 
    END SUBROUTINE compute_ri_interaction_q

@@ -24,8 +24,8 @@ MODULE ri_rs_regularized_metric_inverse
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_regularized_metric_inverse'
 
-   PUBLIC :: local_complex_power, regularized_inverse_eigenvalues, regularized_metric_inverse, &
-             regularized_metric_inverse_adjoint, similarity_transform
+   PUBLIC :: local_complex_power, regularized_inverse_eigenvalues, regularized_metric_factor, &
+             regularized_metric_inverse, regularized_metric_inverse_adjoint, similarity_transform
 
 CONTAINS
 
@@ -92,6 +92,34 @@ CONTAINS
    END SUBROUTINE local_complex_power
 
 ! **************************************************************************************************
+!> \brief Factor the regularized inverse as M⁺ = B Uᴴ with B = U diag(f(λ)).
+!> \param matrix Hermitian RI metric M
+!> \param relative_eps ε of regularized_inverse_eigenvalues
+!> \param B eigenvectors scaled by the regularized inverse eigenvalues
+!> \param vectors eigenvectors U of M
+!> \param eigenvalues eigenvalues λ of M
+!> \param layout optional single-rank eigensolver layout
+! **************************************************************************************************
+   SUBROUTINE regularized_metric_factor(matrix, relative_eps, B, vectors, eigenvalues, layout)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: matrix(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: relative_eps
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: B(:, :), vectors(:, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: eigenvalues(:)
+      TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, &
+         TARGET                                          :: layout
+
+      INTEGER                                            :: j
+      REAL(KIND=dp)                                      :: f(SIZE(eigenvalues))
+
+      B(:, :) = 0.5_dp*(matrix + CONJG(TRANSPOSE(matrix)))
+      CALL cp_cfm_heevd_array(B, vectors, eigenvalues, layout)
+      f(:) = regularized_inverse_eigenvalues(eigenvalues, relative_eps)
+      DO j = 1, SIZE(eigenvalues)
+         B(:, j) = vectors(:, j)*f(j)
+      END DO
+   END SUBROUTINE regularized_metric_factor
+
+! **************************************************************************************************
 !> \brief Smoothly regularized inverse M^+ = Σ_i f(λ_i) u_i u_i^H of the Hermitian RI metric M = U λ U^H with
 !>        f(λ) of regularized_inverse_eigenvalues.
 !> \param matrix Hermitian M
@@ -110,22 +138,17 @@ CONTAINS
       TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, &
          TARGET                                          :: layout
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: U(:, :), work(:, :)
-      INTEGER                                            :: j, n
-      REAL(KIND=dp), ALLOCATABLE                         :: f(:), lambda(:)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: B(:, :), U(:, :)
+      INTEGER                                            :: n
+      REAL(KIND=dp), ALLOCATABLE                         :: lambda(:)
 
       n = SIZE(matrix, 1)
-      ALLOCATE (work(n, n), U(n, n), lambda(n), f(n))
-      work(:, :) = 0.5_dp*(matrix + CONJG(TRANSPOSE(matrix)))
-      CALL cp_cfm_heevd_array(work, U, lambda, layout)
-      f(:) = regularized_inverse_eigenvalues(lambda, relative_eps)
-      DO j = 1, n
-         work(:, j) = U(:, j)*f(j)
-      END DO
-      CALL gemm_square(work, 'N', U, 'C', inverse)
+      ALLOCATE (B(n, n), U(n, n), lambda(n))
+      CALL regularized_metric_factor(matrix, relative_eps, B, U, lambda, layout)
+      CALL gemm_square(B, 'N', U, 'C', inverse)
       IF (PRESENT(vectors)) vectors(:, :) = U
       IF (PRESENT(eigenvalues)) eigenvalues(:) = lambda
-      DEALLOCATE (work, U, lambda, f)
+      DEALLOCATE (B, U, lambda)
 
    END SUBROUTINE regularized_metric_inverse
 
