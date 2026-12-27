@@ -23,6 +23,7 @@
       EPS_DEFAULT 1.0E-8
       EXTRAPOLATION USE_PREV_WF
       METHOD GPW
+      PW_GRID_BLOCKED TRUE
     &END QS
     &SCF
       EPS_SCF 1.0E-5
@@ -52,12 +53,12 @@
   &END PRINT
   &SUBSYS
     &CELL
-      ABC 4.0 4.0 4.0
+      ABC 4.0 4.5 4.0
       PERIODIC XYZ
     &END CELL
     &COORD
-      H 2.0 2.0 1.6
-      H 2.0 2.0 2.4
+      H 2.0 2.25 1.6
+      H 2.0 2.25 2.4
     &END COORD
     &KIND H
       BASIS_SET DZVP-GTH

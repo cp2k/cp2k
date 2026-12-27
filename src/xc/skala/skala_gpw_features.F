@@ -176,7 +176,6 @@ CONTAINS
 
       nspins = SIZE(rho_r)
       bo = pw_grid%bounds_local
-      nflat_local = pw_grid%ngpts_local
 
       CALL timeset("skala_gpw_pre_release", phase_handle)
       CALL skala_gpw_feature_release(features, keep_host_arrays=.TRUE.)
@@ -191,6 +190,7 @@ CONTAINS
                                cuda_device=cuda_device, skala_state=skala_state)
       CALL timestop(phase_handle)
       nflat = skala_state%layout%nflat
+      nflat_local = skala_state%layout%nflat_local
       collapse_spin_dynamics = nspins == 1 .AND. my_use_atom_chunks
       ndynamic_local_per_point = ndynamic_per_point
       IF (collapse_spin_dynamics) ndynamic_local_per_point = nrks_dynamic_per_point
@@ -687,7 +687,7 @@ CONTAINS
       IF (PRESENT(atom_partition)) my_atom_partition = atom_partition
       natom = SIZE(particle_set)
       bo = pw_grid%bounds_local
-      nflat_local = pw_grid%ngpts_local
+      nflat_local = PRODUCT(pw_grid%npts_local)
       nproc = pw_grid%para%group%num_pe
       pe_index = pw_grid%para%group%mepos + 1
 
