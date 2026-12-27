@@ -14,6 +14,7 @@
 ! **************************************************************************************************
 MODULE stm_images
    USE cp_array_utils,                  ONLY: cp_1d_r_p_type
+   USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
                                               dbcsr_deallocate_matrix,&
                                               dbcsr_p_type,&
@@ -50,7 +51,8 @@ MODULE stm_images
    USE qs_collocate_density,            ONLY: calculate_rho_elec
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
-   USE qs_ks_types,                     ONLY: qs_ks_env_type
+   USE qs_ks_types,                     ONLY: get_ks_env,&
+                                              qs_ks_env_type
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
    USE qs_rho_types,                    ONLY: qs_rho_get,&
@@ -280,11 +282,14 @@ CONTAINS
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_tmp
       TYPE(cp_fm_type)                                   :: matrix_v, matrix_vf
       TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(dft_control_type), POINTER                    :: dft_control
 
       CALL timeset(routineN, handle)
 
       logger => cp_get_default_logger()
       NULLIFY (fm_struct_tmp)
+
+      CALL get_ks_env(ks_env, dft_control=dft_control)
 
       nspin = SIZE(mo_arrays)
 
@@ -364,9 +369,11 @@ CONTAINS
 
          DO i = 1, SIZE(stm_th_torb)
             iorb = stm_th_torb(i)
+            ! GAPW: soft basis functions only, without the corrections inside the atomic spheres (localized near the nuclei)
             CALL calculate_rho_elec(matrix_p=stm_density_ao, &
                                     rho=wf_r, rho_gspace=wf_g, &
-                                    ks_env=ks_env, der_type=iorb)
+                                    ks_env=ks_env, der_type=iorb, &
+                                    soft_valid=dft_control%qs_control%gapw)
 
             oname = torb_string(iorb)
 !         fname = "STM_"//TRIM(torb_string(iorb))

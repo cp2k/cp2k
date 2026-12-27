@@ -105,6 +105,12 @@ column  = 1
 regex   = true
 first   = true
 
+[Cube_last_value]
+class   = 'GenericMatcher'
+pattern = '(\S+)\s*$'
+column  = 1
+regex   = true
+
 [Shake_colvar_multiplier]
 class   = 'GenericMatcher'
 pattern = 'Shake  Lagrangian Multipliers:'
