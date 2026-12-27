@@ -13,6 +13,7 @@
 "imp_test_12.inp"                   = [{matcher = "M011", tol = 1.0E-14, ref = 0.804574647188983}]
 "imp_test_21.inp"                   = [{matcher = "M011", tol = 1.0E-14, ref = 0.804574647188983}]
 "imp_test_22.inp"                   = [{matcher = "M011", tol = 1.0E-14, ref = 0.804574647188983}]
+"ethylene_improper_180.inp"         = [{matcher = "M002", tol = 1.0E-08, ref = 0.294415193816E-02}]
 "opbend_test.inp"                   = [{matcher = "M011", tol = 1.0E-14, ref = 3.691532536434223}]
 # new exclusions
 "11_exvdw_12_exei.inp"              = [{matcher = "M011", tol = 1.0E-14, ref = 1.750198649929873}]
