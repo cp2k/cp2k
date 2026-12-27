@@ -434,9 +434,9 @@ By default, CP2K uses a Nevanlinna function for this fit
 functions with a positive spectral function on the real-frequency axis, as for the exact
 self-energy. The quasiparticle energy is the median over several such fits to subsets of the
 imaginary frequencies, and their spread serves as an error estimate: in
-`bandstructure_SCF_and_G0W0`, a level is marked `*` if its analytic continuation is unstable (the
-fits disagree, or a level between it and the HOMO or LUMO is marked), and `m` if the quasiparticle
-equation has several solutions of comparable weight.
+`<project>-bandstructure_SCF_and_G0W0`, a level is marked `*` if its analytic continuation is
+unstable (the fits disagree, or a level between it and the HOMO or LUMO is marked), and `m` if the
+quasiparticle equation has several solutions of comparable weight.
 
 ```{warning}
 With analytic continuation, *GW* quasiparticle energies are only reliable in the energy window from
@@ -452,9 +452,10 @@ need enough imaginary-frequency points to be meaningful, we recommend NUM_TIME_F
 
 ### 4.6 Output, accuracy and computation time
 
-The *GW* band structure is written to the files `bandstructure_SCF_and_G0W0` and
-`bandstructure_SCF_and_G0W0_plus_SOC`. The direct and indirect band gaps are also listed in the CP2K
-output file.
+The *GW* band structure is written to the files `<project>-bandstructure_SCF_and_G0W0` and
+`<project>-bandstructure_SCF_and_G0W0_plus_SOC`. The direct and indirect band gaps are also listed
+in the CP2K output file. `<project>` is the project name
+([PROJECT_NAME](#CP2K_INPUT.GLOBAL.PROJECT_NAME)).
 
 Inputs, outputs and *GW* band structures of 2D materials and 3D crystals with five different basis
 sets are available in the GitHub repository
@@ -672,10 +673,10 @@ computation time of *G*<sub>0</sub>*W*<sub>0</sub> by a factor of 22 and change 
 are convergence parameters and should be checked for a new class of systems: a too small
 `CUTOFF_RADIUS_RL_AO` (5 Å in this example) changes the gap by 55 meV.
 
-The *GW* energies of all levels are written to the file `bandstructure_SCF_and_G0W0`, and the HOMO
-and LUMO energies to the CP2K output file. Restricted and unrestricted Kohn-Sham calculations are
-available, with all-electron basis sets (GAPW) and with pseudopotentials (GPW). The analytic
-continuation is the one of Sec. 4.5, and its energy window applies here as well.
+The *GW* energies of all levels are written to the file `<project>-bandstructure_SCF_and_G0W0`, and
+the HOMO and LUMO energies to the CP2K output file. Restricted and unrestricted Kohn-Sham
+calculations are available, with all-electron basis sets (GAPW) and with pseudopotentials (GPW). The
+analytic continuation is the one of Sec. 4.5, and its energy window applies here as well.
 
 **Computation time.** For the nanographenes C<sub>14*L*</sub>H<sub>4*L*+8</sub> with 26 to 9224
 atoms \[[](#Tyagi2026b)\], the computation time of *G*<sub>0</sub>*W*<sub>0</sub> grows about
@@ -721,9 +722,9 @@ molecule are:
   $Z_{\ell P}$ are neither written nor read.
 - **Band edges:** The valence band maximum, the conduction band minimum and the band gaps at the
   $\Gamma$-point of the supercell are listed in the CP2K output file, and the *GW* energies of all
-  levels in the file `bandstructure_SCF_and_G0W0`. A *k*-point of the unit cell is folded onto the
-  $\Gamma$-point of a commensurate supercell, for example the K point of a hexagonal 2D material for
-  supercells of 3*n*×3*n* unit cells.
+  levels in the file `<project>-bandstructure_SCF_and_G0W0`. A *k*-point of the unit cell is folded
+  onto the $\Gamma$-point of a commensurate supercell, for example the K point of a hexagonal 2D
+  material for supercells of 3*n*×3*n* unit cells.
 - **Static COHSEX:** The section
   [&COHSEX](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.COHSEX) replaces
   *G*<sub>0</sub>*W*<sub>0</sub> by the static COHSEX approximation, which needs the screened
