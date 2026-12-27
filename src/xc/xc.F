@@ -2232,7 +2232,9 @@ CONTAINS
 
          IF (gradient_f) THEN
             CALL xc_rho_set_get(rho_set, drhoa=drhoa, drhob=drhob, &
-                                norm_drho=norm_drho, norm_drhoa=norm_drhoa, norm_drhob=norm_drhob)
+                                norm_drhoa=norm_drhoa, norm_drhob=norm_drhob)
+            ! |∇ρ| is not available for functionals of |∇ρ_α| and |∇ρ_β| only, e.g. BECKE88
+            CALL xc_rho_set_get(rho_set, norm_drho=norm_drho, can_return_null=.TRUE.)
             IF (do_spinflip) THEN
                CALL xc_rho_set_get(rho1_set, drhoa=drho1a)
                CALL calc_drho_from_a(drho1, drho1a)
@@ -2257,7 +2259,9 @@ CONTAINS
             IF (.NOT. do_spinflip) THEN
                CALL multiply_by_max_norm_cut_over_norm(dra1dra, norm_drhoa, gradient_cut)
                CALL multiply_by_max_norm_cut_over_norm(drb1drb, norm_drhob, gradient_cut)
-               CALL multiply_by_max_norm_cut_over_norm(dr1dr, norm_drho, gradient_cut)
+               IF (ASSOCIATED(norm_drho)) THEN
+                  CALL multiply_by_max_norm_cut_over_norm(dr1dr, norm_drho, gradient_cut)
+               END IF
             END IF
 
             ALLOCATE (v_drhoa(nspins), v_drhob(nspins))
