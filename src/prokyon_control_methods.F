@@ -21,12 +21,13 @@ MODULE prokyon_control_methods
                               cp_logger_get_default_io_unit, &
                               cp_logger_type
    USE cp_output_handling, ONLY: cp_get_iter_level_by_name, &
+                                 cp_get_iter_nr, &
                                  high_print_level
    USE string_utilities, ONLY: strlcpy_c2f
 
    USE kinds, ONLY: dp, int_4, default_path_length, default_string_length
    USE input_constants, ONLY: do_band, do_potential_gaussian, do_potential_id, &
-                              do_potential_mix_lg, pint_run, rel_x2c, vib_anal, &
+                              do_potential_mix_lg, ehrenfest, pint_run, rel_x2c, vib_anal, &
                               xc_vdw_fun_nonloc
    USE input_section_types, ONLY: section_vals_type, &
                                   section_vals_get, &
@@ -748,12 +749,15 @@ CONTAINS
       logger => cp_get_default_logger()
       output_unit = cp_logger_get_default_io_unit(logger)
 
-      ! These run types create a second force environment, but Prokyon can only be initialized once.
-      ! Stop here, because later the message would only be in the output file of the replica.
       SELECT CASE (run_type_id)
       CASE (do_band, pint_run, vib_anal)
+         ! These run types create a second force environment, but Prokyon can only be initialized once.
+         ! Stop here, because later the message would only be in the output file of the replica.
          CALL cp_abort(__LOCATION__, "OTF_MLFF does not support RUN_TYPE BAND, PINT and"// &
                        " VIBRATIONAL_ANALYSIS, because they need more than one force environment.")
+      CASE (ehrenfest)
+         CALL cp_abort(__LOCATION__, "OTF_MLFF does not support RUN_TYPE EHRENFEST_DYN, because the"// &
+                       " forces depend on the propagated wavefunctions and not only on the positions.")
       END SELECT
 
       CALL prokyon_print_banner()
@@ -1064,23 +1068,19 @@ CONTAINS
                                "Failed to switch the training on or off in Prokyon.", pk_instance)
          END IF
 
-         CALL prokyon_set_param_int(pk_instance, mlff_section, "REF_INITIAL", prokyon_env%ref_initial)
+         CALL prokyon_set_param_int(pk_instance, mlff_section, "REF_INITIAL")
 
          CALL prokyon_set_param_intarray(pk_instance, mlff_section, "OPTIMIZE_HYPS")
 
-         CALL prokyon_set_param_bool(pk_instance, mlff_section, "ZBL_REPULSION", prokyon_env%zbl)
+         CALL prokyon_set_param_bool(pk_instance, mlff_section, "ZBL_REPULSION")
 
-         !CALL section_vals_val_get(mlff_section, "E_NOISE", r_val=prokyon_env%e_noise)
-
-         CALL prokyon_set_param_real(pk_instance, mlff_section, "NOISE_E", prokyon_env%e_noise, &
+         CALL prokyon_set_param_real(pk_instance, mlff_section, "NOISE_E", &
                                      cp_unit_from_cp2k(1.0_dp, "kjmol"))
 
-         !CALL section_vals_val_get(mlff_section, "F_NOISE", r_val=prokyon_env%f_noise)
-         CALL prokyon_set_param_real(pk_instance, mlff_section, "NOISE_F", prokyon_env%f_noise, &
+         CALL prokyon_set_param_real(pk_instance, mlff_section, "NOISE_F", &
                                      cp_unit_from_cp2k(1.0_dp, "kjmol*angstrom^-1"))
 
-         !CALL section_vals_val_get(mlff_section, "S_NOISE", r_val=prokyon_env%s_noise)
-         CALL prokyon_set_param_real(pk_instance, mlff_section, "NOISE_S", prokyon_env%s_noise, &
+         CALL prokyon_set_param_real(pk_instance, mlff_section, "NOISE_S", &
                                      cp_unit_from_cp2k(1.0_dp, "kjmol*angstrom^-3"))
 
          CALL prokyon_set_param_int(pk_instance, mlff_section, "FRAME_CAP")
@@ -1088,13 +1088,11 @@ CONTAINS
          CALL prokyon_set_param_int(pk_instance, mlff_section, "FRAME_BUFFER")
 
          CALL prokyon_set_param_real(pk_instance, mlff_section, "REF_THRESH", &
-                                     prokyon_env%dft_thresh, &
                                      cp_unit_from_cp2k(1.0_dp, "kjmol*angstrom^-1"))
 
          CALL prokyon_set_param_int(pk_instance, mlff_section, "HIGH_ERR_NENVS")
 
          CALL prokyon_set_param_real(pk_instance, mlff_section, "HIGH_ERR_THRESH", &
-                                     prokyon_env%unc_env_thresh, &
                                      cp_unit_from_cp2k(1.0_dp, "kjmol*angstrom^-1"))
 
          CALL prokyon_set_param_int(pk_instance, mlff_section, "REF_INTERVAL")
@@ -1162,29 +1160,21 @@ CONTAINS
 !> \brief Send the current cell, positions and step number to Prokyon and load them into the model
 !> \param prokyon_env the Prokyon environment
 !> \param subsys the current structure
-!> \param sim_step number of the MD step, 0 in geometry optimizations
 !> \author Hossam Elgabarty
 ! **************************************************************************************************
-   SUBROUTINE prokyon_send_structure(prokyon_env, subsys, sim_step)
+   SUBROUTINE prokyon_send_structure(prokyon_env, subsys)
       TYPE(prokyon_env_type), POINTER                    :: prokyon_env
       TYPE(cp_subsys_type), POINTER                      :: subsys
-      INTEGER, INTENT(IN)                                :: sim_step
 
 #if defined(__PROKYON)
-      INTEGER                                            :: output_unit, pk_success
+      INTEGER                                            :: md_level, pk_success
       TYPE(cp_logger_type), POINTER                      :: logger
 
 !   ------------------------------------------------------------------------
 
-      NULLIFY (logger)
-
-      !prokyon_env%md_step = prokyon_env%md_step + 1
-      prokyon_env%md_step = sim_step
-
       IF (.NOT. prokyon_env%para_env%is_source()) RETURN
 
       logger => cp_get_default_logger()
-      output_unit = cp_logger_get_default_io_unit(logger)
 
       pk_success = prokyon_next_snapshot(prokyon_env%pk_instance)
       CALL prokyon_check(pk_success, __LOCATION__, &
@@ -1192,8 +1182,11 @@ CONTAINS
 
       CALL prokyon_send_geometry(prokyon_env, subsys)
 
-      ! The step number is only known in MD, otherwise Prokyon counts the steps itself
-      IF (cp_get_iter_level_by_name(logger%iter_info, "MD") > 0) THEN
+      ! The step number is only known in MD, otherwise Prokyon counts the steps itself. qs_env%sim_step is
+      ! not used, because it is still 0 for the first structure of a continued run and with METHOD MIXED.
+      md_level = cp_get_iter_level_by_name(logger%iter_info, "MD")
+      IF (md_level > 0) THEN
+         CALL cp_get_iter_nr(logger%iter_info, rlevel=md_level, iter_nr=prokyon_env%md_step)
          pk_success = prokyon_set_step_number(prokyon_env%pk_instance, prokyon_env%md_step)
          CALL prokyon_check(pk_success, __LOCATION__, &
                             "Failed to send step number to Prokyon.", prokyon_env%pk_instance)
@@ -1206,7 +1199,6 @@ CONTAINS
       CPABORT("CP2K was compiled without the Prokyon library.")
       MARK_USED(prokyon_env)
       MARK_USED(subsys)
-      MARK_USED(sim_step)
 #endif
 
    END SUBROUTINE prokyon_send_structure
@@ -1218,15 +1210,13 @@ CONTAINS
 !> \param subsys receives the predicted forces and virial
 !> \param mlff_energy the predicted energy [Ha], 0 without a prediction
 !> \param use_prokyon_forces whether Prokyon predicted the structure
-!> \param sim_step number of the MD step, the same as in prokyon_send_structure
 !> \author Hossam Elgabarty
 ! **************************************************************************************************
-   SUBROUTINE prokyon_calc_energy_force(prokyon_env, subsys, mlff_energy, use_prokyon_forces, sim_step)
+   SUBROUTINE prokyon_calc_energy_force(prokyon_env, subsys, mlff_energy, use_prokyon_forces)
       TYPE(prokyon_env_type), POINTER                    :: prokyon_env
       TYPE(cp_subsys_type), POINTER                      :: subsys
       REAL(C_DOUBLE), INTENT(INOUT)                      :: mlff_energy
       LOGICAL, INTENT(OUT)                               :: use_prokyon_forces
-      INTEGER, INTENT(IN)                                :: sim_step
 
 #if defined(__PROKYON)
       TYPE(particle_list_type), POINTER                  :: particles
@@ -1249,12 +1239,6 @@ CONTAINS
       mlff_energy = 0.0_dp
 
       IF (prokyon_env%para_env%is_source()) THEN
-
-         IF (prokyon_env%md_step /= sim_step) THEN
-            CALL cp_abort(__LOCATION__, "Inconsistency detected between number of "// &
-                          "MD/optimization steps reported by CP2K and the last value stored "// &
-                          "in Prokyon.")
-         END IF
 
          pk_success = prokyon_receive_can_predict(prokyon_env%pk_instance, pk_can_predict)
          CALL prokyon_check(pk_success, __LOCATION__, &
@@ -1334,7 +1318,6 @@ CONTAINS
       MARK_USED(prokyon_env)
       MARK_USED(subsys)
       MARK_USED(mlff_energy)
-      MARK_USED(sim_step)
 #endif
 
    END SUBROUTINE prokyon_calc_energy_force
@@ -2359,16 +2342,14 @@ CONTAINS
 !> \param pk_instance the Prokyon instance
 !> \param mlff_section the input section that contains the keyword
 !> \param name name of the keyword and of the Prokyon parameter
-!> \param pk_env optional, component of prokyon_env to store the value locally
 !> \param i_rep_section optional, which repetition of the section to use
 !> \param pk_name optional, name of the Prokyon parameter if it differs from the keyword
 !> \author Hossam Elgabarty
 ! **************************************************************************************************
-   SUBROUTINE prokyon_set_param_int(pk_instance, mlff_section, name, pk_env, i_rep_section, pk_name)
+   SUBROUTINE prokyon_set_param_int(pk_instance, mlff_section, name, i_rep_section, pk_name)
       INTEGER, INTENT(IN)                                :: pk_instance
       TYPE(section_vals_type), INTENT(IN), POINTER       :: mlff_section
       CHARACTER(LEN=*), INTENT(IN)                       :: name
-      INTEGER, INTENT(OUT), OPTIONAL                     :: pk_env
       INTEGER, INTENT(IN), OPTIONAL                      :: i_rep_section
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: pk_name
 
@@ -2391,8 +2372,6 @@ CONTAINS
          pk_success = prokyon_model_setparameter_int(pk_instance, TRIM(my_pk_name)//C_NULL_CHAR, value)
          CALL prokyon_check(pk_success, __LOCATION__, &
                             "Failed to set parameter "//TRIM(name)//".", pk_instance)
-
-         IF (PRESENT(pk_env)) pk_env = value
 
       END IF
 
@@ -2430,14 +2409,12 @@ CONTAINS
 !> \param pk_instance the Prokyon instance
 !> \param mlff_section the input section OTF_MLFF
 !> \param name name of the keyword and of the Prokyon parameter
-!> \param pk_env optional, component of prokyon_env to store the value locally
 !> \author Hossam Elgabarty
 ! **************************************************************************************************
-   SUBROUTINE prokyon_set_param_bool(pk_instance, mlff_section, name, pk_env)
+   SUBROUTINE prokyon_set_param_bool(pk_instance, mlff_section, name)
       INTEGER, INTENT(IN)                                :: pk_instance
       TYPE(section_vals_type), INTENT(IN), POINTER       :: mlff_section
       CHARACTER(LEN=*), INTENT(IN)                       :: name
-      LOGICAL, INTENT(OUT), OPTIONAL                     :: pk_env
 
       INTEGER(C_INT)                                     :: pk_success, value_c
       LOGICAL                                            :: explicit, value
@@ -2459,8 +2436,6 @@ CONTAINS
          CALL prokyon_check(pk_success, __LOCATION__, &
                             "Failed to set parameter "//TRIM(name)//".", pk_instance)
 
-         IF (PRESENT(pk_env)) pk_env = value
-
       END IF
 
    END SUBROUTINE prokyon_set_param_bool
@@ -2470,17 +2445,15 @@ CONTAINS
 !> \param pk_instance the Prokyon instance
 !> \param mlff_section the input section that contains the keyword
 !> \param name name of the keyword and of the Prokyon parameter
-!> \param pk_env optional, component of prokyon_env to store the value locally, in CP2K units
 !> \param scale optional, factor to convert the value from CP2K units to the units of Prokyon
 !> \param i_rep_section optional, which repetition of the section to use
 !> \param pk_name optional, name of the Prokyon parameter if it differs from the keyword
 !> \author Hossam Elgabarty
 ! **************************************************************************************************
-   SUBROUTINE prokyon_set_param_real(pk_instance, mlff_section, name, pk_env, scale, i_rep_section, pk_name)
+   SUBROUTINE prokyon_set_param_real(pk_instance, mlff_section, name, scale, i_rep_section, pk_name)
       INTEGER, INTENT(IN)                                :: pk_instance
       TYPE(section_vals_type), INTENT(IN), POINTER       :: mlff_section
       CHARACTER(LEN=*), INTENT(IN)                       :: name
-      REAL(KIND=DP), INTENT(OUT), OPTIONAL               :: pk_env
       REAL(KIND=DP), OPTIONAL                            :: scale
       INTEGER, INTENT(IN), OPTIONAL                      :: i_rep_section
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: pk_name
@@ -2510,8 +2483,6 @@ CONTAINS
          pk_success = prokyon_model_setparameter_real(pk_instance, TRIM(my_pk_name)//C_NULL_CHAR, value_c)
          CALL prokyon_check(pk_success, __LOCATION__, &
                             "Failed to set parameter "//TRIM(name)//".", pk_instance)
-
-         IF (PRESENT(pk_env)) pk_env = value
 
       END IF
 

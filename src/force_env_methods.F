@@ -295,10 +295,9 @@ CONTAINS
          CASE (use_qs_force)
             ! Energy-only evaluations have no forces to train on and are always done with QS
             IF (ASSOCIATED(force_env%prokyon_env) .AND. calculate_forces) THEN
-               CALL prokyon_send_structure(force_env%prokyon_env, subsys, &
-                                           force_env%qs_env%sim_step)
+               CALL prokyon_send_structure(force_env%prokyon_env, subsys)
                CALL prokyon_calc_energy_force(force_env%prokyon_env, subsys, prokyon_energy, &
-                                              use_prokyon_forces, force_env%qs_env%sim_step)
+                                              use_prokyon_forces)
                IF (use_prokyon_forces) THEN
                   CALL get_qs_env(force_env%qs_env, energy=energy)
                   energy%total = prokyon_energy

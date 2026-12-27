@@ -38,20 +38,13 @@ MODULE prokyon_interface_types
                                                             do_stress = .FALSE., &
                                                             use_prokyon_forces = .FALSE., &
                                                             is_trained = .FALSE., & ! model has training data
-                                                            use_qs_kind = .FALSE., &
-                                                            zbl = .TRUE.
-      REAL(KIND=DP)                                      :: uncert = 0.0_dp, &
-                                                            unc_env_thresh = 0.0_dp, &
-                                                            dft_thresh = 0.0_dp, &
-                                                            e_noise = 0.0_dp, & !kj/mol per atom
-                                                            f_noise = 0.0_dp, &
-                                                            s_noise = 0.0_dp !GPa
+                                                            use_qs_kind = .FALSE.
+      REAL(KIND=DP)                                      :: uncert = 0.0_dp
       REAL(KIND=DP)                                      :: rscale = 1.0_dp, fscale = 1.0_dp, &
                                                             sscale = 1.0_dp
       !opthyp_thresh=0.0_dp, &
       !opthyp_rtrust=0.0_dp
-      INTEGER(C_INT)                                     :: ref_initial = 0, &
-                                                            n_atoms = 0, n_species = 0, &
+      INTEGER(C_INT)                                     :: n_atoms = 0, n_species = 0, &
                                                             n_kernels = 0, &
                                                             md_step = -1_int_4, &
                                                             !opthyp_maxsteps=0_int_4, &

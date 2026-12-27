@@ -645,7 +645,7 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: old_dir, wdir
       INTEGER :: handle, i, ierr2, iforce_eval, isubforce_eval, k, method_name_id, my_group, &
-         nforce_eval, ngroups, nsubforce_size, unit_nr
+         n_otf_mlff, nforce_eval, ngroups, nsubforce_size, unit_nr
       INTEGER, DIMENSION(:), POINTER                     :: group_distribution, i_force_eval, &
                                                             lgroup_distribution
       LOGICAL :: check, do_otf_MLFF, do_qmmm_force_mixing, multiple_subsys, my_owns_out_unit, &
@@ -772,6 +772,27 @@ CONTAINS
       CALL section_vals_val_get(root_section, "MULTIPLE_FORCE_EVALS%MULTIPLE_SUBSYS", &
                                 l_val=multiple_subsys)
       CALL multiple_fe_list(force_env_sections, root_section, i_force_eval, nforce_eval)
+      ! Prokyon can only be initialized once per process, and models on different processes would write to
+      ! the same files, because these are named after the project
+      n_otf_mlff = 0
+      DO iforce_eval = 1, nforce_eval
+         otf_mlff_section => section_vals_get_subs_vals(force_env_sections, "OTF_MLFF", &
+                                                        i_rep_section=iforce_eval)
+         CALL section_vals_val_get(otf_mlff_section, "_SECTION_PARAMETERS_", l_val=do_otf_MLFF)
+         IF (do_otf_MLFF) n_otf_mlff = n_otf_mlff + 1
+      END DO
+      IF (n_otf_mlff > 1) THEN
+         CPABORT("OTF_MLFF can only be used in one FORCE_EVAL section.")
+      END IF
+      IF (n_otf_mlff > 0) THEN
+         ! ELECTRONS needs the Fermi level of every step, but it is only calculated in reference steps.
+         ! Constant-potential MD also changes the number of electrons, which the model does not know.
+         wrk_section => section_vals_get_subs_vals(root_section, "MOTION%MD%ELECTRONS")
+         CALL section_vals_get(wrk_section, explicit=check)
+         IF (check) THEN
+            CPABORT("OTF_MLFF cannot be used together with the section MD%ELECTRONS.")
+         END IF
+      END IF
       ! Enforce the deletion of the subsys (unless not explicitly required)
       IF (.NOT. multiple_subsys) THEN
          DO iforce_eval = 2, nforce_eval
