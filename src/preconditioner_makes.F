@@ -74,6 +74,7 @@ MODULE preconditioner_makes
    USE low_rank_preconditioner_model,   ONLY: low_rank_select_rank
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
+   USE mathlib,                         ONLY: abnormal_value
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE preconditioner_types,            ONLY: preconditioner_type
 #include "./base/base_uses.f90"
@@ -128,6 +129,10 @@ CONTAINS
       ELSE
          CALL cp_cfm_heevd(matrix_tmp, preconditioner_env%complex_fm, preconditioner_env%full_evals)
          CALL cp_cfm_triangular_multiply(matrix_s_copy, preconditioner_env%complex_fm)
+      END IF
+      ! ScaLAPACK can return NaN without an error code.
+      IF (abnormal_value(cp_cfm_norm(preconditioner_env%complex_fm, 'F'))) THEN
+         CPABORT("NaN or Inf in the eigenvectors of the OT preconditioner FULL_ALL")
       END IF
       k = SIZE(preconditioner_env%occ_evals)
       preconditioner_env%full_evals(1:k) = preconditioner_env%occ_evals(:)
@@ -1022,6 +1027,11 @@ CONTAINS
             CALL cp_fm_to_fm(matrix_tmp, matrix_pre)
          END SELECT
          CALL cp_fm_release(ortho)
+      END IF
+
+      ! ScaLAPACK can return NaN without an error code.
+      IF (abnormal_value(cp_fm_norm(matrix_pre, 'F'))) THEN
+         CPABORT("NaN or Inf in the eigenvectors of the OT preconditioner FULL_ALL")
       END IF
 
       ! Restore the reference energies in the same column order as C0.
