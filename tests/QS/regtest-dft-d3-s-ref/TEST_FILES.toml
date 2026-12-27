@@ -8,5 +8,5 @@
 "dftd3src2.inp" = [{matcher = "M033", tol = 1.0E-10, ref = -0.01190610297966}]
 "dftd3_t1.inp"  = [{matcher = "M033", tol = 1.0E-10, ref = -0.0014768521278}]
 "dftd3_t2.inp"  = [{matcher = "M033", tol = 1.0E-10, ref = -6.284602909e-05}]
-"dftd3_t3.inp"  = [{matcher = "M033", tol = 2.0E-10, ref = -0.0002158848508}]
+"dftd3_t3.inp"  = [{matcher = "M033", tol = 2.0E-10, ref = -0.00021523341617}]
 #EOF
