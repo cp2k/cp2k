@@ -167,6 +167,12 @@ spack:
       require:
         - "+fortran"
 
+    # The Meson version bundled with NumPy 1.26 does not detect the current linker of macOS
+    py-numpy:
+      require:
+        - spec: "@2:"
+          when: "platform=darwin"
+
     py-torch:
       require:
         - spec: "~cudnn"
@@ -179,16 +185,21 @@ spack:
           when: "+cuda"
         - spec: "~magma"
           when: "+cuda"
+        # Metal and MPS need Apple clang, but PyTorch is built with GCC on macOS
+        - spec: "~metal ~mps"
+          when: "platform=darwin"
         - "~mkldnn"
         - spec: "~nccl"
           when: "+cuda"
         - spec: "~nnpack"
           when: "target=x86_64_v3:"
-        - "~numa"
+        - spec: "~numa"
+          when: "platform=linux"
         - "~numpy"
         - "~qnnpack"
         - "~rocm"
-        - "~valgrind"
+        - spec: "~valgrind"
+          when: "platform=linux"
         - "~xnnpack"
 
     python:

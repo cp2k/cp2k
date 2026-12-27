@@ -970,19 +970,6 @@ case "${MPI_MODE}" in
     ;;
 esac
 
-# PyTorch (py-torch) does not build with GCC on macOS yet, thus LibTorch and the features
-# requiring it (DeePMD-kit, GauXC) are disabled for the time being
-if [[ "$(uname -s)" == "Darwin" ]]; then
-  if [[ "${CMAKE_FEATURE_FLAGS}" == *"-DCP2K_USE_EVERYTHING=ON"* ]] ||
-    [[ "${CMAKE_FEATURE_FLAGS}" =~ -DCP2K_USE_(LIBTORCH|DEEPMD|GAUXC)=ON ]]; then
-    echo -e "\nINFO: LibTorch is not yet supported on macOS and LibTorch, DeePMD, and GauXC are disabled"
-    CMAKE_FEATURE_FLAGS+=" -DCP2K_USE_LIBTORCH=OFF -DCP2K_USE_DEEPMD=OFF -DCP2K_USE_GAUXC=OFF"
-    for package in py-torch deepmdkit gauxc; do
-      SED_PATTERN_LIST+=" -e '/\s*-\s+\"${package}@/ s/^ /#/'"
-    done
-  fi
-fi
-
 # Set default GROMACS version if GROMACS/CP2K testing is requested
 if [[ ${TEST_GROMACS} == "yes" ]]; then
   GROMACS_VERSION=${GROMACS_VERSION:-v2026.3}

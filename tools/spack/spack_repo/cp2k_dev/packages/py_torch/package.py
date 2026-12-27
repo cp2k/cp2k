@@ -18,6 +18,8 @@ class PyTorch(BuiltinPyTorch):
         sha256="e5be2fada6282cf6cf9e70e85cef7d6c6547b6c2ff3edc03bd89378e0d8db044",
         when="@2.16",
     )
+    # Fix the build with GCC on macOS (ambiguous uint64_t, undeclared uint, GNU ld flags)
+    patch("pytorch-2.16.0-gcc-macos.patch", when="@2.16.0 platform=darwin %gcc")
 
     # PyTorch's cmake/Dependencies.cmake hardcodes the source of the fp16 target
     # to "/usr/include/fp16.h" when USE_SYSTEM_FP16=ON. Spack installs fp16 into
