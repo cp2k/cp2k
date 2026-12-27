@@ -39,9 +39,11 @@ PROGRAM pw_unittest
                                               pw_integral_ab,&
                                               pw_real_fourier_aliases,&
                                               pw_transfer
-   USE pw_poisson_methods,              ONLY: pw_poisson_set,&
+   USE pw_poisson_methods,              ONLY: pw_poisson_rebuild,&
+                                              pw_poisson_set,&
                                               pw_poisson_solve
-   USE pw_poisson_types,                ONLY: pw_poisson_mt,&
+   USE pw_poisson_types,                ONLY: pw_poisson_analytic,&
+                                              pw_poisson_mt,&
                                               pw_poisson_type
    USE pw_pool_types,                   ONLY: pw_pool_create
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
@@ -73,8 +75,9 @@ PROGRAM pw_unittest
    CALL check_pw_integral_and_poisson()
    CALL check_pw_products()
    CALL check_mt2d_kernel()
+   CALL check_slab_kernels_of_poisson_solvers()
    CALL check_sanitize_xtnt_1d()
-   PRINT '(A,ES16.7)', 'PW integral and MT2D kernel maximum scaled error: ', max_error
+   PRINT '(A,ES16.7)', 'PW integral and slab kernel maximum scaled error: ', max_error
    CALL cp2k_finalize()
 
 CONTAINS
@@ -677,6 +680,49 @@ CONTAINS
          END DO
       END DO
    END SUBROUTINE check_mt2d_kernel
+
+! **************************************************************************************************
+!> \brief Compare the Coulomb kernels of a slab in the Poisson solvers MT and ANALYTIC with the
+!>        reference for every G /= 0, with the slab normal along x, y and z. For G normal to the slab,
+!>        a rounding error in the in-plane length of G shows up here.
+! **************************************************************************************************
+   SUBROUTINE check_slab_kernels_of_poisson_solvers()
+      INTEGER, PARAMETER :: solvers(2) = [pw_poisson_mt, pw_poisson_analytic]
+      REAL(dp), PARAMETER :: lengths(3) = [1.7_dp, 2.3_dp, 1.9_dp]
+
+      INTEGER                                            :: axis, i_solver, ig, iz
+      REAL(dp)                                           :: cell(3, 3), kernel
+      TYPE(mp_comm_type)                                 :: comm
+      TYPE(pw_grid_type), POINTER                        :: grid
+      TYPE(pw_poisson_type)                              :: poisson
+
+      CALL comm%set_handle(mp_comm_world%get_handle())
+      cell = 0.0_dp
+      DO axis = 1, 3
+         cell(axis, axis) = lengths(axis)
+      END DO
+      NULLIFY (grid)
+      CALL pw_grid_create(grid, comm, cell, grid_span=FULLSPACE, npts=[9, 9, 9], odd=.TRUE., fft_usage=.FALSE.)
+      DO i_solver = 1, SIZE(solvers)
+         DO iz = 1, 3
+            ALLOCATE (poisson%pw_pools(1))
+            CALL pw_pool_create(poisson%pw_pools(1)%pool, grid)
+            poisson%pw_level = 1
+            poisson%parameters%solver = solvers(i_solver)
+            poisson%parameters%periodic = 1
+            poisson%parameters%periodic(iz) = 0
+            poisson%parameters%mt_alpha = 1.0_dp
+            CALL pw_poisson_set(poisson, cell_hmat=cell, use_level=1)
+            CALL pw_poisson_rebuild(poisson)
+            DO ig = grid%first_gne0, grid%ngpts_cut_local
+               kernel = mt2d_kernel_reference(grid%g(:, ig), iz, lengths(iz))
+               CALL check_error(ABS(poisson%green_fft%influence_fn%array(ig) - kernel), 0.0_dp, 3.e-13_dp)
+            END DO
+            CALL poisson%release()
+         END DO
+      END DO
+      CALL pw_grid_release(grid)
+   END SUBROUTINE check_slab_kernels_of_poisson_solvers
 
 ! **************************************************************************************************
 !> \brief Evaluate the original MT2D influence kernel independently of its strain derivative.

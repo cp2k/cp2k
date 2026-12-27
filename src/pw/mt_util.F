@@ -108,7 +108,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'MTin_create_screen_fn'
 
-      INTEGER                                            :: handle, ig, iz
+      INTEGER                                            :: handle, ig, ix, iy, iz
       REAL(KIND=dp)                                      :: alpha2, g2, g3d, gxy, gz, zlength
       TYPE(pw_c1d_gs_type), POINTER                      :: Vlocg
       TYPE(pw_pool_type), POINTER                        :: pw_pool_aux
@@ -166,13 +166,16 @@ CONTAINS
          END IF
       CASE (MT2D)
          iz = special_dimension ! iz is the direction with NO PBC
+         ix = MOD(iz, 3) + 1
+         iy = MOD(iz + 1, 3) + 1
          zlength = slab_size ! zlength is the thickness of the cell
 !$OMP PARALLEL DO IF(screen_function%pw_grid%ngpts_cut_local >= 8192) DEFAULT(NONE) SCHEDULE(STATIC) &
-!$OMP SHARED(screen_function,iz,zlength) PRIVATE(gz,g2,gxy,g3d)
+!$OMP SHARED(screen_function,ix,iy,iz,zlength) PRIVATE(gz,g2,gxy,g3d)
          DO ig = screen_function%pw_grid%first_gne0, screen_function%pw_grid%ngpts_cut_local
             gz = screen_function%pw_grid%g(iz, ig)
             g2 = screen_function%pw_grid%gsq(ig)
-            gxy = SQRT(ABS(g2 - gz*gz))
+            ! not SQRT(g2 - gz*gz): with fused multiply-add, this is not exactly 0 for G normal to the slab
+            gxy = SQRT(screen_function%pw_grid%g(ix, ig)**2 + screen_function%pw_grid%g(iy, ig)**2)
             g3d = fourpi/g2
             screen_function%array(ig) = -g3d*COS(gz*zlength/2.0_dp)*EXP(-gxy*zlength/2.0_dp)
          END DO
