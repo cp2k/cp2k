@@ -604,6 +604,13 @@ elseif(CP2K_USE_ACCEL MATCHES "HIP")
   find_package(hipfft REQUIRED IMPORTED CONFIG)
   find_package(hipblas REQUIRED IMPORTED CONFIG)
   find_package(hipcub REQUIRED IMPORTED CONFIG)
+  
+  # hipCUB (via rocPRIM) transitively pulls in the hip::device target, whose
+  # config appends the clang-only link options --hip-link and --offload-arch=<arch>.
+  # CP2K compiles HIP with clang but links C/CXX targets with GNU.
+  if(TARGET hip::device AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set_target_properties(hip::device PROPERTIES INTERFACE_LINK_LIBRARIES "hip::host")
+  endif()
 
   set(CP2K_USE_HIP ON)
 
