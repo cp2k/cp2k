@@ -102,7 +102,8 @@ MODULE gw_ri_rs_kp_q0_corr
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_kp_q0_corr'
 
    PUBLIC :: add_gamma_corr_ll, gamma_point_correction, prepare_ri_rs_gamma_correction, &
-             q_mesh_and_gamma_shell_average, singular_head_cell_coefficients, ri_metric_head_zero
+             q_mesh_and_gamma_shell_average, singular_head_cell_coefficients, ri_metric_head_zero, &
+             supercell_images_of_cell
 
    INTEGER, PARAMETER :: gamma_reduce_elements = INT(32.0_dp*1024.0_dp**2/complex_bytes)
    ! Images q + G of a mesh point (or R + N·L of a cell) are equally short when their lengths
