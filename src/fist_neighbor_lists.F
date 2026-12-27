@@ -559,9 +559,10 @@ CONTAINS
                            IF (is_full) THEN
                               atom_order = (atom_a == atom_b)
                            ELSE
+                              ! Use the same half-space as the subcell loop bounds above.
                               IF (ik < 0) CYCLE
                               IF (ik == 0 .AND. ij < 0) CYCLE
-                              IF (ij == 0 .AND. ii < 0) CYCLE
+                              IF (ik == 0 .AND. ij == 0 .AND. ii < 0) CYCLE
                            END IF
                         END IF
                         IF (subcell000 .AND. atom_order) CYCLE
@@ -584,8 +585,8 @@ CONTAINS
                                                   skip=(skip_kind(ikind) .AND. skip_kind(jkind)), &
                                                   cell=cell, ei_scale14=ei_scale14, &
                                                   vdw_scale14=vdw_scale14, exclusions=exclusions)
-                           ! This is to handle properly when interaction radius is larger than cell size
-                           IF ((atom_a == atom_b) .AND. (ik_start == 0)) THEN
+                           ! Half neighbor list: store both opposite self-images, the force routines count each of them half.
+                           IF ((.NOT. is_full) .AND. (atom_a == atom_b)) THEN
                               invcellmap = cellmap(-b_pi, -b_pj, -b_pk)
                               inv_neighbor_kind_pair => nonbonded%neighbor_kind_pairs(invcellmap)
                               rab = rab - 2.0_dp*cell_v
