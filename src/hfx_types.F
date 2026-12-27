@@ -769,8 +769,11 @@ CONTAINS
             END IF
             IF (actual_x_data%do_hfx_ri_rs) THEN
                IF (ANY(nkp_grid < 1)) CPABORT("DFT%XC%HF%RI_RS requires a regular k-point mesh")
-               IF (ANY(cell%perd /= 1)) THEN
-                  CPABORT("DFT%XC%HF%RI_RS with k-points requires PERIODIC XYZ")
+               IF (COUNT(cell%perd == 1) < 2) THEN
+                  CPABORT("DFT%XC%HF%RI_RS with k-points requires two or three periodic directions")
+               END IF
+               IF (ANY(cell%perd == 0 .AND. nkp_grid /= 1)) THEN
+                  CPABORT("DFT%XC%HF%RI_RS requires one k-point along the nonperiodic direction")
                END IF
                CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS_RI", explicit=explicit)
                IF (explicit) CALL cp_abort(__LOCATION__, &
@@ -837,7 +840,7 @@ CONTAINS
                   IF (actual_x_data%do_hfx_ri_rs) THEN
                      CPABORT("RI-RS exchange with TRUNCATED requires omitting DFT%KPOINTS")
                   END IF
-               ELSE IF (COUNT(cell%perd /= 0) == 1 .OR. COUNT(cell%perd /= 0) == 2) THEN
+               ELSE IF (actual_x_data%do_hfx_ri_rs_gamma .AND. ANY(cell%perd /= 0) .AND. ANY(cell%perd == 0)) THEN
                   IF (ABS(scale_coulomb + scale_long_range) > eps_long_range_weight) THEN
                      CALL cp_abort(__LOCATION__, "DFT%XC%HF%RI_RS at the Gamma point of a 1D or "// &
                                    "2D cell needs an interaction without long-range Coulomb tail: "// &
@@ -846,7 +849,7 @@ CONTAINS
                END IF
             END IF
             ! RI-RS: the images R of K(R) reach CUTOFF_RADIUS beyond the AO overlap, by default half
-            ! the shortest edge of the Born-von Karman supercell of the cell at the start of the
+            ! the shortest periodic edge of the Born-von Karman supercell at the start of the
             ! run, kept in a cell optimisation (the same atom pairs at all cells)
             IF (actual_x_data%do_hfx_ri_rs) THEN
                CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS", explicit=explicit)
@@ -855,7 +858,7 @@ CONTAINS
                                             r_val=actual_x_data%potential_parameter%cutoff_radius)
                ELSE
                   actual_x_data%potential_parameter%cutoff_radius = &
-                     0.5_dp*MINVAL(REAL(nkp_grid, dp)*NORM2(cell%hmat, DIM=1))
+                     0.5_dp*MINVAL(REAL(nkp_grid, dp)*NORM2(cell%hmat, DIM=1), MASK=cell%perd == 1)
                END IF
             END IF
             IF (actual_x_data%potential_parameter%potential_type == do_potential_truncated .OR. &

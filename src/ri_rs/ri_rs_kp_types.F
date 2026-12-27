@@ -76,6 +76,8 @@ MODULE ri_rs_kp_types
       ! M(0)⁻¹ V(0) M(0)⁻¹ = K(0) K(0)ᴴ + w v vᴴ (split_indefinite_coulomb_zero)
       COMPLEX(dp), ALLOCATABLE                  :: coulomb_zero_vector(:)
       REAL(dp)                                  :: coulomb_zero_weight = 0.0_dp
+      ! HFX slab correction, only on the rank that owns q = 0 and only for derivatives.
+      COMPLEX(dp), ALLOCATABLE                  :: slab_charge(:)
       ! Derivatives: M(q) = U λ Uᴴ of the owned q, Uᴴ V(q) U, M(0) = U λ Uᴴ
       COMPLEX(dp), ALLOCATABLE                  :: metric_vectors(:, :, :), &
                                                    coulomb_in_metric_eigenbasis_q(:, :, :), &

@@ -80,3 +80,19 @@
 # three SCF steps with Broyden mixing, starting from the density matrix of that file
 "18_PBE_Si_energy.inp"                        = [{matcher = "M011", tol = 1e-8, ref = -7.818063430924926}]
 "19_RIRS_HSE06_Si_restart_from_PBE.inp"       = [{matcher = "M011", tol = 1e-8, ref = -7.838391950037067}]
+# Two-dimensional exchange with out-of-plane forces and in-plane stress.
+"20_RIRS_HF_H2_slab.inp"                      = [
+  {matcher = "M011", tol = 1e-8, ref = -1.095285402497521},
+  {matcher = "QS_atom_1_force_z", tol = 1e-5, ref = 0.0711609138},
+  {matcher = "M031", tol = 1e-4, ref = 5.52066170583e-06}
+]
+"21_RIRS_H2_slab_short_range.inp"             = [
+  {matcher = "M011", tol = 1e-8, ref = -0.798759451766504},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = 0.00153799263},
+  {matcher = "M031", tol = 1e-4, ref = 5.85093681451e-06}
+]
+"22_RIRS_H2_slab_mix_cl.inp"                  = [
+  {matcher = "M011", tol = 1e-8, ref = -0.877672298386174},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = 0.00354855013},
+  {matcher = "M031", tol = 1e-4, ref = 1.74209530227e-05}
+]

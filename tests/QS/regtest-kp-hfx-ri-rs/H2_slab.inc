@@ -1,0 +1,86 @@
+# Displace the two atoms along all three directions to exercise the slab normal.
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT ${PROJECT}
+  RUN_TYPE DEBUG
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  STRESS_TENSOR ANALYTICAL
+  &DFT
+    BASIS_SET_FILE_NAME GTH_BASIS_SETS
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &KPOINTS
+      SCHEME ${MESH}
+    &END KPOINTS
+    &MGRID
+      CUTOFF 120
+      REL_CUTOFF 30
+    &END MGRID
+    &POISSON
+      PERIODIC ${PLANE}
+      POISSON_SOLVER MT
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.0E-10
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-6
+      MAX_SCF 80
+      &MIXING
+        ALPHA 0.4
+        METHOD DIRECT_P_MIXING
+      &END MIXING
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &HF
+        FRACTION 1.0
+        &INTERACTION_POTENTIAL
+          OMEGA 0.33
+          POTENTIAL_TYPE ${POTENTIAL}
+          @IF ${POTENTIAL} == MIX_CL
+          SCALE_COULOMB 0.75
+          SCALE_LONGRANGE -0.25
+          @ENDIF
+        &END INTERACTION_POTENTIAL
+        &RI_RS
+          EPS_FILTER 1.0E-6
+          &AUTO_RI
+            RI_AO_RATIO 3
+          &END AUTO_RI
+          &GRID_OPTIMIZATION
+            RS_AO_RATIO 8
+          &END GRID_OPTIMIZATION
+        &END RI_RS
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PRINT
+    &FORCES ON
+    &END FORCES
+    &STRESS_TENSOR ON
+    &END STRESS_TENSOR
+  &END PRINT
+  &SUBSYS
+    &CELL
+      ABC [bohr] 8.21 9.28 10.15
+      PERIODIC ${PLANE}
+    &END CELL
+    &COORD
+      UNIT BOHR
+      H 3.73 4.22 4.56
+      H 4.89 4.77 5.46
+    &END COORD
+    &KIND H
+      BASIS_SET SZV-GTH
+      POTENTIAL GTH-PBE-q1
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

@@ -94,9 +94,8 @@ MODULE hfx_ri_rs_types
       COMPLEX(KIND=dp), ALLOCATABLE                      :: ao_on_grid(:, :, :)
       ! S_μν(k) of the owned k points, indexed (μ, ν, local k)
       COMPLEX(KIND=dp), ALLOCATABLE                      :: overlap_k(:, :, :)
-      ! HFX energy of the 1/q² singularity per unit of (s/N_k) Σ_σ,nk f_nk²
-      REAL(KIND=dp)                                      :: singular_energy_per_occupation = &
-                                                            0.0_dp
+      ! Coefficient of the AO overlap term and its finite erf part, which scales as 1/Ω or 1/A.
+      REAL(KIND=dp)                                      :: overlap_coefficient = 0.0_dp, erf_coefficient = 0.0_dp
       ! HFX matrix K_μν(R) of the last Kohn-Sham build, indexed (spin, image): a band structure
       ! replaces its Fourier sum by K_μν(k′) at its k points k′
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: hfx_matrix_images => NULL()

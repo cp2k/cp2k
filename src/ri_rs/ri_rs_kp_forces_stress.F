@@ -56,6 +56,7 @@ MODULE ri_rs_kp_forces_stress
                                                    ri_potential_bound,&
                                                    tabulate_ri_potentials,&
                                                    write_ri_rs_progress
+   USE ri_rs_kp_exchange_energy,             ONLY: exchange_singular_correction_virial
    USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: atom_contractions
    USE ri_rs_kp_orbitals_on_grid,            ONLY: ao_image_values_on_grid
    USE ri_rs_kp_types,                       ONLY: analytic_pair_type,&
@@ -355,25 +356,29 @@ CONTAINS
 !>        V(q) = a (M(q) + V_rec(q)) + b V_rec^erf(q), so Γ^M gets a Γ^V instead of Γ^V
 !> \param scale_long_range b (default 0)
 !> \param omega_long_range ω
+!> \param hfx_stress include the explicit strain derivative of the HFX slab correction
 ! **************************************************************************************************
    SUBROUTINE forces_stress_from_metric_and_coulomb(ri_rs_kp, qs_env, gamma_M, gamma_V, dE_dR, &
                                                     virial, scale_coulomb, scale_long_range, &
-                                                    omega_long_range)
+                                                    omega_long_range, hfx_stress)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(INOUT)       :: gamma_M(:, :, :), gamma_V(:, :, :)
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :), virial(3, 3)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale_coulomb, scale_long_range, &
                                                             omega_long_range
+      LOGICAL, INTENT(IN), OPTIONAL                      :: hfx_stress
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'forces_stress_from_metric_and_coulomb'
 
       INTEGER                                            :: batch_end, batch_start, first_cell, &
-                                                            handle, n_batch, n_metric_cells, n_ri, &
-                                                            nkp
+                                                            handle, iq, n_batch, n_metric_cells, &
+                                                            n_ri, nkp
       INTEGER, ALLOCATABLE                               :: index_of_minus_q(:), owned_q(:)
+      LOGICAL                                            :: slab_stress
       REAL(KIND=dp)                                      :: a_coulomb, available_GB, b_long_range, &
-                                                            batch_elements, virial_local(3, 3)
+                                                            batch_elements, virial_local(3, 3), &
+                                                            weight
       REAL(KIND=dp), ALLOCATABLE                         :: dE_dR_local(:, :), &
                                                             gamma_lattice(:, :, :), q_weights(:)
       TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
@@ -437,6 +442,18 @@ CONTAINS
                                              b_long_range*q_weights/REAL(nkp, dp), &
                                              dE_dR_local, virial_local, &
                                              without_q_plus_G_zero=.TRUE., contraction=contraction)
+      END IF
+      ! V(0) already accounts for changes of the fitted densities. Only the explicit
+      ! strain derivative of the slab correction remains, weighted by -2 cᴴ Γ^V(0) c.
+      slab_stress = .FALSE.
+      IF (PRESENT(hfx_stress)) slab_stress = hfx_stress .AND. ALLOCATED(ri_rs_kp%slab_charge)
+      IF (slab_stress) THEN
+         iq = ri_rs_kp%local_index_of_q(ri_rs_kp%iq_zero)
+         ASSOCIATE (c => ri_rs_kp%slab_charge, cell => ri_rs_kp%ri_rs%cell)
+            weight = -2.0_dp*REAL(DOT_PRODUCT(c, MATMUL(gamma_V(:, :, iq), c)), dp)
+            CALL exchange_singular_correction_virial(cell%hmat, cell%perd, ri_rs_kp%qpoints%xkp, &
+                                                     (a_coulomb + b_long_range)*weight, virial_local)
+         END ASSOCIATE
       END IF
       CALL ri_rs_kp%ri_rs%para_env%sum(dE_dR_local)
       dE_dR(:, :) = dE_dR + dE_dR_local

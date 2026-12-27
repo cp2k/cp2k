@@ -12,6 +12,7 @@
 !> \author JGH
 ! **************************************************************************************************
 MODULE qs_gamma2kp
+   USE cell_types,                      ONLY: cell_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
@@ -69,6 +70,7 @@ CONTAINS
 
       INTEGER                                            :: iatom, ispin, xc_func
       LOGICAL                                            :: without_xc_terms
+      TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_subsys_type), POINTER                      :: cp_subsys
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -85,7 +87,15 @@ CONTAINS
                       para_env=para_env, &
                       blacs_env=blacs_env, &
                       input=force_env_section, &
-                      cp_subsys=cp_subsys)
+                      cp_subsys=cp_subsys, cell=cell)
+
+      ! Rebuilding exchange with the k-point fit changes the native Gamma-only slab Hamiltonian.
+      IF (ASSOCIATED(qs_env%x_data) .AND. COUNT(cell%perd == 1) == 2) THEN
+         IF (qs_env%x_data(1, 1)%do_hfx_ri_rs_gamma) THEN
+            CALL cp_abort(__LOCATION__, "For this RI-RS slab calculation, specify DFT%KPOINTS "// &
+                          "(SCHEME GAMMA or a regular mesh) and set POTENTIAL_TYPE to COULOMB, SHORTRANGE or MIX_CL.")
+         END IF
+      END IF
 
       NULLIFY (subsys_section)
 
