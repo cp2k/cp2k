@@ -15,15 +15,17 @@ MODULE ri_rs_gamma_dbcsr_matrices
                                               gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
+   USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, &
         dbcsr_distribution_release, dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_data_size, &
-        dbcsr_get_info, dbcsr_get_occupation, dbcsr_get_readonly_block_p, &
-        dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, dbcsr_iterator_readonly_start, &
-        dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, &
-        dbcsr_p_type, dbcsr_put_block, dbcsr_release, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
+        dbcsr_get_info, dbcsr_get_occupation, dbcsr_iterator_blocks_left, &
+        dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
+        dbcsr_multiply, dbcsr_p_type, dbcsr_put_block, dbcsr_release, dbcsr_set, dbcsr_type, &
+        dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_hadamard_product_inplace
-   USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+                                              copy_fm_to_dbcsr,&
                                               max_elements_per_block
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
@@ -46,11 +48,7 @@ MODULE ri_rs_gamma_dbcsr_matrices
    USE physcon,                         ONLY: angstrom
    USE qs_environment_types,            ONLY: qs_environment_type
    USE ri_rs_ao_on_grid,                ONLY: evaluate_ao_basis_on_grid
-   USE ri_rs_memory_budget,             ONLY: budget_after_reserve,&
-                                              bytes_per_GB,&
-                                              real_bytes
-   USE ri_rs_types,                     ONLY: grid_panel_cache_type,&
-                                              ri_rs_ao_radius,&
+   USE ri_rs_types,                     ONLY: ri_rs_ao_radius,&
                                               ri_rs_env
 #include "../base/base_uses.f90"
 
@@ -60,8 +58,9 @@ MODULE ri_rs_gamma_dbcsr_matrices
              release_dbcsr_distribution_and_matrices, reserve_blocks_within_radius, &
              print_matrix_occupation, contract_grid_block_batches, mask_grid_blocks_near_batch, &
              count_elements_of_batch_template, memory_of_grid_block_batch_GB, &
-             choose_grid_block_batches, build_coulomb_matrix_in_ri_basis, &
-             pair_images, ri_2c_matrix_gamma, ri_matrix_in_z_layout
+             choose_grid_block_batches, build_coulomb_matrix_in_ri_basis, pair_images, &
+             ri_2c_matrix_gamma, copy_ri_matrix_to_z_layout, &
+             create_fm_from_dbcsr
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_gamma_dbcsr_matrices'
 
@@ -71,12 +70,6 @@ MODULE ri_rs_gamma_dbcsr_matrices
    ! that hard limit in elements (= HUGE(int_4) = 2^31-1), the same bound DBCSR uses
    ! internally as mp_max_memory_size. Panel sizing keeps every per-rank message below it.
    INTEGER(KIND=int_8), PARAMETER, PRIVATE :: msg_elem_limit = INT(HUGE(0_int_4), int_8)
-
-   ! Share of the free memory per rank after the reserve and one panel step for the kept panels B_p
-   REAL(KIND=dp), PARAMETER, PRIVATE :: panel_cache_fraction = 0.5_dp
-   ! Largest share K/B of the kept panels in the panel budget B, and the margin of their budget (1 + margin) K
-   REAL(KIND=dp), PARAMETER, PRIVATE :: keep_panels_fraction = 0.5_dp, &
-                                        kept_panels_margin = 0.05_dp
 
 CONTAINS
 
@@ -783,11 +776,10 @@ CONTAINS
 !> \param infeasible no plan fits the budget, B ≤ F + V_1 (optional)
 !> \param fixed_GB the fixed part F per rank (optional)
 !> \param one_block_GB V_1, V of one average block per rank (optional)
-!> \param fits every batch fits the limits (optional; if present, no warning is issued)
 ! **************************************************************************************************
    SUBROUTINE plan_grid_block_batches(r_blk_sizes, min_dim, pan_first, pan_last, &
                                       n_RI, n_ao, n_procs, mem_budget_GB, nnz_row, centroids, cutoff, cell, &
-                                      infeasible, fixed_GB, one_block_GB, fits)
+                                      infeasible, fixed_GB, one_block_GB)
 
       INTEGER, DIMENSION(:), INTENT(IN)                  :: r_blk_sizes
       INTEGER, INTENT(IN)                                :: min_dim
@@ -800,7 +792,6 @@ CONTAINS
       TYPE(cell_type), OPTIONAL, POINTER                 :: cell
       LOGICAL, INTENT(OUT), OPTIONAL                     :: infeasible
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: fixed_GB, one_block_GB
-      LOGICAL, INTENT(OUT), OPTIONAL                     :: fits
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'plan_grid_block_batches'
       INTEGER, PARAMETER                                 :: batch_growth_divisor = 10
@@ -877,7 +868,7 @@ CONTAINS
          IF (all_fit .OR. n_batches >= n_grid_blocks) EXIT
          n_batches = MIN(n_grid_blocks, n_batches + MAX(1, n_batches/batch_growth_divisor))
       END DO
-      IF (.NOT. all_fit .AND. .NOT. no_plan .AND. .NOT. PRESENT(fits)) THEN
+      IF (.NOT. all_fit .AND. .NOT. no_plan) THEN
          ! one block per batch and still above a limit: an indivisible block
          CALL cp_warn(__LOCATION__, "A single RI-RS grid block exceeds the estimated panel "// &
                       "message or memory limit.")
@@ -888,7 +879,6 @@ CONTAINS
       IF (PRESENT(infeasible)) infeasible = no_plan
       IF (PRESENT(fixed_GB)) fixed_GB = fix_GB
       IF (PRESENT(one_block_GB)) one_block_GB = v_one
-      IF (PRESENT(fits)) fits = all_fit .AND. .NOT. no_plan
 
       CALL timestop(handle)
 
@@ -1271,7 +1261,8 @@ CONTAINS
 !> \brief Projects two operators onto grid batches, takes their Hadamard product, and
 !>        back-projects it:
 !>          out_i += scale · L_outᵀ (A_i,grid ∘ B_grid) L_out,
-!>          A_i,grid = L_A M_A,i L_Aᵀ,   B_grid = L_B M_B L_Bᵀ   (i = 1 or 1, 2).
+!>          A_i,grid = L_A M_A,i L_Aᵀ,   B_grid = L_B M_B L_Bᵀ   (i = 1 or 1, 2),
+!>        or B_grid = L_B M_B,left M_B L_Bᵀ if M_B,left is given.
 !>        Each L has shape (grid, basis), and its M has shape (basis, basis).
 !>        The three L matrices must share the ordered grid rows, row blocking and process grid.
 !>        Only batch × grid slabs are formed; contributions are accumulated over all batches p:
@@ -1286,6 +1277,7 @@ CONTAINS
 !>          χ:    L_A = L_B = ϕ, M_A = G^occ, M_B = G^vir, L_out = Z        → RI × RI
 !>                χ_PQ = Σ_ll' Z_lP (G^occ_ll' ∘ G^vir_ll') Z_l'Q
 !>          Σ^x:  L_A = ϕ, M_A = D, L_B = Z, M_B = M⁻¹ V^tr M⁻¹, L_out = ϕ  → AO × AO
+!>          Hartree-Fock exchange: as Σ^x with M_B,left = M⁺ and M_B = V M⁺
 !>          Σ^c:  L_A = ϕ, M_A = [G^occ, G^vir], L_B = Z, M_B = W, L_out = ϕ → two AO × AO outputs
 !>                Σ_λσ = Σ_ll' ϕ_λ(r_l) (G_ll' ∘ W_ll') ϕ_σ(r_l'),  W_ll' = Σ_PQ Z_lP W_PQ Z_l'Q
 !>        The second Σ^c output reuses the same W grid batch; its projection and back-projection
@@ -1308,12 +1300,11 @@ CONTAINS
 !> \param cutoff retain grid-block pairs within this centroid distance; nonpositive disables truncation
 !> \param grid_occupation allocated-element fraction of the first grid operand before the Hadamard product
 !> \param cell periodic cell (optional): the pair cutoff then uses minimum-image distances
-!> \param cache kept panels B_p of earlier calls with the same L_B and M_B (optional)
-!> \param unit_nr output unit (optional, > 0 on the writing rank)
+!> \param M_B_left square operator between L_B and M_B (optional, only if L_B is not L_A)
 ! **************************************************************************************************
    SUBROUTINE contract_grid_block_batches(L_A, M_A, L_B, M_B, L_out, mat_out, scale, eps, para_env, &
                                           pan_first, pan_last, lb_eq_la, lout_eq_la, zero_out, &
-                                          centroids, cutoff, grid_occupation, cell, cache, unit_nr)
+                                          centroids, cutoff, grid_occupation, cell, M_B_left)
 
       TYPE(dbcsr_type), INTENT(INOUT), TARGET            :: L_A
       TYPE(dbcsr_type), DIMENSION(:), INTENT(INOUT)      :: M_A
@@ -1330,24 +1321,21 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cutoff
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: grid_occupation
       TYPE(cell_type), OPTIONAL, POINTER                 :: cell
-      TYPE(grid_panel_cache_type), INTENT(INOUT), &
-         OPTIONAL                                        :: cache
-      INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
+      TYPE(dbcsr_type), INTENT(INOUT), OPTIONAL          :: M_B_left
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'contract_grid_block_batches'
 
       INTEGER                                            :: blk0, blk1, handle, handle_part, i_A, &
-                                                            ipan, n_grid_total, n_rebuilt, &
-                                                            ncols_pan, nrows_pan
+                                                            ipan, n_grid_total, ncols_pan, &
+                                                            nrows_pan
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: gmap
-      LOGICAL                                            :: B_kept, have_LB_pan, kept_exists, &
-                                                            release_B, use_cutoff
+      LOGICAL                                            :: use_cutoff
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: grid_used, usedA, usedB
-      TYPE(dbcsr_type)                                   :: A_pan(2), LB_pan, LB_panC, MA_sub, &
-                                                            MB_sub, tmp2, tmpA, tmpB
-      TYPE(dbcsr_type), POINTER                          :: B_pan, batch_out, RB_A, RB_B, RB_out
-      TYPE(dbcsr_type), TARGET                           :: B_local, LA_near, LA_pan, LA_panC, &
-                                                            LB_near, Lout_near, Lout_pan
+      TYPE(dbcsr_type)                                   :: A_pan(2), B_pan, LB_pan, LB_panC, &
+                                                            MA_sub, MB_sub, tmp2, tmpA, tmpB
+      TYPE(dbcsr_type), POINTER                          :: batch_out, RB_A, RB_B, RB_out
+      TYPE(dbcsr_type), TARGET                           :: LA_near, LA_pan, LA_panC, LB_near, &
+                                                            Lout_near, Lout_pan
 
       CALL timeset(routineN, handle)
 
@@ -1365,30 +1353,24 @@ CONTAINS
             CALL dbcsr_set(mat_out(i_A)%matrix, 0.0_dp)
          END DO
       END IF
-      IF (PRESENT(cache)) CALL init_grid_panel_cache(cache, L_A, L_B, para_env, pan_first, pan_last)
-      n_rebuilt = 0
 
       DO ipan = 1, SIZE(pan_first)
          blk0 = pan_first(ipan)
          blk1 = pan_last(ipan)
 
          ! Slice only the current grid rows; compact away AO/RI columns that are exactly absent.
-         ! L_B,p is needed only to build B_p.
          CALL extract_grid_batch(L_A, blk0, blk1, LA_pan)
          CALL collect_used_col_blocks(LA_pan, para_env, usedA)
-         kept_exists = .FALSE.
-         IF (PRESENT(cache)) kept_exists = ASSOCIATED(cache%panel(ipan)%matrix)
-         have_LB_pan = .NOT. lb_eq_la .AND. .NOT. kept_exists
-         IF (have_LB_pan) THEN
+         IF (.NOT. lb_eq_la) THEN
             CALL extract_grid_batch(L_B, blk0, blk1, LB_pan)
             CALL collect_used_col_blocks(LB_pan, para_env, usedB)
          END IF
          IF (.NOT. ANY(usedA)) THEN
             CALL dbcsr_release(LA_pan)
-            IF (have_LB_pan) CALL dbcsr_release(LB_pan)
+            IF (.NOT. lb_eq_la) CALL dbcsr_release(LB_pan)
             CYCLE
          END IF
-         IF (have_LB_pan) THEN
+         IF (.NOT. lb_eq_la) THEN
             IF (.NOT. ANY(usedB)) THEN
                CALL dbcsr_release(LA_pan)
                CALL dbcsr_release(LB_pan)
@@ -1471,48 +1453,36 @@ CONTAINS
          ! B_pan retains the union of the A batches' block structures so that
          ! retain_sparsity forces the final multiply to fill only those blocks (exact for ∘).
          CALL timeset(routineN//"_B", handle_part)
-         ! use a kept B_p if it holds every block of the A panels
-         B_kept = .FALSE.
-         IF (PRESENT(cache)) B_kept = kept_panel_holds_blocks(cache, ipan, A_pan(1:SIZE(M_A)), para_env)
-         release_B = .NOT. B_kept
-         IF (B_kept) THEN
-            B_pan => cache%panel(ipan)%matrix
+         IF (lb_eq_la) THEN
+            CALL extract_masked_blocks(M_B, usedA, MB_sub, compress_rows=.TRUE.)
+            CALL create_product_matrix(LA_panC, MB_sub, 'N', tmpB)
+            CALL dbcsr_multiply('N', 'N', 1.0_dp, LA_panC, MB_sub, 0.0_dp, tmpB, filter_eps=eps)
          ELSE
-            IF (PRESENT(cache)) THEN
-               ALLOCATE (B_pan)
+            CALL extract_masked_blocks(LB_pan, usedB, LB_panC, compress_rows=.FALSE.)
+            IF (PRESENT(M_B_left)) THEN
+               ! without filter: M_B can have large elements (M⁺), which multiply the error
+               CALL extract_masked_blocks(M_B_left, usedB, MB_sub, compress_rows=.TRUE.)
+               CALL create_product_matrix(LB_panC, MB_sub, 'N', tmp2)
+               CALL dbcsr_multiply('N', 'N', 1.0_dp, LB_panC, MB_sub, 0.0_dp, tmp2)
+               CALL create_product_matrix(tmp2, M_B, 'N', tmpB)
+               CALL dbcsr_multiply('N', 'N', 1.0_dp, tmp2, M_B, 0.0_dp, tmpB, filter_eps=eps)
+               CALL dbcsr_release(tmp2)
             ELSE
-               B_pan => B_local
-            END IF
-            IF (kept_exists) n_rebuilt = n_rebuilt + 1
-            IF (lb_eq_la) THEN
-               CALL extract_masked_blocks(M_B, usedA, MB_sub, compress_rows=.TRUE.)
-               CALL create_product_matrix(LA_panC, MB_sub, 'N', tmpB)
-               CALL dbcsr_multiply('N', 'N', 1.0_dp, LA_panC, MB_sub, 0.0_dp, tmpB, filter_eps=eps)
-            ELSE
-               IF (.NOT. have_LB_pan) THEN
-                  CALL extract_grid_batch(L_B, blk0, blk1, LB_pan)
-                  CALL collect_used_col_blocks(LB_pan, para_env, usedB)
-                  have_LB_pan = .TRUE.
-               END IF
-               CALL extract_masked_blocks(LB_pan, usedB, LB_panC, compress_rows=.FALSE.)
                CALL extract_masked_blocks(M_B, usedB, MB_sub, compress_rows=.TRUE.)
                CALL create_product_matrix(LB_panC, MB_sub, 'N', tmpB)
                CALL dbcsr_multiply('N', 'N', 1.0_dp, LB_panC, MB_sub, 0.0_dp, tmpB, filter_eps=eps)
-               CALL dbcsr_release(LB_panC)
             END IF
-            CALL dbcsr_release(MB_sub)
-            CALL dbcsr_create(B_pan, template=A_pan(1))
-            CALL dbcsr_copy(B_pan, A_pan(1))
-            IF (SIZE(M_A) == 2) CALL dbcsr_add(B_pan, A_pan(2), 1.0_dp, 1.0_dp)
-            ! kept B_p lacking blocks of A: rebuild on the union of both patterns
-            IF (kept_exists) CALL dbcsr_add(B_pan, cache%panel(ipan)%matrix, 1.0_dp, 1.0_dp)
-            CALL dbcsr_set(B_pan, 0.0_dp)
-            ! The output pattern is fixed; no filtering (DBCSR's single-precision norms may overflow).
-            CALL dbcsr_multiply('N', 'T', 1.0_dp, tmpB, RB_B, 0.0_dp, B_pan, &
-                                retain_sparsity=.TRUE.)
-            CALL dbcsr_release(tmpB)
-            IF (PRESENT(cache)) CALL keep_grid_panel(cache, ipan, B_pan, para_env, release_B)
+            CALL dbcsr_release(LB_panC)
          END IF
+         CALL dbcsr_release(MB_sub)
+         CALL dbcsr_create(B_pan, template=A_pan(1))
+         CALL dbcsr_copy(B_pan, A_pan(1))
+         IF (SIZE(M_A) == 2) CALL dbcsr_add(B_pan, A_pan(2), 1.0_dp, 1.0_dp)
+         CALL dbcsr_set(B_pan, 0.0_dp)
+         ! The output pattern is fixed; no filtering (DBCSR's single-precision norms may overflow).
+         CALL dbcsr_multiply('N', 'T', 1.0_dp, tmpB, RB_B, 0.0_dp, B_pan, &
+                             retain_sparsity=.TRUE.)
+         CALL dbcsr_release(tmpB)
          CALL dbcsr_release(LA_panC)
          CALL timestop(handle_part)
 
@@ -1532,12 +1502,9 @@ CONTAINS
             CALL dbcsr_release(tmp2)
          END DO
          CALL timestop(handle_part)
-         IF (release_B) THEN
-            CALL dbcsr_release(B_pan)
-            IF (PRESENT(cache)) DEALLOCATE (B_pan)
-         END IF
+         CALL dbcsr_release(B_pan)
          IF (.NOT. lout_eq_la) CALL dbcsr_release(Lout_pan)
-         IF (have_LB_pan) CALL dbcsr_release(LB_pan)
+         IF (.NOT. lb_eq_la) CALL dbcsr_release(LB_pan)
          CALL dbcsr_release(LA_pan)
          IF (use_cutoff) THEN
             CALL dbcsr_release(LA_near)
@@ -1547,144 +1514,9 @@ CONTAINS
 
       END DO
 
-      ! number of kept B_p rebuilt for missing blocks of the A panels
-      IF (n_rebuilt > 0 .AND. PRESENT(unit_nr)) THEN
-         IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T76,I4,A,I6)') &
-            'RI-RS: kept panels Z_p Ṽ Zᵀ built again (new blocks of ϕ P ϕᵀ)', n_rebuilt, ' of', &
-            SIZE(pan_first)
-      END IF
-
       CALL timestop(handle)
 
    END SUBROUTINE contract_grid_block_batches
-
-! **************************************************************************************************
-!> \brief Allocates the empty cache of kept panels B_p if not allocated and sets its per-rank budget,
-!>        planned_budget_bytes or panel_cache_fraction · max(0, budget_after_reserve − peak of one panel).
-!> \param cache the kept panels
-!> \param L_A grid × AO operand (grid blocking, n_AO)
-!> \param L_B grid × RI operand (n_RI)
-!> \param para_env ranks of the matrices
-!> \param pan_first first grid row block of every panel
-!> \param pan_last last grid row block of every panel
-! **************************************************************************************************
-   SUBROUTINE init_grid_panel_cache(cache, L_A, L_B, para_env, pan_first, pan_last)
-      TYPE(grid_panel_cache_type), INTENT(INOUT)         :: cache
-      TYPE(dbcsr_type), INTENT(IN)                       :: L_A, L_B
-      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: pan_first, pan_last
-
-      INTEGER                                            :: ipan, n_ao, n_grid_total, n_RI, rows, &
-                                                            rows_max
-      INTEGER, DIMENSION(:), POINTER                     :: r_blk_sizes
-      REAL(KIND=dp)                                      :: mem_avail_GB, nnz_row, peak_GB
-
-      IF (ALLOCATED(cache%panel)) RETURN
-
-      ALLOCATE (cache%panel(SIZE(pan_first)), cache%panel_bytes(SIZE(pan_first)))
-      DO ipan = 1, SIZE(pan_first)
-         NULLIFY (cache%panel(ipan)%matrix)
-      END DO
-      cache%panel_bytes(:) = 0.0_dp
-      cache%kept_bytes = 0.0_dp
-      cache%budget_bytes = 0.0_dp
-
-      ! budget the panel plan has left for all panels
-      IF (cache%planned_budget_bytes > 0.0_dp) THEN
-         cache%budget_bytes = cache%planned_budget_bytes
-         RETURN
-      END IF
-      CALL mp_mem_avail_per_rank_GB(para_env, mem_avail_GB)
-      IF (mem_avail_GB > 0.0_dp) THEN
-         CALL dbcsr_get_info(L_A, nfullrows_total=n_grid_total, nfullcols_total=n_ao, &
-                             row_blk_size=r_blk_sizes)
-         CALL dbcsr_get_info(L_B, nfullcols_total=n_RI)
-         nnz_row = dbcsr_get_occupation(L_A)*REAL(n_ao, dp) + dbcsr_get_occupation(L_B)*REAL(n_RI, dp)
-         rows_max = 0
-         DO ipan = 1, SIZE(pan_first)
-            rows = SUM(r_blk_sizes(pan_first(ipan):pan_last(ipan)))
-            rows_max = MAX(rows_max, rows)
-         END DO
-         CALL memory_of_grid_block_batch_GB(INT(rows_max, int_8)*INT(n_grid_total, int_8), rows_max, &
-                                            n_grid_total, n_grid_total, n_RI, n_ao, para_env%num_pe, &
-                                            peak_GB, nnz_row)
-         cache%budget_bytes = panel_cache_fraction* &
-                              MAX(0.0_dp, budget_after_reserve(mem_avail_GB) - peak_GB*bytes_per_GB)
-      END IF
-
-   END SUBROUTINE init_grid_panel_cache
-
-! **************************************************************************************************
-!> \brief Whether panel p has a kept B_p that holds every block of the A panels.
-!> \param cache the kept panels
-!> \param ipan panel p
-!> \param A_pan the A panels of p, one per M_A
-!> \param para_env ranks of the matrices
-!> \return B_p is kept and holds every block of all A_pan
-! **************************************************************************************************
-   FUNCTION kept_panel_holds_blocks(cache, ipan, A_pan, para_env) RESULT(holds)
-      TYPE(grid_panel_cache_type), INTENT(IN)            :: cache
-      INTEGER, INTENT(IN)                                :: ipan
-      TYPE(dbcsr_type), DIMENSION(:), INTENT(IN)         :: A_pan
-      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
-      LOGICAL                                            :: holds
-
-      INTEGER                                            :: i_A, icol, irow, n_missing
-      LOGICAL                                            :: found
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
-      TYPE(dbcsr_iterator_type)                          :: iter
-
-      holds = ASSOCIATED(cache%panel(ipan)%matrix)
-      IF (.NOT. holds) RETURN
-      n_missing = 0
-      DO i_A = 1, SIZE(A_pan)
-         CALL dbcsr_iterator_readonly_start(iter, A_pan(i_A))
-         DO WHILE (dbcsr_iterator_blocks_left(iter))
-            CALL dbcsr_iterator_next_block(iter, irow, icol)
-            CALL dbcsr_get_readonly_block_p(cache%panel(ipan)%matrix, irow, icol, block, found)
-            IF (.NOT. found) n_missing = n_missing + 1
-         END DO
-         CALL dbcsr_iterator_stop(iter)
-      END DO
-      CALL para_env%sum(n_missing)
-      holds = n_missing == 0
-
-   END FUNCTION kept_panel_holds_blocks
-
-! **************************************************************************************************
-!> \brief Keeps a newly built B_p if its memory (maximum over the ranks) fits the budget of the cache;
-!>        an earlier B_p of the panel is released.
-!> \param cache the kept panels
-!> \param ipan panel p
-!> \param B_pan the new B_p, allocated by the caller; the cache owns it if kept
-!> \param para_env ranks of the matrices
-!> \param release_B .FALSE. if B_pan is kept, .TRUE. if the caller has to release it
-! **************************************************************************************************
-   SUBROUTINE keep_grid_panel(cache, ipan, B_pan, para_env, release_B)
-      TYPE(grid_panel_cache_type), INTENT(INOUT)         :: cache
-      INTEGER, INTENT(IN)                                :: ipan
-      TYPE(dbcsr_type), POINTER                          :: B_pan
-      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
-      LOGICAL, INTENT(OUT)                               :: release_B
-
-      REAL(KIND=dp)                                      :: bytes
-
-      IF (ASSOCIATED(cache%panel(ipan)%matrix)) THEN
-         cache%kept_bytes = cache%kept_bytes - cache%panel_bytes(ipan)
-         cache%panel_bytes(ipan) = 0.0_dp
-         CALL dbcsr_release(cache%panel(ipan)%matrix)
-         DEALLOCATE (cache%panel(ipan)%matrix)
-      END IF
-      bytes = real_bytes*REAL(dbcsr_get_data_size(B_pan), dp)
-      CALL para_env%max(bytes)
-      release_B = cache%kept_bytes + bytes > cache%budget_bytes
-      IF (.NOT. release_B) THEN
-         cache%panel(ipan)%matrix => B_pan
-         cache%panel_bytes(ipan) = bytes
-         cache%kept_bytes = cache%kept_bytes + bytes
-      END IF
-
-   END SUBROUTINE keep_grid_panel
 
 ! **************************************************************************************************
 !> \brief Two-centre matrix A_PQ = Σ_T (φ_P|v|φ_Q T) of the RI functions at the Γ-point or of a
@@ -1771,50 +1603,47 @@ CONTAINS
          ! V^tr_PQ of the RI_AUX functions, with AUTO_RI V^tr_pq = Σ_PQ U_Pp V^tr_PQ U_Qq
          CALL ri_2c_matrix_gamma(qs_env, fm_Vtr_Gamma, metric_inverse%matrix_struct, trunc_coulomb, auto_ri)
       END IF
-      CALL ri_matrix_in_z_layout(metric_inverse, fm_Vtr_Gamma, mat_Z_lP, matrix_V_aux)
+      ! Ṽ = M⁺ V M⁺, copied to the column layout of Z_lP
+      CALL fm_contract_ABA(metric_inverse, fm_Vtr_Gamma(1, 1))
+      CALL copy_ri_matrix_to_z_layout(fm_Vtr_Gamma(1, 1), mat_Z_lP, "V_aux", matrix_V_aux)
+      CALL cp_fm_release(fm_Vtr_Gamma)
       CALL timestop(handle)
    END SUBROUTINE build_coulomb_matrix_in_ri_basis
 
 ! **************************************************************************************************
-!> \brief Ṽ = M⁺ V M⁺ of an RI matrix V, copied to the column layout of Z_lP.
-!> \param metric_inverse M⁺
-!> \param fm_V V, indexed (1, 1); released on exit
-!> \param mat_Z_lP Z_lP, defines the layout of Ṽ
-!> \param matrix_V_aux Ṽ, created here
+!> \brief Copies an RI x RI matrix to the column layout of Z_lP
+!> \param fm_matrix the matrix
+!> \param mat_Z_lP Z_lP, defines the layout
+!> \param name name of the copy
+!> \param matrix the copy, created here
 ! **************************************************************************************************
-   SUBROUTINE ri_matrix_in_z_layout(metric_inverse, fm_V, mat_Z_lP, matrix_V_aux)
-      TYPE(cp_fm_type), INTENT(IN)                       :: metric_inverse
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(INOUT)                                   :: fm_V
+   SUBROUTINE copy_ri_matrix_to_z_layout(fm_matrix, mat_Z_lP, name, matrix)
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_matrix
       TYPE(dbcsr_type), INTENT(IN)                       :: mat_Z_lP
-      TYPE(dbcsr_type), INTENT(OUT)                      :: matrix_V_aux
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
+      TYPE(dbcsr_type), INTENT(OUT)                      :: matrix
 
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_aux, dist_row_aux
       TYPE(dbcsr_distribution_type)                      :: dist_aux_aux
 
-      CALL fm_contract_ABA(metric_inverse, fm_V(1, 1))
       CALL create_square_dbcsr_distribution(mat_Z_lP, 'COL', dist_aux_aux, blk_aux, dist_row_aux)
-      CALL dbcsr_create(matrix_V_aux, "V_aux", dist_aux_aux, dbcsr_type_no_symmetry, blk_aux, blk_aux)
-      CALL copy_fm_to_dbcsr(fm_V(1, 1), matrix_V_aux, keep_sparsity=.FALSE.)
-      CALL cp_fm_release(fm_V)
+      CALL dbcsr_create(matrix, name, dist_aux_aux, dbcsr_type_no_symmetry, blk_aux, blk_aux)
+      CALL copy_fm_to_dbcsr(fm_matrix, matrix, keep_sparsity=.FALSE.)
       CALL release_dbcsr_distribution_and_matrices(dist=dist_aux_aux, mapped_dist=dist_row_aux)
 
-   END SUBROUTINE ri_matrix_in_z_layout
+   END SUBROUTINE copy_ri_matrix_to_z_layout
 
 ! **************************************************************************************************
 !> \brief Resolve and cache grid-batch boundaries for RI-RS streaming contractions.
-!>        Per-rank budget B = 0.8 · (available − batch_reserve_GB); B − K with K the kept panels.
+!>        Per-rank budget B = 0.8 · (available − batch_reserve_GB).
 !> \param ri_rs collocation and fitting matrices, grid geometry and owned batch cache
 !> \param para_env parallel environment
 !> \param pan_first pan_first(p): first grid row block of batch p, copy of ri_rs%pan_first (optional)
 !> \param pan_last pan_last(p): last grid row block of batch p, copy of ri_rs%pan_last (optional)
 !> \param cutoff grid-centroid distance cutoff; zero disables geometric truncation
 !> \param unit_nr output unit (optional); a periodic cutoff plan prints its pair statistics there
-!> \param keep_all_panels plan room K for keeping all panels B_p (optional, default no)
-!> \param kept_panels_GB budget per rank of the kept panels, returned when the plan is made (optional)
 ! **************************************************************************************************
-   SUBROUTINE choose_grid_block_batches(ri_rs, para_env, pan_first, pan_last, cutoff, unit_nr, &
-                                        keep_all_panels, kept_panels_GB)
+   SUBROUTINE choose_grid_block_batches(ri_rs, para_env, pan_first, pan_last, cutoff, unit_nr)
 
       TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -1822,8 +1651,6 @@ CONTAINS
          OPTIONAL                                        :: pan_first, pan_last
       REAL(KIND=dp), INTENT(IN)                          :: cutoff
       INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
-      LOGICAL, INTENT(IN), OPTIONAL                      :: keep_all_panels
-      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: kept_panels_GB
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'choose_grid_block_batches'
       REAL(KIND=dp), PARAMETER                           :: budget_fraction = 0.8_dp, &
@@ -1832,13 +1659,11 @@ CONTAINS
       INTEGER                                            :: handle, ipan, min_dim, n_ao, &
                                                             n_grid_total, n_RI, npcols, nprows
       INTEGER(KIND=int_8)                                :: nze_pan, nze_sum
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kept_first, kept_last
       INTEGER, DIMENSION(:), POINTER                     :: r_blk_sizes
-      LOGICAL                                            :: keep_panels, kept_fits, periodic, &
-                                                            use_cutoff
+      LOGICAL                                            :: periodic, use_cutoff
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: used
       REAL(KIND=dp)                                      :: effective_cutoff, f_max, f_mean, f_min, &
-                                                            f_near, fix_GB, kept_GB, mem_avail_GB, &
+                                                            f_near, fix_GB, mem_avail_GB, &
                                                             mem_budget_GB, need_GB, nnz_row, one_GB
       CHARACTER(LEN=512)                                 :: msg_text
       LOGICAL                                            :: no_plan
@@ -1850,14 +1675,9 @@ CONTAINS
                    ALLOCATED(ri_rs%chunk_centroids)
       effective_cutoff = 0.0_dp
       IF (use_cutoff) effective_cutoff = cutoff
-      ! room for the kept panels only without a cutoff
-      keep_panels = .FALSE.
-      IF (PRESENT(keep_all_panels)) keep_panels = keep_all_panels .AND. .NOT. use_cutoff
       IF (ALLOCATED(ri_rs%pan_first)) THEN
          ! This is an exact cache key, not a tolerance-based geometric comparison.
          IF (ri_rs%batch_plan_cutoff == effective_cutoff) THEN
-            ! the budget of the kept panels is returned by the call that makes the plan
-            CPASSERT(.NOT. PRESENT(kept_panels_GB))
             IF (PRESENT(pan_first)) ALLOCATE (pan_first, SOURCE=ri_rs%pan_first)
             IF (PRESENT(pan_last)) ALLOCATE (pan_last, SOURCE=ri_rs%pan_last)
             CALL timestop(handle)
@@ -1913,27 +1733,6 @@ CONTAINS
                     ' times as many nodes at the same number of processes per node.'
          CALL cp_abort(__LOCATION__, TRIM(msg_text))
       END IF
-
-      ! Kept panels K = 8 B n_grid² / n_procs per rank; if K ≤ f B, plan with the budget B − K
-      kept_GB = 0.0_dp
-      IF (keep_panels .AND. mem_budget_GB > 0.0_dp) THEN
-         kept_GB = real_bytes*REAL(n_grid_total, dp)**2/REAL(para_env%num_pe, dp)/bytes_per_GB
-         kept_fits = kept_GB <= keep_panels_fraction*mem_budget_GB
-         IF (kept_fits) THEN
-            CALL plan_grid_block_batches(r_blk_sizes, min_dim, kept_first, kept_last, &
-                                         n_RI, n_ao, para_env%num_pe, mem_budget_GB - kept_GB, nnz_row, &
-                                         fits=kept_fits)
-         END IF
-         IF (kept_fits) THEN
-            DEALLOCATE (ri_rs%pan_first, ri_rs%pan_last)
-            CALL MOVE_ALLOC(kept_first, ri_rs%pan_first)
-            CALL MOVE_ALLOC(kept_last, ri_rs%pan_last)
-            kept_GB = (1.0_dp + kept_panels_margin)*kept_GB
-         ELSE
-            kept_GB = 0.0_dp
-         END IF
-      END IF
-      IF (PRESENT(kept_panels_GB)) kept_panels_GB = kept_GB
 
       ! Periodic cutoff: fraction of grid pairs kept, Σ_batches (template elements) / n_grid², and
       ! the fraction of grid rows a batch needs as operands (its near set), min / mean / max.
@@ -1993,5 +1792,28 @@ CONTAINS
       END FUNCTION gb_str
 
    END SUBROUTINE choose_grid_block_batches
+
+! **************************************************************************************************
+!> \brief Creates a full matrix on a process grid and copies a sparse matrix to it
+!> \param matrix the sparse matrix
+!> \param blacs_env process grid
+!> \param fm the full matrix, created here
+! **************************************************************************************************
+   SUBROUTINE create_fm_from_dbcsr(matrix, blacs_env, fm)
+      TYPE(dbcsr_type), INTENT(IN)                       :: matrix
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
+      TYPE(cp_fm_type), INTENT(OUT)                      :: fm
+
+      INTEGER                                            :: n_cols, n_rows
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
+
+      CALL dbcsr_get_info(matrix, nfullrows_total=n_rows, nfullcols_total=n_cols)
+      NULLIFY (fm_struct)
+      CALL cp_fm_struct_create(fm_struct, context=blacs_env, nrow_global=n_rows, ncol_global=n_cols)
+      CALL cp_fm_create(fm, fm_struct)
+      CALL cp_fm_struct_release(fm_struct)
+      CALL copy_dbcsr_to_fm(matrix, fm)
+
+   END SUBROUTINE create_fm_from_dbcsr
 
 END MODULE ri_rs_gamma_dbcsr_matrices

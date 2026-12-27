@@ -65,6 +65,9 @@ MODULE auto_ri_types
       ! Two-center matrices M_pq and V_pq of optimized RI basis set
       TYPE(cp_fm_type)                :: V_pq = cp_fm_type()
       TYPE(cp_fm_type)                :: M_pq_inv = cp_fm_type()
+      ! eigenvectors and eigenvalues of M_pq, kept for the forces of the RI-RS HFX
+      TYPE(cp_fm_type)                :: metric_eigenvectors = cp_fm_type()
+      REAL(KIND=dp), ALLOCATABLE      :: metric_eigenvalues(:)
       LOGICAL                         :: ready = .FALSE.
       INTEGER, ALLOCATABLE            :: sizes_opt_RI(:)
       INTEGER, ALLOCATABLE            :: sizes_ref_RI(:)
@@ -94,6 +97,8 @@ CONTAINS
       IF (ALLOCATED(auto_ri%U_Pp_atom_offset)) DEALLOCATE (auto_ri%U_Pp_atom_offset)
       CALL cp_fm_release(auto_ri%V_pq)
       CALL cp_fm_release(auto_ri%M_pq_inv)
+      CALL cp_fm_release(auto_ri%metric_eigenvectors)
+      IF (ALLOCATED(auto_ri%metric_eigenvalues)) DEALLOCATE (auto_ri%metric_eigenvalues)
       auto_ri%ready = .FALSE.
 
       CALL timestop(handle)

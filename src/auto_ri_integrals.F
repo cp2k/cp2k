@@ -30,9 +30,7 @@ MODULE auto_ri_integrals
         dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_stored_coordinates, dbcsr_put_block, &
         dbcsr_release, dbcsr_type, dbcsr_type_symmetric
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
-                                              cp_fm_syrk,&
-                                              cp_fm_uplo_to_full
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale
    USE cp_fm_diag,                      ONLY: cp_fm_geeig
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
@@ -55,6 +53,7 @@ MODULE auto_ri_integrals
    USE orbital_pointers,                ONLY: init_orbital_pointers,&
                                               ncoset
    USE orbital_transformation_matrices, ONLY: init_spherical_harmonics
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE r12_fundamentals,                ONLY: r12_fundamentals_init
@@ -76,7 +75,8 @@ MODULE auto_ri_integrals
 
    PUBLIC :: compute_int_3c, initialize_auto_ri_integrals, add_RI_metric_regularization, &
              reference_RI_metric_is_indefinite, compute_reference_M_PQ_inv_factor, &
-             compute_M_pq_inv_and_V_pq_molecular, reference_M_eigenval_threshold
+             compute_M_pq_inv_and_V_pq_molecular, optimized_M_regularization, &
+             reference_M_eigenval_threshold
 
 CONTAINS
 
@@ -634,18 +634,20 @@ CONTAINS
 !> \param qs_env ...
 !> \param auto_ri AUTO_RI settings and data
 !> \param M_pq optimized RI fitting metric
+!> \param keep_eigenvectors X and λ are kept in auto_ri
 ! **************************************************************************************************
-   SUBROUTINE compute_M_pq_inv(qs_env, auto_ri, M_pq)
+   SUBROUTINE compute_M_pq_inv(qs_env, auto_ri, M_pq, keep_eigenvectors)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
       TYPE(cp_fm_type), INTENT(INOUT)                    :: M_pq
+      LOGICAL, INTENT(IN)                                :: keep_eigenvectors
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_M_pq_inv'
 
       INTEGER                                            :: handle, ncol_local, nrow_local, &
                                                             RI_size_opt
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(KIND=dp), ALLOCATABLE                         :: eigenval(:), factors(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: eigenval(:)
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: M_pq_AA_local, M_pq_local
       TYPE(cp_fm_type)                                   :: M_pq_AA, work, X_pq
@@ -670,14 +672,17 @@ CONTAINS
 
       ALLOCATE (eigenval(RI_size_opt))
       CALL cp_fm_geeig(M_pq, M_pq_AA, X_pq, eigenval, work)
-      CALL compute_optimized_M_pq_inv_factors(eigenval, factors)
-      CALL cp_fm_column_scale(X_pq, factors)
-      CALL cp_fm_syrk("U", "N", RI_size_opt, 1.0_dp, X_pq, 1, 1, 0.0_dp, &
-                      auto_ri%M_pq_inv)
-      CALL cp_fm_uplo_to_full(auto_ri%M_pq_inv, work)
-
-      DEALLOCATE (eigenval, factors)
-      CALL cp_fm_release(X_pq)
+      CPASSERT(MAXVAL(eigenval) > 0.0_dp)
+      CALL cp_fm_column_scale(work, regularized_inverse_eigenvalues(eigenval, optimized_M_regularization), &
+                              source=X_pq)
+      CALL parallel_gemm("N", "T", RI_size_opt, RI_size_opt, RI_size_opt, 1.0_dp, work, X_pq, 0.0_dp, &
+                         auto_ri%M_pq_inv)
+      IF (keep_eigenvectors) THEN
+         auto_ri%metric_eigenvectors = X_pq
+         CALL MOVE_ALLOC(eigenval, auto_ri%metric_eigenvalues)
+      ELSE
+         CALL cp_fm_release(X_pq)
+      END IF
       CALL cp_fm_release(M_pq_AA)
       CALL cp_fm_release(work)
 
@@ -706,7 +711,7 @@ CONTAINS
 
       CALL initialize_auto_ri_integrals(ri_rs)
       CALL compute_contracted_RI_matrix(qs_env, auto_ri, ri_rs, M_pq, .FALSE.)
-      CALL compute_M_pq_inv(qs_env, auto_ri, M_pq)
+      CALL compute_M_pq_inv(qs_env, auto_ri, M_pq, keep_eigenvectors=ri_rs%forces_in_run)
       CALL cp_fm_release(M_pq)
       CALL compute_contracted_RI_matrix(qs_env, auto_ri, ri_rs, auto_ri%V_pq, .TRUE.)
       auto_ri%ready = .TRUE.
@@ -714,32 +719,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_M_pq_inv_and_V_pq_molecular
-
-! **************************************************************************************************
-!> \brief Forms f_i = sqrt(λ_i/(λ_i² + μ²)), μ = ε mean(λ), for the eigenvalues of the RI metric matrix M_PQ:
-!>        the square root of the smooth regularized inverse (regularized_inverse_eigenvalues).
-!> \param eigenval generalized metric eigenvalues
-!> \param factors square roots of the regularized inverse eigenvalues
-! **************************************************************************************************
-   SUBROUTINE compute_optimized_M_pq_inv_factors(eigenval, factors)
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenval
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
-         INTENT(OUT)                                     :: factors
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_optimized_M_pq_inv_factors'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      CPASSERT(MAXVAL(eigenval) > 0.0_dp)
-      ! the generalized eigenvalues of two positive definite matrices are positive; MAX removes round-off
-      ALLOCATE (factors(SIZE(eigenval)))
-      factors(:) = SQRT(MAX(regularized_inverse_eigenvalues(eigenval, optimized_M_regularization), 0.0_dp))
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_optimized_M_pq_inv_factors
 
 ! **************************************************************************************************
 !> \brief Copies atom-local diagonal blocks M^AA from a distributed metric M.

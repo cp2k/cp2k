@@ -11,11 +11,12 @@
 ! **************************************************************************************************
 MODULE hfx_ri_rs_gamma
    USE auto_ri_basis_optimization,      ONLY: generate_auto_ri_basis
+   USE auto_ri_integrals,               ONLY: optimized_M_regularization
    USE cell_types,                      ONLY: cell_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_complete_redistribute, dbcsr_copy, dbcsr_create, dbcsr_filter, &
-        dbcsr_get_info, dbcsr_get_occupation, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type
+        dbcsr_add, dbcsr_complete_redistribute, dbcsr_copy, dbcsr_create, dbcsr_get_info, &
+        dbcsr_get_occupation, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
    USE cp_fm_diag,                      ONLY: cp_fm_geeig
@@ -25,9 +26,6 @@ MODULE hfx_ri_rs_gamma
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_type
-   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_type
-   USE cp_output_handling,              ONLY: medium_print_level
    USE gw_utils_fm,                     ONLY: fm_regularized_metric_inverse
    USE hfx_ri_rs_common,                ONLY: ao_basis_overlap,&
                                               check_auto_ri_rebuild,&
@@ -40,21 +38,25 @@ MODULE hfx_ri_rs_gamma
    USE input_section_types,             ONLY: section_vals_type,&
                                               section_vals_val_get
    USE integral_library_types,          ONLY: coulomb_operator_type
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: default_path_length,&
+                                              dp,&
+                                              int_8
    USE kpoint_types,                    ONLY: kpoint_type
    USE machine,                         ONLY: m_walltime
    USE message_passing,                 ONLY: mp_para_env_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: angstrom
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE ri_rs_api,                       ONLY: &
-        add_madelung_exchange_term, auto_ri_basis_from_first_geometry, &
-        build_ri_rs_grid_and_Z_lP_gamma, bytes_per_GB, choose_grid_block_batches, &
-        create_ao_matrix_in_phi_layout, exchange_interaction_in_ri_basis, exchange_matrix_gamma, &
-        read_ri_rs_input, ri_2c_matrix_gamma, ri_rs_first_geometry_type, &
-        set_ri_rs_gamma_ri_metric, store_auto_ri_basis_of_first_geometry
-   USE ri_rs_types,                     ONLY: grid_panel_cache_release
+        add_madelung_exchange_term, build_ri_rs_grid_and_Z_lP_gamma, bytes_per_GB, &
+        choose_grid_block_batches, create_ao_matrix_in_phi_layout, &
+        exchange_interaction_in_ri_basis, exchange_matrix_gamma, &
+        grid_and_auto_ri_from_first_geometry, read_ri_rs_input, real_bytes, ri_2c_matrix_gamma, &
+        ri_rs_first_geometry_type, set_ri_rs_gamma_ri_metric, &
+        store_grid_and_auto_ri_of_first_geometry
+   USE ri_rs_types,                     ONLY: interaction_on_grid_release
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -62,7 +64,7 @@ MODULE hfx_ri_rs_gamma
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri_rs_gamma'
 
-   PUBLIC :: hfx_ri_rs_gamma_update_ks, hfx_ri_rs_gamma_release_kept_panels
+   PUBLIC :: hfx_ri_rs_gamma_update_ks, hfx_ri_rs_gamma_release_interaction
 
    ! Defaults of TIKHONOV and REGULARIZATION_RI (ε of the smooth inverse of the RI metric)
    REAL(KIND=dp), PARAMETER, PRIVATE :: default_tikhonov = 1.0E-8_dp, &
@@ -76,17 +78,18 @@ CONTAINS
 !> \param qs_env cell, atoms, basis sets and the overlap matrix S_µν
 !> \param ri_rs_hfx RI-RS HFX data of the current geometry
 !> \param ri_rs_section DFT%XC%HF%RI_RS input section
-!> \param first_geometry AUTO_RI basis of the first geometry of the run
+!> \param first_geometry RI-RS grid and AUTO_RI basis of the first geometry of the run
 !> \param ks_matrix Kohn-Sham matrix, indexed (spin, 1); K^σ is added
 !> \param rho_ao density matrix P^σ, indexed (spin, 1)
 !> \param ehfx HFX energy, E_x is added
 !> \param geometry_did_change the atoms or the cell have moved since the last call
 !> \param hf_fraction fraction α of the HFX
 !> \param potential_parameter interaction v (HF%INTERACTION_POTENTIAL)
+!> \param calculate_forces the build of the forces after the SCF, which keeps the AUTO_RI basis
 ! **************************************************************************************************
    SUBROUTINE hfx_ri_rs_gamma_update_ks(qs_env, ri_rs_hfx, ri_rs_section, first_geometry, ks_matrix, &
                                         rho_ao, ehfx, geometry_did_change, hf_fraction, &
-                                        potential_parameter)
+                                        potential_parameter, calculate_forces)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(hfx_ri_rs_gamma_type), POINTER                :: ri_rs_hfx
       TYPE(section_vals_type), POINTER                   :: ri_rs_section
@@ -96,14 +99,14 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: geometry_did_change
       REAL(KIND=dp), INTENT(IN)                          :: hf_fraction
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
+      LOGICAL, INTENT(IN)                                :: calculate_forces
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_ri_rs_gamma_update_ks'
 
-      INTEGER                                            :: handle, ipan, ispin, n_kept, &
-                                                            n_ks_builds, nspins, unit_nr
+      INTEGER                                            :: handle, ispin, n_ks_builds, nspins, &
+                                                            unit_nr
       LOGICAL                                            :: setup
       REAL(KIND=dp)                                      :: alpha_s, e_spin, t_start
-      TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dbcsr_type)                                   :: K_ks, K_upper, S_phi
       TYPE(dbcsr_type), DIMENSION(SIZE(rho_ao, 1))       :: K_phi, P_phi
@@ -112,10 +115,12 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! 1. Once per geometry: RI basis, RI metric M and M⁺, RI-RS grid r_l, ϕ_µ(r_l), Z_lP,
-      !    Ṽ = M⁺ V M⁺, the G = 0 factor m = (a + b) ξ − κ and the panels of the grid
+      !    M⁺ and V M⁺, the G = 0 factor m = (a + b) ξ − κ and the panels of the grid
       setup = geometry_did_change .OR. .NOT. ASSOCIATED(ri_rs_hfx)
+      ! the matrices for the forces are missing if only the energy was needed before
+      IF (.NOT. setup .AND. calculate_forces) setup = .NOT. ri_rs_hfx%ri_rs%forces_in_run
       n_ks_builds = 0
-      IF (.NOT. setup) THEN
+      IF (.NOT. setup .AND. .NOT. calculate_forces) THEN
          n_ks_builds = ri_rs_hfx%n_ks_builds
          CALL check_auto_ri_rebuild(qs_env, ri_rs_hfx, first_geometry, setup)
       END IF
@@ -144,11 +149,12 @@ CONTAINS
                                              rho_ao(ispin, 1)%matrix)
       END DO
 
-      ! 3. K^σ = −α s ϕᵀ [(ϕ P^σ ϕᵀ) ∘ (Z Ṽ Zᵀ)] ϕ over the grid panels, all spins in one pass;
-      !    the panels Z_p Ṽ Zᵀ that fit the memory are kept for the next SCF steps
-      CALL exchange_matrix_gamma(ri_rs_hfx%ri_rs, P_phi, ri_rs_hfx%matrix_V_aux, K_phi, &
-                                 -alpha_s, ri_rs_hfx%ri_rs%eps_filter, para_env, &
-                                 panel_cache=ri_rs_hfx%panel_cache)
+      ! 3. K^σ = −α s ϕᵀ [(ϕ P^σ ϕᵀ) ∘ (Z M⁺ V M⁺ Zᵀ)] ϕ ; Z M⁺ V M⁺ Zᵀ is kept for the next
+      !    SCF steps if it fits into the memory
+      CALL exchange_matrix_gamma(ri_rs_hfx%ri_rs, P_phi, ri_rs_hfx%matrix_M_inverse, &
+                                 ri_rs_hfx%matrix_VM, K_phi, -alpha_s, &
+                                 ri_rs_hfx%ri_rs%eps_filter, para_env, &
+                                 interaction=ri_rs_hfx%interaction_on_grid)
 
       ! 4. K^σ += α s m S P^σ S (G = 0 term, m = (a + b) ξ − κ), K^σ added to the Kohn-Sham
       !    matrix, E_x = ½ Σ_σ Tr[P^σ K^σ]
@@ -193,16 +199,10 @@ CONTAINS
       IF (unit_nr > 0 .AND. ri_rs_hfx%n_ks_builds == 1) THEN
          WRITE (unit_nr, '(T2,A,T57,A,F7.1,A)') 'RI-RS HFX: first exchange build,', &
             ' Execution time', m_walltime() - t_start, ' s'
-         logger => cp_get_default_logger()
-         IF (logger%iter_info%print_level >= medium_print_level) THEN
-            n_kept = 0
-            DO ipan = 1, SIZE(ri_rs_hfx%panel_cache%panel)
-               IF (ASSOCIATED(ri_rs_hfx%panel_cache%panel(ipan)%matrix)) n_kept = n_kept + 1
-            END DO
-            WRITE (unit_nr, '(T2,A,T71,I5,A,I6)') 'RI-RS HFX: panels Z_p Ṽ Zᵀ kept for the SCF', &
-               n_kept, ' of', SIZE(ri_rs_hfx%panel_cache%panel)
-            WRITE (unit_nr, '(T2,A,T71,F10.3)') 'RI-RS HFX: memory of the kept panels per MPI process (GB)', &
-               ri_rs_hfx%panel_cache%kept_bytes/bytes_per_GB
+         IF (ALLOCATED(ri_rs_hfx%interaction_on_grid%ao_values)) THEN
+            WRITE (unit_nr, '(T2,A,T71,F10.3)') &
+               "RI-RS HFX: memory of W_ll' per MPI process (GB)", real_bytes/bytes_per_GB* &
+               REAL(SIZE(ri_rs_hfx%interaction_on_grid%W%local_data, KIND=int_8), dp)
          END IF
       END IF
 
@@ -211,10 +211,10 @@ CONTAINS
    END SUBROUTINE hfx_ri_rs_gamma_update_ks
 
 ! **************************************************************************************************
-!> \brief Releases the panels Z_p Ṽ Zᵀ kept by the RI-RS HFX without k-points.
+!> \brief Releases the interaction Z M⁺ V M⁺ Zᵀ kept by the RI-RS HFX without k-points.
 !> \param qs_env holds the HFX data x_data
 ! **************************************************************************************************
-   SUBROUTINE hfx_ri_rs_gamma_release_kept_panels(qs_env)
+   SUBROUTINE hfx_ri_rs_gamma_release_interaction(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
       INTEGER                                            :: irep
@@ -225,19 +225,19 @@ CONTAINS
       IF (.NOT. ASSOCIATED(x_data)) RETURN
       DO irep = 1, SIZE(x_data, 1)
          IF (ASSOCIATED(x_data(irep, 1)%ri_rs_hfx_gamma)) THEN
-            CALL grid_panel_cache_release(x_data(irep, 1)%ri_rs_hfx_gamma%panel_cache)
+            CALL interaction_on_grid_release(x_data(irep, 1)%ri_rs_hfx_gamma%interaction_on_grid)
          END IF
       END DO
 
-   END SUBROUTINE hfx_ri_rs_gamma_release_kept_panels
+   END SUBROUTINE hfx_ri_rs_gamma_release_interaction
 
 ! **************************************************************************************************
 !> \brief Set-up of the RI-RS HFX without k-points for one geometry: RI basis, M⁺, grid r_l,
-!>        Z_lP, Ṽ = M⁺ V M⁺ and the grid panels.
+!>        Z_lP, M⁺, V M⁺ and the grid panels.
 !> \param qs_env cell, atoms, basis sets, overlap and BLACS environment
 !> \param ri_rs_hfx RI-RS HFX data; released if associated, and allocated here
 !> \param ri_rs_section DFT%XC%HF%RI_RS input section
-!> \param first_geometry AUTO_RI basis of the first geometry
+!> \param first_geometry RI-RS grid and AUTO_RI basis of the first geometry
 !> \param rho_ao density matrix P^σ, indexed (spin, 1), for the AUTO_RI basis
 !> \param potential_parameter interaction v (HF%INTERACTION_POTENTIAL)
 ! **************************************************************************************************
@@ -254,16 +254,18 @@ CONTAINS
 
       INTEGER                                            :: handle, n_grid, n_RI, unit_nr
       LOGICAL                                            :: periodic
-      REAL(KIND=dp)                                      :: kept_GB, t_start, time_setup
+      REAL(KIND=dp)                                      :: t_start, time_setup
       TYPE(cell_type), POINTER                           :: cell
       TYPE(coulomb_operator_type)                        :: ri_metric
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_type), POINTER                   :: ri_struct
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :), &
          TARGET                                          :: fm_M
-      TYPE(cp_fm_type), POINTER                          :: metric_inverse
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
+      TYPE(cp_fm_type), POINTER                          :: interaction, metric_eigenvectors, &
+                                                            metric_inverse
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s, matrix_w
       TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
       CALL timeset(routineN, handle)
       t_start = m_walltime()
@@ -271,12 +273,15 @@ CONTAINS
       CALL hfx_ri_rs_gamma_release(ri_rs_hfx)
       ALLOCATE (ri_rs_hfx)
 
-      CALL get_qs_env(qs_env, para_env=para_env, blacs_env=blacs_env, cell=cell)
+      CALL get_qs_env(qs_env, para_env=para_env, blacs_env=blacs_env, cell=cell, &
+                      particle_set=particle_set, matrix_w_kp=matrix_w)
       periodic = ANY(cell%perd /= 0)
 
       ! 1. Input section DFT%XC%HF%RI_RS and the RI metric m: erfc(ω_RI r)/r for periodic cells,
-      !    θ(R_c − r)/r for molecules
-      CALL read_hfx_ri_rs_gamma_section(ri_rs_section, periodic, ri_rs_hfx, ri_metric)
+      !    θ(R_c − r)/r for molecules. RI-RS grid and AUTO_RI basis of the first geometry; the
+      !    energy-weighted density matrix exists if the run computes forces (qs_energies_init)
+      CALL read_hfx_ri_rs_gamma_section(ri_rs_section, periodic, ri_rs_hfx, first_geometry, &
+                                        ASSOCIATED(matrix_w), particle_set, para_env, ri_metric)
 
       ! 2. AO basis ϕ_µ (AUX_FIT with ADMM) and RI basis φ_P (RI_AUX; with AUTO_RI the reference
       !    basis, created here if not given), the ranks and the geometry
@@ -288,7 +293,6 @@ CONTAINS
 
       ! 3. Reuse the first contraction or fit the RI basis to the natural orbitals of P^σ.
       IF (ri_rs_hfx%auto_ri%enabled) THEN
-         CALL auto_ri_basis_from_first_geometry(first_geometry, ri_rs_hfx%ri_rs, ri_rs_hfx%auto_ri)
          CALL auto_ri_basis_from_natural_orbitals(qs_env, ri_rs_hfx, matrix_s, rho_ao, periodic)
       END IF
 
@@ -297,31 +301,41 @@ CONTAINS
                                            matrix_s(1, 1)%matrix)
       CALL dbcsr_get_info(ri_rs_hfx%ri_rs%mat_Z_lP, nfullcols_total=n_RI)
 
+      ! the forces need V_PQ and the eigenvectors of M_PQ; NULL: optional argument not present
+      NULLIFY (metric_eigenvectors, interaction)
+      IF (ri_rs_hfx%ri_rs%forces_in_run) THEN
+         metric_eigenvectors => ri_rs_hfx%metric_eigenvectors
+         interaction => ri_rs_hfx%interaction
+      END IF
+
       ! 5. Molecular AUTO_RI already owns the inverse metric. Otherwise build it in the RI basis.
       IF (ri_rs_hfx%auto_ri%enabled .AND. .NOT. periodic) THEN
          metric_inverse => ri_rs_hfx%auto_ri%M_pq_inv
+         ri_rs_hfx%regularization_RI = optimized_M_regularization
       ELSE
          NULLIFY (ri_struct)
          CALL cp_fm_struct_create(ri_struct, context=blacs_env, nrow_global=n_RI, ncol_global=n_RI)
          CALL ri_2c_matrix_gamma(qs_env, fm_M, ri_struct, ri_metric, ri_rs_hfx%auto_ri)
          CALL cp_fm_struct_release(ri_struct)
          metric_inverse => fm_M(1, 1)
-         CALL fm_regularized_metric_inverse(metric_inverse, ri_rs_hfx%regularization_RI)
+         CALL fm_regularized_metric_inverse(metric_inverse, ri_rs_hfx%regularization_RI, &
+                                            eigenvectors=metric_eigenvectors, &
+                                            eigenvalues=ri_rs_hfx%metric_eigenvalues)
       END IF
 
-      ! 6. Ṽ = M⁺ V M⁺ with V_PQ = (P|v|Q) and the G = 0 factor m = (a + b) ξ − κ
+      ! 6. M⁺ and V M⁺ with V_PQ = (P|v|Q) and the G = 0 factor m = (a + b) ξ − κ
       CALL exchange_interaction_in_ri_basis(qs_env, metric_inverse, potential_parameter, &
                                             ri_rs_hfx%auto_ri, ri_rs_hfx%ri_rs%mat_Z_lP, &
-                                            ri_rs_hfx%matrix_V_aux, ri_rs_hfx%madelung_scale, unit_nr)
-      CALL dbcsr_filter(ri_rs_hfx%matrix_V_aux, ri_rs_hfx%ri_rs%eps_filter)
+                                            ri_rs_hfx%matrix_M_inverse, ri_rs_hfx%matrix_VM, &
+                                            ri_rs_hfx%madelung_scale, unit_nr, interaction)
       CALL cp_fm_release(fm_M)
 
-      ! 7. Panels of grid rows with the memory budget for keeping Z_p Ṽ Zᵀ; AUTO_RI basis stored
-      !    for later geometries
-      CALL choose_grid_block_batches(ri_rs_hfx%ri_rs, para_env, cutoff=0.0_dp, &
-                                     keep_all_panels=.TRUE., kept_panels_GB=kept_GB)
-      ri_rs_hfx%panel_cache%planned_budget_bytes = kept_GB*bytes_per_GB
-      CALL store_auto_ri_basis_of_first_geometry(first_geometry, ri_rs_hfx%auto_ri)
+      ! 7. Panels of grid rows, used if W_ll' does not fit into the memory; RI-RS grid and AUTO_RI
+      !    basis stored for later geometries
+      CALL choose_grid_block_batches(ri_rs_hfx%ri_rs, para_env, cutoff=0.0_dp)
+      CALL store_grid_and_auto_ri_of_first_geometry(first_geometry, ri_rs_hfx%ri_rs, &
+                                                    ri_rs_hfx%auto_ri, particle_set, para_env, &
+                                                    "HF_RI_RS")
 
       time_setup = m_walltime() - t_start
       IF (unit_nr > 0) THEN
@@ -423,23 +437,34 @@ CONTAINS
 !> \param ri_rs_section DFT%XC%HF%RI_RS input section
 !> \param periodic the cell has a periodic direction
 !> \param ri_rs_hfx RI-RS HFX data; input values on exit
+!> \param first_geometry RI-RS grid and AUTO_RI basis of the first geometry: read from
+!>        RESTART_FILE_NAME if given, used at the later geometries
+!> \param forces_in_this_geometry this geometry computes forces or the stress
+!> \param particle_set atoms of the run
+!> \param para_env ranks of the run
 !> \param ri_metric RI metric m
 ! **************************************************************************************************
-   SUBROUTINE read_hfx_ri_rs_gamma_section(ri_rs_section, periodic, ri_rs_hfx, ri_metric)
+   SUBROUTINE read_hfx_ri_rs_gamma_section(ri_rs_section, periodic, ri_rs_hfx, first_geometry, &
+                                           forces_in_this_geometry, particle_set, para_env, &
+                                           ri_metric)
       TYPE(section_vals_type), POINTER                   :: ri_rs_section
       LOGICAL, INTENT(IN)                                :: periodic
       TYPE(hfx_ri_rs_gamma_type), POINTER                :: ri_rs_hfx
+      TYPE(ri_rs_first_geometry_type), INTENT(INOUT)     :: first_geometry
+      LOGICAL, INTENT(IN)                                :: forces_in_this_geometry
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(coulomb_operator_type), INTENT(OUT)           :: ri_metric
 
+      CHARACTER(LEN=default_path_length)                 :: restart_file_name
       LOGICAL                                            :: explicit
 
       CALL read_hfx_ri_rs_input(ri_rs_section, ri_rs_hfx)
-      CALL section_vals_val_get(ri_rs_section, "RESTART_FILE_NAME", explicit=explicit)
-      IF (explicit) CALL cp_abort(__LOCATION__, &
-                                  "DFT%XC%HF%RI_RS%RESTART_FILE_NAME is implemented only with "// &
-                                  "DFT%KPOINTS; remove it")
-
       IF (ri_rs_hfx%regularization_RI < 0.0_dp) ri_rs_hfx%regularization_RI = default_regularization_ri
+      CALL section_vals_val_get(ri_rs_section, "RESTART_FILE_NAME", c_val=restart_file_name)
+      CALL grid_and_auto_ri_from_first_geometry(first_geometry, ri_rs_hfx%ri_rs, &
+                                                ri_rs_hfx%auto_ri, restart_file_name, &
+                                                forces_in_this_geometry, particle_set, para_env)
       CALL read_ri_rs_input(ri_rs_hfx%ri_rs, ri_rs_section)
       IF (ri_rs_hfx%ri_rs%tikhonov < 0.0_dp) ri_rs_hfx%ri_rs%tikhonov = default_tikhonov
 

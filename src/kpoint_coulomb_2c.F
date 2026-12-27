@@ -2109,9 +2109,13 @@ CONTAINS
 !>        -dE/dε_ij = -δ_ij Σ_p dc/d ln Ω f^H Γ f + Σ_p p_i dE_p/dp_j
 !> \param without_q_plus_G_zero leave out the term of q + G = 0, as in add_ewald_reciprocal
 !> \param contraction Atom-local reference-to-optimized basis transformations
+!> \param first_col gamma_k holds the columns from first_col on, the sum over the column ranges is
+!>        the result (default: all columns)
+!> \param share_of_G [i, n], 3D cell: only the i-th (0 ≤ i < n) of n shares of the vectors G
 ! **************************************************************************************************
    SUBROUTINE ewald_reciprocal_forces_stress(gamma_k, qs_env, kpoints, basis_type, omega, owned_k, &
-                                             weights, dE_dR, virial, without_q_plus_G_zero, contraction)
+                                             weights, dE_dR, virial, without_q_plus_G_zero, contraction, &
+                                             first_col, share_of_G)
       COMPLEX(KIND=dp), INTENT(IN)                       :: gamma_k(:, :, :)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -2123,13 +2127,12 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: virial(3, 3)
       LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
       TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
+      INTEGER, INTENT(IN), OPTIONAL                      :: first_col, share_of_G(2)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_reciprocal_forces_stress'
 
-      INTEGER                                            :: axis(3), first, g(3), handle, ikp, &
-                                                            ikp_local, ix, iy, j, lmax, max_prim, &
-                                                            n(3), n_atom, n_batch, n_bf, n_nodes, &
-                                                            n_opt, ndim
+      INTEGER :: axis(3), first, g(3), handle, i_batch, ikp, ikp_local, ix, iy, j, lmax, max_prim, &
+         my_first_col, n(3), n_atom, n_batch, n_bf, n_nodes, n_opt, ndim
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bf_end, bf_start
       LOGICAL                                            :: strained(3)
       REAL(KIND=dp) :: a(3, 3), b(3, 3), cutoff, factor_derivatives(2, ewald_batch_size), &
@@ -2158,7 +2161,9 @@ CONTAINS
       IF (PRESENT(contraction)) THEN
          CALL init_atom_transforms(contraction, bf_start, bf_end, transforms, n_opt)
       END IF
-      CPASSERT(SIZE(gamma_k, 1) == n_opt .AND. SIZE(gamma_k, 2) == n_opt)
+      my_first_col = 1
+      IF (PRESENT(first_col)) my_first_col = first_col
+      CPASSERT(SIZE(gamma_k, 1) == n_opt .AND. my_first_col + SIZE(gamma_k, 2) - 1 <= n_opt)
       IF (ndim < 3) THEN
          ! as in add_ewald_reciprocal, the slab and wire sums keep q + G = 0
          CPASSERT(.NOT. PRESENT(without_q_plus_G_zero))
@@ -2183,10 +2188,15 @@ CONTAINS
             ! Small cells have too few waves per k point to amortize the upload.
             IF (n_opt >= 1024) CALL factor%upload(gamma_k(:, :, ikp_local), para_env%num_pe)
             g = 0
+            i_batch = 0
             DO
                CALL next_ewald_batch(cell, kpoints%xkp(:, ikp), omega, cutoff, without_q_plus_G_zero, &
                                      g, waves, factors, n_batch)
                IF (n_batch == 0) EXIT
+               i_batch = i_batch + 1
+               IF (PRESENT(share_of_G)) THEN
+                  IF (MOD(i_batch, share_of_G(2)) /= share_of_G(1)) CYCLE
+               END IF
                ! c(p) = 4π exp(-p²/(4ω²))/(Ω p²)
                DO j = 1, n_batch
                   p2 = DOT_PRODUCT(waves(:, j), waves(:, j))
@@ -2194,7 +2204,7 @@ CONTAINS
                   IF (p2 > 0.0_dp) factor_derivatives(1, j) = -factors(j)*(0.25_dp/omega**2 + 1.0_dp/p2)
                   factor_derivatives(2, j) = -factors(j)
                END DO
-               CALL add_ewald_batch_forces_stress(gamma_k(:, :, ikp_local), weights(ikp_local), &
+               CALL add_ewald_batch_forces_stress(gamma_k(:, :, ikp_local), my_first_col, weights(ikp_local), &
                                                   waves(:, 1:n_batch), factors(1:n_batch), &
                                                   kinds, transforms, bf_start, bf_end, max_prim, &
                                                   lmax, dE_dR_sum, strained, &
@@ -2226,7 +2236,7 @@ CONTAINS
                   term_derivatives(2, n_nodes + 2:) = -node_weights
                   DO first = 1, 2*n_nodes + 1, ewald_batch_size
                      n_batch = MIN(ewald_batch_size, 2*n_nodes + 2 - first)
-                     CALL add_ewald_batch_forces_stress(gamma_k(:, :, ikp_local), weights(ikp_local), &
+                     CALL add_ewald_batch_forces_stress(gamma_k(:, :, ikp_local), my_first_col, weights(ikp_local), &
                                                         term_waves(:, first:first + n_batch - 1), &
                                                         term_factors(first:first + n_batch - 1), &
                                                         kinds, transforms, bf_start, bf_end, &
@@ -2249,6 +2259,7 @@ CONTAINS
 !> \brief Forces and strain derivative of one batch of terms c(p) f(p) f(p)^H of the reciprocal
 !>        Ewald sum (ewald_reciprocal_forces_stress).
 !> \param gamma Hermitian Γ(q), in the contracted basis when transforms is allocated
+!> \param first_col first column of gamma, which can hold a part of the columns
 !> \param weight w_q
 !> \param waves wave vectors p of the batch, indexed (Cartesian, term)
 !> \param factors c(p)
@@ -2265,10 +2276,11 @@ CONTAINS
 !> \param virial_sum -dE/dε, added to
 !> \param factor optional device copy of gamma for all batches of this k point
 ! **************************************************************************************************
-   SUBROUTINE add_ewald_batch_forces_stress(gamma, weight, waves, factors, kinds, transforms, &
+   SUBROUTINE add_ewald_batch_forces_stress(gamma, first_col, weight, waves, factors, kinds, transforms, &
                                             bf_start, bf_end, max_prim, lmax, dE_dR_sum, strained, &
                                             factor_derivatives, virial_sum, factor)
       COMPLEX(KIND=dp), INTENT(IN)                       :: gamma(:, :)
+      INTEGER, INTENT(IN)                                :: first_col
       REAL(KIND=dp), INTENT(IN)                          :: weight, waves(:, :), factors(:)
       TYPE(fourier_kind_type), INTENT(IN)                :: kinds(:)
       TYPE(atom_transform), ALLOCATABLE, INTENT(IN)      :: transforms(:)
@@ -2281,13 +2293,15 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE :: f_opt(:, :), fourier_basis(:, :), fourier_p(:, :, :), &
          gamma_f(:, :), gamma_f_opt(:, :), moments(:, :), primitive(:, :)
-      INTEGER                                            :: iatom, idim, j, n_batch, n_bf, n_opt
+      INTEGER                                            :: iatom, idim, j, last_col, n_batch, n_bf, &
+                                                            n_opt
       REAL(KIND=dp) :: batch_virial(3, 3), energy_p, p(3), p_per(3), prefactor, &
          batch_dE_dR(3, SIZE(dE_dR_sum, 2))
 
       n_batch = SIZE(waves, 2)
       n_bf = bf_end(SIZE(bf_end))
       n_opt = SIZE(gamma, 1)
+      last_col = first_col + SIZE(gamma, 2) - 1
       ALLOCATE (moments(0:lmax + 1, 3), primitive(max_prim, 0:3))
       ALLOCATE (fourier_basis(n_bf, n_batch), fourier_p(n_bf, 3, n_batch), gamma_f(n_bf, n_batch))
       batch_dE_dR(:, :) = 0.0_dp
@@ -2302,10 +2316,10 @@ CONTAINS
       IF (ALLOCATED(transforms)) THEN
          ALLOCATE (f_opt(n_opt, n_batch), gamma_f_opt(n_opt, n_batch))
          CALL transform_panel(transforms, n_batch, fourier_basis, f_opt, expand=.FALSE.)
-         CALL factor%multiply(gamma, f_opt, gamma_f_opt)
+         CALL factor%multiply(gamma, f_opt(first_col:last_col, :), gamma_f_opt)
          CALL transform_panel(transforms, n_batch, gamma_f_opt, gamma_f, expand=.TRUE.)
       ELSE
-         CALL factor%multiply(gamma, fourier_basis, gamma_f)
+         CALL factor%multiply(gamma, fourier_basis(first_col:last_col, :), gamma_f)
       END IF
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) REDUCTION(+:batch_virial, batch_dE_dR) &
 !$OMP    SHARED(n_batch, waves, factors, factor_derivatives, weight, fourier_basis, fourier_p, &

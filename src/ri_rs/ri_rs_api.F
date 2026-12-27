@@ -18,12 +18,18 @@ MODULE ri_rs_api
                                                    store_auto_ri_basis_of_first_geometry,&
                                                    store_grid_and_auto_ri_of_first_geometry
    USE ri_rs_gamma_dbcsr_matrices,           ONLY: choose_grid_block_batches,&
+                                                   create_fm_from_dbcsr,&
                                                    ri_2c_matrix_gamma
    USE ri_rs_gamma_exchange,                 ONLY: add_madelung_exchange_term,&
                                                    create_ao_matrix_in_phi_layout,&
+                                                   exchange_interaction_forces_stress,&
                                                    exchange_interaction_in_ri_basis,&
                                                    exchange_matrix_gamma,&
                                                    madelung_constant_3d
+   USE ri_rs_gamma_forces_stress,            ONLY: add_elementwise_product_times_matrix,&
+                                                   forces_stress_from_ao_values_gamma,&
+                                                   forces_stress_from_fit_coefficients_gamma,&
+                                                   forces_stress_from_two_centre_integrals
    USE ri_rs_grid_optimization,              ONLY: rs_ao_ratio_of_kind
    USE ri_rs_input,                          ONLY: read_ri_rs_input,&
                                                    set_ri_rs_gamma_ri_metric,&
@@ -108,11 +114,18 @@ MODULE ri_rs_api
    ! RI-RS grid r_l, ϕ_μ(r_l) and Z_lP of the Γ-only and molecular RI-RS GW and RT-BSE
    PUBLIC :: build_ri_rs_grid_and_Z_lP_gamma, ri_sizes_of_atoms
 
-   ! Γ-point and molecular RI-RS exchange: Ṽ = M⁺ V M⁺, K = ϕᵀ[(ϕPϕᵀ) ∘ (ZṼZᵀ)]ϕ, the Madelung
+   ! Γ-point and molecular RI-RS exchange K = ϕᵀ[(ϕPϕᵀ) ∘ (ZM⁺VM⁺Zᵀ)]ϕ, the Madelung
    ! term, the panels of grid rows and the RI two-centre matrices
    PUBLIC :: add_madelung_exchange_term, choose_grid_block_batches, &
              create_ao_matrix_in_phi_layout, exchange_interaction_in_ri_basis, &
              exchange_matrix_gamma, madelung_constant_3d, ri_2c_matrix_gamma
+
+   ! forces and stress of a molecule or of the Γ-point from the derivatives of an energy with
+   ! respect to ϕ_μ(r_l), Z_lP and V
+   PUBLIC :: add_elementwise_product_times_matrix, create_fm_from_dbcsr, &
+             exchange_interaction_forces_stress, &
+             forces_stress_from_ao_values_gamma, forces_stress_from_fit_coefficients_gamma, &
+             forces_stress_from_two_centre_integrals
 
    ! three-centre integrals (μν|P) of all or selected atom triples
    PUBLIC :: build_3c_integral_block

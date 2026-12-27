@@ -18,6 +18,8 @@ MODULE hfx_ri_rs_types
    USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE cp_fm_struct,                    ONLY: cp_fm_struct_release,&
                                               cp_fm_struct_type
+   USE cp_fm_types,                     ONLY: cp_fm_release,&
+                                              cp_fm_type
    USE kinds,                           ONLY: dp
    USE kpoint_types,                    ONLY: kpoint_release,&
                                               kpoint_type
@@ -26,8 +28,8 @@ MODULE hfx_ri_rs_types
                                               ri_matrix_of_q_type,&
                                               ri_rs_kp_release,&
                                               ri_rs_kp_type
-   USE ri_rs_types,                     ONLY: grid_panel_cache_release,&
-                                              grid_panel_cache_type,&
+   USE ri_rs_types,                     ONLY: interaction_on_grid_release,&
+                                              interaction_on_grid_type,&
                                               ri_rs_env,&
                                               ri_rs_release
 #include "./base/base_uses.f90"
@@ -67,12 +69,18 @@ MODULE hfx_ri_rs_types
 
    ! Molecules and periodic cells without DFT%KPOINTS
    TYPE, EXTENDS(hfx_ri_rs_base_type) :: hfx_ri_rs_gamma_type
-      ! Ṽ = M⁺ V M⁺ (exchange_interaction_in_ri_basis)
-      TYPE(dbcsr_type)                                   :: matrix_V_aux = dbcsr_type()
-      ! panels Z_p Ṽ Zᵀ kept between the exchange builds
-      TYPE(grid_panel_cache_type)                        :: panel_cache = grid_panel_cache_type()
+      ! M⁺ and V M⁺ (exchange_interaction_in_ri_basis)
+      TYPE(dbcsr_type)                                   :: matrix_M_inverse = dbcsr_type(), &
+                                                            matrix_VM = dbcsr_type()
+      ! W = Z M⁺ V M⁺ Zᵀ of all grid points, kept for the exchange matrices of one geometry
+      TYPE(interaction_on_grid_type)                     :: interaction_on_grid = interaction_on_grid_type()
       ! m = (a + b) ξ − κ of the G = 0 term m S P S (zero for 1D cells and molecules)
       REAL(KIND=dp)                                      :: madelung_scale = 0.0_dp
+      ! V_PQ and the eigenvectors X_Pi and eigenvalues λ_i of M_PQ, kept if the run computes forces
+      ! (a molecule with AUTO_RI has X_Pi and λ_i in auto_ri)
+      TYPE(cp_fm_type)                                   :: interaction = cp_fm_type(), &
+                                                            metric_eigenvectors = cp_fm_type()
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: metric_eigenvalues
    END TYPE hfx_ri_rs_gamma_type
 
    ! Full k mesh and Bloch sums of the AOs on the grid
@@ -143,8 +151,11 @@ CONTAINS
       TYPE(hfx_ri_rs_gamma_type), POINTER                :: ri_rs_hfx
 
       IF (.NOT. ASSOCIATED(ri_rs_hfx)) RETURN
-      CALL dbcsr_release(ri_rs_hfx%matrix_V_aux)
-      CALL grid_panel_cache_release(ri_rs_hfx%panel_cache)
+      CALL dbcsr_release(ri_rs_hfx%matrix_M_inverse)
+      CALL dbcsr_release(ri_rs_hfx%matrix_VM)
+      CALL cp_fm_release(ri_rs_hfx%interaction)
+      CALL cp_fm_release(ri_rs_hfx%metric_eigenvectors)
+      CALL interaction_on_grid_release(ri_rs_hfx%interaction_on_grid)
       CALL release_basis_and_grid(ri_rs_hfx)
       DEALLOCATE (ri_rs_hfx)
 

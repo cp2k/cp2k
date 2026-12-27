@@ -11,6 +11,8 @@
 ! **************************************************************************************************
 MODULE hfx_ri_rs_common
    USE admm_types,                      ONLY: get_admm_env
+   USE atomic_kind_types,               ONLY: atomic_kind_type,&
+                                              get_atomic_kind_set
    USE auto_ri_basis_optimization,      ONLY: auto_ri_basis_of_first_geometry,&
                                               create_auto_ri_reference_pool
    USE auto_ri_integrals,               ONLY: compute_M_pq_inv_and_V_pq_molecular
@@ -28,6 +30,7 @@ MODULE hfx_ri_rs_common
    USE message_passing,                 ONLY: mp_para_env_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
+   USE qs_force_types,                  ONLY: qs_force_type
    USE qs_integral_utils,               ONLY: basis_set_list_setup
    USE qs_interactions,                 ONLY: init_interaction_radii_orb_basis
    USE qs_kind_types,                   ONLY: qs_kind_type
@@ -39,6 +42,7 @@ MODULE hfx_ri_rs_common
                                               ri_rs_first_geometry_type,&
                                               ri_rs_set_basis_and_parallel_environment
    USE scf_control_types,               ONLY: scf_control_type
+   USE virial_types,                    ONLY: virial_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -47,8 +51,8 @@ MODULE hfx_ri_rs_common
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri_rs_common'
 
-   PUBLIC :: prepare_auto_ri_fit, read_hfx_ri_rs_input, ao_basis_overlap, check_auto_ri_rebuild, &
-             setup_hfx_ri_rs_basis
+   PUBLIC :: add_hfx_forces_and_virial_to_fock_4c, prepare_auto_ri_fit, read_hfx_ri_rs_input, &
+             ao_basis_overlap, check_auto_ri_rebuild, setup_hfx_ri_rs_basis
 
 CONTAINS
 
@@ -209,5 +213,40 @@ CONTAINS
          n_occ(ispin) = MIN(NINT(REAL(nelectron, dp)/maxocc), n_ao - 1)
       END DO
    END SUBROUTINE prepare_auto_ri_fit
+
+! **************************************************************************************************
+!> \brief Adds dE_x/dR_A to the forces of the Fock matrix and the virial of E_x to the virial of
+!>        the Fock matrix, as the four-centre HFX with k-points: the force arrays hold dE/dR_A, and
+!>        the virial of hfx_ks_matrix_kp is -pv_fock_4c
+!> \param qs_env forces, virial and atoms
+!> \param dE_dR dE_x/dR_A, indexed (Cartesian direction, atom)
+!> \param virial -dE_x/dε (CP2K convention of pv_virial)
+!> \param use_virial the stress tensor is computed
+!> \param summed_over_ranks dE_dR and virial are complete on every rank, else the part of this rank
+! **************************************************************************************************
+   SUBROUTINE add_hfx_forces_and_virial_to_fock_4c(qs_env, dE_dR, virial, use_virial, &
+                                                   summed_over_ranks)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      REAL(KIND=dp), INTENT(IN)                          :: dE_dR(:, :), virial(3, 3)
+      LOGICAL, INTENT(IN)                                :: use_virial, summed_over_ranks
+
+      INTEGER                                            :: iatom, natom
+      INTEGER, ALLOCATABLE                               :: atom_of_kind(:), kind_of(:)
+      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
+      TYPE(virial_type), POINTER                         :: cp2k_virial
+
+      CALL get_qs_env(qs_env, force=force, virial=cp2k_virial, atomic_kind_set=atomic_kind_set, &
+                      natom=natom, para_env=para_env)
+      IF (summed_over_ranks .AND. para_env%mepos /= 0) RETURN
+      CALL get_atomic_kind_set(atomic_kind_set, atom_of_kind=atom_of_kind, kind_of=kind_of)
+      DO iatom = 1, natom
+         force(kind_of(iatom))%fock_4c(:, atom_of_kind(iatom)) = &
+            force(kind_of(iatom))%fock_4c(:, atom_of_kind(iatom)) + dE_dR(:, iatom)
+      END DO
+      IF (use_virial) cp2k_virial%pv_fock_4c(:, :) = cp2k_virial%pv_fock_4c - virial
+
+   END SUBROUTINE add_hfx_forces_and_virial_to_fock_4c
 
 END MODULE hfx_ri_rs_common

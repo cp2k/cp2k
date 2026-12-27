@@ -1,0 +1,48 @@
+# RI-RS HF at the Gamma point of a 3D He crystal, short-range interaction, forces and stress
+&GLOBAL
+  PRINT_LEVEL MEDIUM
+  PROJECT 13_RIRS_HF_He_3D_SHORTRANGE_forces_stress
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  STRESS_TENSOR ANALYTICAL
+  &DFT
+    @INCLUDE He_3D.inc
+    &XC
+      &HF
+        FRACTION 1.0
+        &INTERACTION_POTENTIAL
+          OMEGA 0.33
+          POTENTIAL_TYPE SHORTRANGE
+        &END INTERACTION_POTENTIAL
+        &RI_RS
+        &END RI_RS
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PRINT
+    &FORCES ON
+    &END FORCES
+    &STRESS_TENSOR ON
+    &END STRESS_TENSOR
+  &END PRINT
+  &SUBSYS
+    &CELL
+      ABC 3.0 3.0 3.0
+      PERIODIC XYZ
+    &END CELL
+    &COORD
+      He 0.0 0.0 0.0
+      He 1.4 1.5 1.6
+    &END COORD
+    &KIND He
+      BASIS_SET DZVP-MOLOPT-SR-GTH
+      BASIS_SET RI_AUX RI_12_3_3_0_0_0_0_0_8.2e-07
+      POTENTIAL GTH-PBE-q2
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

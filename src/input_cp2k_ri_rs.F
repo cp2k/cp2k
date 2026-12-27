@@ -184,9 +184,11 @@ CONTAINS
                           "writes the file <PROJECT>-"//method//".restart after its first "// &
                           "geometry. The file holds the RI-RS grid points relative to their "// &
                           "atoms and as fractional coordinates, the way the integrals "// &
-                          "$d_{\ell P}$ are computed (D_LP_COMPUTATION) and the AUTO_RI "// &
-                          "contraction of the RI basis. It has to come from the same atoms "// &
-                          "in the same order with the same basis sets.", &
+                          "$d_{\ell P}$ are computed (D_LP_COMPUTATION), whether "// &
+                          "$Z_{\ell P}$ is fitted on all grid points or on those near "// &
+                          "atom $P$, and the AUTO_RI contraction of the RI basis. It has "// &
+                          "to come from the same atoms in the same order with the same "// &
+                          "basis sets.", &
                           usage="RESTART_FILE_NAME Si-"//method//".restart", default_lc_val="")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

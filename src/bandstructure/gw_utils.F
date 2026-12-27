@@ -86,7 +86,7 @@ MODULE gw_utils
         nevanlinna_qp_wide_below, nevanlinna_rcond_weights, nevanlinna_sigma_fit_scale, &
         nevanlinna_type, nevanlinna_window_freq_max, nevanlinna_window_freq_min, &
         nevanlinna_window_grid_type, nevanlinna_window_min_points, nevanlinna_window_spread
-   USE hfx_ri_rs_gamma,                 ONLY: hfx_ri_rs_gamma_release_kept_panels
+   USE hfx_ri_rs_gamma,                 ONLY: hfx_ri_rs_gamma_release_interaction
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
         G0W0, cohsex_qp_update, do_potential_coulomb, do_potential_short, do_potential_truncated, &
@@ -267,8 +267,8 @@ CONTAINS
          CALL compute_V_xc(qs_env, bs_env)
       END IF
 
-      ! Release the panels Z_p Ṽ Zᵀ kept by the RI-RS HFX before the RI-RS GW / RPA
-      IF (bs_env%do_gw_ri_rs) CALL hfx_ri_rs_gamma_release_kept_panels(qs_env)
+      ! Release the matrix Z Ṽ Zᵀ kept by the RI-RS HFX before the RI-RS GW / RPA
+      IF (bs_env%do_gw_ri_rs) CALL hfx_ri_rs_gamma_release_interaction(qs_env)
 
       CALL init_interaction_radii(bs_env)
 
