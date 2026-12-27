@@ -869,8 +869,8 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="GMIX_P", &
-                          description="Activate the mixing of the density matrix, using the same"// &
-                          " mixing coefficient applied for the g-space mixing.", &
+                          description="With GAPW, mix also the part of the density around the atoms when the density on the "// &
+                          "grid is mixed. Without effect in GPW and GAPW_XC and with DIRECT_P_MIXING.", &
                           repeats=.FALSE., &
                           lone_keyword_l_val=.TRUE., &
                           default_l_val=.FALSE., &

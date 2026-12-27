@@ -921,9 +921,15 @@ CONTAINS
             IF (u_changed) THEN
                CALL qs_scf_inner_finalize(scf_env, qs_env, density_full_step, 0)
                IF (scf_env%mixing_method > 1) THEN
-                  CALL get_qs_env(qs_env, rho_atom_set=rho_atom)
-                  CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, para_env, &
-                                   rho_atom=rho_atom, auxiliary=kpoints%hubbard_q)
+                  ! Only GAPW mixes the density around the atoms (GMIX_P)
+                  IF (dft_control%qs_control%gapw) THEN
+                     CALL get_qs_env(qs_env, rho_atom_set=rho_atom)
+                     CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, para_env, &
+                                      rho_atom=rho_atom, auxiliary=kpoints%hubbard_q)
+                  ELSE
+                     CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, para_env, &
+                                      auxiliary=kpoints%hubbard_q)
+                  END IF
                END IF
                CALL init_scf_loop(scf_env, qs_env, scf_section, kp_ot_entry_reuse)
                energy_only = .FALSE.
