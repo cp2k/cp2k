@@ -2018,10 +2018,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_sigma_projection'
 
-      INTEGER                                            :: handle, i_kp, i_local, i_partner, &
-                                                            i_rank, i_slot, ispin, n_kp, n_mesh, &
-                                                            n_partner, n_rank, n_requests, &
-                                                            partner_rank
+      INTEGER :: handle, i_kp, i_local, i_partner, i_rank, i_slot, ispin, n_kp, n_mesh, n_partner, &
+         n_rank, n_requests, partner_rank, paired(0:env%num_pe - 1), load(0:env%num_pe - 1)
       TYPE(mp_request_type), ALLOCATABLE                 :: requests(:)
 
       CALL timeset(routineN, handle)
@@ -2036,20 +2034,47 @@ CONTAINS
       DO i_kp = 1, n_kp
          plan%mesh_index(i_kp) = native_q_index(bs_env, i_kp)
       END DO
+      ! Start with the lower mesh index of each pair. Band-path targets always keep
+      ! their own jobs, including points that coincide with a mesh point.
+      DO i_rank = 0, n_rank - 1
+         load(i_rank) = (n_kp + n_rank - 1 - i_rank)/n_rank
+      END DO
+      paired(:) = 0
+      DO i_kp = 1, n_mesh
+         i_partner = bs_env%ri_rs_kp%index_of_minus_q(i_kp)
+         IF (i_partner <= i_kp) CYCLE
+         IF (plan%mesh_index(i_kp) /= i_kp .OR. plan%mesh_index(i_partner) /= i_partner) CYCLE
+         ! Real-space Σ is real even when evGW0 constructs both Green's functions independently.
+         plan%partner(i_kp) = i_partner
+         plan%partner(i_partner) = -1
+         i_rank = MODULO(i_kp - 1, n_rank)
+         partner_rank = MODULO(i_partner - 1, n_rank)
+         paired(i_rank) = paired(i_rank) + 1
+         load(partner_rank) = load(partner_rank) - 1
+      END DO
+
       n_partner = 0
       DO i_kp = 1, n_kp
-         IF (i_kp <= n_mesh) THEN
-            i_partner = bs_env%ri_rs_kp%index_of_minus_q(i_kp)
-            ! Σ comes from the real-output K2R and a real-space product. Its R2K
-            ! conjugacy also holds when evGW0 constructs both Green's functions separately.
-            ! Keep independent band-path targets even when they land on the mesh.
-            IF (i_kp /= i_partner .AND. plan%mesh_index(i_kp) == i_kp .AND. &
-                plan%mesh_index(i_partner) == i_partner) THEN
-               IF (i_partner < i_kp) CYCLE
-               plan%partner(i_kp) = i_partner
-            END IF
+         i_partner = plan%partner(i_kp)
+         IF (i_partner < 0) THEN
+            plan%partner(i_kp) = 0
+            CYCLE
          END IF
          i_rank = MODULO(i_kp - 1, n_rank)
+         ! Switch to the other owner only if this balances the exchange without
+         ! increasing the maximum number of cached partner orbitals.
+         IF (i_partner > i_kp) THEN
+            partner_rank = MODULO(i_partner - 1, n_rank)
+            IF (load(i_rank) > load(partner_rank) + 1 .AND. paired(i_rank) > paired(partner_rank)) THEN
+               load(i_rank) = load(i_rank) - 1
+               load(partner_rank) = load(partner_rank) + 1
+               paired(i_rank) = paired(i_rank) - 1
+               paired(partner_rank) = paired(partner_rank) + 1
+               plan%partner(i_partner) = i_kp
+               plan%partner(i_kp) = 0
+               CYCLE
+            END IF
+         END IF
          plan%counts(i_rank) = plan%counts(i_rank) + 1
          plan%jobs(plan%counts(i_rank), i_rank) = i_kp
          IF (i_rank /= env%mepos .OR. plan%partner(i_kp) == 0) CYCLE
