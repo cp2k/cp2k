@@ -74,9 +74,8 @@ MODULE ri_rs_gamma_dbcsr_matrices
 
    ! Share of the free memory per rank after the reserve and one panel step for the kept panels B_p
    REAL(KIND=dp), PARAMETER, PRIVATE :: panel_cache_fraction = 0.5_dp
-   ! Largest share K/B of the kept panels in the panel budget B, and the margin of their budget (1 + margin) K
-   REAL(KIND=dp), PARAMETER, PRIVATE :: keep_panels_fraction = 0.5_dp, &
-                                        kept_panels_margin = 0.05_dp
+   ! Largest share K/B of the kept panels in the panel budget B
+   REAL(KIND=dp), PARAMETER, PRIVATE :: keep_panels_fraction = 0.5_dp
 
 CONTAINS
 
@@ -1667,6 +1666,7 @@ CONTAINS
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
       LOGICAL, INTENT(OUT)                               :: release_B
 
+      INTEGER                                            :: n_cols, n_rows
       REAL(KIND=dp)                                      :: bytes
 
       IF (ASSOCIATED(cache%panel(ipan)%matrix)) THEN
@@ -1675,7 +1675,10 @@ CONTAINS
          CALL dbcsr_release(cache%panel(ipan)%matrix)
          DEALLOCATE (cache%panel(ipan)%matrix)
       END IF
-      bytes = real_bytes*REAL(dbcsr_get_data_size(B_pan), dp)
+      ! DBCSR can allocate about 20 % more than the elements of B_p. This reserve is not counted, here
+      ! or in memory_of_kept_panels: the free memory outside the panel budget covers it.
+      CALL dbcsr_get_info(B_pan, nfullrows_local=n_rows, nfullcols_local=n_cols)
+      bytes = real_bytes*MIN(REAL(dbcsr_get_data_size(B_pan), dp), REAL(n_rows, dp)*REAL(n_cols, dp))
       CALL para_env%max(bytes)
       release_B = cache%kept_bytes + bytes > cache%budget_bytes
       IF (.NOT. release_B) THEN
@@ -1802,6 +1805,38 @@ CONTAINS
    END SUBROUTINE ri_matrix_in_z_layout
 
 ! **************************************************************************************************
+!> \brief Memory (bytes) for keeping all panels B_p (panel rows × grid points), as keep_grid_panel
+!>        counts it: the largest share of a rank for every panel, summed over the panels.
+!>        B_p has the distribution of create_product_matrix: block i of a panel is on process row
+!>        MOD(i - 1, nprows), grid block j on process column MOD(j - 1, npcols). One rank has both the
+!>        most rows and the most columns, so the largest share of a panel is their product.
+!> \param blk_sizes grid points of every grid block
+!> \param nprows rows of the process grid
+!> \param npcols columns of the process grid
+!> \param pan_first first grid block of every panel
+!> \param pan_last last grid block of every panel
+!> \return memory of the kept panels
+! **************************************************************************************************
+   PURE FUNCTION memory_of_kept_panels(blk_sizes, nprows, npcols, pan_first, pan_last) RESULT(bytes)
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: blk_sizes
+      INTEGER, INTENT(IN)                                :: nprows, npcols
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: pan_first, pan_last
+      REAL(KIND=dp)                                      :: bytes
+
+      INTEGER                                            :: i, ipan, max_cols, sum_max_rows
+
+      max_cols = MAXVAL([(SUM(blk_sizes(i::npcols)), i=1, npcols)])
+      sum_max_rows = 0
+      DO ipan = 1, SIZE(pan_first)
+         ASSOCIATE (panel_blk_sizes => blk_sizes(pan_first(ipan):pan_last(ipan)))
+            sum_max_rows = sum_max_rows + MAXVAL([(SUM(panel_blk_sizes(i::nprows)), i=1, nprows)])
+         END ASSOCIATE
+      END DO
+      bytes = real_bytes*REAL(sum_max_rows, dp)*REAL(max_cols, dp)
+
+   END FUNCTION memory_of_kept_panels
+
+! **************************************************************************************************
 !> \brief Resolve and cache grid-batch boundaries for RI-RS streaming contractions.
 !>        Per-rank budget B = 0.8 · (available − batch_reserve_GB); B − K with K the kept panels.
 !> \param ri_rs collocation and fitting matrices, grid geometry and owned batch cache
@@ -1811,10 +1846,10 @@ CONTAINS
 !> \param cutoff grid-centroid distance cutoff; zero disables geometric truncation
 !> \param unit_nr output unit (optional); a periodic cutoff plan prints its pair statistics there
 !> \param keep_all_panels plan room K for keeping all panels B_p (optional, default no)
-!> \param kept_panels_GB budget per rank of the kept panels, returned when the plan is made (optional)
+!> \param kept_panels_bytes budget (bytes per rank) of the kept panels, returned when the plan is made (optional)
 ! **************************************************************************************************
    SUBROUTINE choose_grid_block_batches(ri_rs, para_env, pan_first, pan_last, cutoff, unit_nr, &
-                                        keep_all_panels, kept_panels_GB)
+                                        keep_all_panels, kept_panels_bytes)
 
       TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -1823,7 +1858,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: cutoff
       INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
       LOGICAL, INTENT(IN), OPTIONAL                      :: keep_all_panels
-      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: kept_panels_GB
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: kept_panels_bytes
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'choose_grid_block_batches'
       REAL(KIND=dp), PARAMETER                           :: budget_fraction = 0.8_dp, &
@@ -1838,8 +1873,9 @@ CONTAINS
                                                             use_cutoff
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: used
       REAL(KIND=dp)                                      :: effective_cutoff, f_max, f_mean, f_min, &
-                                                            f_near, fix_GB, kept_GB, mem_avail_GB, &
-                                                            mem_budget_GB, need_GB, nnz_row, one_GB
+                                                            f_near, fix_GB, kept_bytes, mem_avail_GB, &
+                                                            mem_budget_GB, need_GB, needed_bytes, &
+                                                            nnz_row, one_GB
       CHARACTER(LEN=512)                                 :: msg_text
       LOGICAL                                            :: no_plan
       TYPE(dbcsr_distribution_type)                      :: dist
@@ -1857,7 +1893,7 @@ CONTAINS
          ! This is an exact cache key, not a tolerance-based geometric comparison.
          IF (ri_rs%batch_plan_cutoff == effective_cutoff) THEN
             ! the budget of the kept panels is returned by the call that makes the plan
-            CPASSERT(.NOT. PRESENT(kept_panels_GB))
+            CPASSERT(.NOT. PRESENT(kept_panels_bytes))
             IF (PRESENT(pan_first)) ALLOCATE (pan_first, SOURCE=ri_rs%pan_first)
             IF (PRESENT(pan_last)) ALLOCATE (pan_last, SOURCE=ri_rs%pan_last)
             CALL timestop(handle)
@@ -1914,26 +1950,31 @@ CONTAINS
          CALL cp_abort(__LOCATION__, TRIM(msg_text))
       END IF
 
-      ! Kept panels K = 8 B n_grid² / n_procs per rank; if K ≤ f B, plan with the budget B − K
-      kept_GB = 0.0_dp
+      ! Memory K of the kept panels: if K is at most keep_panels_fraction of the budget B, plan again
+      ! with B − K. The new plan can have more panels and a larger K: repeat until K is enough for it.
+      kept_bytes = 0.0_dp
       IF (keep_panels .AND. mem_budget_GB > 0.0_dp) THEN
-         kept_GB = real_bytes*REAL(n_grid_total, dp)**2/REAL(para_env%num_pe, dp)/bytes_per_GB
-         kept_fits = kept_GB <= keep_panels_fraction*mem_budget_GB
-         IF (kept_fits) THEN
-            CALL plan_grid_block_batches(r_blk_sizes, min_dim, kept_first, kept_last, &
-                                         n_RI, n_ao, para_env%num_pe, mem_budget_GB - kept_GB, nnz_row, &
-                                         fits=kept_fits)
-         END IF
+         kept_bytes = memory_of_kept_panels(r_blk_sizes, nprows, npcols, ri_rs%pan_first, ri_rs%pan_last)
+         DO
+            kept_fits = kept_bytes <= keep_panels_fraction*mem_budget_GB*bytes_per_GB
+            IF (.NOT. kept_fits) EXIT
+            CALL plan_grid_block_batches(r_blk_sizes, min_dim, kept_first, kept_last, n_RI, n_ao, &
+                                         para_env%num_pe, mem_budget_GB - kept_bytes/bytes_per_GB, &
+                                         nnz_row, fits=kept_fits)
+            IF (.NOT. kept_fits) EXIT
+            needed_bytes = memory_of_kept_panels(r_blk_sizes, nprows, npcols, kept_first, kept_last)
+            IF (needed_bytes <= kept_bytes) EXIT
+            kept_bytes = needed_bytes
+         END DO
          IF (kept_fits) THEN
             DEALLOCATE (ri_rs%pan_first, ri_rs%pan_last)
             CALL MOVE_ALLOC(kept_first, ri_rs%pan_first)
             CALL MOVE_ALLOC(kept_last, ri_rs%pan_last)
-            kept_GB = (1.0_dp + kept_panels_margin)*kept_GB
          ELSE
-            kept_GB = 0.0_dp
+            kept_bytes = 0.0_dp
          END IF
       END IF
-      IF (PRESENT(kept_panels_GB)) kept_panels_GB = kept_GB
+      IF (PRESENT(kept_panels_bytes)) kept_panels_bytes = kept_bytes
 
       ! Periodic cutoff: fraction of grid pairs kept, Σ_batches (template elements) / n_grid², and
       ! the fraction of grid rows a batch needs as operands (its near set), min / mean / max.
