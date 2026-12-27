@@ -254,7 +254,7 @@ CONTAINS
 
       INTEGER                                            :: handle, n_grid, n_RI, unit_nr
       LOGICAL                                            :: periodic
-      REAL(KIND=dp)                                      :: kept_GB, t_start, time_setup
+      REAL(KIND=dp)                                      :: t_start, time_setup
       TYPE(cell_type), POINTER                           :: cell
       TYPE(coulomb_operator_type)                        :: ri_metric
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
@@ -319,8 +319,8 @@ CONTAINS
       ! 7. Panels of grid rows with the memory budget for keeping Z_p Ṽ Zᵀ; AUTO_RI basis stored
       !    for later geometries
       CALL choose_grid_block_batches(ri_rs_hfx%ri_rs, para_env, cutoff=0.0_dp, &
-                                     keep_all_panels=.TRUE., kept_panels_GB=kept_GB)
-      ri_rs_hfx%panel_cache%planned_budget_bytes = kept_GB*bytes_per_GB
+                                     keep_all_panels=.TRUE., &
+                                     kept_panels_bytes=ri_rs_hfx%panel_cache%planned_budget_bytes)
       CALL store_auto_ri_basis_of_first_geometry(first_geometry, ri_rs_hfx%auto_ri)
 
       time_setup = m_walltime() - t_start
