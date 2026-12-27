@@ -45,6 +45,8 @@ MODULE kpoint_lattice_fft
    PUBLIC :: k_grid_to_cell_panel_width, k_grid_to_cell_pair_major_batch
    PUBLIC :: lattice_fft_prepare_geometry, lattice_fft_real_sink_type
 
+   ! Largest deviation of N*k from an integer for a k-point of a regular mesh with N points
+   REAL(KIND=dp), PARAMETER :: map_tolerance = 2.0E-10_dp
    ! Keep pair-major grid filling in cache-sized strips of AO elements and images.
    INTEGER, PARAMETER :: fft_pack_rows = 8, fft_pack_cells = 32
    ! Avoid OpenMP launch overhead unless a packing/extraction stage has enough values.
@@ -128,8 +130,6 @@ CONTAINS
       INTEGER, DIMENSION(:, :), INTENT(OUT), OPTIONAL    :: grid_index
       REAL(KIND=dp), DIMENSION(3), INTENT(OUT), OPTIONAL :: k_offset
       LOGICAL, INTENT(IN), OPTIONAL                      :: allow_incomplete
-
-      REAL(KIND=dp), PARAMETER                           :: map_tolerance = 2.0E-10_dp
 
       INTEGER                                            :: d, ik, m, nkp
       INTEGER, DIMENSION(3)                              :: index
@@ -666,7 +666,7 @@ CONTAINS
       ! Keep the public k-to-k permutation exclusive to complete meshes.
       half_shift = NINT(2.0_dp*k_offset*REAL(nkp_grid, dp))
       IF (ALL(work%nfft == nkp_grid([3, 2, 1])) .AND. &
-          ALL(ABS(2.0_dp*k_offset*REAL(nkp_grid, dp) - REAL(half_shift, dp)) <= 64.0_dp*EPSILON(1.0_dp))) THEN
+          ALL(ABS(2.0_dp*k_offset*REAL(nkp_grid, dp) - REAL(half_shift, dp)) <= map_tolerance)) THEN
          ALLOCATE (slot_to_k(PRODUCT(work%nfft)), SOURCE=0)
          IF (nkp == SIZE(slot_to_k)) ALLOCATE (work%k_partner(nkp))
          ALLOCATE (work%real_pairs(3, nkp))

@@ -42,6 +42,8 @@ MODULE ri_rs_kp_setup
 
    ! Tolerance for a sum of fractional k-point coordinates to be a reciprocal lattice vector.
    REAL(KIND=dp), PARAMETER :: eps_kpoint = 1.0E-8_dp
+   ! A shift of the k mesh further away from a multiple of 1/(2N) was written with too few digits
+   REAL(KIND=dp), PARAMETER :: eps_rounded_shift = 1.0E-15_dp
 
 CONTAINS
 
@@ -255,13 +257,20 @@ CONTAINS
       ! The mesh holds -k for every k only if the shift is a multiple of half a mesh step
       half_steps(:) = REAL(2*n_mesh, dp)*kpoints%kp_shift
       shift_in_half_steps(:) = NINT(half_steps)
+      WRITE (mesh_and_shift, "(3(1X,I0),A,3(1X,F19.16))") n_mesh, " with the shift", &
+         kpoints%kp_shift
       IF (ANY(ABS(half_steps - shift_in_half_steps) > eps_kpoint)) THEN
-         WRITE (mesh_and_shift, "(3(1X,I0),A,3(1X,F19.16))") n_mesh, " with the shift", &
-            kpoints%kp_shift
          CALL cp_abort(__LOCATION__, "RI-RS needs -k for every k-point k of the mesh"// &
                        TRIM(mesh_and_shift)//". For N k-points in a direction, the shift "// &
                        "must be a multiple of 1/(2N). Write it with at least 16 digits, "// &
-                       "for example 0.0833333333333333 instead of 0.0833 for 1/12.")
+                       "for example 0.0833333333333333 instead of 0.0833 for 1/12. "// &
+                       "For a mesh with the Gamma point, use GAMMA_CENTERED instead of a shift.")
+      ELSE IF (ANY(ABS(half_steps - shift_in_half_steps) > eps_rounded_shift*2*n_mesh)) THEN
+         CALL cp_warn(__LOCATION__, "The k-point mesh"//TRIM(mesh_and_shift)// &
+                      " has a rounded shift: a mesh with the Gamma point misses it "// &
+                      "slightly. RI-RS uses the nearest multiple of 1/(2N) for N k-points "// &
+                      "in a direction. For a mesh with the Gamma point, better use "// &
+                      "GAMMA_CENTERED instead of a shift.")
       END IF
       ALLOCATE (kpoints%xkp(3, kpoints%nkp), kpoints%wkp(kpoints%nkp))
       ! The numerator is an integer: adding the rounded shift itself (0.08333333333333 for 1/12)
