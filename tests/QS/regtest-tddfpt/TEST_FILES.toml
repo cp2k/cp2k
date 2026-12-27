@@ -8,7 +8,7 @@
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.29582687E+00}
 ]
 "H2O_tddfpt-t-1.inp"               = [
-  {matcher = "TDDFPT_Check_Energy", tol = 4.0E-06, ref = 0.289055E+00},
+  {matcher = "TDDFPT_Check_Energy", tol = 4.0E-06, ref = 0.284070E+00},
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.00000000E+00}
 ]
 "H2Oplus_tddfpt.inp"               = [
@@ -20,8 +20,8 @@
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.00056540661}
 ]
 "NO_tddfpt-t-1.inp"                = [
-  {matcher = "TDDFPT_Check_Energy", tol = 2.0E-04, ref = 0.324319E+00},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.00061671143}
+  {matcher = "TDDFPT_Check_Energy", tol = 2.0E-04, ref = 0.321782E+00},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.00055246722}
 ]
 "H2O_tddfpt-s-2.inp"               = [
   {matcher = "TDDFPT_Check_Energy", tol = 4.0E-06, ref = 0.543390E+00},
