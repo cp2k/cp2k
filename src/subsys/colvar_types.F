@@ -1468,6 +1468,8 @@ CONTAINS
          colvar_out%population_param%nncrd = colvar_in%population_param%nncrd
          colvar_out%population_param%ndcrd = colvar_in%population_param%ndcrd
          colvar_out%population_param%r_0 = colvar_in%population_param%r_0
+         colvar_out%population_param%n0 = colvar_in%population_param%n0
+         colvar_out%population_param%sigma = colvar_in%population_param%sigma
          colvar_out%population_param%use_kinds_from = colvar_in%population_param%use_kinds_from
          colvar_out%population_param%use_kinds_to = colvar_in%population_param%use_kinds_to
          IF (colvar_in%population_param%use_kinds_from) THEN
