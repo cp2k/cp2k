@@ -227,8 +227,15 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: weights_follow_eigenvalues(:)
 
       INTEGER                                            :: i_k, i_minus_k, i_source, &
-                                                            i_source_minus_k
+                                                            i_source_minus_k, n_rank, owner, &
+                                                            partner
+      INTEGER, ALLOCATABLE                               :: input(:)
+      INTEGER :: jobs(0:SIZE(plan%ll_counts) - 1)
 
+      n_rank = SIZE(plan%ll_counts)
+      DO owner = 0, n_rank - 1
+         jobs(owner) = (SIZE(plan%input_to_native) + n_rank - 1 - owner)/n_rank
+      END DO
       CPASSERT(PRESENT(eigenvalues) .EQV. PRESENT(weights_follow_eigenvalues))
       DO i_source = 1, SIZE(plan%input_to_native)
          i_source_minus_k = plan%inverse%k_partner(i_source)
@@ -242,10 +249,29 @@ CONTAINS
                 1024.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, MAXVAL(ABS(eigenvalues(:, i_k))), &
                                               MAXVAL(ABS(eigenvalues(:, i_minus_k))))) CYCLE
          END IF
+         partner = MODULO(i_minus_k - 1, n_rank)
+         jobs(partner) = jobs(partner) - 1
          plan%G_ll_source_k(i_source_minus_k) = i_source
          plan%n_G_ll_from_conjugate = plan%n_G_ll_from_conjugate + 1
       END DO
 
+      ! A mixed shift or partial reuse can leave a few owners with an extra round.
+      ! Switch only verified pairs. Native order keeps the choice independent of the batch width.
+      IF (.NOT. PRESENT(eigenvalues) .OR. MAXVAL(jobs) - MINVAL(jobs) <= 1) RETURN
+      ALLOCATE (input(SIZE(plan%input_to_native)))
+      input(plan%input_to_native) = [(i_k, i_k=1, SIZE(input))]
+      DO i_minus_k = 1, SIZE(input)
+         i_source_minus_k = input(i_minus_k)
+         i_source = plan%G_ll_source_k(i_source_minus_k)
+         IF (i_source == i_source_minus_k) CYCLE
+         owner = MODULO(plan%input_to_native(i_source) - 1, n_rank)
+         partner = MODULO(i_minus_k - 1, n_rank)
+         IF (jobs(owner) <= jobs(partner) + 1) CYCLE
+         plan%G_ll_source_k(i_source) = i_source_minus_k
+         plan%G_ll_source_k(i_source_minus_k) = i_source_minus_k
+         jobs(owner) = jobs(owner) - 1
+         jobs(partner) = jobs(partner) + 1
+      END DO
    END SUBROUTINE G_ll_minus_k_from_conjugate_G_ll_k
 
 END MODULE ri_rs_kp_G_ll
