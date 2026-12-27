@@ -15,4 +15,7 @@
   {matcher = "FIST_atom_1_force_x", tol = 1.0E-8, ref = -0.0108888889},
   {matcher = "M031", tol = 1.0E-9, ref = -2.75561051132E+03},
 ]
+"periodic_efield_branch.inp"     = [
+  {matcher = "M_CONS_QTY", tol = 1.0E-8, ref = -0.044511527},
+]
 #EOF

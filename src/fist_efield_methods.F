@@ -72,7 +72,7 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: atom_list
       LOGICAL                                            :: use_charges, virial
       REAL(KIND=dp)                                      :: q, theta
-      REAL(KIND=dp), DIMENSION(3)                        :: dfilter, di, dipole, fieldpol, fq, phase
+      REAL(KIND=dp), DIMENSION(3)                        :: dfilter, di, dipole, fieldpol, fq
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
 
       qenergy = 0.0_dp
@@ -117,8 +117,8 @@ CONTAINS
          END DO
       END DO
 
-      phase = twopi*MATMUL(cell%h_inv, dipole)
-      dipole = MATMUL(cell%hmat, ATAN2(SIN(phase), COS(phase)))/twopi
+      ! The total dipole is not folded either: the energy (and the force for constant D) would jump whenever
+      ! it exceeds half a cell
 
       IF (efield%displacement) THEN
          ! E = (omega/8Pi)(D - 4Pi*P)^2
@@ -141,7 +141,7 @@ CONTAINS
       END IF
 
       IF (virial) THEN
-         ! E = fieldpol*dipole, and the phases do not change under strain
+         ! E = fieldpol*dipole, and the dipole scales with the cell under strain
          DO j = 1, 3
             qpv(j, 1:3) = -fieldpol(j)*dipole(1:3)
          END DO
