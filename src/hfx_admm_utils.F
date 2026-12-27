@@ -1272,7 +1272,9 @@ CONTAINS
             IF (calculate_forces) THEN
                CPABORT("Forces and stress of DFT%XC%HF%RI_RS without k-points are not implemented")
             END IF
-            IF (qs_env%run_rtp) CPABORT("DFT%XC%HF%RI_RS is not implemented for RTP/EMD")
+            IF (qs_env%run_rtp .AND. qs_upf_inverse_scf_active(qs_env%ks_env)) THEN
+               CPABORT("Real-time TDDFT with USPP or PAW is not implemented with DFT%XC%HF%RI_RS")
+            END IF
             IF (do_adiabatic_rescaling) THEN
                CPABORT("DFT%XC%HF%RI_RS is not implemented with DFT%XC%ADIABATIC_RESCALING")
             END IF
@@ -1373,6 +1375,15 @@ CONTAINS
                                      name="HF exch. part of matrix_ks_aux_fit for ADMMS")
                   END DO
                END IF
+
+            ELSE IF (x_data(irep, 1)%do_hfx_ri_rs_gamma) THEN
+
+               ! RI-RS HFX of the imaginary (antisymmetric) part of the density matrix
+               CALL hfx_ri_rs_gamma_update_ks(qs_env, x_data(irep, 1)%ri_rs_hfx_gamma, hfx_ri_rs_section, &
+                                              x_data(irep, 1)%ri_rs_first_geometry, &
+                                              matrix_ks_orb, rho_ao_orb, ehfxrt, .FALSE., &
+                                              x_data(irep, 1)%general_parameter%fraction, &
+                                              x_data(irep, 1)%potential_parameter)
 
             ELSE
                DO ispin = 1, mspin

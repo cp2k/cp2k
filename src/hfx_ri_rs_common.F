@@ -121,6 +121,7 @@ CONTAINS
       TYPE(scf_control_type), POINTER                    :: scf_control
 
       rebuild = .FALSE.
+      IF (qs_env%run_rtp) RETURN
       IF (hfx%rebuild_interval == 0 .OR. hfx%n_ks_builds == 0) RETURN
       IF (hfx%ri_rs%use_auto_ri_of_first_geometry) RETURN
       IF (MODULO(hfx%n_ks_builds, hfx%rebuild_interval) /= 0) RETURN
