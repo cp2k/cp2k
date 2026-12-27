@@ -15,9 +15,9 @@ MODULE colvar_utils
    USE cell_types,                      ONLY: cell_type
    USE colvar_methods,                  ONLY: colvar_eval_mol_f
    USE colvar_types,                    ONLY: &
-        colvar_counters, colvar_setup, colvar_type, coord_colvar_id, distance_from_path_colvar_id, &
-        gyration_colvar_id, mindist_colvar_id, population_colvar_id, reaction_path_colvar_id, &
-        rmsd_colvar_id
+        append_atom_or_point_at_atom, colvar_counters, colvar_setup, colvar_type, coord_colvar_id, &
+        distance_from_path_colvar_id, gyration_colvar_id, mindist_colvar_id, population_colvar_id, &
+        reaction_path_colvar_id, rmsd_colvar_id
    USE cp_subsys_types,                 ONLY: cp_subsys_get,&
                                               cp_subsys_type
    USE distribution_1d_types,           ONLY: distribution_1d_type
@@ -27,7 +27,6 @@ MODULE colvar_utils
                                               rmsd_list
    USE kinds,                           ONLY: dp
    USE mathlib,                         ONLY: invert_matrix
-   USE memory_utilities,                ONLY: reallocate
    USE molecule_kind_list_types,        ONLY: molecule_kind_list_type
    USE molecule_kind_types,             ONLY: colvar_constraint_type,&
                                               fixd_constraint_type,&
@@ -584,9 +583,8 @@ CONTAINS
                      name_kind = TRIM(particles(i)%atomic_kind%name)
                      CALL uppercase(name_kind)
                      IF (TRIM(colvar%coord_param%c_kinds_from(j)) == name_kind) THEN
-                        CALL reallocate(colvar%coord_param%i_at_from, 1, colvar%coord_param%n_atoms_from + 1)
-                        colvar%coord_param%n_atoms_from = colvar%coord_param%n_atoms_from + 1
-                        colvar%coord_param%i_at_from(colvar%coord_param%n_atoms_from) = i
+                        CALL append_atom_or_point_at_atom(colvar, i, colvar%coord_param%i_at_from, &
+                                                          colvar%coord_param%n_atoms_from)
                      END IF
                   END DO
                END DO
@@ -602,9 +600,8 @@ CONTAINS
                      name_kind = TRIM(particles(i)%atomic_kind%name)
                      CALL uppercase(name_kind)
                      IF (TRIM(colvar%coord_param%c_kinds_to(j)) == name_kind) THEN
-                        CALL reallocate(colvar%coord_param%i_at_to, 1, colvar%coord_param%n_atoms_to + 1)
-                        colvar%coord_param%n_atoms_to = colvar%coord_param%n_atoms_to + 1
-                        colvar%coord_param%i_at_to(colvar%coord_param%n_atoms_to) = i
+                        CALL append_atom_or_point_at_atom(colvar, i, colvar%coord_param%i_at_to, &
+                                                          colvar%coord_param%n_atoms_to)
                      END IF
                   END DO
                END DO
@@ -620,9 +617,8 @@ CONTAINS
                      name_kind = TRIM(particles(i)%atomic_kind%name)
                      CALL uppercase(name_kind)
                      IF (TRIM(colvar%coord_param%c_kinds_to_b(j)) == name_kind) THEN
-                        CALL reallocate(colvar%coord_param%i_at_to_b, 1, colvar%coord_param%n_atoms_to_b + 1)
-                        colvar%coord_param%n_atoms_to_b = colvar%coord_param%n_atoms_to_b + 1
-                        colvar%coord_param%i_at_to_b(colvar%coord_param%n_atoms_to_b) = i
+                        CALL append_atom_or_point_at_atom(colvar, i, colvar%coord_param%i_at_to_b, &
+                                                          colvar%coord_param%n_atoms_to_b)
                      END IF
                   END DO
                END DO
@@ -646,9 +642,8 @@ CONTAINS
                      name_kind = TRIM(particles(i)%atomic_kind%name)
                      CALL uppercase(name_kind)
                      IF (TRIM(colvar%mindist_param%k_coord_from(j)) == name_kind) THEN
-                        CALL reallocate(colvar%mindist_param%i_coord_from, 1, colvar%mindist_param%n_coord_from + 1)
-                        colvar%mindist_param%n_coord_from = colvar%mindist_param%n_coord_from + 1
-                        colvar%mindist_param%i_coord_from(colvar%mindist_param%n_coord_from) = i
+                        CALL append_atom_or_point_at_atom(colvar, i, colvar%mindist_param%i_coord_from, &
+                                                          colvar%mindist_param%n_coord_from)
                      END IF
                   END DO
                END DO
@@ -664,9 +659,8 @@ CONTAINS
                      name_kind = TRIM(particles(i)%atomic_kind%name)
                      CALL uppercase(name_kind)
                      IF (TRIM(colvar%mindist_param%k_coord_to(j)) == name_kind) THEN
-                        CALL reallocate(colvar%mindist_param%i_coord_to, 1, colvar%mindist_param%n_coord_to + 1)
-                        colvar%mindist_param%n_coord_to = colvar%mindist_param%n_coord_to + 1
-                        colvar%mindist_param%i_coord_to(colvar%mindist_param%n_coord_to) = i
+                        CALL append_atom_or_point_at_atom(colvar, i, colvar%mindist_param%i_coord_to, &
+                                                          colvar%mindist_param%n_coord_to)
                      END IF
                   END DO
                END DO
@@ -690,9 +684,8 @@ CONTAINS
                      name_kind = TRIM(particles(i)%atomic_kind%name)
                      CALL uppercase(name_kind)
                      IF (TRIM(colvar%population_param%c_kinds_from(j)) == name_kind) THEN
-                        CALL reallocate(colvar%population_param%i_at_from, 1, colvar%population_param%n_atoms_from + 1)
-                        colvar%population_param%n_atoms_from = colvar%population_param%n_atoms_from + 1
-                        colvar%population_param%i_at_from(colvar%population_param%n_atoms_from) = i
+                        CALL append_atom_or_point_at_atom(colvar, i, colvar%population_param%i_at_from, &
+                                                          colvar%population_param%n_atoms_from)
                      END IF
                   END DO
                END DO
@@ -708,9 +701,8 @@ CONTAINS
                      name_kind = TRIM(particles(i)%atomic_kind%name)
                      CALL uppercase(name_kind)
                      IF (TRIM(colvar%population_param%c_kinds_to(j)) == name_kind) THEN
-                        CALL reallocate(colvar%population_param%i_at_to, 1, colvar%population_param%n_atoms_to + 1)
-                        colvar%population_param%n_atoms_to = colvar%population_param%n_atoms_to + 1
-                        colvar%population_param%i_at_to(colvar%population_param%n_atoms_to) = i
+                        CALL append_atom_or_point_at_atom(colvar, i, colvar%population_param%i_at_to, &
+                                                          colvar%population_param%n_atoms_to)
                      END IF
                   END DO
                END DO
@@ -735,9 +727,8 @@ CONTAINS
                      name_kind = TRIM(particles(i)%atomic_kind%name)
                      CALL uppercase(name_kind)
                      IF (TRIM(colvar%gyration_param%c_kinds(j)) == name_kind) THEN
-                        CALL reallocate(colvar%gyration_param%i_at, 1, colvar%gyration_param%n_atoms + 1)
-                        colvar%gyration_param%n_atoms = colvar%gyration_param%n_atoms + 1
-                        colvar%gyration_param%i_at(colvar%gyration_param%n_atoms) = i
+                        CALL append_atom_or_point_at_atom(colvar, i, colvar%gyration_param%i_at, &
+                                                          colvar%gyration_param%n_atoms)
                      END IF
                   END DO
                END DO

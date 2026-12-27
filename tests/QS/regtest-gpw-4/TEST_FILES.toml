@@ -30,7 +30,7 @@
 # molecular dipole of a chain longer than half of the cell
 "C8H18-dipole.inp"       = [{matcher = "M086", tol = 1e-2, ref = 0.0}]
 # new colvar
-"C2H4-meta.inp"          = [{matcher = "E_total", tol = 7e-14, ref = -14.34745108304802}]
+"C2H4-meta.inp"          = [{matcher = "E_total", tol = 7e-14, ref = -14.34748945860089}]
 # improved atomic_kind
 "test-pdb.inp"           = [{matcher = "E_total", tol = 4e-12, ref = -115.77996962808501}]
 # Spin density DDAP charges
