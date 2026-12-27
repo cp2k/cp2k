@@ -40,7 +40,11 @@ MODULE cp_dbcsr_cp2k_link
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp,&
+                                              int_8,&
                                               real_8
+   USE kpoint_types,                    ONLY: get_kpoint_info,&
+                                              kpoint_grid_shape,&
+                                              kpoint_type
    USE orbital_pointers,                ONLY: nso
    USE qs_integral_utils,               ONLY: basis_set_list_setup
    USE qs_kind_types,                   ONLY: qs_kind_type
@@ -54,6 +58,7 @@ MODULE cp_dbcsr_cp2k_link
                                               neighbor_list_iterator_release,&
                                               neighbor_list_set_p_type
    USE string_utilities,                ONLY: s2a
+   USE util,                            ONLY: sort
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -64,6 +69,7 @@ MODULE cp_dbcsr_cp2k_link
    PUBLIC :: cp_dbcsr_config
    PUBLIC :: cp_dbcsr_alloc_block_from_nbl, cp_dbcsr_create_set_from_nbl, dbcsr_nbl_pattern_type
    PUBLIC :: cp_dbcsr_to_csr_screening
+   PUBLIC :: bvk_wigner_seitz_weights, scale_images_by_bvk_wigner_seitz_weight
 
    PRIVATE
 
@@ -729,5 +735,134 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE cp_dbcsr_to_csr_screening
+
+! **************************************************************************************************
+!> \brief Compute the Wigner-Seitz weights of the neighbor-list entries in the
+!>        Born-von Karman supercell of the k-point mesh. The cells R of one atom pair fall into the
+!>        classes R mod N_k of the mesh N_k. A cell whose atom-pair vector is one of the m shortest
+!>        of its class gets the weight 1/m, all other cells get the weight zero.
+!>        A matrix X(R) = sum_k w_k X(k) exp(-ikR) repeats itself in every supercell, so on a
+!>        neighbor list larger than the supercell, sum_R X(R) exp(ikR) counts each class several
+!>        times. After the weighting, sum_R X(R) exp(ikR) = X(k) holds on the mesh.
+!> \param sab_nl symmetric neighbor list of the matrices
+!> \param kpoints k-point environment with the mesh and the image indices
+!> \param weight image weights in neighbor-list order
+!> \param entry_block optional (block row, block column, image) per entry
+! **************************************************************************************************
+   SUBROUTINE bvk_wigner_seitz_weights(sab_nl, kpoints, weight, entry_block)
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_nl
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: weight(:)
+      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: entry_block(:, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'bvk_wigner_seitz_weights'
+      REAL(KIND=dp), PARAMETER                           :: eps_distance = 1.0E-6_dp
+
+      INTEGER                                            :: first, handle, iatom, ientry, jatom, &
+                                                            last, natom, nentry, nshortest
+      INTEGER(KIND=int_8)                                :: nclass
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: class_key
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: order
+      INTEGER, DIMENSION(3)                              :: cell, cell_class, nkp_grid
+      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
+      REAL(KIND=dp)                                      :: shortest
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: distance
+      REAL(KIND=dp), DIMENSION(3)                        :: rab
+      TYPE(neighbor_list_iterator_p_type), &
+         DIMENSION(:), POINTER                           :: nl_iterator
+
+      CALL timeset(routineN, handle)
+
+      CALL get_kpoint_info(kpoints, cell_to_index=cell_to_index)
+      nkp_grid(:) = kpoint_grid_shape(kpoints)
+      CPASSERT(ALL(nkp_grid >= 1))
+      nclass = INT(nkp_grid(1), int_8)*INT(nkp_grid(2), int_8)*INT(nkp_grid(3), int_8)
+
+      ! atom pairs (iatom, jatom), image and atom-pair distance of all local list entries
+      nentry = 0
+      natom = 0
+      CALL neighbor_list_iterator_create(nl_iterator, sab_nl)
+      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+         CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom)
+         nentry = nentry + 1
+         natom = MAX(natom, iatom, jatom)
+      END DO
+      CALL neighbor_list_iterator_release(nl_iterator)
+
+      IF (PRESENT(entry_block)) ALLOCATE (entry_block(3, nentry))
+      ALLOCATE (distance(nentry), class_key(nentry), order(nentry), weight(nentry))
+      ientry = 0
+      CALL neighbor_list_iterator_create(nl_iterator, sab_nl)
+      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+         CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, cell=cell, r=rab)
+         ientry = ientry + 1
+         ! symmetric storage: the block of the pair (iatom, jatom) has row MIN and column MAX
+         IF (PRESENT(entry_block)) THEN
+            entry_block(:, ientry) = [MIN(iatom, jatom), MAX(iatom, jatom), cell_to_index(cell(1), cell(2), cell(3))]
+         END IF
+         distance(ientry) = NORM2(rab)
+         cell_class(:) = MODULO(cell(:), nkp_grid(:))
+         class_key(ientry) = (INT(iatom - 1, int_8)*INT(natom, int_8) + INT(jatom - 1, int_8))*nclass + &
+                             INT(cell_class(1), int_8) + INT(nkp_grid(1), int_8)* &
+                             (INT(cell_class(2), int_8) + INT(nkp_grid(2), int_8)*INT(cell_class(3), int_8))
+      END DO
+      CALL neighbor_list_iterator_release(nl_iterator)
+
+      ! all cells of one atom pair and class are neighbors after sorting by the class key
+      IF (nentry > 0) CALL sort(class_key, nentry, order)
+      first = 1
+      DO WHILE (first <= nentry)
+         last = first
+         DO WHILE (last < nentry)
+            IF (class_key(last + 1) /= class_key(first)) EXIT
+            last = last + 1
+         END DO
+         shortest = MINVAL(distance(order(first:last)))
+         nshortest = COUNT(distance(order(first:last)) < shortest + eps_distance)
+         DO ientry = first, last
+            IF (distance(order(ientry)) < shortest + eps_distance) THEN
+               weight(order(ientry)) = 1.0_dp/REAL(nshortest, dp)
+            ELSE
+               weight(order(ientry)) = 0.0_dp
+            END IF
+         END DO
+         first = last + 1
+      END DO
+
+      CALL timestop(handle)
+
+   END SUBROUTINE bvk_wigner_seitz_weights
+
+! **************************************************************************************************
+!> \brief Scale the density images before the forward transform.
+!> \param matrices real-space matrices (spin, image)
+!> \param sab_nl symmetric neighbor list
+!> \param kpoints k-point mesh and image indices
+! **************************************************************************************************
+   SUBROUTINE scale_images_by_bvk_wigner_seitz_weight(matrices, sab_nl, kpoints)
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrices
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_nl
+      TYPE(kpoint_type), POINTER                         :: kpoints
+
+      INTEGER                                            :: ientry, img, ispin
+      INTEGER, ALLOCATABLE                               :: entry_block(:, :)
+      LOGICAL                                            :: found
+      REAL(KIND=dp), ALLOCATABLE                         :: weight(:)
+      REAL(KIND=dp), POINTER                             :: block(:, :)
+
+      CALL bvk_wigner_seitz_weights(sab_nl, kpoints, weight, entry_block)
+      DO ientry = 1, SIZE(weight)
+         IF (weight(ientry) == 1.0_dp) CYCLE
+         img = entry_block(3, ientry)
+         DO ispin = 1, SIZE(matrices, 1)
+            CALL dbcsr_get_block_p(matrices(ispin, img)%matrix, entry_block(1, ientry), &
+                                   entry_block(2, ientry), block, found)
+            IF (found) block(:, :) = weight(ientry)*block(:, :)
+         END DO
+      END DO
+
+   END SUBROUTINE scale_images_by_bvk_wigner_seitz_weight
 
 END MODULE cp_dbcsr_cp2k_link
