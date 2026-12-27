@@ -724,7 +724,7 @@ CONTAINS
       TYPE(particle_list_type), POINTER                  :: particles
       TYPE(virial_type), POINTER                         :: virial
       LOGICAL                                                :: atomic_e_converged, send_energy_offset, &
-                                                                keyword_explicit, ghost, floating
+                                                                keyword_explicit, ghost, floating, file_found
       INTEGER(C_INT)                                     :: do_restart_c = 0_C_INT
       INTEGER(C_INT)                                     :: n_frames
       INTEGER, DIMENSION(3)                              :: periodic
@@ -940,6 +940,10 @@ CONTAINS
 
          CALL section_vals_val_get(mlff_section, "INPUT_FILE", c_val=pk_input_file)
          IF (pk_input_file /= "") THEN
+            ! Prokyon would only print a warning and use its default model
+            INQUIRE (FILE=TRIM(pk_input_file), EXIST=file_found)
+            IF (.NOT. file_found) CALL cp_abort(__LOCATION__, "The Prokyon input file """// &
+                                                TRIM(pk_input_file)//""" does not exist.")
             pk_input_file = TRIM(pk_input_file)//C_NULL_CHAR
             ALLOCATE (c_str(LEN(pk_input_file)))
             DO i = 1, LEN(pk_input_file)
@@ -1086,6 +1090,8 @@ CONTAINS
          CALL prokyon_set_param_real(pk_instance, mlff_section, "REF_THRESH", &
                                      prokyon_env%dft_thresh, &
                                      cp_unit_from_cp2k(1.0_dp, "kjmol*angstrom^-1"))
+
+         CALL prokyon_set_param_int(pk_instance, mlff_section, "HIGH_ERR_NENVS")
 
          CALL prokyon_set_param_real(pk_instance, mlff_section, "HIGH_ERR_THRESH", &
                                      prokyon_env%unc_env_thresh, &

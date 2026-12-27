@@ -223,9 +223,19 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      CALL keyword_create(keyword, __LOCATION__, name="HIGH_ERR_NENVS", &
+                          description="Maximum number of atom environments with a force error above"// &
+                          " HIGH_ERR_THRESH that are added to each kernel in a reference step, in"// &
+                          " addition to those selected by ENV_THRESH. 0 switches this off.", &
+                          usage="HIGH_ERR_NENVS 5", &
+                          default_i_val=0_int_4, &
+                          repeats=.FALSE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
       CALL keyword_create(keyword, __LOCATION__, name="HIGH_ERR_THRESH", &
-                          description="Force error threshold for selecting high-error atom"// &
-                          " environments for adding to the sparse set.", &
+                          description="Force error above which atom environments are added, see"// &
+                          " HIGH_ERR_NENVS. Not used if HIGH_ERR_NENVS is 0.", &
                           usage="HIGH_ERR_THRESH 20.0", &
                           default_r_val=cp_unit_to_cp2k(value=20.0_dp, &
                                                         unit_str="kjmol*angstrom^-1"), &
@@ -431,8 +441,7 @@ CONTAINS
                           description="Type of the descriptor: B1 (two-body), B2 (three-body) or"// &
                           " B3 (four-body)", &
                           usage="TYPE B2", &
-                          default_lc_val="B2", &
-                          type_of_var=lchar_t, &
+                          default_c_val="B2", &
                           repeats=.FALSE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -449,8 +458,7 @@ CONTAINS
                           description="UNIFORM: one cutoff for all elements. NEIGHBOR: one cutoff for each"// &
                           " element as a neighbor.", &
                           usage="CUTOFF_MODE NEIGHBOR", &
-                          default_lc_val="UNIFORM", &
-                          type_of_var=lchar_t, &
+                          default_c_val="UNIFORM", &
                           repeats=.FALSE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -470,8 +478,7 @@ CONTAINS
                           description="UNIFORM: the same number of radial basis functions for all elements."// &
                           " NEIGHBOR: one number for each element as a neighbor.", &
                           usage="NBAS_RAD_MODE NEIGHBOR", &
-                          default_lc_val="UNIFORM", &
-                          type_of_var=lchar_t, &
+                          default_c_val="UNIFORM", &
                           repeats=.FALSE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
