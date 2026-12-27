@@ -314,11 +314,11 @@ CONTAINS
                           "a short-range potential, the default screening range is solved from "// &
                           "$\frac{\mathrm{erfc}(\omega \cdot r)}{r} = \epsilon_{\mathrm{schwarz}}$ "// &
                           "by Newton-Raphson method, with $\epsilon_{\mathrm{schwarz}}$ set by "// &
-                          "SCREENING/EPS_SCHWARZ. With RI_RS and k-points (POTENTIAL_TYPE COULOMB "// &
-                          "or SHORTRANGE), CUTOFF_RADIUS is the distance beyond the overlap of "// &
+                          "SCREENING/EPS_SCHWARZ. With RI_RS and k-points (POTENTIAL_TYPE COULOMB, "// &
+                          "SHORTRANGE or MIX_CL), CUTOFF_RADIUS is the distance beyond the overlap of "// &
                           "the basis functions up to which atom pairs enter the exchange "// &
                           "matrix $K_{\mu\nu}(\mathbf{R})$. Its default is half the shortest "// &
-                          "edge of the supercell of the k mesh ($N_i$ k-points along the "// &
+                          "periodic edge of the supercell of the k mesh ($N_i$ k-points along the "// &
                           "cell vector $\mathbf{a}_i$ give the edge $N_i |\mathbf{a}_i|$), "// &
                           "taken from the cell at the start of the run and kept during a "// &
                           "cell optimization.", &

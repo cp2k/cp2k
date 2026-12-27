@@ -11,7 +11,7 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE ri_rs_kp_metric_and_coulomb_matrices
-   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_all_atoms,&
+   USE auto_ri_types,                   ONLY: auto_ri_contract_ri_vector,&
                                               auto_ri_type
    USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
                                               gto_basis_set_type
@@ -117,31 +117,20 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_metric_inverse_at_q_zero'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: charge(:), M_metric(:, :), U_Pp(:, :)
-      INTEGER                                            :: handle, n_ref, n_RI
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: M_metric(:, :)
+      INTEGER                                            :: handle, n_RI
 
       CALL timeset(routineN, handle)
 
       n_RI = ri_rs_kp%n_RI
-      n_ref = n_RI
-      IF (ri_rs_kp%auto_ri%enabled) n_ref = SUM(ri_rs_kp%auto_ri%sizes_ref_RI)
       ALLOCATE (metric_zero_inverse(n_RI, n_RI), M_metric(n_RI, n_RI))
       CALL ri_2c_integrals_of_all_cells(ri_rs_kp%metric_lattice, ri_rs_kp%metric_lattice_cells, &
                                         ri_rs_kp%ri_rs%ri_metric, &
                                         0.0_dp, qs_env, ri_rs_kp%ri_rs%basis_set_RI, &
                                         ri_rs_kp%ri_matrix_struct, ri_rs_kp%auto_ri)
-      ALLOCATE (charge(n_ref), charge_direction(n_RI))
       CALL ri_2c_integrals_cells_to_q(ri_rs_kp%metric_lattice, ri_rs_kp%metric_lattice_cells, &
                                       [0.0_dp, 0.0_dp, 0.0_dp], M_metric)
-      CALL charges_of_ri_functions(qs_env, charge)
-      IF (ri_rs_kp%auto_ri%enabled) THEN
-         CALL auto_ri_contraction_of_all_atoms(ri_rs_kp%auto_ri, U_Pp)
-         charge_direction(:) = MATMUL(CONJG(TRANSPOSE(U_Pp)), charge)
-         DEALLOCATE (U_Pp)
-      ELSE
-         charge_direction(:) = charge
-      END IF
-      DEALLOCATE (charge)
+      CALL contracted_ri_charges(ri_rs_kp, qs_env, charge_direction)
       charge_norm = SQRT(REAL(DOT_PRODUCT(charge_direction, charge_direction), dp))
       charge_direction(:) = charge_direction/charge_norm
       IF (ri_rs_kp%keep_derivative_intermediates) THEN
@@ -181,8 +170,8 @@ CONTAINS
 !> \param bloch_phases D_PP(q) of the owned q points, indexed (P, local q)
 !> \param ri_function_atom atom A(P) of every RI function P
 !> \param scale_coulomb a of the interaction v(r) = a/r + b erf(ω r)/r (default 1, Coulomb)
-!> \param scale_long_range b (default 0); the finite reciprocal term of erf(ω r)/r at q + G = 0 is
-!>        left out of V(q) and added to the term of the 1/q² singularity of the exchange energy
+!> \param scale_long_range b (default 0). The constant part at q + G = 0 is evaluated with the
+!>        AO overlap and omitted from V(q).
 !> \param omega_long_range ω
 !> \param layout optional single-rank eigensolver layout
 !> \param full_coulomb_zero slab or wire on a Γ-centred mesh: keep the term w v vᴴ of
@@ -193,13 +182,14 @@ CONTAINS
 !> \param coulomb_of_functions (φ_P|v|f_c)(q) of further functions f_c of the owned q points,
 !>        indexed (P, c, local q); overwritten with their fit coefficients M(q)⁻¹ (φ|v|f_c)(q)
 !> \param coulomb_q HFX: store M(q)⁻¹ V(q) M(q)⁻¹ directly in real storage for each owned q
+!> \param slab_shift HFX only, coefficient of the charge outer product added to V(0)
 ! **************************************************************************************************
    SUBROUTINE compute_ri_interaction_q(ri_rs_kp, qs_env, charge_direction, &
                                        fitted_charge_coefficients, e_q, X_q, &
                                        bloch_phases, ri_function_atom, scale_coulomb, &
                                        scale_long_range, omega_long_range, layout, &
                                        full_coulomb_zero, positive_coulomb_zero, &
-                                       coulomb_of_functions, coulomb_q)
+                                       coulomb_of_functions, coulomb_q, slab_shift)
       TYPE(ri_rs_kp_type), INTENT(INOUT)                 :: ri_rs_kp
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), INTENT(IN), OPTIONAL :: charge_direction(:), &
@@ -209,7 +199,7 @@ CONTAINS
                                                             bloch_phases(:, :)
       INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: ri_function_atom(:)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale_coulomb, scale_long_range, &
-                                                            omega_long_range
+                                                            omega_long_range, slab_shift
       TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, TARGET :: layout
       LOGICAL, INTENT(IN), OPTIONAL                      :: full_coulomb_zero, &
                                                             positive_coulomb_zero
@@ -311,14 +301,13 @@ CONTAINS
          ALLOCATE (M_q(n_RI, n_RI, n_batch_local), V_q(n_RI, n_RI, n_batch_local))
          CALL ri_2c_integrals_cells_to_q_of_rank(ri_rs_kp, values_R, blocks, &
                                                  q_by_rank(first_local:MIN(first_local + n_q_batch - 1, nkp_local_max), :), M_q)
-         ! The erfc(ω r)/r metric is the real-space Ewald part of the Coulomb matrix. At q = 0 of an
-         ! odd mesh the reciprocal part drops the singular G = 0 term, which the Γ-point correction integrates.
+         ! The erfc(ω r)/r metric supplies the real-space Ewald sum. The reciprocal sum omits
+         ! the singularity at q + G = 0, which the Γ-point correction integrates.
          V_q(:, :, :) = M_q
          CALL add_ewald_reciprocal(V_q, qs_env, local_q(:, first_local:first_local + n_batch_local - 1), &
                                    'RI_AUX', ri_rs_kp%ri_rs%ri_metric%omega, contraction=contraction)
-         ! v(r) = a/r + b erf(ω r)/r. The finite term -π b/(Ω ω²) of erf(ω r)/r at q + G = 0
-         ! would make V(q = 0) indefinite for b > 0; it is added exactly to the energy of the
-         ! 1/q² singularity (long_range_energy_at_q_zero_per_occupation in hfx_ri_rs_kp).
+         ! Evaluate the constant q + G = 0 term of b erf(ω r)/r with the exact overlap in HFX.
+         ! In a slab the remaining integral along the normal is still part of V.
          IF (a_coulomb /= 1.0_dp) V_q(:, :, :) = a_coulomb*V_q
          IF (b_long_range /= 0.0_dp) THEN
             ALLOCATE (V_long_range(n_RI, n_RI, n_batch_local), SOURCE=z_zero)
@@ -362,6 +351,14 @@ CONTAINS
             DO j = 1, SIZE(fitted_charge_coefficients, 2)
                X_q(:, j, iq) = MATMUL(metric, bloch_phases(:, iq)*fitted_charge_coefficients(:, j))
             END DO
+         END IF
+         ! Include the slab correction before both the fit and the transformation for its adjoint.
+         IF (PRESENT(slab_shift) .AND. q_by_rank(iq, para_env%mepos) == ri_rs_kp%iq_zero) THEN
+            IF (slab_shift /= 0.0_dp) THEN
+               CALL contracted_ri_charges(ri_rs_kp, qs_env, direction)
+               CALL zgerc(n_RI, n_RI, slab_shift*z_one, direction, 1, direction, 1, coulomb, n_RI)
+               IF (ri_rs_kp%keep_derivative_intermediates) CALL MOVE_ALLOC(direction, ri_rs_kp%slab_charge)
+            END IF
          END IF
          ALLOCATE (M_inv(n_RI, n_RI))
          IF (ri_rs_kp%keep_derivative_intermediates) THEN
@@ -896,6 +893,31 @@ CONTAINS
       DEALLOCATE (sizes)
 
    END SUBROUTINE ri_function_bloch_phases
+
+! **************************************************************************************************
+!> \brief Charges of the working RI functions without forming a dense block-diagonal contraction.
+!> \param ri_rs_kp RI basis and AUTO_RI contractions
+!> \param qs_env reference basis
+!> \param charge unnormalised integrals of the RI functions
+! **************************************************************************************************
+   SUBROUTINE contracted_ri_charges(ri_rs_kp, qs_env, charge)
+      TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: charge(:)
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: reference(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: contracted(:)
+
+      ALLOCATE (charge(ri_rs_kp%n_RI))
+      IF (ri_rs_kp%auto_ri%enabled) THEN
+         ALLOCATE (reference(SUM(ri_rs_kp%auto_ri%sizes_ref_RI)), contracted(ri_rs_kp%n_RI))
+         CALL charges_of_ri_functions(qs_env, reference)
+         CALL auto_ri_contract_ri_vector(ri_rs_kp%auto_ri, REAL(reference, dp), contracted)
+         charge(:) = CMPLX(contracted, 0.0_dp, dp)
+      ELSE
+         CALL charges_of_ri_functions(qs_env, charge)
+      END IF
+   END SUBROUTINE contracted_ri_charges
 
 ! **************************************************************************************************
 !> \brief Charge ∫ φ_P(r) dr of each RI function, for the projection P=I-ff†/(f†f) that removes

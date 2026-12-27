@@ -16,13 +16,13 @@
 ! **************************************************************************************************
 MODULE ri_rs_kp_exchange_energy
    USE kinds,                                ONLY: dp
+   USE kpoint_coulomb_2c,                    ONLY: slab_reciprocal_vectors
    USE mathconstants,                        ONLY: pi,&
                                                    twopi,&
                                                    z_one,&
                                                    z_zero
    USE mathlib,                              ONLY: det_3x3,&
-                                                   inv_3x3,&
-                                                   vector_product
+                                                   inv_3x3
    USE message_passing,                      ONLY: mp_para_env_type
    USE ri_rs_kp_G_ll,                        ONLY: G_ll_minus_k_from_conjugate_G_ll_k,&
                                                    compute_G_ll_k_from_MOs
@@ -368,7 +368,7 @@ CONTAINS
 !>        In 1D, qL is fixed on the mesh, so S does not change under strain; α is not used (0).
 !>
 !> \param hmat cell vectors a_i as columns
-!> \param periodic periodic directions of the cell: 3D, a slab periodic along a_1, a_2 or a wire
+!> \param periodic periodic directions of the cell: 3D, a slab or a wire
 !> \param qpoints q points of the mesh in units of b_i, indexed (i, q)
 !> \param coupling c
 !> \param bz_average ⟨F⟩_BZ
@@ -387,15 +387,16 @@ CONTAINS
       LOGICAL, INTENT(OUT)                               :: gamma_on_mesh
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: d_alpha(3, 3), d_mesh_sum(3, 3)
 
-      INTEGER                                            :: axis, i, iq, j, k, longest, n_max(3), n_q
+      INTEGER                                            :: axes(2), axis, i, iq, j, k, longest, &
+                                                            n_max(3), n_q
       LOGICAL                                            :: slab, strain_derivative, wire
       REAL(KIND=dp)                                      :: area, bmat(3, 3), normal(3), power, &
                                                             q(3), qg(3), qg2, weight
 
-      slab = ALL(periodic == [1, 1, 0])
+      slab = COUNT(periodic == 1) == 2
       wire = COUNT(periodic == 1) == 1
       IF (.NOT. (slab .OR. wire .OR. ALL(periodic == 1))) THEN
-         CPABORT("RI-RS exchange energy: 3D, wire or slab periodic along a_1, a_2")
+         CPABORT("RI-RS exchange energy: expected a periodic cell")
       END IF
       strain_derivative = PRESENT(d_mesh_sum)
       n_q = SIZE(qpoints, 2)
@@ -423,12 +424,10 @@ CONTAINS
          RETURN
       END IF
       IF (slab) THEN
-         normal = vector_product(hmat(:, 1), hmat(:, 2))
-         area = NORM2(normal)
-         normal = normal/area
-         bmat(:, 1) = twopi*vector_product(hmat(:, 2), normal)/area
-         bmat(:, 2) = twopi*vector_product(normal, hmat(:, 1))/area
-         bmat(:, 3) = 0.0_dp
+         axes = PACK([1, 2, 3], periodic == 1)
+         bmat = 0.0_dp
+         CALL slab_reciprocal_vectors(hmat(:, axes(1)), hmat(:, axes(2)), &
+                                      bmat(:, axes(1)), bmat(:, axes(2)), normal, area)
          alpha = area/twopi**2
          coupling = -pi/area
          bz_average = area/(4.0_dp*SQRT(pi*alpha))

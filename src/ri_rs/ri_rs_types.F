@@ -22,6 +22,8 @@ MODULE ri_rs_types
    USE kinds,                           ONLY: default_path_length,&
                                               dp,&
                                               int_8
+   USE mathconstants,                   ONLY: pi
+   USE mathlib,                         ONLY: vector_product
    USE message_passing,                 ONLY: mp_para_env_type
    USE particle_types,                  ONLY: particle_type
 #include "../base/base_uses.f90"
@@ -32,7 +34,7 @@ MODULE ri_rs_types
              ri_rs_ao_radius, ri_rs_first_geometry_type, three_centre_context_type, &
              three_centre_workspace_type, rows_of_rank, atom_ao_block_type, &
              ri_rs_set_basis_and_parallel_environment, grid_panel_cache_type, &
-             grid_panel_cache_release
+             grid_panel_cache_release, periodic_area_2d, erfc_zero_mode
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_types'
 
@@ -225,6 +227,40 @@ MODULE ri_rs_types
    END TYPE atom_ao_block_type
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Area A = |a_i × a_j| of the two periodic lattice vectors of a 2D cell
+!> \param cell the cell, two periodic directions
+!> \return A (bohr²)
+! **************************************************************************************************
+   PURE FUNCTION periodic_area_2d(cell) RESULT(area)
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      REAL(KIND=dp)                                      :: area
+
+      INTEGER, DIMENSION(2)                              :: dirs
+
+      dirs = PACK([1, 2, 3], cell%perd /= 0)
+      area = NORM2(vector_product(cell%hmat(:, dirs(1)), cell%hmat(:, dirs(2))))
+
+   END FUNCTION periodic_area_2d
+
+! **************************************************************************************************
+!> \brief Constant Fourier component of erfc(ωr)/r in the periodic directions of a slab or bulk cell.
+!> \param cell simulation cell
+!> \param omega range separation parameter
+!> \return 2√π/(A ω) in 2D or π/(Ω ω²) in 3D
+! **************************************************************************************************
+   PURE FUNCTION erfc_zero_mode(cell, omega) RESULT(value)
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      REAL(KIND=dp), INTENT(IN)                          :: omega
+      REAL(KIND=dp)                                      :: value
+
+      IF (ALL(cell%perd == 1)) THEN
+         value = pi/(cell%deth*omega**2)
+      ELSE
+         value = 2.0_dp*SQRT(pi)/(periodic_area_2d(cell)*omega)
+      END IF
+   END FUNCTION erfc_zero_mode
 
 ! **************************************************************************************************
 !> \brief AO cutoff radius of an atom for the values ϕ_μ(r_l):

@@ -80,7 +80,8 @@ MODULE kpoint_coulomb_2c
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_coulomb_2c'
 
    PUBLIC :: build_2c_coulomb_matrix_kp, build_2c_coulomb_matrix_kp_dense, &
-             add_ewald_reciprocal, basis_fourier_transforms, ewald_reciprocal_forces_stress
+             add_ewald_reciprocal, basis_fourier_transforms, ewald_reciprocal_forces_stress, &
+             slab_reciprocal_vectors
 
    INTERFACE add_ewald_reciprocal
       MODULE PROCEDURE add_ewald_dense, add_ewald_reciprocal_fm
@@ -1152,7 +1153,7 @@ CONTAINS
 !> \param local_q Fractional q coordinates in the local order of V_k.
 !> \param basis_type ...
 !> \param omega range-separation parameter of the Ewald splitting
-!> \param without_q_plus_G_zero leave out the finite term -π/(Ω ω²) of q + G = 0 (default: kept)
+!> \param without_q_plus_G_zero omit the finite charge term at q + G = 0 (default: kept)
 !> \param contraction Atom-local reference-to-optimized basis transformations.
 ! **************************************************************************************************
    SUBROUTINE add_ewald_dense(V_k, qs_env, local_q, basis_type, omega, without_q_plus_G_zero, contraction)
@@ -1265,7 +1266,7 @@ CONTAINS
 !> \param local_q fractional wave vectors (one zero vector for an FM matrix)
 !> \param V_k locally owned complex matrices
 !> \param fm_V distributed real matrix at Gamma
-!> \param without_q_plus_G_zero leave out the term of q + G = 0 (3D only, default: kept)
+!> \param without_q_plus_G_zero omit the finite charge term at q + G = 0 (2D and 3D)
 !> \param contraction Atom-local reference-to-optimized basis transformations.
 ! **************************************************************************************************
    SUBROUTINE sum_ewald_reciprocal(qs_env, basis_type, omega, local_q, V_k, fm_V, &
@@ -1316,7 +1317,7 @@ CONTAINS
       b = 0.0_dp
       distributed = PRESENT(fm_V)
       IF (PRESENT(without_q_plus_G_zero)) THEN
-         CPASSERT(.NOT. without_q_plus_G_zero .OR. ndim == 3)
+         CPASSERT(.NOT. without_q_plus_G_zero .OR. ndim >= 2)
       END IF
       nr = nb
       nc = nb
@@ -1502,7 +1503,8 @@ CONTAINS
                sym = 1.0_dp
                IF (distributed .AND. pnorm > 0.0_dp) sym = 2.0_dp
                CALL low_dimensional_ewald_terms(ndim, p, measure, omega, cutoff, nodes, weights, &
-                                                directions, head, offsets, node_weights)
+                                                directions, head, offsets, node_weights, &
+                                                without_q_plus_G_zero=without_q_plus_G_zero)
                CALL gaussian_basis_fourier(p, kinds, moments, primitive, f0)
                DO first = 1, nangle*nrad, batch_size
                   count_nodes = MIN(batch_size, nangle*nrad - first + 1)
@@ -1633,6 +1635,27 @@ CONTAINS
    END SUBROUTINE sum_ewald_reciprocal
 
 ! **************************************************************************************************
+!> \brief Dual lattice in the slab plane, independent of the nonperiodic lattice vector.
+!> \param a1 first periodic lattice vector
+!> \param a2 second periodic lattice vector
+!> \param b1 first reciprocal vector
+!> \param b2 second reciprocal vector
+!> \param normal unit normal to the slab
+!> \param area area of the periodic cell
+! **************************************************************************************************
+   SUBROUTINE slab_reciprocal_vectors(a1, a2, b1, b2, normal, area)
+      REAL(KIND=dp), INTENT(IN)                          :: a1(3), a2(3)
+      REAL(KIND=dp), INTENT(OUT)                         :: b1(3), b2(3), normal(3), area
+
+      normal = vector_product(a1, a2)
+      area = NORM2(normal)
+      CPASSERT(area > 0.0_dp)
+      normal = normal/area
+      b1 = twopi*vector_product(a2, normal)/area
+      b2 = twopi*vector_product(normal, a1)/area
+   END SUBROUTINE slab_reciprocal_vectors
+
+! **************************************************************************************************
 !> \brief Reciprocal vectors and quadrature of the free directions for the reciprocal Coulomb sum
 !>        of a slab or wire (sum_ewald_reciprocal, ewald_reciprocal_forces_stress).
 !> \param ndim number of periodic directions, 1 or 2
@@ -1664,12 +1687,7 @@ CONTAINS
 
       b = 0.0_dp
       IF (ndim == 2) THEN
-         normal = vector_product(a(:, 1), a(:, 2))
-         measure = NORM2(normal)
-         CPASSERT(measure > 0.0_dp)
-         normal = normal/measure
-         b(:, 1) = twopi*vector_product(a(:, 2), normal)/measure
-         b(:, 2) = twopi*vector_product(normal, a(:, 1))/measure
+         CALL slab_reciprocal_vectors(a(:, 1), a(:, 2), b(:, 1), b(:, 2), normal, measure)
          nrad = slab_nodes
          ALLOCATE (directions(3, 1))
          directions(:, 1) = normal
@@ -1730,16 +1748,18 @@ CONTAINS
 !> \param node_weights w_i
 !> \param head_derivatives d head/d|p|² and d head/d ln A (slab) or d head/d ln L (wire)
 !> \param node_weight_derivatives d w_i/d|p|²; the w_i are proportional to 1/A or 1/L
+!> \param without_q_plus_G_zero omit only the constant slab head at p = 0, retaining the normal integral
 ! **************************************************************************************************
    SUBROUTINE low_dimensional_ewald_terms(ndim, p, measure, omega, cutoff, nodes, weights, &
                                           directions, head, offsets, node_weights, head_derivatives, &
-                                          node_weight_derivatives)
+                                          node_weight_derivatives, without_q_plus_G_zero)
       INTEGER, INTENT(IN)                                :: ndim
       REAL(KIND=dp), INTENT(IN)                          :: p(3), measure, omega, cutoff, nodes(:), &
                                                             weights(:), directions(:, :)
       REAL(KIND=dp), INTENT(OUT)                         :: head, offsets(:, :), node_weights(:)
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: head_derivatives(2), &
                                                             node_weight_derivatives(:)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: without_q_plus_G_zero
 
       INTEGER                                            :: ia, ir, nangle, nrad
       REAL(KIND=dp)                                      :: k, p2, pnorm, scale, t, umax, w
@@ -1752,6 +1772,9 @@ CONTAINS
       IF (ndim == 2) THEN
          IF (pnorm <= 0.0_dp) THEN
             head = -2.0_dp*SQRT(pi)/(measure*omega)
+            IF (PRESENT(without_q_plus_G_zero)) THEN
+               IF (without_q_plus_G_zero) head = 0.0_dp
+            END IF
          ELSE
             head = twopi*ERFC(pnorm/(2.0_dp*omega))/(measure*pnorm)
             IF (PRESENT(head_derivatives)) head_derivatives(1) = -0.5_dp*head/p2 - &
@@ -2160,8 +2183,9 @@ CONTAINS
       END IF
       CPASSERT(SIZE(gamma_k, 1) == n_opt .AND. SIZE(gamma_k, 2) == n_opt)
       IF (ndim < 3) THEN
-         ! as in add_ewald_reciprocal, the slab and wire sums keep q + G = 0
-         CPASSERT(.NOT. PRESENT(without_q_plus_G_zero))
+         IF (PRESENT(without_q_plus_G_zero)) THEN
+            CPASSERT(.NOT. without_q_plus_G_zero .OR. ndim == 2)
+         END IF
          axis(1:ndim) = PACK([1, 2, 3], cell%perd /= 0)
          a = 0.0_dp
          a(:, 1:ndim) = cell%hmat(:, axis(1:ndim))
@@ -2211,7 +2235,8 @@ CONTAINS
                   IF (NORM2(p) > cutoff) CYCLE
                   CALL low_dimensional_ewald_terms(ndim, p, measure, omega, cutoff, nodes, &
                                                    weights_radial, directions, head, offsets, &
-                                                   node_weights, head_derivatives, node_weight_derivatives)
+                                                   node_weights, head_derivatives, node_weight_derivatives, &
+                                                   without_q_plus_G_zero)
                   term_waves(:, 1) = p
                   term_factors(1) = head - 2.0_dp*SUM(node_weights)
                   term_derivatives(1, 1) = head_derivatives(1) - 2.0_dp*SUM(node_weight_derivatives)

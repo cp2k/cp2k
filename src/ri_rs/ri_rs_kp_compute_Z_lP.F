@@ -29,7 +29,8 @@ MODULE ri_rs_kp_compute_Z_lP
    USE ri_rs_kp_orbitals_on_grid,       ONLY: ao_image_values_on_grid
    USE ri_rs_kp_types,                  ONLY: ri_rs_kp_type,&
                                               ri_rs_translation_map_type
-   USE ri_rs_types,                     ONLY: rows_of_rank
+   USE ri_rs_types,                     ONLY: periodic_area_2d,&
+                                              rows_of_rank
 
 !$ USE omp_lib, ONLY: omp_get_max_threads, &
 !$                    omp_get_thread_num
@@ -404,16 +405,7 @@ CONTAINS
          IF (PRESENT(charge_lq)) THEN
             ! The scalar head of the Γ-point correction is separate. Keep all Gaussian RI functions.
             volume = ri_rs_kp%ri_rs%cell%deth
-            IF (ALL(ri_rs_kp%ri_rs%cell%perd == [1, 1, 0])) THEN
-               ! The separated 2D charge channel is normalized by layer area,
-               ! independent of the vacuum-cell height.
-               volume = NORM2([ri_rs_kp%ri_rs%cell%hmat(2, 1)*ri_rs_kp%ri_rs%cell%hmat(3, 2) - &
-                               ri_rs_kp%ri_rs%cell%hmat(3, 1)*ri_rs_kp%ri_rs%cell%hmat(2, 2), &
-                               ri_rs_kp%ri_rs%cell%hmat(3, 1)*ri_rs_kp%ri_rs%cell%hmat(1, 2) - &
-                               ri_rs_kp%ri_rs%cell%hmat(1, 1)*ri_rs_kp%ri_rs%cell%hmat(3, 2), &
-                               ri_rs_kp%ri_rs%cell%hmat(1, 1)*ri_rs_kp%ri_rs%cell%hmat(2, 2) - &
-                               ri_rs_kp%ri_rs%cell%hmat(2, 1)*ri_rs_kp%ri_rs%cell%hmat(1, 2)])
-            END IF
+            IF (COUNT(ri_rs_kp%ri_rs%cell%perd == 1) == 2) volume = periodic_area_2d(ri_rs_kp%ri_rs%cell)
             CPASSERT(volume > 0.0_dp)
             metric_head = pi/ri_rs_kp%ri_rs%ri_metric%omega**2
             d_lP_q(:, 1) = metric_head/SQRT(volume)*charge_lq(:, iq)

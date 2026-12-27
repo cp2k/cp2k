@@ -60,7 +60,8 @@ MODULE ri_rs_api
                                                    ao_image_values_on_grid,&
                                                    bloch_orbitals_on_grid,&
                                                    mo_coefficients_of_rank
-   USE ri_rs_kp_setup,                       ONLY: full_k_mesh_of_scf,&
+   USE ri_rs_kp_setup,                       ONLY: eps_kpoint,&
+                                                   full_k_mesh_of_scf,&
                                                    ri_rs_kp_create
    USE ri_rs_kp_types,                       ONLY: X_ll_fft_release,&
                                                    X_ll_fft_type,&
@@ -79,7 +80,8 @@ MODULE ri_rs_api
    USE ri_rs_setup,                          ONLY: build_ri_rs_grid_and_Z_lP_gamma,&
                                                    ri_sizes_of_atoms
    USE ri_rs_three_centre_integrals,         ONLY: build_3c_integral_block
-   USE ri_rs_types,                          ONLY: ri_rs_env,&
+   USE ri_rs_types,                          ONLY: erfc_zero_mode,&
+                                                   ri_rs_env,&
                                                    ri_rs_first_geometry_type,&
                                                    ri_rs_grid_opt_type,&
                                                    ri_rs_set_basis_and_parallel_environment,&
@@ -90,7 +92,7 @@ MODULE ri_rs_api
    PRIVATE
 
    ! RI-RS environment, basis sets and ranks
-   PUBLIC :: ri_rs_env, ri_rs_first_geometry_type, ri_rs_grid_opt_type, &
+   PUBLIC :: erfc_zero_mode, ri_rs_env, ri_rs_first_geometry_type, ri_rs_grid_opt_type, &
              ri_rs_set_basis_and_parallel_environment, rows_of_rank
 
    ! RI_RS input section
@@ -125,7 +127,7 @@ MODULE ri_rs_api
    PUBLIC :: ri_matrix_of_q_type, ri_rs_kp_release, X_ll_fft_type
 
    ! set-up of the RI-RS data of a k-point calculation: grid, Z_lP(q), ±q
-   PUBLIC :: full_k_mesh_of_scf, ri_rs_kp_create
+   PUBLIC :: eps_kpoint, full_k_mesh_of_scf, ri_rs_kp_create
 
    ! progress line of long loops
    PUBLIC :: write_ri_rs_progress

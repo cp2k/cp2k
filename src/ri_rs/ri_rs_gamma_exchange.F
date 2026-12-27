@@ -41,8 +41,7 @@ MODULE ri_rs_gamma_exchange
                                                    twopi
    USE mathlib,                              ONLY: det_3x3,&
                                                    erfc_cutoff,&
-                                                   inv_3x3,&
-                                                   vector_product
+                                                   inv_3x3
    USE message_passing,                      ONLY: mp_para_env_type
    USE mp2_ri_2c,                            ONLY: RI_2c_integral_mat
    USE physcon,                              ONLY: angstrom
@@ -53,7 +52,9 @@ MODULE ri_rs_gamma_exchange
                                                    release_dbcsr_distribution_and_matrices,&
                                                    ri_matrix_in_z_layout
    USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: charges_of_ri_functions
-   USE ri_rs_types,                          ONLY: grid_panel_cache_type,&
+   USE ri_rs_types,                          ONLY: erfc_zero_mode,&
+                                                   grid_panel_cache_type,&
+                                                   periodic_area_2d,&
                                                    ri_rs_env
 #include "../base/base_uses.f90"
 
@@ -160,11 +161,7 @@ CONTAINS
          ! V_PQ = a Σ_T (P|erfc(ω r)/r|Q T)
          CALL add_two_centre_matrix(qs_env, struct_V, erfc_operator(potential%omega), &
                                     scale_coulomb, fm_V)
-         ! κ = (a/Ω) ∫ erfc(ω r)/r d³r = a π/(Ω ω²); 2D: (a/A) ∫ erfc(ω ρ)/ρ d²ρ = 2√π a/(A ω)
-         IF (n_periodic == 3) kappa = scale_coulomb*pi/(volume*potential%omega**2)
-         IF (n_periodic == 2) THEN
-            kappa = scale_coulomb*2.0_dp*SQRT(pi)/(periodic_area_2d(cell)*potential%omega)
-         END IF
+         IF (n_periodic >= 2) kappa = scale_coulomb*erfc_zero_mode(cell, potential%omega)
       ELSE IF (n_periodic == 3) THEN
          ! V = a V^C + b V^erf(ω): V^C as Ewald sum with η, both without the G = 0 term
          IF (scale_coulomb /= 0.0_dp) THEN
@@ -179,7 +176,7 @@ CONTAINS
             CALL add_reciprocal_ewald_term(qs_env, struct_V, potential%omega, &
                                            scale_long_range, fm_V)
             ! b V^erf(ω) holds κ c_P c_Q with κ = −b π/(Ω ω²)
-            kappa = -scale_long_range*pi/(volume*potential%omega**2)
+            kappa = -scale_long_range*erfc_zero_mode(cell, potential%omega)
          END IF
          ! Madelung potential ξ < 0 of a unit point charge in its images and the background
          xi = -madelung_constant_3d(cell%hmat)
@@ -252,22 +249,6 @@ CONTAINS
       DEALLOCATE (charge)
 
    END SUBROUTINE subtract_charge_outer_product
-
-! **************************************************************************************************
-!> \brief Area A = |a_i × a_j| of the two periodic lattice vectors of a 2D cell
-!> \param cell the cell, two periodic directions
-!> \return A (bohr²)
-! **************************************************************************************************
-   FUNCTION periodic_area_2d(cell) RESULT(area)
-      TYPE(cell_type), POINTER                           :: cell
-      REAL(KIND=dp)                                      :: area
-
-      INTEGER, DIMENSION(2)                              :: dirs
-
-      dirs = PACK([1, 2, 3], cell%perd /= 0)
-      area = NORM2(vector_product(cell%hmat(:, dirs(1)), cell%hmat(:, dirs(2))))
-
-   END FUNCTION periodic_area_2d
 
 ! **************************************************************************************************
 !> \brief The operator erfc(ω r)/r with the range of its lattice sums, erfc(ω r)/r ≥ eps_erfc_range
