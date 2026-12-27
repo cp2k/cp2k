@@ -230,7 +230,8 @@ CONTAINS
             'DOF| Restraints information'
          WRITE (iw, '(T2,A,T71,I10)') &
             'DOF| Number of intramolecular restraints', nrestraints_int, &
-            'DOF| Number of intermolecular restraints', gci%nrestraint
+            'DOF| Number of intermolecular restraints', gci%ng3x3_restraint + &
+            gci%ng4x6_restraint + gci%nvsite_restraint + gci%ncolv%nrestraint
          IF (ASSOCIATED(gci%colv_list)) THEN
             DO ic = 1, SIZE(gci%colv_list)
                CALL write_colvar_constraint(gci%colv_list(ic), ic, iw)

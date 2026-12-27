@@ -876,9 +876,9 @@ CONTAINS
          END IF
          DEALLOCATE (fixd_list_gci)
       END IF
-      ! Final setup of the number of possible restraints
-      gci%nrestraint = gci%ng3x3_restraint + &
-                       gci%ng4x6_restraint + &
+      ! Degrees of freedom of the restraints: they are part of gci%ntot and are subtracted from it
+      gci%nrestraint = 3*gci%ng3x3_restraint + &
+                       6*gci%ng4x6_restraint + &
                        gci%nvsite_restraint + &
                        gci%ncolv%nrestraint
       CALL cp_print_key_finished_output(iw, logger, subsys_section, &
