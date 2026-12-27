@@ -60,12 +60,14 @@ MODULE trexio_utils
                             qs_kind_type
    USE qs_mo_types, ONLY: mo_set_type, get_mo_set, init_mo_set, allocate_mo_set
 #ifdef __TREXIO
+   USE input_constants, ONLY: plus_u_lowdin, plus_u_tensorial
    USE kinds, ONLY: default_string_length
    USE kpoint_methods, ONLY: kpoint_env_initialize, kpoint_init_cell_index, &
                              kpoint_initialize, kpoint_initialize_mo_set, &
-                             kpoint_initialize_mos
+                             kpoint_initialize_mos, kpoint_set_mo_occupation
    USE kpoint_types, ONLY: kpoint_env_type, &
                            get_kpoint_info, get_kpoint_env, kpoint_create, kpoint_release
+   USE qs_kpoint_density_state, ONLY: kpoint_density_state_active
    USE qs_neighbor_list_types, ONLY: neighbor_list_set_p_type
    USE qs_scf_diagonalization, ONLY: do_general_diag_kp
    USE qs_scf_types, ONLY: qs_scf_env_type
@@ -1185,7 +1187,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: diis_step, full_grid, full_kpoint_grid, &
                                                             gamma_centered, reuse_scf_mos, &
-                                                            reused_scf_mos, symmetry
+                                                            reused_scf_mos, symmetry, use_scf_mesh
       REAL(KIND=dp)                                      :: aligned_min_svalue, eps_geo, wsum
       REAL(KIND=dp), DIMENSION(3)                        :: kp_shift
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp_source
@@ -1220,7 +1222,13 @@ CONTAINS
       CALL get_kpoint_info(kpoints_scf, kp_scheme=kp_scheme, symmetry=symmetry, &
                            full_grid=full_grid, nkp_grid=nkp_grid, kp_shift=kp_shift, &
                            gamma_centered=gamma_centered, eps_geo=eps_geo)
-      IF (.NOT. symmetry .OR. full_grid) THEN
+      ! with SYMMETRY T and FULL_GRID F, a new mesh is prepared even if no k-point is missing
+      use_scf_mesh = (.NOT. symmetry .OR. full_grid)
+      ! without SYMMETRY, the SCF can still keep only one of k and -k
+      IF (kp_scheme == "MONKHORST-PACK" .OR. kp_scheme == "MACDONALD") THEN
+         use_scf_mesh = use_scf_mesh .AND. (kpoints_scf%nkp == PRODUCT(nkp_grid))
+      END IF
+      IF (use_scf_mesh) THEN
          CALL timestop(handle)
          RETURN
       END IF
@@ -1237,7 +1245,7 @@ CONTAINS
       CALL section_vals_val_get(trexio_section, "REUSE_SCF_MOS", l_val=reuse_scf_mos)
       CALL get_qs_env(qs_env, para_env=para_env, blacs_env=blacs_env, cell=cell, &
                       particle_set=particle_set, mos=mos, dft_control=dft_control, &
-                      sab_orb=sab_nl, matrix_ks_kp=matrix_ks, matrix_s_kp=matrix_s, &
+                      sab_kp=sab_nl, matrix_ks_kp=matrix_ks, matrix_s_kp=matrix_s, &
                       scf_env=scf_env, scf_control=scf_control)
       CPASSERT(ASSOCIATED(para_env))
       CPASSERT(ASSOCIATED(blacs_env))
@@ -1250,6 +1258,18 @@ CONTAINS
       CPASSERT(ASSOCIATED(matrix_s))
       CPASSERT(ASSOCIATED(scf_env))
       CPASSERT(ASSOCIATED(scf_control))
+
+      ! for these methods, the diagonalization of matrix_ks below does not give the orbitals or
+      ! occupation numbers of the SCF
+      IF (dft_control%restricted .OR. dft_control%hairy_probes .OR. &
+          kpoint_density_state_active(kpoints_scf) .OR. &
+          (dft_control%dft_plus_u .AND. &
+           ANY(dft_control%plus_u_method_id == [plus_u_lowdin, plus_u_tensorial]))) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "TREXIO%FULL_KPOINT_GRID cannot recalculate the orbitals with ROKS, HAIRY_PROBES, "// &
+                       "PLUS_U_METHOD LOWDIN or TENSORIAL, or ultrasoft or PAW pseudopotentials. Use "// &
+                       "KPOINTS%FULL_GRID T with SYMMETRY F.")
+      END IF
 
       NULLIFY (kpoints_out)
       CALL kpoint_create(kpoints_out)
@@ -1293,10 +1313,10 @@ CONTAINS
       aligned_blocks = 0
       aligned_max_size = 0
       aligned_min_svalue = 0.0_dp
-      diis_step = .FALSE.
-      IF (reuse_scf_mos) THEN
-         CALL do_general_diag_kp(matrix_ks, matrix_s, kpoints_scf, scf_env, scf_control, .FALSE., &
-                                 diis_step)
+      ! kpoints_scf must not be diagonalized here: the forces need the SCF orbitals afterwards
+      IF (reuse_scf_mos .AND. scf_control%use_ot) THEN
+         reuse_reason = "OT orbitals need not be eigenstates of the Kohn-Sham matrix"
+      ELSE IF (reuse_scf_mos) THEN
          CALL get_kpoint_info(kpoints_out, cell_to_index=cell_to_index)
          CALL prepare_wannier90_scf_mos(kpoints_out, kpoints_scf, matrix_s, matrix_ks, &
                                         cell_to_index, sab_nl, para_env, reused_scf_mos, &
@@ -1326,6 +1346,11 @@ CONTAINS
          diis_step = .FALSE.
          CALL do_general_diag_kp(matrix_ks, matrix_s, kpoints_out, scf_env, scf_control, .FALSE., &
                                  diis_step)
+         ! do_general_diag_kp sets the occupation numbers only when it updates the density matrix;
+         ! OT without smearing keeps the fixed occupation numbers from kpoint_initialize_mos
+         IF (scf_control%smear%do_smear .OR. .NOT. scf_control%use_ot) THEN
+            CALL kpoint_set_mo_occupation(kpoints_out, scf_control%smear)
+         END IF
       END IF
       created = .TRUE.
 
