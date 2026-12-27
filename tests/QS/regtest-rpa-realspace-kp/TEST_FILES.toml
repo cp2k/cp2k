@@ -63,4 +63,9 @@
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.3712711116},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0556768071}
 ]
+# RPA after HFX calculation
+"12_H2-PBE0-RIRS-RPA-3D.inp"                          = [
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -0.5780209490},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0244814584}
+]
 #EOF
