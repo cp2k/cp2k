@@ -463,8 +463,8 @@ only the version of the default GCC on macOS.
 
 On Arm64 (macOS and Linux `aarch64`), the CMake preset `native-gnu-arm64` is used by default.
 
-On macOS, LibTorch and the features requiring it (DeePMD-kit, GauXC) are disabled for the time
-being, because PyTorch cannot be built with GCC on macOS yet.
+On macOS, LibTorch is built with GCC for the CPU only, i.e. without Metal (MPS) support. This
+applies also to DeePMD-kit and GauXC, which use LibTorch.
 
 MPICH selects the libfabric provider `sockets` by default on macOS, whose spinning progress threads
 slow down concurrent MPI runs drastically, e.g. during a regression test run. Therefore, the script

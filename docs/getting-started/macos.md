@@ -138,9 +138,9 @@ Open MPI, the OpenMP threads are passed to the MPI processes with `mpiexec -x OM
 instead of `mpiexec -genv OMP_NUM_THREADS=2` used below for MPICH.
 
 ```{note}
-On macOS, LibTorch and the features requiring it (DeePMD-kit, GauXC) are not available yet, because
-PyTorch cannot be built with GCC on macOS. See [](./build-from-source.md#native-build-on-macos) for
-more details about the native build.
+On macOS, LibTorch is built with GCC for the CPU only, i.e. without Metal (MPS) support. This applies
+also to DeePMD-kit and GauXC, which use LibTorch. See
+[](./build-from-source.md#native-build-on-macos) for more details about the native build.
 ```
 
 ### Run the native CP2K build

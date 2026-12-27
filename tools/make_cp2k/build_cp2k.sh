@@ -259,9 +259,23 @@ else
   # Some Spack packages have install names relative to the run path (@rpath), thus the binaries get
   # also a run path to the Spack view. CMAKE_INSTALL_RPATH_USE_LINK_PATH does not add it, since the
   # Spack view is located within the CP2K source tree.
+  # The libraries of PyTorch are located in the Python site-packages folder. TorchConfig.cmake would
+  # prefer the libraries and the Caffe2 package of a PyTorch of the host (e.g. from Homebrew), which
+  # is built with Apple clang and does not link with GCC. Thus, the PyTorch of Spack is searched first
+  # and its library folder is also added to the run path. It is added already to the run path of the
+  # build, because the path is too long to be inserted into small binaries by the installation.
   if [[ "${IS_DARWIN}" == "yes" ]]; then
+    CMAKE_DARWIN_RPATH="@loader_path/../lib;${SPACK_ROOT}/opt/spack/view/lib"
+    CMAKE_TORCH_ARGS=()
+    if [[ -f "${Torch_DIR:-}/TorchConfig.cmake" ]]; then
+      TORCH_PREFIX="$(realpath "${Torch_DIR}/../../..")"
+      CMAKE_DARWIN_RPATH+=";${TORCH_PREFIX}/lib"
+      CMAKE_TORCH_ARGS=(-DCMAKE_PREFIX_PATH="${TORCH_PREFIX}"
+        -DCMAKE_BUILD_RPATH="${TORCH_PREFIX}/lib")
+    fi
     CMAKE_PLATFORM_ARGS=("${CMAKE_DARWIN_ARGS[@]}"
-      -DCMAKE_INSTALL_RPATH="@loader_path/../lib;${SPACK_ROOT}/opt/spack/view/lib"
+      "${CMAKE_TORCH_ARGS[@]}"
+      -DCMAKE_INSTALL_RPATH="${CMAKE_DARWIN_RPATH}"
       -DCMAKE_C_COMPILER="$(command -v gcc)"
       -DCMAKE_CXX_COMPILER="$(command -v g++)"
       -DCMAKE_Fortran_COMPILER="$(command -v gfortran)")

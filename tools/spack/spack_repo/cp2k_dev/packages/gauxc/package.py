@@ -164,6 +164,13 @@ class Gauxc(CMakePackage, CudaPackage, ROCmPackage):
         # The PyTorch headers require C++20 starting with version 2.14
         if spec.satisfies("+skala ^py-torch@2.14:"):
             args.append(self.define("CMAKE_CXX_STANDARD", "20"))
+        if spec.satisfies("+skala platform=darwin"):
+            # Otherwise, CMake finds the PyTorch of Homebrew, if it is installed there like GCC
+            torch_lib = spec["py-torch"].libs.directories[0]
+            args += [
+                self.define("TORCH_LIBRARY", join_path(torch_lib, "libtorch.dylib")),
+                self.define("c10_LIBRARY", join_path(torch_lib, "libc10.dylib")),
+            ]
         if spec.satisfies("+cuda"):
             archs = spec.variants["cuda_arch"].value
             if "none" not in archs:

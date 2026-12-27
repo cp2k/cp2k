@@ -208,6 +208,16 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
     sed -E \
       -e "/^    cmake:\$/a\\      buildable: false\\n      externals:\\n        - spec: \"cmake@${CMAKE_VERSION}\"\\n          prefix: \"${CMAKE_PREFIX}\"" \
       -i "${CP2K_CONFIG_FILE}"
+    # Use also the git of the host, which is only a build dependency of some Python packages (e.g. of
+    # PyTorch), because its dependency curl does not link with GCC if the macOS SDK used by GCC is
+    # older than the one used by CMake.
+    GIT_VERSION="$(git --version | awk '{print $3}')"
+    GIT_PREFIX="${SPACK_BUILD_PATH}/git"
+    mkdir -p "${GIT_PREFIX}/bin"
+    ln -sf "$(command -v git)" "${GIT_PREFIX}/bin/git"
+    sed -E \
+      -e "/^  packages:\$/a\\    git:\\n      buildable: false\\n      externals:\\n        - spec: \"git@${GIT_VERSION}\"\\n          prefix: \"${GIT_PREFIX}\"" \
+      -i "${CP2K_CONFIG_FILE}"
   fi
 
   # Apply selected MPI type if needed

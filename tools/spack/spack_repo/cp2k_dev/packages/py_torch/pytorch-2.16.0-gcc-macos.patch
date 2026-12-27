@@ -1,0 +1,50 @@
+diff --git a/aten/src/ATen/cpu/vec/vec128/vec128_int_aarch64.h b/aten/src/ATen/cpu/vec/vec128/vec128_int_aarch64.h
+index cb39b93..c1235da 100644
+--- a/aten/src/ATen/cpu/vec/vec128/vec128_int_aarch64.h
++++ b/aten/src/ATen/cpu/vec/vec128/vec128_int_aarch64.h
+@@ -501,7 +501,7 @@ Vectorized<int64_t> inline operator>>(
+   int64x2_t x = a;
+   int64x2_t y = b;
+   uint64x2_t u = vreinterpretq_u64_s64(y);
+-  uint64x2_t z = {std::min(u[0], (uint64_t)63), std::min(u[1], (uint64_t)63)};
++  uint64x2_t z = {std::min<uint64_t>(u[0], 63), std::min<uint64_t>(u[1], 63)};
+   return x >> vreinterpretq_s64_u64(z);
+ }
+ 
+@@ -544,7 +544,7 @@ Vectorized<int64_t> inline operator<<(
+     const Vectorized<int64_t>& b) {
+   int64x2_t y = b;
+   uint64x2_t u = vreinterpretq_u64_s64(y);
+-  uint64x2_t z = {std::min(u[0], (uint64_t)64), std::min(u[1], (uint64_t)64)};
++  uint64x2_t z = {std::min<uint64_t>(u[0], 64), std::min<uint64_t>(u[1], 64)};
+   return vshlq_s64(a, vreinterpretq_s64_u64(z));
+ }
+ 
+diff --git a/aten/src/ATen/cpu/vec/vec128/vec128_uint_aarch64.h b/aten/src/ATen/cpu/vec/vec128/vec128_uint_aarch64.h
+index 35f386f..cb70a9a 100644
+--- a/aten/src/ATen/cpu/vec/vec128/vec128_uint_aarch64.h
++++ b/aten/src/ATen/cpu/vec/vec128/vec128_uint_aarch64.h
+@@ -70,8 +70,8 @@ inline namespace CPU_CAPABILITY {
+         const Vectorized<uint##bit##_t>& a,                                   \
+         const Vectorized<uint##bit##_t>& b,                                   \
+         uint64_t count = size());                                             \
+-    const uint##bit##_t& operator[](uint idx) const = delete;                 \
+-    uint##bit##_t& operator[](uint idx) = delete;                             \
++    const uint##bit##_t& operator[](unsigned int idx) const = delete;         \
++    uint##bit##_t& operator[](unsigned int idx) = delete;                     \
+     Vectorized<uint##bit##_t> abs() const {                                   \
+       return values;                                                          \
+     }                                                                         \
+diff --git a/cmake/public/utils.cmake b/cmake/public/utils.cmake
+index 5cbdbad..180a6ff 100644
+--- a/cmake/public/utils.cmake
++++ b/cmake/public/utils.cmake
+@@ -184,7 +184,7 @@ macro(caffe2_interface_library SRC DST)
+     target_link_libraries(${DST} INTERFACE
+         $<TARGET_PROPERTY:${SRC},LINK_LIBRARIES>)
+   elseif(${__src_target_type} STREQUAL "SHARED_LIBRARY")
+-    if("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU")
++    if("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU" AND NOT APPLE)
+       target_link_libraries(${DST} INTERFACE
+           "-Wl,--no-as-needed,\"$<TARGET_FILE:${SRC}>\" -Wl,--as-needed")
+     else()
