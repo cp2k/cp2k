@@ -417,8 +417,8 @@ CONTAINS
 
 !energies and first derivatives from legendre pol
 
-      kf = (3.0_dp*pi**2)**(1.0_dp/3.0_dp) !only constants, without n^1/3
-      k_lsd = (3.0_dp/2.0_dp)*(3.0_dp/(4.0_dp*pi))**(1.0_dp/3.0_dp)
+      kf = (6.0_dp*pi**2)**(1.0_dp/3.0_dp) !only constants, without n^1/3, spin density
+      k_lsd = -(3.0_dp/2.0_dp)*(3.0_dp/(4.0_dp*pi))**(1.0_dp/3.0_dp)
       !exchange energy density of the uniform electron gas, spin-polarized
 
       my_epsilon_rho = 0.5_dp*epsilon_rho
