@@ -1,0 +1,30 @@
+<xFlare>
+  optimize_hyps = 5
+  ref_exponent = 0.0
+  ref_interval = 2.0
+  <Kernel>
+    power = 3
+    sigma = 150.624
+    env_thresh = 2.0
+    env_buffer = 12
+    nenvs_avg = 16
+    nenvs_min = 8
+    <Descriptor>
+      type = B2
+      lmax = 2
+      cutoff_mode = neighbor
+      cutoff = {4.2, 3.4}
+      nbas_rad_mode = neighbor
+      nbas_rad = {7, 5}
+    </Descriptor>
+  </Kernel>
+  <Kernel>
+    sigma = 250.0
+    env_thresh = 2.0
+    <Descriptor>
+      type = B1
+      cutoff = 6.0
+      nbas_rad = 10
+    </Descriptor>
+  </Kernel>
+</xFlare>

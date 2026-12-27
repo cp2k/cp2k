@@ -1,0 +1,11 @@
+# Backports OpenBLAS PR #5949, which will be part of OpenBLAS 0.3.35.
+# Fixes a deadlock (OpenBLAS issue #5947) if the number of threads was set with
+# openblas_set_num_threads(), as Prokyon does, and OpenBLAS is called in an OpenMP parallel region.
+--- a/common_thread.h
++++ b/common_thread.h
+@@ -149,4 +149,5 @@
+      in case the user hasn't made an explicit choice). */
+   if (blas_is_num_threads_set_explicitly) {
++    if (omp_in_parallel()) return 1;
+     return blas_cpu_number;
+   }

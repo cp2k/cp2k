@@ -173,6 +173,9 @@ CONTAINS
 #if defined(__ACE)
       flags = TRIM(flags)//" ace"
 #endif
+#if defined(__PROKYON)
+      flags = TRIM(flags)//" prokyon"
+#endif
 #if defined(__DEEPMD)
       flags = TRIM(flags)//" deepmd"
 #endif

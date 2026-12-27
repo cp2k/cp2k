@@ -185,6 +185,11 @@ if(NOT TARGET cp2k::cp2k)
     cp2k_find_dependency(pace REQUIRED)
   endif()
 
+  set(CP2K_USE_PROKYON @CP2K_USE_PROKYON@)
+  if(CP2K_USE_PROKYON)
+    cp2k_find_dependency(Prokyon REQUIRED)
+  endif()
+
   set(CP2K_USE_LIBSMEAGOL @CP2K_USE_LIBSMEAGOL@)
   if(CP2K_USE_LIBSMEAGOL)
     cp2k_find_dependency(libsmeagol REQUIRED)
