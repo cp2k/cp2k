@@ -5,4 +5,6 @@
 "H2O-hybrid-bhandhlyp.inp" = [{matcher = "E_total", tol = 2e-14, ref = -76.37848248076655}]
 "H2O-hybrid-pbe0.inp"      = [{matcher = "E_total", tol = 3e-14, ref = -76.31995335312706}]
 "H2O-hybrid-b3lyp.inp"     = [{matcher = "E_total", tol = 4e-14, ref = -76.37338940401885}]
+# The density matrix of the exchange is mixed together with the density: 9 SCF steps, 17 otherwise
+"H2O-hybrid-broyden.inp"   = [{matcher = "E_total", tol = 1e-8, ref = -17.780713281}]
 #EOF

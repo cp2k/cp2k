@@ -38,7 +38,8 @@ MODULE kpoint_methods
         dbcsr_iterator_type, dbcsr_p_type, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, &
         dbcsr_type_no_symmetry, dbcsr_type_symmetric
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
+                                              cp_dbcsr_create_set_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
                                               dbcsr_fm_copy_plan_type
@@ -166,6 +167,7 @@ MODULE kpoint_methods
    PUBLIC :: kpoint_ot_energy_weighted_density
    PUBLIC :: rskp_transform, rsmat_to_kp, lowdin_kp_trans, lowdin_kp_mo_coeff
    PUBLIC :: bvk_wigner_seitz_weights, bvk_wigner_seitz_weights_scale_images
+   PUBLIC :: bvk_supercell_from_images, bvk_supercell_to_images
 
 ! **************************************************************************************************
 
@@ -3885,9 +3887,9 @@ CONTAINS
 !>        Born-von Karman supercell of the k-point mesh. The cells R of one atom pair fall into the
 !>        classes R mod N_k of the mesh N_k. A cell whose atom-pair vector is one of the m shortest
 !>        of its class gets the weight 1/m, all other cells get the weight zero.
-!>        A matrix X(R) = sum_k w_k X(k) exp(-ikR) repeats itself in every supercell, so on a
-!>        neighbor list larger than the supercell, sum_R X(R) exp(ikR) counts each class several
-!>        times. After the weighting, sum_R X(R) exp(ikR) = X(k) holds on the mesh.
+!>        A matrix X(R) = sum_k w_k X(k) exp(-ikR) repeats itself up to a sign in every supercell,
+!>        so on a neighbor list larger than the supercell, sum_R X(R) exp(ikR) counts each class
+!>        several times. After the weighting, sum_R X(R) exp(ikR) = X(k) holds on the mesh.
 !> \param sab_nl symmetric neighbor list of the matrices
 !> \param kpoints k-point environment with the mesh and the image indices
 !> \param weight image weights in neighbor-list order
@@ -3979,7 +3981,7 @@ CONTAINS
    END SUBROUTINE bvk_wigner_seitz_weights
 
 ! **************************************************************************************************
-!> \brief Scale the density images before the forward transform.
+!> \brief Multiply every block of the matrices X(R) by its Wigner-Seitz weight.
 !> \param matrices real-space matrices (spin, image)
 !> \param sab_nl symmetric neighbor list
 !> \param kpoints k-point mesh and image indices
@@ -4008,5 +4010,190 @@ CONTAINS
       END DO
 
    END SUBROUTINE bvk_wigner_seitz_weights_scale_images
+
+! **************************************************************************************************
+!> \brief Find the cells R whose matrices X(R) = Σ_k w_k X(k) exp(-2πi k·R) are equal up to a sign.
+!>        On a regular N1 x N2 x N3 k-point mesh with an offset of zero or half a mesh step,
+!>
+!>            X(R + T) = ± X(R)   for   T = (n1*N1, n2*N2, n3*N3),
+!>
+!>        so one matrix for each cell MODULO(R, N) of the Born-von Karman supercell is enough.
+!> \param kpoints ...
+!> \param nimages Number of cells R.
+!> \param ncells Number of different cells MODULO(R, N). Equal to nimages if no matrices are equal
+!>        or if the k points are not such a mesh.
+!> \param cell_of_image Number of the cell MODULO(R, N) for every R, negative for the minus sign.
+! **************************************************************************************************
+   SUBROUTINE bvk_supercell_cell_and_sign_of_images(kpoints, nimages, ncells, cell_of_image)
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      INTEGER, INTENT(IN)                                :: nimages
+      INTEGER, INTENT(OUT)                               :: ncells, cell_of_image(nimages)
+
+      REAL(KIND=dp), PARAMETER                           :: offset_tolerance = 1.0E-9_dp
+
+      INTEGER                                            :: cell(3), icell, ik, img, nkp_grid(3), &
+                                                            translation(3), twice_offset(3)
+      INTEGER, ALLOCATABLE                               :: cell_number(:)
+      REAL(KIND=dp)                                      :: offset(3)
+
+      ncells = nimages
+      cell_of_image(:) = [(img, img=1, nimages)]
+      IF (nimages == 1) RETURN
+      nkp_grid(:) = kpoint_grid_shape(kpoints)
+      ! k points with zero weight (band structure) do not contribute to X(R)
+      IF (.NOT. regular_kpoint_grid(kpoints%xkp(:, PACK([(ik, ik=1, kpoints%nkp)], &
+                                                        kpoints%wkp /= 0.0_dp)), &
+                                    nkp_grid, k_offset=offset, allow_incomplete=.TRUE.)) RETURN
+      ! The mesh offset must be zero or half a mesh step (up to rounding errors)
+      twice_offset(:) = NINT(2.0_dp*nkp_grid*offset)
+      IF (ANY(ABS(nkp_grid*offset - 0.5_dp*twice_offset) > offset_tolerance)) RETURN
+
+      ! Number only the cells MODULO(R, N) that occur
+      ALLOCATE (cell_number(PRODUCT(nkp_grid)), SOURCE=0)
+      ncells = 0
+      DO img = 1, nimages
+         cell(:) = MODULO(kpoints%index_to_cell(:, img), nkp_grid)
+         translation(:) = (kpoints%index_to_cell(:, img) - cell)/nkp_grid
+         icell = 1 + cell(1) + nkp_grid(1)*(cell(2) + nkp_grid(2)*cell(3))
+         IF (cell_number(icell) == 0) THEN
+            ncells = ncells + 1
+            cell_number(icell) = ncells
+         END IF
+         cell_of_image(img) = cell_number(icell)
+         IF (MODULO(DOT_PRODUCT(twice_offset, translation), 2) == 1) THEN
+            cell_of_image(img) = -cell_of_image(img)
+         END IF
+      END DO
+
+   END SUBROUTINE bvk_supercell_cell_and_sign_of_images
+
+! **************************************************************************************************
+!> \brief Average the matrices X(R'+T), which are equal up to a sign, into one matrix for every
+!>        cell R' of the Born-von Karman supercell,
+!>
+!>            X(R') = Σ_T ± w(R'+T) X(R'+T),
+!>
+!>        with the weights w of bvk_wigner_seitz_weights: only the blocks with the shortest atom
+!>        distance are used. This matters after a restart from another k-point mesh, when the X(R'+T) differ.
+!> \param images Matrices X(R) (spin, image)
+!> \param sab_nl symmetric neighbor list
+!> \param kpoints k-point mesh and image indices
+!> \param supercell Matrices X(R') (spin, cell), created here with all blocks of the neighbor list.
+! **************************************************************************************************
+   SUBROUTINE bvk_supercell_from_images(images, sab_nl, kpoints, supercell)
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: images
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_nl
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: supercell
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'bvk_supercell_from_images'
+
+      INTEGER                                            :: col, handle, icell, ientry, img, ispin, &
+                                                            ncells, nimages, nspins, row
+      INTEGER, ALLOCATABLE                               :: cell_of_image(:), entry_block(:, :)
+      LOGICAL                                            :: found
+      REAL(KIND=dp), ALLOCATABLE                         :: weight(:)
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block, supercell_block
+
+      CALL timeset(routineN, handle)
+
+      nspins = SIZE(images, 1)
+      nimages = SIZE(images, 2)
+      ALLOCATE (cell_of_image(nimages))
+      CALL bvk_supercell_cell_and_sign_of_images(kpoints, nimages, ncells, cell_of_image)
+      NULLIFY (supercell)
+      CALL cp_dbcsr_create_set_from_nbl(supercell, nspins, ncells, images(1, 1)%matrix, sab_nl)
+      IF (ncells == nimages) THEN
+         DO img = 1, nimages
+            DO ispin = 1, nspins
+               CALL dbcsr_copy(supercell(ispin, img)%matrix, images(ispin, img)%matrix, &
+                               keep_sparsity=.TRUE.)
+            END DO
+         END DO
+         CALL timestop(handle)
+         RETURN
+      END IF
+
+      CALL bvk_wigner_seitz_weights(sab_nl, kpoints, weight, entry_block)
+      DO ientry = 1, SIZE(weight)
+         IF (weight(ientry) == 0.0_dp) CYCLE
+         row = entry_block(1, ientry)
+         col = entry_block(2, ientry)
+         img = entry_block(3, ientry)
+         icell = ABS(cell_of_image(img))
+         DO ispin = 1, nspins
+            CALL dbcsr_get_block_p(images(ispin, img)%matrix, row, col, block, found)
+            IF (.NOT. found) CYCLE
+            CALL dbcsr_get_block_p(supercell(ispin, icell)%matrix, row, col, supercell_block, found)
+            CPASSERT(found)
+            supercell_block(:, :) = supercell_block + &
+                                    SIGN(weight(ientry), REAL(cell_of_image(img), dp))*block
+         END DO
+      END DO
+
+      CALL timestop(handle)
+
+   END SUBROUTINE bvk_supercell_from_images
+
+! **************************************************************************************************
+!> \brief Copy the matrices X(R') of the Born-von Karman supercell to all cells, X(R'+T) = ± X(R').
+!> \param supercell Matrices X(R') (spin, cell) from bvk_supercell_from_images
+!> \param sab_nl symmetric neighbor list
+!> \param kpoints k-point mesh and image indices
+!> \param images Matrices X(R) (spin, image)
+! **************************************************************************************************
+   SUBROUTINE bvk_supercell_to_images(supercell, sab_nl, kpoints, images)
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: supercell
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_nl
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: images
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'bvk_supercell_to_images'
+
+      INTEGER                                            :: col, handle, icell, ientry, img, ispin, &
+                                                            ncells, nimages, nspins, row
+      INTEGER, ALLOCATABLE                               :: cell_of_image(:)
+      LOGICAL                                            :: found
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block, supercell_block
+      TYPE(kp_transform_plan_type)                       :: neighbor_plan
+
+      CALL timeset(routineN, handle)
+
+      nspins = SIZE(images, 1)
+      nimages = SIZE(images, 2)
+      ALLOCATE (cell_of_image(nimages))
+      CALL bvk_supercell_cell_and_sign_of_images(kpoints, nimages, ncells, cell_of_image)
+      IF (ncells == nimages) THEN
+         DO img = 1, nimages
+            DO ispin = 1, nspins
+               CALL dbcsr_copy(images(ispin, img)%matrix, supercell(ispin, img)%matrix, &
+                               keep_sparsity=.TRUE.)
+            END DO
+         END DO
+         CALL timestop(handle)
+         RETURN
+      END IF
+
+      ! Only the blocks of the neighbor list are copied
+      CALL kp_transform_plan_create(neighbor_plan, sab_nl, kpoints%cell_to_index, nimages)
+      DO ientry = 1, neighbor_plan%nentry
+         row = neighbor_plan%row(ientry)
+         col = neighbor_plan%col(ientry)
+         img = neighbor_plan%image(ientry)
+         icell = ABS(cell_of_image(img))
+         DO ispin = 1, nspins
+            CALL dbcsr_get_block_p(images(ispin, img)%matrix, row, col, block, found)
+            IF (.NOT. found) CYCLE
+            CALL dbcsr_get_block_p(supercell(ispin, icell)%matrix, row, col, supercell_block, found)
+            CPASSERT(found)
+            block(:, :) = SIGN(1, cell_of_image(img))*supercell_block
+         END DO
+      END DO
+
+      CALL timestop(handle)
+
+   END SUBROUTINE bvk_supercell_to_images
 
 END MODULE kpoint_methods

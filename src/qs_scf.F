@@ -109,7 +109,8 @@ MODULE qs_scf
                                               default_string_length,&
                                               dp
    USE kpoint_io,                       ONLY: write_kpoints_restart
-   USE kpoint_methods,                  ONLY: kpoint_initialize_mo_set,&
+   USE kpoint_methods,                  ONLY: bvk_supercell_from_images,&
+                                              kpoint_initialize_mo_set,&
                                               kpoint_initialize_mos
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_env_type,&
@@ -483,7 +484,8 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_result_type), POINTER                      :: results
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp, matrix_s_kp, rho_ao_kp
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_matrix, matrix_ks_kp, &
+                                                            matrix_s_kp, rho_ao_kp
       TYPE(dbcsr_type), POINTER                          :: mo_coeff_deriv
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(energy_correction_type), POINTER              :: ec_env
@@ -921,15 +923,24 @@ CONTAINS
             IF (u_changed) THEN
                CALL qs_scf_inner_finalize(scf_env, qs_env, density_full_step, 0)
                IF (scf_env%mixing_method > 1) THEN
+                  ! U is only changed here in calculations with k points, see qs_scf_check_inner_exit.
+                  ! If P is not mixed, density_matrix is not associated and counts as an absent argument.
+                  NULLIFY (density_matrix)
+                  IF (scf_env%mixing_store%mix_density_matrix) THEN
+                     CALL bvk_supercell_from_images(rho_ao_kp, kpoints%sab_nl, kpoints, &
+                                                    density_matrix)
+                  END IF
                   ! Only GAPW mixes the density around the atoms (GMIX_P)
                   IF (dft_control%qs_control%gapw) THEN
                      CALL get_qs_env(qs_env, rho_atom_set=rho_atom)
                      CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, para_env, &
-                                      rho_atom=rho_atom, auxiliary=kpoints%hubbard_q)
+                                      rho_atom=rho_atom, auxiliary=kpoints%hubbard_q, &
+                                      density_matrix=density_matrix)
                   ELSE
                      CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, para_env, &
-                                      auxiliary=kpoints%hubbard_q)
+                                      auxiliary=kpoints%hubbard_q, density_matrix=density_matrix)
                   END IF
+                  CALL dbcsr_deallocate_matrix_set(density_matrix)
                END IF
                CALL init_scf_loop(scf_env, qs_env, scf_section, kp_ot_entry_reuse)
                energy_only = .FALSE.

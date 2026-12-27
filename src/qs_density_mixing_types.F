@@ -61,9 +61,10 @@ MODULE qs_density_mixing_types
    END TYPE cp_1d_z_p_type
 
    TYPE mixing_storage_type
+      ! Mix the density matrix P with the same coefficients as the density on the grid.
+      LOGICAL                                           :: mix_density_matrix = .FALSE.
       ! Replicated density coordinates are appended on world rank zero only.
       INTEGER                                           :: naux = 0
-      COMPLEX(KIND=dp), ALLOCATABLE                     :: aux_buffer(:, :)
       ! Rank-local coordinates and consecutive residuals for complete Bloch densities.
       COMPLEX(dp), ALLOCATABLE                         :: vector_input(:, :), vector_residual(:, :)
       INTEGER                                           :: vector_next = 1, vector_count = 0, vector_iteration = -1
@@ -267,7 +268,6 @@ CONTAINS
 
       INTEGER                                            :: i, j, k
 
-      IF (ALLOCATED(mixing_store%aux_buffer)) DEALLOCATE (mixing_store%aux_buffer)
       CALL mixing_vector_history_release(mixing_store)
       IF (ALLOCATED(mixing_store%broyden_gram)) DEALLOCATE (mixing_store%broyden_gram)
       mixing_store%naux = 0
@@ -576,7 +576,9 @@ CONTAINS
                           description="Mixing method to be applied. For complete Bloch densities, "// &
                           "the Broyden methods mix the distributed complex density matrices "// &
                           "using their k-point weights. With USPP or PAW in GAPW and GAPW_XC at Gamma, "// &
-                          "both methods mix the real density matrix. Kerker screening applies only to grid mixing.", &
+                          "both methods mix the real density matrix. Kerker screening applies only to grid mixing. "// &
+                          "With Hartree-Fock exchange computed from the density matrix, the methods on the grid "// &
+                          "mix the density matrix with the same coefficients.", &
                           repeats=.FALSE., &
                           usage="METHOD KERKER_MIXING", &
                           default_i_val=default_mix, &
