@@ -14,4 +14,7 @@
 "H2-pbe-restart-rerun.inp" = [{matcher = "E_total", tol = 7e-13, ref = -0.60698327541577}]
 # All-electron potential of an element beyond Kr
 "Sr-all-electron.inp"      = [{matcher = "E_total", tol = 1.0E-10, ref = -3123.622211478683}]
+"H2O-gapw-stm.inp"         = [
+  {matcher = "Cube_last_value", file = "H2O-gapw-stm-STM_00_00001-1_0.cube", tol = 1.0E-4, ref = 3.77149E-02}
+]
 #EOF

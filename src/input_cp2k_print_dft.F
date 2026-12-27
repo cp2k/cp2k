@@ -3273,7 +3273,9 @@ CONTAINS
       NULLIFY (keyword)
 
       CALL cp_print_key_section_create(print_key, __LOCATION__, "STM", &
-                                       description="Controls the printing of cubes for the generation of STM images.", &
+                                       description="Controls the printing of cubes for the generation of STM images. "// &
+                                       "With GAPW, they are computed from the soft basis functions, without the "// &
+                                       "corrections inside the atomic spheres.", &
                                        print_level=debug_print_level, filename="")
       CALL keyword_create(keyword, __LOCATION__, name="stride", &
                           description="The stride (X,Y,Z) used to write the cube file "// &
