@@ -2198,7 +2198,8 @@ CONTAINS
 !> \param overlap_rs ...
 !> \param mixed_aux_orb ...
 !> \param add_weights if present, add weighted blocks to denmat. Weights follow sab_nl.
-!> \param cpmat_ext Optional external complex FMs by local k point and spin.
+!> \param cpmat_ext Optional external complex FMs by local k point and first index of denmat (spin,
+!>        or x, y, z of the spin-orbit matrices).
 ! **************************************************************************************************
    SUBROUTINE kpoint_density_transform(kpoint, denmat, wtype, tempmat, sab_nl, fmwork, for_aux_fit, &
                                        pmat_ext, overlap_rs, mixed_aux_orb, add_weights, cpmat_ext)
@@ -2271,7 +2272,7 @@ CONTAINS
       ELSE
          kp => kpoint%kp_env
       END IF
-      nspin = SIZE(kp(1)%mos)
+      nspin = SIZE(denmat, 1)
       nimg = SIZE(denmat, 2)
       CALL kp_transform_plan_create(transform_plan, sab_nl, cell_to_index, nimg, &
                                     group_entries=.TRUE., add_weights=add_weights)

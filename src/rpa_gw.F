@@ -2272,7 +2272,7 @@ CONTAINS
          CALL kpoint_density_matrices(kpoints_Sigma)
 
          ! density matrices in real space
-         CALL kpoint_density_transform(kpoints_Sigma, rho_ao_weighted, .FALSE., &
+         CALL kpoint_density_transform(kpoints_Sigma, rho_ao_weighted(1:1, :), .FALSE., &
                                        matrix_s(1)%matrix, sab_orb, fm_work)
 
          rho_ao => rho_ao_weighted(1, :)
