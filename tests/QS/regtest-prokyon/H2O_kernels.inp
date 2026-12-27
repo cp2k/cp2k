@@ -42,11 +42,11 @@
       SIGMA [kcalmol] 36.0
       &DESCRIPTOR
         CUTOFF [nm] 0.42 0.34
-        CUTOFF_MODE NEIGHBOR
+        CUTOFF_MODE NEIGHBOR  # this comment must not become part of the value
         LMAX 2
         NBAS_RAD 7 5
-        NBAS_RAD_MODE NEIGHBOR
-        TYPE B2
+        NBAS_RAD_MODE NEIGHBOR  ! this one neither
+        TYPE B2  # nor this one
       &END DESCRIPTOR
     &END KERNEL
     &KERNEL
