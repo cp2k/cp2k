@@ -76,9 +76,9 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="TRAIN", &
-                          description="Train the model on the fly. If set to .FALSE., all forces are"// &
-                          " predicted with the model from the restart file, without reference steps or"// &
-                          " further training. This implies RESTART.", &
+                          description="Train the model on the fly. If set to .FALSE., all energies and forces"// &
+                          " are predicted with the model from the restart file, without reference steps"// &
+                          " or further training. This implies RESTART.", &
                           usage="TRAIN F", &
                           default_l_val=.TRUE., &
                           lone_keyword_l_val=.TRUE.)
@@ -96,7 +96,8 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="PREDICT_ENERGY", &
                           description="Use the ML model to predict the energy. If .FALSE., the model is"// &
                           " trained on and predicts only the forces, and the energy of predicted"// &
-                          " steps is set to zero.", &
+                          " steps is set to zero. Geometry and cell optimizations are then only"// &
+                          " possible with the optimizers FIRE and FIRE2.", &
                           default_l_val=.TRUE., &
                           lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)

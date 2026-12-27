@@ -894,7 +894,7 @@ CONTAINS
 
             IF (do_otf_MLFF) THEN
                CALL prokyon_env_init(prokyon_env, qs_env, otf_mlff_section, para_env=my_para_env, &
-                                     run_type_id=globenv%run_type_id)
+                                     run_type_id=globenv%run_type_id, root_section=root_section)
                CALL force_env_create(my_force_env, root_section, qs_env=qs_env, para_env=my_para_env, &
                                      prokyon_env=prokyon_env, globenv=globenv, &
                                      force_env_section=force_env_section)

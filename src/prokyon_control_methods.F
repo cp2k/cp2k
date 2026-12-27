@@ -26,9 +26,11 @@ MODULE prokyon_control_methods
    USE string_utilities, ONLY: strlcpy_c2f
 
    USE kinds, ONLY: dp, int_4, default_path_length, default_string_length
-   USE input_constants, ONLY: do_band, do_potential_gaussian, do_potential_id, &
-                              do_potential_mix_lg, ehrenfest, pint_run, rel_x2c, vib_anal, &
-                              xc_vdw_fun_nonloc
+   USE input_constants, ONLY: cell_opt_run, debug_run, default_fire2_method_id, &
+                              default_fire_method_id, do_band, do_potential_gaussian, &
+                              do_potential_id, do_potential_mix_lg, ehrenfest, geo_opt_run, &
+                              mon_car_run, mtlr_run, pint_run, real_time_propagation, rel_x2c, &
+                              vib_anal, xc_vdw_fun_nonloc
    USE input_section_types, ONLY: section_vals_type, &
                                   section_vals_get, &
                                   section_vals_val_get, &
@@ -76,7 +78,7 @@ MODULE prokyon_control_methods
    ! Prokyon's message buffers and the maximum length of a line, including the terminating null character
    INTEGER, PARAMETER, PRIVATE :: msg_error = 1, msg_warning = 2, msg_info = 3, msg_line_length = 1024
 
-   PUBLIC :: prokyon_calc_energy_force, prokyon_add_structure, prokyon_env_init, &
+   PUBLIC :: prokyon_calc_energy, prokyon_calc_energy_force, prokyon_add_structure, prokyon_env_init, &
              prokyon_env_release, prokyon_send_structure, prokyon_reset_ml_steps
 
 ! --------------------------------------------------------------------------------------------------
@@ -703,18 +705,20 @@ CONTAINS
 !> \param mlff_section the input section OTF_MLFF
 !> \param para_env the parallel environment, only its source rank calls Prokyon
 !> \param run_type_id the run type, some are not supported
+!> \param root_section the whole input
 !> \author Hossam Elgabarty
 ! **************************************************************************************************
-   SUBROUTINE prokyon_env_init(prokyon_env, qs_env, mlff_section, para_env, run_type_id)
+   SUBROUTINE prokyon_env_init(prokyon_env, qs_env, mlff_section, para_env, run_type_id, root_section)
       TYPE(prokyon_env_type), POINTER                    :: prokyon_env
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
       TYPE(section_vals_type), INTENT(IN), POINTER       :: mlff_section
       TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER, INTENT(IN)                                :: run_type_id
+      TYPE(section_vals_type), INTENT(IN), POINTER       :: root_section
 
 #if defined(__PROKYON)
       INTEGER                                                :: natoms, iatom, i, output_unit, &
-                                                                ikind, pk_instance, pk_success
+                                                                ikind, optimizer_id, pk_instance, pk_success
       CHARACTER(LEN=6, KIND=C_CHAR), ALLOCATABLE, TARGET :: names(:)
       TYPE(C_PTR), DIMENSION(:), ALLOCATABLE             :: c_names
       TYPE(qs_subsys_type), POINTER                      :: subsys
@@ -755,9 +759,10 @@ CONTAINS
          ! Stop here, because later the message would only be in the output file of the replica.
          CALL cp_abort(__LOCATION__, "OTF_MLFF does not support RUN_TYPE BAND, PINT and"// &
                        " VIBRATIONAL_ANALYSIS, because they need more than one force environment.")
-      CASE (ehrenfest)
-         CALL cp_abort(__LOCATION__, "OTF_MLFF does not support RUN_TYPE EHRENFEST_DYN, because the"// &
-                       " forces depend on the propagated wavefunctions and not only on the positions.")
+      CASE (ehrenfest, real_time_propagation, mtlr_run)
+         CALL cp_abort(__LOCATION__, "OTF_MLFF does not support RUN_TYPE EHRENFEST_DYN,"// &
+                       " RT_PROPAGATION and MTLR, because they need the wavefunctions, which Prokyon"// &
+                       " does not predict.")
       END SELECT
 
       CALL prokyon_print_banner()
@@ -843,7 +848,7 @@ CONTAINS
                           "STRESS_TENSOR ANALYTICAL is required.")
          END IF
       ELSE IF (virial%pv_availability .AND. .NOT. virial%pv_numer) THEN
-         ! ML steps would leave the virial at zero. The numerical stress is always calculated with QS.
+         ! ML steps would leave the virial at zero. The numerical stress is calculated from energies.
          CALL cp_abort(__LOCATION__, "STRESS_TENSOR ANALYTICAL with OTF_MLFF requires "// &
                        "PREDICT_STRESS, otherwise the stress tensor is zero in all ML steps.")
       END IF
@@ -854,6 +859,26 @@ CONTAINS
 
       CALL section_vals_val_get(mlff_section, "PREDICT_ENERGY", &
                                 l_val=prokyon_env%do_energy)
+
+      IF (.NOT. prokyon_env%do_energy) THEN
+         IF (virial%pv_numer) THEN
+            CALL cp_abort(__LOCATION__, "STRESS_TENSOR NUMERICAL with OTF_MLFF requires PREDICT_ENERGY.")
+         END IF
+         ! Only the first two run types have an optimizer
+         optimizer_id = default_fire_method_id
+         SELECT CASE (run_type_id)
+         CASE (geo_opt_run)
+            CALL section_vals_val_get(root_section, "MOTION%GEO_OPT%OPTIMIZER", i_val=optimizer_id)
+         CASE (cell_opt_run)
+            CALL section_vals_val_get(root_section, "MOTION%CELL_OPT%OPTIMIZER", i_val=optimizer_id)
+         CASE (debug_run, mon_car_run)
+            CALL cp_abort(__LOCATION__, "RUN_TYPE DEBUG and MC with OTF_MLFF require PREDICT_ENERGY.")
+         END SELECT
+         IF (optimizer_id /= default_fire_method_id .AND. optimizer_id /= default_fire2_method_id) THEN
+            CALL cp_abort(__LOCATION__, "PREDICT_ENERGY F is only possible with the optimizers"// &
+                          " FIRE and FIRE2, because the others need the energy.")
+         END IF
+      END IF
 
       CALL section_vals_val_get(mlff_section, "ENERGY_OFFSET", l_val=send_energy_offset)
 
@@ -1152,6 +1177,7 @@ CONTAINS
       MARK_USED(mlff_section)
       MARK_USED(para_env)
       MARK_USED(run_type_id)
+      MARK_USED(root_section)
 #endif
 
    END SUBROUTINE prokyon_env_init
@@ -1321,6 +1347,54 @@ CONTAINS
 #endif
 
    END SUBROUTINE prokyon_calc_energy_force
+
+! **************************************************************************************************
+!> \brief Predict only the energy, for example in a line search or for the numerical stress tensor. The
+!>        energy has to belong to the same potential as the last forces. Therefore Prokyon is not asked
+!>        for a decision, which would also change the state of the training.
+!> \param prokyon_env the Prokyon environment
+!> \param subsys the current structure
+!> \param mlff_energy the predicted energy [Ha], 0 without a prediction
+!> \param use_prokyon whether to use this energy, otherwise it has to be calculated with QS
+! **************************************************************************************************
+   SUBROUTINE prokyon_calc_energy(prokyon_env, subsys, mlff_energy, use_prokyon)
+      TYPE(prokyon_env_type), POINTER                    :: prokyon_env
+      TYPE(cp_subsys_type), POINTER                      :: subsys
+      REAL(C_DOUBLE), INTENT(OUT)                        :: mlff_energy
+      LOGICAL, INTENT(OUT)                               :: use_prokyon
+
+#if defined(__PROKYON)
+      INTEGER                                            :: pk_success
+
+      mlff_energy = 0.0_dp
+      ! QS is never used without training. The energy is then 0 if the model does not predict it.
+      use_prokyon = .NOT. prokyon_env%do_training .OR. &
+                    (prokyon_env%do_energy .AND. prokyon_env%use_prokyon_forces)
+      IF (.NOT. (use_prokyon .AND. prokyon_env%do_energy)) RETURN
+
+      CALL prokyon_send_structure(prokyon_env, subsys)
+
+      IF (prokyon_env%para_env%is_source()) THEN
+         pk_success = prokyon_predict(prokyon_env%pk_instance)
+         CALL prokyon_check(pk_success, __LOCATION__, &
+                            "Failed to send predict command to Prokyon.", prokyon_env%pk_instance)
+         pk_success = prokyon_receive_predicted_energy(prokyon_env%pk_instance, mlff_energy)
+         CALL prokyon_check(pk_success, __LOCATION__, &
+                            "Failed to receive predicted energy from Prokyon.", prokyon_env%pk_instance)
+         mlff_energy = mlff_energy/cp_unit_from_cp2k(1.0_dp, "kjmol")
+         CALL prokyon_fetch_messages(prokyon_env%pk_instance)
+      END IF
+
+      CALL prokyon_env%para_env%bcast(mlff_energy)
+#else
+      CPABORT("CP2K was compiled without the Prokyon library.")
+      mlff_energy = 0.0_dp
+      use_prokyon = .FALSE.
+      MARK_USED(prokyon_env)
+      MARK_USED(subsys)
+#endif
+
+   END SUBROUTINE prokyon_calc_energy
 
 ! **************************************************************************************************
 !> \brief Start counting the ML steps again, to be called before every QS calculation

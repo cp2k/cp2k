@@ -36,7 +36,7 @@ MODULE prokyon_interface_types
                                                             do_training = .TRUE., &
                                                             do_energy = .TRUE., &
                                                             do_stress = .FALSE., &
-                                                            use_prokyon_forces = .FALSE., &
+                                                            use_prokyon_forces = .FALSE., & ! in the last force evaluation
                                                             is_trained = .FALSE., & ! model has training data
                                                             use_qs_kind = .FALSE.
       REAL(KIND=DP)                                      :: uncert = 0.0_dp

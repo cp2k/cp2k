@@ -1,5 +1,6 @@
 # On-the-fly machine learning with Prokyon. The reference values belong to Prokyon 0.1.1.
-# H2O_predict.inp and H2O_restart.inp use the model of H2O_md.inp. H2O_restart.inp changes it and has to run last.
+# H2O_predict, H2O_energy, H2O_num_stress, H2O_debug and H2O_restart use the model of H2O_md.inp. H2O_restart.inp
+# changes it and has to run last.
 "H2O_md.inp"                 = [
   {matcher = "M011", tol = 5.0E-9, ref = -68.861905642961830},
   {matcher = "M031", tol = 5.0E-5, ref = -7.17449243635E+03},
@@ -10,6 +11,18 @@
   {matcher = "M031", tol = 5.0E-5, ref = -7.49857695767E+03},
   {matcher = "TextAbsent", text = "SCF run converged"}
 ]
+# Energies without forces also come from the model: the same energy with and without forces, no SCF
+"H2O_energy.inp"             = [
+  {matcher = "M011", tol = 5.0E-9, ref = -68.863626088762004},
+  {matcher = "TextAbsent", text = "SCF run converged"}
+]
+"H2O_num_stress.inp"         = [
+  {matcher = "M011", tol = 5.0E-9, ref = -68.863626088762004},
+  {matcher = "M031", tol = 2.0E-3, ref = -1.11774734049E+04},
+  {matcher = "TextAbsent", text = "SCF run converged"}
+]
+# Stops if the forces and the stress tensor differ from the numerical derivatives of the energy
+"H2O_debug.inp"              = [{matcher = "TextAbsent", text = "SCF run converged"}]
 "H2O_restart.inp"            = [
   {matcher = "M011", tol = 5.0E-9, ref = -68.864190333536115},
   {matcher = "M031", tol = 5.0E-5, ref = -8.93491278460E+03}
@@ -22,6 +35,11 @@
   {matcher = "M031", tol = 5.0E-5, ref = 3.11419391921E+04}
 ]
 "H2O_geo_opt.inp"            = [{matcher = "M011", tol = 5.0E-9, ref = -5.768722642284815}]
+# Without energies, only the optimizers FIRE and FIRE2 are possible
+"H2O_force_only.inp"         = [
+  {matcher = "M011", tol = 5.0E-8, ref = -5.768724180825355},
+  {matcher = "TextPresent", text = "GEOMETRY OPTIMIZATION COMPLETED"}
+]
 "H2O_no_scf_convergence.inp" = [
   {matcher = "TextPresent", text = "The SCF did not converge."},
   {matcher = "TextAbsent", text = "PROKYON| Step type"}

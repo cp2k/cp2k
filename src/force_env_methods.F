@@ -148,6 +148,7 @@ MODULE force_env_methods
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: debye
    USE prokyon_control_methods,         ONLY: prokyon_add_structure,&
+                                              prokyon_calc_energy,&
                                               prokyon_calc_energy_force,&
                                               prokyon_reset_ml_steps,&
                                               prokyon_send_structure
@@ -238,7 +239,7 @@ CONTAINS
       LOGICAL :: calculate_forces, calculate_stress_tensor, do_apt_fd, energy_consistency, &
          eval_ef, include_fixed_atoms, include_fixed_core, include_fixed_fe, include_fixed_forces, &
          include_fixed_motion, include_fixed_shell, linres_run, my_skip, print_components, &
-         purge_history, use_prokyon_forces
+         purge_history, use_prokyon
       REAL(KIND=dp)                                      :: checksum, e_entropy, e_gap, e_pot, &
                                                             fconv, prokyon_energy, sum_energy
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: f_fixed, f_tmp
@@ -266,7 +267,7 @@ CONTAINS
       e_gap = -1.0_dp
       e_entropy = -1.0_dp
       unit_string = ""
-      use_prokyon_forces = .FALSE.
+      use_prokyon = .FALSE.
 
       IF (PRESENT(eval_energy_forces)) eval_ef = eval_energy_forces
       IF (PRESENT(skip_external_control)) my_skip = skip_external_control
@@ -293,19 +294,24 @@ CONTAINS
          CASE (use_fist_force)
             CALL fist_calc_energy_force(force_env%fist_env)
          CASE (use_qs_force)
-            ! Energy-only evaluations have no forces to train on and are always done with QS
-            IF (ASSOCIATED(force_env%prokyon_env) .AND. calculate_forces) THEN
-               CALL prokyon_send_structure(force_env%prokyon_env, subsys)
-               CALL prokyon_calc_energy_force(force_env%prokyon_env, subsys, prokyon_energy, &
-                                              use_prokyon_forces)
-               IF (use_prokyon_forces) THEN
-                  CALL get_qs_env(force_env%qs_env, energy=energy)
-                  energy%total = prokyon_energy
-               ELSE
-                  CALL force_env_refresh_kpoint_symmetry(force_env, fd_energy=.NOT. calculate_forces)
-                  CALL prokyon_reset_ml_steps(force_env%prokyon_env, purge_history)
-                  IF (purge_history) CALL wfi_purge_history(force_env%qs_env)
-                  CALL qs_calc_energy_force(force_env%qs_env, calculate_forces, energy_consistency, linres_run)
+            IF (ASSOCIATED(force_env%prokyon_env)) THEN
+               IF (calculate_forces) THEN
+                  CALL prokyon_send_structure(force_env%prokyon_env, subsys)
+                  CALL prokyon_calc_energy_force(force_env%prokyon_env, subsys, prokyon_energy, use_prokyon)
+               ELSE IF (.NOT. linres_run) THEN
+                  CALL prokyon_calc_energy(force_env%prokyon_env, subsys, prokyon_energy, use_prokyon)
+               END IF
+            END IF
+            IF (use_prokyon) THEN
+               CALL get_qs_env(force_env%qs_env, energy=energy)
+               energy%total = prokyon_energy
+            ELSE
+               CALL force_env_refresh_kpoint_symmetry(force_env, fd_energy=.NOT. calculate_forces)
+               CALL prokyon_reset_ml_steps(force_env%prokyon_env, purge_history)
+               IF (purge_history) CALL wfi_purge_history(force_env%qs_env)
+               CALL qs_calc_energy_force(force_env%qs_env, calculate_forces, energy_consistency, linres_run)
+               ! Energy-only evaluations have no forces to train on
+               IF (ASSOCIATED(force_env%prokyon_env) .AND. calculate_forces) THEN
                   ! Possible with IGNORE_CONVERGENCE_FAILURE or if the run is stopped during the SCF
                   IF (force_env%qs_env%scf_convergence_available .AND. &
                       .NOT. force_env%qs_env%scf_converged) THEN
@@ -316,11 +322,6 @@ CONTAINS
                      CALL prokyon_add_structure(force_env%prokyon_env, subsys=subsys, cp_energy=e_pot)
                   END IF
                END IF
-            ELSE
-               CALL force_env_refresh_kpoint_symmetry(force_env, fd_energy=.NOT. calculate_forces)
-               CALL prokyon_reset_ml_steps(force_env%prokyon_env, purge_history)
-               IF (purge_history) CALL wfi_purge_history(force_env%qs_env)
-               CALL qs_calc_energy_force(force_env%qs_env, calculate_forces, energy_consistency, linres_run)
             END IF
          CASE (use_pwdft_force)
             IF (virial%pv_availability .AND. calculate_stress_tensor) THEN
@@ -540,7 +541,7 @@ CONTAINS
                CALL section_vals_val_get(force_env%force_env_section, "PRINT%STRESS_TENSOR%STRESS_UNIT", &
                                          c_val=unit_string)
                ! The contributions to the stress tensor (overlap, Hartree, ...) are only known if QS was called
-               IF (print_components .AND. .NOT. use_prokyon_forces) THEN
+               IF (print_components .AND. .NOT. use_prokyon) THEN
                   IF ((.NOT. virial%pv_numer) .AND. (force_env%in_use == use_qs_force)) THEN
                      CALL write_stress_tensor_components(virial, output_unit, cell, unit_string)
                   END IF
@@ -566,7 +567,7 @@ CONTAINS
       ! Atomic energy, not available if Prokyon predicted the energy
       output_unit = cp_print_key_unit_nr(logger, force_env%force_env_section, "PRINT%PROGRAM_RUN_INFO", &
                                          extension=".Log")
-      IF (atprop_env%energy .AND. .NOT. use_prokyon_forces) THEN
+      IF (atprop_env%energy .AND. .NOT. use_prokyon) THEN
          CALL force_env%para_env%sum(atprop_env%atener)
          CALL force_env_get(force_env, potential_energy=e_pot)
          IF (output_unit > 0) THEN
