@@ -1135,7 +1135,7 @@ CONTAINS
                   derivative = a(j, i)
                END IF
             END DO
-            IF (ABS(a(i, i) - a(i - 1, i - 1)) >= safe*err) RETURN
+            IF (ABS(a(i, i) - a(i - 1, i - 1)) >= safe*err) EXIT
          END DO
       ELSE
          CPABORT("DX provided equals zero!")
