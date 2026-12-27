@@ -2473,7 +2473,7 @@ CONTAINS
 
       ! Update DIIS buffer and possibly perform DIIS extrapolation step
 
-      IF (scf_env%iter_count > 1) THEN
+      IF (scf_env%iter_count > 1 .AND. .NOT. scf_env%skip_diis) THEN
          IF (orthogonal_basis) THEN
             CALL qs_diis_b_step(diis_buffer=scf_env%scf_diis_buffer, &
                                 mo_array=mos, &
@@ -2499,6 +2499,8 @@ CONTAINS
                                 s_matrix=matrix_s, &
                                 roks=.TRUE.)
          END IF
+      ELSE
+         diis_step = .FALSE.
       END IF
 
       IF (diis_step) THEN

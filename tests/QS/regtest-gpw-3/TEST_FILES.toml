@@ -65,6 +65,7 @@
 "H-ROKS.inp"                     = [{matcher = "E_total", tol = 4e-14, ref = -0.47437344090953}]
 "N-ROKS.inp"                     = [{matcher = "E_total", tol = 2e-13, ref = -9.72861898606710}]
 "O2-ROKS.inp"                    = [{matcher = "E_total", tol = 1.0E-14, ref = -31.86289251571834}]
+"O2-ROKS-broyden.inp"            = [{matcher = "E_total", tol = 1.0E-10, ref = -31.84985737837150}]
 # Onsager Model
 "H+solv1.inp"                    = [{matcher = "E_total", tol = 3e-12, ref = -0.10460403923644}]
 "H2O-solv.inp"                   = [{matcher = "E_total", tol = 2e-12, ref = -14.76967241863849}]
