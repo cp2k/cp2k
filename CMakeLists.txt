@@ -603,6 +603,7 @@ elseif(CP2K_USE_ACCEL MATCHES "HIP")
   # Find HIP
   find_package(hipfft REQUIRED IMPORTED CONFIG)
   find_package(hipblas REQUIRED IMPORTED CONFIG)
+  find_package(hipcub REQUIRED IMPORTED CONFIG)
 
   set(CP2K_USE_HIP ON)
 

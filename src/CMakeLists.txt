@@ -133,7 +133,7 @@ if(CP2K_USE_HIP)
   add_library(cp2k_hip_libs INTERFACE)
   target_link_libraries(
     cp2k_hip_libs
-    INTERFACE hip::hipfft roc::hipblas hip::host
+    INTERFACE hip::hipfft hip::hipcub roc::hipblas hip::host
               $<$<STREQUAL:"${CMAKE_HIP_PLATFORM}","nvidia">:CUDA::toolkit
               CUDA::cudart CUDA::cuda_driver>)
 endif()

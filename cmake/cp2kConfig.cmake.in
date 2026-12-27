@@ -82,6 +82,7 @@ if(NOT TARGET cp2k::cp2k)
     # Find HIP
     cp2k_find_dependency(hipfft REQUIRED IMPORTED CONFIG)
     cp2k_find_dependency(hipblas REQUIRED IMPORTED CONFIG)
+    cp2k_find_dependency(hipcub REQUIRED IMPORTED CONFIG)
   endif()
 
   set(CP2K_USE_CUDA @CP2K_USE_CUDA@)
