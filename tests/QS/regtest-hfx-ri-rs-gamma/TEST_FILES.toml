@@ -10,3 +10,5 @@
 "09_RIRS_HF_He_3D_SHORTRANGE.inp"          = [{matcher = "M011", tol = 1e-8, ref = -5.084070845489001}]
 "10_RIRS_HF_H2O_2D_SHORTRANGE_AUTO_RI.inp" = [{matcher = "M011", tol = 1e-8, ref = -15.553764793277157}]
 "11_RIRS_H2_band_structure.inp"            = [{matcher = "Band_first_eigenvalue", tol = 1e-6, ref = -13.96215553}]
+# real-time TDDFT of the cation with ADMM: exchange matrix of the complex density matrix
+"12_RIRS_PBE0_H2O_0D_UKS_ADMM_RTP.inp"     = [{matcher = "E_total", tol = 1e-8, ref = -16.618577790182329}]
