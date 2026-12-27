@@ -673,7 +673,7 @@ CONTAINS
          n_grid, n_groups, n_ll_batches, n_local, n_needed_local, n_ref, n_threads, n_time_local, &
          n_world, previous_batches, projection_workers, q_batch, q_room
       INTEGER(KIND=int_8)                                :: n_ll_in_batch, n_ll_total
-      INTEGER, ALLOCATABLE                               :: needed_q(:), q_counts(:)
+      INTEGER, ALLOCATABLE                               :: G_columns(:), needed_q(:), q_counts(:)
       LOGICAL, ALLOCATABLE                               :: cell_active(:), needed(:)
       REAL(KIND=dp) :: available_GB, budget, common_bytes, fft_bytes, G_ll_bytes, input_bytes, &
          live_bytes, ll_bytes, n_ll_max, n_q_max, n_q_of_rank, panel_bytes, peak, previous_peak, &
@@ -883,12 +883,13 @@ CONTAINS
             DO ispin = 1, bs_env%n_spin
                ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%nkp_scf_desymm))
                CALL compute_G_ll_k_tau(bs_env, psi_values(:, :, :, ispin), chi_env, tau, ispin, &
-                                       .TRUE., fft_stencil_work, G_grid_k)
-               CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, norm_squared=greens_function_norms(:, 1))
+                                       .TRUE., fft_stencil_work, G_grid_k, k_columns=G_columns)
+               CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, norm_squared=greens_function_norms(:, 1), &
+                                    k_columns=G_columns)
                CALL compute_G_ll_k_tau(bs_env, psi_values(:, :, :, ispin), chi_env, tau, ispin, &
-                                       .FALSE., fft_stencil_work, G_grid_k)
+                                       .FALSE., fft_stencil_work, G_grid_k, k_columns=G_columns)
                CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, norm_squared=greens_function_norms(:, 2), &
-                                    product_scale=bs_env%spin_degeneracy)
+                                    product_scale=bs_env%spin_degeneracy, k_columns=G_columns)
                ! Each Green's function is filtered by its own Frobenius norm over the (r_l, r_l') of
                ! the batch,
                ! scaled to all (r_l, r_l'), so that the cells dropped in all batches stay below
@@ -1378,7 +1379,7 @@ CONTAINS
          potential_of_compensation(:, :, :)
       INTEGER                                            :: first_own_point, handle, i_batch, ispin, &
                                                             n_cells, n_grid, n_ll_batches
-      INTEGER, ALLOCATABLE                               :: mesh_order(:), mesh_slot(:)
+      INTEGER, ALLOCATABLE                               :: G_columns(:), mesh_order(:), mesh_slot(:)
       LOGICAL                                            :: with_core_functions
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
       REAL(KIND=dp)                                      :: head_metric_zero
@@ -1434,9 +1435,9 @@ CONTAINS
             ! the density matrix of Σˣ holds all occupied bands, the frozen core bands included
             CALL compute_G_ll_k_tau(bs_env, gwkp_env%band_orbitals(:, :, :, ispin), bs_env%para_env, &
                                     0.0_dp, ispin, .TRUE., fft_stencil_work, G_grid_k, &
-                                    with_frozen_core_bands=.TRUE.)
+                                    with_frozen_core_bands=.TRUE., k_columns=G_columns)
             CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, values_R=Sigma_grid_R, multiply_R=V_grid_R, &
-                                 product_scale=-1.0_dp)
+                                 product_scale=-1.0_dp, k_columns=G_columns)
             CALL X_ll_fft_execute(fft_stencil_work, G_grid_k(:, :, :SIZE(mesh_order)), &
                                   cell_active, Sigma_grid_R, output_indices=mesh_order)
             CALL self_energy_ll_to_Bloch(bs_env, G_grid_k, mesh_slot, Sigma_grid_R, bs_env%para_env, &
@@ -1585,7 +1586,7 @@ CONTAINS
       INTEGER                                            :: handle, i_batch, i_component, i_t, &
                                                             i_time_local, ispin, n_cells, n_grid, &
                                                             n_ll_batches, n_time_local
-      INTEGER, ALLOCATABLE                               :: mesh_order(:), mesh_slot(:)
+      INTEGER, ALLOCATABLE                               :: G_columns(:), mesh_order(:), mesh_slot(:)
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
       REAL(KIND=dp)                                      :: tau
       REAL(KIND=dp), ALLOCATABLE                         :: greens_function_norms(:), &
@@ -1637,9 +1638,10 @@ CONTAINS
                ! Preserve the component order: occupied (2, -G W), then virtual (1, +G W).
                DO i_component = 2, 1, -1
                   CALL compute_G_ll_k_tau(bs_env, gwkp_env%band_orbitals(:, :, :, ispin), gwkp_env%group_env, &
-                                          tau, ispin, i_component == 2, fft_stencil_work, G_grid_k)
+                                          tau, ispin, i_component == 2, fft_stencil_work, G_grid_k, k_columns=G_columns)
                   CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, values_R=Sigma_grid_R, multiply_R=W_grid_R, &
-                                       product_scale=MERGE(-1.0_dp, 1.0_dp, i_component == 2), norm_squared=greens_function_norms)
+                                       product_scale=MERGE(-1.0_dp, 1.0_dp, i_component == 2), norm_squared=greens_function_norms, &
+                                       k_columns=G_columns)
                   ! Cells are filtered by the Frobenius norm of G over the (r_l, r_l') of the batch,
                   ! scaled to
                   ! all (r_l, r_l'), so that the cells dropped in all batches stay below EPS_FILTER.
@@ -1745,9 +1747,10 @@ CONTAINS
 !> \param plan (r_l, r_l′) of the batch, their owners and the order of the k points
 !> \param G_ll_k G_ll′(k,iτ), indexed ((l,l′) of this rank, 1, k in the order of the plan)
 !> \param with_frozen_core_bands see band_weights_of_greens_function
+!> \param k_columns return compact G_ll_k and the column map for X_ll_k_to_cells
 ! **************************************************************************************************
    SUBROUTINE compute_G_ll_k_tau(bs_env, orbitals, env, tau, ispin, occupied, plan, G_ll_k, &
-                                 with_frozen_core_bands)
+                                 with_frozen_core_bands, k_columns)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       COMPLEX(KIND=dp), INTENT(IN)                       :: orbitals(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: env
@@ -1757,6 +1760,7 @@ CONTAINS
       TYPE(X_ll_fft_type), INTENT(IN)                    :: plan
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT), TARGET  :: G_ll_k(:, :, :)
       LOGICAL, INTENT(IN), OPTIONAL                      :: with_frozen_core_bands
+      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: k_columns(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_G_ll_k_tau'
 
@@ -1774,7 +1778,7 @@ CONTAINS
       CALL compute_G_ll_k_from_MOs(plan, env, orbitals, band_weights, G_ll_k, bs_env%unit_nr, &
                                    TRIM(gwkp_env%progress_label), gwkp_env%k_points_done, &
                                    gwkp_env%k_points_total, gwkp_env%next_progress, &
-                                   gwkp_env%progress_start)
+                                   gwkp_env%progress_start, k_columns)
       DEALLOCATE (band_weights)
 
       CALL timestop(handle)
