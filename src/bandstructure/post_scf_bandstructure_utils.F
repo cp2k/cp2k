@@ -37,7 +37,8 @@ MODULE post_scf_bandstructure_utils
                                               cp_cfm_to_cfm,&
                                               cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
+                                              dbcsr_create,&
                                               dbcsr_p_type,&
                                               dbcsr_type_no_symmetry,&
                                               dbcsr_type_symmetric
@@ -62,6 +63,8 @@ MODULE post_scf_bandstructure_utils
    USE cp_parser_methods,               ONLY: read_float_object
    USE dft_plus_u,                      ONLY: plus_u_kp_apply,&
                                               plus_u_kp_prepare
+   USE hfx_ri_rs_kp,                    ONLY: hfx_matrices_at_band_kpoints
+   USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
         G0W0, bse_fulldiag, cohsex_off, evGW0, int_ldos_z, ri_rs_Gamma, ri_rs_Gamma_static_cohsex, &
         ri_rs_kp, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex, smear_fermi_dirac, &
@@ -74,7 +77,9 @@ MODULE post_scf_bandstructure_utils
                                               dp,&
                                               max_line_length
    USE kpoint_k_r_trafo_simple,         ONLY: fm_gamma_to_kp
-   USE kpoint_methods,                  ONLY: kpoint_init_cell_index
+   USE kpoint_methods,                  ONLY: kpoint_env_initialize,&
+                                              kpoint_init_cell_index,&
+                                              kpoint_initialize_mos
    USE kpoint_transform,                ONLY: rskp_backend_gemm,&
                                               rskp_prepared_transform_type,&
                                               rskp_transform_evaluate,&
@@ -83,6 +88,7 @@ MODULE post_scf_bandstructure_utils
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_create,&
                                               kpoint_env_type,&
+                                              kpoint_release,&
                                               kpoint_type
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: gaussi,&
@@ -106,6 +112,7 @@ MODULE post_scf_bandstructure_utils
    USE pw_pool_types,                   ONLY: pw_pool_type
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
                                               pw_r3d_rs_type
+   USE qs_band_structure,               ONLY: calculate_kpoints_for_bs
    USE qs_collocate_density,            ONLY: calculate_rho_elec
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -136,6 +143,7 @@ MODULE post_scf_bandstructure_utils
              eval_bandstructure_properties, cfm_ikp_from_fm_Gamma, &
              compute_xkp, &
              prepare_bandstructure_transform, soc, get_VBM_CBM_bandgaps, &
+             hfx_matrix_minus_fourier_sum, &
              get_all_VBM_CBM_bandgaps, gw_flavour_label, write_band_edges, &
              orbital_occupation, occupied_and_empty_band_range, states_below_chemical_potential, &
              greens_function_half_exponent, G_occ_vir_column_factors
@@ -779,7 +787,8 @@ CONTAINS
       TYPE(cp_cfm_diag_workspace_type)                   :: solver
       TYPE(cp_cfm_type)                                  :: cfm_none, cfm_s_local, cfm_s_work, &
                                                             cfm_u_work
-      TYPE(cp_cfm_type), ALLOCATABLE                     :: cfm_ks_local(:), cfm_mos_local(:)
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: cfm_delta_K(:, :), cfm_ks_local(:), &
+                                                            cfm_mos_local(:)
       TYPE(cp_fm_struct_type), POINTER                   :: struct_local
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_s
       TYPE(dbcsr_p_type), POINTER                        :: operators(:, :)
@@ -795,6 +804,8 @@ CONTAINS
                       matrix_ks_kp=matrix_ks, &
                       matrix_s_kp=matrix_s, &
                       kpoints=kpoints_scf)
+
+      CALL hfx_matrix_minus_fourier_sum(qs_env, bs_env, bs_env%kpoints_DOS%xkp, cfm_delta_K)
 
       NULLIFY (hubbard_kp)
       IF (ALLOCATED(kpoints_scf%hubbard_v)) THEN
@@ -857,6 +868,9 @@ CONTAINS
             DO ispin = 1, bs_env%n_spin
                ASSOCIATE (h => bs_env%cfm_ks_kp(ikp, ispin))
                   CALL rskp_transform_evaluate(transform, 1 + ispin, ikp, bs_env%kpoints_DOS%xkp, cfm=h)
+                  IF (ALLOCATED(cfm_delta_K)) THEN
+                     CALL cp_cfm_scale_and_add(z_one, h, z_one, cfm_delta_K(ikp, ispin))
+                  END IF
                   IF (ASSOCIATED(hubbard_kp)) THEN
                      CALL plus_u_kp_apply(hubbard_kp, kpoints_scf%hubbard_v(:, ispin), cmat=h)
                   END IF
@@ -897,6 +911,7 @@ CONTAINS
          CALL cp_cfm_release(cfm_ks_local(ispin))
          CALL cp_cfm_release(cfm_mos_local(ispin))
       END DO
+      CALL cp_cfm_release(cfm_delta_K)
       CALL cp_cfm_release(cfm_s_local)
       CALL cp_cfm_release(cfm_s_work)
       CALL cp_cfm_release(cfm_u_work)
@@ -925,6 +940,100 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_cfm_mo_coeff_kp_and_eigenval_scf_kp
+
+! **************************************************************************************************
+!> \brief After an SCF with HF%RI_RS, the images K_μν(R) of the exchange matrix are exact only on the
+!>        SCF k mesh. For every k point of a list, compute
+!>
+!>          ΔK_μν(k) = K_μν(k) - Σ_R e^{ik·R} K_μν(R),
+!>
+!>        with K_μν(k) computed at k itself (hfx_matrices_at_band_kpoints). H_μν(k) and V^xc_μν(k)
+!>        as Fourier sums over R become exact at every k by adding ΔK_μν(k). With ADMM, K is the
+!>        auxiliary Kohn-Sham matrix in the orbital basis.
+!> \param qs_env exchange data and matrix_ks_kp of the same (last) build of the Kohn-Sham matrix
+!> \param bs_env distributed AO layout
+!> \param xkp k points
+!> \param cfm_delta_K ΔK_μν(k), indexed (k point, spin); not allocated without HF%RI_RS
+! **************************************************************************************************
+   SUBROUTINE hfx_matrix_minus_fourier_sum(qs_env, bs_env, xkp, cfm_delta_K)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
+      TYPE(cp_cfm_type), ALLOCATABLE, INTENT(OUT)        :: cfm_delta_K(:, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_matrix_minus_fourier_sum'
+
+      INTEGER                                            :: handle, ikp, ikp_local, img, ispin, &
+                                                            nimages
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
+      TYPE(cp_cfm_type)                                  :: cfm_none
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: hfx_matrix(:, :)
+      TYPE(cp_fm_struct_type), POINTER                   :: layout
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_ks_without_hfx
+      TYPE(hfx_type), DIMENSION(:, :), POINTER           :: x_data
+      TYPE(kpoint_type), POINTER                         :: kpoints, kpoints_scf
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_kp
+      TYPE(rskp_prepared_transform_type)                 :: transform
+
+      NULLIFY (x_data)
+      CALL get_qs_env(qs_env, x_data=x_data)
+      IF (.NOT. ASSOCIATED(x_data)) RETURN
+      IF (.NOT. x_data(1, 1)%do_hfx_ri_rs) RETURN
+
+      CALL timeset(routineN, handle)
+
+      NULLIFY (kpoints, matrix_ks_without_hfx)
+      CALL get_qs_env(qs_env, para_env=para_env, blacs_env=blacs_env, matrix_ks_kp=matrix_ks, &
+                      kpoints=kpoints_scf, sab_kp=sab_kp)
+
+      ! K_μν(k), distributed over groups of k points
+      CALL calculate_kpoints_for_bs(kpoints, "GENERAL", kpgeneral=xkp)
+      CALL kpoint_env_initialize(kpoints, para_env, blacs_env)
+      CALL kpoint_initialize_mos(kpoints, qs_env%mos, alloc_dm=.FALSE.)
+      CALL kpoint_init_cell_index(kpoints, sab_kp, para_env, nimages)
+      CALL hfx_matrices_at_band_kpoints(qs_env, kpoints, matrix_ks, matrix_ks_without_hfx, &
+                                        hfx_matrix)
+
+      ! -K_μν(R) = [H_μν(R) - K_μν(R)] - H_μν(R)
+      DO img = 1, bs_env%nimages_scf
+         DO ispin = 1, bs_env%n_spin
+            CALL dbcsr_add(matrix_ks_without_hfx(ispin, img)%matrix, matrix_ks(ispin, img)%matrix, &
+                           1.0_dp, -1.0_dp)
+         END DO
+      END DO
+
+      ! ΔK_μν(k) = K_μν(k) + Σ_R e^{ik·R} [-K_μν(R)]
+      layout => bs_env%cfm_work_mo%matrix_struct
+      CALL rskp_transform_prepare(transform, matrix_ks_without_hfx, &
+                                  [(ispin, ispin=1, bs_env%n_spin)], kpoints_scf%sab_nl, &
+                                  kpoints_scf%cell_to_index, layout, layout%para_env, &
+                                  backend=rskp_backend_gemm, xkp=xkp, nkp_grid=kpoints%nkp_grid)
+      ALLOCATE (cfm_delta_K(kpoints%nkp, bs_env%n_spin))
+      DO ispin = 1, bs_env%n_spin
+         DO ikp = 1, kpoints%nkp
+            CALL cp_cfm_create(cfm_delta_K(ikp, ispin), layout)
+            IF (ikp >= kpoints%kp_range(1) .AND. ikp <= kpoints%kp_range(2)) THEN
+               ikp_local = ikp - kpoints%kp_range(1) + 1
+               CALL cp_cfm_copy_general(hfx_matrix(ikp_local, ispin), cfm_delta_K(ikp, ispin), &
+                                        para_env)
+               CALL cp_cfm_release(hfx_matrix(ikp_local, ispin))
+            ELSE
+               CALL cp_cfm_copy_general(cfm_none, cfm_delta_K(ikp, ispin), para_env)
+            END IF
+            CALL rskp_transform_evaluate(transform, ispin, ikp, xkp, cfm=bs_env%cfm_work_mo)
+            CALL cp_cfm_scale_and_add(z_one, cfm_delta_K(ikp, ispin), z_one, bs_env%cfm_work_mo)
+         END DO
+      END DO
+
+      CALL rskp_transform_release(transform)
+      CALL dbcsr_deallocate_matrix_set(matrix_ks_without_hfx)
+      CALL kpoint_release(kpoints)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE hfx_matrix_minus_fourier_sum
 
 ! **************************************************************************************************
 !> \brief Copy a distributed matrix of one k point into the one-rank matrix of the rank solving it.

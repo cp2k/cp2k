@@ -122,4 +122,7 @@
   {matcher = "E_RIRS_LUMO", tol = 1e-3, ref = 23.991},
   {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 34.398}
 ]
+# The band structure needs the exchange at Γ, which is not on the k mesh of the SCF. The Fourier sum of the exchange
+# matrices K(R) gives an SCF gap of 0.010 eV and a G0W0 gap of -6.745 eV here.
+"30_RIRS_G0W0_HSE06_RI_RS_Si_Gamma_off_mesh.inp"     = [{matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 3.175}]
 #EOF

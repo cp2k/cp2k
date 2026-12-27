@@ -33,6 +33,7 @@ MODULE gw_utils
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_type
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm,&
+                                              cp_cfm_scale_and_add,&
                                               cp_cfm_solve
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
@@ -137,6 +138,7 @@ MODULE gw_utils
    USE post_scf_bandstructure_utils,    ONLY: G_occ_vir_column_factors,&
                                               compute_xkp,&
                                               gw_flavour_label,&
+                                              hfx_matrix_minus_fourier_sum,&
                                               prepare_bandstructure_transform,&
                                               states_below_chemical_potential
    USE qs_energy_types,                 ONLY: qs_energy_type
@@ -2603,7 +2605,7 @@ CONTAINS
                CALL dbcsr_add(matrix_v_xc(ispin, img)%matrix, matrix_ks_kp(ispin, img)%matrix, -1.0_dp, 1.0_dp)
             END DO
          END DO
-         CALL trafo_V_xc_R_to_kp(bs_env, kpoints_scf, matrix_v_xc)
+         CALL trafo_V_xc_R_to_kp(qs_env, bs_env, kpoints_scf, matrix_v_xc)
          CALL dbcsr_deallocate_matrix_set(matrix_v_xc)
       END IF
       dft_control%nimages = nimages
@@ -3811,11 +3813,13 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Transform the XC potential and project it onto the scalar orbitals at each k point.
+!> \param qs_env exchange data of the Kohn-Sham matrix from which matrix_v_xc was computed
 !> \param bs_env target orbitals and diagonal XC matrix elements
 !> \param kpoints_scf SCF image mapping
 !> \param matrix_v_xc real-space XC potential
 ! **************************************************************************************************
-   SUBROUTINE trafo_V_xc_R_to_kp(bs_env, kpoints_scf, matrix_v_xc)
+   SUBROUTINE trafo_V_xc_R_to_kp(qs_env, bs_env, kpoints_scf, matrix_v_xc)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(kpoint_type), POINTER                         :: kpoints_scf
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_v_xc
@@ -3823,21 +3827,27 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'trafo_V_xc_R_to_kp'
 
       INTEGER                                            :: handle, ikp, ispin
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: cfm_delta_K(:, :)
       TYPE(rskp_prepared_transform_type)                 :: transform
 
       CALL timeset(routineN, handle)
 
+      CALL hfx_matrix_minus_fourier_sum(qs_env, bs_env, bs_env%kpoints_DOS%xkp, cfm_delta_K)
       CALL prepare_bandstructure_transform(transform, matrix_v_xc, kpoints_scf, bs_env)
 
       ALLOCATE (bs_env%v_xc_n(bs_env%n_ao, bs_env%nkp_bs_and_DOS, bs_env%n_spin))
       DO ispin = 1, bs_env%n_spin
          DO ikp = 1, bs_env%nkp_bs_and_DOS
             CALL rskp_transform_evaluate(transform, ispin, ikp, bs_env%kpoints_DOS%xkp, cfm=bs_env%cfm_work_mo)
+            IF (ALLOCATED(cfm_delta_K)) THEN
+               CALL cp_cfm_scale_and_add(z_one, bs_env%cfm_work_mo, z_one, cfm_delta_K(ikp, ispin))
+            END IF
             CALL contract_ABA_diag(bs_env%cfm_mo_coeff_kp(ikp, ispin), bs_env%cfm_work_mo, &
                                    bs_env%v_xc_n(:, ikp, ispin), bs_env%cfm_work_mo_2)
          END DO
       END DO
       CALL rskp_transform_release(transform)
+      CALL cp_cfm_release(cfm_delta_K)
 
       CALL timestop(handle)
 
