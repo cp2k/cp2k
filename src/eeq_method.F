@@ -2117,7 +2117,7 @@ CONTAINS
       IF (dft_control%apply_period_efield) THEN
          IF (dft_control%period_efield%displacement_field) THEN
             ! dE/dq depends on q, but the EEQ solver does not take it into account
-            CPABORT("Displacement field not implemented for eeq_efield_energy")
+            CPABORT("Displacement field not implemented for GFN0-xTB")
          END IF
       END IF
 

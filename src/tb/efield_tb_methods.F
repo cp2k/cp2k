@@ -61,15 +61,17 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Warn if a bond of the input structure is cut by the cell boundary. The atoms are not folded into
-!>        the cell, so that its two atoms are at a potential difference of (field)*(lattice vector)
+!>        the cell, so that its two atoms are at a potential difference of (field)*(lattice vector).
+!>        This is zero for a lattice vector perpendicular to the field, e.g. in a slab
 !> \param qs_env ...
 ! **************************************************************************************************
    SUBROUTINE efield_tb_check_bonds(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
       INTEGER                                            :: iatom, jatom, ncut
-      REAL(KIND=dp)                                      :: ra, rb
-      REAL(KIND=dp), DIMENSION(3)                        :: rab
+      LOGICAL                                            :: dfield
+      REAL(KIND=dp)                                      :: ra, rb, shift
+      REAL(KIND=dp), DIMENSION(3)                        :: dr, pol, rab
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_iterator_p_type), &
@@ -83,11 +85,28 @@ CONTAINS
       IF (.NOT. (dft_control%apply_period_efield .OR. dft_control%apply_efield)) RETURN
       IF (qs_env%sim_step > 0) RETURN
 
+      dfield = .FALSE.
+      IF (dft_control%apply_period_efield) THEN
+         dfield = dft_control%period_efield%displacement_field
+         pol = dft_control%period_efield%polarisation
+      ELSE
+         pol = dft_control%efield_fields(1)%efield%polarisation
+      END IF
+      pol = pol/NORM2(pol)
+
       ncut = 0
       CALL neighbor_list_iterator_create(nl_iterator, sab_orb)
       DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
          CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, r=rab)
-         IF (NORM2(particle_set(jatom)%r - particle_set(iatom)%r - rab) < 1.0E-3_dp) CYCLE
+         ! lattice vector between the images used for the field and for the overlap
+         dr = particle_set(jatom)%r - particle_set(iatom)%r - rab
+         IF (dfield) THEN
+            ! the field at constant D has all the directions of the dipole
+            shift = NORM2(dft_control%period_efield%d_filter*dr)
+         ELSE
+            shift = ABS(SUM(pol*dr))
+         END IF
+         IF (shift < 1.0E-3_dp) CYCLE
          CALL get_atomic_kind(particle_set(iatom)%atomic_kind, rcov=ra)
          CALL get_atomic_kind(particle_set(jatom)%atomic_kind, rcov=rb)
          IF (NORM2(rab) < 1.3_dp*bohr*(ra + rb)) ncut = ncut + 1
@@ -98,7 +117,8 @@ CONTAINS
       IF (ncut > 0) THEN
          CALL cp_warn(__LOCATION__, "The cell boundary cuts a bond. With an electric field the energy "// &
                       "and the charges depend on the periodic images chosen for the two atoms. The "// &
-                      "coordinates of a molecule must be given whole, also if it is partly outside of the cell.")
+                      "coordinates of a molecule must be given whole, also if it is partly outside of the cell. "// &
+                      "For a solid this choice cannot be avoided.")
       END IF
 
    END SUBROUTINE efield_tb_check_bonds
