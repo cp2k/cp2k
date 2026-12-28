@@ -142,7 +142,7 @@ CONTAINS
       INTEGER :: iatom, idim, iimage, image(3), image_max(3), image_min(3), image_shift(3), &
          isorted, ix, iy, iz, max_images, ncluster, nimages
       INTEGER, ALLOCATABLE                               :: atom_work(:), cell_work(:, :), order(:)
-      REAL(KIND=dp)                                      :: center(3), center_atom(3), &
+      REAL(KIND=dp)                                      :: bond_length, center(3), center_atom(3), &
                                                             cluster_radius, delta(3), &
                                                             distance_third_nearest, radius2, &
                                                             tolerance
@@ -199,8 +199,8 @@ CONTAINS
          distance_third_nearest = distance(ncluster)
          DO isorted = ncluster + 1, nimages
             IF (ncluster == max_atoms_automatic_cluster) EXIT
-            IF (distance(isorted) <= same_distance_factor*distance_third_nearest .OR. &
-                distance(isorted) <= maximum_bond_length(particle_set, icenter_atom, atom_work(order(isorted)))) THEN
+            bond_length = maximum_bond_length(particle_set, icenter_atom, atom_work(order(isorted)))
+            IF (distance(isorted) <= MAX(same_distance_factor*distance_third_nearest, bond_length)) THEN
                ncluster = ncluster + 1
                order(ncluster) = order(isorted)
             END IF
@@ -273,7 +273,9 @@ CONTAINS
          IF (iatom == icenter_atom) CYCLE
          ndistances = ndistances + 1
          distance(ndistances) = NORM2(pbc_stable(particle_set(iatom)%r - particle_set(icenter_atom)%r, cell))
-         IF (distance(ndistances) <= 0.0_dp) CPABORT("Two atoms are at the same position")
+         IF (distance(ndistances) <= 0.0_dp) THEN
+            CPABORT("Two atoms are at the same position")
+         END IF
       END DO
       DO idim = 1, 3
          IF (cell%perd(idim) == 0) CYCLE
