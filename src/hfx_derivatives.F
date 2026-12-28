@@ -52,7 +52,8 @@ MODULE hfx_derivatives
         hfx_type, log_zero, pair_list_type, pair_set_list_type
    USE input_constants,                 ONLY: do_potential_mix_cl_trunc,&
                                               do_potential_truncated,&
-                                              hfx_do_eval_forces
+                                              hfx_do_eval_forces,&
+                                              hfx_library_is_libheric
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp,&
                                               int_8
@@ -370,6 +371,9 @@ CONTAINS
 
       screening_parameter = actual_x_data%screening_parameter
       general_parameter = actual_x_data%general_parameter
+      IF (general_parameter%hfx_library == hfx_library_is_libheric) THEN
+         CPABORT("derivatives_four_center is not implemented for HFX_LIBRARY libheric")
+      END IF
       potential_parameter = actual_x_data%potential_parameter
       basis_info => actual_x_data%basis_info
 

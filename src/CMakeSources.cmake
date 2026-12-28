@@ -283,6 +283,7 @@ list(
   hfx_exx.F
   hfx_four_center_kp.F
   hfx_helpers.F
+  hfx_libheric_wrapper.F
   hfx_load_balance_methods.F
   hfx_pair_list_methods.F
   hfx_pw_methods.F

@@ -109,6 +109,9 @@ CONTAINS
 #if defined(__LIBINT)
       flags = TRIM(flags)//" libint"
 #endif
+#if defined(__LIBHERIC)
+      flags = TRIM(flags)//" libheric"
+#endif
 #if defined(__FFTW3)
       flags = TRIM(flags)//" fftw3"
 #endif

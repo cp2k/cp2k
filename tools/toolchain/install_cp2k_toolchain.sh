@@ -269,6 +269,10 @@ Specific options of --with-PKG:
   --with-libint           Enable libint for two-body molecular integrals in
                           Hartree-Fock and hybrid functional calculations.
                           Default = install
+  --with-libheric         Enable libheric as an alternative backend for Hartree-Fock
+                          exchange integrals. Requires libint to compute the screening
+                          function, but also builds its own copy of libint.
+                          Default = no
   --with-greenx           Enable GreenX library for Minimax grids and Padé
                           analytic continuation in RT-BSE.
                           This package requires CMake, BLAS and LAPACK.
@@ -434,7 +438,7 @@ math_list="mkl acml openblas"
 lib_list="fftw eigen libint libxc gauxc libxsmm libxs libxstream cosma scalapack
           elpa dbcsr cusolvermp plumed spfft spla gsl spglib hdf5 libvdwxc sirius
           libvori libtorch deepmd ace dftd4 tblite pugixml libsmeagol fmt trexio
-          libfci greenx gmp mcl libgint skala_ftorch libwignernj"
+          libfci greenx gmp mcl libgint libheric skala_ftorch libwignernj"
 package_list="${tool_list} ${mpi_list} ${math_list} ${lib_list}"
 # ------------------------------------------------------------------------
 
@@ -484,6 +488,7 @@ with_tblite="__INSTALL__"
 with_libsmeagol="__DONTUSE__"
 with_mcl="__DONTUSE__"
 with_libgint="__DONTUSE__"
+with_libheric="__DONTUSE__"
 # the math and mpi libraries are chosen by their respective modes.
 # default math library settings, MATH_MODE picks the math library
 # to use, and with_* defines the default method of installation if it
@@ -875,6 +880,9 @@ Otherwise use option no."
       ;;
     --with-libgint*)
       with_libgint=$(read_with "${1}")
+      ;;
+    --with-libheric*)
+      with_libheric=$(read_with "${1}")
       ;;
     --with-fmt*)
       with_fmt=$(read_with "${1}")

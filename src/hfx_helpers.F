@@ -17,7 +17,9 @@ MODULE hfx_helpers
    PRIVATE
 
    PUBLIC :: count_cells_perd, &
-             next_image_cell_perd
+             next_image_cell_perd, &
+             hfx_libheric_idx_to_quartet_class, &
+             hfx_libheric_quartet_class_to_idx
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_helpers'
 
@@ -85,5 +87,43 @@ CONTAINS
    END SUBROUTINE next_image_cell_perd
 
 ! **************************************************************************************************
+!> \brief - Decomposes a linear quartet-class index into the four angular momenta it encodes
+!> \param q_idx linear index of the quartet class, in [1, (l_max+1)**4]
+!> \param l_max maximum angular momentum of the basis set
+!> \return the angular momenta (la, lb, lc, ld) of the quartet class
+!> \par History
+!>      09.2026 created [Johannes Menzel]
+!> \author Johannes Menzel
+! **************************************************************************************************
+   PURE FUNCTION hfx_libheric_idx_to_quartet_class(q_idx, l_max)
+      INTEGER, INTENT(IN)                                :: q_idx, l_max
+      INTEGER, DIMENSION(4) :: hfx_libheric_idx_to_quartet_class
+
+      hfx_libheric_idx_to_quartet_class(1) = MODULO((q_idx - 1)/((l_max + 1)**3), l_max + 1)
+      hfx_libheric_idx_to_quartet_class(2) = MODULO((q_idx - 1)/((l_max + 1)**2), l_max + 1)
+      hfx_libheric_idx_to_quartet_class(3) = MODULO((q_idx - 1)/((l_max + 1)**1), l_max + 1)
+      hfx_libheric_idx_to_quartet_class(4) = MODULO((q_idx - 1)/((l_max + 1)**0), l_max + 1)
+
+   END FUNCTION hfx_libheric_idx_to_quartet_class
+
+! **************************************************************************************************
+!> \brief Index of a quartet class (la,lb,lc,ld) in the (l_max+1)**4 table, the inverse of
+!>        hfx_libheric_idx_to_quartet_class.
+!> \param la first angular momentum index of current quartet class
+!> \param lb second angular momentum index of current quartet class
+!> \param lc third angular momentum index of current quartet class
+!> \param ld fourth angular momentum index of current quartet class
+!> \param l_max maximum angular momentum to consider
+!> \return linearized quartet_class index
+!> \author Johannes Menzel
+! **************************************************************************************************
+   PURE FUNCTION hfx_libheric_quartet_class_to_idx(la, lb, lc, ld, l_max)
+      INTEGER, INTENT(IN)                                :: la, lb, lc, ld, l_max
+      INTEGER :: hfx_libheric_quartet_class_to_idx
+
+      hfx_libheric_quartet_class_to_idx = la*((l_max + 1)**3) + lb*((l_max + 1)**2) &
+                                          + lc*((l_max + 1)**1) + ld*((l_max + 1)**0) + 1
+
+   END FUNCTION hfx_libheric_quartet_class_to_idx
 
 END MODULE hfx_helpers

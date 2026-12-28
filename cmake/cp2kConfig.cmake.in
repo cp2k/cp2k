@@ -126,6 +126,11 @@ if(NOT TARGET cp2k::cp2k)
     cp2k_find_dependency(Libint2 REQUIRED)
   endif()
 
+  set(CP2K_USE_LIBHERIC @CP2K_USE_LIBHERIC@)
+  if(CP2K_USE_LIBHERIC)
+    find_dependency(libheric 0.2 REQUIRED CONFIG)
+  endif()
+
   set(CP2K_USE_LIBFCI @CP2K_USE_LIBFCI@)
   if(CP2K_USE_LIBFCI)
     cp2k_find_dependency(libfci REQUIRED)
