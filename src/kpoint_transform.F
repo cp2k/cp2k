@@ -584,14 +584,14 @@ CONTAINS
    END SUBROUTINE rskp_transform_release
 
 ! **************************************************************************************************
-!> \brief Transform all real-space spin rows to a full k-grid in distributed DBCSR matrices.
+!> \brief Transform real-space spin rows to selected k points in distributed DBCSR matrices.
 !>        The real and imaginary output blocks retain their caller-provided sparsity and
 !>        distribution. GEMM contracts all images of an AO block together; FFT transforms
 !>        element tiles while reusing one prepared lattice geometry.
 !> \param source real-space image matrices, by spin and image
 !> \param real_k symmetric real output matrices, by spin and k point
 !> \param imag_k antisymmetric imaginary output matrices, by spin and k point
-!> \param xkp full reciprocal grid
+!> \param xkp requested k points
 !> \param cell_to_index translation-to-image map
 !> \param sab_nl neighbor-list geometry of source
 !> \param nkp_grid dimensions of the regular reciprocal grid
@@ -599,7 +599,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE rskp_dbcsr_transform_batch(source, real_k, imag_k, xkp, cell_to_index, sab_nl, nkp_grid, backend)
 
-      TYPE(dbcsr_p_type), POINTER                        :: source(:, :), real_k(:, :), imag_k(:, :)
+      TYPE(dbcsr_p_type), INTENT(IN)                     :: source(:, :), real_k(:, :), imag_k(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &

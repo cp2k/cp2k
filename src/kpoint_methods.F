@@ -37,11 +37,12 @@ MODULE kpoint_methods
         dbcsr_iterator_readonly_start, dbcsr_iterator_start, dbcsr_iterator_stop, &
         dbcsr_iterator_type, dbcsr_p_type, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, &
         dbcsr_type_no_symmetry, dbcsr_type_symmetric
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_dot
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_dot_batch
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
                                               cp_dbcsr_create_set_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
+                                              dbcsr_deallocate_matrix_set,&
                                               dbcsr_fm_copy_plan_type
    USE cp_dbcsr_redistribution,         ONLY: cp_array_to_dbcsr_blocks
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale
@@ -86,7 +87,7 @@ MODULE kpoint_methods
         k_grid_to_cell_contract, k_grid_to_cell_contract_fft, k_grid_to_cell_phase_prepare, &
         k_grid_to_cell_phase_type, kp_matrix_view_type, &
         kp_symmetry_phase_factors => rskp_phase_factors, kp_transform_plan_create, &
-        kp_transform_plan_type, rskp_transform
+        kp_transform_plan_type, rskp_dbcsr_transform_batch, rskp_transform
    USE kpoint_types,                    ONLY: &
         find_kpoint_rotation_slot, get_kpoint_info, kind_rotmat_type, kpoint_env_type, &
         kpoint_grid_shape, kpoint_star_type, kpoint_sym_create, kpoint_sym_type, kpoint_type
@@ -3298,21 +3299,24 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: for_aux_fit, mixed_aux_orb
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calibrate_symmetry_phases'
+      INTEGER(KIND=int_8), PARAMETER :: batch_bytes = 64_int_8*1024*1024
 
       CHARACTER(LEN=256)                                 :: phase_error
-      INTEGER                                            :: best_mode, handle, iatom, ik, is, key, &
-                                                            mode, nrot, rot_slot
-      INTEGER, ALLOCATABLE                               :: best_ik(:), best_is(:), mode_by_op(:)
+      INTEGER                                            :: batch, best_mode, handle, i, iatom, ik, &
+                                                            is, key, mode, ncol, nk, nrot, nrow, &
+                                                            rot_slot
+      INTEGER, ALLOCATABLE                               :: best_ik(:), best_is(:), keys(:), &
+                                                            mode_by_op(:)
       LOGICAL                                            :: aux_fit, mixed_aux_orb_local, &
                                                             needs_calibration, reverse
-      REAL(KIND=dp)                                      :: arg, best_residual, candidate_norm, &
-                                                            direct_norm, overlap_dot, phase_score, &
-                                                            phase_tolerance, relative_residual
-      REAL(KIND=dp), ALLOCATABLE                         :: best_score(:)
-      TYPE(dbcsr_type), POINTER                          :: direct_c, direct_r, source_c, source_r, &
-                                                            sym_c, sym_r
+      REAL(KIND=dp) :: arg, best_residual, candidate_norm, direct_norm, dots(4), overlap_dot, &
+         phase_score, phase_tolerance, relative_residual
+      REAL(KIND=dp), ALLOCATABLE                         :: best_score(:), xkp(:, :)
+      TYPE(dbcsr_p_type)                                 :: direct(2), trial(2)
+      TYPE(dbcsr_p_type), POINTER                        :: im(:, :), re(:, :)
       TYPE(kp_symmetry_op_type)                          :: op
       TYPE(kpoint_sym_type), POINTER                     :: kpsym
+      TYPE(mp_comm_type)                                 :: group
 
       aux_fit = .FALSE.
       IF (PRESENT(for_aux_fit)) aux_fit = for_aux_fit
@@ -3381,72 +3385,73 @@ CONTAINS
          END DO
       END DO
 
-      ALLOCATE (source_r, source_c, direct_r, direct_c, sym_r, sym_c)
-      CALL dbcsr_create(source_r, template=tempmat, matrix_type=dbcsr_type_symmetric)
-      CALL dbcsr_create(source_c, template=tempmat, matrix_type=dbcsr_type_antisymmetric)
-      CALL dbcsr_create(direct_r, template=tempmat, matrix_type=dbcsr_type_symmetric)
-      CALL dbcsr_create(direct_c, template=tempmat, matrix_type=dbcsr_type_antisymmetric)
-      CALL dbcsr_create(sym_r, template=tempmat, matrix_type=dbcsr_type_symmetric)
-      CALL dbcsr_create(sym_c, template=tempmat, matrix_type=dbcsr_type_antisymmetric)
-      CALL cp_dbcsr_alloc_block_from_nbl(source_r, sab_nl)
-      CALL cp_dbcsr_alloc_block_from_nbl(source_c, sab_nl)
-      CALL cp_dbcsr_alloc_block_from_nbl(direct_r, sab_nl)
-      CALL cp_dbcsr_alloc_block_from_nbl(direct_c, sab_nl)
-      CALL cp_dbcsr_alloc_block_from_nbl(sym_r, sab_nl)
-      CALL cp_dbcsr_alloc_block_from_nbl(sym_c, sab_nl)
+      ! Indistinguishable phase directions need no overlap transform.
+      WHERE (best_ik > 0 .AND. mode_by_op == 0 .AND. best_score <= 1000.0_dp*EPSILON(1.0_dp)) mode_by_op = 1
+      WHERE (mode_by_op > 0) best_ik = 0
 
+      ! Group operations by source. Use global dimensions to limit the target
+      ! overlaps to the same batch size on every rank.
+      CALL dbcsr_get_info(tempmat, nfullrows_total=nrow, nfullcols_total=ncol, group=group)
+      batch = MIN(2*nrot, MAX(1, INT(batch_bytes/16/MAX(1, nrow)/MAX(1, ncol))))
+      ALLOCATE (keys(batch), xkp(3, batch + 1))
+      NULLIFY (re, im)
       phase_tolerance = MAX(1.0e-6_dp, 100.0_dp*kpoint%eps_geo)
-      DO key = 1, 2*nrot
-         IF (mode_by_op(key) > 0 .OR. best_ik(key) == 0) CYCLE
-         ! If both phase directions are algebraically indistinguishable for every
-         ! occurrence of this operation, avoid an unnecessary overlap transform.
-         IF (best_score(key) <= 1000.0_dp*EPSILON(1.0_dp)) THEN
-            mode_by_op(key) = 1
-            CYCLE
-         END IF
-
-         ik = best_ik(key)
-         is = best_is(key)
+      DO
+         ik = MAXVAL(best_ik)
+         IF (ik == 0) EXIT
          kpsym => kpoint%kp_sym(ik)%kpoint_sym
-         CALL dbcsr_set(source_r, 0.0_dp)
-         CALL dbcsr_set(source_c, 0.0_dp)
-         CALL rskp_transform(source_r, source_c, overlap_rs, 1, kpoint%xkp(1:3, ik), &
-                             cell_to_index, sab_nl)
-         CALL dbcsr_set(direct_r, 0.0_dp)
-         CALL dbcsr_set(direct_c, 0.0_dp)
-         CALL rskp_transform(direct_r, direct_c, overlap_rs, 1, kpsym%xkp(1:3, is), &
-                             cell_to_index, sab_nl)
-         CALL dbcsr_dot(direct_r, direct_r, direct_norm)
-         CALL dbcsr_dot(direct_c, direct_c, candidate_norm)
-         direct_norm = direct_norm + candidate_norm
-
-         CALL kp_symmetry_op_init(op, kpoint, kpsym, is, for_aux_fit=aux_fit, &
-                                  mixed_aux_orb=mixed_aux_orb_local)
-         best_mode = 0
-         best_residual = HUGE(1.0_dp)
-         DO mode = 1, 2
-            reverse = mode == 2
-            CALL symtrans_phase(sym_r, sym_c, source_r, source_c, .FALSE., op, reverse)
-            CALL dbcsr_dot(sym_r, sym_r, candidate_norm)
-            CALL dbcsr_dot(sym_c, sym_c, relative_residual)
-            candidate_norm = candidate_norm + relative_residual
-            CALL dbcsr_dot(sym_r, direct_r, overlap_dot)
-            CALL dbcsr_dot(sym_c, direct_c, relative_residual)
-            overlap_dot = overlap_dot + relative_residual
-            relative_residual = SQRT(MAX(0.0_dp, candidate_norm + direct_norm - &
-                                         2.0_dp*overlap_dot)/MAX(direct_norm, TINY(1.0_dp)))
-            IF (relative_residual < best_residual) THEN
-               best_residual = relative_residual
-               best_mode = mode
-            END IF
+         xkp(:, 1) = kpoint%xkp(:, ik)
+         nk = 0
+         DO key = 1, 2*nrot
+            IF (best_ik(key) /= ik) CYCLE
+            nk = nk + 1
+            keys(nk) = key
+            xkp(:, nk + 1) = kpsym%xkp(:, best_is(key))
+            best_ik(key) = 0
+            IF (nk == batch) EXIT
          END DO
-         IF (best_residual > phase_tolerance) THEN
-            WRITE (phase_error, '(A,ES12.4,A,I0,A,I0)') &
-               "No Bloch-phase direction preserves overlap covariance; residual=", &
-               best_residual, ", irreducible k-point=", ik, ", operation=", is
-            CALL cp_abort(__LOCATION__, TRIM(phase_error))
-         END IF
-         mode_by_op(key) = best_mode
+
+         ! GEMM accepts arbitrary representatives. Reserve the last slot for
+         ! the trial rotation of the common source in the first slot.
+         CALL cp_dbcsr_create_set_from_nbl(re, 1, nk + 2, tempmat, sab_nl, dbcsr_type_symmetric)
+         CALL cp_dbcsr_create_set_from_nbl(im, 1, nk + 2, tempmat, sab_nl, dbcsr_type_antisymmetric)
+         CALL rskp_dbcsr_transform_batch(overlap_rs(1:1, :), re(:, :nk + 1), im(:, :nk + 1), xkp(:, :nk + 1), &
+                                         cell_to_index, sab_nl, kpoint%nkp_grid, rskp_backend_gemm)
+         trial = [re(1, nk + 2), im(1, nk + 2)]
+         DO i = 1, nk
+            key = keys(i)
+            is = best_is(key)
+            direct = [re(1, i + 1), im(1, i + 1)]
+            CALL dbcsr_dot_batch(direct, direct, dots(1:2), comm=group)
+            direct_norm = SUM(dots(1:2))
+
+            CALL kp_symmetry_op_init(op, kpoint, kpsym, is, for_aux_fit=aux_fit, &
+                                     mixed_aux_orb=mixed_aux_orb_local)
+            best_mode = 0
+            best_residual = HUGE(1.0_dp)
+            DO mode = 1, 2
+               reverse = mode == 2
+               CALL symtrans_phase(trial(1)%matrix, trial(2)%matrix, re(1, 1)%matrix, im(1, 1)%matrix, .FALSE., op, reverse)
+               CALL dbcsr_dot_batch([trial, trial], [trial, direct], dots, comm=group)
+               candidate_norm = SUM(dots(1:2))
+               overlap_dot = SUM(dots(3:4))
+               relative_residual = SQRT(MAX(0.0_dp, candidate_norm + direct_norm - &
+                                            2.0_dp*overlap_dot)/MAX(direct_norm, TINY(1.0_dp)))
+               IF (relative_residual < best_residual) THEN
+                  best_residual = relative_residual
+                  best_mode = mode
+               END IF
+            END DO
+            IF (best_residual > phase_tolerance) THEN
+               WRITE (phase_error, '(A,ES12.4,A,I0,A,I0)') &
+                  "No Bloch-phase direction preserves overlap covariance; residual=", &
+                  best_residual, ", irreducible k-point=", ik, ", operation=", is
+               CALL cp_abort(__LOCATION__, TRIM(phase_error))
+            END IF
+            mode_by_op(key) = best_mode
+         END DO
+         CALL dbcsr_deallocate_matrix_set(re)
+         CALL dbcsr_deallocate_matrix_set(im)
       END DO
 
       DO ik = 1, kpoint%nkp
@@ -3462,12 +3467,6 @@ CONTAINS
          END DO
       END DO
 
-      CALL dbcsr_deallocate_matrix(source_r)
-      CALL dbcsr_deallocate_matrix(source_c)
-      CALL dbcsr_deallocate_matrix(direct_r)
-      CALL dbcsr_deallocate_matrix(direct_c)
-      CALL dbcsr_deallocate_matrix(sym_r)
-      CALL dbcsr_deallocate_matrix(sym_c)
       kpoint%phases_calibrated = .TRUE.
       CALL timestop(handle)
 
