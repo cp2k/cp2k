@@ -735,9 +735,11 @@ CONTAINS
 !> \param max_workspace_bytes optional soft FFT workspace target (default 64 MiB)
 !> \param real_sink consume a real FFT panel directly, instead of materializing an output array
 !> \param n_transforms number of complex FFTs executed across all panels
+!> \param k_columns input column for each k, zero for the conjugate of its partner.
+!>        Requires a full, uniformly weighted mesh and a real FFT consumer.
 ! **************************************************************************************************
    SUBROUTINE k_grid_to_cell_execute(work, values_k, values_rs, used_fft, require_fft, allow_direct_fallback, values_real, &
-                                     max_workspace_bytes, real_sink, n_transforms)
+                                     max_workspace_bytes, real_sink, n_transforms, k_columns)
 
       TYPE(k_grid_to_cell_work_type), INTENT(INOUT)      :: work
       COMPLEX(KIND=dp), DIMENSION(:, :, :), INTENT(IN)   :: values_k
@@ -750,6 +752,7 @@ CONTAINS
       CLASS(lattice_fft_real_sink_type), INTENT(INOUT), &
          OPTIONAL                                        :: real_sink
       INTEGER(KIND=int_8), INTENT(OUT), OPTIONAL         :: n_transforms
+      INTEGER, INTENT(IN), OPTIONAL                      :: k_columns(:)
 
       INTEGER                                            :: fft_count, fft_width, handle, n_output, &
                                                             nbatch, output_shape(3), width
@@ -771,6 +774,13 @@ CONTAINS
          CALL cp_abort(__LOCATION__, "Inconsistent matrix batches in inverse lattice FFT")
       END IF
 
+      IF (PRESENT(k_columns)) THEN
+         CPASSERT(PRESENT(real_sink) .AND. work%uniform_weights)
+         CPASSERT(ALLOCATED(work%k_partner) .AND. SIZE(values_k, 2) == 1)
+         CPASSERT(SIZE(k_columns) == SIZE(values_k, 3))
+         CPASSERT(ALL(k_columns >= 0 .AND. k_columns <= SIZE(values_k, 3)))
+         CPASSERT(ALL(k_columns > 0 .OR. k_columns(work%k_partner) > 0))
+      END IF
       IF (PRESENT(require_fft)) THEN
          IF (require_fft .AND. .NOT. work%regular) THEN
             CPABORT("Forced inverse lattice FFT needs a supported regular grid")
@@ -789,16 +799,17 @@ CONTAINS
             CALL timestop(handle)
             RETURN
          END IF
-         pack_real = real_output .AND. ALLOCATED(work%real_pairs) .AND. width > 1
+         pack_real = real_output .AND. ALLOCATED(work%real_pairs) .AND. (width > 1 .OR. PRESENT(k_columns))
          fft_width = width
-         IF (pack_real) fft_width = width/2
+         IF (pack_real) fft_width = (width + 1)/2
          CPASSERT(ngrid*width <= HUGE(0))
          CALL reserve_fft_buffers(work%buffers, ngrid*fft_width, budget)
          ! Flatten both matrix dimensions so each FFT batch spans whole columns.
          DO first = 1_int_8, nvalues, INT(width, int_8)
             nbatch = INT(MIN(INT(width, int_8), nvalues - first + 1_int_8))
             CALL k_grid_to_cell_pair_major_batch(work, values_k, first, nbatch, values_rs, values_real, &
-                                                 pack_real, real_sink, work%buffers%input, work%buffers%output, fft_count)
+                                                 pack_real, real_sink, work%buffers%input, work%buffers%output, fft_count, &
+                                                 k_columns)
             IF (PRESENT(n_transforms)) n_transforms = n_transforms + INT(fft_count, int_8)
          END DO
       END IF
@@ -841,9 +852,10 @@ CONTAINS
 !> \param buffer FFT input workspace
 !> \param scratch FFT output workspace
 !> \param fft_count number of complex FFTs in this panel
+!> \param k_columns optional compact input mapping from k_grid_to_cell_execute
 ! **************************************************************************************************
    SUBROUTINE k_grid_to_cell_pair_major_batch(work, values_k, first, nbatch, values_rs, values_real, &
-                                              pack_real, real_sink, buffer, scratch, fft_count)
+                                              pack_real, real_sink, buffer, scratch, fft_count, k_columns)
       TYPE(k_grid_to_cell_work_type), INTENT(IN)         :: work
       COMPLEX(KIND=dp), INTENT(IN)                       :: values_k(:, :, :)
       INTEGER(KIND=int_8), INTENT(IN)                    :: first
@@ -857,6 +869,7 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT), &
          TARGET                                          :: scratch(:)
       INTEGER, INTENT(OUT)                               :: fft_count
+      INTEGER, INTENT(IN), OPTIONAL                      :: k_columns(:)
 
       COMPLEX(KIND=dp)                                   :: field_a, field_b, phase, spectrum
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: input(:, :), output(:, :)
@@ -874,7 +887,7 @@ CONTAINS
       IF (MERGE(work%nfilled, SIZE(values_k, 3), pack_real) /= INT(ngrid)) input = z_zero
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
 !$OMP IF(.NOT. omp_in_parallel() .AND. INT(nbatch, int_8)*SIZE(values_k, 3, KIND=int_8) >= fft_parallel_values) &
-!$OMP SHARED(input, work, values_k, first, nbatch, fft_count, pack_real, njob) &
+!$OMP SHARED(input, work, values_k, first, nbatch, fft_count, pack_real, njob, k_columns) &
 !$OMP PRIVATE(ik, slot, i, matrix_index, matrix_row, ipartner, partner_slot, field_a, field_b)
       DO job = 1, njob
          ik = job
@@ -883,14 +896,34 @@ CONTAINS
          IF (pack_real) THEN
             ipartner = work%real_pairs(2, job)
             partner_slot = work%real_pairs(3, job)
+            IF (PRESENT(k_columns)) THEN
+               ! Put the stored member of the pair first. For an omitted partner
+               ! the symmetrized input is exactly twice the representative.
+               IF (k_columns(ik) == 0) THEN
+                  partner_slot = slot
+                  slot = work%k_slot(ipartner)
+                  ik = k_columns(ipartner)
+                  ipartner = 0
+               ELSE
+                  ik = k_columns(ik)
+                  ipartner = k_columns(ipartner)
+               END IF
+            END IF
             ! The factor 1/2 and any common weight are applied at extraction.
-            IF (SIZE(values_k, 2) == 1 .AND. work%uniform_weights .AND. ipartner /= 0) THEN
+            IF (SIZE(values_k, 2) == 1 .AND. work%uniform_weights .AND. (ipartner /= 0 .OR. PRESENT(k_columns))) THEN
                !$OMP SIMD PRIVATE(matrix_row, field_a, field_b)
                DO i = 1, fft_count
                   matrix_row = INT(first) + 2*i - 2
-                  field_a = values_k(matrix_row, 1, ik) + CONJG(values_k(matrix_row, 1, ipartner))
+                  field_a = values_k(matrix_row, 1, ik)
                   field_b = z_zero
-                  IF (2*i <= nbatch) field_b = values_k(matrix_row + 1, 1, ik) + CONJG(values_k(matrix_row + 1, 1, ipartner))
+                  IF (2*i <= nbatch) field_b = values_k(matrix_row + 1, 1, ik)
+                  IF (ipartner == 0) THEN
+                     field_a = 2.0_dp*field_a
+                     field_b = 2.0_dp*field_b
+                  ELSE
+                     field_a = field_a + CONJG(values_k(matrix_row, 1, ipartner))
+                     IF (2*i <= nbatch) field_b = field_b + CONJG(values_k(matrix_row + 1, 1, ipartner))
+                  END IF
                   input(i, slot) = field_a + gaussi*field_b
                   IF (partner_slot /= slot) input(i, partner_slot) = CONJG(field_a) + gaussi*CONJG(field_b)
                END DO

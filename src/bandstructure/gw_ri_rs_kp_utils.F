@@ -517,10 +517,10 @@ CONTAINS
             sigma_geometry_bytes = 3.0_dp*n_ll*(real_bytes + REAL(int_1_size + STORAGE_SIZE(0)/8, dp)) + &
                                    complex_bytes*REAL(n_offmesh, dp)*REAL(n_images, dp)
          END IF
-         ! G(k), W(R), the retained off-mesh product, and the prepared FFT input coexist.
+         ! G(k), W(R), the prepared FFT input and, for interpolation, the physical product coexist.
          ! Count the band orbitals of the owned band k points alongside these panels.
          ! q matrices, band projection, and G_ll' blocks belong to separate stages.
-         grid_bytes = (n_ll*(complex_bytes + 3.0_dp*real_bytes) + real_bytes)*REAL(n_k, dp) + &
+         grid_bytes = (n_ll*(complex_bytes + MERGE(3.0_dp, 2.0_dp, n_offmesh > 0)*real_bytes) + real_bytes)*REAL(n_k, dp) + &
                       REAL(int_1_size, dp)*n_ll*REAL(n_k, dp) + &
                       MAX(REAL(X_ll_fft_batch_bytes, dp), 3.0_dp*complex_bytes*REAL(n_k, dp)) + &
                       real_bytes*(n_ll + REAL(n_k, dp)) + &
@@ -673,7 +673,7 @@ CONTAINS
          n_grid, n_groups, n_ll_batches, n_local, n_needed_local, n_ref, n_threads, n_time_local, &
          n_world, previous_batches, projection_workers, q_batch, q_room
       INTEGER(KIND=int_8)                                :: n_ll_in_batch, n_ll_total
-      INTEGER, ALLOCATABLE                               :: needed_q(:), q_counts(:)
+      INTEGER, ALLOCATABLE                               :: G_columns(:), needed_q(:), q_counts(:)
       LOGICAL, ALLOCATABLE                               :: cell_active(:), needed(:)
       REAL(KIND=dp) :: available_GB, budget, common_bytes, fft_bytes, G_ll_bytes, input_bytes, &
          live_bytes, ll_bytes, n_ll_max, n_q_max, n_q_of_rank, panel_bytes, peak, previous_peak, &
@@ -883,12 +883,13 @@ CONTAINS
             DO ispin = 1, bs_env%n_spin
                ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%nkp_scf_desymm))
                CALL compute_G_ll_k_tau(bs_env, psi_values(:, :, :, ispin), chi_env, tau, ispin, &
-                                       .TRUE., fft_stencil_work, G_grid_k)
-               CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, norm_squared=greens_function_norms(:, 1))
+                                       .TRUE., fft_stencil_work, G_grid_k, k_columns=G_columns)
+               CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, norm_squared=greens_function_norms(:, 1), &
+                                    k_columns=G_columns)
                CALL compute_G_ll_k_tau(bs_env, psi_values(:, :, :, ispin), chi_env, tau, ispin, &
-                                       .FALSE., fft_stencil_work, G_grid_k)
+                                       .FALSE., fft_stencil_work, G_grid_k, k_columns=G_columns)
                CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, norm_squared=greens_function_norms(:, 2), &
-                                    product_scale=bs_env%spin_degeneracy)
+                                    product_scale=bs_env%spin_degeneracy, k_columns=G_columns)
                ! Each Green's function is filtered by its own Frobenius norm over the (r_l, r_l') of
                ! the batch,
                ! scaled to all (r_l, r_l'), so that the cells dropped in all batches stay below
@@ -1378,6 +1379,7 @@ CONTAINS
          potential_of_compensation(:, :, :)
       INTEGER                                            :: first_own_point, handle, i_batch, ispin, &
                                                             n_cells, n_grid, n_ll_batches
+      INTEGER, ALLOCATABLE                               :: G_columns(:), mesh_order(:), mesh_slot(:)
       LOGICAL                                            :: with_core_functions
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
       REAL(KIND=dp)                                      :: head_metric_zero
@@ -1409,9 +1411,10 @@ CONTAINS
                               fft_stencil_work, .FALSE., index_of_minus_q=bs_env%ri_rs_kp%index_of_minus_q)
          CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_stencil_work, bs_env%gwkp_env%eigenvalues_G(:, :, 1), &
                                                  band_weights_follow_eigenvalues(bs_env))
+         CALL sigma_mesh_order(fft_stencil_work, gwkp_env%sigma_projection, mesh_order, mesh_slot)
          ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%nkp_scf_desymm))
          ALLOCATE (V_grid_R(fft_stencil_work%n_ll, 1, n_cells))
-         ALLOCATE (Sigma_grid_R, MOLD=V_grid_R)
+         IF (ALLOCATED(gwkp_env%sigma_projection%image_weights)) ALLOCATE (Sigma_grid_R, MOLD=V_grid_R)
          CALL project_ri_matrix_to_X_ll(n_grid, bs_env%n_RI, bs_env%ri_rs_kp%Z_lP_q, coulomb_q, 1, bs_env%para_env, &
                                         fft_stencil_work, G_grid_k)
          ! all-electron GW: V(q = 0) without its G = 0 term and no Γ-point correction; the q → 0
@@ -1432,15 +1435,17 @@ CONTAINS
             ! the density matrix of Σˣ holds all occupied bands, the frozen core bands included
             CALL compute_G_ll_k_tau(bs_env, gwkp_env%band_orbitals(:, :, :, ispin), bs_env%para_env, &
                                     0.0_dp, ispin, .TRUE., fft_stencil_work, G_grid_k, &
-                                    with_frozen_core_bands=.TRUE.)
+                                    with_frozen_core_bands=.TRUE., k_columns=G_columns)
             CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, values_R=Sigma_grid_R, multiply_R=V_grid_R, &
-                                 product_scale=-1.0_dp)
-            CALL X_ll_fft_execute(fft_stencil_work, G_grid_k, cell_active, Sigma_grid_R)
-            CALL self_energy_ll_to_Bloch(bs_env, G_grid_k, Sigma_grid_R, bs_env%para_env, &
+                                 product_scale=-1.0_dp, k_columns=G_columns)
+            CALL X_ll_fft_execute(fft_stencil_work, G_grid_k(:, :, :SIZE(mesh_order)), &
+                                  cell_active, Sigma_grid_R, output_indices=mesh_order)
+            CALL self_energy_ll_to_Bloch(bs_env, G_grid_k, mesh_slot, Sigma_grid_R, bs_env%para_env, &
                                          fft_stencil_work, gwkp_env%sigma_projection, gwkp_env%band_orbitals, &
                                          ispin, gwkp_env%sigma_x_bands(:, :, ispin), .FALSE.)
          END DO
-         DEALLOCATE (G_grid_k, V_grid_R, Sigma_grid_R)
+         DEALLOCATE (G_grid_k, V_grid_R)
+         IF (ALLOCATED(Sigma_grid_R)) DEALLOCATE (Sigma_grid_R)
          CALL X_ll_fft_release(fft_stencil_work)
       END DO
 
@@ -1581,6 +1586,7 @@ CONTAINS
       INTEGER                                            :: handle, i_batch, i_component, i_t, &
                                                             i_time_local, ispin, n_cells, n_grid, &
                                                             n_ll_batches, n_time_local
+      INTEGER, ALLOCATABLE                               :: G_columns(:), mesh_order(:), mesh_slot(:)
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
       REAL(KIND=dp)                                      :: tau
       REAL(KIND=dp), ALLOCATABLE                         :: greens_function_norms(:), &
@@ -1612,9 +1618,10 @@ CONTAINS
                               fft_stencil_work, .TRUE., index_of_minus_q=bs_env%ri_rs_kp%index_of_minus_q)
          CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_stencil_work, bs_env%gwkp_env%eigenvalues_G(:, :, 1), &
                                                  band_weights_follow_eigenvalues(bs_env))
+         CALL sigma_mesh_order(fft_stencil_work, gwkp_env%sigma_projection, mesh_order, mesh_slot)
          ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%nkp_scf_desymm))
          ALLOCATE (W_grid_R(fft_stencil_work%n_ll, 1, n_cells))
-         ALLOCATE (Sigma_grid_R, MOLD=W_grid_R)
+         IF (ALLOCATED(gwkp_env%sigma_projection%image_weights)) ALLOCATE (Sigma_grid_R, MOLD=W_grid_R)
          DO i_t = gwkp_env%my_group + 1, bs_env%num_time_freq_points, gwkp_env%ngroups
             i_time_local = (i_t - gwkp_env%my_group - 1)/gwkp_env%ngroups + 1
             CALL project_ri_matrix_to_X_ll(n_grid, bs_env%n_RI, bs_env%ri_rs_kp%Z_lP_q, gwkp_env%W_PQ_tau, i_time_local, &
@@ -1631,23 +1638,26 @@ CONTAINS
                ! Preserve the component order: occupied (2, -G W), then virtual (1, +G W).
                DO i_component = 2, 1, -1
                   CALL compute_G_ll_k_tau(bs_env, gwkp_env%band_orbitals(:, :, :, ispin), gwkp_env%group_env, &
-                                          tau, ispin, i_component == 2, fft_stencil_work, G_grid_k)
+                                          tau, ispin, i_component == 2, fft_stencil_work, G_grid_k, k_columns=G_columns)
                   CALL X_ll_k_to_cells(G_grid_k, fft_stencil_work, values_R=Sigma_grid_R, multiply_R=W_grid_R, &
-                                       product_scale=MERGE(-1.0_dp, 1.0_dp, i_component == 2), norm_squared=greens_function_norms)
+                                       product_scale=MERGE(-1.0_dp, 1.0_dp, i_component == 2), norm_squared=greens_function_norms, &
+                                       k_columns=G_columns)
                   ! Cells are filtered by the Frobenius norm of G over the (r_l, r_l') of the batch,
                   ! scaled to
                   ! all (r_l, r_l'), so that the cells dropped in all batches stay below EPS_FILTER.
                   CALL gwkp_env%group_env%sum(greens_function_norms)
                   greens_function_norms(:) = greens_function_norms/fft_stencil_work%fraction_of_all_ll
                   cell_active(:) = .NOT. (SQRT(greens_function_norms)/REAL(bs_env%n_atom, dp)**2 < bs_env%eps_filter)
-                  CALL X_ll_fft_execute(fft_stencil_work, G_grid_k, cell_active, Sigma_grid_R)
-                  CALL self_energy_ll_to_Bloch(bs_env, G_grid_k, Sigma_grid_R, gwkp_env%group_env, &
+                  CALL X_ll_fft_execute(fft_stencil_work, G_grid_k(:, :, :SIZE(mesh_order)), &
+                                        cell_active, Sigma_grid_R, output_indices=mesh_order)
+                  CALL self_energy_ll_to_Bloch(bs_env, G_grid_k, mesh_slot, Sigma_grid_R, gwkp_env%group_env, &
                                                fft_stencil_work, gwkp_env%sigma_projection, gwkp_env%band_orbitals, &
                                                ispin, gwkp_env%sigma_c_bands(:, :, i_t, i_component, ispin), .TRUE.)
                END DO
             END DO
          END DO
-         DEALLOCATE (G_grid_k, W_grid_R, Sigma_grid_R)
+         DEALLOCATE (G_grid_k, W_grid_R)
+         IF (ALLOCATED(Sigma_grid_R)) DEALLOCATE (Sigma_grid_R)
          CALL X_ll_fft_release(fft_stencil_work)
       END DO
       gwkp_env%k_points_total = 0
@@ -1737,9 +1747,10 @@ CONTAINS
 !> \param plan (r_l, r_l′) of the batch, their owners and the order of the k points
 !> \param G_ll_k G_ll′(k,iτ), indexed ((l,l′) of this rank, 1, k in the order of the plan)
 !> \param with_frozen_core_bands see band_weights_of_greens_function
+!> \param k_columns return compact G_ll_k and the column map for X_ll_k_to_cells
 ! **************************************************************************************************
    SUBROUTINE compute_G_ll_k_tau(bs_env, orbitals, env, tau, ispin, occupied, plan, G_ll_k, &
-                                 with_frozen_core_bands)
+                                 with_frozen_core_bands, k_columns)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       COMPLEX(KIND=dp), INTENT(IN)                       :: orbitals(:, :, :)
       TYPE(mp_para_env_type), POINTER                    :: env
@@ -1749,6 +1760,7 @@ CONTAINS
       TYPE(X_ll_fft_type), INTENT(IN)                    :: plan
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT), TARGET  :: G_ll_k(:, :, :)
       LOGICAL, INTENT(IN), OPTIONAL                      :: with_frozen_core_bands
+      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: k_columns(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_G_ll_k_tau'
 
@@ -1766,7 +1778,7 @@ CONTAINS
       CALL compute_G_ll_k_from_MOs(plan, env, orbitals, band_weights, G_ll_k, bs_env%unit_nr, &
                                    TRIM(gwkp_env%progress_label), gwkp_env%k_points_done, &
                                    gwkp_env%k_points_total, gwkp_env%next_progress, &
-                                   gwkp_env%progress_start)
+                                   gwkp_env%progress_start, k_columns)
       DEALLOCATE (band_weights)
 
       CALL timestop(handle)
@@ -2018,10 +2030,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_sigma_projection'
 
-      INTEGER                                            :: handle, i_kp, i_local, i_partner, &
-                                                            i_rank, i_slot, ispin, n_kp, n_mesh, &
-                                                            n_partner, n_rank, n_requests, &
-                                                            partner_rank
+      INTEGER :: handle, i_kp, i_local, i_partner, i_rank, i_slot, ispin, n_kp, n_mesh, n_partner, &
+         n_rank, n_requests, partner_rank, paired(0:env%num_pe - 1), load(0:env%num_pe - 1)
       TYPE(mp_request_type), ALLOCATABLE                 :: requests(:)
 
       CALL timeset(routineN, handle)
@@ -2036,20 +2046,47 @@ CONTAINS
       DO i_kp = 1, n_kp
          plan%mesh_index(i_kp) = native_q_index(bs_env, i_kp)
       END DO
+      ! Start with the lower mesh index of each pair. Band-path targets always keep
+      ! their own jobs, including points that coincide with a mesh point.
+      DO i_rank = 0, n_rank - 1
+         load(i_rank) = (n_kp + n_rank - 1 - i_rank)/n_rank
+      END DO
+      paired(:) = 0
+      DO i_kp = 1, n_mesh
+         i_partner = bs_env%ri_rs_kp%index_of_minus_q(i_kp)
+         IF (i_partner <= i_kp) CYCLE
+         IF (plan%mesh_index(i_kp) /= i_kp .OR. plan%mesh_index(i_partner) /= i_partner) CYCLE
+         ! Real-space Σ is real even when evGW0 constructs both Green's functions independently.
+         plan%partner(i_kp) = i_partner
+         plan%partner(i_partner) = -1
+         i_rank = MODULO(i_kp - 1, n_rank)
+         partner_rank = MODULO(i_partner - 1, n_rank)
+         paired(i_rank) = paired(i_rank) + 1
+         load(partner_rank) = load(partner_rank) - 1
+      END DO
+
       n_partner = 0
       DO i_kp = 1, n_kp
-         IF (i_kp <= n_mesh) THEN
-            i_partner = bs_env%ri_rs_kp%index_of_minus_q(i_kp)
-            ! Σ comes from the real-output K2R and a real-space product. Its R2K
-            ! conjugacy also holds when evGW0 constructs both Green's functions separately.
-            ! Keep independent band-path targets even when they land on the mesh.
-            IF (i_kp /= i_partner .AND. plan%mesh_index(i_kp) == i_kp .AND. &
-                plan%mesh_index(i_partner) == i_partner) THEN
-               IF (i_partner < i_kp) CYCLE
-               plan%partner(i_kp) = i_partner
-            END IF
+         i_partner = plan%partner(i_kp)
+         IF (i_partner < 0) THEN
+            plan%partner(i_kp) = 0
+            CYCLE
          END IF
          i_rank = MODULO(i_kp - 1, n_rank)
+         ! Switch to the other owner only if this balances the exchange without
+         ! increasing the maximum number of cached partner orbitals.
+         IF (i_partner > i_kp) THEN
+            partner_rank = MODULO(i_partner - 1, n_rank)
+            IF (load(i_rank) > load(partner_rank) + 1 .AND. paired(i_rank) > paired(partner_rank)) THEN
+               load(i_rank) = load(i_rank) - 1
+               load(partner_rank) = load(partner_rank) + 1
+               paired(i_rank) = paired(i_rank) - 1
+               paired(partner_rank) = paired(partner_rank) + 1
+               plan%partner(i_partner) = i_kp
+               plan%partner(i_kp) = 0
+               CYCLE
+            END IF
+         END IF
          plan%counts(i_rank) = plan%counts(i_rank) + 1
          plan%jobs(plan%counts(i_rank), i_rank) = i_kp
          IF (i_rank /= env%mepos .OR. plan%partner(i_kp) == 0) CYCLE
@@ -2100,10 +2137,48 @@ CONTAINS
    END SUBROUTINE prepare_sigma_projection
 
 ! **************************************************************************************************
+!> \brief Select each required mesh column once, in the order of the Σ exchanges.
+!> \param fft FFT partition for this batch of grid columns
+!> \param plan projection jobs on the band owners
+!> \param mesh_order mesh indices to extract from the FFT
+!> \param mesh_slot FFT output column of each band target, zero for off-mesh points
+! **************************************************************************************************
+   SUBROUTINE sigma_mesh_order(fft, plan, mesh_order, mesh_slot)
+      TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
+      TYPE(sigma_projection_type), INTENT(IN)            :: plan
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: mesh_order(:), mesh_slot(:)
+
+      INTEGER                                            :: first, i, ik, iq, m, n, n_kp, rank
+      INTEGER, ALLOCATABLE                               :: order(:), position(:)
+
+      n_kp = SIZE(plan%mesh_index)
+      m = projection_round_kpoints(SUM(INT(fft%ll_counts, int_8)), n_kp, SIZE(plan%counts))
+      ALLOCATE (order(SIZE(fft%grid_linear)), position(0:SIZE(fft%grid_linear)))
+      position(:) = 0
+      n = 0
+      DO first = 1, MAXVAL(plan%counts), m
+         DO rank = 0, SIZE(plan%counts) - 1
+            DO i = first, MIN(first + m - 1, plan%counts(rank))
+               ik = plan%jobs(i, rank)
+               iq = plan%mesh_index(ik)
+               IF (iq == 0 .OR. position(iq) /= 0) CYCLE
+               n = n + 1
+               order(n) = iq
+               position(iq) = n
+            END DO
+         END DO
+      END DO
+      ALLOCATE (mesh_order, SOURCE=order(:n))
+      ALLOCATE (mesh_slot(n_kp))
+      mesh_slot(:) = position(plan%mesh_index)
+   END SUBROUTINE sigma_mesh_order
+
+! **************************************************************************************************
 !> \brief Exchange batched Σ matrices and contract the packed panels with the actual target orbitals.
 !> \param bs_env ...
-!> \param sigma_mesh Native Σ(k) for the (l,l') of this ranks.
-!> \param sigma_R Real-space Σ for the (l,l') of this ranks.
+!> \param sigma_mesh Native Σ(k) in exchange order
+!> \param mesh_slot FFT column for each target
+!> \param sigma_R Real-space Σ for interpolation at off-mesh targets.
 !> \param env (r_l, r_l') and band owners.
 !> \param fft FFT (r_l, r_l') partition.
 !> \param plan Projection jobs and conjugated partner orbitals.
@@ -2112,11 +2187,12 @@ CONTAINS
 !> \param sigma_band Accumulated diagonals of the local projection jobs in band-point order.
 !> \param apply_cutoff Use the W distance cutoff in off-mesh image sums.
 ! **************************************************************************************************
-   SUBROUTINE self_energy_ll_to_Bloch(bs_env, sigma_mesh, sigma_R, env, fft, plan, orbitals, &
+   SUBROUTINE self_energy_ll_to_Bloch(bs_env, sigma_mesh, mesh_slot, sigma_R, env, fft, plan, orbitals, &
                                       ispin, sigma_band, apply_cutoff)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      COMPLEX(KIND=dp), INTENT(IN)                       :: sigma_mesh(:, :, :)
-      REAL(KIND=dp), INTENT(IN)                          :: sigma_R(:, :, :)
+      COMPLEX(KIND=dp), CONTIGUOUS, TARGET, INTENT(IN)   :: sigma_mesh(:, :, :)
+      INTEGER, INTENT(IN)                                :: mesh_slot(:)
+      REAL(KIND=dp), OPTIONAL, INTENT(IN)                :: sigma_R(:, :, :)
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
       TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
       TYPE(sigma_projection_type), INTENT(IN), TARGET    :: plan
@@ -2131,7 +2207,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: send_buffer(:, :)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: sent(:)
       COMPLEX(KIND=dp), TARGET                           :: unused_send(1)
-      INTEGER                                            :: handle, i_first, i_rank, m, n_ao, &
+      INTEGER                                            :: handle, i_first, i_rank, m, n_ao, i, start, &
                                                             n_batch, n_done, n_grid, n_kp, &
                                                             n_local, n_recv, n_round, n_send
       INTEGER, ALLOCATABLE                               :: jobs(:), recv_counts(:), recv_displs(:), &
@@ -2147,8 +2223,7 @@ CONTAINS
       m = projection_round_kpoints(SUM(INT(fft%ll_counts, int_8)), n_kp, env%num_pe)
       n_round = SUM(MIN(m, plan%counts))
       n_recv = MIN(m, plan%counts(env%mepos))
-      ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*n_recv)), &
-                send_buffer(n_local, n_round), jobs(n_round))
+      ALLOCATE (received(MAX(1, SUM(fft%ll_counts)*n_recv)), jobs(n_round))
       ALLOCATE (recv_counts(0:env%num_pe - 1), recv_displs(0:env%num_pe - 1), &
                 send_counts(0:env%num_pe - 1), send_displs(0:env%num_pe - 1))
       unused_send = z_zero
@@ -2167,9 +2242,23 @@ CONTAINS
          END DO
          sent => unused_send
          IF (n_local > 0) THEN
-            CALL band_self_energy(bs_env, sigma_mesh, sigma_R, jobs(:n_round), plan, fft, &
-                                  send_buffer(:, :n_round), apply_cutoff)
-            sent(1:n_local*n_round) => send_buffer(:, :n_round)
+            ! Native rounds can go straight from the FFT to MPI. Only mixed rounds
+            ! and repeated band points need a bounded gather or interpolation.
+            start = mesh_slot(jobs(1))
+            DO i = 2, n_round
+               IF (mesh_slot(jobs(i)) /= start + i - 1) THEN
+                  start = 0
+                  EXIT
+               END IF
+            END DO
+            IF (start > 0) THEN
+               sent(1:n_local*n_round) => sigma_mesh(:, :, start:start + n_round - 1)
+            ELSE
+               IF (.NOT. ALLOCATED(send_buffer)) ALLOCATE (send_buffer(n_local, n_round))
+               CALL band_self_energy(bs_env, sigma_mesh, mesh_slot, sigma_R, jobs(:n_round), plan, fft, &
+                                     send_buffer(:, :n_round), apply_cutoff)
+               sent(1:n_local*n_round) => send_buffer(:, :n_round)
+            END IF
          END IF
          n_recv = MAX(0, MIN(m, plan%counts(env%mepos) - i_first + 1))
          recv_counts(:) = fft%ll_counts*n_recv
@@ -2312,7 +2401,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Σ_ll′(k) = Σ_R exp(2πik·R) Σ_ll′(R) at the band k points of one projection round.
-!> Native k points are copied from the mesh transform. Elsewhere every (r_l, r_l') sums its images
+!> Gather repeated mesh points in a band batch. Elsewhere every (r_l, r_l') sums its images
 !> R = s+c around the lattice shift s nearest to H⁻¹(r_l-r_l′), weighted by image_weight in
 !> each direction; on the native mesh this is the (r_l, r_l')-centered lattice FFT. The two images
 !> on the supercell boundary share (1+cos(2πk₀N))/2 for the mesh offset k₀: on a Γ-centered mesh
@@ -2320,18 +2409,20 @@ CONTAINS
 !> cancel. All (r_l, r_l') share the phases exp(2πik·c), so batches of (r_l, r_l') are summed by two
 !> real GEMMs.
 !> \param bs_env ...
-!> \param sigma_mesh ...
+!> \param sigma_mesh extracted mesh columns
+!> \param mesh_slot FFT column for each target
 !> \param sigma_R ...
 !> \param k_targets band k points in send-buffer order
-!> \param plan cached native indices, image range, and off-mesh phases
+!> \param plan image range and weights for off-mesh interpolation
 !> \param fft lattice images of the (l,l') of this ranks
 !> \param sigma_k ...
 !> \param apply_cutoff use the W distance cutoff on the same centered images as the native FFT
 ! **************************************************************************************************
-   SUBROUTINE band_self_energy(bs_env, sigma_mesh, sigma_R, k_targets, plan, fft, sigma_k, apply_cutoff)
+   SUBROUTINE band_self_energy(bs_env, sigma_mesh, mesh_slot, sigma_R, k_targets, plan, fft, sigma_k, apply_cutoff)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       COMPLEX(KIND=dp), INTENT(IN)                       :: sigma_mesh(:, :, :)
-      REAL(KIND=dp), INTENT(IN)                          :: sigma_R(:, :, :)
+      INTEGER, INTENT(IN)                                :: mesh_slot(:)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: sigma_R(:, :, :)
       INTEGER, INTENT(IN)                                :: k_targets(:)
       TYPE(sigma_projection_type), INTENT(IN)            :: plan
       TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
@@ -2345,18 +2436,19 @@ CONTAINS
       ALLOCATE (offmesh_col(SIZE(sigma_k, 2)))
       n_off = 0
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-      !$OMP SHARED(k_targets, plan, sigma_k, sigma_mesh) PRIVATE(i_col, native_iq)
+      !$OMP SHARED(k_targets, mesh_slot, sigma_k, sigma_mesh) PRIVATE(i_col, native_iq)
       DO i_col = 1, SIZE(sigma_k, 2)
-         native_iq = plan%mesh_index(k_targets(i_col))
+         native_iq = mesh_slot(k_targets(i_col))
          IF (native_iq > 0) sigma_k(:, i_col) = sigma_mesh(:, 1, native_iq)
       END DO
       !$OMP END PARALLEL DO
       DO i_col = 1, SIZE(sigma_k, 2)
-         IF (plan%mesh_index(k_targets(i_col)) > 0) CYCLE
+         IF (mesh_slot(k_targets(i_col)) > 0) CYCLE
          n_off = n_off + 1
          offmesh_col(n_off) = i_col
       END DO
       IF (n_off == 0) RETURN
+      CPASSERT(PRESENT(sigma_R))
 
       cutoff_squared = -1.0_dp
       IF (apply_cutoff .AND. bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp) THEN
@@ -2772,8 +2864,9 @@ CONTAINS
       n_ll_total = INT(n_grid, int_8)*(n_grid + 1)/2
       ! Per (l,l') of this rank: G(k), the FFT input, W(R) or V(R), Σ(R), stencil weights and
       ! lattice images
-      ll_bytes = complex_bytes*REAL(n_k, dp) + real_bytes*REAL(n_k + 2*n_cells + 3, dp) + &
+      ll_bytes = complex_bytes*REAL(n_k, dp) + real_bytes*REAL(n_k + n_cells + 3, dp) + &
                  REAL(int_1_size*(n_cells + 3) + 3*STORAGE_SIZE(0)/8 + 1, dp)
+      IF (ALLOCATED(gwkp_env%sigma_projection%image_weights)) ll_bytes = ll_bytes + real_bytes*REAL(n_cells, dp)
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
       budget = budget_after_reserve(available_GB)
       ! The available memory already excludes the time-group inputs. As for χ, allow the

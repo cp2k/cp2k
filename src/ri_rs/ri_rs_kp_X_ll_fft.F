@@ -59,7 +59,8 @@ MODULE ri_rs_kp_X_ll_fft
              X_ll_k_to_cells, columns_per_mpi_batch, X_ll_fft_create, project_ri_matrix_to_X_ll, &
              project_X_ll_to_ri_basis, unpack_ll_columns, ri_columns_per_batch, &
              X_ll_fft_batch_bytes, ll_indices, image_weights_of_ll, ll_images_at_k_points, &
-             fill_conjugate_ll, mpi_batches_of_ll, pack_ll_columns, send_receive_ll_batch
+             fill_conjugate_ll, mpi_batches_of_ll, pack_ll_columns, send_receive_ll_batch, &
+             schedule_ll_columns
 
    ! RI columns per column_batch of the projection of (r_l, r_l') onto the RI basis
    INTEGER, PARAMETER :: ri_columns_per_batch = 64
@@ -223,9 +224,10 @@ CONTAINS
 !> \param norm_squared original full-matrix squared norm per cell
 !> \param square_scale prepare the scaled square of the physical field for the next FFT
 !> \param square_plan separate q-mesh input for the square when work receives a product with multiply_R
+!> \param k_columns compact input columns returned by compute_G_ll_k_from_MOs
 ! **************************************************************************************************
    SUBROUTINE X_ll_k_to_cells(values_k, work, values_R, multiply_R, product_scale, norm_squared, &
-                              square_scale, square_plan)
+                              square_scale, square_plan, k_columns)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: values_k(:, :, :)
       TYPE(X_ll_fft_type), INTENT(INOUT), TARGET         :: work
       REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT), &
@@ -237,6 +239,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: square_scale
       TYPE(X_ll_fft_type), INTENT(INOUT), OPTIONAL, &
          TARGET                                          :: square_plan
+      INTEGER, INTENT(IN), OPTIONAL                      :: k_columns(:)
 
       INTEGER                                            :: n_cells
       TYPE(ll_extraction_type)                           :: sink
@@ -275,16 +278,58 @@ CONTAINS
          ALLOCATE (sink%norms(2, n_cells), SOURCE=0.0_dp)
       END IF
       CALL k_grid_to_cell_execute(work%inverse, values_k, require_fft=.TRUE., &
-                                  max_workspace_bytes=X_ll_fft_batch_bytes, real_sink=sink)
+                                  max_workspace_bytes=X_ll_fft_batch_bytes, real_sink=sink, &
+                                  k_columns=k_columns)
       IF (PRESENT(norm_squared)) THEN
          norm_squared = sink%norms(1, :) + sink%norms(2, work%mirror_cell)
       END IF
    END SUBROUTINE X_ll_k_to_cells
 
 ! **************************************************************************************************
+!> \brief Assign native jobs to rank-blocked receive columns. If the consumer accepts
+!>        a column map, move each owner's representatives to its earliest free slots.
+!> \param work FFT input order and cyclic ownership
+!> \param source representative input of each mesh point
+!> \param schedule native job for each receive slot, zero for unused slots
+!> \param k_columns G input columns, zero for omitted conjugates, unallocated for the full mesh
+! **************************************************************************************************
+   SUBROUTINE schedule_ll_columns(work, source, schedule, k_columns)
+      TYPE(X_ll_fft_type), INTENT(IN)                    :: work
+      INTEGER, INTENT(IN)                                :: source(:)
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: schedule(:)
+      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: k_columns(:)
+
+      INTEGER                                            :: i, k, n_rank, rank, slot
+      INTEGER, ALLOCATABLE                               :: input(:), next_k(:)
+
+      ALLOCATE (schedule(SIZE(source)), SOURCE=0)
+      IF (.NOT. PRESENT(k_columns) .OR. work%n_G_ll_from_conjugate == 0) THEN
+         DO i = 1, SIZE(source)
+            IF (source(i) == i) schedule(i) = work%input_to_native(i)
+         END DO
+         RETURN
+      END IF
+
+      n_rank = SIZE(work%ll_counts)
+      ALLOCATE (input(SIZE(source)), next_k(0:n_rank - 1))
+      ALLOCATE (k_columns(SIZE(source)), SOURCE=0)
+      input(work%input_to_native) = [(i, i=1, SIZE(source))]
+      next_k(:) = [(i, i=1, n_rank)]
+      DO i = 1, SIZE(source)
+         IF (source(i) /= i) CYCLE
+         k = work%input_to_native(i)
+         rank = MODULO(k - 1, n_rank)
+         slot = input(next_k(rank))
+         next_k(rank) = next_k(rank) + n_rank
+         k_columns(i) = slot
+         schedule(slot) = k
+      END DO
+   END SUBROUTINE schedule_ll_columns
+
+! **************************************************************************************************
 !> \brief Schedule only the representatives in one rank-blocked reciprocal batch.
 !> \param work FFT input order and (r_l, r_l') ownership
-!> \param source representative slot for every FFT input column
+!> \param schedule native mesh job of each input column, zero for omitted jobs
 !> \param env (r_l, r_l') and reciprocal point owners
 !> \param first first FFT input column of the batch
 !> \param n_round number of FFT input columns of the batch
@@ -295,10 +340,10 @@ CONTAINS
 !> \param recv_counts ...
 !> \param recv_displs ...
 ! **************************************************************************************************
-   SUBROUTINE mpi_batches_of_ll(work, source, env, first, n_round, owner_shift, &
+   SUBROUTINE mpi_batches_of_ll(work, schedule, env, first, n_round, owner_shift, &
                                 jobs, n_owned, n_scheduled, recv_counts, recv_displs)
       TYPE(X_ll_fft_type), INTENT(IN)                    :: work
-      INTEGER, INTENT(IN)                                :: source(:)
+      INTEGER, INTENT(IN)                                :: schedule(:)
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
       INTEGER, INTENT(IN)                                :: first, n_round, owner_shift
       INTEGER, INTENT(OUT)                               :: jobs(:), n_owned, n_scheduled, &
@@ -317,9 +362,9 @@ CONTAINS
          block_size = (n_round + n_rank - 1 - i_rank)/n_rank
          packed = 0
          DO i_input = block_first, block_first + block_size - 1
-            IF (source(i_input) /= i_input) CYCLE
+            IF (schedule(i_input) == 0) CYCLE
             packed = packed + 1
-            IF (sender == env%mepos) jobs(packed) = work%input_to_native(i_input)
+            IF (sender == env%mepos) jobs(packed) = schedule(i_input)
          END DO
          recv_counts(sender) = n_local*packed
          recv_displs(sender) = n_local*(block_first - first)
@@ -332,7 +377,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Receive one batch directly into its FFT input and expand the packed source blocks in place.
 !> \param work FFT input order and (r_l, r_l') ownership
-!> \param source representative slot for every FFT input column
+!> \param schedule native mesh job of each input column, zero for omitted jobs
 !> \param env (r_l, r_l') and reciprocal point owners
 !> \param first first FFT input column of the batch
 !> \param n_round number of FFT input columns of the batch
@@ -343,10 +388,10 @@ CONTAINS
 !> \param recv_displs ...
 !> \param X_ll_k partially filled inverse FFT input
 ! **************************************************************************************************
-   SUBROUTINE send_receive_ll_batch(work, source, env, first, n_round, owner_shift, &
+   SUBROUTINE send_receive_ll_batch(work, schedule, env, first, n_round, owner_shift, &
                                     n_owned, sent, recv_counts, recv_displs, X_ll_k)
       TYPE(X_ll_fft_type), INTENT(IN)                    :: work
-      INTEGER, INTENT(IN)                                :: source(:)
+      INTEGER, INTENT(IN)                                :: schedule(:)
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
       INTEGER, INTENT(IN)                                :: first, n_round, owner_shift, n_owned
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN)           :: sent(:)
@@ -376,7 +421,7 @@ CONTAINS
          block_size = (n_round + n_rank - 1 - i_rank)/n_rank
          packed = block_first + recv_counts(sender)/n_local - 1
          DO i_input = block_first + block_size - 1, block_first, -1
-            IF (source(i_input) /= i_input) CYCLE
+            IF (schedule(i_input) == 0) CYCLE
             IF (i_input /= packed) X_ll_k(:, 1, i_input) = X_ll_k(:, 1, packed)
             packed = packed - 1
          END DO
@@ -1183,7 +1228,8 @@ CONTAINS
                                                             X_columns(:, :), ZX(:, :, :)
       INTEGER :: first_col, handle, i_first, i_q, i_z, n_aux_cols, n_cols, n_ll, n_owned, n_q, &
          n_q_local, n_rank, n_round, n_rows, n_scheduled, n_threads, ri_block, t
-      INTEGER, ALLOCATABLE                               :: jobs(:), recv_counts(:), recv_displs(:)
+      INTEGER, ALLOCATABLE                               :: jobs(:), recv_counts(:), recv_displs(:), &
+                                                            schedule(:)
 
       CALL timeset(routineN, handle)
 
@@ -1196,6 +1242,7 @@ CONTAINS
       n_rows = work%last_col - work%first_col + 1
       ALLOCATE (sent(MAX(1, n_ll*MIN(n_q_local, work%k_batch))), ZX(n_rows, n_RI, MIN(n_q_local, work%k_batch)), &
                 jobs(work%k_batch), recv_counts(0:n_rank - 1), recv_displs(0:n_rank - 1))
+      CALL schedule_ll_columns(work, work%q_source, schedule)
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
       CALL work%gemm%prepare(n_threads)
@@ -1203,7 +1250,7 @@ CONTAINS
 
       DO i_first = 1, n_q, n_rank*work%k_batch
          n_round = MIN(n_rank*work%k_batch, n_q - i_first + 1)
-         CALL mpi_batches_of_ll(work, work%q_source, para_env, i_first, n_round, 1, &
+         CALL mpi_batches_of_ll(work, schedule, para_env, i_first, n_round, 1, &
                                 jobs, n_owned, n_scheduled, recv_counts, recv_displs)
          IF (n_scheduled == 0) CYCLE
 
@@ -1239,7 +1286,7 @@ CONTAINS
          DEALLOCATE (column_batch, X_columns)
          !$OMP END PARALLEL
 
-         CALL send_receive_ll_batch(work, work%q_source, para_env, i_first, n_round, 1, &
+         CALL send_receive_ll_batch(work, schedule, para_env, i_first, n_round, 1, &
                                     n_owned, sent, recv_counts, recv_displs, X_ll_q)
       END DO
       CALL fill_conjugate_ll(work%q_source, X_ll_q)
