@@ -161,7 +161,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Sigma_c_and_QP'
 
-      INTEGER                                            :: handle, i_iter, ispin, n_mo, nkp
+      INTEGER                                            :: handle, i_iter, ispin, n_batches, n_mo, &
+                                                            nkp
       REAL(dp)                                           :: cbm, e_fermi_scf(2), max_delta, vbm
       REAL(dp), ALLOCATABLE                              :: eigenvalues_G_next(:, :, :)
 
@@ -171,11 +172,11 @@ CONTAINS
       n_mo = bs_env%n_mo_retained
       e_fermi_scf = bs_env%e_fermi
       IF (bs_env%gw_flavour == evGW0) ALLOCATE (eigenvalues_G_next(n_mo, nkp, bs_env%n_spin))
-      CALL prepare_band_orbitals_of_sigma_c(bs_env, gwkp_env)
+      CALL prepare_band_orbitals_of_sigma_c(bs_env, gwkp_env, n_batches)
 
       ! G₀W₀ takes one cycle. evGW₀ updates G on the SCF mesh while W₀ stays fixed.
       DO i_iter = 1, bs_env%evgw0_n_iter
-         CALL compute_Sigma_c_from_W_PQ(bs_env, gwkp_env)
+         CALL compute_Sigma_c_from_W_PQ(bs_env, gwkp_env, n_batches)
          CALL compute_QP_energies(bs_env, gwkp_env%sigma_x_bands, &
                                   gwkp_env%sigma_c_bands, i_iter)
          IF (bs_env%evgw0_n_iter == 1) EXIT
