@@ -75,7 +75,8 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="TRAIN", &
                           description="Train the model on the fly. If set to .FALSE., all energies and forces"// &
                           " are predicted with the model from the restart file, without reference steps"// &
-                          " or further training. This implies RESTART.", &
+                          " or further training. This implies RESTART. The parameter train in the Prokyon"// &
+                          " input file is ignored.", &
                           usage="TRAIN F", &
                           default_l_val=.TRUE., &
                           lone_keyword_l_val=.TRUE.)

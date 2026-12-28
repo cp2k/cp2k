@@ -332,6 +332,7 @@ CONTAINS
          CALL section_vals_val_get(mlff_section, "ENERGY_OFFSET", l_val=send_energy_offset)
 
          e_offset = 0.0_dp
+         atomic_e_converged = .FALSE.
 
          IF (prokyon_env%do_energy) THEN
 
@@ -412,15 +413,12 @@ CONTAINS
          !              after instance initialization
          !-----------------------------------------------------------------------
 
-         ! If TRAIN is not set, the Prokyon input file decides
-         CALL section_vals_val_get(mlff_section, "TRAIN", explicit=keyword_explicit)
-         IF (keyword_explicit) THEN
-            pk_success = prokyon_model_setparameter_bool(pk_instance, &
-                                                         C_CHAR_"train"//C_NULL_CHAR, &
-                                                         MERGE(1_C_INT, 0_C_INT, prokyon_env%do_training))
-            CALL prokyon_check(pk_success, __LOCATION__, &
-                               "Failed to switch the training on or off in Prokyon.", pk_instance)
-         END IF
+         ! Always sent, so that the Prokyon input file cannot switch off the training without CP2K knowing it
+         pk_success = prokyon_model_setparameter_bool(pk_instance, &
+                                                      C_CHAR_"train"//C_NULL_CHAR, &
+                                                      MERGE(1_C_INT, 0_C_INT, prokyon_env%do_training))
+         CALL prokyon_check(pk_success, __LOCATION__, &
+                            "Failed to switch the training on or off in Prokyon.", pk_instance)
 
          CALL prokyon_set_param_int(pk_instance, mlff_section, "REF_INITIAL")
 
