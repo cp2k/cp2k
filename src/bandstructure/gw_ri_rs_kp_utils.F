@@ -604,9 +604,54 @@ CONTAINS
    END SUBROUTINE choose_time_groups
 
 ! **************************************************************************************************
+!> \brief Distribute grid batches of the last incomplete round of time points.
+!>        Each group owns one time point per full round. In the last round, groups
+!>        with the same time point take turns doing its batches. Each group still
+!>        stores at most ceil(n_time/n_groups) slices.
+!> \param n_time Number of imaginary-time points.
+!> \param n_groups Number of time groups.
+!> \param my_group Zero-based group index.
+!> \param n_batches Number of grid-column batches to execute.
+!> \param time_index Global time indices in cyclic group order, including shared slices.
+!> \param times_per_batch Number of local time points to process in each batch.
+!> \param min_batches Original batch count that fixed the distribution of W for Σc.
+! **************************************************************************************************
+   PURE SUBROUTINE schedule_time_batches(n_time, n_groups, my_group, n_batches, time_index, times_per_batch, min_batches)
+      INTEGER, INTENT(IN)                                :: n_time, n_groups, my_group, n_batches
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: time_index(:), times_per_batch(:)
+      INTEGER, INTENT(IN), OPTIONAL                      :: min_batches
+
+      INTEGER                                            :: batches_per_group, i, initial_batches, &
+                                                            n_extra, n_share
+
+      n_extra = MODULO(n_time, n_groups)
+      n_share = 1
+      IF (n_extra > 0) THEN
+         ! Use the fewest groups per remaining time point that attain the smallest
+         ! maximum batch count. W stays on these groups even if Σc needs more batches.
+         initial_batches = n_batches
+         IF (PRESENT(min_batches)) initial_batches = min_batches
+         batches_per_group = 1 + (initial_batches - 1)/(n_groups/n_extra)
+         n_share = 1 + (initial_batches - 1)/batches_per_group
+      END IF
+
+      ALLOCATE (time_index(n_time + (n_share - 1)*n_extra), times_per_batch(n_batches))
+      DO i = 1, n_time
+         time_index(i) = i
+      END DO
+      DO i = n_time + 1, SIZE(time_index)
+         time_index(i) = time_index(i - n_extra)
+      END DO
+      times_per_batch(:) = n_time/n_groups
+      IF (my_group < n_share*n_extra) THEN
+         times_per_batch(1 + my_group/n_extra::n_share) = n_time/n_groups + 1
+      END IF
+   END SUBROUTINE schedule_time_batches
+
+! **************************************************************************************************
 !> \brief Retain Z and fixed W in the selected time groups.
 !>
-!> Each group owns τ = group + 1, group + 1 + ngroups, ... . Within a group,
+!> A shared time point needs W in each group processing its grid batches. Within a group,
 !> Z and W retain the representative q points, in native order within owner MOD(q,g).
 !> \param bs_env Band-structure settings.
 !> \param gwkp_env Work arrays and their MPI distribution.
@@ -620,8 +665,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_self_energy_groups'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: Z_group(:, :, :)
-      INTEGER :: handle, i_dest, i_group_size, i_root, i_source, i_tag, iq, iq_local, it, &
-         it_local, n_aux, n_k, n_local_q, n_local_time, n_time, n_world
+      INTEGER :: handle, i_dest, i_group_size, i_q_world, i_root, i_slot, i_source, i_tag, iq, &
+         iq_local, it, it_local, n_aux, n_k, n_local_q, n_local_time, n_time, n_world
+      INTEGER, ALLOCATABLE                               :: time_index(:), times_per_batch(:)
       REAL(dp)                                           :: available_GB
       TYPE(mp_comm_type)                                 :: column_env
       TYPE(ri_matrix_of_q_type), ALLOCATABLE             :: W_group(:)
@@ -648,31 +694,33 @@ CONTAINS
       CALL gather_group_columns(bs_env, gwkp_env, column_env, i_group_size, gwkp_env%group_env%mepos, Z_group)
       CALL MOVE_ALLOC(Z_group, bs_env%ri_rs_kp%Z_lP_q)
       n_local_q = SIZE(bs_env%ri_rs_kp%Z_lP_q, 3)
-      n_local_time = (n_time - gwkp_env%my_group + gwkp_env%ngroups - 1)/gwkp_env%ngroups
+      CALL schedule_time_batches(n_time, gwkp_env%ngroups, gwkp_env%my_group, n_batches, time_index, times_per_batch)
+      n_local_time = MAXVAL(times_per_batch)
       ALLOCATE (W_group(n_local_q))
       iq_local = 0
       DO iq = MODULO(gwkp_env%group_env%mepos - 1, i_group_size) + 1, n_k, i_group_size
-         IF (bs_env%ri_rs_kp%local_index_of_q(iq) == 0) CYCLE
+         i_q_world = bs_env%ri_rs_kp%local_index_of_q(iq)
+         IF (i_q_world == 0) CYCLE
          i_root = MODULO(iq, n_world)/i_group_size
          iq_local = iq_local + 1
          ALLOCATE (W_group(iq_local)%values(n_aux, n_aux, n_local_time))
-         DO it = 1, n_time
-            i_dest = MODULO(it - 1, gwkp_env%ngroups)
+         DO i_slot = 1, SIZE(time_index)
+            it = time_index(i_slot)
+            i_dest = MODULO(i_slot - 1, gwkp_env%ngroups)
+            it_local = (i_slot - 1)/gwkp_env%ngroups + 1
             IF (column_env%mepos == i_root) THEN
                IF (i_dest == i_root) THEN
-                  it_local = (it - 1)/gwkp_env%ngroups + 1
-                 W_group(iq_local)%values(:, :, it_local) = gwkp_env%W_PQ_tau(bs_env%ri_rs_kp%local_index_of_q(iq))%values(:, :, it)
+                  W_group(iq_local)%values(:, :, it_local) = gwkp_env%W_PQ_tau(i_q_world)%values(:, :, it)
                ELSE
-                  CALL column_env%send(gwkp_env%W_PQ_tau(bs_env%ri_rs_kp%local_index_of_q(iq))%values(:, :, it), i_dest, 0)
+                  CALL column_env%send(gwkp_env%W_PQ_tau(i_q_world)%values(:, :, it), i_dest, 0)
                END IF
             ELSE IF (column_env%mepos == i_dest) THEN
                i_source = i_root
                i_tag = 0
-               it_local = (it - 1)/gwkp_env%ngroups + 1
                CALL column_env%recv(W_group(iq_local)%values(:, :, it_local), i_source, i_tag)
             END IF
          END DO
-         IF (column_env%mepos == i_root) DEALLOCATE (gwkp_env%W_PQ_tau(bs_env%ri_rs_kp%local_index_of_q(iq))%values)
+         IF (column_env%mepos == i_root) DEALLOCATE (gwkp_env%W_PQ_tau(i_q_world)%values)
       END DO
       CALL column_env%free()
       CALL MOVE_ALLOC(W_group, gwkp_env%W_PQ_tau)
@@ -760,11 +808,12 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: psi_time(:, :, :, :), Z_group(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: Z_time(:, :, :)
       COMPLEX(KIND=dp), POINTER                          :: psi_values(:, :, :, :)
-      INTEGER :: handle, i_batch, i_group, i_needed, i_q_world, i_rank, i_root, i_size, i_source, &
+      INTEGER :: handle, i_batch, i_group, i_needed, i_q_world, i_rank, i_root, i_size, i_slot, &
          i_t, i_tag, i_time_group, i_time_local, iq, iq_local, ispin, n_aux, n_cells, n_grid, &
          n_groups, n_ll_batches, n_local, n_needed_local, n_ref, n_time_local, n_world, &
          projection_workers, q_batch
-      INTEGER, ALLOCATABLE                               :: G_columns(:), needed_q(:), q_counts(:)
+      INTEGER, ALLOCATABLE                               :: G_columns(:), needed_q(:), q_counts(:), &
+                                                            time_index(:), times_per_batch(:)
       LOGICAL, ALLOCATABLE                               :: cell_active(:), needed(:)
       REAL(KIND=dp)                                      :: available_GB, n_q_of_rank, peak, tau
       REAL(KIND=dp), ALLOCATABLE                         :: greens_function_norms(:, :)
@@ -847,7 +896,8 @@ CONTAINS
          psi_values => gwkp_env%psi_lm_k
          Z_time => bs_env%ri_rs_kp%Z_lP_q
       END IF
-      n_time_local = (bs_env%num_time_freq_points + n_groups - 1 - i_group)/n_groups
+      CALL schedule_time_batches(bs_env%num_time_freq_points, n_groups, i_group, n_ll_batches, time_index, times_per_batch)
+      n_time_local = MAXVAL(times_per_batch)
       n_needed_local = SIZE(Z_time, 3)
       CPASSERT(n_needed_local == q_counts(chi_env%mepos))
       ALLOCATE (chi_partial(n_needed_local))
@@ -861,7 +911,7 @@ CONTAINS
             "GW χ(iτ): batches of grid columns of the (r_l, r_l')", n_ll_batches
       END IF
       CALL start_time_loop_progress(bs_env, 'χ(iτ)', 'k points of G and q points of χ', n_groups, i_size, &
-                                    INT(n_ll_batches*n_time_local*bs_env%n_spin, int_8)* &
+                                    SUM(INT(times_per_batch, int_8))*INT(bs_env%n_spin, int_8)* &
                                     INT(2*bs_env%nkp_scf_desymm + COUNT(needed), int_8))
       ! χ_PQ(q) = Σ_ll' Z_lP(q)* χ_ll'(q) Z_l'Q(q) is a sum over (r_l, r_l'): each batch of grid
       ! columns adds its (r_l, r_l') to the stored time slices.
@@ -870,8 +920,8 @@ CONTAINS
                               .FALSE., needed_q)
          CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_stencil_work, bs_env%gwkp_env%eigenvalues_G(:, :, 1), &
                                                  band_weights_follow_eigenvalues(bs_env))
-         DO i_t = i_group + 1, bs_env%num_time_freq_points, n_groups
-            i_time_local = (i_t - 1)/n_groups + 1
+         DO i_time_local = 1, times_per_batch(i_batch)
+            i_t = time_index(i_group + 1 + (i_time_local - 1)*n_groups)
             tau = bs_env%time_frequency_grid%imaginary_time(i_t)
             DO ispin = 1, bs_env%n_spin
                ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%nkp_scf_desymm))
@@ -920,20 +970,28 @@ CONTAINS
             ALLOCATE (gwkp_env%chi_q_frequency(i_q_world)%values(n_aux, n_aux, &
                                                                  bs_env%num_time_freq_points))
          END IF
-         ! Send each computed time slice once, point to point, to the world q owner, which alone
-         ! forms the complete frequency result; slices and frequency sets are never replicated.
-         DO i_t = 1, bs_env%num_time_freq_points
-            i_time_group = MODULO(i_t - 1, n_groups)
-            i_time_local = (i_t - 1)/n_groups + 1
+         ! The world q owner collects the first contribution to each time point
+         ! before adding any remaining grid batches from the other groups.
+         DO i_slot = 1, SIZE(time_index)
+            i_t = time_index(i_slot)
+            i_time_group = MODULO(i_slot - 1, n_groups)
+            i_time_local = (i_slot - 1)/n_groups + 1
             IF (column_env%mepos == i_root) THEN
-               IF (i_time_group == i_root) THEN
-                  gwkp_env%chi_q_frequency(i_q_world)%values(:, :, i_t) = &
-                     chi_partial(iq_local)%values(:, :, i_time_local)
-               ELSE
-                  i_source = i_time_group
-                  i_tag = 0
-                  CALL column_env%recv(gwkp_env%chi_q_frequency(i_q_world)%values(:, :, i_t), i_source, i_tag)
-               END IF
+               i_tag = 0
+               ASSOCIATE (chi => gwkp_env%chi_q_frequency(i_q_world)%values(:, :, i_t))
+                  IF (i_slot > bs_env%num_time_freq_points) THEN
+                     IF (i_time_group /= i_root) THEN
+                        ! The first round is complete. Reuse its local slice as a receive buffer.
+                        i_time_local = 1
+                        CALL column_env%recv(chi_partial(iq_local)%values(:, :, i_time_local), i_time_group, i_tag)
+                     END IF
+                     chi(:, :) = chi + chi_partial(iq_local)%values(:, :, i_time_local)
+                  ELSE IF (i_time_group == i_root) THEN
+                     chi(:, :) = chi_partial(iq_local)%values(:, :, i_time_local)
+                  ELSE
+                     CALL column_env%recv(chi, i_time_group, i_tag)
+                  END IF
+               END ASSOCIATE
             ELSE IF (column_env%mepos == i_time_group) THEN
                CALL column_env%send(chi_partial(iq_local)%values(:, :, i_time_local), i_root, 0)
             END IF
@@ -1580,8 +1638,10 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE                      :: G_grid_k(:, :, :)
       INTEGER                                            :: handle, i_batch, i_component, i_t, &
                                                             i_time_local, ispin, n_cells, n_grid, &
-                                                            n_ll_batches, n_time_local
-      INTEGER, ALLOCATABLE                               :: G_columns(:), mesh_order(:), mesh_slot(:)
+                                                            n_ll_batches
+      INTEGER, ALLOCATABLE                               :: G_columns(:), mesh_order(:), &
+                                                            mesh_slot(:), time_index(:), &
+                                                            times_per_batch(:)
       LOGICAL, ALLOCATABLE                               :: cell_active(:)
       REAL(KIND=dp)                                      :: tau
       REAL(KIND=dp), ALLOCATABLE                         :: greens_function_norms(:), &
@@ -1603,9 +1663,10 @@ CONTAINS
       ! Keep the chosen batches, rechecking the available memory after redistribution.
       n_ll_batches = self_energy_ll_batches(bs_env, gwkp_env, gwkp_env%group_env, 'Σ_c(iτ)', min_batches)
 
-      n_time_local = (bs_env%num_time_freq_points - gwkp_env%my_group + gwkp_env%ngroups - 1)/gwkp_env%ngroups
+      CALL schedule_time_batches(bs_env%num_time_freq_points, gwkp_env%ngroups, gwkp_env%my_group, n_ll_batches, &
+                                 time_index, times_per_batch, min_batches)
       CALL start_time_loop_progress(bs_env, 'Σ_c(iτ)', 'k points of G and Σ_c', gwkp_env%ngroups, &
-                                    gwkp_env%group_env%num_pe, INT(2*n_ll_batches*n_time_local*bs_env%n_spin, int_8)* &
+                                    gwkp_env%group_env%num_pe, SUM(INT(times_per_batch, int_8))*INT(2*bs_env%n_spin, int_8)* &
                                     INT(bs_env%nkp_scf_desymm + bs_env%nkp_bs_and_DOS, int_8))
       ! Σ_ll'(R,τ) = G_ll'(R,τ) W_ll'(R,τ) and its projection on the band orbitals are local in the
       ! (r_l, r_l'): each batch of grid columns adds its (r_l, r_l') to Σc of the band points.
@@ -1618,8 +1679,8 @@ CONTAINS
          ALLOCATE (G_grid_k(fft_stencil_work%n_ll, 1, bs_env%nkp_scf_desymm))
          ALLOCATE (W_grid_R(fft_stencil_work%n_ll, 1, n_cells))
          IF (ALLOCATED(gwkp_env%sigma_projection%image_weights)) ALLOCATE (Sigma_grid_R, MOLD=W_grid_R)
-         DO i_t = gwkp_env%my_group + 1, bs_env%num_time_freq_points, gwkp_env%ngroups
-            i_time_local = (i_t - gwkp_env%my_group - 1)/gwkp_env%ngroups + 1
+         DO i_time_local = 1, times_per_batch(i_batch)
+            i_t = time_index(gwkp_env%my_group + 1 + (i_time_local - 1)*gwkp_env%ngroups)
             CALL project_ri_matrix_to_X_ll(n_grid, bs_env%n_RI, bs_env%ri_rs_kp%Z_lP_q, gwkp_env%W_PQ_tau, i_time_local, &
                                            gwkp_env%group_env, fft_stencil_work, G_grid_k)
             CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, q_order=fft_stencil_work%input_to_native, &
@@ -1658,7 +1719,7 @@ CONTAINS
       END DO
       gwkp_env%k_points_total = 0
 
-      ! Each (time, band point) belongs to one rank. Gather all batches and time groups in one sum.
+      ! Sum the contributions of all grid batches, including those shared across time groups.
       sigma_result_buffer(1:SIZE(gwkp_env%sigma_c_bands)) => gwkp_env%sigma_c_bands
       CALL bs_env%para_env%sum(sigma_result_buffer)
 
@@ -1671,7 +1732,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Print how the imaginary-time points of χ or Σc are split into groups of MPI ranks and
 !> start the progress count of the group of rank 0.
-!> Each group computes every n_groups-th time point without communicating with the other groups.
+!> Groups may share the grid batches of the last incomplete round of time points.
 !> Only rank 0 writes output, so the progress lines are those of the group of rank 0.
 !> \param bs_env Band-structure settings.
 !> \param quantity χ(iτ) or Σ_c(iτ).
