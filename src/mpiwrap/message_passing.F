@@ -612,6 +612,7 @@ MODULE message_passing
       PROCEDURE, PUBLIC, PASS(comm), NON_OVERRIDABLE :: get_rank => mp_comm_rank
       PROCEDURE, PUBLIC, PASS(comm), NON_OVERRIDABLE :: get_ndims => mp_comm_get_ndims
       PROCEDURE, PUBLIC, PASS(comm), NON_OVERRIDABLE :: is_source => mp_comm_is_source
+      PROCEDURE, PUBLIC, PASS(comm), NON_OVERRIDABLE :: is_shared_memory_local => mp_comm_is_shared_memory_local
 
       ! Creation routines
       PROCEDURE, PRIVATE, PASS(sub_comm), NON_OVERRIDABLE :: mp_comm_split, mp_comm_split_direct
@@ -676,6 +677,8 @@ MODULE message_passing
       PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: lock_all => mp_win_lock_all
       PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: unlock_all => mp_win_unlock_all
       PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: flush_all => mp_win_flush_all
+      PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: create_shared_counters => mp_win_create_shared_counters
+      PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: fetch_add => mp_win_fetch_add
    END TYPE
 
    TYPE mp_file_type
@@ -2601,6 +2604,37 @@ CONTAINS
 
       END SUBROUTINE mp_comm_split_type
 ! **************************************************************************************************
+!> \brief Check whether all ranks of a communicator share one MPI shared-memory domain.
+!> \param comm communicator to check
+!> \return whether every rank belongs to the same shared-memory domain
+!> \note Collective over comm.
+! **************************************************************************************************
+      FUNCTION mp_comm_is_shared_memory_local(comm) RESULT(is_local)
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         LOGICAL                                            :: is_local
+
+         is_local = mp_comm_shared_size(comm) == comm%num_pe
+      END FUNCTION mp_comm_is_shared_memory_local
+
+! **************************************************************************************************
+!> \brief Count communicator ranks in the caller's shared-memory domain.
+!> \param comm communicator to split collectively
+!> \return number of local ranks
+! **************************************************************************************************
+      FUNCTION mp_comm_shared_size(comm) RESULT(nlocal)
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         INTEGER                                            :: nlocal
+
+         TYPE(mp_comm_type)                                 :: node_comm
+
+         nlocal = comm%num_pe
+         IF (nlocal == 1) RETURN
+         CALL node_comm%from_split_type(comm, mp_comm_split_type_shared, key=comm%mepos)
+         nlocal = node_comm%num_pe
+         CALL node_comm%free()
+      END FUNCTION mp_comm_shared_size
+
+! **************************************************************************************************
 !> \brief Memory that is currently free on the node, per MPI rank of that node, in GB.
 !>
 !>        The operating system reports node-wide memory (/proc/meminfo on Linux), so every rank
@@ -2647,14 +2681,11 @@ CONTAINS
          INTEGER(KIND=int_8)                                :: mem_buffers, mem_cached, mem_free, &
                                                                mem_likely_free, mem_slab, &
                                                                mem_sreclaimable, mem_total
-         TYPE(mp_comm_type)                                 :: node_comm
 
          CALL mp_assert_outside_parallel(routineN)
          CALL mp_timeset(routineN, handle)
 
-         CALL node_comm%from_split_type(comm, mp_comm_split_type_shared, key=comm%mepos)
-         ranks_per_node = MAX(node_comm%num_pe, 1)
-         CALL node_comm%free()
+         ranks_per_node = MAX(mp_comm_shared_size(comm), 1)
 
          ! m_memory_details assigns all of its (optional) arguments, so all of them must be given
          CALL m_memory_details(MemTotal=mem_total, MemFree=mem_free, Buffers=mem_buffers, &
@@ -4933,6 +4964,98 @@ CONTAINS
 #endif
          CALL mp_timestop(handle)
       END SUBROUTINE mp_win_flush_all
+
+! **************************************************************************************************
+!> \brief Allocate zeroed integer counters on a shared-memory communicator and open an access epoch.
+!> \param win shared window, to be unlocked and freed by the caller
+!> \param comm node-local communicator
+!> \param count number of counters allocated on this rank
+! **************************************************************************************************
+      SUBROUTINE mp_win_create_shared_counters(win, comm, count)
+         CLASS(mp_win_type), INTENT(INOUT)                  :: win
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         INTEGER, INTENT(IN)                                :: count
+
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_win_create_shared_counters'
+
+         INTEGER                                            :: handle
+#if defined(__parallel)
+         INTEGER                                            :: ierr
+         INTEGER(MPI_ADDRESS_KIND)                          :: bytes
+#if !defined(__MPI_F08)
+         INTEGER(MPI_ADDRESS_KIND)                          :: address
+#endif
+         INTEGER(int_8), POINTER                            :: counters(:)
+         TYPE(C_PTR)                                        :: base
+#endif
+
+         CALL mp_assert_outside_parallel(routineN)
+         CPASSERT(count >= 0)
+         CALL mp_timeset(routineN, handle)
+#if defined(__parallel)
+         bytes = INT(count, MPI_ADDRESS_KIND)*int_8_size
+#if defined(__MPI_F08)
+         CALL mpi_win_allocate_shared(bytes, int_8_size, MPI_INFO_NULL, comm%handle, base, win%handle, ierr)
+#else
+         CALL mpi_win_allocate_shared(bytes, int_8_size, MPI_INFO_NULL, comm%handle, address, win%handle, ierr)
+#endif
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_win_allocate_shared @ "//routineN)
+         CALL add_perf(perf_id=20, count=1)
+         CALL win%lock_all()
+         IF (count > 0) THEN
+#if !defined(__MPI_F08)
+            base = TRANSFER(address, base)
+#endif
+            CALL C_F_POINTER(base, counters, [count])
+            counters(:) = 0_int_8
+         END IF
+         ! Publish local stores before any rank starts issuing atomic operations.
+         CALL mpi_win_sync(win%handle, ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_win_sync @ "//routineN)
+         CALL comm%sync()
+#else
+         MARK_USED(comm)
+         win%handle = mp_win_null_handle
+#endif
+         CALL mp_timestop(handle)
+      END SUBROUTINE mp_win_create_shared_counters
+
+! **************************************************************************************************
+!> \brief Increment an integer window element and return its previous value.
+!> \param win window in a passive-target access epoch
+!> \param increment increment to add
+!> \param previous value before the increment
+!> \param rank owner of the window element
+!> \param displacement zero-based index in the target window
+! **************************************************************************************************
+      SUBROUTINE mp_win_fetch_add(win, increment, previous, rank, displacement)
+         CLASS(mp_win_type), INTENT(IN)                     :: win
+         INTEGER(int_8), INTENT(IN)                         :: increment
+         INTEGER, INTENT(IN)                                :: rank, displacement
+         INTEGER(int_8), INTENT(OUT)                        :: previous
+
+#if defined(__parallel)
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_win_fetch_add'
+
+         INTEGER                                            :: handle, ierr
+
+         CALL mp_timeset(routineN, handle)
+         CALL mpi_fetch_and_op(increment, previous, MPI_INTEGER8, rank, &
+                               INT(displacement, mpi_address_kind), MPI_SUM, win%handle, ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_fetch_and_op @ "//routineN)
+         CALL mpi_win_flush(rank, win%handle, ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_win_flush @ "//routineN)
+         CALL add_perf(perf_id=29, count=1, msg_size=int_8_size)
+         CALL mp_timestop(handle)
+#else
+         MARK_USED(win)
+         MARK_USED(increment)
+         MARK_USED(rank)
+         MARK_USED(displacement)
+         previous = 0_int_8
+         CPABORT("mp_win_fetch_add requires MPI")
+#endif
+      END SUBROUTINE mp_win_fetch_add
 
 ! **************************************************************************************************
 !> \brief Window lock
