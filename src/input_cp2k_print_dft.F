@@ -726,7 +726,8 @@ CONTAINS
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="FULL_KPOINT_GRID", &
                           description="For symmetry-reduced k-point SCF calculations, export MOs on the "// &
-                          "full unreduced k-point grid instead of the irreducible grid.", &
+                          "full unreduced k-point grid instead of the irreducible grid. This includes -k if "// &
+                          "the SCF calculates only one of k and -k.", &
                           usage="FULL_KPOINT_GRID <LOGICAL>", default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(subsection, keyword)
@@ -734,7 +735,9 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="REUSE_SCF_MOS", &
                           description="When FULL_KPOINT_GRID is active, try to reconstruct the full-grid "// &
                           "MO coefficients from the symmetry-reduced SCF orbitals before falling back to "// &
-                          "a full-grid diagonalization.", &
+                          "a full-grid diagonalization. Ignored for ROKS, HAIRY_PROBES, PLUS_U_METHOD LOWDIN "// &
+                          "or TENSORIAL, and ultrasoft or PAW pseudopotentials: the export then always uses "// &
+                          "the SCF orbitals.", &
                           usage="REUSE_SCF_MOS T", default_l_val=.TRUE.)
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
@@ -765,7 +768,9 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="REUSE_SCF_MOS", &
                           description="When FULL_KPOINT_GRID is active, try to reconstruct the full-grid "// &
                           "MO coefficients from the symmetry-reduced SCF orbitals before falling back to "// &
-                          "a full-grid diagonalization.", &
+                          "a full-grid diagonalization. Ignored for ROKS, PLUS_U_METHOD LOWDIN "// &
+                          "or TENSORIAL, and ultrasoft or PAW pseudopotentials: the export then always uses "// &
+                          "the SCF orbitals.", &
                           usage="REUSE_SCF_MOS T", default_l_val=.TRUE.)
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)

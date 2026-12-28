@@ -5,4 +5,6 @@
 "h2_ecp_casino.inp"                  = [{matcher = "E_total", tol = 1.0e-12, ref = -1.163309060882194}]
 "h2_gth_casino.inp"                  = [{matcher = "E_total", tol = 1.0e-12, ref = -1.154929982526858}]
 "h2_ghost_casino.inp"                = [{matcher = "E_total", tol = 1.0e-12, ref = -1.16558236486721}]
+# the forces must be the ones without the CASINO export
+"diamond_kp_ot_casino.inp"           = [{matcher = "Atomic_force_1_z", tol = 1.0E-6, ref = -8.77256441E-03}]
 #EOF

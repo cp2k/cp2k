@@ -15,15 +15,11 @@ MODULE casino_utils
    USE atomic_kind_types,               ONLY: get_atomic_kind
    USE basis_set_types,                 ONLY: get_gto_basis_set,&
                                               gto_basis_set_type
-   USE cell_types,                      ONLY: cell_type,&
-                                              pbc,&
-                                              pbc_stable,&
-                                              real_to_scaled
+   USE cell_types,                      ONLY: cell_type
    USE cp2k_info,                       ONLY: cp2k_version
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_cfm_types,                    ONLY: cp_cfm_to_fm
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
    USE cp_files,                        ONLY: close_file,&
                                               open_file
@@ -48,16 +44,10 @@ MODULE casino_utils
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: default_path_length,&
-                                              default_string_length,&
                                               dp
-   USE kpoint_methods,                  ONLY: kpoint_env_initialize,&
-                                              kpoint_init_cell_index,&
-                                              kpoint_initialize,&
-                                              kpoint_initialize_mo_set,&
-                                              kpoint_initialize_mos
+   USE kpoint_mo_symmetry_methods,      ONLY: orbital_atom_cell_shifts
    USE kpoint_types,                    ONLY: get_kpoint_env,&
                                               get_kpoint_info,&
-                                              kpoint_create,&
                                               kpoint_env_type,&
                                               kpoint_release,&
                                               kpoint_type
@@ -73,11 +63,9 @@ MODULE casino_utils
                                               qs_kind_type
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
-   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
-   USE qs_scf_diagonalization,          ONLY: do_general_diag_kp
-   USE qs_scf_types,                    ONLY: qs_scf_env_type
-   USE qs_wannier90,                    ONLY: prepare_wannier90_scf_mos
-   USE scf_control_types,               ONLY: scf_control_type
+   USE qs_wannier90,                    ONLY: diagonalization_gives_scf_orbitals,&
+                                              full_kpoint_mesh_with_orbitals,&
+                                              scf_has_all_kpoints
    USE string_utilities,                ONLY: lowercase
 #include "./base/base_uses.f90"
 
@@ -108,8 +96,11 @@ CONTAINS
          iset, ishell, ishell_loc, ispin, iw, k, l, mo_num, nao_shell, natoms, nel_tot, &
          ngth_pseudo, nkp, nkp_mo, nkp_out, nmo, npseudo_atoms, nreal_k, nset, nsgf, nsgp_pseudo, &
          nspins, output_unit, periodicity, prim_num, shell_num, xc_shortcut, zatom
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: agauge, ao_to_atom, atomic_number, cp2k_to_casino_ao, &
-         first_shell, kp_order, prim_per_shell, shell_ang_mom, shell_type
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ao_to_atom, atomic_number, &
+                                                            cp2k_to_casino_ao, first_shell, &
+                                                            kp_order, prim_per_shell, &
+                                                            shell_ang_mom, shell_type
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: agauge
       INTEGER, DIMENSION(2)                              :: kp_range, nmo_spin
       INTEGER, DIMENSION(:), POINTER                     :: npgf, nshell
       INTEGER, DIMENSION(:, :), POINTER                  :: l_shell_set
@@ -125,7 +116,6 @@ CONTAINS
                                                             valence_charge
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: coord, kvec, mo_energy, mos_sgf, &
                                                             mos_sgf_im, shell_position
-      REAL(KIND=dp), DIMENSION(3)                        :: r_pbc, scoord, scoord_pbc
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: xkp, zetas
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: gcc
       TYPE(cell_type), POINTER                           :: cell
@@ -377,18 +367,9 @@ CONTAINS
          END DO
       END IF
 
-      IF (do_kpoints .AND. .NOT. use_real_wfn) THEN
-         ALLOCATE (agauge(3*natoms))
-         DO iatom = 1, natoms
-            CALL real_to_scaled(scoord, particle_set(iatom)%r(1:3), cell)
-            IF (kpoints%symmetry) THEN
-               r_pbc = pbc_stable(particle_set(iatom)%r(1:3), cell)
-            ELSE
-               r_pbc = pbc(particle_set(iatom)%r(1:3), cell)
-            END IF
-            CALL real_to_scaled(scoord_pbc, r_pbc, cell)
-            agauge(3*(iatom - 1) + 1:3*iatom) = NINT(scoord_pbc - scoord)
-         END DO
+      IF (do_kpoints) THEN
+         ALLOCATE (agauge(3, natoms))
+         CALL orbital_atom_cell_shifts(kpoints, particle_set, cell, agauge)
       END IF
 
       IF (ionode) THEN
@@ -425,20 +406,20 @@ CONTAINS
                CALL cp_fm_get_submatrix(fm_mo_coeff, mos_sgf, 1, col_offset + 1, nsgf, ao_num)
                IF (.NOT. use_real_wfn) THEN
                   CALL cp_fm_get_submatrix(fm_mo_coeff_im, mos_sgf_im, 1, col_offset + 1, nsgf, ao_num)
-                  DO iao = 1, ao_num
-                     iatom = ao_to_atom(iao)
-                     kdotg = 2.0_dp*pi*DOT_PRODUCT(xkp(:, ikp), &
-                                                   REAL(agauge(3*(iatom - 1) + 1:3*iatom), KIND=dp))
-                     cval = COS(kdotg)
-                     sval = SIN(kdotg)
-                     DO imo = 1, ao_num
-                        CALL rotate_complex_pair(mos_sgf(cp2k_to_casino_ao(iao), imo), &
-                                                 mos_sgf_im(cp2k_to_casino_ao(iao), imo), cval, sval)
-                     END DO
-                  END DO
                ELSE
                   mos_sgf_im(:, :) = 0.0_dp
                END IF
+               DO iao = 1, ao_num
+                  iatom = ao_to_atom(iao)
+                  kdotg = 2.0_dp*pi*DOT_PRODUCT(xkp(:, ikp), &
+                                                REAL(agauge(:, iatom), KIND=dp))
+                  cval = COS(kdotg)
+                  sval = SIN(kdotg)
+                  DO imo = 1, ao_num
+                     CALL rotate_complex_pair(mos_sgf(cp2k_to_casino_ao(iao), imo), &
+                                              mos_sgf_im(cp2k_to_casino_ao(iao), imo), cval, sval)
+                  END DO
+               END DO
                IF (ionode) THEN
                   CALL write_casino_orbitals(iw, mos_sgf, mos_sgf_im, cp2k_to_casino_ao, mo_scale, &
                                              ao_num,.NOT. kp_real(ikp_out))
@@ -723,37 +704,14 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_casino_kpoint_grid'
 
-      CHARACTER(LEN=default_string_length)               :: kp_scheme, reuse_reason
-      INTEGER                                            :: aligned_blocks, aligned_max_size, &
-                                                            handle, nfull, output_unit
-      INTEGER, DIMENSION(3)                              :: nkp_grid
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: diis_step, full_grid, full_kpoint_grid, &
-                                                            gamma_centered, reuse_scf_mos, &
-                                                            reused_scf_mos, symmetry
-      REAL(KIND=dp)                                      :: aligned_min_svalue, eps_geo, wsum
-      REAL(KIND=dp), DIMENSION(3)                        :: kp_shift
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp_source
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: xkp_source
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_s
-      TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(qs_scf_env_type), POINTER                     :: scf_env
-      TYPE(scf_control_type), POINTER                    :: scf_control
+      INTEGER                                            :: handle
+      LOGICAL                                            :: full_grid, full_kpoint_grid, symmetry, &
+                                                            use_scf_mesh
 
       CALL timeset(routineN, handle)
 
       created = .FALSE.
       kpoints_out => kpoints_scf
-      NULLIFY (blacs_env, cell, cell_to_index, dft_control, logger, matrix_ks, matrix_s, mos, &
-               para_env, particle_set, sab_nl, scf_control, scf_env, wkp_source, xkp_source)
 
       IF (.NOT. do_kpoints) THEN
          CALL timestop(handle)
@@ -761,10 +719,14 @@ CONTAINS
       END IF
       CPASSERT(ASSOCIATED(kpoints_scf))
 
-      CALL get_kpoint_info(kpoints_scf, kp_scheme=kp_scheme, symmetry=symmetry, &
-                           full_grid=full_grid, nkp_grid=nkp_grid, kp_shift=kp_shift, &
-                           gamma_centered=gamma_centered, eps_geo=eps_geo)
-      IF (.NOT. symmetry .OR. full_grid) THEN
+      CALL get_kpoint_info(kpoints_scf, symmetry=symmetry, full_grid=full_grid)
+      ! CASINO needs only one of k and -k, see build_kpoint_order
+      use_scf_mesh = .NOT. symmetry .OR. full_grid
+      ! if a diagonalization cannot give the SCF orbitals, those of a complete SCF mesh are written as they are
+      IF (.NOT. diagonalization_gives_scf_orbitals(qs_env, with_occupations=.FALSE.)) THEN
+         use_scf_mesh = use_scf_mesh .OR. scf_has_all_kpoints(kpoints_scf)
+      END IF
+      IF (use_scf_mesh) THEN
          CALL timestop(handle)
          RETURN
       END IF
@@ -774,108 +736,7 @@ CONTAINS
          CPABORT("CASINO export requires a full k-point grid. Use PRINT%CASINO%FULL_KPOINT_GRID.")
       END IF
 
-      SELECT CASE (TRIM(kp_scheme))
-      CASE ("MONKHORST-PACK", "MACDONALD", "GENERAL")
-         ! supported below
-      CASE DEFAULT
-         CPABORT("CASINO%FULL_KPOINT_GRID supports only MONKHORST-PACK, MACDONALD, and GENERAL k-points.")
-      END SELECT
-
-      logger => cp_get_default_logger()
-      output_unit = cp_logger_get_default_io_unit(logger)
-      CALL section_vals_val_get(casino_section, "REUSE_SCF_MOS", l_val=reuse_scf_mos)
-      CALL get_qs_env(qs_env, para_env=para_env, blacs_env=blacs_env, cell=cell, &
-                      particle_set=particle_set, mos=mos, dft_control=dft_control, &
-                      sab_orb=sab_nl, matrix_ks_kp=matrix_ks, matrix_s_kp=matrix_s, &
-                      scf_env=scf_env, scf_control=scf_control)
-      CPASSERT(ASSOCIATED(para_env))
-      CPASSERT(ASSOCIATED(blacs_env))
-      CPASSERT(ASSOCIATED(cell))
-      CPASSERT(ASSOCIATED(particle_set))
-      CPASSERT(ASSOCIATED(mos))
-      CPASSERT(ASSOCIATED(dft_control))
-      CPASSERT(ASSOCIATED(sab_nl))
-      CPASSERT(ASSOCIATED(matrix_ks))
-      CPASSERT(ASSOCIATED(matrix_s))
-      CPASSERT(ASSOCIATED(scf_env))
-      CPASSERT(ASSOCIATED(scf_control))
-
-      NULLIFY (kpoints_out)
-      CALL kpoint_create(kpoints_out)
-      kpoints_out%kp_scheme = kp_scheme
-      kpoints_out%symmetry = .FALSE.
-      kpoints_out%full_grid = .TRUE.
-      kpoints_out%verbose = .FALSE.
-      kpoints_out%use_real_wfn = .FALSE.
-      kpoints_out%eps_geo = eps_geo
-      kpoints_out%parallel_group_size = para_env%num_pe
-
-      SELECT CASE (TRIM(kp_scheme))
-      CASE ("MONKHORST-PACK", "MACDONALD")
-         kpoints_out%nkp_grid(1:3) = nkp_grid(1:3)
-         kpoints_out%kp_shift(1:3) = kp_shift(1:3)
-         kpoints_out%gamma_centered = gamma_centered
-         CALL kpoint_initialize(kpoints_out, particle_set, cell)
-      CASE ("GENERAL")
-         IF (.NOT. ASSOCIATED(kpoints_scf%xkp_input) .OR. &
-             .NOT. ASSOCIATED(kpoints_scf%wkp_input)) THEN
-            CPABORT("CASINO%FULL_KPOINT_GRID cannot recover the unreduced GENERAL k-point set.")
-         END IF
-         xkp_source => kpoints_scf%xkp_input
-         wkp_source => kpoints_scf%wkp_input
-         nfull = SIZE(wkp_source)
-         wsum = SUM(wkp_source)
-         IF (wsum <= 0.0_dp) CPABORT("CASINO%FULL_KPOINT_GRID found invalid GENERAL k-point weights.")
-         kpoints_out%nkp = nfull
-         ALLOCATE (kpoints_out%xkp(3, nfull), kpoints_out%wkp(nfull))
-         kpoints_out%xkp(1:3, 1:nfull) = xkp_source(1:3, 1:nfull)
-         kpoints_out%wkp(1:nfull) = wkp_source(1:nfull)/wsum
-      END SELECT
-
-      CALL kpoint_env_initialize(kpoints_out, para_env, blacs_env)
-      CALL kpoint_initialize_mos(kpoints_out, mos)
-      CALL kpoint_initialize_mo_set(kpoints_out)
-      CALL kpoint_init_cell_index(kpoints_out, sab_nl, para_env, dft_control%nimages)
-
-      reused_scf_mos = .FALSE.
-      reuse_reason = ""
-      aligned_blocks = 0
-      aligned_max_size = 0
-      aligned_min_svalue = 0.0_dp
-      diis_step = .FALSE.
-      IF (reuse_scf_mos) THEN
-         CALL do_general_diag_kp(matrix_ks, matrix_s, kpoints_scf, scf_env, scf_control, .FALSE., &
-                                 diis_step)
-         CALL get_kpoint_info(kpoints_out, cell_to_index=cell_to_index)
-         CALL prepare_wannier90_scf_mos(kpoints_out, kpoints_scf, matrix_s, matrix_ks, &
-                                        cell_to_index, sab_nl, para_env, reused_scf_mos, &
-                                        reuse_reason, aligned_blocks, aligned_max_size, &
-                                        aligned_min_svalue)
-      END IF
-      IF (reused_scf_mos) THEN
-         IF (output_unit > 0) THEN
-            WRITE (output_unit, '(T2,A)') &
-               "CASINO| Reused SCF MO coefficients for the full k-point grid."
-            IF (aligned_blocks > 0) THEN
-               WRITE (output_unit, '(T2,A,I0,A,I0,A,ES10.3)') &
-                  "CASINO| Ritz-stabilized ", aligned_blocks, &
-                  " degenerate SCF MO subspace(s); largest block has ", aligned_max_size, &
-                  " band(s), min metric eigenvalue ", aligned_min_svalue
-            END IF
-         END IF
-      ELSE
-         IF (output_unit > 0) THEN
-            IF (reuse_scf_mos) THEN
-               WRITE (output_unit, '(T2,A,A)') &
-                  "CASINO| Could not reuse SCF MOs: ", TRIM(reuse_reason)
-            END IF
-            WRITE (output_unit, '(T2,A)') &
-               "CASINO| Diagonalizing the full k-point grid for export."
-         END IF
-         diis_step = .FALSE.
-         CALL do_general_diag_kp(matrix_ks, matrix_s, kpoints_out, scf_env, scf_control, .FALSE., &
-                                 diis_step)
-      END IF
+      CALL full_kpoint_mesh_with_orbitals(qs_env, casino_section, kpoints_scf, kpoints_out)
       created = .TRUE.
 
       CALL timestop(handle)

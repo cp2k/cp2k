@@ -9,6 +9,10 @@
 !> \brief Utilities for transforming k-point MO coefficients under symmetry operations
 ! **************************************************************************************************
 MODULE kpoint_mo_symmetry_methods
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc,&
+                                              pbc_stable,&
+                                              real_to_scaled
    USE cp_cfm_types,                    ONLY: cp_cfm_get_info,&
                                               cp_cfm_get_submatrix,&
                                               cp_cfm_set_submatrix,&
@@ -20,6 +24,7 @@ MODULE kpoint_mo_symmetry_methods
                                               kpoint_sym_type,&
                                               kpoint_type
    USE mathconstants,                   ONLY: twopi
+   USE particle_types,                  ONLY: particle_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -28,7 +33,7 @@ MODULE kpoint_mo_symmetry_methods
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_mo_symmetry_methods'
 
    PUBLIC :: kpoint_same_periodic, &
-             kpoint_transform_scf_mo, kpoint_cell_gauge_action
+             kpoint_transform_scf_mo, kpoint_cell_gauge_action, orbital_atom_cell_shifts
 
 CONTAINS
 
@@ -162,6 +167,7 @@ CONTAINS
       INTEGER :: iao, iatom, ikind, imo, irow, irow_source, irow_target, irow_work, nao, natom, &
          nmo, rot_slot, source_atom, source_dim, target_atom, target_dim
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ao_size, ao_start
+      INTEGER, DIMENSION(:, :), POINTER                  :: cell_shift
       LOGICAL                                            :: reverse_phase, time_reversal
       REAL(KIND=dp)                                      :: arg, coskl, sinkl
       REAL(KIND=dp), DIMENSION(3)                        :: xkp_phase
@@ -232,9 +238,17 @@ CONTAINS
       END IF
 
       time_reversal = kpsym%rotp(isym) < 0
-      reverse_phase = qs_kpoint%gamma_centered .AND. ANY(MOD(qs_kpoint%nkp_grid, 2) == 0)
-      IF (ASSOCIATED(kpsym%phase_mode)) THEN
-         IF (kpsym%phase_mode(isym) > 0) reverse_phase = kpsym%phase_mode(isym) == 2
+      IF (ALLOCATED(qs_kpoint%native_density)) THEN
+         ! with ultrasoft and PAW pseudopotentials, the orbitals belong to the atom positions of the input,
+         ! which can be outside the cell; same phase as in kpoint_star_matrix
+         cell_shift => kpsym%fcell(:, :, isym)
+         reverse_phase = .TRUE.
+      ELSE
+         cell_shift => kpsym%fcell_gauge(:, :, isym)
+         reverse_phase = qs_kpoint%gamma_centered .AND. ANY(MOD(qs_kpoint%nkp_grid, 2) == 0)
+         IF (ASSOCIATED(kpsym%phase_mode)) THEN
+            IF (kpsym%phase_mode(isym) > 0) reverse_phase = kpsym%phase_mode(isym) == 2
+         END IF
       END IF
       xkp_phase(1:3) = kpsym%xkp(1:3, isym)
       DO iatom = 1, natom
@@ -248,9 +262,7 @@ CONTAINS
             reason = "basis rotation dimensions do not match the atom/AO symmetry transform"
             RETURN
          END IF
-         arg = REAL(kpsym%fcell_gauge(1, source_atom, isym), KIND=dp)*xkp_phase(1) + &
-               REAL(kpsym%fcell_gauge(2, source_atom, isym), KIND=dp)*xkp_phase(2) + &
-               REAL(kpsym%fcell_gauge(3, source_atom, isym), KIND=dp)*xkp_phase(3)
+         arg = DOT_PRODUCT(REAL(cell_shift(:, source_atom), KIND=dp), xkp_phase)
          ! Match symtrans_phase: SCF AOs use the lattice-periodic gauge, so reciprocal
          ! folding adds no atom-position phase to the coefficients.
          IF (reverse_phase) arg = -arg
@@ -275,5 +287,40 @@ CONTAINS
       success = .TRUE.
 
    END SUBROUTINE kpoint_transform_scf_mo
+
+! **************************************************************************************************
+!> \brief Cell shift of each atom between its position in the input and its image to which the SCF
+!>        orbitals belong. The orbital coefficients c(k) of an atom with the shift L become the ones for
+!>        the input position by the factor exp(-i 2 pi k L).
+!> \param kpoints the SCF k-point object
+!> \param particle_set the atoms
+!> \param cell the simulation cell
+!> \param cell_shift integer shift L for each atom, in units of the lattice vectors
+! **************************************************************************************************
+   SUBROUTINE orbital_atom_cell_shifts(kpoints, particle_set, cell, cell_shift)
+      TYPE(kpoint_type), INTENT(IN)                      :: kpoints
+      TYPE(particle_type), DIMENSION(:), INTENT(IN)      :: particle_set
+      TYPE(cell_type), POINTER                           :: cell
+      INTEGER, DIMENSION(:, :), INTENT(OUT)              :: cell_shift
+
+      INTEGER                                            :: iatom
+      REAL(KIND=dp), DIMENSION(3)                        :: r_pbc, scoord, scoord_pbc
+
+      cell_shift(:, :) = 0
+      ! with ultrasoft and PAW pseudopotentials, the orbitals already belong to the input positions
+      IF (ALLOCATED(kpoints%native_density)) RETURN
+
+      DO iatom = 1, SIZE(particle_set)
+         IF (kpoints%symmetry) THEN
+            r_pbc = pbc_stable(particle_set(iatom)%r(1:3), cell)
+         ELSE
+            r_pbc = pbc(particle_set(iatom)%r(1:3), cell)
+         END IF
+         CALL real_to_scaled(scoord, particle_set(iatom)%r(1:3), cell)
+         CALL real_to_scaled(scoord_pbc, r_pbc, cell)
+         cell_shift(:, iatom) = NINT(scoord_pbc - scoord)
+      END DO
+
+   END SUBROUTINE orbital_atom_cell_shifts
 
 END MODULE kpoint_mo_symmetry_methods
