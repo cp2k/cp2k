@@ -7,6 +7,10 @@
 &MOTION
   &GEO_OPT
     MAX_ITER 3
+    OPTIMIZER BFGS
+    &BFGS
+      TRUST_RADIUS [angstrom] 0.05
+    &END BFGS
   &END GEO_OPT
 &END MOTION
 
