@@ -26,7 +26,7 @@ BuildRequires: ninja-build
 BuildRequires: python3-fypp
 # Project dependencies
 BuildRequires: flexiblas-devel
-BuildRequires: cmake(DBCSR)
+BuildRequires: cmake(dbcsr)
 BuildRequires: cmake(libint2)
 BuildRequires: pkgconfig(fftw3)
 %if %{with libxs}
