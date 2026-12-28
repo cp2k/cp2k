@@ -98,7 +98,7 @@ CONTAINS
          ELSE
             pol = dft_control%efield_fields(1)%efield%polarisation
          END IF
-         pol = pol/NORM2(pol)
+         IF (NORM2(pol) > 0.0_dp) pol = pol/NORM2(pol)
       END IF
 
       ncut = 0

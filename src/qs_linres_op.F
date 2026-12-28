@@ -863,7 +863,6 @@ CONTAINS
       LOGICAL                                            :: do_raman, found
       REAL(dp)                                           :: fdir
       REAL(dp), DIMENSION(3)                             :: kvec, ria, rib
-      REAL(dp), DIMENSION(3, 3)                          :: hmat
       REAL(dp), DIMENSION(:, :), POINTER                 :: d_block, s_block
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER         :: dBerry_psi0
@@ -895,8 +894,6 @@ CONTAINS
             CALL dbcsr_copy(dipmat(i)%matrix, matrix_s(1)%matrix, 'dipole')
             CALL dbcsr_set(dipmat(i)%matrix, 0.0_dp)
          END DO
-
-         hmat = cell%hmat(:, :)/twopi
 
          CALL dbcsr_iterator_start(iter, matrix_s(1)%matrix)
          DO WHILE (dbcsr_iterator_blocks_left(iter))
