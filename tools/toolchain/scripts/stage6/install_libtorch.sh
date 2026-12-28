@@ -54,13 +54,13 @@ case "${with_libtorch}" in
       libtorch_cuda_digits="${libtorch_cuda_suffix#cu}"
       libtorch_cuda_version="${libtorch_cuda_digits:0:2}.${libtorch_cuda_digits:2:1}"
       archive_file="libtorch-cxx11-abi-shared-with-deps-${libtorch_ver}+${libtorch_cuda_suffix}.zip"
-      libtorch_url="https://download.pytorch.org/libtorch/${libtorch_cuda_suffix}/${archive_file}"
+      libtorch_urlpath="https://download.pytorch.org/libtorch/${libtorch_cuda_suffix}"
       echo "Installing CUDA-enabled libtorch ${libtorch_ver} (CUDA ${libtorch_cuda_version}) for ${GPUVER}"
     else
       libtorch_ver="2.7.1"
       libtorch_sha256="63d572598c8d532128a335018913e795c1bbb32602ce378896dc8cfbb5590976"
       archive_file="libtorch-cxx11-abi-shared-with-deps-${libtorch_ver}+cpu.zip"
-      libtorch_url=""
+      libtorch_urlpath=""
       echo "Installing CPU-only libtorch ${libtorch_ver}"
     fi
 
@@ -70,10 +70,8 @@ case "${with_libtorch}" in
     if verify_checksums "${install_lock_file}"; then
       echo "libtorch-${libtorch_ver} is already installed, skipping it."
     else
-      if [ -n "${libtorch_url}" ]; then
-        echo "Downloading from: ${libtorch_url}"
-        wget --quiet "${libtorch_url}" -O "${archive_file}" ||
-          report_error ${LINENO} "Failed to download ${archive_file} from ${libtorch_url}"
+      if [ -n "${libtorch_urlpath}" ]; then
+        download_pkg_from_urlpath "${libtorch_sha256}" "${archive_file}" "${libtorch_urlpath}"
       else
         retrieve_package "${libtorch_sha256}" "${archive_file}"
       fi
