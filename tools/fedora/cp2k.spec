@@ -26,7 +26,7 @@ BuildRequires: ninja-build
 BuildRequires: python3-fypp
 # Project dependencies
 BuildRequires: flexiblas-devel
-BuildRequires: cmake(DBCSR)
+BuildRequires: cmake(dbcsr)
 BuildRequires: cmake(libint2)
 BuildRequires: pkgconfig(fftw3)
 %if %{with libxs}
@@ -177,9 +177,9 @@ for mpi in '' mpich openmpi; do
 done
 
 # TODO: Properly separate the installation of unit tests
-rm -f %{_buildrootdir}/**/%{_bindir}/*_unittest.*
-rm -f %{_buildrootdir}/**/%{_libdir}/openmpi/bin/*_unittest.*
-rm -f %{_buildrootdir}/**/%{_libdir}/mpich/bin/*_unittest.*
+rm -f %{buildroot}%{_bindir}/{*_unittest.*,unit_tests_ssmp.txt}
+rm -f %{buildroot}%{_libdir}/openmpi/bin/{*_unittest.*,unit_tests_psmp.txt}
+rm -f %{buildroot}%{_libdir}/mpich/bin/{*_unittest.*,unit_tests_psmp.txt}
 
 %check
 export CP2K_DATA_DIR=%{buildroot}%{_datadir}/cp2k/data
@@ -214,7 +214,7 @@ for mpi in '' mpich openmpi ; do
   # Note: Running unittests only in the spec file which are not packaged,
   # so the binary folder should point to the build directory
   env PATH=%{buildroot}${bindir}:${PATH} \
-    LD_LIBRARY_PATH=%{buildroot}${libdir} \
+    LD_LIBRARY_PATH=%{buildroot}${libdir}:${LD_LIBRARY_PATH} \
     tests/do_regtest.py ${test_common_args[@]} %{_vpath_builddir}/bin ${final_args[@]}
   [ -n "$mpi" ] && module unload mpi/${mpi}-%{_arch}
 done
