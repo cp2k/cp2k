@@ -1,16 +1,16 @@
 #Testing the GW2X correction scheme for the XAS_TDP method and the keyword combinations it involves
 #Checking basic calculations with the 2 approaches to GW2X: psudo-canonical and GW2X*
-"H2O-B3LYP-pseudo_cano.inp"   = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 538.168403}]
-"H2O-B3LYP-GW2Xs.inp"         = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 537.829901}]
+"H2O-B3LYP-pseudo_cano.inp"   = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 538.173979}]
+"H2O-B3LYP-GW2Xs.inp"         = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 537.835498}]
 #Checking the individual scaling of spin-contributions (here using SCS-MP2)
-"HCN-PBE0-SCS_GW2X.inp"       = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 404.810747}]
+"HCN-PBE0-SCS_GW2X.inp"       = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 404.823875}]
 #Checking unrestricted KS ground state
-"O2-HF-uks.inp"               = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 524.866533}]
+"O2-HF-uks.inp"               = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 524.867087}]
 #Checking the use of ADMM, pseudo-potentials and varying batch size
-"CH3F-PBEh-admm-pseudo.inp"   = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 680.048811}]
+"CH3F-PBEh-admm-pseudo.inp"   = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 680.049712}]
 #Checking PBCs (non-practical calculations)
-"Ne-pbc-shortrange.inp"       = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 904.378971}]
-"Ne-pbc-truncated.inp"        = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 919.922795}]
+"Ne-pbc-shortrange.inp"       = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 904.39129}]
+"Ne-pbc-truncated.inp"        = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 919.935611}]
 #XPS only calculation, bypassing all XAS_TDP stuff
-"SiH4-HF-xps_only.inp"        = [{matcher = "M091", tol = 1e-08, ref = 106.675738}]
-"SiH4-BHandHLYP-xps_only.inp" = [{matcher = "M091", tol = 1e-08, ref = 106.08967}]
+"SiH4-HF-xps_only.inp"        = [{matcher = "M091", tol = 1e-08, ref = 106.677074}]
+"SiH4-BHandHLYP-xps_only.inp" = [{matcher = "M091", tol = 1e-08, ref = 106.091103}]

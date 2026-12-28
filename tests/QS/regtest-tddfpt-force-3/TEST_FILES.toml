@@ -16,8 +16,8 @@
 "h2o_f30.inp" = [{matcher = "E_total", tol = 1.0E-11, ref = -17.203824527015}]
 "h2o_f31.inp" = [{matcher = "E_total", tol = 5.0E-11, ref = -17.21406505279147}]
 "h2o_f32.inp" = [{matcher = "E_total", tol = 1.0E-11, ref = -17.21110087635214}]
-"h2o_f33.inp" = [{matcher = "E_total", tol = 5.0E-10, ref = -16.75739149257871}]
-"h2o_f34.inp" = [{matcher = "E_total", tol = 5.0E-10, ref = -16.75819547413211}]
-"h2o_f35.inp" = [{matcher = "E_total", tol = 5.0E-10, ref = -16.75739149258087}]
-"h2o_f36.inp" = [{matcher = "E_total", tol = 5.0E-10, ref = -16.68351974714294}]
+"h2o_f33.inp" = [{matcher = "E_total", tol = 5.0E-10, ref = -16.75761896489621}]
+"h2o_f34.inp" = [{matcher = "E_total", tol = 5.0E-10, ref = -16.75386377886099}]
+"h2o_f35.inp" = [{matcher = "E_total", tol = 5.0E-10, ref = -16.75761896485956}]
+"h2o_f36.inp" = [{matcher = "E_total", tol = 5.0E-10, ref = -16.68352923670653}]
 #EOF

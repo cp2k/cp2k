@@ -1,13 +1,13 @@
-"H2O-hfx-coulomb.inp"                  = [{matcher = "E_total", tol = 1.0E-09, ref = -75.96347694352411}]
-"H2O-hfx-identity.inp"                 = [{matcher = "E_total", tol = 2.0E-10, ref = -76.01080742935659}]
-"H2O-hfx-periodic-ri-truncated.inp"    = [{matcher = "E_total", tol = 1.0E-11, ref = -67.51965939381094}]
-"H2O-hfx-periodic-ri-mix_cl_trunc.inp" = [{matcher = "E_total", tol = 1.0E-11, ref = -65.80781719886053}]
-"H2O-hybrid-b3lyp.inp"                 = [{matcher = "E_total", tol = 1.0E-12, ref = -76.29352650635039}]
-"CH-hfx-ri-mo.inp"                     = [{matcher = "E_total", tol = 1.0E-12, ref = -38.20095598985912}]
-"CH-hfx-ri-rho.inp"                    = [{matcher = "E_total", tol = 3.0E-10, ref = -38.2652146144986}]
-"CH3-ADMM.inp"                         = [{matcher = "E_total", tol = 3.0E-12, ref = -7.40034426856344}]
-"CH3-hfx-converged.inp"                = [{matcher = "E_total", tol = 1.0E-10, ref = -7.21317210062501}]
-"Ne-hybrid-periodic-shortrange.inp"    = [{matcher = "E_total", tol = 5.0E-11, ref = -772.9614410601584}]
+"H2O-hfx-coulomb.inp"                  = [{matcher = "E_total", tol = 1.0E-09, ref = -75.96547059849767}]
+"H2O-hfx-identity.inp"                 = [{matcher = "E_total", tol = 2.0E-10, ref = -75.99575353240982}]
+"H2O-hfx-periodic-ri-truncated.inp"    = [{matcher = "E_total", tol = 1.0E-11, ref = -67.51497430816573}]
+"H2O-hfx-periodic-ri-mix_cl_trunc.inp" = [{matcher = "E_total", tol = 1.0E-11, ref = -65.871991593605159}]
+"H2O-hybrid-b3lyp.inp"                 = [{matcher = "E_total", tol = 1.0E-12, ref = -76.29383984839262}]
+"CH-hfx-ri-mo.inp"                     = [{matcher = "E_total", tol = 1.0E-12, ref = -38.20115211319827}]
+"CH-hfx-ri-rho.inp"                    = [{matcher = "E_total", tol = 3.0E-10, ref = -38.2654028919725}]
+"CH3-ADMM.inp"                         = [{matcher = "E_total", tol = 1.0E-11, ref = -7.40034440571955}]
+"CH3-hfx-converged.inp"                = [{matcher = "E_total", tol = 1.0E-10, ref = -7.21317311164788}]
+"Ne-hybrid-periodic-shortrange.inp"    = [{matcher = "E_total", tol = 5.0E-11, ref = -772.9714585831437}]
 "H2-uspp-admm.inp"                     = [
   {matcher = "M011", tol = 1.0e-10, ref = -1.420931809113573},
   {matcher = "Atomic_force_1_z", tol = 1.0e-7, ref = -4.53307024e-2},

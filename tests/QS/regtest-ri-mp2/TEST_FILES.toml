@@ -3,7 +3,7 @@
 "RI_MP2_H2O_NONORTHO_MME.inp" = [{matcher = "M011", tol = 2e-10, ref = -17.093676815318748}]
 "RI_MP2_CH3.inp"                = [{matcher = "M011", tol = 1.4e-13, ref = -7.301024981351548}]
 "RI_MP2_CH3_single_group.inp"   = [{matcher = "M011", tol = 1.4e-13, ref = -7.301024981351549}]
-"RI_MP2_CH3_auto.inp"           = [{matcher = "M011", tol = 1.4e-13, ref = -7.30095244153528}]
+"RI_MP2_CH3_auto.inp"           = [{matcher = "M011", tol = 1.4e-13, ref = -7.301050441889937}]
 "RI_MP2_H2O_svd.inp"          = [{matcher = "M011", tol = 6e-10, ref = -17.049291733354963}]
 "RI_MP2_H2_singular_V.inp"      = [{matcher = "M011", tol = 1e-9, ref = -1.150967773420375}]
 "RI_MP2_H2_singular_metric.inp" = [{matcher = "M011", tol = 1e-9, ref = -1.151219518597907}]

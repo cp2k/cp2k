@@ -85,9 +85,11 @@ CONTAINS
       !
       CALL cite_reference(Stoychev2016)
       !
-      bv(0:18) = [1.8_dp, 2.0_dp, 2.2_dp, 2.2_dp, 2.3_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, &
+      ! Table I of Stoychev2016: ratio bv(l) of neighboring exponents and factor fv(l) for the largest exponent.
+      ! The factor 7.0 for l = 1 is missing in the publication.
+      bv(0:18) = [1.8_dp, 2.0_dp, 2.2_dp, 2.2_dp, 2.2_dp, 2.3_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, &
                   3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp]
-      fv(0:18) = [20.0_dp, 4.0_dp, 4.0_dp, 3.5_dp, 2.5_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, &
+      fv(0:18) = [20.0_dp, 7.0_dp, 4.0_dp, 4.0_dp, 3.5_dp, 2.5_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, &
                   2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp]
       !
       CPASSERT(.NOT. ASSOCIATED(ri_aux_basis_set))
@@ -161,8 +163,7 @@ CONTAINS
                pend(l) = peff(l)
                bval(l) = bv(l)
             END IF
-            xv = LOG(pend(l)/pmin(l))/LOG(bval(l)) + 1.e-10_dp
-            nval(l) = MAX(CEILING(xv), 0)
+            nval(l) = number_of_exponents(pmin(l), pend(l), bval(l))
          END DO
          ! first set include valence only
          nsets = 1
@@ -204,8 +205,7 @@ CONTAINS
                amin(i) = MIN(amin(i), pmin(j))
                bmin(i) = MIN(bmin(i), bval(j))
             END DO
-            xv = LOG(amax(i)/amin(i))/LOG(bmin(i)) + 1.e-10_dp
-            npgf(i) = MAX(CEILING(xv), 0)
+            npgf(i) = number_of_exponents(amin(i), amax(i), bmin(i))
          END DO
          ! sets above lmax_ri_aux are left out (ls1 is ascending), the exponents of the other sets stay the same
          IF (PRESENT(lmax_ri_aux)) THEN
@@ -238,6 +238,24 @@ CONTAINS
       END IF
 
    END SUBROUTINE create_ri_aux_basis_set
+
+! **************************************************************************************************
+!> \brief Number of exponents smallest*ratio**(j-1), j = 1, 2, ..., until the last one reaches largest
+!> \param smallest first exponent
+!> \param largest exponent that the last one has to reach
+!> \param ratio ratio of neighboring exponents, larger than one
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION number_of_exponents(smallest, largest, ratio)
+      REAL(KIND=dp), INTENT(IN)                          :: smallest, largest, ratio
+      INTEGER                                            :: number_of_exponents
+
+      REAL(KIND=dp), PARAMETER :: rounding_tolerance = 1.0E-10_dp
+
+      ! without the tolerance, rounding errors could add an exponent if largest/smallest is a power of ratio
+      number_of_exponents = 1 + MAX(CEILING(LOG(largest/smallest)/LOG(ratio) - rounding_tolerance), 0)
+
+   END FUNCTION number_of_exponents
 ! **************************************************************************************************
 !> \brief Create a LRI_AUX basis set using some heuristics
 !> \param lri_aux_basis_set ...
