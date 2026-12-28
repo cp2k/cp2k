@@ -612,7 +612,7 @@ elseif(CP2K_USE_ACCEL MATCHES "HIP")
   # rejected when CP2K's C/CXX executables are linked with the GNU driver.
   find_path(hipcub_INCLUDE_DIR hipcub/hipcub.hpp REQUIRED)
   find_path(rocprim_INCLUDE_DIR rocprim/rocprim.hpp REQUIRED)
- 
+
   set(CP2K_USE_HIP ON)
 
   # use hardware atomic operations on Mi250X.
