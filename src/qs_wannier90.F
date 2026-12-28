@@ -1717,7 +1717,7 @@ CONTAINS
       aligned_max_size = 0
       aligned_min_svalue = 0.0_dp
       ! without a diagonalization that gives the SCF orbitals, REUSE_SCF_MOS F is not possible
-      rotate_only = .NOT. diagonalization_gives_scf_orbitals(qs_env)
+      rotate_only = .NOT. diagonalization_gives_scf_orbitals(qs_env, with_occupations=program_name == "TREXIO")
       IF (rotate_only .OR. (reuse_scf_mos .AND. .NOT. scf_control%use_ot)) THEN
          CALL get_kpoint_info(kpoints_out, cell_to_index=cell_to_index)
          CALL prepare_wannier90_scf_mos(kpoints_out, kpoints_scf, matrix_s, matrix_ks, &
@@ -1821,13 +1821,16 @@ CONTAINS
    END SUBROUTINE create_full_kpoint_mesh
 
 ! **************************************************************************************************
-!> \brief Whether diagonalizing the Kohn-Sham matrix of each spin gives the orbitals and occupation
-!>        numbers of the SCF. If not, only the SCF orbitals themselves can be used.
+!> \brief Whether diagonalizing the Kohn-Sham matrix of each spin gives the orbitals and, if needed, the
+!>        occupation numbers of the SCF. If not, only the SCF orbitals themselves can be used.
 !> \param qs_env the QS environment
-!> \return false for ROKS, HAIRY_PROBES, DFT+U with LOWDIN or TENSORIAL, ultrasoft and PAW pseudopotentials
+!> \param with_occupations whether the occupation numbers are needed: TREXIO yes, CASINO no
+!> \return false for ROKS, DFT+U with LOWDIN or TENSORIAL, ultrasoft and PAW pseudopotentials, and
+!>         with occupation numbers also for HAIRY_PROBES
 ! **************************************************************************************************
-   FUNCTION diagonalization_gives_scf_orbitals(qs_env) RESULT(gives_scf_orbitals)
+   FUNCTION diagonalization_gives_scf_orbitals(qs_env, with_occupations) RESULT(gives_scf_orbitals)
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
+      LOGICAL, INTENT(IN)                                :: with_occupations
       LOGICAL                                            :: gives_scf_orbitals
 
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -1837,7 +1840,8 @@ CONTAINS
       ! ROKS has the same orbitals for both spins, but one Kohn-Sham matrix for each spin; HAIRY_PROBES has
       ! its own occupation numbers; for DFT+U with LOWDIN or TENSORIAL and for ultrasoft and PAW
       ! pseudopotentials, a part of the Hamiltonian is added at each k-point and is not in matrix_ks
-      gives_scf_orbitals = .NOT. (dft_control%restricted .OR. dft_control%hairy_probes .OR. &
+      gives_scf_orbitals = .NOT. (dft_control%restricted .OR. &
+                                  (with_occupations .AND. dft_control%hairy_probes) .OR. &
                                   kpoint_density_state_active(kpoints) .OR. &
                                   (dft_control%dft_plus_u .AND. &
                                    ANY(dft_control%plus_u_method_id == [plus_u_lowdin, plus_u_tensorial])))

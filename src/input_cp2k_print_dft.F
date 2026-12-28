@@ -768,7 +768,7 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="REUSE_SCF_MOS", &
                           description="When FULL_KPOINT_GRID is active, try to reconstruct the full-grid "// &
                           "MO coefficients from the symmetry-reduced SCF orbitals before falling back to "// &
-                          "a full-grid diagonalization. Ignored for ROKS, HAIRY_PROBES, PLUS_U_METHOD LOWDIN "// &
+                          "a full-grid diagonalization. Ignored for ROKS, PLUS_U_METHOD LOWDIN "// &
                           "or TENSORIAL, and ultrasoft or PAW pseudopotentials: the export then always uses "// &
                           "the SCF orbitals.", &
                           usage="REUSE_SCF_MOS T", default_l_val=.TRUE.)

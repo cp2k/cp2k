@@ -723,7 +723,7 @@ CONTAINS
       ! CASINO needs only one of k and -k, see build_kpoint_order
       use_scf_mesh = .NOT. symmetry .OR. full_grid
       ! if a diagonalization cannot give the SCF orbitals, those of a complete SCF mesh are written as they are
-      IF (.NOT. diagonalization_gives_scf_orbitals(qs_env)) THEN
+      IF (.NOT. diagonalization_gives_scf_orbitals(qs_env, with_occupations=.FALSE.)) THEN
          use_scf_mesh = use_scf_mesh .OR. scf_has_all_kpoints(kpoints_scf)
       END IF
       IF (use_scf_mesh) THEN
