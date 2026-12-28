@@ -506,6 +506,7 @@ if(CP2K_INSTALL_UNITTESTS)
     "wannier90_projections_unittest"
     "cell_types_unittest"
     "hfx_pair_list_methods_unittest"
+    "mp_work_queue_unittest"
     "libcp2k_unittest"
     "dbt_unittest"
     "dbt_tas_unittest")
@@ -558,6 +559,7 @@ if(CP2K_INSTALL_UNITTESTS)
   add_executable(cell_types_unittest subsys/cell_types_unittest.F)
   add_executable(hfx_pair_list_methods_unittest
                  hfx_pair_list_methods_unittest.F)
+  add_executable(mp_work_queue_unittest mpiwrap/mp_work_queue_unittest.F)
   add_executable(cell_opt_utils_unittest motion/cell_opt_utils_unittest.F)
   add_executable(libcp2k_unittest start/libcp2k_unittest.c)
   add_executable(dbt_unittest dbt/dbt_unittest.F)
