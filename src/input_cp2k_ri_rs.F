@@ -515,12 +515,10 @@ CONTAINS
          keyword, __LOCATION__, name="CUTOFF_ATOMIC_CLUSTER", &
          description="Radius of the atom-centred cluster used to optimize the grid points. "// &
          "All atoms within this distance of the centre atom are included. "// &
-         "A negative value selects the automatic cluster: the centre atom and its whole first shell "// &
-         "of nearest neighbours; further whole shells of equidistant atoms within 1.4 times the "// &
-         "nearest-neighbour distance are added in order of distance as long as the cluster has at "// &
-         "most 8 atoms, centre atom included. For a centre atom other than hydrogen, the "// &
-         "nearest-neighbour distance is measured to the nearest atom other than hydrogen, so that "// &
-         "an atom bonded to hydrogen keeps its heavy neighbours in the cluster.", &
+         "A negative value selects the automatic cluster: the centre atom and the atoms bonded to it "// &
+         "(distance at most 1.3 times the sum of the covalent radii), in any case the three nearest "// &
+         "atoms and all atoms at the same distance as the third one. The cluster has at most 8 atoms, "// &
+         "centre atom included; the nearest ones enter first.", &
          usage="CUTOFF_ATOMIC_CLUSTER -1", type_of_var=real_t, &
          default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="angstrom"), &
          unit_str="angstrom")

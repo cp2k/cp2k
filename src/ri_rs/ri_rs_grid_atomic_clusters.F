@@ -10,11 +10,13 @@
 !>        atoms of a cluster and their grid points.
 ! **************************************************************************************************
 MODULE ri_rs_grid_atomic_clusters
+   USE atomic_kind_types,               ONLY: get_atomic_kind
    USE cell_types,                      ONLY: cell_type,&
                                               pbc,&
                                               pbc_stable
    USE kinds,                           ONLY: dp
    USE particle_types,                  ONLY: particle_type
+   USE physcon,                         ONLY: bohr
    USE ri_rs_types,                     ONLY: ri_rs_atomic_grid_type
    USE util,                            ONLY: sort
 #include "../base/base_uses.f90"
@@ -27,12 +29,17 @@ MODULE ri_rs_grid_atomic_clusters
 
    PUBLIC :: collect_cluster_grid_points, atoms_of_ri_rs_cluster, filter_grid_to_voronoi
 
-   ! Automatic cluster radius in units of the nearest interatomic distance.
-   REAL(KIND=dp), PARAMETER :: cluster_radius_per_nearest = 1.4_dp
-   ! Maximum number of atoms, centre atom included, of an automatic cluster beyond the first shell;
-   ! equidistant atoms (relative tolerance) form one shell that enters completely or not at all.
-   INTEGER, PARAMETER :: max_atoms_automatic_cluster = 8
-   REAL(KIND=dp), PARAMETER :: shell_distance_tolerance = 1.0E-3_dp
+   ! Automatic cluster: the centre atom with at least 3 neighbours (if the system has as many) and at
+   ! most 8 atoms, because the cost of the grid optimization grows steeply with the atoms per cluster.
+   INTEGER, PARAMETER :: min_neighbours_automatic_cluster = 3, max_atoms_automatic_cluster = 8
+   ! Two atoms are bonded up to this factor times the sum of their covalent radii.
+   REAL(KIND=dp), PARAMETER :: bond_length_per_covalent_radii = 1.3_dp
+   ! Atoms up to this factor times the distance of the third nearest atom enter together with it.
+   REAL(KIND=dp), PARAMETER :: same_distance_factor = 1.01_dp
+   ! Atoms at equal distance |R| (12 in an fcc metal) are ordered by |R| - w e·R with this small weight
+   ! w and unit vector e, so that the rounding of the coordinates does not decide which 7 are chosen.
+   REAL(KIND=dp), PARAMETER :: direction_weight = 1.0E-4_dp, &
+                               ordering_direction(3) = [0.48_dp, 0.60_dp, 0.64_dp]
 
 CONTAINS
 
@@ -104,17 +111,16 @@ CONTAINS
    END SUBROUTINE filter_grid_to_voronoi
 
 ! **************************************************************************************************
-!> \brief Form a cluster from all atom images inside a sphere about a reference atom.
+!> \brief Form a cluster from atom images inside a sphere about a reference atom: all of them, or, for
+!>        the automatic cluster, the bonded and nearest ones.
 !>
 !> Nonperiodic directions have only the zero translation.
 !> Every image is identified by its reference-cell atom and integer cell translation. Thus, the
-!> same atom can occur more than once in a small periodic cell. The central atom is returned first;
-!> the remaining images follow in atom-major, relative-image-minor order.
-!> The automatic cluster (negative radius) takes the centre atom, its whole first shell of nearest
-!> neighbors, and further whole shells within 1.4 times the nearest-neighbor distance (for atoms
-!> other than H measured to the nearest atom other than H) in order of distance as long as the
-!> cluster has at most max_atoms_automatic_cluster atoms.
-!> A shell of equidistant images is never split.
+!> same atom can occur more than once in a small periodic cell. The central atom is returned first.
+!> The automatic cluster (negative radius) contains the centre atom A and, in order of distance,
+!>   - the atoms B bonded to A: |R_B - R_A| <= 1.3 (r_A + r_B) with the covalent radii r_A, r_B,
+!>   - in any case the three nearest atoms and all atoms at the same distance as the third one,
+!> until it has 8 atoms.
 !> \param particle_set Atoms in the reference cell.
 !> \param cell Simulation cell and periodicity.
 !> \param icenter_atom Central atom in cell (0,0,0).
@@ -122,10 +128,9 @@ CONTAINS
 !> \param atom_indices Reference-cell atom index for every image.
 !> \param cell_indices Integer cell translation for every image.
 !> \param centers Cartesian image centres.
-!> \param effective_radius Resolved nonnegative radius, in internal length units.
 ! **************************************************************************************************
    SUBROUTINE atoms_of_ri_rs_cluster(particle_set, cell, icenter_atom, radius, atom_indices, &
-                                     cell_indices, centers, effective_radius)
+                                     cell_indices, centers)
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
       INTEGER, INTENT(IN)                                :: icenter_atom
@@ -133,20 +138,18 @@ CONTAINS
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: atom_indices(:)
       INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: cell_indices(:, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT), OPTIONAL  :: centers(:, :)
-      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: effective_radius
 
       INTEGER :: iatom, idim, iimage, image(3), image_max(3), image_min(3), image_shift(3), &
-         ishell_first, ishell_last, ix, iy, iz, max_images, nimages
+         isorted, ix, iy, iz, max_images, ncluster, nimages
       INTEGER, ALLOCATABLE                               :: atom_work(:), cell_work(:, :), order(:)
-      LOGICAL, ALLOCATABLE                               :: in_cluster(:)
       REAL(KIND=dp)                                      :: center(3), center_atom(3), &
-                                                            cluster_radius, delta(3), radius2, &
+                                                            cluster_radius, delta(3), &
+                                                            distance_third_nearest, radius2, &
                                                             tolerance
       REAL(KIND=dp), ALLOCATABLE                         :: center_work(:, :), distance(:)
 
       cluster_radius = radius
-      IF (radius < 0.0_dp) cluster_radius = automatic_cluster_radius(particle_set, cell, icenter_atom)
-      IF (PRESENT(effective_radius)) effective_radius = cluster_radius
+      IF (radius < 0.0_dp) cluster_radius = search_radius_automatic_cluster(particle_set, cell, icenter_atom)
       center_atom(:) = pbc(particle_set(icenter_atom)%r, cell)
       DO idim = 1, 3
          IF (cell%perd(idim) == 1) THEN
@@ -184,37 +187,28 @@ CONTAINS
          END DO
       END DO
       IF (radius < 0.0_dp) THEN
-         ! Sorted distances d_1 = 0 (centre) <= d_2 <= ...; a shell is a run of distances within
-         ! the tolerance of its first one. The first shell always enters; further shells are added
-         ! while the cluster has at most max_atoms_automatic_cluster atoms.
-         ALLOCATE (distance(nimages), order(nimages), in_cluster(nimages))
+         ALLOCATE (distance(nimages), order(nimages))
+         ! Distance to the centre atom with the small term that orders atoms at equal distance
          DO iimage = 1, nimages
-            distance(iimage) = NORM2(center_work(:, iimage) - center_atom)
+            delta(:) = center_work(:, iimage) - center_atom
+            distance(iimage) = NORM2(delta) - direction_weight*DOT_PRODUCT(ordering_direction, delta)
          END DO
          CALL sort(distance, nimages, order)
-         in_cluster(:) = .FALSE.
-         in_cluster(order(1)) = .TRUE.
-         cluster_radius = 0.0_dp
-         ishell_first = 2
-         DO WHILE (ishell_first <= nimages)
-            ishell_last = ishell_first
-            DO WHILE (ishell_last < nimages)
-               IF (distance(ishell_last + 1) - distance(ishell_first) > &
-                   shell_distance_tolerance*distance(ishell_first)) EXIT
-               ishell_last = ishell_last + 1
-            END DO
-            IF (ishell_first > 2 .AND. ishell_last > max_atoms_automatic_cluster) EXIT
-            in_cluster(order(ishell_first:ishell_last)) = .TRUE.
-            cluster_radius = distance(ishell_last)
-            ishell_first = ishell_last + 1
+         ! The first entries of the sorted list are the centre atom and its nearest neighbours
+         ncluster = MIN(1 + min_neighbours_automatic_cluster, nimages)
+         distance_third_nearest = distance(ncluster)
+         DO isorted = ncluster + 1, nimages
+            IF (ncluster == max_atoms_automatic_cluster) EXIT
+            IF (distance(isorted) <= same_distance_factor*distance_third_nearest .OR. &
+                distance(isorted) <= maximum_bond_length(particle_set, icenter_atom, atom_work(order(isorted)))) THEN
+               ncluster = ncluster + 1
+               order(ncluster) = order(isorted)
+            END IF
          END DO
-         IF (PRESENT(effective_radius)) effective_radius = cluster_radius
-         nimages = COUNT(in_cluster)
-         atom_work(:nimages) = PACK(atom_work(:SIZE(in_cluster)), in_cluster)
-         DO idim = 1, 3
-            cell_work(idim, :nimages) = PACK(cell_work(idim, :SIZE(in_cluster)), in_cluster)
-            center_work(idim, :nimages) = PACK(center_work(idim, :SIZE(in_cluster)), in_cluster)
-         END DO
+         nimages = ncluster
+         atom_work(:nimages) = atom_work(order(:nimages))
+         cell_work(:, :nimages) = cell_work(:, order(:nimages))
+         center_work(:, :nimages) = center_work(:, order(:nimages))
       END IF
       ALLOCATE (atom_indices(nimages), SOURCE=atom_work(:nimages))
       IF (PRESENT(cell_indices)) ALLOCATE (cell_indices(3, nimages), SOURCE=cell_work(:, :nimages))
@@ -247,79 +241,69 @@ CONTAINS
    END SUBROUTINE collect_cluster_grid_points
 
 ! **************************************************************************************************
-!> \brief Resolve radius_A = 1.4 min_(B,T)!=(A,0) |R_B + T - R_A|, or zero for an isolated atom.
-!>        For a centre atom A other than hydrogen, hydrogen atoms B are left out of the minimum
-!>        when the system contains another atom that is not hydrogen.
+!> \brief Radius of a sphere around atom A that contains all atoms that can enter its automatic
+!>        cluster: the larger of the longest possible bond of A and 1.01 times the distance of
+!>        the third nearest atom.
 !>
-!> A wrapped interatomic displacement or a periodic cell vector supplies an upper bound on the
-!> nearest distance. Reciprocal-cell bounds enumerate every image inside that sphere, including
-!> for skewed cells. Only the central image is excluded; coincident distinct atoms are invalid.
-!> \param particle_set ...
-!> \param cell ...
-!> \param icenter_atom ...
-!> \return ...
+!> An upper bound of the third smallest distance is enough. It is taken from one image of every
+!> other atom and from the images of A at +a_i, -a_i and 2 a_i for every periodic cell vector a_i.
+!> A system with fewer than three such distances has no more atoms; the largest one is used.
+!> \param particle_set Atoms in the reference cell.
+!> \param cell Simulation cell and periodicity.
+!> \param icenter_atom Centre atom A of the cluster.
+!> \return Radius of the sphere.
 ! **************************************************************************************************
-   FUNCTION automatic_cluster_radius(particle_set, cell, icenter_atom) RESULT(radius)
+   FUNCTION search_radius_automatic_cluster(particle_set, cell, icenter_atom) RESULT(radius)
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
       INTEGER, INTENT(IN)                                :: icenter_atom
       REAL(KIND=dp)                                      :: radius
 
-      INTEGER                                            :: iatom, idim, image_max(3), ix, iy, iz
-      LOGICAL                                            :: skip_hydrogen
-      REAL(KIND=dp)                                      :: delta(3), distance2, nearest2, upper2
-      LOGICAL, DIMENSION(SIZE(particle_set))             :: is_hydrogen
+      INTEGER                                            :: iatom, idim, ndistances
+      INTEGER, ALLOCATABLE                               :: order(:)
+      REAL(KIND=dp)                                      :: cell_vector_length
+      REAL(KIND=dp), ALLOCATABLE                         :: distance(:)
 
-      CPASSERT(ASSOCIATED(particle_set))
-      CPASSERT(ASSOCIATED(cell))
-      CPASSERT(icenter_atom >= 1 .AND. icenter_atom <= SIZE(particle_set))
-      IF (SIZE(particle_set) == 1 .AND. ALL(cell%perd == 0)) THEN
-         radius = 0.0_dp
-         RETURN
-      END IF
-      ! The radius is 1.4 times the distance to the nearest atom, so the cluster holds the direct
-      ! neighbours. A centre atom other than H measures this distance to the nearest atom other than H:
-      ! a surface Si atom with H at 1.48 Angstrom would otherwise get a radius of 2.07 Angstrom, a
-      ! cluster of its H atoms only, and lose its Si neighbours at 2.35 Angstrom (G0W0 gap of Si45H56
-      ! 351 meV off). H atoms keep the distance to their bonding partner.
+      ALLOCATE (distance(SIZE(particle_set) + 9), order(SIZE(particle_set) + 9))
+      radius = 0.0_dp
+      ndistances = 0
       DO iatom = 1, SIZE(particle_set)
-         is_hydrogen(iatom) = TRIM(particle_set(iatom)%atomic_kind%element_symbol) == "H"
-      END DO
-      skip_hydrogen = .NOT. is_hydrogen(icenter_atom) .AND. (ANY(cell%perd == 1) .OR. COUNT(.NOT. is_hydrogen) > 1)
-      upper2 = HUGE(1.0_dp)
-      DO idim = 1, 3
-         IF (cell%perd(idim) == 1) upper2 = MIN(upper2, SUM(cell%hmat(:, idim)**2))
-      END DO
-      DO iatom = 1, SIZE(particle_set)
+         ! Also for A itself: periodic images of A can be bonded to A
+         radius = MAX(radius, maximum_bond_length(particle_set, icenter_atom, iatom))
          IF (iatom == icenter_atom) CYCLE
-         IF (skip_hydrogen .AND. is_hydrogen(iatom)) CYCLE
-         delta = pbc_stable(particle_set(iatom)%r - particle_set(icenter_atom)%r, cell)
-         upper2 = MIN(upper2, SUM(delta**2))
+         ndistances = ndistances + 1
+         distance(ndistances) = NORM2(pbc_stable(particle_set(iatom)%r - particle_set(icenter_atom)%r, cell))
+         IF (distance(ndistances) <= 0.0_dp) CPABORT("Two atoms are at the same position")
       END DO
       DO idim = 1, 3
-         image_max(idim) = 0
-         IF (cell%perd(idim) == 1) THEN
-            image_max(idim) = CEILING(SQRT(upper2)*NORM2(cell%h_inv(idim, :))) + 1
-         END IF
+         IF (cell%perd(idim) == 0) CYCLE
+         ! Images of A at +a_i, -a_i and 2 a_i: enough for min_neighbours_automatic_cluster = 3
+         cell_vector_length = NORM2(cell%hmat(:, idim))
+         distance(ndistances + 1:ndistances + 3) = [1.0_dp, 1.0_dp, 2.0_dp]*cell_vector_length
+         ndistances = ndistances + 3
       END DO
-      nearest2 = upper2
-      DO iatom = 1, SIZE(particle_set)
-         IF (skip_hydrogen .AND. is_hydrogen(iatom)) CYCLE
-         delta = pbc_stable(particle_set(iatom)%r - particle_set(icenter_atom)%r, cell)
-         DO iz = -image_max(3), image_max(3)
-            DO iy = -image_max(2), image_max(2)
-               DO ix = -image_max(1), image_max(1)
-                  IF (iatom == icenter_atom .AND. ix == 0 .AND. iy == 0 .AND. iz == 0) CYCLE
-                  distance2 = SUM((delta + MATMUL(cell%hmat, REAL([ix, iy, iz], dp)))**2)
-                  nearest2 = MIN(nearest2, distance2)
-               END DO
-            END DO
-         END DO
-      END DO
-      IF (nearest2 <= 0.0_dp) THEN
-         CPABORT("Automatic RI-RS cluster radius requires distinct atomic positions")
-      END IF
-      radius = cluster_radius_per_nearest*SQRT(nearest2)
-   END FUNCTION automatic_cluster_radius
+      IF (ndistances == 0) RETURN
+      CALL sort(distance(1:ndistances), ndistances, order(1:ndistances))
+      radius = MAX(radius, same_distance_factor*distance(MIN(ndistances, min_neighbours_automatic_cluster)))
+   END FUNCTION search_radius_automatic_cluster
+
+! **************************************************************************************************
+!> \brief 1.3 (r_A + r_B) with the covalent radii of the atoms A and B
+!> \param particle_set Atoms in the reference cell.
+!> \param iatom Atom A.
+!> \param jatom Atom B.
+!> \return Largest distance in bohr at which A and B count as bonded (the tabulated radii are in Å).
+! **************************************************************************************************
+   FUNCTION maximum_bond_length(particle_set, iatom, jatom) RESULT(bond_length)
+      TYPE(particle_type), DIMENSION(:), INTENT(IN)      :: particle_set
+      INTEGER, INTENT(IN)                                :: iatom, jatom
+      REAL(KIND=dp)                                      :: bond_length
+
+      REAL(KIND=dp)                                      :: radius_i, radius_j
+
+      CALL get_atomic_kind(particle_set(iatom)%atomic_kind, rcov=radius_i)
+      CALL get_atomic_kind(particle_set(jatom)%atomic_kind, rcov=radius_j)
+      bond_length = bond_length_per_covalent_radii*(radius_i + radius_j)*bohr
+   END FUNCTION maximum_bond_length
 
 END MODULE ri_rs_grid_atomic_clusters
