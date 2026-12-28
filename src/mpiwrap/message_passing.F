@@ -612,7 +612,7 @@ MODULE message_passing
       PROCEDURE, PUBLIC, PASS(comm), NON_OVERRIDABLE :: get_rank => mp_comm_rank
       PROCEDURE, PUBLIC, PASS(comm), NON_OVERRIDABLE :: get_ndims => mp_comm_get_ndims
       PROCEDURE, PUBLIC, PASS(comm), NON_OVERRIDABLE :: is_source => mp_comm_is_source
-      PROCEDURE, PUBLIC, PASS(comm), NON_OVERRIDABLE :: is_shared_memory_local => mp_comm_is_shared_memory_local
+      PROCEDURE, PUBLIC, PASS(comm), NON_OVERRIDABLE :: get_shared_domain => mp_comm_get_shared_domain
 
       ! Creation routines
       PROCEDURE, PRIVATE, PASS(sub_comm), NON_OVERRIDABLE :: mp_comm_split, mp_comm_split_direct
@@ -677,7 +677,9 @@ MODULE message_passing
       PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: lock_all => mp_win_lock_all
       PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: unlock_all => mp_win_unlock_all
       PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: flush_all => mp_win_flush_all
-      PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: create_shared_counters => mp_win_create_shared_counters
+      PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: create_counters => mp_win_create_counters
+      PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: set_counters => mp_win_set_counters
+      PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: compare_swap => mp_win_compare_swap
       PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: fetch_add => mp_win_fetch_add
    END TYPE
 
@@ -2604,35 +2606,29 @@ CONTAINS
 
       END SUBROUTINE mp_comm_split_type
 ! **************************************************************************************************
-!> \brief Check whether all ranks of a communicator share one MPI shared-memory domain.
-!> \param comm communicator to check
-!> \return whether every rank belongs to the same shared-memory domain
-!> \note Collective over comm.
-! **************************************************************************************************
-      FUNCTION mp_comm_is_shared_memory_local(comm) RESULT(is_local)
-         CLASS(mp_comm_type), INTENT(IN)                    :: comm
-         LOGICAL                                            :: is_local
-
-         is_local = mp_comm_shared_size(comm) == comm%num_pe
-      END FUNCTION mp_comm_is_shared_memory_local
-
-! **************************************************************************************************
-!> \brief Count communicator ranks in the caller's shared-memory domain.
+!> \brief Identify the caller's MPI shared-memory domain.
 !> \param comm communicator to split collectively
-!> \return number of local ranks
+!> \param nlocal number of local ranks
+!> \param leader lowest rank in comm that belongs to this domain
 ! **************************************************************************************************
-      FUNCTION mp_comm_shared_size(comm) RESULT(nlocal)
+      SUBROUTINE mp_comm_get_shared_domain(comm, nlocal, leader)
          CLASS(mp_comm_type), INTENT(IN)                    :: comm
-         INTEGER                                            :: nlocal
+         INTEGER, INTENT(OUT)                               :: nlocal
+         INTEGER, INTENT(OUT), OPTIONAL                     :: leader
 
          TYPE(mp_comm_type)                                 :: node_comm
 
          nlocal = comm%num_pe
+         IF (PRESENT(leader)) leader = 0
          IF (nlocal == 1) RETURN
          CALL node_comm%from_split_type(comm, mp_comm_split_type_shared, key=comm%mepos)
          nlocal = node_comm%num_pe
+         IF (PRESENT(leader) .AND. nlocal < comm%num_pe) THEN
+            leader = comm%mepos
+            CALL node_comm%bcast(leader, 0)
+         END IF
          CALL node_comm%free()
-      END FUNCTION mp_comm_shared_size
+      END SUBROUTINE mp_comm_get_shared_domain
 
 ! **************************************************************************************************
 !> \brief Memory that is currently free on the node, per MPI rank of that node, in GB.
@@ -2685,7 +2681,8 @@ CONTAINS
          CALL mp_assert_outside_parallel(routineN)
          CALL mp_timeset(routineN, handle)
 
-         ranks_per_node = MAX(mp_comm_shared_size(comm), 1)
+         CALL comm%get_shared_domain(ranks_per_node)
+         ranks_per_node = MAX(ranks_per_node, 1)
 
          ! m_memory_details assigns all of its (optional) arguments, so all of them must be given
          CALL m_memory_details(MemTotal=mem_total, MemFree=mem_free, Buffers=mem_buffers, &
@@ -4966,59 +4963,125 @@ CONTAINS
       END SUBROUTINE mp_win_flush_all
 
 ! **************************************************************************************************
-!> \brief Allocate zeroed integer counters on a shared-memory communicator and open an access epoch.
-!> \param win shared window, to be unlocked and freed by the caller
-!> \param comm node-local communicator
-!> \param count number of counters allocated on this rank
+!> \brief Allocate integer counters and open a passive-target access epoch.
+!> \param win counter window, to be unlocked and freed by the caller
+!> \param comm communicator containing all origins and targets
+!> \param initial initial values of the counters allocated on this rank
+!> \param shared use a shared window when all ranks belong to one shared-memory domain
 ! **************************************************************************************************
-      SUBROUTINE mp_win_create_shared_counters(win, comm, count)
+      SUBROUTINE mp_win_create_counters(win, comm, initial, shared)
          CLASS(mp_win_type), INTENT(INOUT)                  :: win
          CLASS(mp_comm_type), INTENT(IN)                    :: comm
-         INTEGER, INTENT(IN)                                :: count
+         INTEGER(int_8), INTENT(IN), CONTIGUOUS             :: initial(:)
+         LOGICAL, INTENT(IN)                                :: shared
 
-         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_win_create_shared_counters'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_win_create_counters'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
          INTEGER                                            :: ierr
          INTEGER(MPI_ADDRESS_KIND)                          :: bytes
-#if !defined(__MPI_F08)
+#if defined(__MPI_F08)
+         TYPE(C_PTR)                                        :: address
+#else
          INTEGER(MPI_ADDRESS_KIND)                          :: address
 #endif
-         INTEGER(int_8), POINTER                            :: counters(:)
-         TYPE(C_PTR)                                        :: base
 #endif
 
          CALL mp_assert_outside_parallel(routineN)
-         CPASSERT(count >= 0)
          CALL mp_timeset(routineN, handle)
 #if defined(__parallel)
-         bytes = INT(count, MPI_ADDRESS_KIND)*int_8_size
-#if defined(__MPI_F08)
-         CALL mpi_win_allocate_shared(bytes, int_8_size, MPI_INFO_NULL, comm%handle, base, win%handle, ierr)
-#else
-         CALL mpi_win_allocate_shared(bytes, int_8_size, MPI_INFO_NULL, comm%handle, address, win%handle, ierr)
-#endif
-         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_win_allocate_shared @ "//routineN)
+         bytes = SIZE(initial, KIND=MPI_ADDRESS_KIND)*int_8_size
+         IF (shared) THEN
+            CALL mpi_win_allocate_shared(bytes, int_8_size, MPI_INFO_NULL, comm%handle, address, win%handle, ierr)
+            IF (ierr /= 0) CALL mp_stop(ierr, "mpi_win_allocate_shared @ "//routineN)
+         ELSE
+            CALL mpi_win_allocate(bytes, int_8_size, MPI_INFO_NULL, comm%handle, address, win%handle, ierr)
+            IF (ierr /= 0) CALL mp_stop(ierr, "mpi_win_allocate @ "//routineN)
+         END IF
          CALL add_perf(perf_id=20, count=1)
          CALL win%lock_all()
-         IF (count > 0) THEN
-#if !defined(__MPI_F08)
-            base = TRANSFER(address, base)
-#endif
-            CALL C_F_POINTER(base, counters, [count])
-            counters(:) = 0_int_8
-         END IF
-         ! Publish local stores before any rank starts issuing atomic operations.
-         CALL mpi_win_sync(win%handle, ierr)
-         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_win_sync @ "//routineN)
-         CALL comm%sync()
 #else
-         MARK_USED(comm)
+         MARK_USED(shared)
          win%handle = mp_win_null_handle
 #endif
+         CALL win%set_counters(comm, initial)
          CALL mp_timestop(handle)
-      END SUBROUTINE mp_win_create_shared_counters
+      END SUBROUTINE mp_win_create_counters
+
+! **************************************************************************************************
+!> \brief Set the local counters in a passive-target epoch and synchronize all origins.
+!>        Previous accesses must have completed on every rank before entering this routine.
+!> \param win counter window
+!> \param comm communicator used to create the window
+!> \param values values for the local counters
+! **************************************************************************************************
+      SUBROUTINE mp_win_set_counters(win, comm, values)
+         CLASS(mp_win_type), INTENT(IN)                     :: win
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         INTEGER(int_8), INTENT(IN), CONTIGUOUS             :: values(:)
+
+#if defined(__parallel)
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_win_set_counters'
+
+         INTEGER                                            :: count, ierr
+
+         CALL mp_assert_outside_parallel(routineN)
+         count = SIZE(values)
+         IF (count > 0) THEN
+            CALL mpi_put(values, count, MPI_INTEGER8, comm%mepos, 0_MPI_ADDRESS_KIND, &
+                         count, MPI_INTEGER8, win%handle, ierr)
+            IF (ierr /= 0) CALL mp_stop(ierr, "mpi_put @ "//routineN)
+            CALL mpi_win_flush(comm%mepos, win%handle, ierr)
+            IF (ierr /= 0) CALL mp_stop(ierr, "mpi_win_flush @ "//routineN)
+            CALL add_perf(perf_id=16, count=1, msg_size=count*int_8_size)
+         END IF
+         CALL comm%sync()
+#else
+         MARK_USED(win)
+         MARK_USED(comm)
+         MARK_USED(values)
+#endif
+      END SUBROUTINE mp_win_set_counters
+
+! **************************************************************************************************
+!> \brief Atomically replace a counter if it equals the expected value.
+!> \param win window in a passive-target access epoch
+!> \param expected value to compare against
+!> \param replacement value to store on a match
+!> \param previous value before the operation
+!> \param rank owner of the window element
+!> \param displacement zero-based index in the target window
+! **************************************************************************************************
+      SUBROUTINE mp_win_compare_swap(win, expected, replacement, previous, rank, displacement)
+         CLASS(mp_win_type), INTENT(IN)                     :: win
+         INTEGER(int_8), INTENT(IN)                         :: expected, replacement
+         INTEGER(int_8), INTENT(OUT)                        :: previous
+         INTEGER, INTENT(IN)                                :: rank, displacement
+
+#if defined(__parallel)
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_win_compare_swap'
+
+         INTEGER                                            :: handle, ierr
+
+         CALL mp_timeset(routineN, handle)
+         CALL mpi_compare_and_swap(replacement, expected, previous, MPI_INTEGER8, rank, &
+                                   INT(displacement, MPI_ADDRESS_KIND), win%handle, ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_compare_and_swap @ "//routineN)
+         CALL mpi_win_flush(rank, win%handle, ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_win_flush @ "//routineN)
+         CALL add_perf(perf_id=30, count=1, msg_size=int_8_size)
+         CALL mp_timestop(handle)
+#else
+         MARK_USED(win)
+         MARK_USED(expected)
+         MARK_USED(replacement)
+         MARK_USED(rank)
+         MARK_USED(displacement)
+         previous = 0_int_8
+         CPABORT("mp_win_compare_swap requires MPI")
+#endif
+      END SUBROUTINE mp_win_compare_swap
 
 ! **************************************************************************************************
 !> \brief Increment an integer window element and return its previous value.
