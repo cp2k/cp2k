@@ -975,9 +975,6 @@ CONTAINS
             ! store the MO spins
             mo_spin(imo + 1:imo + nmo) = ispin - 1
 
-            ! check if we are using the dbcsr mo_coeff and copy them to fm if needed
-            IF (mos(ispin)%use_mo_coeff_b) CALL copy_dbcsr_to_fm(mos(ispin)%mo_coeff_b, mos(ispin)%mo_coeff)
-
             ! allocate a normal fortran array to store the spherical MO coefficients
             CALL cp_fm_get_submatrix(mos(ispin)%mo_coeff, mos_sgf)
 

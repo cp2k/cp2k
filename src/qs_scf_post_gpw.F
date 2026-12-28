@@ -34,7 +34,6 @@ MODULE qs_scf_post_gpw
                                               dbcsr_p_type,&
                                               dbcsr_scale,&
                                               dbcsr_set,&
-                                              dbcsr_type,&
                                               dbcsr_type_antisymmetric
    USE cp_dbcsr_contrib,                ONLY: dbcsr_checksum
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
@@ -90,7 +89,7 @@ MODULE qs_scf_post_gpw
    USE input_constants,                 ONLY: &
         do_loc_both, do_loc_homo, do_loc_jacobi, do_loc_lumo, do_loc_mixed, do_loc_none, &
         moments_format_trajectory, ot_precond_full_all, ot_precond_full_all_covariant, &
-        radius_covalent, radius_user, ref_charge_atomic, ref_charge_mulliken
+        radius_covalent, radius_user, ref_charge_atomic, ref_charge_mulliken, sic_eo
    USE input_section_types,             ONLY: section_get_ival,&
                                               section_get_ivals,&
                                               section_get_lval,&
@@ -185,7 +184,8 @@ MODULE qs_scf_post_gpw
                                               qs_local_stress
    USE qs_mo_io,                        ONLY: write_dm_binary_restart
    USE qs_mo_methods,                   ONLY: calculate_subspace_eigenvalues,&
-                                              make_mo_eig
+                                              make_mo_eig,&
+                                              rotate_ot_orbitals_to_eigenvectors
    USE qs_mo_occupation,                ONLY: set_mo_occupation
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
@@ -2318,6 +2318,43 @@ CONTAINS
    END SUBROUTINE write_available_results
 
 ! **************************************************************************************************
+!> \brief Rotate the occupied OT orbitals of all spins to eigenvectors of the Kohn-Sham matrix and
+!>        calculate their energies and occupation numbers.
+!> \param qs_env environment of a calculation without k-points
+! **************************************************************************************************
+   SUBROUTINE rotate_ot_orbitals_of_all_spins(qs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rotate_ot_orbitals_of_all_spins'
+
+      INTEGER                                            :: handle, ispin
+      TYPE(admm_type), POINTER                           :: admm_env
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, mo_derivs
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
+
+      CALL timeset(routineN, handle)
+
+      CALL get_qs_env(qs_env, admm_env=admm_env, dft_control=dft_control, matrix_ks=matrix_ks, &
+                      mo_derivs=mo_derivs, mos=mos)
+      DO ispin = 1, dft_control%nspins
+         ! With ADMM, temporarily modify the Kohn-Sham matrix while updating the
+         ! eigenvalues and rotating the occupied OT subspace.
+         IF (dft_control%do_admm) THEN
+            CALL admm_correct_for_eigenvalues(ispin, admm_env, matrix_ks(ispin)%matrix)
+         END IF
+         CALL rotate_ot_orbitals_to_eigenvectors(mos(ispin), ispin, matrix_ks(ispin)%matrix, mo_derivs)
+         CALL set_mo_occupation(mo_set=mos(ispin))
+         IF (dft_control%do_admm) THEN
+            CALL admm_uncorrect_for_eigenvalues(ispin, admm_env, matrix_ks(ispin)%matrix)
+         END IF
+      END DO
+
+      CALL timestop(handle)
+
+   END SUBROUTINE rotate_ot_orbitals_of_all_spins
+
+! **************************************************************************************************
 !> \brief Write QS results available if MO's are present (if switched on through the print_keys)
 !>        Writes only MO dependent results. Split is necessary as ls_scf does not
 !>        provide MO's
@@ -2334,20 +2371,16 @@ CONTAINS
                                                             nlumo_required, nlumos, output_unit
       LOGICAL                                            :: defer_molden, do_curve, do_dos, &
                                                             do_kpoints, do_pdos, do_projected_dos, &
-                                                            explicit, scf_virtuals
+                                                            explicit, scf_virtuals, use_ot
       REAL(KIND=dp)                                      :: s_square, s_square_ideal, &
                                                             total_abs_spin_dens, total_spin_dens
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: mo_eigenvalues
-      TYPE(admm_type), POINTER                           :: admm_env
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_1d_r_p_type), DIMENSION(:), POINTER        :: unoccupied_evals
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: unoccupied_orbs
-      TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_rmpv, matrix_s
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s_kp
-      TYPE(dbcsr_type), POINTER                          :: mo_coeff_deriv
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
@@ -2370,8 +2403,8 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (cell, dft_control, pw_env, auxbas_pw_pool, pw_pools, mo_coeff, &
-               mo_coeff_deriv, mo_eigenvalues, mos, atomic_kind_set, qs_kind_set, &
+      NULLIFY (cell, dft_control, pw_env, auxbas_pw_pool, pw_pools, &
+               mos, atomic_kind_set, qs_kind_set, &
                particle_set, rho, ks_rmpv, matrix_s, scf_control, dft_section, &
                molecule_set, input, particles, subsys, rho_r, unoccupied_orbs, &
                unoccupied_evals, casino_section, dos_section)
@@ -2386,7 +2419,6 @@ CONTAINS
                       atomic_kind_set=atomic_kind_set, &
                       particle_set=particle_set, &
                       qs_kind_set=qs_kind_set, &
-                      admm_env=admm_env, &
                       scf_control=scf_control, &
                       input=input, &
                       cell=cell, &
@@ -2407,6 +2439,18 @@ CONTAINS
          trexio_section => section_vals_get_subs_vals(dft_section, "PRINT%TREXIO")
          CALL section_vals_get(trexio_section, explicit=explicit)
          IF (explicit) THEN
+            use_ot = .FALSE.
+            IF (PRESENT(scf_env)) use_ot = scf_env%method == ot_method_nr
+            ! with ADDED_MOS, smearing or k-points (not ROKS), the SCF already gives eigenvectors of the Kohn-Sham matrix
+            IF (use_ot .AND. .NOT. (scf_virtuals .OR. dft_control%smear)) THEN
+               IF (dft_control%restricted .OR. dft_control%sic_method_id == sic_eo) THEN
+                  ! ROKS needs the same orbitals for both spins, explicit-orbital SIC depends on each orbital
+                  CALL cp_warn(__LOCATION__, &
+                               "The orbital energies in the TREXIO file can be wrong for OT with ROKS or EXPLICIT_ORBITALS.")
+               ELSE IF (.NOT. do_kpoints) THEN
+                  CALL rotate_ot_orbitals_of_all_spins(qs_env)
+               END IF
+            END IF
             CALL write_trexio(qs_env, trexio_section)
          END IF
          casino_section => section_vals_get_subs_vals(dft_section, "PRINT%CASINO")
@@ -2487,27 +2531,7 @@ CONTAINS
                END IF
 
                IF ((do_dos .OR. do_projected_dos) .AND. .NOT. scf_virtuals) THEN
-                  DO ispin = 1, dft_control%nspins
-                     ! With ADMM, temporarily modify the Kohn-Sham matrix while updating the
-                     ! eigenvalues and rotating the occupied OT subspace.
-                     IF (dft_control%do_admm) THEN
-                        CALL admm_correct_for_eigenvalues(ispin, admm_env, ks_rmpv(ispin)%matrix)
-                     END IF
-                     CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, &
-                                     eigenvalues=mo_eigenvalues)
-                     IF (ASSOCIATED(qs_env%mo_derivs)) THEN
-                        mo_coeff_deriv => qs_env%mo_derivs(ispin)%matrix
-                     ELSE
-                        mo_coeff_deriv => NULL()
-                     END IF
-                     CALL calculate_subspace_eigenvalues(mo_coeff, ks_rmpv(ispin)%matrix, mo_eigenvalues, &
-                                                         do_rotation=.TRUE., &
-                                                         co_rotate_dbcsr=mo_coeff_deriv)
-                     CALL set_mo_occupation(mo_set=mos(ispin))
-                     IF (dft_control%do_admm) THEN
-                        CALL admm_uncorrect_for_eigenvalues(ispin, admm_env, ks_rmpv(ispin)%matrix)
-                     END IF
-                  END DO
+                  CALL rotate_ot_orbitals_of_all_spins(qs_env)
                END IF
             END IF
          END IF
@@ -2677,6 +2701,7 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(grid_atom_type), POINTER                      :: grid_atom
       TYPE(iao_env_type)                                 :: iao_env
+      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb, sap_ppnl
@@ -3445,6 +3470,15 @@ CONTAINS
          CALL qs_ks_update_qs_env(qs_env, calculate_forces=.FALSE., &
                                   just_energy=.FALSE.)
          IF (write_xc) qs_env%requires_matrix_vxc = .FALSE.
+         ! The update calculates the derivatives of the energy with respect to the orbitals from the orbitals
+         ! of the SCF, mo_coeff_b. The forces need the same orbitals, but the output may have rotated mo_coeff.
+         ! With LS_SCF, there are no orbitals.
+         CALL get_qs_env(qs_env, mos=mos)
+         IF (ASSOCIATED(mos) .AND. .NOT. (do_kpoints .OR. qs_env%run_rtp)) THEN
+            DO ispin = 1, dft_control%nspins
+               IF (mos(ispin)%use_mo_coeff_b) CALL copy_dbcsr_to_fm(mos(ispin)%mo_coeff_b, mos(ispin)%mo_coeff)
+            END DO
+         END IF
       END IF
 
       ! Write the Kohn-Sham matrices

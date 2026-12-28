@@ -71,8 +71,8 @@ MODULE qs_mo_methods
 
    PUBLIC :: complete_mo_basis
    PUBLIC :: make_basis_simple, make_basis_cholesky, make_basis_sv, make_basis_sm, &
-             make_basis_lowdin, calculate_subspace_eigenvalues, &
-             calculate_orthonormality, calculate_magnitude, make_mo_eig, &
+             make_basis_lowdin, calculate_subspace_eigenvalues, calculate_orthonormality, &
+             calculate_magnitude, make_mo_eig, rotate_ot_orbitals_to_eigenvectors, &
              calculate_orbital_fock_elements, make_mo_set_canonical
 
    INTERFACE calculate_subspace_eigenvalues
@@ -945,6 +945,35 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE calculate_magnitude
+
+! **************************************************************************************************
+!> \brief Rotate the occupied OT orbitals of one spin to eigenvectors of the Kohn-Sham matrix and
+!>        calculate their energies. OT determines only the space of the occupied orbitals, which this
+!>        rotation does not change. The forces are calculated from the orbitals and the derivatives
+!>        of the energy with respect to the orbitals: both are rotated. The copy mo_coeff_b keeps
+!>        the orbitals of the SCF.
+!> \param mo_set orbitals of this spin
+!> \param ispin spin
+!> \param matrix_ks Kohn-Sham matrix of this spin
+!> \param mo_derivs derivatives of the energy with respect to the orbitals, for all spins
+! **************************************************************************************************
+   SUBROUTINE rotate_ot_orbitals_to_eigenvectors(mo_set, ispin, matrix_ks, mo_derivs)
+      TYPE(mo_set_type), INTENT(IN)                      :: mo_set
+      INTEGER, INTENT(IN)                                :: ispin
+      TYPE(dbcsr_type), POINTER                          :: matrix_ks
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mo_derivs
+
+      TYPE(dbcsr_type), POINTER                          :: mo_coeff_deriv
+
+      NULLIFY (mo_coeff_deriv)
+      IF (ASSOCIATED(mo_derivs)) THEN
+         ! ROKS has only one matrix for both spins
+         IF (ispin <= SIZE(mo_derivs)) mo_coeff_deriv => mo_derivs(ispin)%matrix
+      END IF
+      CALL calculate_subspace_eigenvalues(mo_set%mo_coeff, matrix_ks, mo_set%eigenvalues, &
+                                          co_rotate_dbcsr=mo_coeff_deriv)
+
+   END SUBROUTINE rotate_ot_orbitals_to_eigenvectors
 
 ! **************************************************************************************************
 !> \brief  Calculate KS eigenvalues starting from  OF MOS

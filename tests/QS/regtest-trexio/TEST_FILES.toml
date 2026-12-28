@@ -11,4 +11,5 @@
 "h3_roks_kp_full.inp"     = [
   {matcher = "TextPresent", text = "TREXIO| Reused SCF MO coefficients for the full k-point grid."}
 ]
+"lih_ot.inp"              = [{matcher = "Atomic_force_2_x", tol = 1.0E-5, ref = 1.40882477E-01}]
 #EOF
