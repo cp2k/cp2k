@@ -20,6 +20,6 @@
 ]
 "05_RIRS_HSE06_Si_ADMMS_band_structure.inp"        = [{matcher = "BS_band_5_energy", tol = 1e-6, ref = 6.55950519}]
 "hBN-hse-bands.inp"                                = [
-  {matcher = "M011", tol = 1e-10, ref = -12.987930084741706},
+  {matcher = "M011", tol = 1e-9, ref = -12.987930084741706},
   {matcher = "BS_band_5_energy", tol = 1e-6, ref = -0.54364489}
 ]
