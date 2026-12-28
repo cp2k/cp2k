@@ -649,12 +649,15 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: m
 
       INTEGER                                            :: ip
-      REAL(KIND=dp)                                      :: f15, p0, p1, p15, s2, s4, s6, t1, t10, &
-                                                            t12, t13, t14, t19, t2, t25, t3, t8, t9
+      REAL(KIND=dp)                                      :: f0, f15, p0, p1, p15, s2, s4, s6, t1, &
+                                                            t10, t12, t13, t14, t19, t2, t25, t3, &
+                                                            t8, t9
 
-      t1 = 1.296_dp
-      t2 = 14.0_dp
-      t3 = 0.2_dp
+!     s from calc_wave_vector is 2^(1/3) times the reduced gradient of the paper
+      f0 = 2.0_dp**(-f13)
+      t1 = 1.296_dp*f0**2
+      t2 = 14.0_dp*f0**4
+      t3 = 0.2_dp*f0**6
       f15 = 1.0_dp/15.0_dp
 
 !$OMP     PARALLEL DO DEFAULT(NONE) &
@@ -863,15 +866,17 @@ CONTAINS
          t35, t37, t38, t39, t4, t40, t44, t47, t48, t5, t50, t51, t53, t55, t56, t57, t58, t59, &
          t6, t60, t64, t65, t69, t7, t70, t71, t73, t77, t78, t8, t80, t82, t9, t90, t93, t94, &
          t96, t98
-      REAL(KIND=dp)                                      :: a1, a2, a3, a4, a5, b, o, x
+      REAL(KIND=dp)                                      :: a1, a2, a3, a4, a5, b, f0, o, x
 
+!     s from calc_wave_vector is 2^(1/3) times the reduced gradient of the paper
+      f0 = 2.0_dp**(-f13)
       o = 1.0_dp
-      a1 = 0.19645_dp
-      a2 = 0.2743_dp
-      a3 = 0.1508_dp
-      a4 = 100.0_dp
-      b = 0.8145161_dp
-      a5 = 0.004_dp
+      a1 = 0.19645_dp*f0
+      a2 = 0.2743_dp*f0**2
+      a3 = 0.1508_dp*f0**2
+      a4 = 100.0_dp*f0**2
+      b = 7.7956_dp*f0
+      a5 = 0.004_dp*f0**4
       IF (m >= 0) THEN
 
 !$OMP       DO
