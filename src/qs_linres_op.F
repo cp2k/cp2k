@@ -54,7 +54,7 @@ MODULE qs_linres_op
                                               cp_to_string
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr
-   USE efield_tb_methods,               ONLY: efield_tb_check_bonds
+   USE efield_tb_methods,               ONLY: efield_tb_check_images
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type
    USE kinds,                           ONLY: dp
@@ -655,7 +655,7 @@ CONTAINS
       CALL get_qs_env(qs_env=qs_env, dft_control=dft_control, polar_env=polar_env)
       CALL get_polar_env(polar_env=polar_env, do_periodic=do_periodic)
       IF (dft_control%qs_control%dftb .OR. dft_control%qs_control%xtb) THEN
-         CALL efield_tb_check_bonds(qs_env, polar=.TRUE.)
+         CALL efield_tb_check_images(qs_env, polar=.TRUE.)
          IF (do_periodic) THEN
             CALL polar_tb_operators_berry(qs_env)
          ELSE

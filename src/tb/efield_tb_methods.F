@@ -55,25 +55,28 @@ MODULE efield_tb_methods
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'efield_tb_methods'
 
-   PUBLIC :: efield_tb_check_bonds, efield_tb_matrix
+   PUBLIC :: efield_tb_check_images, efield_tb_matrix
 
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Warn if a bond of the input structure is cut by the cell boundary. The atoms are not folded into
-!>        the cell, so that its two atoms are at a potential difference of (field)*(lattice vector).
-!>        This is zero for a lattice vector perpendicular to the field, e.g. in a slab
+!> \brief Warn once per calculation that the dipole of the atomic charges depends on the periodic images of
+!>        the atoms. The atoms are not folded into the cell, so that a charge transferred between two images
+!>        changes the energy by (charge)*(field)*(lattice vector). This is zero for a lattice vector
+!>        perpendicular to the field, e.g. in a slab. A second warning is given if a bond is cut
 !> \param qs_env ...
 !> \param polar check for the polarizability, i.e. for a field in all the directions
 ! **************************************************************************************************
-   SUBROUTINE efield_tb_check_bonds(qs_env, polar)
+   SUBROUTINE efield_tb_check_images(qs_env, polar)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: polar
 
-      INTEGER                                            :: iatom, jatom, ncut
-      LOGICAL                                            :: dfield, my_polar
-      REAL(KIND=dp)                                      :: ra, rb, shift
-      REAL(KIND=dp), DIMENSION(3)                        :: dr, pol, rab
+      INTEGER                                            :: i, iatom, jatom, ncut
+      LOGICAL                                            :: my_polar, periodic
+      REAL(KIND=dp)                                      :: ra, rb
+      REAL(KIND=dp), DIMENSION(3)                        :: dr, rab
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: proj
+      TYPE(cell_type), POINTER                           :: cell
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_iterator_p_type), &
@@ -82,24 +85,45 @@ CONTAINS
          POINTER                                         :: sab_orb
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      CALL get_qs_env(qs_env, dft_control=dft_control, para_env=para_env, &
+      CALL get_qs_env(qs_env, cell=cell, dft_control=dft_control, para_env=para_env, &
                       particle_set=particle_set, sab_orb=sab_orb)
       my_polar = .FALSE.
       IF (PRESENT(polar)) my_polar = polar
       IF (.NOT. (my_polar .OR. dft_control%apply_period_efield .OR. dft_control%apply_efield)) RETURN
-      IF (qs_env%sim_step > 0) RETURN
+      IF (dft_control%efield_tb_checked) RETURN
 
-      dfield = .FALSE.
-      pol = 0.0_dp
-      IF (.NOT. my_polar) THEN
-         IF (dft_control%apply_period_efield) THEN
-            dfield = dft_control%period_efield%displacement_field
-            pol = dft_control%period_efield%polarisation
+      ! projection of a lattice vector on the directions of the field
+      proj = 0.0_dp
+      IF (my_polar) THEN
+         DO i = 1, 3
+            proj(i, i) = 1.0_dp
+         END DO
+      ELSE IF (dft_control%apply_period_efield) THEN
+         IF (dft_control%period_efield%displacement_field) THEN
+            ! the field at constant D has all the directions of the dipole
+            DO i = 1, 3
+               proj(i, i) = dft_control%period_efield%d_filter(i)
+            END DO
          ELSE
-            pol = dft_control%efield_fields(1)%efield%polarisation
+            proj(1, :) = dft_control%period_efield%polarisation
          END IF
-         IF (NORM2(pol) > 0.0_dp) pol = pol/NORM2(pol)
+      ELSE
+         proj(1, :) = dft_control%efield_fields(1)%efield%polarisation
       END IF
+      IF (NORM2(proj) > 0.0_dp) proj = proj/NORM2(proj)
+
+      periodic = .FALSE.
+      DO i = 1, 3
+         IF (cell%perd(i) == 1 .AND. NORM2(MATMUL(proj, cell%hmat(:, i))) > 1.0E-3_dp) periodic = .TRUE.
+      END DO
+      IF (.NOT. periodic) RETURN
+
+      dft_control%efield_tb_checked = .TRUE.
+      CALL cp_warn(__LOCATION__, "With xTB and DFTB the dipole in an electric field, or for the "// &
+                   "polarizability, is computed from the atomic charges and the coordinates as they are given. "// &
+                   "If charge is transferred between molecules in different periodic images, e.g. along a "// &
+                   "hydrogen bond across the cell boundary, the energy, the forces, and the polarizability "// &
+                   "depend on the images chosen, also if each molecule is whole.")
 
       ncut = 0
       CALL neighbor_list_iterator_create(nl_iterator, sab_orb)
@@ -107,15 +131,7 @@ CONTAINS
          CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, r=rab)
          ! lattice vector between the images used for the field and for the overlap
          dr = particle_set(jatom)%r - particle_set(iatom)%r - rab
-         IF (my_polar) THEN
-            shift = NORM2(dr)
-         ELSE IF (dfield) THEN
-            ! the field at constant D has all the directions of the dipole
-            shift = NORM2(dft_control%period_efield%d_filter*dr)
-         ELSE
-            shift = ABS(SUM(pol*dr))
-         END IF
-         IF (shift < 1.0E-3_dp) CYCLE
+         IF (NORM2(MATMUL(proj, dr)) < 1.0E-3_dp) CYCLE
          CALL get_atomic_kind(particle_set(iatom)%atomic_kind, rcov=ra)
          CALL get_atomic_kind(particle_set(jatom)%atomic_kind, rcov=rb)
          IF (NORM2(rab) < 1.3_dp*bohr*(ra + rb)) ncut = ncut + 1
@@ -130,7 +146,7 @@ CONTAINS
                       "For a solid this choice cannot be avoided.")
       END IF
 
-   END SUBROUTINE efield_tb_check_bonds
+   END SUBROUTINE efield_tb_check_images
 
 ! **************************************************************************************************
 !> \brief ...

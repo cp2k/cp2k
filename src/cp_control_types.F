@@ -859,6 +859,7 @@ MODULE cp_control_types
                                               apply_efield_field = .FALSE., &
                                               apply_vector_potential = .FALSE., &
                                               apply_period_efield = .FALSE., &
+                                              efield_tb_checked = .FALSE., &
                                               apply_external_potential = .FALSE., &
                                               eval_external_potential = .FALSE., &
                                               do_admm = .FALSE., &
