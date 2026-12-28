@@ -154,10 +154,10 @@ CONTAINS
                           "GEMM contracts captured image panels with Bloch phases in k-point batches. "// &
                           "FFT uses supported regular grids; forward transforms also accept subsets. "// &
                           "Inverse FFT accepts weighted regular-grid subsets, including symmetry-reduced "// &
-                          "grids with spatial rotations; atom permutations and basis rotations are applied "// &
-                          "after the FFT contraction. In symmetry-reduced inverse FFT, operation groups whose "// &
-                          "k-points are not a compatible regular-grid subset fall back to direct phase-sum "// &
-                          "(GEMM) contractions; other unsupported forced FFT configurations abort. "// &
+                          "grids with spatial rotations. Symmetry-related k-points are transformed "// &
+                          "together when they share a regular mesh. Otherwise, compatible operation "// &
+                          "groups use separate FFTs and the remaining groups use phase-sum GEMMs. "// &
+                          "Other unsupported forced FFT configurations abort. "// &
                           "Explicit single-point and property Fourier calls are independent of this setting.", &
                           usage="RSKP_TRANSFORM GEMM", type_of_var=enum_t, &
                           enum_c_vals=s2a("GEMM", "FFT"), &
