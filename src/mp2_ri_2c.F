@@ -1294,7 +1294,12 @@ CONTAINS
 
       ! do cholesky decomposition
       CALL cp_fm_cholesky_decompose(matrix=fm_matrix_L, n=dimen_RI, info_out=info_chol)
-      CPASSERT(info_chol == 0)
+      IF (info_chol /= 0) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "The Cholesky decomposition of an RI matrix failed, probably because the functions of "// &
+                       "the RI_AUX basis set are nearly linearly dependent. Use a smaller RI_AUX basis set "// &
+                       "(for automatic basis sets: AUTO_BASIS RI_AUX SMALL).")
+      END IF
 
       IF (.NOT. do_inversion) THEN
          ! clean the lower part of the L^{-1} matrix (just to not have surprises afterwards)

@@ -17,4 +17,5 @@
 "static_COHSEX_H2O_PBE_HFX_window.inp"       = [{matcher = "E_static_COHSEX_gap_DG", tol = 1e-04, ref = 18.021}]
 "BSE_static_COHSEX_H2O_PBE_diagonal_TDA.inp" = [{matcher = "BSE_1st_excit_ener_TDA", tol = 2e-05, ref = 9.9944}]
 "BSE_static_COHSEX_H2O_PBE_qp_update.inp"    = [{matcher = "BSE_1st_excit_ener", tol = 2e-05, ref = 9.8616}]
+"G0W0_CuH_PBE_auto_RI_AUX.inp"               = [{matcher = "E_G0W0_gap", tol = 1e-04, ref = 3.9895}]
 #EOF
