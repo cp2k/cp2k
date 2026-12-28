@@ -160,6 +160,9 @@ MODULE kpoint_methods
    ! One list of local star members, independent of the AO pair.
    TYPE :: kp_density_points_type
       TYPE(k_grid_to_cell_phase_type) :: phases
+      ! Inclusive ranges of operation slots that can share an inverse FFT.
+      INTEGER :: nfft = 0
+      INTEGER, ALLOCATABLE :: fft_groups(:, :)
       INTEGER, ALLOCATABLE :: ikp(:), slot(:)
       REAL(KIND=dp), ALLOCATABLE :: weight(:), xkp(:, :)
    END TYPE kp_density_points_type
@@ -2233,8 +2236,7 @@ CONTAINS
                                                             nkp, nspin
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: aux_fit, compatible, do_symmetric, &
-                                                            has_spatial_rotation, local, &
-                                                            mixed_aux_orb_local
+                                                            local, mixed_aux_orb_local, regular_fft
       TYPE(dbcsr_p_type), DIMENSION(2)                   :: components
       TYPE(dbcsr_type), POINTER                          :: cpmat, rpmat
       TYPE(kp_matrix_view_type), ALLOCATABLE             :: source(:, :)
@@ -2336,34 +2338,32 @@ CONTAINS
       END IF
       SELECT CASE (kpoint%rskp_transform)
       CASE (rskp_backend_gemm)
-         CALL kpoint_density_transform_batched(kpoint, source, denmat, rpmat, transform_plan, &
-                                               for_aux_fit=aux_fit, mixed_aux_orb=mixed_aux_orb_local)
+         regular_fft = .FALSE.
       CASE (rskp_backend_fft)
          IF (.NOT. ASSOCIATED(kpoint%index_to_cell)) THEN
             CPABORT("Inverse FFT needs a lattice image map")
          END IF
          CPASSERT(nimg <= SIZE(kpoint%index_to_cell, 2))
-         has_spatial_rotation = .FALSE.
+         regular_fft = .TRUE.
          DO ik = 1, nkp
-            IF (kpoint%kp_sym(ik)%kpoint_sym%apply_symmetry) has_spatial_rotation = .TRUE.
+            IF (kpoint%kp_sym(ik)%kpoint_sym%apply_symmetry) regular_fft = .FALSE.
          END DO
-         IF (has_spatial_rotation) THEN
-            CALL kpoint_density_transform_batched(kpoint, source, denmat, rpmat, transform_plan, &
-                                                  for_aux_fit=aux_fit, &
-                                                  mixed_aux_orb=mixed_aux_orb_local, use_fft=.TRUE.)
-         ELSE
-            ALLOCATE (cpmat)
-            CALL dbcsr_create(cpmat, template=rpmat, &
-                              matrix_type=MERGE(dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, do_symmetric))
-            CALL cp_dbcsr_alloc_block_from_nbl(cpmat, sab_nl)
-            CALL dbcsr_set(cpmat, 0.0_dp)
-            components(2)%matrix => cpmat
-            CALL kpoint_density_transform_regular_grid(kpoint, source, denmat, components, fmwork, &
-                                                       transform_plan)
-         END IF
       CASE DEFAULT
          CPABORT("Unknown RSKP transform backend")
       END SELECT
+
+      IF (regular_fft) THEN
+         ALLOCATE (cpmat)
+         CALL dbcsr_create(cpmat, template=rpmat, &
+                           matrix_type=MERGE(dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, do_symmetric))
+         CALL cp_dbcsr_alloc_block_from_nbl(cpmat, sab_nl)
+         CALL dbcsr_set(cpmat, 0.0_dp)
+         components(2)%matrix => cpmat
+         CALL kpoint_density_transform_regular_grid(kpoint, source, denmat, components, fmwork, transform_plan)
+      ELSE
+         CALL kpoint_density_transform_batched(kpoint, source, denmat, rpmat, transform_plan, &
+                                               for_aux_fit=aux_fit, mixed_aux_orb=mixed_aux_orb_local)
+      END IF
 
       CALL dbcsr_deallocate_matrix(rpmat)
       IF (ASSOCIATED(cpmat)) CALL dbcsr_deallocate_matrix(cpmat)
@@ -2374,7 +2374,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Contract complete image sets of owner-local AO pairs over parallel k-point batches.
-!>        The GEMM path rotates local star members while packing their k columns. MPI
+!>        Both backends rotate local star members while packing their k columns. MPI
 !>        returns the contracted blocks to their DBCSR owner after image expansion.
 !>        Batch complete pairs for one owner while bounding the packed output per spin.
 !> \param kpoint k-point distribution, symmetry operations and lattice image map
@@ -2384,16 +2384,15 @@ CONTAINS
 !> \param plan neighbor-list traversal and storage conventions
 !> \param for_aux_fit use auxiliary basis rotations for the density
 !> \param mixed_aux_orb use different auxiliary and orbital basis rotations
-!> \param use_fft transform each pair using the lattice FFT
 ! **************************************************************************************************
    SUBROUTINE kpoint_density_transform_batched(kpoint, source, denmat, template, plan, for_aux_fit, &
-                                               mixed_aux_orb, use_fft)
+                                               mixed_aux_orb)
       TYPE(kpoint_type), POINTER                         :: kpoint
       TYPE(kp_matrix_view_type), INTENT(IN)              :: source(:, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :)                :: denmat
       TYPE(dbcsr_type), POINTER                          :: template
       TYPE(kp_transform_plan_type), INTENT(IN)           :: plan
-      LOGICAL, INTENT(IN), OPTIONAL                      :: for_aux_fit, mixed_aux_orb, use_fft
+      LOGICAL, INTENT(IN), OPTIONAL                      :: for_aux_fit, mixed_aux_orb
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_density_transform_batched'
       INTEGER, PARAMETER                                 :: max_pairs = 32, max_values = 32768
@@ -2407,18 +2406,14 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: slice_counts, slice_displs
       INTEGER, DIMENSION(:), POINTER                     :: col_offset, col_size, row_offset, &
                                                             row_size
-      LOGICAL                                            :: found, trans, use_fft_local
-      REAL(KIND=dp), ALLOCATABLE                         :: local_weight(:), rotation_work(:, :), &
-                                                            slice(:)
-      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: sums(:, :, :), values(:, :)
+      LOGICAL                                            :: found, trans
+      REAL(KIND=dp), ALLOCATABLE                         :: local_weight(:), slice(:), values(:, :)
       REAL(KIND=dp), POINTER                             :: block(:, :)
       TYPE(kp_density_group_type), ALLOCATABLE           :: groups(:)
       TYPE(kp_density_points_type)                       :: points
       TYPE(local_gemm_ctxt_type), ALLOCATABLE            :: gemm_ctx(:)
       TYPE(mp_para_env_type), POINTER                    :: world
 
-      use_fft_local = .FALSE.
-      IF (PRESENT(use_fft)) use_fft_local = use_fft
       CALL timeset(routineN, handle)
       world => kpoint%blacs_env_all%para_env
       CALL timeset('kp_density_plan', stage_handle)
@@ -2555,8 +2550,7 @@ CONTAINS
                nblock = row_size(jobs(1, i))*col_size(jobs(2, i))*(j - i + 1)
                CALL kp_density_contract_tile(source, tiles, groups, points, jobs(:, i:j), available(:, pair), &
                                              plan%symmetric, row_size, col_size, row_offset, col_offset, &
-                                             values(offset + 1:offset + nblock, :), sums, rotation_work, &
-                                             gemm_ctx, kpoint%nkp_grid, use_fft_local)
+                                             values(offset + 1:offset + nblock, :), gemm_ctx, kpoint%nkp_grid)
                offset = offset + nblock
             END DO
             CALL timestop(stage_handle)
@@ -2618,8 +2612,8 @@ CONTAINS
       TYPE(kp_density_points_type), INTENT(OUT)          :: points
       LOGICAL, INTENT(IN), OPTIONAL                      :: for_aux_fit, mixed_aux_orb
 
-      INTEGER                                            :: i, ik, ikp, is, ncontrib, nrot, pass, &
-                                                            slot
+      INTEGER                                            :: first, i, ik, ikp, is, last, ncontrib, &
+                                                            nrot, pass, slot
       INTEGER, ALLOCATABLE                               :: counts(:)
       LOGICAL                                            :: same_gauge
       TYPE(kpoint_sym_type), POINTER                     :: kpsym
@@ -2689,6 +2683,24 @@ CONTAINS
             ALLOCATE (points%ikp(i), points%slot(i), points%weight(i), points%xkp(3, i))
          END IF
       END DO
+
+      ! Usually all local star members share one shifted mesh. Otherwise keep
+      ! the per-operation FFT eligibility and let GEMM handle irregular groups.
+      IF (kpoint%rskp_transform /= rskp_backend_fft .OR. SIZE(points%ikp) == 0) RETURN
+      ALLOCATE (points%fft_groups(2, SIZE(groups)))
+      IF (regular_kpoint_grid(points%xkp, kpoint%nkp_grid, allow_incomplete=.TRUE.)) THEN
+         points%nfft = 1
+         points%fft_groups(:, 1) = [0, UBOUND(groups, 1)]
+      ELSE
+         DO slot = 0, UBOUND(groups, 1)
+            first = groups(slot)%first
+            last = groups(slot)%last
+            IF (first > last) CYCLE
+            IF (.NOT. regular_kpoint_grid(points%xkp(:, first:last), kpoint%nkp_grid, allow_incomplete=.TRUE.)) CYCLE
+            points%nfft = points%nfft + 1
+            points%fft_groups(:, points%nfft) = slot
+         END DO
+      END IF
    END SUBROUTINE kp_density_groups_create
 
 ! **************************************************************************************************
@@ -2777,15 +2789,11 @@ CONTAINS
 !> \param row_offset ...
 !> \param col_offset ...
 !> \param TARGET flattened output images, one column per spin
-!> \param sums reusable FFT output
-!> \param rotation_work reusable FFT rotation buffer
 !> \param gemm_ctx worker-owned local GEMM contexts
 !> \param nkp_grid ...
-!> \param use_fft ...
 ! **************************************************************************************************
    SUBROUTINE kp_density_contract_tile(source, tiles, groups, points, jobs, available, symmetric, &
-                                       row_size, col_size, row_offset, col_offset, TARGET, &
-                                       sums, rotation_work, gemm_ctx, nkp_grid, use_fft)
+                                       row_size, col_size, row_offset, col_offset, TARGET, gemm_ctx, nkp_grid)
       TYPE(kp_matrix_view_type), INTENT(IN)              :: source(:, :)
       INTEGER, INTENT(IN)                                :: tiles(:, :, :, :)
       TYPE(kp_density_group_type), INTENT(IN)            :: groups(0:)
@@ -2794,25 +2802,19 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: symmetric
       INTEGER, INTENT(IN)                                :: row_size(:), col_size(:), row_offset(:), &
                                                             col_offset(:)
-      REAL(KIND=dp), INTENT(INOUT), TARGET               :: target(:, :)
-      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT), TARGET  :: sums(:, :, :)
-      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: rotation_work(:, :)
+      REAL(KIND=dp), INTENT(INOUT)                       :: target(:, :)
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm_ctx(:)
       INTEGER, INTENT(IN)                                :: nkp_grid(3)
-      LOGICAL, INTENT(IN)                                :: use_fft
 
-      INTEGER                                            :: a, b, first, i, ikp, image, ispin, j, k, &
-                                                            last, m, ncol, nrow, slot
-      LOGICAL                                            :: contributes, handled, need_gemm
-      REAL(KIND=dp), POINTER                             :: source_block(:, :), target_block(:, :)
+      INTEGER                                            :: a, b, first, i, ikp, j, k, last, ncol, &
+                                                            nrow, slot
+      LOGICAL                                            :: contributes
       TYPE(k_grid_to_cell_block_type), ALLOCATABLE       :: blocks(:)
 
       nrow = row_size(jobs(1, 1))
       ncol = col_size(jobs(2, 1))
-      m = nrow*ncol
-      IF (m == 0) RETURN
+      IF (nrow == 0 .OR. ncol == 0) RETURN
       ALLOCATE (blocks(0:UBOUND(groups, 1)))
-      need_gemm = .FALSE.
       DO slot = 0, UBOUND(groups, 1)
          first = groups(slot)%first
          last = groups(slot)%last
@@ -2841,37 +2843,24 @@ CONTAINS
                CPASSERT(ASSOCIATED(blk%left) .AND. ASSOCIATED(blk%right))
                CPASSERT(ALL(SHAPE(blk%left) == nrow) .AND. ALL(SHAPE(blk%right) == ncol))
             END IF
-
-            ! The lattice FFT still samples each operation separately. Incompatible
-            ! subsets join the same batched GEMM as in the direct transform.
-            handled = .FALSE.
-            IF (use_fft) THEN
-               CALL k_grid_to_cell_contract_fft(source, tiles, points%ikp(first:last), points%xkp(:, first:last), &
-                                                points%weight(first:last), jobs(4:8, :), blk%pair, &
-                                                [row_size(a), col_size(b)], blk%offset, blk%shift, &
-                                                blk%time_reversal, blk%trans, nkp_grid, sums, handled)
-            END IF
-            IF (.NOT. handled) THEN
-               need_gemm = .TRUE.
-               CYCLE
-            END IF
-            blk%pair = 0
-            DO ispin = 1, SIZE(source, 2)
-               DO image = 1, SIZE(jobs, 2)
-                  IF (op%identity) THEN
-                     TARGET((image - 1)*m + 1:image*m, ispin) = &
-                        TARGET((image - 1)*m + 1:image*m, ispin) + sums(:, image, ispin)
-                  ELSE
-                     source_block(1:row_size(a), 1:col_size(b)) => sums(:, image, ispin)
-                     target_block(1:nrow, 1:ncol) => TARGET((image - 1)*m + 1:image*m, ispin)
-                     CALL kp_symmetry_rotate_block(source_block, blk%left, blk%right, blk%trans, &
-                                                   1.0_dp, target_block, rotation_work)
-                  END IF
-               END DO
-            END DO
          END ASSOCIATE
       END DO
-      IF (need_gemm) THEN
+
+      ! At the origin the transform reduces to a weighted sum.
+      IF (points%nfft > 0 .AND. ANY(jobs(4:6, :) /= 0)) THEN
+         DO k = 1, points%nfft
+            i = points%fft_groups(1, k)
+            j = points%fft_groups(2, k)
+            IF (ALL(blocks(i:j)%pair(1) == 0)) CYCLE
+            first = groups(i)%first
+            last = groups(j)%last
+            CALL k_grid_to_cell_contract_fft(source, tiles, points%ikp(first:last), points%xkp(:, first:last), &
+                                             points%weight(first:last), jobs(4:8, :), points%slot(first:last), blocks, &
+                                             [nrow, ncol], nkp_grid, TARGET, SIZE(gemm_ctx))
+            blocks(i:j)%pair(1) = 0
+         END DO
+      END IF
+      IF (ANY(blocks%pair(1) /= 0)) THEN
          CALL k_grid_to_cell_contract(source, tiles, points%ikp, points%xkp, points%weight, jobs(4:8, :), &
                                       points%slot, blocks, [nrow, ncol], points%phases, TARGET, gemm_ctx)
       END IF
