@@ -36,10 +36,10 @@ MODULE ri_rs_grid_atomic_clusters
    REAL(KIND=dp), PARAMETER :: bond_length_per_covalent_radii = 1.3_dp
    ! Atoms up to this factor times the distance of the third nearest atom enter together with it.
    REAL(KIND=dp), PARAMETER :: same_distance_factor = 1.01_dp
-   ! Atoms at equal distance |R| (12 in an fcc metal) are ordered by |R| - w e·R with this small weight
-   ! w and unit vector e, so that the rounding of the coordinates does not decide which 7 are chosen.
-   REAL(KIND=dp), PARAMETER :: direction_weight = 1.0E-4_dp, &
-                               ordering_direction(3) = [0.48_dp, 0.60_dp, 0.64_dp]
+   ! If not all of several equally distant atoms fit into the 8 atoms (12 neighbours in an fcc metal), those
+   ! listed first enter (atoms and their periodic images). For this, a distance grows by this factor per
+   ! position in the list: more than its rounding error, but without any effect on the limits above.
+   REAL(KIND=dp), PARAMETER :: distance_increase_per_position = 1.0E-10_dp
 
 CONTAINS
 
@@ -188,10 +188,9 @@ CONTAINS
       END DO
       IF (radius < 0.0_dp) THEN
          ALLOCATE (distance(nimages), order(nimages))
-         ! Distance to the centre atom with the small term that orders atoms at equal distance
          DO iimage = 1, nimages
-            delta(:) = center_work(:, iimage) - center_atom
-            distance(iimage) = NORM2(delta) - direction_weight*DOT_PRODUCT(ordering_direction, delta)
+            distance(iimage) = NORM2(center_work(:, iimage) - center_atom)* &
+                               (1.0_dp + distance_increase_per_position*iimage)
          END DO
          CALL sort(distance, nimages, order)
          ! The first entries of the sorted list are the centre atom and its nearest neighbours
