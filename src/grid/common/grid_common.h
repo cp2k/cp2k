@@ -199,6 +199,46 @@ GRID_HOST_DEVICE static inline int idx(const orbital a) {
   return coset(a.l[0], a.l[1], a.l[2]);
 }
 
+/*******************************************************************************
+ * \brief Powers of a Cartesian orbital and indices of its neighbors, i.e. of
+ *the orbitals with one power increased or decreased.
+ ******************************************************************************/
+typedef struct {
+  int power[3];
+  int up[3];
+  int down[3]; // equals the orbital itself when the power is zero
+} orbital_neighbors;
+
+/*******************************************************************************
+ * \brief Fills neighbors[idx(a)] for all orbitals a up to angular momentum
+ *lmax.
+ ******************************************************************************/
+static inline void get_orbital_neighbors(const int lmax,
+                                         orbital_neighbors neighbors[]) {
+  int i = 0;
+  for (int l = 0; l <= lmax; l++) {
+    const int size_l = (l + 1) * (l + 2) / 2; // number of orbitals in shell l
+    const int size_lm1 = l * (l + 1) / 2;     // number of orbitals in shell l-1
+    for (int t = 0; t <= l; t++) {            // t = ly + lz
+      for (int lz = 0; lz <= t; lz++) {
+        const int ly = t - lz;
+        const int lx = l - t;
+        orbital_neighbors *n = &neighbors[i];
+        n->power[0] = lx;
+        n->power[1] = ly;
+        n->power[2] = lz;
+        n->up[0] = i + size_l;
+        n->up[1] = i + size_l + t + 1;
+        n->up[2] = i + size_l + t + 2;
+        n->down[0] = (lx > 0) ? i - size_lm1 : i;
+        n->down[1] = (ly > 0) ? i - size_lm1 - t : i;
+        n->down[2] = (lz > 0) ? i - size_lm1 - t - 1 : i;
+        i++;
+      }
+    }
+  }
+}
+
 #endif // GRID_COMMON_H
 
 // EOF

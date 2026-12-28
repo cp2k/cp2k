@@ -8,6 +8,7 @@
 #include "../../base/cp_assert.h"
 #include <limits.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +20,7 @@
 #include "../common/grid_common.h"
 #include "../common/grid_library.h"
 #include "../common/grid_sphere_cache.h"
+#include "grid_cpu_simd.h"
 
 #define GRID_MAX_LP_OPTIMIZED 9
 
@@ -834,59 +836,507 @@ general_precompute_mapping(const int index_min, const int index_max,
 }
 
 /*******************************************************************************
+ * \brief Computes y[i] = exp(x[i]) for |x[i]| < 700 with a loop that the
+ *        compiler can vectorize, accurate to about one unit in the last place.
+ ******************************************************************************/
+static inline void general_exp(const int n, const double x[],
+                               double *restrict y) {
+#pragma omp simd
+  for (int i = 0; i < n; i++) {
+    // exp(x) = 2**m * exp(r) with |r| <= 0.5 * log(2)
+    const double shift = 6755399441055744.0; // 1.5 * 2**52 rounds to integers
+    const double m_shifted = x[i] * 1.44269504088896338700e+00 + shift;
+    const double m = m_shifted - shift;
+    const double r = (x[i] - m * 6.93147180369123816490e-01) -
+                     m * 1.90821492927058770002e-10;
+    double p = 1.0 / 6227020800.0; // Taylor series up to r**13
+    p = p * r + 1.0 / 479001600.0;
+    p = p * r + 1.0 / 39916800.0;
+    p = p * r + 1.0 / 3628800.0;
+    p = p * r + 1.0 / 362880.0;
+    p = p * r + 1.0 / 40320.0;
+    p = p * r + 1.0 / 5040.0;
+    p = p * r + 1.0 / 720.0;
+    p = p * r + 1.0 / 120.0;
+    p = p * r + 1.0 / 24.0;
+    p = p * r + 1.0 / 6.0;
+    p = p * r + 0.5;
+    p = p * r + 1.0;
+    p = p * r + 1.0;
+    // The low bits of m_shifted hold m, shift m + 1023 into the exponent field.
+    union {
+      double d;
+      uint64_t u;
+    } bits, scale;
+    bits.d = m_shifted;
+    scale.u = (bits.u + 1023) << 52;
+    y[i] = p * scale.d;
+  }
+}
+
+/*******************************************************************************
  * \brief Fill one of the 2D tables that speedup 3D Gaussian (Mathieu's trick).
+ *        Row j holds exp(-0.5*a**2 - 2ab - 0.5*b**2) for all i, followed by
+ *        zeros up to stride_i. The arguments di, dj are the distances from the
+ *        center in grid points and factor is that of the mixed term.
  * \author Ole Schuett
  ******************************************************************************/
 static inline void
-general_fill_exp_table(const int idir, const int jdir, const int index_min[3],
-                       const int index_max[3], const double zetp,
-                       const double dh[3][3], const double gp[3],
-                       double exp_table[]) {
+general_fill_exp_table(const int range_i, const int range_j, const int stride_i,
+                       const double factor, const double di[],
+                       const double dj[], const double exp_half_i[],
+                       const double exp_half_j[], double *restrict exp_table) {
 
-  const int stride_i = index_max[idir] - index_min[idir] + 1;
-  const double h_ii = dh[idir][0] * dh[idir][0] + dh[idir][1] * dh[idir][1] +
-                      dh[idir][2] * dh[idir][2];
-  const double h_jj = dh[jdir][0] * dh[jdir][0] + dh[jdir][1] * dh[jdir][1] +
-                      dh[jdir][2] * dh[jdir][2];
-  const double h_ij = dh[idir][0] * dh[jdir][0] + dh[idir][1] * dh[jdir][1] +
-                      dh[idir][2] * dh[jdir][2];
+  // The mixed term is built up along j, because then the ratio between
+  // neighboring rows depends only on i and the loops over i vectorize.
+  // Start at the center to stay within the range of floating point numbers.
+  const int j_center = imax(0, imin(range_j - 1, (int)(-dj[0])));
 
-  double exp_half_i[stride_i];
-  for (int i = index_min[idir]; i <= index_max[idir]; i++) {
-    const double di = i - gp[idir];
-    exp_half_i[i - index_min[idir]] = exp(-0.5 * zetp * di * di * h_ii);
+  double exponent[stride_i], ratio_up[stride_i], ratio_down[stride_i];
+  double row_up[stride_i], row_down[stride_i];
+  for (int i = 0; i < range_i; i++) {
+    exponent[i] = factor * di[i];
+  }
+  general_exp(range_i, exponent, ratio_up);
+  for (int i = 0; i < range_i; i++) {
+    exponent[i] *= dj[j_center];
+  }
+  general_exp(range_i, exponent, row_up);
+#pragma omp simd
+  for (int i = 0; i < range_i; i++) {
+    row_up[i] *= exp_half_i[i];
+    row_down[i] = row_up[i];
+    ratio_down[i] = 1.0 / ratio_up[i];
+  }
+  for (int i = range_i; i < stride_i; i++) {
+    ratio_up[i] = ratio_down[i] = row_up[i] = row_down[i] = 0.0;
   }
 
-  for (int j = index_min[jdir]; j <= index_max[jdir]; j++) {
-    const double dj = j - gp[jdir];
-    const double rjj = 0.5 * dj * dj * h_jj;
-    const double rij_unit = dj * h_ij;
-    const double exp_ij_unit = exp(-zetp * 2.0 * rij_unit);
-
-    // compute exponentials symmetrically around cube center
-    const int i_center = (int)gp[idir];
-    const double di_center = i_center - gp[idir];
-    const double rij_center = di_center * rij_unit;
-    const double exp_ij_center = exp(-zetp * (rjj + 2.0 * rij_center));
-
-    // above center
-    double exp_ij = exp_ij_center;
-    for (int i = i_center; i <= index_max[idir]; i++) {
-      const int idx = (j - index_min[jdir]) * stride_i + i - index_min[idir];
-      exp_table[idx] = exp_ij * exp_half_i[i - index_min[idir]];
-      exp_ij *= exp_ij_unit;
+  for (int j = j_center; j < range_j; j++) {
+    double *restrict table_row = &exp_table[j * stride_i];
+#pragma omp simd
+    for (int i = 0; i < stride_i; i++) {
+      table_row[i] = row_up[i] * exp_half_j[j];
+      row_up[i] *= ratio_up[i];
     }
-
-    // below center
-    const double exp_ij_unit_inv = 1.0 / exp_ij_unit;
-    exp_ij = exp_ij_center * exp_ij_unit_inv;
-    for (int i = i_center - 1; i >= index_min[idir]; i--) {
-      const int idx = (j - index_min[jdir]) * stride_i + i - index_min[idir];
-      exp_table[idx] = exp_ij * exp_half_i[i - index_min[idir]];
-      exp_ij *= exp_ij_unit_inv;
+  }
+  for (int j = j_center - 1; j >= 0; j--) {
+    double *restrict table_row = &exp_table[j * stride_i];
+#pragma omp simd
+    for (int i = 0; i < stride_i; i++) {
+      row_down[i] *= ratio_down[i];
+      table_row[i] = row_down[i] * exp_half_j[j];
     }
   }
 }
+
+/*******************************************************************************
+ * \brief Fill the three 2D tables that speedup 3D Gaussian (Mathieu's trick).
+ ******************************************************************************/
+static void general_fill_exp_tables(const int index_min[3], const int range[3],
+                                    const int stride[3], const double zetp,
+                                    const double dh[3][3], const double gp[3],
+                                    double *restrict exp_ij,
+                                    double *restrict exp_jk,
+                                    double *restrict exp_ik) {
+
+  const int max_range = imax(range[0], imax(range[1], range[2]));
+  double d[3][max_range], exp_half[3][max_range], exponent[max_range];
+  double metric[3][3];
+  for (int idir = 0; idir < 3; idir++) {
+    for (int jdir = 0; jdir < 3; jdir++) {
+      metric[idir][jdir] = dh[idir][0] * dh[jdir][0] +
+                           dh[idir][1] * dh[jdir][1] +
+                           dh[idir][2] * dh[jdir][2];
+    }
+    for (int i = 0; i < range[idir]; i++) {
+      d[idir][i] = index_min[idir] + i - gp[idir];
+      exponent[i] = -0.5 * zetp * metric[idir][idir] * d[idir][i] * d[idir][i];
+    }
+    general_exp(range[idir], exponent, exp_half[idir]);
+  }
+  general_fill_exp_table(range[0], range[1], stride[0],
+                         -2.0 * zetp * metric[0][1], d[0], d[1], exp_half[0],
+                         exp_half[1], exp_ij);
+  general_fill_exp_table(range[1], range[2], stride[1],
+                         -2.0 * zetp * metric[1][2], d[1], d[2], exp_half[1],
+                         exp_half[2], exp_jk);
+  general_fill_exp_table(range[0], range[2], stride[0],
+                         -2.0 * zetp * metric[0][2], d[0], d[2], exp_half[0],
+                         exp_half[2], exp_ik);
+}
+
+#if defined(GRID_SIMD_WIDTH)
+/*******************************************************************************
+ * \brief Innermost loop of general_cijk_to_grid_simd. Handles one block of
+ *        GRID_SIMD_WIDTH consecutive indices i for a fixed index k and the
+ *        indices j in [jfirst, jlast]. Because of the periodic boundaries a
+ *        block can consist of several pieces, which are contiguous on the grid.
+ *        Grid points are skipped when (b*dj+r1)*dj+r0 > 0.
+ ******************************************************************************/
+static inline void __attribute__((always_inline)) general_block_to_grid(
+    const int lp, const int npieces, const int jfirst, const int jlast,
+    const int stride_i, const double b, const simd_t v_r1, const simd_t v_r0,
+    const double dj[], const double exp_jk[], const double exp_ij[],
+    const ptrdiff_t row_offset[], const ptrdiff_t piece_offset[],
+    const simd_mask_t piece_mask[], const ptrdiff_t grid_offset,
+    const ptrdiff_t grid_size, GRID_CONST_WHEN_COLLOCATE simd_t cj[],
+    GRID_CONST_WHEN_INTEGRATE double *restrict grid) {
+
+  const simd_t v_b = simd_set1(b);
+  const simd_mask_t mask0 = piece_mask[0];
+  const simd_mask_t mask1 = piece_mask[imin(1, npieces - 1)];
+  const ptrdiff_t offset0 = grid_offset + piece_offset[0];
+  const ptrdiff_t offset1 = grid_offset + piece_offset[imin(1, npieces - 1)];
+
+  // Named variables instead of an array, to keep them in registers.
+  simd_t c0 = cj[0], c1 = cj[imin(1, lp)], c2 = cj[imin(2, lp)];
+  simd_t c3 = cj[imin(3, lp)], c4 = cj[imin(4, lp)], c5 = cj[imin(5, lp)];
+  simd_t c6 = cj[imin(6, lp)], c7 = cj[imin(7, lp)], c8 = cj[imin(8, lp)];
+  simd_t c9 = cj[imin(9, lp)];
+
+  for (int j = jfirst; j <= jlast; j++) {
+    const simd_t v_dj = simd_set1(dj[j]);
+    const simd_mask_t inside = simd_mask_not_positive(
+        simd_fmadd(simd_fmadd(v_b, v_dj, v_r1), v_dj, v_r0));
+    const simd_t v_exp = simd_mul(simd_load(&exp_ij[(ptrdiff_t)j * stride_i]),
+                                  simd_set1(exp_jk[j]));
+
+#if (GRID_DO_COLLOCATE)
+    // collocate
+    simd_t v_reg = simd_set1(0.0);
+    v_reg = (lp >= 9) ? c9 : v_reg;
+    v_reg = (lp >= 8) ? simd_fmadd(v_reg, v_dj, c8) : v_reg;
+    v_reg = (lp >= 7) ? simd_fmadd(v_reg, v_dj, c7) : v_reg;
+    v_reg = (lp >= 6) ? simd_fmadd(v_reg, v_dj, c6) : v_reg;
+    v_reg = (lp >= 5) ? simd_fmadd(v_reg, v_dj, c5) : v_reg;
+    v_reg = (lp >= 4) ? simd_fmadd(v_reg, v_dj, c4) : v_reg;
+    v_reg = (lp >= 3) ? simd_fmadd(v_reg, v_dj, c3) : v_reg;
+    v_reg = (lp >= 2) ? simd_fmadd(v_reg, v_dj, c2) : v_reg;
+    v_reg = (lp >= 1) ? simd_fmadd(v_reg, v_dj, c1) : v_reg;
+    v_reg = simd_mul(simd_fmadd(v_reg, v_dj, c0), v_exp);
+    simd_masked_add(grid, row_offset[j] + offset0, grid_size,
+                    simd_mask_and(inside, mask0), v_reg);
+    if (npieces > 1) {
+      simd_masked_add(grid, row_offset[j] + offset1, grid_size,
+                      simd_mask_and(inside, mask1), v_reg);
+    }
+    for (int ip = 2; ip < npieces; ip++) {
+      simd_masked_add(grid, row_offset[j] + grid_offset + piece_offset[ip],
+                      grid_size, simd_mask_and(inside, piece_mask[ip]), v_reg);
+    }
+#else
+    // integrate
+    simd_t v_reg = simd_masked_load(simd_mask_and(inside, mask0), grid,
+                                    row_offset[j] + offset0);
+    if (npieces > 1) {
+      v_reg = simd_masked_merge(v_reg, simd_mask_and(inside, mask1), grid,
+                                row_offset[j] + offset1);
+    }
+    for (int ip = 2; ip < npieces; ip++) {
+      v_reg =
+          simd_masked_merge(v_reg, simd_mask_and(inside, piece_mask[ip]), grid,
+                            row_offset[j] + grid_offset + piece_offset[ip]);
+    }
+    v_reg = simd_mul(v_reg, v_exp);
+    c0 = simd_add(c0, v_reg);
+#define GRID_NEXT_POWER(N, C)                                                  \
+  if (lp >= N) {                                                               \
+    v_reg = simd_mul(v_reg, v_dj);                                             \
+    C = simd_add(C, v_reg);                                                    \
+  }
+    GRID_NEXT_POWER(1, c1)
+    GRID_NEXT_POWER(2, c2)
+    GRID_NEXT_POWER(3, c3)
+    GRID_NEXT_POWER(4, c4)
+    GRID_NEXT_POWER(5, c5)
+    GRID_NEXT_POWER(6, c6)
+    GRID_NEXT_POWER(7, c7)
+    GRID_NEXT_POWER(8, c8)
+    GRID_NEXT_POWER(9, c9)
+#undef GRID_NEXT_POWER
+#endif
+  }
+
+#if (GRID_DO_COLLOCATE)
+  (void)c9; // depending on lp not used
+#else
+  (void)grid_size;
+  const simd_t c[10] = {c0, c1, c2, c3, c4, c5, c6, c7, c8, c9};
+  for (int jl = 0; jl <= lp; jl++) {
+    cj[jl] = c[jl];
+  }
+#endif
+}
+
+/*******************************************************************************
+ * \brief Vectorized version of general_cijk_kloop_low. It splits the indices i
+ *        into blocks of GRID_SIMD_WIDTH and runs over j in the innermost loop.
+ *        The sums over the powers of (i-gp[0]) and (k-gp[2]) are thereby
+ *        carried out only once per task and once per plane, respectively.
+ ******************************************************************************/
+static inline void __attribute__((always_inline)) general_cijk_to_grid_simd(
+    const int lp, const int npts_local[3], const int index_min[3],
+    const int range[3], const int stride[3], const int map_i[],
+    const int map_j[], const int map_k[], const int sections_i[],
+    const int sections_k[], const double dh[3][3], const double gp[3],
+    const double radius, const double *exp_ij, const double *exp_jk,
+    const double *exp_ik, double *scratch,
+    GRID_CONST_WHEN_COLLOCATE double *cijk,
+    GRID_CONST_WHEN_INTEGRATE double *grid) {
+
+  const int stride_i = stride[0], stride_j = stride[1];
+  const int nblocks = stride_i / GRID_SIMD_WIDTH;
+  const int nblocks_padded =
+      (nblocks + GRID_SIMD_WIDTH - 1) / GRID_SIMD_WIDTH * GRID_SIMD_WIDTH;
+  const int ncoef = (lp + 1) * (lp + 2) / 2; // number of pairs [jl, kl]
+  const ptrdiff_t grid_size =
+      (ptrdiff_t)npts_local[0] * npts_local[1] * npts_local[2];
+
+  // Split blocks into pieces with homogeneous mapping from cube to grid.
+  int piece_start[nblocks + 1], npieces = 0;
+  ptrdiff_t piece_offset[stride_i];
+  simd_mask_t piece_mask[stride_i];
+  for (int ib = 0; ib < nblocks; ib++) {
+    piece_start[ib] = npieces;
+    const int i_block = ib * GRID_SIMD_WIDTH;
+    for (int lane = 0; lane < GRID_SIMD_WIDTH && i_block + lane < range[0];) {
+      const int last_lane =
+          imin(GRID_SIMD_WIDTH - 1, lane + sections_i[i_block + lane]);
+      if (map_i[i_block + lane] >= 0) {
+        piece_offset[npieces] = map_i[i_block + lane] - lane;
+        piece_mask[npieces] = simd_mask_lanes(lane, last_lane);
+        npieces++;
+      }
+      lane = last_lane + 1;
+    }
+  }
+  piece_start[nblocks] = npieces;
+
+  // Find the ranges of j that are within the bounds of the grid.
+  int nranges = 0, range_first[range[1]], range_last[range[1]];
+  ptrdiff_t row_offset[range[1]];
+  for (int j = 0; j < range[1]; j++) {
+    row_offset[j] = (ptrdiff_t)map_j[j] * npts_local[0];
+    if (map_j[j] >= 0) {
+      if (j == 0 || map_j[j - 1] < 0) {
+        range_first[nranges++] = j;
+      }
+      range_last[nranges - 1] = j;
+    }
+  }
+
+  // Scratch space, all parts are aligned.
+  double *const cjk = scratch; // [nblocks][ncoef][GRID_SIMD_WIDTH]
+  double *const di = cjk + nblocks * ncoef * GRID_SIMD_WIDTH;
+  double *const dj = di + stride_i;
+  double *const block_di = dj + stride_j; // first di of each block
+  double *const block_jmin = block_di + nblocks_padded;
+  double *const block_jmax = block_jmin + nblocks_padded;
+  for (int i = 0; i < stride_i; i++) {
+    di[i] = index_min[0] + i - gp[0];
+  }
+  for (int j = 0; j < stride_j; j++) {
+    dj[j] = index_min[1] + j - gp[1];
+  }
+  for (int ib = 0; ib < nblocks_padded; ib++) {
+    block_di[ib] = index_min[0] + ib * GRID_SIMD_WIDTH - gp[0];
+  }
+
+  // Coefficients per block with the powers of (i-gp[0]) already summed up.
+#if (GRID_DO_COLLOCATE)
+  for (int ib = 0; ib < nblocks; ib++) {
+    const simd_t v_di = simd_load(&di[ib * GRID_SIMD_WIDTH]);
+    double *c = &cjk[ib * ncoef * GRID_SIMD_WIDTH];
+    for (int jl = 0; jl <= lp; jl++) {
+      for (int kl = 0; kl <= lp - jl; kl++) {
+        const double *cijk_row = &cijk[(kl * (lp + 1) + jl) * (lp + 1)];
+        simd_t v_c = simd_set1(cijk_row[lp - jl - kl]);
+        for (int il = lp - jl - kl - 1; il >= 0; il--) {
+          v_c = simd_fmadd(v_c, v_di, simd_set1(cijk_row[il]));
+        }
+        simd_store(c, v_c);
+        c += GRID_SIMD_WIDTH;
+      }
+    }
+  }
+#else
+  memset(cjk, 0, nblocks * ncoef * GRID_SIMD_WIDTH * sizeof(double));
+#endif
+
+  // The squared distance from the center of the Gaussian is a quadratic form:
+  //   r**2 = a*di**2 + b*dj**2 + c*dk**2 + 2*d*di*dj + 2*e*di*dk + 2*f*dj*dk
+  const double *h0 = dh[0], *h1 = dh[1], *h2 = dh[2];
+  const double a = h0[0] * h0[0] + h0[1] * h0[1] + h0[2] * h0[2];
+  const double b = h1[0] * h1[0] + h1[1] * h1[1] + h1[2] * h1[2];
+  const double c = h2[0] * h2[0] + h2[1] * h2[1] + h2[2] * h2[2];
+  const double d = h0[0] * h1[0] + h0[1] * h1[1] + h0[2] * h1[2];
+  const double e = h0[0] * h2[0] + h0[1] * h2[1] + h0[2] * h2[2];
+  const double f = h1[0] * h2[0] + h1[1] * h2[1] + h1[2] * h2[2];
+  // Its minimum over di is (p*dj**2 + 2*q*dj*dk + r*dk**2) / a.
+  const double p = a * b - d * d, q = a * f - d * e, r = a * c - e * e;
+  const double radius2 = radius * radius;
+  const double inv_a = 1.0 / a, inv_b = 1.0 / b, inv_p = 1.0 / p;
+  const simd_t v_zero = simd_set1(0.0);
+
+  for (int k = 0; k < range[2]; k++) {
+    if (map_k[k] < 0) {
+      k += sections_k[k]; // skip over out-of-bounds indicies
+      continue;
+    }
+    const double dk = index_min[2] + k - gp[2];
+
+    // The plane cuts an ellipse out of the sphere, find its lowest and its
+    // highest dj and the di of these two points.
+    const double disc = (q * q - p * r) * dk * dk + p * a * radius2;
+    if (disc < 0.0) {
+      continue;
+    }
+    const double dj_low = (-q * dk - sqrt(disc)) * inv_p;
+    const double dj_high = (-q * dk + sqrt(disc)) * inv_p;
+    const double di_low = -(d * dj_low + e * dk) * inv_a;
+    const double di_high = -(d * dj_high + e * dk) * inv_a;
+
+    // Find the range of j for which each block intersects the ellipse.
+    const simd_t v_d = simd_set1(d), v_fdk = simd_set1(f * dk);
+    const simd_t v_minus_ab = simd_set1(-a * b);
+    const simd_t v_r1 = simd_set1(-2.0 * e * dk * b);
+    const simd_t v_r0 = simd_set1((radius2 - c * dk * dk) * b);
+    const simd_t v_minus_inv_b = simd_set1(-inv_b);
+    const simd_t v_jcenter = simd_set1(gp[1] - index_min[1]);
+    for (int ib = 0; ib < nblocks; ib += GRID_SIMD_WIDTH) {
+      const simd_t v_first = simd_load(&block_di[ib]);
+      const simd_t v_last = simd_add(v_first, simd_set1(GRID_SIMD_WIDTH - 1));
+      const simd_t v_dilow =
+          simd_max(v_first, simd_min(v_last, simd_set1(di_low)));
+      const simd_t v_dihigh =
+          simd_max(v_first, simd_min(v_last, simd_set1(di_high)));
+      const simd_t v_hlow = simd_fmadd(v_d, v_dilow, v_fdk);
+      const simd_t v_hhigh = simd_fmadd(v_d, v_dihigh, v_fdk);
+      const simd_t v_disclow = simd_fmadd(
+          v_hlow, v_hlow,
+          simd_fmadd(simd_fmadd(v_minus_ab, v_dilow, v_r1), v_dilow, v_r0));
+      const simd_t v_dischigh = simd_fmadd(
+          v_hhigh, v_hhigh,
+          simd_fmadd(simd_fmadd(v_minus_ab, v_dihigh, v_r1), v_dihigh, v_r0));
+      const simd_t v_rootlow = simd_sqrt(simd_max(v_disclow, v_zero));
+      const simd_t v_roothigh = simd_sqrt(simd_max(v_dischigh, v_zero));
+      const simd_t v_jmin =
+          simd_fmadd(simd_add(v_hlow, v_rootlow), v_minus_inv_b, v_jcenter);
+      const simd_t v_jmax =
+          simd_fmadd(simd_sub(v_hhigh, v_roothigh), v_minus_inv_b, v_jcenter);
+      simd_store(&block_jmin[ib], v_jmin);
+      // Return an empty range if there is no intersection.
+      simd_store(&block_jmax[ib],
+                 simd_select_ge0(v_disclow, v_jmax, simd_set1(-2.0)));
+    }
+
+    const double *exp_jk_row = &exp_jk[k * stride_j];
+    const double *exp_ik_row = &exp_ik[k * stride_i];
+    const ptrdiff_t grid_offset =
+        (ptrdiff_t)map_k[k] * npts_local[1] * npts_local[0];
+    const simd_t v_dk = simd_set1(dk);
+
+    for (int ib = 0; ib < nblocks; ib++) {
+      const int np = piece_start[ib + 1] - piece_start[ib];
+      const int jmin = imax(0, (int)floor(block_jmin[ib]));
+      const int jmax = imin(range[1] - 1, (int)ceil(block_jmax[ib]));
+      if (np == 0 || jmin > jmax) {
+        continue;
+      }
+
+      // Sum up the powers of (k-gp[2]).
+      const simd_t v_eik = simd_load(&exp_ik_row[ib * GRID_SIMD_WIDTH]);
+      GRID_CONST_WHEN_COLLOCATE double *cjk_block =
+          &cjk[ib * ncoef * GRID_SIMD_WIDTH];
+      simd_t cj[lp + 1];
+#if (GRID_DO_COLLOCATE)
+      for (int jl = 0; jl <= lp; jl++) {
+        simd_t v_c = simd_load(&cjk_block[(lp - jl) * GRID_SIMD_WIDTH]);
+        for (int kl = lp - jl - 1; kl >= 0; kl--) {
+          v_c = simd_fmadd(v_c, v_dk,
+                           simd_load(&cjk_block[kl * GRID_SIMD_WIDTH]));
+        }
+        cj[jl] = simd_mul(v_c, v_eik);
+        cjk_block += (lp - jl + 1) * GRID_SIMD_WIDTH;
+      }
+#else
+      for (int jl = 0; jl <= lp; jl++) {
+        cj[jl] = v_zero;
+      }
+#endif
+
+      // Coefficients of r**2 - radius**2 as function of dj.
+      const simd_t v_di = simd_load(&di[ib * GRID_SIMD_WIDTH]);
+      const simd_t v_r1 =
+          simd_fmadd(simd_set1(2.0 * d), v_di, simd_set1(2.0 * f * dk));
+      const simd_t v_r0 =
+          simd_fmadd(simd_fmadd(simd_set1(a), v_di, simd_set1(2.0 * e * dk)),
+                     v_di, simd_set1(c * dk * dk - radius2));
+
+      const double *exp_ij_block = &exp_ij[ib * GRID_SIMD_WIDTH];
+      const ptrdiff_t *offsets = &piece_offset[piece_start[ib]];
+      const simd_mask_t *masks = &piece_mask[piece_start[ib]];
+      for (int irange = 0; irange < nranges; irange++) {
+        const int jfirst = imax(jmin, range_first[irange]);
+        const int jlast = imin(jmax, range_last[irange]);
+        if (np == 1) {
+          general_block_to_grid(lp, 1, jfirst, jlast, stride_i, b, v_r1, v_r0,
+                                dj, exp_jk_row, exp_ij_block, row_offset,
+                                offsets, masks, grid_offset, grid_size, cj,
+                                grid);
+        } else if (np == 2) {
+          general_block_to_grid(lp, 2, jfirst, jlast, stride_i, b, v_r1, v_r0,
+                                dj, exp_jk_row, exp_ij_block, row_offset,
+                                offsets, masks, grid_offset, grid_size, cj,
+                                grid);
+        } else {
+          general_block_to_grid(lp, np, jfirst, jlast, stride_i, b, v_r1, v_r0,
+                                dj, exp_jk_row, exp_ij_block, row_offset,
+                                offsets, masks, grid_offset, grid_size, cj,
+                                grid);
+        }
+      }
+
+#if (!GRID_DO_COLLOCATE)
+      for (int jl = 0; jl <= lp; jl++) {
+        simd_t v_c = simd_mul(cj[jl], v_eik);
+        for (int kl = 0; kl <= lp - jl; kl++) {
+          simd_store(cjk_block, simd_add(simd_load(cjk_block), v_c));
+          v_c = simd_mul(v_c, v_dk);
+          cjk_block += GRID_SIMD_WIDTH;
+        }
+      }
+#endif
+    }
+  }
+
+#if (!GRID_DO_COLLOCATE)
+  int offset = 0;
+  for (int jl = 0; jl <= lp; jl++) {
+    for (int kl = 0; kl <= lp - jl; kl++) {
+      simd_t v_sum[lp + 1];
+      for (int il = 0; il <= lp - jl - kl; il++) {
+        v_sum[il] = v_zero;
+      }
+      for (int ib = 0; ib < nblocks; ib++) {
+        const simd_t v_di = simd_load(&di[ib * GRID_SIMD_WIDTH]);
+        simd_t v_c = simd_load(&cjk[(ib * ncoef + offset) * GRID_SIMD_WIDTH]);
+        for (int il = 0; il <= lp - jl - kl; il++) {
+          v_sum[il] = simd_add(v_sum[il], v_c);
+          v_c = simd_mul(v_c, v_di);
+        }
+      }
+      double *cijk_row = &cijk[(kl * (lp + 1) + jl) * (lp + 1)];
+      for (int il = 0; il <= lp - jl - kl; il++) {
+        cijk_row[il] += simd_sum(v_sum[il]);
+      }
+      offset++;
+    }
+  }
+#endif
+}
+#endif
 
 /*******************************************************************************
  * \brief K-loop body of general_cijk_to_grid to be inlined for low values of
@@ -983,6 +1433,28 @@ static inline void __attribute__((always_inline)) general_cijk_kloop_low(
   }
 }
 
+#if defined(GRID_SIMD_WIDTH)
+/*******************************************************************************
+ * \brief Returns false if any angle between two grid vectors or between one of
+ *        them and the plane of the others has sin**2 <= 1e-6.
+ ******************************************************************************/
+static inline bool general_is_well_conditioned(const double dh[3][3]) {
+  const double *h0 = dh[0], *h1 = dh[1], *h2 = dh[2];
+  const double a = h0[0] * h0[0] + h0[1] * h0[1] + h0[2] * h0[2];
+  const double b = h1[0] * h1[0] + h1[1] * h1[1] + h1[2] * h1[2];
+  const double c = h2[0] * h2[0] + h2[1] * h2[1] + h2[2] * h2[2];
+  const double d = h0[0] * h1[0] + h0[1] * h1[1] + h0[2] * h1[2];
+  const double e = h0[0] * h2[0] + h0[1] * h2[1] + h0[2] * h2[2];
+  const double det = h0[0] * (h1[1] * h2[2] - h1[2] * h2[1]) +
+                     h0[1] * (h1[2] * h2[0] - h1[0] * h2[2]) +
+                     h0[2] * (h1[0] * h2[1] - h1[1] * h2[0]);
+  const double sin2_min = 1e-6;
+  return (a * b - d * d > sin2_min * a * b) &&
+         (a * c - e * e > sin2_min * a * c) &&
+         (det * det > sin2_min * a * b * c);
+}
+#endif
+
 /*******************************************************************************
  * \brief Collocates coefficients C_ijk onto the grid for general case.
  * \author Ole Schuett
@@ -1056,16 +1528,44 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
   const int range_i = index_max[0] - index_min[0] + 1;
   const int range_j = index_max[1] - index_min[1] + 1;
   const int range_k = index_max[2] - index_min[2] + 1;
-  const size_t exp_count = (size_t)range_i * range_j +
-                           (size_t)range_j * range_k +
-                           (size_t)range_k * range_i;
+  const int range[3] = {range_i, range_j, range_k};
+#if defined(GRID_SIMD_WIDTH)
+  // The vectorized version needs aligned and padded tables.
+  const int width = GRID_SIMD_WIDTH;
+  const int num_squarings =
+      exp_table_num_squarings(index_min, index_max, zetp, dh, gp);
+  const bool use_simd = (lp <= GRID_MAX_LP_OPTIMIZED) && (num_squarings == 0) &&
+                        general_is_well_conditioned(dh);
+#else
+  const int width = 1;
+  const int num_squarings =
+      exp_table_num_squarings(index_min, index_max, zetp, dh, gp);
+  const bool use_simd = false;
+#endif
+  const int stride_i =
+      use_simd ? (range_i + width - 1) / width * width : range_i;
+  const int stride_j =
+      use_simd ? (range_j + width - 1) / width * width : range_j;
+  const int stride[3] = {stride_i, stride_j, range_k};
+  const size_t exp_count = (size_t)stride_i * range_j +
+                           (size_t)stride_j * range_k +
+                           (size_t)range_k * stride_i;
+  const size_t simd_count =
+      use_simd ? (size_t)stride_i * ((lp + 1) * (lp + 2) / 2 + 4) + stride_j +
+                     3 * width
+               : 0;
   const size_t map_count = 2 * ((size_t)range_i + range_j + range_k);
-  double *const scratch = (double *)grid_library_get_scratch(
-      exp_count * sizeof(double) + map_count * sizeof(int));
+  const size_t alignment = 64;
+  void *const scratch_raw =
+      grid_library_get_scratch((exp_count + simd_count) * sizeof(double) +
+                               map_count * sizeof(int) + alignment);
+  double *const scratch = (double *)(((uintptr_t)scratch_raw + alignment - 1) /
+                                     alignment * alignment);
   double *restrict const exp_ij = scratch;
-  double *restrict const exp_jk = exp_ij + (size_t)range_i * range_j;
-  double *restrict const exp_ik = exp_jk + (size_t)range_j * range_k;
-  int *restrict const map_i = (int *)(exp_ik + (size_t)range_k * range_i);
+  double *restrict const exp_ik = exp_ij + (size_t)stride_i * range_j;
+  double *restrict const exp_jk = exp_ik + (size_t)range_k * stride_i;
+  double *restrict const simd_scratch = exp_jk + (size_t)stride_j * range_k;
+  int *restrict const map_i = (int *)(simd_scratch + simd_count);
   int *restrict const sections_i = map_i + range_i;
   int *restrict const map_j = sections_i + range_i;
   int *restrict const sections_j = map_j + range_j;
@@ -1088,12 +1588,24 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
   }
 
   // Precompute exponentials for exp(-zetp*r**2 / 2**num_squarings).
-  const int num_squarings =
-      exp_table_num_squarings(index_min, index_max, zetp, dh, gp);
-  const double zetp_tab = zetp / (1 << num_squarings);
-  general_fill_exp_table(0, 1, index_min, index_max, zetp_tab, dh, gp, exp_ij);
-  general_fill_exp_table(1, 2, index_min, index_max, zetp_tab, dh, gp, exp_jk);
-  general_fill_exp_table(0, 2, index_min, index_max, zetp_tab, dh, gp, exp_ik);
+  general_fill_exp_tables(index_min, range, stride, zetp / (1 << num_squarings),
+                          dh, gp, exp_ij, exp_jk, exp_ik);
+
+#if defined(GRID_SIMD_WIDTH)
+  if (use_simd) {
+    // Generate separate branches for low values of lp.
+    GRID_PRAGMA_UNROLL(GRID_MAX_LP_OPTIMIZED + 1)
+    for (int ilp = 0; ilp <= GRID_MAX_LP_OPTIMIZED; ilp++) {
+      if (lp == ilp) {
+        general_cijk_to_grid_simd(ilp, npts_local, index_min, range, stride,
+                                  map_i, map_j, map_k, sections_i, sections_k,
+                                  dh, gp, radius, exp_ij, exp_jk, exp_ik,
+                                  simd_scratch, cijk, grid);
+      }
+    }
+    return;
+  }
+#endif
 
   // go over the grid, but cycle if the point is not within the radius
   const int cij_size = (lp + 1) * (lp + 1);
@@ -1114,6 +1626,124 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
                            map_k, sections_i, sections_j, sections_k, dh, gp,
                            radius, num_squarings, exp_ij, exp_jk, exp_ik, cij,
                            cijk, grid);
+  }
+}
+
+/*******************************************************************************
+ * \brief The transformation between C_xyz and C_ijk only depends on dh. Hence,
+ *        its matrices are kept from one task to the next. They do not mix
+ *        polynomials of different degree. Within a degree n the elements are
+ *        sorted like in coset() and rows are padded to a multiple of 8.
+ ******************************************************************************/
+#define GRID_TRANSFORM_MAX_LP 9
+typedef struct {
+  double dh[3][3];
+  int lp; // highest degree for which matrices are available
+  int offset[GRID_TRANSFORM_MAX_LP + 2];
+  double matrices[8560]; // sum of nrows * stride over all degrees
+} general_transform;
+
+/*******************************************************************************
+ * \brief Computes matrices[n][i][j], where j runs over the coefficients that
+ *        get computed, i.e. over C_ijk for collocate and C_xyz for integrate.
+ ******************************************************************************/
+static void general_transform_init(const int lp, const double dh[3][3],
+                                   general_transform *transform) {
+  memcpy(transform->dh, dh, 9 * sizeof(double));
+  transform->lp = lp;
+  transform->offset[0] = 0;
+
+  // Polynomials x**lx * y**ly * z**lz expanded in powers of di, dj, dk.
+  double previous[55][55] = {{1.0}};
+  for (int n = 0; n <= lp; n++) {
+    const int nrows = (n + 1) * (n + 2) / 2;
+    const int stride = (nrows + 7) / 8 * 8;
+    double polynomials[55][55] = {{0.0}};
+    int ixyz = 0;
+    for (int t = 0; t <= n; t++) { // t = ly + lz = n - lx
+      for (int lz = 0; lz <= t; lz++) {
+        if (n == 0) {
+          polynomials[0][0] = 1.0;
+          break;
+        }
+        // Multiply a polynomial of degree n-1 with x, y, or z.
+        const int idir = (t < n) ? 0 : ((lz < t) ? 1 : 2);
+        const int s = (idir == 0) ? t : t - 1;
+        const double *old =
+            previous[s * (s + 1) / 2 + ((idir == 2) ? lz - 1 : lz)];
+        int iold = 0;
+        for (int u = 0; u < n; u++) {
+          for (int v = 0; v <= u; v++) {
+            polynomials[ixyz][iold] += dh[0][idir] * old[iold];
+            polynomials[ixyz][iold + u + 1] += dh[1][idir] * old[iold];
+            polynomials[ixyz][iold + u + 2] += dh[2][idir] * old[iold];
+            iold++;
+          }
+        }
+        ixyz++;
+      }
+    }
+
+    double *matrix = &transform->matrices[transform->offset[n]];
+    memset(matrix, 0, nrows * stride * sizeof(double));
+    for (int i = 0; i < nrows; i++) {
+      for (int j = 0; j < nrows; j++) {
+#if (GRID_DO_COLLOCATE)
+        matrix[i * stride + j] = polynomials[i][j];
+#else
+        matrix[i * stride + j] = polynomials[j][i];
+#endif
+      }
+    }
+    transform->offset[n + 1] = transform->offset[n] + nrows * stride;
+    memcpy(previous, polynomials, sizeof(previous));
+  }
+}
+
+/*******************************************************************************
+ * \brief Transforms coefficients C_xyz into C_ijk using cached matrices.
+ ******************************************************************************/
+static inline void
+general_cxyz_to_cijk_cached(const int lp, const double dh[3][3],
+                            GRID_CONST_WHEN_COLLOCATE double *cxyz,
+                            GRID_CONST_WHEN_INTEGRATE double *cijk) {
+
+  general_transform *transform =
+      grid_library_get_cache(GRID_DO_COLLOCATE, sizeof(general_transform));
+  if (transform->lp < lp ||
+      memcmp(transform->dh, dh, 9 * sizeof(double)) != 0) {
+    general_transform_init(lp, dh, transform);
+  }
+
+#if (GRID_DO_COLLOCATE)
+  const double *restrict input = cxyz;
+  double *restrict output = cijk;
+#else
+  const double *restrict input = cijk;
+  double *restrict output = cxyz;
+#endif
+
+  const int lp1 = lp + 1;
+  for (int n = 0; n <= lp; n++) {
+    const int stride = ((n + 1) * (n + 2) / 2 + 7) / 8 * 8;
+    const double *matrix_row = &transform->matrices[transform->offset[n]];
+    double sum[56] = {0.0};
+    for (int t = 0; t <= n; t++) {
+      for (int l = 0; l <= t; l++) {
+        const double c = input[(l * lp1 + t - l) * lp1 + n - t];
+#pragma omp simd
+        for (int i = 0; i < stride; i++) {
+          sum[i] += c * matrix_row[i];
+        }
+        matrix_row += stride;
+      }
+    }
+    int i = 0;
+    for (int t = 0; t <= n; t++) {
+      for (int l = 0; l <= t; l++) {
+        output[(l * lp1 + t - l) * lp1 + n - t] += sum[i++];
+      }
+    }
   }
 }
 
@@ -1212,6 +1842,11 @@ general_cxyz_to_cijk(const int lp, const double dh[3][3],
   // transform P_{lxp,lyp,lzp} into a P_{lip,ljp,lkp} such that
   // sum_{lxp,lyp,lzp} P_{lxp,lyp,lzp} (x-x_p)**lxp (y-y_p)**lyp (z-z_p)**lzp =
   // sum_{lip,ljp,lkp} P_{lip,ljp,lkp} (i-i_p)**lip (j-j_p)**ljp (k-k_p)**lkp
+
+  if (lp <= GRID_TRANSFORM_MAX_LP) {
+    general_cxyz_to_cijk_cached(lp, dh, cxyz, cijk);
+    return;
+  }
 
   // transform using multinomials
   const int lp1 = lp + 1;
@@ -1316,23 +1951,24 @@ cxyz_to_grid(const bool orthorhombic, const int border_mask, const int lp,
 }
 
 /*******************************************************************************
- * \brief Transforms coefficients C_ab into C_xyz. The row stride allows
- *        C_ab to be a primitive subblock of the full Cartesian matrix.
+ * \brief Transforms coefficients C_ab into C_xyz. All rows along x have the
+ *        length nx > la_max + lb_max, which is known at compile time for the
+ *        common cases, such that the innermost loops become vector operations.
  * \author Ole Schuett
  ******************************************************************************/
-static inline void cab_to_cxyz(const int la_max, const int la_min,
-                               const int lb_max, const int lb_min,
-                               const double prefactor, const double ra[3],
-                               const double rb[3], const double rp[3],
-                               const int cab_stride,
-                               GRID_CONST_WHEN_COLLOCATE double *cab,
-                               GRID_CONST_WHEN_INTEGRATE double *cxyz) {
+static inline void __attribute__((always_inline))
+cab_to_cxyz_low(const int nx, const int la_max, const int la_min,
+                const int lb_max, const int lb_min, const double prefactor,
+                const double ra[3], const double rb[3], const double rp[3],
+                const int cab_stride, GRID_CONST_WHEN_COLLOCATE double *cab,
+                GRID_CONST_WHEN_INTEGRATE double *cxyz) {
 
   // Computes the polynomial expansion coefficients:
   //     (x-a)**lxa (x-b)**lxb -> sum_{ls} alpha(ls,lxa,lxb,1)*(x-p)**ls
   const int lp = la_max + lb_max;
   const int lp1 = lp + 1;
-  double alpha[3][lb_max + 1][la_max + 1][lp + 1];
+  double alpha[3][lb_max + 1][la_max + 1][nx];
+  memset(alpha, 0, sizeof(alpha));
 
   for (int i = 0; i < 3; i++) {
     const double drpa = rp[i] - ra[i];
@@ -1373,16 +2009,46 @@ static inline void cab_to_cxyz(const int la_max, const int la_min,
   // (current implementation is l**7)
   //
   // Factor the 3D transformation (lxa,lya,lza,lxb,lyb,lzb) <-> (lxp,lyp,lzp)
-  // into three separable 1D steps along x, y, z.
-  double txy[lp1 * lp1];
-  double tx[lp1];
+  // into three separable 1D steps along x, y, z. Elements with a total power
+  // above lp are zero and therefore need no special treatment.
+  double cube[lp1][lp1][nx]; // C_xyz with padded rows
+  double txy[lp1][nx];
+  double tx[nx];
 
 #if (GRID_DO_COLLOCATE)
+  memset(cube, 0, sizeof(cube));
+#else
+  for (int lzp = 0; lzp <= lp; lzp++) {
+    for (int lyp = 0; lyp <= lp - lzp; lyp++) {
+      for (int lxp = 0; lxp < nx; lxp++) {
+        cube[lzp][lyp][lxp] =
+            (lxp <= lp - lzp - lyp)
+                ? prefactor * cxyz[(lzp * lp1 + lyp) * lp1 + lxp]
+                : 0.0;
+      }
+    }
+  }
+#endif
+
   for (int lzb = 0; lzb <= lb_max; lzb++) {
     for (int lza = 0; lza <= la_max; lza++) {
       const int lz_max = lza + lzb;
       const int lyp_max = lp - lz_max;
-      memset(txy, 0, (lyp_max + 1) * lp1 * sizeof(double));
+      memset(txy, 0, sizeof(txy));
+
+#if (!GRID_DO_COLLOCATE)
+      // integrate
+      for (int lzp = 0; lzp <= lz_max; lzp++) {
+        const double az = alpha[2][lzb][lza][lzp];
+        for (int lyp = 0; lyp <= lyp_max; lyp++) {
+#pragma omp simd
+          for (int lxp = 0; lxp < nx; lxp++) {
+            txy[lyp][lxp] += cube[lzp][lyp][lxp] * az;
+          }
+        }
+      }
+#endif
+
       for (int lyb = 0; lyb <= lb_max - lzb; lyb++) {
         for (int lya = 0; lya <= la_max - lza; lya++) {
           const int ly_max = lya + lyb;
@@ -1390,72 +2056,36 @@ static inline void cab_to_cxyz(const int la_max, const int la_min,
           const int lxa_min = imax(la_min - lza - lya, 0);
           const int lxb_max = lb_max - lzb - lyb;
           const int lxa_max = la_max - lza - lya;
-          const int lxp_max = lxa_max + lxb_max;
-          memset(tx, 0, (lxp_max + 1) * sizeof(double));
+          memset(tx, 0, sizeof(tx));
+
+#if (GRID_DO_COLLOCATE)
+          // collocate
           for (int lxb = lxb_min; lxb <= lxb_max; lxb++) {
             const int jco = coset(lxb, lyb, lzb);
             for (int lxa = lxa_min; lxa <= lxa_max; lxa++) {
               const int ico = coset(lxa, lya, lza);
               const int cab_index = jco * cab_stride + ico; // [jco, ico]
               const double cab_val = cab[cab_index] * prefactor;
-              for (int lxp = 0; lxp <= lxa + lxb; lxp++) {
+#pragma omp simd
+              for (int lxp = 0; lxp < nx; lxp++) {
                 tx[lxp] += cab_val * alpha[0][lxb][lxa][lxp];
               }
             }
           }
           for (int lyp = 0; lyp <= ly_max; lyp++) {
             const double ay = alpha[1][lyb][lya][lyp];
-            double *txy_row = &txy[lyp * lp1];
-            for (int lxp = 0; lxp <= lxp_max; lxp++) {
-              txy_row[lxp] += tx[lxp] * ay;
+#pragma omp simd
+            for (int lxp = 0; lxp < nx; lxp++) {
+              txy[lyp][lxp] += tx[lxp] * ay;
             }
           }
-        }
-      }
-      for (int lzp = 0; lzp <= lz_max; lzp++) {
-        const double az = alpha[2][lzb][lza][lzp];
-        double *cxyz_z = &cxyz[lzp * lp1 * lp1];
-        for (int lyp = 0; lyp <= lyp_max; lyp++) {
-          const double *txy_row = &txy[lyp * lp1];
-          double *cxyz_zy = &cxyz_z[lyp * lp1];
-          for (int lxp = 0; lxp <= lyp_max - lyp; lxp++) {
-            cxyz_zy[lxp] += txy_row[lxp] * az;
-          }
-        }
-      }
-    }
-  }
 #else
-  for (int lzb = 0; lzb <= lb_max; lzb++) {
-    for (int lza = 0; lza <= la_max; lza++) {
-      const int lz_max = lza + lzb;
-      const int lyp_max = lp - lz_max;
-      memset(txy, 0, (lyp_max + 1) * lp1 * sizeof(double));
-      for (int lzp = 0; lzp <= lz_max; lzp++) {
-        const double az = alpha[2][lzb][lza][lzp] * prefactor;
-        const double *cxyz_z = &cxyz[lzp * lp1 * lp1];
-        for (int lyp = 0; lyp <= lyp_max; lyp++) {
-          double *txy_row = &txy[lyp * lp1];
-          const double *cxyz_zy = &cxyz_z[lyp * lp1];
-          for (int lxp = 0; lxp <= lyp_max - lyp; lxp++) {
-            txy_row[lxp] += cxyz_zy[lxp] * az;
-          }
-        }
-      }
-      for (int lyb = 0; lyb <= lb_max - lzb; lyb++) {
-        for (int lya = 0; lya <= la_max - lza; lya++) {
-          const int ly_max = lya + lyb;
-          const int lxb_min = imax(lb_min - lzb - lyb, 0);
-          const int lxa_min = imax(la_min - lza - lya, 0);
-          const int lxb_max = lb_max - lzb - lyb;
-          const int lxa_max = la_max - lza - lya;
-          const int lxp_max = lxa_max + lxb_max;
-          memset(tx, 0, (lxp_max + 1) * sizeof(double));
+          // integrate
           for (int lyp = 0; lyp <= ly_max; lyp++) {
             const double ay = alpha[1][lyb][lya][lyp];
-            const double *txy_row = &txy[lyp * lp1];
-            for (int lxp = 0; lxp <= lxp_max; lxp++) {
-              tx[lxp] += txy_row[lxp] * ay;
+#pragma omp simd
+            for (int lxp = 0; lxp < nx; lxp++) {
+              tx[lxp] += txy[lyp][lxp] * ay;
             }
           }
           for (int lxb = lxb_min; lxb <= lxb_max; lxb++) {
@@ -1470,11 +2100,59 @@ static inline void cab_to_cxyz(const int la_max, const int la_min,
               cab[cab_index] += sum_x;
             }
           }
+#endif
         }
+      }
+
+#if (GRID_DO_COLLOCATE)
+      // collocate
+      for (int lzp = 0; lzp <= lz_max; lzp++) {
+        const double az = alpha[2][lzb][lza][lzp];
+        for (int lyp = 0; lyp <= lyp_max; lyp++) {
+#pragma omp simd
+          for (int lxp = 0; lxp < nx; lxp++) {
+            cube[lzp][lyp][lxp] += txy[lyp][lxp] * az;
+          }
+        }
+      }
+#endif
+    }
+  }
+
+#if (GRID_DO_COLLOCATE)
+  for (int lzp = 0; lzp <= lp; lzp++) {
+    for (int lyp = 0; lyp <= lp - lzp; lyp++) {
+      for (int lxp = 0; lxp <= lp - lzp - lyp; lxp++) {
+        cxyz[(lzp * lp1 + lyp) * lp1 + lxp] += cube[lzp][lyp][lxp];
       }
     }
   }
 #endif
+}
+
+/*******************************************************************************
+ * \brief Transforms coefficients C_ab into C_xyz.
+ * \author Ole Schuett
+ ******************************************************************************/
+static inline void cab_to_cxyz(const int la_max, const int la_min,
+                               const int lb_max, const int lb_min,
+                               const double prefactor, const double ra[3],
+                               const double rb[3], const double rp[3],
+                               const int cab_stride,
+                               GRID_CONST_WHEN_COLLOCATE double *cab,
+                               GRID_CONST_WHEN_INTEGRATE double *cxyz) {
+
+  const int lp = la_max + lb_max;
+  if (lp < 4) {
+    cab_to_cxyz_low(4, la_max, la_min, lb_max, lb_min, prefactor, ra, rb, rp,
+                    cab_stride, cab, cxyz);
+  } else if (lp < 8) {
+    cab_to_cxyz_low(8, la_max, la_min, lb_max, lb_min, prefactor, ra, rb, rp,
+                    cab_stride, cab, cxyz);
+  } else {
+    cab_to_cxyz_low(lp + 1, la_max, la_min, lb_max, lb_min, prefactor, ra, rb,
+                    rp, cab_stride, cab, cxyz);
+  }
 }
 
 /*******************************************************************************

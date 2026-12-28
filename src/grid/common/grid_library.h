@@ -85,6 +85,13 @@ grid_sphere_cache *grid_library_get_sphere_cache(void);
 void *grid_library_get_scratch(const size_t bytes);
 
 /*******************************************************************************
+ * \brief Returns thread local storage that persists between calls. It is filled
+ *        with zeros on the first call and each slot has to be used with always
+ *        the same size.
+ ******************************************************************************/
+void *grid_library_get_cache(const int slot, const size_t bytes);
+
+/*******************************************************************************
  * \brief Adds given increment to counter specified by lp, backend, and kernel.
  * \author Ole Schuett
  ******************************************************************************/

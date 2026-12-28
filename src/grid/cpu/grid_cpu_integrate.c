@@ -16,6 +16,7 @@
 #include "../common/grid_common.h"
 #include "grid_cpu_collint.h"
 #include "grid_cpu_integrate.h"
+#include "grid_cpu_prepare_pab.h"
 
 /*******************************************************************************
  * \brief Cab matrix container to be passed through get_force/virial to cab_get.
@@ -140,6 +141,41 @@ static void contract_derivatives(const int la_max, const int la_min,
 }
 
 /*******************************************************************************
+ * \brief Adds 0.5 * (nabla pgf_a) * (nabla pgf_b) integrals to hab. For each
+ *        direction it first differentiates the orbitals on atom b and then
+ *        those on atom a. Equivalent to calling get_hab with compute_tau=true.
+ ******************************************************************************/
+static void add_hab_tau(const int la_max, const int la_min, const int lb_max,
+                        const int lb_min, const double zeta, const double zetb,
+                        const cab_store *cab, const int o1, const int o2,
+                        const int n1, const int n2, double hab[n2][n1]) {
+
+  const int lmax = imax(la_max, lb_max);
+  orbital_neighbors neighbors[ncoset(lmax)];
+  get_orbital_neighbors(lmax, neighbors);
+  const int m1 = cab->m1;
+
+  for (int idir = 0; idir < 3; idir++) {
+    for (int b = ncoset(lb_min - 1); b < ncoset(lb_max); b++) {
+      const orbital_neighbors *nb = &neighbors[b];
+      const double *cab_down = &cab->data[nb->down[idir] * m1];
+      const double *cab_up = &cab->data[nb->up[idir] * m1];
+      const double power_b = nb->power[idir];
+      double dcab[m1];
+      GRID_PRAGMA_SIMD_LOOP
+      for (int a = 0; a < m1; a++) {
+        dcab[a] = 0.5 * power_b * cab_down[a] - zetb * cab_up[a];
+      }
+      for (int a = ncoset(la_min - 1); a < ncoset(la_max); a++) {
+        const orbital_neighbors *na = &neighbors[a];
+        hab[o2 + b][o1 + a] += na->power[idir] * dcab[na->down[idir]] -
+                               2.0 * zeta * dcab[na->up[idir]];
+      }
+    }
+  }
+}
+
+/*******************************************************************************
  * \brief Integrates a single task. See grid_cpu_integrate.h for details.
  * \author Ole Schuett
  ******************************************************************************/
@@ -191,6 +227,27 @@ void grid_cpu_integrate_pgf_product(
       a_hdab == NULL) {
     contract_derivatives(la_max, la_min, lb_max, lb_min, zeta, zetb, rab,
                          &cab_obj, o1, o2, n1, n2, pab, hab, forces, virials);
+    return;
+  }
+
+  if (compute_tau && hdab == NULL && hadb == NULL && a_hdab == NULL) {
+    add_hab_tau(la_max, la_min, lb_max, lb_min, zeta, zetb, &cab_obj, o1, o2,
+                n1, n2, hab);
+    if (forces != NULL) {
+      // Move the derivatives from the integrals over to the density matrix.
+      const int la_max_prep = la_max + 1, lb_max_prep = lb_max + 1;
+      const int n1_prep = ncoset(la_max_prep), n2_prep = ncoset(lb_max_prep);
+      double pab_prep[n2_prep][n1_prep], hab_dummy[n2_prep][n1_prep];
+      memset(pab_prep, 0, sizeof(pab_prep));
+      memset(hab_dummy, 0, sizeof(hab_dummy));
+      grid_cpu_prepare_pab(GRID_FUNC_DADB, o1, o2, la_max, la_min, lb_max,
+                           lb_min, zeta, zetb, n1, n2, pab, n1_prep, n2_prep,
+                           pab_prep);
+      contract_derivatives(la_max_prep, imax(0, la_min - 1), lb_max_prep,
+                           imax(0, lb_min - 1), zeta, zetb, rab, &cab_obj, 0, 0,
+                           n1_prep, n2_prep, pab_prep, hab_dummy, forces,
+                           virials);
+    }
     return;
   }
 
