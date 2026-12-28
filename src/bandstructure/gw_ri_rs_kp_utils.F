@@ -454,7 +454,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Select time groups and grid-column batches for χ or Σc.
-!>        For GW on multiple uniform nodes, try groups of one or more whole nodes.
+!>        For GW on multiple uniform nodes, split each node evenly or use whole nodes.
 !>        Otherwise try a single batch per group before splitting the grid over all ranks.
 !> \param bs_env Band-structure settings.
 !> \param gwkp_env World-distributed inputs.
@@ -472,7 +472,8 @@ CONTAINS
       INTEGER, INTENT(OUT), OPTIONAL                     :: q_batch, projection_workers
 
       INTEGER :: first_size, g, i, limit, n_ao, n_aux, n_grid, n_groups, n_k, n_local_time, &
-         n_q_local, n_targets, n_threads, n_time, n_world, node_size, prev_batches, threads
+         n_q_local, n_representatives, n_targets, n_threads, n_time, n_world, node_size, &
+         prev_batches, threads
       INTEGER(KIND=int_8)                                :: max_ll
       LOGICAL                                            :: chi
       REAL(dp) :: budget, chi_bytes, extra, fixed, free, input_bytes, orbital_bytes, panel_bytes, &
@@ -521,10 +522,21 @@ CONTAINS
          result_bytes = 2.0_dp*real_bytes*REAL(n_ao, dp)*REAL(n_targets, dp)*REAL(n_time*bs_env%n_spin, dp)
       END IF
 
-      first_size = node_size
-      IF (first_size == 0) first_size = MIN(2, MAX(1, n_world/2))
-      DO g = first_size, n_world, MAX(1, node_size)
+      IF (node_size > 0) THEN
+         ! The χ and W projections use one representative per (q, -q) pair,
+         ! even when G is computed independently at k and -k.
+         n_representatives = COUNT(bs_env%ri_rs_kp%local_index_of_q > 0)
+         DO first_size = MIN(node_size, n_representatives), 1, -1
+            IF (MODULO(node_size, first_size) == 0) EXIT
+         END DO
+      ELSE
+         first_size = MIN(2, MAX(1, n_world/2))
+      END IF
+      DO g = first_size, n_world
          IF (MODULO(n_world, g) /= 0) CYCLE
+         IF (node_size > 0) THEN
+            IF (MODULO(node_size, g) /= 0 .AND. MODULO(g, node_size) /= 0) CYCLE
+         END IF
          n_groups = n_world/g
          IF (n_groups > n_time) CYCLE
          n_local_time = (n_time + n_groups - 1)/n_groups
