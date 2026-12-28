@@ -22,6 +22,48 @@ source "${INSTALLDIR}"/toolchain.env
 ! [ -d "${BUILDDIR}" ] && mkdir -p "${BUILDDIR}"
 cd "${BUILDDIR}"
 
+# Sharing libgomp avoids a second runtime inheriting the main thread's CPU affinity.
+share_libtorch_libgomp() (
+  set -o pipefail
+  export LC_ALL=C
+  local compiler candidate runtime=""
+  local bundled=("$1"/libgomp-*.so*)
+  [[ ${#bundled[@]} == 1 && -f ${bundled[0]} && ! -L ${bundled[0]} ]] || return 0
+  [[ ${with_gcc} != __DONTUSE__ && ${with_intel} == __DONTUSE__ && ${with_amd} == __DONTUSE__ ]] || return 0
+
+  # Other compiler drivers can also locate GCC's libraries.
+  for compiler in "${CC}" "${CXX}" "${FC}"; do
+    "${compiler}" -v 2>&1 | grep '^gcc version ' > /dev/null || return 0
+    candidate=$("${compiler}" -print-file-name=libgomp.so.1 2> /dev/null) || return 0
+    [[ ${candidate} == /* && -f ${candidate} ]] || return 0
+    [[ -z ${runtime} || ${candidate} -ef ${runtime} ]] || return 0
+    runtime=${candidate}
+  done
+  # A different runtime on the library search path would still load a second copy.
+  candidate=$(find_in_paths libgomp.so.1 LD_LIBRARY_PATH) || return 0
+  [[ ${candidate} == __FALSE__ || ${candidate} -ef ${runtime} ]] || return 0
+  [[ ! -e $1/libgomp.so.1 && ! ${runtime} -ef ${bundled[0]} ]] || return 0
+  runtime=$(real_path "${runtime}") || return 0
+
+  # Require the same ELF target and SONAME, and a superset of the versioned exports.
+  if readelf -W -h -d --dyn-syms "${runtime}" "${bundled[0]}" 2> /dev/null | awk '
+    /^File:/ { ++file }
+    $1 ~ /^(Class|Data|Machine):$/ {
+      if (file == 1) header[$1] = $0
+      else if (header[$1] == $0) ++matches
+    }
+    $2 == "(SONAME)" && $NF == "[libgomp.so.1]" { soname[file] = 1 }
+    $5 ~ /^(GLOBAL|WEAK)$/ && $6 == "DEFAULT" && $7 != "UND" {
+      if (file == 1) provided[$8] = 1
+      else if (!($8 in provided)) missing = 1
+      if ($8 ~ /^GOMP_parallel@@/) gomp[file] = 1
+    }
+    END { exit !(file == 2 && matches == 3 && soname[1] && soname[2] && gomp[1] && gomp[2] && !missing) }
+  '; then
+    ln -sf "${runtime}" "${bundled[0]}"
+  fi
+)
+
 case "${with_libtorch}" in
   __INSTALL__)
     echo "==================== Installing libtorch ===================="
@@ -82,17 +124,7 @@ case "${with_libtorch}" in
       [ -d ${pkg_install_dir} ] && rm -rf ${pkg_install_dir}
       unzip -q ${archive_file}
       mv libtorch ${pkg_install_dir}
-      # A second libgomp can inherit the main thread's binding to a single core.
-      if [ "${with_gcc}" != "__DONTUSE__" ]; then
-        libgomp="$("${CC}" -print-file-name=libgomp.so.1 2> /dev/null || true)"
-        if [[ "${libgomp}" = /* ]] && [ -f "${libgomp}" ]; then
-          for f in "${pkg_install_dir}"/lib/libgomp-*.so*; do
-            if [ -f "${f}" ]; then
-              ln -sf "${libgomp}" "${f}"
-            fi
-          done
-        fi
-      fi
+      share_libtorch_libgomp "${pkg_install_dir}/lib"
 
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage6/$(basename "${SCRIPT_NAME}")"
 
