@@ -914,7 +914,7 @@ if(CP2K_USE_ACE)
 endif()
 
 if(CP2K_USE_PROKYON)
-  find_package(Prokyon REQUIRED)
+  find_package(prokyon CONFIG REQUIRED COMPONENTS Fortran)
 endif()
 
 if(CP2K_USE_TBLITE)
@@ -1217,7 +1217,8 @@ if(CP2K_USE_ACE)
 endif()
 
 if(CP2K_USE_PROKYON)
-  message("  - Prokyon\n" "    - Libraries: ${CP2K_PROKYON_LINK_LIBRARIES}\n")
+  message("  - Prokyon\n" "    - Version: ${prokyon_VERSION}\n"
+          "    - CMake package: ${prokyon_DIR}\n")
 endif()
 
 if(CP2K_USE_LIBSMEAGOL)

@@ -13,55 +13,37 @@
 
 MODULE prokyon_interface_types
    USE ISO_C_BINDING,                   ONLY: C_DOUBLE,&
-                                              C_INT,&
-                                              C_PTR
-   USE kinds,                           ONLY: default_path_length,&
-                                              dp,&
-                                              int_4
+                                              C_INT
+   USE kinds,                           ONLY: dp
    USE message_passing,                 ONLY: mp_para_env_type
-   USE particle_list_types,             ONLY: particle_list_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: prokyon_env_type!, prokyon_kernel_status_type
+   PUBLIC :: prokyon_env_type
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'prokyon_interface_types'
 
-   ! We don't need the default values as these are handled in the input section,
-   ! these are written for now just a reminder of typical starting values during testing
+   ! The defaults of the keywords are set in the input section
    TYPE prokyon_env_type
-      LOGICAL                                            :: restart = .FALSE., &
-                                                            do_training = .TRUE., &
+      LOGICAL                                            :: do_training = .TRUE., &
                                                             do_energy = .TRUE., &
                                                             do_stress = .FALSE., &
                                                             use_prokyon_forces = .FALSE., & ! in the last force evaluation
-                                                            is_trained = .FALSE., & ! model has training data
-                                                            use_qs_kind = .FALSE.
-      REAL(KIND=DP)                                      :: uncert = 0.0_dp
-      REAL(KIND=DP)                                      :: rscale = 1.0_dp, fscale = 1.0_dp, &
+                                                            is_trained = .FALSE. ! model has training data
+      REAL(KIND=dp)                                      :: rscale = 1.0_dp, fscale = 1.0_dp, &
                                                             sscale = 1.0_dp
-      !opthyp_thresh=0.0_dp, &
-      !opthyp_rtrust=0.0_dp
       INTEGER(C_INT)                                     :: n_atoms = 0, n_species = 0, &
                                                             n_kernels = 0, &
-                                                            md_step = -1_int_4, &
-                                                            !opthyp_maxsteps=0_int_4, &
-                                                            max_threads = 1_int_4, &
+                                                            md_step = -1, &
                                                             n_ml_steps = 0, & ! since last QS calculation
                                                             pk_instance = -1
-      INTEGER                                            :: wf_memory = 10_int_4
-      REAL(C_DOUBLE), DIMENSION(:), POINTER              :: forces => null(), coords => null(), uncertainty => null()
-      REAL(C_DOUBLE), DIMENSION(3, 3)                    :: stress_tensor = 0.0_dp, cell = 0.0_dp
-      CHARACTER(LEN=default_path_length)                 :: restart_file = "" !, input_file
-      CHARACTER(LEN=2), ALLOCATABLE                      :: species_labels(:)
-      TYPE(particle_list_type), POINTER                  :: particles => NULL()
-      !TYPE(C_PTR)                                        :: mlsystem, mlmodel
-
-      TYPE(mp_para_env_type), POINTER                    :: para_env => null()
+      INTEGER                                            :: wf_memory = 10
+      REAL(C_DOUBLE), ALLOCATABLE, DIMENSION(:)          :: forces, coords
+      REAL(C_DOUBLE), DIMENSION(3, 3)                    :: stress_tensor = 0.0_dp
+      CHARACTER(LEN=2), ALLOCATABLE, DIMENSION(:)        :: species_labels
+      TYPE(mp_para_env_type), POINTER                    :: para_env => NULL()
    END TYPE prokyon_env_type
-
-CONTAINS
 
 END MODULE prokyon_interface_types

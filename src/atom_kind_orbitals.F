@@ -105,11 +105,12 @@ CONTAINS
 !> \param etot       Atomic total energy [Ha]
 !> \param force_rks  Ignore magnetization and broken-symmetry occupations
 !> \param converged  Whether the atomic SCF calculation converged
+!> \param eps_scf    Convergence threshold of the atomic SCF, by default the one of atom_optimization
 ! **************************************************************************************************
    SUBROUTINE calculate_atomic_orbitals(atomic_kind, qs_kind, agrid, iunit, pmat, fmat, &
                                         density, wavefunction, wfninfo, confine, xc_section, nocc, &
                                         which_l, which_n, proj_shell_charge, ao_coef, rel_control, &
-                                        etot, force_rks, converged)
+                                        etot, force_rks, converged, eps_scf)
       TYPE(atomic_kind_type), INTENT(IN)                 :: atomic_kind
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
       TYPE(grid_atom_type), OPTIONAL                     :: agrid
@@ -129,6 +130,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: etot
       LOGICAL, INTENT(IN), OPTIONAL                      :: force_rks
       LOGICAL, INTENT(OUT), OPTIONAL                     :: converged
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: eps_scf
 
       INTEGER                                            :: i, ii, j, k, k1, k2, l, ll, m, mb, mo, &
                                                             nr, nset, nsgf, projector_index, &
@@ -259,9 +261,7 @@ CONTAINS
       ! optimization defaults
       atom%optimization = atom_optimization
 
-      IF (PRESENT(etot)) THEN
-         atom%optimization%eps_scf = 1.0e-9_dp
-      END IF
+      IF (PRESENT(eps_scf)) atom%optimization%eps_scf = eps_scf
 
       ! set up the electronic state
       CALL init_atom_electronic_state(atomic_kind=atomic_kind, &

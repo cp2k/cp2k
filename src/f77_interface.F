@@ -128,7 +128,6 @@ MODULE f77_interface
                                               offload_set_chosen_device
    USE periodic_table,                  ONLY: init_periodic_table
    USE prokyon_control_methods,         ONLY: prokyon_env_init
-   USE prokyon_interface_types,         ONLY: prokyon_env_type
    USE pwdft_environment,               ONLY: pwdft_init
    USE pwdft_environment_types,         ONLY: pwdft_env_create,&
                                               pwdft_environment_type
@@ -645,11 +644,13 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: old_dir, wdir
       INTEGER :: handle, i, ierr2, iforce_eval, isubforce_eval, k, method_name_id, my_group, &
-         n_otf_mlff, nforce_eval, ngroups, nsubforce_size, unit_nr
+         nforce_eval, ngroups, nsubforce_size, unit_nr
       INTEGER, DIMENSION(:), POINTER                     :: group_distribution, i_force_eval, &
                                                             lgroup_distribution
-      LOGICAL :: check, do_otf_MLFF, do_qmmm_force_mixing, multiple_subsys, my_owns_out_unit, &
-         use_motion_section, use_multiple_para_env
+      LOGICAL                                            :: check, do_qmmm_force_mixing, &
+                                                            multiple_subsys, my_owns_out_unit, &
+                                                            use_motion_section, &
+                                                            use_multiple_para_env
       TYPE(cp_logger_type), POINTER                      :: logger, my_logger
       TYPE(eip_environment_type), POINTER                :: eip_env
       TYPE(embed_env_type), POINTER                      :: embed_env
@@ -665,21 +666,19 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: my_para_env, para_env
       TYPE(mp_perf_env_type), POINTER                    :: mp_perf_env
       TYPE(nnp_type), POINTER                            :: nnp_env
-      TYPE(prokyon_env_type), POINTER                    :: prokyon_env
       TYPE(pwdft_environment_type), POINTER              :: pwdft_env
       TYPE(qmmm_env_type), POINTER                       :: qmmm_env
       TYPE(qmmmx_env_type), POINTER                      :: qmmmx_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_type), POINTER                        :: section
       TYPE(section_vals_type), POINTER :: fe_section, force_env_section, force_env_sections, &
-         fp_section, input_file, otf_mlff_section, qmmm_section, qmmmx_section, root_section, &
-         subsys_section, wrk_section
+         fp_section, input_file, qmmm_section, qmmmx_section, root_section, subsys_section, &
+         wrk_section
       TYPE(timer_env_type), POINTER                      :: timer_env
 
       CPASSERT(ASSOCIATED(input_declaration))
       NULLIFY (para_env, force_env, timer_env, mp_perf_env, globenv, meta_env, &
-               fp_env, eip_env, pwdft_env, mixed_env, qs_env, qmmm_env, embed_env, &
-               prokyon_env)
+               fp_env, eip_env, pwdft_env, mixed_env, qs_env, qmmm_env, embed_env)
       new_env_id = -1
       IF (PRESENT(mpi_comm)) THEN
          ALLOCATE (para_env)
@@ -772,27 +771,6 @@ CONTAINS
       CALL section_vals_val_get(root_section, "MULTIPLE_FORCE_EVALS%MULTIPLE_SUBSYS", &
                                 l_val=multiple_subsys)
       CALL multiple_fe_list(force_env_sections, root_section, i_force_eval, nforce_eval)
-      ! Prokyon can only be initialized once per process, and models on different processes would write to
-      ! the same files, because these are named after the project
-      n_otf_mlff = 0
-      DO iforce_eval = 1, nforce_eval
-         otf_mlff_section => section_vals_get_subs_vals(force_env_sections, "OTF_MLFF", &
-                                                        i_rep_section=iforce_eval)
-         CALL section_vals_val_get(otf_mlff_section, "_SECTION_PARAMETERS_", l_val=do_otf_MLFF)
-         IF (do_otf_MLFF) n_otf_mlff = n_otf_mlff + 1
-      END DO
-      IF (n_otf_mlff > 1) THEN
-         CPABORT("OTF_MLFF can only be used in one FORCE_EVAL section.")
-      END IF
-      IF (n_otf_mlff > 0) THEN
-         ! ELECTRONS needs the Fermi level of every step, but it is only calculated in reference steps.
-         ! Constant-potential MD also changes the number of electrons, which the model does not know.
-         wrk_section => section_vals_get_subs_vals(root_section, "MOTION%MD%ELECTRONS")
-         CALL section_vals_get(wrk_section, explicit=check)
-         IF (check) THEN
-            CPABORT("OTF_MLFF cannot be used together with the section MD%ELECTRONS.")
-         END IF
-      END IF
       ! Enforce the deletion of the subsys (unless not explicitly required)
       IF (.NOT. multiple_subsys) THEN
          DO iforce_eval = 2, nforce_eval
@@ -874,12 +852,6 @@ CONTAINS
             END IF ! QMMM Force-Mixing has its own (hidden) method_id
          END IF
 
-         otf_mlff_section => section_vals_get_subs_vals(force_env_section, "OTF_MLFF")
-         CALL section_vals_val_get(otf_mlff_section, "_SECTION_PARAMETERS_", l_val=do_otf_MLFF)
-         IF (do_otf_MLFF .AND. method_name_id /= do_qs) THEN
-            CPABORT("OTF_MLFF is only available for METHOD QUICKSTEP.")
-         END IF
-
          SELECT CASE (method_name_id)
          CASE (do_fist)
             CALL fist_create_force_env(my_force_env, root_section, my_para_env, globenv, &
@@ -891,17 +863,9 @@ CONTAINS
             CALL qs_env_create(qs_env, globenv)
             CALL qs_init(qs_env, my_para_env, root_section, globenv=globenv, force_env_section=force_env_section, &
                          subsys_section=subsys_section, use_motion_section=use_motion_section)
-
-            IF (do_otf_MLFF) THEN
-               CALL prokyon_env_init(prokyon_env, qs_env, otf_mlff_section, para_env=my_para_env, &
-                                     run_type_id=globenv%run_type_id, root_section=root_section)
-               CALL force_env_create(my_force_env, root_section, qs_env=qs_env, para_env=my_para_env, &
-                                     prokyon_env=prokyon_env, globenv=globenv, &
-                                     force_env_section=force_env_section)
-            ELSE
-               CALL force_env_create(my_force_env, root_section, qs_env=qs_env, para_env=my_para_env, &
-                                     globenv=globenv, force_env_section=force_env_section)
-            END IF
+            CALL force_env_create(my_force_env, root_section, qs_env=qs_env, para_env=my_para_env, globenv=globenv, &
+                                  force_env_section=force_env_section)
+            CALL prokyon_env_init(my_force_env%prokyon_env, qs_env, force_env_section, my_para_env)
 
          CASE (do_qmmm)
             qmmm_section => section_vals_get_subs_vals(force_env_section, "QMMM")

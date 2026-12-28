@@ -7,8 +7,7 @@
 
 ! **************************************************************************************************
 !> \brief  Creates the Prokyon input section
-!> \author Hossam Elgabarty (hossam.elgabarty@upb.de), Omid Shayestehpour
-!> \date   2025-09-20
+!> \author Hossam Elgabarty, Omid Shayestehpour
 ! **************************************************************************************************
 MODULE input_cp2k_prokyon
 
@@ -41,8 +40,6 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Creates the input section OTF_MLFF, which controls Prokyon
 !> \param section the section to create
-!> \date 2025-09-20
-!> \author Hossam Elgabarty (hossam.elgabarty@upb.de)
 ! **************************************************************************************************
    SUBROUTINE create_otf_mlff_section(section)
       TYPE(section_type), POINTER                        :: section
@@ -244,15 +241,6 @@ CONTAINS
                           repeats=.FALSE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
-
-      ! CALL keyword_create(keyword, __LOCATION__, name="USE_QS_KIND", &
-      !                     description="Use the atom kind string as written in the coordinates file to"//&
-      !                     " define the chemical species. This allows e.g. treating different sets of carbon atoms"//&
-      !                     " as different atomic species. The default behavior is to use the chemical element.", &
-      !                     default_l_val=.FALSE., &
-      !                     lone_keyword_l_val=.TRUE.)
-      ! CALL section_add_keyword(section, keyword)
-      ! CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="PURGE_WFN_HISTORY", &
                           description="Purge the wave function history if this number of consecutive"// &

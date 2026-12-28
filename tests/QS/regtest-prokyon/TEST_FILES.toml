@@ -1,4 +1,4 @@
-# On-the-fly machine learning with Prokyon. The reference values belong to Prokyon 0.1.1.
+# On-the-fly machine learning with Prokyon. The reference values belong to Prokyon 0.1.3.
 # H2O_predict, H2O_energy, H2O_num_stress, H2O_debug and H2O_restart use the model of H2O_md.inp. H2O_restart.inp
 # changes it and has to run last.
 "H2O_md.inp"                 = [

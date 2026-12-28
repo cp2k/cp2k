@@ -150,9 +150,7 @@ MODULE force_env_methods
    USE prokyon_control_methods,         ONLY: prokyon_add_structure,&
                                               prokyon_calc_energy,&
                                               prokyon_calc_energy_force,&
-                                              prokyon_reset_ml_steps,&
-                                              prokyon_send_structure
-   USE prokyon_interface_types,         ONLY: prokyon_env_type
+                                              prokyon_reset_ml_steps
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
    USE pw_methods,                      ONLY: pw_axpy,&
@@ -296,7 +294,6 @@ CONTAINS
          CASE (use_qs_force)
             IF (ASSOCIATED(force_env%prokyon_env)) THEN
                IF (calculate_forces) THEN
-                  CALL prokyon_send_structure(force_env%prokyon_env, subsys)
                   CALL prokyon_calc_energy_force(force_env%prokyon_env, subsys, prokyon_energy, use_prokyon)
                ELSE IF (.NOT. linres_run) THEN
                   CALL prokyon_calc_energy(force_env%prokyon_env, subsys, prokyon_energy, use_prokyon)
@@ -1075,14 +1072,13 @@ CONTAINS
 !> \param embed_env ...
 !> \param nnp_env ...
 !> \param ipi_env ...
-!> \param prokyon_env ...
 !> \par History
 !>      04.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE force_env_create(force_env, root_section, para_env, globenv, fist_env, &
                                qs_env, meta_env, sub_force_env, qmmm_env, qmmmx_env, eip_env, pwdft_env, force_env_section, &
-                               mixed_env, embed_env, nnp_env, ipi_env, prokyon_env)
+                               mixed_env, embed_env, nnp_env, ipi_env)
 
       TYPE(force_env_type), POINTER                      :: force_env
       TYPE(section_vals_type), POINTER                   :: root_section
@@ -1102,7 +1098,6 @@ CONTAINS
       TYPE(embed_env_type), OPTIONAL, POINTER            :: embed_env
       TYPE(nnp_type), OPTIONAL, POINTER                  :: nnp_env
       TYPE(ipi_environment_type), OPTIONAL, POINTER      :: ipi_env
-      TYPE(prokyon_env_type), OPTIONAL, POINTER          :: prokyon_env
 
       ALLOCATE (force_env)
       NULLIFY (force_env%fist_env, force_env%qs_env, &
@@ -1188,10 +1183,6 @@ CONTAINS
          CPASSERT(force_env%in_use == 0)
          force_env%in_use = use_ipi
          force_env%ipi_env => ipi_env
-      END IF
-      IF (PRESENT(prokyon_env)) THEN
-         CPASSERT(ASSOCIATED(prokyon_env))
-         force_env%prokyon_env => prokyon_env
       END IF
       CPASSERT(force_env%in_use /= 0)
 

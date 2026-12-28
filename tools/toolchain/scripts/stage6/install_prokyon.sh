@@ -6,8 +6,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-prokyon_ver="0.1.1"
-prokyon_sha256="8b680e84b9a8d62376517a10c2b0c2c1a3ff6a33210faa096c4aaadbcafa54ac"
+prokyon_ver="0.1.3"
+prokyon_sha256="246bd1f366eca89a2caadf4cbfa44385cc0317ea9a064893cf344c336bfdf0e2"
 prokyon_pkg="prokyon-${prokyon_ver}.tar.gz"
 prokyon_urlpath="https://github.com/brehm-group/prokyon/archive/refs/tags"
 
@@ -49,39 +49,15 @@ case "$with_prokyon" in
         prokyon_march_native="OFF"
       fi
 
-      # CMake always chooses the Intel threading layer of MKL, which must not be mixed with the GNU
-      # one. Pass the libraries that CP2K uses, without ScaLAPACK and BLACS.
-      prokyon_math_flags=()
-      if [ "${MATH_MODE}" = "mkl" ]; then
-        prokyon_blas=""
-        for lib in $(echo "${MKL_LIBS}" | grep -oE -- '-lmkl_[a-z0-9_]+' | grep -vE 'scalapack|blacs'); do
-          prokyon_blas+="${MKLROOT}/lib/intel64/lib${lib#-l}.so;"
-        done
-        prokyon_blas+="-lpthread;-lm;-ldl"
-        prokyon_math_flags+=("-DCMAKE_DISABLE_FIND_PACKAGE_OpenBLAS=TRUE")
-        prokyon_math_flags+=("-DBLAS_LIBRARIES=${prokyon_blas}" "-DLAPACK_LIBRARIES=${prokyon_blas}")
-      fi
-
-      # Export only the functions of the Prokyon interface. Otherwise, the Eigen functions in Prokyon are
-      # mixed at run time with those of other libraries, which can use another memory alignment.
-      prokyon_linker_flags=()
-      if [ "$(uname -s)" = "Linux" ]; then
-        echo "{ global: prokyon_*; local: *; };" > prokyon.map
-        prokyon_linker_flags+=("-DCMAKE_SHARED_LINKER_FLAGS=${LDFLAGS} -Wl,--version-script=${PWD}/prokyon.map")
-      fi
-
-      mkdir -p build
-      cd build
-      cmake \
+      cmake -Bbuild \
         -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_FORTRAN=ON \
         -DBUILD_STATIC_LIB=OFF \
         -DUSE_MARCH_NATIVE=${prokyon_march_native} \
-        "${prokyon_math_flags[@]}" \
-        "${prokyon_linker_flags[@]}" \
-        .. > cmake.log 2>&1 || tail_excerpt cmake.log
-      make install -j $(get_nprocs) > make.log 2>&1 || tail_excerpt make.log
+        > cmake.log 2>&1 || tail_excerpt cmake.log
+      cmake --build build -t install -j $(get_nprocs) > build.log 2>&1 || tail_excerpt build.log
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage6/$(basename ${SCRIPT_NAME})"
     fi
     ;;
