@@ -319,7 +319,7 @@ CONTAINS
       DO ibox = 1, nboxes
          layout%box_start(ibox + 1) = layout%box_start(ibox) + next(ibox)
       END DO
-      next = layout%box_start(:nboxes)
+      next(:) = layout%box_start(:nboxes)
       ALLOCATE (layout%box_image(4, layout%box_start(nboxes + 1) - 1))
       DO a = 1, layout%natom
          DO i = 1, list(a)%n
