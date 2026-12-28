@@ -99,9 +99,9 @@ CONTAINS
       REAL(KIND=dp) :: a1, a2, alp6, alp8, ang, c6, c8, c9, cc6ab, cc6bc, cc6ca, cnum, dc6a, dc6b, &
          dc8a, dc8b, dcc6aba, dcc6abb, dcc6bcb, dcc6bcc, dcc6caa, dcc6cac, dcut, de6, de8, de91, &
          de921, de922, dea, dfdab6, dfdab8, dfdabc, dr, drk, dswdr, e6, e6tot, e8, e8tot, e9, &
-         e9tot, elrc6, elrc8, elrc9, eps_cn, esrb, f0ab, fac, fac0, fdab6, fdab8, fdabc, gsrb, &
-         kgc8, nab, nabc, r0, r0ab, r2ab, r2abc, r2bc, r2ca, r6, r8, rabc, rc2, rcc, rcut, rs6, &
-         rs8, s1, s2, s3, s6, s8, s8i, s9, srbe, ssrb, sw, t1srb, t2srb
+         e9tot, elrc6, elrc8, elrc9, eps_cn, esrb, f0ab, fac, fdab6, fdab8, fdabc, gsrb, kgc8, &
+         nab, nabc, r0, r0ab, r2ab, r2abc, r2bc, r2ca, r6, r8, rabc, rc2, rcc, rcut, rs6, rs8, s1, &
+         s2, s3, s6, s8, s8i, s9, srbe, ssrb, sw, t1srb, t2srb
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: atom2mol, c6d2, cnkind, cnumbers, &
                                                             cnumfix, radd2
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: rcpbc
@@ -504,20 +504,17 @@ CONTAINS
                            IF (is000 .AND. (ALL(cell_c == 0))) THEN
                               ! CASE 1: all atoms in (000), use only ordered triples
                               kstart = MAX(jatom + 1, iatom + 1)
-                              fac0 = 1.0_dp
                            ELSE IF (is000) THEN
                               ! CASE 2: AB in (000), C in other cell
                               !         This case covers also all instances with BC in same
                               !         cell not (000)
                               kstart = 1
-                              fac0 = 1.0_dp
                            ELSE
                               ! These are case 2 again, cycle
                               IF (hashc == hashb) CYCLE
                               IF (ALL(cell_c == 0)) CYCLE
                               ! CASE 3: A in (000) and B and C in different cells
                               kstart = 1
-                              fac0 = 1.0_dp/3.0_dp
                            END IF
                            rc0 = MATMUL(cell%hmat, cell_c)
                            DO katom = kstart, natom
@@ -540,11 +537,16 @@ CONTAINS
                                  kkind = kind_of(katom)
                                  atom_c = atom_of_kind(katom)
                                  zc = atomnumber(kkind)
-                                 ! avoid double counting!
-                                 fac = 1._dp
-                                 IF (iatom == jatom .OR. iatom == katom .OR. jatom == katom) fac = 0.5_dp
-                                 IF (iatom == jatom .AND. iatom == katom) fac = 1._dp/3._dp
-                                 fac = fac*fac0
+                                 IF (is000) THEN
+                                    ! CASE 1 and CASE 2 find every triple once
+                                    fac = 1._dp
+                                 ELSE
+                                    ! CASE 3 finds a triple once from every neighbor list entry of its pairs AB, BC
+                                    ! and CA: two different atoms have one entry, two periodic images of the same
+                                    ! atom have two (A-B and B-A)
+                                    fac = 1._dp/REAL(MERGE(2, 1, iatom == jatom) + MERGE(2, 1, jatom == katom) + &
+                                                     MERGE(2, 1, katom == iatom), KIND=dp)
+                                 END IF
                                  nabc = nabc + 1._dp
                                  IF (dispersion_env%c9cnst) THEN
                                     CALL getc6(maxc, max_elem, dispersion_env%c6ab, dispersion_env%maxci, za, zb, &
