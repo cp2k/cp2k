@@ -8,4 +8,7 @@
 "diamond_kp_rks.inp"      = []
 "diamond_kp_sym_full.inp" = []
 "h2o_pbc_uks_cart.inp"    = []
+"h3_roks_kp_full.inp"     = [
+  {matcher = "TextPresent", text = "TREXIO| Reused SCF MO coefficients for the full k-point grid."}
+]
 #EOF
