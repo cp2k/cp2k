@@ -67,7 +67,7 @@ MODULE kpoint_transform
    PUBLIC :: rskp_transform_evaluate, rskp_transform_release
    PUBLIC :: rskp_transform
    PUBLIC :: cell_to_k_sparse_fft, k_grid_to_cell_contract, rskp_phase_factors, rskp_work_matrix
-   PUBLIC :: k_grid_to_cell_phase_prepare
+   PUBLIC :: k_grid_to_cell_phase_prepare, k_grid_to_cell_contract_fft
    PUBLIC :: cell_to_k_transform
 
    ! Borrowed storage for one Bloch matrix in either direction of the transform.
@@ -78,7 +78,14 @@ MODULE kpoint_transform
       COMPLEX(dp), CONTIGUOUS, POINTER :: z(:, :) => NULL()
    END TYPE kp_matrix_view_type
 
-   ! Unweighted one-dimensional phases for one symmetry group's local k domain.
+   ! Source of one target AO pair for a symmetry operation. A zero pair has no GEMM contribution.
+   TYPE, PUBLIC :: k_grid_to_cell_block_type
+      INTEGER :: pair(2) = 0, offset(2) = 0, shift(3) = 0
+      LOGICAL :: trans = .FALSE., time_reversal = .FALSE.
+      REAL(dp), POINTER :: left(:, :) => NULL(), right(:, :) => NULL()
+   END TYPE k_grid_to_cell_block_type
+
+   ! Unweighted one-dimensional phases for the local star members.
    TYPE :: k_grid_to_cell_phase_type
       INTEGER :: first(4) = 1
       INTEGER, ALLOCATABLE :: coordinate(:)
@@ -2199,12 +2206,12 @@ CONTAINS
    END SUBROUTINE cell_to_k_backend_evaluate_batch
 
 ! **************************************************************************************************
-!> \brief Tabulate distinct absolute translation coordinates for a group's local k points.
+!> \brief Tabulate distinct absolute translation coordinates for the local k points.
 !>        All AO pairs share these unweighted phases. Zero coordinates are exact;
 !>        negative coordinates use the same cosine and the opposite sine.
 !> \param table owned axis-coordinate dictionary and phases
 !> \param cells globally available image translations
-!> \param xkp this symmetry group's local contribution coordinates
+!> \param xkp local contribution coordinates
 !> \param nworkers maximum number of OpenMP workers
 ! **************************************************************************************************
    SUBROUTINE k_grid_to_cell_phase_prepare(table, cells, xkp, nworkers)
@@ -2386,11 +2393,11 @@ CONTAINS
       nk = SIZE(ikp_index)
       nelement = block_shape(1)*block_shape(2)
       nimage = SIZE(images, 2)
-      IF (nelement == 0 .OR. nimage == 0 .OR. nk == 0) THEN
-         handled = .TRUE.
-         RETURN
-      END IF
       IF (.NOT. regular_kpoint_grid(xkp, nkp_grid, allow_incomplete=.TRUE.)) RETURN
+      IF (ALLOCATED(sums)) THEN
+         IF (ANY(SHAPE(sums) /= [nelement, nimage, nspin])) DEALLOCATE (sums)
+      END IF
+      IF (.NOT. ALLOCATED(sums)) ALLOCATE (sums(nelement, nimage, nspin))
 
       origin_only = ALL(images(1:3, :) == 0)
       IF (origin_only .OR. real_only) ALLOCATE (elem(nelement, nc))
@@ -2467,60 +2474,84 @@ CONTAINS
    END SUBROUTINE k_grid_to_cell_contract_fft
 
 ! **************************************************************************************************
-!> \brief Weighted K-to-R contraction of one AO block, before spatial rotations and MPI.
-!>        The caller supplies the atom mapping and image multiplicities. Phases include
-!>        the gauge shift, time reversal and conjugation of a transposed source block.
+!> \brief Apply a shell-block diagonal AO rotation and store the result transposed.
+!>        Two passes give L P R^T using one temporary block. Skip only exact zeros
+!>        so rotations within a shell need no numerical screening threshold.
+!> \param input flattened input matrix
+!> \param rotation left rotation
+!> \param trans transpose input before applying the rotation
+!> \param output flattened transpose of the rotated matrix
+! **************************************************************************************************
+   PURE SUBROUTINE rotate_density_columns(input, rotation, trans, output)
+      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: input(:)
+      REAL(dp), INTENT(IN)                               :: rotation(:, :)
+      LOGICAL, INTENT(IN)                                :: trans
+      REAL(dp), CONTIGUOUS, INTENT(OUT)                  :: output(:)
+
+      INTEGER                                            :: first, i, j, last, m, n
+
+      m = SIZE(rotation, 1)
+      n = SIZE(input)/m
+      output(:) = 0.0_dp
+      DO i = 1, m
+         first = (i - 1)*n + 1
+         last = i*n
+         DO j = 1, m
+            IF (rotation(i, j) == 0.0_dp) CYCLE
+            IF (trans) THEN
+               output(first:last) = output(first:last) + rotation(i, j)*input((j - 1)*n + 1:j*n)
+            ELSE
+               output(first:last) = output(first:last) + rotation(i, j)*input(j::m)
+            END IF
+         END DO
+      END DO
+   END SUBROUTINE rotate_density_columns
+
+! **************************************************************************************************
+!> \brief Contract one target AO pair across all contributing operations and k points.
+!>        Rotate each packed column once, before applying the image-dependent phases.
 !> \param source borrowed local matrices by k point and spin
 !> \param tiles local FM intervals (first/last row and column) by atom, k point and spin
-!> \param ikp_index local source indices for this symmetry contribution
+!> \param ikp_index local source indices for the star members
 !> \param xkp reciprocal coordinates for these contributions
 !> \param weight original k-point weights, including symmetry multiplicity
 !> \param images translations, real multiplicities and imaginary sign sums
-!> \param source_pair source AO atom pair
-!> \param block_shape source AO row and column sizes
-!> \param block_offset global first row and column of the source block
-!> \param shift column-minus-row gauge shift
-!> \param time_reversal conjugate the source before applying its gauge phase
-!> \param trans conjugate the imaginary contribution on transposition
-!> \param phase_table group-local unweighted one-dimensional phases
-!> \param sums allocated flattened source blocks by image and spin
+!> \param slots operation index of each star member
+!> \param blocks source block and rotation for each operation
+!> \param block_shape target AO row and column sizes
+!> \param phase_table unweighted one-dimensional phases
+!> \param sums flattened target blocks by spin, including any FFT contributions
 !> \param gemm_ctx worker-owned host GEMM contexts
-!> \param nkp_grid optional regular reciprocal-grid dimensions for FFT contraction
-!> \param use_fft optional request to evaluate the contraction with the lattice FFT
 ! **************************************************************************************************
-   SUBROUTINE k_grid_to_cell_contract(source, tiles, ikp_index, xkp, weight, images, source_pair, &
-                                      block_shape, block_offset, shift, time_reversal, trans, &
-                                      phase_table, sums, gemm_ctx, nkp_grid, use_fft)
+   SUBROUTINE k_grid_to_cell_contract(source, tiles, ikp_index, xkp, weight, images, slots, blocks, &
+                                      block_shape, phase_table, sums, gemm_ctx)
       TYPE(kp_matrix_view_type), INTENT(IN)              :: source(:, :)
       INTEGER, INTENT(IN)                                :: tiles(:, :, :, :), ikp_index(:)
-      REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :), weight(:)
-      INTEGER, INTENT(IN)                                :: images(:, :), source_pair(2), &
-                                                            block_shape(2), block_offset(2), &
-                                                            shift(3)
-      LOGICAL, INTENT(IN)                                :: time_reversal, trans
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: xkp(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: weight(:)
+      INTEGER, INTENT(IN)                                :: images(:, :), slots(:)
+      TYPE(k_grid_to_cell_block_type), INTENT(IN)        :: blocks(0:)
+      INTEGER, INTENT(IN)                                :: block_shape(2)
       TYPE(k_grid_to_cell_phase_type), INTENT(IN)        :: phase_table
-      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: sums(:, :, :)
+      REAL(KIND=dp), INTENT(INOUT)                       :: sums(:, :)
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm_ctx(:)
-      INTEGER, INTENT(IN), OPTIONAL                      :: nkp_grid(3)
-      LOGICAL, INTENT(IN), OPTIONAL                      :: use_fft
 
       INTEGER(KIND=int_8), PARAMETER :: max_scratch_elements = 134217728_int_8, &
          min_scratch_elements = 1048576_int_8, serial_work = 1048576_int_8
 
       INTEGER :: a, axis, b, batch, c1, c2, column, first, i, ibatch, igroup, ikp, image, irange, &
          ispin, itask, ix, iy, iz, izero, j, k, k1, k2, last, nbatch, nc, nclass, ncolumns, ncos, &
-         nelement, ngroup, nimage, nk, nrange, nsine, nspin, nworkers, pos, thread
+         nelement, ngroup, nimage, nk, nrange, nrow, nsine, nspin, nworkers, pos, slot, thread
       INTEGER(KIND=int_8)                                :: batch_elements, scratch_elements
       INTEGER, ALLOCATABLE                               :: cells(:, :), image_class(:), &
                                                             phase_index(:, :), sine_class(:), &
                                                             sine_index(:)
-      LOGICAL                                            :: handled, has_zero, identity_gauge, &
-                                                            real_only, zero_shift
+      LOGICAL                                            :: has_zero, real_only
       LOGICAL, ALLOCATABLE                               :: contributes(:, :)
       REAL(KIND=dp)                                      :: beta, cosine_xy, imag_part, real_part, &
                                                             sine, sine_xy, sx, sy, sz
       REAL(KIND=dp), ALLOCATABLE                         :: packed(:, :, :), range_phases(:, :), &
-                                                            reduced(:, :, :, :)
+                                                            reduced(:, :, :, :), work(:)
       REAL(KIND=dp), DIMENSION(2, 2)                     :: gauge_factors
 
       CPASSERT(SIZE(gemm_ctx) > 0)
@@ -2529,26 +2560,9 @@ CONTAINS
       nspin = SIZE(source, 2)
       CPASSERT(SIZE(xkp, 2) == SIZE(ikp_index) .AND. SIZE(weight) == SIZE(ikp_index))
       CPASSERT(SIZE(phase_table%cosine, 1) == SIZE(ikp_index))
-      a = source_pair(1)
-      b = source_pair(2)
       nelement = block_shape(1)*block_shape(2)
       nimage = SIZE(images, 2)
-      IF (ALLOCATED(sums)) THEN
-         IF (ANY(SHAPE(sums) /= [nelement, nimage, nspin])) DEALLOCATE (sums)
-      END IF
-      IF (.NOT. ALLOCATED(sums)) ALLOCATE (sums(nelement, nimage, nspin))
-      IF (nelement == 0 .OR. nimage == 0 .OR. SIZE(ikp_index) == 0) THEN
-         sums = 0.0_dp
-         RETURN
-      END IF
-      IF (PRESENT(use_fft) .AND. PRESENT(nkp_grid)) THEN
-         IF (use_fft) THEN
-            CALL k_grid_to_cell_contract_fft(source, tiles, ikp_index, xkp, weight, images, source_pair, &
-                                             block_shape, block_offset, shift, time_reversal, trans, &
-                                             nkp_grid, sums, handled)
-            IF (handled) RETURN
-         END IF
-      END IF
+      IF (nelement == 0 .OR. nimage == 0 .OR. SIZE(ikp_index) == 0) RETURN
       CALL rskp_image_classes(images(1:3, :), image_class, cells)
       nclass = SIZE(cells, 2)
       has_zero = ANY(image_class == 0)
@@ -2578,8 +2592,6 @@ CONTAINS
             phase_index(axis, image) = pos
          END DO
       END DO
-      zero_shift = ALL(shift == 0)
-      identity_gauge = zero_shift .AND. .NOT. time_reversal
       nk = SIZE(ikp_index)
       ! Output columns: the image classes, the zero cell (phase weight(k)), then the sine columns of the classes
       ncos = nclass + MERGE(1, 0, has_zero)
@@ -2607,6 +2619,10 @@ CONTAINS
       ALLOCATE (contributes(nbatch, nspin), source=.FALSE.)
       DO ispin = 1, nspin
          DO k = 1, nk
+            slot = slots(k)
+            a = blocks(slot)%pair(1)
+            b = blocks(slot)%pair(2)
+            IF (a == 0) CYCLE
             ikp = ikp_index(k)
             IF (tiles(1, a, ikp, ispin) <= tiles(2, a, ikp, ispin) .AND. &
                 tiles(3, b, ikp, ispin) <= tiles(4, b, ikp, ispin)) THEN
@@ -2614,6 +2630,7 @@ CONTAINS
             END IF
          END DO
       END DO
+      IF (.NOT. ANY(contributes)) RETURN
       ! Sine column s of the output belongs to the image class sine_class(s)
       ALLOCATE (sine_class(nsine))
       DO image = 1, nclass
@@ -2624,11 +2641,11 @@ CONTAINS
       ngroup = MIN(nworkers/nrange, MAX(1, batch/16))
       ALLOCATE (reduced(nelement, ncolumns, nspin, ngroup), packed(nelement, nc*batch, nspin))
 !$OMP PARALLEL DEFAULT(NONE) NUM_THREADS(nworkers) IF(nworkers > 1) &
-!$OMP SHARED(source,tiles,ikp_index,xkp,weight,source_pair,block_shape,block_offset,shift,time_reversal, &
-!$OMP        nelement,nspin,ncos,izero,ncolumns,nc,nk,batch,cells,sine_class,identity_gauge, &
-!$OMP        real_only,has_zero,phase_table,phase_index,zero_shift,nrange,ngroup, &
+!$OMP SHARED(source,tiles,ikp_index,xkp,weight,slots,blocks,block_shape, &
+!$OMP        nelement,nspin,ncos,izero,ncolumns,nc,nk,batch,cells,sine_class, &
+!$OMP        real_only,has_zero,phase_table,phase_index,nrange,ngroup, &
 !$OMP        reduced,packed,contributes,nbatch,gemm_ctx) &
-!$OMP PRIVATE(thread,gauge_factors,first,last,image,k,ispin,ikp,column, &
+!$OMP PRIVATE(thread,gauge_factors,first,last,image,k,ispin,ikp,column,slot,nrow,work, &
 !$OMP         i,j,ix,iy,iz,sx,sy,sz,cosine_xy,sine_xy,real_part,imag_part,itask,irange,igroup,c1,c2,k1,k2, &
 !$OMP         ibatch,beta,range_phases)
       thread = 1
@@ -2643,25 +2660,27 @@ CONTAINS
 !$OMP DO SCHEDULE(STATIC)
          DO k = first, first + batch - 1
             column = k - first + 1
-            IF (k <= last .AND. .NOT. identity_gauge) THEN
-               IF (zero_shift) THEN
-                  gauge_factors(:, :) = 0.0_dp
-                  gauge_factors(1, 1) = 1.0_dp
-                  gauge_factors(2, 2) = MERGE(-1.0_dp, 1.0_dp, time_reversal)
-               ELSE
-                  CALL rskp_phase_factors(shift, xkp(:, k), time_reversal, real_only, gauge_factors)
-               END IF
+            IF (k > last) THEN
+               packed(:, column::batch, :) = 0.0_dp
+               CYCLE
+            END IF
+            slot = slots(k)
+            IF (blocks(slot)%pair(1) == 0) THEN
+               packed(:, column::batch, :) = 0.0_dp
+               CYCLE
+            END IF
+            ikp = ikp_index(k)
+            nrow = MERGE(block_shape(2), block_shape(1), blocks(slot)%trans)
+            IF (ASSOCIATED(blocks(slot)%left)) THEN
+               IF (.NOT. ALLOCATED(work)) ALLOCATE (work(nelement))
+               CALL rskp_phase_factors(blocks(slot)%shift, xkp(:, k), blocks(slot)%time_reversal, real_only, gauge_factors)
+               IF (blocks(slot)%trans) gauge_factors(2, :) = -gauge_factors(2, :)
             END IF
             DO ispin = 1, nspin
                IF (.NOT. contributes(ibatch, ispin)) CYCLE
-               IF (k > last) THEN
-                  packed(:, column::batch, ispin) = 0.0_dp
-                  CYCLE
-               END IF
-               ikp = ikp_index(k)
-               CALL pack_density_block(source(ikp, ispin), tiles(:, :, ikp, ispin), source_pair, &
-                                       block_shape(1), block_offset, packed(:, column::batch, ispin))
-               IF (identity_gauge) CYCLE
+               CALL pack_density_block(source(ikp, ispin), tiles(:, :, ikp, ispin), blocks(slot)%pair, &
+                                       nrow, blocks(slot)%offset, packed(:, column::batch, ispin))
+               IF (.NOT. ASSOCIATED(blocks(slot)%left)) CYCLE
                IF (nc == 1) THEN
                   packed(:, column, ispin) = gauge_factors(1, 1)*packed(:, column, ispin)
                ELSE
@@ -2672,6 +2691,10 @@ CONTAINS
                      packed(i, batch + column, ispin) = gauge_factors(2, 1)*real_part + gauge_factors(2, 2)*imag_part
                   END DO
                END IF
+               DO j = column, nc*batch, batch
+                  CALL rotate_density_columns(packed(:, j, ispin), blocks(slot)%left, blocks(slot)%trans, work)
+                  CALL rotate_density_columns(work, blocks(slot)%right, .FALSE., packed(:, j, ispin))
+               END DO
             END DO
          END DO
 !$OMP END DO
@@ -2749,25 +2772,27 @@ CONTAINS
          END DO
 !$OMP END DO
       END IF
+      IF (ALLOCATED(work)) DEALLOCATE (work)
       DEALLOCATE (range_phases)
 !$OMP END PARALLEL
       DEALLOCATE (packed)
-      ! Expand the classes into the images with their multiplicities; a spin without local elements gives zero
+      ! Accumulate directly into the owner batch, without a second image-sized buffer.
 !$OMP PARALLEL DO DEFAULT(NONE) COLLAPSE(2) NUM_THREADS(nworkers) IF(nworkers > 1) &
-!$OMP SHARED(nspin,nimage,image_class,images,sine_index,trans,izero,ncos,reduced,sums,contributes) &
-!$OMP PRIVATE(i,sine)
+!$OMP SHARED(nspin,nimage,nelement,image_class,images,sine_index,izero,ncos,reduced,sums,contributes) &
+!$OMP PRIVATE(i,sine,first,last)
       DO ispin = 1, nspin
          DO image = 1, nimage
+            IF (.NOT. ANY(contributes(:, ispin))) CYCLE
+            first = (image - 1)*nelement + 1
+            last = image*nelement
             i = ABS(image_class(image))
-            IF (.NOT. ANY(contributes(:, ispin))) THEN
-               sums(:, image, ispin) = 0.0_dp
-            ELSE IF (i == 0) THEN
-               sums(:, image, ispin) = REAL(images(4, image), dp)*reduced(:, izero, ispin, 1)
+            IF (i == 0) THEN
+               sums(first:last, ispin) = sums(first:last, ispin) + REAL(images(4, image), dp)*reduced(:, izero, ispin, 1)
             ELSE
-               sums(:, image, ispin) = REAL(images(4, image), dp)*reduced(:, i, ispin, 1)
+               sums(first:last, ispin) = sums(first:last, ispin) + REAL(images(4, image), dp)*reduced(:, i, ispin, 1)
                IF (sine_index(i) > 0) THEN
-                  sine = REAL(images(5, image)*SIGN(1, image_class(image)), dp)*MERGE(-1.0_dp, 1.0_dp, trans)
-                  sums(:, image, ispin) = sums(:, image, ispin) + sine*reduced(:, ncos + sine_index(i), ispin, 1)
+                  sine = REAL(images(5, image)*SIGN(1, image_class(image)), dp)
+                  sums(first:last, ispin) = sums(first:last, ispin) + sine*reduced(:, ncos + sine_index(i), ispin, 1)
                END IF
             END IF
          END DO
