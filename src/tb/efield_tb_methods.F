@@ -11,9 +11,9 @@
 ! **************************************************************************************************
 MODULE efield_tb_methods
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
+                                              get_atomic_kind,&
                                               get_atomic_kind_set
-   USE cell_types,                      ONLY: cell_type,&
-                                              pbc
+   USE cell_types,                      ONLY: cell_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_get_block_p,&
                                               dbcsr_iterator_blocks_left,&
@@ -25,14 +25,13 @@ MODULE efield_tb_methods
    USE kinds,                           ONLY: dp
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
-   USE mathconstants,                   ONLY: pi,&
-                                              twopi
+   USE mathconstants,                   ONLY: twopi
    USE message_passing,                 ONLY: mp_para_env_type
    USE particle_types,                  ONLY: particle_type
+   USE physcon,                         ONLY: bohr
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_environment_type,&
-                                              set_qs_env
+                                              qs_environment_type
    USE qs_force_types,                  ONLY: qs_force_type
    USE qs_kind_types,                   ONLY: qs_kind_type
    USE qs_neighbor_list_types,          ONLY: get_iterator_info,&
@@ -41,8 +40,6 @@ MODULE efield_tb_methods
                                               neighbor_list_iterator_p_type,&
                                               neighbor_list_iterator_release,&
                                               neighbor_list_set_p_type
-   USE qs_period_efield_types,          ONLY: efield_berry_type,&
-                                              init_efield_matrices
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
    USE sap_kind_types,                  ONLY: release_sap_int,&
@@ -58,9 +55,96 @@ MODULE efield_tb_methods
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'efield_tb_methods'
 
-   PUBLIC :: efield_tb_matrix
+   PUBLIC :: efield_tb_check_images, efield_tb_matrix
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Warn once per calculation that the dipole of the atomic charges depends on the periodic images of
+!>        the atoms. The atoms are not folded into the cell, so that a charge transferred between two images
+!>        changes the energy by (charge)*(field)*(lattice vector). This is zero for a lattice vector
+!>        perpendicular to the field, e.g. in a slab. A second warning is given if a bond is cut
+!> \param qs_env ...
+!> \param polar check for the polarizability, i.e. for a field in all the directions
+! **************************************************************************************************
+   SUBROUTINE efield_tb_check_images(qs_env, polar)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      LOGICAL, INTENT(IN), OPTIONAL                      :: polar
+
+      INTEGER                                            :: i, iatom, jatom, ncut
+      LOGICAL                                            :: my_polar, periodic
+      REAL(KIND=dp)                                      :: ra, rb
+      REAL(KIND=dp), DIMENSION(3)                        :: dr, rab
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: proj
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(neighbor_list_iterator_p_type), &
+         DIMENSION(:), POINTER                           :: nl_iterator
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_orb
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+
+      CALL get_qs_env(qs_env, cell=cell, dft_control=dft_control, para_env=para_env, &
+                      particle_set=particle_set, sab_orb=sab_orb)
+      my_polar = .FALSE.
+      IF (PRESENT(polar)) my_polar = polar
+      IF (.NOT. (my_polar .OR. dft_control%apply_period_efield .OR. dft_control%apply_efield)) RETURN
+      IF (dft_control%efield_tb_checked) RETURN
+
+      ! projection of a lattice vector on the directions of the field
+      proj = 0.0_dp
+      IF (my_polar) THEN
+         DO i = 1, 3
+            proj(i, i) = 1.0_dp
+         END DO
+      ELSE IF (dft_control%apply_period_efield) THEN
+         IF (dft_control%period_efield%displacement_field) THEN
+            ! the field at constant D has all the directions of the dipole
+            DO i = 1, 3
+               proj(i, i) = dft_control%period_efield%d_filter(i)
+            END DO
+         ELSE
+            proj(1, :) = dft_control%period_efield%polarisation
+         END IF
+      ELSE
+         proj(1, :) = dft_control%efield_fields(1)%efield%polarisation
+      END IF
+      IF (NORM2(proj) > 0.0_dp) proj = proj/NORM2(proj)
+
+      periodic = .FALSE.
+      DO i = 1, 3
+         IF (cell%perd(i) == 1 .AND. NORM2(MATMUL(proj, cell%hmat(:, i))) > 1.0E-3_dp) periodic = .TRUE.
+      END DO
+      IF (.NOT. periodic) RETURN
+
+      dft_control%efield_tb_checked = .TRUE.
+      CALL cp_warn(__LOCATION__, "With xTB and DFTB in an electric field, molecules that exchange "// &
+                   "charge (e.g. hydrogen bonds) should be written next to each other, not in different "// &
+                   "periodic images. Otherwise energy, forces, and polarizability change.")
+
+      ncut = 0
+      CALL neighbor_list_iterator_create(nl_iterator, sab_orb)
+      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+         CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, r=rab)
+         ! lattice vector between the images used for the field and for the overlap
+         dr = particle_set(jatom)%r - particle_set(iatom)%r - rab
+         IF (NORM2(MATMUL(proj, dr)) < 1.0E-3_dp) CYCLE
+         CALL get_atomic_kind(particle_set(iatom)%atomic_kind, rcov=ra)
+         CALL get_atomic_kind(particle_set(jatom)%atomic_kind, rcov=rb)
+         IF (NORM2(rab) < 1.3_dp*bohr*(ra + rb)) ncut = ncut + 1
+      END DO
+      CALL neighbor_list_iterator_release(nl_iterator)
+      CALL para_env%sum(ncut)
+
+      IF (ncut > 0) THEN
+         CALL cp_warn(__LOCATION__, "The cell boundary cuts a bond. The energy and the charges in an "// &
+                      "electric field, and the polarizability, depend on the periodic images chosen for the two atoms. The "// &
+                      "coordinates of a molecule must be given whole, also if it is partly outside of the cell. "// &
+                      "For a solid this choice cannot be avoided.")
+      END IF
+
+   END SUBROUTINE efield_tb_check_images
 
 ! **************************************************************************************************
 !> \brief ...
@@ -143,7 +227,6 @@ CONTAINS
       REAL(dp), DIMENSION(3)                             :: ci, fieldpol, fij, ria, rib
       REAL(dp), DIMENSION(:, :), POINTER                 :: ds_block, ks_block, p_block, s_block
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_p, matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -155,7 +238,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      CALL get_qs_env(qs_env, dft_control=dft_control, cell=cell, particle_set=particle_set)
+      CALL get_qs_env(qs_env, dft_control=dft_control, particle_set=particle_set)
       CALL get_qs_env(qs_env=qs_env, qs_kind_set=qs_kind_set, energy=energy, para_env=para_env)
       CALL get_qs_env(qs_env=qs_env, do_kpoints=do_kpoints, virial=virial)
       IF (do_kpoints) THEN
@@ -174,9 +257,8 @@ CONTAINS
       ci = 0.0_dp
       DO ia = 1, natom
          charge = mcharge(ia)
-         ria = particle_set(ia)%r
-         ria = pbc(ria, cell)
-         ci(:) = ci(:) + charge*ria(:)
+         ! no pbc, see efield_tb_berry
+         ci(:) = ci(:) + charge*particle_set(ia)%r(:)
       END DO
       energy%efield = -SUM(ci(:)*fieldpol(:))
 
@@ -211,9 +293,7 @@ CONTAINS
             NULLIFY (ks_block, s_block, p_block)
             CALL dbcsr_iterator_next_block(iter, irow, icol, s_block)
             ria = particle_set(irow)%r
-            ria = pbc(ria, cell)
             rib = particle_set(icol)%r
-            rib = pbc(rib, cell)
             fdir = 0.5_dp*SUM(fieldpol(1:3)*(ria(1:3) + rib(1:3)))
             DO ispin = 1, nspin
                CALL dbcsr_get_block_p(matrix=ks_matrix(ispin, 1)%matrix, &
@@ -280,8 +360,6 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'efield_tb_berry'
 
-      COMPLEX(KIND=dp)                                   :: zdeta
-      COMPLEX(KIND=dp), DIMENSION(3)                     :: zi
       INTEGER                                            :: atom_a, atom_b, handle, ia, iac, iatom, &
                                                             ic, icol, idir, ikind, irow, is, &
                                                             ispin, jatom, jkind, natom, nimg, &
@@ -290,14 +368,12 @@ CONTAINS
       INTEGER, DIMENSION(3)                              :: cellind
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: found, use_virial
-      REAL(KIND=dp)                                      :: charge, dd, dr, fdir, fi, strength
-      REAL(KIND=dp), DIMENSION(3)                        :: fieldpol, fij, forcea, fpolvec, kvec, &
-                                                            qi, rab, ria, rib, rij
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
+      REAL(KIND=dp)                                      :: charge, dr, fdir, fi, strength
+      REAL(KIND=dp), DIMENSION(3)                        :: dipole, fieldpol, fij, forcea, rab, ria, &
+                                                            rij
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: ds_block, ks_block, p_block, s_block
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: dsint
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_p, matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -315,8 +391,8 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (dft_control, cell, particle_set)
-      CALL get_qs_env(qs_env, dft_control=dft_control, cell=cell, &
+      NULLIFY (dft_control, particle_set)
+      CALL get_qs_env(qs_env, dft_control=dft_control, &
                       particle_set=particle_set, virial=virial)
       NULLIFY (qs_kind_set, para_env, sab_orb)
       CALL get_qs_env(qs_env=qs_env, qs_kind_set=qs_kind_set, &
@@ -336,27 +412,17 @@ CONTAINS
       fieldpol = dft_control%period_efield%polarisation
       fieldpol = fieldpol/NORM2(fieldpol)
       fieldpol = -fieldpol*strength
-      hmat = cell%hmat(:, :)/twopi
-      DO idir = 1, 3
-         fpolvec(idir) = fieldpol(1)*hmat(1, idir) + fieldpol(2)*hmat(2, idir) + fieldpol(3)*hmat(3, idir)
-      END DO
 
       natom = SIZE(particle_set)
       nspin = SIZE(ks_matrix, 1)
 
-      zi(:) = CMPLX(1._dp, 0._dp, dp)
+      ! no pbc of the atoms or of the dipole since the charges are fractional: energy and KS matrix would
+      ! jump by a fraction of (field)*(lattice vector) whenever an atom leaves the cell
+      dipole = 0.0_dp
       DO ia = 1, natom
-         charge = mcharge(ia)
-         ria = particle_set(ia)%r
-         DO idir = 1, 3
-            kvec(:) = twopi*cell%h_inv(idir, :)
-            dd = SUM(kvec(:)*ria(:))
-            zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)**charge
-            zi(idir) = zi(idir)*zdeta
-         END DO
+         dipole = dipole + mcharge(ia)*particle_set(ia)%r
       END DO
-      qi = AIMAG(LOG(zi))
-      energy%efield = SUM(fpolvec(:)*qi(:))
+      energy%efield = SUM(fieldpol(:)*dipole(:))
 
       IF (.NOT. just_energy) THEN
          CALL get_qs_env(qs_env=qs_env, matrix_s_kp=matrix_s)
@@ -381,7 +447,6 @@ CONTAINS
                   force(ikind)%efield(:, iatom) = fieldpol(:)*charge
                   IF (use_virial) THEN
                      ria = particle_set(ia)%r
-                     ria = pbc(ria, cell)
                      forcea(1:3) = fieldpol(1:3)*charge
                      CALL virial_pair_force(virial%pv_virial, -0.5_dp, forcea, ria)
                      CALL virial_pair_force(virial%pv_virial, -0.5_dp, ria, forcea)
@@ -402,18 +467,7 @@ CONTAINS
             DO WHILE (dbcsr_iterator_blocks_left(iter))
                CALL dbcsr_iterator_next_block(iter, irow, icol, s_block)
 
-               fdir = 0.0_dp
-               ria = particle_set(irow)%r
-               rib = particle_set(icol)%r
-               DO idir = 1, 3
-                  kvec(:) = twopi*cell%h_inv(idir, :)
-                  dd = SUM(kvec(:)*ria(:))
-                  zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)
-                  fdir = fdir + fpolvec(idir)*AIMAG(LOG(zdeta))
-                  dd = SUM(kvec(:)*rib(:))
-                  zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)
-                  fdir = fdir + fpolvec(idir)*AIMAG(LOG(zdeta))
-               END DO
+               fdir = SUM(fieldpol(:)*(particle_set(irow)%r(:) + particle_set(icol)%r(:)))
 
                DO is = 1, nspin
                   NULLIFY (ks_block)
@@ -475,18 +529,7 @@ CONTAINS
                               icol = MAX(iatom, jatom)
                               irow = MIN(iatom, jatom)
                               IF (irow == iatom) rij = -rij
-                              fdir = 0.0_dp
-                              ria = particle_set(irow)%r
-                              rib = particle_set(icol)%r
-                              DO idir = 1, 3
-                                 kvec(:) = twopi*cell%h_inv(idir, :)
-                                 dd = SUM(kvec(:)*ria(:))
-                                 zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)
-                                 fdir = fdir - fpolvec(idir)*AIMAG(LOG(zdeta))
-                                 dd = SUM(kvec(:)*rib(:))
-                                 zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)
-                                 fdir = fdir - fpolvec(idir)*AIMAG(LOG(zdeta))
-                              END DO
+                              fdir = -SUM(fieldpol(:)*(particle_set(irow)%r(:) + particle_set(icol)%r(:)))
                               fi = 1.0_dp
                               IF (iatom == jatom) fi = 0.5_dp
                               DO ispin = 1, nspin
@@ -524,18 +567,7 @@ CONTAINS
                ic = cell_to_index(cellind(1), cellind(2), cellind(3))
                CPASSERT(ic > 0)
 
-               fdir = 0.0_dp
-               ria = particle_set(irow)%r
-               rib = particle_set(icol)%r
-               DO idir = 1, 3
-                  kvec(:) = twopi*cell%h_inv(idir, :)
-                  dd = SUM(kvec(:)*ria(:))
-                  zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)
-                  fdir = fdir + fpolvec(idir)*AIMAG(LOG(zdeta))
-                  dd = SUM(kvec(:)*rib(:))
-                  zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)
-                  fdir = fdir + fpolvec(idir)*AIMAG(LOG(zdeta))
-               END DO
+               fdir = SUM(fieldpol(:)*(particle_set(irow)%r(:) + particle_set(icol)%r(:)))
 
                NULLIFY (s_block)
                CALL dbcsr_get_block_p(matrix=matrix_s(1, ic)%matrix, &
@@ -609,30 +641,23 @@ CONTAINS
       TYPE(qs_energy_type), POINTER                      :: energy
       LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dfield_tb_berry', smoothness_warning = &
-         "Large change of e-field energy detected. Correct for non-smooth energy surface"
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dfield_tb_berry'
 
-      COMPLEX(KIND=dp)                                   :: zdeta
-      COMPLEX(KIND=dp), DIMENSION(3)                     :: zi
-      INTEGER                                            :: atom_a, atom_b, handle, i, ia, iatom, &
-                                                            ic, icol, idir, ikind, irow, is, &
-                                                            ispin, jatom, jkind, natom, nimg, nspin
+      INTEGER                                            :: atom_a, atom_b, handle, ia, iatom, ic, &
+                                                            icol, idir, ikind, irow, is, ispin, &
+                                                            jatom, jkind, natom, nimg, nspin
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
       INTEGER, DIMENSION(3)                              :: cellind
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: found, use_virial
-      REAL(KIND=dp)                                      :: charge, dd, ener_field, fdir, omega, &
-                                                            strength
-      REAL(KIND=dp), DIMENSION(3)                        :: ci, cqi, dfilter, di, fieldpol, fij, &
-                                                            hdi, kvec, qi, rab, ria, rib
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
+      REAL(KIND=dp)                                      :: charge, fdir, omega, strength
+      REAL(KIND=dp), DIMENSION(3)                        :: dfilter, di, dipole, fieldpol, fij, rab
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: ds_block, ks_block, p_block, s_block
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_p, matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(efield_berry_type), POINTER                   :: efield
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_iterator_p_type), &
@@ -651,11 +676,7 @@ CONTAINS
                       particle_set=particle_set, virial=virial)
       NULLIFY (qs_kind_set, para_env, sab_orb)
       CALL get_qs_env(qs_env=qs_env, qs_kind_set=qs_kind_set, &
-                      efield=efield, energy=energy, para_env=para_env, sab_orb=sab_orb)
-
-      ! efield history
-      CALL init_efield_matrices(efield)
-      CALL set_qs_env(qs_env, efield=efield)
+                      energy=energy, para_env=para_env, sab_orb=sab_orb)
 
       ! calculate stress only if forces requested also
       use_virial = virial%pv_availability .AND. (.NOT. virial%pv_numer)
@@ -679,68 +700,23 @@ CONTAINS
       fieldpol = fieldpol*strength
 
       omega = cell%deth
-      hmat = cell%hmat(:, :)/twopi
 
       natom = SIZE(particle_set)
       nspin = SIZE(ks_matrix, 1)
 
-      zi(:) = CMPLX(1._dp, 0._dp, dp)
+      ! no pbc, see efield_tb_berry
+      dipole = 0.0_dp
       DO ia = 1, natom
-         charge = mcharge(ia)
-         ria = particle_set(ia)%r
-         DO idir = 1, 3
-            kvec(:) = twopi*cell%h_inv(idir, :)
-            dd = SUM(kvec(:)*ria(:))
-            zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)**charge
-            zi(idir) = zi(idir)*zdeta
-         END DO
+         dipole = dipole + mcharge(ia)*particle_set(ia)%r
       END DO
-      qi = AIMAG(LOG(zi))
 
-      ! make sure the total normalized polarization is within [-1:1]
-      DO idir = 1, 3
-         cqi(idir) = qi(idir)/omega
-         IF (cqi(idir) > pi) cqi(idir) = cqi(idir) - twopi
-         IF (cqi(idir) < -pi) cqi(idir) = cqi(idir) + twopi
-         ! now check for log branch
-         IF (calculate_forces) THEN
-            IF (ABS(efield%polarisation(idir) - cqi(idir)) > pi) THEN
-               di(idir) = (efield%polarisation(idir) - cqi(idir))/pi
-               DO i = 1, 10
-                  cqi(idir) = cqi(idir) + SIGN(1.0_dp, di(idir))*twopi
-                  IF (ABS(efield%polarisation(idir) - cqi(idir)) < pi) EXIT
-               END DO
-            END IF
-         END IF
-         cqi(idir) = cqi(idir)*omega
-      END DO
-      DO idir = 1, 3
-         ci(idir) = 0.0_dp
-         DO i = 1, 3
-            ci(idir) = ci(idir) + hmat(idir, i)*cqi(i)
-         END DO
-      END DO
-      ! update the references
-      IF (calculate_forces) THEN
-         ener_field = SUM(ci)
-         ! check for smoothness of energy surface
-         IF (ABS(efield%field_energy - ener_field) > pi*ABS(SUM(hmat))) THEN
-            CPWARN(smoothness_warning)
-         END IF
-         efield%field_energy = ener_field
-         efield%polarisation(:) = cqi(:)/omega
-      END IF
-
-      ! Energy
-      ener_field = 0.0_dp
-      DO idir = 1, 3
-         ener_field = ener_field + dfilter(idir)*(fieldpol(idir) - 2._dp*twopi/omega*ci(idir))**2
-      END DO
-      energy%efield = 0.25_dp/twopi*ener_field
+      ! E = (omega/8Pi)*(D - 4Pi*P)^2 with P = dipole/omega
+      di(:) = fieldpol(:) - 2._dp*twopi/omega*dipole(:)
+      energy%efield = 0.25_dp*omega/twopi*SUM(dfilter(:)*di(:)**2)
+      ! dE/d(dipole)
+      di(:) = -dfilter(:)*di(:)
 
       IF (.NOT. just_energy) THEN
-         di(:) = -(fieldpol(:) - 2._dp*twopi/omega*ci(:))*dfilter(:)/omega
-
          CALL get_qs_env(qs_env=qs_env, matrix_s_kp=matrix_s)
          CALL qs_rho_get(rho, rho_ao_kp=matrix_p)
 
@@ -771,21 +747,7 @@ CONTAINS
             DO WHILE (dbcsr_iterator_blocks_left(iter))
                CALL dbcsr_iterator_next_block(iter, irow, icol, s_block)
 
-               DO idir = 1, 3
-                  hdi(idir) = -SUM(di(1:3)*hmat(1:3, idir))
-               END DO
-               fdir = 0.0_dp
-               ria = particle_set(irow)%r
-               rib = particle_set(icol)%r
-               DO idir = 1, 3
-                  kvec(:) = twopi*cell%h_inv(idir, :)
-                  dd = SUM(kvec(:)*ria(:))
-                  zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)
-                  fdir = fdir + hdi(idir)*AIMAG(LOG(zdeta))
-                  dd = SUM(kvec(:)*rib(:))
-                  zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)
-                  fdir = fdir + hdi(idir)*AIMAG(LOG(zdeta))
-               END DO
+               fdir = -SUM(di(:)*(particle_set(irow)%r(:) + particle_set(icol)%r(:)))
 
                DO is = 1, nspin
                   NULLIFY (ks_block)
@@ -829,21 +791,7 @@ CONTAINS
                ic = cell_to_index(cellind(1), cellind(2), cellind(3))
                CPASSERT(ic > 0)
 
-               DO idir = 1, 3
-                  hdi(idir) = -SUM(di(1:3)*hmat(1:3, idir))
-               END DO
-               fdir = 0.0_dp
-               ria = particle_set(irow)%r
-               rib = particle_set(icol)%r
-               DO idir = 1, 3
-                  kvec(:) = twopi*cell%h_inv(idir, :)
-                  dd = SUM(kvec(:)*ria(:))
-                  zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)
-                  fdir = fdir + hdi(idir)*AIMAG(LOG(zdeta))
-                  dd = SUM(kvec(:)*rib(:))
-                  zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)
-                  fdir = fdir + hdi(idir)*AIMAG(LOG(zdeta))
-               END DO
+               fdir = -SUM(di(:)*(particle_set(irow)%r(:) + particle_set(icol)%r(:)))
 
                NULLIFY (s_block)
                CALL dbcsr_get_block_p(matrix=matrix_s(1, ic)%matrix, &
@@ -878,6 +826,12 @@ CONTAINS
 
             END DO
             CALL neighbor_list_iterator_release(nl_iterator)
+         END IF
+
+         IF (calculate_forces) THEN
+            DO ikind = 1, SIZE(atomic_kind_set)
+               CALL para_env%sum(force(ikind)%efield)
+            END DO
          END IF
 
       END IF

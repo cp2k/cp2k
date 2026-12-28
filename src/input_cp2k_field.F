@@ -58,7 +58,12 @@ CONTAINS
                           description="parameters for finite periodic electric field computed using"// &
                           " the Berry phase approach. IMPORTANT: Can only be used in combination"// &
                           " with OT. Can not be used in combination with RTP or EMD,"// &
-                          " e.g. RESTART_RTP has to be .FALSE. when restarting the job.", &
+                          " e.g. RESTART_RTP has to be .FALSE. when restarting the job."// &
+                          " With xTB and DFTB the dipole is computed from the atomic charges and the coordinates"// &
+                          " in the input, without the Berry phase. Write each molecule whole, and molecules that"// &
+                          " exchange charge (e.g. hydrogen bonds) next to each other, even if they are partly outside"// &
+                          " of the cell. Otherwise energy and forces depend on the periodic images chosen."// &
+                          " In liquids and solids this cannot be avoided.", &
                           citations=[Souza2002, Umari2002], &
                           n_keywords=6, n_subsections=1, repeats=.TRUE.)
 

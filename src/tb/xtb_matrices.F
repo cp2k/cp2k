@@ -41,6 +41,7 @@ MODULE xtb_matrices
                                               cp_print_key_should_output,&
                                               cp_print_key_unit_nr
    USE eeq_input,                       ONLY: eeq_solver_type
+   USE efield_tb_methods,               ONLY: efield_tb_check_images
    USE input_constants,                 ONLY: vdw_pairpot_dftd4
    USE input_section_types,             ONLY: section_vals_val_get
    USE kinds,                           ONLY: dp
@@ -117,6 +118,8 @@ CONTAINS
 
       CALL get_qs_env(qs_env=qs_env, dft_control=dft_control)
       gfn_type = dft_control%qs_control%xtb_control%gfn_type
+
+      IF (.NOT. calculate_forces) CALL efield_tb_check_images(qs_env)
 
       SELECT CASE (gfn_type)
       CASE (0)

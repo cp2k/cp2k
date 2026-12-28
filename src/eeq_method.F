@@ -53,8 +53,7 @@ MODULE eeq_method
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: oorootpi,&
-                                              twopi
+   USE mathconstants,                   ONLY: oorootpi
    USE mathlib,                         ONLY: invmat
    USE message_passing,                 ONLY: mp_para_env_type
    USE molecule_types,                  ONLY: molecule_type
@@ -2111,79 +2110,20 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: charges
       REAL(KIND=dp), INTENT(OUT)                         :: ef_energy
 
-      COMPLEX(KIND=dp)                                   :: zdeta
-      COMPLEX(KIND=dp), DIMENSION(3)                     :: zi
-      INTEGER                                            :: ia, idir, natom
-      LOGICAL                                            :: dfield
-      REAL(KIND=dp)                                      :: kr, omega, q
-      REAL(KIND=dp), DIMENSION(3)                        :: ci, dfilter, fieldpol, fpolvec, kvec, &
-                                                            qi, ria
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
-      TYPE(cell_type), POINTER                           :: cell
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: efr
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      CALL get_qs_env(qs_env, natom=natom, dft_control=dft_control)
-      CALL get_qs_env(qs_env, cell=cell, particle_set=particle_set)
-
+      CALL get_qs_env(qs_env, dft_control=dft_control)
       IF (dft_control%apply_period_efield) THEN
-         dfield = dft_control%period_efield%displacement_field
-
-         IF (ALLOCATED(dft_control%period_efield%strength_list)) THEN
-            CPABORT("use of strength_list not implemented for eeq_efield_energy")
+         IF (dft_control%period_efield%displacement_field) THEN
+            ! dE/dq depends on q, but the EEQ solver does not take it into account
+            CPABORT("Displacement field not implemented for GFN0-xTB")
          END IF
-
-         fieldpol = dft_control%period_efield%polarisation
-         fieldpol = fieldpol/NORM2(fieldpol)
-         fieldpol = -fieldpol*dft_control%period_efield%strength
-         hmat = cell%hmat(:, :)/twopi
-         DO idir = 1, 3
-            fpolvec(idir) = fieldpol(1)*hmat(1, idir) + fieldpol(2)*hmat(2, idir) &
-                            + fieldpol(3)*hmat(3, idir)
-         END DO
-
-         zi(:) = CMPLX(1._dp, 0._dp, dp)
-         DO ia = 1, natom
-            q = charges(ia)
-            ria = particle_set(ia)%r
-            ria = pbc(ria, cell)
-            DO idir = 1, 3
-               kvec(:) = twopi*cell%h_inv(idir, :)
-               kr = SUM(kvec(:)*ria(:))
-               zdeta = CMPLX(COS(kr), SIN(kr), KIND=dp)**q
-               zi(idir) = zi(idir)*zdeta
-            END DO
-         END DO
-         qi = AIMAG(LOG(zi))
-         IF (dfield) THEN
-            dfilter(1:3) = dft_control%period_efield%d_filter(1:3)
-            omega = cell%deth
-            ci = MATMUL(hmat, qi)/omega
-            ef_energy = 0.0_dp
-            DO idir = 1, 3
-               ef_energy = ef_energy + dfilter(idir)*(fieldpol(idir) - 2._dp*twopi*ci(idir))**2
-            END DO
-            ef_energy = -0.25_dp*omega/twopi*ef_energy
-         ELSE
-            ef_energy = SUM(fpolvec(:)*qi(:))
-         END IF
-
-      ELSE IF (dft_control%apply_efield) THEN
-
-         fieldpol = dft_control%efield_fields(1)%efield%polarisation* &
-                    dft_control%efield_fields(1)%efield%strength
-
-         ef_energy = 0.0_dp
-         DO ia = 1, natom
-            ria = particle_set(ia)%r
-            ria = pbc(ria, cell)
-            q = charges(ia)
-            ef_energy = ef_energy - q*SUM(fieldpol*ria)
-         END DO
-
-      ELSE
-         CPABORT("apply field")
       END IF
+
+      ALLOCATE (efr(SIZE(charges)))
+      CALL eeq_efield_pot(qs_env, efr)
+      ef_energy = SUM(charges*efr)
 
    END SUBROUTINE eeq_efield_energy
 
@@ -2196,21 +2136,14 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: efr
 
-      INTEGER                                            :: ia, idir, natom
-      LOGICAL                                            :: dfield
-      REAL(KIND=dp)                                      :: kr
-      REAL(KIND=dp), DIMENSION(3)                        :: fieldpol, fpolvec, kvec, ria
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
-      TYPE(cell_type), POINTER                           :: cell
+      INTEGER                                            :: ia, natom
+      REAL(KIND=dp), DIMENSION(3)                        :: fieldpol
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      CALL get_qs_env(qs_env, natom=natom, dft_control=dft_control)
-      CALL get_qs_env(qs_env, cell=cell, particle_set=particle_set)
+      CALL get_qs_env(qs_env, natom=natom, dft_control=dft_control, particle_set=particle_set)
 
       IF (dft_control%apply_period_efield) THEN
-         dfield = dft_control%period_efield%displacement_field
-
          IF (ALLOCATED(dft_control%period_efield%strength_list)) THEN
             CPABORT("use of strength_list not implemented for eeq_efield_pot")
          END IF
@@ -2218,102 +2151,24 @@ CONTAINS
          fieldpol = dft_control%period_efield%polarisation
          fieldpol = fieldpol/NORM2(fieldpol)
          fieldpol = -fieldpol*dft_control%period_efield%strength
-         hmat = cell%hmat(:, :)/twopi
-         DO idir = 1, 3
-            fpolvec(idir) = fieldpol(1)*hmat(1, idir) + fieldpol(2)*hmat(2, idir) &
-                            + fieldpol(3)*hmat(3, idir)
-         END DO
-
-         IF (dfield) THEN
-            ! dE/dq depends on q, postpone calculation
-            efr = 0.0_dp
-         ELSE
-            efr = 0.0_dp
-            DO ia = 1, natom
-               ria = particle_set(ia)%r
-               ria = pbc(ria, cell)
-               DO idir = 1, 3
-                  kvec(:) = twopi*cell%h_inv(idir, :)
-                  kr = SUM(kvec(:)*ria(:))
-                  efr(ia) = efr(ia) + kr*fpolvec(idir)
-               END DO
-            END DO
-         END IF
+         ! the field at constant D depends on the charges and is not included
+         IF (dft_control%period_efield%displacement_field) fieldpol = 0.0_dp
 
       ELSE IF (dft_control%apply_efield) THEN
 
-         fieldpol = dft_control%efield_fields(1)%efield%polarisation* &
+         fieldpol = -dft_control%efield_fields(1)%efield%polarisation* &
                     dft_control%efield_fields(1)%efield%strength
-
-         DO ia = 1, natom
-            ria = particle_set(ia)%r
-            ria = pbc(ria, cell)
-            efr(ia) = -SUM(fieldpol*ria)
-         END DO
 
       ELSE
          CPABORT("apply field")
       END IF
 
+      ! no pbc of the atoms, see efield_tb_berry
+      DO ia = 1, natom
+         efr(ia) = SUM(fieldpol*particle_set(ia)%r)
+      END DO
+
    END SUBROUTINE eeq_efield_pot
-
-! **************************************************************************************************
-!> \brief ...
-!> \param charges ...
-!> \param dft_control ...
-!> \param particle_set ...
-!> \param cell ...
-!> \param efr ...
-! **************************************************************************************************
-   SUBROUTINE eeq_dfield_pot(charges, dft_control, particle_set, cell, efr)
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: charges
-      TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(particle_type), DIMENSION(:), INTENT(IN)      :: particle_set
-      TYPE(cell_type), POINTER                           :: cell
-      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: efr
-
-      COMPLEX(KIND=dp)                                   :: zdeta
-      COMPLEX(KIND=dp), DIMENSION(3)                     :: zi
-      INTEGER                                            :: ia, idir, natom
-      REAL(KIND=dp)                                      :: kr, omega, q
-      REAL(KIND=dp), DIMENSION(3)                        :: ci, dfilter, fieldpol, kvec, qi, ria
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
-
-      natom = SIZE(particle_set)
-
-      IF (ALLOCATED(dft_control%period_efield%strength_list)) THEN
-         CPABORT("use of strength_list not implemented for eeq_dfield_pot")
-      END IF
-
-      dfilter(1:3) = dft_control%period_efield%d_filter(1:3)
-      fieldpol = dft_control%period_efield%polarisation
-      fieldpol = fieldpol/NORM2(fieldpol)
-      fieldpol = -fieldpol*dft_control%period_efield%strength
-      hmat = cell%hmat(:, :)/twopi
-      omega = cell%deth
-      !
-      zi(:) = CMPLX(1._dp, 0._dp, dp)
-      DO ia = 1, natom
-         q = charges(ia)
-         ria = particle_set(ia)%r
-         ria = pbc(ria, cell)
-         DO idir = 1, 3
-            kvec(:) = twopi*cell%h_inv(idir, :)
-            kr = SUM(kvec(:)*ria(:))
-            zdeta = CMPLX(COS(kr), SIN(kr), KIND=dp)**q
-            zi(idir) = zi(idir)*zdeta
-         END DO
-      END DO
-      qi = AIMAG(LOG(zi))
-      ci = MATMUL(hmat, qi)/omega
-      ci = dfilter*(fieldpol - 2._dp*twopi*ci)
-      DO ia = 1, natom
-         ria = particle_set(ia)%r
-         ria = pbc(ria, cell)
-         efr(ia) = efr(ia) - SUM(ci*ria)
-      END DO
-
-   END SUBROUTINE eeq_dfield_pot
 
 ! **************************************************************************************************
 !> \brief ...
@@ -2330,19 +2185,24 @@ CONTAINS
       REAL(KIND=dp)                                      :: q
       REAL(KIND=dp), DIMENSION(3)                        :: fieldpol
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(cell_type), POINTER                           :: cell
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(distribution_1d_type), POINTER                :: local_particles
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
+      TYPE(virial_type), POINTER                         :: virial
 
       CALL get_qs_env(qs_env=qs_env, &
                       dft_control=dft_control, &
-                      cell=cell, particle_set=particle_set, &
+                      particle_set=particle_set, &
+                      virial=virial, &
                       nkind=nkind, natom=natom, &
                       para_env=para_env, &
                       local_particles=local_particles)
+
+      IF (virial%pv_availability .AND. (.NOT. virial%pv_numer)) THEN
+         CPABORT("Stress tensor for non-periodic E-field not possible")
+      END IF
 
       fieldpol = dft_control%efield_fields(1)%efield%polarisation* &
                  dft_control%efield_fields(1)%efield%strength
@@ -2381,7 +2241,6 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3)                        :: fa, fieldpol, ria
       REAL(KIND=dp), DIMENSION(3, 3)                     :: pve
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(cell_type), POINTER                           :: cell
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(distribution_1d_type), POINTER                :: local_particles
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -2391,7 +2250,7 @@ CONTAINS
 
       CALL get_qs_env(qs_env=qs_env, &
                       dft_control=dft_control, &
-                      cell=cell, particle_set=particle_set, &
+                      particle_set=particle_set, &
                       virial=virial, &
                       nkind=nkind, natom=natom, &
                       para_env=para_env, &
@@ -2424,8 +2283,7 @@ CONTAINS
             atom_a = atom_of_kind(iatom)
             force(ikind)%efield(1:3, atom_a) = fa
             IF (use_virial) THEN
-               ria = particle_set(ia)%r
-               ria = pbc(ria, cell)
+               ria = particle_set(iatom)%r
                CALL virial_pair_force(pve, -0.5_dp, fa, ria)
                CALL virial_pair_force(pve, -0.5_dp, ria, fa)
             END IF

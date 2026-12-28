@@ -32,7 +32,8 @@ MODULE qs_dftb_matrices
                                               cp_print_key_finished_output,&
                                               cp_print_key_should_output,&
                                               cp_print_key_unit_nr
-   USE efield_tb_methods,               ONLY: efield_tb_matrix
+   USE efield_tb_methods,               ONLY: efield_tb_check_images,&
+                                              efield_tb_matrix
    USE input_constants,                 ONLY: tblite_scc_mixer_auto
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -187,6 +188,7 @@ CONTAINS
       CALL get_qs_env(qs_env=qs_env, sab_orb=sab_orb)
       nderivatives = 0
       IF (dftb_control%self_consistent .AND. calculate_forces) nderivatives = 1
+      IF (dftb_control%self_consistent .AND. .NOT. calculate_forces) CALL efield_tb_check_images(qs_env)
       CALL setup_matrices2(qs_env, nderivatives, nimg, matrix_s, "OVERLAP", sab_orb)
       CALL setup_matrices2(qs_env, 0, nimg, matrix_h, "CORE HAMILTONIAN", sab_orb)
       CALL set_ks_env(ks_env, matrix_s_kp=matrix_s)

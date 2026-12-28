@@ -54,6 +54,7 @@ MODULE qs_linres_op
                                               cp_to_string
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr
+   USE efield_tb_methods,               ONLY: efield_tb_check_images
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type
    USE kinds,                           ONLY: dp
@@ -654,6 +655,7 @@ CONTAINS
       CALL get_qs_env(qs_env=qs_env, dft_control=dft_control, polar_env=polar_env)
       CALL get_polar_env(polar_env=polar_env, do_periodic=do_periodic)
       IF (dft_control%qs_control%dftb .OR. dft_control%qs_control%xtb) THEN
+         CALL efield_tb_check_images(qs_env, polar=.TRUE.)
          IF (do_periodic) THEN
             CALL polar_tb_operators_berry(qs_env)
          ELSE
@@ -856,13 +858,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'polar_tb_operators_berry'
 
-      COMPLEX(dp)                                        :: zdeta
       INTEGER                                            :: handle, i, icol, idir, irow, ispin, nmo, &
                                                             nspins
       LOGICAL                                            :: do_raman, found
-      REAL(dp)                                           :: dd, fdir
+      REAL(dp)                                           :: fdir
       REAL(dp), DIMENSION(3)                             :: kvec, ria, rib
-      REAL(dp), DIMENSION(3, 3)                          :: hmat
       REAL(dp), DIMENSION(:, :), POINTER                 :: d_block, s_block
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER         :: dBerry_psi0
@@ -895,8 +895,6 @@ CONTAINS
             CALL dbcsr_set(dipmat(i)%matrix, 0.0_dp)
          END DO
 
-         hmat = cell%hmat(:, :)/twopi
-
          CALL dbcsr_iterator_start(iter, matrix_s(1)%matrix)
          DO WHILE (dbcsr_iterator_blocks_left(iter))
             NULLIFY (s_block, d_block)
@@ -905,12 +903,8 @@ CONTAINS
             rib = particle_set(icol)%r
             DO idir = 1, 3
                kvec(:) = twopi*cell%h_inv(idir, :)
-               dd = SUM(kvec(:)*ria(:))
-               zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)
-               fdir = AIMAG(LOG(zdeta))
-               dd = SUM(kvec(:)*rib(:))
-               zdeta = CMPLX(COS(dd), SIN(dd), KIND=dp)
-               fdir = fdir + AIMAG(LOG(zdeta))
+               ! no pbc of the atoms, as in efield_tb_berry
+               fdir = SUM(kvec(:)*(ria(:) + rib(:)))
                CALL dbcsr_get_block_p(matrix=dipmat(idir)%matrix, &
                                       row=irow, col=icol, BLOCK=d_block, found=found)
                CPASSERT(found)
@@ -1187,7 +1181,6 @@ CONTAINS
       REAL(dp)                                           :: fdir
       REAL(dp), DIMENSION(3)                             :: ria, rib
       REAL(dp), DIMENSION(:, :), POINTER                 :: d_block, s_block
-      TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER         :: dBerry_psi0
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(dbcsr_iterator_type)                          :: iter
@@ -1200,7 +1193,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CALL get_qs_env(qs_env=qs_env, dft_control=dft_control, &
-                      cell=cell, particle_set=particle_set, &
+                      particle_set=particle_set, &
                       polar_env=polar_env, mos=mos, matrix_s=matrix_s)
 
       nspins = dft_control%nspins
@@ -1221,10 +1214,9 @@ CONTAINS
          DO WHILE (dbcsr_iterator_blocks_left(iter))
             NULLIFY (s_block, d_block)
             CALL dbcsr_iterator_next_block(iter, irow, icol, s_block)
+            ! no pbc of the atoms, as in efield_tb_local
             ria = particle_set(irow)%r
-            ria = pbc(ria, cell)
             rib = particle_set(icol)%r
-            rib = pbc(rib, cell)
             DO i = 1, 3
                CALL dbcsr_get_block_p(matrix=dipmat(i)%matrix, &
                                       row=irow, col=icol, BLOCK=d_block, found=found)

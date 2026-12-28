@@ -1455,7 +1455,9 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="POLAR", &
-                          description="Compute polarizabilities.", &
+                          description="Compute polarizabilities. With xTB and DFTB in a periodic cell the result"// &
+                          " depends on the periodic images chosen for the atoms if a molecule is not given whole or"// &
+                          " if charge is transferred between molecules in different images, see DFT%PERIODIC_EFIELD.", &
                           n_keywords=5, n_subsections=1, repeats=.FALSE., &
                           citations=[Putrino2002, Luber2014])
 
