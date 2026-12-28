@@ -217,6 +217,9 @@ CONTAINS
                                 gd_array, calc_PQ_cond_num, cond_num, &
                                 num_small_eigen, potential, sab_orb_sub, do_im_time=do_im_time)
 
+      ! With DO_SVD, small eigenvalues of V_PQ are removed instead. The low-scaling code is unchanged.
+      IF (.NOT. (do_im_time .OR. do_svd)) CALL regularize_ri_matrix(fm_matrix_L_work)
+
       IF (do_im_time .AND. calc_forces) THEN
          !need a copy of the (P|Q) integrals
          CALL cp_fm_create(fm_matrix_PQ, fm_matrix_L_work%matrix_struct)
@@ -268,6 +271,8 @@ CONTAINS
                                       gd_array, calc_PQ_cond_num, cond_num, &
                                       num_small_eigen, ri_metric, sab_orb_sub, &
                                       fm_matrix_L_struct=fm_matrix_L_work%matrix_struct)
+            ! The RI metric always gets a Cholesky decomposition, also with DO_SVD.
+            CALL regularize_ri_matrix(fm_matrix_Minv_L_gamma(1, 1))
 
          END IF
 
@@ -379,6 +384,37 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE get_2c_integrals
+
+! **************************************************************************************************
+!> \brief V_PQ -> V_PQ + mu*V_PP*delta_PQ before the Cholesky decomposition: if RI functions of
+!>        neighboring atoms are nearly linearly dependent, numerical errors of the integrals make the
+!>        lowest eigenvalues of V_PQ slightly negative. Unlike a cutoff for eigenvalues, the fixed mu
+!>        keeps the energy a smooth function of the atomic positions. The derivative of mu*V_PP is
+!>        neglected in the forces and the stress.
+!>        mu is ten times the size of the most negative eigenvalue (-1E-10 for V_PP = 1) of four
+!>        stacked anthracene molecules with 19232 RI functions (AUTO_BASIS RI_AUX HUGE).
+!> \param fm_matrix Coulomb matrix V_PQ or RI metric M_PQ
+! **************************************************************************************************
+   SUBROUTINE regularize_ri_matrix(fm_matrix)
+
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_matrix
+
+      REAL(KIND=dp), PARAMETER                           :: mu = 1.0E-9_dp
+
+      INTEGER                                            :: i_col, i_row, nrow_local, P
+      INTEGER, DIMENSION(:), POINTER                     :: row_indices
+
+      CALL cp_fm_get_info(fm_matrix, nrow_local=nrow_local, row_indices=row_indices)
+      ASSOCIATE (matrix_struct => fm_matrix%matrix_struct)
+         DO i_row = 1, nrow_local
+            P = row_indices(i_row)
+            IF (matrix_struct%g2p_col(P) /= matrix_struct%context%mepos(2)) CYCLE
+            i_col = matrix_struct%g2l_col(P)
+            fm_matrix%local_data(i_row, i_col) = (1.0_dp + mu)*fm_matrix%local_data(i_row, i_col)
+         END DO
+      END ASSOCIATE
+
+   END SUBROUTINE regularize_ri_matrix
 
 ! **************************************************************************************************
 !> \brief ...
