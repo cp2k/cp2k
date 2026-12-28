@@ -53,7 +53,7 @@
     &CELL
       ABC 8.0 8.0 8.0
     &END CELL
-    # ch2o_t06.inp moved across the cell boundary at 4 A: same polarizability
+    # ch2o_t06.inp moved across half of the cell at 4 A: same polarizability
     &COORD
       O     2.551368    0.000000    0.000000
       C     3.778612    0.000000    0.000000

@@ -35,7 +35,7 @@
     &CELL
       ABC 6.0 6.0 6.0
     &END CELL
-    # C sits on the cell boundary: the finite displacements move it across
+    # C sits at half of the cell: the finite displacements move it across
     &COORD
       O     1.772756    0.000000    0.000000
       C     3.000000    0.000000    0.000000

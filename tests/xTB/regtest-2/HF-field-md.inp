@@ -42,7 +42,7 @@
     &CELL
       ABC 6.0 6.0 6.0
     &END CELL
-    # F crosses the cell boundary at 3 A during the run
+    # F crosses half of the cell at 3 A during the run
     &COORD
       H   2.030000    0.000000    0.000000
       F   2.970000    0.000000    0.000000

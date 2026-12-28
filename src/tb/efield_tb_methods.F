@@ -64,12 +64,14 @@ CONTAINS
 !>        the cell, so that its two atoms are at a potential difference of (field)*(lattice vector).
 !>        This is zero for a lattice vector perpendicular to the field, e.g. in a slab
 !> \param qs_env ...
+!> \param polar check for the polarizability, i.e. for a field in all the directions
 ! **************************************************************************************************
-   SUBROUTINE efield_tb_check_bonds(qs_env)
+   SUBROUTINE efield_tb_check_bonds(qs_env, polar)
       TYPE(qs_environment_type), POINTER                 :: qs_env
+      LOGICAL, INTENT(IN), OPTIONAL                      :: polar
 
       INTEGER                                            :: iatom, jatom, ncut
-      LOGICAL                                            :: dfield
+      LOGICAL                                            :: dfield, my_polar
       REAL(KIND=dp)                                      :: ra, rb, shift
       REAL(KIND=dp), DIMENSION(3)                        :: dr, pol, rab
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -82,17 +84,22 @@ CONTAINS
 
       CALL get_qs_env(qs_env, dft_control=dft_control, para_env=para_env, &
                       particle_set=particle_set, sab_orb=sab_orb)
-      IF (.NOT. (dft_control%apply_period_efield .OR. dft_control%apply_efield)) RETURN
+      my_polar = .FALSE.
+      IF (PRESENT(polar)) my_polar = polar
+      IF (.NOT. (my_polar .OR. dft_control%apply_period_efield .OR. dft_control%apply_efield)) RETURN
       IF (qs_env%sim_step > 0) RETURN
 
       dfield = .FALSE.
-      IF (dft_control%apply_period_efield) THEN
-         dfield = dft_control%period_efield%displacement_field
-         pol = dft_control%period_efield%polarisation
-      ELSE
-         pol = dft_control%efield_fields(1)%efield%polarisation
+      pol = 0.0_dp
+      IF (.NOT. my_polar) THEN
+         IF (dft_control%apply_period_efield) THEN
+            dfield = dft_control%period_efield%displacement_field
+            pol = dft_control%period_efield%polarisation
+         ELSE
+            pol = dft_control%efield_fields(1)%efield%polarisation
+         END IF
+         pol = pol/NORM2(pol)
       END IF
-      pol = pol/NORM2(pol)
 
       ncut = 0
       CALL neighbor_list_iterator_create(nl_iterator, sab_orb)
@@ -100,7 +107,9 @@ CONTAINS
          CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, r=rab)
          ! lattice vector between the images used for the field and for the overlap
          dr = particle_set(jatom)%r - particle_set(iatom)%r - rab
-         IF (dfield) THEN
+         IF (my_polar) THEN
+            shift = NORM2(dr)
+         ELSE IF (dfield) THEN
             ! the field at constant D has all the directions of the dipole
             shift = NORM2(dft_control%period_efield%d_filter*dr)
          ELSE
@@ -115,8 +124,8 @@ CONTAINS
       CALL para_env%sum(ncut)
 
       IF (ncut > 0) THEN
-         CALL cp_warn(__LOCATION__, "The cell boundary cuts a bond. With an electric field the energy "// &
-                      "and the charges depend on the periodic images chosen for the two atoms. The "// &
+         CALL cp_warn(__LOCATION__, "The cell boundary cuts a bond. The energy and the charges in an "// &
+                      "electric field, and the polarizability, depend on the periodic images chosen for the two atoms. The "// &
                       "coordinates of a molecule must be given whole, also if it is partly outside of the cell. "// &
                       "For a solid this choice cannot be avoided.")
       END IF
