@@ -75,7 +75,7 @@ MODULE fist_force
 
    IMPLICIT NONE
    PRIVATE
-   PUBLIC :: fist_calc_energy_force
+   PUBLIC :: fist_calc_energy_force, print_fist
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fist_force'
 
    TYPE debug_variables_type
@@ -118,8 +118,9 @@ CONTAINS
       INTEGER :: do_ipol, ewald_type, fg_coulomb_size, handle, i, ii, ikind, iparticle_kind, &
          iparticle_local, iw, iw2, j, natoms, nlocal_particles, node, nparticle_kind, &
          nparticle_local, nshell, shell_index
-      LOGICAL                                            :: do_multipoles, shell_model_ad, &
-                                                            shell_present, use_virial
+      LOGICAL                                            :: do_multipoles, print_after_step, &
+                                                            shell_model_ad, shell_present, &
+                                                            use_virial
       REAL(KIND=dp) :: ef_ener, fc, fs, mass, pot_bend, pot_bond, pot_imptors, pot_manybody, &
          pot_nonbond, pot_opbend, pot_shell, pot_torsion, pot_urey_bradley, vg_coulomb, xdum1, &
          xdum2, xdum3
@@ -149,8 +150,7 @@ CONTAINS
       TYPE(multipole_type), POINTER                      :: multipoles
       TYPE(particle_type), DIMENSION(:), POINTER         :: core_particle_set, particle_set, &
                                                             shell_particle_set
-      TYPE(section_vals_type), POINTER                   :: force_env_section, mm_section, &
-                                                            print_section
+      TYPE(section_vals_type), POINTER                   :: force_env_section, mm_section
       TYPE(shell_kind_type), POINTER                     :: shell
       TYPE(virial_type), POINTER                         :: virial
 
@@ -171,7 +171,7 @@ CONTAINS
       use_virial = virial%pv_availability .AND. (.NOT. virial%pv_numer)
       NULLIFY (atomic_kind, atomic_kind_set, cell, ewald_pw, ewald_env, &
                fist_nonbond_env, mm_section, local_molecules, local_particles, &
-               molecule_kind_set, molecule_set, particle_set, print_section, &
+               molecule_kind_set, molecule_set, particle_set, &
                shell, shell_particle_set, core_particle_set, thermo, multipoles, &
                e_coulomb)
 
@@ -187,7 +187,8 @@ CONTAINS
                         local_molecules=local_molecules, thermo=thermo, &
                         molecule_kind_set=molecule_kind_set, fist_nonbond_env=fist_nonbond_env, &
                         cell=cell, shell_model=shell_present, shell_model_ad=shell_model_ad, &
-                        multipoles=multipoles, exclusions=exclusions, efield=efield)
+                        multipoles=multipoles, exclusions=exclusions, efield=efield, &
+                        print_after_step=print_after_step)
 
       CALL ewald_env_get(ewald_env, ewald_type=ewald_type, do_multipoles=do_multipoles, &
                          do_ipol=do_ipol)
@@ -841,8 +842,7 @@ CONTAINS
       END IF
 
       ! print properties if requested
-      print_section => section_vals_get_subs_vals(mm_section, "PRINT")
-      CALL print_fist(fist_env, print_section, atomic_kind_set, particle_set, cell)
+      IF (.NOT. print_after_step) CALL print_fist(fist_env)
 
       ! deallocating all local variables
       IF (ALLOCATED(fg_coulomb)) THEN
@@ -868,36 +868,32 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Print properties number according the requests in input file
 !> \param fist_env ...
-!> \param print_section ...
-!> \param atomic_kind_set ...
-!> \param particle_set ...
-!> \param cell ...
 !> \par History
 !>      [01.2006] created
 !> \author Teodoro Laino
 ! **************************************************************************************************
-   SUBROUTINE print_fist(fist_env, print_section, atomic_kind_set, particle_set, cell)
+   SUBROUTINE print_fist(fist_env)
       TYPE(fist_environment_type), POINTER               :: fist_env
-      TYPE(section_vals_type), POINTER                   :: print_section
-      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(cell_type), POINTER                           :: cell
 
       INTEGER                                            :: unit_nr
+      TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(fist_nonbond_env_type), POINTER               :: fist_nonbond_env
-      TYPE(section_vals_type), POINTER                   :: print_key
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(section_vals_type), POINTER                   :: input, print_key, print_section
 
-      NULLIFY (logger, print_key, fist_nonbond_env)
+      NULLIFY (cell, fist_nonbond_env, input, logger, particle_set, print_key, print_section)
       logger => cp_get_default_logger()
+      CALL fist_env_get(fist_env, cell=cell, fist_nonbond_env=fist_nonbond_env, input=input, &
+                        particle_set=particle_set)
+      print_section => section_vals_get_subs_vals(input, "MM%PRINT")
       print_key => section_vals_get_subs_vals(print_section, "dipole")
-      CALL fist_env_get(fist_env, fist_nonbond_env=fist_nonbond_env)
       IF (BTEST(cp_print_key_should_output(logger%iter_info, print_key), &
                 cp_p_file)) THEN
          unit_nr = cp_print_key_unit_nr(logger, print_section, "dipole", &
                                         extension=".data", middle_name="MM_DIPOLE", log_filename=.FALSE.)
-         CALL fist_dipole(fist_env, print_section, atomic_kind_set, particle_set, &
-                          cell, unit_nr, fist_nonbond_env%charges)
+         CALL fist_dipole(fist_env, print_section, particle_set, cell, unit_nr, &
+                          fist_nonbond_env%charges)
          CALL cp_print_key_finished_output(unit_nr, logger, print_key)
       END IF
 

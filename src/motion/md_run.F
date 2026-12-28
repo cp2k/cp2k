@@ -34,6 +34,8 @@ MODULE md_run
    USE cp_subsys_types,                 ONLY: cp_subsys_get,&
                                               cp_subsys_type
    USE distribution_1d_types,           ONLY: distribution_1d_type
+   USE fist_environment_types,          ONLY: fist_env_set
+   USE fist_force,                      ONLY: print_fist
    USE force_env_methods,               ONLY: force_env_calc_energy_force
    USE force_env_types,                 ONLY: force_env_get,&
                                               force_env_type
@@ -220,8 +222,8 @@ CONTAINS
                                                             output_unit, run_type_id
       INTEGER, POINTER                                   :: itimes
       LOGICAL                                            :: check, ehrenfest_md, electrons_enabled, &
-                                                            save_mem, should_stop, &
-                                                            write_binary_restart_file
+                                                            print_after_step, save_mem, &
+                                                            should_stop, write_binary_restart_file
       REAL(KIND=dp)                                      :: dummy, grand_canonical_eV, lambda_mix, &
                                                             legendre_eV, target_col, &
                                                             time_iter_start, time_iter_stop
@@ -604,7 +606,14 @@ CONTAINS
          CALL update_expected_temperature(md_env)
 
          ! Velocity Verlet Integrator
+         ! The dipole is printed with the velocities of this step (REFTRAJ does not update them)
+         print_after_step = ASSOCIATED(force_env%fist_env) .AND. simpar%ensemble /= reftraj_ensemble
+         IF (print_after_step) CALL fist_env_set(force_env%fist_env, print_after_step=.TRUE.)
          CALL velocity_verlet(md_env, globenv)
+         IF (print_after_step) THEN
+            CALL fist_env_set(force_env%fist_env, print_after_step=.FALSE.)
+            CALL print_fist(force_env%fist_env)
+         END IF
 
          ! Close Shake output if requested...
          CALL cp_print_key_finished_output(simpar%info_constraint, logger, &
