@@ -119,11 +119,9 @@ CONTAINS
       IF (.NOT. periodic) RETURN
 
       dft_control%efield_tb_checked = .TRUE.
-      CALL cp_warn(__LOCATION__, "With xTB and DFTB the dipole in an electric field, or for the "// &
-                   "polarizability, is computed from the atomic charges and the coordinates as they are given. "// &
-                   "If charge is transferred between molecules in different periodic images, e.g. along a "// &
-                   "hydrogen bond across the cell boundary, the energy, the forces, and the polarizability "// &
-                   "depend on the images chosen, also if each molecule is whole.")
+      CALL cp_warn(__LOCATION__, "With xTB and DFTB in an electric field, molecules that exchange "// &
+                   "charge (e.g. hydrogen bonds) should be written next to each other, not in different "// &
+                   "periodic images. Otherwise energy, forces, and polarizability change.")
 
       ncut = 0
       CALL neighbor_list_iterator_create(nl_iterator, sab_orb)

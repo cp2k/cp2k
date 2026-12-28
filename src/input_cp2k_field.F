@@ -59,13 +59,11 @@ CONTAINS
                           " the Berry phase approach. IMPORTANT: Can only be used in combination"// &
                           " with OT. Can not be used in combination with RTP or EMD,"// &
                           " e.g. RESTART_RTP has to be .FALSE. when restarting the job."// &
-                          " With xTB and DFTB the Berry phase is not used: the dipole is computed from the"// &
-                          " atomic charges and the coordinates as they are given in the input. The molecules must"// &
-                          " be given whole, also if they are partly outside of the cell. If charge is transferred"// &
-                          " between molecules in different periodic images, e.g. along a hydrogen bond across the"// &
-                          " cell boundary, the energy and the forces depend on the images chosen, also if each"// &
-                          " molecule is whole. Molecules that interact should be given next to each other when"// &
-                          " possible; in liquids and solids this dependence cannot be avoided.", &
+                          " With xTB and DFTB the dipole is computed from the atomic charges and the coordinates"// &
+                          " in the input, without the Berry phase. Write each molecule whole, and molecules that"// &
+                          " exchange charge (e.g. hydrogen bonds) next to each other, even if they are partly outside"// &
+                          " of the cell. Otherwise energy and forces depend on the periodic images chosen."// &
+                          " In liquids and solids this cannot be avoided.", &
                           citations=[Souza2002, Umari2002], &
                           n_keywords=6, n_subsections=1, repeats=.TRUE.)
 
