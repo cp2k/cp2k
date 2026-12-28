@@ -919,12 +919,12 @@ CONTAINS
          CALL para_env_inter_kp%sum(mo_occupation)
       END IF
 
-      ! Bloch-gauge correction (k-points, complex wfn only):
+      ! Bloch-gauge correction (k-points; at k-points that allow real wfn, the phase is +1 or -1):
       ! Build per-atom agauge matching kpoint_methods.F :: kpoint_initialize. The MO
       ! coefficients gathered above are referenced to atoms wrapped into [-1/2, 1/2),
       ! while nucleus_coord was written using the raw particle_set(i)%r. We compensate
       ! by multiplying each AO column block by exp(-i 2*pi * k * agauge_i) per k-point.
-      IF (do_kpoints .AND. .NOT. use_real_wfn) THEN
+      IF (do_kpoints) THEN
          CALL get_kpoint_info(trexio_kpoints, xkp=xkp)
          ALLOCATE (agauge(3, natoms))
          DO iatom = 1, natoms
@@ -979,23 +979,23 @@ CONTAINS
                         mo_coefficient_im(i, imo + 1:imo + nmo) = mos_sgf(cp2k_to_trexio_ang_mom(i), :)
                      END DO
                   END IF
-
-                  ! Apply per-atom Bloch-gauge phase factor exp(-i 2*pi * k_ikp * agauge_iatom)
-                  ! to remove the spurious phase the consumer would otherwise pick up from
-                  ! the (raw nucleus_coord, agauge-gauge MO) mismatch.
-                  DO iao = 1, ao_num
-                     iatom = ao_to_atom(iao)
-                     kdotg = 2.0_dp*pi*DOT_PRODUCT(xkp(:, ikp), REAL(agauge(:, iatom), KIND=dp))
-                     cval = COS(kdotg)
-                     sval = SIN(kdotg)
-                     DO j = imo + 1, imo + nmo
-                        re_old = mo_coefficient(iao, j)
-                        im_old = mo_coefficient_im(iao, j)
-                        mo_coefficient(iao, j) = cval*re_old + sval*im_old
-                        mo_coefficient_im(iao, j) = -sval*re_old + cval*im_old
-                     END DO
-                  END DO
                END IF
+
+               ! Apply per-atom Bloch-gauge phase factor exp(-i 2*pi * k_ikp * agauge_iatom)
+               ! to remove the spurious phase the consumer would otherwise pick up from
+               ! the (raw nucleus_coord, agauge-gauge MO) mismatch.
+               DO iao = 1, ao_num
+                  iatom = ao_to_atom(iao)
+                  kdotg = 2.0_dp*pi*DOT_PRODUCT(xkp(:, ikp), REAL(agauge(:, iatom), KIND=dp))
+                  cval = COS(kdotg)
+                  sval = SIN(kdotg)
+                  DO j = imo + 1, imo + nmo
+                     re_old = mo_coefficient(iao, j)
+                     im_old = mo_coefficient_im(iao, j)
+                     mo_coefficient(iao, j) = cval*re_old + sval*im_old
+                     mo_coefficient_im(iao, j) = -sval*re_old + cval*im_old
+                  END DO
+               END DO
             END DO
          ELSE ! no k-points
             ! global index to store the MOs
@@ -1264,20 +1264,20 @@ CONTAINS
       CPASSERT(ASSOCIATED(scf_control))
 
       ! for these methods, the diagonalization of matrix_ks below does not give the orbitals or
-      ! occupation numbers of the SCF
+      ! occupation numbers of the SCF; e.g. ROKS has the same orbitals for both spins, but matrix_ks
+      ! differs for spin up and spin down
       IF (dft_control%restricted .OR. dft_control%hairy_probes .OR. &
           kpoint_density_state_active(kpoints_scf) .OR. &
           (dft_control%dft_plus_u .AND. &
            ANY(dft_control%plus_u_method_id == [plus_u_lowdin, plus_u_tensorial]))) THEN
-         IF (regular_mesh_is_complete .AND. .NOT. kpoints_scf%use_real_wfn) THEN
-            ! no k-point is missing: write the orbitals of the SCF (not if they are real, because
-            ! write_trexio applies the phase between atoms only to complex orbitals)
+         IF (regular_mesh_is_complete) THEN
+            ! no k-point is missing: write the orbitals of the SCF
             CALL timestop(handle)
             RETURN
          END IF
          CALL cp_abort(__LOCATION__, &
-                       "TREXIO%FULL_KPOINT_GRID cannot recalculate the orbitals with ROKS, HAIRY_PROBES, "// &
-                       "PLUS_U_METHOD LOWDIN or TENSORIAL, or ultrasoft or PAW pseudopotentials. Use "// &
+                       "With ROKS, HAIRY_PROBES, PLUS_U_METHOD LOWDIN or TENSORIAL, or ultrasoft or PAW "// &
+                       "pseudopotentials, TREXIO%FULL_KPOINT_GRID needs all k-points from the SCF. Use "// &
                        "KPOINTS%FULL_GRID T with SYMMETRY F.")
       END IF
 
