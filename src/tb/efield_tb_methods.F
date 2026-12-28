@@ -11,6 +11,7 @@
 ! **************************************************************************************************
 MODULE efield_tb_methods
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
+                                              get_atomic_kind,&
                                               get_atomic_kind_set
    USE cell_types,                      ONLY: cell_type
    USE cp_control_types,                ONLY: dft_control_type
@@ -27,6 +28,7 @@ MODULE efield_tb_methods
    USE mathconstants,                   ONLY: twopi
    USE message_passing,                 ONLY: mp_para_env_type
    USE particle_types,                  ONLY: particle_type
+   USE physcon,                         ONLY: bohr
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -53,9 +55,53 @@ MODULE efield_tb_methods
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'efield_tb_methods'
 
-   PUBLIC :: efield_tb_matrix
+   PUBLIC :: efield_tb_check_bonds, efield_tb_matrix
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Warn if a bond of the input structure is cut by the cell boundary. The atoms are not folded into
+!>        the cell, so that its two atoms are at a potential difference of (field)*(lattice vector)
+!> \param qs_env ...
+! **************************************************************************************************
+   SUBROUTINE efield_tb_check_bonds(qs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+
+      INTEGER                                            :: iatom, jatom, ncut
+      REAL(KIND=dp)                                      :: ra, rb
+      REAL(KIND=dp), DIMENSION(3)                        :: rab
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(neighbor_list_iterator_p_type), &
+         DIMENSION(:), POINTER                           :: nl_iterator
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_orb
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+
+      CALL get_qs_env(qs_env, dft_control=dft_control, para_env=para_env, &
+                      particle_set=particle_set, sab_orb=sab_orb)
+      IF (.NOT. (dft_control%apply_period_efield .OR. dft_control%apply_efield)) RETURN
+      IF (qs_env%sim_step > 0) RETURN
+
+      ncut = 0
+      CALL neighbor_list_iterator_create(nl_iterator, sab_orb)
+      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+         CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, r=rab)
+         IF (NORM2(particle_set(jatom)%r - particle_set(iatom)%r - rab) < 1.0E-3_dp) CYCLE
+         CALL get_atomic_kind(particle_set(iatom)%atomic_kind, rcov=ra)
+         CALL get_atomic_kind(particle_set(jatom)%atomic_kind, rcov=rb)
+         IF (NORM2(rab) < 1.3_dp*bohr*(ra + rb)) ncut = ncut + 1
+      END DO
+      CALL neighbor_list_iterator_release(nl_iterator)
+      CALL para_env%sum(ncut)
+
+      IF (ncut > 0) THEN
+         CALL cp_warn(__LOCATION__, "The cell boundary cuts a bond. With an electric field the energy "// &
+                      "and the charges depend on the periodic images chosen for the two atoms. The "// &
+                      "coordinates of a molecule must be given whole, also if it is partly outside of the cell.")
+      END IF
+
+   END SUBROUTINE efield_tb_check_bonds
 
 ! **************************************************************************************************
 !> \brief ...
