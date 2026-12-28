@@ -1186,8 +1186,10 @@ CONTAINS
       INTEGER, DIMENSION(3)                              :: nkp_grid
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: diis_step, full_grid, full_kpoint_grid, &
-                                                            gamma_centered, reuse_scf_mos, &
-                                                            reused_scf_mos, symmetry, use_scf_mesh
+                                                            gamma_centered, &
+                                                            regular_mesh_is_complete, &
+                                                            reuse_scf_mos, reused_scf_mos, &
+                                                            symmetry, use_scf_mesh
       REAL(KIND=dp)                                      :: aligned_min_svalue, eps_geo, wsum
       REAL(KIND=dp), DIMENSION(3)                        :: kp_shift
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp_source
@@ -1224,9 +1226,11 @@ CONTAINS
                            gamma_centered=gamma_centered, eps_geo=eps_geo)
       ! with SYMMETRY T and FULL_GRID F, a new mesh is prepared even if no k-point is missing
       use_scf_mesh = (.NOT. symmetry .OR. full_grid)
-      ! without SYMMETRY, the SCF can still keep only one of k and -k
+      regular_mesh_is_complete = .FALSE.
       IF (kp_scheme == "MONKHORST-PACK" .OR. kp_scheme == "MACDONALD") THEN
-         use_scf_mesh = use_scf_mesh .AND. (kpoints_scf%nkp == PRODUCT(nkp_grid))
+         ! without SYMMETRY, the SCF can still keep only one of k and -k
+         regular_mesh_is_complete = (kpoints_scf%nkp == PRODUCT(nkp_grid))
+         use_scf_mesh = use_scf_mesh .AND. regular_mesh_is_complete
       END IF
       IF (use_scf_mesh) THEN
          CALL timestop(handle)
@@ -1265,6 +1269,12 @@ CONTAINS
           kpoint_density_state_active(kpoints_scf) .OR. &
           (dft_control%dft_plus_u .AND. &
            ANY(dft_control%plus_u_method_id == [plus_u_lowdin, plus_u_tensorial]))) THEN
+         IF (regular_mesh_is_complete .AND. .NOT. kpoints_scf%use_real_wfn) THEN
+            ! no k-point is missing: write the orbitals of the SCF (not if they are real, because
+            ! write_trexio applies the phase between atoms only to complex orbitals)
+            CALL timestop(handle)
+            RETURN
+         END IF
          CALL cp_abort(__LOCATION__, &
                        "TREXIO%FULL_KPOINT_GRID cannot recalculate the orbitals with ROKS, HAIRY_PROBES, "// &
                        "PLUS_U_METHOD LOWDIN or TENSORIAL, or ultrasoft or PAW pseudopotentials. Use "// &
