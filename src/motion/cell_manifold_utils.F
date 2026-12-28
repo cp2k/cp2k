@@ -1240,8 +1240,10 @@ CONTAINS
 !> \brief Build the fixed orthonormal split [Y, Z] and reduced anchor u0 at m%q0.
 !> \param m constraint state
 !> \param info info_ok, info_degenerate, or info_licq
-!> \note Cholesky factorization of the row-normalized Gram matrix A A^T rejects both
-!>       exact row dependence and near-collinear rows before QR builds [Y, Z].
+!> \note Small diagonal elements of R from the QR factorization of the row-normalized A^T
+!>       reject both exact row dependence and near-collinear rows. The Gram matrix A A^T
+!>       is no substitute: it squares the condition number, and for dependent rows the
+!>       sign of a rounding error (that is, the LAPACK library) decides.
 !>       Pivoted Gram-Schmidt over the kernel rows makes Z depend only on ker(A(q0)),
 !>       not on LAPACK reflector signs or nullspace rotations.
 ! **************************************************************************************************
@@ -1254,8 +1256,7 @@ CONTAINS
       REAL(KIND=dp) :: c_rot(n_slot, n_slot), Qfull(n_slot, n_slot), row_norms_slot(n_slot), &
          work_query(1), z_rows(n_slot, n_slot)
       REAL(KIND=dp), ALLOCATABLE                         :: work(:)
-      REAL(KIND=dp)                                      :: tau(m%k), row_norms(m%k), &
-                                                            gram(m%k, m%k), gdiag(m%k), &
+      REAL(KIND=dp)                                      :: tau(m%k), row_norms(m%k), rdiag(m%k), &
                                                             AT(n_slot, m%k), A(m%k, n_slot)
 
       IF (m%k == 0) THEN
@@ -1273,18 +1274,6 @@ CONTAINS
       CALL normalized_active_jacobian(m, m%q0, A, row_norms, info)
       IF (info /= info_ok) RETURN
 
-      gram = MATMUL(A, TRANSPOSE(A))
-      CALL dpotrf('U', m%k, gram, m%k, info_lapack)
-      IF (info_lapack /= 0) THEN
-         info = info_licq
-         RETURN
-      END IF
-      gdiag = [(gram(i, i), i=1, m%k)]
-      IF (MINVAL(gdiag) <= licq_pivot_tol*MAXVAL(gdiag)) THEN
-         info = info_licq
-         RETURN
-      END IF
-
       AT = TRANSPOSE(A)
       CALL dgeqrf(n_slot, m%k, AT, n_slot, tau, work_query, -1, info_lapack)
       lwork = INT(work_query(1))
@@ -1295,7 +1284,8 @@ CONTAINS
       ALLOCATE (work(MAX(1, lwork)))
 
       CALL dgeqrf(n_slot, m%k, AT, n_slot, tau, work, SIZE(work), info_lapack)
-      IF (info_lapack /= 0) THEN
+      rdiag = [(ABS(AT(i, i)), i=1, m%k)]
+      IF (info_lapack /= 0 .OR. MINVAL(rdiag) <= licq_pivot_tol*MAXVAL(rdiag)) THEN
          info = info_licq
          DEALLOCATE (work)
          RETURN
