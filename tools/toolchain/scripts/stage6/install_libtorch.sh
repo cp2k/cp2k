@@ -82,14 +82,17 @@ case "${with_libtorch}" in
       [ -d ${pkg_install_dir} ] && rm -rf ${pkg_install_dir}
       unzip -q ${archive_file}
       mv libtorch ${pkg_install_dir}
-      # The prebuilt libtorch brings its own copy of the OpenMP library of GCC. With two such libraries
-      # in a process, OMP_PLACES and OMP_PROC_BIND put all threads on one core: use the one of GCC.
-      libgomp="$(gcc -print-file-name=libgomp.so.1 2> /dev/null || true)"
-      for f in "${pkg_install_dir}"/lib/libgomp-*.so*; do
-        if [ -f "${f}" ] && [ -f "${libgomp}" ]; then
-          ln -sf "${libgomp}" "${f}"
+      # A second libgomp can inherit the main thread's binding to a single core.
+      if [ "${with_gcc}" != "__DONTUSE__" ]; then
+        libgomp="$("${CC}" -print-file-name=libgomp.so.1 2> /dev/null || true)"
+        if [[ "${libgomp}" = /* ]] && [ -f "${libgomp}" ]; then
+          for f in "${pkg_install_dir}"/lib/libgomp-*.so*; do
+            if [ -f "${f}" ]; then
+              ln -sf "${libgomp}" "${f}"
+            fi
+          done
         fi
-      done
+      fi
 
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage6/$(basename "${SCRIPT_NAME}")"
 
