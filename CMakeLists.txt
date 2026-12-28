@@ -607,9 +607,9 @@ elseif(CP2K_USE_ACCEL MATCHES "HIP")
   # hipCUB and its rocPRIM backend are header-only on the HIP platform; only
   # their include directories are needed. Do not link the imported targets:
   # hip::hipcub -> roc::rocprim_hip -> hip::device, and hip's package
-  # configuration unconditionally appends the clang-only options --hip-link
-  # and --offload-arch=<arch> to hip::device's link interface, which are
-  # rejected when CP2K's C/CXX executables are linked with the GNU driver.
+  # configuration unconditionally appends the clang-only options --hip-link and
+  # --offload-arch=<arch> to hip::device's link interface, which are rejected
+  # when CP2K's C/CXX executables are linked with the GNU driver.
   find_path(hipcub_INCLUDE_DIR hipcub/hipcub.hpp REQUIRED)
   find_path(rocprim_INCLUDE_DIR rocprim/rocprim.hpp REQUIRED)
 
