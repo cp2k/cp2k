@@ -64,7 +64,8 @@ MODULE trexio_utils
    USE kinds, ONLY: default_string_length
    USE kpoint_types, ONLY: kpoint_env_type, &
                            get_kpoint_info, get_kpoint_env, kpoint_release
-   USE qs_wannier90, ONLY: diagonalization_gives_scf_orbitals, full_kpoint_mesh_with_orbitals
+   USE qs_wannier90, ONLY: diagonalization_gives_scf_orbitals, full_kpoint_mesh_with_orbitals, &
+                           scf_has_all_kpoints
    USE trexio, ONLY: trexio_open, trexio_close, &
                      TREXIO_HDF5, TREXIO_SUCCESS, &
                      trexio_string_of_error, trexio_t, trexio_exit_code, &
@@ -1149,7 +1150,6 @@ CONTAINS
 
       CHARACTER(LEN=default_string_length)               :: kp_scheme
       INTEGER                                            :: handle
-      INTEGER, DIMENSION(3)                              :: nkp_grid
       LOGICAL                                            :: full_grid, full_kpoint_grid, symmetry, &
                                                             use_scf_mesh
 
@@ -1165,14 +1165,15 @@ CONTAINS
       END IF
       CPASSERT(ASSOCIATED(kpoints_scf))
 
-      CALL get_kpoint_info(kpoints_scf, kp_scheme=kp_scheme, symmetry=symmetry, &
-                           full_grid=full_grid, nkp_grid=nkp_grid)
-      use_scf_mesh = (.NOT. symmetry .OR. full_grid)
+      CALL get_kpoint_info(kpoints_scf, kp_scheme=kp_scheme, symmetry=symmetry, full_grid=full_grid)
+      use_scf_mesh = .NOT. symmetry .OR. full_grid
+      ! also without SYMMETRY, the SCF can keep only one of k and -k
       IF (kp_scheme == "MONKHORST-PACK" .OR. kp_scheme == "MACDONALD") THEN
-         ! also without SYMMETRY, the SCF can keep only one of k and -k; with SYMMETRY, the
-         ! orbitals of a complete mesh are calculated again if possible: OT orbitals need not be eigenstates
-         use_scf_mesh = (use_scf_mesh .OR. .NOT. diagonalization_gives_scf_orbitals(qs_env)) .AND. &
-                        kpoints_scf%nkp == PRODUCT(nkp_grid)
+         use_scf_mesh = use_scf_mesh .AND. scf_has_all_kpoints(kpoints_scf)
+      END IF
+      ! if a diagonalization cannot give the SCF orbitals, those of a complete SCF mesh are written as they are
+      IF (.NOT. diagonalization_gives_scf_orbitals(qs_env)) THEN
+         use_scf_mesh = use_scf_mesh .OR. scf_has_all_kpoints(kpoints_scf)
       END IF
       IF (use_scf_mesh) THEN
          CALL timestop(handle)

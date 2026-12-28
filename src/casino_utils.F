@@ -63,7 +63,9 @@ MODULE casino_utils
                                               qs_kind_type
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
-   USE qs_wannier90,                    ONLY: full_kpoint_mesh_with_orbitals
+   USE qs_wannier90,                    ONLY: diagonalization_gives_scf_orbitals,&
+                                              full_kpoint_mesh_with_orbitals,&
+                                              scf_has_all_kpoints
    USE string_utilities,                ONLY: lowercase
 #include "./base/base_uses.f90"
 
@@ -703,7 +705,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_casino_kpoint_grid'
 
       INTEGER                                            :: handle
-      LOGICAL                                            :: full_grid, full_kpoint_grid, symmetry
+      LOGICAL                                            :: full_grid, full_kpoint_grid, symmetry, &
+                                                            use_scf_mesh
 
       CALL timeset(routineN, handle)
 
@@ -718,7 +721,12 @@ CONTAINS
 
       CALL get_kpoint_info(kpoints_scf, symmetry=symmetry, full_grid=full_grid)
       ! CASINO needs only one of k and -k, see build_kpoint_order
-      IF (.NOT. symmetry .OR. full_grid) THEN
+      use_scf_mesh = .NOT. symmetry .OR. full_grid
+      ! if a diagonalization cannot give the SCF orbitals, those of a complete SCF mesh are written as they are
+      IF (.NOT. diagonalization_gives_scf_orbitals(qs_env)) THEN
+         use_scf_mesh = use_scf_mesh .OR. scf_has_all_kpoints(kpoints_scf)
+      END IF
+      IF (use_scf_mesh) THEN
          CALL timestop(handle)
          RETURN
       END IF

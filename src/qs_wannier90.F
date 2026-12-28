@@ -132,7 +132,8 @@ MODULE qs_wannier90
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER      :: sinmat => NULL(), cosmat => NULL()
    END TYPE berry_matrix_type
 
-   PUBLIC :: wannier90_interface, full_kpoint_mesh_with_orbitals, diagonalization_gives_scf_orbitals
+   PUBLIC :: wannier90_interface, full_kpoint_mesh_with_orbitals, &
+             diagonalization_gives_scf_orbitals, scf_has_all_kpoints
 
 ! **************************************************************************************************
 
@@ -1842,6 +1843,25 @@ CONTAINS
                                    ANY(dft_control%plus_u_method_id == [plus_u_lowdin, plus_u_tensorial])))
 
    END FUNCTION diagonalization_gives_scf_orbitals
+
+! **************************************************************************************************
+!> \brief Whether the SCF calculated all k-points of the mesh, so that none was left out by symmetry.
+!> \param kpoints_scf the k-point object of the SCF
+!> \return true if the SCF has as many k-points as the full mesh or, for GENERAL, the list in the input
+! **************************************************************************************************
+   FUNCTION scf_has_all_kpoints(kpoints_scf) RESULT(has_all_kpoints)
+      TYPE(kpoint_type), INTENT(IN), POINTER             :: kpoints_scf
+      LOGICAL                                            :: has_all_kpoints
+
+      has_all_kpoints = .FALSE.
+      SELECT CASE (TRIM(kpoints_scf%kp_scheme))
+      CASE ("MONKHORST-PACK", "MACDONALD")
+         has_all_kpoints = kpoints_scf%nkp == PRODUCT(kpoints_scf%nkp_grid)
+      CASE ("GENERAL")
+         IF (ASSOCIATED(kpoints_scf%wkp_input)) has_all_kpoints = kpoints_scf%nkp == SIZE(kpoints_scf%wkp_input)
+      END SELECT
+
+   END FUNCTION scf_has_all_kpoints
 
 ! **************************************************************************************************
 !> \brief Reconstruct a full Wannier90 k-point MO set from the SCF k-point MOs.
@@ -3598,18 +3618,22 @@ CONTAINS
 
       DO ikred = 1, qs_kpoint%nkp
          imatch = find_matching_kpoint(kpoint%xkp, qs_kpoint%xkp(1:3, ikred))
-         IF (imatch > 0 .AND. source_kpoint(imatch) == 0) THEN
-            source_kpoint(imatch) = ikred
-            sym_index(imatch) = 0
+         IF (imatch > 0) THEN
+            IF (source_kpoint(imatch) == 0) THEN
+               source_kpoint(imatch) = ikred
+               sym_index(imatch) = 0
+            END IF
          END IF
       END DO
 
       ! Prefer pure time-reversal partners before general atom/AO symmetry operations.
       DO ikred = 1, qs_kpoint%nkp
          imatch = find_matching_kpoint(kpoint%xkp, -qs_kpoint%xkp(1:3, ikred))
-         IF (imatch > 0 .AND. source_kpoint(imatch) == 0) THEN
-            source_kpoint(imatch) = ikred
-            sym_index(imatch) = -1
+         IF (imatch > 0) THEN
+            IF (source_kpoint(imatch) == 0) THEN
+               source_kpoint(imatch) = ikred
+               sym_index(imatch) = -1
+            END IF
          END IF
       END DO
 
@@ -3620,9 +3644,11 @@ CONTAINS
             IF (.NOT. kpsym%apply_symmetry) CYCLE
             DO isym = 1, kpsym%nwred
                imatch = find_matching_kpoint(kpoint%xkp, kpsym%xkp(1:3, isym))
-               IF (imatch > 0 .AND. source_kpoint(imatch) == 0) THEN
-                  source_kpoint(imatch) = ikred
-                  sym_index(imatch) = isym
+               IF (imatch > 0) THEN
+                  IF (source_kpoint(imatch) == 0) THEN
+                     source_kpoint(imatch) = ikred
+                     sym_index(imatch) = isym
+                  END IF
                END IF
             END DO
          END DO
