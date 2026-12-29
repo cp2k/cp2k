@@ -74,9 +74,9 @@ fails.
 
 Use an environment with the optional
 [vibe-qc solvers](https://vibyverse.com/vibe-qc/docs/user_guide/non_hf_solvers.html) and their
-native C++ extension (tested with 0.19.15), NumPy 2 and SciPy. PySCF is not required. Only real
-restricted singlets are supported. CP2K supplies the fixed active orbitals, so full CI in this space
-is CASCI. For example:
+native C++ extension (tested with 0.19.15), NumPy 2 and SciPy. PySCF is not required. The clients
+use real orbitals. SCI and CISD require restricted singlets. CP2K supplies the fixed active
+orbitals, so full CI in this space is CASCI. For example:
 
 ```sh
 python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client fci --backend vibe -- cp2k.psmp -i input.inp
@@ -88,6 +88,11 @@ python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client fci --backend 
   `--search-roots 4 --nroots 2 --state-avg` averages the two lowest singlets among four roots. The
   weights are fixed and equal. The client fails if too few roots pass the spin check. The NPZ
   records their zero-based `root_indices`.
+- `--client fci --backend vibe --uhf` accepts both spin channels of a high-spin ROKS calculation,
+  for example `tests/QS/regtest-as-fci/h3_as_fci_roks.inp` with `AS_SOLVER SOCKET`. The orbitals are
+  shared but the embedding potentials can differ. The client selects the lowest `--nroots` states at
+  fixed spin projection and reports ⟨S²⟩ without filtering. Omit `--search-roots` and
+  `--spin-analysis` in this mode.
 - `--client sci --backend vibe --determinants 100` uses variational selected CI without a
   perturbative energy correction. The target can be exceeded or the selection can stop early, unlike
   the hard budget of `--backend native`. Check convergence and spin purity as the target changes.

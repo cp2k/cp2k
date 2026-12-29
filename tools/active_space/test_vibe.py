@@ -24,7 +24,8 @@ class TestBackends(unittest.TestCase):
 
     def test_conflicts(self):
         for client, options in [
-            (fci, ["--backend", "vibe", "--uhf"]),
+            (fci, ["--backend", "vibe", "--uhf", "--search-roots", "2"]),
+            (fci, ["--backend", "vibe", "--print-ci", "0.1"]),
             (fci, ["--backend", "vibe", "--nroots", "2", "--search-roots", "1"]),
             (fci, ["--search-roots", "2"]),
             (sci, ["--backend", "vibe", "--determinants", "9", "--adaptive", "1"]),
@@ -80,6 +81,32 @@ class TestVibeCI(unittest.TestCase):
             np.testing.assert_allclose(extra["root_energies"], [0.4, 0.9])
             self.assertAlmostEqual(state.energy, 0.65 if avg else 0.4)
             self.assertAlmostEqual(0.5 * np.sum(eri * state.rdm2), state.energy)
+
+    def test_open_shell(self):
+        # Both alpha orbitals are occupied. Only the beta electron can hop.
+        eri = np.zeros((3, 2, 2, 2, 2))
+        eri[:, 0, 0, 0, 0] = eri[:, 1, 1, 1, 1] = 0.4
+        args = fci.parse_args(["--backend", "vibe", "--uhf"])
+        solve = fci.prepare(eri, (2, 1), args, np.eye(2))
+        for t in (0.5, -0.3):
+            h = np.array([np.diag([-1.0, 0.0]), [[0, -t], [-t, 0]]])
+            state, _ = solve(h)
+            self.assertAlmostEqual(state.energy, -0.6 - abs(t))
+            self.assertAlmostEqual(state.spin_square, 0.75)
+            beta = 0.5 * np.array([[1, np.sign(t)], [np.sign(t), 1]])
+            np.testing.assert_allclose(state.rdm1, [np.eye(2), beta], atol=1e-12)
+            np.testing.assert_allclose(
+                state.rdm2[1], np.einsum("pq,rs->pqrs", np.eye(2), beta), atol=1e-12
+            )
+
+        # On-site repulsion vanishes throughout the polarized triplet space.
+        eri = np.zeros((3, 4, 4, 4, 4))
+        i = np.arange(4)
+        eri[:, i, i, i, i] = 1.0
+        state, _ = fci.prepare(eri, (2, 0), args, np.eye(4))(np.zeros((2, 4, 4)))
+        self.assertAlmostEqual(state.energy, 0.0)
+        self.assertAlmostEqual(state.spin_square, 2.0)
+        np.testing.assert_allclose(state.rdm2[1:], 0, atol=1e-12)
 
     def test_truncated_spaces(self):
         # Two independent dimers have a 36-dimensional full CI space.
