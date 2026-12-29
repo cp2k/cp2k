@@ -273,8 +273,16 @@ else
       CMAKE_TORCH_ARGS=(-DCMAKE_PREFIX_PATH="${TORCH_PREFIX}"
         -DCMAKE_BUILD_RPATH="${TORCH_PREFIX}/lib")
     fi
+    # GauXC searches for Accelerate and MKL before OpenBLAS on macOS, which causes CMake warnings.
+    # The option is only set if GauXC is used, since CMake would warn about an unused variable otherwise.
+    CMAKE_GAUXC_ARGS=()
+    if [[ "${CMAKE_FEATURE_FLAGS}" != *"-DCP2K_USE_GAUXC=OFF"* ]] &&
+      [[ "${CMAKE_FEATURE_FLAGS}" =~ -DCP2K_USE_(EVERYTHING|GAUXC)=ON ]]; then
+      CMAKE_GAUXC_ARGS=(-DBLAS_PREFERENCE_LIST="OpenBLAS")
+    fi
     CMAKE_PLATFORM_ARGS=("${CMAKE_DARWIN_ARGS[@]}"
       "${CMAKE_TORCH_ARGS[@]}"
+      "${CMAKE_GAUXC_ARGS[@]}"
       -DCMAKE_INSTALL_RPATH="${CMAKE_DARWIN_RPATH}"
       -DCMAKE_C_COMPILER="$(command -v gcc)"
       -DCMAKE_CXX_COMPILER="$(command -v g++)"
