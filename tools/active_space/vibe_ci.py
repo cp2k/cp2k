@@ -17,14 +17,28 @@ def densities(c, determinants, n, electrons):
     return dm, gamma, s2
 
 
-def prepare_casci(eri, nelec, args):
+def prepare_sigma(eri, g, nelec):
+    """Apply the active Hamiltonian in the full CAS determinant order."""
+    from vibeqc import solvers
+
+    n = len(eri)
+    if hasattr(solvers, "casci_sigma"):
+        ms2 = nelec[0] - nelec[1]
+        return lambda c, h1: solvers.casci_sigma(c, h1, g, sum(nelec), n, ms2=ms2)
+
+    # Older vibe-qc releases expose only the chemists' integral kernel.
     from vibeqc._vibeqc_core import casci_direct_sigma
 
+    chem = np.ascontiguousarray(eri)
+    return lambda c, h1: casci_direct_sigma(c, h1, chem, n, *nelec)
+
+
+def prepare_casci(eri, nelec, args):
     n = len(eri)
     check_space(n, nelec)
     electrons = sum(nelec)
     g = physicists(eri)
-    chem = np.ascontiguousarray(eri)
+    sigma = prepare_sigma(eri, g, nelec)
 
     def solve(h1):
         # The effective h1 already includes the inactive orbitals. CP2K
@@ -49,9 +63,7 @@ def prepare_casci(eri, nelec, args):
                 print(f"Skipping root {root} with <S^2> = {s2:.8g}", flush=True)
                 continue
             energy = ci.e_totals[root]
-            # The direct kernel takes chemists' integrals and avoids dense H.
-            hc = casci_direct_sigma(c, h1, chem, n, *nelec)
-            residual = np.linalg.norm(hc - energy * c)
+            residual = np.linalg.norm(sigma(c, h1) - energy * c)
             result = Solution(
                 energy, dm, gamma, ci.n_det, s2, residual, (dm / 2, dm / 2)
             )
