@@ -9,7 +9,6 @@ SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 prokyon_ver="0.1.3"
 prokyon_sha256="246bd1f366eca89a2caadf4cbfa44385cc0317ea9a064893cf344c336bfdf0e2"
 prokyon_pkg="prokyon-${prokyon_ver}.tar.gz"
-prokyon_urlpath="https://github.com/brehm-group/prokyon/archive/refs/tags"
 
 # shellcheck source=/dev/null
 source "${SCRIPT_DIR}"/common_vars.sh
@@ -31,12 +30,7 @@ case "$with_prokyon" in
     if verify_checksums "${install_lock_file}"; then
       echo "prokyon-${prokyon_ver} is already installed, skipping it."
     else
-      if [ -f "${prokyon_pkg}" ] && checksum "${prokyon_sha256}" "${prokyon_pkg}"; then
-        echo "${prokyon_pkg} is found and checksum is right"
-      else
-        download_pkg_from_urlpath "${prokyon_sha256}" "v${prokyon_ver}.tar.gz" \
-          "${prokyon_urlpath}" "${prokyon_pkg}"
-      fi
+      retrieve_package "${prokyon_sha256}" "${prokyon_pkg}"
       echo "Installing from scratch into ${pkg_install_dir}"
       [ -d prokyon-${prokyon_ver} ] && rm -rf prokyon-${prokyon_ver}
       tar -xzf ${prokyon_pkg}
