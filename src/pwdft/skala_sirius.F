@@ -433,6 +433,7 @@ CONTAINS
       grid%bounds(2, :) = dims - 1
       grid%bounds_local = grid%bounds
       grid%bounds_local(:, 3) = [z_offset, z_offset + nz - 1]
+      grid%npts_local = [dims(1), dims(2), nz]
       grid%ngpts_local = nr
       grid%dvol = weight
       DO i = 1, 3
