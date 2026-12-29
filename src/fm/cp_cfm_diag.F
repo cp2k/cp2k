@@ -215,9 +215,13 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: iwork
       REAL(KIND=dp), DIMENSION(:), POINTER               :: rwork
 #if defined(__parallel)
+      ! Largest allowed relative difference between the norms of the matrix and of its eigenvalues
+      REAL(KIND=dp), PARAMETER :: max_norm_difference = 1.0E-8_dp
       INTEGER, DIMENSION(9)                              :: descm, descv
       COMPLEX(KIND=dp), DIMENSION(:, :), &
          POINTER                               :: v
+      REAL(KIND=dp)                                      :: matrix_norm
+      REAL(KIND=dp), EXTERNAL                            :: pzlanhe
 #endif
 #if defined (__HAS_IEEE_EXCEPTIONS)
       LOGICAL, DIMENSION(5)                              :: halt
@@ -263,6 +267,7 @@ CONTAINS
       CALL ieee_set_halting_mode(IEEE_ALL, .FALSE.)
 #endif
 #if defined(__parallel)
+      matrix_norm = pzlanhe('F', 'U', n, m(1, 1), 1, 1, descm, rwork(1))
       CALL pzheevd('V', 'U', n, m(1, 1), 1, 1, descm, eigenvalues(1), v(1, 1), 1, 1, descv, &
                    work(1), lwork, rwork(1), lrwork, iwork(1), liwork, info)
 #else
@@ -276,6 +281,12 @@ CONTAINS
 
       DEALLOCATE (iwork, rwork, work)
       IF (info /= 0) CPABORT("Diagonalisation of a complex matrix failed")
+#if defined(__parallel)
+      ! PZHEEVD can return info = 0 with wrong eigenvalues if LAPACK's DLAED4 does not converge.
+      ! For correct eigenvalues e_i of the matrix A: SUM_ij |A_ij|^2 = SUM_i e_i^2
+      IF (.NOT. (ABS(NORM2(eigenvalues) - matrix_norm) <= max_norm_difference*matrix_norm)) &
+         CPABORT("PZHEEVD returned wrong eigenvalues. Try PREFERRED_DIAG_LIBRARY ELPA.")
+#endif
 
       CALL timestop(handle)
 
