@@ -88,11 +88,11 @@ python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client fci --backend 
   `--search-roots 4 --nroots 2 --state-avg` averages the two lowest singlets among four roots. The
   weights are fixed and equal. The client fails if too few roots pass the spin check. The NPZ
   records their zero-based `root_indices`.
-- `--client fci --backend vibe --uhf` accepts both spin channels of a high-spin ROKS calculation,
-  for example `tests/QS/regtest-as-fci/h3_as_fci_roks.inp` with `AS_SOLVER SOCKET`. The orbitals are
-  shared but the embedding potentials can differ. The client selects the lowest `--nroots` states at
-  fixed spin projection and reports ⟨S²⟩ without filtering. Omit `--search-roots` and
-  `--spin-analysis` in this mode.
+- `--client fci --backend vibe --uhf` accepts both spin channels of high-spin ROKS or UKS. For
+  example, replace `AS_SOLVER FCI` with `AS_SOLVER SOCKET` in a copy of
+  `tests/QS/regtest-as-fci/h3_as_fci_roks.inp` or `h3_as_fci_uks.inp`. The client selects the lowest
+  `--nroots` states at fixed spin projection and reports ⟨S²⟩ without filtering. Omit
+  `--search-roots` and `--spin-analysis` in this mode.
 - `--client sci --backend vibe --determinants 100` uses variational selected CI without a
   perturbative energy correction. The target can be exceeded or the selection can stop early, unlike
   the hard budget of `--backend native`. Check convergence and spin purity as the target changes.
@@ -299,11 +299,11 @@ assumes that the same set of states remains relevant throughout embedding. With 
 `--print-ci 0.001` prints configurations above the coefficient threshold, in ascending orbital order
 with 0, u, d and 2 denoting empty, alpha, beta and doubly occupied orbitals.
 
-Use PySCF with `--uhf` for two spin channels. CP2K supplies the multiplicity, the two one-body
-operators, three two-electron blocks and the alpha-beta overlap. The spin projection is fixed by the
-multiplicity. Total spin need not be pure. The client returns separate densities. In the NPZ the
-first axis of `h1`, `rdm1` and `rdm1s` is alpha, beta. For `eri` and `rdm2` it is alpha-alpha,
-alpha-beta, beta-beta. Local spin analysis requires a common restricted basis.
+Use `--uhf` with either FCI backend for two spin channels. CP2K supplies the multiplicity, the two
+one-body operators, three two-electron blocks and the alpha-beta overlap. The spin projection is
+fixed by the multiplicity. Total spin need not be pure. The client returns separate densities. In
+the NPZ the first axis of `h1`, `rdm1` and `rdm1s` is alpha, beta. For `eri` and `rdm2` it is
+alpha-alpha, alpha-beta, beta-beta. Local spin analysis requires a common restricted basis.
 
 For the embedding framework and earlier FCI and variational examples see
 [Battaglia et al.](https://doi.org/10.1038/s41524-024-01477-2) and the associated
