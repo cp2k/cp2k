@@ -77,10 +77,13 @@ def validate(result, h1, eri, nelec, args, label):
 def unrestricted_state(solver, c, n, nelec, sab):
     """Contract spin operators with the supplied alpha-beta orbital overlap."""
     dm, gamma = solver.make_rdm12s(c, n, nelec)
+    return np.asarray(dm), np.asarray(gamma), spin_square(gamma[1], nelec, sab)
+
+
+def spin_square(gamma_ab, nelec, sab):
     ms = (nelec[0] - nelec[1]) / 2
-    exchange = np.einsum("pqrs,ps,qr", gamma[1], sab, sab, optimize=True)
-    s2 = ms**2 + sum(nelec) / 2 - exchange
-    return np.asarray(dm), np.asarray(gamma), s2
+    exchange = np.einsum("pqrs,ps,qr", gamma_ab, sab, sab, optimize=True)
+    return ms**2 + sum(nelec) / 2 - exchange
 
 
 def check_unrestricted(result, h1, eri, nelec, args):
