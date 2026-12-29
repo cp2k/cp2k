@@ -674,9 +674,8 @@ CONTAINS
                                                             lri_section, hfxsr_section
 
       CHARACTER(LEN=20)                                  :: nstates_str
-      LOGICAL                                            :: exar, exf, exgcp, exhf, exhfxk, exk, &
-                                                            explicit, explicit_root, expot, exvdw, &
-                                                            exwfn, found, same_hfx, use_real_wfn
+      LOGICAL :: exar, exf, exgcp, exhf, exhfxk, exk, explicit, explicit_root, expot, exvdw, &
+         exwfn, found, reduced_space, same_hfx, use_real_wfn
       REAL(KIND=dp)                                      :: C_hf
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -717,14 +716,24 @@ CONTAINS
          RETURN
       END IF
 
+      IF (tddfpt_control%do_exciton_descriptors .OR. &
+          tddfpt_control%do_directional_exciton_descriptors) THEN
+         IF (dft_control%nimages > 1) THEN
+            CPABORT("Exciton descriptors are not implemented for k-point TDDFPT")
+         END IF
+         IF (tddfpt_control%spinflip /= no_sf_tddfpt) THEN
+            CPABORT("Exciton descriptors are not implemented for spin-flip TDDFPT")
+         END IF
+         CALL section_vals_val_get(tddfpt_section, "REDUCED_EXCITATION_SPACE%_SECTION_PARAMETERS_", l_val=reduced_space)
+         IF (reduced_space) THEN
+            CPABORT("Exciton descriptors are not implemented for REDUCED_EXCITATION_SPACE")
+         END IF
+      END IF
+
       NULLIFY (tddfpt_print_section)
       tddfpt_print_section => section_vals_get_subs_vals(tddfpt_section, "PRINT")
 
       IF (dft_control%nimages > 1) THEN
-         IF (tddfpt_control%do_exciton_descriptors .OR. &
-             tddfpt_control%do_directional_exciton_descriptors) THEN
-            CPABORT("Exciton descriptors are not implemented for k-point TDDFPT")
-         END IF
          print_sub => section_vals_get_subs_vals(tddfpt_print_section, "NTO_ANALYSIS")
          CALL section_vals_get(print_sub, explicit=explicit)
          IF (explicit) CPABORT("NTO analysis is not implemented for k-point TDDFPT")
