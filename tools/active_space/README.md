@@ -8,13 +8,13 @@ chooses the method. For example, in the run directory:
 python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client vqe --two-qubit-reduce -- cp2k.psmp -i input.inp -o cp2k.out
 ```
 
-Choose `--client sci`, `sqd`, `vqe`, `fci`, `cisd` or `pybest`. Put client options before `--` and
-the complete CP2K command (including any MPI launcher) after it. Run the wrapper once, not once per
-MPI rank. Use one directory per calculation and the same host for the client and CP2K's socket rank.
-The wrapper refuses an existing socket path. Set `--socket` to match `SOCKET / HOST` for a
-nondefault path. The Python interpreter running the wrapper also runs the bundled client. External
-`--client fci` uses PySCF by default. For the built-in LibFCI solver, use `AS_SOLVER FCI` and start
-CP2K without the wrapper.
+Choose `--client sci`, `sqd`, `vqe`, `fci`, `cisd`, `dmrg` or `pybest`. Put client options before
+`--` and the complete CP2K command (including any MPI launcher) after it. Run the wrapper once, not
+once per MPI rank. Use one directory per calculation and the same host for the client and CP2K's
+socket rank. The wrapper refuses an existing socket path. Set `--socket` to match `SOCKET / HOST`
+for a nondefault path. The Python interpreter running the wrapper also runs the bundled client.
+External `--client fci` uses PySCF by default. For the built-in LibFCI solver, use `AS_SOLVER FCI`
+and start CP2K without the wrapper.
 
 Use `--client-command` instead of `--client` for any program implementing the CP2K socket protocol:
 
@@ -93,6 +93,40 @@ python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client fci --backend 
   the hard budget of `--backend native`. Check convergence and spin purity as the target changes.
 - `--client cisd` uses single and double excitations from the lowest-index doubly occupied orbitals
   with the vibe-qc backend. The reference depends on the active orbital order.
+
+## Density matrix renormalization group with block2
+
+The optional [block2](https://block2.readthedocs.io/) client computes a ground state in the active
+orbitals supplied by CP2K. It needs NumPy, SciPy and block2 (tested with 0.5.4). For example,
+replace `AS_SOLVER FCI` with `AS_SOLVER SOCKET` in a copy of `tests/QS/regtest-as-fci/h4_as_fci.inp`
+and run
+
+```sh
+python3 -m pip install block2
+python3 "$CP2K_ROOT/tools/active_space/run-embedding.py" --client dmrg --backend block2 \
+  --bond-dimension 512 --sweeps 20 --checkpoint state.mps --output state.npz \
+  -- cp2k.psmp -i input.inp -o cp2k.out
+```
+
+Use at least three spatial orbitals. One spin channel selects a spin-adapted SU(2) singlet. Add
+`--uhf` for two channels (high-spin ROKS or UKS). This defaults to fixed spin projection (SZ) using
+both embedding potentials, all three integral blocks and the alpha-beta overlap for ⟨S²⟩. Check for
+spin contamination. With common orbitals and spin-independent integrals and potentials,
+`--uhf --symmetry su2` targets the specified total spin and returns the densities of the
+highest-weight component. Spin-dependent ROKS potentials require SZ.
+
+The defaults are 128 states per bond, 16 sweeps and one thread (`--threads`). The final two sweeps
+use one-site optimization without noise. The client checks their energy difference (`--energy-tol`,
+default 1e-8 Ha). Optionally bound the last two-site discarded weight with `--max-discarded-weight`.
+Increase the bond dimension separately to check truncation error. The NPZ records `sweep_energies`,
+`discarded_weight` and the full fixed-projection dimension. For DMRG the common `projected_residual`
+field and optional `--residual-tol` refer to the absolute sweep energy change in hartree, not a CI
+residual norm.
+
+`--checkpoint FILE` saves the matrix product state (MPS) after each validated solution and reuses it
+for the next embedding potential. To resume in another run add `--restart FILE`. Use trusted
+checkpoints with the same block2 version, symmetry, spin populations and orbital ordering. CP2K
+manages its own SCF restart separately.
 
 ## Pair coupled cluster doubles with PyBEST
 
