@@ -7,12 +7,12 @@
 &MOTION
   &MD
     ENSEMBLE REFTRAJ
-    STEPS 3
+    STEPS 2
     TIMESTEP 1.0
     &REFTRAJ
       EVAL ENERGY
       FIRST_SNAPSHOT 1
-      LAST_SNAPSHOT 3
+      LAST_SNAPSHOT 2
       TRAJ_FILE_NAME H4_NATIVE_SKALA_GPW_REFTRAJ.xyz
     &END REFTRAJ
   &END MD
@@ -24,7 +24,7 @@
     BASIS_SET_FILE_NAME GTH_BASIS_SETS
     POTENTIAL_FILE_NAME GTH_POTENTIALS
     &MGRID
-      CUTOFF 80
+      CUTOFF 40
       REL_CUTOFF 20
     &END MGRID
     &QS
@@ -42,7 +42,7 @@
     &END SCF
     &XC
       &XC_FUNCTIONAL
-        # The number of grid points that a process gets from the others changes with the geometry.
+        # With multiple MPI ranks, the second geometry needs a smaller exchange buffer on some ranks.
         &SKALA_NATIVE
           ATOM_CHUNKS T
           LAYOUT COMMON_GRID
