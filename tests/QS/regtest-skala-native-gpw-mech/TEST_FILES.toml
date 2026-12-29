@@ -5,6 +5,7 @@
   {matcher = "M031", tol = 1e-5, ref = -1.33465934184E+04}
 ]
 "H2_NATIVE_SKALA_GPW_STRESS.inp"        = [{matcher = "E_total", tol = 1e-8, ref = -0.96609659786978}]
+"H4_NATIVE_SKALA_GPW_REFTRAJ.inp"       = [{matcher = "E_total", tol = 1e-8, ref = -2.460116975795994}]
 "HF_NATIVE_SKALA_GPW_NLCC_FORCE.inp"    = [
   {matcher = "M072", tol = 1e-4, ref = 1.65530631E-01},
   {matcher = "M031", tol = 1e-4, ref = -9.43064556589E+06},

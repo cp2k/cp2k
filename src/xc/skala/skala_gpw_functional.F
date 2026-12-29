@@ -3033,9 +3033,9 @@ CONTAINS
 
       ngrad_buffer_per_point = ngrad_per_point
       IF (collapse_spin_grads) ngrad_buffer_per_point = ncollapsed_grad_per_point
-      CPASSERT(MOD(SIZE(TARGET), ngrad_buffer_per_point) == 0)
-      target_points = SIZE(TARGET)/ngrad_buffer_per_point
-      CPASSERT(target_points == SIZE(features%route_chunk_offsets) - 1)
+      ! The exchange buffer never shrinks: after a change of the geometry it can be larger than needed.
+      target_points = SIZE(features%route_chunk_offsets) - 1
+      CPASSERT(SIZE(TARGET) >= target_points*ngrad_buffer_per_point)
 
 !$OMP PARALLEL DO DEFAULT(NONE) &
 !$OMP SHARED(collapse_spin_grads, density_values, features, grad_values, kin_values, &
