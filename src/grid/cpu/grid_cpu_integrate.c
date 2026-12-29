@@ -16,6 +16,7 @@
 #include "../common/grid_common.h"
 #include "grid_cpu_collint.h"
 #include "grid_cpu_integrate.h"
+#include "grid_cpu_prepare_pab.h"
 
 #include "../common/grid_process_vab.h"
 
@@ -81,7 +82,9 @@ static void contract_derivatives(const int la_max, const int la_min,
     for (int a = ncoset(la_min - 1); a < na; a++) {
       const orbital_shifts *sa = &shifts[a];
       const double p = pab[o2 + b][o1 + a];
-      hab[o2 + b][o1 + a] += row[a];
+      if (hab != NULL) {
+        hab[o2 + b][o1 + a] += row[a];
+      }
       zeroth += p * row[a];
       for (int i = 0; i < 3; i++) {
         first[i] += p * row[sa->raise[i]];
@@ -175,6 +178,25 @@ void grid_cpu_integrate_pgf_product(
     contract_derivatives(la_max, la_min, lb_max, lb_min, zeta, zetb, rab,
                          &cab_obj, o1, o2, n1, n2, pab, hab, forces, virials);
     return;
+  }
+
+  if (compute_tau && forces != NULL) {
+    cp_assert(hdab == NULL && hadb == NULL && a_hdab == NULL);
+    // Move the tau expansion onto P for the contracted derivatives. Its
+    // coefficients do not depend on the centers. H still uses the original
+    // orbital pairs, so do not update H in the enlarged basis.
+    const int na = ncoset(la_max + 1);
+    const int nb = ncoset(lb_max + 1);
+    const size_t bytes = (size_t)na * nb * sizeof(double);
+    double (*ptau)[na] = grid_library_get_scratch(bytes);
+    memset(ptau, 0, bytes);
+    grid_cpu_prepare_pab(GRID_FUNC_DADB, o1, o2, la_max, la_min, lb_max, lb_min,
+                         zeta, zetb, n1, n2, pab, na, nb, ptau);
+    contract_derivatives(la_max + 1, imax(0, la_min - 1), lb_max + 1,
+                         imax(0, lb_min - 1), zeta, zetb, rab, &cab_obj, 0, 0,
+                         na, nb, ptau, NULL, forces, virials);
+    forces = NULL;
+    virials = NULL;
   }
 
   process_vab(la_max, la_min, lb_max, lb_min, zeta, zetb, rab, &cab_obj,
