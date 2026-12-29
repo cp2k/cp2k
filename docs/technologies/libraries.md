@@ -396,8 +396,7 @@ simulation, fast ML steps replace most of the expensive reference steps once the
 Support can be enabled by passing `-DCP2K_USE_PROKYON=ON` to CMake.
 
 - For more information see <https://prokyon-lib.org>.
-- The CP2K toolchain installs it with `--with-prokyon`. The Spack-based build via `make_cp2k.sh`
-  includes it by default.
+- The CP2K toolchain and the Spack-based build via `make_cp2k.sh` install it by default.
 - Pass `-Dprokyon_ROOT=/path/to/prokyon` to CMake if the library is not installed in a default
   location. CP2K needs the OpenMP variant `libprokyon_omp` and the Fortran module of Prokyon, which
   has to be built with the same Fortran compiler as CP2K.

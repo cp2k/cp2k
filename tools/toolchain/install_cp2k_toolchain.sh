@@ -301,7 +301,7 @@ Specific options of --with-PKG:
                           Default = no
   --with-prokyon          Enable interface to Prokyon library for on-the-fly
                           machine learning of interatomic potentials.
-                          Default = no
+                          Default = install
   --with-gsl              Enable the GNU scientific library (GSL).
                           This package is required for PLUMED and SIRIUS.
                           Default = install
@@ -487,6 +487,7 @@ with_tblite="__INSTALL__"
 with_libsmeagol="__DONTUSE__"
 with_mcl="__DONTUSE__"
 with_libgint="__DONTUSE__"
+with_prokyon="__INSTALL__"
 # the math and mpi libraries are chosen by their respective modes.
 # default math library settings, MATH_MODE picks the math library
 # to use, and with_* defines the default method of installation if it

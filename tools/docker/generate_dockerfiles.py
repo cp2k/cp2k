@@ -826,6 +826,7 @@ RUN ln -sf /usr/bin/gcc-{gcc_version}      /usr/local/bin/gcc  && \
         with_spglib="no",
         with_libvori="no",
         with_tblite="no",
+        with_prokyon="no",
     )
 
     return output

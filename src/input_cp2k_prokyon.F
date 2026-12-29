@@ -234,7 +234,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="HIGH_ERR_THRESH", &
                           description="Force error above which atom environments are added, see"// &
-                          " HIGH_ERR_NENVS. Not used if HIGH_ERR_NENVS is 0.", &
+                          " HIGH_ERR_NENVS. 0 = no threshold. Not used if HIGH_ERR_NENVS is 0.", &
                           usage="HIGH_ERR_THRESH 20.0", &
                           default_r_val=cp_unit_to_cp2k(value=20.0_dp, &
                                                         unit_str="kjmol*angstrom^-1"), &
@@ -253,7 +253,8 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="REF_INITIAL", &
                           description="Force this number of training steps"// &
-                          " before attempting any predictions", &
+                          " before attempting any predictions. Must be at least 2 with the default"// &
+                          " trigger metric.", &
                           usage="REF_INITIAL {INTEGER}", &
                           default_i_val=2_int_4, &
                           repeats=.FALSE.)
@@ -365,7 +366,8 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="ENV_THRESH", &
                           description="Force uncertainty threshold for adding the atom environments of a"// &
                           " reference step to this kernel. The default is 20 kJ/mol/angstrom for B1,"// &
-                          " 10 for B2 and 15 for B3.", &
+                          " 10 for B2 and 15 for B3. With 0, only the environments selected by"// &
+                          " HIGH_ERR_NENVS are added after the first reference step.", &
                           usage="ENV_THRESH 10.0", &
                           type_of_var=real_t, &
                           unit_str="kjmol*angstrom^-1", &
@@ -396,8 +398,8 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="NENVS_MIN", &
                           description="Number of atom environments that are kept at least for each element"// &
-                          " in the CUR sparsification. The default is 400 for B1, 800 for B2 and 500 for"// &
-                          " B3.", &
+                          " in the CUR sparsification. Must not be larger than NENVS_AVG, unless"// &
+                          " NENVS_AVG is 0. The default is 400 for B1, 800 for B2 and 500 for B3.", &
                           usage="NENVS_MIN 800", &
                           type_of_var=integer_t, &
                           repeats=.FALSE.)
