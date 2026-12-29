@@ -42,7 +42,7 @@ def main(argv):
     )
     clients = parser.add_mutually_exclusive_group(required=True)
     clients.add_argument(
-        "--client", choices=("sci", "sqd", "fci", "vqe", "cisd", "pybest")
+        "--client", choices=("sci", "sqd", "fci", "vqe", "cisd", "pybest", "dmrg")
     )
     clients.add_argument(
         "--client-command",
