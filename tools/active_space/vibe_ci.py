@@ -184,26 +184,37 @@ def prepare_spin_casci(eri, nelec, args, sab):
     n = eri.shape[-1]
     if n > 31:
         raise ValueError("The direct vibe-qc kernel supports at most 31 orbitals")
-    if (
-        not np.array_equal(eri[0], eri[1])
-        or not np.array_equal(eri[0], eri[2])
-        or not np.allclose(sab, np.eye(n), atol=1e-8, rtol=0)
-    ):
-        raise ValueError("vibe-qc requires common ROKS orbitals")
     sigma = prepare_sigma(eri[0], physicists(eri[0]), nelec)
     alpha, beta = (spin_excitations(n, count) for count in nelec)
     na, nb = alpha.shape[1], beta.shape[1]
     size = na * nb
 
+    # The direct kernel applies h_alpha and (aa|aa) to both spins. Restore
+    # the differences from the other CP2K blocks without assuming that
+    # the mixed block is symmetric under exchange of the two orbital pairs.
+    ab = (eri[1] - eri[0]).reshape(n * n, n * n)
+    bb = 0.5 * (eri[2] - eri[0])
+    # Normal order the beta-beta product E_pq E_rs as in spin_densities.
+    shift = np.einsum("pqqs->ps", bb)
+    bb = bb.reshape(n * n, n * n)
+    separate = ab.any() or bb.any()
+
     def roots(h1):
-        # The orbitals are common, but the embedding potentials need not be.
-        delta = (h1[1] - h1[0]).ravel()
+        delta = (h1[1] - h1[0] - shift).ravel()
         one_beta = sparse.kron(delta, sparse.eye(nb), format="csr") @ beta
 
         def apply(c):
             c = c.ravel()
             x = c.reshape(na, nb)
             correction = (one_beta @ x.T).T
+            if separate:
+                # The supermatrices are symmetric within each real orbital
+                # pair, so the left generator can act through its transpose.
+                b = (beta @ x.T).reshape(n * n, -1)
+                same = (bb @ b).reshape(n * n * nb, na)
+                correction += (beta.T @ same).T
+                mixed = (ab @ b).reshape(n * n, nb, na).swapaxes(1, 2)
+                correction += alpha.T @ mixed.reshape(n * n * na, nb)
             return sigma(c, h1[0]) + correction.ravel()
 
         op = LinearOperator((size, size), matvec=apply, dtype=float)

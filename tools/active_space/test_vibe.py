@@ -108,6 +108,33 @@ class TestVibeCI(unittest.TestCase):
         self.assertAlmostEqual(state.spin_square, 2.0)
         np.testing.assert_allclose(state.rdm2[1:], 0, atol=1e-12)
 
+    def test_beta_rotation(self):
+        # Rotating only the beta orbitals changes both ab and bb integrals,
+        # but must preserve energies and spin even for a state average.
+        h = np.array([[-1.2, 0.3, 0.0], [0.3, -0.5, 0.1], [0.0, 0.1, 0.7]])
+        g = np.zeros((3,) * 4)
+        i = np.arange(3)
+        g[i, i, i, i] = [0.8, 0.5, 0.7]
+        u = np.array([[0.8, -0.6, 0.0], [0.6, 0.8, 0.0], [0.0, 0.0, 1.0]])
+
+        def rotate_beta(block):
+            return np.einsum("pqrs,ri,sj->pqij", block, u, u)
+
+        def solve(ab, bb, overlap):
+            args = fci.parse_args(
+                ["--backend", "vibe", "--uhf", "--nroots", "2", "--state-avg"]
+            )
+            roots = fci.prepare(np.stack((g, ab, bb)), (2, 2), args, overlap)
+            return roots(np.stack((h, overlap.T @ h @ overlap)))
+
+        ref, expected = solve(g, g, np.eye(3))
+        ab = rotate_beta(g)
+        state, extra = solve(ab, rotate_beta(ab.transpose(2, 3, 0, 1)), u)
+        for key in ("root_energies", "root_spin_square"):
+            np.testing.assert_allclose(extra[key], expected[key], atol=1e-11, rtol=0)
+        np.testing.assert_allclose(state.rdm1[1], u.T @ ref.rdm1[1] @ u, atol=1e-11)
+        np.testing.assert_allclose(state.rdm2[1], rotate_beta(ref.rdm2[1]), atol=1e-11)
+
     def test_truncated_spaces(self):
         # Two independent dimers have a 36-dimensional full CI space.
         h = np.zeros((4, 4))
