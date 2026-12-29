@@ -138,6 +138,7 @@ MODULE soc_total_energy
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
+   USE qs_qvf,                          ONLY: write_qvf
    USE qs_scf_types,                    ONLY: general_diag_method_nr,&
                                               qs_scf_env_type
    USE scf_control_types,               ONLY: scf_control_type
@@ -278,6 +279,7 @@ CONTAINS
       CALL write_spinor_cubes(qs_env, kpoints, spinor_coeff, spinor_energies)
       CALL write_kpoint_mo_data(qs_env, section_vals_get_subs_vals(qs_env%input, "DFT%PRINT%MO_KP"), &
                                 spinor_coeff, spinor_energies, spinor_occupations)
+      CALL write_qvf(qs_env, kpoints, spinor_coeff, spinor_energies, spinor_occupations)
 
       IF (calc_forces) THEN
 
@@ -384,6 +386,7 @@ CONTAINS
       CALL write_spinor_cubes(qs_env, kpoints, spinor_coeff, spinor_energies)
       CALL write_kpoint_mo_data(qs_env, section_vals_get_subs_vals(qs_env%input, "DFT%PRINT%MO_KP"), &
                                 spinor_coeff, spinor_energies, spinor_occupations)
+      CALL write_qvf(qs_env, kpoints, spinor_coeff, spinor_energies, spinor_occupations)
 
       IF (calc_forces) THEN
 

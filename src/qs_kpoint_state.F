@@ -68,7 +68,7 @@ MODULE qs_kpoint_state
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_kpoint_state'
 
    PUBLIC :: qs_kpoint_copy_spin_mos, qs_kpoint_mos_initialized, qs_kpoint_set_fixed_occupations, &
-             qs_kpoint_state_canonicalize_fixed, qs_kpoint_state_commit, &
+             qs_kpoint_state_canonicalize_fixed, qs_kpoint_state_commit, qs_kpoint_state_ritz, &
              qs_kpoint_state_prepare_fixed_density, qs_kpoint_state_prepare_thermal_restart
 
 CONTAINS
@@ -331,6 +331,52 @@ CONTAINS
    END SUBROUTINE qs_kpoint_state_prepare_thermal_restart
 
 ! **************************************************************************************************
+!> \brief Return the Ritz orbitals in a fixed-occupation block without modifying the SCF orbitals.
+!> \param kpoints K-point environment with the current Hamiltonian in ot_hmat
+!> \param local Local k-point index
+!> \param ispin Spin channel
+!> \param first First band of the block
+!> \param rotated Newly allocated coefficient matrix, released by the caller
+!> \param energies Orbital energies, one per band in the block
+! **************************************************************************************************
+   SUBROUTINE qs_kpoint_state_ritz(kpoints, local, ispin, first, rotated, energies)
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      INTEGER, INTENT(IN)                                :: local, ispin, first
+      TYPE(cp_cfm_type), INTENT(OUT)                     :: rotated
+      REAL(dp), DIMENSION(:), INTENT(OUT)                :: energies
+
+      INTEGER                                            :: n, nao
+      TYPE(cp_cfm_type)                                  :: coeff, eigenvectors, hblock, hc
+      TYPE(cp_cfm_type), POINTER                         :: cmo_coeff
+      TYPE(cp_fm_struct_type), POINTER                   :: active_struct
+      TYPE(kpoint_env_type), POINTER                     :: kp
+
+      NULLIFY (active_struct, cmo_coeff)
+      kp => kpoints%kp_env(local)
+      CALL get_mo_set(kp%mos(ispin), cmo_coeff=cmo_coeff)
+      nao = kp%ot_hmat(ispin)%cfm%matrix_struct%nrow_global
+      n = SIZE(energies)
+      CALL cp_fm_struct_create(active_struct, template_fmstruct=cmo_coeff%matrix_struct, ncol_global=n)
+      CALL cp_cfm_create(coeff, active_struct, name="fixed-density Ritz orbitals")
+      CALL cp_cfm_create(hc, active_struct, name="fixed-density Ritz HC")
+      CALL cp_cfm_create(rotated, active_struct, name="fixed-density Ritz rotated orbitals")
+      CALL cp_cfm_create(hblock, active_struct, nrow=n, ncol=n, name="fixed-density projected Hamiltonian")
+      CALL cp_cfm_create(eigenvectors, active_struct, nrow=n, ncol=n, name="fixed-density Ritz eigenvectors")
+      CALL cp_cfm_to_cfm(cmo_coeff, coeff, n, source_start=first)
+
+      CALL parallel_gemm('N', 'N', nao, n, nao, z_one, kp%ot_hmat(ispin)%cfm, coeff, z_zero, hc)
+      IF (ALLOCATED(kpoints%hubbard_v)) CALL plus_u_kp_apply_mo(kp, kpoints%hubbard_v(:, ispin), coeff, hc)
+      CALL parallel_gemm('C', 'N', n, n, nao, z_one, coeff, hc, z_zero, hblock)
+      CALL cp_cfm_heevd(hblock, eigenvectors, energies)
+      CALL parallel_gemm('N', 'N', nao, n, n, z_one, coeff, eigenvectors, z_zero, rotated)
+      CALL cp_cfm_release(eigenvectors)
+      CALL cp_cfm_release(hblock)
+      CALL cp_cfm_release(hc)
+      CALL cp_cfm_release(coeff)
+      CALL cp_fm_struct_release(active_struct)
+   END SUBROUTINE qs_kpoint_state_ritz
+
+! **************************************************************************************************
 !> \brief Rotates a uniformly occupied k-point subspace into Ritz states of the current
 !>        Hamiltonian and stores their energy labels. The Hamiltonian must first be transferred
 !>        to kp%ot_hmat. Since the rotation is internal to a uniformly occupied subspace, it does
@@ -343,18 +389,16 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: virtuals
 
       INTEGER                                            :: block, first, ikpoint_local, ispin, n, &
-                                                            nao, nblocks, nmo, nocc
+                                                            nblocks, nmo, nocc
       LOGICAL                                            :: use_real_wfn
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: ritz_values
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues_re
-      TYPE(cp_cfm_type)                                  :: coeff, eigenvectors, hblock, hc, rotated
+      TYPE(cp_cfm_type)                                  :: rotated
       TYPE(cp_cfm_type), POINTER                         :: cmo_coeff
-      TYPE(cp_fm_struct_type), POINTER                   :: active_struct
       TYPE(kpoint_env_type), POINTER                     :: kp
       REAL(KIND=dp), &
          DIMENSION(SIZE(kpoints%kp_env(1)%mos))          :: mu
 
-      NULLIFY (active_struct, cmo_coeff, eigenvalues_re, kp)
+      NULLIFY (cmo_coeff, eigenvalues_re, kp)
 
       CPASSERT(ASSOCIATED(kpoints))
       CPASSERT(ASSOCIATED(kpoints%kp_env))
@@ -374,7 +418,6 @@ CONTAINS
          CPASSERT(ALLOCATED(kp%ot_hmat))
          CPASSERT(SIZE(kp%ot_hmat) >= SIZE(kp%mos))
 
-         nao = kp%ot_hmat(1)%cfm%matrix_struct%nrow_global
          DO ispin = 1, SIZE(kp%mos)
             CALL get_mo_set(kp%mos(ispin), homo=nocc, cmo_coeff=cmo_coeff, nmo=nmo, &
                             eigenvalues=eigenvalues_re)
@@ -391,30 +434,10 @@ CONTAINS
                   n = nmo - nocc
                END IF
                IF (n <= 0) CYCLE
-               CALL cp_fm_struct_create(active_struct, template_fmstruct=cmo_coeff%matrix_struct, ncol_global=n)
-               CALL cp_cfm_create(coeff, active_struct, name="fixed-density Ritz orbitals")
-               CALL cp_cfm_create(hc, active_struct, name="fixed-density Ritz HC")
-               CALL cp_cfm_create(rotated, active_struct, name="fixed-density Ritz rotated orbitals")
-               CALL cp_cfm_create(hblock, active_struct, nrow=n, ncol=n, name="fixed-density projected Hamiltonian")
-               CALL cp_cfm_create(eigenvectors, active_struct, nrow=n, ncol=n, name="fixed-density Ritz eigenvectors")
-               CALL cp_cfm_to_cfm(cmo_coeff, coeff, n, source_start=first)
-
-               CALL parallel_gemm('N', 'N', nao, n, nao, z_one, kp%ot_hmat(ispin)%cfm, coeff, z_zero, hc)
-               IF (ALLOCATED(kpoints%hubbard_v)) CALL plus_u_kp_apply_mo(kp, kpoints%hubbard_v(:, ispin), coeff, hc)
-               CALL parallel_gemm('C', 'N', n, n, nao, z_one, coeff, hc, z_zero, hblock)
-               ALLOCATE (ritz_values(n))
-               CALL cp_cfm_heevd(hblock, eigenvectors, ritz_values)
-               CALL parallel_gemm('N', 'N', nao, n, n, z_one, coeff, eigenvectors, z_zero, rotated)
+               CALL qs_kpoint_state_ritz(kpoints, ikpoint_local, ispin, first, rotated, &
+                                         eigenvalues_re(first:first + n - 1))
                CALL cp_cfm_to_cfm(rotated, cmo_coeff, n, target_start=first)
-               eigenvalues_re(first:first + n - 1) = ritz_values(:)
-               DEALLOCATE (ritz_values)
-
-               CALL cp_cfm_release(eigenvectors)
-               CALL cp_cfm_release(hblock)
                CALL cp_cfm_release(rotated)
-               CALL cp_cfm_release(hc)
-               CALL cp_cfm_release(coeff)
-               CALL cp_fm_struct_release(active_struct)
             END DO
             mu(ispin) = MAX(mu(ispin), eigenvalues_re(nocc))
          END DO

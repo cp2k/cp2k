@@ -730,6 +730,7 @@ list(
   qs_p_env_methods.F
   qs_p_env_types.F
   qs_period_efield_types.F
+  qs_qvf.F
   qs_resp.F
   qs_rho0_ggrid.F
   qs_rho0_methods.F
@@ -810,6 +811,7 @@ list(
   qs_wf_topology_symmetry.F
   qs_wf_topology_tqc.F
   qs_wf_topology_wilson.F
+  qvf_archive.F
   r12_fundamentals.F
   rel_control_types.F
   replica_methods.F
