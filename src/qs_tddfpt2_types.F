@@ -10,7 +10,8 @@ MODULE qs_tddfpt2_types
                                               get_admm_env
    USE atomic_kind_types,               ONLY: atomic_kind_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
-   USE cp_control_types,                ONLY: dft_control_type
+   USE cp_control_types,                ONLY: dft_control_type,&
+                                              tddfpt2_control_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_complete_redistribute, dbcsr_create, dbcsr_deallocate_matrix, &
         dbcsr_distribution_type, dbcsr_get_info, dbcsr_init_p, dbcsr_p_type, dbcsr_release_p, &
@@ -28,6 +29,7 @@ MODULE qs_tddfpt2_types
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_type
+   USE cp_log_handling,                 ONLY: cp_logger_type
    USE ewald_environment_types,         ONLY: ewald_env_release,&
                                               ewald_environment_type
    USE ewald_pw_types,                  ONLY: ewald_pw_release,&
@@ -36,7 +38,9 @@ MODULE qs_tddfpt2_types
    USE hartree_local_types,             ONLY: hartree_local_create,&
                                               hartree_local_release,&
                                               hartree_local_type
-   USE kinds,                           ONLY: dp
+   USE input_section_types,             ONLY: section_vals_type
+   USE kinds,                           ONLY: dp,&
+                                              int_8
    USE message_passing,                 ONLY: mp_para_env_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE pw_env_types,                    ONLY: pw_env_get
@@ -45,6 +49,7 @@ MODULE qs_tddfpt2_types
                                               pw_r3d_rs_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
+   USE qs_kernel_types,                 ONLY: kernel_env_type
    USE qs_kind_types,                   ONLY: qs_kind_type
    USE qs_local_rho_types,              ONLY: local_rho_set_create,&
                                               local_rho_set_release,&
@@ -73,7 +78,8 @@ MODULE qs_tddfpt2_types
    INTEGER, PARAMETER, PRIVATE          :: nderivs = 3
    INTEGER, PARAMETER, PRIVATE          :: maxspins = 2
 
-   PUBLIC :: tddfpt_ground_state_mos, tddfpt_work_matrices
+   PUBLIC :: tddfpt_ground_state_mos, tddfpt_work_matrices, tddfpt_ri_rs_exchange_type, &
+             tddfpt_ABBA_env_type
    PUBLIC :: tddfpt_create_work_matrices, stda_create_work_matrices, tddfpt_release_work_matrices
    PUBLIC :: hfxsr_create_work_matrices
 
@@ -108,6 +114,25 @@ MODULE qs_tddfpt2_types
       !> active occupied MOs stored in a matrix form [nao x nmo_active]
       TYPE(cp_fm_type), POINTER                          :: mos_active => NULL()
    END TYPE tddfpt_ground_state_mos
+
+! **************************************************************************************************
+!> \brief Matrices of the exact exchange with RI-RS for the TDDFPT operator, one HF section. With ADMM,
+!>        ϕ_µ(r_l) and S are already projected from the auxiliary to the primary basis.
+! **************************************************************************************************
+   TYPE tddfpt_ri_rs_exchange_type
+      !> fraction α of the exact exchange
+      REAL(KIND=dp)                                      :: hf_fraction = 0.0_dp
+      !> prefactor m of the exchange at zero momentum, zero for molecules
+      REAL(KIND=dp)                                      :: zero_momentum_prefactor = 0.0_dp
+      !> basis functions at the grid points ϕ_µ(r_l) [n_grid x nao]
+      TYPE(cp_fm_type)                                   :: phi_l_mu = cp_fm_type()
+      !> Coulomb matrix V_ll' = Σ_PQ Z_lP Ṽ_PQ Z_l'Q of the grid points [n_grid x n_grid]
+      TYPE(cp_fm_type)                                   :: V_ll = cp_fm_type()
+      !> overlap matrix S_µν [nao x nao]
+      TYPE(cp_fm_type)                                   :: S_mu_nu = cp_fm_type()
+      !> active occupied orbitals C of every spin: C_li = Σ_µ ϕ_µ(r_l) C_µi, S C, Cᵀ S C
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: C_l_i, S_C, C_S_C
+   END TYPE tddfpt_ri_rs_exchange_type
 
 ! **************************************************************************************************
 !> \brief Set of temporary ("work") matrices.
@@ -181,6 +206,8 @@ MODULE qs_tddfpt2_types
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: hfx_rho_ao_symm => NULL(), hfx_rho_ao_asymm => NULL()
       !> exact exchange expressed in terms of auxiliary or primary basis set
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: hfx_hmat_symm => NULL(), hfx_hmat_asymm => NULL()
+      !> exact exchange with RI-RS, one element for every HF section
+      TYPE(tddfpt_ri_rs_exchange_type), ALLOCATABLE, DIMENSION(:) :: ri_rs_exchange
       !> SR exact exchage matrices
       TYPE(cp_fm_type), POINTER                          :: hfxsr_fm_ao_ao => NULL()
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: hfxsr_rho_ao_symm => NULL(), hfxsr_rho_ao_asymm => NULL()
@@ -206,6 +233,61 @@ MODULE qs_tddfpt2_types
       TYPE(local_rho_type), POINTER                      :: local_rho_set => NULL()
       TYPE(local_rho_type), POINTER                      :: local_rho_set_admm => NULL()
    END TYPE tddfpt_work_matrices
+
+! **************************************************************************************************
+!> \brief Input data and working data of the Davidson solver for TDDFPT with the matrices A and B
+!>        (ABBA): (A+B) (X+Y) = ω S (X-Y), (A-B) (X-Y) = ω S (X+Y)
+! **************************************************************************************************
+   TYPE tddfpt_ABBA_env_type
+      !
+      ! *** input data ***
+      !
+      TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
+         POINTER                                         :: gs_mos => NULL()
+      TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control => NULL()
+      !> Kohn-Sham matrix
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks => NULL()
+      !> overlap matrix S
+      TYPE(dbcsr_type), POINTER                          :: matrix_s => NULL()
+      TYPE(qs_environment_type), POINTER                 :: qs_env => NULL()
+      TYPE(kernel_env_type), POINTER                     :: kernel_env => NULL()
+      TYPE(tddfpt_subgroup_env_type), POINTER            :: sub_env => NULL()
+      TYPE(tddfpt_work_matrices), POINTER                :: work_matrices => NULL()
+      TYPE(cp_logger_type), POINTER                      :: logger => NULL()
+      TYPE(section_vals_type), POINTER                   :: tddfpt_print_section => NULL()
+      !> output units of the iterations and of the energies of every iteration
+      INTEGER                                            :: iter_unit = -1, energy_unit = -1
+      !
+      ! *** solution, vectors indexed (spin, state) ***
+      !
+      INTEGER                                            :: nspins = 0, n_states = 0
+      !> excitation energies ω
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: omega => NULL()
+      !> excitation amplitudes X_µi (on entry the start vectors) and de-excitation amplitudes Y_µi
+      TYPE(cp_fm_type), DIMENSION(:, :), POINTER         :: X => NULL()
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: Y
+      !> largest change of ω in the last iteration
+      REAL(KIND=dp)                                      :: largest_change_of_omega = HUGE(0.0_dp)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: omega_previous
+      !
+      ! *** S-orthonormal trial vectors V_k, indexed (spin, k) ***
+      !
+      !> number of trial vectors, and how many of them have already been multiplied with A+B and A-B
+      INTEGER                                            :: n_vectors = 0, n_multiplied = 0
+      !> largest number of trial vectors, number of all pairs of an occupied and a virtual orbital
+      INTEGER                                            :: max_vectors = 0
+      INTEGER(KIND=int_8)                                :: n_orbital_pairs = 0
+      !> V_k, S V_k, (A+B) V_k, (A-B) V_k
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: V, S_V, ApB_V, AmB_V
+      !> V_kᵀ (A+B) V_l and V_kᵀ (A-B) V_l
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: V_ApB_V => NULL(), V_AmB_V => NULL()
+      !> X = Σ_k V_k x_k and Y = Σ_k V_k y_k, coefficients indexed (k, state)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: x_coeff, y_coeff
+      !> A X + B Y, B X + A Y and the corrections δX and δY of all states
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: AX_plus_BY, BX_plus_AY, delta_X, delta_Y
+      !> start time of the iteration
+      REAL(KIND=dp)                                      :: t_start = 0.0_dp
+   END TYPE tddfpt_ABBA_env_type
 
 CONTAINS
 
@@ -781,7 +863,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_release_work_matrices'
 
-      INTEGER                                            :: handle, ispin
+      INTEGER                                            :: handle, i_hf, ispin
       TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
 
       CALL timeset(routineN, handle)
@@ -818,6 +900,20 @@ CONTAINS
       IF (ASSOCIATED(work_matrices%hfx_fm_ao_ao)) THEN
          CALL cp_fm_release(work_matrices%hfx_fm_ao_ao)
          DEALLOCATE (work_matrices%hfx_fm_ao_ao)
+      END IF
+
+      IF (ALLOCATED(work_matrices%ri_rs_exchange)) THEN
+         DO i_hf = 1, SIZE(work_matrices%ri_rs_exchange)
+            ASSOCIATE (exchange => work_matrices%ri_rs_exchange(i_hf))
+               CALL cp_fm_release(exchange%phi_l_mu)
+               CALL cp_fm_release(exchange%V_ll)
+               CALL cp_fm_release(exchange%S_mu_nu)
+               CALL cp_fm_release(exchange%C_l_i)
+               CALL cp_fm_release(exchange%S_C)
+               CALL cp_fm_release(exchange%C_S_C)
+            END ASSOCIATE
+         END DO
+         DEALLOCATE (work_matrices%ri_rs_exchange)
       END IF
 
       ! HFXSR-related matrices

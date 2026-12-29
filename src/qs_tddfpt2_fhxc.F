@@ -8,7 +8,8 @@
 MODULE qs_tddfpt2_fhxc
    USE admm_types,                      ONLY: admm_type
    USE cp_control_types,                ONLY: dft_control_type,&
-                                              stda_control_type
+                                              stda_control_type,&
+                                              tddfpt2_control_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_get_info, &
         dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type, dbcsr_type_symmetric
@@ -16,12 +17,17 @@ MODULE qs_tddfpt2_fhxc
    USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
                                               cp_dbcsr_plus_fm_fm_t,&
                                               cp_dbcsr_sm_fm_multiply
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
+   USE cp_fm_types,                     ONLY: cp_fm_copy_general,&
+                                              cp_fm_create,&
                                               cp_fm_get_info,&
                                               cp_fm_release,&
+                                              cp_fm_set_all,&
                                               cp_fm_type
    USE input_constants,                 ONLY: do_admm_aux_exch_func_none,&
                                               no_sf_tddfpt,&
+                                              tddfpt_kernel_full,&
+                                              tddfpt_kernel_none,&
+                                              tddfpt_kernel_stda,&
                                               tddfpt_sf_col,&
                                               tddfpt_sf_noncol
    USE kinds,                           ONLY: default_string_length,&
@@ -42,7 +48,8 @@ MODULE qs_tddfpt2_fhxc
    USE qs_gapw_densities,               ONLY: prepare_gapw_den
    USE qs_integrate_potential,          ONLY: integrate_v_rspace,&
                                               integrate_v_rspace_one_center
-   USE qs_kernel_types,                 ONLY: full_kernel_env_type
+   USE qs_kernel_types,                 ONLY: full_kernel_env_type,&
+                                              kernel_env_type
    USE qs_ks_atom,                      ONLY: update_ks_atom
    USE qs_rho_atom_types,               ONLY: rho_atom_type
    USE qs_rho_methods,                  ONLY: qs_rho_update_rho,&
@@ -51,6 +58,7 @@ MODULE qs_tddfpt2_fhxc
    USE qs_tddfpt2_densities,            ONLY: tddfpt_construct_aux_fit_density
    USE qs_tddfpt2_lri_utils,            ONLY: tddfpt2_lri_Amat
    USE qs_tddfpt2_operators,            ONLY: tddfpt_apply_coulomb,&
+                                              tddfpt_apply_hfxlr_kernel,&
                                               tddfpt_apply_xc_potential
    USE qs_tddfpt2_stda_types,           ONLY: stda_env_type
    USE qs_tddfpt2_stda_utils,           ONLY: stda_calculate_kernel
@@ -67,11 +75,107 @@ MODULE qs_tddfpt2_fhxc
 
    INTEGER, PARAMETER, PRIVATE          :: maxspins = 2
 
-   PUBLIC :: fhxc_kernel, stda_kernel
+   PUBLIC :: tddfpt_apply_hxc_kernel
 
 ! **************************************************************************************************
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Hartree and xc kernel K_Hxc[D] C of the TDDFPT operator, calculated in parallel (sub)groups,
+!>        for the transition density matrix D_µν = Σ_i V_µi C_νi of every trial vector V.
+!> \param Aop_evects            K_Hxc[D] C (overwritten)
+!> \param evects                TDDFPT trial vectors V
+!> \param do_hfx                the TDDFPT operator contains exact exchange (.FALSE. for BSE, also
+!>                              if the ground state contains it)
+!> \param tddfpt_control        control section for tddfpt
+!> \param qs_env                Quickstep environment
+!> \param kernel_env            kernel environment
+!> \param sub_env               parallel (sub)group environment
+!> \param work_matrices         collection of work matrices (modified on exit)
+!> \par History
+!>    * 06.2016 created as part of tddfpt_compute_Aop_evects [Sergey Chulkov]
+! **************************************************************************************************
+   SUBROUTINE tddfpt_apply_hxc_kernel(Aop_evects, evects, do_hfx, tddfpt_control, qs_env, &
+                                      kernel_env, sub_env, work_matrices)
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: Aop_evects
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
+      LOGICAL, INTENT(IN)                                :: do_hfx
+      TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(kernel_env_type), INTENT(IN)                  :: kernel_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
+      TYPE(tddfpt_work_matrices), INTENT(INOUT)          :: work_matrices
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_apply_hxc_kernel'
+
+      INTEGER                                            :: handle, ispin, ivect, nvects
+      REAL(KIND=dp)                                      :: rcut, scale
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+
+      CALL timeset(routineN, handle)
+
+      nvects = SIZE(evects, 2)
+
+      CALL cp_fm_get_info(evects(1, 1), para_env=para_env)
+      IF (ALLOCATED(work_matrices%evects_sub)) THEN
+         DO ivect = 1, nvects
+            DO ispin = 1, SIZE(evects, 1)
+               CALL cp_fm_copy_general(evects(ispin, ivect), work_matrices%evects_sub(ispin, ivect), para_env)
+            END DO
+         END DO
+      END IF
+
+      SELECT CASE (tddfpt_control%kernel)
+      CASE (tddfpt_kernel_full)
+         CALL fhxc_kernel(Aop_evects, evects, tddfpt_control%rks_triplets, do_hfx, &
+                          tddfpt_control%do_admm, qs_env, kernel_env%full_kernel, &
+                          kernel_env%admm_kernel, sub_env, work_matrices, tddfpt_control%admm_symm, &
+                          tddfpt_control%admm_xc_correction, tddfpt_control%do_lrigpw, &
+                          tddfpt_mgrid=tddfpt_control%mgrid_is_explicit)
+      CASE (tddfpt_kernel_stda)
+         CALL stda_kernel(Aop_evects, evects, tddfpt_control%rks_triplets, qs_env, &
+                          tddfpt_control%stda_control, kernel_env%stda_kernel, sub_env, work_matrices)
+      CASE (tddfpt_kernel_none)
+         DO ivect = 1, nvects
+            DO ispin = 1, SIZE(evects, 1)
+               CALL cp_fm_set_all(Aop_evects(ispin, ivect), 0.0_dp)
+            END DO
+         END DO
+      CASE DEFAULT
+         CPABORT("Kernel type not implemented")
+      END SELECT
+
+      ! Add HFXLR before returning the subgroup kernel to the global matrices.
+      IF (tddfpt_control%kernel == tddfpt_kernel_full .AND. tddfpt_control%do_hfxlr) THEN
+         rcut = tddfpt_control%hfxlr_rcut
+         scale = tddfpt_control%hfxlr_scale
+         DO ivect = 1, nvects
+            IF (ALLOCATED(work_matrices%evects_sub)) THEN
+               IF (ASSOCIATED(work_matrices%evects_sub(1, ivect)%matrix_struct)) THEN
+                  CALL tddfpt_apply_hfxlr_kernel(qs_env, sub_env, rcut, scale, work_matrices, &
+                                                 work_matrices%evects_sub(:, ivect), &
+                                                 work_matrices%Aop_evects_sub(:, ivect))
+               END IF
+            ELSE
+               CALL tddfpt_apply_hfxlr_kernel(qs_env, sub_env, rcut, scale, work_matrices, &
+                                              evects(:, ivect), Aop_evects(:, ivect))
+            END IF
+         END DO
+      END IF
+
+      IF (ALLOCATED(work_matrices%evects_sub)) THEN
+         DO ivect = 1, nvects
+            DO ispin = 1, SIZE(evects, 1)
+               CALL cp_fm_copy_general(work_matrices%Aop_evects_sub(ispin, ivect), Aop_evects(ispin, ivect), &
+                                       para_env)
+            END DO
+         END DO
+      END IF
+
+      CALL timestop(handle)
+
+   END SUBROUTINE tddfpt_apply_hxc_kernel
 
 ! **************************************************************************************************
 !> \brief Compute action matrix-vector products with the FHxc Kernel

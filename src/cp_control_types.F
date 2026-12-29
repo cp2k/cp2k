@@ -20,7 +20,7 @@ MODULE cp_control_types
         tblite_guess_sad, tblite_mixer_damping_default, tblite_mixer_iterations_default, &
         tblite_mixer_max_weight_default, tblite_mixer_min_weight_default, &
         tblite_mixer_omega0_default, tblite_mixer_weight_factor_default, tblite_scc_mixer_auto, &
-        tblite_solver_gvd, use_mom_ref_coac
+        tblite_solver_gvd, tddfpt_no_exchange, tddfpt_tamm_dancoff, use_mom_ref_coac
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
                                               dp
@@ -684,11 +684,15 @@ MODULE cp_control_types
       INTEGER                              :: nprocs = 0
       !> type of kernel function/approximation to use
       INTEGER                              :: kernel = 0
+      !> Tamm-Dancoff approximation with the matrix A, or full TDDFPT with the matrices A and B
+      INTEGER                              :: tamm_dancoff_or_abba = tddfpt_tamm_dancoff
       !> type of spin excitations to compute
       INTEGER                              :: spinflip = 0
       !> for full kernel, do we have HFX/ADMM
       LOGICAL                              :: do_hfx = .FALSE.
       LOGICAL                              :: do_admm = .FALSE.
+      !> exact exchange of the full kernel: none, with four-centre integrals (also with RI), with RI-RS
+      INTEGER                              :: exact_exchange = tddfpt_no_exchange
       !> for full kernel, do we have short-range/long-range HFX and/or Kxc potential
       LOGICAL                              :: do_hfxsr = .FALSE.
       LOGICAL                              :: hfxsr_re_int = .TRUE.

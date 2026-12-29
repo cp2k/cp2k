@@ -51,7 +51,22 @@ D_{\mu \nu \sigma} &= \sum_k C_{\mu k \sigma} C_{\nu k \sigma}^{\rm{T}} \, , \\
 D_{\mu \nu \sigma}^{{\rm{\tiny{X}}}p} &= \frac{1}{2} \sum_{k} ( X^p_{\mu k \sigma} C_{\nu k \sigma}^{\rm{T}} + C_{\mu k \sigma} (X^p_{\nu k \sigma})^{\rm{T}} ) \, .
 $$
 
-Within the current implementation, symmetrization and orthogonalization of the response density
+The keyword [TAMM_DANCOFF_OR_ABBA](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.TDDFPT.TAMM_DANCOFF_OR_ABBA)
+set to `ABBA` switches to full TDDFT with the matrices $\mathbf{A}$ and $\mathbf{B}$ and the
+de-excitation amplitudes $\mathbf{Y}^p$,
+
+$$
+(\mathbf{A}+\mathbf{B}) (\mathbf{X}^p+\mathbf{Y}^p) &= \Omega^p \mathbf{S} (\mathbf{X}^p-\mathbf{Y}^p) \, , \\
+(\mathbf{A}-\mathbf{B}) (\mathbf{X}^p-\mathbf{Y}^p) &= \Omega^p \mathbf{S} (\mathbf{X}^p+\mathbf{Y}^p) \, ,
+$$
+
+normalized as
+$\sum_{\sigma} {\rm{Tr}} [ (\mathbf{X}^p_\sigma)^{\rm{T}} \mathbf{S} \mathbf{X}^p_\sigma - (\mathbf{Y}^p_\sigma)^{\rm{T}} \mathbf{S} \mathbf{Y}^p_\sigma ] = 1$.
+Excitation energies, oscillator strengths and natural transition orbitals are available with the
+full kernel, no excited-state gradients. The natural transition orbitals and the excitation analysis
+use only $\mathbf{X}^p$.
+
+With the Tamm-Dancoff approximation, symmetrization and orthogonalization of the response density
 matrix is ensured at each step of the Davidson algorithm. The current implementation features to
 approximate the exact exchange contribution of hybrid functionals using the auxiliary density matrix
 method (ADMM). Furthermore, the standard kernel can be approximated using the semi-empirical

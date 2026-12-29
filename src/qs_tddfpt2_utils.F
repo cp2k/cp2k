@@ -1130,7 +1130,7 @@ CONTAINS
          WRITE (log_unit, '(1X,79("-"))')
       END IF
 
-      i = MAXVAL(nmo(:))
+      i = MAXVAL(nmo(1:nspins))
       ALLOCATE (reverse_index(i, nspins))
       reverse_index = 0
       DO ispin = 1, nspins

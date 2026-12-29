@@ -2301,6 +2301,7 @@ CONTAINS
 
       CALL section_vals_val_get(t_section, "RESTART", l_val=t_control%is_restart)
       CALL section_vals_val_get(t_section, "RKS_TRIPLETS", l_val=t_control%rks_triplets)
+      CALL section_vals_val_get(t_section, "TAMM_DANCOFF_OR_ABBA", i_val=t_control%tamm_dancoff_or_abba)
       CALL section_vals_val_get(t_section, "DO_LRIGPW", l_val=t_control%do_lrigpw)
       CALL section_vals_val_get(t_section, "DO_SMEARING", l_val=t_control%do_smearing)
       CALL section_vals_val_get(t_section, "DO_BSE", l_val=t_control%do_bse)

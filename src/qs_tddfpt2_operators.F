@@ -313,11 +313,11 @@ CONTAINS
 !>                        molecular orbitals [component %mos_occ] are needed)
 !> \param do_admm         perform auxiliary density matrix method calculations
 !> \param qs_env          Quickstep environment
-!> \param work_rho_ia_ao_symm ...
-!> \param work_hmat_symm ...
-!> \param work_rho_ia_ao_asymm ...
-!> \param work_hmat_asymm ...
-!> \param wfm_rho_orb ...
+!> \param sign_of_transpose +1 adds K[D^+] C, -1 adds K[D^-] C, with the exact exchange K of the
+!>                          transition density matrix D = evect*C^T, D^+ = (D + D^T)/2 and
+!>                          D^- = (D - D^T)/2; both together give K[D] C
+!> \param work_matrices     contains the work matrices for D^+, K[D^+] (symmetric) and D^-, K[D^-]
+!>                          (antisymmetric)
 !> \par History
 !>    * 05.2016 compute all exact-exchange terms in one go [Sergey Chulkov]
 !>    * 03.2017 code related to ADMM correction is now moved to tddfpt_apply_admm_correction()
@@ -326,21 +326,15 @@ CONTAINS
 !>       Mohamed Fawzi on 10.2002.
 ! **************************************************************************************************
    SUBROUTINE tddfpt_apply_hfx(Aop_evects, evects, gs_mos, do_admm, qs_env, &
-                               work_rho_ia_ao_symm, work_hmat_symm, work_rho_ia_ao_asymm, &
-                               work_hmat_asymm, wfm_rho_orb)
+                               sign_of_transpose, work_matrices)
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: Aop_evects
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
          INTENT(IN)                                      :: gs_mos
       LOGICAL, INTENT(IN)                                :: do_admm
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT)    :: work_rho_ia_ao_symm
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT), &
-         TARGET                                          :: work_hmat_symm
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT)    :: work_rho_ia_ao_asymm
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT), &
-         TARGET                                          :: work_hmat_asymm
-      TYPE(cp_fm_type), INTENT(IN)                       :: wfm_rho_orb
+      REAL(KIND=dp), INTENT(IN)                          :: sign_of_transpose
+      TYPE(tddfpt_work_matrices), INTENT(IN)             :: work_matrices
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tddfpt_apply_hfx'
 
@@ -350,6 +344,7 @@ CONTAINS
       LOGICAL                                            :: do_hfx
       REAL(KIND=dp)                                      :: alpha
       TYPE(admm_type), POINTER                           :: admm_env
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: work_hmat, work_rho_ia_ao
       TYPE(section_vals_type), POINTER                   :: hfx_section, input
 
       CALL timeset(routineN, handle)
@@ -360,6 +355,14 @@ CONTAINS
       CALL section_vals_get(hfx_section, explicit=do_hfx)
 
       IF (do_hfx) THEN
+         ! D^+ and K[D^+] are stored as symmetric matrices, D^- and K[D^-] as antisymmetric matrices
+         IF (sign_of_transpose > 0.0_dp) THEN
+            work_rho_ia_ao => work_matrices%hfx_rho_ao_symm
+            work_hmat => work_matrices%hfx_hmat_symm
+         ELSE
+            work_rho_ia_ao => work_matrices%hfx_rho_ao_asymm
+            work_hmat => work_matrices%hfx_hmat_asymm
+         END IF
          nspins = SIZE(evects, 1)
          nvects = SIZE(evects, 2)
 
@@ -379,92 +382,48 @@ CONTAINS
             CALL cp_fm_get_info(admm_env%A, nrow_global=nao_aux)
          END IF
 
-         !Note: the symmetrized transition density matrix is P = 0.5*(C*evect^T + evect*C^T)
-         !      in the end, we only want evect*C^T for consistency with the MO formulation of TDDFT
-         !      therefore, we go in 2 steps: with the symmetric 0.5*(C*evect^T + evect*C^T) and
-         !      the antisymemtric 0.5*(C*evect^T - evect*C^T)
+         ! D^± = (evect*C^T ± C*evect^T)/2 is symmetric or antisymmetric, as the exchange routines need it.
+         ! Tamm-Dancoff: K[D] C = K[D^+] C + K[D^-] C, two calls. ABBA: A+B needs D^+, A-B needs D^-.
 
          ! some stuff from qs_ks_build_kohn_sham_matrix
          ! TO DO: add SIC support
          DO ivect = 1, nvects
             DO ispin = 1, nspins
 
-               !The symmetric density matrix
+               !The symmetric or antisymmetric density matrix
                CALL parallel_gemm('N', 'T', nao, nao, nactive(ispin), 0.5_dp, evects(ispin, ivect), &
-                                  gs_mos(ispin)%mos_active, 0.0_dp, wfm_rho_orb)
-               CALL parallel_gemm('N', 'T', nao, nao, nactive(ispin), 0.5_dp, gs_mos(ispin)%mos_active, &
-                                  evects(ispin, ivect), 1.0_dp, wfm_rho_orb)
+                                  gs_mos(ispin)%mos_active, 0.0_dp, work_matrices%hfx_fm_ao_ao)
+               CALL parallel_gemm('N', 'T', nao, nao, nactive(ispin), 0.5_dp*sign_of_transpose, &
+                                  gs_mos(ispin)%mos_active, evects(ispin, ivect), 1.0_dp, work_matrices%hfx_fm_ao_ao)
 
-               CALL dbcsr_set(work_hmat_symm(ispin)%matrix, 0.0_dp)
+               CALL dbcsr_set(work_hmat(ispin)%matrix, 0.0_dp)
                IF (do_admm) THEN
                   CALL parallel_gemm('N', 'N', nao_aux, nao, nao, 1.0_dp, admm_env%A, &
-                                     wfm_rho_orb, 0.0_dp, admm_env%work_aux_orb)
+                                     work_matrices%hfx_fm_ao_ao, 0.0_dp, admm_env%work_aux_orb)
                   CALL parallel_gemm('N', 'T', nao_aux, nao_aux, nao, 1.0_dp, admm_env%work_aux_orb, admm_env%A, &
                                      0.0_dp, admm_env%work_aux_aux)
-                  CALL copy_fm_to_dbcsr(admm_env%work_aux_aux, work_rho_ia_ao_symm(ispin)%matrix, keep_sparsity=.TRUE.)
+                  CALL copy_fm_to_dbcsr(admm_env%work_aux_aux, work_rho_ia_ao(ispin)%matrix, keep_sparsity=.TRUE.)
                ELSE
-                  CALL copy_fm_to_dbcsr(wfm_rho_orb, work_rho_ia_ao_symm(ispin)%matrix, keep_sparsity=.TRUE.)
+                  CALL copy_fm_to_dbcsr(work_matrices%hfx_fm_ao_ao, work_rho_ia_ao(ispin)%matrix, keep_sparsity=.TRUE.)
                END IF
             END DO
 
-            CALL tddft_hfx_matrix(work_hmat_symm, work_rho_ia_ao_symm, qs_env)
+            CALL tddft_hfx_matrix(work_hmat, work_rho_ia_ao, qs_env)
 
             IF (do_admm) THEN
                DO ispin = 1, nspins
-                  CALL cp_dbcsr_sm_fm_multiply(work_hmat_symm(ispin)%matrix, admm_env%A, admm_env%work_aux_orb, &
+                  CALL cp_dbcsr_sm_fm_multiply(work_hmat(ispin)%matrix, admm_env%A, admm_env%work_aux_orb, &
                                                ncol=nao, alpha=1.0_dp, beta=0.0_dp)
 
                   CALL parallel_gemm('T', 'N', nao, nao, nao_aux, 1.0_dp, admm_env%A, &
-                                     admm_env%work_aux_orb, 0.0_dp, wfm_rho_orb)
+                                     admm_env%work_aux_orb, 0.0_dp, work_matrices%hfx_fm_ao_ao)
 
-                  CALL parallel_gemm('N', 'N', nao, nactive(ispin), nao, alpha, wfm_rho_orb, &
+                  CALL parallel_gemm('N', 'N', nao, nactive(ispin), nao, alpha, work_matrices%hfx_fm_ao_ao, &
                                      gs_mos(ispin)%mos_active, 1.0_dp, Aop_evects(ispin, ivect))
                END DO
             ELSE
                DO ispin = 1, nspins
-                  CALL cp_dbcsr_sm_fm_multiply(work_hmat_symm(ispin)%matrix, gs_mos(ispin)%mos_active, &
-                                               Aop_evects(ispin, ivect), ncol=nactive(ispin), &
-                                               alpha=alpha, beta=1.0_dp)
-               END DO
-            END IF
-
-            !The anti-symmetric density matrix
-            DO ispin = 1, nspins
-
-               !The symmetric density matrix
-               CALL parallel_gemm('N', 'T', nao, nao, nactive(ispin), 0.5_dp, evects(ispin, ivect), &
-                                  gs_mos(ispin)%mos_active, 0.0_dp, wfm_rho_orb)
-               CALL parallel_gemm('N', 'T', nao, nao, nactive(ispin), -0.5_dp, gs_mos(ispin)%mos_active, &
-                                  evects(ispin, ivect), 1.0_dp, wfm_rho_orb)
-
-               CALL dbcsr_set(work_hmat_asymm(ispin)%matrix, 0.0_dp)
-               IF (do_admm) THEN
-                  CALL parallel_gemm('N', 'N', nao_aux, nao, nao, 1.0_dp, admm_env%A, &
-                                     wfm_rho_orb, 0.0_dp, admm_env%work_aux_orb)
-                  CALL parallel_gemm('N', 'T', nao_aux, nao_aux, nao, 1.0_dp, admm_env%work_aux_orb, admm_env%A, &
-                                     0.0_dp, admm_env%work_aux_aux)
-                  CALL copy_fm_to_dbcsr(admm_env%work_aux_aux, work_rho_ia_ao_asymm(ispin)%matrix, keep_sparsity=.TRUE.)
-               ELSE
-                  CALL copy_fm_to_dbcsr(wfm_rho_orb, work_rho_ia_ao_asymm(ispin)%matrix, keep_sparsity=.TRUE.)
-               END IF
-            END DO
-
-            CALL tddft_hfx_matrix(work_hmat_asymm, work_rho_ia_ao_asymm, qs_env)
-
-            IF (do_admm) THEN
-               DO ispin = 1, nspins
-                  CALL cp_dbcsr_sm_fm_multiply(work_hmat_asymm(ispin)%matrix, admm_env%A, admm_env%work_aux_orb, &
-                                               ncol=nao, alpha=1.0_dp, beta=0.0_dp)
-
-                  CALL parallel_gemm('T', 'N', nao, nao, nao_aux, 1.0_dp, admm_env%A, &
-                                     admm_env%work_aux_orb, 0.0_dp, wfm_rho_orb)
-
-                  CALL parallel_gemm('N', 'N', nao, nactive(ispin), nao, alpha, wfm_rho_orb, &
-                                     gs_mos(ispin)%mos_active, 1.0_dp, Aop_evects(ispin, ivect))
-               END DO
-            ELSE
-               DO ispin = 1, nspins
-                  CALL cp_dbcsr_sm_fm_multiply(work_hmat_asymm(ispin)%matrix, gs_mos(ispin)%mos_active, &
+                  CALL cp_dbcsr_sm_fm_multiply(work_hmat(ispin)%matrix, gs_mos(ispin)%mos_active, &
                                                Aop_evects(ispin, ivect), ncol=nactive(ispin), &
                                                alpha=alpha, beta=1.0_dp)
                END DO

@@ -783,6 +783,8 @@ list(
   qs_tddfpt2_types.F
   qs_tddfpt2_utils.F
   qs_tddfpt2_fprint.F
+  qs_tddfpt2_full_ABBA_response.F
+  qs_tddfpt2_ri_rs_exchange.F
   qs_tensors.F
   qs_tensors_types.F
   qs_update_s_mstruct.F
