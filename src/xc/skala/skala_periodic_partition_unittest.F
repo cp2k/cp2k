@@ -13,12 +13,15 @@ PROGRAM skala_periodic_partition_unittest
    USE mathlib,                         ONLY: inv_3x3
    USE skala_periodic_partition,        ONLY: build_periodic_atom_image_layout,&
                                               periodic_atom_image_partition_from_layout,&
-                                              skala_periodic_partition_type
+                                              skala_partition_workspace_type,&
+                                              skala_periodic_partition_type,&
+                                              skala_periodic_window_radius
 
    IMPLICIT NONE
    TYPE(cell_type), POINTER :: cell, perturbed, basis_cell
    TYPE(skala_periodic_partition_type) :: layout
-   REAL(dp) :: atoms(3, 2), trial(3, 2), hmat(3, 3), point(3), shifted(3)
+   TYPE(skala_partition_workspace_type) :: ws
+   REAL(dp) :: atoms(3, 2), trial(3, 2), crowd(3, 12), hmat(3, 3), point(3), shifted(3)
    REAL(dp) :: value, plus, minus, direct, total, datom(3, 2), dstrain(3, 3), mu
    REAL(dp) :: unity_error, derivative_error, translation_error, invariance_error
    REAL(dp), ALLOCATABLE :: cutoff_radius
@@ -54,7 +57,7 @@ PROGRAM skala_periodic_partition_unittest
          point = [1.1_dp, 1.3_dp, 1.7_dp]
          IF (sample == 2) point = MATMUL(hmat, [0.5_dp, 0.2_dp, 0.1_dp])
          IF (sample == 3) point = MATMUL(hmat, [1.5_dp, 0.2_dp, 0.1_dp]) + atoms(:, 1)
-         CALL periodic_atom_image_partition_from_layout(point, layout, TARGET, value, datom, dstrain)
+         CALL periodic_atom_image_partition_from_layout(point, layout, TARGET, value, datom, dstrain, workspace=ws)
          CALL periodic_atom_image_partition(point, atoms, cell, 1, direct)
          IF (ABS(direct - value) > 2.e-14_dp) ERROR STOP 'Cached partition changed the value'
          IF (mask == 0) THEN
@@ -134,6 +137,34 @@ PROGRAM skala_periodic_partition_unittest
             CALL periodic_atom_image_partition(point, atoms, basis_cell, 1, plus)
             invariance_error = MAX(invariance_error, ABS(plus - direct))
          END DO
+      END DO
+   END DO
+   ! Lists of the relevant images: the weights still sum to one in a crowded cell and next to a large
+   ! void, where all seeds are tiny and the general evaluation takes over.
+   DO variant = 1, 2
+      cell%hmat = 0.8_dp*hmat
+      DO a = 1, SIZE(crowd, 2)
+         crowd(:, a) = MATMUL(cell%hmat, MODULO(REAL(a, dp)*[0.8191725_dp, 0.6710436_dp, 0.5497005_dp], 1.0_dp))
+      END DO
+      IF (variant == 2) cell%hmat(:, 3) = 10.0_dp*cell%hmat(:, 3)
+      cell%h_inv = inv_3x3(cell%hmat)
+      cell%perd = 1
+      CALL build_periodic_atom_image_layout(crowd, cell, 1, layout, TARGET, skala_periodic_window_radius(cell))
+      DO sample = 1, 10
+         point = MATMUL(cell%hmat, MODULO(REAL(sample, dp)*[0.5497005_dp, 0.8191725_dp, 0.6710436_dp], 1.0_dp))
+         total = 0.0_dp
+         DO a = 1, SIZE(crowd, 2)
+            DO l = -2, 2
+               DO k = -3, 3
+                  DO j = -3, 3
+                     shifted = point - MATMUL(cell%hmat, REAL([j, k, l], dp))
+                     CALL periodic_atom_image_partition_from_layout(shifted, layout, a, direct, workspace=ws)
+                     total = total + direct
+                  END DO
+               END DO
+            END DO
+         END DO
+         unity_error = MAX(unity_error, ABS(total - 1.0_dp))
       END DO
    END DO
    WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION UNITY ERROR ', unity_error
