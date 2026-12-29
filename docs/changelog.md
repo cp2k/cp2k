@@ -118,16 +118,17 @@
 - Solid-state NEB and dimer search with variable cells
   ([#6574](https://github.com/cp2k/cp2k/pull/6574), [#6613](https://github.com/cp2k/cp2k/pull/6613))
 - Lindh spring model Hessian for BFGS CELL_OPT ([#6748](https://github.com/cp2k/cp2k/pull/6748))
-- QZ-RPA and ccGTH basis sets, expanded GTH-HF / HF-SOC pseudopotentials, and all-electron
-  potentials for Rb–Bi ([#6801](https://github.com/cp2k/cp2k/pull/6801),
+- QZ-RPA and ccGTH basis sets, expanded HF_POTENTIALS, new HF_SOC_POTENTIALS, and all-electron
+  potentials for Rb–Bi (excl. lanthanides) ([#6801](https://github.com/cp2k/cp2k/pull/6801),
   [#6965](https://github.com/cp2k/cp2k/pull/6965), [#7143](https://github.com/cp2k/cp2k/pull/7143),
   [#7180](https://github.com/cp2k/cp2k/pull/7180))
 - Initial implementation of Semiconductor Bloch Equations
   ([#6812](https://github.com/cp2k/cp2k/pull/6812))
 - Local cuSOLVER eigensolves without cuSOLVERMp and automatic distributed generalized cuSOLVER
   ([#6818](https://github.com/cp2k/cp2k/pull/6818), [#7087](https://github.com/cp2k/cp2k/pull/7087))
-- Spin-orbit coupling in DFT energy, forces, stress and band structures via GTH and X2C
-  ([#6860](https://github.com/cp2k/cp2k/pull/6860), [#6995](https://github.com/cp2k/cp2k/pull/6995))
+- Spin-orbit coupling in DFT energy, forces, stress and band structures via GTH, and perturbative
+  energy/bands via X2C ([#6860](https://github.com/cp2k/cp2k/pull/6860),
+  [#6995](https://github.com/cp2k/cp2k/pull/6995))
 - Four-center ADMM-HFX with k-points for 2D and 3D periodic systems (energy, forces and stress)
   ([#6879](https://github.com/cp2k/cp2k/pull/6879), [#6934](https://github.com/cp2k/cp2k/pull/6934))
 - Complex Jacobi orbital localization along RTP and EMD
@@ -175,7 +176,7 @@
   ([#6682](https://github.com/cp2k/cp2k/pull/6682))
 - Remove the `GRID` `DGEMM` backend and `APPLY_CUTOFF` keyword
   ([#6778](https://github.com/cp2k/cp2k/pull/6778))
-- Replace legacy H, C, N and O pseudopotentials in `HF_POTENTIALS` (`GTH-HF`) with
+- Replace legacy H, C, N and O GTH-HF pseudopotentials in `HF_POTENTIALS` (and `POTENTIAL`) with
   scalar-relativistic sets ([#6801](https://github.com/cp2k/cp2k/pull/6801),
   [#6965](https://github.com/cp2k/cp2k/pull/6965))
 - Remove `APPROX_KP_EXTRAPOL` and k-mesh extrapolation in periodic large-cell Γ-point GW
@@ -270,14 +271,15 @@
 - Improve density mixing for spin-polarized, hybrid, multisecant and ROKS calculations
   ([#6754](https://github.com/cp2k/cp2k/pull/6754), [#7270](https://github.com/cp2k/cp2k/pull/7270),
   [#7475](https://github.com/cp2k/cp2k/pull/7475), [#7499](https://github.com/cp2k/cp2k/pull/7499))
-- Fix native DFT-D4 field-free EEQ charges / S9 scaling and DFT-D3 periodic three-body weights
-  ([#6782](https://github.com/cp2k/cp2k/pull/6782), [#7318](https://github.com/cp2k/cp2k/pull/7318),
-  [#7331](https://github.com/cp2k/cp2k/pull/7331))
+- Fix native DFT-D4 field-free EEQ charges, DFT-D4 FACTOR_S9_TERM scaling and DFT-D3 periodic
+  three-body weights ([#6782](https://github.com/cp2k/cp2k/pull/6782),
+  [#7318](https://github.com/cp2k/cp2k/pull/7318), [#7331](https://github.com/cp2k/cp2k/pull/7331))
 - Allow atomic-guess magnetization on closed-shell valence atoms and accept negative-entry cell
   vectors ([#6785](https://github.com/cp2k/cp2k/pull/6785),
   [#6794](https://github.com/cp2k/cp2k/pull/6794))
-- Fix NaN in grid collocate/integrate for small cell angles and GAPW hard-function primitive stride
-  ([#6844](https://github.com/cp2k/cp2k/pull/6844), [#7126](https://github.com/cp2k/cp2k/pull/7126))
+- Fix NaN in grid collocate/integrate for small cell angles and GAPW contracted-shell one-center
+  expansion ([#6844](https://github.com/cp2k/cp2k/pull/6844),
+  [#7126](https://github.com/cp2k/cp2k/pull/7126))
 - Fix atomic relativistic transformation (DKH, ZORA) for contracted basis sets
   ([#6857](https://github.com/cp2k/cp2k/pull/6857))
 - Fix DFT+U stress tensor for MULLIKEN and MULLIKEN_CHARGES
