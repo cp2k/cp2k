@@ -546,52 +546,63 @@ CONTAINS
    END SUBROUTINE product_block
 
 ! **************************************************************************************************
-!> \brief Screened evaluation of a reference-atom weight and its derivatives.
-!> \param grid_point Cartesian point held fixed when taking the derivatives.
+!> \brief Grow the reusable image arrays together, keeping distances only for screening.
+!> \param ws Per-thread scratch space.
+!> \param n Number of images needed at this point.
+!> \param screened Whether the candidate list requires distances.
+! **************************************************************************************************
+   SUBROUTINE reserve_images(ws, n, screened)
+      TYPE(skala_partition_workspace_type), &
+         INTENT(INOUT)                                   :: ws
+      INTEGER, INTENT(IN)                                :: n
+      LOGICAL, INTENT(IN)                                :: screened
+
+      INTEGER                                            :: capacity
+
+      capacity = 0
+      IF (ALLOCATED(ws%owner)) capacity = SIZE(ws%owner)
+      IF (capacity < n) THEN
+         IF (ALLOCATED(ws%owner)) DEALLOCATE (ws%owner, ws%active, ws%q, ws%centers)
+         IF (ALLOCATED(ws%distance)) DEALLOCATE (ws%distance)
+         capacity = MAX(n, 2*capacity)
+         ALLOCATE (ws%owner(capacity), ws%active(capacity), ws%q(capacity), ws%centers(3, capacity))
+      END IF
+      IF (screened .AND. .NOT. ALLOCATED(ws%distance)) ALLOCATE (ws%distance(capacity))
+   END SUBROUTINE reserve_images
+
+! **************************************************************************************************
+!> \brief Collect unnormalized seeds from the candidate list of the grid point.
+!> \param grid_point Cartesian evaluation point.
 !> \param layout Precomputed atom-image geometry with candidate lists.
 !> \param target_atom Reference-atom index.
-!> \param ws Per-thread scratch space.
-!> \param weight Normalized reference-image weight.
-!> \param done False if the point needs the general evaluation.
-!> \param datom Optional base-atom derivative at fixed grid point and cell.
-!> \param moment Optional center moment.
+!> \param ws Per-thread scratch space with image owners, centers and seeds.
+!> \param n Number of images in the candidate list.
+!> \param TARGET Reference-image index, or zero for a negligible weight.
+!> \param screened False if the point needs the general evaluation.
 ! **************************************************************************************************
-   SUBROUTINE screened_partition(grid_point, layout, target_atom, ws, weight, done, datom, moment)
+   SUBROUTINE screened_seeds(grid_point, layout, target_atom, ws, n, TARGET, screened)
       REAL(dp), INTENT(IN)                               :: grid_point(3)
       TYPE(skala_periodic_partition_type), INTENT(IN)    :: layout
       INTEGER, INTENT(IN)                                :: target_atom
       TYPE(skala_partition_workspace_type), &
          INTENT(INOUT)                                   :: ws
-      REAL(dp), INTENT(OUT)                              :: weight
-      LOGICAL, INTENT(OUT)                               :: done
-      REAL(dp), INTENT(INOUT), OPTIONAL                  :: datom(:, :), moment(3, 3)
+      INTEGER, INTENT(OUT)                               :: n, TARGET
+      LOGICAL, INTENT(OUT)                               :: screened
 
-      INTEGER                                            :: base(3), box(3), capacity, i, ibox, j, &
-                                                            m, n, near(nscreen), nnear, shift(3), &
-                                                            TARGET
-      REAL(dp)                                           :: bound, coefficient, fractional(3), &
-                                                            largest, near_max, rij, s, total, x(3)
+      INTEGER                                            :: base(3), box(3), i, ibox, j, m, &
+                                                            near(nscreen), nnear, shift(3)
+      REAL(dp)                                           :: bound, fractional(3), largest, near_max, &
+                                                            rij, s, x(3)
 
-      weight = 0.0_dp
       fractional = MATMUL(layout%inverse, grid_point)
       base = FLOOR(fractional)
       box = MIN(layout%nbox, 1 + INT((fractional - REAL(base, dp))*REAL(layout%nbox, dp)))
       ibox = box(1) + layout%nbox(1)*(box(2) - 1 + layout%nbox(2)*(box(3) - 1))
       n = layout%box_start(ibox + 1) - layout%box_start(ibox)
-      done = n > 0
-      IF (.NOT. done) RETURN
-      capacity = 0
-      IF (ALLOCATED(ws%owner)) capacity = SIZE(ws%owner)
-      IF (capacity < n) THEN
-         IF (ALLOCATED(ws%owner)) DEALLOCATE (ws%owner, ws%active, ws%q, ws%centers)
-         capacity = MAX(n, 2*capacity)
-         ALLOCATE (ws%owner(capacity), ws%active(capacity), ws%q(capacity), ws%centers(3, capacity))
-      END IF
-      IF (ALLOCATED(ws%distance)) THEN
-         IF (SIZE(ws%distance) < capacity) DEALLOCATE (ws%distance)
-      END IF
-      IF (.NOT. ALLOCATED(ws%distance)) ALLOCATE (ws%distance(capacity))
+      screened = .FALSE.
       TARGET = 0
+      IF (n == 0) RETURN
+      CALL reserve_images(ws, n, screened=.TRUE.)
       DO i = 1, n
          j = layout%box_start(ibox) + i - 1
          shift = layout%box_image(2:4, j) + base
@@ -618,12 +629,11 @@ CONTAINS
       ws%q(1:n) = -1.0_dp
       CALL seed_product(layout, ws%owner(near(1)), grid_point - ws%centers(:, near(1)), &
                         ws%distance(near(1)), 0.0_dp, largest)
-      done = largest >= smallest_seed
-      IF (.NOT. done) RETURN
+      screened = largest >= smallest_seed
+      IF (.NOT. screened) RETURN
       ! The seed of the reference image is negligible everywhere in this box.
       IF (TARGET == 0) RETURN
       ws%q(near(1)) = largest
-      total = 0.0_dp
       DO i = 1, n
          IF (ws%q(i) < 0.0_dp) THEN
             ! Bound from the images closest to the point
@@ -644,24 +654,12 @@ CONTAINS
                largest = MAX(largest, ws%q(i))
             END IF
          END IF
-         total = total + ws%q(i)
-         IF (i == TARGET .AND. ws%q(i) == 0.0_dp) RETURN
+         IF (i == TARGET .AND. ws%q(i) == 0.0_dp) THEN
+            TARGET = 0
+            RETURN
+         END IF
       END DO
-      ws%q(1:n) = ws%q(1:n)/total
-      weight = ws%q(TARGET)
-      IF (.NOT. PRESENT(datom)) RETURN
-      IF (ALLOCATED(ws%pull)) THEN
-         IF (SIZE(ws%pull, 1) < SIZE(layout%owner, 1)) DEALLOCATE (ws%pull)
-      END IF
-      IF (.NOT. ALLOCATED(ws%pull)) ALLOCATE (ws%pull(SIZE(layout%owner, 1), 3))
-      DO i = 1, n
-         coefficient = -weight*ws%q(i)
-         IF (i == TARGET) coefficient = coefficient + weight
-         IF (coefficient == 0.0_dp) CYCLE
-         CALL seed_product_reverse(layout, ws%owner(i), ws%centers(:, i), grid_point, coefficient, &
-                                   ws%pull, datom, moment)
-      END DO
-   END SUBROUTINE screened_partition
+   END SUBROUTINE screened_seeds
 
 ! **************************************************************************************************
 !> \brief Seed of one atom image, vectorized over the sorted neighbors.
@@ -863,17 +861,12 @@ CONTAINS
       TYPE(skala_partition_workspace_type), &
          INTENT(INOUT), OPTIONAL, TARGET                 :: workspace
 
-      INTEGER                                            :: a, base(3), capacity, extent(3), i, j, &
-                                                            k, n, shift(3), TARGET, total
-      LOGICAL                                            :: done, zero
-      REAL(dp)                                           :: coefficient, fractional(3), largest, &
-                                                            moment(3, 3)
+      INTEGER                                            :: a, i, j, n, TARGET
+      LOGICAL                                            :: screened
+      REAL(dp)                                           :: coefficient, moment(3, 3), total
       TYPE(skala_partition_workspace_type), &
          ALLOCATABLE, TARGET                             :: local_ws
       TYPE(skala_partition_workspace_type), POINTER      :: ws
-      REAL(dp)                                           :: datom(3, layout%natom)
-      INTEGER                                            :: image_upper(3, layout%natom), &
-                                                            image_lower(3, layout%natom)
 
       CPASSERT(target_image >= 1 .AND. target_image <= layout%natom)
       CPASSERT(PRESENT(dweight_datom) .EQV. PRESENT(dweight_dstrain))
@@ -885,42 +878,78 @@ CONTAINS
          dweight_dstrain = 0.0_dp
       END IF
       weight = 0.0_dp
-      NULLIFY (ws)
       IF (PRESENT(workspace)) THEN
          ws => workspace
       ELSE
          ALLOCATE (local_ws)
          ws => local_ws
       END IF
-      IF (layout%screened) THEN
-         IF (PRESENT(dweight_datom)) THEN
-            datom = 0.0_dp
-            moment = 0.0_dp
-            CALL screened_partition(grid_point, layout, target_image, ws, weight, done, datom, moment)
-            IF (done) THEN
-               dweight_datom = datom
-               dweight_dstrain = moment
-               DO a = 1, layout%natom
-                  DO j = 1, 3
-                     dweight_dstrain(:, j) = dweight_dstrain(:, j) - datom(:, a)*layout%atoms(j, a)
-                  END DO
-               END DO
-            END IF
+      screened = .FALSE.
+      IF (layout%screened) CALL screened_seeds(grid_point, layout, target_image, ws, n, TARGET, screened)
+      IF (.NOT. screened) CALL general_seeds(grid_point, layout, target_image, ws, n, TARGET)
+      IF (TARGET == 0) RETURN
+
+      total = SUM(ws%q(1:n))
+      CPASSERT(total > 0.0_dp)
+      ws%q(1:n) = ws%q(1:n)/total
+      weight = ws%q(TARGET)
+      IF (.NOT. PRESENT(dweight_datom)) RETURN
+
+      IF (screened) THEN
+         IF (ALLOCATED(ws%pull)) THEN
+            IF (SIZE(ws%pull, 1) < SIZE(layout%owner, 1)) DEALLOCATE (ws%pull)
+         END IF
+         IF (.NOT. ALLOCATED(ws%pull)) ALLOCATE (ws%pull(SIZE(layout%owner, 1), 3))
+      END IF
+      moment = 0.0_dp
+      DO i = 1, n
+         coefficient = -weight*ws%q(i)
+         IF (i == TARGET) coefficient = coefficient + weight
+         IF (coefficient == 0.0_dp) CYCLE
+         IF (screened) THEN
+            CALL seed_product_reverse(layout, ws%owner(i), ws%centers(:, i), grid_point, coefficient, &
+                                      ws%pull, dweight_datom, moment)
          ELSE
-            CALL screened_partition(grid_point, layout, target_image, ws, weight, done)
+            CALL seed_reverse(layout, ws%owner(i), ws%centers(:, i), grid_point, coefficient, dweight_datom, moment)
          END IF
-         IF (done) THEN
-            IF (.NOT. PRESENT(workspace)) DEALLOCATE (local_ws)
-            RETURN
-         END IF
-      END IF
-      CALL seed_value(layout, target_image, grid_point - layout%atoms(:, target_image), weight, zero, .FALSE., 0.0_dp)
-      IF (zero) THEN
-         IF (.NOT. PRESENT(workspace)) DEALLOCATE (local_ws)
-         RETURN
-      END IF
-      largest = weight
+      END DO
+      dweight_dstrain = moment
+      DO a = 1, layout%natom
+         DO j = 1, 3
+            dweight_dstrain(:, j) = dweight_dstrain(:, j) - dweight_datom(:, a)*layout%atoms(j, a)
+         END DO
+      END DO
+   END SUBROUTINE periodic_atom_image_partition_from_layout
+
+! **************************************************************************************************
+!> \brief Collect unnormalized seeds over the full image range, rescaling tiny products in log space.
+!> \param grid_point Cartesian evaluation point.
+!> \param layout Precomputed atom-image geometry.
+!> \param target_atom Reference-atom index.
+!> \param ws Per-thread scratch space with image owners, centers and seeds.
+!> \param total Number of images in the full range.
+!> \param TARGET Reference-image index, or zero for a vanishing weight.
+! **************************************************************************************************
+   SUBROUTINE general_seeds(grid_point, layout, target_atom, ws, total, TARGET)
+      REAL(dp), INTENT(IN)                               :: grid_point(3)
+      TYPE(skala_periodic_partition_type), INTENT(IN)    :: layout
+      INTEGER, INTENT(IN)                                :: target_atom
+      TYPE(skala_partition_workspace_type), &
+         INTENT(INOUT)                                   :: ws
+      INTEGER, INTENT(OUT)                               :: total, TARGET
+
+      INTEGER                                            :: a, base(3), extent(3), i, j, k, n, &
+                                                            shift(3)
+      LOGICAL                                            :: zero
+      REAL(dp)                                           :: fractional(3), largest, target_seed
+      INTEGER                                            :: image_upper(3, layout%natom), &
+                                                            image_lower(3, layout%natom)
+
+      TARGET = 0
       total = 0
+      CALL seed_value(layout, target_atom, grid_point - layout%atoms(:, target_atom), target_seed, zero, .FALSE., 0.0_dp)
+      IF (zero) RETURN
+      largest = target_seed
       IF (layout%cutoff_radius > 0.0_dp) THEN
          DO a = 1, layout%natom
             fractional = MATMUL(layout%inverse, grid_point - layout%atoms(:, a))
@@ -941,16 +970,8 @@ CONTAINS
             total = total + PRODUCT(2*extent + 1)
          END DO
       END IF
-      capacity = 0
-      IF (ALLOCATED(ws%owner)) capacity = SIZE(ws%owner)
-      IF (capacity < total) THEN
-         IF (ALLOCATED(ws%owner)) DEALLOCATE (ws%owner, ws%active, ws%q, ws%centers)
-         capacity = MAX(total, 2*capacity)
-         ALLOCATE (ws%owner(capacity), ws%active(capacity), ws%q(capacity), &
-                   ws%centers(3, capacity))
-      END IF
+      CALL reserve_images(ws, total, screened=.FALSE.)
       n = 0
-      TARGET = 0
       DO a = 1, layout%natom
          DO k = image_lower(3, a), image_upper(3, a)
             DO j = image_lower(2, a), image_upper(2, a)
@@ -959,9 +980,9 @@ CONTAINS
                   shift = [i, j, k]
                   ws%owner(n) = a
                   ws%centers(:, n) = layout%atoms(:, a) + MATMUL(layout%cell, REAL(shift, dp))
-                  IF (a == target_image .AND. ALL(shift == 0)) THEN
+                  IF (a == target_atom .AND. ALL(shift == 0)) THEN
                      TARGET = n
-                     ws%q(n) = weight
+                     ws%q(n) = target_seed
                      ws%active(n) = .TRUE.
                   ELSE
                      CALL seed_value(layout, a, grid_point - ws%centers(:, n), ws%q(n), zero, .FALSE., largest)
@@ -982,30 +1003,7 @@ CONTAINS
          END DO
          ws%q(1:total) = EXP(ws%q(1:total) - MAXVAL(ws%q(1:total)))
       END IF
-      CPASSERT(SUM(ws%q(1:total)) > 0.0_dp)
-      ws%q(1:total) = ws%q(1:total)/SUM(ws%q(1:total))
-      weight = ws%q(TARGET)
-      IF (.NOT. PRESENT(dweight_datom)) THEN
-         IF (.NOT. PRESENT(workspace)) DEALLOCATE (local_ws)
-         RETURN
-      END IF
-      datom = 0.0_dp
-      moment = 0.0_dp
-      DO n = 1, total
-         coefficient = -weight*ws%q(n)
-         IF (n == TARGET) coefficient = coefficient + weight
-         IF (coefficient == 0.0_dp) CYCLE
-         CALL seed_reverse(layout, ws%owner(n), ws%centers(:, n), grid_point, coefficient, datom, moment)
-      END DO
-      dweight_datom = datom
-      dweight_dstrain = moment
-      DO a = 1, layout%natom
-         DO j = 1, 3
-            dweight_dstrain(:, j) = dweight_dstrain(:, j) - datom(:, a)*layout%atoms(j, a)
-         END DO
-      END DO
-      IF (.NOT. PRESENT(workspace)) DEALLOCATE (local_ws)
-   END SUBROUTINE periodic_atom_image_partition_from_layout
+   END SUBROUTINE general_seeds
 
 ! **************************************************************************************************
 !> \brief Compact quintic window in fractional or Cartesian coordinates.
