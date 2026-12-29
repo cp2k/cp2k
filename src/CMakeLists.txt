@@ -28,10 +28,10 @@ set(CP2K_SRCS_GPU "")
 
 if(CP2K_USE_MPI)
   list(APPEND CP2K_PROGS_F mpiwrap/message_passing_thread_unittest.F
-       fm/cp_fm_diag_utils_unittest.F)
+       mpiwrap/mp_work_queue_unittest.F fm/cp_fm_diag_utils_unittest.F)
 else()
   list(APPEND CP2K_EXCLUDED_SRCS_F mpiwrap/message_passing_thread_unittest.F
-       fm/cp_fm_diag_utils_unittest.F)
+       mpiwrap/mp_work_queue_unittest.F fm/cp_fm_diag_utils_unittest.F)
 endif()
 
 if(CP2K_USE_CUDA
@@ -506,7 +506,6 @@ if(CP2K_INSTALL_UNITTESTS)
     "wannier90_projections_unittest"
     "cell_types_unittest"
     "hfx_pair_list_methods_unittest"
-    "mp_work_queue_unittest"
     "libcp2k_unittest"
     "dbt_unittest"
     "dbt_tas_unittest")
@@ -559,7 +558,6 @@ if(CP2K_INSTALL_UNITTESTS)
   add_executable(cell_types_unittest subsys/cell_types_unittest.F)
   add_executable(hfx_pair_list_methods_unittest
                  hfx_pair_list_methods_unittest.F)
-  add_executable(mp_work_queue_unittest mpiwrap/mp_work_queue_unittest.F)
   add_executable(cell_opt_utils_unittest motion/cell_opt_utils_unittest.F)
   add_executable(libcp2k_unittest start/libcp2k_unittest.c)
   add_executable(dbt_unittest dbt/dbt_unittest.F)
@@ -578,9 +576,10 @@ if(CP2K_INSTALL_UNITTESTS)
 
   if(CP2K_USE_MPI)
     list(APPEND __CP2K_APPS "message_passing_thread_unittest"
-         "cp_fm_diag_utils_unittest")
+         "mp_work_queue_unittest" "cp_fm_diag_utils_unittest")
     add_executable(message_passing_thread_unittest
                    mpiwrap/message_passing_thread_unittest.F)
+    add_executable(mp_work_queue_unittest mpiwrap/mp_work_queue_unittest.F)
     add_executable(cp_fm_diag_utils_unittest fm/cp_fm_diag_utils_unittest.F)
   endif()
 endif()

@@ -1744,7 +1744,6 @@ set(CP2K_PROGS_F
     wannier90_projections_unittest.F
     subsys/cell_types_unittest.F
     hfx_pair_list_methods_unittest.F
-    mpiwrap/mp_work_queue_unittest.F
     metadyn_tools/graph.F
     motion/dumpdcd.F
     motion/xyz2dcd.F
