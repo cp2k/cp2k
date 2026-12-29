@@ -11,8 +11,7 @@
 PROGRAM mp_work_queue_unittest
    USE OMP_LIB,                         ONLY: omp_get_thread_num
    USE kinds,                           ONLY: int_8
-   USE message_passing,                 ONLY: mp_comm_split_type_shared,&
-                                              mp_comm_type,&
+   USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_win_type,&
                                               mp_world_finalize,&
                                               mp_world_init
@@ -21,44 +20,28 @@ PROGRAM mp_work_queue_unittest
 
    IMPLICIT NONE
 
-   INTEGER                                            :: leader, nlocal, root
-   TYPE(mp_comm_type)                                 :: domain, node, world
+   TYPE(mp_comm_type)                                 :: subcomm, world
    TYPE(mp_work_queue_type)                           :: queues(2)
 
    CALL mp_world_init(world)
-   CALL node%from_split_type(world, mp_comm_split_type_shared, key=world%mepos)
-   CALL world%get_shared_domain(nlocal, leader)
-   root = world%mepos
-   CALL node%bcast(root, 0)
-   CPASSERT(nlocal == node%num_pe .AND. leader == root)
-
-   IF (node%num_pe > 1) CALL check_counters(node, .TRUE.)
-   CALL check_ranges(node, 4096_int_8, 1_int_8)
-   CALL node%free()
+   CALL check_ranges(world, 4096_int_8, 1_int_8)
    CALL check_ranges(world, 0_int_8, 1_int_8)
    CALL check_ranges(world, 1_int_8, 8_int_8)
    CALL check_ranges(world, 1009_int_8, 7_int_8)
    CALL check_ranges(world, HUGE(0_int_8), 2_int_8**62)
-   ! Check a full 64-bit ticket space without iterating through it.
+   ! Check a full 64-bit job range without iterating through it.
    CALL queues(1)%create(world, HUGE(0_int_8), 1_int_8)
    CALL check_first_chunk(world)
    CALL queues(1)%reset()
    CALL check_first_chunk(world)
    CALL queues(1)%free()
+   CALL check_single_worker(world)
    IF (world%num_pe > 1) THEN
-      CALL check_counters(world, .FALSE.)
-      ! Exercise interleaved domains with reversed rank order even on one node.
-      CALL domain%from_split(world, color=MOD(world%mepos, 2), key=-world%mepos)
-      CALL check_ranges(world, 4099_int_8, 3_int_8, domain)
-      CALL check_single_worker(world, domain)
-      CALL domain%free()
-      ! More domains than available batches.
-      CALL domain%from_split(world, color=world%mepos)
-      CALL check_ranges(world, 1_int_8, 1_int_8, domain)
-      CALL check_ranges(world, HUGE(0_int_8), 2_int_8**62, domain)
-      CALL check_ranges(world, 1009_int_8, 7_int_8, domain)
-      CALL check_single_worker(world, domain)
-      CALL domain%free()
+      CALL check_counter(world)
+      ! Check that each queue uses rank zero of its own communicator.
+      CALL subcomm%from_split(world, color=MOD(world%mepos, 2), key=-world%mepos)
+      CALL check_ranges(subcomm, 4099_int_8, 3_int_8)
+      CALL subcomm%free()
    END IF
    CALL mp_world_finalize()
 
@@ -80,59 +63,45 @@ CONTAINS
    END SUBROUTINE check_first_chunk
 
 ! **************************************************************************************************
-!> \brief Check independent 64-bit counters on a nonzero rank.
+!> \brief Check 64-bit increments on a counter owned by a nonzero rank.
 !> \param comm counter communicator
-!> \param shared use a shared-memory window
 ! **************************************************************************************************
-   SUBROUTINE check_counters(comm, shared)
+   SUBROUTINE check_counter(comm)
       TYPE(mp_comm_type), INTENT(IN)                     :: comm
-      LOGICAL, INTENT(IN)                                :: shared
 
       INTEGER(int_8), PARAMETER                          :: step = 2_int_8**32
 
-      INTEGER                                            :: count, owner, winners
-      INTEGER(int_8)                                     :: initial(2), previous
+      INTEGER                                            :: owner
+      INTEGER(int_8)                                     :: previous
       TYPE(mp_win_type)                                  :: window
 
       owner = comm%num_pe - 1
-      count = MERGE(2, 0, comm%mepos == owner)
-      initial = 0_int_8
-      CALL window%create_counters(comm, initial(:count), shared)
-      CALL window%fetch_add(step, previous, owner, 1)
+      CALL window%allocate_counter(comm, owner)
+      CALL window%lock_all()
+      IF (comm%mepos == owner) CALL window%set_counter(-step, owner)
+      CALL comm%sync()
+      CALL window%fetch_add(step, previous, owner)
       CPASSERT(MOD(previous, step) == 0)
       CALL comm%sync()
-      CALL window%fetch_add(0_int_8, previous, owner, 1)
-      CPASSERT(previous == comm%num_pe*step)
-      CALL window%fetch_add(0_int_8, previous, owner, 0)
-      CPASSERT(previous == 0)
-      CALL comm%sync()
-      initial = [step, -step]
-      CALL window%set_counters(comm, initial(:count))
-      CALL window%compare_swap(step, -step, previous, owner, 0)
-      CPASSERT(ABS(previous) == step)
-      winners = MERGE(1, 0, previous == step)
-      CALL comm%sum(winners)
-      CPASSERT(winners == 1)
-      CALL window%compare_swap(0_int_8, step, previous, owner, 0)
-      CPASSERT(previous == -step)
+      CALL window%fetch_add(0_int_8, previous, owner)
+      CPASSERT(previous == (comm%num_pe - 1)*step)
       CALL window%unlock_all()
       CALL window%free()
-   END SUBROUTINE check_counters
+   END SUBROUTINE check_counter
 
 ! **************************************************************************************************
-!> \brief Let the last domain drain the queue while every other rank remains idle.
+!> \brief Let the last rank drain the queue while all other ranks remain idle.
 !> \param comm queue communicator
-!> \param domain local group of ranks
 ! **************************************************************************************************
-   SUBROUTINE check_single_worker(comm, domain)
-      TYPE(mp_comm_type), INTENT(IN)                     :: comm, domain
+   SUBROUTINE check_single_worker(comm)
+      TYPE(mp_comm_type), INTENT(IN)                     :: comm
 
       INTEGER(int_8), PARAMETER                          :: njobs = 257_int_8
 
       INTEGER                                            :: i
       INTEGER(int_8)                                     :: first, last
 
-      CALL queues(1)%create(comm, njobs, 1_int_8, domain)
+      CALL queues(1)%create(comm, njobs, 1_int_8)
       IF (comm%mepos == comm%num_pe - 1) THEN
          DO i = 1, INT(njobs)
             CALL queues(1)%claim(first, last)
@@ -149,12 +118,10 @@ CONTAINS
 !> \param comm queue communicator
 !> \param njobs size of the job space
 !> \param chunk_size number of jobs per full chunk
-!> \param domain optional local group of ranks
 ! **************************************************************************************************
-   SUBROUTINE check_ranges(comm, njobs, chunk_size, domain)
+   SUBROUTINE check_ranges(comm, njobs, chunk_size)
       TYPE(mp_comm_type), INTENT(IN)                     :: comm
       INTEGER(int_8), INTENT(IN)                         :: njobs, chunk_size
-      TYPE(mp_comm_type), INTENT(IN), OPTIONAL           :: domain
 
       INTEGER                                            :: i, iteration, q
       INTEGER(int_8)                                     :: chunk, first, last, nchunks
@@ -164,10 +131,10 @@ CONTAINS
       IF (njobs > 0) nchunks = 1 + (njobs - 1)/chunk_size
       ALLOCATE (visits(0:nchunks - 1, 2))
       DO q = 1, 2
-         CALL queues(q)%create(comm, njobs, chunk_size, domain)
+         CALL queues(q)%create(comm, njobs, chunk_size)
       END DO
 
-      ! Reset after a partially consumed batch, then repeat after exhaustion.
+      ! Reset after initial claims, then repeat after exhaustion.
       CALL queues(1)%claim(first, last)
       DO iteration = 1, 2
          DO q = 1, 2
