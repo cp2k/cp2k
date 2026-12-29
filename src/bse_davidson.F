@@ -79,7 +79,7 @@ MODULE bse_davidson
    INTEGER, PARAMETER, PRIVATE :: driver_tda = 1, driver_mk = 2, driver_os = 3
 
    PUBLIC :: bse_davidson_tda, bse_davidson_abba_mk, bse_davidson_abba_os, &
-             bse_davidson_refcheck
+             bse_davidson_refcheck, solve_reduced_paired
 
 CONTAINS
 
@@ -1107,7 +1107,7 @@ CONTAINS
          ! round-off in a nearly dependent basis, which extension_deviation excludes at every extension
          IF (lambda(1) <= 0.0_dp) THEN
             CALL cp_abort(__LOCATION__, &
-                          "BSE Davidson (OLSEN_STRATMANN): negative squared excitation energy. Matrix "// &
+                          "Davidson solver of BSE or TDDFPT: non-positive squared excitation energy. Matrix "// &
                           "(A+B) is not positive definite on the trial space, or the basis lost its "// &
                           "orthonormality.")
          END IF

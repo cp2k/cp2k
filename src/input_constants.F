@@ -635,6 +635,15 @@ MODULE input_constants
    INTEGER, PARAMETER, PUBLIC               :: tddfpt_kernel_none = 2, &
                                                tddfpt_kernel_full = 1, &
                                                tddfpt_kernel_stda = 0
+   INTEGER, PARAMETER, PUBLIC               :: tddfpt_tamm_dancoff = 0, &
+                                               tddfpt_abba = 1
+   INTEGER, PARAMETER, PUBLIC               :: tddfpt_atda_eq19 = 1, &
+                                               tddfpt_atda_x = 2, &
+                                               tddfpt_atda_unit = 3, &
+                                               tddfpt_atda_x_plus_y = 4
+   INTEGER, PARAMETER, PUBLIC               :: tddfpt_no_exchange = 0, &
+                                               tddfpt_four_centre_exchange = 1, &
+                                               tddfpt_ri_rs_exchange = 2
    INTEGER, PARAMETER, PUBLIC               :: no_sf_tddfpt = 0, &
                                                tddfpt_sf_col = 1, &
                                                tddfpt_sf_noncol = 2

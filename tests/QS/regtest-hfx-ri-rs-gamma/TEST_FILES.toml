@@ -12,3 +12,12 @@
 "11_RIRS_H2_band_structure.inp"            = [{matcher = "Band_first_eigenvalue", tol = 1e-6, ref = -13.96215553}]
 # real-time TDDFT of the cation with ADMM: exchange matrix of the complex density matrix
 "12_RIRS_PBE0_H2O_0D_UKS_ADMM_RTP.inp"     = [{matcher = "E_total", tol = 1e-8, ref = -16.618577790182329}]
+# excitation energies: Tamm-Dancoff approximation and full linear response
+"13_RIRS_PBE0_H2O_3D_COULOMB_TDDFPT.inp"   = [
+  {matcher = "TDDFPT_Check_Energy", tol = 5e-6, ref = 0.61408165E+00},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1e-5, ref = 0.11035534E-01}
+]
+"14_RIRS_PBE0_NH2_UKS_ADMM_ABBA.inp"       = [
+  {matcher = "TDDFPT_Check_Energy", tol = 5e-6, ref = 0.26722173E+00},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1e-5, ref = 0.46445506E-01}
+]
