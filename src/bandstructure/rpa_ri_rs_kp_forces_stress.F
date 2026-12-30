@@ -25,8 +25,7 @@ MODULE rpa_ri_rs_kp_forces_stress
                                               dbcsr_set
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
-                                              dbcsr_deallocate_matrix_set,&
-                                              dbcsr_fm_copy_plan_type
+                                              dbcsr_deallocate_matrix_set
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type,&
                                               rpa_forces_stress_type
    USE gw_ri_rs_kp_utils,               ONLY: exchange_of_steep_functions_for_forces,&
@@ -36,7 +35,9 @@ MODULE rpa_ri_rs_kp_forces_stress
                                               section_vals_get_subs_vals,&
                                               section_vals_type
    USE kinds,                           ONLY: dp
-   USE kpoint_methods,                  ONLY: rsmat_to_kp
+   USE kpoint_transform,                ONLY: rskp_prepared_transform_type,&
+                                              rskp_transform_evaluate,&
+                                              rskp_transform_release
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
    USE kpoint_z_vector_solver,          ONLY: build_one_centre_projections_with_derivatives,&
@@ -51,6 +52,7 @@ MODULE rpa_ri_rs_kp_forces_stress
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE physcon,                         ONLY: evolt
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,    ONLY: prepare_bandstructure_transform
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
    USE pw_methods,                      ONLY: pw_scale
@@ -524,6 +526,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_p_spin, minus_xc_spin
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s, minus_xc_ao, rho_ao_kp
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(local_rho_type), POINTER                      :: local_rho_set
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb
@@ -538,7 +541,7 @@ CONTAINS
       NULLIFY (local_rho_set, minus_xc_ao, v_xc, v_xc_tau)
       CALL get_qs_env(qs_env, ks_env=ks_env, rho=rho, input=input, pw_env=pw_env, &
                       dft_control=dft_control, virial=virial, matrix_s_kp=matrix_s, &
-                      sab_orb=sab_orb)
+                      sab_orb=sab_orb, kpoints=kpoints)
       CALL qs_rho_get(rho, rho_ao_kp=rho_ao_kp)
       nspins = dft_control%nspins
       n_images = dft_control%nimages
@@ -598,10 +601,7 @@ CONTAINS
       n_kp_owned = COUNT([(MODULO(ikp - 1, bs_env%para_env%num_pe) == bs_env%para_env%mepos, &
                            ikp=1, bs_env%nkp_scf_desymm)])
       ALLOCATE (minus_xc_mo(bs_env%n_ao, bs_env%n_ao, n_kp_owned, nspins))
-      DO ispin = 1, nspins
-         CALL ao_images_in_orbital_basis(qs_env, bs_env, minus_xc_ao, ispin, &
-                                         minus_xc_mo(:, :, :, ispin))
-      END DO
+      CALL ao_images_in_orbital_basis(kpoints, bs_env, minus_xc_ao, minus_xc_mo)
       CALL dbcsr_deallocate_matrix_set(minus_xc_ao)
 
    END SUBROUTINE forces_stress_and_operator_of_minus_xc_energy
@@ -609,51 +609,42 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief C^σ(k)ᴴ X(k) C^σ(k) of a real-space AO matrix X with images, for the k points of the SCF
 !>        mesh owned in para_env, MOD(k-1,P).
-!> \param qs_env Quickstep environment of the converged SCF: cell index of the images, neighbour
-!>        list
+!> \param kpoints SCF image mapping and neighbour list
 !> \param bs_env SCF mesh: orbitals cfm_mo_coeff_kp, k points kpoints_DOS%xkp(:, 1:nkp_scf_desymm),
 !>        para_env
-!> \param images X^R, indexed (spin, image); row σ is used
-!> \param ispin spin σ of the orbitals and of X^R
-!> \param mo_matrices C^σ(k)ᴴ X(k) C^σ(k), indexed (p, q, local k)
+!> \param images X^R, indexed (spin, image)
+!> \param mo_matrices C^σ(k)ᴴ X(k) C^σ(k), indexed (p, q, local k, spin)
 ! **************************************************************************************************
-   SUBROUTINE ao_images_in_orbital_basis(qs_env, bs_env, images, ispin, mo_matrices)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
+   SUBROUTINE ao_images_in_orbital_basis(kpoints, bs_env, images, mo_matrices)
+      TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: images
-      INTEGER, INTENT(IN)                                :: ispin
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: mo_matrices(:, :, :)
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: mo_matrices(:, :, :, :)
 
       COMPLEX(KIND=dp), ALLOCATABLE :: coefficients_k(:, :), matrix_k(:, :), &
          matrix_times_coefficients(:, :)
-      INTEGER                                            :: ikp, n_ao
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      TYPE(cp_cfm_type)                                  :: cfm_matrix
-      TYPE(dbcsr_fm_copy_plan_type)                      :: copy_plans(2)
-      TYPE(kpoint_type), POINTER                         :: kpoints
-      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
+      INTEGER                                            :: ikp, ispin, n_ao
+      TYPE(rskp_prepared_transform_type)                 :: transform
 
-      CALL get_qs_env(qs_env, kpoints=kpoints)
-      CALL get_kpoint_info(kpoints, cell_to_index=cell_to_index, sab_nl=sab_nl)
-      CALL cp_cfm_create(cfm_matrix, bs_env%fm_work_mo(1)%matrix_struct)
+      CALL prepare_bandstructure_transform(transform, images, kpoints, bs_env)
       n_ao = bs_env%n_ao
       ALLOCATE (matrix_k(n_ao, n_ao), coefficients_k(n_ao, n_ao), &
                 matrix_times_coefficients(n_ao, n_ao))
-      ! rsmat_to_kp and cp_cfm_get_submatrix are collective
-      DO ikp = 1, bs_env%nkp_scf_desymm
-         CALL rsmat_to_kp(images, ispin, bs_env%kpoints_DOS%xkp(1:3, ikp), cell_to_index, sab_nl, &
-                          cfm_matrix, copy_plans=copy_plans)
-         CALL cp_cfm_get_submatrix(cfm_matrix, matrix_k)
-         CALL cp_cfm_get_submatrix(bs_env%cfm_mo_coeff_kp(ikp, ispin), coefficients_k)
-         IF (MODULO(ikp - 1, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
-         CALL zgemm('N', 'N', n_ao, n_ao, n_ao, z_one, matrix_k, n_ao, coefficients_k, n_ao, &
-                    z_zero, matrix_times_coefficients, n_ao)
-         CALL zgemm('C', 'N', n_ao, n_ao, n_ao, z_one, coefficients_k, n_ao, &
-                    matrix_times_coefficients, n_ao, z_zero, &
-                    mo_matrices(:, :, (ikp - 1)/bs_env%para_env%num_pe + 1), n_ao)
+      DO ispin = 1, SIZE(images, 1)
+         DO ikp = 1, bs_env%nkp_scf_desymm
+            CALL rskp_transform_evaluate(transform, ispin, ikp, bs_env%kpoints_DOS%xkp, cfm=bs_env%cfm_work_mo)
+            ! Both gathers are collective. Only the owner projects into the orbital basis.
+            CALL cp_cfm_get_submatrix(bs_env%cfm_work_mo, matrix_k)
+            CALL cp_cfm_get_submatrix(bs_env%cfm_mo_coeff_kp(ikp, ispin), coefficients_k)
+            IF (MODULO(ikp - 1, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
+            CALL zgemm('N', 'N', n_ao, n_ao, n_ao, z_one, matrix_k, n_ao, coefficients_k, n_ao, &
+                       z_zero, matrix_times_coefficients, n_ao)
+            CALL zgemm('C', 'N', n_ao, n_ao, n_ao, z_one, coefficients_k, n_ao, &
+                       matrix_times_coefficients, n_ao, z_zero, &
+                       mo_matrices(:, :, (ikp - 1)/bs_env%para_env%num_pe + 1, ispin), n_ao)
+         END DO
       END DO
-      CALL cp_cfm_release(cfm_matrix)
+      CALL rskp_transform_release(transform)
       DEALLOCATE (matrix_k, coefficients_k, matrix_times_coefficients)
 
    END SUBROUTINE ao_images_in_orbital_basis
