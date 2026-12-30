@@ -56,7 +56,8 @@ MODULE input_cp2k_dft
         use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, use_rt_restart, &
         use_scf_wfn, weight_type_mass, weight_type_unit
    USE input_cp2k_almo,                 ONLY: create_almo_scf_section
-   USE input_cp2k_as,                   ONLY: create_active_space_section
+   USE input_cp2k_as,                   ONLY: create_active_space_section,&
+                                              create_ao_response_section
    USE input_cp2k_ec,                   ONLY: create_ec_section
    USE input_cp2k_exstate,              ONLY: create_exstate_section
    USE input_cp2k_external,             ONLY: create_ext_den_section,&
@@ -484,6 +485,10 @@ CONTAINS
       CALL section_release(subsection)
 
       CALL create_sccs_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+      CALL create_ao_response_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 

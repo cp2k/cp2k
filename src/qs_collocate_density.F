@@ -2658,6 +2658,7 @@ CONTAINS
 !> \param particle_set ...
 !> \param pw_env ...
 !> \param eps_rho_rspace ...
+!> \param axis Optional Cartesian derivative (1 to 3), zero for the value.
 !> \param basis_type ...
 !> \par History
 !>      08.2002 created [Joost VandeVondele]
@@ -2669,7 +2670,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE collocate_function(vector, rho, rho_gspace, &
                                  atomic_kind_set, qs_kind_set, cell, particle_set, pw_env, &
-                                 eps_rho_rspace, basis_type)
+                                 eps_rho_rspace, basis_type, axis)
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: vector
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: rho
       TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: rho_gspace
@@ -2681,6 +2682,9 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: eps_rho_rspace
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
 
+      INTEGER, INTENT(IN), OPTIONAL :: axis
+      INTEGER, PARAMETER :: op(0:3) = [GRID_FUNC_AB, GRID_FUNC_DAB_X, GRID_FUNC_DAB_Y, GRID_FUNC_DAB_Z]
+      INTEGER :: component
       CHARACTER(LEN=*), PARAMETER :: routineN = 'collocate_function'
 
       CHARACTER(LEN=default_string_length)               :: my_basis_type
@@ -2701,6 +2705,10 @@ CONTAINS
       TYPE(realspace_grid_type), DIMENSION(:), POINTER   :: rs_rho
 
       CALL timeset(routineN, handle)
+
+      component = 0
+      IF (PRESENT(axis)) component = axis
+      CPASSERT(component >= 0 .AND. component <= 3)
 
       IF (PRESENT(basis_type)) THEN
          my_basis_type = basis_type
@@ -2787,7 +2795,7 @@ CONTAINS
                                              0, 0.0_dp, 0, &
                                              ra, [0.0_dp, 0.0_dp, 0.0_dp], &
                                              scale, pab, na1 - 1, 0, rs_rho(igrid_level), &
-                                             radius=radius, ga_gb_function=GRID_FUNC_AB)
+                                             radius=radius, ga_gb_function=op(component))
                END IF
 
             END DO

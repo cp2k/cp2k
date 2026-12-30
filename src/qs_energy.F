@@ -28,7 +28,8 @@ MODULE qs_energy
    USE kinds,                           ONLY: dp
    USE lri_environment_methods,         ONLY: lri_print_stat
    USE mp2,                             ONLY: mp2_main
-   USE qs_active_space_methods,         ONLY: active_space_main
+   USE qs_active_space_methods,         ONLY: active_space_main,&
+                                              ao_response
    USE qs_energy_init,                  ONLY: qs_energies_init
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_energy_utils,                 ONLY: qs_energies_properties
@@ -177,6 +178,7 @@ CONTAINS
          END IF
 
          ! Do active space calculation
+         CALL ao_response(qs_env, my_calc_forces)
          CALL active_space_main(qs_env)
 
          ! frozen-density embedding driver (spawns a subsystem solver)

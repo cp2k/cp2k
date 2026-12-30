@@ -21,6 +21,10 @@
         FILENAME __STD_OUT__
       &END FCIDUMP
     &END ACTIVE_SPACE
+    &AO_RESPONSE
+      OUTPUT_FILE_NAME h2-gapw.dat
+      TASK EXPORT
+    &END AO_RESPONSE
     &MGRID
       CUTOFF 500
     &END MGRID
