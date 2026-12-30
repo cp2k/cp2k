@@ -625,13 +625,11 @@ CONTAINS
       CPASSERT(ASSOCIATED(ctx%rs(row, slot)%source))
       first = ik
       IF (.NOT. ctx%rs_route%world_target) first = ik - ctx%kpoints%kp_range(1) + 1
-      nc = MERGE(2, 1, PRESENT(TARGET) .OR. AIMAG(ctx%rs(row, slot)%scale) /= 0.0_dp)
+      nc = MERGE(2, 1, PRESENT(TARGET))
       ALLOCATE (work(INT(nc, int_8)*ctx%rs_route%transform%max_per_k))
       CALL cell_to_k_backend_evaluate_batch(ctx%rs(row, slot), ctx%rs_route, &
                                             ctx%kpoints%xkp(:, ik:ik), first, work, output)
-      IF (ctx%kpoints%use_real_wfn .AND. AIMAG(ctx%rs(row, slot)%scale) == 0.0_dp) THEN
-         IF (PRESENT(TARGET)) target%local_data(:, :) = CMPLX(REAL(target%local_data, dp), 0.0_dp, dp)
-      END IF
+      IF (ctx%kpoints%use_real_wfn .AND. PRESENT(TARGET)) target%local_data(:, :)%im = 0.0_dp
    END SUBROUTINE kpoint_operator_evaluate
 
 ! **************************************************************************************************
