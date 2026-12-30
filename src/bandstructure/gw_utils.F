@@ -4482,8 +4482,11 @@ CONTAINS
          multi_count(:) = 0
 
          ! Nevanlinna continuation through all imaginary frequencies, then the median over fit
-         ! windows and the marks of unreliable (*) and multi-solution (m) levels
-         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) IF (n_mo - first_mo >= n_ranks) &
+         ! windows and the marks of unreliable (*) and multi-solution (m) levels.
+         ! No IF clause for a single band: inside a parallel region of one thread, the OpenMP
+         ! runtime of GCC creates new threads for every diagonalization of a Pick matrix with
+         ! threaded LAPACK (qp_median_over_windows does not diagonalize).
+         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
          !$OMP SHARED(bs_env, first_mo, n_mo, n_ranks, ispin, Sigma_c_ikp_n_qp, z_value, m_value, &
          !$OMP        Sigma_c_ikp_n_freq, Sigma_x_minus_vxc, eigenval_G, eigenval_scf, multi_count) &
          !$OMP PRIVATE(ac_used, ac_pick, multi_i) REDUCTION(+:n_ac_pade) REDUCTION(MIN:pick_min)
