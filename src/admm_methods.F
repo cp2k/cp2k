@@ -929,7 +929,6 @@ CONTAINS
                                1.0_dp, admm_env%C_hat(ispin), admm_env%lambda_inv_sqrt(ispin), 0.0_dp, mo_coeff_aux_fit)
             CALL cp_fm_to_fm(mo_coeff_aux_fit, admm_env%C_hat(ispin))
          ELSE
-            ! Cauchy subspace purification also needs the original metric.
             CALL cp_fm_to_fm(admm_env%lambda(ispin), admm_env%lambda_inv(ispin))
             CALL cp_fm_cholesky_decompose(admm_env%lambda_inv(ispin))
             CALL cp_fm_cholesky_invert(admm_env%lambda_inv(ispin))
@@ -1234,8 +1233,9 @@ CONTAINS
    END SUBROUTINE merge_ks_matrix_cauchy
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param qs_env ...
+!> \brief Back-project the Cauchy subspace correction using the projected orbitals
+!>        and inverse overlap from purify_projected_mos.
+!> \param qs_env Quickstep environment
 ! **************************************************************************************************
    SUBROUTINE merge_ks_matrix_cauchy_subspace(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
@@ -1244,105 +1244,57 @@ CONTAINS
 
       INTEGER                                            :: handle, ispin, nao_aux_fit, nao_orb, nmo
       TYPE(admm_type), POINTER                           :: admm_env
-      TYPE(cp_fm_type), POINTER                          :: mo_coeff, mo_coeff_aux_fit
+      TYPE(cp_fm_type), POINTER                          :: left_factor, residual, right_factor, sx, &
+                                                            x
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, matrix_ks_aux_fit
       TYPE(dbcsr_type), POINTER                          :: matrix_k_tilde
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos, mos_aux_fit
 
       CALL timeset(routineN, handle)
-      NULLIFY (admm_env, dft_control, matrix_ks, matrix_ks_aux_fit, mos, mos_aux_fit, &
-               mo_coeff, mo_coeff_aux_fit)
+      NULLIFY (admm_env, dft_control, matrix_ks, matrix_ks_aux_fit)
+      CALL get_qs_env(qs_env, admm_env=admm_env, dft_control=dft_control, matrix_ks=matrix_ks)
+      CALL get_admm_env(admm_env, matrix_ks_aux_fit=matrix_ks_aux_fit)
 
-      CALL get_qs_env(qs_env, &
-                      admm_env=admm_env, &
-                      dft_control=dft_control, &
-                      matrix_ks=matrix_ks, &
-                      mos=mos)
-      CALL get_admm_env(admm_env, matrix_ks_aux_fit=matrix_ks_aux_fit, mos_aux_fit=mos_aux_fit)
-
+      nao_aux_fit = admm_env%nao_aux_fit
+      nao_orb = admm_env%nao_orb
       DO ispin = 1, dft_control%nspins
-         nao_aux_fit = admm_env%nao_aux_fit
-         nao_orb = admm_env%nao_orb
-         nmo = admm_env%nmo(ispin)
-         CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff)
-         CALL get_mo_set(mo_set=mos_aux_fit(ispin), mo_coeff=mo_coeff_aux_fit)
-
-         !! Calculate Lambda^{-2}
-         CALL cp_fm_to_fm(admm_env%lambda(ispin), admm_env%work_nmo_nmo1(ispin))
-         CALL cp_fm_cholesky_decompose(admm_env%work_nmo_nmo1(ispin))
-         CALL cp_fm_cholesky_invert(admm_env%work_nmo_nmo1(ispin))
-         !! Symmetrize the guy
-         CALL cp_fm_uplo_to_full(admm_env%work_nmo_nmo1(ispin), admm_env%lambda_inv2(ispin))
-         !! Take square
-         CALL parallel_gemm('N', 'T', nmo, nmo, nmo, &
-                            1.0_dp, admm_env%work_nmo_nmo1(ispin), admm_env%work_nmo_nmo1(ispin), 0.0_dp, &
-                            admm_env%lambda_inv2(ispin))
-
-         !! ** C_hat = AC
-         CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nao_orb, &
-                            1.0_dp, admm_env%A, mo_coeff, 0.0_dp, &
-                            admm_env%C_hat(ispin))
-
-         !! calc P_tilde from C_hat
-         CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nmo, &
-                            1.0_dp, admm_env%C_hat(ispin), admm_env%lambda_inv(ispin), 0.0_dp, &
-                            admm_env%work_aux_nmo(ispin))
-
-         CALL parallel_gemm('N', 'T', nao_aux_fit, nao_aux_fit, nmo, &
-                            1.0_dp, admm_env%C_hat(ispin), admm_env%work_aux_nmo(ispin), 0.0_dp, &
-                            admm_env%P_tilde(ispin))
-
-         !! ** C_hat*Lambda^{-2}
-         CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nmo, &
-                            1.0_dp, admm_env%C_hat(ispin), admm_env%lambda_inv2(ispin), 0.0_dp, &
-                            admm_env%work_aux_nmo(ispin))
-
-         !! ** C_hat*Lambda^{-2}*C_hat^T
-         CALL parallel_gemm('N', 'T', nao_aux_fit, nao_aux_fit, nmo, &
-                            1.0_dp, admm_env%work_aux_nmo(ispin), admm_env%C_hat(ispin), 0.0_dp, &
-                            admm_env%work_aux_aux)
-
-         !! ** S*C_hat*Lambda^{-2}*C_hat^T
-         CALL parallel_gemm('N', 'N', nao_aux_fit, nao_aux_fit, nao_aux_fit, &
-                            1.0_dp, admm_env%S, admm_env%work_aux_aux, 0.0_dp, &
-                            admm_env%work_aux_aux2)
-
          CALL copy_dbcsr_to_fm(matrix_ks_aux_fit(ispin)%matrix, admm_env%K(ispin))
          CALL cp_fm_uplo_to_full(admm_env%K(ispin), admm_env%work_aux_aux)
 
-         !! ** S*C_hat*Lambda^{-2}*C_hat^T*H_tilde
-         CALL parallel_gemm('N', 'N', nao_aux_fit, nao_aux_fit, nao_aux_fit, &
-                            1.0_dp, admm_env%work_aux_aux2, admm_env%K(ispin), 0.0_dp, &
-                            admm_env%work_aux_aux)
+         nmo = admm_env%nmo(ispin)
+         IF (nmo == 0) THEN
+            CALL cp_fm_set_all(admm_env%ks_to_be_merged(ispin), 0.0_dp)
+            CYCLE
+         END IF
 
-         !! ** P_tilde*S
-         CALL parallel_gemm('N', 'N', nao_aux_fit, nao_aux_fit, nao_aux_fit, &
-                            1.0_dp, admm_env%P_tilde(ispin), admm_env%S, 0.0_dp, &
-                            admm_env%work_aux_aux2)
+         ! X = C_hat Lambda^{-1}. Keep C_hat Lambda^{-2} C_hat^T = X X^T factored.
+         x => admm_env%H(ispin)
+         sx => admm_env%work_aux_nmo(ispin)
+         residual => admm_env%work_aux_nmo2(ispin)
+         CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nmo, &
+                            1.0_dp, admm_env%C_hat(ispin), admm_env%lambda_inv(ispin), 0.0_dp, x)
+         CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nao_aux_fit, &
+                            1.0_dp, admm_env%S, x, 0.0_dp, sx)
 
-         !! ** -S*C_hat*Lambda^{-2}*C_hat^T*H_tilde*P_tilde*S
-         CALL parallel_gemm('N', 'N', nao_aux_fit, nao_aux_fit, nao_aux_fit, &
-                            -1.0_dp, admm_env%work_aux_aux, admm_env%work_aux_aux2, 0.0_dp, &
-                            admm_env%work_aux_aux3)
+         ! R = (I - S X C_hat^T) K X. Only the middle product is nmo by nmo.
+         CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nao_aux_fit, &
+                            1.0_dp, admm_env%K(ispin), x, 0.0_dp, residual)
+         CALL parallel_gemm('T', 'N', nmo, nmo, nao_aux_fit, &
+                            1.0_dp, admm_env%C_hat(ispin), residual, 0.0_dp, admm_env%work_nmo_nmo1(ispin))
+         CALL parallel_gemm('N', 'N', nao_aux_fit, nmo, nmo, &
+                            -1.0_dp, sx, admm_env%work_nmo_nmo1(ispin), 1.0_dp, residual)
 
-         !! ** -S*C_hat*Lambda^{-2}*C_hat^T*H_tilde*P_tilde*S+S*C_hat*Lambda^{-2}*C_hat^T*H_tilde
-         CALL cp_fm_scale_and_add(1.0_dp, admm_env%work_aux_aux3, 1.0_dp, admm_env%work_aux_aux)
-
-         !! first_part*A
-         CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, &
-                            1.0_dp, admm_env%work_aux_aux3, admm_env%A, 0.0_dp, &
-                            admm_env%work_aux_orb)
-
-         !! + first_part^T*A
-         CALL parallel_gemm('T', 'N', nao_aux_fit, nao_orb, nao_aux_fit, &
-                            1.0_dp, admm_env%work_aux_aux3, admm_env%A, 1.0_dp, &
-                            admm_env%work_aux_orb)
-
-         !! A^T*(first+seccond)=H
-         CALL parallel_gemm('T', 'N', nao_orb, nao_orb, nao_aux_fit, &
-                            1.0_dp, admm_env%A, admm_env%work_aux_orb, 0.0_dp, &
-                            admm_env%work_orb_orb)
+         ! A^T (S X R^T + R X^T S) A = U V^T + V U^T, with U = A^T S X and V = A^T R.
+         left_factor => admm_env%work_orb_nmo(ispin)
+         right_factor => admm_env%mo_derivs_tmp(ispin)
+         CALL parallel_gemm('T', 'N', nao_orb, nmo, nao_aux_fit, &
+                            1.0_dp, admm_env%A, sx, 0.0_dp, left_factor)
+         CALL parallel_gemm('T', 'N', nao_orb, nmo, nao_aux_fit, &
+                            1.0_dp, admm_env%A, residual, 0.0_dp, right_factor)
+         CALL parallel_gemm('N', 'T', nao_orb, nao_orb, nmo, &
+                            1.0_dp, left_factor, right_factor, 0.0_dp, admm_env%ks_to_be_merged(ispin))
+         CALL parallel_gemm('N', 'T', nao_orb, nao_orb, nmo, &
+                            1.0_dp, right_factor, left_factor, 1.0_dp, admm_env%ks_to_be_merged(ispin))
 
          NULLIFY (matrix_k_tilde)
          ALLOCATE (matrix_k_tilde)
@@ -1350,16 +1302,9 @@ CONTAINS
                            name='MATRIX K_tilde', &
                            matrix_type=dbcsr_type_symmetric)
 
-         CALL cp_fm_to_fm(admm_env%work_orb_orb, admm_env%ks_to_be_merged(ispin))
-
          CALL dbcsr_copy(matrix_k_tilde, matrix_ks(ispin)%matrix)
          CALL dbcsr_set(matrix_k_tilde, 0.0_dp)
-         CALL copy_fm_to_dbcsr(admm_env%work_orb_orb, matrix_k_tilde, keep_sparsity=.TRUE.)
-
-         CALL parallel_gemm('N', 'N', nao_orb, nmo, nao_orb, &
-                            1.0_dp, admm_env%work_orb_orb, mo_coeff, 0.0_dp, &
-                            admm_env%mo_derivs_tmp(ispin))
-
+         CALL copy_fm_to_dbcsr(admm_env%ks_to_be_merged(ispin), matrix_k_tilde, keep_sparsity=.TRUE.)
          CALL dbcsr_add(matrix_ks(ispin)%matrix, matrix_k_tilde, 1.0_dp, 1.0_dp)
 
          CALL dbcsr_deallocate_matrix(matrix_k_tilde)
