@@ -2294,6 +2294,7 @@ CONTAINS
          CPASSERT(.NOT. PRESENT(pmat_ext))
          CPASSERT(ALL(SHAPE(cpmat_ext) == [kplocal, nspin]))
       ELSE IF (PRESENT(pmat_ext)) THEN
+         CPASSERT(kpoint%use_real_wfn)
          CPASSERT(ALL(SHAPE(pmat_ext) == [kplocal, nspin]))
       END IF
       ALLOCATE (source(kplocal, nspin))
