@@ -1,10 +1,13 @@
-# Other Tools
+# Third-Party Tools
 
-This is a list of 3rd party softwares that interact with CP2K. It is migrated from the old page
-"Tools for simplifying your life with CP2K" (`www.cp2k.org/tools`). For external libraries that a
-CP2K build links against through CMake option, see [](./libraries.md).
+This is a list of 3rd party softwares that interact with CP2K. For external libraries that a CP2K
+build links against through CMake option, see [](./libraries.md).
 
 ```{contents} Table of Contents
+---
+depth: 1
+local:
+---
 ```
 
 ## AiiDA Workflow and Provenance Engine

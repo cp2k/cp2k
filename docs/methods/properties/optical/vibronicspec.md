@@ -16,6 +16,7 @@ The methods developed are based on these publications:
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 

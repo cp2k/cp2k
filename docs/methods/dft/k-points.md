@@ -13,6 +13,7 @@ arbitrary `SCHEME GENERAL` list.
 ```{contents} Table of Contents
 ---
 depth: 4
+local:
 ---
 ```
 

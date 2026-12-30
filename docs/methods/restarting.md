@@ -17,6 +17,7 @@ by this guide. Refer to the dedicated documentation and input section for those 
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 

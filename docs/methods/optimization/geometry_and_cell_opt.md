@@ -26,6 +26,7 @@ below unless the variable-cell case needs an additional setting.
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 
