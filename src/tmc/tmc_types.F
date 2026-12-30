@@ -104,7 +104,7 @@ MODULE tmc_types
       REAL(KIND=dp)                                 :: pressure = 0.0_dp
       LOGICAL                                       :: v_isotropic = .FALSE.
       LOGICAL                                       :: mv_cen_of_mass = .FALSE.
-      LOGICAL                                       :: esimate_acc_prob = .FALSE.
+      LOGICAL                                       :: estimate_acc_prob = .FALSE.
       LOGICAL                                       :: SPECULATIVE_CANCELING = .FALSE.
       LOGICAL                                       :: use_scf_energy_info = .FALSE.
       LOGICAL                                       :: USE_REDUCED_TREE = .FALSE.

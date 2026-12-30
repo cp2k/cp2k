@@ -1416,10 +1416,10 @@ CONTAINS
          counter = counter + 2
       END IF
 
-      CALL add_mv_prob(move_types=tmc_params%nmc_move_types, prob_opt=tmc_params%esimate_acc_prob, &
+      CALL add_mv_prob(move_types=tmc_params%nmc_move_types, prob_opt=tmc_params%estimate_acc_prob, &
                        mv_counter=mv_counter, acc_counter=acc_counter)
       IF (.NOT. ANY(tmc_params%sub_box_size <= 0.1_dp)) THEN
-         CALL add_mv_prob(move_types=tmc_params%nmc_move_types, prob_opt=tmc_params%esimate_acc_prob, &
+         CALL add_mv_prob(move_types=tmc_params%nmc_move_types, prob_opt=tmc_params%estimate_acc_prob, &
                           subbox_counter=subbox_counter, subbox_acc_counter=subbox_acc_counter)
       END IF
 
