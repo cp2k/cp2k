@@ -41,6 +41,10 @@ if(CP2K_USE_CUDA
     list(APPEND CP2K_SRCS_GPU "fft/gpu/fft_gpu_kernels.cu")
   endif()
 
+  if(CP2K_USE_SPLA_GEMM_OFFLOADING AND (CP2K_USE_CUDA OR CP2K_USE_HIP))
+    list(APPEND CP2K_SRCS_GPU ${CP2K_RI_RS_SRCS_GPU})
+  endif()
+
   if(CP2K_ENABLE_DBM_GPU)
     list(APPEND CP2K_DBM_SRCS_C dbm/dbm_multiply_gpu.c)
     if(CP2K_USE_OPENCL)
@@ -92,10 +96,15 @@ if(CP2K_ENABLE_CONSISTENCY_CHECKS)
   cp2k_compare_src_with_list(
     "${CP2K_SRCS_F};${CP2K_OFFLOAD_SRCS_F};${CP2K_PROGS_F}" "*.F"
     "${CP2K_EXCLUDED_SRCS_F}")
-  cp2k_compare_src_with_list(
-    "${CP2K_GRID_SRCS_GPU};${CP2K_GRID_SRCS_HIP};${CP2K_DBM_SRCS_GPU};${CP2K_FFT_SRCS_GPU};${CP2K_NNP_SRCS_GPU};${CP2K_ECP_SRCS_GPU}"
-    "*.cu"
-    "")
+  set(all_gpu_sources
+      ${CP2K_GRID_SRCS_GPU}
+      ${CP2K_GRID_SRCS_HIP}
+      ${CP2K_DBM_SRCS_GPU}
+      ${CP2K_FFT_SRCS_GPU}
+      ${CP2K_NNP_SRCS_GPU}
+      ${CP2K_ECP_SRCS_GPU}
+      ${CP2K_RI_RS_SRCS_GPU})
+  cp2k_compare_src_with_list("${all_gpu_sources}" "*.cu" "")
   cp2k_compare_src_with_list("${CP2K_SRCS_CPP}" "*.cpp" "")
   return()
 endif()

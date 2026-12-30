@@ -1700,6 +1700,8 @@ set(CP2K_ECP_SRCS_GPU pseudopotentials/semilocal_ecp_gpu.cu)
 
 set(CP2K_FFT_SRCS_GPU fft/gpu/fft_gpu_kernels.cu)
 
+set(CP2K_RI_RS_SRCS_GPU ri_rs/ri_rs_dlp_gpu.cu)
+
 set(CP2K_NNP_SRCS_GPU nnp/gpu/nnp_gpu_acsf.cu nnp/gpu/nnp_gpu_scatter.cu
                       nnp/gpu/nnp_gpu_walk.cu nnp/gpu/nnp_gpu_nn.cu)
 set(CP2K_NNP_SRCS_GPU_C nnp/gpu/nnp_gpu_state.c)

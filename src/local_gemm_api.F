@@ -38,7 +38,7 @@ MODULE local_gemm_api
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'local_gemm_api'
 
    PUBLIC :: local_gemm_ctxt_type, local_gemm_pool_type, &
-             local_gemm_set_library, local_gemm_ewald_available
+             local_gemm_set_library, local_gemm_ewald_available, local_gemm_device_bytes
 
    INTEGER, PARAMETER, PUBLIC :: &
       LOCAL_GEMM_PU_HOST = 0, &
@@ -180,17 +180,12 @@ CONTAINS
 
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM) && !defined(__OFFLOAD_UNIFIED_MEMORY)
       INTEGER                                            :: index_buffer
-      INTEGER(int_8)                                     :: available, capacity, reserve, remaining
+      INTEGER(int_8)                                     :: remaining
 
       ALLOCATE (pool%worker(workers))
-      IF (do_dgemm /= do_dgemm_spla) RETURN
       IF (ANY(lengths <= 0 .OR. lengths > HUGE(0))) RETURN
-      IF (offload_get_device_count() <= 0) RETURN
-      CALL offload_activate_chosen_device()
-      CALL offload_mem_info(available, capacity)
-      reserve = MAX(capacity/5, 512_int_8*1024*1024)
-      IF (available <= reserve) RETURN
-      remaining = (available - reserve)/8/ranks
+      remaining = local_gemm_device_bytes(ranks)/8
+      IF (remaining == 0) RETURN
       DO index_buffer = 1, SIZE(lengths)
          IF (copies(index_buffer) < 0) RETURN
          IF (copies(index_buffer) == 0) CYCLE
@@ -344,6 +339,30 @@ CONTAINS
          END SUBROUTINE multiply
       END SUBROUTINE local_${prefix}$gemm_matrix
    #:endfor
+
+! **************************************************************************************************
+!> \brief Activate the selected device and budget local GEMM storage.
+!> \param ranks upper bound on the number of ranks sharing the device
+!> \return Bytes per rank after the device reserve, or zero for host GEMM.
+! **************************************************************************************************
+   FUNCTION local_gemm_device_bytes(ranks) RESULT(bytes)
+      INTEGER, INTENT(IN)                                :: ranks
+      INTEGER(int_8)                                     :: bytes
+#if defined(__SPLA) && defined(__OFFLOAD_GEMM) && !defined(__OFFLOAD_UNIFIED_MEMORY)
+      INTEGER(int_8)                                     :: available, capacity, reserve
+
+      bytes = 0_int_8
+      IF (do_dgemm /= do_dgemm_spla) RETURN
+      IF (offload_get_device_count() <= 0) RETURN
+      CALL offload_activate_chosen_device()
+      CALL offload_mem_info(available, capacity)
+      reserve = MAX(capacity/5, 512_int_8*1024*1024)
+      IF (available > reserve) bytes = (available - reserve)/ranks
+#else
+      MARK_USED(ranks)
+      bytes = 0_int_8
+#endif
+   END FUNCTION local_gemm_device_bytes
 
 ! **************************************************************************************************
 !> \brief Can a reciprocal Ewald sum keep its GEMM output on the selected device?
