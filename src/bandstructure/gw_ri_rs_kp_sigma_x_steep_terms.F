@@ -21,7 +21,8 @@
 ! **************************************************************************************************
 MODULE gw_ri_rs_kp_sigma_x_steep_terms
    USE basis_set_types,                 ONLY: gto_basis_set_type
-   USE cell_types,                      ONLY: pbc
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
    USE cp_array_utils,                  ONLY: cp_2d_r_p_type,&
                                               cp_3d_c_p_type
    USE cp_cfm_types,                    ONLY: cp_cfm_get_submatrix
@@ -45,12 +46,10 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
    USE physcon,                         ONLY: evolt
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: qs_environment_type
-   USE ri_rs_api,                       ONLY: atom_contractions,&
-                                              evaluate_ao_basis_on_grid,&
-                                              mo_coefficients_of_rank,&
-                                              regularized_inverse_eigenvalues,&
-                                              regularized_metric_inverse_adjoint,&
-                                              similarity_transform
+   USE ri_rs_api,                       ONLY: &
+        atom_contractions, evaluate_ao_basis_on_grid, mo_coefficients_of_rank, &
+        nearest_cell_search_type, nearest_cells, prepare_nearest_cell_search, &
+        regularized_inverse_eigenvalues, regularized_metric_inverse_adjoint, similarity_transform
    USE spherical_harmonics,             ONLY: y_lm
 
 !$ USE omp_lib, ONLY: omp_get_max_threads
@@ -80,8 +79,6 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
    REAL(KIND=dp), PARAMETER, PRIVATE                    :: K2_max_per_exponent_two_gaussians = 76.0_dp
    ! K sums over one compensation Gaussian end at K² = 148 α: exp(-K²/4α) < 1E-16
    REAL(KIND=dp), PARAMETER, PRIVATE                    :: K2_max_per_exponent_one_gaussian = 148.0_dp
-   ! grid point on the face between two images: offset ±1/2 (fractional BvK coordinates) up to round-off
-   REAL(KIND=dp), PARAMETER, PRIVATE                    :: image_face_tolerance = 64.0_dp*EPSILON(1.0_dp)
    ! step (bohr⁻¹) of the central difference of the solid harmonics, exact for any step (degree <= 2)
    REAL(KIND=dp), PARAMETER, PRIVATE                    :: solid_harmonics_step = 1.0_dp
    ! 2 N_i s_i (mesh size N_i, shift s_i) of a Monkhorst-Pack mesh is an integer up to this
@@ -761,6 +758,7 @@ CONTAINS
 !>        T_αα'(k) = Σ_k' W_c(α)c(α')(k - k') P_αα'(k') and P(k') = A(k') A(k')†. P is stored for
 !>        the
 !>        n_h + n_ch different rows of A (the first kind does not depend on c).
+!>        k off the mesh (band path): compensation_compensation_exchange_off_mesh.
 !> \param bs_env ...
 !> \param atom_positions ...
 !> \param madelung v_M of the Born-von Kármán supercell for the q mesh of the RI-RS terms
@@ -807,14 +805,12 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compensation_compensation_exchange'
 
       COMPLEX(KIND=dp), ALLOCATABLE :: a_adjoint(:, :, :), a_rows(:, :), b(:, :), &
-         b_adjoint(:, :, :), coulomb(:, :), o(:, :), p(:, :, :), t(:, :), tb(:, :), wo(:, :), &
-         y_mesh(:, :, :)
-      INTEGER                                            :: alpha, alpha_p, handle, i, i_cls, i_kp, &
-                                                            i_local, j_kp, n_alpha, n_ao, n_ch, &
-                                                            n_h, n_kp_scf, n_occ, n_own, n_rows
+         b_adjoint(:, :, :), o(:, :), p(:, :, :), t(:, :), tb(:, :), wo(:, :), y_mesh(:, :, :)
+      INTEGER :: alpha, alpha_p, handle, i, i_cls, i_kp, i_local, j_kp, mesh(3), n_alpha, n_ao, &
+         n_ch, n_h, n_kp_scf, n_occ, n_own, n_own_mesh, n_rows
       INTEGER, ALLOCATABLE                               :: comp_of_alpha(:), row_of_alpha(:)
       LOGICAL                                            :: forces
-      REAL(KIND=dp)                                      :: energy_scale, q_frac(3), q_mesh(3)
+      REAL(KIND=dp)                                      :: energy_scale, q_frac(3)
       TYPE(mp_para_env_type), POINTER                    :: env
 
       CALL timeset(routineN, handle)
@@ -828,6 +824,10 @@ CONTAINS
       n_ch = SIZE(ch_ao)
       n_rows = n_h + n_ch
       n_alpha = 2*n_ch
+      mesh(:) = bs_env%kpoints_scf_desymm%nkp_grid
+      ! number of k points of this rank in the k mesh: k = mepos + 1, mepos + 1 + num_pe, ... <= n_kp_scf;
+      ! kpoints_DOS lists the k mesh first, then the band path
+      n_own_mesh = (n_kp_scf - env%mepos - 1 + env%num_pe)/env%num_pe
       ALLOCATE (row_of_alpha(n_alpha), comp_of_alpha(n_alpha))
       row_of_alpha(:) = [ch_hard, n_h + [(i, i=1, n_ch)]]
       comp_of_alpha(:) = [ch_comp, ch_comp]
@@ -852,16 +852,14 @@ CONTAINS
       DEALLOCATE (a_rows)
 
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
-      !$OMP SHARED(atom_positions, b_adjoint, bs_env, ch_ao, ch_comp, coeff_occ, comp_of_alpha) &
-      !$OMP SHARED(coulomb_mesh, energy_scale, env, forces, hard_aos, madelung, multipole_occ) &
-      !$OMP SHARED(multipole_own, n_alpha, n_ao, n_ch, n_h, n_kp_scf, n_occ, n_own, own_coeff, p) &
-      !$OMP SHARED(matrices, row_of_alpha, sigma_compensation, sigma_head, a_adjoint, y_mesh) &
-      !$OMP PRIVATE(a_rows, alpha, alpha_p, b, coulomb, i_cls, i_kp, j_kp, o, q_frac, q_mesh, t) &
-      !$OMP PRIVATE(tb, wo)
-      DO i_local = 1, n_own
+      !$OMP SHARED(b_adjoint, bs_env, ch_ao, ch_comp, coeff_occ, comp_of_alpha) &
+      !$OMP SHARED(coulomb_mesh, energy_scale, env, forces, hard_aos, mesh, multipole_occ) &
+      !$OMP SHARED(multipole_own, n_alpha, n_ao, n_ch, n_h, n_kp_scf, n_occ, n_own_mesh, own_coeff, p) &
+      !$OMP SHARED(matrices, row_of_alpha, sigma_compensation, a_adjoint, y_mesh) &
+      !$OMP PRIVATE(a_rows, alpha, alpha_p, b, i_cls, i_kp, j_kp, o, q_frac, t, tb, wo)
+      DO i_local = 1, n_own_mesh
          i_kp = env%mepos + 1 + (i_local - 1)*env%num_pe
-         ALLOCATE (t(n_alpha, n_alpha), b(n_alpha, n_ao), tb(n_alpha, n_ao), &
-                   coulomb(SIZE(coulomb_mesh, 1), SIZE(coulomb_mesh, 1)))
+         ALLOCATE (t(n_alpha, n_alpha), b(n_alpha, n_ao), tb(n_alpha, n_ao))
          t = z_zero
          b(1:n_ch, :) = multipole_own(:, :, i_local)
          b(n_ch + 1:, :) = own_coeff(ch_ao, :, i_local)
@@ -872,27 +870,17 @@ CONTAINS
          END IF
          DO j_kp = 1, n_kp_scf
             q_frac(:) = bs_env%kpoints_DOS%xkp(:, i_kp) - bs_env%kpoints_DOS%xkp(:, j_kp)
-            ! k - k' of the mesh: from the table; other k (band path): reciprocal-space sum
-            q_mesh(:) = q_frac*REAL(bs_env%kpoints_scf_desymm%nkp_grid, dp)
-            IF (ALL(ABS(q_mesh - ANINT(q_mesh)) < 1.0E-6_dp)) THEN
-               i_cls = class_of_cell(NINT(q_mesh), bs_env%kpoints_scf_desymm%nkp_grid)
-               coulomb(:, :) = coulomb_mesh(:, :, i_cls)
-            ELSE
-               CPASSERT(.NOT. forces)
-               CALL compensation_coulomb_matrix(bs_env, atom_positions, q_frac, &
-                                                compensation_exponent, coulomb)
-            END IF
+            i_cls = class_of_cell(NINT(q_frac*mesh), mesh)
             DO alpha_p = 1, n_alpha
                DO alpha = 1, n_alpha
-                  t(alpha, alpha_p) = t(alpha, alpha_p) + coulomb(comp_of_alpha(alpha), &
-                                                                  comp_of_alpha(alpha_p))* &
+                  t(alpha, alpha_p) = t(alpha, alpha_p) + coulomb_mesh(comp_of_alpha(alpha), comp_of_alpha(alpha_p), i_cls)* &
                                       p(row_of_alpha(alpha), row_of_alpha(alpha_p), j_kp)
                END DO
             END DO
             IF (forces) THEN
                ! G^A(k') of the multipole rows α = n_ch + j of A
                DO alpha_p = 1, n_alpha
-                  wo(:, alpha_p) = coulomb(ch_comp, comp_of_alpha(alpha_p))*o(alpha_p, n_ch + 1:)
+                  wo(:, alpha_p) = coulomb_mesh(ch_comp, comp_of_alpha(alpha_p), i_cls)*o(alpha_p, n_ch + 1:)
                END DO
                a_rows(1:n_h, :) = coeff_occ(hard_aos, :, j_kp)
                a_rows(n_h + 1:, :) = multipole_occ(:, :, j_kp)
@@ -910,11 +898,6 @@ CONTAINS
                           CONJG(a_rows(row_of_alpha, :)), n_alpha, z_one, a_adjoint(:, :, j_kp), n_ch)
                !$OMP END CRITICAL(steep_terms_adjoint)
             END IF
-            ! q → 0 head of the Coulomb interaction of the whole pair densities (charge δ_mn at q =
-            ! 0)
-            IF (ALL(ABS(q_frac - ANINT(q_frac)) < 1.0E-8_dp)) THEN
-               sigma_head(1:n_occ, i_kp) = sigma_head(1:n_occ, i_kp) - madelung
-            END IF
          END DO
          CALL zgemm('N', 'N', n_alpha, n_ao, n_alpha, z_one, t, n_alpha, b, n_alpha, z_zero, tb, &
                     n_alpha)
@@ -930,10 +913,24 @@ CONTAINS
             CALL zgemm('C', 'N', n_ao, n_ao, n_alpha, CMPLX(-1.0_dp/REAL(n_kp_scf, dp), KIND=dp), &
                        b, n_alpha, tb, n_alpha, z_one, matrices(:, :, i_local), n_ao)
          END IF
-         DEALLOCATE (t, b, tb, coulomb)
+         DEALLOCATE (t, b, tb)
       END DO
       !$OMP END PARALLEL DO
 
+      ! k off the mesh (band path)
+      IF (n_own > n_own_mesh) THEN
+         CPASSERT(.NOT. forces)
+         CALL compensation_compensation_exchange_off_mesh(bs_env, atom_positions, n_own_mesh, own_coeff, multipole_own, &
+                                                          ch_ao, comp_of_alpha, row_of_alpha, coulomb_mesh, p, &
+                                                          sigma_compensation)
+      END IF
+
+      ! q → 0 head of the Coulomb interaction of the whole pair densities (charge δ_mn at q = 0),
+      ! the same constant for k off the mesh
+      DO i_local = 1, n_own
+         i_kp = env%mepos + 1 + (i_local - 1)*env%num_pe
+         sigma_head(1:n_occ, i_kp) = sigma_head(1:n_occ, i_kp) - madelung
+      END DO
       ! G^A of all k' to the k' of this rank: dQ = dA C_occᵀ with the valence λ of A
       IF (forces) THEN
          CALL env%sum(a_adjoint)
@@ -950,6 +947,121 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compensation_compensation_exchange
+
+! **************************************************************************************************
+!> \brief (ĝ|ĝ) of compensation_compensation_exchange for the k of this rank off the k mesh (band path),
+!>
+!>           T_αα'(k) = Σ_R e^{ik·R} W_c(α)c(α')(R) P_αα'(R),
+!>           W(R) = 1/N_k Σ_q e^{-iq·R} W(q),   P(R) = Σ_k' e^{-ik'·R} P(k'),
+!>
+!>        with the cells R which minimize |R_a - R_b - R| for the atoms a, b of α, α' (phases_of_nearest_cells).
+!>        The sum of W(k - k') P(k') over k' cannot be used here: 4π/|k - k'|² in W(k - k') diverges
+!>        for k → k'.
+!> \param bs_env bandstructure environment
+!> \param atom_positions R_a, in the cell
+!> \param n_own_mesh number of k points of this rank in the k mesh, they come first
+!> \param own_coeff C(k) of the k of this rank
+!> \param multipole_own Σ_λ Q^c_hλ C_λn(k) of the k of this rank
+!> \param ch_ao steep AO function h of the pair (c, h)
+!> \param comp_of_alpha compensation Gaussian c(α)
+!> \param row_of_alpha row of P for α
+!> \param coulomb_mesh W_ab(q) of the compensation Gaussians at the differences q = k - k' of the mesh
+!> \param p P(k') of the k mesh; overwritten with P(R)
+!> \param sigma_compensation (ĝ|ĝ) part of Σ_n(k), the k off the mesh are added
+! **************************************************************************************************
+   SUBROUTINE compensation_compensation_exchange_off_mesh(bs_env, atom_positions, n_own_mesh, own_coeff, multipole_own, &
+                                                          ch_ao, comp_of_alpha, row_of_alpha, coulomb_mesh, p, &
+                                                          sigma_compensation)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: atom_positions(:, :)
+      INTEGER, INTENT(IN)                                :: n_own_mesh
+      COMPLEX(KIND=dp), INTENT(IN)                       :: own_coeff(:, :, :), &
+                                                            multipole_own(:, :, :)
+      INTEGER, INTENT(IN)                                :: ch_ao(:), comp_of_alpha(:), &
+                                                            row_of_alpha(:)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: coulomb_mesh(:, :, :)
+      COMPLEX(KIND=dp), INTENT(INOUT)                    :: p(:, :, :)
+      REAL(KIND=dp), INTENT(INOUT)                       :: sigma_compensation(:, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compensation_compensation_exchange_off_mesh'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: b(:, :), coulomb_R(:, :, :), &
+                                                            phase(:, :), phase_k_R(:, :), &
+                                                            phase_q_R(:, :), t(:, :), tb(:, :)
+      INTEGER :: alpha, alpha_p, atom_a, atom_b, handle, i_cell, i_col, i_kp, i_local, j_kp, &
+         mesh(3), n_alpha, n_ao, n_ch, n_comp, n_kp_scf, shift_parity(3)
+      INTEGER, ALLOCATABLE                               :: atom_of_alpha(:), cells(:, :)
+      TYPE(mp_para_env_type), POINTER                    :: env
+      TYPE(nearest_cell_search_type)                     :: search
+
+      CALL timeset(routineN, handle)
+
+      env => bs_env%para_env
+      n_ao = SIZE(own_coeff, 1)
+      n_ch = SIZE(ch_ao)
+      n_alpha = SIZE(comp_of_alpha)
+      n_comp = SIZE(coulomb_mesh, 1)
+      n_kp_scf = SIZE(p, 3)
+      mesh(:) = bs_env%kpoints_scf_desymm%nkp_grid
+      shift_parity(:) = shift_parity_of_q_mesh(bs_env)
+      ALLOCATE (atom_of_alpha(n_alpha))
+      atom_of_alpha(:) = (comp_of_alpha - 1)/n_lm_compensation + 1
+
+      CALL prepare_nearest_cell_search(search, bs_env%ri_rs%cell%hmat, bs_env%ri_rs%cell%perd, mesh)
+      ALLOCATE (cells(3, n_kp_scf), phase_q_R(n_kp_scf, n_kp_scf), phase_k_R(n_kp_scf, n_kp_scf), &
+                coulomb_R(n_comp, n_comp, n_kp_scf))
+      DO i_cell = 1, n_kp_scf
+         cells(:, i_cell) = cell_of_class(i_cell, mesh)
+         DO j_kp = 1, n_kp_scf
+            phase_q_R(j_kp, i_cell) = EXP(-gaussi*twopi*SUM(REAL(cell_of_class(j_kp, mesh)*cells(:, i_cell), dp)/ &
+                                                            REAL(mesh, dp)))/REAL(n_kp_scf, dp)
+            phase_k_R(j_kp, i_cell) = EXP(-gaussi*twopi*SUM(bs_env%kpoints_DOS%xkp(:, j_kp)*cells(:, i_cell)))
+         END DO
+      END DO
+      CALL zgemm('N', 'N', n_comp**2, n_kp_scf, n_kp_scf, z_one, coulomb_mesh, n_comp**2, phase_q_R, &
+                 n_kp_scf, z_zero, coulomb_R, n_comp**2)
+      ! P(R) replaces P(k'), column by column: no second copy of the large P
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) SHARED(p, phase_k_R)
+      DO i_col = 1, SIZE(p, 2)
+         p(:, i_col, :) = MATMUL(p(:, i_col, :), phase_k_R)
+      END DO
+      !$OMP END PARALLEL DO
+
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
+      !$OMP SHARED(atom_of_alpha, atom_positions, bs_env, ch_ao, comp_of_alpha, coulomb_R, env) &
+      !$OMP SHARED(multipole_own, n_alpha, n_ao, n_ch, n_kp_scf, n_own_mesh, own_coeff, p) &
+      !$OMP SHARED(row_of_alpha, search, shift_parity, sigma_compensation) &
+      !$OMP PRIVATE(alpha, alpha_p, atom_a, atom_b, b, i_kp, phase, t, tb)
+      DO i_local = n_own_mesh + 1, SIZE(own_coeff, 3)
+         i_kp = env%mepos + 1 + (i_local - 1)*env%num_pe
+         ALLOCATE (t(n_alpha, n_alpha), b(n_alpha, n_ao), tb(n_alpha, n_ao), phase(n_kp_scf, 1))
+         DO atom_b = 1, SIZE(atom_positions, 2)
+            DO atom_a = 1, SIZE(atom_positions, 2)
+               CALL phases_of_nearest_cells(search, bs_env%ri_rs%cell, &
+                                            atom_positions(:, atom_a) - atom_positions(:, atom_b), &
+                                            shift_parity, bs_env%kpoints_DOS%xkp(:, i_kp:i_kp), phase)
+               DO alpha_p = 1, n_alpha
+                  IF (atom_of_alpha(alpha_p) /= atom_b) CYCLE
+                  DO alpha = 1, n_alpha
+                     IF (atom_of_alpha(alpha) /= atom_a) CYCLE
+                     t(alpha, alpha_p) = SUM(phase(:, 1)*coulomb_R(comp_of_alpha(alpha), comp_of_alpha(alpha_p), :)* &
+                                             p(row_of_alpha(alpha), row_of_alpha(alpha_p), :))
+                  END DO
+               END DO
+            END DO
+         END DO
+         b(1:n_ch, :) = multipole_own(:, :, i_local)
+         b(n_ch + 1:, :) = own_coeff(ch_ao, :, i_local)
+         CALL zgemm('N', 'N', n_alpha, n_ao, n_alpha, z_one, t, n_alpha, b, n_alpha, z_zero, tb, n_alpha)
+         sigma_compensation(:, i_kp) = sigma_compensation(:, i_kp) - &
+                                       REAL(SUM(CONJG(b)*tb, DIM=1), KIND=dp)/REAL(n_kp_scf, dp)
+         DEALLOCATE (t, b, tb, phase)
+      END DO
+      !$OMP END PARALLEL DO
+
+      CALL timestop(handle)
+
+   END SUBROUTINE compensation_compensation_exchange_off_mesh
 
 ! **************************************************************************************************
 !> \brief 2 Re (ρᵛ|ĝ) of add_sigma_x_of_steep_functions,
@@ -1015,23 +1127,27 @@ CONTAINS
                                                             multipole_adjoint(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'valence_compensation_exchange'
-      REAL(KIND=dp), PARAMETER                           :: elements_per_batch = 1.0E7_dp
+      INTEGER, PARAMETER                                 :: no_shift(3) = 0
+      REAL(KIND=dp), PARAMETER                           :: elements_per_batch = 1.0E7_dp, &
+                                                            gamma_point(3, 1) = 0.0_dp
 
       COMPLEX(KIND=dp), ALLOCATABLE :: b(:, :), b_occ(:, :), beta(:, :, :), bloch_phase(:, :), &
          coeff_hard_occ(:, :, :), coeff_valence_occ(:, :, :), g_R(:, :, :), gamma_R(:, :, :), &
-         occ_z(:, :), phase_back(:, :), phase_forward(:, :), phi_k(:, :, :), potential_R(:, :, :), &
-         psi(:, :), s(:, :, :), s_occ(:, :), t(:, :, :), t_R(:, :, :), u(:, :, :), y(:, :), z(:, :)
+         occ_z(:, :), phase(:, :), phase_back(:, :), phase_forward(:, :), phi_k(:, :, :), &
+         potential_R(:, :, :), psi(:, :), s(:, :, :), s_occ(:, :), t(:, :, :), t_R(:, :, :), &
+         u(:, :, :), y(:, :), z(:, :)
       INTEGER :: c, cells_per_thread, first_block, first_l, handle, i_atom, i_cell, i_ch, i_kp, &
-         i_local, i_R, image_shift(3), j_kp, k_per_thread, last_l, mesh(3), n, n_ao, n_batch, &
-         n_block, n_cells_3c, n_cells_bvk, n_ch, n_comp, n_h, n_kp, n_kp_scf, n_occ, n_own, &
-         n_own_points, n_steep, n_threads, row, shift_parity(3)
-      INTEGER, ALLOCATABLE                               :: bvk_cells(:, :)
+         i_local, i_R, i_steep, j_kp, k_per_thread, last_l, mesh(3), n, n_ao, n_batch, n_block, &
+         n_cells_3c, n_cells_bvk, n_ch, n_comp, n_h, n_kp, n_kp_scf, n_occ, n_own, n_own_points, &
+         n_steep, n_threads, row, shift_parity(3)
+      INTEGER, ALLOCATABLE                               :: atom_of_steep(:), bvk_cells(:, :), &
+                                                            steep_of_atom(:)
       LOGICAL                                            :: forces
-      REAL(KIND=dp)                                      :: energy_scale, grid_frac(3), &
-                                                            image_offset(3)
-      REAL(KIND=dp), ALLOCATABLE                         :: atom_frac(:, :), image_sign(:, :, :), &
-                                                            phi_cells(:, :, :), phi_R(:, :)
+      REAL(KIND=dp)                                      :: energy_scale
+      REAL(KIND=dp), ALLOCATABLE                         :: image_sign(:, :, :), phi_cells(:, :, :), &
+                                                            phi_R(:, :)
       TYPE(mp_para_env_type), POINTER                    :: env
+      TYPE(nearest_cell_search_type)                     :: search
 
       CALL timeset(routineN, handle)
 
@@ -1048,8 +1164,7 @@ CONTAINS
       n_steep = n_h + n_ch
       n_cells_3c = bs_env%nimages_3c
 
-      ! cells of the Born-von Kármán supercell, centred at the origin; Fourier phases between them
-      ! and k
+      ! cells R of the Born-von Kármán supercell, 0 <= R_i < N_i; Fourier phases between them and the k mesh
       mesh = bs_env%kpoints_scf_desymm%nkp_grid
       n_cells_bvk = PRODUCT(mesh)
       ALLOCATE (bvk_cells(3, n_cells_bvk))
@@ -1059,10 +1174,9 @@ CONTAINS
       ! A mesh shifted by half a spacing (even Monkhorst-Pack) makes W_lc(R) e^{ik·R} t(R) change
       ! sign under R → R + N_i a_i: each grid point takes the image nearest to it, R_a + R + N m.
       shift_parity(:) = shift_parity_of_q_mesh(bs_env)
-      ALLOCATE (atom_frac(3, SIZE(atom_positions, 2)))
-      atom_frac(:, :) = MATMUL(bs_env%ri_rs%cell%h_inv, atom_positions)
+      CALL prepare_nearest_cell_search(search, bs_env%ri_rs%cell%hmat, bs_env%ri_rs%cell%perd, mesh)
       ALLOCATE (bloch_phase(n_kp_scf, n_cells_bvk), phase_forward(n_kp_scf, n_cells_bvk), &
-                phase_back(n_cells_bvk, n_kp))
+                phase_back(n_cells_bvk, n_kp_scf))
       DO i_cell = 1, n_cells_bvk
          DO j_kp = 1, n_kp_scf
             bloch_phase(j_kp, i_cell) = EXP(-gaussi*twopi*SUM(bs_env%kpoints_chi_eps_W%xkp(:, &
@@ -1072,12 +1186,16 @@ CONTAINS
             phase_forward(j_kp, i_cell) = EXP(-gaussi*twopi*SUM(bs_env%kpoints_DOS%xkp(:, j_kp)* &
                                                                 REAL(bvk_cells(:, i_cell), &
                                                                      dp)))/REAL(n_kp_scf, dp)
-         END DO
-         DO i_kp = 1, n_kp
-            phase_back(i_cell, i_kp) &
-               = EXP(gaussi*twopi*SUM(bs_env%kpoints_DOS%xkp(:, i_kp)*REAL(bvk_cells(:, i_cell), &
+            phase_back(i_cell, j_kp) &
+               = EXP(gaussi*twopi*SUM(bs_env%kpoints_DOS%xkp(:, j_kp)*REAL(bvk_cells(:, i_cell), &
                                                                            dp)))
          END DO
+      END DO
+      ! atom of the steep function of every column of s and u
+      ALLOCATE (atom_of_steep(n_steep))
+      DO i_ch = 1, n_ch
+         atom_of_steep(i_ch) = (ch_comp(i_ch) - 1)/n_lm_compensation + 1
+         atom_of_steep(n_ch + ch_hard(i_ch)) = atom_of_steep(i_ch)
       END DO
       ALLOCATE (coeff_hard_occ(n_h, n_occ, n_kp_scf))
       coeff_hard_occ(:, :, :) = coeff_occ(hard_aos, :, :)
@@ -1091,8 +1209,7 @@ CONTAINS
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
       cells_per_thread = (n_cells_bvk + n_threads - 1)/n_threads
-      k_per_thread = (n_kp + n_threads - 1)/n_threads
-
+      k_per_thread = (n_kp_scf + n_threads - 1)/n_threads
       n_batch &
          = MAX(1, &
                MIN(n_own_points, &
@@ -1136,29 +1253,26 @@ CONTAINS
                        bloch_phase, n_kp_scf, z_zero, potential_R(:, c, 1), n_batch*n_comp)
          END DO
          !$OMP END PARALLEL DO
-         ! W_lc(R + N m) = (-1)^(m·shift_parity) W_lc(R), m = nint((r_l - R_a - R)/N) in lattice units;
-         ! two equidistant images of opposite sign cancel
+         ! k mesh: sign of W_lc at the cell nearest to r_l - R_a, average over equally near cells
          image_sign(:, :, :) = 1.0_dp
-         DO row = 1, n
-            grid_frac(:) = MATMUL(bs_env%ri_rs%cell%h_inv, bs_env%ri_rs%grid_points(:, first_l + row - 1))
-            DO i_cell = 1, n_cells_bvk
+         IF (ANY(shift_parity == 1)) THEN
+            !$OMP PARALLEL DEFAULT(NONE) &
+            !$OMP SHARED(atom_positions, bs_env, first_l, image_sign, n, n_cells_bvk, search, shift_parity) &
+            !$OMP PRIVATE(i_atom, phase, row)
+            ALLOCATE (phase(n_cells_bvk, 1))
+            !$OMP DO SCHEDULE(STATIC)
+            DO row = 1, n
                DO i_atom = 1, SIZE(atom_positions, 2)
-                  image_offset(:) = (grid_frac - atom_frac(:, i_atom) - REAL(bvk_cells(:, i_cell), dp))/ &
-                                    REAL(mesh, dp)
-                  image_shift(:) = NINT(image_offset)
-                  IF (MODULO(SUM(image_shift*shift_parity), 2) == 1) image_sign(row, i_atom, i_cell) = -1.0_dp
-                  IF (ANY(shift_parity == 1 .AND. &
-                          ABS(ABS(image_offset - image_shift) - 0.5_dp) < image_face_tolerance)) THEN
-                     image_sign(row, i_atom, i_cell) = 0.0_dp
-                  END IF
+                  CALL phases_of_nearest_cells(search, bs_env%ri_rs%cell, &
+                                               bs_env%ri_rs%grid_points(:, first_l + row - 1) - atom_positions(:, i_atom), &
+                                               shift_parity, gamma_point, phase)
+                  image_sign(row, i_atom, :) = REAL(phase(:, 1), dp)
                END DO
             END DO
-         END DO
-         DO i_cell = 1, n_cells_bvk
-            DO c = 1, n_comp
-               potential_R(:, c, i_cell) = image_sign(:, (c - 1)/n_lm_compensation + 1, i_cell)*potential_R(:, c, i_cell)
-            END DO
-         END DO
+            !$OMP END DO
+            DEALLOCATE (phase)
+            !$OMP END PARALLEL
+         END IF
          ! t(k') = [t1, t2] and t(R)
          ! forces: β(k) = ψ(k)* B_occ(k)ᵀ, B_occ = [Q C_occ; C_h,occ] of all λ
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
@@ -1209,17 +1323,51 @@ CONTAINS
             END DO
          END DO
          !$OMP END PARALLEL DO
-         ! s(k) = Σ_R e^{ik·R} u(R) and z(k) = Σ_l ϕ(k, r_l)* s_l(k) for all k
+         ! s(k) = Σ_R e^{ik·R} u(R), k off the mesh (band path): the cells R nearest to r_l - R_a. W(R) and t(R)
+         ! change sign together under R → R + N_i a_i (same mesh for q and k), so u(R) = W(R) t(R) does not.
+         IF (n_kp > n_kp_scf) THEN
+            s(:, :, n_kp_scf + 1:) = z_zero
+            DO i_atom = 1, SIZE(atom_positions, 2)
+               ALLOCATE (steep_of_atom, SOURCE=PACK([(i_steep, i_steep=1, n_steep)], atom_of_steep == i_atom))
+               !$OMP PARALLEL DEFAULT(NONE) &
+               !$OMP SHARED(atom_positions, bs_env, first_l, i_atom, n, n_cells_bvk, n_kp) &
+               !$OMP SHARED(n_kp_scf, s, search, steep_of_atom, u) &
+               !$OMP PRIVATE(phase, row)
+               ALLOCATE (phase(n_cells_bvk, n_kp - n_kp_scf))
+               !$OMP DO SCHEDULE(DYNAMIC)
+               DO row = 1, n
+                  CALL phases_of_nearest_cells(search, bs_env%ri_rs%cell, &
+                                               bs_env%ri_rs%grid_points(:, first_l + row - 1) - atom_positions(:, i_atom), &
+                                               no_shift, bs_env%kpoints_DOS%xkp(:, n_kp_scf + 1:n_kp), phase)
+                  s(row, steep_of_atom, n_kp_scf + 1:) = MATMUL(u(row, steep_of_atom, :), phase)
+               END DO
+               !$OMP END DO
+               DEALLOCATE (phase)
+               !$OMP END PARALLEL
+               DEALLOCATE (steep_of_atom)
+            END DO
+         END IF
+         ! s(k) of the k mesh: the same sum. For these k, the phase at the nearest cell R + N L is
+         ! e^{ik·(R + N L)} = ± e^{ik·R} with the sign image_sign.
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-         !$OMP SHARED(k_per_thread, n_batch, n_cells_bvk, n_kp, n_steep, phase_back, s, u) &
+         !$OMP SHARED(atom_of_steep, image_sign, n_cells_bvk, n_steep, u) PRIVATE(i_steep)
+         DO i_cell = 1, n_cells_bvk
+            DO i_steep = 1, n_steep
+               u(:, i_steep, i_cell) = image_sign(:, atom_of_steep(i_steep), i_cell)*u(:, i_steep, i_cell)
+            END DO
+         END DO
+         !$OMP END PARALLEL DO
+         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
+         !$OMP SHARED(k_per_thread, n_batch, n_cells_bvk, n_kp_scf, n_steep, phase_back, s, u) &
          !$OMP PRIVATE(n_block)
-         DO first_block = 1, n_kp, k_per_thread
-            n_block = MIN(k_per_thread, n_kp - first_block + 1)
+         DO first_block = 1, n_kp_scf, k_per_thread
+            n_block = MIN(k_per_thread, n_kp_scf - first_block + 1)
             CALL zgemm('N', 'N', n_batch*n_steep, n_block, n_cells_bvk, z_one, u, n_batch*n_steep, &
                        phase_back(:, first_block), n_cells_bvk, z_zero, s(:, 1, first_block), &
                        n_batch*n_steep)
          END DO
          !$OMP END PARALLEL DO
+         ! z(k) = Σ_l ϕ(k, r_l)* s_l(k) for all k
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
          !$OMP SHARED(n_ao, n_batch, n_kp, n_steep, phi_k, s, z)
          DO i_kp = 1, n_kp
@@ -2919,6 +3067,52 @@ CONTAINS
       cell_index(2) = MODULO((cls - 1)/mesh(1), mesh(2))
       cell_index(3) = (cls - 1)/(mesh(1)*mesh(2))
    END FUNCTION cell_of_class
+
+! **************************************************************************************************
+!> \brief Phases e^{ik·R} of the cells R of a k mesh for the Bloch sum of a function f of two centres
+!>        with the distance vector d,
+!>
+!>           f(k) = Σ_R phase(R, k) f(R),   phase(R, k) = 1/n Σ_L (-1)^(p·L) e^{ik·(R + N L)}.
+!>
+!>        The k mesh gives f only up to f(R + N L) = (-1)^(p·L) f(R), N L = (N_1 L_1, N_2 L_2, N_3 L_3).
+!>        f is used at the cells with the shortest distance |d - R - N L|; n equally near cells have the
+!>        weight 1/n. If f comes from this k mesh, all L give the same f(k) at its points.
+!> \param search prepared search for the nearest cells of the k mesh N
+!> \param cell unit cell
+!> \param d distance vector in Cartesian coordinates
+!> \param shift_parity p
+!> \param k_frac k in fractional coordinates
+!> \param phase phase(R, k), R in the order of class_of_cell
+! **************************************************************************************************
+   PURE SUBROUTINE phases_of_nearest_cells(search, cell, d, shift_parity, k_frac, phase)
+      TYPE(nearest_cell_search_type), INTENT(IN)         :: search
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      REAL(KIND=dp), INTENT(IN)                          :: d(3)
+      INTEGER, INTENT(IN)                                :: shift_parity(3)
+      REAL(KIND=dp), INTENT(IN)                          :: k_frac(:, :)
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: phase(:, :)
+
+      INTEGER                                            :: i, i_cell, i_kp, L(3), n_nearest, &
+                                                            nearest_cell(3), s(3)
+      REAL(KIND=dp)                                      :: sign_L
+      REAL(KIND=dp), DIMENSION(SIZE(search%cells, 2))    :: weight
+      INTEGER, DIMENSION(SIZE(search%cells, 2))          :: i_c, i_mesh_cell
+
+      phase(:, :) = z_zero
+      s(:) = NINT(MATMUL(cell%h_inv, d))*cell%perd
+      CALL nearest_cells(search, d, s, n_nearest, i_c, i_mesh_cell, weight)
+      DO i = 1, n_nearest
+         nearest_cell(:) = s + search%cells(:, i_c(i))
+         i_cell = class_of_cell(nearest_cell, search%nmesh)
+         L(:) = (nearest_cell - cell_of_class(i_cell, search%nmesh))/search%nmesh
+         sign_L = REAL(1 - 2*MODULO(SUM(shift_parity*L), 2), dp)
+         DO i_kp = 1, SIZE(k_frac, 2)
+            phase(i_cell, i_kp) = phase(i_cell, i_kp) + &
+                                  weight(i)*sign_L*EXP(gaussi*twopi*SUM(k_frac(:, i_kp)*nearest_cell))
+         END DO
+      END DO
+
+   END SUBROUTINE phases_of_nearest_cells
 
 ! **************************************************************************************************
 !> \brief p_i = 1 in the directions in which the q mesh of the RI-RS terms is shifted by half a

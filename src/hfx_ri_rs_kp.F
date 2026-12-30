@@ -125,12 +125,11 @@ MODULE hfx_ri_rs_kp
         exchange_singular_correction_virial, finish_exchange_derivatives, &
         forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &
         forces_stress_from_metric_and_coulomb, full_k_mesh_of_scf, &
-        grid_and_auto_ri_from_first_geometry, library_bytes, &
-        ll_fft_and_coulomb_matrices, ll_images_at_k_points, ll_indices, &
-        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, min_screening_exponent, &
-        read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, &
-        ri_rs_first_geometry_type, ri_rs_kp_create, set_ri_rs_kp_defaults, &
-        store_grid_and_auto_ri_of_first_geometry
+        grid_and_auto_ri_from_first_geometry, library_bytes, ll_fft_and_coulomb_matrices, &
+        ll_images_at_k_points, ll_indices, mesh_points_in_exchange_order, &
+        metric_and_coulomb_adjoints, min_screening_exponent, read_ri_rs_input, real_bytes, &
+        ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
+        ri_rs_kp_create, set_ri_rs_kp_defaults, store_grid_and_auto_ri_of_first_geometry
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
 

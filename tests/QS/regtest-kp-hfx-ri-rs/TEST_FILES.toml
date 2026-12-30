@@ -34,7 +34,7 @@
 ]
 "07_RIRS_HSE06_Si_restart_band_structure.inp"        = [
   {matcher = "M011", tol = 1e-8, ref = -7.820268738},
-  {matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.70065917}
+  {matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.66189819}
 ]
 "08_RIRS_HF_Si_numeric_dlp_forces_stress.inp"        = [
   {matcher = "M011", tol = 1e-8, ref = -7.573919811},
@@ -97,4 +97,4 @@
   {matcher = "M031", tol = 1e-4, ref = 1.74209530227e-05}
 ]
 # Even MONKHORST-PACK mesh, shifted by half a mesh step: the density matrix changes sign from cell to cell of the supercell
-"23_RIRS_HSE06_Si_shifted_k_mesh_band_structure.inp" = [{matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.71781098}]
+"23_RIRS_HSE06_Si_shifted_k_mesh_band_structure.inp" = [{matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.69576068}]
