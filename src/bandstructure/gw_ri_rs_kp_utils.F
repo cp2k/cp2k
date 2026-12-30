@@ -2130,8 +2130,7 @@ CONTAINS
       !$OMP END PARALLEL DO
       ! The image geometry is common to Σx and every Σc time slice.
       IF (ANY(plan%mesh_index == 0)) THEN
-         CALL image_weights_of_ll(bs_env%ri_rs_kp, env, plan%first_image, plan%last_image, &
-                                  plan%image_weights)
+         CALL image_weights_of_ll(bs_env%ri_rs_kp%qpoints, plan%first_image, plan%image_weights)
       END IF
       CALL timestop(handle)
    END SUBROUTINE prepare_sigma_projection
@@ -2413,7 +2412,7 @@ CONTAINS
 !> \param mesh_slot FFT column for each target
 !> \param sigma_R ...
 !> \param k_targets band k points in send-buffer order
-!> \param plan image range and weights for off-mesh interpolation
+!> \param plan first image cell and image weights for off-mesh interpolation
 !> \param fft lattice images of the (l,l') of this ranks
 !> \param sigma_k ...
 !> \param apply_cutoff use the W distance cutoff on the same centered images as the native FFT
@@ -2455,7 +2454,7 @@ CONTAINS
          cutoff_squared = bs_env%ri_rs%cutoff_radius_v_w**2
       END IF
       CALL ll_images_at_k_points(fft, sigma_R, bs_env%kpoints_scf_desymm%nkp_grid, &
-                                 plan%first_image, plan%last_image, plan%image_weights, &
+                                 plan%first_image, plan%image_weights, &
                                  bs_env%kpoints_DOS%xkp(:, k_targets(offmesh_col(1:n_off))), &
                                  sigma_k, offmesh_col(1:n_off), bs_env%hmat, cutoff_squared)
       DEALLOCATE (offmesh_col)

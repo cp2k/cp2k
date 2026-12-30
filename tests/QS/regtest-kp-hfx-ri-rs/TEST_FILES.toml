@@ -96,3 +96,9 @@
   {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = 0.00354855013},
   {matcher = "M031", tol = 1e-4, ref = 1.74209530227e-05}
 ]
+# Band structure at the second geometry: at the first geometry two equal molecules are half a lattice
+# vector apart (grid points with two equidistant images), at the second geometry no longer
+"23_RIRS_HF_H2_bands_second_geometry.inp"     = [
+  {matcher = "M011", tol = 1e-8, ref = -2.445541118426},
+  {matcher = "BS_band_5_energy", tol = 1e-6, ref = 16.01436268}
+]

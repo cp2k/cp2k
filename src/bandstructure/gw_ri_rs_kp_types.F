@@ -46,7 +46,7 @@ MODULE gw_ri_rs_kp_types
       INTEGER, ALLOCATABLE          :: jobs(:, :), counts(:), mesh_index(:), partner(:), &
                                        partner_slot(:)
       COMPLEX(KIND=dp), ALLOCATABLE :: partner_orbitals(:, :, :, :)
-      INTEGER                       :: first_image(3) = 0, last_image(3) = 0
+      INTEGER                       :: first_image(3) = 0
       REAL(KIND=dp), ALLOCATABLE    :: image_weights(:, :, :)
    END TYPE sigma_projection_type
 

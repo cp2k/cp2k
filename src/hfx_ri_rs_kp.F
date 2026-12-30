@@ -621,7 +621,7 @@ CONTAINS
          hfx_matrix_one_k(:, :), orbitals(:, :, :), P_band(:, :, :), P_mesh(:, :, :), &
          phi_band(:, :, :), S_band(:, :, :), Y_band(:, :, :)
       INTEGER :: first_band, first_image(3), handle, i_batch, i_img, ik, ik_band, ik_local, ispin, &
-         last_image(3), n_ao, n_band, n_band_kpoints_per_batch, n_ll_max, nimages, nspins, owner
+         n_ao, n_band, n_band_kpoints_per_batch, n_ll_max, nimages, nspins, owner
       INTEGER, ALLOCATABLE                               :: band_counts(:), band_order(:)
       LOGICAL                                            :: antiperiodic(3)
       REAL(KIND=dp)                                      :: alpha_s
@@ -675,7 +675,7 @@ CONTAINS
       END DO
       IF (dft_control%do_admm) CALL cp_fm_struct_release(ao_struct)
 
-      CALL image_weights_of_ll(ri_rs_hfx%ri_rs_kp, para_env, first_image, last_image, image_weights)
+      CALL image_weights_of_ll(ri_rs_hfx%ri_rs_kp%qpoints, first_image, image_weights)
       ! D_ll'(R + N_i a_i) = -D_ll'(R) in the directions i where the k mesh is shifted by half a
       ! mesh step against the Γ-centred q mesh, V_ll'(R + N_i a_i) = V_ll'(R)
       antiperiodic(:) = MODULO(NINT(2.0_dp*REAL(ri_rs_hfx%kpoints%nkp_grid, dp)* &
@@ -709,7 +709,7 @@ CONTAINS
                                              xkp_batch(:, para_env%mepos + 1:n_band:para_env%num_pe))
                   ALLOCATE (Y_band(plan%n_ll, 1, n_band))
                   CALL ll_images_at_k_points(plan, D_R, ri_rs_hfx%kpoints%nkp_grid, &
-                                             first_image, last_image, image_weights, &
+                                             first_image, image_weights, &
                                              xkp_batch(:, band_order), Y_band(:, 1, :), &
                                              [(ik, ik=1, n_band)], antiperiodic=antiperiodic)
                   ALLOCATE (exchange_times_ao, MOLD=phi_band)

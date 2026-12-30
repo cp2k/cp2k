@@ -1686,55 +1686,24 @@ CONTAINS
 !>        summands e^{iq·R} X_ll'(R) Y_ll'(R) of the stencil products are periodic on a Γ-centred
 !>        q mesh), averaged
 !>        over the two nearest images in the directions in which a (r_l, r_l') has two
-!>        equidistant images.
-!>        All (r_l, r_l') share one range, with one more cell in every direction in which any (r_l,
-!>        r_l') has two equidistant images.
-!> \param ri_rs_kp RI-RS grid points, cell and q mesh
-!> \param env ranks that share all (r_l, r_l')
+!>        equidistant images. The cells are first_image to 1 - first_image; the last one has a
+!>        weight only for two equidistant images.
+!> \param qpoints q mesh
 !> \param first_image first cell c in every direction
-!> \param last_image last cell c in every direction
 !> \param image_weights weight of the cell c in direction i_dim, indexed
 !>        (c - first_image(i_dim) + 1, i_dim, tied), tied = 1 for a (r_l, r_l') with two equidistant
 !>        images in this direction, else 0
 ! **************************************************************************************************
-   SUBROUTINE image_weights_of_ll(ri_rs_kp, env, first_image, last_image, image_weights)
-      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
-      TYPE(mp_para_env_type), INTENT(IN)                 :: env
-      INTEGER, INTENT(OUT)                               :: first_image(3), last_image(3)
+   SUBROUTINE image_weights_of_ll(qpoints, first_image, image_weights)
+      TYPE(kpoint_type), INTENT(IN)                      :: qpoints
+      INTEGER, INTENT(OUT)                               :: first_image(3)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: image_weights(:, :, :)
 
-      INTEGER                                            :: i_dim, i_image, il, ilp, n_grid, &
-                                                            nmesh(3), shift(3), tied, &
-                                                            tied_directions(3)
-      INTEGER(KIND=int_8)                                :: first_ll, i_ll, n_ll
-      LOGICAL                                            :: tie(3)
+      INTEGER                                            :: i_dim, i_image, nmesh(3), tied
       REAL(KIND=dp)                                      :: boundary(3)
-      REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :)
 
-      n_grid = ri_rs_kp%ri_rs%n_grid_points
-      n_ll = INT(n_grid, int_8)*(n_grid + 1_int_8)/2
-      first_ll = ll_boundary(n_ll, env%mepos, env%num_pe) + 1
-      n_ll = ll_boundary(n_ll, env%mepos + 1, env%num_pe) - first_ll + 1
-      ALLOCATE (fractional_grid(3, n_grid))
-      fractional_grid(:, :) = MATMUL(ri_rs_kp%ri_rs%cell%h_inv, ri_rs_kp%ri_rs%grid_points)
-      DO i_dim = 1, 3
-         IF (ri_rs_kp%ri_rs%cell%perd(i_dim) == 0) fractional_grid(i_dim, :) = 0.0_dp
-      END DO
-      tied_directions(:) = 0
-      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-      !$OMP SHARED(first_ll, fractional_grid, n_ll) PRIVATE(i_ll, il, ilp, shift, tie) &
-      !$OMP REDUCTION(MAX:tied_directions)
-      DO i_ll = 1, n_ll
-         CALL ll_indices(first_ll + i_ll - 1, il, ilp)
-         CALL ll_nearest_image(il, ilp, fractional_grid, shift, tie)
-         tied_directions(:) = MAX(tied_directions, MERGE(1, 0, tie))
-      END DO
-      !$OMP END PARALLEL DO
-      CALL env%max(tied_directions)
-      DEALLOCATE (fractional_grid)
-
-      nmesh = ri_rs_kp%qpoints%nkp_grid
-      boundary = 0.25_dp*(1.0_dp + COS(twopi*ri_rs_kp%qpoints%xkp(:, 1)*nmesh))
+      nmesh = qpoints%nkp_grid
+      boundary = 0.25_dp*(1.0_dp + COS(twopi*qpoints%xkp(:, 1)*nmesh))
       ! Leave out the end points with zero weight for both nearest images.
       first_image = -nmesh/2
       DO i_dim = 1, 3
@@ -1742,11 +1711,10 @@ CONTAINS
             first_image(i_dim) = first_image(i_dim) + 1
          END IF
       END DO
-      last_image = -first_image + tied_directions
-      ALLOCATE (image_weights(MAXVAL(last_image - first_image + 1), 3, 0:1))
+      ALLOCATE (image_weights(MAXVAL(2 - 2*first_image), 3, 0:1))
       DO tied = 0, 1
          DO i_dim = 1, 3
-            DO i_image = first_image(i_dim), last_image(i_dim)
+            DO i_image = first_image(i_dim), 1 - first_image(i_dim)
                image_weights(i_image - first_image(i_dim) + 1, i_dim, tied) = &
                   image_weight(i_image, nmesh(i_dim), tied == 1, boundary(i_dim))
             END DO
@@ -1765,7 +1733,6 @@ CONTAINS
 !> \param values_R X_ll'(R) on the cells of the k mesh, indexed (ll', 1, cell)
 !> \param nmesh k mesh of values_R
 !> \param first_image first cell c in every direction
-!> \param last_image last cell c in every direction
 !> \param image_weights weights of the cells c of image_weights_of_ll
 !> \param xkp k points in units of the reciprocal lattice vectors
 !> \param values_k X_ll'(k) is written to the columns of values_k, indexed (ll', column)
@@ -1774,22 +1741,20 @@ CONTAINS
 !> \param cutoff_squared images with |r_l - r_l' - R|² above this value are left out
 !> \param antiperiodic directions i in which X_ll'(R + N_i a_i) = -X_ll'(R)
 ! **************************************************************************************************
-   SUBROUTINE ll_images_at_k_points(fft, values_R, nmesh, first_image, last_image, image_weights, &
+   SUBROUTINE ll_images_at_k_points(fft, values_R, nmesh, first_image, image_weights, &
                                     xkp, &
                                     values_k, columns, hmat, cutoff_squared, antiperiodic)
       TYPE(X_ll_fft_type), INTENT(IN)                    :: fft
       REAL(KIND=dp), INTENT(IN)                          :: values_R(:, :, :)
-      INTEGER, INTENT(IN)                                :: nmesh(3), first_image(3), last_image(3)
+      INTEGER, INTENT(IN)                                :: nmesh(3), first_image(3)
       REAL(KIND=dp), INTENT(IN)                          :: image_weights(:, :, 0:), xkp(:, :)
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: values_k(:, :)
       INTEGER, INTENT(IN)                                :: columns(:)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: hmat(3, 3), cutoff_squared
       LOGICAL, INTENT(IN), OPTIONAL                      :: antiperiodic(3)
 
-      INTEGER                                            :: c1, c2, c3, i_c, i_first, i_k, i_ll, &
-                                                            i_local, lower(3), n_c, n_k, n_ll, &
-                                                            shift(3), sign_of_wrap(3), tied(3), &
-                                                            wrapped(3)
+      INTEGER :: c1, c2, c3, i_c, i_first, i_k, i_ll, i_local, last_image(3), lower(3), n_c, n_k, &
+         n_ll, shift(3), sign_of_wrap(3), tied(3), wrapped(3)
       REAL(KIND=dp)                                      :: angle, cell(3, 3), cutoff, distance(3), &
                                                             weight
       REAL(KIND=dp), ALLOCATABLE                         :: cos_c(:, :), images(:, :), sin_c(:, :), &
@@ -1807,6 +1772,9 @@ CONTAINS
       ! X_ll'(R + n N_i a_i) = (-1)^(n sign_of_wrap(i)) X_ll'(R)
       sign_of_wrap(:) = 0
       IF (PRESENT(antiperiodic)) sign_of_wrap(:) = MERGE(1, 0, antiperiodic)
+      ! one more cell in the directions in which any (r_l, r_l') of this rank has two equidistant
+      ! images
+      last_image = -first_image + MERGE(1, 0, ANY(fft%image_tie == 1_int_1, DIM=2))
       n_c = PRODUCT(last_image - first_image + 1)
       ALLOCATE (cos_c(n_c, n_k), sin_c(n_c, n_k))
       DO i_k = 1, n_k
