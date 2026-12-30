@@ -189,10 +189,206 @@ MODULE qs_ks_methods
    LOGICAL, PARAMETER :: debug_this_module = .TRUE.
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_methods'
 
+   PUBLIC :: init_projected_response
    PUBLIC :: calc_rho_tot_gspace, qs_ks_update_qs_env, qs_ks_build_kohn_sham_matrix, &
              qs_ks_allocate_basics, evaluate_core_matrix_traces, rebuild_ks_matrix
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Read the fixed fractional Fourier basis and field vectors before the reference SCF.
+!> \param qs_env Quickstep environment
+! **************************************************************************************************
+   SUBROUTINE init_projected_response(qs_env)
+      USE, INTRINSIC :: ieee_arithmetic, ONLY: ieee_is_finite, ieee_quiet_nan, ieee_value
+      USE cp_files, ONLY: open_file, close_file
+      USE input_cp2k_as, ONLY: ao_export, ao_force
+      USE kinds, ONLY: default_path_length
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+
+      CHARACTER(LEN=default_path_length)                 :: filename
+      CHARACTER(LEN=default_string_length)               :: expression, tag
+      INTEGER                                            :: ios, iu, m, n, task
+      LOGICAL                                            :: active, analytic, hybrid, requested
+      TYPE(dft_control_type), POINTER                    :: control
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(section_vals_type), POINTER                   :: as_input, hf, section
+
+      section => section_vals_get_subs_vals(qs_env%input, "DFT%AO_RESPONSE")
+      CALL section_vals_val_get(section, "FIELD_FILE_NAME", c_val=filename, explicit=requested)
+      IF (.NOT. requested) RETURN
+      CALL get_qs_env(qs_env, dft_control=control, para_env=para_env)
+      CALL section_vals_val_get(section, "TASK", i_val=task)
+      CALL section_vals_val_get(qs_env%input, "DFT%XC%2ND_DERIV_ANALYTICAL", l_val=analytic)
+      hf => section_vals_get_subs_vals(qs_env%input, "DFT%XC%HF")
+      CALL section_vals_get(hf, explicit=hybrid)
+      as_input => section_vals_get_subs_vals(qs_env%input, "DFT%ACTIVE_SPACE")
+      CALL section_vals_get(as_input, explicit=active)
+      IF (active .OR. hybrid .OR. .NOT. analytic .OR. control%nspins /= 1 .OR. .NOT. control%qs_control%gpw) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Projected response requires paired GPW, analytic semilocal XC and no ACTIVE_SPACE")
+      END IF
+      IF (.NOT. control%apply_external_potential) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "FIELD_FILE_NAME requires EXTERNAL_POTENTIAL with FUNCTION 0*X")
+      END IF
+      IF (control%expot_control%read_from_cube .OR. control%expot_control%maxwell_solver) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Cannot combine projected response with a cube or Maxwell field")
+      END IF
+      CALL section_vals_val_get(qs_env%input, "DFT%EXTERNAL_POTENTIAL%FUNCTION", c_val=expression)
+      IF (TRIM(expression) /= "0*X") THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Use FUNCTION 0*X to avoid overwriting a nonzero external potential")
+      END IF
+      IF (ALLOCATED(qs_env%projected_response)) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Use a fresh single point for each projected response request")
+      END IF
+
+      IF (para_env%is_source()) THEN
+         CALL open_file(filename, unit_number=iu, file_status="OLD", file_action="READ")
+         tag = ""
+         n = 0
+         m = -1
+         READ (iu, *, IOSTAT=ios) tag, n, m
+         IF (ios /= 0 .OR. tag /= "CP2K_FIELD_V1" .OR. n < 1 .OR. m < 0) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "Expected CP2K_FIELD_V1 followed by the mode and probe counts")
+         END IF
+         IF ((task == ao_export .AND. m /= 0) .OR. (task /= ao_export .AND. m < 2) .OR. &
+             (task == ao_force .AND. m /= 2)) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "Use zero probes for EXPORT, at least two for FOCK and exactly two for FORCE")
+         END IF
+      END IF
+      CALL para_env%bcast(n, para_env%source)
+      CALL para_env%bcast(m, para_env%source)
+      ALLOCATE (qs_env%projected_response)
+      ASSOCIATE (r => qs_env%projected_response)
+         ALLOCATE (r%modes(4, n), r%coefficients(n, 0:m))
+         IF (para_env%is_source()) THEN
+            r%modes = ieee_value(0.0_dp, ieee_quiet_nan)
+            r%coefficients = ieee_value(0.0_dp, ieee_quiet_nan)
+            READ (iu, *, IOSTAT=ios) r%modes
+            IF (ios /= 0 .OR. .NOT. ALL(ieee_is_finite(r%modes))) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "Incomplete or nonfinite Fourier mode data")
+            END IF
+            IF (ANY(ABS(r%modes(:3, :) - ANINT(r%modes(:3, :))) > 0.0_dp) .OR. &
+                ANY(MAXVAL(ABS(r%modes(:3, :)), DIM=1) < 1.0_dp)) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "Expected nonzero reciprocal lattice vectors in integer coordinates")
+            END IF
+            READ (iu, *, IOSTAT=ios) r%coefficients
+            IF (ios /= 0 .OR. .NOT. ALL(ieee_is_finite(r%coefficients))) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "Incomplete or nonfinite field coefficients")
+            END IF
+            IF (m > 0) THEN
+               IF (ANY(ABS(r%coefficients(:, 0) - r%coefficients(:, 1)) > 1.0E-12_dp)) THEN
+                  CALL cp_abort(__LOCATION__, &
+                                "The first density must use the reference field")
+               END IF
+            END IF
+            READ (iu, *, IOSTAT=ios) tag
+            IF (.NOT. IS_IOSTAT_END(ios)) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "Unexpected data following field coefficients")
+            END IF
+            CALL close_file(iu)
+         END IF
+         CALL para_env%bcast(r%modes, para_env%source)
+         CALL para_env%bcast(r%coefficients, para_env%source)
+      END ASSOCIATE
+   END SUBROUTINE init_projected_response
+
+! **************************************************************************************************
+!> \brief Evaluate the field on each rank's portion of the global real-space grid.
+!> \param qs_env Quickstep environment
+!> \param vee Electrostatic potential with the sign convention for electrons
+! **************************************************************************************************
+   SUBROUTINE projected_field(qs_env, vee)
+      USE mathconstants, ONLY: twopi
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(pw_r3d_rs_type), POINTER                      :: vee
+
+      INTEGER                                            :: i, j, k, l
+      REAL(dp)                                           :: angle(3), step(3)
+
+      step = twopi/REAL(vee%pw_grid%npts, dp)
+      ASSOCIATE (r => qs_env%projected_response)
+         DO k = LBOUND(vee%array, 3), UBOUND(vee%array, 3)
+            DO j = LBOUND(vee%array, 2), UBOUND(vee%array, 2)
+               DO i = LBOUND(vee%array, 1), UBOUND(vee%array, 1)
+                  angle = step*REAL([i, j, k] - vee%pw_grid%bounds(1, :), dp)
+                  vee%array(i, j, k) = 0.0_dp
+                  DO l = 1, SIZE(r%modes, 2)
+                     vee%array(i, j, k) = vee%array(i, j, k) - r%coefficients(l, r%slot)* &
+                                          COS(DOT_PRODUCT(r%modes(1:3, l), angle) + r%modes(4, l))
+                  END DO
+               END DO
+            END DO
+         END DO
+      END ASSOCIATE
+   END SUBROUTINE projected_field
+
+! **************************************************************************************************
+!> \brief Store the first density and evaluate v_xc[rho_0] + f_xc[rho_0] (rho - rho_0) thereafter.
+!> \param qs_env Quickstep environment
+!> \param rho Current probe density
+!> \param xc_section Exchange-correlation settings
+!> \param pool Plane-wave memory pool
+!> \param v Exchange-correlation potential to linearize
+! **************************************************************************************************
+   SUBROUTINE projected_xc(qs_env, rho, xc_section, pool, v)
+      USE qs_rho_types, ONLY: qs_rho_create, qs_rho_release
+      USE qs_rho_methods, ONLY: qs_rho_copy, qs_rho_scale_and_add
+      USE qs_rho_atom_types, ONLY: rho_atom_type
+      USE qs_fxc, ONLY: qs_fxc_create
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(qs_rho_type), POINTER                         :: rho
+      TYPE(section_vals_type), POINTER                   :: xc_section
+      TYPE(pw_pool_type), POINTER                        :: pool
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: v
+
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: kernel, tau
+      TYPE(qs_rho_type), POINTER                         :: direction
+      TYPE(rho_atom_type), DIMENSION(:), POINTER         :: a0, a1
+
+      ASSOCIATE (r => qs_env%projected_response)
+         IF (r%slot == 0) RETURN
+         IF (.NOT. ASSOCIATED(v)) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "Projected response requires a semilocal XC potential")
+         END IF
+         IF (r%slot == 1) THEN
+            CPASSERT(.NOT. ASSOCIATED(r%reference))
+            ALLOCATE (r%reference)
+            CALL qs_rho_create(r%reference)
+            CALL qs_rho_copy(rho, r%reference, pool, 1, factor=1.0_dp)
+            ALLOCATE (r%vxc, source=v(1)%array)
+            RETURN
+         END IF
+         CPASSERT(ASSOCIATED(r%reference))
+         ALLOCATE (direction)
+         CALL qs_rho_create(direction)
+         CALL qs_rho_copy(rho, direction, pool, 1, factor=1.0_dp)
+         CALL qs_rho_scale_and_add(direction, r%reference, 1.0_dp, -1.0_dp)
+         NULLIFY (a0, a1, kernel, tau)
+         CALL qs_fxc_create(qs_env, r%reference, direction, a0, xc_section, .FALSE., kernel, tau, a1, &
+                            dispersion_env=qs_env%dispersion_env)
+         IF (ASSOCIATED(tau)) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "Kinetic energy density response is not supported")
+         END IF
+         v(1)%array = r%vxc + kernel(1)%array
+         CALL pool%give_back_pw(kernel(1))
+         DEALLOCATE (kernel)
+         CALL qs_rho_release(direction)
+         DEALLOCATE (direction)
+      END ASSOCIATE
+   END SUBROUTINE projected_xc
 
 ! **************************************************************************************************
 !> \brief routine where the real calculations are made: the
@@ -585,6 +781,7 @@ CONTAINS
 
       ! Adds the External Potential if requested
       IF (dft_control%apply_external_potential) THEN
+         IF (ALLOCATED(qs_env%projected_response)) CALL projected_field(qs_env, vee)
          ! Compute the energy due to the external potential
          ee_ener = 0.0_dp
          DO ispin = 1, nspins
@@ -1358,6 +1555,9 @@ CONTAINS
          ! Pointing my_rho to the density matrix rho_ao
          my_rho => rho_ao
 
+         IF (ALLOCATED(qs_env%projected_response)) THEN
+            CALL projected_xc(qs_env, rho, xc_section, auxbas_pw_pool, v_rspace_new)
+         END IF
          CALL sum_up_and_integrate(qs_env, ks_matrix, rho, my_rho, vppl_rspace, &
                                    v_rspace_new, v_rspace_new_aux_fit, v_tau_rspace, v_tau_rspace_aux_fit, &
                                    v_sic_rspace, v_spin_ddapc_rest_r, v_sccs_rspace, v_rspace_embed, &

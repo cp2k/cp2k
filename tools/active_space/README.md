@@ -347,3 +347,28 @@ its spin and two active indices, followed by ng Coulomb potential values before 
 last line is `END`. Check integral screening and grid convergence before differentiating. The dense
 matrices are replicated per rank. Grid output scales with ng times the number of AOs and retained
 pairs.
+
+### Projected embedding fields
+
+For density functional embedding with a fixed cell, an external optimizer can represent an
+electronic potential as a sum of cosines. Set `AO_RESPONSE / FIELD_FILE_NAME` and enable
+`DFT / EXTERNAL_POTENTIAL` with `FUNCTION 0*X` to reserve the external potential for this field. Use
+spin-paired molecular GPW, semilocal XC with `2ND_DERIV_ANALYTICAL T` and no `ACTIVE_SPACE`. Hybrid
+and kinetic-energy-density response are excluded.
+
+The first line is `CP2K_FIELD_V1 nmode m`. Each mode has a nonzero integer reciprocal lattice triple
+**q** and a phase in radians. Follow the modes with the reference vector and m probe vectors of
+nmode coefficients in hartree. Start each vector on a new line. A coefficient c contributes c cos(2π
+**q** · **s** + phase) to the electron potential at fractional grid coordinate **s** relative to the
+global grid origin.
+
+- `EXPORT` uses m = 0 and includes the reference field in the SCF.
+- `FOCK` uses m ≥ 2. Supply the reference density as probe 1 and repeat the reference field for this
+  probe. Subsequent Fock matrices use the linearized XC potential v_xc[ρ₀] + f_xc\[ρ₀\](ρ − ρ₀) and
+  the corresponding field. The density and field counts must agree.
+- `FORCE` uses m = 2. Supply the reference and the displaced density followed by a single W matrix.
+  The force contraction uses probe 2.
+
+These are response terms at fixed basis functions for the potential. The driver optimizes the
+coefficients and assembles the adjoint gradient. This interface does not differentiate a moving
+atom-centered auxiliary basis.

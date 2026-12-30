@@ -1327,11 +1327,17 @@ CONTAINS
             WRITE (ou, '(A,3(1X,I0))') "CP2K_FOCK_V1", n, ns, m
          END IF
          CALL para_env%bcast(m, para_env%source)
-         IF (task == ao_force .AND. m /= 1) THEN
+         IF (ALLOCATED(qs_env%projected_response)) THEN
+            IF (m /= UBOUND(qs_env%projected_response%coefficients, 2)) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "Mismatched field and density counts for projected response")
+            END IF
+         ELSE IF (task == ao_force .AND. m /= 1) THEN
             CALL cp_abort(__LOCATION__, &
                           "FORCE requires exactly one density")
          END IF
          DO k = 1, m
+            IF (ALLOCATED(qs_env%projected_response)) qs_env%projected_response%slot = k
             DO i = 1, ns
                CALL read_matrix(p(i)%matrix)
             END DO

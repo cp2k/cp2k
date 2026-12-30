@@ -598,7 +598,7 @@ CONTAINS
                           description="Export molecular GPW or GAPW reference data or evaluate fixed-density "// &
                           "response terms for an external driver. FOCK and FORCE replace the SCF density. "// &
                           "The resulting energies and forces are not stationary observables.", &
-                          n_keywords=4, n_subsections=0, repeats=.FALSE.)
+                          n_keywords=5, n_subsections=0, repeats=.FALSE.)
 
       CALL keyword_create(keyword, __LOCATION__, name="TASK", &
                           description="Use ENERGY for EXPORT or FOCK and ENERGY_FORCE for FORCE.", &
@@ -628,6 +628,14 @@ CONTAINS
                           "Coulomb pair potentials on the FULL_GPW grid. Requires EXPORT, manual orbital "// &
                           "selection and one MPI rank. This file can be large.", &
                           usage="GRID_FILE_NAME grid.dat", default_c_val="")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="FIELD_FILE_NAME", &
+                          description="Fourier modes and field coefficients for projected embedding response. "// &
+                          "Requires spin-paired GPW with semilocal XC and EXTERNAL_POTENTIAL FUNCTION 0*X. "// &
+                          "For FOCK and FORCE the first supplied density defines the XC linearization point.", &
+                          usage="FIELD_FILE_NAME field.dat", default_c_val="")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
    END SUBROUTINE create_ao_response_section

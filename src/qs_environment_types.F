@@ -194,6 +194,13 @@ MODULE qs_environment_types
              qs_env_part_release, &
              set_qs_env
 
+   ! Per-environment state for projected embedding response at a fixed geometry.
+   TYPE projected_response_type
+      INTEGER :: slot = 0
+      REAL(dp), ALLOCATABLE :: modes(:, :), coefficients(:, :), vxc(:, :, :)
+      TYPE(qs_rho_type), POINTER :: reference => NULL()
+   END TYPE projected_response_type
+
 ! **************************************************************************************************
 !> \param local_rho_set contains the atomic, compensations and core densities
 !>                       and the local parts of the xc terms
@@ -229,6 +236,7 @@ MODULE qs_environment_types
 ! **************************************************************************************************
 
    TYPE qs_environment_type
+      TYPE(projected_response_type), ALLOCATABLE :: projected_response
       LOGICAL :: qmmm = .FALSE., qmmm_periodic = .FALSE.
       LOGICAL :: mimic = .FALSE.
       LOGICAL :: requires_mo_derivs = .FALSE.
@@ -1595,6 +1603,13 @@ CONTAINS
       IF (ASSOCIATED(qs_env%image_coeff)) THEN
          DEALLOCATE (qs_env%image_coeff)
       END IF
+      IF (ALLOCATED(qs_env%projected_response)) THEN
+         IF (ASSOCIATED(qs_env%projected_response%reference)) THEN
+            CALL qs_rho_release(qs_env%projected_response%reference)
+            DEALLOCATE (qs_env%projected_response%reference)
+         END IF
+         DEALLOCATE (qs_env%projected_response)
+      END IF
       ! ZMP
       IF (ASSOCIATED(qs_env%rho_external)) THEN
          CALL qs_rho_release(qs_env%rho_external)
@@ -1837,6 +1852,13 @@ CONTAINS
       END IF
       IF (ASSOCIATED(qs_env%image_coeff)) THEN
          DEALLOCATE (qs_env%image_coeff)
+      END IF
+      IF (ALLOCATED(qs_env%projected_response)) THEN
+         IF (ASSOCIATED(qs_env%projected_response%reference)) THEN
+            CALL qs_rho_release(qs_env%projected_response%reference)
+            DEALLOCATE (qs_env%projected_response%reference)
+         END IF
+         DEALLOCATE (qs_env%projected_response)
       END IF
       ! ZMP
       IF (ASSOCIATED(qs_env%rho_external)) THEN

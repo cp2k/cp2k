@@ -11,4 +11,5 @@
 "H_H_given_embed.inp"                        = [{matcher = "M011", tol = 2e-9, ref = -0.493423398186967}]
 "H2O_H2_pbe_baerends_uks.inp"                = [{matcher = "M011", tol = 2e-9, ref = -18.32071072625252}]
 "H2O_H2_pbe_FAB.inp"                         = [{matcher = "M011", tol = 2e-9, ref = -18.37606268484219}]
+"h2_projected_response.inp"                  = [{matcher = "Atomic_force_1_z", tol = 2e-8, ref = 0.2721173055661}]
 #EOF

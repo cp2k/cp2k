@@ -38,7 +38,8 @@ MODULE qs_energy
                                               qs_environment_type
    USE qs_harris_methods,               ONLY: harris_energy_correction
    USE qs_harris_types,                 ONLY: harris_type
-   USE qs_ks_methods,                   ONLY: qs_ks_update_qs_env
+   USE qs_ks_methods,                   ONLY: init_projected_response,&
+                                              qs_ks_update_qs_env
    USE qs_matrix_w,                     ONLY: compute_matrix_w
    USE qs_nonscf,                       ONLY: nonscf
    USE qs_scf,                          ONLY: scf
@@ -108,6 +109,7 @@ CONTAINS
 
          NULLIFY (dft_control, energy, harris_env)
          CALL qs_energies_init(qs_env, my_calc_forces)
+         CALL init_projected_response(qs_env)
          CALL get_qs_env(qs_env=qs_env, dft_control=dft_control, scf_control=scf_control, energy=energy, &
                          harris_env=harris_env)
          ! no spin-orbit coupling energy (DFT%SOC) of the previous geometry in the SCF
