@@ -75,10 +75,9 @@ MODULE kpoint_transform
    PUBLIC :: cell_to_k_transform
 
    ! Borrowed storage for one Bloch matrix in either direction of the transform.
-   ! Use z for a native complex matrix or re and optionally im for real FMs.
    TYPE, PUBLIC :: kp_matrix_view_type
       TYPE(cp_fm_struct_type), POINTER :: matrix_struct => NULL()
-      REAL(dp), CONTIGUOUS, POINTER :: re(:, :) => NULL(), im(:, :) => NULL()
+      REAL(dp), CONTIGUOUS, POINTER :: re(:, :) => NULL()
       COMPLEX(dp), CONTIGUOUS, POINTER :: z(:, :) => NULL()
    END TYPE kp_matrix_view_type
 
@@ -514,7 +513,7 @@ CONTAINS
    END SUBROUTINE rskp_transform_prepare
 
 ! **************************************************************************************************
-!> \brief Evaluate one k point directly into an FM, split-FM or CFM target.
+!> \brief Evaluate one k point directly into a real or complex FM.
 !>        The handle owns mutable scratch; concurrent evaluations need separate handles.
 !>        Evaluation uses the batch backend with width one and no communication.
 !>        Groups that do not own the requested global k point leave outputs unchanged.
@@ -522,15 +521,14 @@ CONTAINS
 !> \param source_index one-based source row index supplied at preparation
 !> \param k global k-point index
 !> \param xkp full global k-point coordinates
-!> \param fm_re real output matrix for split-FM storage
-!> \param fm_im optional imaginary output matrix for split-FM storage
+!> \param fm_re real output matrix
 !> \param cfm optional complex full-matrix output
 ! **************************************************************************************************
-   SUBROUTINE rskp_transform_evaluate(prepared, source_index, k, xkp, fm_re, fm_im, cfm)
+   SUBROUTINE rskp_transform_evaluate(prepared, source_index, k, xkp, fm_re, cfm)
       TYPE(rskp_prepared_transform_type), INTENT(INOUT)  :: prepared
       INTEGER, INTENT(IN)                                :: source_index, k
       REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
-      TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL, TARGET  :: fm_re, fm_im
+      TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL, TARGET  :: fm_re
       TYPE(cp_cfm_type), INTENT(INOUT), OPTIONAL, TARGET :: cfm
 
       INTEGER                                            :: first_local
@@ -539,7 +537,6 @@ CONTAINS
       CPASSERT(ALLOCATED(prepared%values))
       CPASSERT(source_index >= 1 .AND. source_index <= SIZE(prepared%values))
       CPASSERT(PRESENT(fm_re) .NEQV. PRESENT(cfm))
-      CPASSERT(.NOT. PRESENT(fm_im) .OR. PRESENT(fm_re))
       CPASSERT(ALLOCATED(prepared%work))
       CPASSERT(k >= 1 .AND. k <= SIZE(xkp, 2))
       first_local = k
@@ -554,10 +551,6 @@ CONTAINS
       ELSE
          output(1)%matrix_struct => fm_re%matrix_struct
          output(1)%re => fm_re%local_data
-         IF (PRESENT(fm_im)) THEN
-            CPASSERT(cp_fm_struct_equivalent(fm_re%matrix_struct, fm_im%matrix_struct))
-            output(1)%im => fm_im%local_data
-         END IF
       END IF
       CALL cell_to_k_backend_evaluate_batch(prepared%values(source_index), prepared%route, &
                                             xkp(:, k:k), first_local, prepared%work, output)
@@ -1655,7 +1648,6 @@ CONTAINS
                output(ik)%z(:, :) = z_zero
             ELSE
                output(ik)%re(:, :) = 0.0_dp
-               IF (ASSOCIATED(output(ik)%im)) output(ik)%im(:, :) = 0.0_dp
             END IF
          END DO
       END IF
@@ -1758,7 +1750,7 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: dense(:)
       INTEGER                                            :: element, i, k
       INTEGER(KIND=int_8)                                :: dest
-      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: im(:), re(:)
+      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: re(:)
 
       CPASSERT(SIZE(output) == SIZE(values, 2))
       DO k = 1, SIZE(values, 2)
@@ -1775,23 +1767,15 @@ CONTAINS
             END DO
          ELSE
             re(1:SIZE(output(k)%re, KIND=int_8)) => output(k)%re
-            NULLIFY (im)
-            IF (ASSOCIATED(output(k)%im)) im(1:SIZE(output(k)%im, KIND=int_8)) => output(k)%im
 !$OMP SIMD PRIVATE(element,dest,value)
             DO i = 1, SIZE(values, 1)
                element = first_element + i - 1
                dest = route%element_offset(1, element)
                value = scale*values(i, k)
-               IF (dest > 0) THEN
-                  re(dest) = REAL(value, dp)
-                  IF (ASSOCIATED(im)) im(dest) = AIMAG(value)
-               END IF
+               IF (dest > 0) re(dest) = REAL(value, dp)
                dest = route%element_offset(2, element)
                value = scale*(REAL(mirror_sign, dp)*CONJG(values(i, k)))
-               IF (dest > 0) THEN
-                  re(dest) = REAL(value, dp)
-                  IF (ASSOCIATED(im)) im(dest) = AIMAG(value)
-               END IF
+               IF (dest > 0) re(dest) = REAL(value, dp)
             END DO
          END IF
       END DO
@@ -2093,17 +2077,18 @@ CONTAINS
 
       COMPLEX(KIND=dp)                                   :: value
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: complex_values(:)
-      INTEGER                                            :: element, first, ic, igroup, j, nc, &
-                                                            nelem, nphase, width
+      INTEGER                                            :: element, first, igroup, j, nc, nelem, &
+                                                            nphase, width
       INTEGER(KIND=int_8)                                :: dest, nfactor
+      REAL(KIND=dp)                                      :: imag_part, real_part
       REAL(KIND=dp), CONTIGUOUS, POINTER                 :: factors(:, :), real_values(:), &
                                                             RESULT(:, :)
 
       CPASSERT(route%transform%backend == rskp_backend_gemm)
       width = SIZE(xkp, 2)
-      nc = 2
       IF (width == 0) RETURN
-      IF (ASSOCIATED(output(1)%re) .AND. .NOT. ASSOCIATED(output(1)%im) .AND. AIMAG(snapshot%scale) == 0.0_dp) nc = 1
+      ! A complex scale mixes the sine term into a real output.
+      nc = MERGE(2, 1, ASSOCIATED(output(1)%z) .OR. AIMAG(snapshot%scale) /= 0.0_dp)
       DO igroup = 1, SIZE(route%transform%phase_count, 2)
          first = route%element_first(igroup)
          nelem = route%element_first(igroup + 1) - first
@@ -2129,34 +2114,16 @@ CONTAINS
                   IF (dest > 0) complex_values(dest) = snapshot%scale*REAL(snapshot%mirror_sign, dp)*CONJG(value)
                END DO
             ELSE
-               DO ic = 1, MERGE(2, 1, ASSOCIATED(output(j)%im))
-                  IF (ic == 1) THEN
-                     real_values(1:SIZE(output(j)%re, KIND=int_8)) => output(j)%re
-                  ELSE
-                     real_values(1:SIZE(output(j)%im, KIND=int_8)) => output(j)%im
-                  END IF
-!$OMP SIMD PRIVATE(dest,value)
-                  DO element = first, route%element_first(igroup + 1) - 1
-                     dest = route%element_offset(1, element)
-                     IF (AIMAG(snapshot%scale) == 0.0_dp) THEN
-                        IF (dest > 0) real_values(dest) = REAL(snapshot%scale, dp)* &
-                                                          RESULT(element - first + 1, j + (ic - 1)*width)
-                     ELSE
-                        value = snapshot%scale*CMPLX(RESULT(element - first + 1, j), &
-                                                     RESULT(element - first + 1, width + j), dp)
-                        IF (dest > 0) real_values(dest) = MERGE(REAL(value, dp), AIMAG(value), ic == 1)
-                     END IF
-                     dest = route%element_offset(2, element)
-                     IF (AIMAG(snapshot%scale) == 0.0_dp) THEN
-                        IF (dest > 0) real_values(dest) = REAL(snapshot%scale, dp)*REAL(snapshot%mirror_sign, dp)* &
-                                                          MERGE(1.0_dp, -1.0_dp, ic == 1)* &
-                                                          RESULT(element - first + 1, j + (ic - 1)*width)
-                     ELSE
-                        value = snapshot%scale*REAL(snapshot%mirror_sign, dp)* &
-                                CMPLX(RESULT(element - first + 1, j), -RESULT(element - first + 1, width + j), dp)
-                        IF (dest > 0) real_values(dest) = MERGE(REAL(value, dp), AIMAG(value), ic == 1)
-                     END IF
-                  END DO
+               real_values(1:SIZE(output(j)%re, KIND=int_8)) => output(j)%re
+!$OMP SIMD PRIVATE(dest,real_part,imag_part)
+               DO element = first, route%element_first(igroup + 1) - 1
+                  real_part = REAL(snapshot%scale, dp)*RESULT(element - first + 1, j)
+                  imag_part = 0.0_dp
+                  IF (nc == 2) imag_part = AIMAG(snapshot%scale)*RESULT(element - first + 1, width + j)
+                  dest = route%element_offset(1, element)
+                  IF (dest > 0) real_values(dest) = real_part - imag_part
+                  dest = route%element_offset(2, element)
+                  IF (dest > 0) real_values(dest) = REAL(snapshot%mirror_sign, dp)*(real_part + imag_part)
                END DO
             END IF
          END DO
@@ -2192,7 +2159,6 @@ CONTAINS
             output(j)%z(:, :) = z_zero
          ELSE
             output(j)%re(:, :) = 0.0_dp
-            IF (ASSOCIATED(output(j)%im)) output(j)%im(:, :) = 0.0_dp
          END IF
       END DO
       SELECT CASE (route%transform%backend)
@@ -2320,7 +2286,6 @@ CONTAINS
                END DO
             ELSE
                packed(pos:pos + last - first, 1) = source%re(first:last, j)
-               IF (ASSOCIATED(source%im)) packed(pos:pos + last - first, 2) = source%im(first:last, j)
             END IF
          ELSE
             DO i = first, last
@@ -2330,7 +2295,6 @@ CONTAINS
                   packed(pos, 2) = AIMAG(source%z(i, j))
                ELSE
                   packed(pos, 1) = source%re(i, j)
-                  IF (ASSOCIATED(source%im)) packed(pos, 2) = source%im(i, j)
                END IF
             END DO
          END IF
@@ -2396,7 +2360,7 @@ CONTAINS
       nelement = block_shape(1)*block_shape(2)
       nimage = SIZE(images, 2)
       IF (nelement == 0 .OR. nimage == 0 .OR. nk == 0) RETURN
-      nc = MERGE(2, 1, ASSOCIATED(source(1, 1)%z) .OR. ASSOCIATED(source(1, 1)%im))
+      nc = MERGE(2, 1, ASSOCIATED(source(1, 1)%z))
 
       ! Gauge, time reversal and transposition are already applied during packing.
       ! Only images with both orientations need an additional sample at -R.
@@ -2542,7 +2506,7 @@ CONTAINS
                                                             reduced(:, :, :, :), work(:)
 
       CPASSERT(SIZE(gemm_ctx) > 0)
-      real_only = .NOT. (ASSOCIATED(source(1, 1)%z) .OR. ASSOCIATED(source(1, 1)%im))
+      real_only = .NOT. ASSOCIATED(source(1, 1)%z)
       nc = MERGE(1, 2, real_only)
       nspin = SIZE(source, 2)
       CPASSERT(SIZE(xkp, 2) == SIZE(ikp_index) .AND. SIZE(weight) == SIZE(ikp_index))

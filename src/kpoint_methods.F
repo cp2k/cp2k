@@ -2206,7 +2206,7 @@ CONTAINS
 !> \param sab_nl ...
 !> \param fmwork  FM work matrices (kpoint group)
 !> \param for_aux_fit ...
-!> \param pmat_ext Optional external FMs by local k point, real/imaginary component and spin.
+!> \param pmat_ext Optional external real FMs by local k point and spin.
 !> \param overlap_rs ...
 !> \param mixed_aux_orb ...
 !> \param add_weights if present, add weighted blocks to denmat. Weights follow sab_nl.
@@ -2223,8 +2223,7 @@ CONTAINS
          POINTER                                         :: sab_nl
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN), TARGET :: fmwork
       LOGICAL, OPTIONAL                                  :: for_aux_fit
-      TYPE(cp_fm_type), DIMENSION(:, :, :), INTENT(IN), &
-         OPTIONAL                                        :: pmat_ext
+      TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: pmat_ext(:, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
          POINTER                                         :: overlap_rs
       LOGICAL, OPTIONAL                                  :: mixed_aux_orb
@@ -2236,8 +2235,8 @@ CONTAINS
       INTEGER                                            :: handle, ik, ikp, ispin, kplocal, nimg, &
                                                             nkp, nspin
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: aux_fit, compatible, do_symmetric, &
-                                                            local, mixed_aux_orb_local, regular_fft
+      LOGICAL                                            :: aux_fit, do_symmetric, local, &
+                                                            mixed_aux_orb_local, regular_fft
       TYPE(dbcsr_p_type), DIMENSION(2)                   :: components
       TYPE(dbcsr_type), POINTER                          :: cpmat, rpmat
       TYPE(kp_matrix_view_type), ALLOCATABLE             :: source(:, :)
@@ -2294,6 +2293,8 @@ CONTAINS
       IF (PRESENT(cpmat_ext)) THEN
          CPASSERT(.NOT. PRESENT(pmat_ext))
          CPASSERT(ALL(SHAPE(cpmat_ext) == [kplocal, nspin]))
+      ELSE IF (PRESENT(pmat_ext)) THEN
+         CPASSERT(ALL(SHAPE(pmat_ext) == [kplocal, nspin]))
       END IF
       ALLOCATE (source(kplocal, nspin))
       DO ispin = 1, nspin
@@ -2303,15 +2304,8 @@ CONTAINS
                   src%matrix_struct => cpmat_ext(ikp, ispin)%matrix_struct
                   src%z => cpmat_ext(ikp, ispin)%local_data
                ELSE IF (PRESENT(pmat_ext)) THEN
-                  src%matrix_struct => pmat_ext(ikp, 1, ispin)%matrix_struct
-                  src%re => pmat_ext(ikp, 1, ispin)%local_data
-                  IF (.NOT. kpoint%use_real_wfn) THEN
-                     compatible = cp_fm_struct_equivalent(src%matrix_struct, pmat_ext(ikp, 2, ispin)%matrix_struct)
-                     compatible = compatible .AND. ALL(src%matrix_struct%first_p_pos == &
-                                                       pmat_ext(ikp, 2, ispin)%matrix_struct%first_p_pos)
-                     CPASSERT(compatible)
-                     src%im => pmat_ext(ikp, 2, ispin)%local_data
-                  END IF
+                  src%matrix_struct => pmat_ext(ikp, ispin)%matrix_struct
+                  src%re => pmat_ext(ikp, ispin)%local_data
                ELSE
                   src%matrix_struct => kp(ikp)%density_struct
                   IF (kpoint%use_real_wfn) THEN
@@ -2907,7 +2901,7 @@ CONTAINS
       inter => kpoint%para_env_inter_kp
       local = para_env%num_pe == 1
       kplocal = SIZE(source, 1)
-      nc = MERGE(2, 1, ASSOCIATED(source(1, 1)%z) .OR. ASSOCIATED(source(1, 1)%im))
+      nc = MERGE(2, 1, ASSOCIATED(source(1, 1)%z))
       fms => source(1, 1)%matrix_struct
       same_layout = .TRUE.
       DO ispin = 1, SIZE(source, 2)
@@ -3078,7 +3072,7 @@ CONTAINS
       ngroup = inter%num_pe
       mine = inter%mepos + 1
       local_k = SIZE(source)
-      nc = MERGE(2, 1, ASSOCIATED(source(1)%z) .OR. ASSOCIATED(source(1)%im))
+      nc = MERGE(2, 1, ASSOCIATED(source(1)%z))
       tile_size = INT(nrow, int_8)*ncol
       ! Avoid default-integer overflow, including float-rounded partition limits.
       nel = 0
@@ -3139,7 +3133,7 @@ CONTAINS
          ! Read each k-point in column segments, skipping FM padding. Each
          ! destination receives its pencils in k-major order.
 !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(STATIC) &
-!$OMP SHARED(source, sendbuf, scount, sdispl, ranges, batch, width, nc, nrow, local_k, ngroup) &
+!$OMP SHARED(source, sendbuf, scount, sdispl, ranges, batch, width, nrow, local_k, ngroup) &
 !$OMP PRIVATE(first, i, j, pos, left, length)
          DO ikp = 1, local_k
             DO group = 1, ngroup
@@ -3153,9 +3147,6 @@ CONTAINS
                   length = MIN(left, nrow - i + 1)
                   IF (ASSOCIATED(source(ikp)%z)) THEN
                      sendbuf(pos:pos + length - 1) = source(ikp)%z(i:i + length - 1, j)
-                  ELSE IF (nc == 2) THEN
-                     sendbuf(pos:pos + length - 1) = CMPLX(source(ikp)%re(i:i + length - 1, j), &
-                                                           source(ikp)%im(i:i + length - 1, j), dp)
                   ELSE
                      sendbuf(pos:pos + length - 1) = CMPLX(source(ikp)%re(i:i + length - 1, j), 0.0_dp, dp)
                   END IF

@@ -1861,7 +1861,7 @@ CONTAINS
                                                             struct_orb_orb
       TYPE(cp_fm_type)                                   :: work_aux_aux, work_aux_orb
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fmwork
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: fm_ks
+      TYPE(cp_fm_type), ALLOCATABLE                      :: fm_ks(:, :)
       TYPE(dbcsr_nbl_pattern_type)                       :: pattern
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -1902,17 +1902,17 @@ CONTAINS
       IF (use_real_wfn) THEN
          CALL cp_fm_create(work_aux_aux, struct_aux_aux)
          CALL cp_fm_create(work_aux_orb, struct_aux_orb)
-         ALLOCATE (fm_ks(kplocal, 1, nspins))
+         ALLOCATE (fm_ks(kplocal, nspins))
          DO ikp = 1, kplocal
             kp => kpoints%kp_aux_env(ikp)
             ik = kp_range(1) + ikp - 1
             DO ispin = 1, nspins
-               CALL cp_fm_create(fm_ks(ikp, 1, ispin), struct_orb_orb)
+               CALL cp_fm_create(fm_ks(ikp, ispin), struct_orb_orb)
                CALL kpoint_operator_evaluate(ctx, ispin, kpoint_slot_ks, ik, fm_re=work_aux_aux)
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_aux_fit, &
                                   1.0_dp, work_aux_aux, kp%amat, 0.0_dp, work_aux_orb)
                CALL parallel_gemm('T', 'N', nao_orb, nao_orb, nao_aux_fit, &
-                                  factor, kp%amat, work_aux_orb, 0.0_dp, fm_ks(ikp, 1, ispin))
+                                  factor, kp%amat, work_aux_orb, 0.0_dp, fm_ks(ikp, ispin))
             END DO
          END DO
          CALL cp_fm_release(work_aux_aux)
@@ -2656,8 +2656,7 @@ CONTAINS
       TYPE(cp_fm_struct_type), POINTER                   :: struct_aux_aux, struct_aux_orb
       TYPE(cp_fm_type)                                   :: S_inv, work_aux_aux, work_aux_aux2, &
                                                             work_aux_orb
-      TYPE(cp_fm_type), ALLOCATABLE                      :: fmwork(:)
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: fm_skap, fm_skapa
+      TYPE(cp_fm_type), ALLOCATABLE                      :: fm_skap(:, :), fm_skapa(:, :), fmwork(:)
       TYPE(dbcsr_nbl_pattern_type)                       :: aux_pattern, mixed_pattern
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_aux_fit, matrix_s_aux_fit, &
                                                             matrix_s_aux_fit_vs_orb, matrix_skap, &
@@ -2732,7 +2731,7 @@ CONTAINS
          CALL cp_fm_create(work_aux_orb, struct_aux_orb)
          CALL cp_fm_create(work_aux_aux2, struct_aux_aux)
          CALL cp_fm_create(S_inv, struct_aux_aux)
-         ALLOCATE (fm_skap(kplocal, 1, nspins), fm_skapa(kplocal, 1, nspins))
+         ALLOCATE (fm_skap(kplocal, nspins), fm_skapa(kplocal, nspins))
       ELSE
          CALL cp_cfm_create(cwork_aux_orb, struct_aux_orb)
          CALL cp_cfm_create(cS_inv, struct_aux_aux)
@@ -2765,8 +2764,8 @@ CONTAINS
 
          DO ispin = 1, nspins
             IF (use_real_wfn) THEN
-               CALL cp_fm_create(fm_skap(ikp, 1, ispin), struct_aux_orb)
-               CALL cp_fm_create(fm_skapa(ikp, 1, ispin), struct_aux_aux)
+               CALL cp_fm_create(fm_skap(ikp, ispin), struct_aux_orb)
+               CALL cp_fm_create(fm_skapa(ikp, ispin), struct_aux_aux)
                CALL rskp_transform_evaluate(transform, ispin, ik, kpoints%xkp, fm_re=work_aux_aux)
                !We need to calculate S^-1*K*A*P and S^-1*K*A*P*A^T
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_aux_fit, nao_aux_fit, 1.0_dp, S_inv, &
@@ -2775,9 +2774,9 @@ CONTAINS
                                   kp%amat, 0.0_dp, work_aux_orb) ! S^-1 * K * A
                CALL parallel_gemm('N', 'N', nao_aux_fit, nao_orb, nao_orb, 1.0_dp, work_aux_orb, &
                                   kpoints%kp_env(ikp)%pmat(ispin), 0.0_dp, &
-                                  fm_skap(ikp, 1, ispin)) ! S^-1 * K * A * P
-               CALL parallel_gemm('N', 'T', nao_aux_fit, nao_aux_fit, nao_orb, 1.0_dp, fm_skap(ikp, 1, ispin), &
-                                  kp%amat, 0.0_dp, fm_skapa(ikp, 1, ispin))
+                                  fm_skap(ikp, ispin)) ! S^-1 * K * A * P
+               CALL parallel_gemm('N', 'T', nao_aux_fit, nao_aux_fit, nao_orb, 1.0_dp, fm_skap(ikp, ispin), &
+                                  kp%amat, 0.0_dp, fm_skapa(ikp, ispin))
 
             ELSE
                CALL cp_cfm_create(cfm_skap(ikp, ispin), struct_aux_orb)

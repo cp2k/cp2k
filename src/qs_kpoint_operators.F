@@ -262,7 +262,7 @@ CONTAINS
    END FUNCTION native_layout
 
 ! **************************************************************************************************
-!> \brief Copy an already distributed Bloch operator into a caller-owned complex or split matrix.
+!> \brief Copy an already distributed Bloch operator into a caller-owned complex or real matrix.
 !> \param source ...
 !> \param output destination on the same group layout
 ! **************************************************************************************************
@@ -275,7 +275,6 @@ CONTAINS
          output%z(:, :) = source%local_data
       ELSE
          output%re(:, :) = REAL(source%local_data, dp)
-         IF (ASSOCIATED(output%im)) output%im(:, :) = AIMAG(source%local_data)
       END IF
    END SUBROUTINE native_copy
 
