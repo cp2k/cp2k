@@ -299,6 +299,9 @@ Specific options of --with-PKG:
                           This does not include other DeepModeling utilities
                           like DP-GEN or dpdata.
                           Default = no
+  --with-prokyon          Enable interface to Prokyon library for on-the-fly
+                          machine learning of interatomic potentials.
+                          Default = install
   --with-gsl              Enable the GNU scientific library (GSL).
                           This package is required for PLUMED and SIRIUS.
                           Default = install
@@ -434,7 +437,7 @@ math_list="mkl acml openblas"
 lib_list="fftw eigen libint libxc gauxc libxsmm libxs libxstream cosma scalapack
           elpa dbcsr cusolvermp plumed spfft spla gsl spglib hdf5 libvdwxc sirius
           libvori libtorch deepmd ace dftd4 tblite pugixml libsmeagol fmt trexio
-          libfci greenx gmp mcl libgint skala_ftorch libwignernj"
+          libfci greenx gmp mcl libgint skala_ftorch libwignernj prokyon"
 package_list="${tool_list} ${mpi_list} ${math_list} ${lib_list}"
 # ------------------------------------------------------------------------
 
@@ -484,6 +487,7 @@ with_tblite="__INSTALL__"
 with_libsmeagol="__DONTUSE__"
 with_mcl="__DONTUSE__"
 with_libgint="__DONTUSE__"
+with_prokyon="__INSTALL__"
 # the math and mpi libraries are chosen by their respective modes.
 # default math library settings, MATH_MODE picks the math library
 # to use, and with_* defines the default method of installation if it
@@ -860,6 +864,9 @@ Otherwise use option no."
       ;;
     --with-ace*)
       with_ace=$(read_with "${1}")
+      ;;
+    --with-prokyon*)
+      with_prokyon=$(read_with "${1}")
       ;;
     --with-plumed*)
       with_plumed=$(read_with "${1}")

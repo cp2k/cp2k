@@ -260,6 +260,7 @@ TOOLCHAIN_CMAKE_OPTIONS="
   libxs:LIBXS
   libxsmm:LIBXSMM
   plumed:PLUMED
+  prokyon:PROKYON
   sirius:SIRIUS
   skala_ftorch:SKALA_FTORCH
   spglib:SPGLIB

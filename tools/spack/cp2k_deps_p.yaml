@@ -246,7 +246,7 @@ spack:
 
   repos:
     builtin:
-      commit: a41f1942515f9e480a41dd0a602787c11336dd93 # 2026-12-27
+      commit: ca1d4cbd7a1385619dc638a9e5a0ee9d4f60bdc5 # 2026-12-28
 
   specs:
     # Build tools
@@ -290,6 +290,7 @@ spack:
     - "pace@2025.12.4.1"
     - "pexsi@2.0.0"
     - "plumed@2.10.3"
+    - "prokyon@0.1.3"
     - "py-torch@2.16.0"
     - "sirius@7.12.0"
     - "spfft@1.1.1"
