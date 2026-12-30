@@ -33,9 +33,10 @@ MODULE ri_rs_api
    USE ri_rs_kp_X_ll_fft,                    ONLY: &
         X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_k_to_cells, &
         add_hermitian_columns_to_real, add_ll_matrices_times_vectors, columns_per_mpi_batch, &
-        hermitian_columns_from_real, image_weights_of_ll, ll_batch_cols, ll_images_at_k_points, &
-        ll_images_batch, ll_indices, mesh_points_in_exchange_order, project_X_ll_to_ri_basis, &
-        project_ri_matrix_to_X_ll, ri_columns_per_batch, unpack_ll_columns
+        hermitian_columns_from_real, ll_batch_cols, ll_images_at_k_points, ll_images_batch, &
+        ll_indices, max_number_of_nearest_cells, mesh_points_in_exchange_order, nearest_cells, &
+        prepare_nearest_cell_search, project_X_ll_to_ri_basis, project_ri_matrix_to_X_ll, &
+        ri_columns_per_batch, unpack_ll_columns
    USE ri_rs_kp_compute_Z_lP,                ONLY: Z_lP_charge_column_prefactor
    USE ri_rs_kp_compute_d_lP_numeric,        ONLY: write_ri_rs_progress
    USE ri_rs_kp_exchange_energy,             ONLY: &
@@ -66,6 +67,7 @@ MODULE ri_rs_api
                                                    ri_rs_kp_create
    USE ri_rs_kp_types,                       ONLY: X_ll_fft_release,&
                                                    X_ll_fft_type,&
+                                                   nearest_cell_search_type,&
                                                    ri_matrix_of_q_type,&
                                                    ri_rs_kp_release
    USE ri_rs_memory_budget,                  ONLY: budget_after_reserve,&
@@ -142,10 +144,13 @@ MODULE ri_rs_api
              compute_ri_interaction_q, compute_metric_inverse_at_q_zero, coulomb_matrix_from_K_q, &
              neutralise_fitted_ll_charge, ri_2c_integrals_cells_to_q, ri_2c_integrals_of_all_cells
 
+   ! cells R + L of a k mesh nearest to a distance vector
+   PUBLIC :: nearest_cell_search_type, nearest_cells, prepare_nearest_cell_search
+
    ! matrices X_ll'(k) and X_ll'(R) on (r_l, r_l'): FFT, projection on the RI basis
    PUBLIC :: add_hermitian_columns_to_real, add_ll_matrices_times_vectors, columns_per_mpi_batch, &
-             hermitian_columns_from_real, image_weights_of_ll, ll_batch_cols, &
-             ll_images_at_k_points, ll_images_batch, ll_indices, mesh_points_in_exchange_order, &
+             hermitian_columns_from_real, ll_batch_cols, ll_images_at_k_points, ll_images_batch, &
+             ll_indices, max_number_of_nearest_cells, mesh_points_in_exchange_order, &
              project_ri_matrix_to_X_ll, project_X_ll_to_ri_basis, ri_columns_per_batch, &
              unpack_ll_columns, X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, &
              X_ll_fft_release, X_ll_k_to_cells

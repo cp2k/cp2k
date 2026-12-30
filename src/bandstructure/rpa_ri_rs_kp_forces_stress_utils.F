@@ -266,7 +266,7 @@ CONTAINS
       DO i_batch = 1, n_ll_batches
          CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, para_env, fft_work, &
                               .FALSE., k_order, &
-                              bs_env%ri_rs_kp%index_of_minus_q)
+                              bs_env%ri_rs_kp%index_of_minus_q, use_nearest_cells=.FALSE.)
          CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_work, gwkp_env%eigenvalues_G(:, :, 1), &
                                                  band_weights_follow_eigenvalues(bs_env))
          ALLOCATE (values_k(fft_work%n_ll, 1, nkp), W_R(fft_work%n_ll, 1, n_cells))
@@ -686,7 +686,7 @@ CONTAINS
       ! R is a sum over the (r_l, r_l'): each batch of grid columns adds its (r_l, r_l').
       DO i_batch = 1, n_ll_batches
          CALL X_ll_fft_create(bs_env%ri_rs_kp, i_batch, n_ll_batches, para_env, fft_work, &
-                              .FALSE., needed_q)
+                              .FALSE., needed_q, use_nearest_cells=.FALSE.)
          CALL G_ll_minus_k_from_conjugate_G_ll_k(fft_work, gwkp_env%eigenvalues_G(:, :, 1), &
                                                  band_weights_follow_eigenvalues(bs_env))
          ALLOCATE (G_grid_k(fft_work%n_ll, 1, nkp), chi_grid_q(fft_work%n_ll, 1, n_q_needed))
