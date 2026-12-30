@@ -1352,18 +1352,15 @@ CONTAINS
 !> \brief Project a Bloch density and reduce the on-site occupations.
 !> \param kpoints Selected overlap columns and parallel distribution.
 !> \param q Weighted occupations; does not change the ground-state occupation caches.
-!> \param density Optional split-complex response from OT.
-!> \param cdensity Optional complex response. Without either response, use the SCF density.
+!> \param cdensity Optional complex response. If absent, use the SCF density.
 ! **************************************************************************************************
-   SUBROUTINE plus_u_kp_project(kpoints, q, density, cdensity)
+   SUBROUTINE plus_u_kp_project(kpoints, q, cdensity)
       TYPE(kpoint_type), POINTER                         :: kpoints
       REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: q(:, :)
-      TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: density(:, :, :)
       TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: cdensity(:, :)
 
       INTEGER                                            :: handle, ik, ispin, kplocal, m, nspin, &
-                                                            nworkers, thread
-      TYPE(cp_cfm_type), ALLOCATABLE                     :: work(:)
+                                                            nworkers
       TYPE(kpoint_env_type), POINTER                     :: kp
 
       m = SIZE(q, 1)
@@ -1371,28 +1368,16 @@ CONTAINS
       CALL timeset("plus_u_kp_population", handle)
       nspin = SIZE(q, 2)
       kplocal = SIZE(kpoints%kp_env)
-      kp => kpoints%kp_env(1)
       nworkers = 1
 !$    IF (kpoints%para_env_kp%num_pe == 1) nworkers = MIN(omp_get_max_threads(), kplocal)
       q(:, :) = 0.0_dp
-      IF (PRESENT(density)) THEN
-         ALLOCATE (work(nworkers))
-         DO thread = 1, nworkers
-            CALL cp_cfm_create(work(thread), kp%density_struct)
-         END DO
-      END IF
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(nworkers) IF(nworkers > 1) &
-!$OMP SHARED(kpoints,density,cdensity,work,nspin,kplocal,nworkers) PRIVATE(ik,ispin,kp,thread) REDUCTION(+:q)
+!$OMP SHARED(kpoints,cdensity,nspin,kplocal,nworkers) PRIVATE(ik,ispin,kp) REDUCTION(+:q)
       DO ik = 1, kplocal
-         thread = 1
-!$       thread = omp_get_thread_num() + 1
          kp => kpoints%kp_env(ik)
          DO ispin = 1, nspin
             IF (PRESENT(cdensity)) THEN
                CALL plus_u_kp_accumulate(kp, q(:, ispin), cpmat=cdensity(ik, ispin))
-            ELSE IF (PRESENT(density)) THEN
-               CALL cp_fm_to_cfm(density(ik, 1, ispin), density(ik, 2, ispin), work(thread))
-               CALL plus_u_kp_accumulate(kp, q(:, ispin), cpmat=work(thread))
             ELSE IF (kpoints%use_real_wfn) THEN
                CALL plus_u_kp_accumulate(kp, q(:, ispin), pmat=kp%pmat(ispin))
             ELSE
@@ -1403,11 +1388,6 @@ CONTAINS
 !$OMP END PARALLEL DO
       ! Each entry is a local tile contraction: reduce once across groups AND group ranks.
       CALL kpoints%para_env%sum(q)
-      IF (ALLOCATED(work)) THEN
-         DO thread = 1, nworkers
-            CALL cp_cfm_release(work(thread))
-         END DO
-      END IF
       CALL timestop(handle)
    END SUBROUTINE plus_u_kp_project
 
@@ -1565,15 +1545,13 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Project a Bloch density response and return its orbital potential response, including +J.
 !> \param qs_env Quickstep environment with Bloch projectors and current U/J.
-!> \param density Unweighted split-complex Bloch density response (local k point, component, spin).
 !> \param cdensity Unweighted complex Bloch density response (local k point, spin).
 !> \param response Globally summed on-site potential response; ground-state caches are preserved.
 !> \param occupations On-site occupations of density, from which response is computed.
 ! **************************************************************************************************
-   SUBROUTINE plus_u_kp_kernel(qs_env, density, response, occupations, cdensity)
+   SUBROUTINE plus_u_kp_kernel(qs_env, cdensity, response, occupations)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: density(:, :, :)
-      TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: cdensity(:, :)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: cdensity(:, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: response(:, :)
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: occupations(:, :)
 
@@ -1587,16 +1565,11 @@ CONTAINS
 
       CALL get_qs_env(qs_env, kpoints=kpoints, particle_set=particles, qs_kind_set=qs_kinds)
       m = SIZE(kpoints%hubbard_q, 1)
-      CPASSERT(PRESENT(density) .NEQV. PRESENT(cdensity))
-      IF (PRESENT(cdensity)) THEN
-         nspin = SIZE(cdensity, 2)
-      ELSE
-         nspin = SIZE(density, 3)
-      END IF
+      nspin = SIZE(cdensity, 2)
       ALLOCATE (response(m, nspin))
       response(:, :) = 0.0_dp
       IF (m == 0) RETURN
-      CALL plus_u_kp_project(kpoints, response, density, cdensity)
+      CALL plus_u_kp_project(kpoints, response, cdensity)
       IF (PRESENT(occupations)) occupations(:, :) = response(:, :)
       IF (ALLOCATED(kpoints%shells)) THEN
          DO i = 1, SIZE(kpoints%shells)

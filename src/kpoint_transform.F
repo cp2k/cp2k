@@ -37,7 +37,6 @@ MODULE kpoint_transform
                                               k_grid_to_cell_work_type
    USE local_gemm_api,                  ONLY: local_gemm_ctxt_type
    USE mathconstants,                   ONLY: twopi,&
-                                              z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_para_env_type
    USE qs_neighbor_list_types,          ONLY: get_iterator_info,&
@@ -75,10 +74,9 @@ MODULE kpoint_transform
    PUBLIC :: cell_to_k_transform
 
    ! Borrowed storage for one Bloch matrix in either direction of the transform.
-   ! Use z for a native complex matrix or re and optionally im for real FMs.
    TYPE, PUBLIC :: kp_matrix_view_type
       TYPE(cp_fm_struct_type), POINTER :: matrix_struct => NULL()
-      REAL(dp), CONTIGUOUS, POINTER :: re(:, :) => NULL(), im(:, :) => NULL()
+      REAL(dp), CONTIGUOUS, POINTER :: re(:, :) => NULL()
       COMPLEX(dp), CONTIGUOUS, POINTER :: z(:, :) => NULL()
    END TYPE kp_matrix_view_type
 
@@ -138,11 +136,10 @@ MODULE kpoint_transform
    TYPE rskp_values_type
       REAL(KIND=dp), ALLOCATABLE :: packed(:)
       LOGICAL, ALLOCATABLE :: active(:, :)
-      ! Unscaled canonical elements by local k; mirrors and FM padding are not stored.
+      ! Canonical elements by local k; mirrors and FM padding are not stored.
       COMPLEX(KIND=dp), ALLOCATABLE :: fft_values(:, :)
       TYPE(dbcsr_p_type), POINTER :: source(:, :) => NULL()
       INTEGER :: matrix_row = 0, mirror_sign = 1
-      COMPLEX(KIND=dp) :: scale = z_one
    END TYPE rskp_values_type
 
    ! Slot-free owner for captured source rows sharing one target-local R-to-K map.
@@ -415,10 +412,9 @@ CONTAINS
 !> \param nkp_grid regular-grid dimensions
 !> \param kp_dist optional global k ranges by inter-group rank; omit for a world target
 !> \param mirror_sign transpose parity (+1 Hermitian, -1 anti-Hermitian)
-!> \param scale complex prefactor applied to direct and mirrored contributions
 ! **************************************************************************************************
    SUBROUTINE rskp_transform_prepare(prepared, source, source_rows, source_sab, cell_to_index, target_struct, &
-                                     world, group, inter, backend, xkp, nkp_grid, kp_dist, mirror_sign, scale)
+                                     world, group, inter, backend, xkp, nkp_grid, kp_dist, mirror_sign)
 
       TYPE(rskp_prepared_transform_type), INTENT(INOUT)  :: prepared
       TYPE(dbcsr_p_type), POINTER                        :: source(:, :)
@@ -433,7 +429,6 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
       INTEGER, INTENT(IN)                                :: nkp_grid(3)
       INTEGER, INTENT(IN), OPTIONAL                      :: kp_dist(:, :), mirror_sign
-      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: scale
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'rskp_transform_prepare'
 
@@ -490,7 +485,7 @@ CONTAINS
          CALL cell_to_k_backend_prepare(prepared%route, phase_xkp, nkp_grid, max_backend_bytes)
       END IF
       DO irow = 1, SIZE(source_rows)
-         CALL rskp_capture(source, source_rows(irow), prepared%route, prepared%values(irow), mirror_sign, scale)
+         CALL rskp_capture(source, source_rows(irow), prepared%route, prepared%values(irow), mirror_sign)
       END DO
       IF (backend == rskp_backend_fft) THEN
          nk_local = SIZE(xkp, 2)
@@ -514,7 +509,7 @@ CONTAINS
    END SUBROUTINE rskp_transform_prepare
 
 ! **************************************************************************************************
-!> \brief Evaluate one k point directly into an FM, split-FM or CFM target.
+!> \brief Evaluate one k point directly into a real or complex FM.
 !>        The handle owns mutable scratch; concurrent evaluations need separate handles.
 !>        Evaluation uses the batch backend with width one and no communication.
 !>        Groups that do not own the requested global k point leave outputs unchanged.
@@ -522,15 +517,14 @@ CONTAINS
 !> \param source_index one-based source row index supplied at preparation
 !> \param k global k-point index
 !> \param xkp full global k-point coordinates
-!> \param fm_re real output matrix for split-FM storage
-!> \param fm_im optional imaginary output matrix for split-FM storage
+!> \param fm_re real output matrix
 !> \param cfm optional complex full-matrix output
 ! **************************************************************************************************
-   SUBROUTINE rskp_transform_evaluate(prepared, source_index, k, xkp, fm_re, fm_im, cfm)
+   SUBROUTINE rskp_transform_evaluate(prepared, source_index, k, xkp, fm_re, cfm)
       TYPE(rskp_prepared_transform_type), INTENT(INOUT)  :: prepared
       INTEGER, INTENT(IN)                                :: source_index, k
       REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
-      TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL, TARGET  :: fm_re, fm_im
+      TYPE(cp_fm_type), INTENT(INOUT), OPTIONAL, TARGET  :: fm_re
       TYPE(cp_cfm_type), INTENT(INOUT), OPTIONAL, TARGET :: cfm
 
       INTEGER                                            :: first_local
@@ -539,7 +533,6 @@ CONTAINS
       CPASSERT(ALLOCATED(prepared%values))
       CPASSERT(source_index >= 1 .AND. source_index <= SIZE(prepared%values))
       CPASSERT(PRESENT(fm_re) .NEQV. PRESENT(cfm))
-      CPASSERT(.NOT. PRESENT(fm_im) .OR. PRESENT(fm_re))
       CPASSERT(ALLOCATED(prepared%work))
       CPASSERT(k >= 1 .AND. k <= SIZE(xkp, 2))
       first_local = k
@@ -554,10 +547,6 @@ CONTAINS
       ELSE
          output(1)%matrix_struct => fm_re%matrix_struct
          output(1)%re => fm_re%local_data
-         IF (PRESENT(fm_im)) THEN
-            CPASSERT(cp_fm_struct_equivalent(fm_re%matrix_struct, fm_im%matrix_struct))
-            output(1)%im => fm_im%local_data
-         END IF
       END IF
       CALL cell_to_k_backend_evaluate_batch(prepared%values(source_index), prepared%route, &
                                             xkp(:, k:k), first_local, prepared%work, output)
@@ -1446,17 +1435,15 @@ CONTAINS
 !> \param matrix_row row to snapshot
 !> \param route context-owned metadata, counts and reusable packing buffer
 !> \param snapshot immutable tile-local values
-!> \param mirror_sign transpose parity of the unscaled operator (+1 or -1)
-!> \param scale complex prefactor, applied after forming direct and mirrored values
+!> \param mirror_sign transpose parity of the operator (+1 or -1)
 ! **************************************************************************************************
-   SUBROUTINE rskp_capture(source, matrix_row, route, snapshot, mirror_sign, scale)
+   SUBROUTINE rskp_capture(source, matrix_row, route, snapshot, mirror_sign)
 
       TYPE(dbcsr_p_type), POINTER                        :: source(:, :)
       INTEGER, INTENT(IN)                                :: matrix_row
       TYPE(rskp_route_type), INTENT(INOUT), TARGET       :: route
       TYPE(rskp_values_type), INTENT(OUT), TARGET        :: snapshot
       INTEGER, INTENT(IN), OPTIONAL                      :: mirror_sign
-      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: scale
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rskp_capture'
 
@@ -1478,7 +1465,6 @@ CONTAINS
       snapshot%matrix_row = matrix_row
       IF (PRESENT(mirror_sign)) snapshot%mirror_sign = mirror_sign
       CPASSERT(ABS(snapshot%mirror_sign) == 1)
-      IF (PRESENT(scale)) snapshot%scale = scale
       IF (world%num_pe == 1) THEN
          ! Add each image to its fixed raw-FFT or parity-GEMM panels.
          DO iblock = 1, SIZE(route%entry, 2)
@@ -1587,7 +1573,6 @@ CONTAINS
       NULLIFY (snapshot%source)
       snapshot%matrix_row = 0
       snapshot%mirror_sign = 1
-      snapshot%scale = z_one
 
    END SUBROUTINE rskp_values_release
 
@@ -1613,7 +1598,7 @@ CONTAINS
 !> \param kp_dist global k-point range of each group
 !> \param inter communicator joining equivalent FM ranks across groups
 !> \param max_bytes soft workspace target, excluding retained inputs and destinations
-!> \param cache optional unscaled canonical elements by local k point
+!> \param cache optional canonical elements by local k point
 !> \param output optional final matrix destinations, instead of cache
 ! **************************************************************************************************
    SUBROUTINE cell_to_k_sparse_fft(snapshot, route, xkp, nkp_grid, kp_dist, inter, max_bytes, cache, output)
@@ -1655,7 +1640,6 @@ CONTAINS
                output(ik)%z(:, :) = z_zero
             ELSE
                output(ik)%re(:, :) = 0.0_dp
-               IF (ASSOCIATED(output(ik)%im)) output(ik)%im(:, :) = 0.0_dp
             END IF
          END DO
       END IF
@@ -1728,7 +1712,7 @@ CONTAINS
                IF (PRESENT(cache)) THEN
                   cache(start:start + ntile - 1, :) = canonical
                ELSE
-                  CALL cell_to_k_scatter(canonical, start, route, snapshot%mirror_sign, snapshot%scale, output=output)
+                  CALL cell_to_k_scatter(canonical, start, route, snapshot%mirror_sign, output)
                END IF
             END DO
             DEALLOCATE (transformed, received)
@@ -1737,61 +1721,47 @@ CONTAINS
    END SUBROUTINE cell_to_k_sparse_fft
 
 ! **************************************************************************************************
-!> \brief Scatter unscaled canonical element tiles into caller-owned dense destinations.
-!>        The caller clears the destinations once. Mirror parity applies before complex scaling.
+!> \brief Scatter canonical element tiles into caller-owned dense destinations.
+!>        The caller clears the destinations once.
 !> \param values canonical elements by local k point
 !> \param first_element first canonical element in the route
 !> \param route immutable destination offsets
 !> \param mirror_sign transpose parity
-!> \param scale complex output prefactor
 !> \param output destination views for this k-point tile
 ! **************************************************************************************************
-   SUBROUTINE cell_to_k_scatter(values, first_element, route, mirror_sign, scale, output)
+   SUBROUTINE cell_to_k_scatter(values, first_element, route, mirror_sign, output)
       COMPLEX(KIND=dp), INTENT(IN)                       :: values(:, :)
       INTEGER, INTENT(IN)                                :: first_element
       TYPE(rskp_route_type), INTENT(IN)                  :: route
       INTEGER, INTENT(IN)                                :: mirror_sign
-      COMPLEX(KIND=dp), INTENT(IN)                       :: scale
       TYPE(kp_matrix_view_type), INTENT(IN)              :: output(:)
 
-      COMPLEX(KIND=dp)                                   :: value
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: dense(:)
       INTEGER                                            :: element, i, k
       INTEGER(KIND=int_8)                                :: dest
-      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: im(:), re(:)
+      REAL(KIND=dp), CONTIGUOUS, POINTER                 :: re(:)
 
       CPASSERT(SIZE(output) == SIZE(values, 2))
       DO k = 1, SIZE(values, 2)
          IF (ASSOCIATED(output(k)%z)) THEN
             dense(1:SIZE(output(k)%z, KIND=int_8)) => output(k)%z
-!$OMP SIMD PRIVATE(element,dest,value)
+!$OMP SIMD PRIVATE(element,dest)
             DO i = 1, SIZE(values, 1)
                element = first_element + i - 1
                dest = route%element_offset(1, element)
-               IF (dest > 0) dense(dest) = scale*values(i, k)
+               IF (dest > 0) dense(dest) = values(i, k)
                dest = route%element_offset(2, element)
-               value = REAL(mirror_sign, dp)*CONJG(values(i, k))
-               IF (dest > 0) dense(dest) = scale*value
+               IF (dest > 0) dense(dest) = REAL(mirror_sign, dp)*CONJG(values(i, k))
             END DO
          ELSE
             re(1:SIZE(output(k)%re, KIND=int_8)) => output(k)%re
-            NULLIFY (im)
-            IF (ASSOCIATED(output(k)%im)) im(1:SIZE(output(k)%im, KIND=int_8)) => output(k)%im
-!$OMP SIMD PRIVATE(element,dest,value)
+!$OMP SIMD PRIVATE(element,dest)
             DO i = 1, SIZE(values, 1)
                element = first_element + i - 1
                dest = route%element_offset(1, element)
-               value = scale*values(i, k)
-               IF (dest > 0) THEN
-                  re(dest) = REAL(value, dp)
-                  IF (ASSOCIATED(im)) im(dest) = AIMAG(value)
-               END IF
+               IF (dest > 0) re(dest) = REAL(values(i, k), dp)
                dest = route%element_offset(2, element)
-               value = scale*(REAL(mirror_sign, dp)*CONJG(values(i, k)))
-               IF (dest > 0) THEN
-                  re(dest) = REAL(value, dp)
-                  IF (ASSOCIATED(im)) im(dest) = AIMAG(value)
-               END IF
+               IF (dest > 0) re(dest) = REAL(mirror_sign, dp)*REAL(values(i, k), dp)
             END DO
          END IF
       END DO
@@ -2038,7 +2008,7 @@ CONTAINS
 !>        Packed input belongs to the snapshot and is shared by every k tile.
 !> \param route borrowed local AO-element layout
 !> \param nk local k-point count
-!> \param ncomp contraction components for preallocated outputs (two for a complex source scale)
+!> \param ncomp contraction components for preallocated outputs (two for a complex output)
 !> \param nworkers requested workers, reduced to fit the workspace
 !> \param nmatrices retained complex operator tiles; zero writes existing matrix views
 !> \param max_bytes shared-phase, worker-scratch and output-tile budget
@@ -2093,17 +2063,16 @@ CONTAINS
 
       COMPLEX(KIND=dp)                                   :: value
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: complex_values(:)
-      INTEGER                                            :: element, first, ic, igroup, j, nc, &
-                                                            nelem, nphase, width
+      INTEGER                                            :: element, first, igroup, j, nc, nelem, &
+                                                            nphase, width
       INTEGER(KIND=int_8)                                :: dest, nfactor
       REAL(KIND=dp), CONTIGUOUS, POINTER                 :: factors(:, :), real_values(:), &
                                                             RESULT(:, :)
 
       CPASSERT(route%transform%backend == rskp_backend_gemm)
       width = SIZE(xkp, 2)
-      nc = 2
       IF (width == 0) RETURN
-      IF (ASSOCIATED(output(1)%re) .AND. .NOT. ASSOCIATED(output(1)%im) .AND. AIMAG(snapshot%scale) == 0.0_dp) nc = 1
+      nc = MERGE(2, 1, ASSOCIATED(output(1)%z))
       DO igroup = 1, SIZE(route%transform%phase_count, 2)
          first = route%element_first(igroup)
          nelem = route%element_first(igroup + 1) - first
@@ -2124,39 +2093,18 @@ CONTAINS
                DO element = first, route%element_first(igroup + 1) - 1
                   value = CMPLX(RESULT(element - first + 1, j), RESULT(element - first + 1, width + j), KIND=dp)
                   dest = route%element_offset(1, element)
-                  IF (dest > 0) complex_values(dest) = snapshot%scale*value
+                  IF (dest > 0) complex_values(dest) = value
                   dest = route%element_offset(2, element)
-                  IF (dest > 0) complex_values(dest) = snapshot%scale*REAL(snapshot%mirror_sign, dp)*CONJG(value)
+                  IF (dest > 0) complex_values(dest) = REAL(snapshot%mirror_sign, dp)*CONJG(value)
                END DO
             ELSE
-               DO ic = 1, MERGE(2, 1, ASSOCIATED(output(j)%im))
-                  IF (ic == 1) THEN
-                     real_values(1:SIZE(output(j)%re, KIND=int_8)) => output(j)%re
-                  ELSE
-                     real_values(1:SIZE(output(j)%im, KIND=int_8)) => output(j)%im
-                  END IF
-!$OMP SIMD PRIVATE(dest,value)
-                  DO element = first, route%element_first(igroup + 1) - 1
-                     dest = route%element_offset(1, element)
-                     IF (AIMAG(snapshot%scale) == 0.0_dp) THEN
-                        IF (dest > 0) real_values(dest) = REAL(snapshot%scale, dp)* &
-                                                          RESULT(element - first + 1, j + (ic - 1)*width)
-                     ELSE
-                        value = snapshot%scale*CMPLX(RESULT(element - first + 1, j), &
-                                                     RESULT(element - first + 1, width + j), dp)
-                        IF (dest > 0) real_values(dest) = MERGE(REAL(value, dp), AIMAG(value), ic == 1)
-                     END IF
-                     dest = route%element_offset(2, element)
-                     IF (AIMAG(snapshot%scale) == 0.0_dp) THEN
-                        IF (dest > 0) real_values(dest) = REAL(snapshot%scale, dp)*REAL(snapshot%mirror_sign, dp)* &
-                                                          MERGE(1.0_dp, -1.0_dp, ic == 1)* &
-                                                          RESULT(element - first + 1, j + (ic - 1)*width)
-                     ELSE
-                        value = snapshot%scale*REAL(snapshot%mirror_sign, dp)* &
-                                CMPLX(RESULT(element - first + 1, j), -RESULT(element - first + 1, width + j), dp)
-                        IF (dest > 0) real_values(dest) = MERGE(REAL(value, dp), AIMAG(value), ic == 1)
-                     END IF
-                  END DO
+               real_values(1:SIZE(output(j)%re, KIND=int_8)) => output(j)%re
+!$OMP SIMD PRIVATE(dest)
+               DO element = first, route%element_first(igroup + 1) - 1
+                  dest = route%element_offset(1, element)
+                  IF (dest > 0) real_values(dest) = RESULT(element - first + 1, j)
+                  dest = route%element_offset(2, element)
+                  IF (dest > 0) real_values(dest) = REAL(snapshot%mirror_sign, dp)*RESULT(element - first + 1, j)
                END DO
             END IF
          END DO
@@ -2192,7 +2140,6 @@ CONTAINS
             output(j)%z(:, :) = z_zero
          ELSE
             output(j)%re(:, :) = 0.0_dp
-            IF (ASSOCIATED(output(j)%im)) output(j)%im(:, :) = 0.0_dp
          END IF
       END DO
       SELECT CASE (route%transform%backend)
@@ -2203,7 +2150,7 @@ CONTAINS
          CPASSERT(first_local >= 1)
          CPASSERT(first_local + width - 1 <= SIZE(snapshot%fft_values, 2))
          CALL cell_to_k_scatter(snapshot%fft_values(:, first_local:first_local + width - 1), 1, route, &
-                                snapshot%mirror_sign, snapshot%scale, output)
+                                snapshot%mirror_sign, output)
       CASE DEFAULT
          CPABORT("Unknown R-to-K backend")
       END SELECT
@@ -2320,7 +2267,6 @@ CONTAINS
                END DO
             ELSE
                packed(pos:pos + last - first, 1) = source%re(first:last, j)
-               IF (ASSOCIATED(source%im)) packed(pos:pos + last - first, 2) = source%im(first:last, j)
             END IF
          ELSE
             DO i = first, last
@@ -2330,7 +2276,6 @@ CONTAINS
                   packed(pos, 2) = AIMAG(source%z(i, j))
                ELSE
                   packed(pos, 1) = source%re(i, j)
-                  IF (ASSOCIATED(source%im)) packed(pos, 2) = source%im(i, j)
                END IF
             END DO
          END IF
@@ -2396,7 +2341,7 @@ CONTAINS
       nelement = block_shape(1)*block_shape(2)
       nimage = SIZE(images, 2)
       IF (nelement == 0 .OR. nimage == 0 .OR. nk == 0) RETURN
-      nc = MERGE(2, 1, ASSOCIATED(source(1, 1)%z) .OR. ASSOCIATED(source(1, 1)%im))
+      nc = MERGE(2, 1, ASSOCIATED(source(1, 1)%z))
 
       ! Gauge, time reversal and transposition are already applied during packing.
       ! Only images with both orientations need an additional sample at -R.
@@ -2542,7 +2487,7 @@ CONTAINS
                                                             reduced(:, :, :, :), work(:)
 
       CPASSERT(SIZE(gemm_ctx) > 0)
-      real_only = .NOT. (ASSOCIATED(source(1, 1)%z) .OR. ASSOCIATED(source(1, 1)%im))
+      real_only = .NOT. ASSOCIATED(source(1, 1)%z)
       nc = MERGE(1, 2, real_only)
       nspin = SIZE(source, 2)
       CPASSERT(SIZE(xkp, 2) == SIZE(ikp_index) .AND. SIZE(weight) == SIZE(ikp_index))

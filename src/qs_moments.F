@@ -3764,8 +3764,7 @@ CONTAINS
                                                             cfm_moment, cfm_operator, cfm_work
       TYPE(cp_cfm_type), POINTER                         :: cmo_coeff_source
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
-      TYPE(cp_fm_type)                                   :: fm_dummy, fm_mo_coeff_global, &
-                                                            fm_operator_imag, fm_operator_real
+      TYPE(cp_fm_type)                                   :: fm_dummy, fm_mo_coeff_global
       TYPE(cp_fm_type), POINTER                          :: fm_mo_coeff_source
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: overlap_deriv, overlap_deriv_xyz
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -3865,8 +3864,6 @@ CONTAINS
             CALL cp_fm_struct_create(fm_struct, nrow_global=nao, ncol_global=nao, &
                                      para_env=para_env, context=blacs_env_all)
             CALL cp_cfm_create(cfm_operator, fm_struct)
-            CALL cp_fm_create(fm_operator_real, fm_struct)
-            CALL cp_fm_create(fm_operator_imag, fm_struct)
             CALL cp_fm_struct_release(fm_struct)
 
             IF (my_kpgrp) THEN
@@ -3904,9 +3901,7 @@ CONTAINS
 
             DO i_dir = 1, 3
                ! The derivative transforms are anti-Hermitian at each k point.
-               CALL rskp_transform_evaluate(transform, i_dir, ikp, kpoints_scf%xkp, &
-                                            fm_operator_real, fm_operator_imag)
-               CALL cp_fm_to_cfm(fm_operator_real, fm_operator_imag, cfm_operator)
+               CALL rskp_transform_evaluate(transform, i_dir, ikp, kpoints_scf%xkp, cfm=cfm_operator)
                CALL parallel_gemm("N", "N", nao, nmo, nao, z_one, cfm_operator, &
                                   cfm_mo_coeff_global, z_zero, cfm_work)
                CALL parallel_gemm("C", "N", nmo, nmo, nao, z_one, cfm_mo_coeff_global, &
@@ -3928,8 +3923,6 @@ CONTAINS
             CALL cp_cfm_release(cfm_work)
             CALL cp_cfm_release(cfm_moment)
             CALL cp_cfm_release(cfm_operator)
-            CALL cp_fm_release(fm_operator_real)
-            CALL cp_fm_release(fm_operator_imag)
             DEALLOCATE (eigenvalues_kp)
          END DO
       END DO
