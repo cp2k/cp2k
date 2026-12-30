@@ -56,8 +56,6 @@ MODULE replica_methods
    USE qs_wf_history_types,             ONLY: wfi_retain
    USE replica_types,                   ONLY: rep_env_sync,&
                                               rep_env_sync_results,&
-                                              rep_envs_add_rep_env,&
-                                              rep_envs_get_rep_env,&
                                               replica_env_type
 #include "./base/base_uses.f90"
 
@@ -66,7 +64,6 @@ MODULE replica_methods
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'replica_methods'
-   INTEGER, SAVE, PRIVATE :: last_rep_env_id = 0
 
    PUBLIC :: rep_env_create, rep_env_calc_e_f
 
@@ -160,8 +157,6 @@ CONTAINS
       END IF
       DEALLOCATE (gridinfo)
       IF (ASSOCIATED(rep_env)) THEN
-         last_rep_env_id = last_rep_env_id + 1
-         rep_env%id_nr = last_rep_env_id
          rep_env%ref_count = 1
          rep_env%nrep = nrep
          rep_env%sync_v = .FALSE.
@@ -277,37 +272,26 @@ CONTAINS
                CPASSERT(ierr == 0)
             END IF
          END DO
-      END IF
-      IF (ASSOCIATED(rep_env)) THEN
-         CALL rep_envs_add_rep_env(rep_env)
-         CALL rep_env_init_low(rep_env%id_nr, ierr)
-         CPASSERT(ierr == 0)
+         CALL rep_env_init(rep_env)
       END IF
    END SUBROUTINE rep_env_create
 
 ! **************************************************************************************************
-!> \brief finishes the low level initialization of the replica env
-!> \param rep_env_id id_nr of the replica environment that should be initialized
-!> \param ierr will be non zero if there is an initialization error
+!> \brief Initializes the replica logger, wavefunction history and results.
+!> \param rep_env Replica environment to initialize
 !> \author fawzi
 ! **************************************************************************************************
-   SUBROUTINE rep_env_init_low(rep_env_id, ierr)
-      INTEGER, INTENT(IN)                                :: rep_env_id
-      INTEGER, INTENT(OUT)                               :: ierr
+   SUBROUTINE rep_env_init(rep_env)
+      TYPE(replica_env_type), POINTER                    :: rep_env
 
-      INTEGER                                            :: i, in_use, stat
+      INTEGER                                            :: i, ierr, in_use
       LOGICAL                                            :: do_kpoints, has_unit_metric
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_subsys_type), POINTER                      :: subsys
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(f_env_type), POINTER                          :: f_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(replica_env_type), POINTER                    :: rep_env
 
-      rep_env => rep_envs_get_rep_env(rep_env_id, ierr=stat)
-      IF (.NOT. ASSOCIATED(rep_env)) THEN
-         CPABORT("could not find rep_env with id_nr"//cp_to_string(rep_env_id))
-      END IF
       NULLIFY (qs_env, dft_control, subsys)
       CALL f_env_add_defaults(f_env_id=rep_env%f_env_id, f_env=f_env)
       logger => cp_get_default_logger()
@@ -363,7 +347,7 @@ CONTAINS
 
       CALL f_env_rm_defaults(f_env, ierr)
       CPASSERT(ierr == 0)
-   END SUBROUTINE rep_env_init_low
+   END SUBROUTINE rep_env_init
 
 ! **************************************************************************************************
 !> \brief evaluates the forces
@@ -374,8 +358,6 @@ CONTAINS
 !> \param wf_hist_slot slot in rep_env%wf_history to bind for this evaluation
 !> \param do_calc whether this replica group evaluates its force_env
 !> \author fawzi
-!> \note
-!>      indirect through f77_int_low to work around fortran madness
 ! **************************************************************************************************
    SUBROUTINE rep_env_calc_e_f(rep_env, calc_f, wf_hist_slot, do_calc)
       TYPE(replica_env_type), POINTER                    :: rep_env
@@ -385,68 +367,34 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rep_env_calc_e_f'
 
-      INTEGER                                            :: handle, ierr, my_calc_f
+      INTEGER                                            :: handle, ierr
+      LOGICAL                                            :: my_calc_f
+      TYPE(f_env_type), POINTER                          :: f_env
 
       CALL timeset(routineN, handle)
       CPASSERT(ASSOCIATED(rep_env))
       CPASSERT(rep_env%ref_count > 0)
-      my_calc_f = 0
-      IF (PRESENT(calc_f)) THEN
-         IF (calc_f) my_calc_f = 1
-      END IF
-      CALL rep_env_calc_e_f_low(rep_env%id_nr, my_calc_f, ierr, &
-                                wf_hist_slot=wf_hist_slot, do_calc=do_calc)
+      my_calc_f = .FALSE.
+      IF (PRESENT(calc_f)) my_calc_f = calc_f
+
+      CALL f_env_add_defaults(f_env_id=rep_env%f_env_id, f_env=f_env)
+      CALL rep_env_calc_e_f_int(rep_env, my_calc_f, wf_hist_slot=wf_hist_slot, do_calc=do_calc)
+      CALL f_env_rm_defaults(f_env, ierr)
       CPASSERT(ierr == 0)
       CALL timestop(handle)
    END SUBROUTINE rep_env_calc_e_f
 
 ! **************************************************************************************************
 !> \brief calculates energy and force, internal private method
-!> \param rep_env_id the id if the replica environment in which energy and
-!>        forces have to be evaluated
-!> \param calc_f if nonzero calculates also the forces along with the
-!>        energy
-!> \param ierr if an error happens this will be nonzero
-!> \param wf_hist_slot slot in rep_env%wf_history to bind for this evaluation
-!> \param do_calc whether this replica group evaluates its force_env
-!> \author fawzi
-!> \note
-!>      low level wrapper to export this function in f77_int_low and work
-!>      around the handling of circular dependencies in fortran
-! **************************************************************************************************
-   RECURSIVE SUBROUTINE rep_env_calc_e_f_low(rep_env_id, calc_f, ierr, wf_hist_slot, do_calc)
-      INTEGER, INTENT(IN)                                :: rep_env_id, calc_f
-      INTEGER, INTENT(OUT)                               :: ierr
-      INTEGER, INTENT(IN), OPTIONAL                      :: wf_hist_slot
-      LOGICAL, INTENT(IN), OPTIONAL                      :: do_calc
-
-      TYPE(f_env_type), POINTER                          :: f_env
-      TYPE(replica_env_type), POINTER                    :: rep_env
-
-      rep_env => rep_envs_get_rep_env(rep_env_id, ierr)
-      IF (ASSOCIATED(rep_env)) THEN
-         CALL f_env_add_defaults(f_env_id=rep_env%f_env_id, f_env=f_env)
-         CALL rep_env_calc_e_f_int(rep_env, calc_f /= 0, &
-                                   wf_hist_slot=wf_hist_slot, do_calc=do_calc)
-         CALL f_env_rm_defaults(f_env, ierr)
-      ELSE
-         ierr = 111
-      END IF
-   END SUBROUTINE rep_env_calc_e_f_low
-
-! **************************************************************************************************
-!> \brief calculates energy and force, internal private method
 !> \param rep_env the replica env to update
-!> \param calc_f if the force should be calculated as well (defaults to true)
+!> \param calc_f if the force should be calculated as well
 !> \param wf_hist_slot slot in rep_env%wf_history to bind for this evaluation
 !> \param do_calc whether this replica group evaluates its force_env
 !> \author fawzi
-!> \note
-!>      this is the where the real work is done
 ! **************************************************************************************************
    SUBROUTINE rep_env_calc_e_f_int(rep_env, calc_f, wf_hist_slot, do_calc)
       TYPE(replica_env_type), POINTER                    :: rep_env
-      LOGICAL, OPTIONAL                                  :: calc_f
+      LOGICAL, INTENT(IN)                                :: calc_f
       INTEGER, INTENT(IN), OPTIONAL                      :: wf_hist_slot
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_calc
 
@@ -462,9 +410,7 @@ CONTAINS
       CPASSERT(ASSOCIATED(rep_env))
       CPASSERT(rep_env%ref_count > 0)
       my_calc_f = 3*rep_env%nparticle
-      IF (PRESENT(calc_f)) THEN
-         IF (.NOT. calc_f) my_calc_f = 0
-      END IF
+      IF (.NOT. calc_f) my_calc_f = 0
       my_do_calc = .TRUE.
       IF (PRESENT(do_calc)) my_do_calc = do_calc
 

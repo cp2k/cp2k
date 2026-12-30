@@ -20,8 +20,7 @@
 ! **************************************************************************************************
 MODULE replica_types
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_type,&
-                                              cp_to_string
+                                              cp_logger_type
    USE cp_output_handling,              ONLY: cp_rm_iter_level
    USE cp_result_methods,               ONLY: cp_results_mp_bcast
    USE cp_result_types,                 ONLY: cp_result_p_type,&
@@ -44,18 +43,15 @@ MODULE replica_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   LOGICAL, SAVE, PRIVATE :: module_initialized = .FALSE.
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'replica_types'
 
    PUBLIC :: replica_env_type
    PUBLIC :: rep_env_release
-   PUBLIC :: rep_env_sync, rep_env_sync_results, rep_envs_add_rep_env
-   PUBLIC :: rep_envs_get_rep_env
+   PUBLIC :: rep_env_sync, rep_env_sync_results
 
 ! **************************************************************************************************
 !> \brief keeps replicated information about the replicas
 !> \param ref_count reference count
-!> \param id_nr identity number (unique or each replica_env)
 !> \param nrep number of replicas
 !> \param nparticle number of particles (usually atoms) in each replica
 !> \param ndim = 3*nparticle
@@ -95,7 +91,7 @@ MODULE replica_types
 !> \author fawzi
 ! **************************************************************************************************
    TYPE replica_env_type
-      INTEGER                                           :: ref_count = -1, id_nr = -1, f_env_id = -1, &
+      INTEGER                                           :: ref_count = -1, f_env_id = -1, &
                                                            nrep = -1, ndim = -1, nparticle = -1, &
                                                            my_rep_group = -1, force_dim = -1, &
                                                            n_wf_history = -1
@@ -113,28 +109,12 @@ MODULE replica_types
                                                            para_env_inter_rep => NULL()
    END TYPE replica_env_type
 
-! **************************************************************************************************
-!> \brief ****s* replica_types/replica_env_p_type *
-!>
-!>      to build arrays of pointers to a replica_env_type
-!> \param rep_env the pointer to the replica_env
-!> \author fawzi
-! **************************************************************************************************
-   TYPE replica_env_p_type
-      TYPE(replica_env_type), POINTER                   :: rep_env => NULL()
-   END TYPE replica_env_p_type
-
-   TYPE(replica_env_p_type), POINTER, DIMENSION(:), PRIVATE :: rep_envs
-
 CONTAINS
 
 ! **************************************************************************************************
 !> \brief releases the given replica environment
 !> \param rep_env the replica environment to release
 !> \author fawzi
-!> \note
-!>      here and not in replica_types to allow the use of replica_env_type
-!>      in a force_env (call to destroy_force_env gives circular dep)
 ! **************************************************************************************************
    SUBROUTINE rep_env_release(rep_env)
       TYPE(replica_env_type), POINTER                    :: rep_env
@@ -142,13 +122,19 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rep_env_release'
 
       INTEGER                                            :: handle, i, ierr
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(f_env_type), POINTER                          :: f_env
 
       CALL timeset(routineN, handle)
       IF (ASSOCIATED(rep_env)) THEN
          CPASSERT(rep_env%ref_count > 0)
          rep_env%ref_count = rep_env%ref_count - 1
          IF (rep_env%ref_count == 0) THEN
-            CALL rep_env_destroy_low(rep_env%id_nr, ierr)
+            CALL f_env_add_defaults(f_env_id=rep_env%f_env_id, f_env=f_env)
+            logger => cp_get_default_logger()
+            CALL cp_rm_iter_level(logger, "REPLICA_EVAL")
+            CALL f_env_rm_defaults(f_env, ierr)
+            CPASSERT(ierr == 0)
             IF (rep_env%f_env_id > 0) THEN
                CALL destroy_force_env(rep_env%f_env_id, ierr)
                CPASSERT(ierr == 0)
@@ -184,39 +170,12 @@ CONTAINS
             CALL mp_para_env_release(rep_env%para_env)
             CALL mp_para_env_release(rep_env%para_env_f)
             CALL mp_para_env_release(rep_env%para_env_inter_rep)
-            CALL rep_envs_rm_rep_env(rep_env)
             DEALLOCATE (rep_env)
          END IF
       END IF
       NULLIFY (rep_env)
       CALL timestop(handle)
    END SUBROUTINE rep_env_release
-
-! **************************************************************************************************
-!> \brief initializes the destruction of the replica_env
-!> \param rep_env_id id_nr of the replica environment that should be initialized
-!> \param ierr will be non zero if there is an initialization error
-!> \author fawzi
-! **************************************************************************************************
-   SUBROUTINE rep_env_destroy_low(rep_env_id, ierr)
-      INTEGER, INTENT(IN)                                :: rep_env_id
-      INTEGER, INTENT(OUT)                               :: ierr
-
-      INTEGER                                            :: stat
-      TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(f_env_type), POINTER                          :: f_env
-      TYPE(replica_env_type), POINTER                    :: rep_env
-
-      rep_env => rep_envs_get_rep_env(rep_env_id, ierr=stat)
-      IF (.NOT. ASSOCIATED(rep_env)) THEN
-         CPABORT("could not find rep_env with id_nr"//cp_to_string(rep_env_id))
-      END IF
-      CALL f_env_add_defaults(f_env_id=rep_env%f_env_id, f_env=f_env)
-      logger => cp_get_default_logger()
-      CALL cp_rm_iter_level(logger, "REPLICA_EVAL")
-      CALL f_env_rm_defaults(f_env, ierr)
-      CPASSERT(ierr == 0)
-   END SUBROUTINE rep_env_destroy_low
 
 ! **************************************************************************************************
 !> \brief sends the data from each replica to all the other
@@ -274,99 +233,5 @@ CONTAINS
       END DO
       CALL timestop(handle)
    END SUBROUTINE rep_env_sync_results
-
-! **************************************************************************************************
-!> \brief returns the replica environment with the given id_nr
-!> \param id_nr the id_nr of the requested rep_envs
-!> \param ierr ...
-!> \return ...
-!> \author fawzi
-! **************************************************************************************************
-   FUNCTION rep_envs_get_rep_env(id_nr, ierr) RESULT(res)
-      INTEGER, INTENT(IN)                                :: id_nr
-      INTEGER, INTENT(OUT)                               :: ierr
-      TYPE(replica_env_type), POINTER                    :: res
-
-      INTEGER                                            :: i
-
-      NULLIFY (res)
-      ierr = -1
-      IF (module_initialized) THEN
-         IF (ASSOCIATED(rep_envs)) THEN
-            DO i = 1, SIZE(rep_envs)
-               IF (rep_envs(i)%rep_env%id_nr == id_nr) THEN
-                  res => rep_envs(i)%rep_env
-                  ierr = 0
-                  EXIT
-               END IF
-            END DO
-         END IF
-      END IF
-   END FUNCTION rep_envs_get_rep_env
-
-! **************************************************************************************************
-!> \brief adds the given rep_env to the list of controlled rep_envs.
-!> \param rep_env the rep_env to add
-!> \author fawzi
-! **************************************************************************************************
-   SUBROUTINE rep_envs_add_rep_env(rep_env)
-      TYPE(replica_env_type), POINTER                    :: rep_env
-
-      INTEGER                                            :: i, stat
-      TYPE(replica_env_p_type), DIMENSION(:), POINTER    :: new_rep_envs
-      TYPE(replica_env_type), POINTER                    :: rep_env2
-
-      IF (ASSOCIATED(rep_env)) THEN
-         rep_env2 => rep_envs_get_rep_env(rep_env%id_nr, ierr=stat)
-         IF (.NOT. ASSOCIATED(rep_env2)) THEN
-            IF (module_initialized) THEN
-               IF (.NOT. ASSOCIATED(rep_envs)) THEN
-                  ALLOCATE (rep_envs(1))
-               ELSE
-                  ALLOCATE (new_rep_envs(SIZE(rep_envs) + 1))
-                  DO i = 1, SIZE(rep_envs)
-                     new_rep_envs(i)%rep_env => rep_envs(i)%rep_env
-                  END DO
-                  DEALLOCATE (rep_envs)
-                  rep_envs => new_rep_envs
-               END IF
-            ELSE
-               ALLOCATE (rep_envs(1))
-            END IF
-            rep_envs(SIZE(rep_envs))%rep_env => rep_env
-            module_initialized = .TRUE.
-         END IF
-      END IF
-   END SUBROUTINE rep_envs_add_rep_env
-
-! **************************************************************************************************
-!> \brief removes the given rep_env to the list of controlled rep_envs.
-!> \param rep_env the rep_env to remove
-!> \author fawzi
-! **************************************************************************************************
-   SUBROUTINE rep_envs_rm_rep_env(rep_env)
-      TYPE(replica_env_type), POINTER                    :: rep_env
-
-      INTEGER                                            :: i, ii
-      TYPE(replica_env_p_type), DIMENSION(:), POINTER    :: new_rep_envs
-
-      IF (ASSOCIATED(rep_env)) THEN
-         CPASSERT(module_initialized)
-         ALLOCATE (new_rep_envs(SIZE(rep_envs) - 1))
-         ii = 0
-         DO i = 1, SIZE(rep_envs)
-            IF (rep_envs(i)%rep_env%id_nr /= rep_env%id_nr) THEN
-               ii = ii + 1
-               new_rep_envs(ii)%rep_env => rep_envs(i)%rep_env
-            END IF
-         END DO
-         CPASSERT(ii == SIZE(new_rep_envs))
-         DEALLOCATE (rep_envs)
-         rep_envs => new_rep_envs
-         IF (SIZE(rep_envs) == 0) THEN
-            DEALLOCATE (rep_envs)
-         END IF
-      END IF
-   END SUBROUTINE rep_envs_rm_rep_env
 
 END MODULE replica_types
