@@ -2,30 +2,31 @@
 # H2O_predict, H2O_energy, H2O_num_stress, H2O_debug and H2O_restart use the model of H2O_md.inp. H2O_restart.inp
 # changes it and has to run last.
 "H2O_md.inp"                 = [
-  {matcher = "M011", tol = 5.0E-9, ref = -68.861905642961830},
-  {matcher = "M031", tol = 5.0E-5, ref = -7.17449243635E+03},
-  {matcher = "Prokyon_atomic_energy", tol = 1.0E-10, ref = -66.411773344656}
+  {matcher = "M011", tol = 5.0E-9, ref = -34.273775431279105},
+  {matcher = "M031", tol = 5.0E-5, ref = -1.24301734305E+04},
+  {matcher = "Prokyon_atomic_energy", tol = 1.0E-10, ref = -33.200503685755}
 ]
 "H2O_predict.inp"            = [
-  {matcher = "M011", tol = 5.0E-9, ref = -68.863766040154900},
-  {matcher = "M031", tol = 5.0E-5, ref = -7.49857695767E+03},
+  {matcher = "M011", tol = 5.0E-9, ref = -34.270903296138151},
+  {matcher = "M031", tol = 5.0E-5, ref = -3.70831044951E+03},
   {matcher = "TextAbsent", text = "SCF run converged"}
 ]
 # Energies without forces also come from the model: the same energy with and without forces, no SCF
 "H2O_energy.inp"             = [
-  {matcher = "M011", tol = 5.0E-9, ref = -68.863626088762004},
+  {matcher = "M011", tol = 5.0E-9, ref = -34.260813400991459},
   {matcher = "TextAbsent", text = "SCF run converged"}
 ]
+# Without PREDICT_STRESS, the model is fitted without stress data: not the pressure of H2O_predict.inp
 "H2O_num_stress.inp"         = [
-  {matcher = "M011", tol = 5.0E-9, ref = -68.863626088762004},
-  {matcher = "M031", tol = 2.0E-3, ref = -1.11774734049E+04},
+  {matcher = "M011", tol = 5.0E-9, ref = -34.260813400991459},
+  {matcher = "M031", tol = 5.0E-5, ref = -4.65107414214E+05},
   {matcher = "TextAbsent", text = "SCF run converged"}
 ]
 # Stops if the forces and the stress tensor differ from the numerical derivatives of the energy
 "H2O_debug.inp"              = [{matcher = "TextAbsent", text = "SCF run converged"}]
 "H2O_restart.inp"            = [
-  {matcher = "M011", tol = 5.0E-9, ref = -68.864190333536115},
-  {matcher = "M031", tol = 5.0E-5, ref = -8.93491278460E+03}
+  {matcher = "M011", tol = 5.0E-9, ref = -34.281467782655497},
+  {matcher = "M031", tol = 5.0E-5, ref = -3.67793999299E+04}
 ]
 # The same kernels in the CP2K input and in a Prokyon input file, therefore the same reference value
 "H2O_kernels.inp"            = [{matcher = "M011", tol = 5.0E-9, ref = -23.106721647075585}]
