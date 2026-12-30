@@ -21,20 +21,17 @@ MODULE replica_methods
                                               cp_logger_get_default_io_unit,&
                                               cp_logger_type,&
                                               cp_to_string
-   USE cp_output_handling,              ONLY: cp_add_iter_level
+   USE cp_output_handling,              ONLY: cp_add_iter_level,&
+                                              cp_rm_iter_level
    USE cp_result_types,                 ONLY: cp_result_create,&
+                                              cp_result_release,&
                                               cp_result_retain
    USE cp_subsys_types,                 ONLY: cp_subsys_get,&
                                               cp_subsys_set,&
                                               cp_subsys_type
-   USE f77_interface,                   ONLY: calc_force,&
-                                              create_force_env,&
-                                              f_env_add_defaults,&
-                                              f_env_rm_defaults,&
-                                              f_env_type,&
-                                              get_nparticle,&
-                                              get_pos,&
-                                              set_vel
+   USE f77_interface,                   ONLY: &
+        calc_force, create_force_env, destroy_force_env, f_env_add_defaults, f_env_rm_defaults, &
+        f_env_type, get_nparticle, get_pos, set_vel
    USE force_env_types,                 ONLY: force_env_get,&
                                               use_qs_force
    USE input_section_types,             ONLY: section_type,&
@@ -45,7 +42,9 @@ MODULE replica_methods
    USE kinds,                           ONLY: default_path_length,&
                                               dp
    USE message_passing,                 ONLY: mp_comm_null,&
+                                              mp_para_cart_release,&
                                               mp_para_cart_type,&
+                                              mp_para_env_release,&
                                               mp_para_env_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type,&
@@ -53,7 +52,8 @@ MODULE replica_methods
    USE qs_wf_history_methods,           ONLY: wfi_create,&
                                               wfi_create_for_kp,&
                                               wfi_enable_prev_wf_storage
-   USE qs_wf_history_types,             ONLY: wfi_retain
+   USE qs_wf_history_types,             ONLY: wfi_release,&
+                                              wfi_retain
    USE replica_types,                   ONLY: rep_env_sync,&
                                               rep_env_sync_results,&
                                               replica_env_type
@@ -65,7 +65,7 @@ MODULE replica_methods
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'replica_methods'
 
-   PUBLIC :: rep_env_create, rep_env_calc_e_f
+   PUBLIC :: rep_env_create, rep_env_release, rep_env_calc_e_f
 
 CONTAINS
 
@@ -348,6 +348,72 @@ CONTAINS
       CALL f_env_rm_defaults(f_env, ierr)
       CPASSERT(ierr == 0)
    END SUBROUTINE rep_env_init
+
+! **************************************************************************************************
+!> \brief releases the given replica environment
+!> \param rep_env the replica environment to release
+!> \author fawzi
+! **************************************************************************************************
+   SUBROUTINE rep_env_release(rep_env)
+      TYPE(replica_env_type), POINTER                    :: rep_env
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rep_env_release'
+
+      INTEGER                                            :: handle, i, ierr
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(f_env_type), POINTER                          :: f_env
+
+      CALL timeset(routineN, handle)
+      IF (ASSOCIATED(rep_env)) THEN
+         CPASSERT(rep_env%ref_count > 0)
+         rep_env%ref_count = rep_env%ref_count - 1
+         IF (rep_env%ref_count == 0) THEN
+            CALL f_env_add_defaults(f_env_id=rep_env%f_env_id, f_env=f_env)
+            logger => cp_get_default_logger()
+            CALL cp_rm_iter_level(logger, "REPLICA_EVAL")
+            CALL f_env_rm_defaults(f_env, ierr)
+            CPASSERT(ierr == 0)
+            IF (rep_env%f_env_id > 0) THEN
+               CALL destroy_force_env(rep_env%f_env_id, ierr)
+               CPASSERT(ierr == 0)
+            END IF
+            IF (ASSOCIATED(rep_env%r)) THEN
+               DEALLOCATE (rep_env%r)
+            END IF
+            IF (ASSOCIATED(rep_env%v)) THEN
+               DEALLOCATE (rep_env%v)
+            END IF
+            IF (ASSOCIATED(rep_env%f)) THEN
+               DEALLOCATE (rep_env%f)
+            END IF
+            IF (ASSOCIATED(rep_env%wf_history)) THEN
+               DO i = 1, SIZE(rep_env%wf_history)
+                  CALL wfi_release(rep_env%wf_history(i)%wf_history)
+               END DO
+               DEALLOCATE (rep_env%wf_history)
+            END IF
+            IF (ASSOCIATED(rep_env%results)) THEN
+               DO i = 1, SIZE(rep_env%results)
+                  CALL cp_result_release(rep_env%results(i)%results)
+               END DO
+               DEALLOCATE (rep_env%results)
+            END IF
+            DEALLOCATE (rep_env%local_rep_indices)
+            DEALLOCATE (rep_env%rep_is_local)
+            IF (ASSOCIATED(rep_env%replica_owner)) THEN
+               DEALLOCATE (rep_env%replica_owner)
+            END IF
+            DEALLOCATE (rep_env%inter_rep_rank, rep_env%force_rank)
+            CALL mp_para_cart_release(rep_env%cart)
+            CALL mp_para_env_release(rep_env%para_env)
+            CALL mp_para_env_release(rep_env%para_env_f)
+            CALL mp_para_env_release(rep_env%para_env_inter_rep)
+            DEALLOCATE (rep_env)
+         END IF
+      END IF
+      NULLIFY (rep_env)
+      CALL timestop(handle)
+   END SUBROUTINE rep_env_release
 
 ! **************************************************************************************************
 !> \brief evaluates the forces

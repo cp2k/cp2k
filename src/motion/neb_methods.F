@@ -82,9 +82,9 @@ MODULE neb_methods
                                               reparametrize_images
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: massunit
-   USE replica_methods,                 ONLY: rep_env_create
-   USE replica_types,                   ONLY: rep_env_release,&
-                                              replica_env_type
+   USE replica_methods,                 ONLY: rep_env_create,&
+                                              rep_env_release
+   USE replica_types,                   ONLY: replica_env_type
    USE virial_types,                    ONLY: virial_type
 #include "../base/base_uses.f90"
 

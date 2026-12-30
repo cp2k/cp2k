@@ -19,24 +19,13 @@
 !> \author fawzi
 ! **************************************************************************************************
 MODULE replica_types
-   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_type
-   USE cp_output_handling,              ONLY: cp_rm_iter_level
    USE cp_result_methods,               ONLY: cp_results_mp_bcast
-   USE cp_result_types,                 ONLY: cp_result_p_type,&
-                                              cp_result_release
-   USE f77_interface,                   ONLY: destroy_force_env,&
-                                              f_env_add_defaults,&
-                                              f_env_rm_defaults,&
-                                              f_env_type
+   USE cp_result_types,                 ONLY: cp_result_p_type
    USE kinds,                           ONLY: default_path_length,&
                                               dp
-   USE message_passing,                 ONLY: mp_para_cart_release,&
-                                              mp_para_cart_type,&
-                                              mp_para_env_release,&
+   USE message_passing,                 ONLY: mp_para_cart_type,&
                                               mp_para_env_type
-   USE qs_wf_history_types,             ONLY: qs_wf_history_p_type,&
-                                              wfi_release
+   USE qs_wf_history_types,             ONLY: qs_wf_history_p_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -46,7 +35,6 @@ MODULE replica_types
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'replica_types'
 
    PUBLIC :: replica_env_type
-   PUBLIC :: rep_env_release
    PUBLIC :: rep_env_sync, rep_env_sync_results
 
 ! **************************************************************************************************
@@ -110,72 +98,6 @@ MODULE replica_types
    END TYPE replica_env_type
 
 CONTAINS
-
-! **************************************************************************************************
-!> \brief releases the given replica environment
-!> \param rep_env the replica environment to release
-!> \author fawzi
-! **************************************************************************************************
-   SUBROUTINE rep_env_release(rep_env)
-      TYPE(replica_env_type), POINTER                    :: rep_env
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rep_env_release'
-
-      INTEGER                                            :: handle, i, ierr
-      TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(f_env_type), POINTER                          :: f_env
-
-      CALL timeset(routineN, handle)
-      IF (ASSOCIATED(rep_env)) THEN
-         CPASSERT(rep_env%ref_count > 0)
-         rep_env%ref_count = rep_env%ref_count - 1
-         IF (rep_env%ref_count == 0) THEN
-            CALL f_env_add_defaults(f_env_id=rep_env%f_env_id, f_env=f_env)
-            logger => cp_get_default_logger()
-            CALL cp_rm_iter_level(logger, "REPLICA_EVAL")
-            CALL f_env_rm_defaults(f_env, ierr)
-            CPASSERT(ierr == 0)
-            IF (rep_env%f_env_id > 0) THEN
-               CALL destroy_force_env(rep_env%f_env_id, ierr)
-               CPASSERT(ierr == 0)
-            END IF
-            IF (ASSOCIATED(rep_env%r)) THEN
-               DEALLOCATE (rep_env%r)
-            END IF
-            IF (ASSOCIATED(rep_env%v)) THEN
-               DEALLOCATE (rep_env%v)
-            END IF
-            IF (ASSOCIATED(rep_env%f)) THEN
-               DEALLOCATE (rep_env%f)
-            END IF
-            IF (ASSOCIATED(rep_env%wf_history)) THEN
-               DO i = 1, SIZE(rep_env%wf_history)
-                  CALL wfi_release(rep_env%wf_history(i)%wf_history)
-               END DO
-               DEALLOCATE (rep_env%wf_history)
-            END IF
-            IF (ASSOCIATED(rep_env%results)) THEN
-               DO i = 1, SIZE(rep_env%results)
-                  CALL cp_result_release(rep_env%results(i)%results)
-               END DO
-               DEALLOCATE (rep_env%results)
-            END IF
-            DEALLOCATE (rep_env%local_rep_indices)
-            DEALLOCATE (rep_env%rep_is_local)
-            IF (ASSOCIATED(rep_env%replica_owner)) THEN
-               DEALLOCATE (rep_env%replica_owner)
-            END IF
-            DEALLOCATE (rep_env%inter_rep_rank, rep_env%force_rank)
-            CALL mp_para_cart_release(rep_env%cart)
-            CALL mp_para_env_release(rep_env%para_env)
-            CALL mp_para_env_release(rep_env%para_env_f)
-            CALL mp_para_env_release(rep_env%para_env_inter_rep)
-            DEALLOCATE (rep_env)
-         END IF
-      END IF
-      NULLIFY (rep_env)
-      CALL timestop(handle)
-   END SUBROUTINE rep_env_release
 
 ! **************************************************************************************************
 !> \brief sends the data from each replica to all the other
