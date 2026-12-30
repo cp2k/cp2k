@@ -707,7 +707,7 @@ CONTAINS
          ! update the subbox acceptance probabilities
          CALL prob_update(move_types=tmc_env%params%nmc_move_types, elem=conf, &
                           acc=.NOT. change_rejected, subbox=.TRUE., &
-                          prob_opt=tmc_env%params%esimate_acc_prob)
+                          prob_opt=tmc_env%params%estimate_acc_prob)
 
          ! calculate potential energy if necessary
          IF (.NOT. change_rejected) THEN
@@ -738,7 +738,7 @@ CONTAINS
          END IF
          ! update the NMC accpetance per move
          CALL prob_update(move_types=tmc_env%params%nmc_move_types, elem=conf, &
-                          acc=accept, prob_opt=tmc_env%params%esimate_acc_prob)
+                          acc=accept, prob_opt=tmc_env%params%estimate_acc_prob)
 
          ! update last accepted configuration or actual configuration
          IF (accept .AND. (.NOT. change_rejected)) THEN

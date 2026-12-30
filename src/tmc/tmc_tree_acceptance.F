@@ -467,7 +467,7 @@ CONTAINS
          IF (flag) THEN
             ! probability update
             CALL prob_update(move_types=tmc_env%params%move_types, elem=act_elem, &
-                             acc=result_acc, prob_opt=tmc_env%params%esimate_acc_prob)
+                             acc=result_acc, prob_opt=tmc_env%params%estimate_acc_prob)
 
             ! change status
             ! accepted case: delete (and cancel) not accepted branch
@@ -834,7 +834,7 @@ CONTAINS
          ! probability update
          CALL prob_update(move_types=tmc_env%params%move_types, &
                           pt_el=gt_act_elem, &
-                          prob_opt=tmc_env%params%esimate_acc_prob)
+                          prob_opt=tmc_env%params%estimate_acc_prob)
 
          !writes only different configurations with repetition file if possible
          CALL write_result_list_element(result_list=tmc_env%m_env%result_list, &
@@ -918,7 +918,7 @@ CONTAINS
 
       act_elem => tree_elem
       !-- nothing to do if option is disabled or element not ready
-      IF (tmc_env%params%esimate_acc_prob .AND. &
+      IF (tmc_env%params%estimate_acc_prob .AND. &
           ready_for_update_acc_prob(act_elem)) THEN
          ! ------------------------------------------------------
          ! check this element

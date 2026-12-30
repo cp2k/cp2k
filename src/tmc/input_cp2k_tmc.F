@@ -206,9 +206,9 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, &
-                          name="ESIMATE_ACC_PROB", &
+                          name="ESTIMATE_ACC_PROB", &
                           description="set the estimation of the acceptance probability using run time information of the energy", &
-                          usage="ESIMATE_ACC_PROB {LOGICAL}", &
+                          usage="ESTIMATE_ACC_PROB {LOGICAL}", &
                           default_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

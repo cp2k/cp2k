@@ -794,7 +794,7 @@ CONTAINS
       CALL read_init_move_types(tmc_params=tmc_env%params, &
                                 tmc_section=tmc_section)
 
-      CALL section_vals_val_get(tmc_section, "ESIMATE_ACC_PROB", l_val=tmc_env%params%esimate_acc_prob)
+      CALL section_vals_val_get(tmc_section, "ESTIMATE_ACC_PROB", l_val=tmc_env%params%estimate_acc_prob)
       CALL section_vals_val_get(tmc_section, "SPECULATIVE_CANCELING", l_val=tmc_env%params%SPECULATIVE_CANCELING)
       CALL section_vals_val_get(tmc_section, "USE_SCF_ENERGY_INFO", l_val=tmc_env%params%use_scf_energy_info)
       ! printing

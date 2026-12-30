@@ -846,7 +846,7 @@ CONTAINS
                      " Average time until cancel cc/ener calc ", &
                      worker_timings_aver(3), worker_timings_aver(4)
                END IF
-               IF (tmc_env%params%esimate_acc_prob) THEN
+               IF (tmc_env%params%estimate_acc_prob) THEN
                   WRITE (tmc_env%m_env%io_unit, *) &
                      "Estimate correct (acc/Nacc) | wrong (acc/nacc)", &
                      tmc_env%m_env%estim_corr_wrong(1), &
