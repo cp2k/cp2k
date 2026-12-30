@@ -23,7 +23,7 @@ MODULE gw_gamma_q0_corr_types
 
    PUBLIC :: q0_corr_bulk, q0_corr_release, q0_corr_slab, q0_corr_type, q0_corr_unset, q0_corr_wire
 
-   ! Geometry of the correction (q0_corr_type%geometry, set by q0_corr_init): not set, wire
+   ! Geometry of the correction (q0_corr_type%geometry, set by read_gw_input_parameters): not set, wire
    ! (one periodic direction), slab (two periodic directions) or bulk (PERIODIC XYZ)
    INTEGER, PARAMETER :: q0_corr_unset = 0, q0_corr_wire = 1, q0_corr_slab = 2, q0_corr_bulk = 3
 
@@ -49,6 +49,8 @@ MODULE gw_gamma_q0_corr_types
       REAL(KIND=dp), ALLOCATABLE                       :: t2w(:, :), w2t(:, :)
       REAL(KIND=dp)                                    :: wall_time = 0.0_dp
       REAL(KIND=dp)                                    :: measure = 0.0_dp
+      ! slab: κ = sqrt(π/A), spacing of the interpolation nodes q = nκ of the AO form factors
+      REAL(KIND=dp)                                    :: kappa = 0.0_dp
       REAL(KIND=dp), DIMENSION(3, 3)                   :: b_recip = 0.0_dp
       LOGICAL                                          :: V_zero_cached = .FALSE.
       TYPE(cp_fm_type)                                 :: fm_V_zero = cp_fm_type()
@@ -58,15 +60,14 @@ MODULE gw_gamma_q0_corr_types
       TYPE(cp_fm_type)                                 :: fm_G_extern = cp_fm_type()
       REAL(KIND=dp), ALLOCATABLE                       :: T_RI(:, :, :)
       REAL(KIND=dp), ALLOCATABLE                       :: S_head(:, :, :)
-      REAL(KIND=dp), ALLOCATABLE                       :: K_head(:, :), K_wing(:, :, :)
-      REAL(KIND=dp), ALLOCATABLE                       :: K_head1(:, :), K_head2(:, :), &
-                                                          K_wing1(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE                       :: K_head(:, :)
+      REAL(KIND=dp), ALLOCATABLE                       :: K_head1(:, :), K_head2(:, :)
       REAL(KIND=dp), ALLOCATABLE                       :: q_par(:, :)
       ! slab: fractional in-plane atom positions along a_{i_par(1)}, a_{i_par(2)} (2, n_atom)
       REAL(KIND=dp), ALLOCATABLE                       :: frac_atom(:, :)
       INTEGER                                          :: n_class = 0
       INTEGER, ALLOCATABLE                             :: atom_class(:)
-      REAL(KIND=dp), ALLOCATABLE                       :: K_rem_head(:, :, :), K_rem_wing(:, :, :, :)
+      REAL(KIND=dp), ALLOCATABLE                       :: K_rem_head(:, :, :)
       REAL(KIND=dp), ALLOCATABLE                       :: dir_hat(:, :), dir_radius(:)
       REAL(KIND=dp), ALLOCATABLE                       :: head_pot_freq(:)
       REAL(KIND=dp)                                    :: q_max = 0.0_dp
@@ -88,13 +89,11 @@ MODULE gw_gamma_q0_corr_types
       ! AO matrices of [H, r^α] = −∂^α + [V_nl, r^α], α = x, y, z, built before GW releases the
       ! SCF environment (needs the neighbor list sap_ppnl)
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER        :: mat_commutator => NULL()
-      ! slab with GPW: the head and zone remainder enter Σ^c in the AO basis, not W
-      LOGICAL                                          :: ao_head = .FALSE.
-      ! E^n_λσ = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 1, 2, layout of fm_s_Gamma
+      ! slab: E^n_λσ = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 1, 2, layout of fm_s_Gamma
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)      :: fm_ao_form
-      ! S^½, S the overlap matrix of the atomic orbitals, layout of fm_s_Gamma
+      ! slab: S^½, S the overlap matrix of the atomic orbitals, layout of fm_s_Gamma
       TYPE(cp_fm_type)                                 :: fm_s_half = cp_fm_type()
-      ! X^0 = S^½ C, X^n = S^½ C (Cᵀ E^n C), n = 1, 2, per spin, layout of fm_mo_coeff_Gamma
+      ! slab: X^0 = S^½ C, X^n = S^½ C (Cᵀ E^n C), n = 1, 2, per spin, layout of fm_mo_coeff_Gamma
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)   :: fm_ao_form_mo
    END TYPE q0_corr_type
 
@@ -117,19 +116,15 @@ CONTAINS
       IF (ALLOCATED(q0_corr%T_RI)) DEALLOCATE (q0_corr%T_RI)
       IF (ALLOCATED(q0_corr%S_head)) DEALLOCATE (q0_corr%S_head)
       IF (ALLOCATED(q0_corr%K_head)) DEALLOCATE (q0_corr%K_head)
-      IF (ALLOCATED(q0_corr%K_wing)) DEALLOCATE (q0_corr%K_wing)
       IF (ALLOCATED(q0_corr%K_head1)) DEALLOCATE (q0_corr%K_head1)
       IF (ALLOCATED(q0_corr%K_head2)) DEALLOCATE (q0_corr%K_head2)
-      IF (ALLOCATED(q0_corr%K_wing1)) DEALLOCATE (q0_corr%K_wing1)
       IF (ALLOCATED(q0_corr%q_par)) DEALLOCATE (q0_corr%q_par)
       IF (ALLOCATED(q0_corr%frac_atom)) DEALLOCATE (q0_corr%frac_atom)
       IF (ALLOCATED(q0_corr%fm_ao_form)) CALL cp_fm_release(q0_corr%fm_ao_form)
       CALL cp_fm_release(q0_corr%fm_s_half)
       IF (ALLOCATED(q0_corr%fm_ao_form_mo)) CALL cp_fm_release(q0_corr%fm_ao_form_mo)
-      q0_corr%ao_head = .FALSE.
       IF (ALLOCATED(q0_corr%atom_class)) DEALLOCATE (q0_corr%atom_class)
       IF (ALLOCATED(q0_corr%K_rem_head)) DEALLOCATE (q0_corr%K_rem_head)
-      IF (ALLOCATED(q0_corr%K_rem_wing)) DEALLOCATE (q0_corr%K_rem_wing)
       IF (ALLOCATED(q0_corr%dir_hat)) DEALLOCATE (q0_corr%dir_hat)
       IF (ALLOCATED(q0_corr%dir_radius)) DEALLOCATE (q0_corr%dir_radius)
       IF (ALLOCATED(q0_corr%head_pot_freq)) DEALLOCATE (q0_corr%head_pot_freq)

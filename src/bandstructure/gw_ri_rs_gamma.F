@@ -130,7 +130,7 @@ CONTAINS
       !      X_lα(iτ)  = (2/√A) Σ_ia ψ_i(r_l) ψ_a(r_l) µ^α_ai e^(-(ϵ_a-ϵ_i)τ)
       !      B(iω)     = 1 + F_densityᵀ χ(Γ,iω) F_density,   E(iω) = F_densityᵀ Zᵀ X(iω)
       !      S_αβ(iω)  = Y_αβ − [Eᵀ B⁻¹ E]_αβ,               T_Pα(iω) = [G_extern B⁻¹ E]_Pα
-      !      2D: K_h, K_w,α, K_h1, K_h2, K_w1 (R, iω), integrals over the Wigner-Seitz cell
+      !      2D: E^n_λσ = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩; K_h, K_h1, K_h2 (R, iω), integrals over the Wigner-Seitz cell
       !          of the reciprocal supercell lattice, tabulated on in-plane displacements R
       !      3D: head constant w(iω), A_αβ(iω), B_αβ(iω), 1/ε0(iω) − 1 = −4πā/(1 + 4πā),
       !          ā = tr S/3;  tail operator K = V^tr − V^E − ξ c cᵀ
@@ -148,10 +148,7 @@ CONTAINS
       !      W^c(iω)    = V(0)^(1/2) (ε⁻¹(iω) − 1) V(0)^(1/2)
       !      W_f(iτ_j)  = M⁺ [Σ_k γ̃^cos_jk W^c(iω_k)] M⁺
       !    with the Γ-point correction added in the same folded representation:
-      !      2D: W_f(iτ) += M⁺_c ΔW(iτ) M⁺_c = F K(iτ) Fᵀ, the head and wings
-      !            ΔW_PQ = (1/A) c_P c_Q K_h(R_PQ) + (1/√A) Σ_α [T_Pα c_Q − c_P T_Qα] K_w,α(R_PQ)
-      !                    + the out-of-plane moment terms with K_h1, K_h2, K_w1
-      !          (GAPW only; for GPW the head enters Σ^c in step 8)
+      !      2D: nothing, the head enters Σ^c in step 8
       !      1D: W_f(iτ) += M⁺_c ΔW(iτ) M⁺_c with ΔW_PQ = (1/L) [c_P c_Q K_1 + (π̂_P c_Q + c_P π̂_Q) K_2
       !            + π̂_P π̂_Q K_3] + (1/√L) [(T_P c_Q − c_P T_Q) K_4 + (T_P π̂_Q − π̂_P T_Q) K_5]
       !      3D: W_f(iτ) += [Σ_k γ̃^cos(τ, ω_k) (1/ε0(iω_k) − 1)] M⁺ K M⁺   (sphere tail);
@@ -178,7 +175,7 @@ CONTAINS
       !        Σ^c_ll'(iτ) =  G^vir_ll'(i|τ|) ∘ W_ll'(iτ),  τ > 0
       !        Σ^c_λσ(iτ)  =  Σ_ll' ϕ_λ(r_l) Σ^c_ll'(iτ) ϕ_σ(r_l')
       !        3D: Σ^c_λσ(±i|τ|) += Σ_n (SC)_λn ΔΣ^c_n(±i|τ|) (SC)_σn  (head and wings)
-      !        2D (GPW): Σ^c_λσ(∓i|τ|) ∓= Σ_n K^(n)(iτ; A(λ), A(σ)) [E^n G^occ/vir(i|τ|) E^n]_λσ, E^n = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩
+      !        2D: Σ^c_λσ(∓i|τ|) ∓= Σ_n K^(n)(iτ; A(λ), A(σ)) [E^n G^occ/vir(i|τ|) E^n]_λσ, E^n = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩
       !    (b) Σ^c_nn(k, iτ) = Σ_µ C*_µn(k) [Σ^c(k, iτ) C(k)]_µn  at the band/DOS k-points
       !        Σ^c_nn(k, iτ) -> Σ^c_nn(k, iω) -> Σ^c_nn(k, ϵ)   (ANALYTIC_CONTINUATION)
       !        ϵ_nk^GW,(i) = ϵ_nk^DFT + Σ^c_nn[G^(i-1),W](ϵ_nk^GW,(i)) + Σ^x_nn(k) - v^xc_nn(k)
@@ -237,7 +234,7 @@ CONTAINS
 
          ! 3D Γ-point correction through the orbital-pair kernel Ŵ_nm, per iteration (it depends on
          ! the energies in G): ΔΣ^c_n(∓i|τ|) = ∓ Σ_m^occ/vir e^(-|τ||ϵ_m-ϵ_F|) Ŵ_nm(iτ).
-         ! The 1D and 2D corrections are part of W_f, except the 2D head of a GPW slab (added in compute_Sigma_c).
+         ! The 1D correction is part of W_f, the 2D correction is added in compute_Sigma_c.
          IF (bs_env%q0_corr%geometry == q0_corr_bulk) THEN
             CALL q0_corr_sigma_shifts(bs_env, mo_diag%dSigma)
          END IF

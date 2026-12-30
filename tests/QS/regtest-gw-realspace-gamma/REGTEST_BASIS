@@ -8,3 +8,12 @@ H  RI_H_MINI
      3   1   1   1   1
       0.7007968815    1.0000000000
 
+# contracted 1s function of the 6-31G** basis set and its p function, for all-electron tests in small cells
+H  H_ALL_ELECTRON_SP
+   2
+     1   0   0   3   1
+     18.7311370000    0.0334946000
+      2.8253937000    0.2347269500
+      0.6401217000    0.8137573300
+     2   1   1   1   1
+      1.1000000000    1.0000000000

@@ -47,11 +47,15 @@ MODULE post_scf_bandstructure_types
    USE message_passing,                 ONLY: mp_para_env_release,&
                                               mp_para_env_type
    USE physcon,                         ONLY: evolt
+   USE pw_env_types,                    ONLY: pw_env_release,&
+                                              pw_env_type
    USE qs_tensors_types,                ONLY: neighbor_list_3c_type
    USE ri_rs_kp_types,                  ONLY: ri_rs_kp_release,&
                                               ri_rs_kp_type
    USE ri_rs_types,                     ONLY: ri_rs_env,&
                                               ri_rs_release
+   USE task_list_types,                 ONLY: deallocate_task_list,&
+                                              task_list_type
    USE time_frequency_grids,            ONLY: time_frequency_grid_release,&
                                               time_frequency_grid_type
 #include "../base/base_uses.f90"
@@ -110,6 +114,11 @@ MODULE post_scf_bandstructure_types
                                                          do_floquet = .FALSE., &
                                                          do_spin_texture = .FALSE., &
                                                          do_ri_rs_rpa = .FALSE.
+
+      ! grid tasks of the full orbitals for the LDOS
+      TYPE(task_list_type), POINTER                   :: task_list_LDOS => NULL()
+      ! plane-wave grids of the SCF for the MO cubes of static COHSEX
+      TYPE(pw_env_type), POINTER                      :: pw_env_MO_cubes => NULL()
 
       ! various eigenvalues computed in GW code, some depend on k-points
       ! and have therefore three dimensions (band index, k-point, spin)
@@ -598,6 +607,8 @@ CONTAINS
 
       CALL auto_ri_release(bs_env%auto_ri)
 
+      IF (ASSOCIATED(bs_env%task_list_LDOS)) CALL deallocate_task_list(bs_env%task_list_LDOS)
+      CALL pw_env_release(bs_env%pw_env_MO_cubes)
       IF (ALLOCATED(bs_env%spin_texture_atoms)) DEALLOCATE (bs_env%spin_texture_atoms)
       IF (ALLOCATED(bs_env%soc_wf_state_index)) DEALLOCATE (bs_env%soc_wf_state_index)
 

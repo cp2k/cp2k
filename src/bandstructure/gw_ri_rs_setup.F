@@ -24,10 +24,11 @@ MODULE gw_ri_rs_setup
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_p_file,&
                                               cp_print_key_should_output
-   USE gw_gamma_q0_corr,                ONLY: q0_corr_build_coulomb_maps,&
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_build_coulomb_maps_and_ao_form_factors,&
                                               q0_corr_init,&
                                               q0_corr_tail_operator
-   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk,&
+                                              q0_corr_slab
    USE gw_ri_rs_Gamma_q0_corr,          ONLY: q0_corr_response
    USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: q0_corr_classify_atoms,&
                                               q0_corr_n_tab_rem,&
@@ -90,7 +91,7 @@ CONTAINS
 
       CALL gamma_only_memory_estimate(qs_env, bs_env, n_k, dense_GB)
 
-      ! Γ-point correction: frequency set and wire, slab or bulk geometry (aborts for a cell that
+      ! Γ-point correction: frequency set, axes and cell area or volume (aborts for a cell that
       ! the correction does not support before the grid and the Z_lP fit are computed)
       CALL q0_corr_init(bs_env)
 
@@ -183,12 +184,13 @@ CONTAINS
       ! the single-point mesh, so q0_corr_init has switched the correction on.
       CPASSERT(bs_env%q0_corr%enabled)
       ! V(0), c, Π, V_b^(±1/2) and the maps F_density = M⁺_c Π V_b^(1/2),
-      ! G_extern = V(0) Π V_b^(-1/2) (Π = 1 in 3D), all as distributed n_RI x n_RI matrices.
-      CALL q0_corr_build_coulomb_maps(qs_env, bs_env)
-      ! Head S_αβ(iω) = Y_αβ − [Eᵀ B⁻¹ E]_αβ, RI wing vector T_Pα(iω) = [G_extern B⁻¹ E]_Pα and
-      ! the finite-q pair weights that give the head its |q| dependence.
+      ! G_extern = V(0) Π V_b^(-1/2) (Π = 1 in 3D), all as distributed n_RI x n_RI matrices;
+      ! 2D: E^n_λσ = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 1, 2
+      CALL q0_corr_build_coulomb_maps_and_ao_form_factors(qs_env, bs_env)
+      ! Head S_αβ(iω) = Y_αβ − [Eᵀ B⁻¹ E]_αβ, RI wing vector T_Pα(iω) = [G_extern B⁻¹ E]_Pα
+      ! (not for a slab) and the finite-q pair weights that give the head its |q| dependence.
       CALL q0_corr_response(bs_env, qs_env, bs_env%mat_chi_Gamma_tau)
-      ! 2D: cell integrals K_h(R,iω), K_w,α(R,iω) on a q0_corr_n_tab_slab² mesh of in-plane
+      ! 2D: cell integrals K_h(R,iω) on a q0_corr_n_tab_slab² mesh of in-plane
       ! minimum-image displacements R; 3D: head constant and the A, B tensors by quadrature;
       ! 1D: kernels K_1 .. K_5 (R,iω) on a table of its own size (n_tab is not used).
       CALL q0_corr_tabulate(bs_env, qs_env=qs_env)
@@ -196,7 +198,7 @@ CONTAINS
       bs_env%q0_corr%ready = .TRUE.
       ! 3D sphere-tail operator K = V^tr − V^E − ξ c cᵀ (built while qc%fm_V_zero exists), used
       ! in get_W_MIC. Not needed for a W read from file: the W restart files are written after
-      ! the tail (and the 1D or 2D ΔW) has been added. Static COHSEX never reads W files.
+      ! the tail (and the 1D ΔW) has been added. Static COHSEX never reads W files.
       IF (bs_env%q0_corr%geometry == q0_corr_bulk .AND. bs_env%q0_corr%tail_3d .AND. &
           .NOT. bs_env%all_W_exist) THEN
          CALL q0_corr_tail_operator(qs_env, bs_env, bs_env%q0_corr%fm_K_tail)
@@ -212,7 +214,7 @@ CONTAINS
 !>        arrays, with dense matrices in units of R = 8 n_RI²/n_proc and A = 8 n_AO²/n_proc bytes;
 !>        aborts when it cannot fit. Static COHSEX (one frequency ω = 0, no Σ^c(iτ), no W files):
 !>        Σ^c and QP step 2 R + (10 + 2 n_spin) A, X(iτ) and X(0) only, tables at one frequency.
-!>        GPW slab: Σ^c step + (3 n_spin + 3) A, no wing remainder tables.
+!>        Slab: Σ^c step + (3 n_spin + 3) A.
 !> \param qs_env QS environment, for the atoms (form-factor classes) and the input
 !> \param bs_env band-structure environment
 !> \param n_k number of distinct band and DOS k-points in the quasiparticle step
@@ -262,8 +264,8 @@ CONTAINS
       d_vir = REAL(n_vir, dp)
       ! the Γ-point correction is always on in this driver: wire (1D), slab (2D) or bulk (3D)
       ! version; the wire tables K_wire (≤ 4097 x 5 x n_t) are negligible
-      slab = COUNT(bs_env%periodic == 1) == 2
-      bulk = ALL(bs_env%periodic == [1, 1, 1])
+      slab = bs_env%q0_corr%geometry == q0_corr_slab
+      bulk = bs_env%q0_corr%geometry == q0_corr_bulk
 
       ! R and A in GB per process
       R = bytes_dp*REAL(bs_env%n_RI, dp)**2/REAL(n_proc, dp)*to_GB
@@ -280,8 +282,8 @@ CONTAINS
          qp_GB = REAL(n_t + 4, dp)*R + REAL(8 + 2*bs_env%n_spin + 2*n_k*bs_env%n_spin, dp)*A
       END IF
       IF (bulk) qp_GB = qp_GB + REAL(bs_env%n_spin + 1, dp)*A
-      ! GPW slab: S^½, X^n per spin and three work matrices of q0_corr_ao_head_sigma
-      IF (bs_env%q0_corr%ao_head) qp_GB = qp_GB + REAL(3*bs_env%n_spin + 4, dp)*A
+      ! Slab: S^½, X^n per spin and three work matrices of q0_corr_ao_head_sigma
+      IF (slab) qp_GB = qp_GB + REAL(3*bs_env%n_spin + 4, dp)*A
       corr_GB = 11.0_dp*R + bytes_dp*(2.0_dp*d_grid*d_occ + REAL(bs_env%n_ao, dp)*d_occ + &
                                       3.0_dp*d_occ*d_vir)/REAL(n_proc, dp)*to_GB
       distributed_GB = MAX(w_GB, qp_GB, corr_GB)
@@ -297,10 +299,8 @@ CONTAINS
       IF (slab) THEN
          CALL q0_corr_classify_atoms(qs_env, n_class, atom_class, d_class, rep_atom)
          DEALLOCATE (atom_class, d_class, rep_atom)
-         ! head per class pair, wing per class and in-plane direction (no wings for a GPW slab)
-         rem_GB = REAL(n_class*(n_class + 1)/2, dp)
-         IF (.NOT. bs_env%q0_corr%ao_head) rem_GB = rem_GB + 2.0_dp*REAL(n_class, dp)
-         rem_GB = REAL(n_tab_rem**2, dp)*REAL(n_w, dp)*rem_GB*bytes_dp*to_GB
+         ! one table per class pair
+         rem_GB = REAL(n_tab_rem**2, dp)*REAL(n_w, dp)*REAL(n_class*(n_class + 1)/2, dp)*bytes_dp*to_GB
       END IF
       ! Σ^c_nn(k, ±iτ_j) at the distinct k-points, replicated (not in static COHSEX)
       sig_GB = 0.0_dp
