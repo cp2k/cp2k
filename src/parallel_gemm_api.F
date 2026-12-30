@@ -19,7 +19,7 @@ MODULE parallel_gemm_api
                                               C_PTR
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_contract_AB_diag,&
                                               cp_cfm_gemm,&
-                                              cp_cfm_uplo_to_full
+                                              cp_cfm_gram
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_release,&
@@ -224,36 +224,19 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cfm_gram'
 
-      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
-         POINTER                                         :: a, c
-      INTEGER                                            :: handle, i, j, n
+      INTEGER                                            :: handle, n
 
       CALL timeset(routineN, handle)
       n = matrix_a%matrix_struct%nrow_global
       CPASSERT(matrix_a%matrix_struct%ncol_global == n)
       CPASSERT(matrix_c%matrix_struct%nrow_global == n)
       CPASSERT(matrix_c%matrix_struct%ncol_global == n)
-      a => matrix_a%local_data
-      c => matrix_c%local_data
 
-      IF (cp_fm_get_mm_type() /= do_scalapack) THEN
+      IF (cp_fm_get_mm_type() == do_scalapack) THEN
+         CALL cp_cfm_gram(matrix_a, matrix_c)
+      ELSE
          ! Keep the selected GEMM backend (e.g. COSMA).
          CALL parallel_gemm("N", "C", n, n, n, z_one, matrix_a, matrix_a, z_zero, matrix_c)
-      ELSE IF (matrix_a%matrix_struct%para_env%num_pe > 1) THEN
-#if defined(__parallel)
-         CALL pzherk("U", "N", n, n, 1.0_dp, a(1, 1), 1, 1, matrix_a%matrix_struct%descriptor, &
-                     0.0_dp, c(1, 1), 1, 1, matrix_c%matrix_struct%descriptor)
-         CALL cp_cfm_uplo_to_full(matrix_c, matrix_a)
-#else
-         CPABORT("Distributed HERK requires a parallel build.")
-#endif
-      ELSE
-         CALL zherk("U", "N", n, n, 1.0_dp, a(1, 1), SIZE(a, 1), 0.0_dp, c(1, 1), SIZE(c, 1))
-         DO j = 1, n
-            DO i = j + 1, n
-               c(i, j) = CONJG(c(j, i))
-            END DO
-         END DO
       END IF
       CALL timestop(handle)
    END SUBROUTINE cfm_gram

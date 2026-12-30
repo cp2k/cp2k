@@ -40,6 +40,7 @@ MODULE cp_cfm_basic_linalg
              cp_cfm_column_scale, &
              cp_cfm_gemm, &
              cp_cfm_get_diag, &
+             cp_cfm_gram, &
              cp_cfm_hermitian_part, &
              cp_cfm_lu_decompose, &
              cp_cfm_lu_invert, &
@@ -627,6 +628,38 @@ CONTAINS
 #endif
       CALL timestop(handle)
    END SUBROUTINE cp_cfm_gemm
+
+! **************************************************************************************************
+!> \brief Compute the full Hermitian product C = A A^H using HERK for square matrices.
+!> \param matrix_a input matrix, reused as transpose workspace on distributed grids
+!> \param matrix_c output matrix with the same distribution, distinct from matrix_a
+! **************************************************************************************************
+   SUBROUTINE cp_cfm_gram(matrix_a, matrix_c)
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_a, matrix_c
+
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         POINTER                                         :: a, c
+      INTEGER                                            :: i, j, n
+
+      n = matrix_a%matrix_struct%nrow_global
+      a => matrix_a%local_data
+      c => matrix_c%local_data
+
+#if defined(__parallel)
+      IF (matrix_a%matrix_struct%para_env%num_pe > 1) THEN
+         CALL pzherk("U", "N", n, n, 1.0_dp, a(1, 1), 1, 1, matrix_a%matrix_struct%descriptor, &
+                     0.0_dp, c(1, 1), 1, 1, matrix_c%matrix_struct%descriptor)
+         CALL cp_cfm_uplo_to_full(matrix_c, matrix_a)
+         RETURN
+      END IF
+#endif
+      CALL zherk("U", "N", n, n, 1.0_dp, a(1, 1), SIZE(a, 1), 0.0_dp, c(1, 1), SIZE(c, 1))
+      DO j = 1, n
+         DO i = j + 1, n
+            c(i, j) = CONJG(c(j, i))
+         END DO
+      END DO
+   END SUBROUTINE cp_cfm_gram
 
 ! **************************************************************************************************
 !> \brief Scales columns of the full matrix by corresponding factors.

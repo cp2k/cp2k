@@ -47,6 +47,8 @@ PROGRAM cp_cfm_diag_unittest
    CALL check_solve(cusolver_n_min, .TRUE.)
    ! A solver already selected by the SCF driver must also be used on a GPU build.
    IF (para_env%num_pe == 1) CALL check_solve(cusolver_n_min, .TRUE., selected_backend=FM_DIAG_LOCAL)
+   ! The standalone test does not initialize ELPA, which can be the default real eigensolver.
+   diag_type = FM_DIAG_TYPE_SCALAPACK
    CALL check_power()
    CALL mp_world_finalize()
    DEALLOCATE (para_env)
