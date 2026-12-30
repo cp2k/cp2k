@@ -42,6 +42,7 @@
       @IF ${ACE-0} == 0
       &OT
         MINIMIZER DIIS
+        N_HISTORY_VEC 2
         PRECONDITIONER FULL_ALL
       &END OT
       @ENDIF
