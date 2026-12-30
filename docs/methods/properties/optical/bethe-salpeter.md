@@ -11,6 +11,7 @@ further references on BSE, see \[[](#Blase2018), [](#Blase2020), [](#Bruneval201
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 

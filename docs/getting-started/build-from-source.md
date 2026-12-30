@@ -22,6 +22,7 @@ As such, the following documentation applies to the current CP2K master branch a
 ```{contents} Table of Contents
 ---
 depth: 4
+local:
 ---
 ```
 

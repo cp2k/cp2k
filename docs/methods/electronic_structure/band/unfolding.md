@@ -28,6 +28,7 @@ $\Gamma$-only calculation (including OT).
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 

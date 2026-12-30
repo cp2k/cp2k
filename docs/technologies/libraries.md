@@ -4,6 +4,10 @@ This is a list of external libraries whom CP2K has CMake options to link against
 tools, see [](./tools).
 
 ```{contents} Table of Contents
+---
+depth: 1
+local:
+---
 ```
 
 ## BLAS and LAPACK (required, base functionality)

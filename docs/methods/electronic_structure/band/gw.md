@@ -10,6 +10,7 @@ found in this review.
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 

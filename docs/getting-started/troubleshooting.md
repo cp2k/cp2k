@@ -11,6 +11,9 @@ computational task does not inherently guarantee scientifically meaningful, accu
 publishable results.
 
 ```{contents} Table of Contents
+---
+local:
+---
 ```
 
 ## The Whereabouts of Input and Output

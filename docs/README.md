@@ -336,6 +336,7 @@ necessary. The `depth` option may need adjusting for different levels of heading
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 ````

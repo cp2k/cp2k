@@ -17,6 +17,10 @@ The optional AiiDA workflow helper described below is a separate job-management 
 existing AiiDA CP2K executable plugin, not the in-process calculator.
 
 ```{contents} Table of Contents
+---
+depth: 1
+local:
+---
 ```
 
 ## Migrating from the original pycp2k

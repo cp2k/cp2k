@@ -16,6 +16,7 @@ excited-state energies and gradients.
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 

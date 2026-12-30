@@ -13,6 +13,7 @@ calculate properties involving multiple CDFT states.
 ```{contents} Table of Contents
 ---
 depth: 4
+local:
 ---
 ```
 
