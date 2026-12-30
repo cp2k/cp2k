@@ -27,8 +27,7 @@ MODULE kpoint_methods
                                               cp_cfm_get_submatrix,&
                                               cp_cfm_release,&
                                               cp_cfm_to_cfm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+                                              cp_cfm_type
    USE cp_control_types,                ONLY: hairy_probes_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_distribution_get, &
@@ -40,7 +39,7 @@ MODULE kpoint_methods
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot_batch
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
                                               cp_dbcsr_create_set_from_nbl
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_cfm,&
                                               copy_fm_to_dbcsr,&
                                               dbcsr_deallocate_matrix_set,&
                                               dbcsr_fm_copy_plan_type
@@ -2029,22 +2028,18 @@ CONTAINS
 !> \param xkp k point in reciprocal fractional coordinates
 !> \param cell_to_index_scf image index of every cell R
 !> \param sab_nl neighbour list of the sparsity pattern of M
-!> \param fm_work_real work matrix of the AO x AO layout of cfm_kp, holds Re M_μν(k)
-!> \param fm_work_imag work matrix of the AO x AO layout of cfm_kp, holds Im M_μν(k)
 !> \param cfm_kp M_μν(k)
 !> \param imag_rs_mat M_μν(R) is the imaginary part of a Hermitian matrix (default .FALSE.)
-!> \param copy_plans DBCSR -> fm routing of the real and imaginary part, reused by a caller that
+!> \param copy_plans DBCSR -> CFM routing of the real and imaginary parts, reused by a caller that
 !>        loops over k points
 ! **************************************************************************************************
-   SUBROUTINE rsmat_to_kp(mat_rs, ispin, xkp, cell_to_index_scf, sab_nl, fm_work_real, fm_work_imag, &
-                          cfm_kp, imag_rs_mat, copy_plans)
+   SUBROUTINE rsmat_to_kp(mat_rs, ispin, xkp, cell_to_index_scf, sab_nl, cfm_kp, imag_rs_mat, copy_plans)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_rs
       INTEGER                                            :: ispin
       REAL(KIND=dp), DIMENSION(3)                        :: xkp
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index_scf
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
-      TYPE(cp_fm_type), INTENT(INOUT)                    :: fm_work_real, fm_work_imag
       TYPE(cp_cfm_type)                                  :: cfm_kp
       LOGICAL, OPTIONAL                                  :: imag_rs_mat
       TYPE(dbcsr_fm_copy_plan_type), INTENT(INOUT), &
@@ -2078,14 +2073,7 @@ CONTAINS
       CALL rskp_transform(rmatrix=rmat, cmatrix=cmat, rsmat=mat_rs, ispin=ispin, &
                           xkp=xkp, cell_to_index=cell_to_index_scf, sab_nl=sab_nl)
 
-      IF (PRESENT(copy_plans)) THEN
-         CALL copy_dbcsr_to_fm(rmat, fm_work_real, copy_plans(1), check_plan=.TRUE.)
-         CALL copy_dbcsr_to_fm(cmat, fm_work_imag, copy_plans(2), check_plan=.TRUE.)
-      ELSE
-         CALL copy_dbcsr_to_fm(rmat, fm_work_real)
-         CALL copy_dbcsr_to_fm(cmat, fm_work_imag)
-      END IF
-      CALL cp_fm_to_cfm(fm_work_real, fm_work_imag, cfm_kp)
+      CALL copy_dbcsr_to_cfm(rmat, cmat, cfm_kp, copy_plans=copy_plans)
 
       CALL dbcsr_deallocate_matrix(rmat)
       CALL dbcsr_deallocate_matrix(cmat)

@@ -40,7 +40,8 @@ MODULE rpa_gw
                                               dbcsr_scale_by_vector
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
                                               cp_dbcsr_create_set_from_nbl
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
+                                              copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
@@ -2735,7 +2736,7 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_aux_aux
       TYPE(cp_fm_type) :: fm_mat_eigv_P, fm_mat_P, fm_mat_P_sqrt_inv, fm_mat_s_aux_aux_inv, &
-         fm_mat_scaled_eigv_P, fm_mat_work_aux_aux, fm_mo_coeff_im, fm_mo_coeff_re
+         fm_mat_scaled_eigv_P, fm_mat_work_aux_aux
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, matrix_s_aux_aux, &
                                                             matrix_s_aux_orb
       TYPE(dbcsr_type), POINTER :: cosmat, cosmat_desymm, mat_mo_coeff_aux, mat_mo_coeff_aux_2, &
@@ -3105,15 +3106,7 @@ CONTAINS
 
          ELSE
 
-            ! get mo coeff at the ikp
-            CALL cp_fm_create(fm_mo_coeff_re, kpoints%kp_env(ikp)%mos(1)%cmo_coeff%matrix_struct)
-            CALL cp_fm_create(fm_mo_coeff_im, kpoints%kp_env(ikp)%mos(1)%cmo_coeff%matrix_struct)
-            CALL cp_cfm_to_fm(kpoints%kp_env(ikp)%mos(1)%cmo_coeff, &
-                              fm_mo_coeff_re, fm_mo_coeff_im)
-            CALL copy_fm_to_dbcsr(fm_mo_coeff_re, mat_mo_coeff_re, keep_sparsity=.FALSE.)
-            CALL copy_fm_to_dbcsr(fm_mo_coeff_im, mat_mo_coeff_im, keep_sparsity=.FALSE.)
-            CALL cp_fm_release(fm_mo_coeff_re)
-            CALL cp_fm_release(fm_mo_coeff_im)
+            CALL copy_cfm_to_dbcsr(kpoints%kp_env(ikp)%mos(1)%cmo_coeff, mat_mo_coeff_re, mat_mo_coeff_im)
 
             CALL dbcsr_desymmetrize(cosmat, cosmat_desymm)
 
