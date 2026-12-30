@@ -59,6 +59,8 @@ CONTAINS
                                 l_val=bse_env%print_directional_exc_descr)
       CALL section_vals_val_get(bse_section, "PRINT_DIRECTIONAL_CROSSCORRELATION", &
                                 l_val=bse_env%print_directional_crosscorrelation)
+      CALL section_vals_val_get(bse_section, "PRINT_SIGNED_VECTORS", &
+                                l_val=bse_env%print_signed_vectors)
       CALL section_vals_val_get(bse_section, "EPS_X", &
                                 r_val=bse_env%eps_x)
       CALL section_vals_val_get(bse_section, "BSE_ITERAT%NUM_EXC_EN", &

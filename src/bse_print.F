@@ -610,7 +610,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'print_transition_amplitudes_core'
       CHARACTER(LEN=2), DIMENSION(2), PARAMETER          :: spin_label = ["α", "β"]
 
-      INTEGER                                            :: handle, isp, k, num_entries
+      INTEGER                                            :: handle, isp, k, num_entries, occ, virt
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: idx_homo, idx_spin, idx_virt
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigvec_entries
 
@@ -620,32 +620,32 @@ CONTAINS
 
       ! direction_excitation can be either => (means excitation; from fm_eigvec_X)
       ! or <= (means deexcitation; from fm_eigvec_Y)
-      IF (SIZE(homo) == 1) THEN
-         CALL filter_eigvec_contrib(fm_eigvec, idx_homo, idx_virt, eigvec_entries, &
-                                    i_exc, virtual(1), num_entries, bse_env)
-         IF (unit_nr > 0) THEN
-            DO k = 1, num_entries
+      CALL filter_eigvec_contrib(fm_eigvec, idx_homo, idx_virt, eigvec_entries, &
+                                 i_exc, virtual(1), num_entries, bse_env, &
+                                 offsets=offsets, virtual_per_spin=virtual, idx_spin=idx_spin)
+      IF (unit_nr > 0) THEN
+         DO k = 1, num_entries
+            isp = idx_spin(k)
+            occ = homo_irred(isp) - homo(isp) + idx_homo(k)
+            virt = homo_irred(isp) + idx_virt(k)
+            IF (bse_env%print_signed_vectors) THEN
+               WRITE (unit_nr, '(A,1X,A,1X,A,5(1X,I0),1X,ES26.17E3)') &
+                  "BSE_VECTOR|", TRIM(ADJUSTL(info_approximation)), direction_excitation, &
+                  i_exc, isp, occ, virt, num_entries, eigvec_entries(k)
+            END IF
+            IF (ABS(eigvec_entries(k)) <= bse_env%eps_x) CYCLE
+            IF (SIZE(homo) == 1) THEN
                WRITE (unit_nr, '(T2,A4,T14,I5,T26,I5,T35,A2,T38,I5,T51,A6,T65,F16.4)') &
-                  "BSE|", i_exc, homo_irred(1) - homo(1) + idx_homo(k), direction_excitation, &
-                  homo_irred(1) + idx_virt(k), info_approximation, ABS(eigvec_entries(k))
-            END DO
-         END IF
-      ELSE
-         CALL filter_eigvec_contrib(fm_eigvec, idx_homo, idx_virt, eigvec_entries, &
-                                    i_exc, virtual(1), num_entries, bse_env, &
-                                    offsets=offsets, virtual_per_spin=virtual, idx_spin=idx_spin)
-         IF (unit_nr > 0) THEN
-            DO k = 1, num_entries
-               isp = idx_spin(k)
+                  "BSE|", i_exc, occ, direction_excitation, virt, info_approximation, ABS(eigvec_entries(k))
+            ELSE
                ! the 2-byte spin glyph shifts the later columns by one byte
                WRITE (unit_nr, '(T2,A4,T14,I5,T22,A2,T27,I5,T36,A2,T39,I5,T52,A6,T66,F16.4)') &
-                  "BSE|", i_exc, spin_label(isp), &
-                  homo_irred(isp) - homo(isp) + idx_homo(k), direction_excitation, &
-                  homo_irred(isp) + idx_virt(k), info_approximation, ABS(eigvec_entries(k))
-            END DO
-         END IF
-         DEALLOCATE (idx_spin)
+                  "BSE|", i_exc, spin_label(isp), occ, direction_excitation, virt, &
+                  info_approximation, ABS(eigvec_entries(k))
+            END IF
+         END DO
       END IF
+      DEALLOCATE (idx_spin)
       DEALLOCATE (idx_homo)
       DEALLOCATE (idx_virt)
       DEALLOCATE (eigvec_entries)
