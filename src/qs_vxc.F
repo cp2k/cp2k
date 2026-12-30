@@ -799,7 +799,7 @@ CONTAINS
             CALL pw_env_get(pw_env, vdw_pw_pool=vdw_pw_pool)
             np = PRODUCT(vdw_pw_pool%pw_grid%npts_local)
             ALLOCATE (rhonl(np), drhonl(np, 3))
-            CALL prepare_nlvdw_density(rho_r, rhonl, drhonl, vdw_pw_pool, xc_pw_pool)
+            CALL prepare_nlvdw_density(rho_r, rhonl, drhonl, vdw_pw_pool, xc_pw_pool, rho_g=rho_g)
             IF (my_just_energy) THEN
                CALL calculate_vxc_nlvdw(vxcnl, rhonl, drhonl, edisp, dispersion_env, &
                                         my_just_energy, vdw_pw_pool, para_env)
@@ -1441,7 +1441,11 @@ CONTAINS
             CALL pw_env_get(pw_env, vdw_pw_pool=vdw_pw_pool)
             np = PRODUCT(vdw_pw_pool%pw_grid%npts_local)
             ALLOCATE (rhonl(np), drhonl(np, 3))
-            CALL prepare_nlvdw_density(rho_r, rhonl, drhonl, vdw_pw_pool, xc_pw_pool)
+            IF (rho_g_valid .OR. uf_grid) THEN
+               CALL prepare_nlvdw_density(rho_r, rhonl, drhonl, vdw_pw_pool, xc_pw_pool, rho_g=rho_g)
+            ELSE
+               CALL prepare_nlvdw_density(rho_r, rhonl, drhonl, vdw_pw_pool, xc_pw_pool)
+            END IF
             CALL vdw_pw_pool%create_pw(vxcnl)
             CALL calculate_vxc_nlvdw(vxcnl, rhonl, drhonl, edisp, dispersion_env, &
                                      .FALSE., vdw_pw_pool, para_env)
