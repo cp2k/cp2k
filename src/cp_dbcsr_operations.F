@@ -370,11 +370,15 @@ CONTAINS
 !> \param matrix_im imaginary part
 !> \param cfm complex destination
 !> \param ncol number of source columns, preserving the remaining columns of cfm
+!> \param copy_plans optional routing plans for the real and imaginary parts, respectively.
+!>        Layouts are checked on each call. Discard the plans before releasing the CFM structure.
 ! **************************************************************************************************
-   SUBROUTINE copy_dbcsr_to_cfm(matrix_re, matrix_im, cfm, ncol)
+   SUBROUTINE copy_dbcsr_to_cfm(matrix_re, matrix_im, cfm, ncol, copy_plans)
       TYPE(dbcsr_type), INTENT(IN), OPTIONAL             :: matrix_re, matrix_im
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: cfm
       INTEGER, INTENT(IN), OPTIONAL                      :: ncol
+      TYPE(dbcsr_fm_copy_plan_type), INTENT(INOUT), &
+         OPTIONAL                                        :: copy_plans(2)
 
       INTEGER                                            :: nc, nr
 
@@ -385,8 +389,13 @@ CONTAINS
          IF (.NOT. PRESENT(matrix_re)) cfm%local_data(1:nr, 1:nc)%re = 0.0_dp
          IF (.NOT. PRESENT(matrix_im)) cfm%local_data(1:nr, 1:nc)%im = 0.0_dp
       END IF
-      IF (PRESENT(matrix_re)) CALL copy_dbcsr_to_cfm_re(matrix_re, cfm, ncol=ncol)
-      IF (PRESENT(matrix_im)) CALL copy_dbcsr_to_cfm_im(matrix_im, cfm, ncol=ncol)
+      IF (PRESENT(copy_plans)) THEN
+         IF (PRESENT(matrix_re)) CALL copy_dbcsr_to_cfm_re(matrix_re, cfm, copy_plans(1), check_plan=.TRUE., ncol=ncol)
+         IF (PRESENT(matrix_im)) CALL copy_dbcsr_to_cfm_im(matrix_im, cfm, copy_plans(2), check_plan=.TRUE., ncol=ncol)
+      ELSE
+         IF (PRESENT(matrix_re)) CALL copy_dbcsr_to_cfm_re(matrix_re, cfm, ncol=ncol)
+         IF (PRESENT(matrix_im)) CALL copy_dbcsr_to_cfm_im(matrix_im, cfm, ncol=ncol)
+      END IF
    END SUBROUTINE copy_dbcsr_to_cfm
 
 ! **************************************************************************************************

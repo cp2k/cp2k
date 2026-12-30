@@ -643,7 +643,7 @@ CONTAINS
       ! rsmat_to_kp and cp_cfm_get_submatrix are collective
       DO ikp = 1, bs_env%nkp_scf_desymm
          CALL rsmat_to_kp(images, ispin, bs_env%kpoints_DOS%xkp(1:3, ikp), cell_to_index, sab_nl, &
-                          bs_env%fm_work_mo(1), bs_env%fm_work_mo(2), cfm_matrix, copy_plans=copy_plans)
+                          cfm_matrix, copy_plans=copy_plans)
          CALL cp_cfm_get_submatrix(cfm_matrix, matrix_k)
          CALL cp_cfm_get_submatrix(bs_env%cfm_mo_coeff_kp(ikp, ispin), coefficients_k)
          IF (MODULO(ikp - 1, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
