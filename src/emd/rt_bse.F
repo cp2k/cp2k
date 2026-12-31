@@ -688,9 +688,7 @@ CONTAINS
 !> \brief For Taylor and Exact exp_method, calculates the matrix exponential of the
 !>        effective Hamiltonian. For BCH, calculates just the effective Hamiltonian. For other methods,
 !>        aborts the execution, as they are not implemented yet.
-!> \param rtbse_env Entry point of the calculation. Uses rho_workspace for Taylor and BCH. For exact,
-!>                  uses complex_workspace, complex_ham, complex_s, real_eigvals and exp_eigvals.
-!>                  Results are stored in ham_workspace.
+!> \param rtbse_env RT-BSE environment with the overlap and propagation workspaces
 !> \param ham Effective Hamiltonian per spin, the input
 !> \param ham_exp Overwritten per spin with the exponential for Taylor and Exact, with the Hamiltonian for BCH
 ! **************************************************************************************************
@@ -705,17 +703,9 @@ CONTAINS
       CALL timeset(routineN, handle)
       DO j = 1, rtbse_env%n_spin
          IF (rtbse_env%mat_exp_method == do_bch) THEN
-            ! In Taylor and BCH, we first evaluate the entire exponent and then evaluate exponential in series
-            ! In order to produce correct result, need to remultiply by inverse overlap matrix
-            CALL multiply_fm_cfm("N", "N", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                                 1.0_dp, rtbse_env%S_inv_fm, ham(j), &
-                                 0.0_dp, rtbse_env%rho_workspace(1))
-
-            ! The evolution of density matrix is derived from the right multiplying term
-            ! Imaginary part of the exponent = -real part of the matrix
-            CALL cp_cfm_scale(CMPLX(0.0, -rtbse_env%sim_dt/2, KIND=dp), rtbse_env%rho_workspace(1))
-            ! In BCH, exponential is not calculated explicitly, but the propagation is solved in series
-            CALL cp_cfm_to_cfm(rtbse_env%rho_workspace(1), ham_exp(j))
+            ! BCH uses the generator -i dt/2 S^(-1) H directly in the commutator series.
+            CALL multiply_fm_cfm(rtbse_env, rtbse_env%S_inv_fm, ham(j), ham_exp(j))
+            CALL cp_cfm_scale(CMPLX(0.0, -rtbse_env%sim_dt/2, KIND=dp), ham_exp(j))
          ELSE IF (rtbse_env%mat_exp_method == do_exact) THEN
             CALL cp_cfm_gexp(ham(j), rtbse_env%S_cfm, ham_exp(j), &
                              CMPLX(0.0, -rtbse_env%sim_dt/2, KIND=dp), rtbse_env%rho_workspace)
@@ -1003,7 +993,6 @@ CONTAINS
 !> \param rho Density matrix in AO basis
 !> \param electron_n_re Real number of electrons
 !> \param electron_n_im Imaginary number of electrons, which can arise from numerical non-hermiticity
-!> \note  Moments matrix is provided by the rtbse_env, uses rho_workspace(1:3)
 ! **************************************************************************************************
    SUBROUTINE get_electron_number(rtbse_env, rho, electron_n_re, electron_n_im)
       TYPE(rtbse_env_type)                               :: rtbse_env
@@ -1015,9 +1004,8 @@ CONTAINS
 
       electron_n_re = 0.0_dp
       electron_n_im = 0.0_dp
-      CALL cp_fm_to_cfm(msourcer=rtbse_env%S_fm, mtarget=rtbse_env%rho_workspace(1))
       DO j = 1, rtbse_env%n_spin
-         CALL cp_cfm_trace(rtbse_env%rho_workspace(1), rho(j), electron_n_buffer)
+         CALL cp_cfm_trace(rtbse_env%S_cfm, rho(j), electron_n_buffer)
          electron_n_re = electron_n_re + REAL(electron_n_buffer, KIND=dp)
          electron_n_im = electron_n_im + REAL(AIMAG(electron_n_buffer), KIND=dp)
       END DO
@@ -1030,7 +1018,6 @@ CONTAINS
 !> \param rtbse_env Entry point - rtbse environment
 !> \param rho Density matrix in AO basis
 !> \param deviation_metric sqrt(sum_spin |Tr(S rho S rho)|^2) - sqrt(sum_spin |Tr(S rho)|^2), zero for an idempotent rho
-!> \note  Moments matrix is provided by the rtbse_env, uses rho_workspace(1:3)
 ! **************************************************************************************************
    SUBROUTINE get_idempotence_deviation(rtbse_env, rho, deviation_metric)
       TYPE(rtbse_env_type)                               :: rtbse_env
@@ -1044,23 +1031,20 @@ CONTAINS
       deviation_metric = 0.0_dp
       buffer_dev = 0.0_dp
       ! First, determine Tr(S * rho_re) + i Tr (S * rho_im)
-      CALL cp_fm_to_cfm(msourcer=rtbse_env%S_fm, mtarget=rtbse_env%rho_workspace(1))
       DO j = 1, rtbse_env%n_spin
-         CALL cp_cfm_trace(rtbse_env%rho_workspace(1), rho(j), buffer_1)
+         CALL cp_cfm_trace(rtbse_env%S_cfm, rho(j), buffer_1)
          buffer_dev = buffer_dev + REAL(ABS(buffer_1)*ABS(buffer_1), KIND=dp)
       END DO
       ! Now, determine Tr(S * rho_re * S * rho_re) - Tr(S * rho_im * S * rho_im) + 2i Tr(S * rho_re * S * rho_im)
       DO j = 1, rtbse_env%n_spin
          ! S * rho
-         CALL multiply_fm_cfm("N", "N", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                              1.0_dp, rtbse_env%S_fm, rho(j), &
-                              0.0_dp, rtbse_env%rho_workspace(2))
+         CALL multiply_fm_cfm(rtbse_env, rtbse_env%S_fm, rho(j), rtbse_env%rho_workspace(2))
          ! rho * S * rho
          CALL parallel_gemm("N", "N", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
                             CMPLX(1.0, 0.0, KIND=dp), rho(j), rtbse_env%rho_workspace(2), &
                             CMPLX(0.0, 0.0, KIND=dp), rtbse_env%rho_workspace(3))
          ! Tr (S * rho * S * rho)
-         CALL cp_cfm_trace(rtbse_env%rho_workspace(1), rtbse_env%rho_workspace(3), buffer_2)
+         CALL cp_cfm_trace(rtbse_env%S_cfm, rtbse_env%rho_workspace(3), buffer_2)
          deviation_metric = deviation_metric + REAL(ABS(buffer_2)*ABS(buffer_2), KIND=dp)
       END DO
       deviation_metric = SQRT(deviation_metric) - SQRT(buffer_dev)
@@ -1088,7 +1072,7 @@ CONTAINS
                                                             grid_diag_im_accum(:)
 
       REAL(KIND=dp)                                      :: prefactor
-      TYPE(dbcsr_type) :: greens_dbcsr
+      TYPE(dbcsr_type)                                   :: greens_dbcsr
 
       prefactor = 1.0_dp
       IF (PRESENT(prefactor_opt)) prefactor = prefactor_opt
@@ -1367,7 +1351,7 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type)                                  :: rho_fm
       TYPE(cp_fm_type)                                   :: v_fm
-      LOGICAL, INTENT(IN), OPTIONAL :: imaginary
+      LOGICAL, INTENT(IN), OPTIONAL                      :: imaginary
 
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -1403,7 +1387,7 @@ CONTAINS
       INTEGER, DIMENSION(:)                              :: sizes_RI
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(dbcsr_type)                                   :: rho_dbcsr, v_ao_dbcsr
-      LOGICAL, INTENT(IN), OPTIONAL :: imaginary
+      LOGICAL, INTENT(IN), OPTIONAL                      :: imaginary
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_hartree_noenv'
 
