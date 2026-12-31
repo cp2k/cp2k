@@ -63,9 +63,9 @@ MODULE qs_scf_initialization
    USE input_constants,                 ONLY: &
         broy_mix, cholesky_dbcsr, cholesky_inverse, cholesky_off, diag_block_davidson, &
         diag_block_krylov, diag_filter_matrix, diag_ot, diag_standard, diag_update_method_adiis, &
-        direct_p_mix, external_density_guess, gfn2xtb, kerker_mix, modified_broy_mix, &
-        multisec_mix, new_pulay_mix, no_mix, ot2cdft, outer_scf_none, plus_u_lowdin, &
-        plus_u_tensorial, pulay_mix, restart_guess, smeagol_runtype_emtransport, &
+        direct_p_mix, do_admm_purify_none, external_density_guess, gfn2xtb, kerker_mix, &
+        modified_broy_mix, multisec_mix, new_pulay_mix, no_mix, ot2cdft, outer_scf_none, &
+        plus_u_lowdin, plus_u_tensorial, pulay_mix, restart_guess, smeagol_runtype_emtransport, &
         wfi_frozen_method_nr, wfi_ps_method_nr, wfi_use_guess_method_nr
    USE input_cp2k_hfx,                  ONLY: ri_mo
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
@@ -1545,8 +1545,8 @@ CONTAINS
    END SUBROUTINE scf_env_initial_rho_setup
 
 ! **************************************************************************************************
-!> \brief Is the Hartree-Fock exchange computed from the density matrix? ADMM with orbitals and
-!>        RI_FLAVOR MO compute it from the orbitals, the inverse UPF reconstruction from a matrix
+!> \brief Is the Hartree-Fock exchange computed from the density matrix? RI_FLAVOR MO and ADMM with
+!>        purified orbitals compute it from the orbitals, the inverse UPF reconstruction from a matrix
 !>        of its own.
 !> \param qs_env ...
 !> \return ...
@@ -1562,7 +1562,10 @@ CONTAINS
       CALL get_qs_env(qs_env, dft_control=dft_control, ks_env=ks_env, x_data=x_data)
       hfx_uses_density_matrix = .FALSE.
       IF (.NOT. ASSOCIATED(x_data)) RETURN
-      IF (dft_control%do_admm_mo .OR. qs_upf_inverse_scf_active(ks_env)) RETURN
+      IF (qs_upf_inverse_scf_active(ks_env)) RETURN
+      IF (dft_control%do_admm_mo) THEN
+         IF (dft_control%admm_control%purification_method /= do_admm_purify_none) RETURN
+      END IF
       DO irep = 1, SIZE(x_data, 1)
          IF (x_data(irep, 1)%do_hfx_ri) THEN
             IF (x_data(irep, 1)%ri_data%input_flavor == ri_mo) CYCLE

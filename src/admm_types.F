@@ -166,6 +166,9 @@ MODULE admm_types
       INTEGER                                  :: purification_method = do_admm_purify_none
       LOGICAL                                  :: charge_constrain = .FALSE., do_admmp = .FALSE., &
                                                   do_admmq = .FALSE., do_admms = .FALSE.
+      ! P_aux = A P A^T from the density matrix P instead of the orbitals,
+      ! .TRUE. while the SCF mixes P, set by qs_scf_rho_update
+      LOGICAL                                  :: P_aux_from_P = .FALSE.
       INTEGER                                  :: scaling_model = do_admm_exch_scaling_none, &
                                                   aux_exch_func = do_admm_aux_exch_func_none
       LOGICAL                                  :: aux_exch_func_param = .FALSE.

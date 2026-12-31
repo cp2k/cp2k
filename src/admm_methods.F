@@ -240,13 +240,22 @@ CONTAINS
          ELSE
 
             ! Here, the auxiliary DM gets calculated and is written into rho_aux_fit%...
-            CALL calculate_dm_mo_no_diag(admm_env, &
-                                         mo_set=mos(ispin), &
-                                         overlap_matrix=matrix_s_aux_fit(1)%matrix, &
-                                         density_matrix=rho_ao_aux(ispin)%matrix, &
-                                         overlap_matrix_large=matrix_s(1)%matrix, &
-                                         density_matrix_large=rho_ao(ispin)%matrix, &
-                                         ispin=ispin)
+            IF (admm_env%P_aux_from_P) THEN
+               CALL project_density_matrix_on_aux_basis(admm_env, &
+                                                        density_matrix=rho_ao(ispin)%matrix, &
+                                                        density_matrix_aux=rho_ao_aux(ispin)%matrix)
+            ELSE
+               CALL calculate_dm_mo_no_diag(admm_env, &
+                                            mo_set=mos(ispin), &
+                                            density_matrix=rho_ao_aux(ispin)%matrix, &
+                                            ispin=ispin)
+            END IF
+            CALL scale_aux_density_matrix_to_electron_number(admm_env, &
+                                                             density_matrix_aux=rho_ao_aux(ispin)%matrix, &
+                                                             overlap_matrix_aux=matrix_s_aux_fit(1)%matrix, &
+                                                             density_matrix=rho_ao(ispin)%matrix, &
+                                                             overlap_matrix=matrix_s(1)%matrix, &
+                                                             ispin=ispin)
 
          END IF
 
@@ -381,7 +390,7 @@ CONTAINS
       para_env => kpoints%blacs_env_all%para_env
       kplocal = kp_range(2) - kp_range(1) + 1
 
-      ! Reconstruct P(k) from the real-space guess only when the orbitals are not populated.
+      ! Largest orbital coefficient, zero as long as the orbitals are not populated
       maxval_mos = 0.0_dp
       DO ikp = 1, kplocal
          CALL get_kpoint_env(kpoints%kp_env(ikp), mos=mos_kp)
@@ -396,7 +405,8 @@ CONTAINS
       END DO
       CALL para_env%sum(maxval_mos) !I think para_env is the global one
 
-      pmat_from_rs = maxval_mos < EPSILON(0.0_dp)
+      ! While the SCF mixes P, and after a restart without orbitals, P_aux(k) comes from P(R)
+      pmat_from_rs = admm_env%P_aux_from_P .OR. maxval_mos < EPSILON(0.0_dp)
 
       !TODO: issue a warning when doing ADMM with ATOMIC guess. If small number of K-points => leads to bad things
 
@@ -413,7 +423,7 @@ CONTAINS
             CALL cp_cfm_create(cwork_aux_orb, struct_aux_orb)
          END IF
 
-         ! A restarted P(R) comes from k-points and repeats itself in every Born-von Karman supercell
+         ! P(R) comes from k-points and repeats itself in every Born-von Karman supercell
          NULLIFY (rho_ao_orb_ws)
          CALL dbcsr_allocate_matrix_set(rho_ao_orb_ws, nspins, SIZE(rho_ao_orb, 2))
          DO img = 1, SIZE(rho_ao_orb, 2)
@@ -3305,26 +3315,17 @@ CONTAINS
 !> \param admm_env environment of auxiliary DM
 !> \param mo_set ...
 !> \param density_matrix auxiliary DM
-!> \param overlap_matrix auxiliary OM
-!> \param density_matrix_large DM of the original basis
-!> \param overlap_matrix_large overlap matrix of original basis
 !> \param ispin ...
 ! **************************************************************************************************
-   SUBROUTINE calculate_dm_mo_no_diag(admm_env, mo_set, density_matrix, overlap_matrix, &
-                                      density_matrix_large, overlap_matrix_large, ispin)
+   SUBROUTINE calculate_dm_mo_no_diag(admm_env, mo_set, density_matrix, ispin)
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(mo_set_type), INTENT(IN)                      :: mo_set
-      TYPE(dbcsr_type), POINTER                          :: density_matrix, overlap_matrix, &
-                                                            density_matrix_large, &
-                                                            overlap_matrix_large
+      TYPE(dbcsr_type), POINTER                          :: density_matrix
       INTEGER                                            :: ispin
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_dm_mo_no_diag'
 
       INTEGER                                            :: handle, nao_aux_fit, nmo
-      REAL(KIND=dp)                                      :: nel_tmp_aux
-
-! Number of electrons in the aux. DM
 
       CALL timeset(routineN, handle)
 
@@ -3346,6 +3347,29 @@ CONTAINS
       CALL cp_dbcsr_plus_fm_fm_t(sparse_matrix=density_matrix, matrix_v=admm_env%C_hat(ispin), &
                                  matrix_g=admm_env%work_aux_nmo2(ispin), ncol=mo_set%homo)
 
+      CALL timestop(handle)
+
+   END SUBROUTINE calculate_dm_mo_no_diag
+
+! **************************************************************************************************
+!> \brief ADMMP, ADMMQ, ADMMS: ratio gsi of the electron numbers of P and P_aux (Merlot, Eq. 22 and 35);
+!>        ADMMQ and ADMMS also scale P_aux with gsi (Merlot, Eq. 21)
+!> \param admm_env ...
+!> \param density_matrix_aux auxiliary DM
+!> \param overlap_matrix_aux auxiliary OM
+!> \param density_matrix DM of the original basis
+!> \param overlap_matrix overlap matrix of original basis
+!> \param ispin ...
+! **************************************************************************************************
+   SUBROUTINE scale_aux_density_matrix_to_electron_number(admm_env, density_matrix_aux, overlap_matrix_aux, &
+                                                          density_matrix, overlap_matrix, ispin)
+      TYPE(admm_type), POINTER                           :: admm_env
+      TYPE(dbcsr_type), POINTER                          :: density_matrix_aux, overlap_matrix_aux, &
+                                                            density_matrix, overlap_matrix
+      INTEGER, INTENT(IN)                                :: ispin
+
+      REAL(KIND=dp)                                      :: nel_tmp_aux
+
       !  The following IF checks whether gsi needs to be calculated. This is the case if
       !   the auxiliary density matrix gets scaled
       !   according to Eq. 22 (Merlot) or a scaling of exchange_correction is employed, Eq. 35 (Merlot).
@@ -3357,22 +3381,20 @@ CONTAINS
 
          ! Calculate number of electrons in the original density matrix, transposing doesn't matter
          ! since both matrices are symmetric
-         CALL dbcsr_dot(density_matrix_large, overlap_matrix_large, admm_env%n_large_basis(ispin))
+         CALL dbcsr_dot(density_matrix, overlap_matrix, admm_env%n_large_basis(ispin))
          admm_env%n_large_basis(3) = admm_env%n_large_basis(3) + admm_env%n_large_basis(ispin)
          ! Calculate number of electrons in the auxiliary density matrix
-         CALL dbcsr_dot(density_matrix, overlap_matrix, nel_tmp_aux)
+         CALL dbcsr_dot(density_matrix_aux, overlap_matrix_aux, nel_tmp_aux)
          admm_env%gsi(ispin) = admm_env%n_large_basis(ispin)/nel_tmp_aux
 
          IF (admm_env%do_admmq .OR. admm_env%do_admms) THEN
             ! multiply aux. DM with gsi to get the scaled DM (Merlot, Eq. 21)
-            CALL dbcsr_scale(density_matrix, admm_env%gsi(ispin))
+            CALL dbcsr_scale(density_matrix_aux, admm_env%gsi(ispin))
          END IF
 
       END IF
 
-      CALL timestop(handle)
-
-   END SUBROUTINE calculate_dm_mo_no_diag
+   END SUBROUTINE scale_aux_density_matrix_to_electron_number
 
 ! **************************************************************************************************
 !> \brief ...
@@ -3471,7 +3493,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_aux_response_density'
 
-      INTEGER                                            :: handle, ispin, nao, nao_aux, ncol, nspins
+      INTEGER                                            :: handle, ispin
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(dft_control_type), POINTER                    :: dft_control
 
@@ -3479,28 +3501,43 @@ CONTAINS
 
       CALL get_qs_env(qs_env, admm_env=admm_env, dft_control=dft_control)
 
-      nspins = dft_control%nspins
-
-      CPASSERT(ASSOCIATED(admm_env%A))
-      CPASSERT(ASSOCIATED(admm_env%work_orb_orb))
-      CPASSERT(ASSOCIATED(admm_env%work_aux_orb))
-      CPASSERT(ASSOCIATED(admm_env%work_aux_aux))
-      CALL cp_fm_get_info(admm_env%A, nrow_global=nao_aux, ncol_global=nao)
-
-      ! P1 -> AUX BASIS
-      CALL cp_fm_get_info(admm_env%work_orb_orb, nrow_global=nao, ncol_global=ncol)
-      DO ispin = 1, nspins
-         CALL copy_dbcsr_to_fm(dm(ispin)%matrix, admm_env%work_orb_orb)
-         CALL parallel_gemm('N', 'N', nao_aux, ncol, nao, 1.0_dp, admm_env%A, &
-                            admm_env%work_orb_orb, 0.0_dp, admm_env%work_aux_orb)
-         CALL parallel_gemm('N', 'T', nao_aux, nao_aux, nao, 1.0_dp, admm_env%A, &
-                            admm_env%work_aux_orb, 0.0_dp, admm_env%work_aux_aux)
-         CALL copy_fm_to_dbcsr(admm_env%work_aux_aux, dm_admm(ispin)%matrix, keep_sparsity=.TRUE.)
+      DO ispin = 1, dft_control%nspins
+         CALL project_density_matrix_on_aux_basis(admm_env, dm(ispin)%matrix, dm_admm(ispin)%matrix)
       END DO
 
       CALL timestop(handle)
 
    END SUBROUTINE admm_aux_response_density
+
+! **************************************************************************************************
+!> \brief Density matrix in the auxiliary basis, P_aux = A P A^T with A = S_aux^-1 S_aux,orb
+!> \param admm_env ...
+!> \param density_matrix P in the orbital basis
+!> \param density_matrix_aux P_aux, computed for the blocks that are already allocated
+! **************************************************************************************************
+   SUBROUTINE project_density_matrix_on_aux_basis(admm_env, density_matrix, density_matrix_aux)
+      TYPE(admm_type), INTENT(IN)                        :: admm_env
+      TYPE(dbcsr_type), INTENT(IN)                       :: density_matrix
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: density_matrix_aux
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'project_density_matrix_on_aux_basis'
+
+      INTEGER                                            :: handle, nao, nao_aux
+
+      CALL timeset(routineN, handle)
+
+      CALL cp_fm_get_info(admm_env%A, nrow_global=nao_aux, ncol_global=nao)
+
+      CALL copy_dbcsr_to_fm(density_matrix, admm_env%work_orb_orb)
+      CALL parallel_gemm('N', 'N', nao_aux, nao, nao, 1.0_dp, admm_env%A, &
+                         admm_env%work_orb_orb, 0.0_dp, admm_env%work_aux_orb)
+      CALL parallel_gemm('N', 'T', nao_aux, nao_aux, nao, 1.0_dp, admm_env%work_aux_orb, &
+                         admm_env%A, 0.0_dp, admm_env%work_aux_aux)
+      CALL copy_fm_to_dbcsr(admm_env%work_aux_aux, density_matrix_aux, keep_sparsity=.TRUE.)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE project_density_matrix_on_aux_basis
 
 ! **************************************************************************************************
 !> \brief Store the ADMM auxiliary overlap and projection A = S^-1 Q in their native scalar type.
