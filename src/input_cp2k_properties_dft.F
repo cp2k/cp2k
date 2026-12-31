@@ -16,7 +16,8 @@ MODULE input_cp2k_properties_dft
         Cerjan2023, Ditler2021, Ditler2022, Dixon2023, Doll2025, Fei2021, Futera2017, Graml2024, &
         Hanasaki2025, Hartwigsen1998, Hedin1965, Hernandez2025, Hybertsen1986, Iannuzzi2005, &
         Kondov2007, KuhneHeskeProdan2020, Loring2015, Luber2014, Putrino2000, Putrino2002, &
-        Sebastiani2001, Tyagi2024, Tyagi2026, VazdaCruz2021, Weber2009, Wilhelm2021, Wong2026
+        Sebastiani2001, Stratmann1998, Tyagi2024, Tyagi2026, VazdaCruz2021, Weber2009, &
+        Wilhelm2021, Wong2026
    USE cp_output_handling,              ONLY: add_last_numeric,&
                                               cp_print_key_section_create,&
                                               debug_print_level,&
@@ -34,10 +35,10 @@ MODULE input_cp2k_properties_dft
         oe_lb, oe_none, oe_saop, oe_shift, ot_precond_full_all, ot_precond_full_kinetic, &
         ot_precond_full_single, ot_precond_full_single_inverse, ot_precond_none, &
         ot_precond_s_inverse, scan_x, scan_xy, scan_xyz, scan_xz, scan_y, scan_yz, scan_z, &
-        tddfpt_dipole_berry, tddfpt_dipole_length, tddfpt_dipole_scf_moment, &
+        tddfpt_abba, tddfpt_dipole_berry, tddfpt_dipole_length, tddfpt_dipole_scf_moment, &
         tddfpt_dipole_velocity, tddfpt_dipole_velocity_old, tddfpt_kernel_full, &
-        tddfpt_kernel_none, tddfpt_kernel_stda, tddfpt_sf_col, tddfpt_sf_noncol, use_mom_ref_coac, &
-        use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero
+        tddfpt_kernel_none, tddfpt_kernel_stda, tddfpt_sf_col, tddfpt_sf_noncol, &
+        tddfpt_tamm_dancoff, use_mom_ref_coac, use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero
    USE input_cp2k_atprop,               ONLY: create_atprop_section
    USE input_cp2k_dft,                  ONLY: create_interp_section,&
                                               create_mgrid_section
@@ -1781,6 +1782,19 @@ CONTAINS
                           enum_c_vals=s2a("FULL", "sTDA", "NONE"), &
                           enum_i_vals=[tddfpt_kernel_full, tddfpt_kernel_stda, tddfpt_kernel_none], &
                           default_i_val=tddfpt_kernel_full)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="TAMM_DANCOFF_OR_ABBA", &
+                          description="Equation that gives the excitation energies. ABBA is available "// &
+                          "for excitation energies and oscillator strengths with KERNEL FULL.", &
+                          usage="TAMM_DANCOFF_OR_ABBA ABBA", &
+                          enum_c_vals=s2a("TAMM_DANCOFF", "ABBA"), &
+                          enum_i_vals=[tddfpt_tamm_dancoff, tddfpt_abba], &
+                          enum_desc=s2a("Tamm-Dancoff approximation: only excitations (matrix A)", &
+                                        "Full TDDFT: excitations and de-excitations (matrices A and B)"), &
+                          citations=[Stratmann1998], &
+                          default_i_val=tddfpt_tamm_dancoff)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

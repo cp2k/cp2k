@@ -257,7 +257,7 @@ CONTAINS
       ! RI-RS HFX without k-points (DFT%XC%HF%RI_RS) has no four-centre integrals
       IF (x_data(1, 1)%do_hfx_ri_rs_gamma) THEN
          CALL cp_abort(__LOCATION__, "DFT%XC%HF%RI_RS without k-points is implemented only "// &
-                       "for the exchange matrix and energy of the SCF")
+                       "for the exchange matrix and energy of the SCF and for TDDFPT excitation energies")
       END IF
       CALL timeset(routineN, handle)
 

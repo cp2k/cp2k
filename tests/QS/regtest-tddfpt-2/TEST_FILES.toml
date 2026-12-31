@@ -57,4 +57,9 @@
   {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.69164760},
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.0}
 ]
+# H2O, PBE0 without the Tamm-Dancoff approximation, restart of the solver, NTOs
+"h2o_full_response.inp"            = [
+  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.67775765E+00},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 3.0E-05, ref = 0.27103709E+00}
+]
 #EOF

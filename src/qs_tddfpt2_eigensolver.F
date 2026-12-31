@@ -28,9 +28,11 @@ MODULE qs_tddfpt2_eigensolver
    USE cp_log_handling,                 ONLY: cp_logger_type
    USE cp_output_handling,              ONLY: cp_iterate
    USE input_constants,                 ONLY: no_sf_tddfpt,&
+                                              tddfpt_four_centre_exchange,&
                                               tddfpt_kernel_full,&
                                               tddfpt_kernel_none,&
-                                              tddfpt_kernel_stda
+                                              tddfpt_kernel_stda,&
+                                              tddfpt_ri_rs_exchange
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp,&
                                               int_8
@@ -42,18 +44,16 @@ MODULE qs_tddfpt2_eigensolver
    USE physcon,                         ONLY: evolt
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
-   USE qs_kernel_types,                 ONLY: full_kernel_env_type,&
-                                              kernel_env_type
+   USE qs_kernel_types,                 ONLY: kernel_env_type
    USE qs_scf_methods,                  ONLY: eigensolver
    USE qs_tddfpt2_bse_utils,            ONLY: tddfpt_apply_bse,&
                                               zeroth_order_gw
-   USE qs_tddfpt2_fhxc,                 ONLY: fhxc_kernel,&
-                                              stda_kernel
+   USE qs_tddfpt2_fhxc,                 ONLY: tddfpt_apply_hxc_kernel
    USE qs_tddfpt2_operators,            ONLY: tddfpt_apply_energy_diff,&
                                               tddfpt_apply_hfx,&
-                                              tddfpt_apply_hfxlr_kernel,&
                                               tddfpt_apply_hfxsr_kernel
    USE qs_tddfpt2_restart,              ONLY: tddfpt_write_restart
+   USE qs_tddfpt2_ri_rs_exchange,       ONLY: ri_rs_exchange_tamm_dancoff
    USE qs_tddfpt2_smearing_methods,     ONLY: add_smearing_aterm,&
                                               compute_fermib,&
                                               orthogonalize_smeared_occupation
@@ -75,7 +75,7 @@ MODULE qs_tddfpt2_eigensolver
    INTEGER, PARAMETER, PRIVATE          :: maxspins = 2
 
    PUBLIC :: tddfpt_davidson_solver, tddfpt_orthogonalize_psi1_psi0, &
-             tddfpt_orthonormalize_psi1_psi1
+             tddfpt_orthonormalize_psi1_psi1, tddfpt_compute_residual_vects
 
 ! **************************************************************************************************
 
@@ -376,13 +376,7 @@ CONTAINS
       INTEGER                                            :: handle, ispin, ivect, nspins, nvects
       INTEGER, DIMENSION(maxspins)                       :: nmo_occ
       LOGICAL                                            :: do_admm, do_bse, do_bse_gw_only, &
-                                                            do_bse_w_only, do_hfx, &
-                                                            do_lri_response, is_rks_triplets, &
-                                                            re_int
-      REAL(KIND=dp)                                      :: rcut, scale
-      TYPE(cp_fm_type)                                   :: fm_dummy
-      TYPE(full_kernel_env_type), POINTER                :: kernel_env_admm_aux
-      TYPE(mp_para_env_type), POINTER                    :: para_env
+                                                            do_bse_w_only, do_hfx, re_int
 
       CALL timeset(routineN, handle)
 
@@ -390,13 +384,6 @@ CONTAINS
       nvects = SIZE(evects, 2)
       do_hfx = tddfpt_control%do_hfx
       do_admm = tddfpt_control%do_admm
-      IF (do_admm) THEN
-         kernel_env_admm_aux => kernel_env%admm_kernel
-      ELSE
-         NULLIFY (kernel_env_admm_aux)
-      END IF
-      is_rks_triplets = tddfpt_control%rks_triplets
-      do_lri_response = tddfpt_control%do_lrigpw
       do_bse = tddfpt_control%do_bse
       do_bse_w_only = tddfpt_control%do_bse_w_only
       do_bse_gw_only = tddfpt_control%do_bse_gw_only
@@ -418,86 +405,8 @@ CONTAINS
       END DO
 
       IF (nvects > 0) THEN
-         CALL cp_fm_get_info(evects(1, 1), para_env=para_env)
-         IF (ALLOCATED(work_matrices%evects_sub)) THEN
-            DO ivect = 1, nvects
-               DO ispin = 1, SIZE(evects, 1)
-                  ASSOCIATE (evect => evects(ispin, ivect), work_matrix => work_matrices%evects_sub(ispin, ivect))
-                  IF (ASSOCIATED(evect%matrix_struct)) THEN
-                  IF (ASSOCIATED(work_matrix%matrix_struct)) THEN
-                     CALL cp_fm_copy_general(evect, work_matrix, para_env)
-                  ELSE
-                     CALL cp_fm_copy_general(evect, fm_dummy, para_env)
-                  END IF
-                  ELSE IF (ASSOCIATED(work_matrix%matrix_struct)) THEN
-                  CALL cp_fm_copy_general(fm_dummy, work_matrix, para_env)
-                  ELSE
-                  CALL cp_fm_copy_general(fm_dummy, fm_dummy, para_env)
-                  END IF
-                  END ASSOCIATE
-               END DO
-            END DO
-         END IF
-
-         IF (tddfpt_control%kernel == tddfpt_kernel_full) THEN
-            ! full TDDFPT kernel
-            CALL fhxc_kernel(Aop_evects, evects, is_rks_triplets, do_hfx, do_admm, qs_env, &
-                             kernel_env%full_kernel, kernel_env_admm_aux, sub_env, work_matrices, &
-                             tddfpt_control%admm_symm, tddfpt_control%admm_xc_correction, &
-                             do_lri_response, tddfpt_mgrid=tddfpt_control%mgrid_is_explicit)
-         ELSE IF (tddfpt_control%kernel == tddfpt_kernel_stda) THEN
-            ! sTDA kernel
-            CALL stda_kernel(Aop_evects, evects, is_rks_triplets, qs_env, tddfpt_control%stda_control, &
-                             kernel_env%stda_kernel, sub_env, work_matrices)
-         ELSE IF (tddfpt_control%kernel == tddfpt_kernel_none) THEN
-            ! No kernel
-            DO ivect = 1, nvects
-               DO ispin = 1, SIZE(evects, 1)
-                  CALL cp_fm_set_all(Aop_evects(ispin, ivect), 0.0_dp)
-               END DO
-            END DO
-         ELSE
-            CPABORT("Kernel type not implemented")
-         END IF
-
-         ! Add HFXLR before returning the subgroup kernel to the global matrices.
-         IF (tddfpt_control%kernel == tddfpt_kernel_full .AND. tddfpt_control%do_hfxlr) THEN
-            rcut = tddfpt_control%hfxlr_rcut
-            scale = tddfpt_control%hfxlr_scale
-            DO ivect = 1, nvects
-               IF (ALLOCATED(work_matrices%evects_sub)) THEN
-                  IF (ASSOCIATED(work_matrices%evects_sub(1, ivect)%matrix_struct)) THEN
-                     CALL tddfpt_apply_hfxlr_kernel(qs_env, sub_env, rcut, scale, work_matrices, &
-                                                    work_matrices%evects_sub(:, ivect), &
-                                                    work_matrices%Aop_evects_sub(:, ivect))
-                  END IF
-               ELSE
-                  CALL tddfpt_apply_hfxlr_kernel(qs_env, sub_env, rcut, scale, work_matrices, &
-                                                 evects(:, ivect), Aop_evects(:, ivect))
-               END IF
-            END DO
-         END IF
-
-         IF (ALLOCATED(work_matrices%evects_sub)) THEN
-            DO ivect = 1, nvects
-               DO ispin = 1, SIZE(evects, 1)
-                  ASSOCIATE (Aop_evect => Aop_evects(ispin, ivect), &
-                             work_matrix => work_matrices%Aop_evects_sub(ispin, ivect))
-                  IF (ASSOCIATED(Aop_evect%matrix_struct)) THEN
-                  IF (ASSOCIATED(work_matrix%matrix_struct)) THEN
-                     CALL cp_fm_copy_general(work_matrix, Aop_evect, para_env)
-                  ELSE
-                     CALL cp_fm_copy_general(fm_dummy, Aop_evect, para_env)
-                  END IF
-                  ELSE IF (ASSOCIATED(work_matrix%matrix_struct)) THEN
-                  CALL cp_fm_copy_general(work_matrix, fm_dummy, para_env)
-                  ELSE
-                  CALL cp_fm_copy_general(fm_dummy, fm_dummy, para_env)
-                  END IF
-                  END ASSOCIATE
-               END DO
-            END DO
-         END IF
+         CALL tddfpt_apply_hxc_kernel(Aop_evects, evects, do_hfx, tddfpt_control, qs_env, &
+                                      kernel_env, sub_env, work_matrices)
 
          ! orbital energy difference term
          IF ((.NOT. do_bse) .AND. (.NOT. do_bse_gw_only)) THEN
@@ -522,12 +431,15 @@ CONTAINS
          IF (do_hfx) THEN
             IF (tddfpt_control%kernel == tddfpt_kernel_full) THEN
                ! full TDDFPT kernel
-               CALL tddfpt_apply_hfx(Aop_evects=Aop_evects, evects=evects, gs_mos=gs_mos, do_admm=do_admm, &
-                                     qs_env=qs_env, wfm_rho_orb=work_matrices%hfx_fm_ao_ao, &
-                                     work_hmat_symm=work_matrices%hfx_hmat_symm, &
-                                     work_hmat_asymm=work_matrices%hfx_hmat_asymm, &
-                                     work_rho_ia_ao_symm=work_matrices%hfx_rho_ao_symm, &
-                                     work_rho_ia_ao_asymm=work_matrices%hfx_rho_ao_asymm)
+               SELECT CASE (tddfpt_control%exact_exchange)
+               CASE (tddfpt_four_centre_exchange)
+                  CALL tddfpt_apply_hfx(Aop_evects, evects, gs_mos, do_admm, qs_env, &
+                                        sign_of_transpose=1.0_dp, work_matrices=work_matrices)
+                  CALL tddfpt_apply_hfx(Aop_evects, evects, gs_mos, do_admm, qs_env, &
+                                        sign_of_transpose=-1.0_dp, work_matrices=work_matrices)
+               CASE (tddfpt_ri_rs_exchange)
+                  CALL ri_rs_exchange_tamm_dancoff(work_matrices%ri_rs_exchange, evects, Aop_evects)
+               END SELECT
             ELSE IF (tddfpt_control%kernel == tddfpt_kernel_stda) THEN
                ! sTDA kernel
                ! special treatment of HFX term

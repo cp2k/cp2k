@@ -14,6 +14,7 @@ MODULE qs_tddfpt2_methods
                                               Grimme2016,&
                                               Hernandez2025,&
                                               Iannuzzi2005,&
+                                              Stratmann1998,&
                                               cite_reference
    USE cell_types,                      ONLY: cell_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
@@ -42,7 +43,9 @@ MODULE qs_tddfpt2_methods
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_add_iter_level,&
                                               cp_iterate,&
+                                              cp_p_file,&
                                               cp_print_key_finished_output,&
+                                              cp_print_key_should_output,&
                                               cp_print_key_unit_nr,&
                                               cp_rm_iter_level
    USE exstates_types,                  ONLY: excited_energy_type
@@ -50,12 +53,14 @@ MODULE qs_tddfpt2_methods
                                               tddfpt_soc_header
    USE hfx_admm_utils,                  ONLY: aux_admm_init
    USE hfx_types,                       ONLY: compare_hfx_sections,&
-                                              hfx_create
+                                              hfx_create,&
+                                              hfx_type
    USE input_constants,                 ONLY: &
         do_admm_aux_exch_func_none, do_admm_basis_projection, do_admm_exch_scaling_none, &
-        do_admm_purify_none, do_potential_truncated, no_sf_tddfpt, oe_none, &
-        tddfpt_dipole_scf_moment, tddfpt_dipole_velocity, tddfpt_kernel_full, tddfpt_kernel_none, &
-        tddfpt_kernel_stda, tddfpt_sf_col, tddfpt_sf_noncol
+        do_admm_purify_none, do_potential_truncated, no_sf_tddfpt, oe_none, tddfpt_abba, &
+        tddfpt_dipole_scf_moment, tddfpt_dipole_velocity, tddfpt_four_centre_exchange, &
+        tddfpt_kernel_full, tddfpt_kernel_none, tddfpt_kernel_stda, tddfpt_no_exchange, &
+        tddfpt_ri_rs_exchange, tddfpt_sf_col, tddfpt_sf_noncol, tddfpt_tamm_dancoff
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -105,6 +110,10 @@ MODULE qs_tddfpt2_methods
                                               tddfpt_orthonormalize_psi1_psi1
    USE qs_tddfpt2_forces,               ONLY: tddfpt_forces_main
    USE qs_tddfpt2_fprint,               ONLY: tddfpt_print_forces
+   USE qs_tddfpt2_full_ABBA_response,   ONLY: ABBA_davidson_solver,&
+                                              create_ABBA_env,&
+                                              release_ABBA_env,&
+                                              transition_vectors_of_ABBA
    USE qs_tddfpt2_lri_utils,            ONLY: tddfpt2_lri_init
    USE qs_tddfpt2_properties,           ONLY: tddfpt_dipole_operator,&
                                               tddfpt_print_excitation_analysis,&
@@ -114,6 +123,7 @@ MODULE qs_tddfpt2_methods
    USE qs_tddfpt2_restart,              ONLY: tddfpt_read_restart,&
                                               tddfpt_write_newtonx_output,&
                                               tddfpt_write_restart
+   USE qs_tddfpt2_ri_rs_exchange,       ONLY: create_ri_rs_exchange
    USE qs_tddfpt2_smearing_methods,     ONLY: tddfpt_smeared_occupation
    USE qs_tddfpt2_soc,                  ONLY: tddfpt_soc
    USE qs_tddfpt2_stda_types,           ONLY: allocate_stda_env,&
@@ -127,6 +137,7 @@ MODULE qs_tddfpt2_methods
                                               tddfpt_subgroup_env_type
    USE qs_tddfpt2_types,                ONLY: hfxsr_create_work_matrices,&
                                               stda_create_work_matrices,&
+                                              tddfpt_ABBA_env_type,&
                                               tddfpt_create_work_matrices,&
                                               tddfpt_ground_state_mos,&
                                               tddfpt_release_work_matrices,&
@@ -200,6 +211,7 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(excited_energy_type), POINTER                 :: ex_env
       TYPE(full_kernel_env_type), TARGET                 :: full_kernel_env, kernel_env_admm_aux
+      TYPE(hfx_type), DIMENSION(:, :), POINTER           :: x_data
       TYPE(kernel_env_type)                              :: kernel_env
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos, mos_aux_fit
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -252,6 +264,15 @@ CONTAINS
 
       tddfpt_control%do_hfx = do_hfx
       tddfpt_control%do_admm = do_admm
+      tddfpt_control%exact_exchange = tddfpt_no_exchange
+      IF (do_hfx) THEN
+         CALL get_qs_env(qs_env, x_data=x_data)
+         IF (ANY(x_data(:, 1)%do_hfx_ri_rs_gamma)) THEN
+            tddfpt_control%exact_exchange = tddfpt_ri_rs_exchange
+         ELSE
+            tddfpt_control%exact_exchange = tddfpt_four_centre_exchange
+         END IF
+      END IF
       tddfpt_control%do_hfxsr = do_hfxsr
       tddfpt_control%hfxsr_primbas = 0
       tddfpt_control%hfxsr_re_int = .TRUE.
@@ -275,7 +296,10 @@ CONTAINS
          tddfpt_control%rks_triplets = .NOT. (tddfpt_control%rks_triplets)
       END IF
 
+      CALL check_tddfpt_input(qs_env, tddfpt_control, tddfpt_section, do_soc, calc_forces)
+
       CALL cite_reference(Iannuzzi2005)
+      CALL cite_reference(Stratmann1998)
       IF (tddfpt_control%kernel == tddfpt_kernel_stda) THEN
          CALL cite_reference(Grimme2013)
          CALL cite_reference(Grimme2016)
@@ -423,6 +447,7 @@ CONTAINS
          END IF
          CALL tddfpt_create_work_matrices(work_matrices, gs_mos, nstates, &
                                           do_hfx, do_admm, do_hfxlr, do_exck, do_sf, qs_env, sub_env)
+         CALL create_ri_rs_exchange(work_matrices%ri_rs_exchange, gs_mos, tddfpt_control, qs_env)
 
          ! create full_kernel and admm_kernel within tddfpt_energies
          kernel_env%full_kernel => full_kernel_env
@@ -645,6 +670,84 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE tddfpt
+
+! **************************************************************************************************
+!> \brief Stops the calculation for combinations of input options that are not implemented.
+!> \param qs_env Quickstep environment
+!> \param tddfpt_control TDDFPT control parameters
+!> \param tddfpt_section input section TDDFPT
+!> \param do_soc spin-orbit coupling
+!> \param calc_forces the forces of the calculation are needed
+! **************************************************************************************************
+   SUBROUTINE check_tddfpt_input(qs_env, tddfpt_control, tddfpt_section, do_soc, calc_forces)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
+      TYPE(section_vals_type), POINTER                   :: tddfpt_section
+      LOGICAL, INTENT(IN)                                :: do_soc, calc_forces
+
+      LOGICAL                                            :: do_namd_print, do_rixs, do_state_forces
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(hfx_type), DIMENSION(:, :), POINTER           :: x_data
+      TYPE(section_vals_type), POINTER                   :: namd_print_section
+
+      CALL get_qs_env(qs_env, dft_control=dft_control, do_rixs=do_rixs, x_data=x_data)
+      logger => cp_get_default_logger()
+      do_state_forces = qs_env%excited_state .OR. &
+                        (calc_forces .AND. BTEST(cp_print_key_should_output( &
+                                                 logger%iter_info, tddfpt_section, "PRINT%FORCES"), cp_p_file))
+
+      SELECT CASE (tddfpt_control%exact_exchange)
+      CASE (tddfpt_ri_rs_exchange)
+         IF (do_state_forces) THEN
+            CPABORT("TDDFPT with RI_RS: PRINT%FORCES and EXCITED_STATES are not implemented")
+         END IF
+         IF (.NOT. ALL(x_data(:, 1)%do_hfx_ri_rs_gamma)) THEN
+            CPABORT("TDDFPT needs RI_RS in all HF sections or in none of them")
+         END IF
+      END SELECT
+
+      SELECT CASE (tddfpt_control%tamm_dancoff_or_abba)
+      CASE (tddfpt_abba)
+         namd_print_section => section_vals_get_subs_vals(tddfpt_section, "PRINT%NAMD_PRINT")
+         CALL section_vals_get(namd_print_section, explicit=do_namd_print)
+         CALL abort_if_used_with_ABBA(tddfpt_control%kernel /= tddfpt_kernel_full, "a KERNEL other than FULL")
+         CALL abort_if_used_with_ABBA(tddfpt_control%niters < 1, "MAX_ITER 0")
+         CALL abort_if_used_with_ABBA(dft_control%nimages > 1, "k-points")
+         CALL abort_if_used_with_ABBA(do_state_forces, "PRINT%FORCES and EXCITED_STATES")
+         CALL abort_if_used_with_ABBA(tddfpt_control%spinflip /= no_sf_tddfpt, "SPINFLIP")
+         CALL abort_if_used_with_ABBA(do_soc, "SOC")
+         CALL abort_if_used_with_ABBA(do_rixs, "RIXS")
+         CALL abort_if_used_with_ABBA(do_namd_print, "NAMD_PRINT")
+         CALL abort_if_used_with_ABBA(tddfpt_control%do_hfxsr .OR. tddfpt_control%do_hfxlr, "HFX_KERNEL")
+         CALL abort_if_used_with_ABBA(tddfpt_control%do_exciton_descriptors, "EXCITON_DESCRIPTORS")
+         CALL abort_if_used_with_ABBA(tddfpt_control%do_smearing, "DO_SMEARING")
+         CALL abort_if_used_with_ABBA(tddfpt_control%do_lrigpw, "DO_LRIGPW")
+         CALL abort_if_used_with_ABBA(tddfpt_control%do_bse .OR. tddfpt_control%do_bse_w_only .OR. &
+                                      tddfpt_control%do_bse_gw_only, "DO_BSE")
+         IF (tddfpt_control%do_admm .AND. .NOT. tddfpt_control%admm_symm) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "TAMM_DANCOFF_OR_ABBA ABBA needs symmetric matrices A and B: "// &
+                          "ADMM_KERNEL_CORRECTION_SYMMETRIC .TRUE.")
+         END IF
+      END SELECT
+
+   END SUBROUTINE check_tddfpt_input
+
+! **************************************************************************************************
+!> \brief Stops the calculation if an option is used that is not implemented for full TDDFT.
+!> \param option_is_used the option is used
+!> \param option name of the option for the error message
+! **************************************************************************************************
+   SUBROUTINE abort_if_used_with_ABBA(option_is_used, option)
+      LOGICAL, INTENT(IN)                                :: option_is_used
+      CHARACTER(LEN=*), INTENT(IN)                       :: option
+
+      IF (option_is_used) THEN
+         CALL cp_abort(__LOCATION__, "TAMM_DANCOFF_OR_ABBA ABBA is not implemented with "//option)
+      END IF
+
+   END SUBROUTINE abort_if_used_with_ABBA
 
 ! **************************************************************************************************
 !> \brief TDDFPT input
@@ -981,6 +1084,12 @@ CONTAINS
          ELSE
             WRITE (log_unit, "(T2,A,T74,A7)") "KERNEL| Spin symmetry of excitations", "Singlet"
          END IF
+         SELECT CASE (tddfpt_control%tamm_dancoff_or_abba)
+         CASE (tddfpt_tamm_dancoff)
+            WRITE (log_unit, "(T2,A,T69,A12)") "TDDFPT| Equation", "Tamm-Dancoff"
+         CASE (tddfpt_abba)
+            WRITE (log_unit, "(T2,A,T77,A4)") "TDDFPT| Equation", "ABBA"
+         END SELECT
          WRITE (log_unit, "(T2,A,T73,I8)") "TDDFPT| Number of states calculated", tddfpt_control%nstates
          WRITE (log_unit, "(T2,A,T73,I8)") "TDDFPT| Number of Davidson iterations", tddfpt_control%niters
          WRITE (log_unit, "(T2,A,T66,E15.3)") "TDDFPT| Davidson iteration convergence", tddfpt_control%conv
@@ -1351,20 +1460,21 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER                                            :: nstates, nspins
-      TYPE(tddfpt_work_matrices)                         :: work_matrices
+      TYPE(tddfpt_work_matrices), TARGET                 :: work_matrices
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: tddfpt_print_section
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: evects
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: evals
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :), &
+         TARGET                                          :: evects
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: evals
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
          POINTER                                         :: gs_mos
       TYPE(section_vals_type), POINTER                   :: tddfpt_section
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: S_evects
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
-      TYPE(kernel_env_type)                              :: kernel_env
+      TYPE(kernel_env_type), TARGET                      :: kernel_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks
-      TYPE(tddfpt_subgroup_env_type)                     :: sub_env
+      TYPE(tddfpt_subgroup_env_type), TARGET             :: sub_env
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: ostrength
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: dipole_op_mos_occ
       INTEGER                                            :: mult
@@ -1381,17 +1491,23 @@ CONTAINS
       REAL(KIND=dp)                                      :: conv
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :), &
+         TARGET                                          :: X_plus_or_minus_Y
+      TYPE(cp_fm_type), DIMENSION(:, :), POINTER         :: transition_vectors
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks_oep
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(qs_rho_type), POINTER                         :: rho0_struct
       TYPE(section_vals_type), POINTER                   :: lri_section, namd_print_section, &
                                                             soc_section
+      TYPE(tddfpt_ABBA_env_type)                         :: abba_env
 
       CALL timeset(routineN, handle)
 
       CALL get_qs_env(qs_env, dft_control=dft_control)
 
       NULLIFY (admm_env, matrix_ks_oep)
+      ! vectors that give the transition dipoles
+      transition_vectors => evects
       do_admm = tddfpt_control%do_admm
       IF (do_admm) CALL get_qs_env(qs_env, admm_env=admm_env)
 
@@ -1546,40 +1662,53 @@ CONTAINS
 
          CALL cp_add_iter_level(logger, "TDDFT_SCF")
 
-         DO
-            ! *** perform Davidson iterations ***
-            conv = tddfpt_davidson_solver( &
-                   evects=evects, &
-                   evals=evals, &
-                   S_evects=S_evects, &
-                   gs_mos=gs_mos, &
-                   tddfpt_control=tddfpt_control, &
-                   matrix_ks=matrix_ks, &
-                   qs_env=qs_env, &
-                   kernel_env=kernel_env, &
-                   sub_env=sub_env, &
-                   logger=logger, &
-                   iter_unit=log_unit, &
-                   energy_unit=energy_unit, &
-                   tddfpt_print_section=tddfpt_print_section, &
-                   work_matrices=work_matrices)
+         SELECT CASE (tddfpt_control%tamm_dancoff_or_abba)
+         CASE (tddfpt_tamm_dancoff)
+            DO
+               ! *** perform Davidson iterations ***
+               conv = tddfpt_davidson_solver( &
+                      evects=evects, &
+                      evals=evals, &
+                      S_evects=S_evects, &
+                      gs_mos=gs_mos, &
+                      tddfpt_control=tddfpt_control, &
+                      matrix_ks=matrix_ks, &
+                      qs_env=qs_env, &
+                      kernel_env=kernel_env, &
+                      sub_env=sub_env, &
+                      logger=logger, &
+                      iter_unit=log_unit, &
+                      energy_unit=energy_unit, &
+                      tddfpt_print_section=tddfpt_print_section, &
+                      work_matrices=work_matrices)
 
-            ! at this point at least one of the following conditions are met:
-            ! a) convergence criteria has been achieved;
-            ! b) maximum number of iterations has been reached;
-            ! c) Davidson iterations must be restarted due to lack of Krylov vectors
+               ! at this point at least one of the following conditions are met:
+               ! a) convergence criteria has been achieved;
+               ! b) maximum number of iterations has been reached;
+               ! c) Davidson iterations must be restarted due to lack of Krylov vectors
 
+               CALL cp_iterate(logger%iter_info, increment=0, iter_nr_out=iter)
+               ! terminate the loop if either (a) or (b) is true ...
+               IF ((conv <= tddfpt_control%conv) .OR. iter >= niters) EXIT
+
+               ! ... otherwise restart Davidson iterations
+               evals = 0.0_dp
+               IF (log_unit > 0) THEN
+                  WRITE (log_unit, '(1X,25("-"),1X,A,1X,25("-"))') "Restart Davidson iterations"
+                  CALL m_flush(log_unit)
+               END IF
+            END DO
+         CASE (tddfpt_abba)
+            CALL create_ABBA_env(abba_env, evects, evals, gs_mos, tddfpt_control, matrix_ks, &
+                                 matrix_s(1)%matrix, qs_env, kernel_env, sub_env, work_matrices, &
+                                 logger, tddfpt_print_section, log_unit, energy_unit)
+            CALL ABBA_davidson_solver(abba_env)
+            conv = abba_env%largest_change_of_omega
             CALL cp_iterate(logger%iter_info, increment=0, iter_nr_out=iter)
-            ! terminate the loop if either (a) or (b) is true ...
-            IF ((conv <= tddfpt_control%conv) .OR. iter >= niters) EXIT
-
-            ! ... otherwise restart Davidson iterations
-            evals = 0.0_dp
-            IF (log_unit > 0) THEN
-               WRITE (log_unit, '(1X,25("-"),1X,A,1X,25("-"))') "Restart Davidson iterations"
-               CALL m_flush(log_unit)
-            END IF
-         END DO
+            CALL transition_vectors_of_ABBA(abba_env, X_plus_or_minus_Y)
+            transition_vectors => X_plus_or_minus_Y
+            CALL release_ABBA_env(abba_env)
+         END SELECT
 
          ! write TDDFPT restart file at the last iteration if requested to do so
          CALL cp_iterate(logger%iter_info, increment=0, last=.TRUE.)
@@ -1645,13 +1774,14 @@ CONTAINS
       ALLOCATE (ostrength(nstates))
       ostrength = 0.0_dp
       CALL tddfpt_print_summary(log_unit, &
-                                evects, &
+                                transition_vectors, &
                                 evals, &
                                 gs_mos, &
                                 ostrength, &
                                 mult, &
                                 dipole_op_mos_occ, &
                                 tddfpt_control%dipole_form)
+      CALL cp_fm_release(X_plus_or_minus_Y)
       CALL tddfpt_print_excitation_analysis( &
          log_unit, &
          evects, &
@@ -1798,6 +1928,8 @@ CONTAINS
                                           tddfpt_control%do_hfx, &
                                           tddfpt_control%do_admm, tddfpt_control%do_hfxlr, &
                                           tddfpt_control%do_exck, do_sf, qs_env, sub_env)
+         ! the matrices of RI-RS were released with the work matrices
+         CALL create_ri_rs_exchange(work_matrices%ri_rs_exchange, gs_mos, tddfpt_control, qs_env)
       END IF
 
       DO istate = 1, nstates
