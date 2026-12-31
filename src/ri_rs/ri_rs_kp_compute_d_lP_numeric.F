@@ -969,7 +969,7 @@ CONTAINS
       n_items = chunk_first(SIZE(chunk_class))
       nrounds = (n_items + INT(nranks, int_8) - 1_int_8)/INT(nranks, int_8)
       CALL mp_mem_avail_per_rank_GB(ri_rs_kp%ri_rs%para_env, available_GB)
-      ! Both caches survive the reduction and redistribution.
+      ! Both caches are live throughout the integration loop.
       available_GB = MIN(available_GB, plan%spare_GB/(ri_cache_share + ao_cache_share))
       CALL prepare_block_class_cache(cache, local_cells, ri_rs_kp%ri_rs%n_atom, &
                                      quadrature_block_size, &
@@ -1082,6 +1082,9 @@ CONTAINS
       END DO
 
       CALL finish_fit(batch, local_d_lP_R)
+      ! The device no longer references the caches. Release them before the MPI reduction.
+      cache = quadrature_block_values_type()
+      ao_cache = quadrature_block_values_type()
       CALL report_dlp(ri_rs_kp%ri_rs%para_env, ri_rs_kp%ri_rs%unit_nr, 'd_lP integration', used)
       DEALLOCATE (field, send_fields, receive_fields, kept_per_rank, recv_counts, recv_offsets, &
                   chunk_class, chunk_part, chunk_parts, chunk_first)

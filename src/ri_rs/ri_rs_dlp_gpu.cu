@@ -500,8 +500,10 @@ extern "C" void ri_rs_dlp_finish(Batch *s, double *output) {
   for (size_t i = 0; i < s->config.nout; i += panel.size()) {
     const size_t n = std::min(panel.size(), s->config.nout - i);
     offloadMemcpyDtoH(panel.data(), s->fit.result + i, n * sizeof(double));
+    // Do not fault in host pages for screened-out lattice translations.
     for (size_t j = 0; j < n; ++j)
-      output[i + j] += panel[j];
+      if (panel[j] != 0)
+        output[i + j] += panel[j];
   }
   delete s;
 }
