@@ -58,9 +58,9 @@ MODULE ri_rs_kp_X_ll_fft
              mesh_points_in_exchange_order, X_ll_fft_execute, hermitian_columns_from_real, &
              X_ll_k_to_cells, columns_per_mpi_batch, X_ll_fft_create, project_ri_matrix_to_X_ll, &
              project_X_ll_to_ri_basis, unpack_ll_columns, ri_columns_per_batch, &
-             X_ll_fft_batch_bytes, ll_indices, image_weights_of_ll, ll_images_at_k_points, &
-             fill_conjugate_ll, mpi_batches_of_ll, pack_ll_columns, send_receive_ll_batch, &
-             schedule_ll_columns
+             X_ll_fft_batch_bytes, ll_indices, ll_batch_range, image_weights_of_ll, &
+             ll_images_at_k_points, fill_conjugate_ll, mpi_batches_of_ll, pack_ll_columns, &
+             send_receive_ll_batch, schedule_ll_columns
 
    ! RI columns per column_batch of the projection of (r_l, r_l') onto the RI basis
    INTEGER, PARAMETER :: ri_columns_per_batch = 64
@@ -463,6 +463,35 @@ CONTAINS
    END FUNCTION ll_boundary
 
 ! **************************************************************************************************
+!> \brief Whole grid columns of a batch and their offsets in the packed triangle.
+!>        The memory estimate and the exchange must use the same column boundaries.
+!> \param n_ll_of_grid Total number of unordered grid pairs.
+!> \param i_batch One-based batch index.
+!> \param n_batches Number of batches.
+!> \param first_col First grid column.
+!> \param last_col Last grid column.
+!> \param ll_before Pairs preceding the batch.
+!> \param n_ll_in_batch Pairs in the batch.
+! **************************************************************************************************
+   PURE SUBROUTINE ll_batch_range(n_ll_of_grid, i_batch, n_batches, first_col, last_col, ll_before, n_ll_in_batch)
+      INTEGER(KIND=int_8), INTENT(IN)                    :: n_ll_of_grid
+      INTEGER, INTENT(IN)                                :: i_batch, n_batches
+      INTEGER, INTENT(OUT)                               :: first_col, last_col
+      INTEGER(KIND=int_8), INTENT(OUT)                   :: ll_before, n_ll_in_batch
+
+      INTEGER                                            :: il
+
+      first_col = 1
+      IF (i_batch > 1) THEN
+         CALL ll_indices(ll_boundary(n_ll_of_grid, i_batch - 1, n_batches), il, first_col)
+         first_col = first_col + 1
+      END IF
+      CALL ll_indices(ll_boundary(n_ll_of_grid, i_batch, n_batches), il, last_col)
+      ll_before = INT(first_col - 1, int_8)*first_col/2
+      n_ll_in_batch = INT(last_col, int_8)*(last_col + 1_int_8)/2 - ll_before
+   END SUBROUTINE ll_batch_range
+
+! **************************************************************************************************
 !> \brief Packed unordered (r_l, r_l') blocks of all ranks.
 !> Rank r owns the (r_l, r_l') displs(r)+1, ..., displs(r)+counts(r) of a batch.
 !> \param n_ll unordered (r_l, r_l') of the batch
@@ -654,14 +683,7 @@ CONTAINS
       ! The batch holds the (r_l, r_l') of the columns first_col, ..., last_col of the packed
       ! triangle.
       n_ll_of_grid = INT(ngrid, int_8)*(ngrid + 1_int_8)/2
-      first_col = 1
-      IF (i_batch > 1) THEN
-         CALL ll_indices(ll_boundary(n_ll_of_grid, i_batch - 1, n_batches), il, first_col)
-         first_col = first_col + 1
-      END IF
-      CALL ll_indices(ll_boundary(n_ll_of_grid, i_batch, n_batches), il, last_col)
-      ll_before = INT(first_col - 1, int_8)*first_col/2
-      n_ll_in_batch = INT(last_col, int_8)*(last_col + 1_int_8)/2 - ll_before
+      CALL ll_batch_range(n_ll_of_grid, i_batch, n_batches, first_col, last_col, ll_before, n_ll_in_batch)
       CALL ll_of_ranks(n_ll_in_batch, n_rank, plan%ll_counts, plan%ll_displs)
       plan%fraction_of_all_ll = REAL(n_ll_in_batch, dp)/REAL(n_ll_of_grid, dp)
       plan%k_batch = columns_per_mpi_batch(n_ll_in_batch, n_k, n_rank)
@@ -1246,7 +1268,7 @@ CONTAINS
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
       CALL work%gemm%prepare(n_threads)
-      ri_block = MAX(64, (n_RI + n_threads - 1)/n_threads)
+      ri_block = MAX(ri_columns_per_batch, (n_RI + n_threads - 1)/n_threads)
 
       DO i_first = 1, n_q, n_rank*work%k_batch
          n_round = MIN(n_rank*work%k_batch, n_q - i_first + 1)

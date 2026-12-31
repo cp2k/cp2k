@@ -54,7 +54,8 @@ MODULE gw_ri_rs_kp_utils
                                               z_one,&
                                               z_zero
    USE mathlib,                         ONLY: vector_product
-   USE message_passing,                 ONLY: mp_comm_type,&
+   USE message_passing,                 ONLY: mp_comm_split_type_shared,&
+                                              mp_comm_type,&
                                               mp_mem_avail_per_rank_GB,&
                                               mp_para_env_release,&
                                               mp_para_env_type,&
@@ -74,10 +75,11 @@ MODULE gw_ri_rs_kp_utils
         budget_after_reserve, bytes_per_GB, columns_per_mpi_batch, complex_bytes, &
         compute_G_ll_k_from_MOs, compute_metric_inverse_at_q_zero, compute_ri_interaction_q, &
         coulomb_matrix_from_K_q, hermitian_columns_from_real, image_weights_of_ll, library_bytes, &
-        ll_batch_cols, ll_images_at_k_points, ll_images_batch, mo_coefficients_of_rank, &
-        neutralise_fitted_ll_charge, project_X_ll_to_ri_basis, project_ri_matrix_to_X_ll, &
-        real_bytes, regularized_inverse_eigenvalues, ri_columns_per_batch, ri_matrix_of_q_type, &
-        ri_rs_kp_create, ri_rs_kp_release, unpack_ll_columns, write_ri_rs_progress
+        ll_batch_cols, ll_batch_range, ll_images_at_k_points, ll_images_batch, &
+        mo_coefficients_of_rank, neutralise_fitted_ll_charge, project_X_ll_to_ri_basis, &
+        project_ri_matrix_to_X_ll, real_bytes, regularized_inverse_eigenvalues, &
+        ri_columns_per_batch, ri_matrix_of_q_type, ri_rs_kp_create, ri_rs_kp_release, &
+        unpack_ll_columns, write_ri_rs_progress
 
 !$ USE omp_lib, ONLY: omp_get_max_threads, omp_get_thread_num
 #include "../base/base_uses.f90"
@@ -418,10 +420,12 @@ CONTAINS
 !> \brief Band orbitals of Σᶜ, distributed over the self-energy groups.
 !> \param bs_env Band-structure settings and physical results.
 !> \param gwkp_env Temporary periodic GW work data.
+!> \param n_batches Grid batches selected for the time groups of Σc.
 ! **************************************************************************************************
-   SUBROUTINE prepare_band_orbitals_of_sigma_c(bs_env, gwkp_env)
+   SUBROUTINE prepare_band_orbitals_of_sigma_c(bs_env, gwkp_env, n_batches)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gwkp_type), INTENT(INOUT)                     :: gwkp_env
+      INTEGER, INTENT(OUT)                               :: n_batches
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_band_orbitals_of_sigma_c'
 
@@ -437,7 +441,7 @@ CONTAINS
          CALL prepare_sigma_projection(bs_env, bs_env%para_env, gwkp_env%band_orbitals, &
                                        gwkp_env%sigma_projection)
       END IF
-      CALL prepare_self_energy_groups(bs_env, gwkp_env)
+      CALL prepare_self_energy_groups(bs_env, gwkp_env, n_batches)
       IF (gwkp_env%ngroups > 1) THEN
          DEALLOCATE (gwkp_env%sigma_projection%partner_orbitals)
          CALL band_orbitals_to_groups(bs_env, gwkp_env)
@@ -449,99 +453,199 @@ CONTAINS
    END SUBROUTINE prepare_band_orbitals_of_sigma_c
 
 ! **************************************************************************************************
-!> \brief Retain Z and fixed W in the smallest memory-feasible time groups.
+!> \brief Select time groups and grid-column batches for χ or Σc.
+!>        For GW on multiple uniform nodes, split each node evenly or use whole nodes.
+!>        Otherwise try a single batch per group before splitting the grid over all ranks.
+!> \param bs_env Band-structure settings.
+!> \param gwkp_env World-distributed inputs.
+!> \param available_GB Free memory per rank before splitting.
+!> \param group_size Ranks per time group.
+!> \param n_batches Batches of whole columns of the packed triangle.
+!> \param q_batch For χ, q points per rank in one exchange.
+!> \param projection_workers For χ, threads projecting the received columns.
+! **************************************************************************************************
+   SUBROUTINE choose_time_groups(bs_env, gwkp_env, available_GB, group_size, n_batches, q_batch, projection_workers)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(gwkp_type), INTENT(IN)                        :: gwkp_env
+      REAL(KIND=dp), INTENT(IN)                          :: available_GB
+      INTEGER, INTENT(OUT)                               :: group_size, n_batches
+      INTEGER, INTENT(OUT), OPTIONAL                     :: q_batch, projection_workers
+
+      INTEGER :: first_size, g, i, limit, n_ao, n_aux, n_grid, n_groups, n_k, n_local_time, &
+         n_q_local, n_representatives, n_targets, n_threads, n_time, n_world, node_size, &
+         prev_batches, threads
+      INTEGER(KIND=int_8)                                :: max_ll
+      LOGICAL                                            :: chi
+      REAL(dp) :: budget, chi_bytes, extra, fixed, free, input_bytes, orbital_bytes, panel_bytes, &
+         peak, persistent, prev_peak, result_bytes, slice_bytes, transfer, z_bytes
+      TYPE(mp_comm_type)                                 :: node_env
+
+      chi = PRESENT(q_batch)
+      CPASSERT(chi .EQV. PRESENT(projection_workers))
+      n_world = bs_env%para_env%num_pe
+      n_grid = bs_env%ri_rs%n_grid_points
+      n_k = bs_env%nkp_scf_desymm
+      n_aux = bs_env%n_RI
+      n_ao = bs_env%n_ao
+      n_time = bs_env%num_time_freq_points
+      threads = 1
+!$    threads = omp_get_max_threads()
+      n_threads = threads
+      CALL bs_env%para_env%max(n_threads)
+
+      ! The column broadcasts require equal-sized groups of consecutive world ranks.
+      ! With the world rank as key, the local rank must be its offset in that group.
+      node_size = 0
+      IF (bs_env%do_gw .AND. n_world > 1) THEN
+         CALL node_env%from_split_type(bs_env%para_env, mp_comm_split_type_shared, key=bs_env%para_env%mepos)
+         node_size = node_env%num_pe
+         CALL bs_env%para_env%max(node_size)
+         IF (node_env%num_pe /= node_size .OR. node_env%mepos /= MODULO(bs_env%para_env%mepos, node_size)) node_size = 0
+         CALL node_env%free()
+         CALL bs_env%para_env%min(node_size)
+         ! On a single node every group size keeps the exchanges local.
+         IF (node_size == n_world) node_size = 0
+      END IF
+
+      z_bytes = complex_bytes*REAL(n_grid, dp)*REAL(n_aux, dp)
+      orbital_bytes = complex_bytes*REAL(n_grid, dp)*REAL(n_ao, dp)*REAL(bs_env%n_spin, dp)
+      slice_bytes = real_bytes*REAL(n_aux, dp)**2
+      panel_bytes = complex_bytes*REAL(n_grid, dp)*REAL(MIN(n_grid, ll_batch_cols), dp)
+      n_targets = n_k
+      input_bytes = 0.0_dp
+      result_bytes = 0.0_dp
+      IF (.NOT. chi) THEN
+         n_targets = bs_env%nkp_bs_and_DOS
+         input_bytes = complex_bytes*REAL(SIZE(bs_env%ri_rs_kp%Z_lP_q, KIND=int_8), dp) + &
+                       real_bytes*REAL(ri_q_storage_elements(gwkp_env%W_PQ_tau), dp)
+         CALL bs_env%para_env%min(input_bytes)
+         result_bytes = 2.0_dp*real_bytes*REAL(n_ao, dp)*REAL(n_targets, dp)*REAL(n_time*bs_env%n_spin, dp)
+      END IF
+
+      IF (node_size > 0) THEN
+         ! The χ and W projections use one representative per (q, -q) pair,
+         ! even when G is computed independently at k and -k.
+         n_representatives = COUNT(bs_env%ri_rs_kp%local_index_of_q > 0)
+         DO first_size = MIN(node_size, n_representatives), 1, -1
+            IF (MODULO(node_size, first_size) == 0) EXIT
+         END DO
+      ELSE
+         first_size = MIN(2, MAX(1, n_world/2))
+      END IF
+      DO g = first_size, n_world
+         IF (MODULO(n_world, g) /= 0) CYCLE
+         IF (node_size > 0) THEN
+            IF (MODULO(node_size, g) /= 0 .AND. MODULO(g, node_size) /= 0) CYCLE
+         END IF
+         n_groups = n_world/g
+         IF (n_groups > n_time) CYCLE
+         n_local_time = (n_time + n_groups - 1)/n_groups
+         n_q_local = 0
+         DO i = 1, MIN(n_k, g)
+            n_q_local = MAX(n_q_local, COUNT(bs_env%ri_rs_kp%local_index_of_q(i:n_k:g) > 0))
+         END DO
+         budget = budget_after_reserve(available_GB)
+         persistent = slice_bytes*REAL(n_q_local, dp)*REAL(n_local_time, dp)
+         fixed = MERGE(persistent, result_bytes, chi)
+         IF (n_groups > 1) THEN
+            ! χ retains the world inputs. Σc replaces Z and W, with both copies
+            ! live during the exchange. Bound the partner orbitals before balancing.
+            persistent = persistent + z_bytes*REAL(n_q_local, dp)
+            IF (persistent > budget) CYCLE
+            fixed = persistent + orbital_bytes*REAL((n_targets + g - 1)/g, dp)
+            IF (.NOT. chi) fixed = fixed - input_bytes + result_bytes + orbital_bytes*REAL(n_q_local, dp)
+         ELSE
+            budget = MAX(budget, stage_memory_share*available_GB*bytes_per_GB)
+         END IF
+         IF (chi) THEN
+            ! After releasing the orbitals, each world-owned q replaces its partial
+            ! time slices by a full set. One q also needs the cosine transform output.
+            transfer = persistent + library_bytes + slice_bytes*(REAL(n_time + n_local_time, dp) + &
+                                                 REAL(n_time - n_local_time, dp)*REAL(MAXVAL(bs_env%ri_rs_kp%local_index_of_q), dp))
+            IF (n_groups > 1 .AND. transfer > budget) CYCLE
+         END IF
+         IF (n_groups > 1 .AND. fixed + library_bytes > budget) CYCLE
+
+         ! At n_groups batches, each rank holds the same share of grid pairs per
+         ! batch as with one batch over all ranks, up to whole-column rounding.
+         limit = 1
+         IF (node_size > 0) limit = MIN(n_groups, (n_grid + 1)/2)
+         IF (g == n_world) limit = (n_grid + 1)/2
+         n_batches = 1
+         prev_batches = 0
+         prev_peak = HUGE(0.0_dp)
+         DO
+            IF (chi) THEN
+               peak = grid_workspace_bytes(bs_env, g, n_batches, n_q_local, n_threads, chi_bytes=chi_bytes, max_ll=max_ll)
+               peak = MAX(fixed + peak, transfer)
+            ELSE
+               peak = fixed + grid_workspace_bytes(bs_env, g, n_batches, n_q_local, n_threads, gwkp_env%sigma_projection)
+            END IF
+            IF (peak <= budget .OR. n_batches == limit .OR. n_batches == prev_batches) EXIT
+            ! Try every allowed batch count before increasing the group size.
+            IF (n_groups > 1) THEN
+               n_batches = n_batches + 1
+               CYCLE
+            END IF
+            IF (prev_peak - peak < 0.01_dp*budget) THEN
+               n_batches = prev_batches
+               CYCLE
+            END IF
+            prev_peak = peak
+            prev_batches = n_batches
+            n_batches = MIN(limit, 2*n_batches)
+         END DO
+         IF (peak <= budget .OR. g == n_world) EXIT
+      END DO
+      group_size = g
+      IF (.NOT. chi) RETURN
+      IF (peak > budget) THEN
+         CPWARN("GW χ(iτ): estimated memory exceeds the available memory")
+      END IF
+
+      ! Spend the remaining memory on projection threads, then wider q exchanges.
+      free = MAX(0.0_dp, budget - fixed - chi_bytes)
+      extra = free
+      IF (group_size > 1) extra = MAX(0.0_dp, free - complex_bytes*REAL(max_ll, dp))
+      projection_workers = 1 + INT(MIN(REAL(n_threads - 1, dp), extra/panel_bytes))
+      projection_workers = MIN(projection_workers, MAX(1, n_grid/ll_batch_cols, n_aux/ri_columns_per_batch))
+      free = MAX(0.0_dp, free - panel_bytes*REAL(projection_workers - 1, dp))
+      projection_workers = MIN(projection_workers, threads)
+      q_batch = columns_per_mpi_batch(max_ll, n_k, group_size)
+      IF (group_size > 1) q_batch = MAX(1, INT(MIN(REAL(q_batch, dp), free/(complex_bytes*REAL(max_ll, dp)))))
+   END SUBROUTINE choose_time_groups
+
+! **************************************************************************************************
+!> \brief Retain Z and fixed W in the selected time groups.
 !>
 !> Each group owns τ = group + 1, group + 1 + ngroups, ... . Within a group,
 !> Z and W retain the representative q points, in native order within owner MOD(q,g).
 !> \param bs_env Band-structure settings.
 !> \param gwkp_env Work arrays and their MPI distribution.
+!> \param n_batches Grid batches selected for the time groups of Σc.
 ! **************************************************************************************************
-   SUBROUTINE prepare_self_energy_groups(bs_env, gwkp_env)
+   SUBROUTINE prepare_self_energy_groups(bs_env, gwkp_env, n_batches)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gwkp_type), INTENT(INOUT)                     :: gwkp_env
+      INTEGER, INTENT(OUT)                               :: n_batches
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_self_energy_groups'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: Z_group(:, :, :)
       INTEGER :: handle, i_dest, i_group_size, i_root, i_source, i_tag, iq, iq_local, it, &
-         it_local, n_ao, n_aux, n_grid, n_images, n_jobs, n_k, n_local_k, n_local_q, n_local_time, &
-         n_offmesh, n_q_exchange, n_spin, n_stored_q, n_threads, n_time, n_world
-      INTEGER(KIND=int_8)                                :: n_ll_total
-      REAL(KIND=dp) :: available_GB, block_bytes, budget_bytes, grid_bytes, input_bytes, n_ll, &
-         peak_bytes, persistent_bytes, result_bytes, sigma_geometry_bytes
+         it_local, n_aux, n_k, n_local_q, n_local_time, n_time, n_world
+      REAL(dp)                                           :: available_GB
       TYPE(mp_comm_type)                                 :: column_env
       TYPE(ri_matrix_of_q_type), ALLOCATABLE             :: W_group(:)
 
       CALL timeset(routineN, handle)
 
-      n_threads = 1
-!$    n_threads = omp_get_max_threads()
       n_world = bs_env%para_env%num_pe
-      n_grid = bs_env%ri_rs%n_grid_points
-      n_ll_total = INT(n_grid, int_8)*(n_grid + 1)/2
-      n_ao = bs_env%n_ao
-      n_spin = bs_env%n_spin
       n_aux = bs_env%n_RI
       n_k = bs_env%nkp_scf_desymm
       n_time = bs_env%num_time_freq_points
-      n_jobs = SUM(gwkp_env%sigma_projection%counts)
-      n_offmesh = COUNT(gwkp_env%sigma_projection%mesh_index == 0)
-      n_images = PRODUCT(bs_env%kpoints_scf_desymm%nkp_grid + 2)
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
-      CALL bs_env%para_env%min(available_GB)
-      input_bytes = complex_bytes*REAL(SIZE(bs_env%ri_rs_kp%Z_lP_q, KIND=int_8), dp) + &
-                    real_bytes*REAL(ri_q_storage_elements(gwkp_env%W_PQ_tau), dp)
-      CALL bs_env%para_env%min(input_bytes)
-      ! World inputs remain alive during redistribution. Count the complete new
-      ! group storage in addition to measured usage; retain a library reserve.
-      budget_bytes = budget_after_reserve(available_GB)
-      block_bytes = complex_bytes*REAL(n_grid, dp)*REAL(n_aux, dp)
-      result_bytes = 2.0_dp*complex_bytes*REAL(n_ao, dp)*REAL(SIZE(bs_env%eigenval_scf, 2), dp)* &
-                     REAL(n_time*n_spin, dp)
-      DO i_group_size = MIN(2, MAX(1, n_world/2)), n_world
-         IF (MODULO(n_world, i_group_size) /= 0) CYCLE
-         gwkp_env%ngroups = n_world/i_group_size
-         IF (gwkp_env%ngroups > n_time) CYCLE
-         n_local_k = (n_k + i_group_size - 1)/i_group_size
-         n_q_exchange = columns_per_mpi_batch(n_ll_total, n_k, i_group_size)
-         n_local_time = (n_time + gwkp_env%ngroups - 1)/gwkp_env%ngroups
-         n_stored_q = 0
-         DO iq = 1, MIN(n_k, i_group_size)
-            n_stored_q = MAX(n_stored_q, COUNT(bs_env%ri_rs_kp%local_index_of_q(iq:n_k:i_group_size) > 0))
-         END DO
-         persistent_bytes = complex_bytes*REAL(n_stored_q, dp)*REAL(n_grid, dp)*REAL(n_aux, dp) + &
-                            real_bytes*REAL(n_aux, dp)**2*REAL(n_stored_q*n_local_time, dp)
-         n_ll = REAL(CEILING(REAL(n_grid, dp)*REAL(n_grid + 1, dp)/(2.0_dp*REAL(i_group_size, dp)), KIND=int_8), dp)
-         sigma_geometry_bytes = 0.0_dp
-         IF (n_offmesh > 0) THEN
-            sigma_geometry_bytes = 3.0_dp*n_ll*(real_bytes + REAL(int_1_size + STORAGE_SIZE(0)/8, dp)) + &
-                                   complex_bytes*REAL(n_offmesh, dp)*REAL(n_images, dp)
-         END IF
-         ! G(k), W(R), the prepared FFT input and, for interpolation, the physical product coexist.
-         ! Count the band orbitals of the owned band k points alongside these panels.
-         ! q matrices, band projection, and G_ll' blocks belong to separate stages.
-         grid_bytes = (n_ll*(complex_bytes + MERGE(3.0_dp, 2.0_dp, n_offmesh > 0)*real_bytes) + real_bytes)*REAL(n_k, dp) + &
-                      REAL(int_1_size, dp)*n_ll*REAL(n_k, dp) + &
-                      MAX(REAL(X_ll_fft_batch_bytes, dp), 3.0_dp*complex_bytes*REAL(n_k, dp)) + &
-                      real_bytes*(n_ll + REAL(n_k, dp)) + &
-                      complex_bytes*REAL(n_grid, dp)*REAL(n_ao, dp)*REAL(n_spin, dp)* &
-                      REAL((bs_env%nkp_bs_and_DOS + i_group_size - 1)/i_group_size + n_stored_q, dp) + &
-                      MAX(complex_bytes*REAL(n_grid, dp)*REAL(n_grid + 1, dp)*REAL(n_local_k, dp)/2.0_dp + &
-                          complex_bytes*REAL(n_aux, dp)**2*REAL(n_local_k, dp) + &
-                          complex_bytes*REAL(n_threads, dp)*REAL(n_grid, dp)* &
-                          REAL(n_ao + n_aux + MIN(n_grid, ll_batch_cols), dp) + &
-                          block_bytes*REAL(MAX(0, n_q_exchange - n_threads), dp), &
-                          projection_workspace_bytes(n_grid, n_ll_total, i_group_size, bs_env%nkp_bs_and_DOS, &
-                                                     n_jobs, n_offmesh, n_images, n_ao, n_threads)) + &
-                      2.0_dp*complex_bytes*REAL(n_threads*n_k, dp) + sigma_geometry_bytes + library_bytes
-         peak_bytes = MAX(persistent_bytes + block_bytes, &
-                          persistent_bytes - input_bytes + grid_bytes + result_bytes)
-         IF (gwkp_env%ngroups == 1) peak_bytes = grid_bytes + result_bytes
-         IF (peak_bytes <= budget_bytes) EXIT
-      END DO
-      ! If no group holds all its (r_l, r_l') at once, one group of all ranks processes them in
-      ! batches (compute_Sigma_c_from_W_PQ).
-      i_group_size = MIN(i_group_size, n_world)
+      CALL choose_time_groups(bs_env, gwkp_env, available_GB, i_group_size, n_batches)
       gwkp_env%ngroups = n_world/i_group_size
       gwkp_env%my_group = bs_env%para_env%mepos/i_group_size
       CALL mp_para_env_release(gwkp_env%group_env)
@@ -669,15 +773,12 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: Z_time(:, :, :)
       COMPLEX(KIND=dp), POINTER                          :: psi_values(:, :, :, :)
       INTEGER :: handle, i_batch, i_group, i_needed, i_q_world, i_rank, i_root, i_size, i_source, &
-         i_t, i_tag, i_time_group, i_time_local, iq, iq_local, ispin, max_batches, n_aux, n_cells, &
-         n_grid, n_groups, n_ll_batches, n_local, n_needed_local, n_ref, n_threads, n_time_local, &
-         n_world, previous_batches, projection_workers, q_batch, q_room
-      INTEGER(KIND=int_8)                                :: n_ll_in_batch, n_ll_total
+         i_t, i_tag, i_time_group, i_time_local, iq, iq_local, ispin, n_aux, n_cells, n_grid, &
+         n_groups, n_ll_batches, n_local, n_needed_local, n_ref, n_time_local, n_world, &
+         projection_workers, q_batch
       INTEGER, ALLOCATABLE                               :: G_columns(:), needed_q(:), q_counts(:)
       LOGICAL, ALLOCATABLE                               :: cell_active(:), needed(:)
-      REAL(KIND=dp) :: available_GB, budget, common_bytes, fft_bytes, G_ll_bytes, input_bytes, &
-         live_bytes, ll_bytes, n_ll_max, n_q_max, n_q_of_rank, panel_bytes, peak, previous_peak, &
-         projection_bytes, rows_bytes, stage_budget, tau, time_bytes
+      REAL(KIND=dp)                                      :: available_GB, n_q_of_rank, peak, tau
       REAL(KIND=dp), ALLOCATABLE                         :: greens_function_norms(:, :)
       TYPE(mp_comm_type)                                 :: column_env
       TYPE(mp_para_env_type), POINTER                    :: chi_env
@@ -690,100 +791,14 @@ CONTAINS
       gwkp_env%group_env => bs_env%para_env
       CALL gwkp_env%group_env%retain()
       n_grid = bs_env%ri_rs%n_grid_points
-      n_ll_total = INT(n_grid, int_8)*(n_grid + 1)/2
       n_aux = bs_env%n_RI
       n_world = gwkp_env%group_env%num_pe
       ALLOCATE (needed(bs_env%nkp_scf_desymm))
       needed(:) = bs_env%ri_rs_kp%local_index_of_q > 0
       ALLOCATE (needed_q(COUNT(needed)))
       CALL mp_mem_avail_per_rank_GB(gwkp_env%group_env, available_GB)
-      budget = budget_after_reserve(available_GB)
-      stage_budget = stage_memory_share*available_GB*bytes_per_GB
       n_cells = SIZE(bs_env%ri_rs_kp%cells_R_of_k_mesh, 2)
-      n_threads = 1
-!$    n_threads = omp_get_max_threads()
-      projection_workers = MIN(n_threads, MAX(1, n_grid/ll_batch_cols, n_aux/ri_columns_per_batch))
-      CALL gwkp_env%group_env%max(n_threads)
-      panel_bytes = complex_bytes*REAL(n_grid, dp)*REAL(MIN(n_grid, ll_batch_cols), dp)
-      ! Choose the smallest time group that holds all its (r_l, r_l') at once, with one receive
-      ! matrix
-      ! and one projection panel before increasing either. If no group does, all ranks form one group
-      ! and process the (r_l, r_l') in the fewest batches of grid columns of the packed triangle
-      ! that fit, at most (n_grid+1)/2 batches, so that each batch holds at least one full column.
-      max_batches = MAX(1, (n_grid + 1)/2)
-      n_ll_batches = 1
-      DO i_size = MIN(2, MAX(1, n_world/2)), n_world
-         IF (MODULO(n_world, i_size) /= 0) CYCLE
-         n_groups = n_world/i_size
-         IF (n_groups > bs_env%num_time_freq_points) CYCLE
-         i_rank = MODULO(gwkp_env%group_env%mepos, i_size)
-         i_group = gwkp_env%group_env%mepos/i_size
-         n_time_local = (bs_env%num_time_freq_points + n_groups - 1 - i_group)/n_groups
-         n_q_max = REAL(COUNT([(MODULO(iq, i_size) == i_rank .AND. needed(iq), &
-                                iq=1, bs_env%nkp_scf_desymm)]), dp)
-         input_bytes = 0.0_dp
-         IF (n_groups > 1) THEN
-            input_bytes = complex_bytes*REAL(n_grid, dp)*REAL(n_aux, dp)*n_q_max
-            input_bytes = input_bytes + &
-                          complex_bytes*REAL(n_grid, dp)*REAL(bs_env%n_ao*bs_env%n_spin, dp)* &
-                          REAL((bs_env%nkp_scf_desymm + i_size - 1 - i_rank)/i_size, dp)
-         END IF
-         time_bytes = real_bytes*REAL(n_aux, dp)**2*n_q_max*REAL(n_time_local, dp)
-         ! Keep only this group's time slices, not a full frequency set per group.
-         ! The shared lattice backend uses bounded matrix blocks; library_bytes reserves its scratch.
-         ! The occupied K2R stores directly in the persistent input; the virtual K2R updates it.
-         common_bytes = input_bytes + time_bytes + &
-                        2.0_dp*complex_bytes*REAL(n_threads*bs_env%nkp_scf_desymm, dp) + library_bytes
-         previous_peak = HUGE(0.0_dp)
-         previous_batches = 0
-         DO
-            ! A batch ends with a full column, so it holds at most n_(r_l, r_l') more than its
-            ! share.
-            n_ll_in_batch = MIN(n_ll_total, n_ll_total/n_ll_batches + n_grid)
-            n_ll_max = REAL(n_ll_in_batch*(i_rank + 1)/i_size - n_ll_in_batch*i_rank/i_size, dp)
-            ll_bytes = complex_bytes*REAL(n_ll_in_batch, dp)
-            rows_bytes = n_ll_max*complex_bytes*REAL(bs_env%nkp_scf_desymm, dp) + &
-                         real_bytes*(n_ll_max + 1.0_dp)*REAL(n_cells, dp)
-            fft_bytes = REAL(int_1_size, dp)*n_ll_max*REAL(n_cells, dp) + &
-                        MAX(REAL(X_ll_fft_batch_bytes, dp), 3.0_dp*complex_bytes*REAL(n_cells, dp)) + &
-                        real_bytes*(n_ll_max + REAL(n_cells, dp))
-            ! The (r_l, r_l')-local FFT output remains live while a bounded received batch is
-            ! projected.
-            projection_bytes = fft_bytes + real_bytes*(n_ll_max + 1.0_dp)*REAL(n_cells, dp) + &
-                               complex_bytes*n_ll_max*REAL(SIZE(needed_q), dp)
-            IF (n_q_max > 0.0_dp) THEN
-               projection_bytes = projection_bytes + complex_bytes*REAL(n_grid + n_aux, dp)*REAL(n_aux, dp) + panel_bytes
-            END IF
-            ! On reverting to the previous batch count, restore the sizes used to set q_batch.
-            IF (n_ll_batches == previous_batches) THEN
-               peak = previous_peak
-               EXIT
-            END IF
-            G_ll_bytes = ll_bytes*REAL(columns_per_mpi_batch(n_ll_in_batch, bs_env%nkp_scf_desymm, i_size), dp)
-            live_bytes = MAX(fft_bytes + rows_bytes + G_ll_bytes + &
-                             complex_bytes*REAL(n_threads, dp)*REAL(n_grid, dp)*REAL(bs_env%n_ao + 32, dp), &
-                             projection_bytes + ll_bytes*MIN(1.0_dp, n_q_max))
-            peak = common_bytes + MAX(live_bytes, real_bytes*REAL(n_aux, dp)**2*REAL(bs_env%num_time_freq_points, dp))
-            CALL gwkp_env%group_env%max(peak)
-            ! Without replicated inputs, accept a batch that fits the single-stage share even
-            ! if the fixed reserve leaves no budget. Keep the original stopping rule otherwise.
-            IF (n_groups == 1 .AND. peak <= stage_budget) budget = MAX(budget, stage_budget)
-            IF (peak <= budget .OR. n_groups > 1 .OR. n_ll_batches == max_batches) EXIT
-            ! More batches only repeat the per-batch work once the memory left is not held by the
-            ! (r_l, r_l').
-            IF (previous_peak - peak < 0.01_dp*budget) THEN
-               n_ll_batches = previous_batches
-               CYCLE
-            END IF
-            previous_peak = peak
-            previous_batches = n_ll_batches
-            n_ll_batches = MIN(max_batches, 2*n_ll_batches)
-         END DO
-         IF (peak <= budget) EXIT
-      END DO
-      IF (peak > budget) THEN
-         CPWARN("GW χ(iτ): estimated memory exceeds the available memory")
-      END IF
+      CALL choose_time_groups(bs_env, gwkp_env, available_GB, i_size, n_ll_batches, q_batch, projection_workers)
       ! The step after χ(iτ) keeps χ(q,iω) of the q of the rank, adds K(q) (and for the RPA
       ! derivatives the eigenvectors of M(q) and V(q)) of every q of the rank, the work matrices
       ! of compute_ri_interaction_q, W(q,iω) of the q in transit in compute_W0 and, for
@@ -801,21 +816,11 @@ CONTAINS
       IF (peak > budget_after_reserve(available_GB)) THEN
          CPWARN("GW W(q): the step after χ(iτ) may exceed the available memory")
       END IF
-      i_size = MIN(i_size, n_world)
       n_groups = n_world/i_size
       i_group = gwkp_env%group_env%mepos/i_size
       ALLOCATE (chi_env)
       CALL chi_env%from_split(gwkp_env%group_env, i_group)
       CALL column_env%from_split(gwkp_env%group_env, chi_env%mepos)
-      IF (n_q_max > 0.0_dp) THEN
-         projection_workers = 1 + INT(MIN(REAL(projection_workers - 1, dp), &
-                                          MAX(0.0_dp, budget - common_bytes - projection_bytes - ll_bytes)/panel_bytes))
-         projection_bytes = projection_bytes + panel_bytes*REAL(projection_workers - 1, dp)
-      END IF
-      q_batch = columns_per_mpi_batch(n_ll_in_batch, SIZE(needed), i_size)
-      q_room = MAX(1, INT(MIN(REAL(q_batch, dp), MAX(0.0_dp, budget - common_bytes - projection_bytes)/ll_bytes)))
-      IF (REAL(q_room, dp) < n_q_max) q_batch = q_room
-      CALL chi_env%min(q_batch)
 
       ALLOCATE (q_counts(0:i_size - 1))
       BLOCK
@@ -1575,10 +1580,12 @@ CONTAINS
 !> \brief Form Σc with one owner per unordered (r_l, r_l') through both lattice FFTs.
 !> \param bs_env Band-structure settings and physical results.
 !> \param gwkp_env Periodic GW work data.
+!> \param min_batches Grid batches selected for the time groups of Σc.
 ! **************************************************************************************************
-   SUBROUTINE compute_Sigma_c_from_W_PQ(bs_env, gwkp_env)
+   SUBROUTINE compute_Sigma_c_from_W_PQ(bs_env, gwkp_env, min_batches)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gwkp_type), INTENT(INOUT), TARGET             :: gwkp_env
+      INTEGER, INTENT(IN)                                :: min_batches
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Sigma_c_from_W_PQ'
 
@@ -1605,7 +1612,8 @@ CONTAINS
       CPASSERT(bs_env%n_atom > 0)
       ALLOCATE (gwkp_env%sigma_c_bands(bs_env%n_ao, bs_env%nkp_bs_and_DOS, &
                                        bs_env%num_time_freq_points, 2, bs_env%n_spin), SOURCE=0.0_dp)
-      n_ll_batches = self_energy_ll_batches(bs_env, gwkp_env, gwkp_env%group_env, 'Σ_c(iτ)')
+      ! Keep the chosen batches, rechecking the available memory after redistribution.
+      n_ll_batches = self_energy_ll_batches(bs_env, gwkp_env, gwkp_env%group_env, 'Σ_c(iτ)', min_batches)
 
       n_time_local = (bs_env%num_time_freq_points - gwkp_env%my_group + gwkp_env%ngroups - 1)/gwkp_env%ngroups
       CALL start_time_loop_progress(bs_env, 'Σ_c(iτ)', 'k points of G and Σ_c', gwkp_env%ngroups, &
@@ -2831,6 +2839,91 @@ CONTAINS
    END SUBROUTINE release_gw_work
 
 ! **************************************************************************************************
+!> \brief Peak per rank of the grid batches, both when choosing time groups and after redistribution.
+!> \param bs_env Band-structure settings.
+!> \param n_rank Ranks per time group.
+!> \param n_batches Batches of whole columns of the packed triangle.
+!> \param n_q_local Representative q points stored on the rank.
+!> \param n_threads OpenMP threads per rank.
+!> \param projection For Σ, the mesh and off-mesh band targets.
+!> \param chi_bytes For χ, the peak projection workspace before receiving q matrices.
+!> \param max_ll For χ, the largest packed triangle batch across all ranks.
+!> \return Workspace in bytes, excluding inputs and results.
+! **************************************************************************************************
+   FUNCTION grid_workspace_bytes(bs_env, n_rank, n_batches, n_q_local, n_threads, projection, chi_bytes, max_ll) RESULT(peak)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: n_rank, n_batches, n_q_local, n_threads
+      TYPE(sigma_projection_type), INTENT(IN), OPTIONAL  :: projection
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: chi_bytes
+      INTEGER(KIND=int_8), INTENT(OUT), OPTIONAL         :: max_ll
+      REAL(KIND=dp)                                      :: peak
+
+      INTEGER                                            :: first_col, i_batch, k_batch, last_col, &
+                                                            n_ao, n_aux, n_grid, n_images, n_jobs, &
+                                                            n_k, n_offmesh, ri_block
+      INTEGER(KIND=int_8)                                :: ll_before, n_ll, n_ll_total
+      REAL(KIND=dp)                                      :: band_bytes, fft_bytes, green_bytes, &
+                                                            grid_bytes, matrix_bytes, n_local, &
+                                                            pair_bytes, panel_bytes, w_bytes
+
+      n_grid = bs_env%ri_rs%n_grid_points
+      n_ll_total = INT(n_grid, int_8)*(n_grid + 1_int_8)/2
+      n_k = bs_env%nkp_scf_desymm
+      n_aux = bs_env%n_RI
+      n_ao = bs_env%n_ao
+      ! Packed FFT input, stencil and image geometry. Allow for the last unpaired real field.
+      pair_bytes = (real_bytes + int_1_size)*REAL(n_k, dp) + 3*real_bytes + 3*int_1_size + &
+                   (3*STORAGE_SIZE(0) + STORAGE_SIZE(.TRUE.))/8
+      fft_bytes = library_bytes + MAX(REAL(X_ll_fft_batch_bytes, dp), 3*complex_bytes*REAL(n_k, dp)) + &
+                  real_bytes*REAL(n_k, dp)
+      panel_bytes = complex_bytes*REAL(n_grid, dp)*REAL(MIN(n_grid, ll_batch_cols), dp)
+      IF (PRESENT(projection)) THEN
+         n_jobs = SUM(projection%counts)
+         n_offmesh = COUNT(projection%mesh_index == 0)
+         n_images = PRODUCT(bs_env%kpoints_scf_desymm%nkp_grid + 2)
+         ri_block = MAX(ri_columns_per_batch, (n_aux + n_threads - 1)/n_threads)
+         ! G(k) doubles as the receive buffer alongside W(R) or V(R) and optional Σ(R).
+         pair_bytes = pair_bytes + (complex_bytes + real_bytes)*REAL(n_k, dp)
+         IF (ALLOCATED(projection%image_weights)) pair_bytes = pair_bytes + real_bytes*REAL(n_k, dp)
+      ELSE
+         CPASSERT(PRESENT(chi_bytes) .AND. PRESENT(max_ll))
+         n_jobs = COUNT(bs_env%ri_rs_kp%local_index_of_q > 0)
+         chi_bytes = 0.0_dp
+         max_ll = 0_int_8
+      END IF
+      peak = 0.0_dp
+      DO i_batch = 1, n_batches
+         ! A shorter batch can fit more k points into a single exchange.
+         CALL ll_batch_range(n_ll_total, i_batch, n_batches, first_col, last_col, ll_before, n_ll)
+         n_local = REAL((n_ll + n_rank - 1)/n_rank, dp)
+         grid_bytes = pair_bytes*n_local + fft_bytes
+         k_batch = columns_per_mpi_batch(n_ll, n_k, n_rank)
+         matrix_bytes = complex_bytes*REAL(n_ll, dp)
+         ! G and W use separate send buffers and per-thread panels in successive calls.
+         green_bytes = panel_bytes*REAL(n_threads, dp) + &
+                       complex_bytes*REAL(n_grid, dp)*REAL(n_ao, dp)*REAL(MIN(k_batch, n_threads), dp) + &
+                       real_bytes*REAL(n_ao, dp)*REAL((n_k + n_rank - 1)/n_rank, dp)
+         IF (n_rank > 1) green_bytes = green_bytes + matrix_bytes*REAL(k_batch, dp)
+         IF (PRESENT(projection)) THEN
+            w_bytes = panel_bytes*REAL(n_threads, dp) + complex_bytes*REAL(n_threads, dp)*REAL(n_aux, dp)*REAL(ri_block, dp) + &
+                      REAL(MIN(n_q_local, k_batch), dp)*(matrix_bytes + &
+                                                         complex_bytes*REAL(last_col - first_col + 1, dp)*REAL(n_aux, dp))
+            band_bytes = projection_workspace_bytes(n_grid, n_ll, n_rank, bs_env%nkp_bs_and_DOS, &
+                                                    n_jobs, n_offmesh, n_images, n_ao, n_threads)
+            peak = MAX(peak, grid_bytes + MAX(green_bytes, w_bytes, band_bytes))
+         ELSE
+            ! G(k) is released before the compact χ(q) grid and one receive matrix are allocated.
+            peak = MAX(peak, grid_bytes + green_bytes + complex_bytes*n_local*REAL(n_k, dp))
+            max_ll = MAX(max_ll, n_ll)
+            chi_bytes = MAX(chi_bytes, grid_bytes + panel_bytes + complex_bytes* &
+                            (n_local*REAL(n_jobs, dp) + REAL(last_col - first_col + 1 + n_aux, dp)*REAL(n_aux, dp)))
+         END IF
+      END DO
+      ! With one rank the projection reads the FFT output in place.
+      IF (.NOT. PRESENT(projection)) peak = MAX(peak, chi_bytes + MERGE(complex_bytes*REAL(max_ll, dp), 0.0_dp, n_rank > 1))
+   END FUNCTION grid_workspace_bytes
+
+! **************************************************************************************************
 !> \brief Fewest batches of grid columns of the packed (r_l, r_l') triangle for Σx or Σc whose (r_l,
 !>        r_l')
 !>        arrays and exchange buffers fit into the free memory per rank. Each batch holds at least
@@ -2840,60 +2933,35 @@ CONTAINS
 !> \param gwkp_env stored q points and band projection
 !> \param env ranks that share the (r_l, r_l')
 !> \param quantity Σˣ or Σ_c(iτ), for the output
+!> \param min_batches Batches selected together with the time groups for Σc.
 !> \return number of batches
 ! **************************************************************************************************
-   FUNCTION self_energy_ll_batches(bs_env, gwkp_env, env, quantity) RESULT(n_batches)
+   FUNCTION self_energy_ll_batches(bs_env, gwkp_env, env, quantity, min_batches) RESULT(n_batches)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gwkp_type), INTENT(IN)                        :: gwkp_env
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
       CHARACTER(LEN=*), INTENT(IN)                       :: quantity
+      INTEGER, INTENT(IN), OPTIONAL                      :: min_batches
       INTEGER                                            :: n_batches
 
-      INTEGER                                            :: k_batch, max_batches, n_batch_cols, &
-                                                            n_cells, n_grid, n_k, n_threads, &
-                                                            previous_batches
-      INTEGER(KIND=int_8)                                :: n_ll_in_batch, n_ll_total
-      REAL(KIND=dp)                                      :: available_GB, budget, ll_bytes, peak, &
+      INTEGER                                            :: max_batches, n_threads, previous_batches
+      REAL(KIND=dp)                                      :: available_GB, budget, peak, &
                                                             previous_peak, stage_budget
 
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
-      n_grid = bs_env%ri_rs%n_grid_points
-      n_k = bs_env%nkp_scf_desymm
-      n_cells = PRODUCT(bs_env%kpoints_scf_desymm%nkp_grid)
-      n_ll_total = INT(n_grid, int_8)*(n_grid + 1)/2
-      ! Per (l,l') of this rank: G(k), the FFT input, W(R) or V(R), Σ(R), stencil weights and
-      ! lattice images
-      ll_bytes = complex_bytes*REAL(n_k, dp) + real_bytes*REAL(n_k + n_cells + 3, dp) + &
-                 REAL(int_1_size*(n_cells + 3) + 3*STORAGE_SIZE(0)/8 + 1, dp)
-      IF (ALLOCATED(gwkp_env%sigma_projection%image_weights)) ll_bytes = ll_bytes + real_bytes*REAL(n_cells, dp)
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
       budget = budget_after_reserve(available_GB)
       ! The available memory already excludes the time-group inputs. As for χ, allow the
       ! single-stage share if the entire workspace fits, including the library reserve.
       stage_budget = MAX(budget, stage_memory_share*available_GB*bytes_per_GB)
-      max_batches = MAX(1, (n_grid + 1)/2)
+      max_batches = MAX(1, (bs_env%ri_rs%n_grid_points + 1)/2)
       n_batches = 1
+      IF (PRESENT(min_batches)) n_batches = min_batches
       previous_peak = HUGE(0.0_dp)
       DO
-         ! A batch ends with a full column, so it holds at most n_(r_l, r_l') more than its share.
-         n_ll_in_batch = MIN(n_ll_total, n_ll_total/n_batches + n_grid)
-         k_batch = columns_per_mpi_batch(n_ll_in_batch, n_k, env%num_pe)
-         ! The first batch has the most grid columns c, the smallest c with c(c+1)/2 >= its (r_l,
-         ! r_l').
-         n_batch_cols = MIN(n_grid, CEILING(SQRT(2.0_dp*REAL(n_ll_in_batch, dp))) + 1)
-         ! (r_l, r_l') arrays, the exchange of G and of Z X Z^H, Z X on the batch rows, the band
-         ! projection, the scaled orbitals and blocks of G_ll' columns of the threads, and the columns of X
-         peak = ll_bytes*REAL((n_ll_in_batch + env%num_pe - 1)/env%num_pe, dp) + &
-                complex_bytes*REAL(n_ll_in_batch, dp)*REAL(k_batch, dp) + &
-              complex_bytes*REAL(n_batch_cols, dp)*REAL(bs_env%n_RI, dp)*REAL(MIN(SIZE(bs_env%ri_rs_kp%Z_lP_q, 3), k_batch), dp) + &
-                projection_workspace_bytes(n_grid, n_ll_in_batch, env%num_pe, bs_env%nkp_bs_and_DOS, &
-                                           SUM(gwkp_env%sigma_projection%counts), &
-                                           COUNT(gwkp_env%sigma_projection%mesh_index == 0), &
-                                           PRODUCT(bs_env%kpoints_scf_desymm%nkp_grid + 2), bs_env%n_ao, n_threads) + &
-                complex_bytes*REAL(n_threads, dp)*REAL(n_grid, dp)*REAL(bs_env%n_ao + column_block_cols, dp) + &
-                complex_bytes*REAL(bs_env%n_RI, dp)*REAL(MAX(bs_env%n_RI, 64*n_threads), dp) + &
-                REAL(X_ll_fft_batch_bytes, dp) + library_bytes
+         peak = grid_workspace_bytes(bs_env, env%num_pe, n_batches, SIZE(bs_env%ri_rs_kp%Z_lP_q, 3), &
+                                     n_threads, gwkp_env%sigma_projection)
          CALL bs_env%para_env%max(peak)
          IF (peak <= stage_budget .OR. n_batches == max_batches) EXIT
          ! More batches only repeat the per-batch work once the memory left is not held by the (r_l,
