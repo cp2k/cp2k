@@ -39,11 +39,12 @@
   &PROPERTIES
     &BANDSTRUCTURE
       &DOS
+        BROADENING 0.1
         ENERGY_STEP 0.05
         ENERGY_WINDOW 0.5
         KPOINTS 1 1 2
         &LDOS
-          BIN_MESH 4 4
+          BIN_MESH 2 4
           INTEGRATION Z
         &END LDOS
       &END DOS
