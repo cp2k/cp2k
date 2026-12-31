@@ -29,6 +29,7 @@ MODULE soc_pseudopotential_methods
    USE qs_force_types,                  ONLY: qs_force_type
    USE qs_kind_types,                   ONLY: qs_kind_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
+   USE smearing_utils,                  ONLY: fermi_dirac_occupation
    USE virial_types,                    ONLY: virial_type
 #include "./base/base_uses.f90"
 
@@ -39,7 +40,7 @@ MODULE soc_pseudopotential_methods
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'soc_pseudopotential_methods'
 
    PUBLIC :: V_SOC_xyz_from_pseudopotential, &
-             remove_soc_from_high_empty_levels
+             apply_soc_energy_window
 
 CONTAINS
 
@@ -132,67 +133,66 @@ CONTAINS
    END SUBROUTINE V_SOC_xyz_from_pseudopotential
 
 ! **************************************************************************************************
-!> \brief Removes the SOC coupling of empty levels more than e_win_cbm above e_fermi (smooth cut)
-!> \param cfm_ks_spinor SOC matrix in the basis of the molecular orbitals
-!> \param e_win_cbm energy above e_fermi from which the SOC coupling is removed
+!> \brief Smoothly switches off the SOC of states outside of the energy window
+!>
+!>        <i|V_SOC|j> sqrt(w_i w_j)
+!>
+!>        occupied states:  w_i = 1/(exp((e_vbm - ε_i - e_window_occ)/temp_smear) + 1)
+!>        empty states:     w_i = 1/(exp((ε_i - e_cbm - e_window_virt)/temp_smear) + 1)
+!>
+!> \param cfm_soc_spinor SOC matrix in the basis of the molecular orbitals
+!> \param eigenval eigenvalues ε_i of the molecular orbitals
+!> \param e_vbm valence band maximum
+!> \param e_cbm conduction band minimum
+!> \param e_window_occ window below e_vbm; no window for occupied states if not positive
+!> \param e_window_virt window above e_cbm; no window for empty states if not positive
 !> \param temp_smear width of the smooth cut
-!> \param eigenval eigenvalues of the molecular orbitals
-!> \param e_fermi mid-gap energy
 ! **************************************************************************************************
-   SUBROUTINE remove_soc_from_high_empty_levels(cfm_ks_spinor, e_win_cbm, temp_smear, &
-                                                eigenval, e_fermi)
-      TYPE(cp_cfm_type)                                  :: cfm_ks_spinor
-      REAL(KIND=dp)                                      :: e_win_cbm, temp_smear
-      REAL(KIND=dp), DIMENSION(:)                        :: eigenval
-      REAL(KIND=dp)                                      :: e_fermi
+   SUBROUTINE apply_soc_energy_window(cfm_soc_spinor, eigenval, e_vbm, e_cbm, &
+                                      e_window_occ, e_window_virt, temp_smear)
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: cfm_soc_spinor
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenval
+      REAL(KIND=dp), INTENT(IN)                          :: e_vbm, e_cbm, e_window_occ, &
+                                                            e_window_virt, temp_smear
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'remove_soc_from_high_empty_levels'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_soc_energy_window'
 
-      INTEGER                                            :: handle, i_glob, iiB, j_glob, jjB, &
-                                                            ncol_global, ncol_local, nrow_global, &
-                                                            nrow_local
+      INTEGER                                            :: handle, i_mo, iiB, jjB, ncol_local, &
+                                                            nrow_global, nrow_local
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(dp)                                           :: x
-      REAL(dp), ALLOCATABLE                              :: weight(:)
+      REAL(KIND=dp)                                      :: e_from_band_edge, e_window, entropy_term
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: weight
 
       CALL timeset(routineN, handle)
 
-      CALL cp_cfm_get_info(matrix=cfm_ks_spinor, &
-                           nrow_global=nrow_global, &
-                           ncol_global=ncol_global, &
-                           nrow_local=nrow_local, &
-                           ncol_local=ncol_local, &
-                           row_indices=row_indices, &
-                           col_indices=col_indices)
-
+      CALL cp_cfm_get_info(matrix=cfm_soc_spinor, nrow_global=nrow_global, &
+                           nrow_local=nrow_local, ncol_local=ncol_local, &
+                           row_indices=row_indices, col_indices=col_indices)
       CPASSERT(nrow_global == SIZE(eigenval))
-      CPASSERT(ncol_global == SIZE(eigenval))
 
-      ! The smooth cutoff is a property of each scalar state. Apply it symmetrically
-      ! to both indices before adding the scalar eigenvalues to the diagonal.
-      ALLOCATE (weight(nrow_global))
-      DO i_glob = 1, nrow_global
-         weight(i_glob) = 1.0_dp
-         IF (eigenval(i_glob) <= e_fermi) CYCLE
-         x = (eigenval(i_glob) - e_fermi - e_win_cbm)/temp_smear
-         IF (x > LOG(HUGE(1.0_dp))) THEN
-            weight(i_glob) = EXP(-x)
+      ALLOCATE (weight(nrow_global), SOURCE=1.0_dp)
+      DO i_mo = 1, nrow_global
+         IF (eigenval(i_mo) <= 0.5_dp*(e_vbm + e_cbm)) THEN
+            e_window = e_window_occ
+            e_from_band_edge = e_vbm - eigenval(i_mo)
          ELSE
-            weight(i_glob) = 1.0_dp/(EXP(x) + 1.0_dp)
+            e_window = e_window_virt
+            e_from_band_edge = eigenval(i_mo) - e_cbm
+         END IF
+         IF (e_window > 0.0_dp) THEN
+            CALL fermi_dirac_occupation(e_from_band_edge - e_window, temp_smear, weight(i_mo), entropy_term)
          END IF
       END DO
 
       DO jjB = 1, ncol_local
-         j_glob = col_indices(jjB)
          DO iiB = 1, nrow_local
-            i_glob = row_indices(iiB)
-            cfm_ks_spinor%local_data(iiB, jjB) = &
-               cfm_ks_spinor%local_data(iiB, jjB)*SQRT(weight(i_glob)*weight(j_glob))
+            cfm_soc_spinor%local_data(iiB, jjB) = cfm_soc_spinor%local_data(iiB, jjB)* &
+                                                  SQRT(weight(row_indices(iiB))*weight(col_indices(jjB)))
          END DO
       END DO
 
       CALL timestop(handle)
 
-   END SUBROUTINE remove_soc_from_high_empty_levels
+   END SUBROUTINE apply_soc_energy_window
 
 END MODULE soc_pseudopotential_methods
