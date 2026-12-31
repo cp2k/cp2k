@@ -32,16 +32,18 @@ MODULE ri_rs_setup
    USE cp_dbcsr_io,                     ONLY: dbcsr_binary_read,&
                                               dbcsr_binary_write
    USE cp_fm_cholesky,                  ONLY: cp_fm_cholesky_solve
-   USE cp_fm_types,                     ONLY: cp_fm_get_submatrix,&
+   USE cp_fm_redistribution,            ONLY: cp_array_columns_to_fm,&
+                                              cp_fm_to_array
+   USE cp_fm_types,                     ONLY: cp_fm_get_info,&
                                               cp_fm_release,&
-                                              cp_fm_set_submatrix,&
                                               cp_fm_type
    USE kinds,                           ONLY: dp,&
                                               int_8,&
                                               max_line_length
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
-   USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
+   USE message_passing,                 ONLY: mp_comm_type,&
+                                              mp_mem_avail_per_rank_GB,&
                                               mp_para_env_type
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: angstrom
@@ -88,8 +90,9 @@ MODULE ri_rs_setup
    ! Z_lP is fitted on all grid points if it fits in memory and global_fit_cost_factor*C_global < C_local,
    ! else on the spheres of the atoms
    REAL(KIND=dp), PARAMETER, PRIVATE :: global_fit_cost_factor = 4.0_dp
-   ! Largest replicated buffer (bytes) of right-hand-side columns of the fit on all grid points
-   REAL(KIND=dp), PARAMETER, PRIVATE :: global_fit_buffer_bytes = 1.28E8_dp
+   ! atoms per rank in one solve of the fit on all grid points: more atoms need more memory, fewer
+   ! atoms more messages
+   INTEGER, PARAMETER, PRIVATE      :: global_fit_atoms_per_rank_and_solve = 4
    ! average number of atoms of a group of ranks in the fit on all grid points: with several atoms per
    ! group, all groups have about the same cost
    INTEGER, PARAMETER, PRIVATE      :: global_fit_atoms_per_group = 4
@@ -103,7 +106,8 @@ MODULE ri_rs_setup
 
    PUBLIC :: build_ri_rs_grid_and_Z_lP_gamma, ri_sizes_of_atoms
 
-   ! Fitted Z_lP columns of one atom on the sphere rows grid_idx, kept for its translated images
+   ! Columns d_lP or fitted Z_lP of one atom on the grid rows grid_idx; the fits are kept for the
+   ! translated images of the atom
    TYPE z_lp_fit_type
       INTEGER                                            :: atom = 0
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: grid_idx
@@ -249,10 +253,10 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Z_lP_gamma'
       REAL(KIND=dp), PARAMETER                           :: imbalance_factor = 1.3_dp
 
-      INTEGER :: atom_P, G, handle, i_blk, iatom, idx, iphase, j, max_ao_size, my_group, n_big, &
-         n_done, n_fits, n_groups, n_loc_ri, n_local_grid, n_my_atoms, n_ranks_of_group, &
-         n_ranks_of_group_all, n_ref_ri, n_small, n_trans, natom, npcol_phi, num_grid_chunks, &
-         phase_hi, rank_fit_max, rank_in_group, rank_in_group_all
+      INTEGER :: atom_P, G, handle, i_blk, iatom, idx, iphase, j, max_ao_size, my_group, &
+         my_group_all, n_big, n_done, n_fits, n_groups, n_loc_ri, n_local_grid, n_my_atoms, &
+         n_ranks_of_group, n_ref_ri, n_small, n_trans, natom, npcol_phi, num_grid_chunks, &
+         phase_hi, rank_fit_max, rank_in_group
       INTEGER, ALLOCATABLE, DIMENSION(:) :: ao_atoms, ao_col_start, big_list, local_grid_idx, &
          my_atoms_A, my_atoms_all, my_atoms_B, n_ao_sphere, n_local_grid_atom, n_rhs_atom, &
          ref_blk_sizes, row_offset, small_list
@@ -419,8 +423,7 @@ CONTAINS
                                   mem_avail_GB=mem_avail_GB, too_large=too_large)
 
          ! Fit domain: the spheres of the atoms or all grid points
-         CALL assign_global_fit_atoms(para_env, n_rhs_atom, n_ao_sphere, my_atoms_all, &
-                                      rank_in_group_all, n_ranks_of_group_all)
+         CALL assign_global_fit_atoms(para_env, n_rhs_atom, n_ao_sphere, my_atoms_all, my_group_all)
          CALL choose_fit_on_all_grid_points(ri_rs, n_local_grid_atom, n_ao_sphere, n_rhs_atom, &
                                             my_atoms_all, n_trans > 1, mem_avail_GB, global_fit)
          DEALLOCATE (n_ao_sphere)
@@ -470,7 +473,7 @@ CONTAINS
             CALL fit_Z_lP_on_all_grid_points(qs_env, ri_rs, auto_ri, eps_filter, ri_rs_grid_points, &
                                              periodic_images, ctx_3c, max_ao_size, fit_ref, &
                                              n_trans > 1, n_rhs_atom, ri_blk_sizes, ref_blk_sizes, &
-                                             my_atoms_all, rank_in_group_all, n_ranks_of_group_all, &
+                                             my_atoms_all, my_group_all, &
                                              r_blk_sizes, row_offset, z_lp_buf, fits, n_fits)
          ELSE
             DO iphase = 1, 2
@@ -798,18 +801,15 @@ CONTAINS
 !> \param n_ao_sphere AOs near every atom; the cost of d_lP of an atom is
 !>        (n_rhs_atom + ao_product_cost)*n_ao_sphere
 !> \param my_atoms atoms of the group of this rank
-!> \param rank_in_group MPI rank within the group
-!> \param n_ranks_of_group number of ranks of the group
+!> \param my_group number of the group of this rank, 0, 1, ...
 ! **************************************************************************************************
-   SUBROUTINE assign_global_fit_atoms(para_env, n_rhs_atom, n_ao_sphere, my_atoms, &
-                                      rank_in_group, n_ranks_of_group)
+   SUBROUTINE assign_global_fit_atoms(para_env, n_rhs_atom, n_ao_sphere, my_atoms, my_group)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER, DIMENSION(:), INTENT(IN)                  :: n_rhs_atom, n_ao_sphere
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: my_atoms
-      INTEGER, INTENT(OUT)                               :: rank_in_group, n_ranks_of_group
+      INTEGER, INTENT(OUT)                               :: my_group
 
-      INTEGER                                            :: first_rank, iatom, my_group, n_fit, &
-                                                            n_groups, ranks_per_group
+      INTEGER                                            :: iatom, n_fit, n_groups, ranks_per_group
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: fit_list
 
       n_fit = COUNT(n_rhs_atom > 0)
@@ -826,9 +826,6 @@ CONTAINS
       n_groups = para_env%num_pe/ranks_per_group
       ! largest g with floor(g num_pe/n_groups) ≤ mepos
       my_group = ((para_env%mepos + 1)*n_groups - 1)/para_env%num_pe
-      first_rank = (my_group*para_env%num_pe)/n_groups
-      rank_in_group = para_env%mepos - first_rank
-      n_ranks_of_group = ((my_group + 1)*para_env%num_pe)/n_groups - first_rank
       CALL lpt_assign_atoms(fit_list, n_fit, (n_rhs_atom + ao_product_cost)*n_ao_sphere, n_groups, &
                             my_group, my_atoms)
       DEALLOCATE (fit_list)
@@ -844,7 +841,7 @@ CONTAINS
 !> \param n_local_grid_atom n_S of every fitted atom
 !> \param n_ao_sphere n_AO,S of every fitted atom
 !> \param n_rhs_atom n_rhs of every atom (0: not fitted), the columns of d_lP
-!> \param my_atoms atoms of this rank in the fit on all grid points (assign_global_fit_atoms)
+!> \param my_atoms atoms of the group of this rank in the fit on all grid points (assign_global_fit_atoms)
 !> \param keep_fits the fits are kept for translated images
 !> \param mem_avail_GB available memory per rank (≤ 0: unknown)
 !> \param global_fit .TRUE.: fit on all grid points
@@ -877,8 +874,9 @@ CONTAINS
       n_ao = REAL(SUM(ri_rs%sizes_AO), dp)
       c_global = ng**3/3.0_dp + ng**2*n_ao + 2.0_dp*ng**2*REAL(SUM(n_rhs_atom), dp)
 
-      ! Memory per rank of the fit on all grid points: replicated ϕ_μ(r_l) and row tables, shares of
-      ! D'_ll' and of the right-hand sides, d_lP columns of this rank, thread partials, column buffer
+      ! Memory per rank of the fit on all grid points: replicated ϕ_μ(r_l) and row tables, share of
+      ! D'_ll', d_lP columns (upper bound: all atoms of the group), thread partials, and six arrays of
+      ! one solve: columns of this rank, share of the right-hand sides, values and indices, sent and received
       nthreads = 1
 !$    nthreads = omp_get_max_threads()
       num_pe = REAL(ri_rs%para_env%num_pe, dp)
@@ -889,14 +887,14 @@ CONTAINS
       END DO
       CALL ri_rs%para_env%max(my_cols)
       mem_bytes = real_bytes*ng*n_ao + 16.0_dp*ng*REAL(n_ao_atoms, dp) + real_bytes*ng*ng/num_pe + &
-                  real_bytes*ng*REAL(SUM(n_rhs_atom), dp)/num_pe + &
                   real_bytes*ng*REAL(my_cols, dp)*MERGE(2.0_dp, 1.0_dp, keep_fits) + &
                   real_bytes*ng*REAL(MAXVAL(n_rhs_atom), dp)*REAL(1 + nthreads, dp) + &
-                  global_fit_buffer_bytes
+                  6.0_dp*real_bytes*ng*REAL(global_fit_atoms_per_rank_and_solve*MAXVAL(n_rhs_atom), dp)
       fits_memory = mem_avail_GB <= 0.0_dp .OR. mem_bytes <= z_lp_mem_safety*mem_avail_GB*bytes_per_GB
-      ! 32-bit indices: local slices of D'_ll' and of the right-hand sides, row tables
+      ! 32-bit indices: local slice of D'_ll', columns and indices of one solve, row tables
       fits_memory = fits_memory .AND. ng*ng/num_pe < scalapack_loc_limit .AND. &
-                    ng*REAL(SUM(n_rhs_atom), dp)/num_pe < scalapack_loc_limit .AND. &
+                    2.0_dp*ng*REAL(global_fit_atoms_per_rank_and_solve*MAXVAL(n_rhs_atom), dp) < &
+                    scalapack_loc_limit .AND. &
                     ng*REAL(n_ao_atoms, dp) < scalapack_loc_limit
       global_is_cheaper = global_fit_cost_factor*c_global < c_local
 
@@ -932,9 +930,8 @@ CONTAINS
 !> \param n_rhs_atom right-hand sides of every atom (0: not fitted)
 !> \param ri_blk_sizes RI functions of every atom in mat_Z_lP
 !> \param ref_blk_sizes reference RI functions of every atom
-!> \param my_atoms atoms of the rank group of this rank
-!> \param rank_in_group MPI rank within the group
-!> \param n_ranks_of_group number of ranks of the group
+!> \param my_atoms atoms of the group of this rank (assign_global_fit_atoms)
+!> \param my_group number of this group
 !> \param r_blk_sizes grid row blocks of mat_Z_lP
 !> \param row_offset first row - 1 of every grid row block
 !> \param z_lp_buf block buffer of mat_Z_lP
@@ -944,7 +941,7 @@ CONTAINS
    SUBROUTINE fit_Z_lP_on_all_grid_points(qs_env, ri_rs, auto_ri, eps_filter, ri_rs_grid_points, &
                                           periodic_images, ctx_3c, max_ao_size, fit_ref, keep_fits, &
                                           n_rhs_atom, ri_blk_sizes, ref_blk_sizes, my_atoms, &
-                                          rank_in_group, n_ranks_of_group, r_blk_sizes, row_offset, &
+                                          my_group, r_blk_sizes, row_offset, &
                                           z_lp_buf, fits, n_fits)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
@@ -957,7 +954,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: fit_ref, keep_fits
       INTEGER, DIMENSION(:), INTENT(IN)                  :: n_rhs_atom, ri_blk_sizes, ref_blk_sizes, &
                                                             my_atoms
-      INTEGER, INTENT(IN)                                :: rank_in_group, n_ranks_of_group
+      INTEGER, INTENT(IN)                                :: my_group
       INTEGER, DIMENSION(:), INTENT(IN)                  :: r_blk_sizes, row_offset
       TYPE(z_lp_block_buffer_type), INTENT(INOUT)        :: z_lp_buf
       TYPE(z_lp_fit_type), DIMENSION(:), INTENT(INOUT)   :: fits
@@ -965,23 +962,21 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'fit_Z_lP_on_all_grid_points'
 
-      INTEGER                                            :: atom_P, c0, handle, handle2, i_batch, &
-                                                            i_my, info, max_batch_cols, n_batches, &
-                                                            n_cols, n_loc_ri, n_ref_ri, n_rows, &
-                                                            natom, nb
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ao_atoms, ao_col_start, batch_first, &
-                                                            col_first, grid_idx, my_grid_idx
-      LOGICAL, ALLOCATABLE                               :: ao_nonzero(:, :), owner(:)
+      INTEGER                                            :: atom_P, first, handle, i, i_atom, last, &
+                                                            max_stored_atoms, n_loc_ri, n_ref_ri, &
+                                                            n_rows, n_stored_atoms, storing_rank
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ao_atoms, ao_col_start, grid_idx
+      LOGICAL, ALLOCATABLE                               :: ao_nonzero(:, :)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: d_vec
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: buffer, d_lp, phi, Z
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: d_lp, phi
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_fm_type)                                   :: fm_D, fm_rhs
+      TYPE(cp_fm_type)                                   :: fm_D
+      TYPE(mp_comm_type)                                 :: group_comm
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(z_lp_fit_type), ALLOCATABLE, DIMENSION(:)     :: d_lp_mine
+      TYPE(z_lp_fit_type), ALLOCATABLE, DIMENSION(:)     :: d_lP_of_atoms
 
       CALL timeset(routineN, handle)
       para_env => ri_rs%para_env
-      natom = ri_rs%n_atom
 
       ! ϕ_μ(r_l) of all AOs on all grid rows, replicated on every rank (molecular: rows with
       ! some |ϕ_μ(r_l)| > EPS_FILTER), and the Jacobi scaling d_l
@@ -997,43 +992,33 @@ CONTAINS
          CALL m_flush(ri_rs%unit_nr)
       END IF
 
-      ! d_lP = Σ_μν ϕ_μ(r_l) ϕ_ν(r_l) (μν|P) of the atoms of this rank's group, the share of its
-      ! AO pairs; AUTO_RI without translation orbits: d_lp with (μν|p) = Σ_P (μν|P) U_Pp
-      ALLOCATE (d_lp_mine(SIZE(my_atoms)), owner(natom))
-      owner(:) = .FALSE.
-      DO i_my = 1, SIZE(my_atoms)
-         atom_P = my_atoms(i_my)
+      ! d_lP = Σ_μν ϕ_μ(r_l) ϕ_ν(r_l) (μν|P) of the atoms of this rank's group: every rank computes its
+      ! share of the AO pairs, the ranks of the group store the sums of the atoms in turn;
+      ! AUTO_RI without translation orbits: d_lp with (μν|p) = Σ_P (μν|P) U_Pp
+      CALL group_comm%from_split(para_env, my_group)
+      ALLOCATE (d_lP_of_atoms(SIZE(my_atoms)))
+      n_stored_atoms = 0
+      DO i_atom = 1, SIZE(my_atoms)
+         atom_P = my_atoms(i_atom)
          n_ref_ri = ref_blk_sizes(atom_P)
          n_loc_ri = ri_blk_sizes(atom_P)
-         owner(atom_P) = MOD(i_my, n_ranks_of_group) == rank_in_group
          ALLOCATE (d_lp(n_rows, n_rhs_atom(atom_P)))
          d_lp(:, :) = 0.0_dp
          CALL compute_d_lp_of_atom(qs_env, ri_rs, auto_ri, fit_ref, ctx_3c, phi, ao_atoms, ao_col_start, ao_nonzero, &
-                                   d_lp, n_rows, n_ref_ri, n_loc_ri, atom_P, max_ao_size, rank_in_group, &
-                                   n_ranks_of_group, periodic_images)
-         d_lp_mine(i_my)%atom = atom_P
-         CALL MOVE_ALLOC(d_lp, d_lp_mine(i_my)%Z)
-      END DO
-      DEALLOCATE (ao_atoms, ao_col_start, ao_nonzero)
-
-      ! Columns col_first(a):col_first(a+1)−1 of atom a in the right-hand sides; batches of whole
-      ! atoms batch_first(i):batch_first(i+1)−1 of at most max_batch_cols columns
-      ALLOCATE (col_first(natom + 1), batch_first(natom + 1))
-      col_first(1) = 1
-      DO atom_P = 1, natom
-         col_first(atom_P + 1) = col_first(atom_P) + n_rhs_atom(atom_P)
-      END DO
-      n_cols = col_first(natom + 1) - 1
-      max_batch_cols = MAX(1, INT(global_fit_buffer_bytes/(real_bytes*REAL(MAX(n_rows, 1), dp))))
-      n_batches = 1
-      batch_first(1) = 1
-      DO atom_P = 2, natom
-         IF (col_first(atom_P + 1) - col_first(batch_first(n_batches)) > max_batch_cols) THEN
-            n_batches = n_batches + 1
-            batch_first(n_batches) = atom_P
+                                   d_lp, n_rows, n_ref_ri, n_loc_ri, atom_P, max_ao_size, group_comm%mepos, &
+                                   group_comm%num_pe, periodic_images)
+         storing_rank = MOD(i_atom, group_comm%num_pe)
+         CALL group_comm%sum(d_lp, storing_rank)
+         IF (group_comm%mepos == storing_rank) THEN
+            n_stored_atoms = n_stored_atoms + 1
+            d_lP_of_atoms(n_stored_atoms)%atom = atom_P
+            CALL MOVE_ALLOC(d_lp, d_lP_of_atoms(n_stored_atoms)%Z)
+         ELSE
+            DEALLOCATE (d_lp)
          END IF
       END DO
-      batch_first(n_batches + 1) = natom + 1
+      CALL group_comm%free()
+      DEALLOCATE (ao_atoms, ao_col_start, ao_nonzero)
 
       ! Build and factorize D'_ll' once over all ranks
       NULLIFY (blacs_env)
@@ -1041,68 +1026,91 @@ CONTAINS
       CALL factorize_ri_rs_fit_matrix(phi, d_vec, ri_rs%tikhonov, para_env, blacs_env, fm_D)
       DEALLOCATE (phi)
 
-      ! Distributed right-hand sides d_l d_lP: in every batch the ranks add their d_lP columns to a
-      ! replicated buffer, which is summed and scaled by d_l
-      CALL create_ri_rs_fit_rhs(fm_D, n_cols, fm_rhs)
-      DO i_batch = 1, n_batches
-         c0 = col_first(batch_first(i_batch))
-         nb = col_first(batch_first(i_batch + 1)) - c0
-         IF (nb == 0) CYCLE
-         ALLOCATE (buffer(n_rows, nb))
-         buffer(:, :) = 0.0_dp
-         DO i_my = 1, SIZE(my_atoms)
-            atom_P = d_lp_mine(i_my)%atom
-            IF (atom_P < batch_first(i_batch) .OR. atom_P >= batch_first(i_batch + 1)) CYCLE
-            buffer(:, col_first(atom_P) - c0 + 1:col_first(atom_P + 1) - c0) = &
-               buffer(:, col_first(atom_P) - c0 + 1:col_first(atom_P + 1) - c0) + d_lp_mine(i_my)%Z
-            DEALLOCATE (d_lp_mine(i_my)%Z)
+      ! Solve for a few atoms of every rank together, d_lP is overwritten by Z_lP; ranks without
+      ! remaining atoms take part with zero columns
+      max_stored_atoms = n_stored_atoms
+      CALL para_env%max(max_stored_atoms)
+      DO first = 1, max_stored_atoms, global_fit_atoms_per_rank_and_solve
+         last = MIN(first + global_fit_atoms_per_rank_and_solve - 1, n_stored_atoms)
+         ! Σ_l' D'_ll' Z'_l'P = d_l d_lP,   Z_lP = d_l Z'_lP
+         CALL solve_Z_lP_of_atoms(fm_D, d_vec, d_lP_of_atoms(first:last))
+         DO i = first, last
+            atom_P = d_lP_of_atoms(i)%atom
+            ALLOCATE (d_lP_of_atoms(i)%grid_idx(n_rows))
+            d_lP_of_atoms(i)%grid_idx(:) = grid_idx(1:n_rows)
+            CALL store_fit_of_atom(auto_ri, atom_P, fit_ref, keep_fits, d_lP_of_atoms(i)%Z, &
+                                   d_lP_of_atoms(i)%grid_idx, n_rows, ri_blk_sizes(atom_P), r_blk_sizes, &
+                                   row_offset, eps_filter, z_lp_buf, fits, n_fits)
+            IF (ALLOCATED(d_lP_of_atoms(i)%Z)) DEALLOCATE (d_lP_of_atoms(i)%Z, d_lP_of_atoms(i)%grid_idx)
          END DO
-         CALL para_env%sum(buffer)
-         CALL scale_rows_by_diag(buffer, d_vec)
-         CALL cp_fm_set_submatrix(fm_rhs, buffer, start_row=1, start_col=c0, n_rows=n_rows, n_cols=nb)
-         DEALLOCATE (buffer)
       END DO
-      DEALLOCATE (d_lp_mine)
 
-      ! One solve for all atoms, Σ_l' D'_ll' Z'_l'P = d_l d_lP
-      CALL timeset(routineN//'_solve', handle2)
-      CALL cp_fm_cholesky_solve(fm_D, fm_rhs, n=n_rows, info_out=info)
-      IF (info /= 0) THEN
-         CALL cp_abort(__LOCATION__, "RI-RS: the Cholesky solve of the fit of "// &
-                       "Z_lP failed. Increase RI_RS%TIKHONOV.")
-      END IF
-      CALL timestop(handle2)
       CALL cp_fm_release(fm_D)
-
-      ! Z_lP = d_l Z'_lP in batches; the ranks of a group store the fits of its atoms in turn
-      DO i_batch = 1, n_batches
-         c0 = col_first(batch_first(i_batch))
-         nb = col_first(batch_first(i_batch + 1)) - c0
-         IF (nb == 0) CYCLE
-         ALLOCATE (buffer(n_rows, nb))
-         CALL cp_fm_get_submatrix(fm_rhs, buffer, start_row=1, start_col=c0, n_rows=n_rows, n_cols=nb)
-         CALL scale_rows_by_diag(buffer, d_vec)
-         DO atom_P = batch_first(i_batch), batch_first(i_batch + 1) - 1
-            IF (.NOT. owner(atom_P) .OR. n_rhs_atom(atom_P) == 0) CYCLE
-            ALLOCATE (Z(n_rows, n_rhs_atom(atom_P)), my_grid_idx(n_rows))
-            Z(:, :) = buffer(:, col_first(atom_P) - c0 + 1:col_first(atom_P + 1) - c0)
-            my_grid_idx(:) = grid_idx(1:n_rows)
-            CALL store_fit_of_atom(auto_ri, atom_P, fit_ref, keep_fits, Z, my_grid_idx, n_rows, &
-                                   ri_blk_sizes(atom_P), r_blk_sizes, row_offset, eps_filter, &
-                                   z_lp_buf, fits, n_fits)
-            IF (ALLOCATED(Z)) DEALLOCATE (Z)
-            IF (ALLOCATED(my_grid_idx)) DEALLOCATE (my_grid_idx)
-         END DO
-         DEALLOCATE (buffer)
-      END DO
-
-      CALL cp_fm_release(fm_rhs)
       CALL cp_blacs_env_release(blacs_env)
-      DEALLOCATE (d_vec, grid_idx, col_first, batch_first, owner)
+      DEALLOCATE (d_vec, grid_idx, d_lP_of_atoms)
 
       CALL timestop(handle)
 
    END SUBROUTINE fit_Z_lP_on_all_grid_points
+
+! **************************************************************************************************
+!> \brief Solves Σ_l' D'_ll' Z'_l'P = d_l d_lP for the atoms of all ranks and scales the solution,
+!>        Z_lP = d_l Z'_lP. The columns P are numbered rank by rank; each matrix element is sent only
+!>        to the rank that needs it.
+!> \param fm_D Cholesky factor of D'_ll'
+!> \param d_vec Jacobi scaling d_l
+!> \param d_lP_of_atoms atoms of this rank, any number; Z: d_lP on input, Z_lP on output
+! **************************************************************************************************
+   SUBROUTINE solve_Z_lP_of_atoms(fm_D, d_vec, d_lP_of_atoms)
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_D
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: d_vec
+      TYPE(z_lp_fit_type), DIMENSION(:), INTENT(INOUT)   :: d_lP_of_atoms
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_Z_lP_of_atoms'
+
+      INTEGER                                            :: first_col, handle, i, last_col, n_rows
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: col_offset, n_cols_of_rank
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: columns
+      TYPE(cp_fm_type)                                   :: fm_Z
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+
+      CALL timeset(routineN, handle)
+      CALL cp_fm_get_info(fm_D, para_env=para_env)
+      n_rows = SIZE(d_vec)
+
+      ! columns col_offset(i) + 1, ..., col_offset(i + 1) of atom i among the columns of this rank and
+      ! first_col, ..., last_col of this rank among those of all ranks
+      ALLOCATE (col_offset(SIZE(d_lP_of_atoms) + 1), n_cols_of_rank(0:para_env%num_pe - 1))
+      col_offset(1) = 0
+      DO i = 1, SIZE(d_lP_of_atoms)
+         col_offset(i + 1) = col_offset(i) + SIZE(d_lP_of_atoms(i)%Z, 2)
+      END DO
+      CALL para_env%allgather(col_offset(SIZE(col_offset)), n_cols_of_rank)
+      last_col = SUM(n_cols_of_rank(0:para_env%mepos))
+      first_col = last_col - n_cols_of_rank(para_env%mepos) + 1
+
+      ! right-hand sides d_l d_lP
+      ALLOCATE (columns(n_rows, n_cols_of_rank(para_env%mepos)))
+      DO i = 1, SIZE(d_lP_of_atoms)
+         columns(:, col_offset(i) + 1:col_offset(i + 1)) = d_lP_of_atoms(i)%Z
+      END DO
+      CALL scale_rows_by_diag(columns, d_vec)
+      CALL create_ri_rs_fit_rhs(fm_D, SUM(n_cols_of_rank), fm_Z)
+      CALL cp_array_columns_to_fm(fm_Z, columns, para_env, first_col, last_col, n_rows)
+      DEALLOCATE (columns)
+
+      CALL cp_fm_cholesky_solve(fm_D, fm_Z)
+
+      ! Z_lP = d_l Z'_lP; cp_fm_to_array releases fm_Z
+      CALL cp_fm_to_array(columns, 1, n_rows, first_col, last_col, fm_Z)
+      CALL scale_rows_by_diag(columns, d_vec)
+      DO i = 1, SIZE(d_lP_of_atoms)
+         d_lP_of_atoms(i)%Z(:, :) = columns(:, col_offset(i) + 1:col_offset(i + 1))
+      END DO
+
+      CALL timestop(handle)
+
+   END SUBROUTINE solve_Z_lP_of_atoms
 
 ! **************************************************************************************************
 !> \brief Aborts the Z_lP fit on the spheres if an atom does not fit even over all ranks.
