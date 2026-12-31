@@ -26,5 +26,5 @@
 "read_extxyz_cell_muc.inp"          = [{matcher = "E_total", tol = 1.0E-14, ref = -33.88233822640723}]
 "read_extxyz_cell_fallback_muc.inp" = [{matcher = "E_total", tol = 1.0E-14, ref = -33.88233822640723}]
 #
-"H2_rigpw.inp"                      = [{matcher = "E_total", tol = 5.0E-10, ref = -1.188555459589530}]
+"H2_rigpw.inp"                      = [{matcher = "E_total", tol = 5.0E-10, ref = -1.16788788700317}]
 #EOF

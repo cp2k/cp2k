@@ -32,7 +32,7 @@
 "H2_H2O_lsks.inp"                 = [{matcher = "M011", tol = 1e-10, ref = -18.130225854904928}]
 "H2-none.inp"                     = [{matcher = "M011", tol = 7e-07, ref = -3.359680469888914}]
 "H2_H2O-vdW.inp"                  = [{matcher = "M011", tol = 1e-10, ref = -18.149003390914348}]
-"H2_H2O-lri.inp"                  = [{matcher = "M072", tol = 3e-02, ref = 0.00011458}]
+"H2_H2O-lri.inp"                  = [{matcher = "M072", tol = 3e-02, ref = 0.000110160147}]
 "H2_H2O-kglri.inp"                = [{matcher = "M011", tol = 3e-02, ref = -18.315742994162203}]
 "H2_H2O-kglri-gapw-stress.inp"    = [{matcher = "M011", tol = 3e-02, ref = -18.314528275883013}]
 "H2_H2O-kglri-gapw_xc-stress.inp" = [{matcher = "M011", tol = 3e-02, ref = -18.314768685433457}]

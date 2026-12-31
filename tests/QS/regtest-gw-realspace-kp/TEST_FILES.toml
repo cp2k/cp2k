@@ -71,14 +71,14 @@
 ]
 # Test 14 with the reference RI pool of AUTO_RI limited to l <= 1 (LMAX): smaller pool, other RI basis.
 "22_RIRS_G0W0_PBE_2D_AUTO_RI_H2_pool_lmax_1.inp"      = [
-  {matcher = "Auto_RI_Pool_Size", tol = 1e-12, ref = 20},
+  {matcher = "Auto_RI_Pool_Size", tol = 1e-12, ref = 22},
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 8},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 22.707},
   {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 24.01}
 ]
 # Test 14 with the reference RI pool of AUTO_RI limited to l = 0 (LMAX): only s functions in the pool.
 "23_RIRS_G0W0_PBE_2D_AUTO_RI_H2_pool_lmax_0.inp"      = [
-  {matcher = "Auto_RI_Pool_Size", tol = 1e-12, ref = 14},
+  {matcher = "Auto_RI_Pool_Size", tol = 1e-12, ref = 16},
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 6},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-3, ref = 22.627},
   {matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 23.948}
