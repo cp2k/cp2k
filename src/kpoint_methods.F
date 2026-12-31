@@ -2272,7 +2272,12 @@ CONTAINS
       ELSE
          kp => kpoint%kp_env
       END IF
-      nspin = SIZE(denmat, 1)
+      IF (PRESENT(cpmat_ext)) THEN
+         nspin = SIZE(cpmat_ext, 2)
+      ELSE
+         nspin = SIZE(kp(1)%mos)
+      END IF
+      CPASSERT(SIZE(denmat, 1) >= nspin)
       nimg = SIZE(denmat, 2)
       CALL kp_transform_plan_create(transform_plan, sab_nl, cell_to_index, nimg, &
                                     group_entries=.TRUE., add_weights=add_weights)
@@ -2281,7 +2286,7 @@ CONTAINS
       kplocal = kpoint%kp_range(2) - kpoint%kp_range(1) + 1
       IF (PRESENT(cpmat_ext)) THEN
          CPASSERT(.NOT. PRESENT(pmat_ext))
-         CPASSERT(ALL(SHAPE(cpmat_ext) == [kplocal, nspin]))
+         CPASSERT(SIZE(cpmat_ext, 1) == kplocal)
       ELSE IF (PRESENT(pmat_ext)) THEN
          CPASSERT(kpoint%use_real_wfn)
          CPASSERT(ALL(SHAPE(pmat_ext) == [kplocal, nspin]))
