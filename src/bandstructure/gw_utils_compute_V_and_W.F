@@ -42,6 +42,7 @@ MODULE gw_utils_compute_V_and_W
                                               cp_print_key_unit_nr
    USE distribution_2d_types,           ONLY: distribution_2d_type
    USE gw_gamma_q0_corr,                ONLY: q0_corr_add_folded_to_W
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_slab
    USE gw_utils_dbcsr,                  ONLY: dbcsr_weighted_sum_to_fm
    USE gw_utils_fm,                     ONLY: fm_sqrt
    USE input_constants,                 ONLY: ri_rs_non_periodic,&
@@ -181,7 +182,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Screened interaction of the Γ-point GW on the imaginary-time grid, folded with the inverse
 !>        RI metric, W_f(iτ_i) = M⁻¹ W^c(iτ_i) M⁻¹, in real arithmetic:
-!>          periodic cell: the single point k = 0 (compute_W_MIC_Gamma_real) + Γ-point correction (not with qc%ao_head),
+!>          periodic cell: the single point k = 0 (compute_W_MIC_Gamma_real) + Γ-point correction (not for slabs),
 !>          molecule:      compute_W_molecule, shared by the tensor and the RI-RS GW.
 !>        Then the W(iτ_i) restart files and W_f(iω = 0) = Σ_i w⁰_i W_f(iτ_i) for RT-BSE (restart
 !>        file W_freq_rtp) and PROPERTIES%BSE (keep_W_freq_zero).
@@ -219,11 +220,11 @@ CONTAINS
          CALL compute_coulomb_factor_Gamma(bs_env, fm_A)
          CALL compute_W_MIC_Gamma_real(bs_env, mat_chi_Gamma_tau, fm_A, fm_W_time)
 
-         ! 2a. The Γ-point correction in the same folded representation (GPW slabs: none, head in Σ^c),
-         !       wires, slabs: W_f(iτ) += M⁺_c ΔW(iτ) M⁺_c = F K(iτ) Fᵀ,  F = M⁺_c E  (head and wings)
+         ! 2a. The Γ-point correction in the same folded representation (slabs: none, head in Σ^c),
+         !       wires: W_f(iτ) += M⁺_c ΔW(iτ) M⁺_c = F K(iτ) Fᵀ,  F = M⁺_c E  (head and wings)
          !       bulk:  W_f(iτ) += [Σ_k T^(ω→τ)(1/ε_0(iω_k) − 1)] M⁺ K M⁺  (sphere-tail term;
          !              head and wings go to Σ^c, q0_corr_sigma_shifts)
-         IF (bs_env%q0_corr%enabled .AND. .NOT. bs_env%q0_corr%ao_head) THEN
+         IF (bs_env%q0_corr%enabled) THEN
             CALL q0_corr_add_folded_to_W(bs_env, qs_env, fm_W_time)
          END IF
 
@@ -421,7 +422,7 @@ CONTAINS
 !>          ε(0) = Id + Aᵀ χ(0) A ,   W_f(0) = M⁺ W(0) M⁺ = A (ε⁻¹(0) − Id) Aᵀ ,
 !>
 !>        plus the Γ-point correction at ω = 0 (q0_corr_add_folded_to_W, static frequency set):
-!>        1D, 2D W_f(0) += M⁺_c ΔW(0) M⁺_c (not with qc%ao_head); 3D W_f(0) += (1/ε_0(0) − 1) M⁺ K M⁺.
+!>        1D W_f(0) += M⁺_c ΔW(0) M⁺_c; 3D W_f(0) += (1/ε_0(0) − 1) M⁺ K M⁺.
 !>        Needs the correction prepared with the static frequency set (qc%ready, qc%static).
 !> \param bs_env band-structure environment; time grid, M⁺(0), correction data
 !> \param qs_env QS environment
@@ -468,11 +469,9 @@ CONTAINS
       CALL cp_fm_release(fm_A)
       CALL cp_fm_release(fm_AAt)
 
-      ! 4. Γ-point correction at ω = 0 in the same folded representation; GPW slabs: nothing, the
+      ! 4. Γ-point correction at ω = 0 in the same folded representation; slabs: nothing, the
       !    head enters Σ^c(0) in the AO basis
-      IF (.NOT. bs_env%q0_corr%ao_head) THEN
-         CALL q0_corr_add_folded_to_W(bs_env, qs_env, fm_W_MIC_freq_zero)
-      END IF
+      CALL q0_corr_add_folded_to_W(bs_env, qs_env, fm_W_MIC_freq_zero)
 
       IF (bs_env%unit_nr > 0) THEN
          WRITE (bs_env%unit_nr, '(T2,A,T58,A,F7.1,A)') &
@@ -961,7 +960,7 @@ CONTAINS
    END FUNCTION restart_file_name
 
 ! **************************************************************************************************
-!> \brief Name of a GW restart matrix: with bs_env%q0_corr%ao_head, W(iτ) and Σ^c(±iτ) without the
+!> \brief Name of a GW restart matrix: for a slab, W(iτ) and Σ^c(±iτ) without the
 !>        2D Γ-point correction get the tag _wo_head, Σ^c(iω = 0) with it the tag _lowdin_head.
 !> \param bs_env band-structure environment
 !> \param mat_name plain matrix name, e.g. W_time_name
@@ -975,9 +974,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: ao_head_tag = "_lowdin_head", &
                                                             wo_head_tag = "_wo_head"
 
-      ! tags: files without the 2D head in W (wo_head), Σ^c(iω = 0) with the AO head (lowdin_head)
+      ! The tags keep restart files of earlier CP2K versions, whose W contains the 2D head, from being read
       name = mat_name
-      IF (bs_env%q0_corr%ao_head) THEN
+      IF (bs_env%q0_corr%geometry == q0_corr_slab) THEN
          SELECT CASE (mat_name)
          CASE (W_time_name, Sigma_p_name, Sigma_n_name)
             name = TRIM(mat_name)//wo_head_tag

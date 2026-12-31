@@ -92,7 +92,7 @@ CONTAINS
          CALL get_mat_chi_Gamma_tau(bs_env, qs_env, bs_env%mat_chi_Gamma_tau)
 
          ! χ_PQ(iτ,k=0) -> χ_PQ(iω=0,k=0) -> W_f(iω=0) = M⁺ W(q = 0, iω=0) M⁺; periodic cell:
-         ! + Γ-point correction at ω = 0 (1D, 2D: ΔW(0), 3D: sphere tail; none for a GPW slab)
+         ! + Γ-point correction at ω = 0 (1D: ΔW(0), 3D: sphere tail; 2D: added to Σ^c below)
          CALL get_W_MIC_freq_zero(bs_env, qs_env, bs_env%mat_chi_Gamma_tau, fm_W_MIC_freq_zero)
          CALL store_3c_finish(bs_env, bs_env%store_3c_chi)
 
@@ -104,7 +104,7 @@ CONTAINS
          CALL store_3c_init(bs_env, bs_env%store_3c_Sigma, bs_env%n_intervals_j)
          CALL get_Sigma_c(bs_env, qs_env, fm_W_MIC_freq_zero, fm_Sigma_c_Gamma)
          CALL store_3c_finish(bs_env, bs_env%store_3c_W, bs_env%store_3c_Sigma)
-         ! GPW slab: head of the Γ-point correction in the AO basis,
+         ! Slab: head of the Γ-point correction in the AO basis,
          ! Σ^c += ½ (ΔS[G^vir] − ΔS[G^occ]), ΔS of q0_corr_ao_head_sigma
          CALL add_ao_head_to_static_Sigma_c(bs_env, fm_Sigma_c_Gamma)
          CALL write_Sigma_c_freq_zero(bs_env, qs_env, fm_Sigma_c_Gamma)
@@ -128,8 +128,8 @@ CONTAINS
 !> \brief Static screened Coulomb interaction at iω = 0, in real arithmetic at k = 0:
 !>          χ_PQ(iω=0) = sum_i w^0_i χ_PQ(iτ_i)   (w^0: time weights at zero frequency)
 !>          ε(0) = Id + Aᵀ χ(0) A,   W_f(iω=0) = M⁺ W(0) M⁺ = A (ε⁻¹(0) − Id) Aᵀ,   A = M⁺ Bᵀ, Bᵀ B = V
-!>        Periodic cell: plus the Γ-point correction at ω = 0 (1D, 2D: M⁺_c ΔW(0) M⁺_c; 3D:
-!>        (1/ε_0(0) − 1) M⁺ K M⁺; 3D head and wings go to Σ^c, get_Sigma_c), prepared on the static
+!>        Periodic cell: plus the Γ-point correction at ω = 0 (1D: M⁺_c ΔW(0) M⁺_c; 3D:
+!>        (1/ε_0(0) − 1) M⁺ K M⁺; 2D head, 3D head and wings go to Σ^c), prepared on the static
 !>        frequency set with the wing projection (Zᵀ X)(0) = sum_t w^0_t (Zᵀ X)(iτ_t); no W(iτ), no
 !>        W restart files. Molecule: compute_W_freq_zero.
 !> \param bs_env ...

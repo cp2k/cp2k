@@ -132,6 +132,8 @@ MODULE post_scf_bandstructure_utils
                                               create_cfm_double,&
                                               get_cfm_submat
    USE string_utilities,                ONLY: uppercase
+   USE task_list_methods,               ONLY: generate_qs_task_list
+   USE task_list_types,                 ONLY: allocate_task_list
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -167,6 +169,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'create_and_init_bs_env'
 
       INTEGER                                            :: handle
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(qs_ks_env_type), POINTER                      :: ks_env
 
       CALL timeset(routineN, handle)
 
@@ -180,6 +184,17 @@ CONTAINS
       CALL get_parameters_from_qs_env(qs_env, bs_env)
 
       CALL set_heuristic_parameters(bs_env)
+
+      IF (bs_env%do_ldos) THEN
+         ! Grid tasks of the full orbitals for add_to_LDOS_2d, independent of the task lists of the SCF.
+         ! Generated before GW replaces the orbital radii of the SCF (init_interaction_radii);
+         ! the real-space grids are those of the SCF, so their ranks are not reordered.
+         CALL get_qs_env(qs_env, ks_env=ks_env, dft_control=dft_control)
+         CALL allocate_task_list(bs_env%task_list_LDOS)
+         CALL generate_qs_task_list(ks_env, bs_env%task_list_LDOS, basis_type="ORB", &
+                                    reorder_rs_grid_ranks=.FALSE., skip_load_balance_distributed= &
+                                    dft_control%qs_control%skip_load_balance_distributed)
+      END IF
 
       SELECT CASE (bs_env%gw_implementation)
       CASE (tensor_Gamma, tensor_Gamma_static_cohsex, ri_rs_Gamma, &
@@ -1278,8 +1293,8 @@ CONTAINS
                                              tensor_Gamma, static_cohsex)
          END IF
       ELSE IF (dft_control%nimages > 1) THEN
-         ! add_to_LDOS_2d collocates a single-cell density matrix with the task list of the SCF, which has
-         ! the cell images of the k-point calculation
+         ! add_to_LDOS_2d collocates a single-cell density matrix, the task list has the cell images of the
+         ! k-point calculation
          IF (bs_env%do_ldos) THEN
             CALL cp_abort(__LOCATION__, &
                           "LDOS is not implemented for k-point calculations; use a Gamma-only supercell or "// &
@@ -2736,7 +2751,8 @@ CONTAINS
             CALL calculate_rho_elec(matrix_p_kp=weighted_dm_MIC, &
                                     rho=LDOS_3d, &
                                     rho_gspace=rho_g, &
-                                    ks_env=ks_env)
+                                    ks_env=ks_env, &
+                                    task_list_external=bs_env%task_list_LDOS)
 
             DO i_z = i_z_start, i_z_end
                LDOS_2d(:, :, i_E) = LDOS_2d(:, :, i_E) + LDOS_3d%array(:, :, i_z)

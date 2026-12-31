@@ -50,7 +50,7 @@ MODULE gw_tensor_Gamma_q0_corr
         dbt_iterator_start, dbt_iterator_stop, dbt_iterator_type, dbt_nd_mp_comm, &
         dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_put_block, dbt_reserve_blocks, &
         dbt_type
-   USE gw_gamma_q0_corr,                ONLY: q0_corr_build_coulomb_maps,&
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_build_coulomb_maps_and_ao_form_factors,&
                                               q0_corr_eh_weights,&
                                               q0_corr_init,&
                                               q0_corr_minv_c_rep,&
@@ -59,7 +59,6 @@ MODULE gw_tensor_Gamma_q0_corr
                                               q0_corr_transition_dipoles,&
                                               q0_corr_vir_dipole_product
    USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk,&
-                                              q0_corr_slab,&
                                               q0_corr_type,&
                                               q0_corr_wire
    USE gw_ri_rs_Gamma_q0_corr,          ONLY: q0_corr_response,&
@@ -94,8 +93,8 @@ CONTAINS
 !>        coefficients (3D) and, if W is computed, the 3D sphere-tail operator
 !>        K = V^tr − V^E − ξ c cᵀ, all on the frequency set of q0_corr_init: the minimax ω_k
 !>        (G0W0) or ω = 0 for static COHSEX, where (Zᵀ X)(0) = Σ_t w⁰_t (Zᵀ X)(iτ_t). A dynamic
-!>        1D or 2D run that reads all W(iτ) needs nothing: the W restart files contain ΔW (not with
-!>        qc%ao_head). Static COHSEX never reads W files (check_for_restart_files).
+!>        1D run that reads all W(iτ) needs nothing: the W restart files contain ΔW. Static COHSEX
+!>        never reads W files (check_for_restart_files).
 !> \param qs_env QS environment
 !> \param bs_env band-structure environment; fills bs_env%q0_corr
 !> \param mat_chi_Gamma_tau χ_PQ(Γ, iτ) of the tensor driver
@@ -122,16 +121,15 @@ CONTAINS
       CALL q0_corr_init(bs_env)
       CPASSERT(qc%enabled)
 
-      ! 1D, 2D: ΔW is part of the W(iτ) restart files and no other step uses the correction
-      ! (dynamic only: static COHSEX builds W(iω = 0) here and has no W files; not with qc%ao_head)
-      IF ((qc%geometry == q0_corr_slab .OR. qc%geometry == q0_corr_wire) .AND. bs_env%all_W_exist .AND. &
-          .NOT. qc%static .AND. .NOT. qc%ao_head) THEN
+      ! 1D: ΔW is part of the W(iτ) restart files and no other step uses the correction
+      ! (dynamic only: static COHSEX builds W(iω = 0) here and has no W files)
+      IF (qc%geometry == q0_corr_wire .AND. bs_env%all_W_exist .AND. .NOT. qc%static) THEN
          CALL timestop(handle)
          RETURN
       END IF
 
-      ! V(0), ĉ, F_density = M⁺_c Π V_b^(1/2), G_extern = V(0) Π V_b^(−1/2)
-      CALL q0_corr_build_coulomb_maps(qs_env, bs_env)
+      ! V(0), ĉ, F_density = M⁺_c Π V_b^(1/2), G_extern = V(0) Π V_b^(−1/2); 2D: E^n_λσ = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩
+      CALL q0_corr_build_coulomb_maps_and_ao_form_factors(qs_env, bs_env)
 
       ! µ^α_ia, α = 1 .. n_dir (the last direction of q0_corr_active_dirs), for the wings here
       ! and the head in q0_corr_response

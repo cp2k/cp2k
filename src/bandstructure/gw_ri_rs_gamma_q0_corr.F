@@ -20,8 +20,8 @@
 !>
 !>        V(0) is the Ewald sum without its G = 0 term, (u_i, λ_i) the eigenpairs of the RI metric,
 !>        ε = REGULARIZATION_RI; M⁺_c is used by the correction. 2D: charge mode φ_0 = 1/√A,
-!>        v(q) = 2π/q; GPW: head and zone remainder enter Σ^c (q0_corr_ao_head_sigma), form factors
-!>        E^n = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, κ = sqrt(π/A), n = 0, 1, 2; GAPW: ΔW is added to the folded W, M⁺ W M⁺.
+!>        v(q) = 2π/q; head and zone remainder enter Σ^c (q0_corr_ao_head_sigma), form factors
+!>        E^n = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, κ = sqrt(π/A), n = 0, 1, 2.
 !>        3D: φ_0 = 1/√Ω, v(q) = 4π/q², Π = 1; the sphere-tail term is added to W, head and wings to
 !>        Σ^c in the orbital basis. 1D (wire of repeat L along one Cartesian axis): Π as in 2D,
 !>        v(q) = E_1(q²/4β) = −2 ln(qL) + C_eff + O(q²) with the profile p of the electron-hole
@@ -405,8 +405,8 @@ CONTAINS
       ALLOCATE (Y_head_vel(3, 3, n_w))
       Y_head_vel(:, :, :) = qc%S_head(:, :, :)
 
-      ! wing vector T_Pα: not with the AO head (no wings)
-      IF (.NOT. qc%ao_head) THEN
+      ! wing vector T_Pα (slab: no wings)
+      IF (qc%geometry /= q0_corr_slab) THEN
          ALLOCATE (qc%T_RI(n_RI, 3, n_w))
          qc%T_RI(:, :, :) = 0.0_dp
       END IF
@@ -767,7 +767,7 @@ CONTAINS
 !>
 !>          π̃(iω) = L [V(0) p − G_extern (y − B⁻¹ y)],  C_eff = pᵀ π̃,  π̂ = π̃ − C_eff c .
 !> \param bs_env band-structure environment; uses qc%fm_F_density, qc%fm_G_extern (wire: also
-!>        qc%fm_V_zero, qc%profile), adds to qc%S_head and fills qc%T_RI, not with qc%ao_head
+!>        qc%fm_V_zero, qc%profile), adds to qc%S_head and fills qc%T_RI (not for a slab)
 !>        (wire: qc%pi_hat, qc%C_eff)
 !> \param fm_chi work matrix in the RI x RI layout
 !> \param mat_chi_Gamma_tau χ_PQ(Γ, iτ)
@@ -850,7 +850,7 @@ CONTAINS
          END DO
 
          ! T_Pα(iω) = [G_extern x]_Pα, the wing vector in the RI projection representation.
-         IF (.NOT. qc%ao_head) THEN
+         IF (qc%geometry /= q0_corr_slab) THEN
             CALL q0_corr_fm_times_rep('N', qc%fm_G_extern, x_rep(:, 1:3), qc%T_RI(:, :, i_w))
          END IF
 

@@ -19,7 +19,7 @@
 !>          Σ^x_λσ    = −Σ_ll' ϕ_λ(r_l) [(ϕ D ϕᵀ)_ll' ∘ (Z V^tr Zᵀ)_ll'] ϕ_σ(r_l')
 !>          Σ^c_λσ(0) = ½ Σ_ll' ϕ_λ(r_l) [(ϕ (G^vir − G^occ) ϕᵀ)_ll' ∘ (Z W_f(0) Zᵀ)_ll'] ϕ_σ(r_l')
 !>          3D:  Σ^c_λσ(0) += Σ_n (S C)_λn ΔΣ^c_n(0) (S C)_σn,  ΔΣ^c_n(0) = ½ Σ_m sgn(ϵ_m − ϵ_F) Ŵ_nm(0)
-!>          2D (GPW):  Σ^c(0) += ½ (ΔS[G^vir] − ΔS[G^occ]), ΔS of q0_corr_ao_head_sigma
+!>          2D:  Σ^c(0) += ½ (ΔS[G^vir] − ΔS[G^occ]), ΔS of q0_corr_ao_head_sigma
 !>          H^QP_mn(k) = ϵ_n δ_mn + Σ^x_mn − v^xc_mn + α_mn Σ^c_mn   (occ-vir blocks zero)
 !>
 !>        G^occ/vir = Σ_n^occ/vir C_n e^(−|(ϵ_n − ϵ_F) τ|) C_nᵀ; the same physics and output as the
@@ -119,7 +119,7 @@ CONTAINS
          CPASSERT(bs_env%q0_corr%static)
 
          ! ===========================================================================
-         ! 4. W_f(0) = A (ε⁻¹(0) − 1) Aᵀ + M⁺_c ΔW(0) M⁺_c (1D, 2D GAPW) or (1/ε_0(0) − 1) M⁺ K M⁺ (3D); χ(iτ) is released
+         ! 4. W_f(0) = A (ε⁻¹(0) − 1) Aᵀ + M⁺_c ΔW(0) M⁺_c (1D) or (1/ε_0(0) − 1) M⁺ K M⁺ (3D); χ(iτ) is released
          ! ===========================================================================
          CALL compute_W_MIC_freq_zero_Gamma(bs_env, qs_env, bs_env%mat_chi_Gamma_tau, &
                                             fm_W_MIC_freq_zero)
@@ -142,7 +142,7 @@ CONTAINS
          END IF
 
          ! ===========================================================================
-         ! 7. GPW slab: Σ^c(0) += ½ (ΔS[G^vir] − ΔS[G^occ]), ΔS of q0_corr_ao_head_sigma
+         ! 7. Slab: Σ^c(0) += ½ (ΔS[G^vir] − ΔS[G^occ]), ΔS of q0_corr_ao_head_sigma
          ! ===========================================================================
          CALL add_ao_head_to_static_Sigma_c(bs_env, fm_Sigma_c_Gamma)
 

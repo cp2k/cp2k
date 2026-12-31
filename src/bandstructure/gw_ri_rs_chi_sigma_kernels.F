@@ -24,6 +24,7 @@ MODULE gw_ri_rs_chi_sigma_kernels
                                               cp_fm_type
    USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao,&
                                               q0_corr_ao_head_sigma
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_slab
    USE gw_utils,                        ONLY: G_occ_vir
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_flush,&
@@ -288,7 +289,7 @@ CONTAINS
 !>          Σ^c_λσ(iτ<0) = -Σ_ll' ϕ_λ(r_l) [ (ϕ G^occ ϕᵀ)_ll' ∘ (Z W_f Zᵀ)_ll' ] ϕ_σ(r_l')
 !>          Σ^c_λσ(iτ>0) = +Σ_ll' ϕ_λ(r_l) [ (ϕ G^vir ϕᵀ)_ll' ∘ (Z W_f Zᵀ)_ll' ] ϕ_σ(r_l')
 !>        with G^occ/vir_µν(i|τ|) = Σ_n^occ/vir C_µn e^(-|(ϵ_n-ϵ_F)τ|) C_νn, l, l' grid points and
-!>        W_f = M⁻¹ W M⁻¹ (M⁺ W M⁺ in the Γ-only driver). GPW slab: Σ^c(∓i|τ_j|) ∓= ΔS[G^occ/vir(i|τ_j|)].
+!>        W_f = M⁻¹ W M⁻¹ (M⁺ W M⁺ in the Γ-only driver). Slab: Σ^c(∓i|τ_j|) ∓= ΔS[G^occ/vir(i|τ_j|)].
 !> \param bs_env band-structure environment (grid, Z_lP, ϕ_µ(r_l), MOs, time grid)
 !> \param fm_W_time W_f(iτ_j), one dense RI x RI matrix per time point
 !> \param fm_Sigma_c_Gamma_time Σ^c_λσ(±i|τ_j|) at the Γ-point, (n_t, positive/negative time, n_spin);
@@ -379,9 +380,9 @@ CONTAINS
                END IF
             END DO
 
-            ! 2D head of the Γ-point correction in the AO basis (GPW slab) at this τ:
+            ! 2D head of the Γ-point correction in the AO basis (slab) at this τ:
             ! Σ^c(−i|τ|) −= ΔS[G^occ] (FM sector 2), Σ^c(+i|τ|) += ΔS[G^vir] (FM sector 1)
-            IF (bs_env%q0_corr%ao_head) THEN
+            IF (bs_env%q0_corr%geometry == q0_corr_slab) THEN
                CALL q0_corr_ao_head_sigma(bs_env, i_t, tau, ispin, fm_Sigma_pair(2), fm_Sigma_pair(1), 1.0_dp)
             END IF
 

@@ -15,6 +15,7 @@ MODULE qs_operators_ao
    USE ai_moments,                      ONLY: contract_expikr,&
                                               contract_shell_pair,&
                                               expikr
+   USE ai_os_rr,                        ONLY: os_rr_ovlp
    USE ai_overlap,                      ONLY: overlap_ab
    USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
                                               gto_basis_set_type
@@ -30,7 +31,10 @@ MODULE qs_operators_ao
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
                                               dbcsr_nbl_pattern_type
    USE kinds,                           ONLY: dp
-   USE orbital_pointers,                ONLY: init_orbital_pointers,&
+   USE mathconstants,                   ONLY: pi
+   USE mathlib,                         ONLY: gauss_legendre
+   USE orbital_pointers,                ONLY: indco,&
+                                              init_orbital_pointers,&
                                               ncoset
    USE particle_types,                  ONLY: particle_type
    USE qs_environment_types,            ONLY: get_qs_env,&
@@ -51,9 +55,17 @@ MODULE qs_operators_ao
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_operators_ao'
 
+   ! build_exp_abs_z_matrix: exponent up to which Gaussians are taken into account, both the prefactor of a
+   ! product of two primitives and the Gaussian e^(-p u^2) in the integral along z
+   REAL(KIND=dp), PARAMETER, PRIVATE :: gauss_exp_cut = 40.0_dp
+   ! Gauss-Legendre points per smooth piece of the z integral (32 points: error 1E-5, 48: below 1E-10,
+   ! l_a, l_b up to 5, compared with a fine Simpson integration)
+   INTEGER, PARAMETER, PRIVATE :: n_gauss_legendre = 48
+
 ! *** Public subroutines ***
 
    PUBLIC :: build_exp_ikr_matrix
+   PUBLIC :: build_exp_abs_z_matrix
    PUBLIC :: build_lin_mom_matrix, build_ang_mom_matrix
 
 CONTAINS
@@ -265,6 +277,172 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE build_exp_ikr_matrix
+
+! **************************************************************************************************
+!> \brief AO matrices ⟨ϕ_λ| e^{−a_i |z − z_0|} |ϕ_σ⟩ of the ORB basis, z the coordinate along the Cartesian
+!>        axis i_axis, z − z_0 by the minimum image with the period l_z, the cell length along z (also
+!>        along a non-periodic z, where an atom may be given in the neighbouring cell). Per pair of primitives
+!>        (exponents ζ_a, ζ_b, p = ζ_a + ζ_b, centre P of the product) the integral factorises into two
+!>        overlap integrals and exp_abs_z_integrals_1d; no plane waves and no grid are involved, so tight
+!>        core functions are integrated as accurately as diffuse ones.
+!> \param qs_env ORB basis sets, atoms, cell and neighbour list sab_orb
+!> \param matrices matrices(i) for decay(i), symmetric with the blocks of sab_orb; overwritten
+!> \param decay a_i (1/bohr)
+!> \param i_axis Cartesian axis of z
+!> \param z_0 position of the kink (bohr)
+!> \param period l_z (bohr)
+! **************************************************************************************************
+   SUBROUTINE build_exp_abs_z_matrix(qs_env, matrices, decay, i_axis, z_0, period)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT)    :: matrices
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: decay
+      INTEGER, INTENT(IN)                                :: i_axis
+      REAL(KIND=dp), INTENT(IN)                          :: z_0, period
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_exp_abs_z_matrix'
+
+      INTEGER                                            :: coa, cob, handle, i, iatom, ikind, ipgf, &
+                                                            iset, jatom, jkind, jpgf, jset, l_max, &
+                                                            ma, maxco, maxsgf_set, mb, na, nb, &
+                                                            ncoa, ncob
+      LOGICAL                                            :: found
+      REAL(KIND=dp)                                      :: overlap_ss, p
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: work
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: primitive, rr
+      REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rap, rbp
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
+      REAL(KIND=dp), DIMENSION(n_gauss_legendre)         :: nodes, weights
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b
+      TYPE(neighbor_list_iterator_p_type), &
+         DIMENSION(:), POINTER                           :: nl_iterator
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_orb
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+
+      CALL timeset(routineN, handle)
+
+      CPASSERT(period > 0.0_dp)
+      NULLIFY (qs_kind_set, particle_set, sab_orb, cell)
+      CALL get_qs_env(qs_env, qs_kind_set=qs_kind_set, particle_set=particle_set, cell=cell, sab_orb=sab_orb)
+      DO i = 1, SIZE(decay)
+         CALL dbcsr_set(matrices(i)%matrix, 0.0_dp)
+      END DO
+
+      CALL gauss_legendre(n_gauss_legendre, nodes, weights)
+      CALL get_qs_kind_set(qs_kind_set, maxco=maxco, maxlgto=l_max, maxsgf_set=maxsgf_set)
+      ALLOCATE (primitive(maxco, maxco, SIZE(decay)), work(maxco, maxsgf_set), rr(0:l_max, 0:l_max, 3))
+
+      CALL neighbor_list_iterator_create(nl_iterator, sab_orb)
+      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
+         CALL get_iterator_info(nl_iterator, ikind=ikind, jkind=jkind, iatom=iatom, jatom=jatom, r=rab)
+         CALL get_qs_kind(qs_kind_set(ikind), basis_set=basis_a)
+         CALL get_qs_kind(qs_kind_set(jkind), basis_set=basis_b)
+         IF (.NOT. ASSOCIATED(basis_a) .OR. .NOT. ASSOCIATED(basis_b)) CYCLE
+         ra(:) = pbc(particle_set(iatom)%r(:), cell)
+
+         DO iset = 1, basis_a%nset
+            na = ncoset(basis_a%lmax(iset))
+            ncoa = basis_a%npgf(iset)*na
+            DO jset = 1, basis_b%nset
+               nb = ncoset(basis_b%lmax(jset))
+               ncob = basis_b%npgf(jset)*nb
+               primitive(1:ncoa, 1:ncob, :) = 0.0_dp
+               DO ipgf = 1, basis_a%npgf(iset)
+                  ma = (ipgf - 1)*na
+                  DO jpgf = 1, basis_b%npgf(jset)
+                     mb = (jpgf - 1)*nb
+                     p = basis_a%zet(ipgf, iset) + basis_b%zet(jpgf, jset)
+                     rap(:) = basis_b%zet(jpgf, jset)/p*rab(:)
+                     ! exponent of the Gaussian product; not the interaction radii, which GW changes
+                     IF (basis_a%zet(ipgf, iset)*DOT_PRODUCT(rap, rab) > gauss_exp_cut) CYCLE
+                     rbp(:) = rap(:) - rab(:)
+                     ! overlap of the two s functions; rr: one-dimensional integrals relative to it
+                     overlap_ss = (pi/p)**1.5_dp*EXP(-basis_a%zet(ipgf, iset)*DOT_PRODUCT(rap, rab))
+                     CALL os_rr_ovlp(rap, basis_a%lmax(iset), rbp, basis_b%lmax(jset), p, l_max + 1, rr)
+                     ! the integrals along z are replaced by those with the exponential
+                     DO i = 1, SIZE(decay)
+                        CALL exp_abs_z_integrals_1d(rap(i_axis), basis_a%lmax(iset), rbp(i_axis), &
+                                                    basis_b%lmax(jset), p, ra(i_axis) + rap(i_axis) - z_0, &
+                                                    decay(i), period, nodes, weights, rr(:, :, i_axis))
+                        DO cob = ncoset(basis_b%lmin(jset) - 1) + 1, nb
+                           DO coa = ncoset(basis_a%lmin(iset) - 1) + 1, na
+                              primitive(ma + coa, mb + cob, i) = overlap_ss*rr(indco(1, coa), indco(1, cob), 1)* &
+                                                                 rr(indco(2, coa), indco(2, cob), 2)* &
+                                                                 rr(indco(3, coa), indco(3, cob), 3)
+                           END DO
+                        END DO
+                     END DO
+                  END DO
+               END DO
+               DO i = 1, SIZE(decay)
+                  NULLIFY (block)
+                  CALL dbcsr_get_block_p(matrix=matrices(i)%matrix, row=MIN(iatom, jatom), &
+                                         col=MAX(iatom, jatom), block=block, found=found)
+                  CPASSERT(found)
+                  CALL contract_shell_pair(primitive(:, :, i), basis_a%sphi, basis_b%sphi, ncoa, ncob, &
+                                           basis_a%nsgf_set(iset), basis_b%nsgf_set(jset), &
+                                           basis_a%first_sgf(1, iset), basis_b%first_sgf(1, jset), &
+                                           work, block, iatom > jatom, 1.0_dp)
+               END DO
+            END DO
+         END DO
+      END DO
+      CALL neighbor_list_iterator_release(nl_iterator)
+      DEALLOCATE (primitive, work, rr)
+
+      CALL timestop(handle)
+   END SUBROUTINE build_exp_abs_z_matrix
+
+! **************************************************************************************************
+!> \brief One-dimensional integrals of the product of two Gaussians with a decaying exponential,
+!>          rr(i, j) = sqrt(p/π) ∫du (u + PA)^i (u + PB)^j e^{−pu²} e^{−a|u + d|_min} ,  u = z − P,
+!>        |x|_min = |x − l_z ANINT(x/l_z)|. The function is smooth between the kinks u + d = k l_z/2, k
+!>        integer: Gauss-Legendre quadrature on each piece inside |u| ≤ sqrt(gauss_exp_cut/p).
+!> \param rap PA = P − A
+!> \param la_max highest power i
+!> \param rbp PB = P − B
+!> \param lb_max highest power j
+!> \param p sum of the two Gaussian exponents
+!> \param d position of P relative to the kink of the exponential
+!> \param decay a
+!> \param period l_z
+!> \param nodes Gauss-Legendre nodes on [−1, 1]
+!> \param weights Gauss-Legendre weights
+!> \param rr integrals
+! **************************************************************************************************
+   SUBROUTINE exp_abs_z_integrals_1d(rap, la_max, rbp, lb_max, p, d, decay, period, &
+                                     nodes, weights, rr)
+      REAL(KIND=dp), INTENT(IN)                          :: rap
+      INTEGER, INTENT(IN)                                :: la_max
+      REAL(KIND=dp), INTENT(IN)                          :: rbp
+      INTEGER, INTENT(IN)                                :: lb_max
+      REAL(KIND=dp), INTENT(IN)                          :: p, d, decay, period
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: nodes, weights
+      REAL(KIND=dp), DIMENSION(0:, 0:), INTENT(INOUT)    :: rr
+
+      INTEGER                                            :: i_gl, k, la, lb
+      REAL(KIND=dp)                                      :: hi, image, lo, u, u_max, w
+
+      rr(0:la_max, 0:lb_max) = 0.0_dp
+      u_max = SQRT(gauss_exp_cut/p)
+      ! pieces k l_z/2 ≤ u + d ≤ (k + 1) l_z/2
+      DO k = FLOOR(2.0_dp*(d - u_max)/period), FLOOR(2.0_dp*(d + u_max)/period)
+         lo = MAX(-u_max, 0.5_dp*REAL(k, dp)*period - d)
+         hi = MIN(u_max, 0.5_dp*REAL(k + 1, dp)*period - d)
+         image = period*ANINT(0.5_dp*(REAL(k, dp) + 0.5_dp))
+         DO i_gl = 1, SIZE(nodes)
+            u = 0.5_dp*(hi - lo)*nodes(i_gl) + 0.5_dp*(hi + lo)
+            w = 0.5_dp*(hi - lo)*weights(i_gl)*SQRT(p/pi)*EXP(-p*u**2 - decay*ABS(u + d - image))
+            DO lb = 0, lb_max
+               DO la = 0, la_max
+                  rr(la, lb) = rr(la, lb) + w*(u + rap)**la*(u + rbp)**lb
+               END DO
+            END DO
+         END DO
+      END DO
+   END SUBROUTINE exp_abs_z_integrals_1d
 
 ! **************************************************************************************************
 !> \brief   Calculation of the linear momentum matrix <mu|∂|nu> over
