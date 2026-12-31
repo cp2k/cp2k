@@ -403,12 +403,12 @@ The advice on the SCF guess, on `RI_AO_RATIO` and on `RS_AO_RATIO` of the
   total energy (HF, PBE0 and HSE06, `RI_AO_RATIO 3`). Such a comparison needs the same
   [TIKHONOV](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.TIKHONOV),
   [REGULARIZATION_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.REGULARIZATION_RI) and
-  `RI_CUTOFF_ATTENUATION` in both inputs (the defaults differ), `D_LP_COMPUTATION ANALYTIC`, the
-  same `AUTO_RI` settings and a plane-wave cutoff that gives commensurate grids in the unit cell and
-  in the supercell. Against the four-center exchange of the same cell, the total energy of a
-  $4 \times 4$ supercell of a hexagonal boron nitride monolayer (32 atoms) differs by 1.4 mHa
-  (truncated interaction, 4 Å) and 0.9 mHa (short-range interaction, $\omega_\text{x} = 0.3$) with
-  `RI_AO_RATIO 3`, and by less than 1 mHa with `RI_AO_RATIO 4` and 5.
+  `RI_CUTOFF_ATTENUATION` in both inputs, `D_LP_COMPUTATION ANALYTIC`, the same `AUTO_RI` settings
+  and a plane-wave cutoff that gives commensurate grids in the unit cell and in the supercell.
+  Against the four-center exchange of the same cell, the total energy of a $4 \times 4$ supercell of
+  a hexagonal boron nitride monolayer (32 atoms) differs by 1.4 mHa (truncated interaction, 4 Å) and
+  0.9 mHa (short-range interaction, $\omega_\text{x} = 0.3$) with `RI_AO_RATIO 3`, and by less than
+  1 mHa with `RI_AO_RATIO 4` and 5.
 - **Computation time**: most of the time goes into the set-up of a geometry (grid optimization,
   $Z_{\ell P}$, inverse of the RI metric); the exchange builds after the first one only multiply
   sparse matrices. The matrices of the RI basis are dense and need $O(N_\text{RI}^3)$ operations,

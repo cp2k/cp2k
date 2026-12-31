@@ -129,7 +129,8 @@ MODULE hfx_ri_rs_kp
         ll_images_at_k_points, ll_indices, mesh_points_in_exchange_order, &
         metric_and_coulomb_adjoints, min_screening_exponent, read_ri_rs_input, real_bytes, &
         ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
-        ri_rs_kp_create, set_ri_rs_kp_defaults, store_grid_and_auto_ri_of_first_geometry
+        ri_rs_kp_create, set_erfc_ri_metric, set_ri_rs_kp_defaults, &
+        store_grid_and_auto_ri_of_first_geometry
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
 
@@ -1636,8 +1637,9 @@ CONTAINS
                                                 ri_rs_hfx%ri_rs%particle_set, para_env)
       CALL read_ri_rs_input(ri_rs_hfx%ri_rs, ri_rs_section)
 
-      ! negative input values: RI metric, TIKHONOV, REGULARIZATION_RI and AO radius as in RI-RS RPA
-      CALL set_ri_rs_kp_defaults(ri_rs_hfx%ri_rs, ri_metric, ri_rs_hfx%regularization_RI, .FALSE.)
+      CALL set_erfc_ri_metric(ri_metric)
+      ! negative input values: TIKHONOV, REGULARIZATION_RI and AO radius as in RI-RS RPA
+      CALL set_ri_rs_kp_defaults(ri_rs_hfx%ri_rs, ri_rs_hfx%regularization_RI, .FALSE.)
 
    END SUBROUTINE read_hfx_ri_rs_section_and_first_geometry
 

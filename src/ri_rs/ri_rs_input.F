@@ -40,9 +40,8 @@ MODULE ri_rs_input
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Defaults of the periodic RI-RS with k-points for the input values that are negative (for ω also zero):
-!>        RI metric erfc(ω r)/r, v(k) = 4 π (1 - exp(-k²/4ω²))/k², with ω and the range of
-!>        set_erfc_ri_metric; TIKHONOV and REGULARIZATION_RI (ε of the smooth inverse
+!> \brief Defaults of the periodic RI-RS with k-points for the input values that are negative:
+!>        TIKHONOV and REGULARIZATION_RI (ε of the smooth inverse
 !>        λ/(λ²+μ²), μ = ε Tr(M)/n, of the RI metric M(q)) 1.0E-6 for energies,
 !>        forces and stress, 1.0E-4 for GW, whose analytic continuation needs the larger value.
 !>        Energies, forces and stress cut the AO values at the radius of 0.01*EPS_FILTER: with the
@@ -50,17 +49,14 @@ CONTAINS
 !>        1E-7 Ha in E_c (Si cc-pVTZ: stress 100 bar off the finite difference, 5 bar with
 !>        0.01*EPS_FILTER).
 !> \param ri_rs RI-RS parameters, TIKHONOV read from the input
-!> \param ri_metric RI metric, RI_CUTOFF_ATTENUATION read into omega
 !> \param regularization_RI REGULARIZATION_RI of the input, the default if negative
 !> \param do_gw GW instead of energies, forces and stress (RPA, Hartree-Fock exchange)
 ! **************************************************************************************************
-   SUBROUTINE set_ri_rs_kp_defaults(ri_rs, ri_metric, regularization_RI, do_gw)
+   SUBROUTINE set_ri_rs_kp_defaults(ri_rs, regularization_RI, do_gw)
       TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
-      TYPE(coulomb_operator_type), INTENT(INOUT)         :: ri_metric
       REAL(KIND=dp), INTENT(INOUT)                       :: regularization_RI
       LOGICAL, INTENT(IN)                                :: do_gw
 
-      CALL set_erfc_ri_metric(ri_metric)
       IF (ri_rs%tikhonov < 0.0_dp) ri_rs%tikhonov = MERGE(1.0E-4_dp, 1.0E-6_dp, do_gw)
       IF (regularization_RI < 0.0_dp) regularization_RI = MERGE(1.0E-4_dp, 1.0E-6_dp, do_gw)
       IF (.NOT. do_gw) ri_rs%ao_radius_factor = 1.0E-2_dp

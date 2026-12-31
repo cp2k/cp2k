@@ -1388,18 +1388,17 @@ CONTAINS
       END SELECT
 
       ! Operator v(r) = erfc(ω r)/r of the RI metric M_PQ = (P|v|Q) and of the 3-center integrals (μ ν|v|P)
+      CALL set_erfc_ri_metric(bs_env%ri_metric)
+
       IF (bs_env%gw_implementation == ri_rs_kp) THEN
-         ! RI metric, TIKHONOV, REGULARIZATION_RI and AO radius of the periodic RI-RS with k-points
+         ! TIKHONOV, REGULARIZATION_RI and AO radius of the periodic RI-RS with k-points
          bs_env%regularization_RI = bs_env%input_regularization_RI
-         CALL set_ri_rs_kp_defaults(bs_env%ri_rs, bs_env%ri_metric, bs_env%regularization_RI, &
-                                    bs_env%do_gw)
-      ELSE
-         CALL set_erfc_ri_metric(bs_env%ri_metric)
+         CALL set_ri_rs_kp_defaults(bs_env%ri_rs, bs_env%regularization_RI, bs_env%do_gw)
       END IF
 
       bs_env%eps_eigval_mat_RI = 0.0_dp
 
-      ! k points: regularization_RI is set with the RI metric above
+      ! k points: regularization_RI is set above
       IF (bs_env%gw_implementation /= ri_rs_kp) THEN
          IF (bs_env%input_regularization_RI >= 0.0_dp) THEN
             bs_env%regularization_RI = bs_env%input_regularization_RI

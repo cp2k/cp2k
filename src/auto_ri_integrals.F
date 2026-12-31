@@ -128,8 +128,7 @@ CONTAINS
       IF (active_integral_library%coulomb2_library /= library_libint .OR. &
           active_integral_library%coulomb3_library /= library_libint) THEN
          CALL cp_abort(__LOCATION__, &
-                       "AUTO_RI range-separated fitting requires LIBINT for "// &
-                       "COULOMB_2C and COULOMB_3C")
+                       "AUTO_RI requires LIBINT for COULOMB_2C and COULOMB_3C")
       END IF
       ! Libint initialization takes the maximum angular momentum of one shell,
       ! not the sum of angular momenta entering an integral.
