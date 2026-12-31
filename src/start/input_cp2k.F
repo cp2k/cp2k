@@ -336,7 +336,9 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DX", &
-                          description="Increment for the calculation of the numerical derivatives", &
+                          description="Step of the numerical derivatives in bohr. Exception: for the stress tensor "// &
+                          "of slabs (two periodic directions) with GPW, GAPW and their variants DX is a "// &
+                          "strain, which has no unit: 0.01 changes the length of the cell by 1 %.", &
                           usage="DX {REAL}", default_r_val=0.001_dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
