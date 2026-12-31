@@ -324,10 +324,8 @@ MODULE rt_bse_types
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX => NULL()
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: sigma_COH => NULL(), &
                                                                    hartree_curr => NULL()
-      ! AO-sized SEX and Hartree buffers of the linearized RT-BSE kernels; the MO-sized sigma_SEX and
-      ! hartree_curr above serve full RT-BSE only. Only allocated when linearized=.TRUE..
+      ! AO-sized SEX for linearized RT-BSE. Full RT-BSE uses sigma_SEX above.
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX_ao => NULL()
-      TYPE(cp_fm_type)                                          :: hartree_curr_ao = cp_fm_type()
       ! Summed AO kernel Σ^SEX + g V^H of one spin (fm_s struct, as sigma_SEX_ao), rewritten by
       ! apply_liouvillian before its one AO-to-MO transform.
       TYPE(cp_cfm_type)                                         :: kernel_ao = cp_cfm_type()
@@ -377,8 +375,6 @@ MODULE rt_bse_types
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: rho_workspace => NULL()
       ! Many methods use real and imaginary parts separately - prevent unnecessary reallocation
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: real_workspace => NULL()
-      ! AO-sized complex scratch used to stage the real part in get_sigma_complex.
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_complex_workspace => NULL()
       ! Workspace for saving the values for FT
       ! Index 1 : spin, Index 2 : direction, Index 3 : time point
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER               :: moments_trace => NULL()
@@ -753,10 +749,6 @@ CONTAINS
          CALL cp_fm_create(rtbse_env%real_workspace(i), rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_fm_set_all(rtbse_env%real_workspace(i), 0.0_dp)
       END DO
-      NULLIFY (rtbse_env%sigma_complex_workspace)
-      ALLOCATE (rtbse_env%sigma_complex_workspace(1))
-      CALL cp_cfm_create(rtbse_env%sigma_complex_workspace(1), rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_set_all(rtbse_env%sigma_complex_workspace(1), CMPLX(0.0_dp, 0.0_dp, KIND=dp))
       ! The overlap matrix
       CALL cp_fm_create(rtbse_env%S_fm, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
 
@@ -823,9 +815,6 @@ CONTAINS
          CALL cp_cfm_create(rtbse_env%sigma_SEX_ao(i), rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_cfm_set_all(rtbse_env%sigma_SEX_ao(i), CMPLX(0.0, 0.0, KIND=dp))
       END DO
-      ! one real AO Hartree buffer, for the shared Hermitian Hartree
-      CALL cp_fm_create(rtbse_env%hartree_curr_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_fm_set_all(rtbse_env%hartree_curr_ao, 0.0_dp)
       CALL cp_cfm_create(rtbse_env%kernel_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
       ! 3. MO and AO-MO workspaces, C_active and the masked-copy scratch
@@ -1021,7 +1010,6 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CALL cp_fm_release(rtbse_env%real_workspace)
-      CALL cp_cfm_release_pa1(rtbse_env%sigma_complex_workspace)
       CALL cp_fm_release(rtbse_env%S_fm)
       CALL release_sigma_workspace(rtbse_env)
       CALL release_hartree_ri_workspace(rtbse_env)
@@ -1049,7 +1037,6 @@ CONTAINS
       ! created only with an EFIELD, in create_mo_workspaces
       IF (rtbse_env%dft_control%apply_efield_field) CALL cp_cfm_release(rtbse_env%field_source)
       CALL cp_cfm_release_pa1(rtbse_env%sigma_SEX_ao)
-      CALL cp_fm_release(rtbse_env%hartree_curr_ao)
       CALL cp_cfm_release(rtbse_env%kernel_ao)
       CALL cp_fm_release(rtbse_env%real_workspace_mo)
       CALL cp_fm_release(rtbse_env%ao_mo_workspace)

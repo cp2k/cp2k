@@ -22,11 +22,7 @@
 !> \author Maximilian Graml (05.26)
 ! **************************************************************************************************
 MODULE rt_bse_ri_rs
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale_and_add
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
-                                              cp_cfm_release,&
-                                              cp_cfm_to_fm,&
-                                              cp_cfm_type,&
+   USE cp_cfm_types,                    ONLY: cp_cfm_type,&
                                               cp_fm_to_cfm
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_distribution_type, dbcsr_filter, &
@@ -38,11 +34,10 @@ MODULE rt_bse_ri_rs
                                               dbcsr_get_diag,&
                                               dbcsr_hadamard_product_inplace,&
                                               dbcsr_scale_by_vector
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
+                                              copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_release,&
-                                              cp_fm_type
+   USE cp_fm_types,                     ONLY: cp_fm_type
    USE input_constants,                 ONLY: rtp_bse_screening_alpha,&
                                               rtp_bse_screening_screened
    USE kinds,                           ONLY: dp
@@ -68,8 +63,7 @@ MODULE rt_bse_ri_rs
              rt_bse_ri_rs_ensure_W0_grid, &
              compute_sigma_ri_rs_complex, &
              compute_hartree_ri_rs, &
-             compute_hartree_ri_rs_complex, &
-             compute_hartree_ri_rs_from_diag_complex
+             compute_hartree_ri_rs_from_diag_real
 
 CONTAINS
 
@@ -257,22 +251,23 @@ CONTAINS
 !>        ρ^grid_ll' = sum_µν ϕ_lµ Δρ_µν ϕ_l'ν, α = ALPHA under SCREENING ALPHA, whose W^0 holds
 !>        V, else 1.
 !>        The grid×grid ρ^grid is intrinsic to SEX -- the Hadamard needs W^0's elements, so no
-!>        factorized application exists (unlike the Hartree V_ll'). Real input, real output;
-!>        the Re/Im worker of compute_sigma_ri_rs_complex, its only caller.
-!>        Mirrors the AO-RI get_sigma(rtbse_env, sigma_fm, prefactor, rho_fm) API.
+!>        factorized application exists (unlike the Hartree V_ll'). The real kernel acts on
+!>        one component of the complex AO density at a time.
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param sigma_AO_fm result, AO x AO
 !> \param prefactor scaling applied to the final result, times ALPHA under SCREENING ALPHA
-!> \param rho_AO_fm input density-like matrix, AO x AO
+!> \param rho_AO_cfm input density-like matrix, AO x AO
+!> \param imaginary Select the imaginary component of the density
 !> \param grid_diag_accum optional: accumulate diag(ρ^grid) = n_l (bare; for the Hartree reuse)
 ! **************************************************************************************************
-   SUBROUTINE compute_sigma_ri_rs(rtbse_env, sigma_AO_fm, prefactor, rho_AO_fm, &
+   SUBROUTINE compute_sigma_ri_rs(rtbse_env, sigma_AO_fm, prefactor, rho_AO_cfm, imaginary, &
                                   grid_diag_accum)
 
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_fm_type), INTENT(INOUT)                    :: sigma_AO_fm
       REAL(KIND=dp), INTENT(IN)                          :: prefactor
-      TYPE(cp_fm_type), INTENT(IN)                       :: rho_AO_fm
+      TYPE(cp_cfm_type), INTENT(IN)                      :: rho_AO_cfm
+      LOGICAL, INTENT(IN)                                :: imaginary
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: grid_diag_accum(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_sigma_ri_rs'
@@ -307,7 +302,11 @@ CONTAINS
 
       CALL dbcsr_create(matrix_rho_AO, "rho_AO_ri_rs", dist_ao_ao, dbcsr_type_no_symmetry, &
                         blk_ao, blk_ao)
-      CALL copy_fm_to_dbcsr(rho_AO_fm, matrix_rho_AO, keep_sparsity=.FALSE.)
+      IF (imaginary) THEN
+         CALL copy_cfm_to_dbcsr(rho_AO_cfm, matrix_im=matrix_rho_AO)
+      ELSE
+         CALL copy_cfm_to_dbcsr(rho_AO_cfm, matrix_re=matrix_rho_AO)
+      END IF
 
       ! The projection below is shared with the Hartree, so this cuts SEX and Hartree alike.
       IF (rtbse_env%eps_filter_rho >= 0.0_dp) THEN
@@ -330,7 +329,7 @@ CONTAINS
 
       ! 3. Harvest the grid density n_l for the Hartree
       ! Harvest n_l = diag(ρ^grid) BEFORE the in-place Hadamard destroys it; the Hartree reuses it
-      ! (compute_hartree_ri_rs_from_diag_complex) instead of rebuilding ϕρϕ^T. Bare accumulate (caller
+      ! (compute_hartree_ri_rs_from_diag_real) instead of rebuilding ϕρϕ^T. Bare accumulate (caller
       ! pre-zeroes): the cross-spin Hartree density is the spin SUM of these, and the consumer
       ! applies spin_degeneracy to the V_H output, as on the AO-RI path.
       IF (PRESENT(grid_diag_accum)) THEN
@@ -398,32 +397,17 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_sigma_ri_rs_complex'
 
       INTEGER                                            :: handle
-      TYPE(cp_cfm_type)                                  :: cfm_real_part
-      TYPE(cp_fm_type)                                   :: fm_rho, fm_sigma
 
       CALL timeset(routineN, handle)
 
-      CALL cp_fm_create(fm_rho, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_fm_create(fm_sigma, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_create(cfm_real_part, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-
-      ! Re/Im each harvest into their own accumulator; absent optionals propagate as absent.
-      CALL cp_cfm_to_fm(msource=rho_AO_cfm, mtargetr=fm_rho)
-      CALL compute_sigma_ri_rs(rtbse_env, fm_sigma, prefactor, fm_rho, &
-                               grid_diag_accum=grid_diag_re_accum)
-      CALL cp_fm_to_cfm(msourcer=fm_sigma, mtarget=cfm_real_part)
-
-      CALL cp_cfm_to_fm(msource=rho_AO_cfm, mtargeti=fm_rho)
-      CALL compute_sigma_ri_rs(rtbse_env, fm_sigma, prefactor, fm_rho, &
-                               grid_diag_accum=grid_diag_im_accum)
-      CALL cp_fm_to_cfm(msourcei=fm_sigma, mtarget=sigma_AO_cfm)
-
-      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), sigma_AO_cfm, &
-                                CMPLX(1.0_dp, 0.0_dp, KIND=dp), cfm_real_part)
-
-      CALL cp_fm_release(fm_rho)
-      CALL cp_fm_release(fm_sigma)
-      CALL cp_cfm_release(cfm_real_part)
+      ! Accumulate the grid diagonal separately for each component.
+      ASSOCIATE (work => rtbse_env%real_workspace)
+         CALL compute_sigma_ri_rs(rtbse_env, work(1), prefactor, rho_AO_cfm, imaginary=.FALSE., &
+                                  grid_diag_accum=grid_diag_re_accum)
+         CALL compute_sigma_ri_rs(rtbse_env, work(2), prefactor, rho_AO_cfm, imaginary=.TRUE., &
+                                  grid_diag_accum=grid_diag_im_accum)
+         CALL cp_fm_to_cfm(work(1), work(2), sigma_AO_cfm)
+      END ASSOCIATE
 
       CALL timestop(handle)
 
@@ -434,16 +418,18 @@ CONTAINS
 !>          n_l = sum_µν ϕ_lµ Δρ_µν ϕ_lν = (ϕ ρ ϕ^T)_ll  (diagonal of materialized grid×grid) ;
 !>          v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'   (factorized, stage 2) ;
 !>          V^H_µν = sum_l ϕ_lµ v_l ϕ_lν   (diagonal-only row-scale, stage 3)
-!>        Real input, real output; complex inputs go through compute_hartree_ri_rs_complex.
+!>        The real kernel acts on one component of the complex AO density at a time.
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
-!> \param rho_AO_fm input AO x AO density matrix
+!> \param rho_AO_cfm input AO x AO density matrix
+!> \param imaginary Select the imaginary component of the density
 !> \param V_H_AO_fm output AO x AO Hartree potential
 ! **************************************************************************************************
-   SUBROUTINE compute_hartree_ri_rs(rtbse_env, rho_AO_fm, V_H_AO_fm)
+   SUBROUTINE compute_hartree_ri_rs(rtbse_env, rho_AO_cfm, V_H_AO_fm, imaginary)
 
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_fm_type), INTENT(IN)                       :: rho_AO_fm
+      TYPE(cp_cfm_type), INTENT(IN)                      :: rho_AO_cfm
       TYPE(cp_fm_type), INTENT(INOUT)                    :: V_H_AO_fm
+      LOGICAL, INTENT(IN)                                :: imaginary
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_hartree_ri_rs'
 
@@ -468,7 +454,11 @@ CONTAINS
 
       CALL dbcsr_create(matrix_rho_AO, "rho_AO_hartree", dist_ao_ao, dbcsr_type_no_symmetry, &
                         blk_ao, blk_ao)
-      CALL copy_fm_to_dbcsr(rho_AO_fm, matrix_rho_AO, keep_sparsity=.FALSE.)
+      IF (imaginary) THEN
+         CALL copy_cfm_to_dbcsr(rho_AO_cfm, matrix_im=matrix_rho_AO)
+      ELSE
+         CALL copy_cfm_to_dbcsr(rho_AO_cfm, matrix_re=matrix_rho_AO)
+      END IF
 
       n_grid = SUM(blk_grid)
       ALLOCATE (n_vec(n_grid))
@@ -571,99 +561,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_hartree_ri_rs_from_diag_real
-
-! **************************************************************************************************
-!> \brief Complex Hartree from precomputed grid diagonals: V^H = V^H[n_re] + i V^H[n_im], each via
-!>        compute_hartree_ri_rs_from_diag_real (stages 2-3 only). n_re/n_im are the spin-summed grid
-!>        densities harvested in the SEX kernel; this is the cross-spin / TDA complex consumer that
-!>        replaces compute_hartree_ri_rs_complex when SEX already built the grid. n_im optional: when
-!>        absent the result is purely real (matches the Re-only real-input Hartree).
-!> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
-!> \param n_re grid density Re part (length n_grid, replicated)
-!> \param V_H_AO_cfm output AO x AO complex Hartree potential
-!> \param n_im optional grid density Im part (length n_grid, replicated)
-! **************************************************************************************************
-   SUBROUTINE compute_hartree_ri_rs_from_diag_complex(rtbse_env, n_re, V_H_AO_cfm, n_im)
-
-      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      REAL(KIND=dp), INTENT(IN)                          :: n_re(:)
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: V_H_AO_cfm
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: n_im(:)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_hartree_ri_rs_from_diag_complex'
-
-      INTEGER                                            :: handle
-      TYPE(cp_cfm_type)                                  :: cfm_real_part
-      TYPE(cp_fm_type)                                   :: fm_v
-
-      CALL timeset(routineN, handle)
-
-      CALL cp_fm_create(fm_v, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-
-      CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, n_re, fm_v)
-      IF (PRESENT(n_im)) THEN
-         CALL cp_cfm_create(cfm_real_part, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-         CALL cp_fm_to_cfm(msourcer=fm_v, mtarget=cfm_real_part)
-         CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, n_im, fm_v)
-         CALL cp_fm_to_cfm(msourcei=fm_v, mtarget=V_H_AO_cfm)
-         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), V_H_AO_cfm, &
-                                   CMPLX(1.0_dp, 0.0_dp, KIND=dp), cfm_real_part)
-         CALL cp_cfm_release(cfm_real_part)
-      ELSE
-         CALL cp_fm_to_cfm(msourcer=fm_v, mtarget=V_H_AO_cfm)
-      END IF
-
-      CALL cp_fm_release(fm_v)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_hartree_ri_rs_from_diag_complex
-
-! **************************************************************************************************
-!> \brief Complex-input Hartree potential via RI-RS, V^H[Δρ]_µν = V^H[Re Δρ]_µν + i V^H[Im Δρ]_µν
-!>        with Δρ = rho_AO_cfm and V^H = V_H_AO_cfm. Re/Im split: feed each part to the real
-!>        compute_hartree_ri_rs and reassemble. Real-input Hartree on a non-Hermitian input
-!>        would silently drop Im and break Hermitian conjugacy of OV+VO contributions in TDA.
-!> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
-!> \param rho_AO_cfm input AO x AO complex density-like matrix
-!> \param V_H_AO_cfm output AO x AO complex Hartree potential
-! **************************************************************************************************
-   SUBROUTINE compute_hartree_ri_rs_complex(rtbse_env, rho_AO_cfm, V_H_AO_cfm)
-
-      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type), INTENT(IN)                      :: rho_AO_cfm
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: V_H_AO_cfm
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_hartree_ri_rs_complex'
-
-      INTEGER                                            :: handle
-      TYPE(cp_cfm_type)                                  :: cfm_real_part
-      TYPE(cp_fm_type)                                   :: fm_rho, fm_v
-
-      CALL timeset(routineN, handle)
-
-      CALL cp_fm_create(fm_rho, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_fm_create(fm_v, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_create(cfm_real_part, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-
-      CALL cp_cfm_to_fm(msource=rho_AO_cfm, mtargetr=fm_rho)
-      CALL compute_hartree_ri_rs(rtbse_env, fm_rho, fm_v)
-      CALL cp_fm_to_cfm(msourcer=fm_v, mtarget=cfm_real_part)
-
-      CALL cp_cfm_to_fm(msource=rho_AO_cfm, mtargeti=fm_rho)
-      CALL compute_hartree_ri_rs(rtbse_env, fm_rho, fm_v)
-      CALL cp_fm_to_cfm(msourcei=fm_v, mtarget=V_H_AO_cfm)
-
-      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), V_H_AO_cfm, &
-                                CMPLX(1.0_dp, 0.0_dp, KIND=dp), cfm_real_part)
-
-      CALL cp_fm_release(fm_rho)
-      CALL cp_fm_release(fm_v)
-      CALL cp_cfm_release(cfm_real_part)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_hartree_ri_rs_complex
 
 ! **************************************************************************************************
 !> \brief Replicated matvec: vec_out = matrix * vec_in (or matrix^T * vec_in if transposed) for a

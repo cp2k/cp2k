@@ -35,7 +35,8 @@ MODULE rt_bse
         dbcsr_get_num_blocks, dbcsr_iterator_next_block, dbcsr_iterator_start, &
         dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_release, &
         dbcsr_reserve_blocks, dbcsr_set, dbcsr_type
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
+                                              copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
                                               cp_dbcsr_sm_fm_multiply
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
@@ -1087,9 +1088,7 @@ CONTAINS
                                                             grid_diag_im_accum(:)
 
       REAL(KIND=dp)                                      :: prefactor
-
-! resulting self energy
-! matrix to contract with RI_W
+      TYPE(dbcsr_type) :: greens_dbcsr
 
       prefactor = 1.0_dp
       IF (PRESENT(prefactor_opt)) prefactor = prefactor_opt
@@ -1105,18 +1104,15 @@ CONTAINS
          RETURN
       END IF
 
-      ! Carry out the sigma part twice
-      ! Real part
-      CALL cp_cfm_to_fm(msource=greens_cfm, mtargetr=rtbse_env%real_workspace(1))
-      CALL get_sigma(rtbse_env, rtbse_env%real_workspace(2), prefactor, rtbse_env%real_workspace(1))
-      CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace(2), mtarget=rtbse_env%sigma_complex_workspace(1))
-      ! Imaginary part
-      CALL cp_cfm_to_fm(msource=greens_cfm, mtargeti=rtbse_env%real_workspace(1))
-      CALL get_sigma(rtbse_env, rtbse_env%real_workspace(2), prefactor, rtbse_env%real_workspace(1))
-      CALL cp_fm_to_cfm(msourcei=rtbse_env%real_workspace(2), mtarget=sigma_cfm)
-      ! Add the real part
-      CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), sigma_cfm, &
-                                CMPLX(1.0, 0.0, KIND=dp), rtbse_env%sigma_complex_workspace(1))
+      ! Reuse the AO matrix for both real contractions. Each copy replaces its block pattern.
+      CALL dbcsr_create(greens_dbcsr, name="get_sigma greens scratch", template=rtbse_env%bs_env%mat_ao_ao%matrix)
+      CALL copy_cfm_to_dbcsr(greens_cfm, matrix_re=greens_dbcsr)
+      CALL get_sigma_dbcsr(rtbse_env, rtbse_env%real_workspace(1), prefactor, greens_dbcsr)
+      CALL dbcsr_clear(greens_dbcsr)
+      CALL copy_cfm_to_dbcsr(greens_cfm, matrix_im=greens_dbcsr)
+      CALL get_sigma_dbcsr(rtbse_env, rtbse_env%real_workspace(2), prefactor, greens_dbcsr)
+      CALL dbcsr_release(greens_dbcsr)
+      CALL cp_fm_to_cfm(rtbse_env%real_workspace(1), rtbse_env%real_workspace(2), sigma_cfm)
 
    END SUBROUTINE get_sigma_complex
 ! **************************************************************************************************
@@ -1360,16 +1356,18 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Calculates the Hartree matrix in the atomic orbital basis, given a density matrix, in local arrays
 !>        Calculates the values for single spin species present in given rho
-!> \param rtbse_env Entry point of GWBSE - uses rho_dbcsr and some complex_workspace
+!> \param rtbse_env RT-BSE environment
 !> \param rho_fm Density matrix in ao basis
 !> \param v_fm Overwritten by the Hartree matrix in the atomic orbital basis
+!> \param imaginary Contract the imaginary part of rho_fm instead of its real part
 !> \date 01.2025
 !> \author Stepan Marek
 ! **************************************************************************************************
-   SUBROUTINE get_hartree_env(rtbse_env, rho_fm, v_fm)
+   SUBROUTINE get_hartree_env(rtbse_env, rho_fm, v_fm, imaginary)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type)                                  :: rho_fm
       TYPE(cp_fm_type)                                   :: v_fm
+      LOGICAL, INTENT(IN), OPTIONAL :: imaginary
 
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -1378,7 +1376,7 @@ CONTAINS
 
       CALL get_hartree_noenv(v_fm, rho_fm, rtbse_env%int_3c_array, rtbse_env%v_dbcsr, &
                              rtbse_env%n_RI, bs_env%sizes_RI, &
-                             para_env, rtbse_env%rho_dbcsr, rtbse_env%v_ao_dbcsr)
+                             para_env, rtbse_env%rho_dbcsr, rtbse_env%v_ao_dbcsr, imaginary)
    END SUBROUTINE get_hartree_env
 ! **************************************************************************************************
 !> \brief Calculates the Hartree matrix in the atomic orbital basis, given a density matrix, in local arrays
@@ -1392,10 +1390,11 @@ CONTAINS
 !> \param para_env MPI Parallel environment (used for summation across ranks)
 !> \param rho_dbcsr Previously created dbcsr matrix, used as workspace
 !> \param v_ao_dbcsr Previously created dbcsr matrix, used as workspace
+!> \param imaginary Contract the imaginary part of rho_fm instead of its real part
 !> \date 01.2025
 !> \author Stepan Marek
 ! **************************************************************************************************
-   SUBROUTINE get_hartree_noenv(v_fm, rho_fm, int_3c, v_dbcsr, n_RI, sizes_RI, para_env, rho_dbcsr, v_ao_dbcsr)
+   SUBROUTINE get_hartree_noenv(v_fm, rho_fm, int_3c, v_dbcsr, n_RI, sizes_RI, para_env, rho_dbcsr, v_ao_dbcsr, imaginary)
       TYPE(cp_fm_type)                                   :: v_fm
       TYPE(cp_cfm_type), INTENT(IN)                      :: rho_fm
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: int_3c
@@ -1404,6 +1403,7 @@ CONTAINS
       INTEGER, DIMENSION(:)                              :: sizes_RI
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(dbcsr_type)                                   :: rho_dbcsr, v_ao_dbcsr
+      LOGICAL, INTENT(IN), OPTIONAL :: imaginary
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_hartree_noenv'
 
@@ -1411,7 +1411,7 @@ CONTAINS
                  j_offset, k, k_blk, k_n_AO, k_offset, n, nblkcols_local, nblkrows_local, nblocks, &
                  ri_offset, row_offset, row_size
       INTEGER, DIMENSION(:), POINTER                     :: local_blk_cols, local_blk_rows
-      LOGICAL                                            :: found
+      LOGICAL                                            :: found, use_imaginary
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: Pvector, Qvector
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block_matrix
       TYPE(dbcsr_iterator_type)                          :: iterator_matrix
@@ -1434,10 +1434,13 @@ CONTAINS
 
       ! First step - analyze the structure of copied dbcsr matrix on all ranks
       CALL dbcsr_clear(rho_dbcsr)
-      ! Only the real part of the density matrix contributes
-      ! Use v_fm as workspace
-      CALL cp_cfm_to_fm(msource=rho_fm, mtargetr=v_fm)
-      CALL copy_fm_to_dbcsr(v_fm, rho_dbcsr)
+      use_imaginary = .FALSE.
+      IF (PRESENT(imaginary)) use_imaginary = imaginary
+      IF (use_imaginary) THEN
+         CALL copy_cfm_to_dbcsr(rho_fm, matrix_im=rho_dbcsr)
+      ELSE
+         CALL copy_cfm_to_dbcsr(rho_fm, matrix_re=rho_dbcsr)
+      END IF
       j_offset = 0
       CALL dbcsr_get_info(rho_dbcsr, nblkrows_local=nblkrows_local, nblkcols_local=nblkcols_local, &
                           local_rows=local_blk_rows, local_cols=local_blk_cols)
