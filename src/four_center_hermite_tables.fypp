@@ -1,0 +1,86 @@
+#!-------------------------------------------------------------------------------------------------!
+#!   CP2K: A general program to perform molecular dynamics simulations                             !
+#!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                  !
+#!                                                                                                 !
+#!   SPDX-License-Identifier: GPL-2.0-or-later                                                     !
+#!-------------------------------------------------------------------------------------------------!
+
+#! Split array constructors to stay below the Fortran continuation limit even
+#! with line folding disabled. Only the final parameter is used at runtime.
+#:def hermite_table(name, values, shape=None, real_values=False)
+   #:set blocks = list(range(0,len(values),1440))
+   #:for start in blocks
+      #:set chunk = values[start:start+1440]
+      INTEGER, PARAMETER :: ${name}$_${start}$ (${len(chunk)}$) = [ &
+      #:for i in range(0,len(chunk),12)
+                            ${', '.join(map(str,chunk[i:i+12]))}$${', &' if i+12<len(chunk) else ']'}$
+         #:endfor
+      #:endfor
+      #:set arrays = ', '.join(f'{name}_{start}' for start in blocks)
+      #:set dims = ', '.join(map(str,shape)) if shape else str(len(values))
+      ${'REAL(dp)' if real_values else 'INTEGER'}$, PARAMETER :: ${name}$ (${dims}$) = &
+   #:if shape
+         RESHAPE([${arrays}$], [${dims}$])
+         #:elif real_values
+         REAL([${arrays}$], dp)
+         #:else
+         [${arrays}$]
+         #:endif
+      #:enddef
+
+      #! The total-degree ordering makes every smaller Hermite space a prefix.
+      #:set order = 4*hermite_max_am+1
+      #:set powers = cartesian_powers(0,order+1)
+      #:set index_of = {t:i for i,t in enumerate(powers,1)}
+      #:set ordinary = cartesian_powers(0,order)
+      #:set pair = cartesian_powers(0,2*hermite_max_am)
+      #:set shifted = lambda t,k,d: index_of[tuple(max(0,x+d*(i==k)) for i,x in enumerate(t))]
+      #:set axes = [next((k for k,x in enumerate(t) if x),0) for t in powers]
+      $:hermite_table('hermite_power', [x for t in ordinary for x in t], (3,len(ordinary)))
+      $:hermite_table('monomial_axis', [k+1 for k in axes])
+      $:hermite_table('monomial_parent', [shifted(t,k,-1) for t,k in zip(powers,axes)])
+      $:hermite_table('upper_index', [shifted(t,k,1) for t in ordinary for k in range(3)], (3,len(ordinary)))
+      $:hermite_table('lower_index', [shifted(t,k,-1) for t in ordinary for k in range(3)], (3,len(ordinary)))
+      $:hermite_table('ket_sign', [(-1)**sum(t) for t in pair], real_values=True)
+      $:hermite_table('pair_index', [index_of[tuple(x+y for x,y in zip(t,u))] for u in pair for t in pair], &
+         & (len(pair),len(pair)))
+
+      #! Reserve monomials through degree m+1 at each radial order m. This makes
+      #! the address of each moment independent of the quartet and virial flag.
+      #:set counts = [len(cartesian_powers(0,m)) for m in range(order+2)]
+      #:set bases = [sum(counts[1:m+1]) for m in range(order+2)]
+      INTEGER, PARAMETER :: degree_end(-1:max_order + 1) = [0, ${', '.join(map(str,counts))}$]
+      INTEGER, PARAMETER :: radial_base(0:max_order + 1) = [${', '.join(map(str,bases))}$]
+      INTEGER, PARAMETER :: max_radial_moments = radial_base(max_order + 1)
+
+      #! Removing j traces along one axis contributes n! / ((n-2j)! 2^j j!).
+      #! The shifted virial auxiliary uses the same terms one radial order lower.
+      #:set coeff = {}
+      #:for n in range(order+2)
+         #:set _ = coeff.setdefault((n,0),1)
+         #:for j in range(1,n//2+1)
+            #:set _ = coeff.setdefault((n,j),coeff[n,j-1]*(n-2*j+2)*(n-2*j+1)//(2*j))
+         #:endfor
+      #:endfor
+      #:set traces = lambda n: range(n//2+1)
+      #:set offsets, factors, regular, moment = [1], [], [], []
+      #:for a,b,c in powers
+         #:for z in traces(c)
+            #:for y in traces(b)
+               #:for x in traces(a)
+                  #:set m = a+b+c-x-y-z
+                  #:set i = index_of[a-2*x,b-2*y,c-2*z]
+                  #:set _ = factors.append(coeff[a,x]*coeff[b,y]*coeff[c,z])
+                  #:if a+b+c <= order
+                     #:set _ = regular.append(bases[m]+i)
+                  #:endif
+                  #:set _ = moment.append(bases[m-1]+i if m else 1)
+               #:endfor
+            #:endfor
+         #:endfor
+         #:set _ = offsets.append(len(factors)+1)
+      #:endfor
+      $:hermite_table('term_offset', offsets)
+      $:hermite_table('term_factor', factors, real_values=True)
+      $:hermite_table('term_index', regular)
+      $:hermite_table('moment_index', moment)

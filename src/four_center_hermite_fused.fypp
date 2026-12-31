@@ -1,0 +1,233 @@
+#!-------------------------------------------------------------------------------------------------!
+#!   CP2K: A general program to perform molecular dynamics simulations                             !
+#!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                  !
+#!                                                                                                 !
+#!   SPDX-License-Identifier: GPL-2.0-or-later                                                     !
+#!-------------------------------------------------------------------------------------------------!
+
+#! For (l,s), (s,l) and (p,p) each output in the projection DAG is a single
+#! weighted sum of Hermite inputs. Keep these edges, including the identity ss
+#! edge, indexed by Cartesian powers so that lowering can reuse another column.
+#:set fused_edges = {}
+#:for shape in projection_pair_ranges
+   #:if shape[1]*shape[3]<=1 and shape[0]==shape[1] and shape[2]==shape[3]
+      #:set _, _, top, nodes, outputs, rows, columns = projection_plans[shape]
+      #:set powers = list(rows)
+      #:assert top == (shape[1],shape[3])
+      #:for column,node in zip(columns,outputs)
+         #:set edges = nodes[node-1] if node>0 else ((node,1,()),)
+         #:assert all(i<0 and sign==1 for i,sign,factors in edges)
+         #:set _ = fused_edges.setdefault(column,[(powers[-i-1],'*'.join(factors) or '1.0_dp') for i,sign,factors in edges])
+      #:endfor
+   #:endif
+#:endfor
+
+! **************************************************************************************************
+!> \brief Fuse single-layer pair projections within the generated radial orders.
+!> \param lower minimum angular momentum per center
+!> \param upper maximum angular momentum per center
+! **************************************************************************************************
+PURE LOGICAL FUNCTION use_fused_projection(lower, upper) RESULT(fused)
+   INTEGER, INTENT(IN)                                :: lower(4), upper(4)
+
+   ! Each pair must contain an s shell or be pp. The all-s case is separate.
+   fused = ALL(lower == upper) .AND. SUM(upper) >= 1 .AND. SUM(upper) <= low_order_limit .AND. &
+           MAXVAL(upper) <= 3 .AND. upper(1)*upper(2) <= 1 .AND. upper(3)*upper(4) <= 1
+END FUNCTION use_fused_projection
+
+#! Each recurrence step raises the fundamental order by one and lowers a
+#! Cartesian power by one or two. Only the total order matters here.
+#:set radial_powers = cartesian_powers(0,low_order_max)
+#:set radial_index = {t:i for i,t in enumerate(radial_powers,1)}
+#:set radial_ref = lambda t,m: f'r({radial_index[t]}, {m})'
+! **************************************************************************************************
+!> \brief Sum low-order Cartesian derivatives of the radial potential over one image group.
+!> \param order total angular momentum
+!> \param records prepared images sharing the same pair displacements
+!> \param radial Hermite auxiliaries in increasing total degree
+! **************************************************************************************************
+SUBROUTINE sum_low_order_radial(order, records, radial)
+   INTEGER, INTENT(IN)                                :: order
+   TYPE(eri_primitive_data_type), INTENT(IN)          :: records(:)
+   REAL(dp), INTENT(OUT)                              :: radial(${len(radial_powers)}$)
+
+   INTEGER                                            :: i
+   REAL(dp)                                           :: delta(3), r(${len(radial_powers)}$, 0:low_order_limit), scale
+
+   radial = 0.0_dp
+   DO i = 1, SIZE(records)
+      delta = records(i)%P - records(i)%Q
+      scale = -2.0_dp*records(i)%rho
+      SELECT CASE (order)
+         #:for degree in range(1,low_order_max+1)
+            CASE (${degree}$)
+            #:for m in range(degree+1)
+               r(1, ${m}$) = ${'scale*'*m}$records(i)%Fm(${m+1}$)
+            #:endfor
+            #:for m in reversed(range(degree))
+               #:for t in cartesian_powers(1,degree-m)
+                  #:set k = next(k for k,x in enumerate(t) if x)
+                  #:set extra = f' + {t[k]-1}._dp*{radial_ref(shift_power(t,k,-2),m+1)}' if t[k]>1 else ''
+                  ${radial_ref(t,m)}$ = delta(${k+1}$)*${radial_ref(shift_power(t,k,-1),m+1)}$${extra}$
+               #:endfor
+            #:endfor
+            #:set n = len(cartesian_powers(0,degree))
+            radial(:${n}$) = radial(:${n}$) + r(:${n}$, 0)
+         #:endfor
+      END SELECT
+   END DO
+END SUBROUTINE sum_low_order_radial
+
+#! The ket sign belongs to the Hermite input, including in lowered columns.
+#:set radial_slot = lambda t,u: radial_index[tuple(x+y for x,y in zip(t,u))]
+#:set ket_factor = lambda u,f: signed_value((-1)**sum(u),f.replace('coeff','ket'))
+#:set dot_sum = lambda terms: ' + &\n                     '.join(terms)
+#:set ket_dot = lambda t,col: dot_sum(f'{ket_factor(u,f)}*radial({radial_slot(t,u)})' for u,f in fused_edges[col])
+#:set bra_dot = lambda col: dot_sum(f"{f.replace('coeff','bra')}*tmp({radial_index[t]})" for t,f in fused_edges[col])
+#! At fixed product center, dE/d(A-B) lowers A with -frac(B) or B with
+#! +frac(A). Include the Cartesian power in the lowering factor.
+#:set lowered = lambda col: [(k,side+1,('' if x==1 else f'{x}._dp*'), &
+   & tuple(shift_power(p,k-1,-1) if j==side else p for j,p in enumerate(col))) &
+   & for side,power in enumerate(col) for k,x in enumerate(power,1) if x]
+#:for reverse in (False,True)
+   #:if reverse
+! **************************************************************************************************
+!> \brief Backpropagate a low-order quartet directly to the summed radial auxiliaries.
+!> \param l angular momenta
+!> \param record first image of the group
+!> \param abcd pair displacements
+!> \param frac fractions of the two pair exponents
+!> \param weight Cartesian exchange weights
+!> \param radial Hermite auxiliaries
+!> \param projected negative radial adjoints
+!> \param internal angular derivatives at fixed product centers
+! **************************************************************************************************
+      SUBROUTINE reverse_fused_projection(l, record, abcd, frac, weight, radial, projected, internal)
+         INTEGER, INTENT(IN)                                :: l(4)
+         TYPE(eri_primitive_data_type), INTENT(IN)          :: record
+         REAL(dp), INTENT(IN)                               :: abcd(3, 2), frac(4), weight(*), radial(*)
+         REAL(dp), INTENT(OUT)                              :: projected(*), internal(3, 2)
+
+         REAL(dp)                                           :: seed, slope(4)
+
+         internal = 0.0_dp
+         projected(:ncoset(SUM(l))) = 0.0_dp
+         #:else
+! **************************************************************************************************
+!> \brief Project a low-order quartet directly into Cartesian block order.
+!> \param l angular momenta
+!> \param records prepared images sharing the same pair displacements
+!> \param abcd pair displacements
+!> \param eris accumulated Cartesian integrals
+! **************************************************************************************************
+         SUBROUTINE add_fused_eris(l, records, abcd, eris)
+            INTEGER, INTENT(IN)                                :: l(4)
+            TYPE(eri_primitive_data_type), INTENT(IN)          :: records(:)
+            REAL(dp), INTENT(IN)                               :: abcd(3, 2)
+            REAL(dp), INTENT(INOUT)                            :: eris(*)
+
+            REAL(dp)                                           :: frac(4), slope(4), radial(${len(radial_powers)}$)
+
+            CALL sum_low_order_radial(SUM(l), records, radial)
+            ASSOCIATE (record => records(1))
+               frac(1:2) = record%exponents(1:2)*record%ZetaInv
+               frac(3:4) = record%exponents(3:4)*record%EtaInv
+               #:endif
+               ! For (s,l) and (l,s) the Cartesian column order is identical.
+               ! The slope of P-A or P-B with respect to A-B carries the original
+               ! orientation in both the axis coefficients and their derivatives.
+               slope(1) = MERGE(-frac(2), frac(1), l(1) > 0)
+               slope(2) = frac(1)
+               slope(3) = MERGE(-frac(4), frac(3), l(3) > 0)
+               slope(4) = frac(3)
+
+               ! Pair keys 0..3 encode (l,s), 4 encodes (p,p).
+               SELECT CASE (MERGE(4, l(1) + l(2), l(1)*l(2) > 0) + 5*MERGE(4, l(3) + l(4), l(3)*l(4) > 0))
+                  #:set pairs = [(0,0),(1,0),(2,0),(3,0),(1,1)]
+                  #:for a,b,c,d in [p+q for p in pairs for q in pairs if 1<=sum(p+q)<=low_order_max]
+                     #:set key = pairs.index((a,b))+5*pairs.index((c,d))
+                     #:set left = projection_plans[(a,a,b,b)][6]
+                     #:set right = projection_plans[(c,c,d,d)][6]
+                     #:set rows = cartesian_powers(0,a+b)
+                     CASE (${key}$)
+                     BLOCK
+                        REAL(dp) :: tmp(${len(rows)}$)
+                        #:if a+b
+                           REAL(dp) :: bra(0:${a+b}$, 0:${a}$, 0:${b}$, 3)
+                        #:endif
+                        #:if c+d
+                           REAL(dp) :: ket(0:${c+d}$, 0:${c}$, 0:${d}$, 3)
+                        #:endif
+                        ! Only the nonconstant axis coefficients occur on the graph edges.
+                        #:for pair,x,y,side,inv in [('bra',a,b,1,'ZetaInv'),('ket',c,d,2,'EtaInv')]
+                           #:if x
+                              ${pair}$ (0, 1, 0, :) = slope(${2*side-1}$)*abcd(:, ${side}$)
+                              ${pair}$ (1, 1, 0, :) = 0.5_dp*record%${inv}$
+                           #:endif
+                           #:if y
+                              ${pair}$ (0, 0, 1, :) = slope(${2*side}$)*abcd(:, ${side}$)
+                              ${pair}$ (1, 0, 1, :) = 0.5_dp*record%${inv}$
+                           #:endif
+                           #! The first slot holds the d or f shell in a canonical pair.
+                           #:if x>=2
+                              #:set e = lambda t,n: f'{pair}({t}, {n}, 0, :)'
+                              ${e(0,2)}$ = ${e(0,1)}$**2 + ${e(1,1)}$
+                              ${e(1,2)}$ = 2.0_dp*${e(0,1)}$*${e(1,1)}$
+                              ${e(2,2)}$ = ${e(1,1)}$**2
+                              #:if x==3
+                                 ${e(0,3)}$ = ${e(0,1)}$*(${e(0,2)}$+2.0_dp*${e(1,1)}$)
+                                 ${e(1,3)}$ = 3.0_dp*${e(1,1)}$*${e(0,2)}$
+                                 ${e(2,3)}$ = 3.0_dp*${e(0,1)}$*${e(2,2)}$
+                                 ${e(3,3)}$ = ${e(1,1)}$*${e(2,2)}$
+                              #:endif
+                           #:endif
+                           #:if x and y
+                              ${pair}$ (0, 1, 1, :) = ${pair}$ (0, 1, 0, :)*${pair}$ (0, 0, 1, :) + ${pair}$ (1, 0, 1, :)
+                              ${pair}$ (1, 1, 1, :) = ${pair}$ (1, 1, 0, :)*(${pair}$ (0, 1, 0, :) + ${pair}$ (0, 0, 1, :))
+                              ${pair}$ (2, 1, 1, :) = ${pair}$ (1, 1, 0, :)**2
+                           #:endif
+                        #:endfor
+                        #! Stream one ket column at a time. In reverse, the bra derivative
+                        #! reads the same intermediate as the forward projection.
+                        #:for j,cd in enumerate(right)
+                           #:set slot = lambda i: i+1+j*len(left)
+                           #:for t in rows
+                              tmp(${radial_index[t]}$) = ${ket_dot(t,cd)}$
+                           #:endfor
+                           #:for i,ab in enumerate(left)
+                              #:if not reverse
+                                 eris(${slot(i)}$) = eris(${slot(i)}$) + ${bra_dot(ab)}$
+                              #:else
+                                 #:for k,f,mult,col in lowered(ab)
+                                    internal(${k}$, 1) = internal(${k}$, 1) + ${mult}$slope(${f}$)*weight(${slot(i)}$)* &
+                                                         (${bra_dot(col)}$)
+                                 #:endfor
+                              #:endif
+                           #:endfor
+                           #:if reverse
+                              #! Transpose the bra dot, then fold the ket transpose into the radial adjoint.
+                              #:for t in rows
+                                 #:set terms = [f"{f.replace('coeff','bra')}*weight({slot(i)})" &
+                                    & for i,col in enumerate(left) for u,f in fused_edges[col] if u==t]
+                                 seed = ${dot_sum(terms)}$
+                                 #:for u,f in fused_edges[cd]
+                                    #:set p = radial_slot(t,u)
+                                    projected(${p}$) = projected(${p}$) - seed*${ket_factor(u,f)}$
+                                 #:endfor
+                                 #:for k,f,mult,col in lowered(cd)
+                                    internal(${k}$, 2) = internal(${k}$, 2) + ${mult}$slope(${f+2}$)*seed* &
+                                                         (${ket_dot(t,col)}$)
+                                 #:endfor
+                              #:endfor
+                           #:endif
+                        #:endfor
+                     END BLOCK
+                  #:endfor
+               END SELECT
+               #:if reverse
+                  END SUBROUTINE reverse_fused_projection
+                  #:else
+                  END ASSOCIATE
+               END SUBROUTINE add_fused_eris
+            #:endif
+         #:endfor

@@ -10,14 +10,25 @@
 ! **************************************************************************************************
 MODULE four_center_integral_methods
    USE cell_types,                      ONLY: cell_type
+   USE four_center_integral_derivatives,ONLY: contract_hermite_bra,&
+                                              eri4_hermite_density_type,&
+                                              eri4_pair_transform_type,&
+                                              prepare_hermite_density,&
+                                              prepare_pair_transform,&
+                                              select_hermite_density,&
+                                              strain_to_cell_derivative
    USE four_center_integral_interface,  ONLY: evaluate_deriv_eri,&
                                               evaluate_eri,&
                                               four_center_integral_context_type,&
-                                              prepare_four_center_batch
+                                              hermite_supported,&
+                                              prepare_four_center_batch,&
+                                              prepare_hermite_batch,&
+                                              prepare_hermite_energy_batch
    USE four_center_integral_preparation,ONLY: min_image_gap_sq,&
                                               prepare_eri4_pair
    USE four_center_integral_types,      ONLY: eri4_cell_type,&
                                               eri4_contraction_type,&
+                                              eri4_density_type,&
                                               eri4_pgf_image_type,&
                                               eri4_pgf_pair_type,&
                                               eri4_screen_coeff_type
@@ -25,6 +36,7 @@ MODULE four_center_integral_methods
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE orbital_pointers,                ONLY: nco,&
+                                              ncoset,&
                                               nso
 #include "./base/base_uses.f90"
 
@@ -33,7 +45,138 @@ MODULE four_center_integral_methods
 
    PUBLIC :: coulomb4, forces4, min_image_gap_sq, accumulate_eri4_shell, screen_eri4_pair
 
+   PUBLIC :: begin_eri4_quartet
+
+!> \brief Compact storage of the surviving pair images for a single pair of shell sets.
+   TYPE :: eri4_geometry_type
+      INTEGER(int_8) :: epoch = -1
+      REAL(dp) :: bound = 0.0_dp
+      INTEGER :: count = 0
+      TYPE(eri4_pgf_pair_type), ALLOCATABLE :: pairs(:)
+      TYPE(eri4_pgf_image_type), ALLOCATABLE :: images(:)
+   END TYPE eri4_geometry_type
+
+!> \brief Thread-local storage for one HFX traversal. Only the basis maps survive a change of atoms.
+   TYPE, PUBLIC :: eri4_pair_cache_type
+      PRIVATE
+      INTEGER :: kinds(4) = 0
+      LOGICAL :: reuse(2) = .FALSE.
+      TYPE(eri4_hermite_density_type) :: density
+      INTEGER(int_8) :: epoch = 0
+      TYPE(eri4_geometry_type), ALLOCATABLE :: geometry(:, :, :)
+      TYPE(eri4_pair_transform_type), ALLOCATABLE :: maps(:, :, :)
+      REAL(dp), ALLOCATABLE :: intermediate(:)
+   END TYPE eri4_pair_cache_type
+
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Invalidate geometry and density blocks before visiting the sets of a new atomic quartet.
+!> \param cache thread-local storage
+!> \param kinds ordered atom kinds
+!> \param max_set largest number of sets in the basis
+!> \param multiple whether each atom pair has more than one candidate set pair
+!> \param derivative use four density maps instead of two integral maps
+! **************************************************************************************************
+   SUBROUTINE begin_eri4_quartet(cache, kinds, max_set, multiple, derivative)
+      TYPE(eri4_pair_cache_type), INTENT(INOUT)          :: cache
+      INTEGER, INTENT(IN)                                :: kinds(4), max_set
+      LOGICAL, INTENT(IN)                                :: multiple(2), derivative
+
+      IF (.NOT. ALLOCATED(cache%geometry)) THEN
+         ALLOCATE (cache%geometry(max_set, max_set, 2), cache%maps(max_set, max_set, MERGE(4, 2, derivative)))
+      END IF
+      ! Reuse is possible only when the opposite pair has multiple sets.
+      cache%reuse = multiple(2:1:-1)
+      cache%kinds = kinds
+      cache%epoch = cache%epoch + 1
+   END SUBROUTINE begin_eri4_quartet
+
+! **************************************************************************************************
+!> \brief Reuse a screened pair list if the previous partner bound was at least as permissive.
+!> \param cache thread-local storage, absent outside native HFX
+!> \param sets quartet set indices
+!> \param side bra or ket
+!> \param reuse whether to retain the list
+!> \param list workspace on entry, view of the selected pairs on return
+!> \param na first primitive count
+!> \param nb second primitive count
+!> \param za first exponents
+!> \param zb second exponents
+!> \param screen pair screening coefficients
+!> \param partner partner screening coefficients
+!> \param pgf primitive screening data
+!> \param radius primitive distribution radii
+!> \param log_pmax log density bound
+!> \param eps log screening threshold
+!> \param ra first center
+!> \param rb second center
+!> \param n number of active pairs
+!> \param cells periodic translations
+!> \param nimages scratch image counts
+!> \param periodic enable periodic images
+!> \param cell simulation cell
+! **************************************************************************************************
+   SUBROUTINE get_pair_list(cache, sets, side, reuse, list, na, nb, za, zb, screen, partner, pgf, radius, &
+                            log_pmax, eps, ra, rb, n, cells, nimages, periodic, cell)
+      TYPE(eri4_pair_cache_type), INTENT(INOUT), &
+         OPTIONAL, TARGET                                :: cache
+      INTEGER, INTENT(IN), OPTIONAL                      :: sets(4)
+      INTEGER, INTENT(IN)                                :: side
+      LOGICAL, INTENT(IN)                                :: reuse
+      TYPE(eri4_pgf_pair_type), CONTIGUOUS, &
+         INTENT(INOUT), POINTER                          :: list(:)
+      INTEGER, INTENT(IN)                                :: na, nb
+      REAL(dp), INTENT(IN)                               :: za(na), zb(nb), screen(2), partner(2)
+      TYPE(eri4_screen_coeff_type), POINTER              :: pgf(:, :), radius(:, :)
+      REAL(dp), INTENT(IN)                               :: log_pmax, eps, ra(3), rb(3)
+      INTEGER, INTENT(OUT)                               :: n
+      TYPE(eri4_cell_type), POINTER                      :: cells(:)
+      INTEGER                                            :: nimages(na*nb)
+      LOGICAL, INTENT(IN)                                :: periodic
+      TYPE(cell_type), POINTER                           :: cell
+
+      INTEGER                                            :: first, i, last, total
+      TYPE(eri4_geometry_type), POINTER                  :: slot
+
+      NULLIFY (slot)
+      IF (reuse) THEN
+         IF (cache%reuse(side)) slot => cache%geometry(sets(2*side - 1), sets(2*side), side)
+      END IF
+      IF (ASSOCIATED(slot)) THEN
+         IF (slot%epoch == cache%epoch .AND. slot%bound >= partner(2) + log_pmax) THEN
+            n = slot%count
+            IF (n > 0) list => slot%pairs
+            RETURN
+         END IF
+      END IF
+      CALL build_pair_list_pgf(na, nb, list, za, zb, screen, partner, pgf, radius, log_pmax, eps, &
+                               ra, rb, n, cells, nimages, periodic, cell)
+      IF (.NOT. ASSOCIATED(slot)) RETURN
+      slot%epoch = cache%epoch
+      slot%bound = partner(2) + log_pmax
+      slot%count = n
+      IF (n == 0) RETURN
+      ! Pack just the surviving images across all primitives in this set pair.
+      total = SUM(list(:n)%nimages)
+      IF (ALLOCATED(slot%pairs)) THEN
+         IF (SIZE(slot%pairs) < n) DEALLOCATE (slot%pairs)
+      END IF
+      IF (ALLOCATED(slot%images)) THEN
+         IF (SIZE(slot%images) < total) DEALLOCATE (slot%images)
+      END IF
+      IF (.NOT. ALLOCATED(slot%pairs)) ALLOCATE (slot%pairs(n))
+      IF (.NOT. ALLOCATED(slot%images)) ALLOCATE (slot%images(total))
+      first = 1
+      DO i = 1, n
+         last = first + list(i)%nimages - 1
+         slot%pairs(i) = list(i)
+         slot%pairs(i)%image_list => slot%images(first:last)
+         slot%images(first:last) = list(i)%image_list(:list(i)%nimages)
+         first = last + 1
+      END DO
+      list => slot%pairs
+   END SUBROUTINE get_pair_list
 
 ! **************************************************************************************************
 !> \brief ...
@@ -245,6 +388,8 @@ CONTAINS
 !> \param ee_buffer2 ...
 !> \param nimages ...
 !> \param do_periodic ...
+!> \param cache native HFX pair cache, initialized only for Hermite energy
+!> \param sets quartet set indices
 !> \par History
 !>      11.2006 created [Manuel Guidon]
 !>      02.2009 completely rewritten screening part [Manuel Guidon]
@@ -262,7 +407,7 @@ CONTAINS
                        pgf_list_ij, pgf_list_kl, &
                        contraction_a, contraction_b, contraction_c, contraction_d, &
                        ee_work2, ee_buffer1, ee_buffer2, &
-                       nimages, do_periodic)
+                       nimages, do_periodic, cache, sets)
 
       TYPE(four_center_integral_context_type), &
          INTENT(INOUT)                                   :: context
@@ -286,50 +431,75 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: log10_pmax, log10_eps_schwarz
       TYPE(eri4_screen_coeff_type), DIMENSION(:, :), &
          POINTER                                         :: R1_pgf, R2_pgf, pgf1, pgf2
-      TYPE(eri4_pgf_pair_type), DIMENSION(*)             :: pgf_list_ij, pgf_list_kl
+      TYPE(eri4_pgf_pair_type), DIMENSION(*), TARGET     :: pgf_list_ij, pgf_list_kl
       TYPE(eri4_contraction_type), INTENT(IN)            :: contraction_a(0:), contraction_b(0:), &
                                                             contraction_c(0:), contraction_d(0:)
       REAL(dp), DIMENSION(*)                             :: ee_work2, ee_buffer1, ee_buffer2
       INTEGER, DIMENSION(*)                              :: nimages
       LOGICAL, INTENT(IN)                                :: do_periodic
+      TYPE(eri4_pair_cache_type), INTENT(INOUT), &
+         OPTIONAL, TARGET                                :: cache
+      INTEGER, INTENT(IN), OPTIONAL                      :: sets(4)
 
       INTEGER                                            :: list_ij, list_kl, lmax(4), lmin(4), &
-                                                            max_l, nelements_ij, nelements_kl, &
-                                                            nproducts
+                                                            max_l, ncart, nelements_ij, &
+                                                            nelements_kl, nproducts
+      LOGICAL                                            :: hermite, started
+      TYPE(eri4_pgf_pair_type), CONTIGUOUS, POINTER      :: bra(:), ket(:)
 
       cart_estimate = 0.0_dp
       neris_tmp = 0
       primitive_integrals = 0.0_dp
 
-      CALL build_pair_list_pgf(npgfa, npgfb, pgf_list_ij, zeta, zetb, screen1, screen2, &
-                               pgf1, R1_pgf, log10_pmax, log10_eps_schwarz, ra, rb, &
-                               nelements_ij, &
-                               neighbor_cells, nimages, do_periodic, cell)
-      IF (nelements_ij == 0) RETURN
-      CALL build_pair_list_pgf(npgfc, npgfd, pgf_list_kl, zetc, zetd, screen2, screen1, &
-                               pgf2, R2_pgf, log10_pmax, log10_eps_schwarz, rc, rd, &
-                               nelements_kl, &
-                               neighbor_cells, nimages, do_periodic, cell)
-      IF (nelements_kl == 0) RETURN
-
       lmin = [la_min, lb_min, lc_min, ld_min]
       lmax = [la_max, lb_max, lc_max, ld_max]
       max_l = SUM(lmax)
+      hermite = PRESENT(cache) .AND. PRESENT(sets) .AND. hermite_supported(lmax, potential_parameter%potential_type)
+      bra => pgf_list_ij(:npgfa*npgfb)
+      ket => pgf_list_kl(:npgfc*npgfd)
+      CALL get_pair_list(cache, sets, 1, hermite, bra, npgfa, npgfb, zeta, zetb, screen1, screen2, &
+                         pgf1, R1_pgf, log10_pmax, log10_eps_schwarz, ra, rb, &
+                         nelements_ij, &
+                         neighbor_cells, nimages, do_periodic, cell)
+      IF (nelements_ij == 0) RETURN
+      CALL get_pair_list(cache, sets, 2, hermite, ket, npgfc, npgfd, zetc, zetd, screen2, screen1, &
+                         pgf2, R2_pgf, log10_pmax, log10_eps_schwarz, rc, rd, &
+                         nelements_kl, &
+                         neighbor_cells, nimages, do_periodic, cell)
+      IF (nelements_kl == 0) RETURN
 
+      IF (hermite) THEN
+         ncart = PRODUCT(ncoset(lmax) - ncoset(lmin - 1))
+         CALL prepare_pair_transform(cache%maps(sets(1), sets(2), 1), cache%kinds(1:2), lmin(1:2), lmax(1:2), &
+                                     [npgfa, npgfb], [nsgfa, nsgfb], contraction_a, contraction_b)
+         CALL prepare_pair_transform(cache%maps(sets(3), sets(4), 2), cache%kinds(3:4), lmin(3:4), lmax(3:4), &
+                                     [npgfc, npgfd], [nsgfc, nsgfd], contraction_c, contraction_d)
+      END IF
       DO list_ij = 1, nelements_ij
+         started = .FALSE.
          DO list_kl = 1, nelements_kl
-            CALL prepare_four_center_batch(context, pgf_list_ij(list_ij), pgf_list_kl(list_kl), &
+            CALL prepare_four_center_batch(context, bra(list_ij), ket(list_kl), &
                                            nproducts, log10_pmax, log10_eps_schwarz, neighbor_cells, cell, &
-                                           potential_parameter, max_l, do_periodic, group_images=.TRUE.)
+                                           potential_parameter, max_l, do_periodic, group_images=.TRUE., &
+                                           force_image_groups=hermite)
             IF (nproducts == 0) CYCLE
-
-            CALL accumulate_eri4_shell(context, lmin, lmax, primitive_integrals, &
-                                       contraction_a, contraction_b, contraction_c, contraction_d, &
-                                       pgf_list_ij(list_ij), pgf_list_kl(list_kl), &
-                                       max_contraction_val, eps_schwarz, cart_estimate, neris_tmp, ee_work2, ee_buffer1, ee_buffer2)
+            IF (hermite) THEN
+               neris_tmp = neris_tmp + INT(nproducts, int_8)*ncart
+               CALL prepare_hermite_energy_batch(context, lmin, lmax, cache%maps(sets(3), sets(4), 2), &
+                                                 [ket(list_kl)%ipgf, ket(list_kl)%jpgf], max_contraction_val, eps_schwarz, &
+                                                 cart_estimate, cache%intermediate, started)
+            ELSE
+               CALL accumulate_eri4_shell(context, lmin, lmax, primitive_integrals, &
+                                          contraction_a, contraction_b, contraction_c, contraction_d, &
+                                          bra(list_ij), ket(list_kl), max_contraction_val, eps_schwarz, &
+                                          cart_estimate, neris_tmp, ee_work2, ee_buffer1, ee_buffer2)
+            END IF
          END DO
+         IF (started) THEN
+            CALL contract_hermite_bra(cache%maps(sets(1), sets(2), 1), [bra(list_ij)%ipgf, bra(list_ij)%jpgf], &
+                                      nsgfc*nsgfd, cache%intermediate, primitive_integrals)
+         END IF
       END DO
-
    END SUBROUTINE coulomb4
 
 ! **************************************************************************************************
@@ -482,7 +652,14 @@ CONTAINS
 !> \param ede_work_virial ...
 !> \param ede_work2_virial ...
 !> \param primitive_integrals_virial ...
-!> \param cart_estimate_virial ...
+!> \param cart_estimate_virial maximum uncontracted Libint cell derivative
+!> \param density AO exchange density
+!> \param exchange_factor exchange and quartet symmetry coefficient
+!> \param density_virial cell derivative already contracted with the exchange density
+!> \param direct_force contract Hermite forces with the density when AO force storage is unnecessary
+!> \param density_force force already contracted with the exchange density
+!> \param cache thread-local pair cache
+!> \param sets quartet set indices
 ! **************************************************************************************************
    SUBROUTINE forces4(context, ra, rb, rc, rd, npgfa, npgfb, npgfc, npgfd, &
                       la_min, la_max, lb_min, lb_max, &
@@ -499,7 +676,8 @@ CONTAINS
                       ede_buffer1, ede_buffer2, &
                       nimages, do_periodic, use_virial, ede_work_virial, &
                       ede_work2_virial, primitive_integrals_virial, &
-                      cart_estimate_virial)
+                      cart_estimate_virial, density, exchange_factor, density_virial, direct_force, density_force, &
+                      cache, sets)
 
       TYPE(four_center_integral_context_type), &
          INTENT(INOUT)                                   :: context
@@ -524,7 +702,7 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: log10_pmax, log10_eps_schwarz
       TYPE(eri4_screen_coeff_type), DIMENSION(:, :), &
          POINTER                                         :: R1_pgf, R2_pgf, pgf1, pgf2
-      TYPE(eri4_pgf_pair_type), DIMENSION(*)             :: pgf_list_ij, pgf_list_kl
+      TYPE(eri4_pgf_pair_type), DIMENSION(*), TARGET     :: pgf_list_ij, pgf_list_kl
       TYPE(eri4_contraction_type), INTENT(IN)            :: contraction_a(0:), contraction_b(0:), &
                                                             contraction_c(0:), contraction_d(0:)
       REAL(dp), DIMENSION(*)                             :: ede_work, ede_work2, ede_work_forces, &
@@ -533,46 +711,110 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: do_periodic, use_virial
       REAL(dp), DIMENSION(*)                             :: ede_work_virial, ede_work2_virial
       REAL(dp), &
-         DIMENSION(nsgfa, nsgfb, nsgfc, nsgfd, 12, 3)    :: primitive_integrals_virial
+         DIMENSION(nsgfa, nsgfb, nsgfc, nsgfd, 3, 3)     :: primitive_integrals_virial
       REAL(dp)                                           :: cart_estimate_virial
+      TYPE(eri4_density_type), INTENT(IN)                :: density
+      REAL(dp), INTENT(IN)                               :: exchange_factor
+      REAL(dp), INTENT(OUT)                              :: density_virial(3, 3)
+      LOGICAL, INTENT(IN)                                :: direct_force
+      REAL(dp), INTENT(OUT)                              :: density_force(12)
+      TYPE(eri4_pair_cache_type), INTENT(INOUT), TARGET  :: cache
+      INTEGER, INTENT(IN)                                :: sets(4)
 
-      INTEGER :: ipgf, jpgf, kpgf, la, lb, lc, ld, list_ij, list_kl, lpgf, max_l, ncoa, ncob, &
-         ncoc, ncod, nelements_ij, nelements_kl, nproducts, nsgfla, nsgflb, nsgflc, nsgfld, nsoa, &
-         nsob, nsoc, nsod, s_offset_a, s_offset_b, s_offset_c, s_offset_d
-      REAL(dp)                                           :: tmp_max, tmp_max_virial
+      INTEGER :: ipgf, jpgf, kpgf, la, lb, lc, ld, list_ij, list_kl, lower(4), lpgf, m_max, &
+         ncart(4), ncoa, ncob, ncoc, ncod, nelements_ij, nelements_kl, nproducts, nsgfla, nsgflb, &
+         nsgflc, nsgfld, nsoa, nsob, nsoc, nsod, s_offset_a, s_offset_b, s_offset_c, s_offset_d, &
+         upper(4)
+      LOGICAL                                            :: density_ready, symmetric_strain, &
+                                                            virial_initialized
+      REAL(dp)                                           :: all_s(15), primitive_budget, tmp_max, &
+                                                            tmp_max_virial, virial_budget, weight
+      TYPE(eri4_pgf_pair_type), CONTIGUOUS, POINTER      :: bra(:), ket(:)
 
+      density_virial = 0.0_dp
+      density_force = 0.0_dp
+      density_ready = .FALSE.
+      virial_initialized = .FALSE.
+      lower = [la_min, lb_min, lc_min, ld_min]
+      upper = [la_max, lb_max, lc_max, ld_max]
+      m_max = SUM(upper) + 1
+      ncart = ncoset(upper) - ncoset(lower - 1)
+      symmetric_strain = direct_force .AND. ALL(upper == 0)
       cart_estimate = 0.0_dp
-      primitive_integrals = 0.0_dp
-      IF (use_virial) THEN
-         primitive_integrals_virial = 0.0_dp
-         cart_estimate_virial = 0.0_dp
-      END IF
+      IF (.NOT. direct_force) primitive_integrals = 0.0_dp
+      IF (use_virial) cart_estimate_virial = 0.0_dp
       neris_tmp = 0_int_8
 
-      CALL build_pair_list_pgf(npgfa, npgfb, pgf_list_ij, zeta, zetb, screen1, screen2, &
-                               pgf1, R1_pgf, log10_pmax, log10_eps_schwarz, ra, rb, &
-                               nelements_ij, &
-                               neighbor_cells, nimages, do_periodic, cell)
+      bra => pgf_list_ij(:npgfa*npgfb)
+      ket => pgf_list_kl(:npgfc*npgfd)
+      CALL get_pair_list(cache, sets, 1, direct_force, bra, npgfa, npgfb, zeta, zetb, screen1, screen2, &
+                         pgf1, R1_pgf, log10_pmax, log10_eps_schwarz, ra, rb, &
+                         nelements_ij, &
+                         neighbor_cells, nimages, do_periodic, cell)
       IF (nelements_ij == 0) RETURN
-      CALL build_pair_list_pgf(npgfc, npgfd, pgf_list_kl, zetc, zetd, screen2, screen1, &
-                               pgf2, R2_pgf, log10_pmax, log10_eps_schwarz, rc, rd, &
-                               nelements_kl, &
-                               neighbor_cells, nimages, do_periodic, cell)
+      CALL get_pair_list(cache, sets, 2, direct_force, ket, npgfc, npgfd, zetc, zetd, screen2, screen1, &
+                         pgf2, R2_pgf, log10_pmax, log10_eps_schwarz, rc, rd, &
+                         nelements_kl, &
+                         neighbor_cells, nimages, do_periodic, cell)
       IF (nelements_kl == 0) RETURN
 
-      max_l = la_max + lb_max + lc_max + ld_max + 1
+      ! Share the shell-quartet error budget among all candidate primitive quartets.
+      ! The cell matrix factor bounds conversion from cell derivatives to virial components.
+      primitive_budget = MAX(0.0_dp, eps_schwarz)/(REAL(nelements_ij, dp)*REAL(nelements_kl, dp))
+      virial_budget = 0.0_dp
+      IF (use_virial) THEN
+         virial_budget = primitive_budget/MAXVAL(SUM(ABS(cell%hmat), DIM=2))
+      END IF
+
       DO list_ij = 1, nelements_ij
-         ipgf = pgf_list_ij(list_ij)%ipgf
-         jpgf = pgf_list_ij(list_ij)%jpgf
+         ipgf = bra(list_ij)%ipgf
+         jpgf = bra(list_ij)%jpgf
 
          DO list_kl = 1, nelements_kl
-            kpgf = pgf_list_kl(list_kl)%ipgf
-            lpgf = pgf_list_kl(list_kl)%jpgf
+            kpgf = ket(list_kl)%ipgf
+            lpgf = ket(list_kl)%jpgf
 
-            CALL prepare_four_center_batch(context, pgf_list_ij(list_ij), pgf_list_kl(list_kl), &
-                                           nproducts, log10_pmax, log10_eps_schwarz, neighbor_cells, cell, &
-                                           potential_parameter, max_l, do_periodic, group_images=.NOT. use_virial)
+            ! Libint's grouped kernels omit the per-image coordinates needed for stress.
+            CALL prepare_four_center_batch(context, bra(list_ij), ket(list_kl), nproducts, &
+                                           log10_pmax, log10_eps_schwarz, neighbor_cells, cell, &
+                                           potential_parameter, m_max, do_periodic, &
+                                           group_images=.NOT. use_virial, force_image_groups=direct_force)
             IF (nproducts == 0) CYCLE
+            IF (direct_force) THEN
+               IF (.NOT. density_ready) THEN
+                  CALL prepare_hermite_density(cache%density, density, exchange_factor, lower, upper, &
+                                               [npgfa, npgfb, npgfc, npgfd], [nsgfa, nsgfb, nsgfc, nsgfd], &
+                                               contraction_a, contraction_b, contraction_c, contraction_d, &
+                                               cache%maps, cache%epoch, cache%kinds, sets)
+                  density_ready = .TRUE.
+               END IF
+               neris_tmp = neris_tmp + 12_int_8*nproducts*PRODUCT(ncart)
+               CALL select_hermite_density(cache%density, [ipgf, jpgf, kpgf, lpgf], ncart, &
+                                           primitive_budget, virial_budget, weight)
+               CALL prepare_hermite_batch(context, lower, upper, symmetric_strain, cell, use_virial, &
+                                          cache%density, density_virial, all_s, density_force)
+               IF (symmetric_strain) THEN
+                  ! Bound all four centers, including B recovered by translation invariance.
+                  tmp_max = MAX(MAXVAL(ABS(all_s(:9))), MAXVAL(ABS(all_s(1:3) + all_s(4:6) + all_s(7:9))))
+                  IF (ABS(weight)*tmp_max*(1.0_dp + 1.0E-12_dp) > primitive_budget) THEN
+                     density_force(1:3) = density_force(1:3) + weight*all_s(1:3)
+                     density_force(7:12) = density_force(7:12) + weight*all_s(4:9)
+                  END IF
+                  IF (use_virial) THEN
+                     ! The symmetric strain already bounds the final virial.
+                     IF (ABS(weight)*MAXVAL(ABS(all_s(10:15))) > primitive_budget) THEN
+                        density_virial(:, 1) = density_virial(:, 1) + weight*all_s(10:12)
+                        density_virial(2:3, 2) = density_virial(2:3, 2) + weight*all_s(13:14)
+                        density_virial(3, 3) = density_virial(3, 3) + weight*all_s(15)
+                     END IF
+                  END IF
+               END IF
+               CYCLE
+            END IF
+            IF (use_virial .AND. .NOT. virial_initialized) THEN
+               primitive_integrals_virial = 0.0_dp
+               virial_initialized = .TRUE.
+            END IF
             s_offset_a = 0
             DO la = la_min, la_max
                s_offset_b = 0
@@ -627,6 +869,15 @@ CONTAINS
          END DO
       END DO
 
+      ! Translation invariance survives the common basis and radial contractions.
+      IF (direct_force) THEN
+         density_force(4:6) = -(density_force(1:3) + density_force(7:9) + density_force(10:12))
+         IF (symmetric_strain .AND. use_virial) CALL strain_to_cell_derivative(density_virial, cell)
+      ELSE IF (cart_estimate >= eps_schwarz) THEN
+         primitive_integrals(:, :, :, :, 4:6) = -(primitive_integrals(:, :, :, :, 1:3) + &
+                                                  primitive_integrals(:, :, :, :, 7:9) + &
+                                                  primitive_integrals(:, :, :, :, 10:12))
+      END IF
    END SUBROUTINE forces4
 
 END MODULE four_center_integral_methods

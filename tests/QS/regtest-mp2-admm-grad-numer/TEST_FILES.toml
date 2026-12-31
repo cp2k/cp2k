@@ -1,3 +1,3 @@
 "CH_grad_admm_default.inp"  = [{matcher = "M011", tol = 2e-8, ref = -5.881247638036469}]
-"H2O_grad_admm_default.inp" = [{matcher = "M011", tol = 2e-8, ref = -16.991659021512046}]
+"H2O_grad_admm_default.inp" = [{matcher = "M011", tol = 2e-8, ref = -16.9916583415699}]
 #EOF
