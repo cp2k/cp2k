@@ -185,7 +185,8 @@ MODULE physcon
    REAL(KIND=dp), PARAMETER :: hertz = joule/h_planck
 
    ! sqrt([hartree]/[u]/[Bohr**2]) -> [1/cm] (wave numbers)
-   REAL(KIND=dp), PARAMETER :: vibfac = 5.0_dp*SQRT(kjmol)/(pi*a_bohr*c_light)
+   ! Use the atomic mass unit directly to avoid assuming that N_A*m_u is exactly 1 g/mol.
+   REAL(KIND=dp), PARAMETER :: vibfac = SQRT(joule/a_mass)/(200.0_dp*pi*a_bohr*c_light)
 
    ! [a.u.] -> [1/cm] (wave numbers)
    REAL(KIND=dp), PARAMETER :: wavenumbers = 0.02_dp*rydberg
