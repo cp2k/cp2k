@@ -3109,28 +3109,23 @@ CONTAINS
          i_image, i_q, i_rank_group, i_T, j, j_rank_group, k, l, last_l, m, max_ao_per_atom, &
          max_ri_per_atom, n_active_cells, n_ao, n_cells_d, n_cubes(3), n_images, n_own, n_P, &
          n_points, n_rank_groups, n_ranks_in_rank_group, n_rows, n_selected, next_progress, &
-         rank_in_rank_group, rows_per_chunk, thread, value_offset
+         rank_in_rank_group, rows_per_chunk, selected_points(points_per_cube), thread, value_offset
       INTEGER(KIND=int_8)                                :: n_done, n_done_now, n_own_cubes, &
                                                             n_total_cubes
-      INTEGER, ALLOCATABLE :: cell_start(:, :), col_offset(:), entry_cell(:), image_atom(:), &
-         image_cell(:), image_first_k(:), image_n_rows(:), kind_of_atom(:), n_per_cell(:, :), &
-         row_start(:, :), value_start(:, :)
-      INTEGER, ALLOCATABLE, TARGET                       :: cell_entry(:), cell_row(:), &
-                                                            entry_start(:, :), &
-                                                            lattice_value_start(:), rows_of(:), &
-                                                            selected_rows(:)
-      INTEGER, TARGET :: selected_points(points_per_cube)
+      INTEGER, ALLOCATABLE :: cell_entry(:), cell_row(:), cell_start(:, :), col_offset(:), &
+         entry_cell(:), entry_start(:, :), image_atom(:), image_cell(:), image_first_k(:), &
+         image_n_rows(:), kind_of_atom(:), lattice_value_start(:), n_per_cell(:, :), &
+         row_start(:, :), rows_of(:), selected_rows(:), value_start(:, :)
       LOGICAL                                            :: has_potential, used(2)
       REAL(KIND=dp) :: ao_GB, available_GB, budget_GB, center(3), chunk_GB, cube_center(3), &
          cube_radius, decay, distance, field_max, lattice_GB, mesh_index(3), &
          points(3, points_per_cube), points_selected(3, points_per_cube), start_time, term(3), &
          thread_GB, threshold
-      REAL(KIND=dp), ALLOCATABLE :: ao_gradients(:, :), ao_radius(:), B_sub(:, :), &
-         buffer(:, :, :), cell_phases(:, :), cutoffs(:), dE_dR_thread(:, :, :), envelopes(:, :), &
-         f(:, :), grad_f(:, :, :), image_center(:, :), product_rows(:, :), row_field_max(:), &
-         U(:, :), virial_thread(:, :, :), X(:, :)
-      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: ao_values(:), B_lattice(:), grad_g(:), &
-                                                            potential(:, :), val_g(:)
+      REAL(KIND=dp), ALLOCATABLE :: ao_gradients(:, :), ao_radius(:), ao_values(:), B_lattice(:), &
+         B_sub(:, :), buffer(:, :, :), cell_phases(:, :), cutoffs(:), dE_dR_thread(:, :, :), &
+         envelopes(:, :), f(:, :), grad_f(:, :, :), image_center(:, :), potential(:, :), &
+         product_rows(:, :), row_field_max(:), U(:, :), virial_thread(:, :, :), X(:, :)
+      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: grad_g(:), val_g(:)
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: values_at_points
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: gradients_at_points
       TYPE(cell_type), POINTER                           :: cell
@@ -3386,8 +3381,7 @@ CONTAINS
                                     DIM=1))
 
          IF (batch%active()) THEN
-            CALL compute_cube(batch, points(:, :n_points), cube_center, cube_radius)
-            used(2) = .TRUE.
+            IF (compute_cube(batch, points(:, :n_points), cube_center, cube_radius)) used(2) = .TRUE.
             CYCLE
          END IF
 

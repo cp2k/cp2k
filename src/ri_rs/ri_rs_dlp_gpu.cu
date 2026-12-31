@@ -534,7 +534,7 @@ struct Basis {
 
 // One column of offsets per image. A negative offset denotes an absent row.
 struct ImageSet {
-  int count = 0, first = 0, step = 0;
+  int count = 0, first = 0;
   const double *centers = nullptr;
   const int *offsets = nullptr;
 };
@@ -584,7 +584,7 @@ struct Coefficients : Workspace {
     for (int i = 0; i < set.count; ++i) {
       Image image;
       std::copy_n(set.centers + 3 * i, 3, image.center);
-      image.force = set.first + i * set.step;
+      image.force = set.first + i;
       image.rows = rows + size_t(i) * config.nl;
       images.push_back(image);
     }
@@ -1065,7 +1065,7 @@ extern "C" Derivative *ri_rs_dlp_derivative(const Coefficients *coeff) {
 
 // Transfer only the cube coordinates and a list of surviving RI images.
 // Neither the field nor the adjoint K leaves the device.
-extern "C" void ri_rs_dlp_cube(Derivative *s, const Cube *cube) {
+extern "C" bool ri_rs_dlp_cube(Derivative *s, const Cube *cube) {
   auto &v = s->v;
   v.cube = *cube;
   v.cube.points = nullptr;
@@ -1073,7 +1073,7 @@ extern "C" void ri_rs_dlp_cube(Derivative *s, const Cube *cube) {
   offloadMemcpyAsyncHtoD(v.points, cube->points,
                          3 * size_t(cube->npoints) * sizeof(double), stream);
   if (!s->visit(Stage::field))
-    return;
+    return false;
   weight_gradient<<<v.nl, threads, 0, stream>>>(v);
   for (const auto &atom : s->coeff->atoms) {
     v.first = atom.first_ri;
@@ -1085,10 +1085,11 @@ extern "C" void ri_rs_dlp_cube(Derivative *s, const Cube *cube) {
                          s->peak.size() * sizeof(double), stream);
   offloadStreamSynchronize(stream);
   if (!s->visit(Stage::potential))
-    return;
+    return true;
   const int size = v.ng * v.nl;
   weight_potential<<<(size + threads - 1) / threads, threads, 0, stream>>>(v);
   s->visit(Stage::adjoint);
+  return true;
 }
 
 // Return only the reduced centre and grid terms for the host virial.

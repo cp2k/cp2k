@@ -11,8 +11,7 @@ PROGRAM ri_rs_dlp_gpu_unittest
                                               int_8
    USE libcp2k,                         ONLY: cp2k_finalize,&
                                               cp2k_init
-   USE message_passing, ONLY: mp_comm_world
-   USE offload_api,                     ONLY: offload_get_device_count
+   USE message_passing,                 ONLY: mp_comm_world
    USE orbital_pointers,                ONLY: init_orbital_pointers
    USE ri_rs_dlp_gpu,                   ONLY: &
         compute_cube, dlp_budget, dlp_gpu_type, finish_derivatives, finish_fit, finish_worker, &
@@ -25,28 +24,32 @@ PROGRAM ri_rs_dlp_gpu_unittest
 
    IMPLICIT NONE
    REAL(dp) :: reference(1, 1, 2), mixed(1, 1, 2)
-   INTEGER :: accepted, sharing
+   INTEGER :: accepted, sharing, i
+   REAL(dp), ALLOCATABLE :: large(:, :, :)
    INTEGER(int_8) :: bytes
    REAL(dp) :: cpu_force(3, 3), mixed_force(3, 3)
 
    CALL cp2k_init()
    bytes = dlp_budget(mp_comm_world, sharing)
-   WRITE (*,'(A,I0,A,I0)') 'Ranks sharing the device: ', sharing, ', budget in bytes: ', bytes
+   WRITE (*, '(A,I0,A,I0)') 'Ranks sharing the device: ', sharing, ', budget in bytes: ', bytes
    CALL init_orbital_pointers(1)
    CALL integrate(0_int_8, reference, accepted)
    IF (accepted /= 0) ERROR STOP "An empty budget must disable offload"
    ! One row, point and block need 40 bytes plus 16 bytes per cached image.
    CALL integrate(128_int_8 + 56_int_8, mixed, accepted)
-#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-   IF (offload_get_device_count() > 0 .AND. accepted /= 2) ERROR STOP "Expected one GPU image per block"
-#endif
+   IF (sharing > 0 .AND. accepted /= 2) ERROR STOP "Expected one GPU image per block"
    IF (ANY(ABS(mixed - reference) > 0.0_dp)) ERROR STOP "Incorrect mixed quadrature"
+   ! Cross the CUDA/HIP gridDim.y limit in a single flush.
+   IF (sharing > 0) THEN
+      ALLOCATE (large(1, 1, 65536))
+      CALL integrate(16777216_int_8, large, accepted)
+      IF (accepted /= 2*SIZE(large)) ERROR STOP "Incomplete image batch"
+      IF (ANY(ABS(large(1, 1, :) - [(3.0_dp*REAL(i, dp), i=1, SIZE(large))]) > 0.0_dp)) ERROR STOP "Split image batch"
+   END IF
    CALL derivatives(0_int_8, cpu_force, accepted)
    IF (accepted /= 0) ERROR STOP "No derivative worker should fit"
    CALL derivatives(131072_int_8, mixed_force, accepted)
-#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-   IF (offload_get_device_count() > 0 .AND. accepted /= 1) ERROR STOP "Expected a mixed derivative calculation"
-#endif
+   IF (sharing > 0 .AND. accepted /= 1) ERROR STOP "Expected a mixed derivative calculation"
    IF (MAXVAL(ABS(cpu_force - mixed_force)) > 1.0e-12_dp) ERROR STOP "Incorrect mixed derivatives"
    CALL cp2k_finalize()
 
@@ -55,12 +58,12 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Accumulate two blocks with the same cached potential and different fields.
 !> \param budget Available device memory in bytes.
-!> \param result Integral of each image.
+!> \param integral Integral of each image.
 !> \param queued Total number of images handled by the device.
 ! **************************************************************************************************
-   SUBROUTINE integrate(budget, RESULT, queued)
+   SUBROUTINE integrate(budget, integral, queued)
       INTEGER(int_8), INTENT(IN)                         :: budget
-      REAL(dp), INTENT(OUT)                              :: result(1, 1, 2)
+      REAL(dp), INTENT(OUT)                              :: integral(:, :, :)
       INTEGER, INTENT(OUT)                               :: queued
 
       INTEGER                                            :: i, j
@@ -74,26 +77,28 @@ CONTAINS
       blocks%nblocks = 1
       blocks%first = [1, 2]
       blocks%indices = [1]
-      cache%n_slots = 2
-      ALLOCATE (cache%values(1, 1, 2), cache%point_bound(1, 2))
-      cache%values(1, 1, :) = [2.0_dp, -3.0_dp]
+      cache%n_slots = SIZE(integral, 3)
+      ALLOCATE (cache%values(1, 1, cache%n_slots), cache%point_bound(1, cache%n_slots))
+      cache%values(1, 1, :) = [(REAL(i, dp), i=1, cache%n_slots)]
       cache%point_bound = 3.0_dp
       point = 1
-      RESULT = 0.0_dp
+      integral = 0.0_dp
       queued = 0
-      CALL prepare_fit(batch, ao, blocks, images, cache, empty, point, RESULT, 1, 1, 0.0_dp, 1.0_dp, 128_int_8, budget)
+      CALL prepare_fit(batch, ao, blocks, images, cache, empty, point, integral, 1, 1, 0.0_dp, 1.0_dp, &
+                       MAX(128_int_8, budget/2), budget)
+      IF (queue_potential(batch, 0, 1, 1, point, point, 1)) ERROR STOP "Invalid slot"
       DO j = 1, 2
          field = REAL(j, dp)
-         DO i = 1, 2
+         DO i = 1, cache%n_slots
             IF (queue_potential(batch, i, i, 1, point, point, 2 - j)) THEN
                queued = queued + 1
             ELSE
-               RESULT(1, 1, i) = RESULT(1, 1, i) + field(1, 1)*cache%values(1, 1, i)
+               integral(1, 1, i) = integral(1, 1, i) + field(1, 1)*cache%values(1, 1, i)
             END IF
          END DO
          CALL integrate_block(batch, field, field)
       END DO
-      CALL finish_fit(batch, RESULT)
+      CALL finish_fit(batch, integral)
    END SUBROUTINE integrate
 
 ! **************************************************************************************************
@@ -149,7 +154,8 @@ CONTAINS
          CALL start_worker(worker, coeff)
          force = 0.0_dp
          IF (worker%active()) THEN
-            CALL compute_cube(worker, point, point(:, 1), 0.0_dp)
+            IF (compute_cube(worker, 3.0_dp*point, 3.0_dp*point(:, 1), 0.0_dp)) ERROR STOP "Empty AO image"
+            IF (.NOT. compute_cube(worker, point, point(:, 1), 0.0_dp)) ERROR STOP "Missing AO image"
             CALL finish_worker(worker, force)
             handled = handled + 1
          ELSE

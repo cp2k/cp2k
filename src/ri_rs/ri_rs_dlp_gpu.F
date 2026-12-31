@@ -154,7 +154,7 @@ MODULE ri_rs_dlp_gpu
    END TYPE dlp_basis
 
    TYPE, BIND(C) :: dlp_images
-      INTEGER(c_int) :: count = 0, first = 0, step = 0
+      INTEGER(c_int) :: count = 0, first = 0
       TYPE(c_ptr) :: centers = c_null_ptr, offsets = c_null_ptr
    END TYPE dlp_images
 
@@ -191,11 +191,12 @@ MODULE ri_rs_dlp_gpu
          TYPE(c_ptr), VALUE :: coeff
          TYPE(c_ptr) :: batch
       END FUNCTION ri_rs_dlp_derivative
-      SUBROUTINE ri_rs_dlp_cube(batch, cube) BIND(C)
-         IMPORT :: c_ptr, dlp_cube
+      FUNCTION ri_rs_dlp_cube(batch, cube) RESULT(used) BIND(C)
+         IMPORT :: c_ptr, dlp_cube, c_bool
          TYPE(c_ptr), VALUE :: batch
          TYPE(dlp_cube), INTENT(IN) :: cube
-      END SUBROUTINE ri_rs_dlp_cube
+         LOGICAL(c_bool) :: used
+      END FUNCTION ri_rs_dlp_cube
       SUBROUTINE ri_rs_dlp_derivative_finish(batch, terms) BIND(C)
          IMPORT :: c_ptr, c_double
          TYPE(c_ptr), VALUE :: batch
@@ -226,11 +227,11 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION dlp_budget(comm, sharing) RESULT(bytes)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
-      INTEGER, OPTIONAL, INTENT(OUT) :: sharing
+      INTEGER, OPTIONAL, INTENT(OUT)                     :: sharing
       INTEGER(int_8)                                     :: bytes
 #if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
       TYPE(mp_comm_type)                                 :: node
-      INTEGER                                            :: device
+      INTEGER                                            :: device, ranks
       INTEGER, ALLOCATABLE                               :: devices(:)
 
       CALL node%from_split_type(comm, mp_comm_split_type_shared, key=comm%mepos)
@@ -238,8 +239,10 @@ CONTAINS
       device = ri_rs_dlp_device_id(offload_get_chosen_device())
       CALL node%allgather(device, devices)
       CALL node%free()
-      IF (PRESENT(sharing)) sharing = COUNT(devices == device)
-      bytes = local_gemm_device_bytes(COUNT(devices == device))
+      ranks = MERGE(COUNT(devices == device), 0, device /= -1)
+      IF (PRESENT(sharing)) sharing = ranks
+      bytes = 0_int_8
+      IF (ranks > 0) bytes = local_gemm_device_bytes(ranks)
 #else
       MARK_USED(comm)
       IF (PRESENT(sharing)) sharing = 0
@@ -589,8 +592,8 @@ CONTAINS
                         moments=C_LOC(aux%short_moments), transform=C_LOC(aux%coefficients))
       n_ao = SIZE(ao_centers, 2)
       n_ri = SIZE(ri_centers, 2)
-      primary = dlp_images(count=n_ao, first=(atom - 1)*n_ao, step=1, centers=C_LOC(ao_centers), offsets=C_LOC(ao_rows))
-      auxiliary = dlp_images(count=n_ri, first=natoms*n_ao + (atom - 1)*n_ri, step=1, &
+      primary = dlp_images(count=n_ao, first=(atom - 1)*n_ao, centers=C_LOC(ao_centers), offsets=C_LOC(ao_rows))
+      auxiliary = dlp_images(count=n_ri, first=natoms*n_ao + (atom - 1)*n_ri, &
                              centers=C_LOC(ri_centers), offsets=C_LOC(ri_rows))
       IF (.NOT. ri_rs_dlp_basis(coeff%handle, basis, primary, auxiliary)) CALL finish_derivatives(coeff)
       IF (atom == natoms .AND. coeff%active()) THEN
@@ -634,20 +637,23 @@ CONTAINS
 !> \param points Quadrature point coordinates.
 !> \param center Centre of the enclosing sphere.
 !> \param radius Radius of the enclosing sphere.
+!> \return True when the cube had active AO images.
 ! **************************************************************************************************
-   SUBROUTINE compute_cube(batch, points, center, radius)
+   LOGICAL FUNCTION compute_cube(batch, points, center, radius)
       TYPE(dlp_gpu_type), INTENT(IN)                     :: batch
       REAL(dp), TARGET, INTENT(IN)                       :: points(:, :)
       REAL(dp), INTENT(IN)                               :: center(3), radius
 #if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-      CALL ri_rs_dlp_cube(batch%handle, dlp_cube(npoints=SIZE(points, 2), center=center, radius=radius, points=C_LOC(points)))
+      compute_cube = ri_rs_dlp_cube(batch%handle, dlp_cube(npoints=SIZE(points, 2), center=center, &
+                                                           radius=radius, points=C_LOC(points)))
 #else
+      compute_cube = .FALSE.
       MARK_USED(batch)
       MARK_USED(points)
       MARK_USED(center)
       MARK_USED(radius)
 #endif
-   END SUBROUTINE compute_cube
+   END FUNCTION compute_cube
 
 ! **************************************************************************************************
 !> \brief Retrieve one worker's accumulated force terms and release its stream.
