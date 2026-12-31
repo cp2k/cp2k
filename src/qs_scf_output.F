@@ -67,7 +67,8 @@ MODULE qs_scf_output
    USE qs_mo_io,                        ONLY: write_mo_set_to_output_unit
    USE qs_mo_methods,                   ONLY: calculate_magnitude,&
                                               calculate_orthonormality,&
-                                              calculate_subspace_eigenvalues
+                                              calculate_subspace_eigenvalues,&
+                                              rotate_ot_orbitals_to_eigenvectors
    USE qs_mo_occupation,                ONLY: set_mo_occupation
    USE qs_mo_types,                     ONLY: allocate_mo_set,&
                                               deallocate_mo_set,&
@@ -216,7 +217,7 @@ CONTAINS
       TYPE(cp_fm_type), POINTER                          :: mo_coeff, umo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks, s
-      TYPE(dbcsr_type), POINTER                          :: matrix_ks, matrix_s, mo_coeff_deriv
+      TYPE(dbcsr_type), POINTER                          :: matrix_ks, matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
@@ -322,7 +323,7 @@ CONTAINS
          END DO
       ELSE
 
-         NULLIFY (fm_struct_tmp, mo_coeff, mo_coeff_deriv, mo_eigenvalues, &
+         NULLIFY (fm_struct_tmp, mo_coeff, mo_eigenvalues, &
                   mo_set, umo_coeff, umo_eigenvalues, umo_set)
 
          CALL get_qs_env(qs_env, matrix_ks=ks, matrix_metric=s, mos=mos)
@@ -361,18 +362,9 @@ CONTAINS
                                   nmo=nmo, &
                                   flexible_electron_count=flexible_electron_count)
 
-                  IF (ASSOCIATED(qs_env%mo_derivs)) THEN
-                     mo_coeff_deriv => qs_env%mo_derivs(ispin)%matrix
-                  ELSE
-                     mo_coeff_deriv => NULL()
-                  END IF
-
                   ! Update the eigenvalues of the occupied orbitals
                   IF (.NOT. scf_virtuals) THEN
-                     CALL calculate_subspace_eigenvalues(orbitals=mo_coeff, &
-                                                         ks_matrix=matrix_ks, &
-                                                         evals_arg=mo_eigenvalues, &
-                                                         co_rotate_dbcsr=mo_coeff_deriv)
+                     CALL rotate_ot_orbitals_to_eigenvectors(mo_set, ispin, matrix_ks, qs_env%mo_derivs)
                      CALL set_mo_occupation(mo_set=mo_set)
                   END IF
 

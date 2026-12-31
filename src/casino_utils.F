@@ -428,9 +428,6 @@ CONTAINS
          END DO
       ELSE
          DO ispin = 1, nspins
-            IF (mos(ispin)%use_mo_coeff_b) THEN
-               CALL copy_dbcsr_to_fm(mos(ispin)%mo_coeff_b, mos(ispin)%mo_coeff)
-            END IF
             CALL cp_fm_get_submatrix(mos(ispin)%mo_coeff, mos_sgf, 1, 1, nsgf, ao_num)
             mos_sgf_im(:, :) = 0.0_dp
             IF (ionode) THEN

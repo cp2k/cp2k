@@ -953,12 +953,16 @@ CONTAINS
             ! is really the last SCF step
             IF (exit_inner_loop) THEN
 
-               IF (fixed_ot_virtuals) THEN
+               ! OT determines only the space of the occupied orbitals: rotate them to eigenvectors of the
+               ! Kohn-Sham matrix. Without k-points and ADDED_MOS, the output routines do this if needed.
+               ! With smearing, OT optimizes the eigenvectors. ROKS needs the same orbitals for both spins.
+               IF (fixed_ot_virtuals .OR. (do_kpoints .AND. scf_env%method == ot_method_nr .AND. &
+                                           .NOT. (dft_control%smear .OR. dft_control%restricted))) THEN
                   ! Label the optimized states without mixing different occupations or changing the density.
                   IF (do_kpoints) THEN
                      CALL get_qs_env(qs_env, matrix_ks_kp=matrix_ks_kp, matrix_s_kp=matrix_s_kp)
                      CALL kpoint_operator_store(scf_env%ot_operator_ctx, matrix_ks_kp, matrix_s_kp)
-                     CALL qs_kpoint_state_canonicalize_fixed(kpoints, virtuals=.TRUE.)
+                     CALL qs_kpoint_state_canonicalize_fixed(kpoints, virtuals=fixed_ot_virtuals)
                   ELSE
                      CALL get_qs_env(qs_env, matrix_ks=matrix_ks)
                      DO ispin = 1, SIZE(mos)

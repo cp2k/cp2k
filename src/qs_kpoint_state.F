@@ -334,7 +334,7 @@ CONTAINS
 !> \brief Rotates a uniformly occupied k-point subspace into Ritz states of the current
 !>        Hamiltonian and stores their energy labels. The Hamiltonian must first be transferred
 !>        to kp%ot_hmat. Since the rotation is internal to a uniformly occupied subspace, it does
-!>        not change the density represented by the orbitals.
+!>        not change the density represented by the orbitals. The Fermi energy is set as well.
 !> \param kpoints K-point environment containing the orbitals and transferred Hamiltonians.
 !> \param virtuals Also canonicalize the optimized virtual subspace, separately from occupied states.
 ! **************************************************************************************************
@@ -420,13 +420,11 @@ CONTAINS
          END DO
 
       END DO
-      IF (nblocks == 2) THEN
-         ! Fixed occupations remain unchanged; use the global HOMO as the zero-temperature label.
-         CALL kpoints%para_env_inter_kp%max(mu)
-         DO ikpoint_local = 1, SIZE(kpoints%kp_env)
-            kpoints%kp_env(ikpoint_local)%mos(:)%mu = mu(:)
-         END DO
-      END IF
+      ! Fermi energy of fixed occupation numbers: highest occupied energy of all k-points
+      CALL kpoints%para_env_inter_kp%max(mu)
+      DO ikpoint_local = 1, SIZE(kpoints%kp_env)
+         kpoints%kp_env(ikpoint_local)%mos(:)%mu = mu(:)
+      END DO
 
    END SUBROUTINE qs_kpoint_state_canonicalize_fixed
 

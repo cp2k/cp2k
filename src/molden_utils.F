@@ -21,7 +21,6 @@ MODULE molden_utils
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
                                               dbcsr_type
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
    USE cp_fm_types,                     ONLY: cp_fm_get_info,&
                                               cp_fm_get_submatrix,&
                                               cp_fm_type
@@ -49,9 +48,8 @@ MODULE molden_utils
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               get_qs_kind_set,&
                                               qs_kind_type
-   USE qs_mo_methods,                   ONLY: calculate_subspace_eigenvalues
-   USE qs_mo_types,                     ONLY: get_mo_set,&
-                                              mo_set_type
+   USE qs_mo_methods,                   ONLY: rotate_ot_orbitals_to_eigenvectors
+   USE qs_mo_types,                     ONLY: mo_set_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -137,14 +135,12 @@ CONTAINS
                                                             mark_ghost, print_warn, write_cell, &
                                                             write_pseudo
       REAL(KIND=dp)                                      :: expzet, prefac, scale_factor, zeff
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: mo_eigenvalues
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: zet
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: gcc
       TYPE(admm_type), POINTER                           :: admm_env
-      TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks
-      TYPE(dbcsr_type), POINTER                          :: matrix_ks, mo_coeff_deriv
+      TYPE(dbcsr_type), POINTER                          :: matrix_ks
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
 
@@ -174,16 +170,6 @@ CONTAINS
          CALL section_vals_val_get(print_section, "WRITE_CELL", l_val=write_cell)
          CALL section_vals_val_get(print_section, "WRITE_PSEUDO", l_val=write_pseudo)
          CALL section_vals_val_get(print_section, "MARK_GHOST", l_val=mark_ghost)
-
-         IF (mos(1)%use_mo_coeff_b) THEN
-            ! we are using the dbcsr mo_coeff
-            ! we copy it to the fm anyway
-            DO ispin = 1, SIZE(mos)
-               CPASSERT(ASSOCIATED(mos(ispin)%mo_coeff_b))
-               CALL copy_dbcsr_to_fm(mos(ispin)%mo_coeff_b, &
-                                     mos(ispin)%mo_coeff) !fm->dbcsr
-            END DO
-         END IF
 
          IF (iw > 0) THEN
             WRITE (iw, '(T2,A)') "[Molden Format]"
@@ -338,19 +324,7 @@ CONTAINS
                   CALL admm_correct_for_eigenvalues(ispin, admm_env, matrix_ks)
                END IF
 
-               CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, eigenvalues=mo_eigenvalues)
-
-               IF (ASSOCIATED(qs_env%mo_derivs)) THEN
-                  mo_coeff_deriv => qs_env%mo_derivs(ispin)%matrix
-               ELSE
-                  mo_coeff_deriv => NULL()
-               END IF
-
-               ! Update the eigenvalues of the occupied orbitals
-               CALL calculate_subspace_eigenvalues(orbitals=mo_coeff, &
-                                                   ks_matrix=matrix_ks, &
-                                                   evals_arg=mo_eigenvalues, &
-                                                   co_rotate_dbcsr=mo_coeff_deriv)
+               CALL rotate_ot_orbitals_to_eigenvectors(mos(ispin), ispin, matrix_ks, qs_env%mo_derivs)
 
                ! With ADMM, we have to undo the modification of the Kohn-Sham matrix
                IF (dft_control%do_admm) THEN
