@@ -648,9 +648,9 @@ for every point. There is no assumed speedup from avoiding repeated process star
 | MPI                 | Launch command, e.g. `mpiexec -n 2 cp2k.psmp -s`  | Collective calls on a caller-owned mpi4py communicator |
 | Native abort        | Child process fails; parent is a separate process | Can terminate the Python interpreter                   |
 
-The adapter uses CP2K's unit-conversion constants, matching its shell protocol. ASE's default CODATA
-constants differ slightly; mixing the two would introduce a systematic energy/geometry offset even
-when the underlying CP2K calculation is identical.
+The Python adapters use the same CODATA 2006 conversions as CP2K's `physcon.F`. The values are
+stored in `cp2k._units` for both direct and socket calculations. ASE's default constants differ
+slightly, so mixing the two sets would introduce a systematic offset in energies and geometries.
 
 For the same `atoms` and method mapping `inp` (without geometry or `GLOBAL/PROJECT`), the essential
 syntax is:
