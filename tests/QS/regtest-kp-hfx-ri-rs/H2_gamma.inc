@@ -57,7 +57,7 @@
           &END AUTO_RI
           &GRID_OPTIMIZATION
             MAX_ITER 2
-            RS_AO_RATIO 5
+            RS_AO_RATIO 6
           &END GRID_OPTIMIZATION
         &END RI_RS
       &END HF
