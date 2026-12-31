@@ -768,7 +768,7 @@ CONTAINS
    END SUBROUTINE cp_cfm_to_cfm_columns
 
 ! **************************************************************************************************
-!> \brief Copy a scaled submatrix on one BLACS grid. The blocks may belong to
+!> \brief Copy or add a scaled submatrix on one BLACS grid. The blocks may belong to
 !>        the same matrix provided they are disjoint.
 !> \param source Source matrix
 !> \param destination Destination matrix
@@ -779,15 +779,16 @@ CONTAINS
 !> \param drow First destination row
 !> \param dcol First destination column
 !> \param alpha Scale factor applied during the copy, defaults to one
+!> \param beta Scale factor for the old destination block, defaults to zero
 ! **************************************************************************************************
-   SUBROUTINE cp_cfm_to_cfm_submat(source, destination, nrows, ncols, srow, scol, drow, dcol, alpha)
+   SUBROUTINE cp_cfm_to_cfm_submat(source, destination, nrows, ncols, srow, scol, drow, dcol, alpha, beta)
       TYPE(cp_cfm_type), INTENT(IN)                      :: source, destination
       INTEGER, INTENT(IN)                                :: nrows, ncols, srow, scol, drow, dcol
-      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: alpha
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: alpha, beta
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_to_cfm_submat'
 
-      COMPLEX(KIND=dp)                                   :: scale
+      COMPLEX(KIND=dp)                                   :: scale, dest_scale
       INTEGER                                            :: handle
 #if defined(__parallel)
       INTEGER, DIMENSION(9)                              :: desca, descb
@@ -807,16 +808,23 @@ CONTAINS
       END IF
       scale = z_one
       IF (PRESENT(alpha)) scale = alpha
+      dest_scale = z_zero
+      IF (PRESENT(beta)) dest_scale = beta
 #if defined(__parallel)
       desca = source%matrix_struct%descriptor
       descb = destination%matrix_struct%descriptor
       CPASSERT(desca(2) == descb(2))
       CALL pzgeadd('N', nrows, ncols, scale, source%local_data(1, 1), srow, scol, desca, &
-                   z_zero, destination%local_data(1, 1), drow, dcol, descb)
+                   dest_scale, destination%local_data(1, 1), drow, dcol, descb)
 #else
       DO j = 0, ncols - 1
          DO i = 0, nrows - 1
-            destination%local_data(drow + i, dcol + j) = scale*source%local_data(srow + i, scol + j)
+            IF (dest_scale == z_zero) THEN
+               destination%local_data(drow + i, dcol + j) = scale*source%local_data(srow + i, scol + j)
+            ELSE
+               destination%local_data(drow + i, dcol + j) = scale*source%local_data(srow + i, scol + j) + &
+                                                            dest_scale*destination%local_data(drow + i, dcol + j)
+            END IF
          END DO
       END DO
 #endif
