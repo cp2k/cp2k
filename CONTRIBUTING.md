@@ -35,7 +35,7 @@ So,...
 
 ## Contribute to the Website
 
-The [CP2K website](www.cp2k.org) used to be hosted in a wiki. Starting from December 2026 it resides
+The [CP2K website](https://www.cp2k.org) used to be hosted in a wiki. Starting from December 2026 it resides
 completely in a github repository [`cp2k-website`](https://github.com/cp2k/cp2k-website) and is now
 built as a static site with Astro. Open pull requests there to suggest revisions to a page, say
 [science](https://www.cp2k.org/science).
