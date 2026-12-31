@@ -1365,19 +1365,25 @@
 
       INTEGER                                            :: handle
 #if defined(__parallel)
-      INTEGER                                            :: ierr, msglen
+      INTEGER(KIND=int_8), PARAMETER                     :: max_msg = 2_int_8**25
+      INTEGER                                            :: ierr, n
+      INTEGER(KIND=int_8)                                :: first, msglen
       ${type1}$, ALLOCATABLE                             :: msgbuf(:)
 #endif
 
       CALL mp_timeset(routineN, handle)
 
 #if defined(__parallel)
-      msglen = SIZE(msg)
+      ! Sum in chunks: the count of mpi_allreduce is a 32-bit integer, and the buffer stays small.
+      msglen = SIZE(msg, KIND=int_8)
       IF (msglen > 0 .AND. comm%num_pe > 1) THEN
-         ALLOCATE (msgbuf(msglen))
-         CALL mpi_allreduce(msg, msgbuf, msglen, ${mpi_type1}$, MPI_SUM, comm%handle, ierr)
-         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
-         msg = msgbuf
+         ALLOCATE (msgbuf(MIN(msglen, max_msg)))
+         DO first = 1, msglen, max_msg
+            n = INT(MIN(msglen - first + 1, max_msg))
+            CALL mpi_allreduce(msg(first:first + n - 1), msgbuf, n, ${mpi_type1}$, MPI_SUM, comm%handle, ierr)
+            IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
+            msg(first:first + n - 1) = msgbuf(1:n)
+         END DO
       END IF
       CALL add_perf(perf_id=3, count=1, msg_size=msglen*${bytes1}$)
 #else
@@ -1432,43 +1438,14 @@
 !> \note see mp_sum_${nametype1}$
 ! **************************************************************************************************
    SUBROUTINE mp_sum_${nametype1}$m(msg, comm)
-      ${type1}$, CONTIGUOUS, INTENT(INOUT)               :: msg(:, :)
+      ${type1}$, CONTIGUOUS, INTENT(INOUT), TARGET       :: msg(:, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sum_${nametype1}$m'
+      ${type1}$, CONTIGUOUS, POINTER                     :: msg_flat(:)
 
-      INTEGER                                            :: handle
-#if defined(__parallel)
-      INTEGER, PARAMETER                                 :: max_msg = 2**25
-      INTEGER                                            :: ierr, m1, msglen, ncols, step
-      INTEGER(KIND=int_8)                                :: msglensum
-      ${type1}$, ALLOCATABLE                             :: msgbuf(:)
-#endif
-
-      CALL mp_timeset(routineN, handle)
-
-#if defined(__parallel)
-      ! chunk up the call so that message sizes are limited, to avoid overflows in mpich triggered in large rpa calcs
-      step = MAX(1, SIZE(msg, 2)/MAX(1, SIZE(msg)/max_msg))
-      msglensum = 0_int_8
-      DO m1 = LBOUND(msg, 2), UBOUND(msg, 2), step
-         msglen = SIZE(msg, 1)*(MIN(UBOUND(msg, 2), m1 + step - 1) - m1 + 1)
-         msglensum = msglensum + msglen
-         IF (msglen > 0 .AND. comm%num_pe > 1) THEN
-            ncols = MIN(UBOUND(msg, 2), m1 + step - 1) - m1 + 1
-            ALLOCATE (msgbuf(msglen))
-            CALL mpi_allreduce(msg(LBOUND(msg, 1), m1), msgbuf, msglen, ${mpi_type1}$, MPI_SUM, comm%handle, ierr)
-            IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
-            msg(:, m1:m1 + ncols - 1) = RESHAPE(msgbuf, [SIZE(msg, 1), ncols])
-            DEALLOCATE (msgbuf)
-         END IF
-      END DO
-      CALL add_perf(perf_id=3, count=1, msg_size=msglensum*${bytes1}$)
-#else
-      MARK_USED(msg)
-      MARK_USED(comm)
-#endif
-      CALL mp_timestop(handle)
+      ! Remap the contiguous array without allocating or copying its elements.
+      msg_flat(1:SIZE(msg, KIND=int_8)) => msg
+      CALL mp_sum_${nametype1}$v(msg_flat, comm)
    END SUBROUTINE mp_sum_${nametype1}$m
 
 ! **************************************************************************************************
@@ -1478,33 +1455,14 @@
 !> \note see mp_sum_${nametype1}$
 ! **************************************************************************************************
    SUBROUTINE mp_sum_${nametype1}$m3(msg, comm)
-      ${type1}$, INTENT(INOUT), CONTIGUOUS               :: msg(:, :, :)
+      ${type1}$, CONTIGUOUS, INTENT(INOUT), TARGET       :: msg(:, :, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sum_${nametype1}$m3'
+      ${type1}$, CONTIGUOUS, POINTER                     :: msg_flat(:)
 
-      INTEGER                                            :: handle
-#if defined(__parallel)
-      INTEGER                                            :: ierr, msglen
-      ${type1}$, ALLOCATABLE                             :: msgbuf(:)
-#endif
-
-      CALL mp_timeset(routineN, handle)
-
-#if defined(__parallel)
-      msglen = SIZE(msg)
-      IF (msglen > 0 .AND. comm%num_pe > 1) THEN
-         ALLOCATE (msgbuf(msglen))
-         CALL mpi_allreduce(msg, msgbuf, msglen, ${mpi_type1}$, MPI_SUM, comm%handle, ierr)
-         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
-         msg = RESHAPE(msgbuf, SHAPE(msg))
-      END IF
-      CALL add_perf(perf_id=3, count=1, msg_size=msglen*${bytes1}$)
-#else
-      MARK_USED(msg)
-      MARK_USED(comm)
-#endif
-      CALL mp_timestop(handle)
+      ! Remap the contiguous array without allocating or copying its elements.
+      msg_flat(1:SIZE(msg, KIND=int_8)) => msg
+      CALL mp_sum_${nametype1}$v(msg_flat, comm)
    END SUBROUTINE mp_sum_${nametype1}$m3
 
 ! **************************************************************************************************
@@ -1514,33 +1472,14 @@
 !> \note see mp_sum_${nametype1}$
 ! **************************************************************************************************
    SUBROUTINE mp_sum_${nametype1}$m4(msg, comm)
-      ${type1}$, CONTIGUOUS, INTENT(INOUT)               :: msg(:, :, :, :)
+      ${type1}$, CONTIGUOUS, INTENT(INOUT), TARGET       :: msg(:, :, :, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sum_${nametype1}$m4'
+      ${type1}$, CONTIGUOUS, POINTER                     :: msg_flat(:)
 
-      INTEGER                                            :: handle
-#if defined(__parallel)
-      INTEGER                                            :: ierr, msglen
-      ${type1}$, ALLOCATABLE                             :: msgbuf(:)
-#endif
-
-      CALL mp_timeset(routineN, handle)
-
-#if defined(__parallel)
-      msglen = SIZE(msg)
-      IF (msglen > 0 .AND. comm%num_pe > 1) THEN
-         ALLOCATE (msgbuf(msglen))
-         CALL mpi_allreduce(msg, msgbuf, msglen, ${mpi_type1}$, MPI_SUM, comm%handle, ierr)
-         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_allreduce @ "//routineN)
-         msg = RESHAPE(msgbuf, SHAPE(msg))
-      END IF
-      CALL add_perf(perf_id=3, count=1, msg_size=msglen*${bytes1}$)
-#else
-      MARK_USED(msg)
-      MARK_USED(comm)
-#endif
-      CALL mp_timestop(handle)
+      ! Remap the contiguous array without allocating or copying its elements.
+      msg_flat(1:SIZE(msg, KIND=int_8)) => msg
+      CALL mp_sum_${nametype1}$v(msg_flat, comm)
    END SUBROUTINE mp_sum_${nametype1}$m4
 
 ! **************************************************************************************************
