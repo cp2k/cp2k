@@ -1237,6 +1237,13 @@ pattern = '^ +-12\.2\d\d '
 regex   = true
 column  = 2
 
+# LDOS without GW of an H2 chain at -6.02 eV, absolute energy (file LDOS_SCF_at_x_..._A_and_y_..._A)
+[LDOS_SCF_next_to_H_atom]
+class   = 'GenericMatcher'
+pattern = '^ +-6\.0\d\d '
+regex   = true
+column  = 2
+
 # DFT + perturbative SOC bandgap of solid
 [E_SCF_SOC_gap]
 class   = 'GenericMatcher'

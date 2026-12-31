@@ -40,4 +40,9 @@
   {matcher = "DOS_SCF_H2_chain", file = "DOS_PDOS_SCF.out", tol = 1e-03, ref = 1.64846},
   {matcher = "LDOS_SCF_H2_chain", file = "LDOS_SCF_at_x_3.75_A_and_y_4.00_A", tol = 5e-02, ref = 0.040}
 ]
+
+# LDOS at every grid point: this file is next to an H atom, in the part of the grid of the second MPI process
+"14_SCF_LDOS_without_bins_1D_H2.inp" = [
+  {matcher = "LDOS_SCF_next_to_H_atom", file = "LDOS_SCF_at_x_5.75_A_and_y_4.00_A", tol = 1e-03, ref = 1.136}
+]
 #EOF
