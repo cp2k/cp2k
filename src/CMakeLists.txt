@@ -96,15 +96,10 @@ if(CP2K_ENABLE_CONSISTENCY_CHECKS)
   cp2k_compare_src_with_list(
     "${CP2K_SRCS_F};${CP2K_OFFLOAD_SRCS_F};${CP2K_PROGS_F}" "*.F"
     "${CP2K_EXCLUDED_SRCS_F}")
-  set(all_gpu_sources
-      ${CP2K_GRID_SRCS_GPU}
-      ${CP2K_GRID_SRCS_HIP}
-      ${CP2K_DBM_SRCS_GPU}
-      ${CP2K_FFT_SRCS_GPU}
-      ${CP2K_NNP_SRCS_GPU}
-      ${CP2K_ECP_SRCS_GPU}
-      ${CP2K_RI_RS_SRCS_GPU})
-  cp2k_compare_src_with_list("${all_gpu_sources}" "*.cu" "")
+  cp2k_compare_src_with_list(
+    "${CP2K_GRID_SRCS_GPU};${CP2K_GRID_SRCS_HIP};${CP2K_DBM_SRCS_GPU};${CP2K_FFT_SRCS_GPU};${CP2K_NNP_SRCS_GPU};${CP2K_ECP_SRCS_GPU};${CP2K_RI_RS_SRCS_GPU}"
+    "*.cu"
+    "")
   cp2k_compare_src_with_list("${CP2K_SRCS_CPP}" "*.cpp" "")
   return()
 endif()

@@ -20,6 +20,7 @@ MODULE ri_rs_kp_compute_d_lP_numeric
                                               c_bool,&
                                               c_double,&
                                               c_int,&
+                                              c_loc,&
                                               c_null_ptr,&
                                               c_ptr,&
                                               c_size_t
@@ -102,19 +103,52 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    REAL(dp), PARAMETER :: partial_sum_share = 0.1_dp
 
 #if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+   ! Host descriptors mirror ri_rs_dlp_gpu.cu. Only the cache and point map
+   ! persist across quadrature blocks, whose field may be noncontiguous.
+   TYPE, BIND(C) :: dlp_batch_config
+      INTEGER(c_int) :: nl = 0, np = 0, ng = 0, nblocks = 0, slots = 0
+      INTEGER(c_size_t) :: images = 0, nout = 0, workspace = 0, budget = 0
+      REAL(c_double) :: threshold = 0, weight = 0
+      TYPE(c_ptr) :: first = c_null_ptr, indices = c_null_ptr, points = c_null_ptr
+      TYPE(c_ptr) :: values = c_null_ptr, envelope = c_null_ptr
+   END TYPE dlp_batch_config
+
+   TYPE, BIND(C) :: dlp_ao_config
+      INTEGER(c_int) :: nao = 0, count = 0, slots = 0
+      LOGICAL(c_bool) :: local = .FALSE.
+      TYPE(c_ptr) :: values = c_null_ptr
+   END TYPE dlp_ao_config
+
+   TYPE, BIND(C) :: dlp_field_block
+      INTEGER(c_int) :: npoint = 0, slice = 0
+      TYPE(c_ptr) :: slots = c_null_ptr, changed = c_null_ptr, mask = c_null_ptr
+   END TYPE dlp_field_block
+
+   TYPE, BIND(C) :: dlp_job_header
+      INTEGER(c_int) :: slot = 0, first = 0, np = 0, nrows = 0, npoints = 0
+   END TYPE dlp_job_header
+
+   TYPE, BIND(C) :: dlp_fit_job
+      TYPE(dlp_job_header) :: header
+      INTEGER(c_int) :: missing = 0
+      TYPE(c_ptr) :: rows = c_null_ptr, points = c_null_ptr
+   END TYPE dlp_fit_job
+
+   TYPE, BIND(C) :: dlp_fit_block
+      INTEGER(c_int) :: npoint = 0
+      TYPE(c_ptr) :: bounds = c_null_ptr
+   END TYPE dlp_fit_block
+
    INTERFACE
-      FUNCTION ri_rs_dlp_create(nl, np, ng, nblocks, first, indices, images, slots, nout, workspace, budget) &
-         RESULT(batch) BIND(C)
-         IMPORT :: c_int, c_ptr, c_size_t
-         INTEGER(c_int), VALUE :: nl, np, ng, nblocks, slots
-         INTEGER(c_int), INTENT(IN) :: first(*), indices(*)
-         INTEGER(c_size_t), VALUE :: images, nout, workspace, budget
+      FUNCTION ri_rs_dlp_create(config) RESULT(batch) BIND(C)
+         IMPORT :: c_ptr, dlp_batch_config
+         TYPE(dlp_batch_config), INTENT(IN) :: config
          TYPE(c_ptr) :: batch
       END FUNCTION ri_rs_dlp_create
-      FUNCTION ri_rs_dlp_ao_create(batch, nao, count, slots) RESULT(ok) BIND(C)
-         IMPORT :: c_int, c_ptr, c_bool
+      FUNCTION ri_rs_dlp_ao_create(batch, config) RESULT(ok) BIND(C)
+         IMPORT :: c_ptr, c_bool, dlp_ao_config
          TYPE(c_ptr), VALUE :: batch
-         INTEGER(c_int), VALUE :: nao, count, slots
+         TYPE(dlp_ao_config), INTENT(IN) :: config
          LOGICAL(c_bool) :: ok
       END FUNCTION ri_rs_dlp_ao_create
       SUBROUTINE ri_rs_dlp_primary(batch, image, primary) BIND(C)
@@ -123,31 +157,24 @@ MODULE ri_rs_kp_compute_d_lP_numeric
          INTEGER(c_int), VALUE :: image
          REAL(c_double), INTENT(IN) :: primary(*)
       END SUBROUTINE ri_rs_dlp_primary
-      FUNCTION ri_rs_dlp_field(batch, count, slots, changed, ng, points, slice, mask, values, field, local) &
-         RESULT(ok) BIND(C)
-         IMPORT :: c_int, c_ptr, c_bool, c_double
+      FUNCTION ri_rs_dlp_field(batch, block, field) RESULT(ok) BIND(C)
+         IMPORT :: c_ptr, c_bool, c_double, dlp_field_block
          TYPE(c_ptr), VALUE :: batch
-         INTEGER(c_int), VALUE :: count, ng, slice
-         INTEGER(c_int), INTENT(IN) :: slots(*), changed(*), points(*), mask(*)
-         REAL(c_double), INTENT(IN) :: values(*)
+         TYPE(dlp_field_block), INTENT(IN) :: block
          REAL(c_double), INTENT(OUT) :: field(*)
-         LOGICAL(c_bool), VALUE :: local
          LOGICAL(c_bool) :: ok
       END FUNCTION ri_rs_dlp_field
-      FUNCTION ri_rs_dlp_append(batch, slot, first, np, nrows, rows, npoints, points, missing) RESULT(queued) BIND(C)
-         IMPORT :: c_int, c_ptr, c_bool
+      FUNCTION ri_rs_dlp_append(batch, job) RESULT(queued) BIND(C)
+         IMPORT :: c_ptr, c_bool, dlp_fit_job
          TYPE(c_ptr), VALUE :: batch
-         INTEGER(c_int), VALUE :: slot, first, np, nrows, npoints, missing
-         INTEGER(c_int), INTENT(IN) :: rows(*), points(*)
+         TYPE(dlp_fit_job), INTENT(IN) :: job
          LOGICAL(c_bool) :: queued
       END FUNCTION ri_rs_dlp_append
-      SUBROUTINE ri_rs_dlp_flush(batch, ng, points, field, nblocks, bounds, potentials, envelope, threshold, weight) BIND(C)
-         IMPORT :: c_int, c_ptr, c_double
+      SUBROUTINE ri_rs_dlp_flush(batch, block, field) BIND(C)
+         IMPORT :: c_ptr, c_double, dlp_fit_block
          TYPE(c_ptr), VALUE :: batch
-         INTEGER(c_int), VALUE :: ng, nblocks
-         INTEGER(c_int), INTENT(IN) :: points(*)
-         REAL(c_double), INTENT(IN) :: field(*), bounds(*), potentials(*), envelope(*)
-         REAL(c_double), VALUE :: threshold, weight
+         TYPE(dlp_fit_block), INTENT(IN) :: block
+         REAL(c_double), INTENT(IN) :: field(*)
       END SUBROUTINE ri_rs_dlp_flush
       SUBROUTINE ri_rs_dlp_finish(batch, output) BIND(C)
          IMPORT :: c_ptr, c_double
@@ -921,13 +948,13 @@ CONTAINS
          first_field_group_l, first_group_l, handle, iatom, ibatch, iblock, ig, il, &
          indices(quadrature_block_size), irank, it, last_group_l, last_rank, n_blocks(3), &
          n_class(3), n_field_group_rows, next_progress, nkeep, nl, np, npoints, nranks, nreceived, &
-         point_index(quadrature_block_size), position, quadrature_block_first(3), &
-         quadrature_block_points(3), rank, ranks_per_batch
+         position, quadrature_block_first(3), quadrature_block_points(3), rank, ranks_per_batch
       INTEGER(int_8) :: contraction_products, iround, item, n_completed_quadrature_blocks, &
          n_items, n_local_quadrature_blocks, nrounds, ntotal, potential_points
       INTEGER(int_8), ALLOCATABLE                        :: chunk_first(:)
       INTEGER, ALLOCATABLE :: chunk_class(:), chunk_part(:), chunk_parts(:), kept_per_rank(:), &
          local_cells(:, :), recv_counts(:), recv_offsets(:)
+      INTEGER, TARGET :: point_index(quadrature_block_size)
       LOGICAL, ALLOCATABLE                               :: include_l_blocks_P_R(:, :, :), &
                                                             include_lP_R(:, :, :)
       REAL(dp) :: available_GB, bound, elapsed, field_bound(quadrature_block_size), lower(3), &
@@ -939,10 +966,10 @@ CONTAINS
       TYPE(ao_image_type), ALLOCATABLE                   :: images(:)
       TYPE(c_ptr)                                        :: ao_batch, batch
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(grid_blocks_type)                             :: blocks
+      TYPE(grid_blocks_type), TARGET                     :: blocks
       TYPE(mp_comm_type)                                 :: field_comm, integration_comm
       TYPE(particle_type), POINTER                       :: particles(:)
-      TYPE(quadrature_block_values_type)                 :: ao_cache, cache
+      TYPE(quadrature_block_values_type), TARGET         :: ao_cache, cache
       TYPE(radial_interpolation_type), ALLOCATABLE       :: aux_potentials(:)
 
       CALL timeset(routineN, handle)
@@ -1040,17 +1067,27 @@ CONTAINS
       batch = c_null_ptr
       ao_batch = c_null_ptr
 #if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-      batch = ri_rs_dlp_create(nl, SIZE(cache%values, 1), quadrature_block_size, blocks%nblocks, &
-                               blocks%first, blocks%indices, SIZE(local_cells, 2, KIND=c_size_t)*ri_rs_kp%ri_rs%n_atom, &
-                               cache%n_slots, SIZE(local_d_lP_R, KIND=c_size_t), INT(thread_workspace_bytes, c_size_t), &
-                               INT(local_gemm_device_bytes(ri_rs_kp%ri_rs%para_env%num_pe), c_size_t))
-      IF (c_associated(batch)) THEN
+      IF (cache%n_slots > 0 .AND. nl > 0) THEN
+         batch = ri_rs_dlp_create(dlp_batch_config( &
+                                  nl=nl, np=SIZE(cache%values, 1), ng=quadrature_block_size, &
+                                  nblocks=blocks%nblocks, slots=cache%n_slots, &
+                                  images=SIZE(local_cells, 2, KIND=c_size_t)*ri_rs_kp%ri_rs%n_atom, &
+                                  nout=SIZE(local_d_lP_R, KIND=c_size_t), &
+                                  workspace=INT(thread_workspace_bytes, c_size_t), &
+                                  budget=INT(local_gemm_device_bytes(ri_rs_kp%ri_rs%para_env%num_pe), c_size_t), &
+                                  threshold=threshold, weight=weight, &
+                                  first=C_LOC(blocks%first), indices=C_LOC(blocks%indices), &
+                                  points=C_LOC(point_index), values=C_LOC(cache%values), envelope=C_LOC(cache%point_bound)))
+      END IF
+      IF (c_associated(batch) .AND. ao_cache%n_slots > 0) THEN
          BLOCK
             INTEGER :: i, n, nao
             REAL(dp), ALLOCATABLE :: primary(:, :)
 
             n = COUNT([(ALLOCATED(images(i)%primary), i=1, SIZE(images))])
-            IF (ri_rs_dlp_ao_create(batch, SIZE(ao_cache%values, 1), n, ao_cache%n_slots)) THEN
+            IF (ri_rs_dlp_ao_create(batch, dlp_ao_config(nao=SIZE(ao_cache%values, 1), count=n, &
+                                                         slots=ao_cache%n_slots, local=LOGICAL(nranks == 1, c_bool), &
+                                                         values=C_LOC(ao_cache%values)))) THEN
                ao_batch = batch
                ALLOCATE (primary(nl, SIZE(ao_cache%values, 1)))
                DO i = 1, n
@@ -1092,7 +1129,7 @@ CONTAINS
             CALL evaluate_rho_l_squared(images, points(:, 1:npoints), point_index(1:npoints), copy, ao_cache, &
                                         field(1:npoints, :), &
                                         settings%accuracy/(8.0_dp*weight*REAL(ntotal, dp)*MAX(1.0_dp, bound)), &
-                                        ao_batch, nranks == 1)
+                                        ao_batch)
             CALL accumulate_fourier_charge(points(:, 1:npoints), field, q_cart, weight, &
                                            charge_lq(first_group_l:last_group_l, :))
             nkeep = 0
@@ -1761,9 +1798,8 @@ CONTAINS
 !> \param field_squared ...
 !> \param tolerance ...
 !> \param batch Device cache of AO values, or a null pointer.
-!> \param local Whether this rank integrates only its own fields.
 ! **************************************************************************************************
-   SUBROUTINE evaluate_rho_l_squared(images, points, point_index, copy, cache, field_squared, tolerance, batch, local)
+   SUBROUTINE evaluate_rho_l_squared(images, points, point_index, copy, cache, field_squared, tolerance, batch)
       TYPE(ao_image_type), INTENT(IN)                    :: images(:)
       REAL(dp), INTENT(IN)                               :: points(:, :)
       INTEGER, INTENT(IN)                                :: point_index(:), copy(3)
@@ -1771,7 +1807,6 @@ CONTAINS
       REAL(dp), INTENT(OUT)                              :: field_squared(:, :)
       REAL(dp), INTENT(IN)                               :: tolerance
       TYPE(c_ptr), INTENT(IN)                            :: batch
-      LOGICAL, INTENT(IN)                                :: local
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'evaluate_rho_l_squared'
 
@@ -1781,13 +1816,12 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: missing_indices(:)
       REAL(dp), ALLOCATABLE                              :: values(:, :)
       LOGICAL                                            :: image_needed(SIZE(images))
-      INTEGER                                            :: image_slot(SIZE(images)), &
+      INTEGER, TARGET                                    :: image_slot(SIZE(images)), &
                                                             changed(SIZE(images))
 
       CALL timeset(routineN, handle)
 
       MARK_USED(batch)
-      MARK_USED(local)
       ng = SIZE(points, 2)
       nimages = 0
       DO iimage = 1, SIZE(images)
@@ -1854,7 +1888,7 @@ CONTAINS
 #if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
       IF (c_associated(batch)) THEN
          BLOCK
-            INTEGER, ALLOCATABLE :: mask(:, :)
+            INTEGER, ALLOCATABLE, TARGET :: mask(:, :)
             LOGICAL :: needed(nimages)
 
             ! Negative slots mark required images that could not be cached.
@@ -1868,8 +1902,8 @@ CONTAINS
                mask(:, 1 + (first - 1)/nslice) = MERGE(1, 0, needed)
             END DO
             !$OMP END PARALLEL DO
-            IF (ri_rs_dlp_field(batch, nimages, image_slot, changed, ng, point_index, nslice, mask, cache%values, &
-                                field_squared, LOGICAL(local, c_bool))) THEN
+            IF (ri_rs_dlp_field(batch, dlp_field_block(npoint=ng, slice=nslice, slots=C_LOC(image_slot), &
+                                                       changed=C_LOC(changed), mask=C_LOC(mask)), field_squared)) THEN
                CALL timestop(handle)
                RETURN
             END IF
@@ -2202,13 +2236,17 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_potentials'
 
       INTEGER :: firstp, handle, iatom, iblock, ig, ikind, ilocal, iradial, islot, it, lastp, &
-         maxnp, nactive, nmissing, np, nthreads, nunion, row, u(3), active_l(SIZE(include_lP_R, 1))
+         maxnp, nactive, nmissing, np, nthreads, nunion, row, u(3)
+      INTEGER, TARGET :: active_l(SIZE(include_lP_R, 1))
       REAL(dp)                                           :: center(3), decay, field_max, &
                                                             points_lower(3), points_upper(3)
-      REAL(dp), ALLOCATABLE :: block_field_bound(:, :), block_RI(:, :), field_work(:, :), &
-         maximum_field(:), point_bound(:), potential(:, :), potential_t(:, :)
+      REAL(dp), ALLOCATABLE                              :: block_RI(:, :), field_work(:, :), &
+                                                            maximum_field(:), point_bound(:), &
+                                                            potential(:, :), potential_t(:, :)
+      REAL(dp), ALLOCATABLE, TARGET                      :: block_field_bound(:, :)
       LOGICAL                                            :: point_needed(SIZE(points, 2))
-      INTEGER :: union_indices(SIZE(points, 2)), missing_indices(SIZE(points, 2))
+      INTEGER, TARGET                                    :: union_indices(SIZE(points, 2))
+      INTEGER :: missing_indices(SIZE(points, 2))
       TYPE(cell_type), POINTER                           :: cell
       LOGICAL                                            :: block_needed(blocks%nblocks)
       INTEGER :: block_active_last(blocks%nblocks), block_active_first(blocks%nblocks)
@@ -2380,8 +2418,10 @@ CONTAINS
             IF (islot > 0) THEN
 #if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
                IF (c_associated(batch)) THEN
-                  IF (ri_rs_dlp_append(batch, islot, firstp + (it - 1)*SIZE(d_lP_R, 2), np, nactive, active_l, &
-                                       nunion, union_indices, nmissing)) CYCLE
+                  IF (ri_rs_dlp_append(batch, dlp_fit_job( &
+                                       header=dlp_job_header(slot=islot, first=firstp + (it - 1)*SIZE(d_lP_R, 2), &
+                                                             np=np, nrows=nactive, npoints=nunion), &
+                                       missing=nmissing, rows=C_LOC(active_l), points=C_LOC(union_indices)))) CYCLE
                END IF
 #endif
                DO row = 1, nunion
@@ -2417,8 +2457,8 @@ CONTAINS
 
       !$OMP END PARALLEL
 #if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-      IF (c_associated(batch)) CALL ri_rs_dlp_flush(batch, SIZE(points, 2), point_index, field_squared, blocks%nblocks, &
-                                                    block_field_bound, cache%values, cache%point_bound, threshold, weight)
+      IF (c_associated(batch)) CALL ri_rs_dlp_flush(batch, dlp_fit_block(npoint=SIZE(points, 2), &
+                                                                         bounds=C_LOC(block_field_bound)), field_squared)
 #endif
 
       CALL timestop(handle)
