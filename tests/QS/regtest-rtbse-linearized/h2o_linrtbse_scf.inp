@@ -33,6 +33,7 @@
       &END DIAGONALIZATION
       &MIXING
         ALPHA 0.4
+        GMIX_P T
         METHOD PULAY_MIXING
         NPULAY 8
       &END MIXING
