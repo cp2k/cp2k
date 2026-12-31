@@ -1026,8 +1026,14 @@ CONTAINS
          nmo(ispin) = gs_mos(ispin)%nmo_occ
          ! number of occupied and virtual orbitals which can potentially
          ! contribute to the excited states in question.
-         nmo_occ_selected(ispin) = MIN(nmo_occ_avail(ispin), nstates)
-         nmo_virt_selected(ispin) = MIN(SIZE(gs_mos(ispin)%evals_virt), nstates)
+         IF (tddfpt_control%do_bse .OR. tddfpt_control%do_bse_w_only .OR. tddfpt_control%do_bse_gw_only) THEN
+            ! all orbitals: their order in the GW energies can differ from the order in the Kohn-Sham energies
+            nmo_occ_selected(ispin) = nmo_occ_avail(ispin)
+            nmo_virt_selected(ispin) = SIZE(gs_mos(ispin)%evals_virt)
+         ELSE
+            nmo_occ_selected(ispin) = MIN(nmo_occ_avail(ispin), nstates)
+            nmo_virt_selected(ispin) = MIN(SIZE(gs_mos(ispin)%evals_virt), nstates)
+         END IF
       END DO
 
       ! TO DO: the variable 'nstates_selected' should probably be declared as INTEGER(kind=int_8),
