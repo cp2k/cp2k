@@ -21,7 +21,8 @@ MODULE qs_electrons_workfunction
    USE kpoint_types,                    ONLY: kpoint_env_type,&
                                               kpoint_type
    USE message_passing,                 ONLY: mp_para_env_type
-   USE physcon,                         ONLY: bohr
+   USE physcon,                         ONLY: bohr,&
+                                              evolt
    USE pw_types,                        ONLY: pw_r3d_rs_type
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
@@ -35,8 +36,6 @@ MODULE qs_electrons_workfunction
 
    PRIVATE
    PUBLIC :: qs_electrons_compute_workfunction
-
-   REAL(KIND=dp), PARAMETER, PRIVATE :: HARTREE_TO_EV = 27.211386245988_dp
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_electrons_workfunction'
 
@@ -344,13 +343,13 @@ CONTAINS
       IF (.NOT. IEEE_IS_FINITE(fermi_hartree)) THEN
          CPABORT("Fermi level not finite.")
       END IF
-      fermi_level_eV = fermi_hartree*HARTREE_TO_EV
+      fermi_level_eV = fermi_hartree*evolt
 
       ! The average is taken from this force_env's own Hartree potential, so that the two
       ! endpoints of a charge-mixing run each contribute their own vacuum level.
       CALL planar_hartree_average(v_hartree_rspace, para_env, axis, minimum_A, maximum_A, &
                                   v_avg_hartree)
-      workfunction_eV = v_avg_hartree*HARTREE_TO_EV - fermi_level_eV
+      workfunction_eV = v_avg_hartree*evolt - fermi_level_eV
 
       CALL timestop(handle)
 
