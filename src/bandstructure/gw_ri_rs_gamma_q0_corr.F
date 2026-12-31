@@ -20,7 +20,7 @@
 !>
 !>        V(0) is the Ewald sum without its G = 0 term, (u_i, λ_i) the eigenpairs of the RI metric,
 !>        ε = REGULARIZATION_RI; M⁺_c is used by the correction. 2D: charge mode φ_0 = 1/√A,
-!>        v(q) = 2π/q; GPW: head and zone remainder enter Σ^c, ΔΣ^c_λσ = ±Σ_n K^(n)(A(λ), A(σ)) [E^n G E^n]_λσ,
+!>        v(q) = 2π/q; GPW: head and zone remainder enter Σ^c (q0_corr_ao_head_sigma), form factors
 !>        E^n = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, κ = sqrt(π/A), n = 0, 1, 2; GAPW: ΔW is added to the folded W, M⁺ W M⁺.
 !>        3D: φ_0 = 1/√Ω, v(q) = 4π/q², Π = 1; the sphere-tail term is added to W, head and wings to
 !>        Σ^c in the orbital basis. 1D (wire of repeat L along one Cartesian axis): Π as in 2D,

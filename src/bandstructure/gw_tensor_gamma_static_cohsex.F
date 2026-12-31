@@ -105,7 +105,7 @@ CONTAINS
          CALL get_Sigma_c(bs_env, qs_env, fm_W_MIC_freq_zero, fm_Sigma_c_Gamma)
          CALL store_3c_finish(bs_env, bs_env%store_3c_W, bs_env%store_3c_Sigma)
          ! GPW slab: head of the Γ-point correction in the AO basis,
-         ! Σ^c_λσ += ½ Σ_n K^(n)(A(λ),A(σ)) [E^n (G^vir − G^occ) E^n]_λσ
+         ! Σ^c += ½ (ΔS[G^vir] − ΔS[G^occ]), ΔS of q0_corr_ao_head_sigma
          CALL add_ao_head_to_static_Sigma_c(bs_env, fm_Sigma_c_Gamma)
          CALL write_Sigma_c_freq_zero(bs_env, qs_env, fm_Sigma_c_Gamma)
 

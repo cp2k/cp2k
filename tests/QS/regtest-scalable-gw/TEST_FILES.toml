@@ -3,7 +3,7 @@
 "01_G0W0_periodic_H2O.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 13.156}]
 
 "02_G0W0_IH_SOC_LDOS.inp" = [
-  {matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 16.856},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 16.482},
   {matcher = "E_SCF_SOC_gap", tol = 1e-03, ref = 11.248}
 ]
 

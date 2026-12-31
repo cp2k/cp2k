@@ -36,7 +36,8 @@ MODULE gw_gamma_q0_corr
                                               dbcsr_deallocate_matrix_set
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
                                               cp_fm_scale_and_add
-   USE cp_fm_diag,                      ONLY: cp_fm_syevd
+   USE cp_fm_diag,                      ONLY: cp_fm_power,&
+                                              cp_fm_syevd
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
@@ -63,7 +64,8 @@ MODULE gw_gamma_q0_corr
    USE mathconstants,                   ONLY: pi,&
                                               twopi
    USE message_passing,                 ONLY: mp_comm_type
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: fm_contract_ABA,&
+                                              parallel_gemm
    USE particle_types,                  ONLY: particle_type
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: G_occ_vir_column_factors
@@ -1786,8 +1788,15 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Adds the head and zone remainder of the 2D Γ-point correction to Σ^c in the AO basis at output i,
-!>        Σ^c(∓i|τ|) ∓= factor ΔS[G^occ/vir],  ΔS[G]_λσ = Σ_{n=0}^{2} K_i^(n)(A(λ), A(σ)) [(E^n C f)(E^n C f)ᵀ]_λσ,
-!>        K_i^(n)(A,B) = (1/A) ½ [k_i^(n)(A,B) + k_i^(n)(B,A)], E^0 = S, f_m of G^occ/vir = C f² Cᵀ.
+!>
+!>          Σ^c(∓i|τ|) ∓= factor ΔS[G^occ/vir],
+!>          ΔS[G]_λσ = Σ_{κρ} (S^½)_λκ ΔS̃_κρ (S^½)_ρσ,
+!>          ΔS̃_κρ = Σ_{n=0}^{2} K_i^(n)(A(κ), A(ρ)) [(X^n f)(X^n f)ᵀ]_κρ,
+!>          X^0 = S^½ C,  X^n = S^½ C (Cᵀ E^n C) for n = 1, 2,  f_m of G^occ/vir = C f² Cᵀ,
+!>          K_i^(n)(A,B) = (1/A) ½ [k_i^(n)(A,B) + k_i^(n)(B,A)].
+!>
+!>        The atomic charges of ψ_n ψ_m are Löwdin charges (from S^½ C), which are at most 1. Mulliken
+!>        charges, C_κn (S C)_κm, have no upper bound for empty orbitals of a diffuse basis.
 !> \param bs_env band-structure environment (MOs, energies, AO form factors, kernel tables)
 !> \param i_out output i of the frequency set (time point τ_i, or 1 for ω = 0)
 !> \param tau |τ_i| (0 for static COHSEX)
@@ -1823,8 +1832,8 @@ CONTAINS
       CPASSERT(i_out >= 1 .AND. i_out <= SIZE(qc%K_head, 2))
       n_ao = bs_env%n_ao
 
-      ! E^n C, n = 0, 1, 2, per spin, built at the first call
-      IF (.NOT. ALLOCATED(qc%fm_ao_form_mo)) CALL ao_form_factors_times_mos(bs_env)
+      ! S^½ and X^n, n = 0, 1, 2, per spin, built at the first call
+      IF (.NOT. ALLOCATED(qc%fm_ao_form_mo)) CALL lowdin_form_factors_times_mos(bs_env)
 
       ! atom A(µ) of every AO and the runs of local rows (columns) on one atom
       ALLOCATE (atom_of_ao(n_ao))
@@ -1845,12 +1854,14 @@ CONTAINS
          ! f_m of G_occ_vir over the sector
          CALL G_occ_vir_column_factors(bs_env, tau, ispin, i_sector == 1, first_mo, column_factors)
          IF (SIZE(column_factors) > 0) THEN
-            ! ΔS = Σ_n K^(n) ∘ (E^n C f)(E^n C f)ᵀ
+            ! ΔS = Σ_n K^(n) ∘ (X^n f)(X^n f)ᵀ
             CALL cp_fm_set_all(fm_dS, 0.0_dp)
             DO n = 0, 2
                CALL build_ao_propagator(qc%fm_ao_form_mo(n + 1, ispin), column_factors, first_mo, fm_work, fm_X)
                CALL add_head_kernel_times_matrix(qc, i_out, n, atom_of_ao, rseg, cseg, fm_X, fm_dS)
             END DO
+            ! ΔS ← S^½ ΔS S^½
+            CALL fm_contract_ABA(qc%fm_s_half, fm_dS, workspace=fm_X)
             IF (i_sector == 1) THEN
                CALL cp_fm_scale_and_add(1.0_dp, fm_Sigma_neg, -factor, fm_dS)
             ELSE
@@ -1872,35 +1883,47 @@ CONTAINS
    END SUBROUTINE q0_corr_ao_head_sigma
 
 ! **************************************************************************************************
-!> \brief E^n C, n = 0, 1, 2 (E^0 = S), for every spin (qc%fm_ao_form_mo(n + 1, spin)), in the layout
-!>        of fm_mo_coeff_Gamma, for q0_corr_ao_head_sigma; releases E^1, E^2.
+!> \brief S^½ and, for every spin, the matrices X^n (qc%fm_ao_form_mo(n + 1, spin)) of
+!>        q0_corr_ao_head_sigma, in the layout of fm_mo_coeff_Gamma; releases E^1, E^2.
 !> \param bs_env band-structure environment (S, MOs, AO form factors)
 ! **************************************************************************************************
-   SUBROUTINE ao_form_factors_times_mos(bs_env)
+   SUBROUTINE lowdin_form_factors_times_mos(bs_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      INTEGER                                            :: ispin, n, n_ao
+      INTEGER                                            :: ispin, n, n_ao, n_dependent, n_mo
+      TYPE(cp_fm_type)                                   :: fm_work
       TYPE(q0_corr_type), POINTER                        :: qc
 
       qc => bs_env%q0_corr
       CPASSERT(ALLOCATED(qc%fm_ao_form))
       n_ao = bs_env%n_ao
+      n_mo = MIN(n_ao, bs_env%n_mo_retained)
+
+      ! S^½
+      CALL cp_fm_create(fm_work, bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_fm_create(qc%fm_s_half, bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_fm_to_fm(bs_env%fm_s_Gamma, qc%fm_s_half)
+      CALL cp_fm_power(qc%fm_s_half, fm_work, 0.5_dp, 0.0_dp, n_dependent)
+
       ALLOCATE (qc%fm_ao_form_mo(3, bs_env%n_spin))
       DO ispin = 1, bs_env%n_spin
-         DO n = 0, 2
+         ! X^0_κm = Σ_λ (S^½)_κλ C_λm
+         CALL cp_fm_create(qc%fm_ao_form_mo(1, ispin), bs_env%fm_mo_coeff_Gamma(ispin)%matrix_struct)
+         CALL parallel_gemm('N', 'N', n_ao, n_ao, n_ao, 1.0_dp, qc%fm_s_half, &
+                            bs_env%fm_mo_coeff_Gamma(ispin), 0.0_dp, qc%fm_ao_form_mo(1, ispin))
+         DO n = 1, 2
+            ! X^n_κm = Σ_p X^0_κp Σ_λσ C_λp E^n_λσ C_σm  (= S^(-½) E^n C if C Cᵀ = S^(-1))
             CALL cp_fm_create(qc%fm_ao_form_mo(n + 1, ispin), bs_env%fm_mo_coeff_Gamma(ispin)%matrix_struct)
-            IF (n == 0) THEN
-               CALL parallel_gemm('N', 'N', n_ao, n_ao, n_ao, 1.0_dp, bs_env%fm_s_Gamma, &
-                                  bs_env%fm_mo_coeff_Gamma(ispin), 0.0_dp, qc%fm_ao_form_mo(n + 1, ispin))
-            ELSE
-               CALL parallel_gemm('N', 'N', n_ao, n_ao, n_ao, 1.0_dp, qc%fm_ao_form(n), &
-                                  bs_env%fm_mo_coeff_Gamma(ispin), 0.0_dp, qc%fm_ao_form_mo(n + 1, ispin))
-            END IF
+            CALL fm_contract_ABA(bs_env%fm_mo_coeff_Gamma(ispin), qc%fm_ao_form(n), fm_work, &
+                                 workspace=qc%fm_ao_form_mo(n + 1, ispin))
+            CALL parallel_gemm('N', 'N', n_ao, n_ao, n_mo, 1.0_dp, qc%fm_ao_form_mo(1, ispin), &
+                               fm_work, 0.0_dp, qc%fm_ao_form_mo(n + 1, ispin))
          END DO
       END DO
+      CALL cp_fm_release(fm_work)
       CALL cp_fm_release(qc%fm_ao_form)
 
-   END SUBROUTINE ao_form_factors_times_mos
+   END SUBROUTINE lowdin_form_factors_times_mos
 
 ! **************************************************************************************************
 !> \brief Runs of consecutive local indices on one atom: run r covers the local indices

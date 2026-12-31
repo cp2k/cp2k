@@ -19,7 +19,7 @@
 !>          Σ^x_λσ    = −Σ_ll' ϕ_λ(r_l) [(ϕ D ϕᵀ)_ll' ∘ (Z V^tr Zᵀ)_ll'] ϕ_σ(r_l')
 !>          Σ^c_λσ(0) = ½ Σ_ll' ϕ_λ(r_l) [(ϕ (G^vir − G^occ) ϕᵀ)_ll' ∘ (Z W_f(0) Zᵀ)_ll'] ϕ_σ(r_l')
 !>          3D:  Σ^c_λσ(0) += Σ_n (S C)_λn ΔΣ^c_n(0) (S C)_σn,  ΔΣ^c_n(0) = ½ Σ_m sgn(ϵ_m − ϵ_F) Ŵ_nm(0)
-!>          2D (GPW):  Σ^c_λσ(0) += ½ Σ_n K^(n)(A(λ),A(σ)) [E^n (G^vir − G^occ) E^n]_λσ
+!>          2D (GPW):  Σ^c(0) += ½ (ΔS[G^vir] − ΔS[G^occ]), ΔS of q0_corr_ao_head_sigma
 !>          H^QP_mn(k) = ϵ_n δ_mn + Σ^x_mn − v^xc_mn + α_mn Σ^c_mn   (occ-vir blocks zero)
 !>
 !>        G^occ/vir = Σ_n^occ/vir C_n e^(−|(ϵ_n − ϵ_F) τ|) C_nᵀ; the same physics and output as the
@@ -142,7 +142,7 @@ CONTAINS
          END IF
 
          ! ===========================================================================
-         ! 7. GPW slab: Σ^c_λσ(0) += ½ Σ_n K^(n)(A(λ), A(σ)) [E^n (G^vir − G^occ) E^n]_λσ
+         ! 7. GPW slab: Σ^c(0) += ½ (ΔS[G^vir] − ΔS[G^occ]), ΔS of q0_corr_ao_head_sigma
          ! ===========================================================================
          CALL add_ao_head_to_static_Sigma_c(bs_env, fm_Sigma_c_Gamma)
 
