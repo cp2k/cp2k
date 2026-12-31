@@ -1404,13 +1404,9 @@ CONTAINS
       INTEGER                                            :: handle, i, j, k, lb1, lb2, lb3, ub1, &
                                                             ub2, ub3
       INTEGER, DIMENSION(2, 3)                           :: bounds_local
-      REAL(dp)                                           :: fx, fy, fz, gx, gy, gz, hx, hy, hz, xi0, &
-                                                            xil, xir, yj0, yjl, yjr, zk0, zkl, zkr
-      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: xlocll, xloclr, ylocll, yloclr, zlocll, &
-                                                            zloclr
+      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: wx, wy, wz
       REAL(dp), DIMENSION(2)                             :: x_xtnt, y_xtnt, z_xtnt
       REAL(dp), DIMENSION(3)                             :: per
-      REAL(dp), DIMENSION(3, 3)                          :: prefactor
 
       CALL timeset(routineN, handle)
 
@@ -1419,8 +1415,7 @@ CONTAINS
       lb2 = bounds_local(1, 2); ub2 = bounds_local(2, 2)
       lb3 = bounds_local(1, 3); ub3 = bounds_local(2, 3)
 
-      ALLOCATE (xlocll(lb1:ub1), ylocll(lb2:ub2), zlocll(lb3:ub3))
-      ALLOCATE (xloclr(lb1:ub1), yloclr(lb2:ub2), zloclr(lb3:ub3))
+      ALLOCATE (wx(lb1:ub1), wy(lb2:ub2), wz(lb3:ub3))
 
 ! periodicities
       per = cell_xtnts(2, :) - cell_xtnts(1, :)
@@ -1429,55 +1424,56 @@ CONTAINS
       y_xtnt(1) = MINVAL(tile_vertices(2, :)); y_xtnt(2) = MAXVAL(tile_vertices(2, :))
       z_xtnt(1) = MINVAL(tile_vertices(3, :)); z_xtnt(2) = MAXVAL(tile_vertices(3, :))
 
-! prefactor: columns: left, original, right - rows: x , y, z directions
-      prefactor = 0.5_dp
+      CALL aa_tile_profile_1d(x_locl(lb1:ub1), x_xtnt, per(1), sigma, is_periodic, wx)
+      CALL aa_tile_profile_1d(y_locl(lb2:ub2), y_xtnt, per(2), sigma, is_periodic, wy)
+      CALL aa_tile_profile_1d(z_locl(lb3:ub3), z_xtnt, per(3), sigma, is_periodic, wz)
 
-      IF (is_periodic) THEN
-         DO k = lb3, ub3
-            DO j = lb2, ub2
-               DO i = lb1, ub1
-                  xi0 = x_locl(i); yj0 = y_locl(j); zk0 = z_locl(k)
-                  xil = x_locl(i) - per(1); yjl = y_locl(j) - per(2); zkl = z_locl(k) - per(3)
-                  xir = x_locl(i) + per(1); yjr = y_locl(j) + per(2); zkr = z_locl(k) + per(3)
-
-                  ! points from the original cell local to the current processor
-                  fx = prefactor(1, 2)*(erf((xi0 - x_xtnt(1))/sigma) - erf((xi0 - x_xtnt(2))/sigma))
-                  fy = prefactor(2, 2)*(erf((yj0 - y_xtnt(1))/sigma) - erf((yj0 - y_xtnt(2))/sigma))
-                  fz = prefactor(3, 2)*(erf((zk0 - z_xtnt(1))/sigma) - erf((zk0 - z_xtnt(2))/sigma))
-
-                  ! periodically replicated cell on the left, points local to the current processor
-                  gx = prefactor(1, 1)*(erf((xil - x_xtnt(1))/sigma) - erf((xil - x_xtnt(2))/sigma))
-                  gy = prefactor(2, 1)*(erf((yjl - y_xtnt(1))/sigma) - erf((yjl - y_xtnt(2))/sigma))
-                  gz = prefactor(3, 1)*(erf((zkl - z_xtnt(1))/sigma) - erf((zkl - z_xtnt(2))/sigma))
-
-                  ! periodically replicated cell on the right, points local to the current processor
-                  hx = prefactor(1, 3)*(erf((xir - x_xtnt(1))/sigma) - erf((xir - x_xtnt(2))/sigma))
-                  hy = prefactor(2, 3)*(erf((yjr - y_xtnt(1))/sigma) - erf((yjr - y_xtnt(2))/sigma))
-                  hz = prefactor(3, 3)*(erf((zkr - z_xtnt(1))/sigma) - erf((zkr - z_xtnt(2))/sigma))
-
-                  tile_pw%array(i, j, k) = (fx + gx + hx)*(fy + gy + hy)*(fz + gz + hz)
-               END DO
+      DO k = lb3, ub3
+         DO j = lb2, ub2
+            DO i = lb1, ub1
+               tile_pw%array(i, j, k) = (wx(i)*wy(j))*wz(k)
             END DO
          END DO
-      ELSE
-         DO k = lb3, ub3
-            DO j = lb2, ub2
-               DO i = lb1, ub1
-                  xi0 = x_locl(i); yj0 = y_locl(j); zk0 = z_locl(k)
+      END DO
 
-                  fx = 0.5_dp*(erf((xi0 - x_xtnt(1))/sigma) - erf((xi0 - x_xtnt(2))/sigma))
-                  fy = 0.5_dp*(erf((yj0 - y_xtnt(1))/sigma) - erf((yj0 - y_xtnt(2))/sigma))
-                  fz = 0.5_dp*(erf((zk0 - z_xtnt(1))/sigma) - erf((zk0 - z_xtnt(2))/sigma))
-
-                  tile_pw%array(i, j, k) = fx*fy*fz
-               END DO
-            END DO
-         END DO
-      END IF
+      DEALLOCATE (wx, wy, wz)
 
       CALL timestop(handle)
 
    END SUBROUTINE aa_tile_pw_compute
+
+! **************************************************************************************************
+!> \brief computes a 1D smoothed box profile for an axis-aligned tile
+!> \param coords grid coordinates along one axis
+!> \param xtnt lower and upper tile extents along the axis
+!> \param period cell length along the axis
+!> \param sigma edge transition width
+!> \param is_periodic whether to include left and right periodic images
+!> \param profile evaluated 1D tile profile
+! **************************************************************************************************
+   SUBROUTINE aa_tile_profile_1d(coords, xtnt, period, sigma, is_periodic, profile)
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: coords
+      REAL(dp), DIMENSION(2), INTENT(IN)                 :: xtnt
+      REAL(dp), INTENT(IN)                               :: period, sigma
+      LOGICAL, INTENT(IN)                                :: is_periodic
+      REAL(dp), DIMENSION(:), INTENT(OUT)                :: profile
+
+      INTEGER                                            :: i
+      REAL(dp)                                           :: x0, xl, xr
+
+      DO i = 1, SIZE(coords)
+         x0 = coords(i)
+         profile(i) = 0.5_dp*(erf((x0 - xtnt(1))/sigma) - erf((x0 - xtnt(2))/sigma))
+         IF (is_periodic) THEN
+            xl = x0 - period
+            xr = x0 + period
+            profile(i) = profile(i) + &
+                         0.5_dp*(erf((xl - xtnt(1))/sigma) - erf((xl - xtnt(2))/sigma)) + &
+                         0.5_dp*(erf((xr - xtnt(1))/sigma) - erf((xr - xtnt(2))/sigma))
+         END IF
+      END DO
+
+   END SUBROUTINE aa_tile_profile_1d
 
 ! **************************************************************************************************
 !> \brief computes the pw data corresponding to an arbitrary (rectangular-shaped) tile
