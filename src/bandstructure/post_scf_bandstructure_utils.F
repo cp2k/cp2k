@@ -462,8 +462,8 @@ CONTAINS
       REAL(KIND=dp), PARAMETER                           :: eps_kp_is_gamma = 1.0E-8_dp
 
       INTEGER                                            :: handle, i_dim, n_kp_in_line, &
-                                                            n_special_kp, nkp, nkp_only_bs, &
-                                                            nkp_only_DOS, u
+                                                            n_special_kp, nkp, nkp_full_mesh, &
+                                                            nkp_only_bs, nkp_only_DOS, u
       INTEGER, DIMENSION(3)                              :: nkp_grid, periodic
       LOGICAL                                            :: gamma_only, static_cohsex
 
@@ -518,16 +518,10 @@ CONTAINS
 
       END DO
 
-      ! use the k <-> -k symmetry to reduce the number of kpoints
-      IF (nkp_grid(1) > 1) THEN
-         nkp_only_DOS = (nkp_grid(1) + 1)/2*nkp_grid(2)*nkp_grid(3)
-      ELSE IF (nkp_grid(2) > 1) THEN
-         nkp_only_DOS = nkp_grid(1)*(nkp_grid(2) + 1)/2*nkp_grid(3)
-      ELSE IF (nkp_grid(3) > 1) THEN
-         nkp_only_DOS = nkp_grid(1)*nkp_grid(2)*(nkp_grid(3) + 1)/2
-      ELSE
-         nkp_only_DOS = 1
-      END IF
+      ! use the k <-> -k symmetry to reduce the number of k-points: of the N mesh points of compute_xkp,
+      ! point j and point N+1-j are k and -k; for odd N, the middle point (N+1)/2 is Γ
+      nkp_full_mesh = PRODUCT(nkp_grid)
+      nkp_only_DOS = (nkp_full_mesh + 1)/2
 
       ! we will compute the GW QP levels for all k's in the bandstructure path but also
       ! for all k-points from the SCF (e.g. for DOS or for self-consistent GW)
@@ -548,7 +542,11 @@ CONTAINS
 
       ALLOCATE (kpoints%xkp(3, nkp), kpoints%wkp(nkp))
       kpoints%wkp(:) = 0.0_dp
-      kpoints%wkp(1:nkp_only_DOS) = 1.0_dp/REAL(nkp_only_DOS, KIND=dp)
+      ! every k-point stands for k and -k, except Γ
+      kpoints%wkp(1:nkp_only_DOS) = 2.0_dp/REAL(nkp_full_mesh, KIND=dp)
+      IF (MODULO(nkp_full_mesh, 2) == 1) THEN
+         kpoints%wkp(nkp_only_DOS) = 1.0_dp/REAL(nkp_full_mesh, KIND=dp)
+      END IF
 
       CALL compute_xkp(kpoints%xkp, 1, nkp_only_DOS, nkp_grid)
 
@@ -1926,7 +1924,8 @@ CONTAINS
          CALL write_dos_pdos(DOS_scf, PDOS_scf, bs_env, qs_env, "SCF", E_min, band_edges_scf%VBM)
       END IF
       IF (bs_env%do_ldos) THEN
-         CALL print_LDOS_main(LDOS_scf_2d, bs_env, band_edges_scf, "SCF")
+         ! the energy grid of the LDOS starts from band_edges_scf_guess, see add_to_LDOS_2d
+         CALL print_LDOS_main(LDOS_scf_2d, bs_env, band_edges_scf_guess, "SCF")
       END IF
 
       IF (bs_env%do_soc) THEN
@@ -1936,10 +1935,7 @@ CONTAINS
                                 E_min, band_edges_scf_SOC%VBM)
          END IF
          IF (bs_env%do_ldos) THEN
-            ! argument band_edges_scf is actually correct because the non-SOC band edges
-            ! have been used as reference in add_to_LDOS_2d
-            CALL print_LDOS_main(LDOS_scf_2d_SOC, bs_env, band_edges_scf, &
-                                 "SCF_SOC")
+            CALL print_LDOS_main(LDOS_scf_2d_SOC, bs_env, band_edges_scf_guess, "SCF_SOC")
          END IF
       END IF
 

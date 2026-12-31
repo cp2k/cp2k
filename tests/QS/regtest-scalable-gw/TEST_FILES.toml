@@ -34,4 +34,10 @@
 "11_G0W0_Gamma_W_3D_CH4.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 34.045}]
 
 "12_G0W0_Gamma_W_1D_H2.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 23.837}]
+
+# DOS and LDOS without GW on an odd k-point mesh whose valence band maximum is not at Gamma
+"13_SCF_DOS_LDOS_1D_H2.inp" = [
+  {matcher = "DOS_SCF_H2_chain", file = "DOS_PDOS_SCF.out", tol = 1e-03, ref = 1.64846},
+  {matcher = "LDOS_SCF_H2_chain", file = "LDOS_SCF_at_x_3.75_A_and_y_4.00_A", tol = 5e-02, ref = 0.040}
+]
 #EOF
