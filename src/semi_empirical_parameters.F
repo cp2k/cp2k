@@ -699,6 +699,8 @@ CONTAINS
 
       REAL(KIND=dp), PARAMETER                           :: Ang = 0.529167_dp, eV = 27.21_dp
 
+! Preserve the units of the PNNL fit when converting its parameters to CP2K units.
+
       sep%typ = do_method_pnnl
       sep%name = ptable(z)%name
       sep%eheat = ptable(z)%heat_of_formation/kcalmol
