@@ -17,6 +17,10 @@ PROGRAM xyz2dcd
 ! and comment the corresponding variable declarations below
 ! USE ISO_FORTRAN_ENV, ONLY: error_unit,input_unit,output_unit
 
+   USE kinds,                           ONLY: dp,&
+                                              sp
+   USE mathconstants,                   ONLY: degree
+
    IMPLICIT NONE
 
    ! Comment the following lines if the ISO_FORTRAN_ENV is used (see above)
@@ -31,16 +35,10 @@ PROGRAM xyz2dcd
    CHARACTER(LEN=*), PARAMETER :: routineN = "xyz2dcd", &
                                   version_info = routineN//" v1.0 (30.06.2020, Matthias Krack)"
 
-   INTEGER, PARAMETER :: dp = SELECTED_REAL_KIND(14, 200), &
-                         sp = SELECTED_REAL_KIND(6, 30)
    INTEGER, PARAMETER :: default_string_length = 240, &
                          cell_file_unit = 10, &
                          dcd_file_unit = 11, &
                          xyz_file_unit = default_input_unit
-
-   REAL(KIND=dp), PARAMETER :: pi = 3.14159265358979323846264338_dp
-!  REAL(KIND=dp), PARAMETER :: angstrom = 0.52917720859_dp            ! [a.u.] -> [Angstrom]
-   REAL(KIND=dp), PARAMETER :: degree = 180.0_dp/pi                   ! [rad]  -> [degree]
 
    ! Variables
   CHARACTER(LEN=default_string_length)               :: arg, cell_file_name, dcd_file_name, message, remark1, remark2, remark_xyz, &
