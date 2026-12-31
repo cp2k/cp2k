@@ -266,8 +266,10 @@ CONTAINS
 
       ehfx = 0.0_dp
 
+      ! MP2, RPA and GW free the stored integrals to save memory: then recompute them as for a new geometry
+      my_geo_change = geometry_did_change .OR. ANY(x_data(irep, :)%memory_parameter%stored_integrals_freed)
+      x_data(irep, :)%memory_parameter%stored_integrals_freed = .FALSE.
       ! This is not very clean, but effective. ispin can only be 2 if we do the beta spin part in core
-      my_geo_change = geometry_did_change
       IF (ispin == 2) my_geo_change = .FALSE.
 
       logger => cp_get_default_logger()

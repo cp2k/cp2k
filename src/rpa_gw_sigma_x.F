@@ -134,8 +134,9 @@ CONTAINS
          do_kpoints_from_Gamma, do_ri_Sigma_x, really_read_line
       REAL(KIND=dp) :: E_GAP_GW, E_HOMO_GW, E_LUMO_GW, eh1, ehfx, eigval_dft, eigval_hf_at_dft, &
          energy_exc, energy_exc1, energy_exc1_aux_fit, energy_exc_aux_fit, energy_total, &
-         exx_minus_vxc, hfx_fraction, min_direct_HF_at_DFT_gap, t1, t2, tmp
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: Eigenval_kp_HF_at_DFT, vec_Sigma_x
+         exx_minus_vxc, min_direct_HF_at_DFT_gap, t1, t2, tmp
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: Eigenval_kp_HF_at_DFT, hfx_fraction, &
+                                                            vec_Sigma_x
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Eigenval_kp, vec_Sigma_x_minus_vxc_gw, &
                                                             vec_Sigma_x_minus_vxc_gw_im
       TYPE(admm_type), POINTER                           :: admm_env
@@ -147,8 +148,8 @@ CONTAINS
                                                             matrix_ks_aux_fit_hfx, rho_ao, &
                                                             rho_ao_aux_fit
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: matrix_ks_2d, matrix_ks_kp_im, &
-         matrix_ks_kp_re, matrix_ks_transl, matrix_sigma_x_minus_vxc, matrix_sigma_x_minus_vxc_im, &
-         rho_ao_2d
+         matrix_ks_kp_re, matrix_ks_scf, matrix_ks_transl, matrix_sigma_x_minus_vxc, &
+         matrix_sigma_x_minus_vxc_im, rho_ao_2d
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints, kpoints_Sigma
       TYPE(mo_window_type)                               :: bse_window
@@ -163,7 +164,7 @@ CONTAINS
       NULLIFY (admm_env, matrix_ks, matrix_ks_aux_fit, rho_ao, matrix_sigma_x_minus_vxc, input, &
                xc_section, xc_section_admm_aux, xc_section_admm_prim, hfx_sections, rho, &
                dft_control, para_env, ks_env, mo_coeff, matrix_sigma_x_minus_vxc_im, matrix_ks_aux_fit_hfx, &
-               rho_aux_fit, rho_ao_aux_fit)
+               rho_aux_fit, rho_ao_aux_fit, matrix_ks_scf)
 
       CALL timeset(routineN, handle)
 
@@ -198,6 +199,7 @@ CONTAINS
          CALL get_qs_env(qs_env, &
                          admm_env=admm_env, &
                          matrix_ks=matrix_ks, &
+                         matrix_ks_kp=matrix_ks_transl, &
                          rho=rho, &
                          input=input, &
                          dft_control=dft_control, &
@@ -222,6 +224,16 @@ CONTAINS
       END IF
 
       nspins = dft_control%nspins
+
+      ! matrix_ks of qs_env is work space below: keep the Kohn-Sham matrix of the SCF for later
+      ! properties (e.g. TDDFPT). Without k-points, matrix_ks_transl(:, 1) are the matrices of matrix_ks
+      CALL dbcsr_allocate_matrix_set(matrix_ks_scf, nspins, dft_control%nimages)
+      DO i_img = 1, dft_control%nimages
+         DO ispin = 1, nspins
+            ALLOCATE (matrix_ks_scf(ispin, i_img)%matrix)
+            CALL dbcsr_copy(matrix_ks_scf(ispin, i_img)%matrix, matrix_ks_transl(ispin, i_img)%matrix)
+         END DO
+      END DO
 
       ! safe ks matrix for later: we will transform matrix_ks
       ! to T-cell index and then to k-points for band structure calculation
@@ -300,7 +312,8 @@ CONTAINS
       CALL section_vals_get(hfx_sections, explicit=do_hfx)
 
       IF (do_hfx) THEN
-         hfx_fraction = qs_env%x_data(1, 1)%general_parameter%fraction
+         ! every HF section has its own fraction
+         ALLOCATE (hfx_fraction, SOURCE=qs_env%x_data(:, :)%general_parameter%fraction)
          qs_env%x_data(:, :)%general_parameter%fraction = 0.0_dp
       END IF
       xc_section => section_vals_get_subs_vals(input, "DFT%XC")
@@ -374,7 +387,8 @@ CONTAINS
       CALL section_vals_val_set(xc_section, "XC_FUNCTIONAL%_SECTION_PARAMETERS_", &
                                 i_val=myfun)
       IF (do_hfx) THEN
-         qs_env%x_data(:, :)%general_parameter%fraction = hfx_fraction
+         qs_env%x_data(:, :)%general_parameter%fraction = hfx_fraction(:, :)
+         DEALLOCATE (hfx_fraction)
       END IF
 
       IF (dft_control%do_admm) THEN
@@ -664,6 +678,14 @@ CONTAINS
          CALL para_env%sum(vec_Sigma_x_minus_vxc_gw)
 
       END IF
+
+      ! from here on matrix_ks is again the Kohn-Sham matrix of the SCF
+      DO i_img = 1, dft_control%nimages
+         DO ispin = 1, nspins
+            CALL dbcsr_copy(matrix_ks_transl(ispin, i_img)%matrix, matrix_ks_scf(ispin, i_img)%matrix)
+         END DO
+      END DO
+      CALL dbcsr_deallocate_matrix_set(matrix_ks_scf)
 
       IF (do_kpoints_cubic_RPA) THEN
          CALL dbcsr_deallocate_matrix_set(matrix_ks_kp_re)

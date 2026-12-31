@@ -58,8 +58,6 @@ MODULE qs_tddfpt2_utils
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_ks_methods,                   ONLY: qs_ks_build_kohn_sham_matrix
-   USE qs_ks_types,                     ONLY: qs_ks_env_type,&
-                                              set_ks_env
    USE qs_mo_types,                     ONLY: allocate_mo_set,&
                                               deallocate_mo_set,&
                                               get_mo_set,&
@@ -122,9 +120,7 @@ CONTAINS
       TYPE(cp_fm_type), POINTER                          :: mos_virt_spin
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(excited_energy_type), POINTER                 :: ex_env
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
-      TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
       TYPE(section_vals_type), POINTER                   :: print_section
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
@@ -134,13 +130,6 @@ CONTAINS
       CALL get_qs_env(qs_env, blacs_env=blacs_env, cell=cell, dft_control=dft_control, &
                       matrix_ks=matrix_ks, matrix_s=matrix_s, mos=mos, scf_env=scf_env)
       tddfpt_control => dft_control%tddfpt2_control
-      IF ((tddfpt_control%do_bse) .OR. (tddfpt_control%do_bse_w_only) .OR. &
-          (tddfpt_control%do_bse_gw_only)) THEN
-         NULLIFY (ks_env, ex_env)
-         CALL get_qs_env(qs_env, exstate_env=ex_env, ks_env=ks_env)
-         CALL dbcsr_copy(matrix_ks(1)%matrix, ex_env%matrix_ks(1)%matrix)
-         CALL set_ks_env(ks_env, matrix_ks=matrix_ks)
-      END IF
 
       CPASSERT(.NOT. ASSOCIATED(gs_mos))
       ! obtain occupied and virtual (unoccupied) ground-state Kohn-Sham orbitals

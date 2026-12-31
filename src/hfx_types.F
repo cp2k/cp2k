@@ -169,6 +169,7 @@ MODULE hfx_types
       INTEGER(int_8)                           :: size_p_screen = 0_int_8
       LOGICAL                                  :: treat_forces_in_core = .FALSE.
       LOGICAL                                  :: recalc_forces = .FALSE.
+      LOGICAL                                  :: stored_integrals_freed = .FALSE. !! to be recomputed at the next use
    END TYPE hfx_memory_type
 
 ! **************************************************************************************************

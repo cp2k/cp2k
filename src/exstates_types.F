@@ -75,7 +75,6 @@ MODULE exstates_types
       TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_w_matrix_MO => NULL()
       TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_a_matrix_MO => NULL()
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: gw_eigen
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks => NULL()
    END TYPE excited_energy_type
 
 CONTAINS
@@ -120,8 +119,6 @@ CONTAINS
       TYPE(excited_energy_type), POINTER                 :: ex_env
 
       IF (ASSOCIATED(ex_env)) THEN
-         IF (ASSOCIATED(ex_env%matrix_ks)) CALL dbcsr_deallocate_matrix_set(ex_env%matrix_ks)
-         NULLIFY (ex_env%matrix_ks)
          IF (ASSOCIATED(ex_env%matrix_pe)) CALL dbcsr_deallocate_matrix_set(ex_env%matrix_pe)
          NULLIFY (ex_env%matrix_pe)
          IF (ASSOCIATED(ex_env%matrix_hz)) CALL dbcsr_deallocate_matrix_set(ex_env%matrix_hz)

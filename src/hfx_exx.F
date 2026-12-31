@@ -114,14 +114,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calculate_exx'
 
-      INTEGER                                            :: handle, i, irep, ispin, mspin, n_rep_hf, &
+      INTEGER                                            :: handle, irep, ispin, mspin, n_rep_hf, &
                                                             nspins
       LOGICAL                                            :: calc_ints, hfx_treat_lsd_in_core, &
                                                             use_virial
       REAL(KIND=dp)                                      :: eh1, ehfx, t1, t2, tf1, tf2
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, matrix_ks_aux_fit, rho_ao, &
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, matrix_ks_aux_fit, &
+                                                            matrix_work_prim, rho_ao, &
                                                             rho_ao_aux_fit, rho_ao_resp
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_2d, rho_ao_2d
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_work_2d, rho_ao_2d
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(qs_energy_type), POINTER                      :: energy
@@ -133,7 +134,7 @@ CONTAINS
 
       t1 = m_walltime()
 
-      NULLIFY (input, para_env, matrix_ks, matrix_ks_aux_fit, rho, rho_ao, virial, &
+      NULLIFY (input, para_env, matrix_work_prim, matrix_ks, matrix_ks_aux_fit, rho, rho_ao, virial, &
                dft_control, rho_aux_fit, rho_ao_aux_fit)
 
       CALL exx_pre_hfx(hfx_sections, x_data, reuse_hfx)
@@ -162,14 +163,6 @@ CONTAINS
       CALL section_vals_get(hfx_sections, n_repetition=n_rep_hf)
       CALL section_vals_val_get(hfx_sections, "TREAT_LSD_IN_CORE", l_val=hfx_treat_lsd_in_core, &
                                 i_rep_section=1)
-
-      ! put matrix_ks to zero
-      DO i = 1, SIZE(matrix_ks)
-         CALL dbcsr_set(matrix_ks(i)%matrix, 0.0_dp)
-         IF (do_admm) THEN
-            CALL dbcsr_set(matrix_ks_aux_fit(i)%matrix, 0.0_dp)
-         END IF
-      END DO
 
       ! take the exact exchange energy from GW or calculate it
       IF (do_gw) THEN
@@ -201,30 +194,40 @@ CONTAINS
          mspin = 1
          IF (hfx_treat_lsd_in_core) mspin = nspins
 
+         ! matrix_work_prim: work matrix in the primary basis for the exact exchange (with ADMM only
+         ! for its XC correction). matrix_ks is not changed, later properties (e.g. TDDFPT) need it
+         CALL dbcsr_allocate_matrix_set(matrix_work_prim, nspins)
+         DO ispin = 1, nspins
+            ALLOCATE (matrix_work_prim(ispin)%matrix)
+            CALL dbcsr_copy(matrix_work_prim(ispin)%matrix, matrix_ks(ispin)%matrix)
+            CALL dbcsr_set(matrix_work_prim(ispin)%matrix, 0.0_dp)
+            IF (do_admm) CALL dbcsr_set(matrix_ks_aux_fit(ispin)%matrix, 0.0_dp)
+         END DO
+
          calc_ints = .TRUE.
          IF (reuse_hfx) calc_ints = .FALSE.
          IF (calc_forces .AND. do_im_time) calc_ints = .FALSE.
 
          ehfx = 0.0_dp
          IF (do_admm) THEN
-            matrix_ks_2d(1:nspins, 1:1) => matrix_ks_aux_fit(1:nspins)
+            matrix_work_2d(1:nspins, 1:1) => matrix_ks_aux_fit(1:nspins)
             rho_ao_2d(1:nspins, 1:1) => rho_ao_aux_fit(1:nspins)
          ELSE
-            matrix_ks_2d(1:nspins, 1:1) => matrix_ks(1:nspins)
+            matrix_work_2d(1:nspins, 1:1) => matrix_work_prim(1:nspins)
             rho_ao_2d(1:nspins, 1:1) => rho_ao(1:nspins)
          END IF
 
          DO irep = 1, n_rep_hf
 
             IF (x_data(irep, 1)%do_hfx_ri) THEN
-               CALL hfx_ri_update_ks(qs_env, x_data(irep, 1)%ri_data, matrix_ks_2d, ehfx, &
+               CALL hfx_ri_update_ks(qs_env, x_data(irep, 1)%ri_data, matrix_work_2d, ehfx, &
                                      rho_ao=rho_ao_2d, geometry_did_change=calc_ints, nspins=nspins, &
                                      hf_fraction=x_data(irep, 1)%general_parameter%fraction)
             ELSE
 
                DO ispin = 1, mspin
 
-                  CALL integrate_four_center(qs_env, x_data, matrix_ks_2d, eh1, &
+                  CALL integrate_four_center(qs_env, x_data, matrix_work_2d, eh1, &
                                              rho_ao_2d, hfx_sections, para_env, &
                                              calc_ints, irep, .TRUE., ispin=ispin)
                   ehfx = ehfx + eh1
@@ -278,7 +281,7 @@ CONTAINS
          ! ADMM XC correction
          IF (do_admm) THEN
 
-            CALL calc_exx_admm_xc_contributions(qs_env, matrix_ks, matrix_ks_aux_fit, x_data, &
+            CALL calc_exx_admm_xc_contributions(qs_env, matrix_work_prim, matrix_ks_aux_fit, x_data, &
                                                 energy%exc, energy%exc_aux_fit, &
                                                 calc_forces, use_virial)
 
@@ -289,6 +292,8 @@ CONTAINS
             energy%total = energy%total + energy%exc
 
          END IF
+
+         CALL dbcsr_deallocate_matrix_set(matrix_work_prim)
 
          IF (use_virial) THEN
             virial%pv_calculate = .FALSE.
