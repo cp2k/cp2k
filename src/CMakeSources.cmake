@@ -1413,6 +1413,7 @@ list(
   APPEND
   CP2K_SRCS_F
   ri_rs/ri_rs_ao_on_grid.F
+  ri_rs/ri_rs_dlp_gpu.F
   ri_rs/ri_rs_api.F
   ri_rs/ri_rs_first_geometry_restart.F
   ri_rs/ri_rs_gamma_dbcsr_matrices.F
@@ -1727,6 +1728,7 @@ set(CP2K_PROGS_F
     pseudopotentials/upf_local_integrals_unittest.F
     gapw_unittest.F
     kpoint_lattice_fft_unittest.F
+    ri_rs/ri_rs_dlp_gpu_unittest.F
     fft/fft_api_unittest.F
     kpoint_smearing_unittest.F
     motion/cell_opt_utils_unittest.F

@@ -26,18 +26,10 @@ MODULE ri_rs_kp_forces_stress
    USE input_constants,                      ONLY: do_potential_short
    USE integral_library_types,               ONLY: cutoff_screen_factor,&
                                                    library_libint
-   USE iso_c_binding,                        ONLY: c_associated,&
-                                                   c_double,&
-                                                   c_int,&
-                                                   c_loc,&
-                                                   c_null_ptr,&
-                                                   c_ptr,&
-                                                   c_size_t
    USE kinds,                                ONLY: dp,&
                                                    int_8
    USE kpoint_coulomb_2c,                    ONLY: ewald_reciprocal_forces_stress
    USE kpoint_transform,                     ONLY: cell_to_k_transform
-   USE local_gemm_api,                       ONLY: local_gemm_device_bytes
    USE machine,                              ONLY: m_walltime
    USE mathconstants,                        ONLY: z_one,&
                                                    z_zero
@@ -48,6 +40,9 @@ MODULE ri_rs_kp_forces_stress
    USE qs_environment_types,                 ONLY: qs_environment_type
    USE r12_fundamentals,                     ONLY: r12_fundamentals_init
    USE ri_rs_ao_on_grid,                     ONLY: evaluate_ao_basis_on_grid
+   USE ri_rs_dlp_gpu,                        ONLY: &
+        compute_cube, dlp_budget, dlp_gpu_type, finish_derivatives, finish_worker, &
+        prepare_derivatives, register_atom, report_dlp, start_worker
    USE ri_rs_kp_compute_Z_lP,                ONLY: solve_adjoint_Z_lP_q
    USE ri_rs_kp_compute_d_lP,                ONLY: cells_R_of_d_lP
    USE ri_rs_kp_compute_d_lP_analytic,       ONLY: &
@@ -149,76 +144,6 @@ MODULE ri_rs_kp_forces_stress
              metric_and_coulomb_adjoints
 
    INTEGER, PARAMETER :: message_elements = INT(message_chunk_GB*bytes_per_GB/8.0_dp)
-
-#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-   ! Fixed row maps and coefficients are shared until the parallel region ends.
-   TYPE, BIND(C) :: dlp_derivative_config
-      INTEGER(c_int) :: workers = 0, nl = 0, ng = 0, nao = 0, np = 0
-      INTEGER(c_int) :: first_l = 0, ncells = 0, natoms = 0, entry_stride = 0
-      INTEGER(c_size_t) :: budget = 0, na = 0, nb = 0
-      REAL(c_double) :: factor = 0
-      TYPE(c_ptr) :: ao = c_null_ptr, ri = c_null_ptr
-      TYPE(c_ptr) :: rows_of = c_null_ptr, lattice_value_start = c_null_ptr
-      TYPE(c_ptr) :: entry_start = c_null_ptr, cell_row = c_null_ptr, cell_entry = c_null_ptr
-   END TYPE dlp_derivative_config
-
-   ! Each thread owns its input panels and selected indices.
-   TYPE, BIND(C) :: dlp_derivative_buffers
-      TYPE(c_ptr) :: values = c_null_ptr, gradients = c_null_ptr, potential = c_null_ptr
-      TYPE(c_ptr) :: selected_rows = c_null_ptr, selected_points = c_null_ptr
-   END TYPE dlp_derivative_buffers
-
-   TYPE, BIND(C) :: dlp_ao_job
-      INTEGER(c_int) :: npoints = 0, nao = 0, nrows = 0, first_k = 0, offset = 0
-   END TYPE dlp_ao_job
-
-   TYPE, BIND(C) :: dlp_ri_job
-      INTEGER(c_int) :: atom = 0, cell = 0, np = 0, nrows = 0, npoints = 0
-   END TYPE dlp_ri_job
-
-   INTERFACE
-      FUNCTION ri_rs_dlp_coefficients(config) RESULT(coeff) BIND(C)
-         IMPORT :: c_ptr, dlp_derivative_config
-         TYPE(dlp_derivative_config), INTENT(IN) :: config
-         TYPE(c_ptr) :: coeff
-      END FUNCTION ri_rs_dlp_coefficients
-      SUBROUTINE ri_rs_dlp_free_coefficients(coeff) BIND(C)
-         IMPORT :: c_ptr
-         TYPE(c_ptr), VALUE :: coeff
-      END SUBROUTINE ri_rs_dlp_free_coefficients
-      FUNCTION ri_rs_dlp_derivative(coeff, buffers) RESULT(batch) BIND(C)
-         IMPORT :: c_ptr, dlp_derivative_buffers
-         TYPE(c_ptr), VALUE :: coeff
-         TYPE(dlp_derivative_buffers), INTENT(IN) :: buffers
-         TYPE(c_ptr) :: batch
-      END FUNCTION ri_rs_dlp_derivative
-      SUBROUTINE ri_rs_dlp_add_ao(batch, job) BIND(C)
-         IMPORT :: c_ptr, dlp_ao_job
-         TYPE(c_ptr), VALUE :: batch
-         TYPE(dlp_ao_job), INTENT(IN) :: job
-      END SUBROUTINE ri_rs_dlp_add_ao
-      SUBROUTINE ri_rs_dlp_gradient(batch, field) BIND(C)
-         IMPORT :: c_ptr, c_double
-         TYPE(c_ptr), VALUE :: batch
-         REAL(c_double), INTENT(OUT) :: field(*)
-      END SUBROUTINE ri_rs_dlp_gradient
-      SUBROUTINE ri_rs_dlp_add_ri(batch, job) BIND(C)
-         IMPORT :: c_ptr, dlp_ri_job
-         TYPE(c_ptr), VALUE :: batch
-         TYPE(dlp_ri_job), INTENT(IN) :: job
-      END SUBROUTINE ri_rs_dlp_add_ri
-      SUBROUTINE ri_rs_dlp_potential(batch, u) BIND(C)
-         IMPORT :: c_ptr, c_double
-         TYPE(c_ptr), VALUE :: batch
-         REAL(c_double), INTENT(OUT) :: u(*)
-      END SUBROUTINE ri_rs_dlp_potential
-      SUBROUTINE ri_rs_dlp_derivative_finish(batch, terms) BIND(C)
-         IMPORT :: c_ptr, c_double
-         TYPE(c_ptr), VALUE :: batch
-         REAL(c_double), INTENT(OUT) :: terms(*)
-      END SUBROUTINE ri_rs_dlp_derivative_finish
-   END INTERFACE
-#endif
 
 CONTAINS
 
@@ -3195,7 +3120,7 @@ CONTAINS
                                                             lattice_value_start(:), rows_of(:), &
                                                             selected_rows(:)
       INTEGER, TARGET :: selected_points(points_per_cube)
-      LOGICAL                                            :: has_potential
+      LOGICAL                                            :: has_potential, used(2)
       REAL(KIND=dp) :: ao_GB, available_GB, budget_GB, center(3), chunk_GB, cube_center(3), &
          cube_radius, decay, distance, field_max, lattice_GB, mesh_index(3), &
          points(3, points_per_cube), points_selected(3, points_per_cube), start_time, term(3), &
@@ -3208,9 +3133,9 @@ CONTAINS
                                                             potential(:, :), val_g(:)
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: values_at_points
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: gradients_at_points
-      TYPE(c_ptr)                                        :: batch, coeff
       TYPE(cell_type), POINTER                           :: cell
       TYPE(d_lP_quadrature_grid_type)                    :: settings
+      TYPE(dlp_gpu_type)                                 :: batch, coeff
       TYPE(radial_interpolation_type), ALLOCATABLE       :: aux_potentials(:)
 
       CALL timeset(routineN, handle)
@@ -3363,23 +3288,47 @@ CONTAINS
       next_progress = 1
       start_time = m_walltime()
 
-      coeff = c_null_ptr
-#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-      IF (SIZE(ao_values, KIND=c_size_t) > 0 .AND. SIZE(B_lattice, KIND=c_size_t) > 0) THEN
-         coeff = ri_rs_dlp_coefficients(dlp_derivative_config( &
-                                        workers=SIZE(dE_dR_thread, 3), nl=n_own, ng=points_per_cube, &
-                                        nao=max_ao_per_atom, np=max_ri_per_atom, first_l=first_l, &
-                                        ncells=n_cells_d, natoms=ri_rs_kp%ri_rs%n_atom, &
-                                        entry_stride=SIZE(entry_start, 1), &
-                                        budget=INT(local_gemm_device_bytes(ri_rs_kp%ri_rs%para_env%num_pe), c_size_t), &
-                                        na=SIZE(ao_values, KIND=c_size_t), nb=SIZE(B_lattice, KIND=c_size_t), &
-                                        factor=2.0_dp*settings%weight*prefactor, &
-                                        ao=C_LOC(ao_values), ri=C_LOC(B_lattice), rows_of=C_LOC(rows_of), &
-                                        lattice_value_start=C_LOC(lattice_value_start), entry_start=C_LOC(entry_start), &
-                                        cell_row=C_LOC(cell_row), cell_entry=C_LOC(cell_entry)))
+      used = .FALSE.
+      CALL prepare_derivatives(coeff, dlp_budget(ri_rs_kp%ri_rs%para_env), SIZE(dE_dR_thread, 3), n_own, &
+                               points_per_cube, (n_active_cells + n_cells_d)*ri_rs_kp%ri_rs%n_atom, &
+                               2.0_dp*settings%weight*prefactor, threshold, ao_values, ao_gradients, B_lattice)
+      IF (coeff%active()) THEN
+         BLOCK
+            INTEGER, ALLOCATABLE :: ao_rows(:, :), ri_rows(:, :)
+            REAL(dp), ALLOCATABLE :: ao_centers(:, :), ri_centers(:, :)
+
+            ! Map local interpolation rows to the packed coefficients once per rank.
+            ALLOCATE (ao_rows(n_own, n_active_cells), ri_rows(n_own, n_cells_d), &
+                      ao_centers(3, n_active_cells), ri_centers(3, n_cells_d))
+            DO a = 1, ri_rs_kp%ri_rs%n_atom
+               n_ao = ri_rs_kp%i_ao_end_from_atom(a) - ri_rs_kp%i_ao_start_from_atom(a) + 1
+               n_P = ri_rs_kp%i_RI_end_from_atom(a) - ri_rs_kp%i_RI_start_from_atom(a) + 1
+               ao_rows = -1
+               ri_rows = -1
+               DO j = 1, n_active_cells
+                  ao_centers(:, j) = image_position(ri_rs_kp, a, ri_rs_kp%ao_image_cells(:, active_cells(j)))
+                  DO k = row_start(a, j), next_row_start(row_start, a, j) - 1
+                     l = rows_of(k) - first_l + 1
+                     IF (l >= 1 .AND. l <= n_own) ao_rows(l, j) = value_start(a, j) + (k - row_start(a, j))*n_ao
+                  END DO
+               END DO
+               DO j = 1, n_cells_d
+                  ri_centers(:, j) = image_position(ri_rs_kp, a, cells_d(:, j))
+                  DO k = cell_start(j, a), cell_start(j + 1, a) - 1
+                     l = cell_row(k) - first_l + 1
+                     ri_rows(l, j) = lattice_value_start(a) + (cell_entry(k) - entry_start(first_l, a))*n_P
+                  END DO
+               END DO
+               decay = envelopes(2, a)*ri_rs_kp%ri_rs%ri_metric%omega**2/ &
+                       (envelopes(2, a) + 2.0_dp*ri_rs_kp%ri_rs%ri_metric%omega**2)
+               CALL register_atom(coeff, ri_rs_kp%ri_rs%basis_set_AO(kind_of_atom(a))%gto_basis_set, &
+                                  ri_rs_kp%ri_rs%basis_set_RI(kind_of_atom(a))%gto_basis_set, aux_potentials(a), &
+                                  ao_radius(a), envelopes(1, a), decay, a, ri_rs_kp%ri_rs%n_atom, &
+                                  ao_centers, ao_rows, ri_centers, ri_rows)
+               IF (.NOT. coeff%active()) EXIT
+            END DO
+         END BLOCK
       END IF
-#endif
-      MARK_USED(coeff)
       !$OMP PARALLEL DEFAULT(NONE) SHARED(ri_rs_kp, cell, active_cells, row_start, rows_of, &
       !$OMP        value_start, ao_values, ao_gradients, cells_d, settings, aux_potentials, &
       !$OMP        envelopes, threshold, cutoffs, entry_start, cell_start, cell_row, cell_entry, &
@@ -3393,25 +3342,20 @@ CONTAINS
       !$OMP        image_first_k, image_n_rows, image_center, j, k, l, mesh_index, n_ao, n_images, &
       !$OMP        n_P, n_points, n_rows, points, potential, product_rows, term, thread, U, val_g, &
       !$OMP        value_offset, values_at_points, n_selected, points_selected, row_field_max, &
-      !$OMP        selected_points, selected_rows, B_sub, grad_f, X, n_done_now)
+      !$OMP        selected_points, selected_rows, B_sub, grad_f, X, n_done_now) REDUCTION(.OR.:used)
       thread = omp_get_thread_num()
-      batch = c_null_ptr
-      ALLOCATE (f(points_per_cube, n_own), U(points_per_cube, n_own), row_field_max(n_own), &
-                selected_rows(MAXVAL(cell_start(2:, :) - cell_start(:n_cells_d, :))), &
-                image_atom(n_active_cells*ri_rs_kp%ri_rs%n_atom), grad_f(3, points_per_cube, n_own), &
-                image_cell(n_active_cells*ri_rs_kp%ri_rs%n_atom), &
-                potential(points_per_cube, max_ri_per_atom), &
-                image_first_k(n_active_cells*ri_rs_kp%ri_rs%n_atom), &
-                image_n_rows(n_active_cells*ri_rs_kp%ri_rs%n_atom), &
-                image_center(3, n_active_cells*ri_rs_kp%ri_rs%n_atom), &
-                val_g(points_per_cube*max_ao_per_atom), grad_g(3*points_per_cube*max_ao_per_atom))
-#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-      IF (c_associated(coeff)) THEN
-         batch = ri_rs_dlp_derivative(coeff, dlp_derivative_buffers( &
-                                      values=C_LOC(val_g), gradients=C_LOC(grad_g), potential=C_LOC(potential), &
-                                      selected_rows=C_LOC(selected_rows), selected_points=C_LOC(selected_points)))
+      CALL start_worker(batch, coeff)
+      IF (.NOT. batch%active()) THEN
+         ALLOCATE (f(points_per_cube, n_own), U(points_per_cube, n_own), row_field_max(n_own), &
+                   selected_rows(MAXVAL(cell_start(2:, :) - cell_start(:n_cells_d, :))), &
+                   image_atom(n_active_cells*ri_rs_kp%ri_rs%n_atom), grad_f(3, points_per_cube, n_own), &
+                   image_cell(n_active_cells*ri_rs_kp%ri_rs%n_atom), &
+                   potential(points_per_cube, max_ri_per_atom), &
+                   image_first_k(n_active_cells*ri_rs_kp%ri_rs%n_atom), &
+                   image_n_rows(n_active_cells*ri_rs_kp%ri_rs%n_atom), &
+                   image_center(3, n_active_cells*ri_rs_kp%ri_rs%n_atom), &
+                   val_g(points_per_cube*max_ao_per_atom), grad_g(3*points_per_cube*max_ao_per_atom))
       END IF
-#endif
       !$OMP DO SCHEDULE(DYNAMIC)
       DO cube = rank_in_rank_group, INT(n_total_cubes - 1), n_ranks_in_rank_group
          !$OMP ATOMIC CAPTURE
@@ -3441,11 +3385,15 @@ CONTAINS
          cube_radius = MAXVAL(NORM2(points(:, 1:n_points) - SPREAD(cube_center, 2, n_points), &
                                     DIM=1))
 
-         ! f_l and its gradient from the AO images with nonzero rows in this group
-         IF (.NOT. c_associated(batch)) THEN
-            f(1:n_points, :) = 0.0_dp
-            grad_f(:, 1:n_points, :) = 0.0_dp
+         IF (batch%active()) THEN
+            CALL compute_cube(batch, points(:, :n_points), cube_center, cube_radius)
+            used(2) = .TRUE.
+            CYCLE
          END IF
+
+         ! f_l and its gradient from the AO images with nonzero rows in this group
+         f(1:n_points, :) = 0.0_dp
+         grad_f(:, 1:n_points, :) = 0.0_dp
          n_images = 0
          DO j = 1, n_active_cells
             DO a = 1, ri_rs_kp%ri_rs%n_atom
@@ -3478,13 +3426,7 @@ CONTAINS
                                               gto_basis_set, center, cell, dphi=gradients_at_points, &
                                               cutoff_squared=ao_radius(a)**2, minimum_image=.FALSE.)
                first_value = value_start(a, j) + (first_k - row_start(a, j))*n_ao
-#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-               IF (c_associated(batch)) THEN
-                  CALL ri_rs_dlp_add_ao(batch, dlp_ao_job(npoints=n_points, nao=n_ao, nrows=n_rows, &
-                                                          first_k=first_k, offset=first_value))
-                  CYCLE
-               END IF
-#endif
+               used(1) = .TRUE.
                ! Contiguous rows can be accumulated directly, including all rows of dense images.
                l = rows_of(first_k) - first_l + 1
                IF (rows_of(first_k + n_rows - 1) - rows_of(first_k) == n_rows - 1) THEN
@@ -3515,18 +3457,13 @@ CONTAINS
 
          ! Screen with the original field. Weight its gradient once for all RI images.
          has_potential = .FALSE.
-#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-         IF (c_associated(batch)) CALL ri_rs_dlp_gradient(batch, f)
-#endif
          row_field_max(:) = MAXVAL(f(1:n_points, :)**2, DIM=1)
          f(1:n_points, :) = (2.0_dp*settings%weight*prefactor)*f(1:n_points, :)
-         IF (.NOT. c_associated(batch)) THEN
-            DO l = 1, n_own
-               DO i = 1, n_points
-                  grad_f(:, i, l) = f(i, l)*grad_f(:, i, l)
-               END DO
+         DO l = 1, n_own
+            DO i = 1, n_points
+               grad_f(:, i, l) = f(i, l)*grad_f(:, i, l)
             END DO
-         END IF
+         END DO
          DO c = 1, ri_rs_kp%ri_rs%n_atom
             n_P = ri_rs_kp%i_RI_end_from_atom(c) - ri_rs_kp%i_RI_start_from_atom(c) + 1
             decay = envelopes(2, c)*ri_rs_kp%ri_rs%ri_metric%omega**2/ &
@@ -3561,13 +3498,6 @@ CONTAINS
                                                     points_selected(:, 1:n_selected), &
                                                     ri_rs_kp%ri_rs%basis_set_RI(kind_of_atom(c))% &
                                                     gto_basis_set, center, aux_potentials(c))
-#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-               IF (c_associated(batch)) THEN
-                  CALL ri_rs_dlp_add_ri(batch, dlp_ri_job(atom=c, cell=i_T, np=n_P, nrows=n_rows, npoints=n_selected))
-                  has_potential = .TRUE.
-                  CYCLE
-               END IF
-#endif
                CALL enlarge_matrix(B_sub, n_P, n_rows)
                DO k = 1, n_rows
                   value_offset = lattice_value_start(c) + &
@@ -3597,9 +3527,6 @@ CONTAINS
          IF (.NOT. has_potential) CYCLE
 
          ! Replace U by K for the AO centres and grid points.
-#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-         IF (c_associated(batch)) CALL ri_rs_dlp_potential(batch, U)
-#endif
          U(1:n_points, :) = f(1:n_points, :)*U(1:n_points, :)
          DO i_image = 1, n_images
             a = image_atom(i_image)
@@ -3652,30 +3579,46 @@ CONTAINS
       IF (ALLOCATED(product_rows)) DEALLOCATE (product_rows)
       IF (ALLOCATED(B_sub)) DEALLOCATE (B_sub)
       IF (ALLOCATED(X)) DEALLOCATE (X)
-#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-      IF (c_associated(batch)) THEN
+      IF (batch%active()) THEN
          BLOCK
-            REAL(dp), ALLOCATABLE :: terms(:, :, :)
+            REAL(dp), ALLOCATABLE :: terms(:, :)
+            INTEGER :: index
 
-            ALLOCATE (terms(3, n_cells_d, ri_rs_kp%ri_rs%n_atom))
-            CALL ri_rs_dlp_derivative_finish(batch, terms)
-            DO c = 1, ri_rs_kp%ri_rs%n_atom
-               DO i_T = 1, n_cells_d
-                  term = terms(:, i_T, c)
-                  dE_dR_thread(:, c, thread) = dE_dR_thread(:, c, thread) + term
-                  CALL add_virial(virial_thread(:, :, thread), term, image_position(ri_rs_kp, c, cells_d(:, i_T)))
+            ! The two image lists and the grid rows use their physical centres
+            ! for the virial, including the translation of each periodic image.
+            ALLOCATE (terms(3, (n_active_cells + n_cells_d)*ri_rs_kp%ri_rs%n_atom + n_own))
+            CALL finish_worker(batch, terms)
+            index = 0
+            DO a = 1, ri_rs_kp%ri_rs%n_atom
+               DO j = 1, n_active_cells
+                  index = index + 1
+                  dE_dR_thread(:, a, thread) = dE_dR_thread(:, a, thread) + terms(:, index)
+                  center = image_position(ri_rs_kp, a, ri_rs_kp%ao_image_cells(:, active_cells(j)))
+                  CALL add_virial(virial_thread(:, :, thread), terms(:, index), center)
                END DO
             END DO
+            DO c = 1, ri_rs_kp%ri_rs%n_atom
+               DO i_T = 1, n_cells_d
+                  index = index + 1
+                  dE_dR_thread(:, c, thread) = dE_dR_thread(:, c, thread) + terms(:, index)
+                  CALL add_virial(virial_thread(:, :, thread), terms(:, index), image_position(ri_rs_kp, c, cells_d(:, i_T)))
+               END DO
+            END DO
+            DO l = first_l, last_l
+               index = index + 1
+               a = ri_rs_kp%ri_rs%grid_point_atom(l)
+               dE_dR_thread(:, a, thread) = dE_dR_thread(:, a, thread) + terms(:, index)
+               CALL add_virial(virial_thread(:, :, thread), terms(:, index), grid_atom_position(ri_rs_kp, l))
+            END DO
          END BLOCK
+      ELSE
+         DEALLOCATE (row_field_max, selected_rows)
+         DEALLOCATE (f, U, grad_f, image_atom, image_cell, &
+                     image_first_k, image_n_rows, image_center, val_g, grad_g, potential)
       END IF
-#endif
-      DEALLOCATE (row_field_max, selected_rows)
-      DEALLOCATE (f, U, grad_f, image_atom, image_cell, &
-                  image_first_k, image_n_rows, image_center, val_g, grad_g, potential)
       !$OMP END PARALLEL
-#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
-      CALL ri_rs_dlp_free_coefficients(coeff)
-#endif
+      CALL finish_derivatives(coeff)
+      CALL report_dlp(ri_rs_kp%ri_rs%para_env, ri_rs_kp%ri_rs%unit_nr, 'd_lP force and stress derivatives', used)
       CPASSERT(n_done == n_own_cubes)
       CALL write_ri_rs_progress(ri_rs_kp%ri_rs%unit_nr, 'd_lP quadrature cubes (rank 0)', &
                                 n_own_cubes, n_own_cubes, next_progress, start_time)

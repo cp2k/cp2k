@@ -493,6 +493,7 @@ if(CP2K_INSTALL_UNITTESTS)
     "upf_local_integrals_unittest"
     "gapw_unittest"
     "kpoint_lattice_fft_unittest"
+    "ri_rs_dlp_gpu_unittest"
     "fft_api_unittest"
     "kpoint_smearing_unittest"
     "qs_wf_topology_unittest"
@@ -538,6 +539,7 @@ if(CP2K_INSTALL_UNITTESTS)
                  pseudopotentials/upf_local_integrals_unittest.F)
   add_executable(gapw_unittest gapw_unittest.F)
   add_executable(kpoint_lattice_fft_unittest kpoint_lattice_fft_unittest.F)
+  add_executable(ri_rs_dlp_gpu_unittest ri_rs/ri_rs_dlp_gpu_unittest.F)
   add_executable(fft_api_unittest fft/fft_api_unittest.F)
   add_executable(kpoint_smearing_unittest kpoint_smearing_unittest.F)
   add_executable(qs_wf_topology_unittest qs_wf_topology_unittest.F)
