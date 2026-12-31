@@ -9,7 +9,6 @@
 #include "../offload/offload_library.h"
 #include <algorithm>
 #include <atomic>
-#include <cassert>
 #include <climits>
 #include <cstdint>
 #include <memory>
@@ -413,7 +412,6 @@ extern "C" bool ri_rs_dlp_append(Batch *s, const FitJob *job) {
   if (h.slot <= 0 || h.slot > s->slots)
     return false;
   const int j = s->count.fetch_add(1, std::memory_order_relaxed);
-  assert(j < s->slots);
   if (j >= s->slots)
     return false;
   s->headers[j] = {h.slot - 1, h.first - 1, h.np, h.nrows, h.npoints};
