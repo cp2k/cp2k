@@ -283,7 +283,9 @@ CONTAINS
                           description="For slab calculations with asymmetric geometries, activate the correction of "// &
                           "the electrostatic potential with "// &
                           "by compensating for the surface dipole. Implemented only for slabs with normal "// &
-                          "parallel to one Cartesian axis. The normal direction is given by the keyword SURF_DIP_DIR", &
+                          "parallel to one Cartesian axis. The normal direction is given by the keyword SURF_DIP_DIR. "// &
+                          "The dipole moment of a charged slab depends on the position of the plane where the "// &
+                          "correction is applied: set SURF_DIP_POS to keep this plane fixed when atoms move.", &
                           usage="SURF_DIP", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE., &

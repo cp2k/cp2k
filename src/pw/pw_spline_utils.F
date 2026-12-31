@@ -3159,23 +3159,23 @@ CONTAINS
       INTEGER, DIMENSION(2, 3)                           :: bo, bo_l
       INTEGER, DIMENSION(4)                              :: ii, ij, ik
       LOGICAL                                            :: my_mpsum
-      REAL(KIND=dp) :: a1, a2, a3, b1, b2, b3, c1, c2, c3, d1, d2, d3, dr1, dr2, dr3, e1, e2, e3, &
-         f1, f2, f3, g1, g2, g3, h1, h2, h3, p1, p2, p3, q1, q2, q3, r1, r2, r3, s1, s2, s3, s4, &
-         t1, t2, t3, t4, u1, u2, u3, v1, v2, v3, v4, xd1, xd2, xd3
+      REAL(KIND=dp) :: a1, a2, a3, b1, b2, b3, c1, c2, c3, d1, d2, d3, e1, e2, e3, f1, f2, f3, g1, &
+         g2, g3, h1, h2, h3, p1, p2, p3, q1, q2, q3, r1, r2, r3, s1, s2, s3, s4, t1, t2, t3, t4, &
+         u1, u2, u3, v1, v2, v3, v4, xd1, xd2, xd3
+      REAL(KIND=dp), DIMENSION(3)                        :: vec_grid
       REAL(KIND=dp), DIMENSION(4, 4, 4)                  :: box
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: grid
 
       NULLIFY (grid)
       my_mpsum = (pw%pw_grid%para%mode /= PW_MODE_LOCAL)
       npts = pw%pw_grid%npts
-      ivec = FLOOR(vec/pw%pw_grid%dr)
-      dr1 = pw%pw_grid%dr(1)
-      dr2 = pw%pw_grid%dr(2)
-      dr3 = pw%pw_grid%dr(3)
+      ! position in units of the grid spacings along the cell vectors
+      vec_grid = MATMUL(pw%pw_grid%dh_inv, vec)
+      ivec = FLOOR(vec_grid)
 
-      xd1 = (vec(1)/dr1) - REAL(ivec(1), KIND=dp)
-      xd2 = (vec(2)/dr2) - REAL(ivec(2), KIND=dp)
-      xd3 = (vec(3)/dr3) - REAL(ivec(3), KIND=dp)
+      xd1 = vec_grid(1) - REAL(ivec(1), KIND=dp)
+      xd2 = vec_grid(2) - REAL(ivec(2), KIND=dp)
+      xd3 = vec_grid(3) - REAL(ivec(3), KIND=dp)
       grid => pw%array(:, :, :)
       bo = pw%pw_grid%bounds
       bo_l = pw%pw_grid%bounds_local
@@ -3308,27 +3308,23 @@ CONTAINS
       INTEGER, DIMENSION(2, 3)                           :: bo, bo_l
       INTEGER, DIMENSION(4)                              :: ii, ij, ik
       LOGICAL                                            :: my_mpsum
-      REAL(KIND=dp) :: a1, a2, a3, b1, b2, b3, c1, c2, c3, d1, d2, d3, dr1, dr1i, dr2, dr2i, dr3, &
-         dr3i, e1, e2, e3, f1, f2, f3, g1, g2, g3, h1, h2, h3, p1, p2, p3, q1, q2, q3, r1, r2, r3, &
-         s1, s1d, s1o, s2, s2d, s2o, s3, s3d, s3o, s4, s4d, s4o, t1, t1d, t1o, t2, t2d, t2o, t3, &
-         t3d, t3o, t4, t4d, t4o, u1, u2, u3, v1, v1d, v1o, v2, v2d, v2o, v3, v3d, v3o, v4, v4d, &
-         v4o, xd1, xd2, xd3
+      REAL(KIND=dp) :: a1, a2, a3, b1, b2, b3, c1, c2, c3, d1, d2, d3, e1, e2, e3, f1, f2, f3, g1, &
+         g2, g3, h1, h2, h3, p1, p2, p3, q1, q2, q3, r1, r2, r3, s1, s1d, s1o, s2, s2d, s2o, s3, &
+         s3d, s3o, s4, s4d, s4o, t1, t1d, t1o, t2, t2d, t2o, t3, t3d, t3o, t4, t4d, t4o, u1, u2, &
+         u3, v1, v1d, v1o, v2, v2d, v2o, v3, v3d, v3o, v4, v4d, v4o, xd1, xd2, xd3
+      REAL(KIND=dp), DIMENSION(3)                        :: vec_grid
       REAL(KIND=dp), DIMENSION(4, 4, 4)                  :: box
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: grid
 
       NULLIFY (grid)
       my_mpsum = (pw%pw_grid%para%mode /= PW_MODE_LOCAL)
       npts = pw%pw_grid%npts
-      ivec = FLOOR(vec/pw%pw_grid%dr)
-      dr1 = pw%pw_grid%dr(1)
-      dr2 = pw%pw_grid%dr(2)
-      dr3 = pw%pw_grid%dr(3)
-      dr1i = 1.0_dp/dr1
-      dr2i = 1.0_dp/dr2
-      dr3i = 1.0_dp/dr3
-      xd1 = (vec(1)/dr1) - REAL(ivec(1), KIND=dp)
-      xd2 = (vec(2)/dr2) - REAL(ivec(2), KIND=dp)
-      xd3 = (vec(3)/dr3) - REAL(ivec(3), KIND=dp)
+      ! position in units of the grid spacings along the cell vectors
+      vec_grid = MATMUL(pw%pw_grid%dh_inv, vec)
+      ivec = FLOOR(vec_grid)
+      xd1 = vec_grid(1) - REAL(ivec(1), KIND=dp)
+      xd2 = vec_grid(2) - REAL(ivec(2), KIND=dp)
+      xd3 = vec_grid(3) - REAL(ivec(3), KIND=dp)
       grid => pw%array(:, :, :)
       bo = pw%pw_grid%bounds
       bo_l = pw%pw_grid%bounds_local
@@ -3432,10 +3428,10 @@ CONTAINS
       v3d = -2.0_dp + 4.0_dp*r1 - 1.5_dp*r2
       v4d = 0.5_dp*u2
 
-      t1 = t1d*dr1i
-      t2 = t2d*dr1i
-      t3 = t3d*dr1i
-      t4 = t4d*dr1i
+      t1 = t1d
+      t2 = t2d
+      t3 = t3d
+      t4 = t4d
       s1 = s1o
       s2 = s2o
       s3 = s3o
@@ -3465,10 +3461,10 @@ CONTAINS
       t2 = t2o
       t3 = t3o
       t4 = t4o
-      s1 = s1d*dr2i
-      s2 = s2d*dr2i
-      s3 = s3d*dr2i
-      s4 = s4d*dr2i
+      s1 = s1d
+      s2 = s2d
+      s3 = s3d
+      s4 = s4d
       v1 = v1o
       v2 = v2o
       v3 = v3o
@@ -3498,10 +3494,10 @@ CONTAINS
       s2 = s2o
       s3 = s3o
       s4 = s4o
-      v1 = v1d*dr3i
-      v2 = v2d*dr3i
-      v3 = v3d*dr3i
-      v4 = v4d*dr3i
+      v1 = v1d
+      v2 = v2d
+      v3 = v3d
+      v4 = v4d
       val(3) = ((box(1, 1, 1)*t1 + box(2, 1, 1)*t2 + box(3, 1, 1)*t3 + box(4, 1, 1)*t4)*s1 + &
                 (box(1, 2, 1)*t1 + box(2, 2, 1)*t2 + box(3, 2, 1)*t3 + box(4, 2, 1)*t4)*s2 + &
                 (box(1, 3, 1)*t1 + box(2, 3, 1)*t2 + box(3, 3, 1)*t3 + box(4, 3, 1)*t4)*s3 + &
@@ -3518,6 +3514,9 @@ CONTAINS
                 (box(1, 2, 4)*t1 + box(2, 2, 4)*t2 + box(3, 2, 4)*t3 + box(4, 2, 4)*t4)*s2 + &
                 (box(1, 3, 4)*t1 + box(2, 3, 4)*t2 + box(3, 3, 4)*t3 + box(4, 3, 4)*t4)*s3 + &
                 (box(1, 4, 4)*t1 + box(2, 4, 4)*t2 + box(3, 4, 4)*t3 + box(4, 4, 4)*t4)*s4)*v4
+
+      ! derivatives along the cell vectors -> derivatives along x, y and z
+      val = MATMUL(val, pw%pw_grid%dh_inv)
 
       IF (my_mpsum) CALL pw%pw_grid%para%group%sum(val)
 

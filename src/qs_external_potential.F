@@ -29,7 +29,6 @@ MODULE qs_external_potential
                                               default_string_length,&
                                               dp,&
                                               int_8
-   USE mathlib,                         ONLY: get_diag
    USE maxwell_solver_interface,        ONLY: maxwell_solver
    USE message_passing,                 ONLY: mp_comm_type
    USE particle_types,                  ONLY: particle_type
@@ -74,9 +73,8 @@ CONTAINS
       INTEGER(KIND=int_8)                                :: npoints
       INTEGER, DIMENSION(2, 3)                           :: bo_global, bo_local
       REAL(KIND=dp)                                      :: dvol, scaling_factor
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: efunc, grid_p_i, grid_p_j, grid_p_k
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: efunc
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: grid_p
-      REAL(KIND=dp), DIMENSION(3)                        :: dr
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(pw_r3d_rs_type), POINTER                      :: v_ee
       TYPE(section_vals_type), POINTER                   :: ext_pot_section, input
@@ -100,7 +98,6 @@ CONTAINS
                CALL get_qs_env(qs_env, input=input)
                ext_pot_section => section_vals_get_subs_vals(input, "DFT%EXTERNAL_POTENTIAL")
 
-               dr = SIGN(v_ee%pw_grid%dr, get_diag(v_ee%pw_grid%dh))
                dvol = v_ee%pw_grid%dvol
                CALL pw_zero(v_ee)
 
@@ -112,33 +109,16 @@ CONTAINS
                          INT(bo_local(2, 3) - bo_local(1, 3) + 1, KIND=int_8)
                ALLOCATE (efunc(npoints))
                ALLOCATE (grid_p(3, npoints))
-               ALLOCATE (grid_p_i(bo_local(1, 1):bo_local(2, 1)))
-               ALLOCATE (grid_p_j(bo_local(1, 2):bo_local(2, 2)))
-               ALLOCATE (grid_p_k(bo_local(1, 3):bo_local(2, 3)))
-
-               DO i = bo_local(1, 1), bo_local(2, 1)
-                  grid_p_i(i) = (i - bo_global(1, 1))*dr(1)
-               END DO
-               DO j = bo_local(1, 2), bo_local(2, 2)
-                  grid_p_j(j) = (j - bo_global(1, 2))*dr(2)
-               END DO
-               DO k = bo_local(1, 3), bo_local(2, 3)
-                  grid_p_k(k) = (k - bo_global(1, 3))*dr(3)
-               END DO
 
                npoints = 0
                DO k = bo_local(1, 3), bo_local(2, 3)
                   DO j = bo_local(1, 2), bo_local(2, 2)
                      DO i = bo_local(1, 1), bo_local(2, 1)
                         npoints = npoints + 1
-                        grid_p(1, npoints) = grid_p_i(i)
-                        grid_p(2, npoints) = grid_p_j(j)
-                        grid_p(3, npoints) = grid_p_k(k)
+                        grid_p(:, npoints) = MATMUL(v_ee%pw_grid%dh, REAL([i, j, k] - bo_global(1, :), KIND=dp))
                      END DO
                   END DO
                END DO
-
-               DEALLOCATE (grid_p_i, grid_p_j, grid_p_k)
 
                CALL get_external_potential(grid_p, ext_pot_section, func=efunc)
 
@@ -240,11 +220,7 @@ CONTAINS
             DO iatom = 1, natom
                atom_a = list(iatom)
                nparticles = nparticles + 1
-               !pbc returns r(i) in range [-cell%hmat(i,i)/2, cell%hmat(i,i)/2]
-               !for periodic dimensions (assuming the cell is orthorhombic).
-               !This is not consistent with the potential on grid, where r(i) is
-               !in range [0, cell%hmat(i,i)]
-               !Use new pbc function with switch positive_range=.TRUE.
+               ! the potential on the grid is defined for scaled coordinates in [0,1)
                r(:, nparticles) = pbc(particle_set(atom_a)%r(:), cell, positive_range=.TRUE.)
             END DO
          END DO
@@ -378,17 +354,17 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'interpolate_external_potential'
 
-      INTEGER                                            :: buffer_i, buffer_j, buffer_k, &
-                                                            data_source, fd_extra_point, handle, &
-                                                            i, i_pbc, ip, j, j_pbc, k, k_pbc, &
-                                                            my_rank, num_pe, tag
+      INTEGER                                            :: buffer_i, buffer_j, data_source, &
+                                                            fd_extra_point, handle, i, i_pbc, ip, &
+                                                            j, j_pbc, k, my_rank, num_pe, tag
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: k_pbc
       INTEGER, DIMENSION(3)                              :: lbounds, lbounds_local, lower_inds, &
                                                             ubounds, ubounds_local, upper_inds
       LOGICAL                                            :: check, my_force
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: bcast_buffer
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: grid_buffer
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: dgrid
-      REAL(KIND=dp), DIMENSION(3)                        :: dr, subgrid_origin
+      REAL(KIND=dp), DIMENSION(3)                        :: norm_r, r_grid
       TYPE(mp_comm_type)                                 :: gid
 
       CALL timeset(routineN, handle)
@@ -415,18 +391,21 @@ CONTAINS
       num_pe = grid%pw_grid%para%group%num_pe
       tag = 1
 
-      dr = SIGN(grid%pw_grid%dr, get_diag(grid%pw_grid%dh))
+      ! position in units of the grid spacings along the cell vectors
+      r_grid = MATMUL(grid%pw_grid%dh_inv, r)
       lbounds = grid%pw_grid%bounds(1, :)
       ubounds = grid%pw_grid%bounds(2, :)
       lbounds_local = grid%pw_grid%bounds_local(1, :)
       ubounds_local = grid%pw_grid%bounds_local(2, :)
 
       ! Determine the indices of grid points that are needed
-      lower_inds = lbounds + FLOOR(r/dr) - fd_extra_point
+      lower_inds = lbounds + FLOOR(r_grid) - fd_extra_point
       upper_inds = lower_inds + 1 + 2*fd_extra_point
 
+      ! If index is out of global bounds, assume periodic boundary conditions
+      ALLOCATE (k_pbc(SIZE(bcast_buffer)))
+      k_pbc(:) = pbc_index([(k, k=lower_inds(3), upper_inds(3))], lbounds(3), ubounds(3))
       DO i = lower_inds(1), upper_inds(1)
-         ! If index is out of global bounds, assume periodic boundary conditions
          i_pbc = pbc_index(i, lbounds(1), ubounds(1))
          buffer_i = i - lower_inds(1) + 1 - fd_extra_point
          DO j = lower_inds(2), upper_inds(2)
@@ -445,40 +424,30 @@ CONTAINS
                      EXIT
                   END IF
                END DO
-               IF (my_rank == data_source) THEN
-                  IF (lower_inds(3) >= lbounds(3) .AND. upper_inds(3) <= ubounds(3)) THEN
-                     bcast_buffer(:) = &
-                        grid%array(i_pbc, j_pbc, lower_inds(3):upper_inds(3))
-                  ELSE
-                     DO k = lower_inds(3), upper_inds(3)
-                        k_pbc = pbc_index(k, lbounds(3), ubounds(3))
-                        buffer_k = k - lower_inds(3) + 1 - fd_extra_point
-                        bcast_buffer(buffer_k) = &
-                           grid%array(i_pbc, j_pbc, k_pbc)
-                     END DO
-                  END IF
-               END IF
+               IF (my_rank == data_source) bcast_buffer(:) = grid%array(i_pbc, j_pbc, k_pbc(:))
                ! data_source sends data to everyone
                CALL gid%bcast(bcast_buffer, data_source)
                grid_buffer(buffer_i, buffer_j, :) = bcast_buffer
             ELSE
-               grid_buffer(buffer_i, buffer_j, :) = grid%array(i_pbc, j_pbc, lower_inds(3):upper_inds(3))
+               grid_buffer(buffer_i, buffer_j, :) = grid%array(i_pbc, j_pbc, k_pbc(:))
             END IF
          END DO
       END DO
 
       ! Now that all the processes have local external potential data around r,
       ! interpolate the value at r
-      subgrid_origin = (lower_inds - lbounds + fd_extra_point)*dr
-      func = trilinear_interpolation(r, grid_buffer(1:2, 1:2, 1:2), subgrid_origin, dr)
+      norm_r = r_grid - FLOOR(r_grid)
+      func = trilinear_interpolation(norm_r, grid_buffer(1:2, 1:2, 1:2))
 
       ! If the derivative of the potential is needed, approximate the derivative at grid
       ! points using finite differences, and then interpolate the value at r
       IF (my_force) THEN
-         CALL d_finite_difference(grid_buffer, dr, dgrid)
+         CALL d_finite_difference(grid_buffer, dgrid)
          DO i = 1, 3
-            dfunc(i) = trilinear_interpolation(r, dgrid(:, :, :, i), subgrid_origin, dr)
+            dfunc(i) = trilinear_interpolation(norm_r, dgrid(:, :, :, i))
          END DO
+         ! derivatives along the cell vectors -> derivatives along x, y and z
+         dfunc(1:3) = MATMUL(dfunc(1:3), grid%pw_grid%dh_inv)
          DEALLOCATE (dgrid)
       END IF
 
@@ -488,14 +457,12 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief       subroutine that uses finite differences to approximate the partial
-!>              derivatives of the potential based on the given values on grid
+!>              derivatives of the potential along the cell vectors, per grid spacing
 !> \param grid  tiny bit of external potential vee
-!> \param dr    step size for finite difference
 !> \param dgrid derivatives of grid
 ! **************************************************************************************************
-   PURE SUBROUTINE d_finite_difference(grid, dr, dgrid)
+   PURE SUBROUTINE d_finite_difference(grid, dgrid)
       REAL(KIND=dp), DIMENSION(0:, 0:, 0:), INTENT(IN)   :: grid
-      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: dr
       REAL(KIND=dp), DIMENSION(1:, 1:, 1:, :), &
          INTENT(OUT)                                     :: dgrid
 
@@ -504,9 +471,9 @@ CONTAINS
       DO i = 1, SIZE(dgrid, 1)
          DO j = 1, SIZE(dgrid, 2)
             DO k = 1, SIZE(dgrid, 3)
-               dgrid(i, j, k, 1) = 0.5_dp*(grid(i + 1, j, k) - grid(i - 1, j, k))/dr(1)
-               dgrid(i, j, k, 2) = 0.5_dp*(grid(i, j + 1, k) - grid(i, j - 1, k))/dr(2)
-               dgrid(i, j, k, 3) = 0.5_dp*(grid(i, j, k + 1) - grid(i, j, k - 1))/dr(3)
+               dgrid(i, j, k, 1) = 0.5_dp*(grid(i + 1, j, k) - grid(i - 1, j, k))
+               dgrid(i, j, k, 2) = 0.5_dp*(grid(i, j + 1, k) - grid(i, j - 1, k))
+               dgrid(i, j, k, 3) = 0.5_dp*(grid(i, j, k + 1) - grid(i, j, k - 1))
             END DO
          END DO
       END DO
@@ -515,21 +482,17 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief             trilinear interpolation function that interpolates value at r based
 !>                    on 2x2x2 grid points around r in subgrid
-!> \param r           where to interpolate to
+!> \param norm_r      r relative to the first point of subgrid, in units of the grid spacings
 !> \param subgrid     part of external potential on a grid
-!> \param origin      center of grid
-!> \param dr          step size
 !> \return interpolated value of external potential
 ! **************************************************************************************************
-   PURE FUNCTION trilinear_interpolation(r, subgrid, origin, dr) RESULT(value_at_r)
-      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: r
+   PURE FUNCTION trilinear_interpolation(norm_r, subgrid) RESULT(value_at_r)
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: norm_r
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: subgrid
-      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: origin, dr
       REAL(KIND=dp)                                      :: value_at_r
 
-      REAL(KIND=dp), DIMENSION(3)                        :: norm_r, norm_r_rev
+      REAL(KIND=dp), DIMENSION(3)                        :: norm_r_rev
 
-      norm_r = (r - origin)/dr
       norm_r_rev = 1 - norm_r
       value_at_r = subgrid(1, 1, 1)*PRODUCT(norm_r_rev) + &
                    subgrid(2, 1, 1)*norm_r(1)*norm_r_rev(2)*norm_r_rev(3) + &
@@ -553,13 +516,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: i, lowbound, upbound
       INTEGER                                            :: pbc_index
 
-      IF (i < lowbound) THEN
-         pbc_index = upbound + i - lowbound + 1
-      ELSE IF (i > upbound) THEN
-         pbc_index = lowbound + i - upbound - 1
-      ELSE
-         pbc_index = i
-      END IF
+      pbc_index = lowbound + MODULO(i - lowbound, upbound - lowbound + 1)
    END FUNCTION pbc_index
 
 END MODULE qs_external_potential

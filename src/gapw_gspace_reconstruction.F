@@ -103,7 +103,7 @@ CONTAINS
          json, la, lb, maxco, maxso, na, natom, nb, ncoa, ncob, ncotot, nkind, nsatbas, nset, &
          nsoa, nsob, nsotot, nspin
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, lmax, lmin, npgf, o2nindex
-      LOGICAL                                            :: my_compute_tau, orthorhombic, paw_atom, &
+      LOGICAL                                            :: my_compute_tau, paw_atom, &
                                                             permit_nonorthorhombic
       REAL(KIND=dp)                                      :: alpha, eps_rho_gspace, rho_total, scale, &
                                                             volume
@@ -198,11 +198,10 @@ CONTAINS
 
       rho_soft = pw_integrate_function(rhotot_elec_gspace, isign=-1)
 
-      CALL get_pw_grid_info(pw_grid=rhotot_elec_gspace%pw_grid, vol=volume, &
-                            orthorhombic=orthorhombic)
+      CALL get_pw_grid_info(pw_grid=rhotot_elec_gspace%pw_grid, vol=volume)
       permit_nonorthorhombic = .FALSE.
       IF (PRESENT(allow_nonorthorhombic)) permit_nonorthorhombic = allow_nonorthorhombic
-      IF (.NOT. orthorhombic .AND. .NOT. permit_nonorthorhombic) THEN
+      IF (.NOT. cell%orthorhombic .AND. .NOT. permit_nonorthorhombic) THEN
          CALL cp_abort(__LOCATION__, &
                        "The calculation of XRD spectra for non-orthorhombic cells is not implemented")
       END IF

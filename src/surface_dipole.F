@@ -8,7 +8,6 @@
 ! **************************************************************************************************
 MODULE surface_dipole
 
-   USE cell_types,                      ONLY: cell_type
    USE cp_control_types,                ONLY: dft_control_type
    USE kahan_sum,                       ONLY: accurate_sum
    USE kinds,                           ONLY: dp
@@ -21,8 +20,7 @@ MODULE surface_dipole
    USE pw_methods,                      ONLY: pw_axpy,&
                                               pw_integral_ab,&
                                               pw_scale,&
-                                              pw_transfer,&
-                                              pw_zero
+                                              pw_transfer
    USE pw_pool_types,                   ONLY: pw_pool_p_type,&
                                               pw_pool_type
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
@@ -64,14 +62,13 @@ CONTAINS
 
       INTEGER                                            :: handle, i, i_above, i_below, &
                                                             idir_surfdip, ilayer_min, ilow, &
-                                                            index_step_up, irho, ispin, isurf, &
-                                                            iup, jsurf, width
+                                                            index_step_up, ispin, isurf, iup, j, &
+                                                            jsurf, width
       INTEGER, DIMENSION(3)                              :: ngrid
       INTEGER, DIMENSION(:, :), POINTER                  :: bo
-      REAL(dp) :: cutoff, dh(3, 3), dip_fac, dip_hh, dsurf, height_min, hh, pos_surf_dip, &
-         rhoav_min, surfarea, vac_above, vac_below, vdip, vdip_fac
-      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: rhoavsurf
-      TYPE(cell_type), POINTER                           :: cell
+      REAL(dp)                                           :: dh(3, 3), dip_hh, height_min, rhoav_min, &
+                                                            vac_above, vac_below, vdip, vdip_fac
+      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: rhoavsurf, smoothed_height
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(pw_c1d_gs_type), POINTER                      :: rho0_s_gs, rho_core, rhoz_cneo_s_gs
       TYPE(pw_env_type), POINTER                         :: pw_env
@@ -84,7 +81,7 @@ CONTAINS
       TYPE(qs_subsys_type), POINTER                      :: subsys
 
       CALL timeset(routineN, handle)
-      NULLIFY (cell, dft_control, rho, pw_env, auxbas_pw_pool, &
+      NULLIFY (dft_control, rho, pw_env, auxbas_pw_pool, &
                pw_pools, subsys, v_hartree_rspace, rho_r, rhoz_cneo_s_gs)
 
       CALL get_qs_env(qs_env, &
@@ -93,7 +90,6 @@ CONTAINS
                       rho_core=rho_core, &
                       rho0_s_gs=rho0_s_gs, &
                       rhoz_cneo_s_gs=rhoz_cneo_s_gs, &
-                      cell=cell, &
                       pw_env=pw_env, &
                       subsys=subsys, &
                       v_hartree_rspace=v_hartree_rspace)
@@ -142,9 +138,6 @@ CONTAINS
                ! stop surface dipole defined only for slab perpendigular to one of the Cartesian axis
                CALL cp_abort(__LOCATION__, &
                              "Dipole correction only for surface perpendicular to one Cartesian axis")
-!  not properly general, we assume that vectors A, B, and C are along x y and z respectively,
-!  in the ortorhombic cell, but in principle it does not need to be this way, importan
-!  is that the cell angles are 90 degrees.
             END IF
          END IF
       END DO
@@ -185,24 +178,18 @@ CONTAINS
       CALL pw_scale(wf_r, 1.0_dp/wf_r%pw_grid%vol)
       rhoavsurf = rhoavsurf/wf_r%pw_grid%vol
 
-      surfarea = ABS(cell%hmat(isurf, isurf)*cell%hmat(jsurf, jsurf) - &
-                     cell%hmat(isurf, jsurf)*cell%hmat(jsurf, isurf))
-      dsurf = surfarea/REAL(ngrid(isurf)*ngrid(jsurf), dp)
-
       IF (wf_r%pw_grid%para%mode /= PW_MODE_LOCAL) THEN
          CALL wf_r%pw_grid%para%group%sum(rhoavsurf)
       END IF
-      rhoavsurf(ilow:iup) = dsurf*rhoavsurf(ilow:iup)
+      rhoavsurf = rhoavsurf/REAL(ngrid(isurf)*ngrid(jsurf), dp)
 
       ! locate where the vacuum is, and set the reference point for the calculation of the dipole
-      rhoavsurf(ilow:iup) = rhoavsurf(ilow:iup)/surfarea
       ! Note: rhosurf has the same dimension as rho
       IF (dft_control%pos_dir_surf_dip < 0.0_dp) THEN
          ilayer_min = ilow - 1 + MINLOC(ABS(rhoavsurf(ilow:iup)), 1)
       ELSE
-         pos_surf_dip = MODULO(dft_control%pos_dir_surf_dip*bohr, &
-                               ngrid(idir_surfdip)*dh(idir_surfdip, idir_surfdip))
-         ilayer_min = ilow + MODULO(NINT(pos_surf_dip/dh(idir_surfdip, idir_surfdip)), ngrid(idir_surfdip))
+         ilayer_min = ilow + MODULO(NINT(dft_control%pos_dir_surf_dip*bohr/dh(idir_surfdip, idir_surfdip)), &
+                                    ngrid(idir_surfdip))
       END IF
       rhoav_min = ABS(rhoavsurf(ilayer_min))
       IF (rhoav_min >= 1.E-5_dp) THEN
@@ -211,26 +198,18 @@ CONTAINS
 
       height_min = REAL((ilayer_min - ilow), dp)*dh(idir_surfdip, idir_surfdip)
 
-!   surface dipole form average rhoavsurf
-!   \sum_i NjdjNkdkdi rhoav_i (i-imin)di
-      dip_hh = 0.0_dp
-      dip_fac = wf_r%pw_grid%vol*dh(idir_surfdip, idir_surfdip)/REAL(ngrid(idir_surfdip), dp)
-
-      DO i = ilayer_min + 1, ilayer_min + ngrid(idir_surfdip)
-         hh = REAL((i - ilayer_min), dp)
-         IF (i > iup) THEN
-            irho = i - ngrid(idir_surfdip)
-         ELSE
-            irho = i
-         END IF
-! introduce a cutoff function to smoothen the edges
-         IF (ABS(irho - ilayer_min) > width) THEN
-            cutoff = 1.0_dp
-         ELSE
-            cutoff = ABS(SIN(0.5_dp*pi*REAL(ABS(irho - ilayer_min), dp)/REAL(width, dp)))
-         END IF
-         dip_hh = dip_hh + rhoavsurf(irho)*hh*dip_fac*cutoff
+!   Height of the grid planes relative to the point opposite the dipole correction plane, smoothed to
+!   zero within width grid points on both sides of this plane. The dipole and the dipole potential
+!   use the same height, so that the potential is the derivative of the energy.
+      ALLOCATE (smoothed_height(ilow:iup))
+      DO i = ilow, iup
+         j = MODULO(i - ilayer_min, ngrid(idir_surfdip))
+         smoothed_height(i) = (REAL(j, dp) - 0.5_dp*REAL(ngrid(idir_surfdip), dp))*dh(idir_surfdip, idir_surfdip)* &
+                              SIN(0.5_dp*pi*REAL(MIN(j, ngrid(idir_surfdip) - j, width), dp)/REAL(width, dp))
       END DO
+
+!   surface dipole from average rhoavsurf
+      dip_hh = SUM(rhoavsurf*smoothed_height)*wf_r%pw_grid%vol/REAL(ngrid(idir_surfdip), dp)
 
       DEALLOCATE (rhoavsurf)
 ! for printing purposes [SGh]
@@ -238,45 +217,19 @@ CONTAINS
       qs_env%surface_dipole_ref_pos = height_min/bohr
 
 !    Calculation of the dipole potential as a function of the perpendicular coordinate
-      CALL pw_zero(vdip_r)
-      vdip_fac = dip_hh*4.0_dp*pi
+      vdip_fac = 4.0_dp*pi*dip_hh/wf_r%pw_grid%vol*v_hartree_rspace%pw_grid%dvol
 
-      ! SIGN: the grid index decreases with height if the cell vector points along the negative axis.
-      DO i = ilayer_min + 1, ilayer_min + ngrid(idir_surfdip)
-         hh = REAL((i - ilayer_min), dp)*dh(idir_surfdip, idir_surfdip)
-         vdip = vdip_fac*(-0.5_dp + (hh/cell%hmat(idir_surfdip, idir_surfdip)))* &
-                SIGN(v_hartree_rspace%pw_grid%dvol, dh(idir_surfdip, idir_surfdip))/surfarea
-         IF (i > iup) THEN
-            irho = i - ngrid(idir_surfdip)
-         ELSE
-            irho = i
-         END IF
-! introduce a cutoff function to smoothen the edges
-         IF (ABS(irho - ilayer_min) > width) THEN
-            cutoff = 1.0_dp
-         ELSE
-            cutoff = ABS(SIN(0.5_dp*pi*REAL(ABS(irho - ilayer_min), dp)/REAL(width, dp)))
-         END IF
-         vdip = vdip*cutoff
-
+      DO i = bo(1, idir_surfdip), bo(2, idir_surfdip)
+         vdip = vdip_fac*smoothed_height(i)
          IF (idir_surfdip == 3) THEN
-            IF (irho >= bo(1, 3) .AND. irho <= bo(2, 3)) THEN
-               vdip_r%array(bo(1, 1):bo(2, 1), bo(1, 2):bo(2, 2), irho) = &
-                  vdip_r%array(bo(1, 1):bo(2, 1), bo(1, 2):bo(2, 2), irho) + vdip
-            END IF
+            vdip_r%array(bo(1, 1):bo(2, 1), bo(1, 2):bo(2, 2), i) = vdip
          ELSE IF (idir_surfdip == 2) THEN
-            IF (irho >= bo(1, 2) .AND. irho <= bo(2, 2)) THEN
-               vdip_r%array(bo(1, 1):bo(2, 1), irho, bo(1, 3):bo(2, 3)) = &
-                  vdip_r%array(bo(1, 1):bo(2, 1), irho, bo(1, 3):bo(2, 3)) + vdip
-            END IF
+            vdip_r%array(bo(1, 1):bo(2, 1), i, bo(1, 3):bo(2, 3)) = vdip
          ELSE
-            IF (irho >= bo(1, 1) .AND. irho <= bo(2, 1)) THEN
-               vdip_r%array(irho, bo(1, 2):bo(2, 2), bo(1, 3):bo(2, 3)) = &
-                  vdip_r%array(irho, bo(1, 2):bo(2, 2), bo(1, 3):bo(2, 3)) + vdip
-            END IF
+            vdip_r%array(i, bo(1, 2):bo(2, 2), bo(1, 3):bo(2, 3)) = vdip
          END IF
-
       END DO
+      DEALLOCATE (smoothed_height)
 
 !    Dipole correction contribution to the energy
       energy%surf_dipole = 0.5_dp*pw_integral_ab(vdip_r, wf_r, just_sum=.TRUE.)
@@ -288,6 +241,7 @@ CONTAINS
 !    dipole correction reference plane. Note: v_hartree_rspace does not carry the GAPW one-center
 !    (hard/soft) corrections, but those are localized on the atoms and vanish at these sampling
 !    points, which by construction lie in the vacuum.
+      ! the grid index decreases with height if the cell vector points along the negative axis
       index_step_up = NINT(SIGN(1.0_dp, dh(idir_surfdip, idir_surfdip)))
       i_below = ilow + MODULO(ilayer_min - index_step_up - ilow, ngrid(idir_surfdip))
       i_above = ilow + MODULO(ilayer_min + index_step_up - ilow, ngrid(idir_surfdip))
