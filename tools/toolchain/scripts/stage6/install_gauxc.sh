@@ -6,13 +6,9 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-gauxc_ver="1.1-skala-cp2k-fixes"
-gauxc_rev="2c236c4"
-gauxc_pkg="GauXC-${gauxc_rev}.tar.gz"
-gauxc_sha256="272cc12c9d16d42e0d0eeb4c7b11c85a2f6b680c2c55f02d6bed958435931c5f"
-nlohmann_json_pkg="nlohmann-json-3.12.0-include.zip"
-nlohmann_json_sha256="b8cb0ef2dd7f57f18933997c9934bb1fa962594f701cd5a8d3c2c80541559372"
-nlohmann_json_urlpath="https://github.com/nlohmann/json/releases/download/v3.12.0"
+gauxc_ver="1.1-skala-cp2k"
+gauxc_pkg="GauXC-${gauxc_ver}.tar.gz"
+gauxc_sha256="d88a35313c149fb8bedd3b5eb263aa5a119f87ceaa9dec40721e2d09524c3ecf"
 
 source "${SCRIPT_DIR}"/common_vars.sh
 source "${SCRIPT_DIR}"/tool_kit.sh
@@ -25,107 +21,22 @@ source "${INSTALLDIR}"/toolchain.env
 ! [ -d "${BUILDDIR}" ] && mkdir -p "${BUILDDIR}"
 cd "${BUILDDIR}"
 
-retrieve_github_archive() {
-  local __sha256="$1" __filename="$2" __urlpath="$3" __outfile="$4" __attempt
-  if ! [ -f "${__outfile}" ] || ! checksum "${__sha256}" "${__outfile}"; then
-    if [ -f "${__outfile}" ]; then
-      echo "${__outfile} checksum wrong, deleting..."
-      rm -vf "${__outfile}"
-    fi
-    for __attempt in 1 2 3 4 5; do
-      if download_pkg_from_urlpath "${__sha256}" "${__filename}" "${__urlpath}" "${__outfile}"; then
-        return
-      fi
-      echo "Download attempt ${__attempt} for ${__filename} failed."
-      sleep $((__attempt * 5))
-    done
-    return 1
-  fi
-  echo "${__outfile} is found and checksum is right"
-}
-
-# Stage the revisions from GauXC's cmake/gauxc-dep-versions.cmake. FetchContent
-# uses the upper-case dependency name, including any hyphens, for source overrides.
-stage_gauxc_dependency() {
-  local repo="$1" rev="$2" sha256="$3"
-  local name="${repo##*/}"
-  local archive="${name}-${rev}.tar.gz" dest="${gauxc_deps}/${name}"
-  local key
-  key=$(echo "${name}" | tr '[:lower:]' '[:upper:]')
-  retrieve_github_archive "${sha256}" "${rev}" "https://codeload.github.com/${repo}/tar.gz" "${archive}"
-  mkdir -p "${dest}"
-  tar -xzf "${archive}" -C "${dest}" --strip-components=1
-  gauxc_sources+=("-DFETCHCONTENT_SOURCE_DIR_${key}=${dest}")
-  gauxc_archives+=("${BUILDDIR}/${archive}")
-}
-
 case "${with_gauxc}" in
   __INSTALL__)
     echo "==================== Installing GauXC ===================="
     source "${INSTALLDIR}/setup_skala"
-    pkg_install_dir="${INSTALLDIR}/gauxc-${gauxc_ver}"
+    pkg_install_dir="${INSTALLDIR}/GauXC-${gauxc_ver}"
     install_lock_file="${pkg_install_dir}/install_successful"
 
     if verify_checksums "${install_lock_file}"; then
-      echo "gauxc-${gauxc_ver} is already installed, skipping it."
+      echo "GauXC-${gauxc_ver} is already installed, skipping it."
     else
-      retrieve_github_archive "${gauxc_sha256}" "${gauxc_rev}" \
-        "https://codeload.github.com/wavefunction91/GauXC/tar.gz" \
-        "${gauxc_pkg}"
-      retrieve_github_archive "${nlohmann_json_sha256}" "include.zip" \
-        "${nlohmann_json_urlpath}" \
-        "${nlohmann_json_pkg}"
+      retrieve_package "${gauxc_sha256}" "${gauxc_pkg}"
       # Skala model is installed by shared install_skala.sh script
       echo "Installing from scratch into ${pkg_install_dir}"
       rm -rf "GauXC-${gauxc_rev}" "${pkg_install_dir}"
       tar -xzf "${gauxc_pkg}"
-
-      gauxc_deps="${BUILDDIR}/GauXC-${gauxc_rev}/deps"
-      gauxc_archives=("${BUILDDIR}/${gauxc_pkg}" "${BUILDDIR}/${nlohmann_json_pkg}")
-      gauxc_sources=("-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=${gauxc_deps}/nlohmann_json")
-      mkdir -p "${gauxc_deps}/nlohmann_json"
-      (cd "${gauxc_deps}/nlohmann_json" && cmake -E tar xf "${BUILDDIR}/${nlohmann_json_pkg}")
-      stage_gauxc_dependency wavefunction91/linalg-cmake-modules 9d2c273 \
-        fc20481a6760c581b7c360bfb41c2e141383d48b247a9b5f5a8cfec77158ef90
-      stage_gauxc_dependency wavefunction91/IntegratorXX 1369be5 \
-        77906b68507e47ece1131806cb3b94254710a9e46fe7dcd8ec19ff10440180c7
-      stage_gauxc_dependency wavefunction91/ExchCXX v1.0.0 \
-        0ea38aab563ea5d11a03d80dc1bf909821091d903eb852c5cb350484753a847a
-      if [ "${ENABLE_GAUXC_CUTLASS}" = "__TRUE__" ]; then
-        stage_gauxc_dependency NVIDIA/cutlass v2.10.0 \
-          8f56727c0c7ca59f67f6904972958a6e7e925f72e112056e6df7bb3fdeacefd7
-      fi
-      cd "GauXC-${gauxc_rev}"
-
-      # CMake configuration modification
-      if ! patch -l -p1 < "${SCRIPT_DIR}/stage6/gauxc-${gauxc_ver}.patch" \
-        > gauxc_cp2k_rks_density_fix.patch.log 2>&1; then
-        tail_excerpt gauxc_cp2k_rks_density_fix.patch.log
-      fi
-      # A local FetchContent source directory bypasses PATCH_COMMAND.
-      patch -d "${gauxc_deps}/ExchCXX" -p1 < "${SCRIPT_DIR}/stage6/exchcxx-disable-builtin.patch" \
-        > exchcxx_disable_builtin.patch.log 2>&1 || tail_excerpt exchcxx_disable_builtin.patch.log
-      if ! patch -l -p1 < "${SCRIPT_DIR}/stage6/gauxc-libxc-only-exchcxx.patch" \
-        > gauxc_libxc_only_exchcxx.patch.log 2>&1; then
-        tail_excerpt gauxc_libxc_only_exchcxx.patch.log
-      fi
-
-      sed -i.bak '/find_dependency.*nlohmann_json/d' cmake/gauxc-config.cmake.in
-      rm -f cmake/gauxc-config.cmake.in.bak
-
-      # Regenerate Obara-Saika kernels with lower unroll threshold
-      cd src/xc_integrator/local_work_driver/host/obara_saika/generator
-      make > make.log 2>&1 || tail_excerpt make.log
-      cd ../src
-      ../generator/generate_cpu_code.x 4 4
-      perl -pi -e 's#\.\./include/#../include/cpu/#g' \
-        integral_*.cxx \
-        integral_*.hpp \
-        obara_saika_integrals.cxx
-      cd "${BUILDDIR}/GauXC-${gauxc_rev}"
-
-      mkdir -p build
-      cd build
+      cd "GauXC-${gauxc_ver}"
 
       if [ "${MPI_MODE}" = "no" ]; then
         gauxc_enable_mpi="OFF"
@@ -150,7 +61,7 @@ case "${with_gauxc}" in
         gauxc_enable_cutlass="OFF"
       fi
 
-      cmake \
+      cmake -Bbuild \
         -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DCMAKE_C_COMPILER="${CC}" \
@@ -171,17 +82,13 @@ case "${with_gauxc}" in
         -DGAUXC_ENABLE_ONEDFT=ON \
         -DGAUXC_ENABLE_EXCHCXX_BUILTIN=OFF \
         -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
-        "${gauxc_sources[@]}" \
         -DGAUXC_ENABLE_MAGMA=OFF \
         -DGAUXC_ENABLE_NCCL=OFF \
         -DGAUXC_ENABLE_CUTLASS="${gauxc_enable_cutlass}" \
         ${gauxc_cuda_architectures_option} \
-        .. > configure.log 2>&1 || tail_excerpt configure.log
-      make install -j $(get_nprocs) > make.log 2>&1 || tail_excerpt make.log
-      write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage6/$(basename "${SCRIPT_NAME}")" \
-        "${SCRIPT_DIR}/stage6/gauxc-${gauxc_ver}.patch" \
-        "${SCRIPT_DIR}/stage6/gauxc-libxc-only-exchcxx.patch" \
-        "${SCRIPT_DIR}/stage6/exchcxx-disable-builtin.patch" "${gauxc_archives[@]}"
+        > configure.log 2>&1 || tail_excerpt configure.log
+      cmake --build build -t install -j $(get_nprocs) > build.log 2>&1 || tail_excerpt build.log
+      write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage6/$(basename "${SCRIPT_NAME}")"
     fi
     ;;
   __SYSTEM__)
