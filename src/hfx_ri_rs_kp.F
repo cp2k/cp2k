@@ -125,12 +125,11 @@ MODULE hfx_ri_rs_kp
         exchange_singular_correction_virial, finish_exchange_derivatives, &
         forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &
         forces_stress_from_metric_and_coulomb, full_k_mesh_of_scf, &
-        grid_and_auto_ri_from_first_geometry, image_weights_of_ll, library_bytes, &
-        ll_fft_and_coulomb_matrices, ll_images_at_k_points, ll_indices, &
-        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, min_screening_exponent, &
-        read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, &
-        ri_rs_first_geometry_type, ri_rs_kp_create, set_ri_rs_kp_defaults, &
-        store_grid_and_auto_ri_of_first_geometry
+        grid_and_auto_ri_from_first_geometry, library_bytes, ll_fft_and_coulomb_matrices, &
+        ll_images_at_k_points, ll_indices, mesh_points_in_exchange_order, &
+        metric_and_coulomb_adjoints, min_screening_exponent, read_ri_rs_input, real_bytes, &
+        ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
+        ri_rs_kp_create, set_ri_rs_kp_defaults, store_grid_and_auto_ri_of_first_geometry
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
 
@@ -594,8 +593,8 @@ CONTAINS
 !>
 !>        with α the fraction of HFX, s = 1/2 (RKS) or 1 (UKS), the exact AO Bloch sums ϕ_μ(k′,r_l),
 !>        D_ll'(R) of the density matrix P(R) of the last Kohn-Sham build (the one of K(R) in H(R),
-!>        not the one after the last diagonalisation) and the same images R of every (r_l, r_l') as
-!>        on the SCF k mesh. a (overlap_coefficient) is the part of the q = 0 interaction that
+!>        not the one after the last diagonalisation) and the cells R nearest to r_l - r_l'
+!>        (ll_images_at_k_points). a (overlap_coefficient) is the part of the q = 0 interaction that
 !>        V_ll'(R) does not contain: the finite charge term of erf(ω r)/r and, in 3D, the correction
 !>        of the 1/|q|² singularity. The charges Q_l of the grid points are fitted to the
 !>        overlap matrix (charges_fitted_to_overlap),
@@ -629,13 +628,12 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE :: D_k(:, :, :), exchange_times_ao(:, :, :), &
          hfx_matrix_one_k(:, :), orbitals(:, :, :), P_mesh(:, :, :), phi_band(:, :, :), &
          Y_band(:, :, :)
-      INTEGER :: first_band, first_image(3), handle, i_batch, i_img, ik, ik_band, ik_local, ispin, &
-         last_image(3), n_ao, n_band, n_band_kpoints_per_batch, n_ll_max, nimages, nspins, owner
+      INTEGER :: first_band, handle, i_batch, i_img, ik, ik_band, ik_local, ispin, n_ao, n_band, &
+         n_band_kpoints_per_batch, n_ll_max, nimages, nspins, owner
       INTEGER, ALLOCATABLE                               :: band_counts(:), band_order(:)
       LOGICAL                                            :: antiperiodic(3)
       REAL(KIND=dp)                                      :: alpha_s
-      REAL(KIND=dp), ALLOCATABLE                         :: image_weights(:, :, :), weights(:, :), &
-                                                            Y_R(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: weights(:, :), Y_R(:, :, :)
       TYPE(cp_cfm_type), ALLOCATABLE                     :: hfx_matrix_ao(:, :)
       TYPE(cp_fm_pool_type), POINTER                     :: ao_ao_fm_pool
       TYPE(cp_fm_struct_type), POINTER                   :: ao_struct, matrix_struct
@@ -682,7 +680,6 @@ CONTAINS
       END DO
       IF (dft_control%do_admm) CALL cp_fm_struct_release(ao_struct)
 
-      CALL image_weights_of_ll(ri_rs_hfx%ri_rs_kp, para_env, first_image, last_image, image_weights)
       ! D_ll'(R + N_i a_i) = -D_ll'(R) in the directions i where the k mesh is shifted by half a
       ! mesh step against the Γ-centred q mesh, V_ll'(R + N_i a_i) = V_ll'(R)
       antiperiodic(:) = MODULO(NINT(2.0_dp*REAL(ri_rs_hfx%kpoints%nkp_grid, dp)* &
@@ -716,8 +713,8 @@ CONTAINS
                   CALL ao_bloch_sums_on_grid(ri_rs_hfx%ri_rs_kp, phi_band, &
                                              xkp_batch(:, para_env%mepos + 1:n_band:para_env%num_pe))
                   ALLOCATE (Y_band(plan%n_ll, 1, n_band))
-                  CALL ll_images_at_k_points(plan, Y_R, ri_rs_hfx%kpoints%nkp_grid, &
-                                             first_image, last_image, image_weights, &
+                  CALL ll_images_at_k_points(plan, Y_R, ri_rs_hfx%ri_rs%cell%hmat, &
+                                             ri_rs_hfx%ri_rs%cell%perd, &
                                              xkp_batch(:, band_order), Y_band(:, 1, :), &
                                              [(ik, ik=1, n_band)], antiperiodic=antiperiodic)
                   ALLOCATE (exchange_times_ao, MOLD=phi_band)
@@ -744,7 +741,7 @@ CONTAINS
          END DO
       END DO
 
-      DEALLOCATE (hfx_matrix_one_k, image_weights, P_mesh, orbitals, weights)
+      DEALLOCATE (hfx_matrix_one_k, P_mesh, orbitals, weights)
 
       NULLIFY (matrix_ks_bands)
       IF (dft_control%do_admm) THEN
@@ -1028,7 +1025,7 @@ CONTAINS
                IF (i == 1) ALLOCATE (exchange_times_ao(n_grid, ri_rs_hfx%n_ao, nkp_local, 1), SOURCE=z_zero)
                ! Both forward FFT inputs are live at once, even on an unshifted mesh.
                CALL X_ll_fft_create(ri_rs_hfx%ri_rs_kp, i, n_batches, para_env, plan_q, .FALSE., &
-                                    q_in_send_order, forward_on_q_mesh=.TRUE.)
+                                    q_in_send_order, forward_on_q_mesh=.TRUE., use_nearest_cells=.FALSE.)
                CALL exchange_operator_times_orbitals(batch%plan, batch%V_R, D_k, para_env, &
                                                      ri_rs_hfx%k_counts, ri_rs_hfx%ao_on_grid, &
                                                      exchange_times_ao(:, :, :, 1), plan_q=plan_q, &

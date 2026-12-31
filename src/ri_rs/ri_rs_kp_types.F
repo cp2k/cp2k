@@ -35,9 +35,9 @@ MODULE ri_rs_kp_types
 
    PUBLIC :: analytic_pair_type, pair_slot_type, ao_image_type, quadrature_block_values_type, &
              X_ll_fft_batch_type, X_ll_fft_type, ll_segment_type, grid_blocks_type, &
-             radial_interpolation_type, ri_matrix_of_q_type, ri_rs_kp_type, space_group_type, &
-             d_lP_quadrature_grid_type, ri_rs_kp_release, ri_rs_translation_map_type, &
-             X_ll_fft_release
+             radial_interpolation_type, nearest_cell_search_type, ri_matrix_of_q_type, &
+             ri_rs_kp_type, space_group_type, d_lP_quadrature_grid_type, ri_rs_kp_release, &
+             ri_rs_translation_map_type, X_ll_fft_release
 
    ! Fit coefficients Z_lP(q) and RI matrices of RI-RS with k-points
    TYPE ri_rs_kp_type
@@ -119,15 +119,34 @@ MODULE ri_rs_kp_types
       INTEGER, ALLOCATABLE                   :: q_source(:), local_index_of_q(:)
       TYPE(ll_segment_type), ALLOCATABLE     :: segments(:)
       LOGICAL, ALLOCATABLE                   :: diagonal(:)
-      ! Signed stencil numerators with denominator 64. Unit weights need no array.
+      ! Signed weights of X_ll'(R) in the forward transform, times ll_stencil_denominator or
+      ! nearest_cell_denominator. Unit weights need no array.
       INTEGER(KIND=int_1), ALLOCATABLE :: weight(:, :)
       ! Lattice shift of the nearest image, directions with two nearest images, and r_l - r_l'
       INTEGER, ALLOCATABLE                   :: image_shift(:, :)
       INTEGER(KIND=int_1), ALLOCATABLE       :: image_tie(:, :)
       REAL(KIND=dp), ALLOCATABLE             :: displacement(:, :)
+      ! largest |x_i| of r_l - r_l' - image_shift = Σ_i x_i a_i
+      REAL(KIND=dp)                          :: largest_delta(3) = 0.0_dp
       TYPE(k_grid_to_cell_work_type)         :: inverse = k_grid_to_cell_work_type()
       TYPE(X_ll_fft_batch_type), ALLOCATABLE :: batches(:)
    END TYPE X_ll_fft_type
+
+   ! Search for the cells R with the shortest distance |d - R| among R + L, L = lattice vectors of the
+   ! supercell of a k mesh (nearest_cells)
+   TYPE nearest_cell_search_type
+      REAL(KIND=dp)                          :: hmat(3, 3) = 0.0_dp
+      INTEGER                                :: nmesh(3) = 0
+      ! The L that bound the Wigner-Seitz cell of the supercell, and |L|²/2 with the tolerance
+      REAL(KIND=dp), ALLOCATABLE             :: supercell_vectors(:, :), half_squares(:)
+      ! Cells c = R - s that are nearest for some d, hmat·c and L·(hmat·c)
+      INTEGER, ALLOCATABLE                   :: cells(:, :)
+      REAL(KIND=dp), ALLOCATABLE             :: cell_vectors(:, :), projections(:, :)
+      ! odd in the directions i in which the summand changes sign from R to R + N_i a_i
+      INTEGER                                :: sign_of_wrap(3) = 0
+      ! cells with |d - R|² above this value are left out, unless it is negative
+      REAL(KIND=dp)                          :: cutoff_squared = -1.0_dp
+   END TYPE nearest_cell_search_type
 
    !> values(P,Q,j) stores the Hermitian matrix A(q) of one q point in real numbers, with j an
    !> imaginary frequency or time: Re A_PQ at (P,Q) and Im A_PQ at (Q,P) for P <= Q.

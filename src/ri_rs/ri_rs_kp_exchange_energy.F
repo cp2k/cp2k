@@ -792,7 +792,7 @@ CONTAINS
 
       CALL X_ll_fft_create(ri_rs_kp, i_batch, n_batches, ri_rs_kp%ri_rs%para_env, plan, .FALSE., &
                            index_of_minus_q=ri_rs_kp%index_of_minus_q, inverse_on_q_mesh=.TRUE., &
-                           reuse=reuse, batch_output=.NOT. PRESENT(eigenvalues))
+                           reuse=reuse, batch_output=.NOT. PRESENT(eigenvalues), use_nearest_cells=.FALSE.)
       ALLOCATE (V_R(plan%n_ll, 1, SIZE(ri_rs_kp%cells_R_of_k_mesh, 2)), &
                 V_ll_q(plan%n_ll, 1, ri_rs_kp%nkp))
       CALL coulomb_interaction_of_ll(ri_rs_kp, coulomb_q, plan, V_ll_q, V_R)
@@ -801,7 +801,7 @@ CONTAINS
       IF (.NOT. ASSOCIATED(ri_rs_kp%qpoints, ri_rs_kp%kpoints)) THEN
          CALL X_ll_fft_release(plan)
          CALL X_ll_fft_create(ri_rs_kp, i_batch, n_batches, ri_rs_kp%ri_rs%para_env, plan, .FALSE., &
-                              reuse=reuse, batch_output=.NOT. PRESENT(eigenvalues))
+                              reuse=reuse, batch_output=.NOT. PRESENT(eigenvalues), use_nearest_cells=.FALSE.)
       END IF
       CALL G_ll_minus_k_from_conjugate_G_ll_k(plan, eigenvalues, weights_follow_eigenvalues)
 
