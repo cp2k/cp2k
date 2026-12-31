@@ -82,8 +82,9 @@ CONTAINS
          CALL rs_grid_zero(drs_grid(i))
       END DO
 
-      lb(1:3) = rs_grid%lb_real(1:3)
-      ub(1:3) = rs_grid%ub_real(1:3)
+      ! on a replicated grid, transfer_rs2pw sums over all ranks: each rank calculates only its part of the pw grid
+      lb(1:3) = MERGE(rs_grid%lb_real, f%pw_grid%bounds_local(1, :), rs_desc%distributed)
+      ub(1:3) = MERGE(rs_grid%ub_real, f%pw_grid%bounds_local(2, :), rs_desc%distributed)
       r => rs_grid%r
       drdx => drs_grid(1)%r
       drdy => drs_grid(2)%r
@@ -151,8 +152,9 @@ CONTAINS
          CALL rs_grid_zero(drs_grid(i))
       END DO
 
-      lb(1:3) = rs_grid%lb_real(1:3)
-      ub(1:3) = rs_grid%ub_real(1:3)
+      ! on a replicated grid, transfer_rs2pw sums over all ranks: each rank calculates only its part of the pw grid
+      lb(1:3) = MERGE(rs_grid%lb_real, f%pw_grid%bounds_local(1, :), rs_desc%distributed)
+      ub(1:3) = MERGE(rs_grid%ub_real, f%pw_grid%bounds_local(2, :), rs_desc%distributed)
       r => rs_grid%r
       drdx => drs_grid(1)%r
       drdy => drs_grid(2)%r
@@ -220,8 +222,9 @@ CONTAINS
          CALL rs_grid_zero(drs_grid(i))
       END DO
 
-      lb(1:3) = rs_grid%lb_real(1:3)
-      ub(1:3) = rs_grid%ub_real(1:3)
+      ! on a replicated grid, transfer_rs2pw sums over all ranks: each rank calculates only its part of the pw grid
+      lb(1:3) = MERGE(rs_grid%lb_real, f%pw_grid%bounds_local(1, :), rs_desc%distributed)
+      ub(1:3) = MERGE(rs_grid%ub_real, f%pw_grid%bounds_local(2, :), rs_desc%distributed)
       r => rs_grid%r
       drdx => drs_grid(1)%r
       drdy => drs_grid(2)%r
