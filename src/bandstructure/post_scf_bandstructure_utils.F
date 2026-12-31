@@ -121,8 +121,7 @@ MODULE post_scf_bandstructure_utils
                                               mo_set_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE ri_rs_api,                       ONLY: full_k_mesh_of_scf
-   USE rpa_gw_im_time_util,             ONLY: compute_weight_re_im,&
-                                              get_atom_index_from_basis_function_index
+   USE rpa_gw_im_time_util,             ONLY: get_atom_index_from_basis_function_index
    USE scf_control_types,               ONLY: scf_control_type
    USE smearing_utils,                  ONLY: Smearkp,&
                                               fermi_dirac_occupation
@@ -2585,8 +2584,9 @@ CONTAINS
       REAL(KIND=dp)                                      :: broadening, E_max, E_min, &
                                                             E_total_window, energy, energy_step, &
                                                             energy_window, spin_degeneracy, weight
-      TYPE(cp_cfm_type)                                  :: cfm_weighted_dm_ikp, cfm_work
-      TYPE(cp_fm_type)                                   :: fm_non_spinor, fm_weighted_dm_MIC
+      TYPE(cp_cfm_type)                                  :: cfm_weighted_dm_ikp, &
+                                                            cfm_weighted_phases, cfm_work
+      TYPE(cp_fm_type)                                   :: fm_non_spinor, fm_weighted_dm_MIC, fm_wkp
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: weighted_dm_MIC
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(pw_c1d_gs_type)                               :: rho_g
@@ -2655,6 +2655,13 @@ CONTAINS
          CALL cp_fm_create(fm_non_spinor, cfm_non_spinor%matrix_struct)
       END IF
 
+      ! w_k exp(2πi k·R_µν) with the cells R_µν used for S(k) and H(k). With the same phases for the density
+      ! matrix, P_µν = Σ_k w_k Re[exp(-2πi k·R_µν) P_µν(k)], the LDOS integrated over the cell is the DOS.
+      CALL cp_fm_create(fm_wkp, bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_fm_set_all(fm_wkp, bs_env%kpoints_DOS%wkp(ikp))
+      CALL cfm_ikp_from_fm_Gamma(cfm_weighted_phases, fm_wkp, ikp, qs_env, bs_env%kpoints_DOS, "ORB")
+      CALL cp_fm_release(fm_wkp)
+
       CALL cp_cfm_get_info(matrix=cfm_mos_ikp, &
                            ncol_global=n_mo, &
                            ncol_local=ncol_local, &
@@ -2704,23 +2711,18 @@ CONTAINS
 
                ! contribution from up,up to fm_non_spinor
                CALL get_cfm_submat(cfm_non_spinor, cfm_weighted_dm_ikp, 1, 1)
-               CALL cp_fm_set_all(fm_non_spinor, 0.0_dp)
-               CALL MIC_contribution_from_ikp(qs_env, fm_non_spinor, &
-                                              cfm_non_spinor, ikp, bs_env%kpoints_DOS, &
-                                              "ORB", bs_env%kpoints_DOS%wkp(ikp))
+               fm_non_spinor%local_data(:, :) = &
+                  REAL(CONJG(cfm_weighted_phases%local_data)*cfm_non_spinor%local_data, KIND=dp)
 
                ! add contribution from down,down to fm_non_spinor
                CALL get_cfm_submat(cfm_non_spinor, cfm_weighted_dm_ikp, n_mo/2, n_mo/2)
-               CALL MIC_contribution_from_ikp(qs_env, fm_non_spinor, &
-                                              cfm_non_spinor, ikp, bs_env%kpoints_DOS, &
-                                              "ORB", bs_env%kpoints_DOS%wkp(ikp))
+               fm_non_spinor%local_data(:, :) = fm_non_spinor%local_data(:, :) + &
+                                                REAL(CONJG(cfm_weighted_phases%local_data)*cfm_non_spinor%local_data, KIND=dp)
                CALL copy_fm_to_dbcsr(fm_non_spinor, weighted_dm_MIC(1)%matrix, &
                                      keep_sparsity=.FALSE.)
             ELSE
-               CALL cp_fm_set_all(fm_weighted_dm_MIC, 0.0_dp)
-               CALL MIC_contribution_from_ikp(qs_env, fm_weighted_dm_MIC, &
-                                              cfm_weighted_dm_ikp, ikp, bs_env%kpoints_DOS, &
-                                              "ORB", bs_env%kpoints_DOS%wkp(ikp))
+               fm_weighted_dm_MIC%local_data(:, :) = &
+                  REAL(CONJG(cfm_weighted_phases%local_data)*cfm_weighted_dm_ikp%local_data, KIND=dp)
                CALL copy_fm_to_dbcsr(fm_weighted_dm_MIC, weighted_dm_MIC(1)%matrix, &
                                      keep_sparsity=.FALSE.)
             END IF
@@ -2748,6 +2750,7 @@ CONTAINS
 
       CALL cp_cfm_release(cfm_work)
       CALL cp_cfm_release(cfm_weighted_dm_ikp)
+      CALL cp_cfm_release(cfm_weighted_phases)
 
       CALL cp_fm_release(fm_weighted_dm_MIC)
 
@@ -3162,108 +3165,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE cfm_ikp_from_fm_Gamma
-
-! **************************************************************************************************
-!> \brief Minimum-image contribution of one k point to a real-space matrix,
-!>          A^MIC_µν += w_k Σ_R^MIC Re[e^(ik·R) A_µν(k)]
-!> \param qs_env ...
-!> \param fm_W_MIC_freq_j A^MIC, accumulated
-!> \param cfm_W_ikp_freq_j A(k)
-!> \param ikp index of k in kpoints
-!> \param kpoints ...
-!> \param basis_type ...
-!> \param wkp_ext k-point weight w_k
-! **************************************************************************************************
-   SUBROUTINE MIC_contribution_from_ikp(qs_env, fm_W_MIC_freq_j, &
-                                        cfm_W_ikp_freq_j, ikp, kpoints, basis_type, wkp_ext)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type)                                   :: fm_W_MIC_freq_j
-      TYPE(cp_cfm_type)                                  :: cfm_W_ikp_freq_j
-      INTEGER, INTENT(IN)                                :: ikp
-      TYPE(kpoint_type), POINTER                         :: kpoints
-      CHARACTER(LEN=*)                                   :: basis_type
-      REAL(KIND=dp), INTENT(IN)                          :: wkp_ext
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'MIC_contribution_from_ikp'
-
-      INTEGER                                            :: handle, i_bf, iatom, iatom_old, irow, &
-                                                            j_bf, jatom, jatom_old, jcol, n_bf, &
-                                                            ncol_local, nrow_local, num_cells
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_from_bf_index
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
-      REAL(KIND=dp)                                      :: contribution, phase_im, phase_re
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: xkp
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-
-      CALL timeset(routineN, handle)
-
-      ! get number of basis functions (bf) for different basis sets
-      IF (basis_type == "ORB") THEN
-         n_bf = qs_env%bs_env%n_ao
-      ELSE IF (basis_type == "RI_AUX") THEN
-         n_bf = qs_env%bs_env%n_RI
-      ELSE
-         CPABORT("Only ORB and RI_AUX basis implemented.")
-      END IF
-
-      ALLOCATE (atom_from_bf_index(n_bf))
-      CALL get_atom_index_from_basis_function_index(qs_env, atom_from_bf_index, n_bf, basis_type)
-
-      NULLIFY (cell, particle_set)
-      CALL get_qs_env(qs_env, cell=cell, particle_set=particle_set)
-      CALL get_cell(cell=cell, h=hmat)
-
-      CALL cp_cfm_get_info(matrix=cfm_W_ikp_freq_j, &
-                           nrow_local=nrow_local, &
-                           ncol_local=ncol_local, &
-                           row_indices=row_indices, &
-                           col_indices=col_indices)
-
-      CALL get_kpoint_info(kpoints, xkp=xkp)
-      index_to_cell => kpoints%index_to_cell
-      num_cells = SIZE(index_to_cell, 2)
-
-      iatom_old = 0
-      jatom_old = 0
-
-      DO jcol = 1, ncol_local
-         DO irow = 1, nrow_local
-
-            i_bf = row_indices(irow)
-            j_bf = col_indices(jcol)
-
-            iatom = atom_from_bf_index(i_bf)
-            jatom = atom_from_bf_index(j_bf)
-
-            ! Minimum-image phase of the atom pair for unit weight, cached per atom pair:
-            !   phase_re + i phase_im = (1/n) sum_{R equidistant} exp(2 pi i k.R) ,
-            !   A^MIC_µν += w_k * [phase_re Re A_µν(k) + phase_im Im A_µν(k)] .
-            IF (iatom /= iatom_old .OR. jatom /= jatom_old) THEN
-
-               CALL compute_weight_re_im(phase_re, phase_im, &
-                                         num_cells, iatom, jatom, xkp(1:3, ikp), 1.0_dp, &
-                                         cell, index_to_cell, hmat, particle_set)
-
-               iatom_old = iatom
-               jatom_old = jatom
-
-            END IF
-
-            contribution = wkp_ext*(phase_re*REAL(cfm_W_ikp_freq_j%local_data(irow, jcol)) + &
-                                    phase_im*AIMAG(cfm_W_ikp_freq_j%local_data(irow, jcol)))
-
-            fm_W_MIC_freq_j%local_data(irow, jcol) = fm_W_MIC_freq_j%local_data(irow, jcol) &
-                                                     + contribution
-
-         END DO
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE MIC_contribution_from_ikp
 
 ! **************************************************************************************************
 !> \brief ...

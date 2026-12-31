@@ -45,4 +45,10 @@
 "14_SCF_LDOS_without_bins_1D_H2.inp" = [
   {matcher = "LDOS_SCF_next_to_H_atom", file = "LDOS_SCF_at_x_5.75_A_and_y_4.00_A", tol = 1e-03, ref = 1.136}
 ]
+
+# LDOS at k-points other than Gamma with atoms at exactly half a lattice vector: four equal cells of an H2 chain, the
+# LDOS is the same in each cell; this file belongs to the second one
+"15_SCF_LDOS_half_cell_1D_H2.inp" = [
+  {matcher = "LDOS_SCF_H2_chain", file = "LDOS_SCF_at_x_3.75_A_and_y_5.00_A", tol = 2e-02, ref = 0.088}
+]
 #EOF
