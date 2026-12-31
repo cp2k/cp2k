@@ -187,7 +187,7 @@ CONTAINS
 
       ! RI-RS RPA after a k-point SCF takes the Γ-point matrices of the k-point set; after a Γ-only
       ! or molecular SCF those of qs_env
-      CALL get_qs_env(qs_env, do_kpoints=do_kpoints_scf)
+      CALL get_qs_env(qs_env, do_kpoints=do_kpoints_scf, admm_env=admm_env)
       do_kpoints = qs_env%mp2_env%ri_rpa_im_time%do_im_time_kpoints .OR. &
                    (qs_env%mp2_env%method == ri_rs_rpa_method .AND. do_kpoints_scf)
 
@@ -230,8 +230,7 @@ CONTAINS
                          virial=virial, &
                          matrix_ks=matrix_ks, &
                          matrix_s=matrix_s, &
-                         mp2_env=mp2_env, &
-                         admm_env=admm_env)
+                         mp2_env=mp2_env)
 
       END IF
 
