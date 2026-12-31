@@ -194,7 +194,6 @@ CONTAINS
 !>      (c) The Numerical Algorithms Group (NAG) Ltd, 2008 on behalf of the HECToR project
 !>      - Create a descriptor for realspace grids with a number of border
 !>        points as exactly given by the optional argument border_points.
-!>        These grids are always distributed.
 !>        (27.11.2013, Matthias Krack)
 !> \author JGH (18-Mar-2001)
 ! **************************************************************************************************
@@ -273,12 +272,6 @@ CONTAINS
          IF (input_settings%distribution_type == rsgrid_replicated) THEN
 
             n_slices = 1
-            IF (border_size > 0) THEN
-               CALL cp_abort(__LOCATION__, &
-                             "An explicit border size > 0 is not yet working for "// &
-                             "replicated realspace grids. Request DISTRIBUTION_TYPE "// &
-                             "distributed for RS_GRID explicitly.")
-            END IF
 
          ELSE
 
