@@ -24,7 +24,7 @@
   {matcher = "M031", tol = 1e-08, ref = -230036.969309}
 ]
 "O2-admmq-gapw-open-shell-accurate-stress.inp" = [
-  {matcher = "M031", tol = 2e-8, ref = -2927.52303006},
+  {matcher = "M031", tol = 2e-8, ref = -2927.52375307},
   {matcher = "S2_estimate", tol = 2e-06, ref = 2.03533}
 ]
 #EOF

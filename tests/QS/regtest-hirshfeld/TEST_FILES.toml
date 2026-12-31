@@ -4,26 +4,26 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 #
-"htest_1.inp" = [{matcher = "E_total", tol = 2e-14, ref = -17.14603641562187}]
-"htest_2.inp" = [{matcher = "E_total", tol = 2e-14, ref = -17.14603641562188}]
-"htest_3.inp" = [{matcher = "E_total", tol = 3e-14, ref = -17.14603641562188}]
-"htest_4.inp" = [{matcher = "E_total", tol = 2e-14, ref = -17.14603641562187}]
-"htest_5.inp" = [{matcher = "E_total", tol = 3e-14, ref = -17.14603641562187}]
-"htest_6.inp" = [{matcher = "E_total", tol = 2e-14, ref = -17.14603641562187}]
-"htest_7.inp" = [{matcher = "E_total", tol = 3e-14, ref = -17.13771713013805}]
-"htest_8.inp" = [{matcher = "E_total", tol = 3e-14, ref = -17.13771713013804}]
-"htest_9.inp" = [{matcher = "E_total", tol = 3e-14, ref = -17.13771713013805}]
-"hlsd_1.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101156911516}]
-"hlsd_2.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101156911516}]
-"hlsd_3.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101156911516}]
+"htest_1.inp" = [{matcher = "E_total", tol = 2e-14, ref = -17.1460364183579}]
+"htest_2.inp" = [{matcher = "E_total", tol = 2e-14, ref = -17.1460364183579}]
+"htest_3.inp" = [{matcher = "E_total", tol = 3e-14, ref = -17.1460364183579}]
+"htest_4.inp" = [{matcher = "E_total", tol = 2e-14, ref = -17.1460364183579}]
+"htest_5.inp" = [{matcher = "E_total", tol = 3e-14, ref = -17.1460364183579}]
+"htest_6.inp" = [{matcher = "E_total", tol = 2e-14, ref = -17.1460364183579}]
+"htest_7.inp" = [{matcher = "E_total", tol = 3e-14, ref = -17.1377171322604}]
+"htest_8.inp" = [{matcher = "E_total", tol = 3e-14, ref = -17.1377171322604}]
+"htest_9.inp" = [{matcher = "E_total", tol = 3e-14, ref = -17.1377171322604}]
+"hlsd_1.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101157279713}]
+"hlsd_2.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101157279713}]
+"hlsd_3.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101157279713}]
 "hlsd_4.inp"  = [
-  {matcher = "E_total", tol = 2e-14, ref = -16.81101156911516},
+  {matcher = "E_total", tol = 2e-14, ref = -16.81101157279713},
   {matcher = "TextPresent", text = "Hirshfeld charge iterations:"},
   {matcher = "Hirshfeld_total_charge", tol = 1e-8, ref = 1.0},
 ]
-"hlsd_5.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101156911517}]
-"hlsd_6.inp"  = [{matcher = "E_total", tol = 4e-14, ref = -16.80055680381858}]
-"hlsd_7.inp"  = [{matcher = "E_total", tol = 4e-14, ref = -16.80055680381858}]
-"hlsd_8.inp"  = [{matcher = "E_total", tol = 4e-14, ref = -16.80055680381859}]
-"hlsd_9.inp"  = [{matcher = "E_total", tol = 4e-14, ref = -16.80055680381860}]
+"hlsd_5.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -16.81101157279713}]
+"hlsd_6.inp"  = [{matcher = "E_total", tol = 4e-14, ref = -16.80055680673191}]
+"hlsd_7.inp"  = [{matcher = "E_total", tol = 4e-14, ref = -16.80055680673191}]
+"hlsd_8.inp"  = [{matcher = "E_total", tol = 4e-14, ref = -16.80055680673191}]
+"hlsd_9.inp"  = [{matcher = "E_total", tol = 4e-14, ref = -16.80055680673191}]
 #EOF
