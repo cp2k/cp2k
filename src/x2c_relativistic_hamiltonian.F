@@ -85,8 +85,9 @@ MODULE x2c_relativistic_hamiltonian
         dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_block_p, dbcsr_get_info, &
         dbcsr_get_stored_coordinates, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
         dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, &
-        dbcsr_release, dbcsr_reserve_blocks, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, &
-        dbcsr_type_no_symmetry, dbcsr_type_symmetric
+        dbcsr_put_block, dbcsr_release, dbcsr_reserve_blocks, dbcsr_set, dbcsr_transposed, &
+        dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, dbcsr_type_symmetric, &
+        dbcsr_work_create
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
@@ -3314,10 +3315,13 @@ CONTAINS
 !> \brief M_μν(R) += Σ_pq C_pμ M̃_pq(R) C_qν for every block of a matrix M̃_pq(R) of the primitive
 !>        Gaussians in the cells R of X2C, added to the cell R of the SCF; C is block diagonal in
 !>        the atoms, so every DBCSR block (a, b) is contracted on its own, on the rank that owns
-!>        it, and sent to the rank that owns the block (A, B) of the atoms. A block (a, b), a < b,
-!>        of one atom A also stands for M̃_ba(-R) = ±M̃_ab(R)^T (+: symmetric, -: antisymmetric
-!>        M), added to M_AA(-R). Without C: M_μν(R) += M̃_μν(R) of a matrix M̃ of the atomic
-!>        orbitals with the blocks of M.
+!>        it. The blocks have the process row and column of their atoms A and B: in a matrix
+!>        without symmetry this rank owns the block (A, B) or the block (B, A). If M_AB(R) is
+!>        on this rank, the contracted block is added to it; otherwise the contracted blocks of
+!>        (A, B) are summed and sent to the rank of M_AB(R) as one matrix per cell R. A block
+!>        (a, b), a < b, of one atom A also stands for M̃_ba(-R) = ±M̃_ab(R)^T (+: symmetric,
+!>        -: antisymmetric M), added to M_AA(-R). Without C: M_μν(R) += M̃_μν(R) of a matrix M̃
+!>        of the atomic orbitals with the blocks of M.
 !> \param qs_env ...
 !> \param x2c_kpoints cells R of the X2C matrices (not associated: Γ point)
 !> \param nimg number of cells R of the X2C matrices
@@ -3337,24 +3341,25 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
          OPTIONAL                                        :: contraction
 
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'add_x2c_matrix_to_scf_cells'
+
       CHARACTER                                          :: matrix_type
-      INTEGER                                            :: iatom, ibk, iblock, img, img_ao, &
-                                                            img_ao_minus_r, ipass, jatom, jbk, &
-                                                            jblock, nao_a, nao_b, nsa, nsb, owner, &
-                                                            pos_int, pos_real
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: recv_count_int, recv_count_real, recv_displ_int, &
-         recv_displ_real, recv_int, send_count_int, send_count_real, send_displ_int, &
-         send_displ_real, send_fill_int, send_fill_real, send_int
+      INTEGER                                            :: handle, iatom, ibk, iblock, img, img_ao, &
+                                                            img_ao_minus_r, jatom, jbk, jblock, &
+                                                            nao_a, nao_b, nsa, nsb, rank_of_ab
       INTEGER, DIMENSION(3)                              :: cell
       INTEGER, DIMENSION(:), POINTER                     :: ao_size
       LOGICAL                                            :: found
       REAL(KIND=dp)                                      :: transpose_sign
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: recv_real, send_real
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: block_contracted
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: block_contracted, block_times_c
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block, block_ao
       TYPE(dbcsr_iterator_type)                          :: iter
+      TYPE(dbcsr_type)                                   :: contracted_for_other_rank, &
+                                                            contracted_from_other_ranks
       TYPE(kpoint_type), POINTER                         :: scf_kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env
+
+      CALL timeset(routineN, handle)
 
       CALL get_qs_env(qs_env, kpoints=scf_kpoints, para_env=para_env)
 
@@ -3376,6 +3381,7 @@ CONTAINS
             END DO
             CALL dbcsr_iterator_stop(iter)
          END DO
+         CALL timestop(handle)
          RETURN
       END IF
 
@@ -3383,108 +3389,86 @@ CONTAINS
       transpose_sign = 1.0_dp
       IF (matrix_type == dbcsr_type_antisymmetric) transpose_sign = -1.0_dp
 
-      ! pass 1: numbers for every owner of an atom block; pass 2: [A, B, cell of the SCF] and
-      ! C_a^T M̃_ab(R) C_b of every block (a, b) of this rank
-      ALLOCATE (send_count_int(0:para_env%num_pe - 1), send_count_real(0:para_env%num_pe - 1), &
-                send_displ_int(0:para_env%num_pe - 1), send_displ_real(0:para_env%num_pe - 1), &
-                send_fill_int(0:para_env%num_pe - 1), send_fill_real(0:para_env%num_pe - 1), &
-                recv_count_int(0:para_env%num_pe - 1), recv_count_real(0:para_env%num_pe - 1), &
-                recv_displ_int(0:para_env%num_pe - 1), recv_displ_real(0:para_env%num_pe - 1))
-      send_count_int(:) = 0
-      send_count_real(:) = 0
-      DO ipass = 1, 2
-         IF (ipass == 2) THEN
-            send_displ_int(0) = 0
-            send_displ_real(0) = 0
-            DO owner = 1, para_env%num_pe - 1
-               send_displ_int(owner) = send_displ_int(owner - 1) + send_count_int(owner - 1)
-               send_displ_real(owner) = send_displ_real(owner - 1) + send_count_real(owner - 1)
-            END DO
-            ALLOCATE (send_int(SUM(send_count_int)), send_real(SUM(send_count_real)))
-            send_fill_int(:) = send_displ_int(:)
-            send_fill_real(:) = send_displ_real(:)
+      DO img = 1, nimg
+         img_ao = 1
+         img_ao_minus_r = 1
+         IF (ASSOCIATED(x2c_kpoints)) THEN
+            cell(:) = x2c_kpoints%index_to_cell(:, img)
+            img_ao = scf_kpoints%cell_to_index(cell(1), cell(2), cell(3))
+            img_ao_minus_r = scf_kpoints%cell_to_index(-cell(1), -cell(2), -cell(3))
          END IF
-         DO img = 1, nimg
-            img_ao = 1
-            img_ao_minus_r = 1
-            IF (ASSOCIATED(x2c_kpoints)) THEN
-               cell(:) = x2c_kpoints%index_to_cell(:, img)
-               img_ao = scf_kpoints%cell_to_index(cell(1), cell(2), cell(3))
-               img_ao_minus_r = scf_kpoints%cell_to_index(-cell(1), -cell(2), -cell(3))
+         ! several blocks (a, b) are summed in one block (A, B)
+         CALL dbcsr_create(contracted_for_other_rank, template=matrix_ao(img_ao)%matrix, &
+                           matrix_type=dbcsr_type_no_symmetry)
+         CALL dbcsr_work_create(contracted_for_other_rank, work_mutable=.TRUE.)
+
+         ! C_a^T M̃_ab(R) C_b of every block (a, b) of this rank
+         CALL dbcsr_iterator_start(iter, matrix_x2c(img)%matrix)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, iblock, jblock, block)
+            iatom = block_atom(iblock)
+            jatom = block_atom(jblock)
+            nao_a = ao_size(iatom)
+            nao_b = ao_size(jatom)
+            nsa = SIZE(block, 1)
+            nsb = SIZE(block, 2)
+            ibk = block_kind(iblock)
+            jbk = block_kind(jblock)
+            ALLOCATE (block_times_c(nsa, nao_b), block_contracted(nao_a, nao_b))
+            CALL dgemm('N', 'N', nsa, nao_b, nsb, 1.0_dp, block, nsa, contraction(:, :, jbk), &
+                       SIZE(contraction, 1), 0.0_dp, block_times_c, nsa)
+            CALL dgemm('T', 'N', nao_a, nao_b, nsa, 1.0_dp, contraction(:, :, ibk), &
+                       SIZE(contraction, 1), block_times_c, nsa, 0.0_dp, block_contracted, nao_a)
+            CALL dbcsr_get_block_p(matrix=matrix_ao(img_ao)%matrix, row=iatom, col=jatom, &
+                                   block=block_ao, found=found)
+            IF (found) THEN
+               block_ao(:, :) = block_ao(:, :) + block_contracted(:, :)
+            ELSE
+               ! M_AB(R) is on another rank: sum in the block (A, B) or, transposed, in the block
+               ! (B, A), whichever this rank owns
+               CALL dbcsr_get_stored_coordinates(contracted_for_other_rank, iatom, jatom, &
+                                                 rank_of_ab)
+               IF (rank_of_ab == para_env%mepos) THEN
+                  CALL dbcsr_put_block(contracted_for_other_rank, iatom, jatom, block_contracted, &
+                                       summation=.TRUE.)
+               ELSE
+                  CALL dbcsr_put_block(contracted_for_other_rank, jatom, iatom, &
+                                       TRANSPOSE(block_contracted), summation=.TRUE.)
+               END IF
             END IF
-            CALL dbcsr_iterator_start(iter, matrix_x2c(img)%matrix)
-            DO WHILE (dbcsr_iterator_blocks_left(iter))
-               CALL dbcsr_iterator_next_block(iter, iblock, jblock, block)
-               iatom = block_atom(iblock)
-               jatom = block_atom(jblock)
-               nao_a = ao_size(iatom)
-               nao_b = ao_size(jatom)
-               CALL dbcsr_get_stored_coordinates(matrix_ao(img_ao)%matrix, iatom, jatom, owner)
-               IF (ipass == 1) THEN
-                  send_count_int(owner) = send_count_int(owner) + 3
-                  send_count_real(owner) = send_count_real(owner) + nao_a*nao_b
-                  IF (iatom == jatom .AND. iblock /= jblock) THEN
-                     send_count_int(owner) = send_count_int(owner) + 3
-                     send_count_real(owner) = send_count_real(owner) + nao_a*nao_b
-                  END IF
-                  CYCLE
-               END IF
-               nsa = SIZE(block, 1)
-               nsb = SIZE(block, 2)
-               ibk = block_kind(iblock)
-               jbk = block_kind(jblock)
-               ALLOCATE (block_contracted(nao_a, nao_b))
-               block_contracted(:, :) = MATMUL(TRANSPOSE(contraction(1:nsa, 1:nao_a, ibk)), &
-                                               MATMUL(block, contraction(1:nsb, 1:nao_b, jbk)))
-               send_int(send_fill_int(owner) + 1:send_fill_int(owner) + 3) = &
-                  [iatom, jatom, img_ao]
-               send_fill_int(owner) = send_fill_int(owner) + 3
-               send_real(send_fill_real(owner) + 1:send_fill_real(owner) + nao_a*nao_b) = &
-                  RESHAPE(block_contracted, [nao_a*nao_b])
-               send_fill_real(owner) = send_fill_real(owner) + nao_a*nao_b
-               IF (iatom == jatom .AND. iblock /= jblock) THEN
-                  send_int(send_fill_int(owner) + 1:send_fill_int(owner) + 3) = &
-                     [iatom, iatom, img_ao_minus_r]
-                  send_fill_int(owner) = send_fill_int(owner) + 3
-                  send_real(send_fill_real(owner) + 1:send_fill_real(owner) + nao_a*nao_b) = &
-                     transpose_sign*RESHAPE(TRANSPOSE(block_contracted), [nao_a*nao_b])
-                  send_fill_real(owner) = send_fill_real(owner) + nao_a*nao_b
-               END IF
-               DEALLOCATE (block_contracted)
-            END DO
-            CALL dbcsr_iterator_stop(iter)
+            IF (iatom == jatom .AND. iblock /= jblock) THEN
+               CALL dbcsr_get_block_p(matrix=matrix_ao(img_ao_minus_r)%matrix, row=iatom, &
+                                      col=iatom, block=block_ao, found=found)
+               CPASSERT(found)
+               block_ao(:, :) = block_ao(:, :) + transpose_sign*TRANSPOSE(block_contracted)
+            END IF
+            DEALLOCATE (block_times_c, block_contracted)
          END DO
+         CALL dbcsr_iterator_stop(iter)
+         CALL dbcsr_finalize(contracted_for_other_rank)
+
+         ! M_AB(R) not on the rank of the block (A, B) is on the rank of the block (B, A) and vice
+         ! versa: transposed and distributed again, every sum arrives on the rank of M_AB(R)
+         CALL dbcsr_create(contracted_from_other_ranks, template=contracted_for_other_rank)
+         CALL dbcsr_transposed(contracted_from_other_ranks, contracted_for_other_rank)
+         CALL dbcsr_iterator_start(iter, contracted_from_other_ranks)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, iatom, jatom, block)
+            CALL dbcsr_get_block_p(matrix=matrix_ao(img_ao)%matrix, row=MIN(iatom, jatom), &
+                                   col=MAX(iatom, jatom), block=block_ao, found=found)
+            CPASSERT(found)
+            IF (iatom > jatom) THEN
+               block_ao(:, :) = block_ao(:, :) + TRANSPOSE(block)
+            ELSE
+               block_ao(:, :) = block_ao(:, :) + block(:, :)
+            END IF
+         END DO
+         CALL dbcsr_iterator_stop(iter)
+         CALL dbcsr_release(contracted_for_other_rank)
+         CALL dbcsr_release(contracted_from_other_ranks)
       END DO
 
-      CALL para_env%alltoall(send_count_int, recv_count_int, 1)
-      CALL para_env%alltoall(send_count_real, recv_count_real, 1)
-      recv_displ_int(0) = 0
-      recv_displ_real(0) = 0
-      DO owner = 1, para_env%num_pe - 1
-         recv_displ_int(owner) = recv_displ_int(owner - 1) + recv_count_int(owner - 1)
-         recv_displ_real(owner) = recv_displ_real(owner - 1) + recv_count_real(owner - 1)
-      END DO
-      ALLOCATE (recv_int(SUM(recv_count_int)), recv_real(SUM(recv_count_real)))
-      CALL para_env%alltoall(send_int, send_count_int, send_displ_int, &
-                             recv_int, recv_count_int, recv_displ_int)
-      CALL para_env%alltoall(send_real, send_count_real, send_displ_real, &
-                             recv_real, recv_count_real, recv_displ_real)
-      DEALLOCATE (send_int, send_real)
-
-      pos_real = 0
-      DO pos_int = 0, SIZE(recv_int) - 3, 3
-         iatom = recv_int(pos_int + 1)
-         jatom = recv_int(pos_int + 2)
-         img_ao = recv_int(pos_int + 3)
-         CALL dbcsr_get_block_p(matrix=matrix_ao(img_ao)%matrix, row=iatom, col=jatom, &
-                                block=block_ao, found=found)
-         CPASSERT(found)
-         nao_a = ao_size(iatom)
-         nao_b = ao_size(jatom)
-         block_ao(:, :) = block_ao(:, :) + &
-                          RESHAPE(recv_real(pos_real + 1:pos_real + nao_a*nao_b), [nao_a, nao_b])
-         pos_real = pos_real + nao_a*nao_b
-      END DO
+      CALL timestop(handle)
 
    END SUBROUTINE add_x2c_matrix_to_scf_cells
 
