@@ -73,6 +73,10 @@ MODULE gw_ri_rs_kp_types
       ! Slab on a Γ-centred mesh without frozen core bands: Σˣ uses V(q = 0) in full instead of the
       ! average over the neighbours of the Γ-point
       LOGICAL                                   :: full_slab_coulomb_at_q_zero = .FALSE.
+      ! Slab with a band gap on a Γ-centred mesh: q points λ m next to the Γ-point (in units of the
+      ! reciprocal lattice vectors) at which Wᶜ is computed for its value at q = 0, and their
+      ! weights (q_mesh_and_gamma_shell_weights)
+      REAL(dp), ALLOCATABLE                     :: q_near_gamma(:, :), weights_near_gamma(:)
       ! Slab and wire: charges q_l = Σ_P Z_lP(0) [M(0)⁻¹ c]_P of the RI-fitted densities of the grid
       ! points, the weight of the q -> 0 singularity of V_ll'(q)
       COMPLEX(dp), ALLOCATABLE                  :: fitted_grid_charges(:)
@@ -133,6 +137,10 @@ MODULE gw_ri_rs_kp_types
       REAL(dp)                                  :: progress_start = 0.0_dp
       CHARACTER(LEN=32)                         :: progress_label = ''
       TYPE(gamma_correction_type)               :: gamma_correction
+      ! Slab: zone integral of the Γ-point model of W on the cells of the mesh of G in Σ
+      ! (kpoints_sigma_mesh); gamma_correction then only holds the model subtracted at the q mesh
+      ! points.
+      TYPE(gamma_correction_type)               :: gamma_zone_integral
       TYPE(ri_matrix_of_q_type), ALLOCATABLE :: chi_q_frequency(:), W_PQ_tau(:)
       ! AO image operators retained only until the Γ-point correction contraction.
       TYPE(dbcsr_p_type), POINTER               :: gamma_corr_d(:, :) => NULL(), &
