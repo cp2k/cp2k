@@ -192,8 +192,7 @@ CONTAINS
       CALL choose_eigv_solver(matrix, fm_U, eigval, scalapack_fallback=.TRUE.)
       ! M⁺ = (U diag(f)) Uᵀ
       f(:) = regularized_inverse_eigenvalues(eigval, relative_eps)
-      CALL cp_fm_to_fm(fm_U, fm_U_scaled)
-      CALL cp_fm_column_scale(fm_U_scaled, f)
+      CALL cp_fm_column_scale(fm_U_scaled, f, source=fm_U)
       CALL parallel_gemm("N", "T", n, n, n, 1.0_dp, fm_U_scaled, fm_U, 0.0_dp, matrix)
 
       IF (PRESENT(relative_cut_corr)) THEN
@@ -205,8 +204,7 @@ CONTAINS
          IF (n_removed_corr > 0) THEN
             WHERE (eigval < eigval_cut) f(:) = 0.0_dp
             CALL cp_fm_create(matrix_corr, matrix%matrix_struct)
-            CALL cp_fm_to_fm(fm_U, fm_U_scaled)
-            CALL cp_fm_column_scale(fm_U_scaled, f)
+            CALL cp_fm_column_scale(fm_U_scaled, f, source=fm_U)
             CALL parallel_gemm("N", "T", n, n, n, 1.0_dp, fm_U_scaled, fm_U, 0.0_dp, matrix_corr)
          END IF
       END IF
