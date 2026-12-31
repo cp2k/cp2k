@@ -10,8 +10,8 @@
 ]
 
 "03_G0W0_bandstructure_IH_chain.inp" = [
-  {matcher = "E_G0W0_direct_gap", tol = 5e-04, ref = 21.924},
-  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 21.584}
+  {matcher = "E_G0W0_direct_gap", tol = 5e-04, ref = 16.358},
+  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 16.018}
 ]
 
 "04_G0W0_SOC_TeH_chain_open_shell_write_restart.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 7.952}]

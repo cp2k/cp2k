@@ -312,11 +312,13 @@ The implementation follows the RI-RS *GW* algorithm for large systems \[[](#Tyag
   geometry, an SCF step needs only multiplications of sparse matrices and no integrals. The batches
   of $V^\text{x}_{\ell\ell'}$ do not depend on the density matrix and are kept between the SCF steps
   if the memory allows it.
-- **RI metric.** Molecules use the truncated Coulomb interaction
-  ([CUTOFF_RADIUS_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.CUTOFF_RADIUS_RI)), periodic cells
-  $\text{erfc}(\omega r)/r$ with the default $\omega = 0.8$ bohr$^{-1}$ (0.3 bohr$^{-1}$ with
-  k-points). The shorter range keeps the fit of $Z_{\ell P}$ local, which is what makes large cells
-  affordable; with a small RI basis, a smaller value is more accurate and more expensive.
+- **RI metric.** The RI metric is $\text{erfc}(\omega r)/r$. The default $\omega$ is 0.3
+  bohr$^{-1}$; convergence with the RI basis is checked with a larger `RI_AO_RATIO`. The Fourier
+  transform of this metric, $4\pi(1-e^{-k^2/(4\omega^2)})/k^2$ with the limit $\pi/\omega^2$ at
+  $k=0$, is positive for every $k$. The truncated Coulomb interaction with radius $R$ is not
+  supported as RI metric: its Fourier transform $4\pi(1-\cos(kR))/k^2$ is zero at
+  $k=2\pi/R, 4\pi/R, \ldots$, and in large systems the metric matrix, which is inverted, can get
+  eigenvalues very close to zero.
 - **Interaction.** Molecules and three-dimensional cells take `COULOMB`, `TRUNCATED`, `SHORTRANGE`
   and `MIX_CL`. Cells that are periodic in one or two directions take `TRUNCATED` and `SHORTRANGE`;
   the full Coulomb interaction (`COULOMB`, `MIX_CL`) stops with an error message there. The

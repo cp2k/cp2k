@@ -252,7 +252,7 @@ CONTAINS
       IF (bs_env%rtp_method == rtp_method_bse .OR. &
           bs_env%rtp_method == rtp_method_bse_linearized) THEN
          CALL sum_W_MIC_freq_zero(bs_env, fm_W_time)
-         CALL fm_write(bs_env%fm_W_MIC_freq_zero, 0, "W_freq_rtp", qs_env)
+         CALL fm_write(bs_env%fm_W_MIC_freq_zero, 0, restart_matrix_name(bs_env, "W_freq_rtp"), qs_env)
       ELSE IF (bs_env%keep_W_freq_zero) THEN
          CALL sum_W_MIC_freq_zero(bs_env, fm_W_time)
       END IF
@@ -615,7 +615,7 @@ CONTAINS
           bs_env%rtp_method == rtp_method_bse_linearized) THEN
          CALL cp_fm_create(bs_env%fm_W_MIC_freq_zero, bs_env%fm_W_MIC_freq%matrix_struct)
          t1 = m_walltime()
-         CALL fm_read(bs_env%fm_W_MIC_freq_zero, bs_env, "W_freq_rtp", 0)
+         CALL fm_read(bs_env%fm_W_MIC_freq_zero, bs_env, restart_matrix_name(bs_env, "W_freq_rtp"), 0)
          IF (bs_env%unit_nr > 0) THEN
             WRITE (bs_env%unit_nr, '(T2,A,I3,A,I3,A,F10.1,A)') &
                'Read W^MIC(f=0) from file for freq. point  ', 1, ' /', 1, &
@@ -918,11 +918,12 @@ CONTAINS
             CALL copy_dbcsr_to_fm(matrix, fm)
          END IF
 
-         filename = restart_file_name("RESTART_", matrix_name, matrix_index, "")
+         ! passed as extension: a middle name is cut after 80 characters, which can remove the index
+         filename = restart_file_name("-RESTART_", matrix_name, matrix_index, ".matrix")
 
-         unit_nr = cp_print_key_unit_nr(logger, input, key, extension=".matrix", &
-                                        file_form="UNFORMATTED", middle_name=TRIM(filename), &
-                                        file_position="REWIND", file_action="WRITE")
+         unit_nr = cp_print_key_unit_nr(logger, input, key, extension=TRIM(filename), &
+                                        file_form="UNFORMATTED", file_position="REWIND", &
+                                        file_action="WRITE")
 
          CALL cp_fm_write_unformatted(fm, unit_nr)
          IF (unit_nr > 0) THEN
@@ -936,7 +937,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Name of a GW restart matrix file, prefix + matrix name + "_" + two-digit index + extension,
-!>        e.g. "<project>-RESTART_chi_03.matrix".
+!>        e.g. "<project>-RESTART_chi_omega_3.00000E-01_03.matrix".
 !> \param prefix file-name prefix
 !> \param mat_name matrix name, e.g. chi_name
 !> \param idx index (time/frequency point, spin or combined spin and time index), 0 .. 99
@@ -960,8 +961,10 @@ CONTAINS
    END FUNCTION restart_file_name
 
 ! **************************************************************************************************
-!> \brief Name of a GW restart matrix: for a slab, W(iτ) and Σ^c(±iτ) without the
-!>        2D Γ-point correction get the tag _wo_head, Σ^c(iω = 0) with it the tag _lowdin_head.
+!> \brief Name of a GW restart matrix with ω of the RI metric erfc(ω r)/r, e.g. chi_omega_3.00000E-01:
+!>        files of another RI metric are not found and the matrices are computed again. For a slab,
+!>        W(iτ) and Σ^c(±iτ) without the 2D Γ-point correction get the tag _wo_head, Σ^c(iω = 0) with
+!>        it the tag _lowdin_head.
 !> \param bs_env band-structure environment
 !> \param mat_name plain matrix name, e.g. W_time_name
 !> \return the matrix name of the restart file
@@ -974,6 +977,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: ao_head_tag = "_lowdin_head", &
                                                             wo_head_tag = "_wo_head"
 
+      CHARACTER(LEN=default_string_length)               :: omega_tag
+
       ! The tags keep restart files of earlier CP2K versions, whose W contains the 2D head, from being read
       name = mat_name
       IF (bs_env%q0_corr%geometry == q0_corr_slab) THEN
@@ -984,6 +989,8 @@ CONTAINS
             name = TRIM(mat_name)//ao_head_tag
          END SELECT
       END IF
+      WRITE (omega_tag, '(A,ES11.5)') "_omega_", bs_env%ri_metric%omega
+      name = TRIM(name)//TRIM(omega_tag)
 
    END FUNCTION restart_matrix_name
 
@@ -1002,7 +1009,8 @@ CONTAINS
 
       DO i_t = 1, bs_env%num_time_freq_points
 
-         CALL safe_delete(restart_file_name(bs_env%prefix, chi_name, i_t, ".matrix"), bs_env)
+         CALL safe_delete(restart_file_name(bs_env%prefix, restart_matrix_name(bs_env, chi_name), i_t, &
+                                            ".matrix"), bs_env)
          CALL safe_delete(restart_file_name(bs_env%prefix, restart_matrix_name(bs_env, W_time_name), i_t, &
                                             ".matrix"), bs_env)
 

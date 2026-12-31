@@ -620,11 +620,12 @@ For a molecule (`PERIODIC NONE`), the *GW* section reads
 together with an RI basis set in `&KIND` (`BASIS_SET RI_AUX ...`), for example the RIFIT basis sets
 of Sec. 3. All parameters have well-tested default values: the tabulated RI-RS grids of Duchemin and
 Blase \[[](#Duchemin2021)\], which are available for the elements up to Kr, 30 time and frequency
-points, and the truncated Coulomb interaction with a radius of 3 Å as RI metric. With the tabulated
-grids, the *G*<sub>0</sub>*W*<sub>0</sub>@PBE0 HOMO and LUMO energies of the *GW*100 test set
-(def2-TZVP basis set, 93 molecules with elements up to Kr) agree within 1 meV with the tensor-based
-low-scaling *GW* algorithm of CP2K \[[](#Wilhelm2021), [](#Graml2024)\], and the mean absolute
-deviation from FHI-aims is 9 meV for the HOMO and 7 meV for the LUMO \[[](#Tyagi2026b)\].
+points, and the RI metric $\text{erfc}(\omega r)/r$ with $\omega$ = 0.3 bohr$^{-1}$. With the
+tabulated grids and the truncated Coulomb RI metric (radius 3 Å) of earlier CP2K versions, the
+*G*<sub>0</sub>*W*<sub>0</sub>@PBE0 HOMO and LUMO energies of the *GW*100 test set (def2-TZVP basis
+set, 93 molecules with elements up to Kr) agree within 1 meV with the tensor-based low-scaling *GW*
+algorithm of CP2K \[[](#Wilhelm2021), [](#Graml2024)\], and the mean absolute deviation from
+FHI-aims is 9 meV for the HOMO and 7 meV for the LUMO \[[](#Tyagi2026b)\].
 
 For large molecules, real-space cutoffs and a grid that is optimized for the molecule reduce the
 computation time:
@@ -669,9 +670,10 @@ The sections and keywords are:
 
 For a nanographene with 296 atoms, the three settings of the second input together reduce the
 computation time of *G*<sub>0</sub>*W*<sub>0</sub> by a factor of 22 and change the HOMO-LUMO gap by
-5 meV; for all nanographenes of \[[](#Tyagi2026b)\], the gap changes by at most 22 meV. The cutoffs
-are convergence parameters and should be checked for a new class of systems: a too small
-`CUTOFF_RADIUS_RL_AO` (5 Å in this example) changes the gap by 55 meV.
+5 meV; for all nanographenes of \[[](#Tyagi2026b)\], the gap changes by at most 22 meV (both with
+the truncated Coulomb RI metric of earlier CP2K versions). The cutoffs are convergence parameters
+and should be checked for a new class of systems: a too small `CUTOFF_RADIUS_RL_AO` (5 Å in this
+example) changes the gap by 55 meV.
 
 The *GW* energies of all levels are written to the file `bandstructure_SCF_and_G0W0`, and the HOMO
 and LUMO energies to the CP2K output file. Restricted and unrestricted Kohn-Sham calculations are
@@ -705,13 +707,13 @@ molecule are:
   where the long-range part of the Coulomb interaction is missing. CP2K adds this
   $\mathbf{q}\rightarrow\mathbf{0}$ contribution analytically. No input is needed for it;
   [KPOINTS_W](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.KPOINTS_W) has to keep its default.
-- **RI metric:** A periodic cell uses the RI metric $\text{erfc}(\omega r)/r$ with
+- **RI metric:** As for molecules, the RI metric is $\text{erfc}(\omega r)/r$ with
   [RI_CUTOFF_ATTENUATION](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_CUTOFF_ATTENUATION)
-  $\omega$ = 0.8 bohr$^{-1}$ and the regularized inverse of the metric matrix
+  $\omega$ = 0.3 bohr$^{-1}$, together with the regularized inverse of the metric matrix
   ([REGULARIZATION_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.REGULARIZATION_RI),
-  default 10<sup>-6</sup>). The short range of the metric keeps the fit of $Z_{\ell P}$ local. CP2K
-  prints a warning if the RI basis does not reproduce the charge of the products of occupied and
-  empty orbitals well enough (RI charge leak); a larger RI basis set may then be needed.
+  default 10<sup>-6</sup>). CP2K prints a warning if the RI basis does not reproduce the charge of
+  the products of occupied and empty orbitals well enough (RI charge leak); a larger RI basis set
+  may then be needed.
 - **RI basis:** Either an RI basis set in `&KIND` (`BASIS_SET RI_AUX ...`) or the automatic RI basis
   [&AUTO_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.AUTO_RI) of Sec. 4.1, which is
   available for *G*<sub>0</sub>*W*<sub>0</sub>, ev*GW*<sub>0</sub> and static COHSEX. We recommend

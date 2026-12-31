@@ -26,7 +26,7 @@ MODULE ri_rs_api
                                                    madelung_constant_3d
    USE ri_rs_grid_optimization,              ONLY: rs_ao_ratio_of_kind
    USE ri_rs_input,                          ONLY: read_ri_rs_input,&
-                                                   set_ri_rs_gamma_ri_metric,&
+                                                   set_erfc_ri_metric,&
                                                    set_ri_rs_kp_defaults
    USE ri_rs_kp_G_ll,                        ONLY: G_ll_minus_k_from_conjugate_G_ll_k,&
                                                    compute_G_ll_k_from_MOs
@@ -99,7 +99,7 @@ MODULE ri_rs_api
              ri_rs_set_basis_and_parallel_environment, rows_of_rank
 
    ! RI_RS input section
-   PUBLIC :: read_ri_rs_input, set_ri_rs_gamma_ri_metric, set_ri_rs_kp_defaults
+   PUBLIC :: read_ri_rs_input, set_erfc_ri_metric, set_ri_rs_kp_defaults
 
    ! sizes of stored numbers and the memory RI-RS arrays may use
    PUBLIC :: budget_after_reserve, bytes_per_GB, complex_bytes, library_bytes, real_bytes

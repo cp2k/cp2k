@@ -163,7 +163,7 @@ CONTAINS
       CALL ao_basis_overlap(qs_env, matrix_s, ao_basis_type, sab_ao)
       hfx%ri_rs%use_upf_augmentation = qs_upf_inverse_scf_active(qs_env%ks_env)
       IF (hfx%auto_ri%enabled) THEN
-         CALL create_auto_ri_reference_pool(qs_env, TRIM(ao_basis_type), hfx%auto_ri, ri_metric, para_env, unit_nr)
+         CALL create_auto_ri_reference_pool(qs_env, TRIM(ao_basis_type), hfx%auto_ri, ri_metric, unit_nr)
       END IF
       ALLOCATE (hfx%basis_set_AO(nkind), hfx%basis_set_RI(nkind))
       CALL basis_set_list_setup(hfx%basis_set_AO, TRIM(ao_basis_type), qs_kind_set)

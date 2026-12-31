@@ -17,7 +17,6 @@ MODULE auto_ri_integrals
    USE basis_set_types,                 ONLY: get_gto_basis_set,&
                                               gto_basis_set_type
    USE constants_operator,              ONLY: operator_coulomb,&
-                                              operator_truncated,&
                                               operator_verfc
    USE coulomb_integral_interface,      ONLY: compute_coulomb_2c,&
                                               compute_coulomb_3c,&
@@ -44,8 +43,7 @@ MODULE auto_ri_integrals
    USE generic_os_integrals,            ONLY: int_operators_r12_ab_os
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE input_constants,                 ONLY: do_potential_coulomb,&
-                                              do_potential_short,&
-                                              do_potential_truncated
+                                              do_potential_short
    USE integral_library_types,          ONLY: active_integral_library,&
                                               coulomb_operator_type,&
                                               library_libint
@@ -57,7 +55,6 @@ MODULE auto_ri_integrals
    USE orbital_transformation_matrices, ONLY: init_spherical_harmonics
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
-   USE r12_fundamentals,                ONLY: r12_fundamentals_init
    USE ri_rs_api,                       ONLY: regularized_inverse_eigenvalues,&
                                               ri_rs_env
 #include "./base/base_uses.f90"
@@ -128,14 +125,11 @@ CONTAINS
       max_l = MAX(max_ao_l, max_ri_l)
       CALL init_orbital_pointers(MAX(max_l, 2*max_ao_l))
       CALL init_spherical_harmonics(max_l, -1)
-      IF (potential%potential_type == do_potential_truncated .OR. &
-          potential%potential_type == do_potential_short) THEN
-         IF (active_integral_library%coulomb2_library /= library_libint .OR. &
-             active_integral_library%coulomb3_library /= library_libint) THEN
-            CALL cp_abort(__LOCATION__, &
-                          "AUTO_RI range-separated fitting requires LIBINT for "// &
-                          "COULOMB_2C and COULOMB_3C")
-         END IF
+      IF (active_integral_library%coulomb2_library /= library_libint .OR. &
+          active_integral_library%coulomb3_library /= library_libint) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "AUTO_RI range-separated fitting requires LIBINT for "// &
+                       "COULOMB_2C and COULOMB_3C")
       END IF
       ! Libint initialization takes the maximum angular momentum of one shell,
       ! not the sum of angular momenta entering an integral.
@@ -228,8 +222,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_auto_ri_integrals'
 
-      INTEGER                                            :: handle, ikind, max_ao_l, max_l, &
-                                                            max_ri_l, table_lmax
+      INTEGER                                            :: handle, ikind, max_l
 
       CALL timeset(routineN, handle)
 
@@ -237,24 +230,16 @@ CONTAINS
       CPASSERT(ASSOCIATED(ri_rs%basis_set_RI))
       CPASSERT(SIZE(ri_rs%basis_set_AO) == SIZE(ri_rs%basis_set_RI))
       CPASSERT(SIZE(ri_rs%basis_set_RI) > 0)
-      max_ao_l = 0
-      max_ri_l = 0
+      max_l = 0
       DO ikind = 1, SIZE(ri_rs%basis_set_RI)
          CPASSERT(ASSOCIATED(ri_rs%basis_set_AO(ikind)%gto_basis_set))
          CPASSERT(ASSOCIATED(ri_rs%basis_set_RI(ikind)%gto_basis_set))
-         max_ao_l = MAX(max_ao_l, MAXVAL(ri_rs%basis_set_AO(ikind)%gto_basis_set%lmax))
-         max_ri_l = MAX(max_ri_l, MAXVAL(ri_rs%basis_set_RI(ikind)%gto_basis_set%lmax))
+         max_l = MAX(max_l, MAXVAL(ri_rs%basis_set_AO(ikind)%gto_basis_set%lmax), &
+                     MAXVAL(ri_rs%basis_set_RI(ikind)%gto_basis_set%lmax))
       END DO
-      max_l = MAX(max_ao_l, max_ri_l)
       ! The OS two-center kernel accesses l+1 even without force evaluation.
       CALL init_orbital_pointers(max_l + 1)
       CALL init_spherical_harmonics(max_l, -1)
-
-      IF (ri_rs%ri_metric%potential_type == do_potential_truncated) THEN
-         ! Cover both the RI-RI two-center and AO-AO-RI three-center kernels.
-         table_lmax = MAX(2*max_ri_l + 1, 2*max_ao_l + max_ri_l)
-         CALL r12_fundamentals_init(table_lmax, ri_rs%ri_metric, ri_rs%para_env)
-      END IF
 
       CALL timestop(handle)
 
@@ -298,9 +283,7 @@ CONTAINS
       kind_2 = ri_rs%particle_set(atom_2)%atomic_kind%kind_number
 
       IF (PRESENT(ri_potential)) THEN
-         IF (ri_potential%potential_type /= do_potential_truncated) THEN
-            CPASSERT(ri_potential%potential_type == do_potential_short)
-         END IF
+         CPASSERT(ri_potential%potential_type == do_potential_short)
          potential = ri_potential
       ELSE
          potential%potential_type = do_potential_coulomb
@@ -348,10 +331,6 @@ CONTAINS
 
       ALLOCATE (M_PQ(basis_a%nsgf, basis_b%nsgf), source=0.0_dp)
       SELECT CASE (potential%potential_type)
-      CASE (do_potential_truncated)
-         CALL int_operators_r12_ab_os(operator_truncated, M_PQ, rab=center_b - center_a, &
-                                      fba=basis_a, fbb=basis_b, &
-                                      r_cutoff=potential%cutoff_radius, calculate_forces=.FALSE.)
       CASE (do_potential_coulomb)
          CALL int_operators_r12_ab_os(operator_coulomb, M_PQ, rab=center_b - center_a, &
                                       fba=basis_a, fbb=basis_b, calculate_forces=.FALSE.)
@@ -360,7 +339,7 @@ CONTAINS
                                       fba=basis_a, fbb=basis_b, &
                                       omega=potential%omega, calculate_forces=.FALSE.)
       CASE DEFAULT
-         CPABORT("AUTO_RI two-center metric requires COULOMB, TRUNCATED or SHORT")
+         CPABORT("AUTO_RI two-center metric requires COULOMB or SHORT")
       END SELECT
 
       CALL timestop(handle)
@@ -416,31 +395,21 @@ CONTAINS
 !>        orthonormalized primitives then exceeds the eigenvalue cutoff of the reference metric.
 !> \param auto_ri AUTO_RI settings
 !> \param ri_metric RI metric
-!> \param para_env ranks
 !> \param ao_basis ...
 !> \param ri_basis reference RI pool of one atomic kind
 !> \return ...
 ! **************************************************************************************************
-   FUNCTION reference_RI_metric_is_indefinite(auto_ri, ri_metric, para_env, ao_basis, ri_basis) &
+   FUNCTION reference_RI_metric_is_indefinite(auto_ri, ri_metric, ao_basis, ri_basis) &
       RESULT(indefinite)
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
-      TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(gto_basis_set_type), INTENT(IN)               :: ao_basis, ri_basis
       LOGICAL                                            :: indefinite
 
-      INTEGER                                            :: max_ao_l, max_ri_l, rank
+      INTEGER                                            :: rank
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: M_PQ, X_Pi
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Int_3c
 
-      ! The pool can reach higher angular momenta than the final RI basis: the truncated-Coulomb
-      ! table must cover the RI-RI two-center and AO-AO-RI three-center kernels of the pool.
-      IF (ri_metric%potential_type == do_potential_truncated) THEN
-         max_ao_l = MAXVAL(ao_basis%lmax)
-         max_ri_l = MAXVAL(ri_basis%lmax)
-         CALL r12_fundamentals_init(MAX(2*max_ri_l + 1, 2*max_ao_l + max_ri_l), ri_metric, &
-                                    para_env)
-      END IF
       ALLOCATE (Int_3c(ao_basis%nsgf, ao_basis%nsgf, ri_basis%nsgf))
       CALL compute_int_3c(ao_basis, ri_basis, ri_metric, M_PQ, Int_3c)
       CALL add_RI_metric_regularization(ri_basis, auto_ri%regularization_reference_metric, M_PQ)

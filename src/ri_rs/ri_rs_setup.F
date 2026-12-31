@@ -36,7 +36,8 @@ MODULE ri_rs_setup
                                               cp_fm_release,&
                                               cp_fm_set_submatrix,&
                                               cp_fm_type
-   USE kinds,                           ONLY: dp,&
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp,&
                                               max_line_length
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
@@ -242,6 +243,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Z_lP_gamma'
       REAL(KIND=dp), PARAMETER                           :: imbalance_factor = 1.3_dp
 
+      CHARACTER(LEN=default_string_length)               :: name_read, name_Z_lP
       INTEGER :: atom_j_mepos, atom_j_mepos_all, atom_j_stride, atom_j_stride_all, atom_P, G, &
          handle, i_blk, iatom, idx, iphase, j, max_ao_size, my_group, n_big, n_done, n_fits, &
          n_groups, n_loc_ri, n_local_grid, n_my_atoms, n_ref_ri, n_small, n_trans, natom, &
@@ -311,21 +313,24 @@ CONTAINS
       CALL dbcsr_distribution_new(dist_Z, template=dist_phi, &
                                   row_dist=row_dist_grid, col_dist=col_dist_ri)
 
+      ! Z_lP depends on the RI metric. The name of the matrix is the only text that the restart file stores.
+      WRITE (name_Z_lP, '(A,ES12.5)') "mat_Z_lP, RI metric erfc(omega*r)/r, omega (1/bohr) =", ri_rs%ri_metric%omega
+
       ! Z_lP of a restart file
       IF (ri_rs%Z_lP_exists) THEN
          CALL dbcsr_binary_read(filepath=TRIM(restart_prefix)//"Z_lP.matrix", &
                                 distribution=dist_Z, &
                                 matrix_new=mat_Z_lP)
-         ! the file must have the grid blocks (rows) and the RI atom blocks (columns) of this run
-         CALL dbcsr_get_info(mat_Z_lP, row_blk_size=r_blk_sizes_read, col_blk_size=ri_blk_sizes_read)
+         ! the file must have the RI metric, the grid blocks (rows) and the RI atom blocks (columns) of this run
+         CALL dbcsr_get_info(mat_Z_lP, name=name_read, row_blk_size=r_blk_sizes_read, col_blk_size=ri_blk_sizes_read)
          same_blocks = SIZE(r_blk_sizes_read) == SIZE(r_blk_sizes) .AND. &
                        SIZE(ri_blk_sizes_read) == SIZE(ri_blk_sizes)
          IF (same_blocks) same_blocks = ALL(r_blk_sizes_read == r_blk_sizes) .AND. &
                                         ALL(ri_blk_sizes_read == ri_blk_sizes)
-         IF (.NOT. same_blocks) THEN
+         IF (.NOT. same_blocks .OR. name_read /= name_Z_lP) THEN
             CALL cp_abort(__LOCATION__, "The restart file "//TRIM(restart_prefix)// &
-                          "Z_lP.matrix does not belong to this calculation (basis, grid or "// &
-                          "geometry changed); delete it")
+                          "Z_lP.matrix does not belong to this calculation: the RI metric or the sizes of the "// &
+                          "matrix blocks differ, or an earlier CP2K version wrote the file. Delete it.")
          END IF
          IF (ri_rs%unit_nr > 0) THEN
             WRITE (ri_rs%unit_nr, '(T2,A,T57,A,F7.1,A)') &
@@ -344,7 +349,7 @@ CONTAINS
             WRITE (ri_rs%unit_nr, '(T2,A)') 'Started computing Z_lP'
             CALL m_flush(ri_rs%unit_nr)
          END IF
-         CALL dbcsr_create(mat_Z_lP, name="mat_Z_lP", dist=dist_Z, &
+         CALL dbcsr_create(mat_Z_lP, name=TRIM(name_Z_lP), dist=dist_Z, &
                            matrix_type=dbcsr_type_no_symmetry, &
                            row_blk_size=r_blk_sizes, col_blk_size=ri_blk_sizes)
 
@@ -1100,7 +1105,7 @@ CONTAINS
       CALL cp_abort(__LOCATION__, &
                     "RI-RS Z_lP: an atom is too large to fit even when "// &
                     "distributed over all ranks. Add nodes, use fewer MPI ranks "// &
-                    "per node, lower CUTOFF_RADIUS_RI, or raise EPS_FILTER "// &
+                    "per node, raise RI_CUTOFF_ATTENUATION, or raise EPS_FILTER "// &
                     "for more grid screening.")
 
    END SUBROUTINE abort_z_lp_atom_too_large

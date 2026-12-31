@@ -236,7 +236,7 @@ CONTAINS
 
          IF (bs_env%read_chi(i_t)) THEN
 
-            CALL fm_read(bs_env%fm_RI_RI, bs_env, chi_name, i_t)
+            CALL fm_read(bs_env%fm_RI_RI, bs_env, restart_matrix_name(bs_env, chi_name), i_t)
 
             CALL copy_fm_to_dbcsr(bs_env%fm_RI_RI, mat_chi_Gamma_tau(i_t)%matrix, &
                                   keep_sparsity=.FALSE.)
@@ -301,7 +301,7 @@ CONTAINS
                      CALL check_dist(i_atoms, IL_atoms, qs_env, bs_env, dist_too_long_i)
                      CALL check_dist(j_atoms, IL_atoms, qs_env, bs_env, dist_too_long_j)
                      IF (.NOT. dist_too_long_i) THEN
-                        ! 2. compute 3-center integrals (Pν|µ) ("|": truncated Coulomb operator)
+                        ! 2. compute 3-center integrals (Pν|µ) ("|": RI metric erfc(ω r)/r)
                         CALL get_3c_integrals(qs_env, bs_env, bs_env%store_3c_chi, t_3c_for_Gocc, &
                                               t_3c_use, atoms_AO_1=i_atoms, atoms_AO_2=IL_atoms)
                         ! 3. tensor operation M_Pνλ(iτ) = sum_µ (Pν|µ) G^occ_λµ(i|τ|,k=0)
@@ -310,7 +310,7 @@ CONTAINS
                         CALL dbt_clear(t_3c_for_Gocc)
                      END IF
                      IF (.NOT. dist_too_long_j) THEN
-                        ! 4. compute 3-center integrals (Qλ|σ) ("|": truncated Coulomb operator)
+                        ! 4. compute 3-center integrals (Qλ|σ) ("|": RI metric erfc(ω r)/r)
                         CALL get_3c_integrals(qs_env, bs_env, bs_env%store_3c_chi, t_3c_for_Gvir, &
                                               t_3c_use, atoms_AO_1=j_atoms, atoms_AO_2=IL_atoms)
                         ! 5. tensor operation N_Qλν(iτ) = sum_σ (Qλ|σ) G^vir_νσ(i|τ|,k=0)
@@ -368,7 +368,7 @@ CONTAINS
          CALL cp_dbt_to_dbcsr(bs_env%t_chi, bs_env%mat_RI_RI_tensor%matrix, &
                               mat_chi_Gamma_tau(i_t)%matrix, bs_env%para_env)
 
-         CALL fm_write(bs_env%fm_RI_RI, i_t, chi_name, qs_env, &
+         CALL fm_write(bs_env%fm_RI_RI, i_t, restart_matrix_name(bs_env, chi_name), qs_env, &
                        matrix=mat_chi_Gamma_tau(i_t)%matrix)
 
          CALL destroy_tensors_chi(t_2c_Gocc, t_2c_Gvir, t_3c_for_Gocc, t_3c_for_Gvir, &
@@ -567,7 +567,7 @@ CONTAINS
 
       IF (bs_env%Sigma_x_exists) THEN
          DO ispin = 1, bs_env%n_spin
-            CALL fm_read(fm_Sigma_x_Gamma(ispin), bs_env, Sigma_x_name, ispin)
+            CALL fm_read(fm_Sigma_x_Gamma(ispin), bs_env, restart_matrix_name(bs_env, Sigma_x_name), ispin)
          END DO
       ELSE
          CALL compute_Sigma_x(bs_env, qs_env, fm_Sigma_x_Gamma)
@@ -634,7 +634,7 @@ CONTAINS
                i_atoms = bs_env%i_atom_intervals(1:2, i_intval_idx)
                j_atoms = bs_env%j_atom_intervals(1:2, j_intval_idx)
 
-               ! 4. compute 3-center integrals (µν|P) ("|": truncated Coulomb operator)
+               ! 4. compute 3-center integrals (µν|P) ("|": RI metric erfc(ω r)/r)
                ! 5. M_Qνσ(iτ) = sum_P (νσ|P) (M^-1(k=0)*V^tr(k=0)*M^-1(k=0))_QP(iτ)
                CALL compute_3c_and_contract_W(qs_env, bs_env, i_atoms, j_atoms, t_3c_x_V, t_2c_V)
 
@@ -649,7 +649,7 @@ CONTAINS
          CALL cp_dbt_to_dbcsr(t_2c_Sigma_x, bs_env%mat_ao_ao_tensor%matrix, &
                               mat_Sigma_x_Gamma, bs_env%para_env)
 
-         CALL fm_write(bs_env%fm_work_mo(1), ispin, Sigma_x_name, qs_env, &
+         CALL fm_write(bs_env%fm_work_mo(1), ispin, restart_matrix_name(bs_env, Sigma_x_name), qs_env, &
                        matrix=mat_Sigma_x_Gamma)
 
          CALL copy_dbcsr_to_fm(mat_Sigma_x_Gamma, fm_Sigma_x_Gamma(ispin))
@@ -842,7 +842,7 @@ CONTAINS
                CYCLE
             END IF
 
-            ! 1. compute 3-center integrals (µν|P) ("|": truncated Coulomb operator)
+            ! 1. compute 3-center integrals (µν|P) ("|": RI metric erfc(ω r)/r)
             ! 2. tensor operation M_Qνσ(iτ) = sum_P (νσ|P) W_QP(iτ)
             CALL compute_3c_and_contract_W(qs_env, bs_env, i_atoms, j_atoms, t_3c_x_W, t_2c_W)
 
@@ -991,7 +991,7 @@ CONTAINS
             CYCLE
          END IF
 
-         ! 1. compute 3-center integrals (P|µν) ("|": truncated Coulomb operator)
+         ! 1. compute 3-center integrals (P|µν) ("|": RI metric erfc(ω r)/r)
          CALL get_3c_integrals(qs_env, bs_env, bs_env%store_3c_W, t_3c_for_W, t_3c_use, &
                                atoms_AO_1=i_atoms, atoms_RI=RI_atoms)
 

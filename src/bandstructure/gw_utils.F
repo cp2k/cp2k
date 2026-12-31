@@ -91,11 +91,11 @@ MODULE gw_utils
    USE hfx_ri_rs_gamma,                 ONLY: hfx_ri_rs_gamma_release_kept_panels
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
-        G0W0, cohsex_qp_update, do_potential_coulomb, do_potential_short, do_potential_truncated, &
-        evGW0, gw_ac_nevanlinna, gw_ac_pade, ri_rpa_g0w0_crossing_newton, ri_rs_Gamma, &
-        ri_rs_Gamma_static_cohsex, ri_rs_kp, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex, &
-        rtp_bse_kernel_ri_ao, rtp_method_bse, rtp_method_bse_linearized, smear_fermi_dirac, &
-        tensor_Gamma, tensor_Gamma_static_cohsex, tensor_kp, xc_none
+        G0W0, cohsex_qp_update, do_potential_coulomb, evGW0, gw_ac_nevanlinna, gw_ac_pade, &
+        ri_rpa_g0w0_crossing_newton, ri_rs_Gamma, ri_rs_Gamma_static_cohsex, ri_rs_kp, &
+        ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex, rtp_bse_kernel_ri_ao, &
+        rtp_method_bse, rtp_method_bse_linearized, smear_fermi_dirac, tensor_Gamma, &
+        tensor_Gamma_static_cohsex, tensor_kp, xc_none
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -170,7 +170,7 @@ MODULE gw_utils
                                               read_ri_rs_input,&
                                               ri_2c_matrix_gamma,&
                                               ri_rs_set_basis_and_parallel_environment,&
-                                              set_ri_rs_gamma_ri_metric,&
+                                              set_erfc_ri_metric,&
                                               set_ri_rs_kp_defaults
    USE rpa_gw,                          ONLY: continuation_pade
    USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
@@ -451,7 +451,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_gw_input_parameters'
 
       INTEGER                                            :: handle, n_l
-      LOGICAL                                            :: cutoff_ri_explicit, do_evgw0
+      LOGICAL                                            :: do_evgw0
       REAL(KIND=dp), DIMENSION(:), POINTER               :: threshold_per_l
       TYPE(section_vals_type), POINTER                   :: auto_ri_sec, chi_sec, cohsex_sec, &
                                                             evgw0_sec, gw_sec, input, ri_rs_sec, &
@@ -498,14 +498,6 @@ CONTAINS
       CALL section_vals_val_get(chi_sec, "EPS_FILTER", r_val=bs_env%eps_filter)
       CALL section_vals_val_get(chi_sec, "REGULARIZATION_RI", r_val=bs_env%input_regularization_RI)
       CALL section_vals_val_get(chi_sec, "REGULARIZATION_MINIMAX", r_val=bs_env%input_regularization_minimax)
-      CALL section_vals_val_get(chi_sec, "CUTOFF_RADIUS_RI", r_val=bs_env%ri_metric%cutoff_radius, &
-                                explicit=cutoff_ri_explicit)
-      ! Γ-point W uses the erfc metric, whose range follows from RI_CUTOFF_ATTENUATION
-      IF (cutoff_ri_explicit .AND. bs_env%gamma_point_W) THEN
-         CALL cp_warn(__LOCATION__, "CUTOFF_RADIUS_RI is ignored with the Gamma-point W of "// &
-                      "the large-cell Gamma-point GW: its RI metric is "// &
-                      "erfc(omega r)/r with omega = RI_CUTOFF_ATTENUATION")
-      END IF
       CALL section_vals_val_get(chi_sec, "RI_CUTOFF_ATTENUATION", r_val=bs_env%ri_metric%omega)
       CALL section_vals_val_get(gw_sec, "MEMORY_PER_PROC", r_val=bs_env%input_memory_per_proc_GB)
       CALL section_vals_val_get(gw_sec, "SIZE_LATTICE_SUM", i_val=bs_env%size_lattice_sum_V)
@@ -717,12 +709,6 @@ CONTAINS
 
       ! Keywords of the sections shared with GW that RI-RS RPA does not use
       IF (PRESENT(rpa_sec)) THEN
-         ! molecules: truncated Coulomb RI metric of radius CUTOFF_RADIUS_RI
-         CALL section_vals_val_get(rpa_sec, "CUTOFF_RADIUS_RI", explicit=explicit)
-         IF (explicit .AND. bs_env%do_periodic) THEN
-            CALL cp_abort(__LOCATION__, "RI_RS_RPA: CUTOFF_RADIUS_RI is not used in periodic "// &
-                          "cells, the RI metric is set by RI_CUTOFF_ATTENUATION")
-         END IF
          CALL section_vals_val_get(auto_ri_sec, "OCC_EMPTY_FRONTIER_ORBITAL_WINDOW", explicit=explicit)
          IF (explicit) THEN
             CALL cp_abort(__LOCATION__, &
@@ -1022,7 +1008,7 @@ CONTAINS
             bs_env%auto_ri%regularization_reference_metric = bs_env%regularization_RI
          END IF
          CALL create_auto_ri_reference_pool(qs_env, "ORB", bs_env%auto_ri, bs_env%ri_metric, &
-                                            bs_env%para_env, bs_env%unit_nr, ri_rs_basis_set_AO)
+                                            bs_env%unit_nr, ri_rs_basis_set_AO)
       END IF
 
       CALL basis_set_list_setup(bs_env%basis_set_RI, "RI_AUX", qs_kind_set)
@@ -1401,17 +1387,14 @@ CONTAINS
          bs_env%ri_rs%grid_opt%reproducible_ties = .FALSE.
       END SELECT
 
-      ! Operator v of the RI metric M_PQ = (P|v|Q) and of the 3-center integrals (μ ν|v|P):
-      ! erfc(ω r)/r for full-k RI-RS GW and for the Γ-point W, truncated Coulomb
-      ! otherwise (the truncated-Coulomb v(k) vanishes on |k| = 2 π j/R, where the fit is unconstrained).
+      ! Operator v(r) = erfc(ω r)/r of the RI metric M_PQ = (P|v|Q) and of the 3-center integrals (μ ν|v|P)
       IF (bs_env%gw_implementation == ri_rs_kp) THEN
          ! RI metric, TIKHONOV, REGULARIZATION_RI and AO radius of the periodic RI-RS with k-points
          bs_env%regularization_RI = bs_env%input_regularization_RI
          CALL set_ri_rs_kp_defaults(bs_env%ri_rs, bs_env%ri_metric, bs_env%regularization_RI, &
                                     bs_env%do_gw)
       ELSE
-         ! Γ-point W: v(r) = erfc(ω r)/r; otherwise v(r) = θ(R - r)/r
-         CALL set_ri_rs_gamma_ri_metric(bs_env%ri_metric, bs_env%gamma_point_W)
+         CALL set_erfc_ri_metric(bs_env%ri_metric)
       END IF
 
       bs_env%eps_eigval_mat_RI = 0.0_dp
@@ -1477,15 +1460,9 @@ CONTAINS
             WRITE (u, FMT="(T2,2A,F19.1,A)") "Cutoff radius for the truncated Coulomb ", &
                "operator in E^EXX:", bs_env%trunc_coulomb%cutoff_radius*angstrom, " Å"
          END IF
-         SELECT CASE (bs_env%ri_metric%potential_type)
-         CASE (do_potential_short)
-            ! ⁻¹ takes three bytes more than two columns: column 83 in bytes is column 80 on screen.
-            WRITE (u, FMT="(T2,A,T73,F11.2)") "Attenuation of the RI metric (bohr⁻¹)", &
-               bs_env%ri_metric%omega
-         CASE (do_potential_truncated)
-            WRITE (u, FMT="(T2,2A,F15.1,A)") "Cutoff radius for the truncated Coulomb ", &
-               "operator in RI metric:", bs_env%ri_metric%cutoff_radius*angstrom, " Å"
-         END SELECT
+         ! ⁻¹ takes three bytes more than two columns: column 83 in bytes is column 80 on screen.
+         WRITE (u, FMT="(T2,A,T73,F11.2)") "Attenuation of the RI metric (bohr⁻¹)", &
+            bs_env%ri_metric%omega
          IF (bs_env%num_time_freq_points < 35) THEN
             WRITE (u, FMT="(T2,A,ES38.1)") "Regularization parameter of minimax grids", &
                bs_env%regularization_minimax
@@ -1981,7 +1958,7 @@ CONTAINS
                ALLOCATE (int_3c(j_size, k_size, i_size))
 
                ! compute 3-c int. ( μ(atom j) R , ν (atom k) S | P (atom i) 0 )
-               ! ("|": truncated Coulomb operator), inside build_3c_integrals: (j k | i)
+               ! ("|": operator erfc(ω r)/r of the RI metric), inside build_3c_integrals: (j k | i)
                CALL build_3c_integral_block(int_3c, qs_env, bs_env%ri_metric, &
                                             basis_j=bs_env%basis_set_AO, &
                                             basis_k=bs_env%basis_set_AO, &
@@ -3209,7 +3186,7 @@ CONTAINS
 
       DO i_t_or_w = 1, num_time_freq_points
 
-         f_chi = restart_file_name(prefix, chi_name, i_t_or_w, ".matrix")
+         f_chi = restart_file_name(prefix, restart_matrix_name(bs_env, chi_name), i_t_or_w, ".matrix")
          f_W_t = restart_file_name(prefix, restart_matrix_name(bs_env, W_time_name), i_t_or_w, ".matrix")
 
          INQUIRE (file=TRIM(f_chi), exist=chi_exists)
@@ -3241,7 +3218,7 @@ CONTAINS
       ! Marek : In the RTBSE run, check also for zero frequency W
       IF (bs_env%rtp_method == rtp_method_bse .OR. &
           bs_env%rtp_method == rtp_method_bse_linearized) THEN
-         f_W_t = restart_file_name(prefix, "W_freq_rtp", 0, ".matrix")
+         f_W_t = restart_file_name(prefix, restart_matrix_name(bs_env, "W_freq_rtp"), 0, ".matrix")
          INQUIRE (file=TRIM(f_W_t), exist=W_time_exists)
          bs_env%all_W_exist = bs_env%all_W_exist .AND. W_time_exists
       END IF
@@ -3279,7 +3256,7 @@ CONTAINS
 
       bs_env%Sigma_x_exists = .TRUE.
       DO i_spin = 1, n_spin
-         f_S_x = restart_file_name(prefix, Sigma_x_name, i_spin, ".matrix")
+         f_S_x = restart_file_name(prefix, restart_matrix_name(bs_env, Sigma_x_name), i_spin, ".matrix")
          INQUIRE (file=TRIM(f_S_x), exist=Sigma_x_spin_exists)
          bs_env%Sigma_x_exists = bs_env%Sigma_x_exists .AND. Sigma_x_spin_exists
       END DO
@@ -3861,7 +3838,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! compute M^R_PQ = <φ_P,0|V^tr(rc)|φ_Q,R> for RI metric
+      ! compute M^R_PQ = <φ_P,0|erfc(ωr)/r|φ_Q,R> for RI metric
       CALL get_V_tr_R(M_R, bs_env%ri_metric, 0.0_dp, bs_env, qs_env)
 
       nkp = bs_env%nkp_chi_eps_W_orig_plus_extra

@@ -720,7 +720,7 @@ CONTAINS
 
       ! now get M^-1(k)*V^0.5(k)
 
-      ! compute M^R_PQ = <φ_P,0|V^tr(rc=3Å)|φ_Q,R> for RI metric
+      ! compute M^R_PQ = <φ_P,0|erfc(ωr)/r|φ_Q,R> for RI metric
       CALL get_V_tr_R(M_R, bs_env%ri_metric, bs_env%regularization_RI, bs_env, qs_env)
 
       ikp_local = 0
@@ -769,7 +769,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! M^R_PQ = <φ_P,0|V^tr|φ_Q,R> for the RI metric
+      ! M^R_PQ = <φ_P,0|erfc(ωr)/r|φ_Q,R> for the RI metric
       CALL get_V_tr_R(M_R, bs_env%ri_metric, bs_env%regularization_RI, bs_env, qs_env)
 
       nkp_local = 0

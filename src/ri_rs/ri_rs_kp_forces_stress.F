@@ -23,7 +23,6 @@ MODULE ri_rs_kp_forces_stress
                                                    coulomb_integral_context_type,&
                                                    coulomb_integral_init
    USE cp_array_utils,                       ONLY: cp_2d_r_p_type
-   USE input_constants,                      ONLY: do_potential_short
    USE integral_library_types,               ONLY: cutoff_screen_factor,&
                                                    library_libint
    USE kinds,                                ONLY: dp,&
@@ -543,11 +542,8 @@ CONTAINS
       END DO
       CALL r12_fundamentals_init(2*max_am + 1, ri_rs%ri_metric, ri_rs%para_env)
 
-      ! For the short-range metric use the same bound as the primitive screening in compute_coulomb_2c_derivs.
-      dr_ab = HUGE(1.0_dp)
-      IF (ri_rs%ri_metric%potential_type == do_potential_short) THEN
-         dr_ab = ri_rs%ri_metric%cutoff_radius*cutoff_screen_factor
-      END IF
+      ! same bound as the primitive screening in compute_coulomb_2c_derivs
+      dr_ab = ri_rs%ri_metric%cutoff_radius*cutoff_screen_factor
       !$OMP PARALLEL DEFAULT(NONE) &
       !$OMP SHARED(ri_rs_kp, ri_rs, first_cell, gamma_lattice, cells, prefactor, ncoset, max_am, contraction, dr_ab) &
       !$OMP PRIVATE(context, A, b, basis_a, basis_b, first_P, first_Q, n_a, n_b, ra, rb, dab, i_cell, &

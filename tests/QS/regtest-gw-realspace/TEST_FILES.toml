@@ -1,49 +1,49 @@
 "01_RIRS_G0W0_PBE_H2O.inp" = [
   {matcher = "RIRS_Grid", tol = 1e-03, ref = 608},
-  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.139},
-  {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 17.282},
-  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.412}
+  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.287},
+  {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 17.194},
+  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.481}
 ]
 
 "02_RIRS_G0W0_PBE0_H2O.inp" = [{matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.902}]
 
 "03_RIRS_G0W0_PBE0_O2.inp" = [
   {matcher = "RIRS_Grid", tol = 1e-03, ref = 672},
-  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.674},
-  {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 10.703},
-  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 17.377},
-  {matcher = "E_molecule_G0W0_alpha_gap", tol = 1e-03, ref = 28.605},
-  {matcher = "E_molecule_G0W0_beta_gap", tol = 1e-03, ref = 21.627}
+  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.223},
+  {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 10.722},
+  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 16.945},
+  {matcher = "E_molecule_G0W0_alpha_gap", tol = 1e-03, ref = 28.112},
+  {matcher = "E_molecule_G0W0_beta_gap", tol = 1e-03, ref = 21.548}
 ]
 
 "04_RIRS_G0W0_GPW_PBE_H2O.inp" = [
-  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.368},
-  {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 16.501},
-  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 22.878}
+  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.544},
+  {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 16.413},
+  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 22.957}
 ]
 
 "05_RIRS_RESTART_G0W0_PBE_H2O.inp" = [
-  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.078},
-  {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 17.007},
-  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.075}
+  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.212},
+  {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 16.916},
+  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.128}
 ]
 
 "06_RIRS_G0W0_PBE_H2O_CUTOFFS.inp" = [
-  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -5.889},
-  {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 17.335},
-  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.204}
+  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.019},
+  {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 17.265},
+  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.284}
 ]
 
 "07_RIRS_EVGW0_GPW_PBE_H2O.inp" = [
-  {matcher = "E_molecule_evGW0_HOMO", tol = 1e-03, ref = -6.777},
-  {matcher = "E_molecule_evGW0_LUMO", tol = 1e-03, ref = 16.705},
-  {matcher = "E_molecule_evGW0_gap", tol = 1e-03, ref = 23.487}
+  {matcher = "E_molecule_evGW0_HOMO", tol = 1e-03, ref = -6.902},
+  {matcher = "E_molecule_evGW0_LUMO", tol = 1e-03, ref = 16.61},
+  {matcher = "E_molecule_evGW0_gap", tol = 1e-03, ref = 23.512}
 ]
 
 "08_RIRS_EVGW0_PBE0_O2.inp" = [
-  {matcher = "E_molecule_evGW0_HOMO", tol = 1e-03, ref = -6.719},
-  {matcher = "E_molecule_evGW0_LUMO", tol = 1e-03, ref = 10.704},
-  {matcher = "E_molecule_evGW0_gap", tol = 1e-03, ref = 17.423}
+  {matcher = "E_molecule_evGW0_HOMO", tol = 1e-03, ref = -6.253},
+  {matcher = "E_molecule_evGW0_LUMO", tol = 1e-03, ref = 10.738},
+  {matcher = "E_molecule_evGW0_gap", tol = 1e-03, ref = 16.992}
 ]
 
 "09_RIRS_G0W0_PBE_Gamma_H2O.inp"       = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 22.529}]
@@ -55,41 +55,41 @@
 "auto-ri-size-H2O.inp"                      = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 14},
   {matcher = "RIRS_Grid", tol = 1e-12, ref = 42},
-  {matcher = "E_molecule_G0W0_gap", tol = 1e-3, ref = 24.108}
+  {matcher = "E_molecule_G0W0_gap", tol = 1e-3, ref = 24.174}
 ]
 "rirs-grid-cholesky-H2O.inp"                = [
   {matcher = "RIRS_Grid", tol = 1e-12, ref = 14},
-  {matcher = "RIRS_Grid_Optimization_Error", tol = 1e-1, ref = 4.9e-3}
+  {matcher = "RIRS_Grid_Optimization_Error", tol = 1e-1, ref = 0.0062}
 ]
 "rirs-grid-optimization-ratio-H2O.inp"      = [
   {matcher = "RIRS_Grid", tol = 1e-12, ref = 24},
-  {matcher = "RIRS_Grid_Optimization_Error", tol = 1e-1, ref = 8.4e-4}
+  {matcher = "RIRS_Grid_Optimization_Error", tol = 1e-1, ref = 0.00055}
 ]
 # Candidate generation exceeds its default ratio; rank saturation is completed by maximin.
 "rirs-grid-rank-saturation-maximin-H2O.inp" = [{matcher = "RIRS_Grid", tol = 1e-12, ref = 280}]
 # ADMM: v_xc must exclude the XC potential that ADMM evaluates with its own XC sections.
 "15_RIRS_G0W0_PBE0_ADMM_H2O.inp"            = [
-  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.779},
+  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.89},
   {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.423}
 ]
 
 # Fermi-Dirac smearing in the SCF (5000 K): GW uses integer occupations (9 alpha, 7 beta levels),
 # not the SCF HOMO index, which counts the two fractionally occupied beta levels as occupied.
 "16_RIRS_G0W0_PBE0_O2_SMEAR.inp" = [
-  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 17.376},
-  {matcher = "E_molecule_G0W0_beta_gap", tol = 1e-03, ref = 21.627}
+  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 16.944},
+  {matcher = "E_molecule_G0W0_beta_gap", tol = 1e-03, ref = 21.548}
 ]
 
 # Nearly singular RI metric (two s functions on H with almost equal exponents): the pseudo-inverse removes one
 # function per H atom and gives the G0W0 levels of 01_RIRS_G0W0_PBE_H2O.inp.
 "17_RIRS_G0W0_PBE_H2O_NEAR_DEPENDENT_RI.inp" = [
-  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.139},
-  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.412}
+  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.287},
+  {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.481}
 ]
 
 # SCF with SMEAR (300 K) starts from MULTIPLICITY 1 and moves to the O2 triplet (9 alpha, 7 beta electrons, integer
 # occupations): GW takes the occupied levels of each spin channel from the SCF, not from MULTIPLICITY.
-"18_RIRS_G0W0_PBE_O2_SMEAR_MULTIPLICITY_1.inp" = [{matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 17.037}]
+"18_RIRS_G0W0_PBE_O2_SMEAR_MULTIPLICITY_1.inp" = [{matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 16.596}]
 
 # Wire (PERIODIC X): chain of H2 molecules, Gamma-point correction of W for one periodic direction.
 "19_RIRS_G0W0_PBE_1D_Gamma_H2_GPW.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 23.838}]
