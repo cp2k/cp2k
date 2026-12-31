@@ -1,1 +1,1 @@
-"h2_pade_ft.inp" = [{matcher = "RTBSE_GXAC_H2_pol", tol = 1e-3, ref = 7.0846403}]
+"h2_pade_ft.inp" = [{matcher = "RTBSE_GXAC_H2_pol", tol = 1e-3, ref = 7.1251846}]

@@ -162,16 +162,10 @@ MODULE gw_utils
                                               distribution_3d_create,&
                                               distribution_3d_type,&
                                               neighbor_list_3c_type
-   USE ri_rs_api,                       ONLY: build_3c_integral_block,&
-                                              local_complex_power,&
-                                              min_screening_exponent,&
-                                              read_ri_rs_input,&
-                                              ri_2c_integrals_cells_to_q,&
-                                              ri_2c_integrals_of_all_cells,&
-                                              ri_2c_matrix_gamma,&
-                                              ri_rs_set_basis_and_parallel_environment,&
-                                              set_erfc_ri_metric,&
-                                              set_ri_rs_kp_defaults
+   USE ri_rs_api,                       ONLY: &
+        build_3c_integral_block, local_complex_power, min_screening_exponent, read_ri_rs_input, &
+        ri_2c_integrals_cells_to_q, ri_2c_integrals_of_all_cells, ri_2c_matrix_gamma, &
+        ri_rs_set_basis_and_parallel_environment, set_erfc_ri_metric, set_ri_rs_kp_defaults
    USE rpa_gw,                          ONLY: continuation_pade
    USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
    USE scf_control_types,               ONLY: scf_control_type
