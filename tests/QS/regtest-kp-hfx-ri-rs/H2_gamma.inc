@@ -51,7 +51,7 @@
         &END INTERACTION_POTENTIAL
         &RI_RS
           D_LP_COMPUTATION ANALYTIC
-          EPS_FILTER 1.0E-5
+          EPS_FILTER 1.0E-9
           &AUTO_RI
             RI_AO_RATIO 3
           &END AUTO_RI

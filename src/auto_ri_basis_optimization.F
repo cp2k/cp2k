@@ -1548,36 +1548,17 @@ CONTAINS
    END SUBROUTINE compute_B_PQ_AA
 
 ! **************************************************************************************************
-!> \brief Normalizes each contraction coefficient vector U_Pp.
+!> \brief Stores the contraction coefficients U_Pp of the optimized RI functions p of every atom,
+!>        one atom after the other (P: Gaussians of the large RI basis of the atom).
 !>
-!>        U_Pp <- U_Pp/sqrt(Σ_P |U_Pp|²).
+!>        The optimized RI functions p, r of an atom are orthonormal in its reference metric M_PQ,
 !>
-!> \param U_Pp contractions from the large RI basis P to optimized functions p
-! **************************************************************************************************
-   SUBROUTINE normalize_RI_coefficients(U_Pp)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: U_Pp
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'normalize_RI_coefficients'
-
-      INTEGER                                            :: handle, j
-      REAL(KIND=dp)                                      :: column_norm
-
-      CALL timeset(routineN, handle)
-
-      DO j = 1, SIZE(U_Pp, 2)
-         column_norm = NORM2(U_Pp(:, j))
-         IF (column_norm <= TINY(1.0_dp)) THEN
-            CPABORT("AUTO_RI produced a numerically zero localized column")
-         END IF
-         U_Pp(:, j) = U_Pp(:, j)/column_norm
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE normalize_RI_coefficients
-
-! **************************************************************************************************
-!> \brief Packs normalized atom-local AA coefficients for both paths.
+!>        Σ_PQ U_Pp M_PQ U_Qr = δ_pr .
+!>
+!>        They must not be rescaled: this would change which small eigenvalues of the RI metric of
+!>        the crystal are damped (REGULARIZATION_RI) and the charge correction of the fitted pair
+!>        densities at q = 0.
+!>
 !> \param auto_ri AUTO_RI settings and data
 !> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
 !>        (ri_rs_set_basis_and_parallel_environment)
@@ -1589,7 +1570,6 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: U_Pp_A(:, :, :)
 
       INTEGER                                            :: first, iatom, nopt, nref
-      REAL(KIND=dp), ALLOCATABLE                         :: U_Pp_normalized(:, :)
 
       ALLOCATE (auto_ri%U_Pp_atom_offset(ri_rs%n_atom))
       ALLOCATE (auto_ri%U_Pp_atom( &
@@ -1600,12 +1580,8 @@ CONTAINS
          nopt = auto_ri%sizes_opt_RI(iatom)
          auto_ri%U_Pp_atom_offset(iatom) = first
          IF (nopt > 0) THEN
-            ALLOCATE (U_Pp_normalized(nref, nopt))
-            U_Pp_normalized(:, :) = U_Pp_A(1:nref, 1:nopt, iatom)
-            CALL normalize_RI_coefficients(U_Pp_normalized)
             auto_ri%U_Pp_atom(first:first + nref*nopt - 1) = &
-               RESHAPE(U_Pp_normalized, [nref*nopt])
-            DEALLOCATE (U_Pp_normalized)
+               RESHAPE(U_Pp_A(1:nref, 1:nopt, iatom), [nref*nopt])
          END IF
          first = first + nref*nopt
       END DO

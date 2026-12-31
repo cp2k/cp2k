@@ -49,7 +49,7 @@
           @ENDIF
         &END INTERACTION_POTENTIAL
         &RI_RS
-          EPS_FILTER 1.0E-6
+          EPS_FILTER 1.0E-9
           &AUTO_RI
             RI_AO_RATIO 3
           &END AUTO_RI
