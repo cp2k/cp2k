@@ -58,7 +58,7 @@ MODULE cp_cfm_diag
    USE mathconstants, ONLY: z_one, &
                             z_zero
    USE mathlib, ONLY: diag_complex
-   USE parallel_gemm_api, ONLY: cfm_gram
+   USE parallel_gemm_api, ONLY: parallel_gram
 #if defined (__HAS_IEEE_EXCEPTIONS)
    USE ieee_exceptions, ONLY: ieee_get_halting_mode, &
                               ieee_set_halting_mode, &
@@ -333,7 +333,7 @@ CONTAINS
       DEALLOCATE (eigenvalues)
 
       ! Reconstruct X X^H with X = U diag(lambda**(exponent/2)) on retained modes.
-      CALL cfm_gram(cfm_work, matrix)
+      CALL parallel_gram(cfm_work, matrix)
 
       IF (.NOT. PRESENT(work)) CALL cp_cfm_release(local_work)
 

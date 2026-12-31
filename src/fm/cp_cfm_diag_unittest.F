@@ -56,7 +56,7 @@ PROGRAM cp_cfm_diag_unittest
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Check the two power routines against the same known spectrum and a complex Hermitian block.
+!> \brief Check both power routines on a known spectrum and on non-diagonal blocks.
 ! **************************************************************************************************
    SUBROUTINE check_power()
       INTEGER, PARAMETER                                 :: n = 8, discarded(4) = [2, 3, 2, n]
@@ -114,6 +114,13 @@ CONTAINS
       h(2, 2) = 2.0_dp
       h(2, 5) = (0.0_dp, 1.0_dp)
       h(5, 2) = CONJG(h(2, 5))
+
+      CALL cp_fm_set_submatrix(a, ABS(h))
+      CALL cp_fm_power(a, work, 2.0_dp, 0.0_dp, ndep)
+      CALL cp_fm_get_submatrix(a, actual)
+      expected = MATMUL(ABS(h), ABS(h))
+      IF (.NOT. ALL(ABS(actual - expected) < tol)) ERROR STOP "Wrong symmetric reconstruction"
+
       CALL cp_cfm_set_submatrix(b, h)
       CALL cp_cfm_power(b, exponent=1.0_dp, threshold=0.0_dp)
       CALL cp_cfm_get_submatrix(b, z)

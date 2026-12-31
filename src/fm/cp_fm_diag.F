@@ -20,7 +20,6 @@ MODULE cp_fm_diag
    USE cp_fm_basic_linalg, ONLY: cp_fm_column_scale, &
                                  cp_fm_gemm, &
                                  cp_fm_scale, &
-                                 cp_fm_syrk, &
                                  cp_fm_triangular_invert, &
                                  cp_fm_triangular_multiply, &
                                  cp_fm_uplo_to_full
@@ -66,7 +65,7 @@ MODULE cp_fm_diag
                     dp
    USE machine, ONLY: default_output_unit, &
                       m_memory
-   USE parallel_gemm_api, ONLY: parallel_gemm
+   USE parallel_gemm_api, ONLY: parallel_gemm, parallel_gram
 #if defined (__parallel)
    USE message_passing, ONLY: mp_comm_type
 #endif
@@ -1359,8 +1358,7 @@ CONTAINS
       CALL cp_fm_column_scale(work, eigenvalues)
       DEALLOCATE (eigenvalues)
 
-      CALL cp_fm_syrk("U", "N", n, 1.0_dp, work, 1, 1, 0.0_dp, matrix)
-      CALL cp_fm_uplo_to_full(matrix, work)
+      CALL parallel_gram(work, matrix)
 
       CALL timestop(handle)
 
