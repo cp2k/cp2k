@@ -55,7 +55,7 @@
 "auto-ri-size-H2O.inp"                      = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 14},
   {matcher = "RIRS_Grid", tol = 1e-12, ref = 42},
-  {matcher = "E_molecule_G0W0_gap", tol = 1e-3, ref = 24.227}
+  {matcher = "E_molecule_G0W0_gap", tol = 1e-3, ref = 24.141}
 ]
 "rirs-grid-cholesky-H2O.inp"                = [
   {matcher = "RIRS_Grid", tol = 1e-12, ref = 14},

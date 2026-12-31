@@ -39,6 +39,10 @@ MODULE input_cp2k_ri_rs
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_ri_rs'
 
+   ! MAX_CHANGE_DENSITY_MATRIX: largest measured changes were below 0.02 for hybrid functional calculations that
+   ! start from PBE orbitals, and 0.27 to 4.6 after SCF_GUESS ATOMIC
+   REAL(KIND=dp), PARAMETER, PRIVATE :: max_change_density_matrix_default = 0.1_dp
+
    PUBLIC :: add_eps_filter_keyword, &
              add_frozen_core_keywords, &
              add_minimax_keywords, &
@@ -256,12 +260,14 @@ CONTAINS
                           "and with all electrons. The basis is fitted to the products of two "// &
                           "orbitals. Products of two occupied orbitals have the weight 1; products "// &
                           "with one or two empty orbitals have a smaller weight, which decreases "// &
-                          "with the kinetic energy of the empty orbitals. The orbitals are "// &
-                          "those of every atom with its nearest neighbors, from the density "// &
-                          "matrix of the SCF, or in DFT%XC%HF%RI_RS from the density matrix of "// &
-                          "the SCF guess and, if the first SCF needs more than a few steps, "// &
-                          "once more from its better density matrix.", &
-                          n_keywords=2, n_subsections=0, repeats=.FALSE.)
+                          "with the kinetic energy of the empty orbitals. RPA and GW use the "// &
+                          "orbitals of the converged SCF. DFT%XC%HF%RI_RS uses the orbitals with "// &
+                          "which the SCF starts: always start a hybrid functional calculation "// &
+                          "from the converged orbitals of a PBE calculation (SCF_GUESS RESTART). "// &
+                          "The RI basis then fits well and is optimized only once; after "// &
+                          "SCF_GUESS ATOMIC it is optimized again during the SCF "// &
+                          "(MAX_CHANGE_DENSITY_MATRIX).", &
+                          n_keywords=4, n_subsections=0, repeats=.FALSE.)
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="RI_AO_RATIO", &
                           description="Ratio between the numbers of optimized RI and AO basis "// &
@@ -280,7 +286,7 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="LMAX", &
                           description="Largest angular momentum l of the Gaussian functions from "// &
                           "which AUTO_RI selects the RI basis. The default -1 takes, for every "// &
-                          "element, the largest l of its AO basis plus 2, "// &
+                          "element, the largest l of its AO basis plus 2 (l = 6 if f orbitals are occupied), "// &
                           "but at most the largest l that libint was compiled with; CP2K prints "// &
                           "a warning when libint limits it. A fixed value (e.g. LMAX 5) sets the "// &
                           "same largest l for all elements and gives the same results on all "// &
@@ -289,6 +295,35 @@ CONTAINS
                           "Hartree-Fock SCF with AUTO_RI comes before GW or RPA, all of them "// &
                           "select from the functions of the Hartree-Fock section.", &
                           default_i_val=-1, usage="LMAX 5")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="MAX_ATOMS_OPTIMIZATION", &
+                          description="Largest number of atoms whose orbitals are used to optimize the "// &
+                          "RI functions of one atom, this atom included. With 1, the RI functions "// &
+                          "are optimized for the orbitals of the atom alone, which is fast. With "// &
+                          "more atoms, also the orbitals of the nearest neighbors are used, which "// &
+                          "is in most cases more accurate, but takes more time; neighbors at the "// &
+                          "same distance are taken all together or not at all, also those in "// &
+                          "other cells, and atoms farther away than 1.4 times the distance to the "// &
+                          "nearest neighbor are never used. All RI functions stay centered on their atom. The default "// &
+                          "-1 takes the atom alone up to RI_AO_RATIO 3.1, and the atom with its "// &
+                          "nearest neighbors for larger values of RI_AO_RATIO. If the RI basis is "// &
+                          "read from RESTART_FILE_NAME, the keyword has no effect.", &
+                          default_i_val=-1, usage="MAX_ATOMS_OPTIMIZATION 1")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="MAX_CHANGE_DENSITY_MATRIX", &
+                          description="Only for DFT%XC%HF%RI_RS: the RI basis is optimized once more "// &
+                          "if the density matrix of an atom changes by more than this value during "// &
+                          "the SCF of the first geometry. The value is approximately the number of electrons of "// &
+                          "the atom that have moved to other orbitals. With the default value, an "// &
+                          "SCF that starts from converged PBE orbitals normally keeps its first RI "// &
+                          "basis. The new optimization takes time, because the fit coefficients "// &
+                          "have to be computed again. With a very large value, the RI basis is "// &
+                          "never optimized again.", &
+                          default_r_val=max_change_density_matrix_default, usage="MAX_CHANGE_DENSITY_MATRIX 0.5")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

@@ -60,6 +60,9 @@ MODULE hfx_ri_rs_types
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_AO => NULL(), &
                                                             basis_set_RI => NULL()
       REAL(KIND=dp)                                      :: regularization_RI = 0.0_dp
+      ! diagonal blocks P_μν, μ and ν on the same atom, of the density matrix at the set-up of the geometry, for
+      ! which AUTO_RI is optimized at the first geometry, indexed (spin)
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: density_matrix_of_atoms => NULL()
    END TYPE hfx_ri_rs_base_type
 
    ! Molecules and periodic cells without DFT%KPOINTS
@@ -131,6 +134,7 @@ CONTAINS
       CALL auto_ri_release(hfx%auto_ri)
       IF (ASSOCIATED(hfx%basis_set_AO)) DEALLOCATE (hfx%basis_set_AO)
       IF (ASSOCIATED(hfx%basis_set_RI)) DEALLOCATE (hfx%basis_set_RI)
+      IF (ASSOCIATED(hfx%density_matrix_of_atoms)) CALL dbcsr_deallocate_matrix_set(hfx%density_matrix_of_atoms)
    END SUBROUTINE release_basis_and_grid
 
 ! **************************************************************************************************

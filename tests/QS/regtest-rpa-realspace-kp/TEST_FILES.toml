@@ -18,15 +18,15 @@
 # AUTO_RI with a requested RI size that cuts the threefold degenerate p multiplet of He on a
 # cubic site: the whole multiplet is kept (4 instead of 3 RI functions), which changes E_c.
 "04_RIRS_RPA_PBE_He_AUTO_RI_multiplet.inp"            = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -1.110432816},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0518965861}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -1.110405011},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0510938502}
 ]
 # Metallic hydrogen (one atom per simple-cubic cell): RPA grand potential at the electronic temperature
 # of the Fermi-Dirac smearing (1000 K). On a 4x4x4 mesh G is kept on only 3x3x3 cells; for this short cell
 # the metallic G is not yet small at the omitted cells and the energies depend on RI_RS/TIKHONOV.
 "05_RIRS_RPA_PBE_H_finite_temperature.inp"            = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.273135637},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1049928299}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2729207981},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1049946959}
 ]
 # 06: two geometries (H-H distance 0.74 and 1.00 A); the gap of the second geometry is smaller, so E_GAP of
 # the minimax grids is decreased and written to the restart file. 07 runs this restart file: E_GAP printed
@@ -42,8 +42,8 @@
 # Metallic hydrogen at 1000 K on an odd k mesh, where q = 0 is a mesh point: the charge neutralisation of χ removes only
 # the fit error of the charge of the pairs i = a of the partially occupied bands (intraband response), whose exact charge is 1.
 "08_RIRS_RPA_PBE_H_finite_temperature_odd_k.inp"      = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2692447996},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0957228368}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.269186251},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0957043913}
 ]
 # RI-RS grid and AUTO_RI contraction read from the restart file of 01 (which runs first) in a cell 3.3 % larger than
 # in 01; the grid points keep their distance vectors to the atoms

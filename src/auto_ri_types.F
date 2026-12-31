@@ -33,6 +33,10 @@ MODULE auto_ri_types
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'auto_ri_types'
 
+   ! MAX_ATOMS_OPTIMIZATION -1: up to this RI_AO_RATIO (the default 3 with some margin), the RI functions of an atom
+   ! are optimized for this atom alone, which is faster
+   REAL(KIND=dp), PARAMETER, PRIVATE :: max_ri_ao_ratio_for_atoms_alone = 3.1_dp
+
    PUBLIC :: orbitals_and_products_of_cluster_type, orbitals_of_cluster_type
    PUBLIC :: auto_ri_release, auto_ri_type, auto_ri_contraction_of_atom, &
              auto_ri_contraction_of_needed_functions, &
@@ -44,8 +48,15 @@ MODULE auto_ri_types
       ! Input parameters.
       LOGICAL                         :: enabled = .FALSE.
       REAL(KIND=dp)                   :: ri_ao_ratio = -1.0_dp
-      ! Largest angular momentum of the reference RI pool; -1: largest l of the AOs plus 2
+      ! Largest angular momentum of the reference RI pool; -1: largest l of the AOs plus 2, or twice
+      ! the largest l of the occupied orbitals if this is larger
       INTEGER                         :: lmax = -1
+      ! Largest number of atoms whose orbital products enter the optimization of the RI functions of one atom, this
+      ! atom included. After read_auto_ri_input: 1: the atom alone; -1: also all nearest neighbours
+      ! (atoms_of_ri_rs_cluster); n > 1: also nearest neighbours, together at most n atoms
+      INTEGER                         :: max_atoms_optimization = -1
+      ! Hartree-Fock: new optimization if the density matrix of an atom changes more than this during the first SCF
+      REAL(KIND=dp)                   :: max_change_density_matrix = 0.0_dp
       ! REGULARIZATION_RI: μ of the smooth regularized inverse of M_pq of a molecule, relative to Tr(M)/n
       REAL(KIND=dp)                   :: regularization_RI = 0.0_dp
 
@@ -300,9 +311,21 @@ CONTAINS
 
       CALL section_vals_val_get(auto_ri_sec, "RI_AO_RATIO", r_val=auto_ri%ri_ao_ratio)
       CALL section_vals_val_get(auto_ri_sec, "LMAX", i_val=auto_ri%lmax)
+      CALL section_vals_val_get(auto_ri_sec, "MAX_ATOMS_OPTIMIZATION", i_val=auto_ri%max_atoms_optimization)
+      CALL section_vals_val_get(auto_ri_sec, "MAX_CHANGE_DENSITY_MATRIX", r_val=auto_ri%max_change_density_matrix)
 
       IF (.NOT. (auto_ri%ri_ao_ratio > 0.0_dp)) CPABORT("AUTO_RI%RI_AO_RATIO must be positive")
       IF (auto_ri%lmax < -1) CPABORT("AUTO_RI%LMAX must be -1 or at least 0.")
+      IF (auto_ri%max_atoms_optimization < 1 .AND. auto_ri%max_atoms_optimization /= -1) THEN
+         CPABORT("AUTO_RI%MAX_ATOMS_OPTIMIZATION must be -1 or at least 1.")
+      END IF
+      IF (auto_ri%max_change_density_matrix < 0.0_dp) THEN
+         CPABORT("AUTO_RI%MAX_CHANGE_DENSITY_MATRIX must not be negative.")
+      END IF
+
+      ! small RI basis sets must be fast, large ones accurate
+      IF (auto_ri%max_atoms_optimization == -1 .AND. &
+          auto_ri%ri_ao_ratio <= max_ri_ao_ratio_for_atoms_alone) auto_ri%max_atoms_optimization = 1
 
       CALL timestop(handle)
 

@@ -103,7 +103,7 @@ CONTAINS
 
       ri_rs%use_auto_ri_of_first_geometry = ALLOCATED(first_geometry%U_Pp_atom)
       IF (.NOT. ri_rs%use_auto_ri_of_first_geometry) RETURN
-      ! all geometries, also of later runs, use one RI basis, even if it was not optimized a second time
+      ! all geometries, also of later runs, use one RI basis
       first_geometry%auto_ri_basis_is_final = .TRUE.
       ALLOCATE (auto_ri%sizes_opt_RI, SOURCE=first_geometry%sizes_opt_RI)
       ALLOCATE (auto_ri%sizes_ref_RI, SOURCE=first_geometry%sizes_ref_RI)
@@ -117,7 +117,7 @@ CONTAINS
 !>        computation of d_lP for all later geometries (grid_and_auto_ri_from_first_geometry) and
 !>        writes them to <PROJECT>-<method>.restart for later runs (RESTART_FILE_NAME); nothing if
 !>        the data are already available (later geometry, or read from a restart file). Called again
-!>        after the second optimization of AUTO_RI in the first SCF: the file gets the new RI basis.
+!>        if AUTO_RI is optimized again in the first SCF: the file gets the new RI basis.
 !> \param first_geometry data of the first geometry, filled here if not yet available
 !> \param ri_rs RI-RS environment of the first geometry
 !> \param auto_ri AUTO_RI basis of the first geometry

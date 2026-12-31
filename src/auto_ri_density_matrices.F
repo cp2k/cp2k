@@ -212,15 +212,17 @@ CONTAINS
 !>        for the AOs μ in cell R and ν in cell R'. No matrix between all AOs is replicated.
 !> \param ri_rs ranks and atoms (ri_rs_set_basis_and_parallel_environment)
 !> \param basis_set_AO AO basis set ϕ_μ of the density matrix of every element
+!> \param max_atoms largest number of atoms of a cluster (auto_ri_type)
 !> \param D_kp density matrix D_μν(k) with occupations 0 <= n_i <= 1, indexed (μ, ν, k point of this rank, spin),
 !>        with the k points rank + 1, rank + 1 + number of ranks, ... on every rank
 !> \param kpoints k mesh without symmetry reduction and its weights
 !> \param D_cluster for every atom, only on the rank that owns it, indexed (μ, ν, spin) with the atoms in the order of
 !>        atoms_of_ri_rs_cluster
 ! **************************************************************************************************
-   SUBROUTINE density_matrices_of_clusters_k_mesh(ri_rs, basis_set_AO, D_kp, kpoints, D_cluster)
+   SUBROUTINE density_matrices_of_clusters_k_mesh(ri_rs, basis_set_AO, max_atoms, D_kp, kpoints, D_cluster)
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
       TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
+      INTEGER, INTENT(IN)                                :: max_atoms
       COMPLEX(KIND=dp), INTENT(IN)                       :: D_kp(:, :, :, :)
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(cp_3d_r_p_type), ALLOCATABLE, INTENT(OUT)     :: D_cluster(:)
@@ -238,7 +240,8 @@ CONTAINS
       n_ao(:) = numbers_of_functions(ri_rs, basis_set_AO)
       ALLOCATE (D_cluster(ri_rs%n_atom))
       DO iatom = 1, ri_rs%n_atom
-         CALL atoms_of_ri_rs_cluster(ri_rs%particle_set, ri_rs%cell, iatom, radius_for_automatic_cluster, atoms, cells)
+         CALL atoms_of_ri_rs_cluster(ri_rs%particle_set, ri_rs%cell, iatom, radius_for_automatic_cluster, atoms, cells, &
+                                     max_atoms=max_atoms)
          ALLOCATE (aos, SOURCE=aos_of_atoms(atoms, n_ao))
          ALLOCATE (phase(SIZE(aos)))
          ALLOCATE (D_cluster(iatom)%array(SIZE(aos), SIZE(aos), SIZE(D_kp, 4)), SOURCE=0.0_dp)
@@ -267,12 +270,14 @@ CONTAINS
 !> \brief Density matrix of the cluster of every atom A from that of a molecule or of the Γ-point
 !> \param ri_rs ranks and atoms (ri_rs_set_basis_and_parallel_environment)
 !> \param basis_set_AO AO basis set ϕ_μ of the density matrix of every element
+!> \param max_atoms largest number of atoms of a cluster (auto_ri_type)
 !> \param D_Gamma density matrix D_μν of every spin with occupations 0 <= n_i <= 1
 !> \param D_cluster see density_matrices_of_clusters_k_mesh
 ! **************************************************************************************************
-   SUBROUTINE density_matrices_of_clusters_gamma_point(ri_rs, basis_set_AO, D_Gamma, D_cluster)
+   SUBROUTINE density_matrices_of_clusters_gamma_point(ri_rs, basis_set_AO, max_atoms, D_Gamma, D_cluster)
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
       TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
+      INTEGER, INTENT(IN)                                :: max_atoms
       TYPE(cp_fm_type), INTENT(IN)                       :: D_Gamma(:)
       TYPE(cp_3d_r_p_type), ALLOCATABLE, INTENT(OUT)     :: D_cluster(:)
 
@@ -296,7 +301,8 @@ CONTAINS
       local_col(col_indices(:ncol_local)) = [(nu, nu=1, ncol_local)]
       ALLOCATE (D_cluster(ri_rs%n_atom))
       DO iatom = 1, ri_rs%n_atom
-         CALL atoms_of_ri_rs_cluster(ri_rs%particle_set, ri_rs%cell, iatom, radius_for_automatic_cluster, atoms)
+         CALL atoms_of_ri_rs_cluster(ri_rs%particle_set, ri_rs%cell, iatom, radius_for_automatic_cluster, atoms, &
+                                     max_atoms=max_atoms)
          ALLOCATE (aos, SOURCE=aos_of_atoms(atoms, n_ao))
          ALLOCATE (D_cluster(iatom)%array(SIZE(aos), SIZE(aos), SIZE(D_Gamma)), SOURCE=0.0_dp)
          DO ispin = 1, SIZE(D_Gamma)

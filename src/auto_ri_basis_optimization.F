@@ -20,10 +20,11 @@ MODULE auto_ri_basis_optimization
                                               radius_for_automatic_cluster,&
                                               rank_of_atom
    USE auto_ri_integrals,               ONLY: &
-        append_core_products, compute_M_PQ, compute_M_pq_inv_and_V_pq_molecular, &
-        dgemm_with_threads, fit_coefficients_of_ao_products, initialize_auto_ri_integrals, &
-        interaction_of_candidates_with_ao_products, orthonormal_combinations_of_functions, &
-        overlap_and_kinetic_energy_of_cluster, remove_core_products
+        compute_M_PQ, compute_M_pq_inv_and_V_pq_molecular, dgemm_with_threads, &
+        fit_coefficients_of_ao_products, initialize_auto_ri_integrals, &
+        interaction_of_candidates_with_ao_products, matrix_product, &
+        orthonormal_combinations_of_functions, overlap_and_kinetic_energy_of_cluster, &
+        solve_with_cholesky_factor
    USE auto_ri_types,                   ONLY: auto_ri_contraction_of_atom,&
                                               auto_ri_type,&
                                               orbitals_and_products_of_cluster_type,&
@@ -100,10 +101,10 @@ MODULE auto_ri_basis_optimization
    REAL(KIND=dp), PARAMETER :: first_exponent_ratio = 1.5_dp, power_for_denser_exponents = 0.8_dp
    ! η_max of Eq. (14)
    REAL(KIND=dp), PARAMETER :: largest_weight_of_linear_term = 0.1_dp
-   ! η is iterated with this damping until its relative change is below the tolerance
-   REAL(KIND=dp), PARAMETER :: damping_of_weight = 0.5_dp, tolerance_of_weight = 1.0E-3_dp
+   ! η is iterated until its relative change is below the tolerance
+   REAL(KIND=dp), PARAMETER :: tolerance_of_weight = 1.0E-3_dp
    INTEGER, PARAMETER :: max_steps_of_weight = 100
-   ! If there are more ranks than atoms, up to this number of ranks share the sum over the pairs of orbitals of an atom;
+   ! If there are more ranks than atoms, up to this number of ranks share the functions Q of the sums (6) and (16) of an atom;
    ! every one of them stores the matrices of the cluster
    INTEGER, PARAMETER :: largest_number_of_ranks_per_atom = 8
    ! Number of columns of a matrix product that one thread computes at a time
@@ -238,7 +239,9 @@ CONTAINS
 ! larger than η_max (largest_weight_of_linear_term). This condition is used without |Y|            !
 ! (weight_of_linear_term).                                                                         !
 !                                                                                                  !
-! Products of two atoms: Eq. (8) regards the functions of one atom alone, but the products are     !
+! Products of two atoms (this part is used if RI_AO_RATIO > max_ri_ao_ratio_for_atoms_alone or     !
+! if MAX_ATOMS_OPTIMIZATION asks for it; otherwise every atom is treated alone and the functions   !
+! (9) are the result): Eq. (8) regards the functions of one atom alone, but the products are       !
 ! fitted by the RI functions of all atoms, and functions of neighbouring atoms overlap. The        !
 ! functions of an atom are therefore improved for given functions of its neighbours. Every RI      !
 ! function remains a combination of functions of one atom. The candidates χ_c of an atom are its   !
@@ -281,11 +284,12 @@ CONTAINS
 ! Exponents: the integrals (μν|P) are needed for all functions φ_P with a coefficient U_Pp. The    !
 ! pool has close exponents, and most of them are not needed for the functions φ_p. φ_P with the    !
 ! exponent number s and the angular momentum l, m_l of an atom A is written P = (s,l,m_l). For     !
-! every atomic kind and every l, the functions φ_p of all its N_at atoms are fitted by one set of  !
+! every element and every l, the functions φ_p of all its N_at atoms are fitted by one set of      !
 ! these exponents. The allowed loss is the fraction ε of the λ_p of the left-out functions,        !
 !                                                                                                  !
-! λ_0 = ε/N_at Σ_{A,p} λ_p,   p left out by RI_AO_RATIO.                                           !
+! λ_0 = ε/N_at Σ_{A,p} λ_p,   p left out by RI_AO_RATIO,                                           !
 !                                                                                                  !
+! and at least the rounding errors of λ_p (rounding_noise_of_lambda).                              !
 ! With                                                                                             !
 !                                                                                                  !
 ! M_st = (φ_slm_l|φ_tlm_l),   F^A_st = Σ_{p∈A,m_l} max(λ_p, λ_0) U_(slm_l)p U_(tlm_l)p,      (20)  !
@@ -336,6 +340,7 @@ CONTAINS
                                                             sort_basis
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: lmax_pool_of_kind, n_AO, n_pool, &
                                                             natom_of_kind
+      INTEGER, DIMENSION(:), POINTER                     :: elec_conf
       LOGICAL                                            :: pool_is_usable
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: ri_aux_given
       REAL(KIND=dp)                                      :: exponent_ratio
@@ -376,8 +381,10 @@ CONTAINS
       ALLOCATE (lmax_pool_of_kind(nkind))
       DO ikind = 1, nkind
          CALL get_atomic_kind(atomic_kind_set(ikind), element_symbol=element_symbol)
-         lmax_pool_of_kind(ikind) = largest_l_of_reference_pool(basis_set_AO(ikind)%gto_basis_set, auto_ri%lmax, &
-                                                                TRIM(element_symbol), ri_aux_given(ikind))
+         CALL get_qs_kind(qs_kind_set(ikind), elec_conf=elec_conf)
+         lmax_pool_of_kind(ikind) = largest_l_of_reference_pool(basis_set_AO(ikind)%gto_basis_set, elec_conf, &
+                                                                auto_ri%lmax, TRIM(element_symbol), &
+                                                                ri_aux_given(ikind))
       END DO
 
       ! tables of the Cartesian and spherical functions up to the largest l of the pool
@@ -505,22 +512,26 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Largest l of the reference RI pool of an element: AUTO_RI%LMAX, or by default the largest l of
-!>        the AOs plus 2, at most the largest l of libint in this build
+!>        the AOs plus 2 or twice the largest l of the occupied orbitals, whichever is larger, at most the
+!>        largest l of libint in this build
 !> \param orb_basis AO basis set of the element
+!> \param elec_conf number of electrons of the free atom with l = 0, 1, ...
 !> \param lmax_input AUTO_RI%LMAX, -1 for the default
 !> \param element_symbol ...
 !> \param ri_aux_given the element has a RI_AUX basis and needs no pool
 !> \return ...
 ! **************************************************************************************************
-   FUNCTION largest_l_of_reference_pool(orb_basis, lmax_input, element_symbol, ri_aux_given) RESULT(lmax_pool)
+   FUNCTION largest_l_of_reference_pool(orb_basis, elec_conf, lmax_input, element_symbol, ri_aux_given) &
+      RESULT(lmax_pool)
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis
+      INTEGER, DIMENSION(:), POINTER                     :: elec_conf
       INTEGER, INTENT(IN)                                :: lmax_input
       CHARACTER(LEN=*), INTENT(IN)                       :: element_symbol
       LOGICAL, INTENT(IN)                                :: ri_aux_given
       INTEGER                                            :: lmax_pool
 
       CHARACTER(LEN=256)                                 :: message
-      INTEGER                                            :: lmax_default, maxl
+      INTEGER                                            :: l_occupied, lmax_default, maxl
 
       IF (lmax_input > libint_max_am) THEN
          CALL cp_abort(__LOCATION__, "AUTO_RI%LMAX is larger than the largest l of libint in this "// &
@@ -532,8 +543,12 @@ CONTAINS
       END IF
       CALL get_gto_basis_set(orb_basis, maxl=maxl)
       ! Products of the occupied orbitals with AOs of the largest l have mainly l up to maxl + 2; RI functions with
-      ! larger l need many integrals and change the energies little
-      lmax_default = maxl + 2
+      ! larger l need many integrals and change the energies little. The exchange of two occupied f orbitals of one
+      ! atom needs l = 6.
+      l_occupied = 0
+      ! not set for ghost atoms
+      IF (ASSOCIATED(elec_conf)) l_occupied = FINDLOC(elec_conf > 0, .TRUE., DIM=1, BACK=.TRUE.) - 1
+      lmax_default = MAX(maxl + 2, 2*l_occupied)
       lmax_pool = MIN(lmax_default, libint_max_am)
       IF (lmax_default > libint_max_am .AND. .NOT. ri_aux_given) THEN
          WRITE (message, '(A,I0,A,I0,A,I0,A)') "AUTO_RI: the RI functions of "//element_symbol// &
@@ -640,20 +655,24 @@ CONTAINS
                                        basis_set_AO, ri_rs%basis_set_RI, ri_rs%atomic_kind_set, &
                                        ri_rs%cell, ri_rs%n_atom, ri_rs%para_env, ri_rs%particle_set)
       ! Eqs. (2), (3): C_μi, T_i of the cluster of every atom
-      CALL compute_orbitals_of_clusters(ri_rs, atom_env, basis_set_AO, is_valence_ao, D_cluster, clusters)
+      CALL compute_orbitals_of_clusters(ri_rs, atom_env, basis_set_AO, is_valence_ao, auto_ri%max_atoms_optimization, &
+                                        D_cluster, clusters)
 
       ! Eqs. (4)-(14): M B' M U = M U λ,   B' = B + |Y| + η K B K^T,   functions of every atom alone
       CALL compute_functions_of_atoms_alone(auto_ri, ri_rs, atom_env, integral_context, clusters, U_Pp, lambda)
       ! number of functions of every atom: those with the largest λ_p of all atoms
       CALL select_functions_with_largest_lambda(auto_ri, ri_rs, lambda)
-      ! Eq. (15): χ_c = Σ_P R_Pc φ_P
-      CALL select_candidates(auto_ri, ri_rs%para_env, lambda, U_Pp, R_Pc)
+      ! Eq. (15): χ_c = Σ_P R_Pc φ_P,   u_cp = δ_cp
+      CALL select_candidates(auto_ri, ri_rs%para_env, lambda, U_Pp, R_Pc, u_cp)
 
-      ! Eq. (16): G_cd = Σ_ij w_ij [(χ_c|ρ^A_ij)(ρ^A_ij|χ_d) + η (χ_c|v-m|ρ^A_ij)(ρ^A_ij|v-m|χ_d)] + |Y|_cd
-      CALL compute_G_cd_and_M_cd(ri_rs, atom_env, integral_context, R_Pc, clusters)
+      ! an atom without neighbours: the functions (9) with the largest λ_p are the solution
+      IF (auto_ri%max_atoms_optimization /= 1) THEN
+         ! Eq. (16): G_cd = Σ_ij w_ij [(χ_c|ρ^A_ij)(ρ^A_ij|χ_d) + η (χ_c|v-m|ρ^A_ij)(ρ^A_ij|v-m|χ_d)] + |Y|_cd
+         CALL compute_G_cd_and_M_cd(ri_rs, atom_env, integral_context, R_Pc, clusters)
+         ! Eqs. (17)-(19): u_cp and λ_p, every atom together with its neighbours
+         CALL improve_functions_with_neighbours(auto_ri%sizes_opt_RI, ri_rs%para_env, clusters, u_cp, lambda)
+      END IF
       CALL three_centre_context_release(integral_context)
-      ! Eqs. (17)-(19): u_cp and λ_p, every atom together with its neighbours
-      CALL improve_functions_with_neighbours(auto_ri%sizes_opt_RI, ri_rs%para_env, clusters, R_Pc, u_cp, lambda)
 
       ! U_Pp = Σ_c R_Pc u_cp
       CALL compute_U_Pp_from_R_Pc_and_u_cp(auto_ri, R_Pc, u_cp)
@@ -693,14 +712,17 @@ CONTAINS
 !> \param atom_env ranks_that_share_an_atom
 !> \param basis_set_AO ...
 !> \param is_valence_ao .FALSE. for the core functions of basis_set_AO
+!> \param max_atoms largest number of atoms of a cluster (auto_ri_type)
 !> \param D_cluster density matrices D_μν of the atoms of this rank; deallocated here
 !> \param clusters allocated here for the atoms of this rank
 ! **************************************************************************************************
-   SUBROUTINE compute_orbitals_of_clusters(ri_rs, atom_env, basis_set_AO, is_valence_ao, D_cluster, clusters)
+   SUBROUTINE compute_orbitals_of_clusters(ri_rs, atom_env, basis_set_AO, is_valence_ao, max_atoms, D_cluster, &
+                                           clusters)
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
       TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
       TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
       LOGICAL, INTENT(IN)                                :: is_valence_ao(:)
+      INTEGER, INTENT(IN)                                :: max_atoms
       TYPE(cp_3d_r_p_type), ALLOCATABLE, INTENT(INOUT)   :: D_cluster(:)
       TYPE(orbitals_and_products_of_cluster_type), &
          ALLOCATABLE, INTENT(OUT)                        :: clusters(:)
@@ -718,7 +740,7 @@ CONTAINS
          iatom = owned_atoms(iowned)
          ASSOCIATE (cluster => clusters(iowned))
             CALL atoms_of_ri_rs_cluster(ri_rs%particle_set, ri_rs%cell, iatom, radius_for_automatic_cluster, &
-                                        cluster%atoms, cluster%cells, cluster%centers)
+                                        cluster%atoms, cluster%cells, cluster%centers, max_atoms=max_atoms)
             ALLOCATE (cluster%is_valence, &
                       SOURCE=is_valence_ao(aos_of_atoms(cluster%atoms, numbers_of_functions(ri_rs, basis_set_AO))))
             ! only the first rank of the atom, because degenerate orbitals of two ranks can be different linear combinations
@@ -796,11 +818,10 @@ CONTAINS
       DO iowned = 1, SIZE(clusters)
          ASSOCIATE (cluster => clusters(iowned))
             iatom = cluster%atoms(1)
-            CALL fit_coefficients_of_ao_products(ri_rs, integral_context, cluster%atoms, cluster%cells, &
+            CALL fit_coefficients_of_ao_products(ri_rs, atom_env, integral_context, cluster%atoms, cluster%cells, &
                                                  cluster%centers, C_Pmunu)
-            CALL append_core_products(cluster%is_valence, C_Pmunu)
             ! Eqs. (5)-(7), (11): B_PQ = Σ_ij w_ij C_P,ij C_Q,ij,   Y_PQ = Σ_ij w_ij (C_P,ij C^c_Q,ij + C^c_P,ij C_Q,ij)
-            CALL sum_products_of_orbitals(auto_ri%sizes_ref_RI(iatom), atom_env, C_Pmunu, cluster%orbitals, B_PQ, Y_PQ)
+            CALL sum_products_of_orbitals(atom_env, C_Pmunu, cluster%is_valence, cluster%orbitals, B_PQ, Y_PQ)
             ! Eqs. (8), (12)-(14): M B' M U = M U λ,   B' = B + |Y| + η K B K^T
             n_functions = NINT(auto_ri%ri_ao_ratio*REAL(ri_rs%sizes_AO(iatom), dp))
             CALL compute_functions_in_order_of_lambda( &
@@ -830,7 +851,7 @@ CONTAINS
       TYPE(orbitals_and_products_of_cluster_type), &
          INTENT(INOUT)                                   :: clusters(:)
 
-      INTEGER                                            :: iowned, n_c
+      INTEGER                                            :: iowned
       REAL(KIND=dp), ALLOCATABLE                         :: G_v_minus_m(:, :), Int_cmunu(:, :, :), &
                                                             Int_v_minus_m(:, :, :), Y_cd(:, :)
 
@@ -838,14 +859,11 @@ CONTAINS
          ASSOCIATE (cluster => clusters(iowned))
             ! (χ_c|μν), (χ_c|v-m|μν), M_cd; the fits of the products of two AOs are computed again, because those of
             ! all atoms would need too much memory
-            CALL interaction_of_candidates_with_ao_products(ri_rs, integral_context, cluster%atoms, cluster%cells, &
+            CALL interaction_of_candidates_with_ao_products(ri_rs, atom_env, integral_context, cluster%atoms, cluster%cells, &
                                                             cluster%centers, R_Pc, Int_cmunu, Int_v_minus_m, cluster%M_cd)
-            n_c = SIZE(cluster%M_cd, 1)
-            CALL remove_core_products(cluster%is_valence, Int_v_minus_m)
-            CALL append_core_products(cluster%is_valence, Int_cmunu)
-            CALL sum_products_of_orbitals(n_c, atom_env, Int_cmunu, cluster%orbitals, cluster%G_cd, Y_cd)
+            CALL sum_products_of_orbitals(atom_env, Int_cmunu, cluster%is_valence, cluster%orbitals, cluster%G_cd, Y_cd)
             CALL add_absolute_value_of_Y_cd(cluster%M_cd, Y_cd, cluster%G_cd)
-            CALL sum_products_of_orbitals(n_c, atom_env, Int_v_minus_m, cluster%orbitals, G_v_minus_m, Y_cd)
+            CALL sum_products_of_orbitals(atom_env, Int_v_minus_m, cluster%is_valence, cluster%orbitals, G_v_minus_m)
             cluster%G_cd(:, :) = cluster%G_cd + cluster%eta*G_v_minus_m
             DEALLOCATE (cluster%orbitals)
          END ASSOCIATE
@@ -855,23 +873,24 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Eq. (15): candidates χ_c = Σ_P R_Pc φ_P of every atom, its functions φ_p of Eq. (9) with the largest λ_p.
-!>        Degenerate functions are taken together.
+!>        Degenerate functions are taken together. The first functions φ_p = Σ_c u_cp χ_c are the first candidates.
 !> \param auto_ri numbers of functions of every atom
 !> \param para_env ...
 !> \param lambda λ_p in descending order, indexed (p, atom)
 !> \param U_Pp functions of the atoms of this rank; deallocated here
 !> \param R_Pc candidates of all atoms, on every rank
+!> \param u_cp ...
 ! **************************************************************************************************
-   SUBROUTINE select_candidates(auto_ri, para_env, lambda, U_Pp, R_Pc)
+   SUBROUTINE select_candidates(auto_ri, para_env, lambda, U_Pp, R_Pc, u_cp)
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       REAL(KIND=dp), INTENT(IN)                          :: lambda(:, :)
       TYPE(cp_2d_r_p_type), INTENT(INOUT)                :: U_Pp(:)
-      TYPE(cp_2d_r_p_type), ALLOCATABLE, INTENT(OUT)     :: R_Pc(:)
+      TYPE(cp_2d_r_p_type), ALLOCATABLE, INTENT(OUT)     :: R_Pc(:), u_cp(:)
 
-      INTEGER                                            :: iatom, iowned, n_c, n_positive
+      INTEGER                                            :: iatom, iowned, n_c, n_positive, p
 
-      ALLOCATE (R_Pc(SIZE(lambda, 2)))
+      ALLOCATE (R_Pc(SIZE(lambda, 2)), u_cp(SIZE(lambda, 2)))
       iowned = 0
       DO iatom = 1, SIZE(lambda, 2)
          n_positive = COUNT(lambda(:, iatom) > 0.0_dp)
@@ -886,6 +905,10 @@ CONTAINS
             R_Pc(iatom)%array(:, :) = U_Pp(iowned)%array(:, :n_c)
          END IF
          CALL para_env%bcast(R_Pc(iatom)%array, rank_of_atom(iatom, para_env))
+         ALLOCATE (u_cp(iatom)%array(n_c, auto_ri%sizes_opt_RI(iatom)), SOURCE=0.0_dp)
+         DO p = 1, auto_ri%sizes_opt_RI(iatom)
+            u_cp(iatom)%array(p, p) = 1.0_dp
+         END DO
       END DO
       DO iowned = 1, SIZE(U_Pp)
          DEALLOCATE (U_Pp(iowned)%array)
@@ -899,22 +922,20 @@ CONTAINS
 !> \param n_functions number of RI functions of every atom
 !> \param para_env ...
 !> \param clusters G_cd and M_cd of the clusters of the atoms of this rank
-!> \param R_Pc candidates of all atoms
 !> \param u_cp functions of all atoms, on every rank
 !> \param lambda λ_p of the first n_functions functions of every atom on exit
 ! **************************************************************************************************
-   SUBROUTINE improve_functions_with_neighbours(n_functions, para_env, clusters, R_Pc, u_cp, lambda)
+   SUBROUTINE improve_functions_with_neighbours(n_functions, para_env, clusters, u_cp, lambda)
       INTEGER, INTENT(IN)                                :: n_functions(:)
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       TYPE(orbitals_and_products_of_cluster_type), &
          INTENT(IN)                                      :: clusters(:)
-      TYPE(cp_2d_r_p_type), INTENT(IN)                   :: R_Pc(:)
-      TYPE(cp_2d_r_p_type), ALLOCATABLE, INTENT(OUT)     :: u_cp(:)
+      TYPE(cp_2d_r_p_type), INTENT(INOUT)                :: u_cp(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: lambda(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'improve_functions_with_neighbours'
 
-      INTEGER                                            :: handle, iatom, iowned, istep, p
+      INTEGER                                            :: handle, iatom, iowned, istep
       LOGICAL                                            :: rank_has_atoms
       TYPE(mp_para_env_type)                             :: ranks_with_atoms
       TYPE(cp_2d_r_p_type), DIMENSION(SIZE(clusters))    :: u_new
@@ -925,13 +946,6 @@ CONTAINS
       ! share a central atom all compute its functions.
       rank_has_atoms = SIZE(clusters) > 0
       CALL ranks_with_atoms%from_split(para_env, MERGE(1, 2, rank_has_atoms))
-      ALLOCATE (u_cp(SIZE(n_functions)))
-      DO iatom = 1, SIZE(n_functions)
-         ALLOCATE (u_cp(iatom)%array(SIZE(R_Pc(iatom)%array, 2), n_functions(iatom)), SOURCE=0.0_dp)
-         DO p = 1, n_functions(iatom)
-            u_cp(iatom)%array(p, p) = 1.0_dp
-         END DO
-      END DO
       IF (rank_has_atoms) THEN
          DO istep = 1, steps_of_improvement
             DO iowned = 1, SIZE(clusters)
@@ -1001,13 +1015,13 @@ CONTAINS
 
       CALL compute_Q_pq_and_r_cp(cluster, u_cp, Q_pq, r_cp)
       ! Q = V λ V^T; V replaces Q
-      CALL diamat_all(Q_pq, lambda)
+      CALL diamat_all(Q_pq, lambda, dac=.TRUE.)
       n_p = SIZE(lambda)
-      ALLOCATE (r_V, SOURCE=MATMUL(r_cp, Q_pq))
+      ALLOCATE (r_V, SOURCE=matrix_product('N', 'N', r_cp, Q_pq))
       DO p = 1, n_p
          r_V(:, p) = r_V(:, p)/(lambda(p) + relative_shift_of_Q*lambda(n_p))
       END DO
-      u_new(:, :) = u_cp(cluster%atoms(1))%array + MATMUL(r_V, TRANSPOSE(Q_pq))
+      u_new(:, :) = u_cp(cluster%atoms(1))%array + matrix_product('N', 'T', r_V, Q_pq)
       CALL orthonormalize_columns(u_new)
 
    END SUBROUTINE improve_functions_of_atom
@@ -1029,10 +1043,10 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: Q_pq(:, :), r_cp(:, :)
 
       CALL compute_Q_pq_and_r_cp(cluster, u_cp, Q_pq, r_cp)
-      CALL diamat_all(Q_pq, lambda)
+      CALL diamat_all(Q_pq, lambda, dac=.TRUE.)
       n_p = SIZE(lambda)
-      ! descending order only after the product, see compute_functions_in_order_of_lambda
-      u_new(:, :) = MATMUL(u_cp(cluster%atoms(1))%array, Q_pq)
+      ! descending order
+      u_new(:, :) = matrix_product('N', 'N', u_cp(cluster%atoms(1))%array, Q_pq)
       u_new(:, :) = u_new(:, n_p:1:-1)
       lambda(:) = MAX(lambda(n_p:1:-1), 0.0_dp)
 
@@ -1070,12 +1084,12 @@ CONTAINS
       ALLOCATE (G_W(n_c, n_p_A), M_u(n_c, n_p), N_pq(n_p, n_p), Q_pq(n_p_A, n_p_A), r_cp(n_c_A, n_p_A), W_cp(n_c, n_p_A))
       DO j = 1, SIZE(cluster%atoms)
          ASSOCIATE (u => u_cp(cluster%atoms(j))%array)
-            CALL dgemm_with_threads('N', last_c(j), SIZE(u, 2), SIZE(u, 1), cluster%M_cd(1, last_c(j - 1) + 1), n_c, &
+            CALL dgemm_with_threads('N', 'N', last_c(j), SIZE(u, 2), SIZE(u, 1), cluster%M_cd(1, last_c(j - 1) + 1), n_c, &
                                     u, SIZE(u, 1), M_u(1, last_p(j - 1) + 1), n_c)
          END ASSOCIATE
          DO i = 1, j
             ASSOCIATE (u => u_cp(cluster%atoms(i))%array)
-               CALL dgemm_with_threads('T', SIZE(u, 2), last_p(j) - last_p(j - 1), SIZE(u, 1), u, SIZE(u, 1), &
+               CALL dgemm_with_threads('T', 'N', SIZE(u, 2), last_p(j) - last_p(j - 1), SIZE(u, 1), u, SIZE(u, 1), &
                                        M_u(last_c(i - 1) + 1, last_p(j - 1) + 1), n_c, &
                                        N_pq(last_p(i - 1) + 1, last_p(j - 1) + 1), n_p)
             END ASSOCIATE
@@ -1089,30 +1103,30 @@ CONTAINS
       DO i = 1, n_p_A
          x_qp(i, i) = 1.0_dp
       END DO
-      CALL dposv('U', n_p, n_p_A, N_pq, n_p, x_qp, n_p, info)
+      CALL dpotrf('U', n_p, N_pq, n_p, info)
       IF (info /= 0) CPABORT("AUTO_RI: linearly dependent RI functions, reduce RI_AO_RATIO")
+      CALL solve_with_cholesky_factor(N_pq, x_qp)
       ! W_cp = Σ_q u_cq N⁻¹_qp
       DO j = 1, SIZE(cluster%atoms)
          ASSOCIATE (u => u_cp(cluster%atoms(j))%array)
-            CALL dgemm_with_threads('N', SIZE(u, 1), n_p_A, SIZE(u, 2), u, SIZE(u, 1), x_qp(last_p(j - 1) + 1, 1), n_p, &
+            CALL dgemm_with_threads('N', 'N', SIZE(u, 1), n_p_A, SIZE(u, 2), u, SIZE(u, 1), x_qp(last_p(j - 1) + 1, 1), n_p, &
                                     W_cp(last_c(j - 1) + 1, 1), n_c)
          END ASSOCIATE
       END DO
       ! Eq. (19): Q_pq = Σ_cd W_cp G_cd W_dq
-      CALL dgemm_with_threads('N', n_c, n_p_A, n_c, cluster%G_cd, n_c, W_cp, n_c, G_W, n_c)
-      CALL dgemm_with_threads('T', n_p_A, n_p_A, n_c, W_cp, n_c, G_W, n_c, Q_pq, n_p_A)
+      CALL dgemm_with_threads('N', 'N', n_c, n_p_A, n_c, cluster%G_cd, n_c, W_cp, n_c, G_W, n_c)
+      CALL dgemm_with_threads('T', 'N', n_p_A, n_p_A, n_c, W_cp, n_c, G_W, n_c, Q_pq, n_p_A)
       Q_pq(:, :) = 0.5_dp*(Q_pq + TRANSPOSE(Q_pq))
       ! x_qp = Σ_ef W_eq G_ef W_fp: first Σ_ef u_eq G_ef W_fp, then N⁻¹ times it
       DO j = 1, SIZE(cluster%atoms)
          ASSOCIATE (u => u_cp(cluster%atoms(j))%array)
-            CALL dgemm_with_threads('T', SIZE(u, 2), n_p_A, SIZE(u, 1), u, SIZE(u, 1), G_W(last_c(j - 1) + 1, 1), n_c, &
+            CALL dgemm_with_threads('T', 'N', SIZE(u, 2), n_p_A, SIZE(u, 1), u, SIZE(u, 1), G_W(last_c(j - 1) + 1, 1), n_c, &
                                     x_qp(last_p(j - 1) + 1, 1), n_p)
          END ASSOCIATE
       END DO
-      CALL dpotrs('U', n_p, n_p_A, N_pq, n_p, x_qp, n_p, info)
-      CPASSERT(info == 0)
+      CALL solve_with_cholesky_factor(N_pq, x_qp)
       ! r_cp = Σ_d G_cd W_dp - Σ_dq M_cd u_dq x_qp
-      CALL dgemm_with_threads('N', n_c_A, n_p_A, n_p, M_u, n_c, x_qp, n_p, r_cp, n_c_A)
+      CALL dgemm_with_threads('N', 'N', n_c_A, n_p_A, n_p, M_u, n_c, x_qp, n_p, r_cp, n_c_A)
       r_cp(:, :) = G_W(:n_c_A, :) - r_cp
 
    END SUBROUTINE compute_Q_pq_and_r_cp
@@ -1122,19 +1136,19 @@ CONTAINS
 !> \param u ...
 ! **************************************************************************************************
    SUBROUTINE orthonormalize_columns(u)
-      REAL(KIND=dp), INTENT(INOUT)                       :: u(:, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT)           :: u(:, :)
 
       INTEGER                                            :: p
       REAL(KIND=dp), ALLOCATABLE                         :: eigenval(:), u_V(:, :), V(:, :)
 
       ALLOCATE (eigenval(SIZE(u, 2)))
-      ALLOCATE (V, SOURCE=MATMUL(TRANSPOSE(u), u))
-      CALL diamat_all(V, eigenval)
-      ALLOCATE (u_V, SOURCE=MATMUL(u, V))
+      ALLOCATE (V, SOURCE=matrix_product('T', 'N', u, u))
+      CALL diamat_all(V, eigenval, dac=.TRUE.)
+      ALLOCATE (u_V, SOURCE=matrix_product('N', 'N', u, V))
       DO p = 1, SIZE(u, 2)
          u_V(:, p) = u_V(:, p)/SQRT(eigenval(p))
       END DO
-      u(:, :) = MATMUL(u_V, TRANSPOSE(V))
+      u(:, :) = matrix_product('N', 'T', u_V, V)
 
    END SUBROUTINE orthonormalize_columns
 
@@ -1165,12 +1179,12 @@ CONTAINS
       CALL orthonormal_combinations_of_functions(S_munu, X)
       n_ao = SIZE(X, 1)
       n = SIZE(X, 2)
-      ALLOCATE (S_X, SOURCE=MATMUL(S_munu, X))
+      ALLOCATE (S_X, SOURCE=matrix_product('N', 'N', S_munu, X))
       CALL compute_CT_A_C(S_X, D_munu, V)
       ALLOCATE (n_i(n))
-      CALL diamat_all(V, n_i)
+      CALL diamat_all(V, n_i, dac=.TRUE.)
       n_i(:) = MIN(MAX(n_i, 0.0_dp), 1.0_dp)
-      ALLOCATE (X_V, SOURCE=MATMUL(X, V))
+      ALLOCATE (X_V, SOURCE=matrix_product('N', 'N', X, V))
 
       ! n_i in ascending order: the occupied orbitals are the last ones, the empty ones the first
       n_occ = COUNT(n_i > smallest_occupation)
@@ -1188,8 +1202,8 @@ CONTAINS
          IF (last < first) CYCLE
          ASSOCIATE (C => C_mui(:, first:last))
             CALL compute_CT_A_C(C, T_munu, T_ij)
-            CALL diamat_all(T_ij, T_i(first:last))
-            C(:, :) = MATMUL(C, T_ij)
+            CALL diamat_all(T_ij, T_i(first:last), dac=.TRUE.)
+            C(:, :) = matrix_product('N', 'N', C, T_ij)
          END ASSOCIATE
       END DO
       ! a kinetic energy cannot be negative, only its rounding error
@@ -1204,16 +1218,10 @@ CONTAINS
 !> \param CT_A_C ...
 ! **************************************************************************************************
    SUBROUTINE compute_CT_A_C(C, A, CT_A_C)
-      REAL(KIND=dp), INTENT(IN)                          :: C(:, :), A(:, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: C(:, :), A(:, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: CT_A_C(:, :)
 
-      REAL(KIND=dp), ALLOCATABLE                         :: A_C(:, :)
-
-      ALLOCATE (A_C(SIZE(C, 1), SIZE(C, 2)), CT_A_C(SIZE(C, 2), SIZE(C, 2)))
-      CALL dgemm('N', 'N', SIZE(A, 1), SIZE(C, 2), SIZE(A, 1), 1.0_dp, A, SIZE(A, 1), C, SIZE(C, 1), &
-                 0.0_dp, A_C, SIZE(C, 1))
-      CALL dgemm('T', 'N', SIZE(C, 2), SIZE(C, 2), SIZE(C, 1), 1.0_dp, C, SIZE(C, 1), A_C, SIZE(C, 1), &
-                 0.0_dp, CT_A_C, SIZE(C, 2))
+      ALLOCATE (CT_A_C, SOURCE=matrix_product('T', 'N', C, matrix_product('N', 'N', A, C)))
       CT_A_C(:, :) = 0.5_dp*(CT_A_C + TRANSPOSE(CT_A_C))
 
    END SUBROUTINE compute_CT_A_C
@@ -1224,205 +1232,196 @@ CONTAINS
 !>          B_PQ = Σ_ij w_ij C_P,ij C_Q,ij,   Y_PQ = Σ_ij w_ij (C_P,ij C^c_Q,ij + C^c_P,ij C_Q,ij)   Eqs. (6), (11)
 !>
 !>        or, with the interactions (χ_c|μν) instead of the fit coefficients C_Pμν, the same sums of (χ_c|ρ_ij) in
-!>        Eq. (16)
-!> \param n_ri number of functions P
-!> \param atom_env ranks_that_share_an_atom, every rank computes a part of the pairs
-!> \param C_Pmunu C_Pμν of the products of two AOs, μ ∈ A, ν of the cluster, and below them C^c_Pμν, if there are core
-!>        products (append_core_products); deallocated here
+!>        Eq. (16). With neighbours, a cluster has many more pairs of orbitals than products of an AO μ of atom A and an
+!>        AO ν. The sum over the pairs is therefore done for every Q alone, and only the sum over μ and ν with the matrix
+!>        Z^Q_μν of weighted_products_in_ao_basis is a product of large matrices:
+!>
+!>          B_PQ = Σ_μν C_Pμν Z^Q_μν,   Y_PQ = Σ_μν (C^c_Pμν Z^Q_μν + C^c_Qμν Z^P_μν)
+!> \param atom_env ranks_that_share_an_atom, every rank computes a part of the functions Q
+!> \param C_Pmunu C_Pμν and C^c_Pμν, μ ∈ A, ν of the cluster
+!> \param is_valence for the AOs of the cluster: C_Pμν if μ and ν are valence functions, otherwise C^c_Pμν
 !> \param orbitals orbitals of the cluster for every spin
 !> \param B_PQ ...
-!> \param Y_PQ zero without core products
+!> \param Y_PQ the further sum, zero without core functions
 ! **************************************************************************************************
-   SUBROUTINE sum_products_of_orbitals(n_ri, atom_env, C_Pmunu, orbitals, B_PQ, Y_PQ)
-      INTEGER, INTENT(IN)                                :: n_ri
+   SUBROUTINE sum_products_of_orbitals(atom_env, C_Pmunu, is_valence, orbitals, B_PQ, Y_PQ)
       TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
-      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: C_Pmunu(:, :, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: C_Pmunu(:, :, :)
+      LOGICAL, INTENT(IN)                                :: is_valence(:)
       TYPE(orbitals_of_cluster_type), INTENT(IN)         :: orbitals(:)
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: B_PQ(:, :), Y_PQ(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: B_PQ(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT), OPTIONAL  :: Y_PQ(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'sum_products_of_orbitals'
 
-      INTEGER                                            :: handle, ispin, n_rows
-      REAL(KIND=dp), ALLOCATABLE                         :: CC(:, :)
+      INTEGER                                            :: first, handle, iblock, ispin, last, mu, &
+                                                            n_ao, n_ao_A, n_blocks, n_ri, nu
+      LOGICAL                                            :: core_products
+      REAL(KIND=dp), ALLOCATABLE                         :: valence(:, :), Z_munuQ(:, :, :)
+      TYPE(cp_2d_r_p_type), DIMENSION(2*SIZE(orbitals))  :: C_nui, w_ij
 
       CALL timeset(routineN, handle)
 
-      n_rows = SIZE(C_Pmunu, 1)
-      ALLOCATE (CC(n_rows, n_rows), SOURCE=0.0_dp)
+      n_ri = SIZE(C_Pmunu, 1)
+      n_ao_A = SIZE(C_Pmunu, 2)
+      n_ao = SIZE(C_Pmunu, 3)
+      core_products = PRESENT(Y_PQ) .AND. .NOT. ALL(is_valence)
+      ! 1 for the products of two valence functions, otherwise 0
+      ALLOCATE (valence, SOURCE=RESHAPE([((MERGE(1.0_dp, 0.0_dp, is_valence(mu) .AND. is_valence(nu)), &
+                                           mu=1, n_ao_A), nu=1, n_ao)], [n_ao_A, n_ao]))
       DO ispin = 1, SIZE(orbitals)
-         ASSOCIATE (n_occ => orbitals(ispin)%n_occ, n_orb => SIZE(orbitals(ispin)%T_i))
-            ! i and j occupied
-            CALL add_products_with_orbitals(atom_env, C_Pmunu, orbitals(ispin), 1, n_occ, two_atom_factor_occupied, CC)
-            ! j empty, i occupied or empty
-            CALL add_products_with_orbitals(atom_env, C_Pmunu, orbitals(ispin), n_occ + 1, n_orb, two_atom_factor_empty, CC)
-         END ASSOCIATE
+         CALL orbitals_and_weights_of_pairs(orbitals(ispin), n_ao_A, C_nui(2*ispin - 1:2*ispin), w_ij(2*ispin - 1:2*ispin))
       END DO
-      DEALLOCATE (C_Pmunu)
-      CALL atom_env%sum(CC)
-      CALL symmetrize_matrix(CC, "upper_to_lower")
-      ALLOCATE (B_PQ, SOURCE=CC(:n_ri, :n_ri))
-      ALLOCATE (Y_PQ(n_ri, n_ri), SOURCE=0.0_dp)
-      ! the rows below n_ri are the core products
-      IF (n_rows > n_ri) Y_PQ(:, :) = CC(:n_ri, n_ri + 1:) + CC(n_ri + 1:, :n_ri)
+
+      ALLOCATE (B_PQ(n_ri, n_ri), SOURCE=0.0_dp)
+      IF (PRESENT(Y_PQ)) ALLOCATE (Y_PQ(n_ri, n_ri), SOURCE=0.0_dp)
+      n_blocks = (n_ri + columns_per_block - 1)/columns_per_block
+      !$OMP PARALLEL DEFAULT(NONE) PRIVATE(iblock, first, last, Z_munuQ) &
+      !$OMP SHARED(atom_env, B_PQ, C_nui, C_Pmunu, core_products, n_ao, n_ao_A, n_blocks, n_ri, valence, w_ij, Y_PQ)
+      ALLOCATE (Z_munuQ(n_ao_A, n_ao, columns_per_block))
+      !$OMP DO SCHEDULE(DYNAMIC)
+      DO iblock = n_blocks - atom_env%mepos, 1, -atom_env%num_pe
+         first = (iblock - 1)*columns_per_block + 1
+         last = MIN(first + columns_per_block - 1, n_ri)
+         CALL weighted_products_in_ao_basis(C_Pmunu(first:last, :, :), valence, C_nui, w_ij, Z_munuQ)
+         ! only P up to the last Q of the block: B is symmetric
+         CALL add_sum_over_ao_products(last, C_Pmunu, valence, Z_munuQ(:, :, :last - first + 1), B_PQ(:, first:last))
+         IF (core_products) THEN
+            CALL add_sum_over_ao_products(n_ri, C_Pmunu, 1.0_dp - valence, Z_munuQ(:, :, :last - first + 1), &
+                                          Y_PQ(:, first:last))
+         END IF
+      END DO
+      !$OMP END DO
+      DEALLOCATE (Z_munuQ)
+      !$OMP END PARALLEL
+      CALL atom_env%sum(B_PQ)
+      CALL symmetrize_matrix(B_PQ, "upper_to_lower")
+      IF (core_products) THEN
+         CALL atom_env%sum(Y_PQ)
+         Y_PQ(:, :) = Y_PQ + TRANSPOSE(Y_PQ)
+      END IF
+      DO ispin = 1, SIZE(w_ij)
+         DEALLOCATE (C_nui(ispin)%array, w_ij(ispin)%array)
+      END DO
 
       CALL timestop(handle)
 
    END SUBROUTINE sum_products_of_orbitals
 
 ! **************************************************************************************************
-!> \brief Upper triangle of Σ_ij w_ij C_P,ij C_Q,ij for j = j_first, ..., j_last and all i <= j, where the weights of
-!>        i < j also count the pairs (j, i). Every rank of atom_env adds its part of the pairs.
-!> \param atom_env ranks_that_share_an_atom
-!> \param C_Pmunu C_Pμν, μ ∈ A, ν of the cluster
-!> \param orbitals orbitals of the cluster
-!> \param j_first first orbital j
-!> \param j_last last orbital j
-!> \param f_ij factor of the products of the AOs of two atoms, Eq. (4)
-!> \param CC the sum is added to this matrix
+!> \brief The pairs of orbitals of one spin in two parts with one factor f_ij of Eq. (4) each: 1. two occupied orbitals,
+!>        2. all other pairs. For every part f_ν C_νi, where f_ν is 1/2 for ν ∈ A and f_ij otherwise, and the weights w_ij of
+!>        Eq. (7), which are zero in the second part for two occupied orbitals.
+!> \param orbitals ...
+!> \param n_ao_A number of AOs of atom A, the first ones of the cluster
+!> \param C_nui f_ν C_νi of the two parts
+!> \param w_ij ...
 ! **************************************************************************************************
-   SUBROUTINE add_products_with_orbitals(atom_env, C_Pmunu, orbitals, j_first, j_last, f_ij, CC)
-      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: C_Pmunu(:, :, :)
+   SUBROUTINE orbitals_and_weights_of_pairs(orbitals, n_ao_A, C_nui, w_ij)
       TYPE(orbitals_of_cluster_type), INTENT(IN)         :: orbitals
-      INTEGER, INTENT(IN)                                :: j_first, j_last
-      REAL(KIND=dp), INTENT(IN)                          :: f_ij
-      REAL(KIND=dp), INTENT(INOUT)                       :: CC(:, :)
+      INTEGER, INTENT(IN)                                :: n_ao_A
+      TYPE(cp_2d_r_p_type), INTENT(OUT)                  :: C_nui(2), w_ij(2)
 
-      INTEGER                                            :: first, iblock, j, last, n_columns, n_rows
-      REAL(KIND=dp), ALLOCATABLE                         :: C_Pij(:, :), C_Pmuj(:, :, :)
+      INTEGER                                            :: i, j, n_orb
 
-      IF (j_first > j_last) RETURN
-      n_rows = SIZE(C_Pmunu, 1)
-      CALL transform_second_ao(C_Pmunu, orbitals%C_mui(:, :j_last), f_ij, C_Pmuj)
-      ! the pairs (i, j), i <= j, of as many orbitals j = first, ..., last together as fit into the memory of C_Pmuj;
-      ! smaller blocks for several ranks, so that all of them have about the same work
-      n_columns = MAX(j_last, MIN(SIZE(C_Pmuj, 2)*j_last, number_of_pairs(j_first, j_last))/atom_env%num_pe)
-      ALLOCATE (C_Pij(n_rows, n_columns))
-      last = j_first - 1
-      iblock = -1
-      DO WHILE (last < j_last)
-         first = last + 1
-         last = first
-         DO WHILE (last < j_last .AND. number_of_pairs(first, last + 1) <= n_columns)
-            last = last + 1
-         END DO
-         iblock = iblock + 1
-         IF (MODULO(iblock, atom_env%num_pe) /= atom_env%mepos) CYCLE
-         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) PRIVATE(j) SHARED(first, last, C_Pmuj, orbitals, C_Pij)
-         DO j = last, first, -1
-            CALL weighted_products_with_orbital(C_Pmuj, orbitals, j, C_Pij(:, number_of_pairs(first, j - 1) + 1:))
-         END DO
-         !$OMP END PARALLEL DO
-         CALL add_upper_triangle_of_A_AT(n_rows, number_of_pairs(first, last), C_Pij, CC)
-      END DO
-
-   END SUBROUTINE add_products_with_orbitals
-
-! **************************************************************************************************
-!> \brief Upper triangle of C + A A^T with one block of columns of C per thread at a time, also if the threads
-!>        of the BLAS library are switched off
-!> \param n number of rows of A and C
-!> \param n_columns number of columns of A
-!> \param A ...
-!> \param C ...
-! **************************************************************************************************
-   SUBROUTINE add_upper_triangle_of_A_AT(n, n_columns, A, C)
-      INTEGER, INTENT(IN)                                :: n, n_columns
-      REAL(KIND=dp), INTENT(IN)                          :: A(n, n_columns)
-      REAL(KIND=dp), INTENT(INOUT)                       :: C(n, n)
-
-      INTEGER                                            :: first, last
-
-      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) PRIVATE(first, last) SHARED(A, C, n, n_columns)
-      DO first = 1, n, columns_per_block
-         last = MIN(first + columns_per_block - 1, n)
-         CALL dgemm('N', 'T', last, last - first + 1, n_columns, 1.0_dp, A, n, A(first, 1), n, 1.0_dp, C(1, first), n)
-      END DO
-      !$OMP END PARALLEL DO
-
-   END SUBROUTINE add_upper_triangle_of_A_AT
-
-! **************************************************************************************************
-!> \brief Number of pairs (i, j) of orbitals with i <= j and first <= j <= last
-!> \param first ...
-!> \param last ...
-!> \return ...
-! **************************************************************************************************
-   PURE FUNCTION number_of_pairs(first, last) RESULT(n_pairs)
-      INTEGER, INTENT(IN)                                :: first, last
-      INTEGER                                            :: n_pairs
-
-      n_pairs = (last - first + 1)*(first + last)/2
-
-   END FUNCTION number_of_pairs
-
-! **************************************************************************************************
-!> \brief C_P,μj = (1/2 Σ_{ν∈A} + f_ij Σ_{ν∉A}) C_Pμν C_νj of Eq. (5)
-!> \param C_Pmunu C_Pμν, μ ∈ A, ν of the cluster, first those of A
-!> \param C_mui C_νj
-!> \param f_ij ...
-!> \param C_Pmuj ...
-! **************************************************************************************************
-   SUBROUTINE transform_second_ao(C_Pmunu, C_mui, f_ij, C_Pmuj)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: C_Pmunu(:, :, :), C_mui(:, :)
-      REAL(KIND=dp), INTENT(IN)                          :: f_ij
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: C_Pmuj(:, :, :)
-
-      INTEGER                                            :: n_ao, n_ao_A, n_orb, n_Pmu
-      REAL(KIND=dp), ALLOCATABLE                         :: f_C_nuj(:, :)
-
-      n_ao_A = SIZE(C_Pmunu, 2)
-      n_Pmu = SIZE(C_Pmunu, 1)*n_ao_A
-      n_ao = SIZE(C_mui, 1)
-      n_orb = SIZE(C_mui, 2)
-      ALLOCATE (f_C_nuj(n_ao, n_orb))
-      f_C_nuj(:n_ao_A, :) = 0.5_dp*C_mui(:n_ao_A, :)
-      f_C_nuj(n_ao_A + 1:, :) = f_ij*C_mui(n_ao_A + 1:, :)
-      ALLOCATE (C_Pmuj(SIZE(C_Pmunu, 1), n_ao_A, n_orb))
-      CALL dgemm('N', 'N', n_Pmu, n_orb, n_ao, 1.0_dp, C_Pmunu, n_Pmu, f_C_nuj, n_ao, 0.0_dp, C_Pmuj, n_Pmu)
-
-   END SUBROUTINE transform_second_ao
-
-! **************************************************************************************************
-!> \brief SQRT(2 w_ij) C_P,ij (i < j) and SQRT(w_jj) C_P,jj of one orbital j, Eqs. (4) and (7): the factor
-!>        2 counts the pairs (i, j) and (j, i)
-!> \param C_Pmuj C_P,μj of transform_second_ao
-!> \param orbitals orbitals of the cluster; the AOs of atom A are the first ones
-!> \param j the orbital
-!> \param C_Pij indexed (P, i) with i <= j
-! **************************************************************************************************
-   SUBROUTINE weighted_products_with_orbital(C_Pmuj, orbitals, j, C_Pij)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: C_Pmuj(:, :, :)
-      TYPE(orbitals_of_cluster_type), INTENT(IN)         :: orbitals
-      INTEGER, INTENT(IN)                                :: j
-      REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT)           :: C_Pij(:, :)
-
-      INTEGER                                            :: i, n_ao_A, n_ri
-      REAL(KIND=dp)                                      :: w_ij
-
-      n_ri = SIZE(C_Pmuj, 1)
-      n_ao_A = SIZE(C_Pmuj, 2)
+      n_orb = SIZE(orbitals%T_i)
       ASSOCIATE (C_mui => orbitals%C_mui, T_i => orbitals%T_i, n_occ => orbitals%n_occ)
-         ! C_P,ij = Σ_μ C_P,μj C_μi + Σ_μ C_P,μi C_μj
-         CALL dgemm('N', 'N', n_ri, j, n_ao_A, 1.0_dp, C_Pmuj(:, :, j), n_ri, C_mui, SIZE(C_mui, 1), &
-                    0.0_dp, C_Pij, n_ri)
-         DO i = 1, j
-            CALL dgemv('N', n_ri, n_ao_A, 1.0_dp, C_Pmuj(:, :, i), n_ri, C_mui(:n_ao_A, j), 1, 1.0_dp, C_Pij(:, i), 1)
-            IF (j <= n_occ) THEN
-               w_ij = 1.0_dp
-            ELSE IF (i <= n_occ) THEN
-               w_ij = alpha_occupied_empty/(E_0_of_weights + T_i(i) + T_i(j)) &
-                      + gamma_low_empty*EXP(-T_i(j)/T_0_of_weights)
-            ELSE
-               w_ij = beta_empty_empty/SQRT((1.0_dp + T_i(i)/E_0_of_weights)*(1.0_dp + T_i(j)/E_0_of_weights)) &
-                      + kappa_low_empty*EXP(-0.5_dp*(T_i(i) + T_i(j))/T_0_of_weights)
-            END IF
-            IF (i /= j) w_ij = 2.0_dp*w_ij
-            C_Pij(:, i) = SQRT(w_ij)*C_Pij(:, i)
+         ALLOCATE (C_nui(1)%array, SOURCE=two_atom_factor_occupied*C_mui(:, :n_occ))
+         ALLOCATE (C_nui(2)%array, SOURCE=two_atom_factor_empty*C_mui)
+         C_nui(1)%array(:n_ao_A, :) = 0.5_dp*C_mui(:n_ao_A, :n_occ)
+         C_nui(2)%array(:n_ao_A, :) = 0.5_dp*C_mui(:n_ao_A, :)
+         ALLOCATE (w_ij(1)%array(n_occ, n_occ), SOURCE=1.0_dp)
+         ALLOCATE (w_ij(2)%array(n_orb, n_orb), SOURCE=0.0_dp)
+         ! only i <= j
+         DO j = n_occ + 1, n_orb
+            DO i = 1, n_occ
+               w_ij(2)%array(i, j) = alpha_occupied_empty/(E_0_of_weights + T_i(i) + T_i(j)) &
+                                     + gamma_low_empty*EXP(-T_i(j)/T_0_of_weights)
+            END DO
+            DO i = n_occ + 1, j
+               w_ij(2)%array(i, j) = beta_empty_empty/SQRT((1.0_dp + T_i(i)/E_0_of_weights)*(1.0_dp + T_i(j)/E_0_of_weights)) &
+                                     + kappa_low_empty*EXP(-0.5_dp*(T_i(i) + T_i(j))/T_0_of_weights)
+            END DO
          END DO
       END ASSOCIATE
 
-   END SUBROUTINE weighted_products_with_orbital
+   END SUBROUTINE orbitals_and_weights_of_pairs
+
+! **************************************************************************************************
+!> \brief Weighted products of the orbitals, transformed back to the products of the AOs μ of atom A and ν of the cluster,
+!>
+!>          Z^Q_μν = 2 Σ_ij C_μi w_ij C_Q,ij f_ν C_νj,   C_Q,ij = Σ_{μ∈A,ν} C_Qμν f_ν (C_μi C_νj + C_μj C_νi),   Eq. (5)
+!>
+!>        so that Σ_ij w_ij C_P,ij C_Q,ij = Σ_μν C_Pμν Z^Q_μν
+!> \param C_Qmunu C_Qμν of a few functions Q
+!> \param valence 1 for the products of two valence functions, otherwise 0
+!> \param C_nui f_ν C_νi of all parts of the pairs (orbitals_and_weights_of_pairs)
+!> \param w_ij their weights, i <= j
+!> \param Z_munuQ indexed (μ, ν, Q)
+! **************************************************************************************************
+   SUBROUTINE weighted_products_in_ao_basis(C_Qmunu, valence, C_nui, w_ij, Z_munuQ)
+      REAL(KIND=dp), INTENT(IN)                          :: C_Qmunu(:, :, :), valence(:, :)
+      TYPE(cp_2d_r_p_type), INTENT(IN)                   :: C_nui(:), w_ij(:)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: Z_munuQ(:, :, :)
+
+      INTEGER                                            :: ipart, j, n_ao, n_ao_A, n_orb, Q
+      REAL(KIND=dp), ALLOCATABLE                         :: C_ij(:, :), C_muj(:, :), C_munu(:, :)
+
+      n_ao_A = SIZE(valence, 1)
+      n_ao = SIZE(valence, 2)
+      ! allocated, because it can be too large for the stack of a thread
+      ALLOCATE (C_munu(n_ao_A, n_ao))
+      Z_munuQ(:, :, :) = 0.0_dp
+      DO ipart = 1, SIZE(w_ij)
+         n_orb = SIZE(w_ij(ipart)%array, 1)
+         IF (n_orb == 0) CYCLE
+         ALLOCATE (C_ij(n_orb, n_orb), C_muj(n_ao_A, n_orb))
+         ! the rows μ ∈ A of f_C are C_μi/2: hence the factors 2 and 4 = 2*2 below
+         ASSOCIATE (f_C => C_nui(ipart)%array, w => w_ij(ipart)%array)
+            DO Q = 1, SIZE(C_Qmunu, 1)
+               C_munu(:, :) = valence*C_Qmunu(Q, :, :)
+               CALL dgemm('N', 'N', n_ao_A, n_orb, n_ao, 1.0_dp, C_munu, n_ao_A, f_C, n_ao, 0.0_dp, C_muj, n_ao_A)
+               ! C_Q,ij for i <= j
+               CALL dsyr2k('U', 'T', n_orb, n_ao_A, 2.0_dp, f_C, n_ao, C_muj, n_ao_A, 0.0_dp, C_ij, n_orb)
+               DO j = 1, n_orb
+                  C_ij(:j, j) = w(:j, j)*C_ij(:j, j)
+               END DO
+               CALL dsymm('R', 'U', n_ao_A, n_orb, 4.0_dp, C_ij, n_orb, f_C, n_ao, 0.0_dp, C_muj, n_ao_A)
+               CALL dgemm('N', 'T', n_ao_A, n_ao, n_orb, 1.0_dp, C_muj, n_ao_A, f_C, n_ao, 1.0_dp, Z_munuQ(:, :, Q), n_ao_A)
+            END DO
+         END ASSOCIATE
+         DEALLOCATE (C_ij, C_muj)
+      END DO
+
+   END SUBROUTINE weighted_products_in_ao_basis
+
+! **************************************************************************************************
+!> \brief B_PQ + Σ_μν C_Pμν Z^Q_μν of the first functions P and a few functions Q
+!> \param n_P number of functions P
+!> \param C_Pmunu ...
+!> \param factor 1 for the products μν that are included, otherwise 0
+!> \param Z_munuQ indexed (μ, ν, Q)
+!> \param B_PQ ...
+! **************************************************************************************************
+   SUBROUTINE add_sum_over_ao_products(n_P, C_Pmunu, factor, Z_munuQ, B_PQ)
+      INTEGER, INTENT(IN)                                :: n_P
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: C_Pmunu(:, :, :)
+      REAL(KIND=dp), INTENT(IN)                          :: factor(:, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: Z_munuQ(:, :, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT)           :: B_PQ(:, :)
+
+      INTEGER                                            :: n_munu, Q
+      REAL(KIND=dp), ALLOCATABLE                         :: factor_Z(:, :, :)
+
+      n_munu = SIZE(factor)
+      ALLOCATE (factor_Z, MOLD=Z_munuQ)
+      DO Q = 1, SIZE(Z_munuQ, 3)
+         factor_Z(:, :, Q) = factor*Z_munuQ(:, :, Q)
+      END DO
+      CALL dgemm('N', 'N', n_P, SIZE(Z_munuQ, 3), n_munu, 1.0_dp, C_Pmunu, SIZE(C_Pmunu, 1), factor_Z, n_munu, &
+                 1.0_dp, B_PQ, SIZE(B_PQ, 1))
+
+   END SUBROUTINE add_sum_over_ao_products
 
 ! **************************************************************************************************
 !> \brief RI functions p of one atom in the order of their eigenvalues λ_p,
@@ -1462,7 +1461,7 @@ CONTAINS
       CALL orthonormal_combinations_of_functions(M_PQ, X_Pi, indefinite)
       IF (indefinite) CPABORT("AUTO_RI: the RI metric of an atom has a negative eigenvalue")
       rank = SIZE(X_Pi, 2)
-      ALLOCATE (M_X, SOURCE=MATMUL(M_PQ, X_Pi))
+      ALLOCATE (M_X, SOURCE=matrix_product('N', 'N', M_PQ, X_Pi))
       CALL compute_CT_A_C(M_X, B_PQ, B_ij)
       DEALLOCATE (B_PQ)
       ALLOCATE (eigenval(rank))
@@ -1480,15 +1479,14 @@ CONTAINS
       DEALLOCATE (Y_PQ)
       CALL add_absolute_value_of_matrix(Y_ij, B_ij)
       ! ascending eigenvalues; the eigenvectors W replace B_ij
-      CALL diamat_all(B_ij, eigenval)
+      CALL diamat_all(B_ij, eigenval, dac=.TRUE.)
       IF (eigenval(rank) <= 0.0_dp .OR. eigenval(1) < -tolerance_of_negative_lambda*eigenval(rank)) THEN
          CPABORT("AUTO_RI: negative eigenvalue of the products of the orbitals of an atom")
       END IF
       CALL order_functions_below_noise(X_Pi, B_ij, eigenval)
       ALLOCATE (U_Pp(SIZE(X_Pi, 1), rank))
-      ! descending order only after the product: MATMUL of gfortran 14 with B_ij(:, rank:1:-1) writes
-      ! beyond its work array
-      U_Pp(:, :) = MATMUL(X_Pi, B_ij)
+      ! descending order
+      U_Pp(:, :) = matrix_product('N', 'N', X_Pi, B_ij)
       U_Pp(:, :) = U_Pp(:, rank:1:-1)
       lambda(:) = 0.0_dp
       lambda(:rank) = eigenval(rank:1:-1)
@@ -1516,8 +1514,8 @@ CONTAINS
       CALL compute_CT_A_C(X_ci, Y_cd, Y_ij)
       ALLOCATE (absolute_Y_ij(SIZE(Y_ij, 1), SIZE(Y_ij, 1)), SOURCE=0.0_dp)
       CALL add_absolute_value_of_matrix(Y_ij, absolute_Y_ij)
-      ALLOCATE (M_X, SOURCE=MATMUL(M_cd, X_ci))
-      G_cd(:, :) = G_cd + MATMUL(M_X, MATMUL(absolute_Y_ij, TRANSPOSE(M_X)))
+      ALLOCATE (M_X, SOURCE=matrix_product('N', 'N', M_cd, X_ci))
+      G_cd(:, :) = G_cd + matrix_product('N', 'N', M_X, matrix_product('N', 'T', absolute_Y_ij, M_X))
 
    END SUBROUTINE add_absolute_value_of_Y_cd
 
@@ -1535,11 +1533,11 @@ CONTAINS
       ! no core products
       IF (ALL(Y_ij == 0.0_dp)) RETURN
       ALLOCATE (y_i(SIZE(Y_ij, 1)))
-      CALL diamat_all(Y_ij, y_i)
+      CALL diamat_all(Y_ij, y_i, dac=.TRUE.)
       DO i = 1, SIZE(y_i)
          Y_ij(:, i) = SQRT(ABS(y_i(i)))*Y_ij(:, i)
       END DO
-      A_ij(:, :) = A_ij + MATMUL(Y_ij, TRANSPOSE(Y_ij))
+      A_ij(:, :) = A_ij + matrix_product('N', 'T', Y_ij, Y_ij)
 
    END SUBROUTINE add_absolute_value_of_matrix
 
@@ -1570,11 +1568,18 @@ CONTAINS
       smallest_a = MAX(rounding_noise_of_lambda*SUM(get_diag(B_ij)), TINY(1.0_dp))
       DO istep = 1, max_steps_of_weight
          W(:, :) = B_ij + eta*K_B_K
-         CALL diamat_all(W, eigenval)
-         a = MAX(smallest_a, SUM(W(:, :n_left_out)*MATMUL(B_ij, W(:, :n_left_out))))
-         b = SUM(W(:, :n_left_out)*MATMUL(K_B_K, W(:, :n_left_out)))
-         change = a/MAX(b, a/largest_weight_of_linear_term) - eta
-         eta = eta + damping_of_weight*change
+         CALL diamat_all(W, eigenval, dac=.TRUE.)
+         b = SUM(W(:, :n_left_out)*matrix_product('N', 'N', K_B_K, W(:, :n_left_out)))
+         ! the sum of the left-out eigenvalues is a + η b
+         a = MAX(smallest_a, SUM(eigenval(:n_left_out)) - eta*b)
+         ! the left-out functions minimize a + η b, so that a increases and b decreases with η: η increases in every
+         ! step, and a/b stays above η_max once it is there
+         IF (a >= largest_weight_of_linear_term*b) THEN
+            eta = largest_weight_of_linear_term
+            EXIT
+         END IF
+         change = a/b - eta
+         eta = a/b
          IF (ABS(change) <= tolerance_of_weight*eta) EXIT
       END DO
       IF (istep > max_steps_of_weight) THEN
@@ -1608,13 +1613,13 @@ CONTAINS
       noise_floor = rounding_noise_of_lambda*lambda(SIZE(lambda))
       n = COUNT(lambda < noise_floor)
       IF (n == 0) RETURN
-      ALLOCATE (U_Pp, SOURCE=MATMUL(X_Pi, V_ip(:, :n)))
-      ALLOCATE (UT_U, SOURCE=MATMUL(TRANSPOSE(U_Pp), U_Pp))
+      ALLOCATE (U_Pp, SOURCE=matrix_product('N', 'N', X_Pi, V_ip(:, :n)))
+      ALLOCATE (UT_U, SOURCE=matrix_product('T', 'N', U_Pp, U_Pp))
       ALLOCATE (coefficient_norm(n))
-      CALL diamat_all(UT_U, coefficient_norm)
+      CALL diamat_all(UT_U, coefficient_norm, dac=.TRUE.)
       ! a norm is positive, only its rounding error is not
       coefficient_norm(:) = MAX(coefficient_norm, EPSILON(1.0_dp)*coefficient_norm(n))
-      V_ip(:, :n) = MATMUL(V_ip(:, :n), UT_U)
+      V_ip(:, :n) = matrix_product('N', 'N', V_ip(:, :n), UT_U)
       V_ip(:, :n) = V_ip(:, n:1:-1)
       lambda(:n) = scale_of_lambda_below_noise*noise_floor*coefficient_norm(1)/coefficient_norm(n:1:-1)
 
@@ -1725,6 +1730,7 @@ CONTAINS
          ALLOCATE (atoms, SOURCE=PACK([(iatom, iatom=1, ri_rs%n_atom)], kind_of_atom == ikind))
          lambda_0 = allowed_loss_of_removed_exponents/REAL(SIZE(atoms), dp)* &
                     SUM([(SUM(lambda(auto_ri%sizes_opt_RI(atoms(i)) + 1:, atoms(i))), i=1, SIZE(atoms))])
+         lambda_0 = MAX(lambda_0, rounding_noise_of_lambda*MAXVAL([(lambda(1, atoms(i)), i=1, SIZE(atoms))]))
          DO l = 0, lmax
             ! P = (s, l, m = -l) of all exponents s
             ALLOCATE (P, SOURCE=[((PACK([pool%first_sgf(ishell, iset)], pool%l(ishell, iset) == l), &
@@ -1828,8 +1834,9 @@ CONTAINS
          END DO
          RETURN
       END IF
-      ALLOCATE (M_needed, SOURCE=M(needed, needed))
-      ALLOCATE (rhs, SOURCE=M(needed, :))
+      ALLOCATE (M_needed(SIZE(needed), SIZE(needed)), rhs(SIZE(needed), n))
+      M_needed(:, :) = M(needed, needed)
+      rhs(:, :) = M(needed, :)
       CALL dposv('U', SIZE(needed), n, M_needed, SIZE(needed), rhs, SIZE(needed), info)
       IF (info /= 0) THEN
          CPABORT("AUTO_RI: the RI metric of the exponents of an atom is singular")

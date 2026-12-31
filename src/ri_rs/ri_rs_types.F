@@ -53,7 +53,7 @@ MODULE ri_rs_types
       LOGICAL                                          :: available = .FALSE.
       LOGICAL                                          :: forces_in_run = .FALSE.
       LOGICAL                                          :: d_lP_by_quadrature = .FALSE.
-      ! .FALSE.: the AUTO_RI basis is optimized for the density matrix of SCF_GUESS (start_second_auto_ri_optimization)
+      ! .FALSE.: the AUTO_RI basis is optimized again if the orbitals change strongly in the first SCF
       LOGICAL                                          :: auto_ri_basis_is_final = .FALSE.
       ! grid points relative to their atoms, and as fractional coordinates (input order of atoms)
       TYPE(ri_rs_atomic_grid_type), ALLOCATABLE        :: atomic_grids(:)

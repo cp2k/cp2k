@@ -24,13 +24,13 @@
 ]
 # H2 crystal at the Γ-point with AUTO_RI
 "06_RIRS_RPA_PBE_H2_crystal_Gamma_AUTO_RI.inp"  = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -1.67160832},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0996585373}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -1.67010693},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1002801457}
 ]
 # OH chain (wire) at the Γ-point, UKS doublet, with AUTO_RI
 "07_RIRS_RPA_PBE_OH_UKS_wire_Gamma_AUTO_RI.inp" = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.4691231681},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.2428072565}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.47099351},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.2436509551}
 ]
 # Molecule after a GAPW SCF
 "08_RIRS_RPA_PBE_H2O_molecule_GAPW.inp"         = [

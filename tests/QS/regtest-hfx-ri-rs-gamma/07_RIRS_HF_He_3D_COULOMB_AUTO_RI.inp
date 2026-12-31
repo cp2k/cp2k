@@ -1,4 +1,5 @@
-# RI-RS HF at the Gamma point of a 3D He crystal, Coulomb interaction, AUTO_RI rebuilt during the SCF
+# RI-RS HF at the Gamma point of a 3D He crystal, Coulomb interaction, AUTO_RI with the neighbors, optimized
+# once more during the SCF
 &GLOBAL
   PRINT_LEVEL MEDIUM
   PROJECT 07_RIRS_HF_He_3D_COULOMB_AUTO_RI
@@ -43,6 +44,8 @@
         &END INTERACTION_POTENTIAL
         &RI_RS
           &AUTO_RI
+            MAX_ATOMS_OPTIMIZATION 9
+            MAX_CHANGE_DENSITY_MATRIX 0.0
             RI_AO_RATIO 2
           &END AUTO_RI
         &END RI_RS

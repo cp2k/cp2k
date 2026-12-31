@@ -71,9 +71,9 @@ MODULE hfx_ri_rs_kp
    USE cp_log_handling,                 ONLY: cp_to_string
    USE hfx_ri,                          ONLY: hfx_ri_upf_state
    USE hfx_ri_rs_common,                ONLY: ao_basis_overlap,&
+                                              discard_auto_ri_basis_if_orbitals_changed,&
                                               read_hfx_ri_rs_input,&
-                                              setup_hfx_ri_rs_basis,&
-                                              start_second_auto_ri_optimization
+                                              setup_hfx_ri_rs_basis
    USE hfx_ri_rs_types,                 ONLY: band_batch_bytes,&
                                               bloch_batch_bytes,&
                                               eps_density_matrix_eigenvalue,&
@@ -187,7 +187,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! 1. Once per geometry, and once more in the SCF of the first geometry for AUTO_RI: RI-RS
+      ! 1. Once per geometry, and with AUTO_RI once more if the orbitals change strongly: RI-RS
       !    grid points r_l, AUTO_RI basis φ_P, AOs and overlap at the k points and the Coulomb
       !    interaction of the grid points,
       !
@@ -197,7 +197,9 @@ CONTAINS
       !
       setup = geometry_did_change .OR. .NOT. ASSOCIATED(ri_rs_hfx)
       IF (.NOT. setup) THEN
-         CALL start_second_auto_ri_optimization(qs_env, first_geometry, full_scf_step, setup)
+         CALL discard_auto_ri_basis_if_orbitals_changed(qs_env, first_geometry, rho_ao, &
+                                                        ri_rs_hfx%density_matrix_of_atoms, &
+                                                        ri_rs_hfx%auto_ri%max_change_density_matrix, full_scf_step, setup)
       END IF
       IF (setup) THEN
          CALL setup_hfx_ri_rs_kp(qs_env, ri_rs_hfx, ri_rs_section, first_geometry, rho_ao, &
@@ -1681,7 +1683,7 @@ CONTAINS
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
       CALL get_qs_env(qs_env, kpoints=kpoints_scf, dft_control=dft_control)
-      CALL setup_hfx_ri_rs_basis(qs_env, ri_rs_hfx, ri_metric, .TRUE., matrix_s, sab_ao)
+      CALL setup_hfx_ri_rs_basis(qs_env, ri_rs_hfx, ri_metric, .TRUE., rho_ao, matrix_s, sab_ao)
       para_env => ri_rs_hfx%ri_rs%para_env
       CALL full_k_mesh_of_scf(kpoints_scf, ri_rs_hfx%kpoints)
       CALL check_slab_kpoints(ri_rs_hfx%ri_rs%cell, ri_rs_hfx%kpoints)
@@ -1735,7 +1737,8 @@ CONTAINS
          CALL density_matrix_at_k_points(ri_rs_hfx, rho_ao, P_k, qs_env)
          ! occupations between 0 and 1
          IF (ri_rs_hfx%nspins == 1) P_k(:, :, :, :) = 0.5_dp*P_k
-         CALL density_matrices_of_clusters(ri_rs_hfx%ri_rs, ri_rs_hfx%basis_set_AO, P_k, ri_rs_hfx%kpoints, D_cluster)
+         CALL density_matrices_of_clusters(ri_rs_hfx%ri_rs, ri_rs_hfx%basis_set_AO, &
+                                           ri_rs_hfx%auto_ri%max_atoms_optimization, P_k, ri_rs_hfx%kpoints, D_cluster)
          DEALLOCATE (P_k)
       END IF
       CALL generate_auto_ri_basis(qs_env, ri_rs_hfx%auto_ri, ri_rs_hfx%ri_rs, ri_rs_hfx%basis_set_AO, &

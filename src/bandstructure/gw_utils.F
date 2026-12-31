@@ -381,13 +381,15 @@ CONTAINS
                   bs_env%para_env, bs_env%cfm_mo_coeff_kp(:bs_env%kpoints_scf_desymm%nkp, :n_spin), &
                   bs_env%eigenval_scf(:bs_env%n_mo_retained, :, :), bs_env%n_occ(:n_spin), &
                   bs_env%temperature, bs_env%e_fermi(:n_spin), D_kp)
-               CALL density_matrices_of_clusters(ri_rs, bs_env%basis_set_AO, D_kp, bs_env%kpoints_scf_desymm, D_cluster)
+               CALL density_matrices_of_clusters(ri_rs, bs_env%basis_set_AO, bs_env%auto_ri%max_atoms_optimization, &
+                                                 D_kp, bs_env%kpoints_scf_desymm, D_cluster)
                DEALLOCATE (D_kp)
             CASE DEFAULT ! orbitals of the Γ-point or of a molecule
                CALL density_matrix_of_real_orbitals( &
                   bs_env%fm_mo_coeff_Gamma(:n_spin), bs_env%eigenval_scf_Gamma(:, :n_spin), &
                   bs_env%n_occ(:n_spin), bs_env%temperature, bs_env%e_fermi(:n_spin), D_Gamma)
-               CALL density_matrices_of_clusters(ri_rs, bs_env%basis_set_AO, D_Gamma, D_cluster)
+               CALL density_matrices_of_clusters(ri_rs, bs_env%basis_set_AO, bs_env%auto_ri%max_atoms_optimization, &
+                                                 D_Gamma, D_cluster)
                CALL cp_fm_release(D_Gamma)
             END SELECT
          END IF

@@ -21,7 +21,8 @@ MODULE auto_ri_integrals
                                               gto_basis_set_type
    USE constants_operator,              ONLY: operator_coulomb,&
                                               operator_verfc
-   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type,&
+                                              cp_3d_r_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, dbcsr_distribution_release, &
@@ -29,6 +30,7 @@ MODULE auto_ri_integrals
         dbcsr_release, dbcsr_type, dbcsr_type_symmetric
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
    USE cp_fm_types,                     ONLY: cp_fm_type
+   USE gamma,                           ONLY: init_md_ftable
    USE generic_shg_integrals,           ONLY: int_operators_r12_ab_shg
    USE generic_shg_integrals_init,      ONLY: contraction_matrix_shg
    USE gw_utils_fm,                     ONLY: fm_regularized_metric_inverse
@@ -37,6 +39,7 @@ MODULE auto_ri_integrals
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp
    USE mathlib,                         ONLY: diamat_all
+   USE message_passing,                 ONLY: mp_para_env_type
    USE orbital_pointers,                ONLY: init_orbital_pointers,&
                                               ncoset
    USE orbital_transformation_matrices, ONLY: init_spherical_harmonics
@@ -71,15 +74,15 @@ MODULE auto_ri_integrals
 
    ! RI sets that one thread computes together
    INTEGER, PARAMETER :: sets_per_batch = 4
+   ! columns of a matrix product that a thread computes at a time, less for matrices with few columns
+   INTEGER, PARAMETER :: largest_column_block = 128
 
    PUBLIC :: fit_coefficients_of_ao_products, interaction_of_candidates_with_ao_products, &
              overlap_and_kinetic_energy_of_cluster, &
              initialize_auto_ri_integrals, &
-             orthonormal_combinations_of_functions, append_core_products, remove_core_products, &
-             compute_M_pq_inv_and_V_pq_molecular, compute_M_PQ, dgemm_with_threads
-
-   ! columns of a matrix product that a thread computes at a time, less for matrices with few columns
-   INTEGER, PARAMETER :: largest_column_block = 32
+             orthonormal_combinations_of_functions, solve_with_cholesky_factor, &
+             compute_M_pq_inv_and_V_pq_molecular, compute_M_PQ, dgemm_with_threads, &
+             matrix_product
 
 CONTAINS
 
@@ -92,14 +95,16 @@ CONTAINS
 !>        with the reference RI functions φ_P of the two atoms of the product. Only the coefficients of
 !>        P ∈ A are kept; those of Q ∈ B follow when B is the central atom.
 !> \param ri_rs atoms, basis sets and RI metric (ri_rs_set_basis_and_parallel_environment)
+!> \param atom_env ranks that compute the same atom A, every rank computes a part of the atoms B
 !> \param integral_context three-centre integrals of the AOs
 !> \param atoms atoms of the cluster, atom A first
 !> \param cells cells of the atoms of the cluster
 !> \param centers positions of the atoms of the cluster
 !> \param C_Pmunu C_Pμν, indexed (P, μ, ν)
 ! **************************************************************************************************
-   SUBROUTINE fit_coefficients_of_ao_products(ri_rs, integral_context, atoms, cells, centers, C_Pmunu)
+   SUBROUTINE fit_coefficients_of_ao_products(ri_rs, atom_env, integral_context, atoms, cells, centers, C_Pmunu)
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
       TYPE(three_centre_context_type), INTENT(IN)        :: integral_context
       INTEGER, INTENT(IN)                                :: atoms(:), cells(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: centers(:, :)
@@ -108,20 +113,26 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'fit_coefficients_of_ao_products'
 
       INTEGER                                            :: handle, jatom, n_ao_A, n_ao_B, n_ri_A, nu
-      REAL(KIND=dp), ALLOCATABLE                         :: C_fit(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: C_fit(:, :), M_PQ(:, :)
+      TYPE(cp_3d_r_p_type), DIMENSION(SIZE(atoms))       :: Int_3c
 
       CALL timeset(routineN, handle)
 
+      CALL compute_M_PQ_of_cluster(ri_rs, atoms, centers, ri_rs%ri_metric, M_PQ)
       n_ri_A = n_ri_of_atom(ri_rs, atoms(1))
       n_ao_A = n_ao_of_atom(integral_context, atoms(1))
-      ALLOCATE (C_Pmunu(n_ri_A, n_ao_A, SUM(n_ao_of_atom(integral_context, atoms))))
+      CALL compute_int_3c_of_cluster(ri_rs, atom_env, integral_context, atoms, cells, Int_3c)
+      ALLOCATE (C_Pmunu(n_ri_A, n_ao_A, SUM(n_ao_of_atom(integral_context, atoms))), SOURCE=0.0_dp)
       nu = 0
       DO jatom = 1, SIZE(atoms)
          n_ao_B = n_ao_of_atom(integral_context, atoms(jatom))
-         CALL fit_products_of_two_atoms(ri_rs, integral_context, atoms, cells, centers, jatom, C_fit)
-         C_Pmunu(:, :, nu + 1:nu + n_ao_B) = RESHAPE(C_fit(:n_ri_A, :), [n_ri_A, n_ao_A, n_ao_B])
+         IF (ASSOCIATED(Int_3c(jatom)%array)) THEN
+            CALL fit_products_of_two_atoms(M_PQ, ri_functions_of_two_atoms(ri_rs, atoms, jatom), Int_3c(jatom)%array, C_fit)
+            C_Pmunu(:, :, nu + 1:nu + n_ao_B) = RESHAPE(C_fit(:n_ri_A, :), [n_ri_A, n_ao_A, n_ao_B])
+         END IF
          nu = nu + n_ao_B
       END DO
+      CALL atom_env%sum(C_Pmunu)
 
       CALL timestop(handle)
 
@@ -135,6 +146,7 @@ CONTAINS
 !>
 !>        with the fit coefficients C_Pμν of fit_products_of_two_atoms
 !> \param ri_rs atoms, basis sets and RI metric (ri_rs_set_basis_and_parallel_environment)
+!> \param atom_env ranks that compute the same atom A, every rank computes a part of the atoms B
 !> \param integral_context three-centre integrals of the AOs
 !> \param atoms atoms of the cluster, atom A first
 !> \param cells cells of the atoms of the cluster
@@ -144,9 +156,10 @@ CONTAINS
 !> \param Int_v_minus_m the same with v - m instead of m
 !> \param M_cd (χ_c|χ_d)
 ! **************************************************************************************************
-   SUBROUTINE interaction_of_candidates_with_ao_products(ri_rs, integral_context, atoms, cells, centers, R_Pc, &
-                                                         Int_cmunu, Int_v_minus_m, M_cd)
+   SUBROUTINE interaction_of_candidates_with_ao_products(ri_rs, atom_env, integral_context, atoms, cells, centers, &
+                                                         R_Pc, Int_cmunu, Int_v_minus_m, M_cd)
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
       TYPE(three_centre_context_type), INTENT(IN)        :: integral_context
       INTEGER, INTENT(IN)                                :: atoms(:), cells(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: centers(:, :)
@@ -156,49 +169,48 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'interaction_of_candidates_with_ao_products'
 
-      INTEGER                                            :: handle, jatom, n_ao, n_ao_A, n_ao_B, &
-                                                            n_c, n_P_before, n_ri_A, nu, P
+      INTEGER                                            :: handle, jatom, n_ao, n_ao_A, n_c, nu
       INTEGER, ALLOCATABLE                               :: P_AB(:)
-      REAL(KIND=dp), ALLOCATABLE                         :: C_fit(:, :), M_Pc(:, :), &
+      REAL(KIND=dp), ALLOCATABLE                         :: C_fit(:, :), M_Pc(:, :), M_PQ(:, :), &
                                                             V_minus_M_Pc(:, :)
+      TYPE(cp_3d_r_p_type), DIMENSION(SIZE(atoms))       :: Int_3c
 
       CALL timeset(routineN, handle)
 
-      CALL compute_metrics_of_candidates(ri_rs, atoms, centers, R_Pc, M_Pc, V_minus_M_Pc, M_cd)
+      CALL compute_M_PQ_of_cluster(ri_rs, atoms, centers, ri_rs%ri_metric, M_PQ)
+      CALL compute_metrics_of_candidates(ri_rs, atoms, centers, M_PQ, R_Pc, M_Pc, V_minus_M_Pc, M_cd)
       n_c = SIZE(M_cd, 1)
-      n_ri_A = n_ri_of_atom(ri_rs, atoms(1))
       n_ao_A = n_ao_of_atom(integral_context, atoms(1))
       n_ao = SUM(n_ao_of_atom(integral_context, atoms))
-      ALLOCATE (Int_cmunu(n_c, n_ao_A, n_ao), Int_v_minus_m(n_c, n_ao_A, n_ao))
+      CALL compute_int_3c_of_cluster(ri_rs, atom_env, integral_context, atoms, cells, Int_3c)
+      ALLOCATE (Int_cmunu(n_c, n_ao_A, n_ao), Int_v_minus_m(n_c, n_ao_A, n_ao), SOURCE=0.0_dp)
       nu = 0
-      n_P_before = 0
       DO jatom = 1, SIZE(atoms)
-         n_ao_B = n_ao_of_atom(integral_context, atoms(jatom))
-         CALL fit_products_of_two_atoms(ri_rs, integral_context, atoms, cells, centers, jatom, C_fit)
-         ! P first of atom A, then of atom B
-         ALLOCATE (P_AB(SIZE(C_fit, 1)))
-         P_AB(:n_ri_A) = [(P, P=1, n_ri_A)]
-         P_AB(n_ri_A + 1:) = [(n_P_before + P, P=1, SIZE(P_AB) - n_ri_A)]
-         CALL dgemm_with_threads('T', n_c, SIZE(C_fit, 2), SIZE(C_fit, 1), M_Pc(P_AB, :), SIZE(C_fit, 1), &
-                                 C_fit, SIZE(C_fit, 1), Int_cmunu(1, 1, nu + 1), n_c)
-         CALL dgemm_with_threads('T', n_c, SIZE(C_fit, 2), SIZE(C_fit, 1), V_minus_M_Pc(P_AB, :), SIZE(C_fit, 1), &
-                                 C_fit, SIZE(C_fit, 1), Int_v_minus_m(1, 1, nu + 1), n_c)
-         DEALLOCATE (P_AB)
-         nu = nu + n_ao_B
-         n_P_before = n_P_before + n_ri_of_atom(ri_rs, atoms(jatom))
+         IF (ASSOCIATED(Int_3c(jatom)%array)) THEN
+            P_AB = ri_functions_of_two_atoms(ri_rs, atoms, jatom)
+            CALL fit_products_of_two_atoms(M_PQ, P_AB, Int_3c(jatom)%array, C_fit)
+            CALL dgemm_with_threads('T', 'N', n_c, SIZE(C_fit, 2), SIZE(C_fit, 1), M_Pc(P_AB, :), SIZE(C_fit, 1), &
+                                    C_fit, SIZE(C_fit, 1), Int_cmunu(1, 1, nu + 1), n_c)
+            CALL dgemm_with_threads('T', 'N', n_c, SIZE(C_fit, 2), SIZE(C_fit, 1), V_minus_M_Pc(P_AB, :), SIZE(C_fit, 1), &
+                                    C_fit, SIZE(C_fit, 1), Int_v_minus_m(1, 1, nu + 1), n_c)
+         END IF
+         nu = nu + n_ao_of_atom(integral_context, atoms(jatom))
       END DO
+      CALL atom_env%sum(Int_cmunu)
+      CALL atom_env%sum(Int_v_minus_m)
 
       CALL timestop(handle)
 
    END SUBROUTINE interaction_of_candidates_with_ao_products
 
 ! **************************************************************************************************
-!> \brief C = A B or C = A^T B as dgemm, with one block of columns of C per thread at a time, also if the threads
+!> \brief C = A B, C = A^T B or C = A B^T as dgemm, with one block of columns of C per thread at a time, also if the threads
 !>        of the BLAS library are switched off
-!> \param trans_A 'N': A B, 'T': A^T B
+!> \param trans_A 'N': A, 'T': A^T
+!> \param trans_B 'N': B, 'T': B^T
 !> \param m number of rows of C
 !> \param n number of columns of C
-!> \param k number of rows of B
+!> \param k number of terms of the sum
 !> \param A ...
 !> \param lda ...
 !> \param B ...
@@ -206,8 +218,8 @@ CONTAINS
 !> \param C ...
 !> \param ldc ...
 ! **************************************************************************************************
-   SUBROUTINE dgemm_with_threads(trans_A, m, n, k, A, lda, B, ldb, C, ldc)
-      CHARACTER(LEN=1), INTENT(IN)                       :: trans_A
+   SUBROUTINE dgemm_with_threads(trans_A, trans_B, m, n, k, A, lda, B, ldb, C, ldc)
+      CHARACTER(LEN=1), INTENT(IN)                       :: trans_A, trans_B
       INTEGER, INTENT(IN)                                :: m, n, k, lda
       REAL(KIND=dp), INTENT(IN)                          :: A(lda, *)
       INTEGER, INTENT(IN)                                :: ldb
@@ -221,14 +233,64 @@ CONTAINS
 !$    n_threads = omp_get_max_threads()
       n_block = MAX(1, MIN(largest_column_block, (n + n_threads - 1)/n_threads))
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) PRIVATE(first) &
-      !$OMP SHARED(A, B, C, k, lda, ldb, ldc, m, n, n_block, trans_A)
+      !$OMP SHARED(A, B, C, k, lda, ldb, ldc, m, n, n_block, trans_A, trans_B)
       DO first = 1, n, n_block
-         CALL dgemm(trans_A, 'N', m, MIN(n_block, n - first + 1), k, 1.0_dp, A, lda, B(1, first), ldb, &
-                    0.0_dp, C(1, first), ldc)
+         CALL dgemm(trans_A, trans_B, m, MIN(n_block, n - first + 1), k, 1.0_dp, A, lda, &
+                    B(MERGE(first, 1, trans_B == 'T'), MERGE(1, first, trans_B == 'T')), ldb, 0.0_dp, C(1, first), ldc)
       END DO
       !$OMP END PARALLEL DO
 
    END SUBROUTINE dgemm_with_threads
+
+! **************************************************************************************************
+!> \brief A B, A^T B or A B^T of complete matrices with dgemm_with_threads
+!> \param trans_A 'N': A, 'T': A^T
+!> \param trans_B 'N': B, 'T': B^T
+!> \param A ...
+!> \param B ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION matrix_product(trans_A, trans_B, A, B) RESULT(C)
+      CHARACTER(LEN=1), INTENT(IN)                       :: trans_A, trans_B
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: A(:, :), B(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: C(:, :)
+
+      INTEGER                                            :: k, m, n
+
+      m = SIZE(A, MERGE(2, 1, trans_A == 'T'))
+      k = SIZE(A, MERGE(1, 2, trans_A == 'T'))
+      n = SIZE(B, MERGE(1, 2, trans_B == 'T'))
+      ALLOCATE (C(m, n))
+      CALL dgemm_with_threads(trans_A, trans_B, m, n, k, A, SIZE(A, 1), B, SIZE(B, 1), C, m)
+
+   END FUNCTION matrix_product
+
+! **************************************************************************************************
+!> \brief X = N⁻¹ X with the Cholesky factor of N, with one block of columns of X per thread at a time
+!> \param N_factor upper triangle of the factor (dpotrf)
+!> \param X ...
+! **************************************************************************************************
+   SUBROUTINE solve_with_cholesky_factor(N_factor, X)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: N_factor(:, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT)           :: X(:, :)
+
+      INTEGER                                            :: first, info, last, n, n_block, &
+                                                            n_columns, n_threads
+
+      n = SIZE(X, 1)
+      n_columns = SIZE(X, 2)
+      n_threads = 1
+!$    n_threads = omp_get_max_threads()
+      n_block = MAX(1, MIN(largest_column_block, (n_columns + n_threads - 1)/n_threads))
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) PRIVATE(first, info, last) SHARED(n, n_block, n_columns, N_factor, X)
+      DO first = 1, n_columns, n_block
+         last = MIN(first + n_block - 1, n_columns)
+         CALL dpotrs('U', n, last - first + 1, N_factor, n, X(:, first:last), n, info)
+         CPASSERT(info == 0)
+      END DO
+      !$OMP END PARALLEL DO
+
+   END SUBROUTINE solve_with_cholesky_factor
 
 ! **************************************************************************************************
 !> \brief RI metric of the reference RI functions φ_P of a cluster and the candidates χ_c = Σ_Q R_Qc φ_Q of its
@@ -238,134 +300,93 @@ CONTAINS
 !> \param ri_rs atoms, basis sets and RI metric (ri_rs_set_basis_and_parallel_environment)
 !> \param atoms atoms of the cluster
 !> \param centers their positions
-!> \param R_Pc R_Pc of every atom of the system
+!> \param M_PQ ...
+!> \param R_Pc R_Pc of every atom
 !> \param M_Pc atom after atom
 !> \param V_minus_M_Pc ...
 !> \param M_cd ...
 ! **************************************************************************************************
-   SUBROUTINE compute_metrics_of_candidates(ri_rs, atoms, centers, R_Pc, M_Pc, V_minus_M_Pc, M_cd)
+   SUBROUTINE compute_metrics_of_candidates(ri_rs, atoms, centers, M_PQ, R_Pc, M_Pc, V_minus_M_Pc, M_cd)
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
       INTEGER, INTENT(IN)                                :: atoms(:)
       REAL(KIND=dp), INTENT(IN)                          :: centers(:, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: M_PQ(:, :)
       TYPE(cp_2d_r_p_type), INTENT(IN)                   :: R_Pc(:)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: M_Pc(:, :), V_minus_M_Pc(:, :), &
                                                             M_cd(:, :)
 
-      INTEGER                                            :: i, j
+      INTEGER                                            :: j, n_c, n_P
       INTEGER, DIMENSION(0:SIZE(atoms))                  :: last_c, last_P
-      REAL(KIND=dp), ALLOCATABLE                         :: M_PQ(:, :), V_PQ(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: V_PQ(:, :)
       TYPE(coulomb_operator_type)                        :: coulomb
-      TYPE(gto_basis_set_type), POINTER                  :: basis_i, basis_j
 
-      coulomb%potential_type = do_potential_coulomb
       last_P(0) = 0
       last_c(0) = 0
-      DO i = 1, SIZE(atoms)
-         last_P(i) = last_P(i - 1) + SIZE(R_Pc(atoms(i))%array, 1)
-         last_c(i) = last_c(i - 1) + SIZE(R_Pc(atoms(i))%array, 2)
-      END DO
-      ALLOCATE (M_Pc(last_P(SIZE(atoms)), last_c(SIZE(atoms))), V_minus_M_Pc(last_P(SIZE(atoms)), last_c(SIZE(atoms))), &
-                M_cd(last_c(SIZE(atoms)), last_c(SIZE(atoms))))
       DO j = 1, SIZE(atoms)
-         DO i = 1, j
-            basis_i => ri_rs%basis_set_RI(ri_rs%particle_set(atoms(i))%atomic_kind%kind_number)%gto_basis_set
-            basis_j => ri_rs%basis_set_RI(ri_rs%particle_set(atoms(j))%atomic_kind%kind_number)%gto_basis_set
-            CALL compute_M_PQ(basis_i, basis_j, centers(:, i), centers(:, j), ri_rs%ri_metric, M_PQ)
-            CALL compute_M_PQ(basis_i, basis_j, centers(:, i), centers(:, j), coulomb, V_PQ)
-            V_PQ(:, :) = V_PQ - M_PQ
-            ASSOCIATE (R_i => R_Pc(atoms(i))%array, R_j => R_Pc(atoms(j))%array)
-               M_Pc(last_P(i - 1) + 1:last_P(i), last_c(j - 1) + 1:last_c(j)) = MATMUL(M_PQ, R_j)
-               V_minus_M_Pc(last_P(i - 1) + 1:last_P(i), last_c(j - 1) + 1:last_c(j)) = MATMUL(V_PQ, R_j)
-               IF (i == j) CYCLE
-               M_Pc(last_P(j - 1) + 1:last_P(j), last_c(i - 1) + 1:last_c(i)) = MATMUL(TRANSPOSE(M_PQ), R_i)
-               V_minus_M_Pc(last_P(j - 1) + 1:last_P(j), last_c(i - 1) + 1:last_c(i)) = MATMUL(TRANSPOSE(V_PQ), R_i)
-            END ASSOCIATE
-         END DO
+         last_P(j) = last_P(j - 1) + SIZE(R_Pc(atoms(j))%array, 1)
+         last_c(j) = last_c(j - 1) + SIZE(R_Pc(atoms(j))%array, 2)
       END DO
-      DO i = 1, SIZE(atoms)
-         M_cd(last_c(i - 1) + 1:last_c(i), :) = MATMUL(TRANSPOSE(R_Pc(atoms(i))%array), M_Pc(last_P(i - 1) + 1:last_P(i), :))
+      n_P = last_P(SIZE(atoms))
+      n_c = last_c(SIZE(atoms))
+      coulomb%potential_type = do_potential_coulomb
+      CALL compute_M_PQ_of_cluster(ri_rs, atoms, centers, coulomb, V_PQ)
+      V_PQ(:, :) = V_PQ - M_PQ
+      ALLOCATE (M_Pc(n_P, n_c), V_minus_M_Pc(n_P, n_c), M_cd(n_c, n_c))
+      DO j = 1, SIZE(atoms)
+         ASSOCIATE (R => R_Pc(atoms(j))%array)
+            CALL dgemm_with_threads('N', 'N', n_P, SIZE(R, 2), SIZE(R, 1), M_PQ(:, last_P(j - 1) + 1:), n_P, &
+                                    R, SIZE(R, 1), M_Pc(1, last_c(j - 1) + 1), n_P)
+            CALL dgemm_with_threads('N', 'N', n_P, SIZE(R, 2), SIZE(R, 1), V_PQ(:, last_P(j - 1) + 1:), n_P, &
+                                    R, SIZE(R, 1), V_minus_M_Pc(1, last_c(j - 1) + 1), n_P)
+         END ASSOCIATE
+      END DO
+      DO j = 1, SIZE(atoms)
+         ASSOCIATE (R => R_Pc(atoms(j))%array)
+            CALL dgemm_with_threads('T', 'N', SIZE(R, 2), n_c, SIZE(R, 1), R, SIZE(R, 1), M_Pc(last_P(j - 1) + 1, 1), n_P, &
+                                    M_cd(last_c(j - 1) + 1, 1), n_c)
+         END ASSOCIATE
       END DO
 
    END SUBROUTINE compute_metrics_of_candidates
 
 ! **************************************************************************************************
-!> \brief All-electron basis sets: C_Pμν keeps only the valence products (ϕ_μ and ϕ_ν are valence functions), and the same
-!>        number of rows below gets all other products (core products). Unchanged without core functions.
-!> \param is_valence for the AOs of the cluster, first those of atom A
-!> \param C_Pmunu C_Pμν of all products on entry; C_Pμν of the valence products and below C^c_Pμν on exit
-! **************************************************************************************************
-   SUBROUTINE append_core_products(is_valence, C_Pmunu)
-      LOGICAL, INTENT(IN)                                :: is_valence(:)
-      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: C_Pmunu(:, :, :)
-
-      INTEGER                                            :: mu, n_ri, nu
-      REAL(KIND=dp), ALLOCATABLE                         :: C_both(:, :, :)
-
-      IF (ALL(is_valence)) RETURN
-      n_ri = SIZE(C_Pmunu, 1)
-      ALLOCATE (C_both(2*n_ri, SIZE(C_Pmunu, 2), SIZE(C_Pmunu, 3)), SOURCE=0.0_dp)
-      DO nu = 1, SIZE(C_Pmunu, 3)
-         DO mu = 1, SIZE(C_Pmunu, 2)
-            IF (is_valence(mu) .AND. is_valence(nu)) THEN
-               C_both(:n_ri, mu, nu) = C_Pmunu(:, mu, nu)
-            ELSE
-               C_both(n_ri + 1:, mu, nu) = C_Pmunu(:, mu, nu)
-            END IF
-         END DO
-      END DO
-      CALL MOVE_ALLOC(C_both, C_Pmunu)
-
-   END SUBROUTINE append_core_products
-
-! **************************************************************************************************
-!> \brief Sets C_Pμν to zero for the core products
-!> \param is_valence for the AOs of the cluster, first those of atom A
-!> \param C_Pmunu ...
-! **************************************************************************************************
-   SUBROUTINE remove_core_products(is_valence, C_Pmunu)
-      LOGICAL, INTENT(IN)                                :: is_valence(:)
-      REAL(KIND=dp), INTENT(INOUT)                       :: C_Pmunu(:, :, :)
-
-      INTEGER                                            :: mu, nu
-
-      DO nu = 1, SIZE(C_Pmunu, 3)
-         DO mu = 1, SIZE(C_Pmunu, 2)
-            IF (.NOT. (is_valence(mu) .AND. is_valence(nu))) C_Pmunu(:, mu, nu) = 0.0_dp
-         END DO
-      END DO
-
-   END SUBROUTINE remove_core_products
-
-! **************************************************************************************************
 !> \brief Fit coefficients of the products of the AOs μ of atom A and ν of one atom B of the cluster,
 !>
-!>          C_Pμν = Σ_Q N⁻¹_PQ (Q|μν),   P, Q ∈ A, B
-!> \param ri_rs atoms, basis sets and RI metric (ri_rs_set_basis_and_parallel_environment)
-!> \param integral_context three-centre integrals of the AOs
-!> \param atoms atoms of the cluster, atom A first
-!> \param cells cells of the atoms of the cluster
-!> \param centers positions of the atoms of the cluster
-!> \param jatom number of atom B in the cluster
-!> \param C_fit indexed (P, μν): P first of atom A, then of atom B
+!>          C_Pμν = Σ_Q N⁻¹_PQ (Q|μν),   N_PQ = (P|Q) + δ_PQ metric_shift_of_ao_product_fit (P|P),   P, Q ∈ A, B
+!> \param M_PQ RI metric (P|Q) of the cluster
+!> \param P_AB numbers of the RI functions of A and B in the cluster
+!> \param Int_3c (μν|P), indexed (μ, ν, P); deallocated here
+!> \param C_fit indexed (P, μν)
 ! **************************************************************************************************
-   SUBROUTINE fit_products_of_two_atoms(ri_rs, integral_context, atoms, cells, centers, jatom, C_fit)
-      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      TYPE(three_centre_context_type), INTENT(IN)        :: integral_context
-      INTEGER, INTENT(IN)                                :: atoms(:), cells(:, :)
-      REAL(KIND=dp), INTENT(IN)                          :: centers(:, :)
-      INTEGER, INTENT(IN)                                :: jatom
+   SUBROUTINE fit_products_of_two_atoms(M_PQ, P_AB, Int_3c, C_fit)
+      REAL(KIND=dp), INTENT(IN)                          :: M_PQ(:, :)
+      INTEGER, INTENT(IN)                                :: P_AB(:)
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: Int_3c
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: C_fit(:, :)
 
-      INTEGER                                            :: info, n_ao_pairs, n_fit
-      REAL(KIND=dp), ALLOCATABLE                         :: Int_3c(:, :, :), N_PQ(:, :)
+      INTEGER                                            :: info, mu, n_ao_A, n_fit, nu, P
+      REAL(KIND=dp), ALLOCATABLE                         :: N_PQ(:, :)
 
-      CALL compute_N_PQ_of_two_atoms(ri_rs, atoms([1, jatom]), centers(:, [1, jatom]), jatom == 1, N_PQ)
-      CALL compute_int_3c_of_two_atoms(ri_rs, integral_context, atoms([1, jatom]), cells(:, [1, jatom]), jatom == 1, Int_3c)
-      n_fit = SIZE(N_PQ, 1)
-      n_ao_pairs = SIZE(Int_3c, 1)*SIZE(Int_3c, 2)
-      ALLOCATE (C_fit, SOURCE=TRANSPOSE(RESHAPE(Int_3c, [n_ao_pairs, n_fit])))
-      CALL dposv('U', n_fit, n_ao_pairs, N_PQ, n_fit, C_fit, n_fit, info)
+      n_fit = SIZE(P_AB)
+      n_ao_A = SIZE(Int_3c, 1)
+      ! ALLOCATE with SOURCE=M_PQ(P_AB, P_AB) gives the lower bounds 0 with gfortran 14
+      ALLOCATE (N_PQ(n_fit, n_fit))
+      N_PQ(:, :) = M_PQ(P_AB, P_AB)
+      DO P = 1, n_fit
+         N_PQ(P, P) = (1.0_dp + metric_shift_of_ao_product_fit)*N_PQ(P, P)
+      END DO
+      ALLOCATE (C_fit(n_fit, n_ao_A*SIZE(Int_3c, 2)))
+      !$OMP PARALLEL DO DEFAULT(NONE) PRIVATE(mu, nu) SHARED(C_fit, Int_3c, n_ao_A)
+      DO nu = 1, SIZE(Int_3c, 2)
+         DO mu = 1, n_ao_A
+            C_fit(:, mu + (nu - 1)*n_ao_A) = Int_3c(mu, nu, :)
+         END DO
+      END DO
+      !$OMP END PARALLEL DO
+      DEALLOCATE (Int_3c)
+      CALL dpotrf('U', n_fit, N_PQ, n_fit, info)
       IF (info /= 0) CPABORT("AUTO_RI: the RI metric of two atoms is not positive definite")
+      CALL solve_with_cholesky_factor(N_PQ, C_fit)
 
    END SUBROUTINE fit_products_of_two_atoms
 
@@ -400,98 +421,139 @@ CONTAINS
    END FUNCTION n_ri_of_atom
 
 ! **************************************************************************************************
-!> \brief N_PQ = (P|Q) + δ_PQ metric_shift_of_ao_product_fit (P|P) of the reference RI functions of two atoms A and B, or
-!>        of atom A alone if both are the same atom in the same cell
-!> \param ri_rs atoms, basis sets and RI metric (ri_rs_set_basis_and_parallel_environment)
-!> \param atoms atoms A and B
-!> \param centers positions of A and B
-!> \param same_atom A and B are the same atom in the same cell
-!> \param N_PQ functions of A first
+!> \brief Numbers of the reference RI functions of atom A and of one atom B in a cluster, first those of A, which is the
+!>        first atom of the cluster; only those of A if B is the same atom in the same cell
+!> \param ri_rs atoms and basis sets (ri_rs_set_basis_and_parallel_environment)
+!> \param atoms atoms of the cluster
+!> \param jatom number of atom B in the cluster
+!> \return ...
 ! **************************************************************************************************
-   SUBROUTINE compute_N_PQ_of_two_atoms(ri_rs, atoms, centers, same_atom, N_PQ)
+   PURE FUNCTION ri_functions_of_two_atoms(ri_rs, atoms, jatom) RESULT(P_AB)
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      INTEGER, INTENT(IN)                                :: atoms(2)
-      REAL(KIND=dp), INTENT(IN)                          :: centers(3, 2)
-      LOGICAL, INTENT(IN)                                :: same_atom
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: N_PQ(:, :)
+      INTEGER, INTENT(IN)                                :: atoms(:), jatom
+      INTEGER, ALLOCATABLE                               :: P_AB(:)
 
-      INTEGER                                            :: iatom, ikind(2), jatom, n_atoms, &
-                                                            offset(3), P
-      REAL(KIND=dp), ALLOCATABLE                         :: M_PQ(:, :)
+      INTEGER                                            :: first, iatom, P
 
-      n_atoms = MERGE(1, 2, same_atom)
-      offset(:) = [0, n_ri_of_atom(ri_rs, atoms(1)), n_ri_of_atom(ri_rs, atoms(1)) + n_ri_of_atom(ri_rs, atoms(2))]
-      ikind(:) = [ri_rs%particle_set(atoms(1))%atomic_kind%kind_number, &
-                  ri_rs%particle_set(atoms(2))%atomic_kind%kind_number]
-      ALLOCATE (N_PQ(offset(n_atoms + 1), offset(n_atoms + 1)))
-      DO jatom = 1, n_atoms
-         DO iatom = 1, jatom
-            CALL compute_M_PQ(ri_rs%basis_set_RI(ikind(iatom))%gto_basis_set, &
-                              ri_rs%basis_set_RI(ikind(jatom))%gto_basis_set, &
-                              centers(:, iatom), centers(:, jatom), ri_rs%ri_metric, M_PQ)
-            N_PQ(offset(iatom) + 1:offset(iatom + 1), offset(jatom) + 1:offset(jatom + 1)) = M_PQ
-            N_PQ(offset(jatom) + 1:offset(jatom + 1), offset(iatom) + 1:offset(iatom + 1)) = TRANSPOSE(M_PQ)
-         END DO
-      END DO
-      DO P = 1, SIZE(N_PQ, 1)
-         N_PQ(P, P) = (1.0_dp + metric_shift_of_ao_product_fit)*N_PQ(P, P)
-      END DO
+      P_AB = [(P, P=1, n_ri_of_atom(ri_rs, atoms(1)))]
+      IF (jatom == 1) RETURN
+      first = SUM([(n_ri_of_atom(ri_rs, atoms(iatom)), iatom=1, jatom - 1)])
+      P_AB = [P_AB, (first + P, P=1, n_ri_of_atom(ri_rs, atoms(jatom)))]
 
-   END SUBROUTINE compute_N_PQ_of_two_atoms
+   END FUNCTION ri_functions_of_two_atoms
 
 ! **************************************************************************************************
-!> \brief Integrals (μν|P) of the AOs μ of atom A and ν of atom B and the reference RI functions P of
+!> \brief Two-centre integrals (P|v|Q) of the reference RI functions of all atoms of a cluster
+!> \param ri_rs atoms and basis sets (ri_rs_set_basis_and_parallel_environment)
+!> \param atoms atoms of the cluster
+!> \param centers their positions
+!> \param potential v, the RI metric or the Coulomb interaction
+!> \param M_PQ atom after atom
+! **************************************************************************************************
+   SUBROUTINE compute_M_PQ_of_cluster(ri_rs, atoms, centers, potential, M_PQ)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      INTEGER, INTENT(IN)                                :: atoms(:)
+      REAL(KIND=dp), INTENT(IN)                          :: centers(:, :)
+      TYPE(coulomb_operator_type), INTENT(IN)            :: potential
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: M_PQ(:, :)
+
+      INTEGER                                            :: i, ikind, ipair, j, jkind, n_atoms
+      INTEGER, &
+         DIMENSION(2, SIZE(atoms)*(SIZE(atoms)+1)/2)     :: pairs
+      INTEGER, DIMENSION(0:SIZE(atoms))                  :: last_P
+      REAL(KIND=dp), ALLOCATABLE                         :: M_ij(:, :)
+
+      n_atoms = SIZE(atoms)
+      last_P(0) = 0
+      DO j = 1, n_atoms
+         last_P(j) = last_P(j - 1) + n_ri_of_atom(ri_rs, atoms(j))
+         pairs(:, j*(j - 1)/2 + 1:j*(j + 1)/2) = RESHAPE([(i, j, i=1, j)], [2, j])
+      END DO
+      ALLOCATE (M_PQ(last_P(n_atoms), last_P(n_atoms)))
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) PRIVATE(i, ikind, ipair, j, jkind, M_ij) &
+      !$OMP SHARED(atoms, centers, last_P, M_PQ, pairs, potential, ri_rs)
+      DO ipair = 1, SIZE(pairs, 2)
+         i = pairs(1, ipair)
+         j = pairs(2, ipair)
+         ikind = ri_rs%particle_set(atoms(i))%atomic_kind%kind_number
+         jkind = ri_rs%particle_set(atoms(j))%atomic_kind%kind_number
+         CALL compute_M_PQ(ri_rs%basis_set_RI(ikind)%gto_basis_set, ri_rs%basis_set_RI(jkind)%gto_basis_set, &
+                           centers(:, i), centers(:, j), potential, M_ij)
+         M_PQ(last_P(i - 1) + 1:last_P(i), last_P(j - 1) + 1:last_P(j)) = M_ij
+         M_PQ(last_P(j - 1) + 1:last_P(j), last_P(i - 1) + 1:last_P(i)) = TRANSPOSE(M_ij)
+      END DO
+      !$OMP END PARALLEL DO
+
+   END SUBROUTINE compute_M_PQ_of_cluster
+
+! **************************************************************************************************
+!> \brief Integrals (μν|P) of the AOs μ of atom A and ν of every atom B of a cluster and the reference RI functions P of
 !>        both atoms, or of atom A alone if both are the same atom in the same cell
 !> \param ri_rs atoms and basis sets (ri_rs_set_basis_and_parallel_environment)
+!> \param atom_env ranks that compute the same atom A, every rank computes a part of the atoms B
 !> \param integral_context three-centre integrals of ri_rs
-!> \param atoms atoms A and B
-!> \param cells cells of A and B
-!> \param same_atom A and B are the same atom in the same cell
-!> \param Int_3c (μν|P), indexed (μ, ν, P), functions P of A first
+!> \param atoms atoms of the cluster, atom A first
+!> \param cells their cells
+!> \param Int_3c (μν|P) for every atom B of this rank, indexed (μ, ν, P), functions P of A first
 ! **************************************************************************************************
-   SUBROUTINE compute_int_3c_of_two_atoms(ri_rs, integral_context, atoms, cells, same_atom, Int_3c)
+   SUBROUTINE compute_int_3c_of_cluster(ri_rs, atom_env, integral_context, atoms, cells, Int_3c)
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
       TYPE(three_centre_context_type), INTENT(IN)        :: integral_context
-      INTEGER, INTENT(IN)                                :: atoms(2), cells(3, 2)
-      LOGICAL, INTENT(IN)                                :: same_atom
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: Int_3c(:, :, :)
+      INTEGER, INTENT(IN)                                :: atoms(:), cells(:, :)
+      TYPE(cp_3d_r_p_type), INTENT(OUT)                  :: Int_3c(:)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_int_3c_of_two_atoms'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_int_3c_of_cluster'
 
-      INTEGER                                            :: first_set, handle, iatom, n_atoms, &
-                                                            n_ri(2), n_sets(2), offset
+      INTEGER                                            :: first_set, handle, ibatch, icentre, &
+                                                            jatom, n_batches, offset
+      INTEGER, ALLOCATABLE                               :: batches(:, :), n_sets(:)
       TYPE(three_centre_workspace_type)                  :: workspace
 
       CALL timeset(routineN, handle)
 
-      n_atoms = MERGE(1, 2, same_atom)
-      DO iatom = 1, 2
-         n_ri(iatom) = n_ri_of_atom(ri_rs, atoms(iatom))
-         n_sets(iatom) = ri_rs%basis_set_RI(ri_rs%particle_set(atoms(iatom))%atomic_kind%kind_number)%gto_basis_set%nset
-      END DO
-      ALLOCATE (Int_3c(n_ao_of_atom(integral_context, atoms(1)), n_ao_of_atom(integral_context, atoms(2)), &
-                       SUM(n_ri(:n_atoms))), SOURCE=0.0_dp)
-      !$OMP PARALLEL DEFAULT(NONE) SHARED(integral_context, atoms, cells, Int_3c, n_atoms, n_ri, n_sets) &
-      !$OMP PRIVATE(workspace, iatom, first_set, offset)
-      CALL three_centre_workspace_create(workspace, integral_context)
-      DO iatom = 1, n_atoms
-         offset = MERGE(0, n_ri(1), iatom == 1)
-         !$OMP DO SCHEDULE(DYNAMIC)
-         DO first_set = 1, n_sets(iatom), sets_per_batch
-            CALL three_centre_integrals_of_atom_triple( &
-               Int_3c(:, :, offset + 1:offset + n_ri(iatom)), integral_context, workspace, &
-               atom_j=atoms(1), atom_k=atoms(2), atom_i=atoms(iatom), &
-               cell_j=cells(:, 1), cell_k=cells(:, 2), cell_i=cells(:, iatom), &
-               i_sets=[first_set, MIN(first_set + sets_per_batch - 1, n_sets(iatom))])
+      ALLOCATE (n_sets, SOURCE=[(ri_rs%basis_set_RI(ri_rs%particle_set(atoms(jatom))%atomic_kind%kind_number) &
+                                 %gto_basis_set%nset, jatom=1, SIZE(atoms))])
+      ! atom B, 1 for P ∈ A and otherwise B, first set of functions P
+      ALLOCATE (batches(3, SUM(n_sets(1) + n_sets)))
+      n_batches = 0
+      DO jatom = atom_env%mepos + 1, SIZE(atoms), atom_env%num_pe
+         ALLOCATE (Int_3c(jatom)%array(n_ao_of_atom(integral_context, atoms(1)), n_ao_of_atom(integral_context, atoms(jatom)), &
+                                       SIZE(ri_functions_of_two_atoms(ri_rs, atoms, jatom))))
+         DO icentre = 1, jatom, MAX(1, jatom - 1)
+            DO first_set = 1, n_sets(icentre), sets_per_batch
+               n_batches = n_batches + 1
+               batches(:, n_batches) = [jatom, icentre, first_set]
+            END DO
          END DO
-         !$OMP END DO NOWAIT
       END DO
+      !$OMP PARALLEL DEFAULT(NONE) PRIVATE(workspace, first_set, ibatch, icentre, jatom, offset) &
+      !$OMP SHARED(atom_env, atoms, batches, cells, Int_3c, integral_context, n_batches, n_sets, ri_rs)
+      CALL three_centre_workspace_create(workspace, integral_context)
+      !$OMP DO
+      DO jatom = atom_env%mepos + 1, SIZE(atoms), atom_env%num_pe
+         Int_3c(jatom)%array(:, :, :) = 0.0_dp
+      END DO
+      !$OMP END DO
+      !$OMP DO SCHEDULE(DYNAMIC)
+      DO ibatch = 1, n_batches
+         jatom = batches(1, ibatch)
+         icentre = batches(2, ibatch)
+         first_set = batches(3, ibatch)
+         offset = MERGE(0, n_ri_of_atom(ri_rs, atoms(1)), icentre == 1)
+         CALL three_centre_integrals_of_atom_triple( &
+            Int_3c(jatom)%array(:, :, offset + 1:offset + n_ri_of_atom(ri_rs, atoms(icentre))), integral_context, workspace, &
+            atom_j=atoms(1), atom_k=atoms(jatom), atom_i=atoms(icentre), &
+            cell_j=cells(:, 1), cell_k=cells(:, jatom), cell_i=cells(:, icentre), &
+            i_sets=[first_set, MIN(first_set + sets_per_batch - 1, n_sets(icentre))])
+      END DO
+      !$OMP END DO
       CALL three_centre_workspace_release(workspace)
       !$OMP END PARALLEL
 
       CALL timestop(handle)
 
-   END SUBROUTINE compute_int_3c_of_two_atoms
+   END SUBROUTINE compute_int_3c_of_cluster
 
 ! **************************************************************************************************
 !> \brief Overlap S_μν and kinetic energy T_μν of the AOs of a cluster of atoms
@@ -591,6 +653,8 @@ CONTAINS
       ! the integrals of the kinetic energy need l + 1
       CALL init_orbital_pointers(max_l + 1)
       CALL init_spherical_harmonics(max_l, -1)
+      ! table of the integrals (P|v|Q), which cannot be enlarged while several threads read it
+      CALL init_md_ftable(2*max_l)
 
       CALL timestop(handle)
 
@@ -674,7 +738,7 @@ CONTAINS
       DO i = 1, n
          eigenvec(:, i) = 0.5_dp*inverse_norm*(M_PQ(:, i) + M_PQ(i, :))*inverse_norm(i)
       END DO
-      CALL diamat_all(eigenvec, eigenval)
+      CALL diamat_all(eigenvec, eigenval, dac=.TRUE.)
       largest = eigenval(n)
       IF (PRESENT(indefinite)) indefinite = largest <= 0.0_dp .OR. eigenval(1) < -negative_eigenval_tolerance*largest
       rank = COUNT(eigenval > smallest_eigenval_of_metric*largest)

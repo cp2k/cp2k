@@ -32,9 +32,9 @@ MODULE hfx_ri_rs_gamma
    USE cp_output_handling,              ONLY: medium_print_level
    USE gw_utils_fm,                     ONLY: fm_regularized_metric_inverse
    USE hfx_ri_rs_common,                ONLY: ao_basis_overlap,&
+                                              discard_auto_ri_basis_if_orbitals_changed,&
                                               read_hfx_ri_rs_input,&
-                                              setup_hfx_ri_rs_basis,&
-                                              start_second_auto_ri_optimization
+                                              setup_hfx_ri_rs_basis
    USE hfx_ri_rs_types,                 ONLY: hfx_ri_rs_gamma_release,&
                                               hfx_ri_rs_gamma_type
    USE hfx_types,                       ONLY: hfx_type
@@ -111,12 +111,14 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! 1. Once per geometry, and once more in the SCF of the first geometry for AUTO_RI: RI basis,
+      ! 1. Once per geometry, and with AUTO_RI once more if the orbitals change strongly: RI basis,
       !    RI metric M and M⁺, RI-RS grid r_l, ϕ_µ(r_l), Z_lP, Ṽ = M⁺ V M⁺, the G = 0 factor
       !    m = (a + b) ξ − κ and the panels of the grid
       setup = geometry_did_change .OR. .NOT. ASSOCIATED(ri_rs_hfx)
       IF (.NOT. setup) THEN
-         CALL start_second_auto_ri_optimization(qs_env, first_geometry, full_scf_step, setup)
+         CALL discard_auto_ri_basis_if_orbitals_changed(qs_env, first_geometry, rho_ao, &
+                                                        ri_rs_hfx%density_matrix_of_atoms, &
+                                                        ri_rs_hfx%auto_ri%max_change_density_matrix, full_scf_step, setup)
       END IF
       IF (setup) THEN
          CALL setup_hfx_ri_rs_gamma(qs_env, ri_rs_hfx, ri_rs_section, first_geometry, rho_ao, &
@@ -277,7 +279,7 @@ CONTAINS
       ! 2. AO basis ϕ_µ (AUX_FIT with ADMM) and RI basis φ_P (RI_AUX; with AUTO_RI the reference
       !    basis, created here if not given), the ranks and the geometry
       IF (.NOT. periodic) ri_rs_hfx%auto_ri%regularization_RI = ri_rs_hfx%regularization_RI
-      CALL setup_hfx_ri_rs_basis(qs_env, ri_rs_hfx, ri_metric, .FALSE., matrix_s)
+      CALL setup_hfx_ri_rs_basis(qs_env, ri_rs_hfx, ri_metric, .FALSE., rho_ao, matrix_s)
       unit_nr = ri_rs_hfx%ri_rs%unit_nr
       ! reproducible tie rule of the grid selection for periodic cells
       ri_rs_hfx%ri_rs%grid_opt%reproducible_ties = periodic
@@ -365,7 +367,8 @@ CONTAINS
             ! occupations between 0 and 1
             IF (SIZE(rho_ao, 1) == 1) CALL cp_fm_scale(0.5_dp, density(ispin))
          END DO
-         CALL density_matrices_of_clusters(ri_rs_hfx%ri_rs, ri_rs_hfx%basis_set_AO, density, D_cluster)
+         CALL density_matrices_of_clusters(ri_rs_hfx%ri_rs, ri_rs_hfx%basis_set_AO, &
+                                           ri_rs_hfx%auto_ri%max_atoms_optimization, density, D_cluster)
          CALL cp_fm_release(density)
       END IF
       CALL generate_auto_ri_basis(qs_env, ri_rs_hfx%auto_ri, ri_rs_hfx%ri_rs, ri_rs_hfx%basis_set_AO, &

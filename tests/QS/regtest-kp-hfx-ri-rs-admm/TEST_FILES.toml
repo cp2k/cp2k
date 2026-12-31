@@ -3,23 +3,23 @@
 # REGULARIZATION_RI, RI_CUTOFF_ATTENUATION and CUTOFF_RADIUS_RL_AO; 04 ADMMQ PBE0 with
 # Fermi-Dirac smearing, forces and stress; 05 ADMMS HSE06 band structure
 "01_RIRS_PBE0_Si_ADMMP_forces_stress.inp"          = [
-  {matcher = "M011", tol = 1e-8, ref = -7.874434365},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0115618261},
-  {matcher = "M031", tol = 1e-4, ref = -32783.8992}
+  {matcher = "M011", tol = 1e-8, ref = -7.874040673},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0114789628},
+  {matcher = "M031", tol = 1e-4, ref = -33067.69922}
 ]
 "02_RIRS_PBE0_Si_ADMMS_forces_stress.inp"          = [
-  {matcher = "M011", tol = 1e-8, ref = -7.874343006},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0116086267},
-  {matcher = "M031", tol = 1e-4, ref = -32445.66711}
+  {matcher = "M011", tol = 1e-8, ref = -7.87413524},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0114718847},
+  {matcher = "M031", tol = 1e-4, ref = -33068.4697}
 ]
-"03_RIRS_HSE06_Si_ADMM2_UKS_energy.inp"            = [{matcher = "M011", tol = 1e-8, ref = -7.867952578}]
+"03_RIRS_HSE06_Si_ADMM2_UKS_energy.inp"            = [{matcher = "M011", tol = 1e-8, ref = -7.866155376}]
 "04_RIRS_PBE0_Si_ADMMQ_smearing_forces_stress.inp" = [
-  {matcher = "M011", tol = 1e-8, ref = -7.876940894},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0114039372},
-  {matcher = "M031", tol = 1e-4, ref = -34231.57931}
+  {matcher = "M011", tol = 1e-8, ref = -7.876818103},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0112765114},
+  {matcher = "M031", tol = 1e-4, ref = -34685.52895}
 ]
-"05_RIRS_HSE06_Si_ADMMS_band_structure.inp"        = [{matcher = "BS_band_5_energy", tol = 1e-6, ref = 6.53969479}]
+"05_RIRS_HSE06_Si_ADMMS_band_structure.inp"        = [{matcher = "BS_band_5_energy", tol = 1e-6, ref = 6.51984373}]
 "hBN-hse-bands.inp"                                = [
-  {matcher = "M011", tol = 1e-9, ref = -12.988159817490311},
-  {matcher = "BS_band_5_energy", tol = 1e-6, ref = -0.53979567}
+  {matcher = "M011", tol = 1e-9, ref = -12.98802167},
+  {matcher = "BS_band_5_energy", tol = 1e-6, ref = -0.74057004}
 ]
