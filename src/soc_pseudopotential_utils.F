@@ -6,25 +6,18 @@
 !--------------------------------------------------------------------------------------------------!
 
 MODULE soc_pseudopotential_utils
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale_and_add_fm
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_set_all,&
-                                              cp_cfm_to_fm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+                                              cp_cfm_to_cfm,&
+                                              cp_cfm_type
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_info,&
-                                              cp_fm_release,&
-                                              cp_fm_set_all,&
-                                              cp_fm_to_fm_submat,&
+   USE cp_fm_types,                     ONLY: cp_fm_get_info,&
                                               cp_fm_type
    USE kinds,                           ONLY: dp
-   USE mathconstants,                   ONLY: gaussi,&
-                                              z_one,&
+   USE mathconstants,                   ONLY: z_one,&
                                               z_zero
 #include "./base/base_uses.f90"
 
@@ -34,7 +27,7 @@ MODULE soc_pseudopotential_utils
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'soc_pseudopotential_utils'
 
-   PUBLIC :: cfm_add_on_diag, add_fm_submat, add_cfm_submat, get_cfm_submat, create_cfm_double
+   PUBLIC :: cfm_add_on_diag, add_cfm_submat, get_cfm_submat, create_cfm_double
 
 CONTAINS
 
@@ -85,50 +78,12 @@ CONTAINS
    END SUBROUTINE cfm_add_on_diag
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param cfm_mat_target ...
-!> \param fm_mat_source ...
-!> \param nstart_row ...
-!> \param nstart_col ...
-! **************************************************************************************************
-   SUBROUTINE add_fm_submat(cfm_mat_target, fm_mat_source, nstart_row, nstart_col)
-
-      TYPE(cp_cfm_type)                                  :: cfm_mat_target
-      TYPE(cp_fm_type)                                   :: fm_mat_source
-      INTEGER                                            :: nstart_row, nstart_col
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_fm_submat'
-
-      INTEGER                                            :: handle, nao
-      TYPE(cp_fm_type)                                   :: fm_mat_work_double_re
-
-      CALL timeset(routineN, handle)
-
-      CALL cp_fm_create(fm_mat_work_double_re, cfm_mat_target%matrix_struct)
-      CALL cp_fm_set_all(fm_mat_work_double_re, 0.0_dp)
-
-      CALL cp_fm_get_info(fm_mat_source, nrow_global=nao)
-
-      CALL cp_fm_to_fm_submat(msource=fm_mat_source, mtarget=fm_mat_work_double_re, &
-                              nrow=nao, ncol=nao, &
-                              s_firstrow=1, s_firstcol=1, &
-                              t_firstrow=nstart_row, t_firstcol=nstart_col)
-
-      CALL cp_cfm_scale_and_add_fm(z_one, cfm_mat_target, z_one, fm_mat_work_double_re)
-
-      CALL cp_fm_release(fm_mat_work_double_re)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE add_fm_submat
-
-! **************************************************************************************************
-!> \brief ...
-!> \param cfm_mat_target ...
-!> \param cfm_mat_source ...
-!> \param nstart_row ...
-!> \param nstart_col ...
-!> \param factor ...
+!> \brief Add a scaled matrix to a spin block.
+!> \param cfm_mat_target Spinor matrix
+!> \param cfm_mat_source Block to add
+!> \param nstart_row First target row
+!> \param nstart_col First target column
+!> \param factor Optional scale factor
 ! **************************************************************************************************
    SUBROUTINE add_cfm_submat(cfm_mat_target, cfm_mat_source, nstart_row, nstart_col, factor)
 
@@ -138,61 +93,22 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_cfm_submat'
 
-      COMPLEX(KIND=dp)                                   :: factor_im, factor_re
-      INTEGER                                            :: handle, nao
-      TYPE(cp_fm_type)                                   :: fm_mat_source_im, fm_mat_source_re, &
-                                                            fm_mat_work_double_im, &
-                                                            fm_mat_work_double_re
+      INTEGER                                            :: handle, ncols, nrows
 
       CALL timeset(routineN, handle)
-
-      CALL cp_fm_create(fm_mat_work_double_re, cfm_mat_target%matrix_struct)
-      CALL cp_fm_create(fm_mat_work_double_im, cfm_mat_target%matrix_struct)
-      CALL cp_fm_set_all(fm_mat_work_double_re, 0.0_dp)
-      CALL cp_fm_set_all(fm_mat_work_double_im, 0.0_dp)
-
-      CALL cp_fm_create(fm_mat_source_re, cfm_mat_source%matrix_struct)
-      CALL cp_fm_create(fm_mat_source_im, cfm_mat_source%matrix_struct)
-      CALL cp_cfm_to_fm(cfm_mat_source, fm_mat_source_re, fm_mat_source_im)
-
-      CALL cp_cfm_get_info(cfm_mat_source, nrow_global=nao)
-
-      CALL cp_fm_to_fm_submat(msource=fm_mat_source_re, mtarget=fm_mat_work_double_re, &
-                              nrow=nao, ncol=nao, &
-                              s_firstrow=1, s_firstcol=1, &
-                              t_firstrow=nstart_row, t_firstcol=nstart_col)
-
-      CALL cp_fm_to_fm_submat(msource=fm_mat_source_im, mtarget=fm_mat_work_double_im, &
-                              nrow=nao, ncol=nao, &
-                              s_firstrow=1, s_firstcol=1, &
-                              t_firstrow=nstart_row, t_firstcol=nstart_col)
-
-      IF (PRESENT(factor)) THEN
-         factor_re = factor
-         factor_im = gaussi*factor
-      ELSE
-         factor_re = z_one
-         factor_im = gaussi
-      END IF
-
-      CALL cp_cfm_scale_and_add_fm(z_one, cfm_mat_target, factor_re, fm_mat_work_double_re)
-      CALL cp_cfm_scale_and_add_fm(z_one, cfm_mat_target, factor_im, fm_mat_work_double_im)
-
-      CALL cp_fm_release(fm_mat_work_double_re)
-      CALL cp_fm_release(fm_mat_work_double_im)
-      CALL cp_fm_release(fm_mat_source_re)
-      CALL cp_fm_release(fm_mat_source_im)
-
+      CALL cp_cfm_get_info(cfm_mat_source, nrow_global=nrows, ncol_global=ncols)
+      CALL cp_cfm_to_cfm(cfm_mat_source, cfm_mat_target, nrows, ncols, 1, 1, nstart_row, nstart_col, &
+                         alpha=factor, beta=z_one)
       CALL timestop(handle)
 
    END SUBROUTINE add_cfm_submat
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param cfm_mat_target ...
-!> \param cfm_mat_source ...
-!> \param nstart_row ...
-!> \param nstart_col ...
+!> \brief Extract a spin block.
+!> \param cfm_mat_target Destination block
+!> \param cfm_mat_source Spinor matrix
+!> \param nstart_row First source row
+!> \param nstart_col First source column
 ! **************************************************************************************************
    SUBROUTINE get_cfm_submat(cfm_mat_target, cfm_mat_source, nstart_row, nstart_col)
 
@@ -201,41 +117,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_cfm_submat'
 
-      INTEGER                                            :: handle, nao
-      TYPE(cp_fm_type)                                   :: fm_mat_source_double_im, &
-                                                            fm_mat_source_double_re, &
-                                                            fm_mat_work_im, fm_mat_work_re
+      INTEGER                                            :: handle, ncols, nrows
 
       CALL timeset(routineN, handle)
-
-      CALL cp_fm_create(fm_mat_source_double_re, cfm_mat_source%matrix_struct)
-      CALL cp_fm_create(fm_mat_source_double_im, cfm_mat_source%matrix_struct)
-      CALL cp_cfm_to_fm(cfm_mat_source, fm_mat_source_double_re, fm_mat_source_double_im)
-
-      CALL cp_fm_create(fm_mat_work_re, cfm_mat_target%matrix_struct)
-      CALL cp_fm_create(fm_mat_work_im, cfm_mat_target%matrix_struct)
-      CALL cp_fm_set_all(fm_mat_work_re, 0.0_dp)
-      CALL cp_fm_set_all(fm_mat_work_im, 0.0_dp)
-
-      CALL cp_cfm_get_info(cfm_mat_target, nrow_global=nao)
-
-      CALL cp_fm_to_fm_submat(msource=fm_mat_source_double_re, mtarget=fm_mat_work_re, &
-                              nrow=nao, ncol=nao, &
-                              s_firstrow=nstart_row, s_firstcol=nstart_col, &
-                              t_firstrow=1, t_firstcol=1)
-
-      CALL cp_fm_to_fm_submat(msource=fm_mat_source_double_im, mtarget=fm_mat_work_im, &
-                              nrow=nao, ncol=nao, &
-                              s_firstrow=nstart_row, s_firstcol=nstart_col, &
-                              t_firstrow=1, t_firstcol=1)
-
-      CALL cp_fm_to_cfm(fm_mat_work_re, fm_mat_work_im, cfm_mat_target)
-
-      CALL cp_fm_release(fm_mat_work_re)
-      CALL cp_fm_release(fm_mat_work_im)
-      CALL cp_fm_release(fm_mat_source_double_re)
-      CALL cp_fm_release(fm_mat_source_double_im)
-
+      CALL cp_cfm_get_info(cfm_mat_target, nrow_global=nrows, ncol_global=ncols)
+      ! Callers use all of local_data, including padding left untouched by PZGEADD.
+      CALL cp_cfm_set_all(cfm_mat_target, z_zero)
+      CALL cp_cfm_to_cfm(cfm_mat_source, cfm_mat_target, nrows, ncols, nstart_row, nstart_col, 1, 1)
       CALL timestop(handle)
 
    END SUBROUTINE get_cfm_submat

@@ -989,8 +989,8 @@ CONTAINS
                   CALL cp_cfm_to_cfm(kpoints%scf_diis_buffer%smat(ikp), csmat)
                   CALL kp_diis_candidate(kpoints, ikp, ispin, coeffs, diis_weight, cksmat, cwork)
                   IF (use_real_wfn) THEN
-                     CALL cp_cfm_to_fm(cksmat, rksmat, fmlocal)
-                     CALL cp_cfm_to_fm(csmat, rsmat, fmlocal)
+                     CALL cp_cfm_to_fm(cksmat, mtargetr=rksmat)
+                     CALL cp_cfm_to_fm(csmat, mtargetr=rsmat)
                   END IF
                END IF
                kp => kpoints%kp_env(ikp)

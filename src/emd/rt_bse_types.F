@@ -20,8 +20,7 @@ MODULE rt_bse_types
                                               cp_cfm_release,&
                                               cp_cfm_set_all,&
                                               cp_cfm_to_fm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+                                              cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
                                               dbcsr_get_info,&
@@ -78,7 +77,6 @@ MODULE rt_bse_types
              rtbse_restart_marker_type, &
              create_rtbse_env, &
              release_rtbse_env, &
-             multiply_cfm_fm, &
              multiply_fm_cfm, &
              get_ov_layout, &
              reference_eigenvalues
@@ -324,10 +322,8 @@ MODULE rt_bse_types
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX => NULL()
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: sigma_COH => NULL(), &
                                                                    hartree_curr => NULL()
-      ! AO-sized SEX and Hartree buffers of the linearized RT-BSE kernels; the MO-sized sigma_SEX and
-      ! hartree_curr above serve full RT-BSE only. Only allocated when linearized=.TRUE..
+      ! AO-sized SEX for linearized RT-BSE. Full RT-BSE uses sigma_SEX above.
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX_ao => NULL()
-      TYPE(cp_fm_type)                                          :: hartree_curr_ao = cp_fm_type()
       ! Summed AO kernel Σ^SEX + g V^H of one spin (fm_s struct, as sigma_SEX_ao), rewritten by
       ! apply_liouvillian before its one AO-to-MO transform.
       TYPE(cp_cfm_type)                                         :: kernel_ao = cp_cfm_type()
@@ -377,8 +373,6 @@ MODULE rt_bse_types
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: rho_workspace => NULL()
       ! Many methods use real and imaginary parts separately - prevent unnecessary reallocation
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: real_workspace => NULL()
-      ! AO-sized complex scratch used to stage the real part in get_sigma_complex.
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_complex_workspace => NULL()
       ! Workspace for saving the values for FT
       ! Index 1 : spin, Index 2 : direction, Index 3 : time point
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER               :: moments_trace => NULL()
@@ -753,10 +747,6 @@ CONTAINS
          CALL cp_fm_create(rtbse_env%real_workspace(i), rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_fm_set_all(rtbse_env%real_workspace(i), 0.0_dp)
       END DO
-      NULLIFY (rtbse_env%sigma_complex_workspace)
-      ALLOCATE (rtbse_env%sigma_complex_workspace(1))
-      CALL cp_cfm_create(rtbse_env%sigma_complex_workspace(1), rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_set_all(rtbse_env%sigma_complex_workspace(1), CMPLX(0.0_dp, 0.0_dp, KIND=dp))
       ! The overlap matrix
       CALL cp_fm_create(rtbse_env%S_fm, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
 
@@ -823,9 +813,6 @@ CONTAINS
          CALL cp_cfm_create(rtbse_env%sigma_SEX_ao(i), rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_cfm_set_all(rtbse_env%sigma_SEX_ao(i), CMPLX(0.0, 0.0, KIND=dp))
       END DO
-      ! one real AO Hartree buffer, for the shared Hermitian Hartree
-      CALL cp_fm_create(rtbse_env%hartree_curr_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_fm_set_all(rtbse_env%hartree_curr_ao, 0.0_dp)
       CALL cp_cfm_create(rtbse_env%kernel_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
       ! 3. MO and AO-MO workspaces, C_active and the masked-copy scratch
@@ -1021,7 +1008,6 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CALL cp_fm_release(rtbse_env%real_workspace)
-      CALL cp_cfm_release_pa1(rtbse_env%sigma_complex_workspace)
       CALL cp_fm_release(rtbse_env%S_fm)
       CALL release_sigma_workspace(rtbse_env)
       CALL release_hartree_ri_workspace(rtbse_env)
@@ -1049,7 +1035,6 @@ CONTAINS
       ! created only with an EFIELD, in create_mo_workspaces
       IF (rtbse_env%dft_control%apply_efield_field) CALL cp_cfm_release(rtbse_env%field_source)
       CALL cp_cfm_release_pa1(rtbse_env%sigma_SEX_ao)
-      CALL cp_fm_release(rtbse_env%hartree_curr_ao)
       CALL cp_cfm_release(rtbse_env%kernel_ao)
       CALL cp_fm_release(rtbse_env%real_workspace_mo)
       CALL cp_fm_release(rtbse_env%ao_mo_workspace)
@@ -1642,127 +1627,29 @@ CONTAINS
       CALL dbcsr_release(rtbse_env%w_dbcsr)
    END SUBROUTINE release_sigma_workspace
 ! **************************************************************************************************
-!> \brief Multiplies real matrix by a complex matrix from the right
-!> \param trans_r op of matrix_r, as in parallel_gemm
-!> \param trans_c op of matrix_c: N, T or C
-!> \param na rows of the result
-!> \param nb columns of the result
-!> \param nc inner dimension of the product
-!> \param alpha factor of the product
-!> \param matrix_r real left factor
-!> \param matrix_c complex right factor
-!> \param beta parallel_gemm's beta, applied to the real and imaginary result scratch created here
-!> \param res complex result, overwritten
+!> \brief Left-multiply a complex AO matrix by the real overlap or its inverse.
+!> \param rtbse_env Full RT-BSE environment with two real AO work matrices
+!> \param matrix_r Real left factor
+!> \param matrix_c Complex right factor
+!> \param res Complex result in the same AO layout
 !> \date 09.2024
 !> \author Stepan Marek
-!> \note Splits the complex matrix into real and imaginary parts and runs one real gemm on each
 ! **************************************************************************************************
-   SUBROUTINE multiply_fm_cfm(trans_r, trans_c, na, nb, nc, &
-                              alpha, matrix_r, matrix_c, beta, res)
-      ! Transposition
-      CHARACTER(LEN=1)                                   :: trans_r, trans_c
-      INTEGER                                            :: na, nb, nc
-      REAL(KIND=dp)                                      :: alpha
-      TYPE(cp_fm_type)                                   :: matrix_r
-      TYPE(cp_cfm_type)                                  :: matrix_c
-      REAL(KIND=dp)                                      :: beta
-      TYPE(cp_cfm_type)                                  :: res
+   SUBROUTINE multiply_fm_cfm(rtbse_env, matrix_r, matrix_c, res)
+      TYPE(rtbse_env_type), INTENT(IN)                   :: rtbse_env
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_r
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_c
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: res
 
-      CHARACTER(LEN=1)                                   :: trans_cr
-      REAL(KIND=dp)                                      :: i_unit
-      TYPE(cp_fm_type)                                   :: res_im, res_re, work_im, work_re
+      ASSOCIATE (work => rtbse_env%real_workspace, n => rtbse_env%n_ao)
+         CPASSERT(ASSOCIATED(res%matrix_struct, work(2)%matrix_struct))
+         CALL cp_cfm_to_fm(matrix_c, mtargetr=work(1))
+         CALL parallel_gemm("N", "N", n, n, n, 1.0_dp, matrix_r, work(1), 0.0_dp, work(2))
+         res%local_data(:, :)%re = work(2)%local_data
 
-! accept real numbers
-! TODO : Just use complex numbers and import z_one, z_zero etc.
-
-      CALL cp_fm_create(work_re, matrix_c%matrix_struct)
-      CALL cp_fm_create(work_im, matrix_c%matrix_struct)
-      CALL cp_fm_create(res_re, res%matrix_struct)
-      CALL cp_fm_create(res_im, res%matrix_struct)
-      CALL cp_cfm_to_fm(matrix_c, work_re, work_im)
-      SELECT CASE (trans_c)
-      CASE ("C")
-         i_unit = -1.0_dp
-         trans_cr = "T"
-      CASE ("T")
-         i_unit = 1.0_dp
-         trans_cr = "T"
-      CASE default
-         i_unit = 1.0_dp
-         trans_cr = "N"
-      END SELECT
-      ! Actual multiplication
-      CALL parallel_gemm(trans_r, trans_cr, na, nb, nc, &
-                         alpha, matrix_r, work_re, beta, res_re)
-      CALL parallel_gemm(trans_r, trans_cr, na, nb, nc, &
-                         i_unit*alpha, matrix_r, work_im, beta, res_im)
-      CALL cp_fm_to_cfm(res_re, res_im, res)
-      CALL cp_fm_release(work_re)
-      CALL cp_fm_release(work_im)
-      CALL cp_fm_release(res_re)
-      CALL cp_fm_release(res_im)
-
+         CALL cp_cfm_to_fm(matrix_c, mtargeti=work(1))
+         CALL parallel_gemm("N", "N", n, n, n, 1.0_dp, matrix_r, work(1), 0.0_dp, work(2))
+         res%local_data(:, :)%im = work(2)%local_data
+      END ASSOCIATE
    END SUBROUTINE multiply_fm_cfm
-! **************************************************************************************************
-!> \brief Multiplies complex matrix by a real matrix from the right
-!> \param trans_c op of matrix_c: N, T or C
-!> \param trans_r op of matrix_r, as in parallel_gemm
-!> \param na rows of the result
-!> \param nb columns of the result
-!> \param nc inner dimension of the product
-!> \param alpha factor of the product
-!> \param matrix_c complex left factor
-!> \param matrix_r real right factor
-!> \param beta parallel_gemm's beta, applied to the real and imaginary result scratch created here
-!> \param res complex result, overwritten
-!> \date 09.2024
-!> \author Stepan Marek
-!> \note Splits the complex matrix into real and imaginary parts and runs one real gemm on each
-! **************************************************************************************************
-   SUBROUTINE multiply_cfm_fm(trans_c, trans_r, na, nb, nc, &
-                              alpha, matrix_c, matrix_r, beta, res)
-      ! Transposition
-      CHARACTER(LEN=1)                                   :: trans_c, trans_r
-      INTEGER                                            :: na, nb, nc
-      REAL(KIND=dp)                                      :: alpha
-      TYPE(cp_cfm_type)                                  :: matrix_c
-      TYPE(cp_fm_type)                                   :: matrix_r
-      REAL(KIND=dp)                                      :: beta
-      TYPE(cp_cfm_type)                                  :: res
-
-      CHARACTER(LEN=1)                                   :: trans_cr
-      REAL(KIND=dp)                                      :: i_unit
-      TYPE(cp_fm_type)                                   :: res_im, res_re, work_im, work_re
-
-! accept real numbers
-! TODO : complex number support via interface?
-
-      CALL cp_fm_create(work_re, matrix_c%matrix_struct)
-      CALL cp_fm_create(work_im, matrix_c%matrix_struct)
-      CALL cp_fm_create(res_re, res%matrix_struct)
-      CALL cp_fm_create(res_im, res%matrix_struct)
-      CALL cp_cfm_to_fm(matrix_c, work_re, work_im)
-      SELECT CASE (trans_c)
-      CASE ("C")
-         i_unit = -1.0_dp
-         trans_cr = "T"
-      CASE ("T")
-         i_unit = 1.0_dp
-         trans_cr = "T"
-      CASE default
-         i_unit = 1.0_dp
-         trans_cr = "N"
-      END SELECT
-      ! Actual multiplication
-      CALL parallel_gemm(trans_cr, trans_r, na, nb, nc, &
-                         alpha, work_re, matrix_r, beta, res_re)
-      CALL parallel_gemm(trans_cr, trans_r, na, nb, nc, &
-                         i_unit*alpha, work_im, matrix_r, beta, res_im)
-      CALL cp_fm_to_cfm(res_re, res_im, res)
-      CALL cp_fm_release(work_re)
-      CALL cp_fm_release(work_im)
-      CALL cp_fm_release(res_re)
-      CALL cp_fm_release(res_im)
-
-   END SUBROUTINE multiply_cfm_fm
 END MODULE rt_bse_types

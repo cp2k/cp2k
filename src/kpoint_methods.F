@@ -39,10 +39,8 @@ MODULE kpoint_methods
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot_batch
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
                                               cp_dbcsr_create_set_from_nbl
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_cfm,&
-                                              copy_fm_to_dbcsr,&
-                                              dbcsr_deallocate_matrix_set,&
-                                              dbcsr_fm_copy_plan_type
+   USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
+                                              dbcsr_deallocate_matrix_set
    USE cp_dbcsr_redistribution,         ONLY: cp_array_to_dbcsr_blocks
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale
    USE cp_fm_pool_types,                ONLY: cp_fm_pool_p_type,&
@@ -175,7 +173,7 @@ MODULE kpoint_methods
    PUBLIC :: kpoint_smearing_edge_status
    PUBLIC :: kpoint_density_matrices, kpoint_density_transform, calibrate_symmetry_phases
    PUBLIC :: kpoint_ot_energy_weighted_density
-   PUBLIC :: rskp_transform, rsmat_to_kp, lowdin_kp_trans, lowdin_kp_mo_coeff
+   PUBLIC :: rskp_transform, lowdin_kp_trans, lowdin_kp_mo_coeff
    PUBLIC :: bvk_wigner_seitz_weights, bvk_wigner_seitz_weights_scale_images
    PUBLIC :: bvk_supercell_from_images, bvk_supercell_to_images
 
@@ -2019,68 +2017,6 @@ CONTAINS
       END IF
 
    END SUBROUTINE kpoint_density_matrix_job
-
-! **************************************************************************************************
-!> \brief Bloch sum M_μν(k) of the real-space image matrices M_μν(R) at one k point
-!>        (rskp_transform), as a complex full matrix
-!> \param mat_rs image matrices M_μν(R), indexed (spin, image)
-!> \param ispin spin of M
-!> \param xkp k point in reciprocal fractional coordinates
-!> \param cell_to_index_scf image index of every cell R
-!> \param sab_nl neighbour list of the sparsity pattern of M
-!> \param cfm_kp M_μν(k)
-!> \param imag_rs_mat M_μν(R) is the imaginary part of a Hermitian matrix (default .FALSE.)
-!> \param copy_plans DBCSR -> CFM routing of the real and imaginary parts, reused by a caller that
-!>        loops over k points
-! **************************************************************************************************
-   SUBROUTINE rsmat_to_kp(mat_rs, ispin, xkp, cell_to_index_scf, sab_nl, cfm_kp, imag_rs_mat, copy_plans)
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_rs
-      INTEGER                                            :: ispin
-      REAL(KIND=dp), DIMENSION(3)                        :: xkp
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index_scf
-      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
-      TYPE(cp_cfm_type)                                  :: cfm_kp
-      LOGICAL, OPTIONAL                                  :: imag_rs_mat
-      TYPE(dbcsr_fm_copy_plan_type), INTENT(INOUT), &
-         OPTIONAL                                        :: copy_plans(2)
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rsmat_to_kp'
-
-      INTEGER                                            :: handle
-      LOGICAL                                            :: imag_rs_mat_private
-      TYPE(dbcsr_type), POINTER                          :: cmat, rmat
-
-      CALL timeset(routineN, handle)
-
-      ALLOCATE (rmat, cmat)
-
-      imag_rs_mat_private = .FALSE.
-      IF (PRESENT(imag_rs_mat)) imag_rs_mat_private = imag_rs_mat
-
-      IF (imag_rs_mat_private) THEN
-         CALL dbcsr_create(rmat, template=mat_rs(1, 1)%matrix, matrix_type=dbcsr_type_antisymmetric)
-         CALL dbcsr_create(cmat, template=mat_rs(1, 1)%matrix, matrix_type=dbcsr_type_symmetric)
-      ELSE
-         CALL dbcsr_create(rmat, template=mat_rs(1, 1)%matrix, matrix_type=dbcsr_type_symmetric)
-         CALL dbcsr_create(cmat, template=mat_rs(1, 1)%matrix, matrix_type=dbcsr_type_antisymmetric)
-      END IF
-      CALL cp_dbcsr_alloc_block_from_nbl(rmat, sab_nl)
-      CALL cp_dbcsr_alloc_block_from_nbl(cmat, sab_nl)
-
-      CALL dbcsr_set(rmat, 0.0_dp)
-      CALL dbcsr_set(cmat, 0.0_dp)
-      CALL rskp_transform(rmatrix=rmat, cmatrix=cmat, rsmat=mat_rs, ispin=ispin, &
-                          xkp=xkp, cell_to_index=cell_to_index_scf, sab_nl=sab_nl)
-
-      CALL copy_dbcsr_to_cfm(rmat, cmat, cfm_kp, copy_plans=copy_plans)
-
-      CALL dbcsr_deallocate_matrix(rmat)
-      CALL dbcsr_deallocate_matrix(cmat)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE rsmat_to_kp
 
 ! **************************************************************************************************
 !> \brief Calculate Lowdin transformation of density matrix S^1/2 P S^1/2

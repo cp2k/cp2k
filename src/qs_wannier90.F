@@ -23,8 +23,7 @@ MODULE qs_wannier90
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_cfm_types,                    ONLY: &
         cp_cfm_copy_general, cp_cfm_create, cp_cfm_get_element, cp_cfm_get_info, &
-        cp_cfm_get_submatrix, cp_cfm_release, cp_cfm_set_submatrix, cp_cfm_to_cfm, cp_cfm_type, &
-        cp_fm_to_cfm
+        cp_cfm_get_submatrix, cp_cfm_release, cp_cfm_set_submatrix, cp_cfm_to_cfm, cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_clear, dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, &
@@ -32,16 +31,13 @@ MODULE qs_wannier90
         dbcsr_set, dbcsr_transposed, dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, &
         dbcsr_type_symmetric
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_cfm,&
                                               dbcsr_deallocate_matrix_set
    USE cp_files,                        ONLY: close_file,&
                                               open_file
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_release,&
-                                              cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
                                               cp_logger_type
@@ -353,7 +349,6 @@ CONTAINS
       TYPE(cp_cfm_type), POINTER                         :: cmo_coeff_source
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct_ao, matrix_struct_mmn, &
                                                             matrix_struct_work
-      TYPE(cp_fm_type)                                   :: mat_imag, mat_real
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_s, soc_matrices
       TYPE(dbcsr_type), POINTER                          :: cmatrix, cmatrix_full, loop_imag, &
                                                             loop_real, rmatrix, rmatrix_full
@@ -1081,8 +1076,6 @@ CONTAINS
                                ncol_global=nao, &
                                para_env=para_env, &
                                context=blacs_env)
-      CALL cp_fm_create(mat_real, matrix_struct_ao)
-      CALL cp_fm_create(mat_imag, matrix_struct_ao)
       CALL cp_cfm_create(omat_cfm, matrix_struct_ao)
       ! work matrices for Mmn(k,b) integrals
       NULLIFY (matrix_struct_mmn)
@@ -1142,9 +1135,7 @@ CONTAINS
                CALL dbcsr_scale(rmatrix, -1.0_dp)
                CALL dbcsr_desymmetrize(rmatrix, rmatrix_full)
                CALL dbcsr_desymmetrize(cmatrix, cmatrix_full)
-               CALL copy_dbcsr_to_fm(rmatrix_full, mat_real)
-               CALL copy_dbcsr_to_fm(cmatrix_full, mat_imag)
-               CALL cp_fm_to_cfm(mat_real, mat_imag, omat_cfm)
+               CALL copy_dbcsr_to_cfm(rmatrix_full, cmatrix_full, omat_cfm)
                CALL parallel_gemm("N", "N", nao, nmo, nao, CMPLX(1.0_dp, 0.0_dp, dp), &
                                   omat_cfm, fmk1_cfm, CMPLX(0.0_dp, 0.0_dp, dp), tmp_cfm)
                CALL parallel_gemm("C", "N", nmo, nmo, nao, CMPLX(1.0_dp, 0.0_dp, dp), &
@@ -1355,9 +1346,7 @@ CONTAINS
             END IF
             !
             ! calculate M_(mn)^(k,b) = C(k)^H O(k,b) C(k+b)
-            CALL copy_dbcsr_to_fm(rmatrix_full, mat_real)
-            CALL copy_dbcsr_to_fm(cmatrix_full, mat_imag)
-            CALL cp_fm_to_cfm(mat_real, mat_imag, omat_cfm)
+            CALL copy_dbcsr_to_cfm(rmatrix_full, cmatrix_full, omat_cfm)
             CALL parallel_gemm("N", "N", nao, nmo, nao, CMPLX(1.0_dp, 0.0_dp, KIND=dp), &
                                omat_cfm, fmk2_cfm, CMPLX(0.0_dp, 0.0_dp, KIND=dp), tmp_cfm)
             CALL parallel_gemm("C", "N", nmo, nmo, nao, CMPLX(1.0_dp, 0.0_dp, KIND=dp), &
@@ -1471,9 +1460,7 @@ CONTAINS
                                 cell_to_index=cell_to_index, sab_nl=sab_nl)
             CALL dbcsr_desymmetrize(rmatrix, rmatrix_full)
             CALL dbcsr_desymmetrize(cmatrix, cmatrix_full)
-            CALL copy_dbcsr_to_fm(rmatrix_full, mat_real)
-            CALL copy_dbcsr_to_fm(cmatrix_full, mat_imag)
-            CALL cp_fm_to_cfm(mat_real, mat_imag, omat_cfm)
+            CALL copy_dbcsr_to_cfm(rmatrix_full, cmatrix_full, omat_cfm)
             CALL cp_cfm_get_submatrix(omat_cfm, parity_metric)
             CALL inversion_representation(parity_metric, export_coeff, parity_map, parity_phase, &
                                           parity_energies(band_indices), do_soc .AND. time_reversal, parity_tolerance, &
@@ -1551,8 +1538,6 @@ CONTAINS
       CALL cp_cfm_release(fmk2_cfm)
       CALL cp_cfm_release(tmp_cfm)
       CALL cp_fm_struct_release(matrix_struct_ao)
-      CALL cp_fm_release(mat_real)
-      CALL cp_fm_release(mat_imag)
       CALL cp_cfm_release(omat_cfm)
       CALL cp_fm_struct_release(matrix_struct_mmn)
       CALL cp_cfm_release(mmn_cfm)
@@ -3208,7 +3193,6 @@ CONTAINS
       INTEGER                                            :: nao, ncol
       TYPE(cp_cfm_type)                                  :: kmat_cfm
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct_ao, matrix_struct_coeff
-      TYPE(cp_fm_type)                                   :: mat_imag, mat_real
       TYPE(dbcsr_type), POINTER                          :: kmat_imag, kmat_imag_full, kmat_real, &
                                                             kmat_real_full
 
@@ -3239,18 +3223,11 @@ CONTAINS
       CALL cp_fm_struct_create(matrix_struct_ao, nrow_global=nao, ncol_global=nao, &
                                para_env=matrix_struct_coeff%para_env, &
                                context=matrix_struct_coeff%context)
-      CALL cp_fm_create(mat_real, matrix_struct_ao)
-      CALL cp_fm_create(mat_imag, matrix_struct_ao)
-      CALL copy_dbcsr_to_fm(kmat_real_full, mat_real)
-      CALL copy_dbcsr_to_fm(kmat_imag_full, mat_imag)
-
       CALL cp_cfm_create(kmat_cfm, matrix_struct_ao)
-      CALL cp_fm_to_cfm(mat_real, mat_imag, kmat_cfm)
+      CALL copy_dbcsr_to_cfm(kmat_real_full, kmat_imag_full, kmat_cfm)
       CALL parallel_gemm("N", "N", nao, ncol, nao, CMPLX(1.0_dp, 0.0_dp, KIND=dp), kmat_cfm, &
                          coeff, CMPLX(0.0_dp, 0.0_dp, KIND=dp), RESULT)
 
-      CALL cp_fm_release(mat_real)
-      CALL cp_fm_release(mat_imag)
       CALL cp_cfm_release(kmat_cfm)
       CALL cp_fm_struct_release(matrix_struct_ao)
       CALL dbcsr_deallocate_matrix(kmat_real)

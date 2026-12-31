@@ -48,12 +48,11 @@ MODULE rt_bse_io
    USE machine,                         ONLY: m_mov,&
                                               m_unlink,&
                                               m_walltime
+   USE parallel_gemm_api,               ONLY: parallel_gemm
    USE physcon,                         ONLY: evolt,&
                                               femtoseconds
    USE qs_environment_types,            ONLY: get_qs_env
-   USE rt_bse_types,                    ONLY: multiply_cfm_fm,&
-                                              multiply_fm_cfm,&
-                                              reference_eigenvalues,&
+   USE rt_bse_types,                    ONLY: reference_eigenvalues,&
                                               rtbse_env_type,&
                                               rtbse_restart_marker_type
    USE rt_propagation_output,           ONLY: print_moments,&
@@ -96,7 +95,6 @@ MODULE rt_bse_io
              output_field, &
              read_field, &
              output_mos_contravariant, &
-             output_mos_covariant, &
              output_restart, &
              read_restart, &
              output_restart_linearized, &
@@ -325,107 +323,41 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: print_key_section
 
       CHARACTER(LEN=14), DIMENSION(4)                    :: file_labels
-      INTEGER                                            :: j, rho_unit_im, rho_unit_re
+      INTEGER                                            :: j, part, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
 
-      file_labels(1) = "_SPIN_A_RE.dat"
-      file_labels(2) = "_SPIN_A_IM.dat"
-      file_labels(3) = "_SPIN_B_RE.dat"
-      file_labels(4) = "_SPIN_B_IM.dat"
+      file_labels = ["_SPIN_A_RE.dat", "_SPIN_A_IM.dat", "_SPIN_B_RE.dat", "_SPIN_B_IM.dat"]
       logger => cp_get_default_logger()
 
-      ! Steps:
-      !   1. Linearized: write the active-MO ρ as it is
-      !   2. Full RT-BSE: transform ρ to the MO basis and write it per spin
-
-      ! 1. Linearized: write the active-MO ρ as it is
-      ! In the linearized RT-BSE active-MO path, rho is already in the MO basis
-      ! restricted to the active window (sized mo_active x mo_active).  Dump it
-      ! directly without the AO-side C^T S * rho * S C transformation.
-      IF (rtbse_env%linearized) THEN
-         DO j = 1, rtbse_env%n_spin
-            rho_unit_re = cp_print_key_unit_nr(logger, print_key_section, extension=file_labels(2*j - 1))
-            rho_unit_im = cp_print_key_unit_nr(logger, print_key_section, extension=file_labels(2*j))
-            CALL cp_cfm_to_fm(rho(j), rtbse_env%real_workspace_mo(1), rtbse_env%real_workspace_mo(2))
-            CALL cp_fm_write_formatted(rtbse_env%real_workspace_mo(1), rho_unit_re)
-            CALL cp_fm_write_formatted(rtbse_env%real_workspace_mo(2), rho_unit_im)
-            CALL cp_print_key_finished_output(rho_unit_re, logger, print_key_section)
-            CALL cp_print_key_finished_output(rho_unit_im, logger, print_key_section)
-         END DO
-         RETURN
-      END IF
-      ! 2. Full RT-BSE: transform ρ to the MO basis and write it per spin
-      ! Start by multiplying the current density by MOS
       DO j = 1, rtbse_env%n_spin
-         rho_unit_re = cp_print_key_unit_nr(logger, print_key_section, extension=file_labels(2*j - 1))
-         rho_unit_im = cp_print_key_unit_nr(logger, print_key_section, extension=file_labels(2*j))
-         ! Transform the density matrix into molecular orbitals basis and print it out
-         ! S * rho
-         CALL multiply_fm_cfm("N", "N", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                              1.0_dp, rtbse_env%S_fm, rho(j), &
-                              0.0_dp, rtbse_env%rho_workspace(1))
-         ! C^T * S * rho
-         CALL multiply_fm_cfm("T", "N", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                              1.0_dp, rtbse_env%bs_env%fm_mo_coeff_Gamma(j), rtbse_env%rho_workspace(1), &
-                              0.0_dp, rtbse_env%rho_workspace(2))
-         ! C^T * S * rho * S
-         CALL multiply_cfm_fm("N", "N", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                              1.0_dp, rtbse_env%rho_workspace(2), rtbse_env%S_fm, &
-                              0.0_dp, rtbse_env%rho_workspace(1))
-         ! C^T * S * rho * S * C
-         CALL multiply_cfm_fm("N", "N", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                              1.0_dp, rtbse_env%rho_workspace(1), rtbse_env%bs_env%fm_mo_coeff_Gamma(j), &
-                              0.0_dp, rtbse_env%rho_workspace(2))
-         ! Print real and imaginary parts separately
-         CALL cp_cfm_to_fm(rtbse_env%rho_workspace(2), &
-                           rtbse_env%real_workspace(1), rtbse_env%real_workspace(2))
-         CALL cp_fm_write_formatted(rtbse_env%real_workspace(1), rho_unit_re)
-         CALL cp_fm_write_formatted(rtbse_env%real_workspace(2), rho_unit_im)
-         CALL cp_print_key_finished_output(rho_unit_re, logger, print_key_section)
-         CALL cp_print_key_finished_output(rho_unit_im, logger, print_key_section)
+         IF (rtbse_env%linearized) THEN
+            ! The linearized density is already in the active MO basis.
+            CALL cp_cfm_to_fm(rho(j), rtbse_env%real_workspace_mo(1), rtbse_env%real_workspace_mo(2))
+         END IF
+         DO part = 1, 2
+            unit_nr = cp_print_key_unit_nr(logger, print_key_section, extension=file_labels(2*(j - 1) + part))
+            IF (rtbse_env%linearized) THEN
+               CALL cp_fm_write_formatted(rtbse_env%real_workspace_mo(part), unit_nr)
+            ELSE
+               ! C and S are real. Transform each component as C^T S rho S C in the two AO work matrices.
+               ASSOCIATE (work => rtbse_env%real_workspace, n => rtbse_env%n_ao, &
+                          C => rtbse_env%bs_env%fm_mo_coeff_Gamma(j), S => rtbse_env%S_fm)
+                  IF (part == 1) THEN
+                     CALL cp_cfm_to_fm(rho(j), mtargetr=work(1))
+                  ELSE
+                     CALL cp_cfm_to_fm(rho(j), mtargeti=work(1))
+                  END IF
+                  CALL parallel_gemm("N", "N", n, n, n, 1.0_dp, S, work(1), 0.0_dp, work(2))
+                  CALL parallel_gemm("T", "N", n, n, n, 1.0_dp, C, work(2), 0.0_dp, work(1))
+                  CALL parallel_gemm("N", "N", n, n, n, 1.0_dp, work(1), S, 0.0_dp, work(2))
+                  CALL parallel_gemm("N", "N", n, n, n, 1.0_dp, work(2), C, 0.0_dp, work(1))
+                  CALL cp_fm_write_formatted(work(1), unit_nr)
+               END ASSOCIATE
+            END IF
+            CALL cp_print_key_finished_output(unit_nr, logger, print_key_section)
+         END DO
       END DO
    END SUBROUTINE output_mos_contravariant
-! **************************************************************************************************
-!> \brief Outputs the matrix in MO basis for matrix components corresponding to covariant representation,
-!>        i.e. the Hamiltonian matrix
-!> \param rtbse_env Entry point - rtbse environment
-!> \param ham Operator in the AO basis, covariant representation (e.g. the COHSEX self-energy)
-!> \param print_key_section Print key section of the output files
-! **************************************************************************************************
-   SUBROUTINE output_mos_covariant(rtbse_env, ham, print_key_section)
-      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: ham
-      TYPE(section_vals_type), POINTER                   :: print_key_section
-
-      CHARACTER(LEN=21), DIMENSION(4)                    :: file_labels
-      INTEGER                                            :: j, rho_unit_im, rho_unit_re
-      TYPE(cp_logger_type), POINTER                      :: logger
-
-      file_labels(1) = "_SPIN_A_RE.dat"
-      file_labels(2) = "_SPIN_A_IM.dat"
-      file_labels(3) = "_SPIN_B_RE.dat"
-      file_labels(4) = "_SPIN_B_IM.dat"
-      logger => cp_get_default_logger()
-      DO j = 1, rtbse_env%n_spin
-         rho_unit_re = cp_print_key_unit_nr(logger, print_key_section, extension=file_labels(2*j - 1))
-         rho_unit_im = cp_print_key_unit_nr(logger, print_key_section, extension=file_labels(2*j))
-         ! C^T * cohsex
-         CALL multiply_fm_cfm("T", "N", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                              1.0_dp, rtbse_env%bs_env%fm_mo_coeff_Gamma(j), ham(j), &
-                              0.0_dp, rtbse_env%rho_workspace(1))
-         ! C^T * cohsex * C
-         CALL multiply_cfm_fm("N", "N", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                              1.0_dp, rtbse_env%rho_workspace(1), rtbse_env%bs_env%fm_mo_coeff_Gamma(j), &
-                              0.0_dp, rtbse_env%rho_workspace(2))
-         ! Print real and imaginary parts separately
-         CALL cp_cfm_to_fm(rtbse_env%rho_workspace(2), &
-                           rtbse_env%real_workspace(1), rtbse_env%real_workspace(2))
-         CALL cp_fm_write_formatted(rtbse_env%real_workspace(1), rho_unit_re)
-         CALL cp_fm_write_formatted(rtbse_env%real_workspace(2), rho_unit_im)
-         CALL cp_print_key_finished_output(rho_unit_re, logger, print_key_section)
-         CALL cp_print_key_finished_output(rho_unit_im, logger, print_key_section)
-      END DO
-   END SUBROUTINE output_mos_covariant
 ! **************************************************************************************************
 !> \brief Prints the current field components into a file provided by input
 !> \param rtbse_env Entry point - rtbse environment

@@ -9,10 +9,12 @@ MODULE qs_tddfpt2_soc
                                               gto_basis_set_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+   USE cp_cfm_types,                    ONLY: cp_cfm_add_fm_block,&
+                                              cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_get_submatrix,&
                                               cp_cfm_release,&
+                                              cp_cfm_set_element,&
                                               cp_cfm_type,&
                                               cp_fm_to_cfm
    USE cp_control_types,                ONLY: dft_control_type,&
@@ -27,15 +29,19 @@ MODULE qs_tddfpt2_soc
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
                                               cp_dbcsr_sm_fm_multiply
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_scale,&
-                                              cp_fm_transpose,&
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_transpose,&
                                               cp_fm_uplo_to_full
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: &
-        cp_fm_create, cp_fm_get_diag, cp_fm_get_info, cp_fm_get_submatrix, cp_fm_release, &
-        cp_fm_set_all, cp_fm_set_element, cp_fm_to_fm_submat, cp_fm_type
+   USE cp_fm_types,                     ONLY: cp_fm_create,&
+                                              cp_fm_get_diag,&
+                                              cp_fm_get_info,&
+                                              cp_fm_get_submatrix,&
+                                              cp_fm_release,&
+                                              cp_fm_set_element,&
+                                              cp_fm_to_fm_submat,&
+                                              cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_unit_nr,&
                                               cp_logger_type
@@ -51,6 +57,8 @@ MODULE qs_tddfpt2_soc
                                               get_number_of_lebedev_grid,&
                                               init_lebedev_grids,&
                                               lebedev_grid
+   USE mathconstants,                   ONLY: gaussi,&
+                                              z_one
    USE mathlib,                         ONLY: get_diag
    USE message_passing,                 ONLY: mp_para_env_type
    USE orbital_pointers,                ONLY: nsoset
@@ -213,6 +221,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tddfpt_soc_rcs'
 
       CHARACTER(LEN=3)                                   :: mult
+      COMPLEX(dp), ALLOCATABLE, DIMENSION(:, :)          :: soc_matrix
       INTEGER                                            :: dipole_form, handle, iex, ii, isg, &
                                                             istate, itp, jj, nactive, nao, nex, &
                                                             npcols, nprows, nsg, ntot, ntp
@@ -222,16 +231,14 @@ CONTAINS
       LOGICAL                                            :: print_ev, print_some, print_splitting, &
                                                             print_wn
       REAL(dp)                                           :: eps_filter, soc_gst, sqrt2, unit_scale
-      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: diag, tmp_evals
-      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: img_tmp, real_tmp
+      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: diag, gs_soc_x, tmp_evals
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: gstp_block, mo_soc_x, mo_soc_y, mo_soc_z
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_cfm_type)                                  :: evecs_cfm, hami_cfm
       TYPE(cp_fm_struct_type), POINTER                   :: full_struct, gstp_struct, prod_struct, &
                                                             vec_struct, work_struct
-      TYPE(cp_fm_type)                                   :: gstp_fm, img_fm, prod_fm, real_fm, &
-                                                            tmp_fm, vec_soc_x, vec_soc_y, &
-                                                            vec_soc_z, work_fm
+      TYPE(cp_fm_type)                                   :: gstp_fm, prod_fm, tmp_fm, vec_soc_x, &
+                                                            vec_soc_y, vec_soc_z, work_fm
       TYPE(cp_fm_type), POINTER                          :: gs_coeffs, tp_coeffs
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_distribution_type), POINTER             :: coeffs_dist, dbcsr_dist, prod_dist
@@ -289,20 +296,17 @@ CONTAINS
       !! Create a matrix-structure, which links all states in this calculation
       NULLIFY (full_struct)
       CALL cp_fm_struct_create(full_struct, context=blacs_env, para_env=para_env, nrow_global=ntot, ncol_global=ntot)
-      CALL cp_fm_create(real_fm, full_struct)
-      CALL cp_fm_create(img_fm, full_struct)
-      CALL cp_fm_set_all(real_fm, 0.0_dp)
-      CALL cp_fm_set_all(img_fm, 0.0_dp)
+      CALL cp_cfm_create(hami_cfm, full_struct, set_zero=.TRUE.)
 
-      !  Put the excitation energies on the diagonal of the real matrix
+      !  Put the excitation energies on the diagonal
       DO isg = 1, nsg
-         CALL cp_fm_set_element(real_fm, 1 + isg, 1 + isg, evals_sing(isg))
+         CALL cp_cfm_set_element(hami_cfm, 1 + isg, 1 + isg, CMPLX(evals_sing(isg), KIND=dp))
       END DO
       DO itp = 1, ntp
          ! first T^-1, then T^0, then T^+1
-         CALL cp_fm_set_element(real_fm, 1 + itp + nsg, 1 + itp + nsg, evals_trip(itp))
-         CALL cp_fm_set_element(real_fm, 1 + itp + ntp + nsg, 1 + itp + ntp + nsg, evals_trip(itp))
-         CALL cp_fm_set_element(real_fm, 1 + itp + 2*ntp + nsg, 1 + itp + 2*ntp + nsg, evals_trip(itp))
+         CALL cp_cfm_set_element(hami_cfm, 1 + itp + nsg, 1 + itp + nsg, CMPLX(evals_trip(itp), KIND=dp))
+         CALL cp_cfm_set_element(hami_cfm, 1 + itp + ntp + nsg, 1 + itp + ntp + nsg, CMPLX(evals_trip(itp), KIND=dp))
+         CALL cp_cfm_set_element(hami_cfm, 1 + itp + 2*ntp + nsg, 1 + itp + 2*ntp + nsg, CMPLX(evals_trip(itp), KIND=dp))
       END DO
 
       !!Create the dbcsr structures for this calculations
@@ -439,16 +443,14 @@ CONTAINS
                          0.0_dp, gstp_fm)
 
       !! Seperate them into the different states again (nactive x nactive)
+      ALLOCATE (gs_soc_x(ntp))
       DO itp = 1, ntp
          CALL cp_fm_get_submatrix(fm=gstp_fm, target_m=gstp_block, &
                                   start_row=(itp - 1)*nactive + 1, start_col=1, &
                                   n_rows=nactive, n_cols=nactive)
          diag(:) = get_diag(gstp_block)
          soc_gst = SUM(diag)
-         !!  <0|H_x|T^-1>
-         CALL cp_fm_set_element(img_fm, 1, 1 + nsg + itp, -1_dp*soc_gst)
-         !! <0|H_x|T^+1>
-         CALL cp_fm_set_element(img_fm, 1, 1 + nsg + 2*ntp + itp, soc_gst)
+         gs_soc_x(itp) = soc_gst
       END DO
 
       IF (debug_this_module .AND. (log_unit > 0)) THEN
@@ -468,11 +470,11 @@ CONTAINS
                                   start_col=1, n_rows=nactive, n_cols=nactive)
          diag(:) = get_diag(gstp_block)
          soc_gst = SUM(diag)
-         ! <0|H_y|T^-1>
-         CALL cp_fm_set_element(real_fm, 1, 1 + nsg + itp, -1.0_dp*soc_gst)
-         ! <0|H_y|T^+1>
-         CALL cp_fm_set_element(real_fm, 1, 1 + nsg + 2*ntp + itp, -1.0_dp*soc_gst)
+         ! The two spin projections have opposite imaginary parts.
+         CALL cp_cfm_set_element(hami_cfm, 1, 1 + nsg + itp, CMPLX(-soc_gst, -gs_soc_x(itp), dp))
+         CALL cp_cfm_set_element(hami_cfm, 1, 1 + nsg + 2*ntp + itp, CMPLX(-soc_gst, gs_soc_x(itp), dp))
       END DO
+      DEALLOCATE (gs_soc_x)
 
       IF (debug_this_module .AND. (log_unit > 0)) THEN
          WRITE (log_unit, "(A,2F18.6)") "<0|H_y|T^-1> in Hartree / cm^-1", soc_gst, soc_gst*wavenumbers
@@ -495,19 +497,13 @@ CONTAINS
                                   n_cols=nactive)
          diag(:) = get_diag(gstp_block)
          soc_gst = sqrt2*SUM(diag)
-         CALL cp_fm_set_element(img_fm, 1, 1 + nsg + ntp + itp, soc_gst)
+         CALL cp_cfm_set_element(hami_cfm, 1, 1 + nsg + ntp + itp, gaussi*soc_gst)
       END DO
 
       IF (debug_this_module .AND. (log_unit > 0)) THEN
          WRITE (log_unit, "(A,2F18.6)") "<0|H_z|T> in Hartree / cm^-1", soc_gst, soc_gst*wavenumbers
       END IF
 
-      !! After all::
-      !! T-1 :: -<0|H_x|T^-1> - <0|H_y|T^-1> at 1+nsg+itp
-      !! T+1 :: <0|H_x|T^-1> - <0|H_y|T^-1> at 1+nsp+2tnp+itp
-      !! T0  :: < T0|H_z|GS>                at 1+nsg+ntp+itp
-
-      !gs clean-up
       CALL cp_fm_release(prod_fm)
       CALL cp_fm_release(vec_soc_x)
       CALL cp_fm_release(vec_soc_y)
@@ -558,16 +554,8 @@ CONTAINS
                                  pref_overall=-0.5_dp*sqrt2)
 
       !<S|H_x|T^-1>
-      !! Convert to fm for transfer to img_fm
       CALL copy_dbcsr_to_fm(dbcsr_tmp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, &
-                              mtarget=img_fm, &
-                              nrow=nex, &
-                              ncol=nex, &
-                              s_firstrow=1, &
-                              s_firstcol=1, &
-                              t_firstrow=2, &
-                              t_firstcol=1 + nsg + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2, 2 + nsg, gaussi)
 
       IF (debug_this_module) THEN
          WRITE (log_unit, "(/,A)") "<S|H_x|T^-1> in Hartree / cm^-1"
@@ -577,15 +565,7 @@ CONTAINS
       END IF
 
       !<S|H_x|T^+1> takes a minus sign
-      CALL cp_fm_scale(-1.0_dp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, &
-                              mtarget=img_fm, &
-                              nrow=nex, &
-                              ncol=nex, &
-                              s_firstrow=1, &
-                              s_firstcol=1, &
-                              t_firstrow=2, &
-                              t_firstcol=1 + nsg + 2*ntp + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2, 2 + nsg + 2*ntp, -gaussi)
 
       IF (debug_this_module) THEN
          WRITE (log_unit, "(/,A)") "<S|H_x|T^+1> in Hartree / cm^-1"
@@ -615,14 +595,7 @@ CONTAINS
 
       !<S|H_y|T^-1>
       CALL copy_dbcsr_to_fm(dbcsr_tmp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, &
-                              mtarget=real_fm, &
-                              nrow=nex, &
-                              ncol=nex, &
-                              s_firstrow=1, &
-                              s_firstcol=1, &
-                              t_firstrow=2, &
-                              t_firstcol=1 + nsg + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2, 2 + nsg, z_one)
 
       IF (debug_this_module) THEN
          WRITE (log_unit, "(/,A)") "<S|H_y|T^-1> in Hartree / cm^-1"
@@ -632,14 +605,7 @@ CONTAINS
       END IF
 
       !<S|H_y|T^+1>
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, &
-                              mtarget=real_fm, &
-                              nrow=nex, &
-                              ncol=nex, &
-                              s_firstrow=1, &
-                              s_firstcol=1, &
-                              t_firstrow=2, &
-                              t_firstcol=1 + nsg + 2*ntp + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2, 2 + nsg + 2*ntp, z_one)
 
       IF (debug_this_module) THEN
          WRITE (log_unit, "(/,A)") "<S|H_y|T^+1> in Hartree / cm^-1"
@@ -667,14 +633,7 @@ CONTAINS
 
       !<S|H_z|T^0>
       CALL copy_dbcsr_to_fm(dbcsr_tmp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, &
-                              mtarget=img_fm, &
-                              nrow=nex, &
-                              ncol=nex, &
-                              s_firstrow=1, &
-                              s_firstcol=1, &
-                              t_firstrow=2, &
-                              t_firstcol=1 + nsg + ntp + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2, 2 + nsg + ntp, gaussi)
 
       IF (debug_this_module) THEN
          WRITE (log_unit, "(/,A)") "<S|H_z|T^0> in Hartree / cm^-1"
@@ -718,14 +677,7 @@ CONTAINS
 
       !<T^0|H_x|T^+1>
       CALL copy_dbcsr_to_fm(dbcsr_tmp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, &
-                              mtarget=img_fm, &
-                              nrow=nex, &
-                              ncol=nex, &
-                              s_firstrow=1, &
-                              s_firstcol=1, &
-                              t_firstrow=1 + nsg + ntp + 1, &
-                              t_firstcol=1 + nsg + 2*ntp + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2 + nsg + ntp, 2 + nsg + 2*ntp, gaussi)
 
       IF (debug_this_module) THEN
          WRITE (log_unit, "(/,A)") "<T^0|H_x|T^+1> in Hartree / cm^-1"
@@ -736,15 +688,7 @@ CONTAINS
 
       !<T^-1|H_x|T^0>, takes a minus sign and a transpose (because computed <T^0|H_x|T^-1>)
       CALL cp_fm_transpose(tmp_fm, work_fm)
-      CALL cp_fm_scale(-1.0_dp, work_fm)
-      CALL cp_fm_to_fm_submat(msource=work_fm, &
-                              mtarget=img_fm, &
-                              nrow=nex, &
-                              ncol=nex, &
-                              s_firstrow=1, &
-                              s_firstcol=1, &
-                              t_firstrow=1 + nsg + 1, &
-                              t_firstcol=1 + nsg + ntp + 1)
+      CALL cp_cfm_add_fm_block(work_fm, hami_cfm, 2 + nsg, 2 + nsg + ntp, -gaussi)
 
       IF (debug_this_module) THEN
          WRITE (log_unit, "(/,A)") "<T^-1|H_x|T^0> in Hartree / cm^-1"
@@ -772,13 +716,7 @@ CONTAINS
 
       !<T^0|H_y|T^+1>
       CALL copy_dbcsr_to_fm(dbcsr_tmp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, &
-                              mtarget=real_fm, &
-                              nrow=nex, &
-                              ncol=nex, &
-                              s_firstrow=1, &
-                              s_firstcol=1, t_firstrow=1 + nsg + ntp + 1, &
-                              t_firstcol=1 + nsg + 2*ntp + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2 + nsg + ntp, 2 + nsg + 2*ntp, z_one)
 
       IF (debug_this_module) THEN
          WRITE (log_unit, "(/,A)") "<T^0|H_y|T^+1> in Hartree / cm^-1"
@@ -789,14 +727,7 @@ CONTAINS
 
       !<T^-1|H_y|T^0>, takes a minus sign and a transpose
       CALL cp_fm_transpose(tmp_fm, work_fm)
-      CALL cp_fm_scale(-1.0_dp, work_fm)
-      CALL cp_fm_to_fm_submat(msource=work_fm, &
-                              mtarget=real_fm, &
-                              nrow=nex, &
-                              ncol=nex, &
-                              s_firstrow=1, &
-                              s_firstcol=1, t_firstrow=1 + nsg + 1, &
-                              t_firstcol=1 + nsg + ntp + 1)
+      CALL cp_cfm_add_fm_block(work_fm, hami_cfm, 2 + nsg, 2 + nsg + ntp, -z_one)
 
       IF (debug_this_module) THEN
          WRITE (log_unit, "(/,A)") "<T^0|H_y|T^+1> in Hartree / cm^-1"
@@ -824,14 +755,7 @@ CONTAINS
 
       !<T^+1|H_z|T^+1>
       CALL copy_dbcsr_to_fm(dbcsr_tmp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, &
-                              mtarget=img_fm, &
-                              nrow=nex, &
-                              ncol=nex, &
-                              s_firstrow=1, &
-                              s_firstcol=1, &
-                              t_firstrow=1 + nsg + 2*ntp + 1, &
-                              t_firstcol=1 + nsg + 2*ntp + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2 + nsg + 2*ntp, 2 + nsg + 2*ntp, gaussi)
 
       IF (debug_this_module) THEN
          WRITE (log_unit, "(/,A)") "<T^+1|H_z|T^+1> in Hartree / cm^-1"
@@ -841,15 +765,7 @@ CONTAINS
       END IF
 
       !<T^-1|H_z|T^-1>, takes a minus sign
-      CALL cp_fm_scale(-1.0_dp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, &
-                              mtarget=img_fm, &
-                              nrow=nex, &
-                              ncol=nex, &
-                              s_firstrow=1, &
-                              s_firstcol=1, &
-                              t_firstrow=1 + nsg + 1, &
-                              t_firstcol=1 + nsg + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2 + nsg, 2 + nsg, -gaussi)
 
       IF (debug_this_module) THEN
          WRITE (log_unit, "(/,A)") "<T^-1|H_z|T^-1> in Hartree / cm^-1"
@@ -868,11 +784,7 @@ CONTAINS
          WRITE (log_unit, '(A)') "Diagonlzing SOC-Matrix"
       END IF
 
-      !Set-up the complex hermitian perturbation matrix
-      CALL cp_cfm_create(hami_cfm, full_struct)
-      CALL cp_fm_to_cfm(real_fm, img_fm, hami_cfm)
-
-      !!Optinal Output: SOC-Matrix
+      ! Optional output of the SOC matrix
       IF (logger%para_env%is_source()) THEN
          log_unit = cp_print_key_unit_nr(logger, &
                                          tddfpt_print_section, &
@@ -917,30 +829,22 @@ CONTAINS
             END IF
             WRITE (log_unit, '(A)') "____________________________________________________"
          END IF
-         ALLOCATE (real_tmp(ntot, ntot), img_tmp(ntot, ntot))
-         real_tmp = 0_dp
-         img_tmp = 0_dp
-
-         CALL cp_fm_get_submatrix(real_fm, real_tmp, 1, 1, ntot, ntot)
-         CALL cp_fm_get_submatrix(img_fm, img_tmp, 1, 1, ntot, ntot)
+         ALLOCATE (soc_matrix(ntot, ntot))
+         CALL cp_cfm_get_submatrix(hami_cfm, soc_matrix)
 
          IF (log_unit > 0) THEN
             DO jj = 1, ntot
                DO ii = 1, ntot
                   WRITE (unit=log_unit, fmt="(I3,5X,I3,5X,f16.8,5X,f16.8)") ii, jj, &
-                     real_tmp(ii, jj)*unit_scale, &
-                     img_tmp(ii, jj)*unit_scale
+                     REAL(soc_matrix(ii, jj), dp)*unit_scale, AIMAG(soc_matrix(ii, jj))*unit_scale
                END DO !! jj
             END DO        !! ii
             WRITE (log_unit, '(A)') "                   END SOC-MATRIX                   "
             WRITE (log_unit, '(A)') "____________________________________________________"
             WRITE (log_unit, '(A)') "____________________________________________________"
          END IF !(log_unit)
-         DEALLOCATE (real_tmp, img_tmp)
+         DEALLOCATE (soc_matrix)
       END IF !print_some
-
-      CALL cp_fm_release(real_fm)
-      CALL cp_fm_release(img_fm)
 
       ! Diagonalize the Hamiltonian
       ALLOCATE (tmp_evals(ntot))
