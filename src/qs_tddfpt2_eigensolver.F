@@ -400,9 +400,6 @@ CONTAINS
       do_bse = tddfpt_control%do_bse
       do_bse_w_only = tddfpt_control%do_bse_w_only
       do_bse_gw_only = tddfpt_control%do_bse_gw_only
-      IF (do_bse) do_hfx = .FALSE.
-      IF (do_bse_w_only) do_hfx = .FALSE.
-      IF (do_bse_gw_only) do_hfx = .FALSE.
 
       IF (debug_this_module) THEN
          CPASSERT(nspins > 0)

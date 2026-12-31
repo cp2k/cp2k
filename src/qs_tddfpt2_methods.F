@@ -855,6 +855,12 @@ CONTAINS
          do_hfxlr = .FALSE.
       END IF
 
+      ! the BSE modes use no exact exchange of the functional in the TDDFPT kernel and therefore no ADMM
+      IF (tddfpt_control%do_bse .OR. tddfpt_control%do_bse_w_only .OR. tddfpt_control%do_bse_gw_only) THEN
+         do_hfx = .FALSE.
+         do_admm = .FALSE.
+      END IF
+
       ! reset rks_triplets if UKS is in use
       IF (tddfpt_control%rks_triplets .AND. dft_control%nspins > 1) THEN
          tddfpt_control%rks_triplets = .FALSE.

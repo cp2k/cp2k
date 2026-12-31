@@ -505,7 +505,11 @@ CONTAINS
          IF (do_lrigpw .AND. (.NOT. is_rks_triplets)) THEN !
             CALL tddfpt2_lri_Amat(qs_env, sub_env, kernel_env%lri_env, lri_v_int, work_matrices%A_ia_munu_sub)
          END IF
+         END IF
+         END IF
 
+         ! always overwrite the result, also without Hartree and XC terms (do_bse_w_only, do_bse_gw_only):
+         ! after a restart of the solver it contains old values
          DO ispin = 1, nspins
             IF (ALLOCATED(work_matrices%evects_sub)) THEN
                CALL cp_dbcsr_sm_fm_multiply(work_matrices%A_ia_munu_sub(ispin)%matrix, &
@@ -519,8 +523,6 @@ CONTAINS
                                             ncol=nactive(ispin), alpha=1.0_dp, beta=0.0_dp)
             END IF
          END DO
-         END IF
-         END IF
       END DO
 
       CALL timestop(handle)
