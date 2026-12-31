@@ -346,6 +346,8 @@ MODULE post_scf_bandstructure_types
                                                       Sigma_x_exists = .FALSE., &
                                                       Sigma_c_freq_zero_exists = .FALSE.
       CHARACTER(LEN=default_path_length)           :: prefix = ""
+      ! first part of the names of all result files, e.g. <project_name>-bandstructure_DFT
+      CHARACTER(LEN=default_string_length)         :: project_name = ""
       INTEGER                                      :: unit_nr = -1
 
       ! parameters and data for basis sets
@@ -404,9 +406,6 @@ MODULE post_scf_bandstructure_types
                                                       energy_window_floquet = -1.0_dp, &
                                                       floquet_mem_fill_fraction = -1.0_dp, &
                                                       floquet_temperature = -1.0_dp
-      CHARACTER(LEN=default_string_length)         :: floquet_dos_file = "", &
-                                                      floquet_qe_file = "", &
-                                                      floquet_bs_file = ""
 
       ! quantities only needed for small cells and k-point sampling in DFT (tensor_kp)
       INTEGER                                      :: nkp_scf_desymm = -1, &

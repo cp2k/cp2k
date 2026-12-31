@@ -2534,7 +2534,8 @@ CONTAINS
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="FILE_NAME", &
-                          description="File name used for band structure", &
+                          description="File name used for band structure. If the file exists, the new "// &
+                          "band structure is appended.", &
                           usage="FILE_NAME <filename>", default_c_val="", &
                           type_of_var=char_t, n_var=1)
       CALL section_add_keyword(section, keyword)

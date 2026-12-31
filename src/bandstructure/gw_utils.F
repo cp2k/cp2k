@@ -4590,7 +4590,7 @@ CONTAINS
             ikp_for_print = ikp - bs_env%nkp_only_DOS
          END IF
 
-         fname = "bandstructure_SCF_and_G0W0"
+         fname = TRIM(bs_env%project_name)//"-bandstructure_SCF_and_G0W0"
 
          ! in an evGW0 run the spectrum of every cycle is appended, so only the very first
          ! cycle replaces the file

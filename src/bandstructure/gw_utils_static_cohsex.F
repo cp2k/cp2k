@@ -50,7 +50,6 @@ MODULE gw_utils_static_cohsex
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: default_path_length,&
-                                              default_string_length,&
                                               dp
    USE machine,                         ONLY: m_walltime
    USE parallel_gemm_api,               ONLY: fm_contract_ABA,&
@@ -267,7 +266,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'diagonalize_and_print'
 
       CHARACTER(LEN=3)                                   :: occ_vir
-      CHARACTER(LEN=default_string_length)               :: fname
+      CHARACTER(LEN=default_path_length)                 :: fname
       INTEGER                                            :: handle, i_col, i_row, ikp_for_print, &
                                                             iunit, j_col, j_row, m, n_mo, &
                                                             ncol_local, nrow_local
@@ -370,7 +369,7 @@ CONTAINS
             ikp_for_print = ikp - bs_env%nkp_only_DOS
          END IF
 
-         fname = "Quasiparticle_energies_singlepole"
+         fname = TRIM(bs_env%project_name)//"-Quasiparticle_energies_singlepole"
          IF (ikp_for_print == 1 .AND. ispin == 1) THEN
             CALL open_file(TRIM(fname), unit_number=iunit, file_status="REPLACE", file_action="WRITE")
          ELSE
