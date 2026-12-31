@@ -2997,8 +2997,9 @@ CONTAINS
       CALL keyword_create( &
          keyword, __LOCATION__, name="BIN_MESH", &
          description="Mesh of size n x m for binning the space coordinates x and y of "// &
-         "the LDOS $\rho(x,y,E)$. If -1, no binning is performed and the "// &
-         "fine x, y resolution of the electron density from SCF is used.", &
+         "the LDOS $\rho(x,y,E)$. If n or m is -1, no binning is "// &
+         "performed in this direction and the fine resolution of the electron density "// &
+         "from SCF is used.", &
          usage="BIN_MESH  n m", &
          n_var=2, type_of_var=integer_t, default_i_vals=[10, 10])
       CALL section_add_keyword(section, keyword)
