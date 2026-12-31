@@ -291,7 +291,7 @@ CONTAINS
       INTEGER                                            :: i
 
       DO i = 1, 3
-         unit_cell_hmat(:, i) = cell_hmat(:, i)/REAL(npts(:), KIND=dp)
+         unit_cell_hmat(:, i) = cell_hmat(:, i)/REAL(npts(i), KIND=dp)
       END DO
 
    END SUBROUTINE dg_find_basis

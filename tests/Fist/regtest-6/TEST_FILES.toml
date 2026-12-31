@@ -4,6 +4,11 @@
 "water_3_ddist.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = 0.124331490580E-01}]
 # distributed grid for spme/pme
 "JAC_distr.inp"             = [{matcher = "M002", tol = 1.0E-14, ref = -123.353543684}]
+# PME in a monoclinic cell with different numbers of grid points along A and C
+"zro2_monoclinic_pme.inp"   = [
+  {matcher = "M011", tol = 1.0E-12, ref = -31.964359384385524},
+  {matcher = "M031", tol = 1.0E-09, ref = -1.70295389467E+05},
+]
 # Central Force Water test (Nir)
 "cf_genpot.inp"             = [{matcher = "M002", tol = 1.0E-14, ref = -0.437747928494E+00}]
 # Tersoff potential test
