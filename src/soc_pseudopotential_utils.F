@@ -121,6 +121,8 @@ CONTAINS
 
       CALL timeset(routineN, handle)
       CALL cp_cfm_get_info(cfm_mat_target, nrow_global=nrows, ncol_global=ncols)
+      ! Callers use all of local_data, including padding left untouched by PZGEADD.
+      CALL cp_cfm_set_all(cfm_mat_target, z_zero)
       CALL cp_cfm_to_cfm(cfm_mat_source, cfm_mat_target, nrows, ncols, nstart_row, nstart_col, 1, 1)
       CALL timestop(handle)
 

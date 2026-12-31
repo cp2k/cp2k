@@ -421,8 +421,8 @@ CONTAINS
 !>        The real kernel acts on one component of the complex AO density at a time.
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param rho_AO_cfm input AO x AO density matrix
-!> \param imaginary Select the imaginary component of the density
 !> \param V_H_AO_fm output AO x AO Hartree potential
+!> \param imaginary Select the imaginary component of the density
 ! **************************************************************************************************
    SUBROUTINE compute_hartree_ri_rs(rtbse_env, rho_AO_cfm, V_H_AO_fm, imaginary)
 
