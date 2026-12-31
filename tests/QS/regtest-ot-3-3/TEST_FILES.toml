@@ -6,5 +6,5 @@
 "Al-kpoint-mermin-lbfgs.inp"       = [{matcher = "E_total", tol = 1e-8, ref = -8.15998727195303}]
 "Al-kpoint-mermin-lbfgs-occ.inp"   = [{matcher = "E_total", tol = 1e-9, ref = -2.905039306720654}]
 "Al-kpoint-mermin-broyden-occ.inp" = [{matcher = "E_total", tol = 1e-9, ref = -2.905039306769966}]
-"Al-kpoint-mermin-diis-occ.inp"    = [{matcher = "E_total", tol = 1e-6, ref = -8.16335068358016}]
+"Al-kpoint-mermin-diis-occ.inp"    = [{matcher = "E_total", tol = 1e-6, ref = -8.171958773751198}]
 #EOF

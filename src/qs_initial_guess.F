@@ -674,10 +674,15 @@ CONTAINS
                                         nspin, nelectron_spin, ounit, para_env, &
                                         qs_env%rel_control)
 
+         ! With smearing, init_scf_loop obtains the Bloch orbitals from H[P_atomic].
+         ! Projecting random Gamma orbitals here would overwrite the atomic density.
+         IF (do_kpoints .AND. scf_control%use_ot .AND. scf_control%density_guess /= external_density_guess .AND. &
+             (dft_control%smear .OR. scf_control%smear%do_smear)) THEN
+            need_mos = dft_control%do_admm .OR. do_hfx_ri_mo .OR. scf_control%diagonalization%mom
+         END IF
+
          DO ispin = 1, nspin
 
-            ! The orbital transformation method (OT) requires not only an
-            ! initial density matrix, but also an initial wavefunction (MO set)
             IF (ofgpw .AND. (scf_control%use_ot .OR. scf_env%method == ot_diag_method_nr)) THEN
                ! get orbitals later
             ELSE

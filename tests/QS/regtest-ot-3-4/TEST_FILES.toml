@@ -21,7 +21,7 @@
 ]
 "Al-kpoint-mermin-roks.inp"                  = [
   {matcher = "E_total", tol = 1e-6, ref = -2.181856475241352},
-  {matcher = "Electronic_entropic_energy", tol = 1e-4, ref = -0.00007227407734},
+  {matcher = "Electronic_entropic_energy", tol = 1e-4, ref = -0.00007219977431},
   {matcher = "Integrated_spin_density", tol = 1e-7, ref = 0.9999998273},
   {matcher = "TextAbsent", text = "K-point smearing includes the first band"},
   {matcher = "TextAbsent", text = "K-point smearing includes the last band"},
