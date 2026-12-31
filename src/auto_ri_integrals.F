@@ -25,15 +25,20 @@ MODULE auto_ri_integrals
                                               coulomb_integral_context_type,&
                                               coulomb_integral_init
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_lu_invert,&
+                                              cp_cfm_scale_and_add_fm
+   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+                                              cp_cfm_release,&
+                                              cp_cfm_to_fm,&
+                                              cp_cfm_type,&
+                                              cp_fm_to_cfm
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, dbcsr_distribution_release, &
         dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_stored_coordinates, dbcsr_put_block, &
         dbcsr_release, dbcsr_type, dbcsr_type_symmetric
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
-                                              cp_fm_syrk,&
-                                              cp_fm_uplo_to_full
-   USE cp_fm_diag,                      ONLY: cp_fm_geeig
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_scale_and_add,&
+                                              cp_fm_transpose
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
@@ -50,6 +55,8 @@ MODULE auto_ri_integrals
                                               coulomb_operator_type,&
                                               library_libint
    USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: gaussi,&
+                                              z_one
    USE mathlib,                         ONLY: diamat_all
    USE message_passing,                 ONLY: mp_para_env_type
    USE orbital_pointers,                ONLY: init_orbital_pointers,&
@@ -58,8 +65,7 @@ MODULE auto_ri_integrals
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE r12_fundamentals,                ONLY: r12_fundamentals_init
-   USE ri_rs_api,                       ONLY: regularized_inverse_eigenvalues,&
-                                              ri_rs_env
+   USE ri_rs_api,                       ONLY: ri_rs_env
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -629,8 +635,10 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Computes the smooth regularized inverse of the optimized fitting metric M_opt.
 !>
-!>        The generalized problem M_opt X=M_AA X λ separates linearly dependent directions.
-!>        The result is M_opt^+ = X diag(λ/(λ² + μ²)) X^T, μ = ε mean(λ), ε = optimized_M_regularization.
+!>        The generalized problem M_opt X=M_AA X λ, X^T M_AA X = 1, separates linearly dependent
+!>        directions; the mean of its eigenvalues λ is 1.
+!>        The result is M_opt^+ = X diag(λ/(λ² + ε²)) X^T, ε = optimized_M_regularization. With
+!>        λ/(λ² + ε²) = Re 1/(λ + iε), M_opt^+ = Re (M_opt + iε M_AA)^-1 needs no diagonalization.
 !> \param qs_env ...
 !> \param auto_ri AUTO_RI settings and data
 !> \param M_pq optimized RI fitting metric
@@ -638,26 +646,24 @@ CONTAINS
    SUBROUTINE compute_M_pq_inv(qs_env, auto_ri, M_pq)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
-      TYPE(cp_fm_type), INTENT(INOUT)                    :: M_pq
+      TYPE(cp_fm_type), INTENT(IN)                       :: M_pq
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_M_pq_inv'
 
       INTEGER                                            :: handle, ncol_local, nrow_local, &
                                                             RI_size_opt
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(KIND=dp), ALLOCATABLE                         :: eigenval(:), factors(:)
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: M_pq_AA_local, M_pq_local
-      TYPE(cp_fm_type)                                   :: M_pq_AA, work, X_pq
+      TYPE(cp_cfm_type)                                  :: complex_M
+      TYPE(cp_fm_type)                                   :: M_pq_AA
 
       CALL timeset(routineN, handle)
 
       RI_size_opt = SUM(auto_ri%sizes_opt_RI)
       CALL create_distributed_matrix(qs_env, auto_ri%M_pq_inv, &
                                      RI_size_opt, RI_size_opt)
-      CALL create_distributed_matrix(qs_env, X_pq, RI_size_opt, RI_size_opt)
       CALL create_distributed_matrix(qs_env, M_pq_AA, RI_size_opt, RI_size_opt)
-      CALL create_distributed_matrix(qs_env, work, RI_size_opt, RI_size_opt)
       CALL cp_fm_get_info(M_pq, nrow_local=nrow_local, ncol_local=ncol_local, &
                           row_indices=row_indices, col_indices=col_indices, &
                           local_data=M_pq_local)
@@ -668,18 +674,16 @@ CONTAINS
                                row_indices(:nrow_local), col_indices(:ncol_local), &
                                auto_ri%sizes_opt_RI)
 
-      ALLOCATE (eigenval(RI_size_opt))
-      CALL cp_fm_geeig(M_pq, M_pq_AA, X_pq, eigenval, work)
-      CALL compute_optimized_M_pq_inv_factors(eigenval, factors)
-      CALL cp_fm_column_scale(X_pq, factors)
-      CALL cp_fm_syrk("U", "N", RI_size_opt, 1.0_dp, X_pq, 1, 1, 0.0_dp, &
-                      auto_ri%M_pq_inv)
-      CALL cp_fm_uplo_to_full(auto_ri%M_pq_inv, work)
-
-      DEALLOCATE (eigenval, factors)
-      CALL cp_fm_release(X_pq)
+      CALL cp_cfm_create(complex_M, M_pq%matrix_struct)
+      CALL cp_fm_to_cfm(msourcer=M_pq, mtarget=complex_M)
+      CALL cp_cfm_scale_and_add_fm(z_one, complex_M, optimized_M_regularization*gaussi, M_pq_AA)
+      CALL cp_cfm_lu_invert(complex_M)
+      CALL cp_cfm_to_fm(complex_M, mtargetr=auto_ri%M_pq_inv)
+      ! the inverse from an LU decomposition is not exactly symmetric (M_pq_AA: work matrix)
+      CALL cp_fm_transpose(auto_ri%M_pq_inv, M_pq_AA)
+      CALL cp_fm_scale_and_add(0.5_dp, auto_ri%M_pq_inv, 0.5_dp, M_pq_AA)
+      CALL cp_cfm_release(complex_M)
       CALL cp_fm_release(M_pq_AA)
-      CALL cp_fm_release(work)
 
       CALL timestop(handle)
 
@@ -714,32 +718,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_M_pq_inv_and_V_pq_molecular
-
-! **************************************************************************************************
-!> \brief Forms f_i = sqrt(λ_i/(λ_i² + μ²)), μ = ε mean(λ), for the eigenvalues of the RI metric matrix M_PQ:
-!>        the square root of the smooth regularized inverse (regularized_inverse_eigenvalues).
-!> \param eigenval generalized metric eigenvalues
-!> \param factors square roots of the regularized inverse eigenvalues
-! **************************************************************************************************
-   SUBROUTINE compute_optimized_M_pq_inv_factors(eigenval, factors)
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenval
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
-         INTENT(OUT)                                     :: factors
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_optimized_M_pq_inv_factors'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      CPASSERT(MAXVAL(eigenval) > 0.0_dp)
-      ! the generalized eigenvalues of two positive definite matrices are positive; MAX removes round-off
-      ALLOCATE (factors(SIZE(eigenval)))
-      factors(:) = SQRT(MAX(regularized_inverse_eigenvalues(eigenval, optimized_M_regularization), 0.0_dp))
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_optimized_M_pq_inv_factors
 
 ! **************************************************************************************************
 !> \brief Copies atom-local diagonal blocks M^AA from a distributed metric M.
