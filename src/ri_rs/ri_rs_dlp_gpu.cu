@@ -13,6 +13,10 @@
 #include <memory>
 #include <vector>
 
+#if defined(_OMP_H)
+#error "OpenMP should not be used in .cu files to accommodate HIP."
+#endif
+
 namespace {
 constexpr int threads = 256;
 constexpr double zero = 0, one = 1;
