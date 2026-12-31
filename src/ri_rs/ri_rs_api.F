@@ -36,6 +36,7 @@ MODULE ri_rs_api
         hermitian_columns_from_real, image_weights_of_ll, ll_batch_cols, ll_images_at_k_points, &
         ll_images_batch, ll_indices, mesh_points_in_exchange_order, project_X_ll_to_ri_basis, &
         project_ri_matrix_to_X_ll, ri_columns_per_batch, unpack_ll_columns
+   USE ri_rs_kp_compute_Z_lP,                ONLY: Z_lP_charge_column_prefactor
    USE ri_rs_kp_compute_d_lP_numeric,        ONLY: write_ri_rs_progress
    USE ri_rs_kp_exchange_energy,             ONLY: &
         accumulate_exchange_phi_z, add_exchange_energy_singular_correction, &
@@ -137,8 +138,8 @@ MODULE ri_rs_api
              mo_coefficients_of_rank
 
    ! RI metric M(q), fitted interaction M(q)⁻¹ V(q) M(q)⁻¹, K(q) and charge neutralisation
-   PUBLIC :: atom_contractions, charges_of_ri_functions, compute_ri_interaction_q, &
-             compute_metric_inverse_at_q_zero, coulomb_matrix_from_K_q, &
+   PUBLIC :: Z_lP_charge_column_prefactor, atom_contractions, charges_of_ri_functions, &
+             compute_ri_interaction_q, compute_metric_inverse_at_q_zero, coulomb_matrix_from_K_q, &
              neutralise_fitted_ll_charge, ri_2c_integrals_cells_to_q, ri_2c_integrals_of_all_cells
 
    ! matrices X_ll'(k) and X_ll'(R) on (r_l, r_l'): FFT, projection on the RI basis

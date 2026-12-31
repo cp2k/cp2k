@@ -49,7 +49,7 @@ MODULE ri_rs_kp_compute_Z_lP
       REAL(dp), ALLOCATABLE :: phi_local(:, :)
    END TYPE ao_cell_type
 
-   PUBLIC :: compute_Z_lP_q, solve_adjoint_Z_lP_q
+   PUBLIC :: Z_lP_charge_column_prefactor, compute_Z_lP_q, solve_adjoint_Z_lP_q
 
 CONTAINS
 
@@ -396,7 +396,7 @@ CONTAINS
          COMPLEX(KIND=dp)                                   :: phase
          INTEGER                                            :: info, l, lp
          LOGICAL, ALLOCATABLE                               :: active_grid_point(:)
-         REAL(KIND=dp)                                      :: cut_factor, metric_head, volume
+         REAL(KIND=dp)                                      :: cut_factor
          REAL(KIND=dp), ALLOCATABLE                         :: scale(:)
 
          ALLOCATE (SCALE(n_grid), active_grid_point(n_grid))
@@ -404,11 +404,7 @@ CONTAINS
          IF (PRESENT(correction)) d_lP_q(:, :) = d_lP_q + correction(:, :, local_index_of_q(iq))
          IF (PRESENT(charge_lq)) THEN
             ! The scalar head of the Γ-point correction is separate. Keep all Gaussian RI functions.
-            volume = ri_rs_kp%ri_rs%cell%deth
-            IF (COUNT(ri_rs_kp%ri_rs%cell%perd == 1) == 2) volume = periodic_area_2d(ri_rs_kp%ri_rs%cell)
-            CPASSERT(volume > 0.0_dp)
-            metric_head = pi/ri_rs_kp%ri_rs%ri_metric%omega**2
-            d_lP_q(:, 1) = metric_head/SQRT(volume)*charge_lq(:, iq)
+            d_lP_q(:, 1) = Z_lP_charge_column_prefactor(ri_rs_kp)*charge_lq(:, iq)
          END IF
 
          ! Each nonzero representative carries weight two; its adjoint supplies the omitted -R.
@@ -467,6 +463,32 @@ CONTAINS
       END SUBROUTINE solve_q
 
    END SUBROUTINE solve_for_Z_lP_q
+
+! **************************************************************************************************
+!> \brief Prefactor π/(ω_RI² √Ω) of the first column of Z_lP(q=0), with the q = 0 component π/ω_RI²
+!>        of the RI metric erfc(ω_RI r)/r. Divided by it, this column of the solution Z_lP holds the
+!>        charges Q_l of the grid points,
+!>
+!>          Σ_l Q_l ϕ_μ(k,r_l)* ϕ_ν(k,r_l) ≈ S_μν(k).
+!>
+!>        Ω is the cell volume, for a slab the layer area, independent of the vacuum.
+!> \param ri_rs_kp RI metric and cell
+!> \return prefactor
+! **************************************************************************************************
+   FUNCTION Z_lP_charge_column_prefactor(ri_rs_kp) RESULT(prefactor)
+      TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
+      REAL(KIND=dp)                                      :: prefactor
+
+      REAL(KIND=dp)                                      :: volume
+
+      ASSOCIATE (cell => ri_rs_kp%ri_rs%cell)
+         volume = cell%deth
+         IF (COUNT(cell%perd == 1) == 2) volume = periodic_area_2d(cell)
+      END ASSOCIATE
+      CPASSERT(volume > 0.0_dp)
+      prefactor = pi/ri_rs_kp%ri_rs%ri_metric%omega**2/SQRT(volume)
+
+   END FUNCTION Z_lP_charge_column_prefactor
 
 ! **************************************************************************************************
 !> \brief Solve a possibly rank-deficient Hermitian D matrix without Tikhonov regularization.

@@ -117,15 +117,16 @@ MODULE hfx_ri_rs_kp
                                               qs_upf_inverse_type
    USE ri_rs_api,                       ONLY: &
         X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_fft_release, X_ll_fft_type, &
-        X_ll_k_to_cells, accumulate_exchange_phi_z, add_exchange_energy_singular_correction, &
-        add_ll_matrices_times_vectors, ao_bloch_sums_on_grid, budget_after_reserve, &
-        columns_per_mpi_batch, complex_bytes, compute_G_ll_k_from_MOs, compute_ri_interaction_q, &
-        eps_kpoint, erfc_zero_mode, exchange_energy_and_derivative_from_Phi_PQ, &
-        exchange_operator_times_orbitals, exchange_singular_correction_virial, &
-        finish_exchange_derivatives, forces_stress_from_ao_values, &
-        forces_stress_from_fit_coefficients, forces_stress_from_metric_and_coulomb, &
-        full_k_mesh_of_scf, grid_and_auto_ri_from_first_geometry, image_weights_of_ll, &
-        library_bytes, ll_fft_and_coulomb_matrices, ll_images_at_k_points, &
+        X_ll_k_to_cells, Z_lP_charge_column_prefactor, accumulate_exchange_phi_z, &
+        add_exchange_energy_singular_correction, add_ll_matrices_times_vectors, &
+        ao_bloch_sums_on_grid, budget_after_reserve, columns_per_mpi_batch, complex_bytes, &
+        compute_G_ll_k_from_MOs, compute_ri_interaction_q, eps_kpoint, erfc_zero_mode, &
+        exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
+        exchange_singular_correction_virial, finish_exchange_derivatives, &
+        forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &
+        forces_stress_from_metric_and_coulomb, full_k_mesh_of_scf, &
+        grid_and_auto_ri_from_first_geometry, image_weights_of_ll, library_bytes, &
+        ll_fft_and_coulomb_matrices, ll_images_at_k_points, ll_indices, &
         mesh_points_in_exchange_order, metric_and_coulomb_adjoints, min_screening_exponent, &
         read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, &
         ri_rs_first_geometry_type, ri_rs_kp_create, set_ri_rs_kp_defaults, &
@@ -588,19 +589,27 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief HFX matrices of a band structure at its k points k′,
 !>
-!>          K(k′) = α s ϕ(k′)† Y(k′) ϕ(k′) + 2 α s a S(k′) P(k′) S(k′),
-!>          Y_ll'(k′) = -Σ_R e^{ik′·R} V_ll'(R) D_ll'(R),
+!>          K(k′) = α s ϕ(k′)† Y(k′) ϕ(k′),
+!>          Y_ll'(k′) = Σ_R e^{ik′·R} Y_ll'(R),   Y_ll'(R) = -[V_ll'(R) - 2 a Q_l Q_l'] D_ll'(R),
 !>
-!>        with the exact AO Bloch sums ϕ_μ(k′,r_l), D_ll'(R) of the density matrix P(R) of the last
-!>        Kohn-Sham build (the one of K(R) in H(R), not the one after the last diagonalisation) and
-!>        the same images R of every (r_l, r_l') as on the SCF k mesh, where K(k′) is the K(k) of
-!>        the SCF. Between the mesh points K(k′) replaces the Fourier sum of the images K(R), which
-!>        does not know S(k′): its error enters the band energies divided by the smallest eigenvalue
-!>        of S(k′). P(k′) is the Fourier sum of the images P(R). With ADMM,
-!>        K(k′), S(k′) and P(k′) are those of the AUX_FIT basis, and admm_ks_matrices_at_band_kpoints
+!>        with α the fraction of HFX, s = 1/2 (RKS) or 1 (UKS), the exact AO Bloch sums ϕ_μ(k′,r_l),
+!>        D_ll'(R) of the density matrix P(R) of the last Kohn-Sham build (the one of K(R) in H(R),
+!>        not the one after the last diagonalisation) and the same images R of every (r_l, r_l') as
+!>        on the SCF k mesh. a (overlap_coefficient) is the part of the q = 0 interaction that
+!>        V_ll'(R) does not contain: the finite charge term of erf(ω r)/r and, in 3D, the correction
+!>        of the 1/|q|² singularity. The charges Q_l of the grid points are fitted to the
+!>        overlap matrix (charges_fitted_to_overlap),
+!>
+!>          Σ_l Q_l ϕ_μ(k,r_l)* ϕ_ν(k,r_l) ≈ S_μν(k).
+!>
+!>        On the SCF k mesh, the term with a is equal to the term 2 α s a S(k) P(k) S(k) of the SCF up
+!>        to the error of this fit. Between the mesh points, S(k′) P(k′) S(k′) cannot be used: P(k′)
+!>        would be the Fourier sum of P(R), which decays slowly in a diffuse AO basis. D_ll'(R), the
+!>        density matrix between two points in real space, decays faster.
+!>        With ADMM, K(k′) is that of the AUX_FIT basis, and admm_ks_matrices_at_band_kpoints
 !>        brings K(k′) together with the rest of the auxiliary Kohn-Sham matrix into the orbital
 !>        basis. Nothing without DFT%XC%HF%RI_RS.
-!> \param qs_env HF data and overlap images
+!> \param qs_env HF data and density matrix images
 !> \param kpoint band-structure k points with their kp groups and matrix pools
 !> \param matrix_ks Kohn-Sham images H(R) of the SCF
 !> \param matrix_ks_bands H(R) - K(R), with ADMM H(R) - M(R) (admm_ks_matrices_at_band_kpoints);
@@ -618,20 +627,19 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_matrices_at_band_kpoints'
 
       COMPLEX(KIND=dp), ALLOCATABLE :: D_k(:, :, :), exchange_times_ao(:, :, :), &
-         hfx_matrix_one_k(:, :), orbitals(:, :, :), P_band(:, :, :), P_mesh(:, :, :), &
-         phi_band(:, :, :), S_band(:, :, :), Y_band(:, :, :)
+         hfx_matrix_one_k(:, :), orbitals(:, :, :), P_mesh(:, :, :), phi_band(:, :, :), &
+         Y_band(:, :, :)
       INTEGER :: first_band, first_image(3), handle, i_batch, i_img, ik, ik_band, ik_local, ispin, &
          last_image(3), n_ao, n_band, n_band_kpoints_per_batch, n_ll_max, nimages, nspins, owner
       INTEGER, ALLOCATABLE                               :: band_counts(:), band_order(:)
       LOGICAL                                            :: antiperiodic(3)
       REAL(KIND=dp)                                      :: alpha_s
-      REAL(KIND=dp), ALLOCATABLE                         :: D_R(:, :, :), image_weights(:, :, :), &
-                                                            weights(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: image_weights(:, :, :), weights(:, :), &
+                                                            Y_R(:, :, :)
       TYPE(cp_cfm_type), ALLOCATABLE                     :: hfx_matrix_ao(:, :)
       TYPE(cp_fm_pool_type), POINTER                     :: ao_ao_fm_pool
       TYPE(cp_fm_struct_type), POINTER                   :: ao_struct, matrix_struct
       TYPE(cp_fm_type)                                   :: fm_template
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       TYPE(hfx_type), DIMENSION(:, :), POINTER           :: x_data
@@ -653,7 +661,6 @@ CONTAINS
       nimages = dft_control%nimages
       n_ao = ri_rs_hfx%ri_rs_kp%n_ao
       alpha_s = x_data(1, 1)%general_parameter%fraction*ri_rs_hfx%spin_factor
-      CALL ao_basis_overlap(qs_env, matrix_s)
 
       ! K(k′) in the AO basis of the HFX: the orbital basis of H(k′), with ADMM the AUX_FIT basis
       CALL get_kpoint_info(kpoint, mpools=mpools)
@@ -688,13 +695,14 @@ CONTAINS
                                      .TRUE., to_k=P_mesh)
          CALL density_orbitals_on_grid(ri_rs_hfx, P_mesh, orbitals, weights)
          DO i_batch = 1, SIZE(ri_rs_hfx%ll)
-            ! Keep -D(R) V(R) for the current grid columns through all band k points.
+            ! Y_ll'(R) of the pairs (r_l, r_l') of this batch
             plan => ri_rs_hfx%ll(i_batch)%plan
             ALLOCATE (D_k(plan%n_ll, 1, ri_rs_hfx%kpoints%nkp))
-            ALLOCATE (D_R, MOLD=ri_rs_hfx%ll(i_batch)%V_R)
+            ALLOCATE (Y_R, MOLD=ri_rs_hfx%ll(i_batch)%V_R)
             CALL compute_G_ll_k_from_MOs(plan, para_env, orbitals, weights, D_k)
-            CALL X_ll_k_to_cells(D_k, plan, values_R=D_R, multiply_R=ri_rs_hfx%ll(i_batch)%V_R, product_scale=-1.0_dp)
+            CALL X_ll_k_to_cells(D_k, plan, values_R=Y_R)
             DEALLOCATE (D_k)
+            CALL exchange_matrix_on_grid_from_density(ri_rs_hfx, i_batch, Y_R)
 
             ! Bound Y(k′) on the rank with the most pairs so that all ranks make the same passes.
             n_ll_max = MAXVAL(plan%ll_counts)
@@ -708,31 +716,19 @@ CONTAINS
                   CALL ao_bloch_sums_on_grid(ri_rs_hfx%ri_rs_kp, phi_band, &
                                              xkp_batch(:, para_env%mepos + 1:n_band:para_env%num_pe))
                   ALLOCATE (Y_band(plan%n_ll, 1, n_band))
-                  CALL ll_images_at_k_points(plan, D_R, ri_rs_hfx%kpoints%nkp_grid, &
+                  CALL ll_images_at_k_points(plan, Y_R, ri_rs_hfx%kpoints%nkp_grid, &
                                              first_image, last_image, image_weights, &
                                              xkp_batch(:, band_order), Y_band(:, 1, :), &
                                              [(ik, ik=1, n_band)], antiperiodic=antiperiodic)
                   ALLOCATE (exchange_times_ao, MOLD=phi_band)
                   exchange_times_ao(:, :, :) = z_zero
                   CALL add_ll_matrices_times_vectors(Y_band, para_env, plan, band_counts, phi_band, exchange_times_ao)
-                  IF (i_batch == 1) THEN
-                     ALLOCATE (S_band(n_ao, n_ao, band_counts(para_env%mepos)), &
-                               P_band(n_ao, n_ao, band_counts(para_env%mepos)))
-                     CALL transform_bloch_images(ri_rs_hfx, matrix_s(1, :), .FALSE., to_k=S_band, xkp=xkp_batch)
-                     CALL transform_bloch_images(ri_rs_hfx, ri_rs_hfx%density_matrix_images(ispin, :), &
-                                                 .TRUE., to_k=P_band, xkp=xkp_batch)
-                  END IF
                   DO ik = 1, n_band
                      owner = MODULO(ik - 1, para_env%num_pe)
                      IF (para_env%mepos == owner) THEN
                         ik_local = (ik - 1)/para_env%num_pe + 1
                         hfx_matrix_one_k(:, :) = alpha_s*MATMUL(CONJG(TRANSPOSE(phi_band(:, :, ik_local))), &
                                                                 exchange_times_ao(:, :, ik_local))
-                        IF (i_batch == 1) THEN
-                           hfx_matrix_one_k(:, :) = hfx_matrix_one_k + &
-                                                    2.0_dp*alpha_s*ri_rs_hfx%overlap_coefficient* &
-                                              MATMUL(S_band(:, :, ik_local), MATMUL(P_band(:, :, ik_local), S_band(:, :, ik_local)))
-                        END IF
                      END IF
                      CALL para_env%bcast(hfx_matrix_one_k, owner)
                      ik_band = first_band + ik - 1
@@ -742,10 +738,9 @@ CONTAINS
                      END IF
                   END DO
                END ASSOCIATE
-               IF (i_batch == 1) DEALLOCATE (S_band, P_band)
                DEALLOCATE (exchange_times_ao, Y_band, phi_band, band_order, band_counts)
             END DO
-            DEALLOCATE (D_R)
+            DEALLOCATE (Y_R)
          END DO
       END DO
 
@@ -785,6 +780,41 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE hfx_matrices_at_band_kpoints
+
+! **************************************************************************************************
+!> \brief Exchange matrix on the grid points, Y_ll'(R) = -[V_ll'(R) - 2 a Q_l Q_l'] D_ll'(R)
+!>        (hfx_matrices_at_band_kpoints)
+!> \param ri_rs_hfx V_ll'(R), a (overlap_coefficient) and Q_l (charges_fitted_to_overlap)
+!> \param i_batch batch of pairs (r_l, r_l')
+!> \param Y_R on entry D_ll'(R), on return Y_ll'(R), indexed (ll', 1, R)
+! **************************************************************************************************
+   SUBROUTINE exchange_matrix_on_grid_from_density(ri_rs_hfx, i_batch, Y_R)
+      TYPE(hfx_ri_rs_kp_type), INTENT(IN)                :: ri_rs_hfx
+      INTEGER, INTENT(IN)                                :: i_batch
+      REAL(KIND=dp), INTENT(INOUT)                       :: Y_R(:, :, :)
+
+      INTEGER                                            :: i_cell, i_ll, il, ilp
+      REAL(KIND=dp), ALLOCATABLE                         :: overlap_term_ll(:)
+
+      ALLOCATE (overlap_term_ll(ri_rs_hfx%ll(i_batch)%plan%n_ll))
+      !$OMP PARALLEL DEFAULT(NONE) PRIVATE(i_ll, i_cell, il, ilp) &
+      !$OMP SHARED(ri_rs_hfx, i_batch, overlap_term_ll, Y_R)
+      !$OMP DO
+      DO i_ll = 1, SIZE(overlap_term_ll)
+         CALL ll_indices(ri_rs_hfx%ll(i_batch)%plan%first_ll + i_ll - 1, il, ilp)
+         overlap_term_ll(i_ll) = 2.0_dp*ri_rs_hfx%overlap_coefficient* &
+                                 ri_rs_hfx%charges_fitted_to_overlap(il)*ri_rs_hfx%charges_fitted_to_overlap(ilp)
+      END DO
+      !$OMP END DO
+      !$OMP DO
+      DO i_cell = 1, SIZE(Y_R, 3)
+         Y_R(:, 1, i_cell) = (overlap_term_ll(:) - ri_rs_hfx%ll(i_batch)%V_R(:, 1, i_cell))*Y_R(:, 1, i_cell)
+      END DO
+      !$OMP END DO
+      !$OMP END PARALLEL
+      DEALLOCATE (overlap_term_ll)
+
+   END SUBROUTINE exchange_matrix_on_grid_from_density
 
 ! **************************************************************************************************
 !> \brief Forces and stress of the RI-RS HFX energy at the fixed density matrix P_μν(R),
@@ -1481,6 +1511,9 @@ CONTAINS
       !      ϕ_μ(k,r) ϕ_ν*(k-q,r) ≈ Σ_l ϕ_μ(k,r_l) ϕ_ν*(k-q,r_l) Σ_P Z_lP(q) φ_P(q,r)
       !
       CALL ri_rs_grid_and_fit_coefficients(qs_env, ri_rs_hfx)
+      ! Charges Q_l of the grid points: first column of Z_lP(q=0) without its prefactor
+      ALLOCATE (ri_rs_hfx%charges_fitted_to_overlap, SOURCE=REAL(ri_rs_hfx%ri_rs_kp%Z_lP_zero(:, 1, 1), dp)/ &
+                Z_lP_charge_column_prefactor(ri_rs_hfx%ri_rs_kp))
 
       ! 6. The constant erf term contributes -v_0/(2 N_q) per unit of (s/N_k) Σ f².
       !    The 3D singularity uses the same AO overlap. In 2D the fitted charges c
@@ -1950,15 +1983,13 @@ CONTAINS
 !> \param periodic_images use Born-von Karman weights for density and HFX, unit weights for overlap
 !> \param to_k receive the Bloch matrices at the owned k points
 !> \param from_k add these Bloch matrices to the images by inverse transformation
-!> \param xkp optional band k points for the forward transform
 ! **************************************************************************************************
-   SUBROUTINE transform_bloch_images(ri_rs_hfx, images, periodic_images, to_k, from_k, xkp)
+   SUBROUTINE transform_bloch_images(ri_rs_hfx, images, periodic_images, to_k, from_k)
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       TYPE(dbcsr_p_type), INTENT(IN)                     :: images(:)
       LOGICAL, INTENT(IN)                                :: periodic_images
       COMPLEX(KIND=dp), OPTIONAL, INTENT(OUT)            :: to_k(:, :, :)
       COMPLEX(KIND=dp), OPTIONAL, INTENT(IN)             :: from_k(:, :, :)
-      REAL(KIND=dp), OPTIONAL, TARGET, INTENT(IN)        :: xkp(:, :)
 
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: local(:), by_rank(:, :)
       COMPLEX(KIND=dp), POINTER                          :: local_k(:, :, :), all_k(:, :, :)
@@ -1981,7 +2012,6 @@ CONTAINS
       n_rank = para_env%num_pe
       n_ao = ri_rs_hfx%n_ao
       k_points => ri_rs_hfx%kpoints%xkp(:, 1:ri_rs_hfx%kpoints%nkp)
-      IF (PRESENT(xkp)) k_points => xkp
       nk = SIZE(k_points, 2)
       n_local_max = (nk + n_rank - 1)/n_rank
       n_owned = (nk + n_rank - 1 - para_env%mepos)/n_rank
