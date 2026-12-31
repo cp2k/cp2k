@@ -961,7 +961,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="RI_SIGMA_X", &
-                          description="If true, the exchange self-energy is calculated approximatively with RI. "// &
+                          description="If true, the exchange self-energy is calculated approximately with RI. "// &
                           "If false, the Hartree-Fock implementation in CP2K is used.", &
                           usage="RI_SIGMA_X", &
                           default_l_val=.TRUE., &
@@ -971,7 +971,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="IC_CORR_LIST", &
                           description="List of image charge correction from a previous calculation to be applied in G0W0 "// &
-                          "or evGW. Keyword is active, if the first entry is positive (since IC corrections are positive "// &
+                          "or evGW. Keyword is active if the first entry is positive, since IC corrections are positive "// &
                           "occupied MOs. The start corresponds to the first corrected GW level.", &
                           usage="IC_CORR_LIST <REAL> ... <REAL>", &
                           default_r_vals=[-1.0_dp], &
@@ -1669,7 +1669,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="ALPHA", &
                           description="Screening parameter similar to the mixing in hybrid functionals used in TDDFT. "// &
-                          "$\alpha$ mimicks the screening $\epsilon^{-1}(\omega)$ and enforces $W = \alpha v$ "// &
+                          "$\alpha$ mimics the screening $\epsilon^{-1}(\omega)$ and enforces $W = \alpha v$ "// &
                           "in the BSE calculation.", &
                           usage="ALPHA 0.25", &
                           type_of_var=real_t, default_r_val=-1.00_dp)

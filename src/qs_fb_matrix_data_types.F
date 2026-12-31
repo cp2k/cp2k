@@ -53,9 +53,9 @@ MODULE qs_fb_matrix_data_types
 !> \param nblks     : number of blocks currently stored
 !> \param nencode   : integer used to encode global block coordinate (row, col)
 !>                    into a single combined integer
-!> \param ind       : hash table maping the global combined index of the blocks
+!> \param ind       : hash table mapping the global combined index of the blocks
 !>                    to the location in the data area
-!> \param blks      : data area, well the matrix elements are actuaally stored
+!> \param blks      : data area, well the matrix elements are actually stored
 !> \param lds       : leading dimensions of each block
 !> \author Lianheng Tong (LT) lianheng.tong@kcl.ac.uk
 ! **************************************************************************************************

@@ -277,7 +277,7 @@ CONTAINS
             IF (use_virial) THEN
                virial%pv_ppl = virial%pv_ppl + my_virial_a*rho_rspace%pw_grid%dvol
                virial%pv_virial = virial%pv_virial + my_virial_a*rho_rspace%pw_grid%dvol
-               CPABORT("Virial not debuged for CORE_PPL")
+               CPABORT("Virial not debugged for CORE_PPL")
             END IF
          END DO
 

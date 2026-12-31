@@ -32,7 +32,7 @@ MODULE negf_atom_map
    PUBLIC :: negf_atom_map_type, negf_map_atomic_indices
 
 ! **************************************************************************************************
-!> \brief Structure that maps the given atom in the sourse FORCE_EVAL section with another atom
+!> \brief Structure that maps the given atom in the source FORCE_EVAL section with another atom
 !>        from the target FORCE_EVAL section.
 ! **************************************************************************************************
    TYPE negf_atom_map_type

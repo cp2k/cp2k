@@ -242,7 +242,7 @@ CONTAINS
    END SUBROUTINE qs_scf_env_initialize
 
 ! **************************************************************************************************
-!> \brief initializes input parameters if needed for non-scf calclulations using diagonalization
+!> \brief initializes input parameters if needed for non-scf calculations using diagonalization
 !> \param qs_env the qs_environment where to perform the scf procedure
 !> \param scf_env ...
 ! **************************************************************************************************
@@ -302,7 +302,7 @@ CONTAINS
             IF (ASSOCIATED(scf_env%mixing_store)) THEN
                ! The current mixing_store data structure does not allow for an unique
                ! grid comparison, but the probability that the 1d lengths of the old and
-               ! the new grid are accidentily equal is rather low
+               ! the new grid are accidentally equal is rather low
                CALL get_qs_env(qs_env, rho=rho)
                CALL qs_rho_get(rho, rho_g=rho_g)
                IF (ASSOCIATED(scf_env%mixing_store%rhoin)) THEN

@@ -84,7 +84,7 @@ CONTAINS
    END SUBROUTINE molecular_scf_guess_env_init
 
 ! **************************************************************************************************
-!> \brief Destroyes both data and environment
+!> \brief Destroys both data and environment
 !> \param env ...
 !> \par History
 !>       2014.10 created [Rustam Z Khaliullin]

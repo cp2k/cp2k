@@ -82,7 +82,7 @@ GRID_HOST_DEVICE static inline double fac(const int i) {
  * \author Ole Schuett
  ******************************************************************************/
 GRID_HOST_DEVICE static inline int ncoset(const int l) {
-  static const int table[] = {0,  // l=-1, usefull for computing loop bounds
+  static const int table[] = {0,  // l=-1, useful for computing loop bounds
                               1,  // l=0
                               4,  // l=1
                               10, // l=2 ...

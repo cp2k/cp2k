@@ -34,7 +34,7 @@ void grid_library_finalize(void);
  ******************************************************************************/
 typedef struct {
   enum grid_backend
-      backend;   // Selectes the backend to be used by the grid library.
+      backend;   // Selects the backend to be used by the grid library.
   bool validate; // When true the reference backend runs in shadow mode.
   int dump;      // number of collocate and integrate calls written to file each
 } grid_library_config;

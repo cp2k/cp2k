@@ -191,7 +191,7 @@ CONTAINS
    END SUBROUTINE ace_model_initialize
 
 !**************************************************************************************************
-!> \brief Releases an ACE model and all its ressources.
+!> \brief Releases an ACE model and all its resources.
 !> \param model Pointer to the ACE model.
 ! **************************************************************************************************
    SUBROUTINE ace_model_release(model)

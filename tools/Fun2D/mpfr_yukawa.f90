@@ -31,7 +31,7 @@ MODULE mpfr_yukawa
     IF (T>0) THEN
        CALL yukawa_gn_full(nmax,T,U,fm)
     ELSE
-       ! use an assymtotic expansion for large U and zero T,
+       ! use an asymptotic expansion for large U and zero T,
        ! this reduces the number of digits and the time for evaluation needed.
        ! U>=2049 ~ yields about 35 digits accurate results 
        ! U>=1025 ~ yields about 30 digits accurate results 

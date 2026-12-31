@@ -345,7 +345,7 @@ static inline void general_ci_to_grid(
   for (int i = ismin; i <= ismax; i++) {
     const int ig = map_i[i - index_min[0]];
     if (ig < 0) {
-      continue; // skip over out-of-bounds indicies
+      continue; // skip over out-of-bounds indices
     }
     const double di = i - gp[0];
 
@@ -430,7 +430,7 @@ static inline void general_cij_to_grid(
   for (int j = index_min[1]; j <= index_max[1]; j++) {
     const int jg = map_j[j - index_min[1]];
     if (jg < 0) {
-      continue; // skip over out-of-bounds indicies
+      continue; // skip over out-of-bounds indices
     }
     const double dj = j - gp[1];
 
@@ -523,7 +523,7 @@ static inline void general_precompute_mapping(const int index_min,
                                               const int npts_global,
                                               const int bounds[2], int map[]) {
 
-  // Precompute mapping from continous grid indices to pbc wraped.
+  // Precompute mapping from continuous grid indices to pbc wraped.
   for (int k = index_min; k <= index_max; k++) {
     const int kg = modulo(k - shift_local, npts_global);
     if (bounds[0] <= kg && kg <= bounds[1]) {
@@ -676,7 +676,7 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
   for (int k = index_min[2]; k <= index_max[2]; k++) {
     const int kg = map_k[k - index_min[2]];
     if (kg < bounds_k[0] || bounds_k[1] < kg) {
-      continue; // skip over out-of-bounds indicies
+      continue; // skip over out-of-bounds indices
     }
     const double dk = k - gp[2];
 

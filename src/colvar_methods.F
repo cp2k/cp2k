@@ -213,7 +213,7 @@ CONTAINS
       CALL section_vals_get(dfunct_section, explicit=my_subsection(7))
       CALL section_vals_get(qparm_section, explicit=my_subsection(8))
       CALL section_vals_get(hydronium_shell_section, explicit=my_subsection(9))
-      ! These are just special cases since they are not present in their own defition of COLVARS
+      ! These are just special cases since they are not present in their own definition of COLVARS
       IF (ASSOCIATED(reaction_path_section)) THEN
          CALL section_vals_get(reaction_path_section, &
                                explicit=my_subsection(10))
@@ -3361,7 +3361,7 @@ CONTAINS
       IF ((ll + ABS(mm)) > maxfac) THEN
          CPABORT("(l+m) > maxfac")
       END IF
-      ! use absolute m to compenstate for the defficiency of legendre
+      ! use absolute m to compensate for the defficiency of legendre
       sqrt_c1 = SQRT(((2*ll + 1)*fac(ll - ABS(mm)))/(4*pi*fac(ll + ABS(mm))))
       pre_fac = bond*sqrt_c1
       dylm = pre_fac*dplm
@@ -4201,7 +4201,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: my_particles
 
 ! If we defined the coordination number with KINDS then we have still
-! to fill few missing informations...
+! to fill few missing information...
 
       NULLIFY (particles_i)
       CPASSERT(colvar%type_id == coord_colvar_id)
@@ -4329,7 +4329,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: my_particles
 
 ! If we defined the coordination number with KINDS then we have still
-! to fill few missing informations...
+! to fill few missing information...
 
       NULLIFY (particles_i)
       CPASSERT(colvar%type_id == mindist_colvar_id)
@@ -5256,7 +5256,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: my_particles
 
 ! If we defined the coordination number with KINDS then we have still
-! to fill few missing informations...
+! to fill few missing information...
 
       NULLIFY (particles_i)
       CPASSERT(colvar%type_id == population_colvar_id)

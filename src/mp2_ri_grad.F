@@ -1030,7 +1030,7 @@ CONTAINS
       DEALLOCATE (map_rec_size)
       CALL timestop(handle2)
 
-      ! 5)  Wait for all messeges to be sent in the subgroup
+      ! 5)  Wait for all messages to be sent in the subgroup
       CALL timeset(routineN//"_sub_waitall", handle2)
       CALL mp_waitall(req_send(:))
       DO send_counter = 1, number_of_send

@@ -20,7 +20,7 @@
 #include "grid_ref_task_list_internal.h"
 
 /*******************************************************************************
- * \brief Comperator passed to qsort to compare two tasks.
+ * \brief Comparator passed to qsort to compare two tasks.
  * \author Ole Schuett
  ******************************************************************************/
 static int compare_tasks(const void *a, const void *b) {
@@ -241,7 +241,7 @@ static void load_pab(const grid_basis_set *ibasis, const grid_basis_set *jbasis,
   // Define some more convenient aliases.
   const int ncoseta = ncoset(ibasis->lmax[iset]);
   const int ncosetb = ncoset(jbasis->lmax[jset]);
-  const int ncoa = ibasis->npgf[iset] * ncoseta; // size of carthesian set
+  const int ncoa = ibasis->npgf[iset] * ncoseta; // size of cartesian set
   const int ncob = jbasis->npgf[jset] * ncosetb;
 
   const int nsgf_seta = ibasis->nsgf_set[iset]; // size of spherical set
@@ -339,7 +339,7 @@ static void collocate_one_grid_level(
         const double zetb = jbasis->zet[jset * jbasis->maxpgf + jpgf];
         const int ncoseta = ncoset(ibasis->lmax[iset]);
         const int ncosetb = ncoset(jbasis->lmax[jset]);
-        const int ncoa = ibasis->npgf[iset] * ncoseta; // size of carthesian set
+        const int ncoa = ibasis->npgf[iset] * ncoseta; // size of cartesian set
         const int ncob = jbasis->npgf[jset] * ncosetb;
         const int block_num = task->block_num - 1;
         const int block_offset = task_list->block_offsets[block_num];
@@ -468,7 +468,7 @@ static inline void store_hab(const grid_basis_set *ibasis,
   // Define some more convenient aliases.
   const int ncoseta = ncoset(ibasis->lmax[iset]);
   const int ncosetb = ncoset(jbasis->lmax[jset]);
-  const int ncoa = ibasis->npgf[iset] * ncoseta; // size of carthesian set
+  const int ncoa = ibasis->npgf[iset] * ncoseta; // size of cartesian set
   const int ncob = jbasis->npgf[jset] * ncosetb;
 
   const int nsgf_seta = ibasis->nsgf_set[iset]; // size of spherical set
@@ -563,7 +563,7 @@ static void integrate_one_grid_level(
         const double zetb = jbasis->zet[jset * jbasis->maxpgf + jpgf];
         const int ncoseta = ncoset(ibasis->lmax[iset]);
         const int ncosetb = ncoset(jbasis->lmax[jset]);
-        const int ncoa = ibasis->npgf[iset] * ncoseta; // size of carthesian set
+        const int ncoa = ibasis->npgf[iset] * ncoseta; // size of cartesian set
         const int ncob = jbasis->npgf[jset] * ncosetb;
         const int block_offset = task_list->block_offsets[block_num];
         const bool transpose = (iatom <= jatom);

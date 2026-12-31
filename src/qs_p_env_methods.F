@@ -301,7 +301,7 @@ CONTAINS
    END SUBROUTINE p_env_create
 
 ! **************************************************************************************************
-!> \brief checks that the intenal storage is allocated, and allocs it if needed
+!> \brief checks that the internal storage is allocated, and allocs it if needed
 !> \param p_env the environment to check
 !> \param qs_env the qs environment this p_env lives in
 !> \par History

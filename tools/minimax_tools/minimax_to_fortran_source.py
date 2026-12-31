@@ -46,7 +46,7 @@ def parse_data_set(input_path: Path) -> List[Approximation]:
     with open(input_path / "tabelle", "r", encoding="utf8") as fh:
         lines = [line.strip() for line in fh.readlines()]
 
-    ExpectEnum = Literal["HEADER", "SEPERATOR", "BODY"]
+    ExpectEnum = Literal["HEADER", "SEPARATOR", "BODY"]
     expect: ExpectEnum = "HEADER"
     approx: List[Approximation] = []
 
@@ -56,10 +56,10 @@ def parse_data_set(input_path: Path) -> List[Approximation]:
                 break  # we are done
             assert line.startswith("k =  |")
             kvals = [int(x) for x in line[6:].split()]
-            expect = "SEPERATOR"
+            expect = "SEPARATOR"
             continue
 
-        if expect == "SEPERATOR":
+        if expect == "SEPARATOR":
             assert line == "-" * 76
             expect = "BODY"
             continue

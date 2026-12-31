@@ -322,7 +322,7 @@ CONTAINS
                                   input_path=input_path, output_path=output_path, &
                                   mpi_comm=mpi_comm_minion, initial_variables=initial_variables, ierr=ierr)
 
-            ! set to zero initialy, for easier mp_summing
+            ! set to zero initially, for easier mp_summing
             energy_var = 0.0_dp
             force_var = 0.0_dp
 

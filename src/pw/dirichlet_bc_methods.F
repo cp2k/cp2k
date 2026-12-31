@@ -1077,7 +1077,7 @@ CONTAINS
 !> \param a starting value
 !> \param b end value
 !> \param N number of evenly-spaced points between a and b
-!> \return array containg N evenly-spaced points between a and b
+!> \return array containing N evenly-spaced points between a and b
 !> \par History
 !>       07.2014 created [Hossein Bani-Hashemian]
 !> \author Mohammad Hossein Bani-Hashemian

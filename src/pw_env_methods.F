@@ -1062,7 +1062,7 @@ CONTAINS
 !> \param print_section ...
 !> \author 03-2005 Teodoro Laino [teo]
 !> \note
-!>      move somewere else?
+!>      move somewhere else?
 ! **************************************************************************************************
    SUBROUTINE setup_super_ref_grid(super_ref_pw_grid, mt_super_ref_pw_grid, &
                                    xc_super_ref_pw_grid, cutilev, grid_span, spherical, &

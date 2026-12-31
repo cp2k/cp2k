@@ -556,7 +556,7 @@ CONTAINS
                resp_env%rmin_kind(kind_number) = cp_unit_to_cp2k(resp_env%rmin_kind(kind_number), &
                                                                  "angstrom")
                resp_env%rmin_kind(kind_number) = resp_env%rmin_kind(kind_number)*auto_rmin_scale
-               ! set RMAX_KIND accourding by scaling RMIN_KIND
+               ! set RMAX_KIND according by scaling RMIN_KIND
                resp_env%rmax_kind(kind_number) = &
                   MAX(resp_env%rmin_kind(kind_number), &
                       resp_env%rmin_kind(kind_number)*auto_rmax_scale)

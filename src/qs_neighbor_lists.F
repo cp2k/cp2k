@@ -1313,7 +1313,7 @@ CONTAINS
       END DO
       ALLOCATE (kind_a(2*maxat))
 
-      ! Load informations about the simulation cell
+      ! Load information about the simulation cell
       CALL get_cell(cell=cell, periodic=periodic, deth=deth)
 
       ! Loop over all atomic kind pairs

@@ -305,7 +305,7 @@ CONTAINS
                            z, -y, -x, -z, y, -x, -z, -y, x, -z, -y, -x], [3, nd])
             END DO
          ELSE
-            CPABORT("Subsytem D: np is not modulo 3 (check argument #3)")
+            CPABORT("Subsystem D: np is not modulo 3 (check argument #3)")
          END IF
          nlgp = nlgp + nd*np/3
       CASE DEFAULT

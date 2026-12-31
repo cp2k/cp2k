@@ -11,7 +11,7 @@
 !>      Units are complex, this module does not try to be very smart, for
 !>      example SI prefixes are not supported automatically, and
 !>      which kinds are really basic can change depending on the system of
-!>      units chosen, and equivalences are not always catched.
+!>      units chosen, and equivalences are not always caught.
 !>
 !>      This is thought as a simple conversion facility for the input and output.
 !>      If you need something more you are probably better off using the
@@ -482,7 +482,7 @@ CONTAINS
    END SUBROUTINE cp_unit_create
 
 ! **************************************************************************************************
-!> \brief creates and initializes the given unit of mesure (performs some error
+!> \brief creates and initializes the given unit of measure (performs some error
 !>      check)
 !> \param unit the unit descriptor to be initialized
 !> \param kind_id the kind of unit (length,energy,...), use the constants
@@ -1327,7 +1327,7 @@ CONTAINS
    END FUNCTION cp_unit_from_cp2k
 
 ! **************************************************************************************************
-!> \brief returs true if the two units are compatible
+!> \brief returns true if the two units are compatible
 !> \param ref_unit ...
 !> \param unit ...
 !> \return ...
@@ -1352,7 +1352,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief initializes the given unit set
 !> \param unit_set the set to initialize
-!> \param name the name of the set, used for the dafault initialization of
+!> \param name the name of the set, used for the default initialization of
 !>        the various units
 !> \author fawzi
 ! **************************************************************************************************

@@ -93,10 +93,10 @@ CONTAINS
 
       IF (SIZE(pao%ml_training_set) == 0) RETURN
 
-      IF (pao%iw > 0) WRITE (pao%iw, *) 'PAO|ML| Initializing maschine learning...'
+      IF (pao%iw > 0) WRITE (pao%iw, *) 'PAO|ML| Initializing machine learning...'
 
       IF (pao%parameterization /= pao_rotinv_param) THEN
-         CPABORT("PAO maschine learning requires ROTINV parametrization")
+         CPABORT("PAO machine learning requires ROTINV parametrization")
       END IF
 
       CALL get_qs_env(qs_env, para_env=para_env, atomic_kind_set=atomic_kind_set)
@@ -119,7 +119,7 @@ CONTAINS
       CALL training_list2matrix(training_lists, pao%ml_training_matrices, para_env)
 
       ! calculate and subtract prior
-      CALL pao_ml_substract_prior(pao%ml_prior, pao%ml_training_matrices)
+      CALL pao_ml_subtract_prior(pao%ml_prior, pao%ml_training_matrices)
 
       ! print some statistics about the training set and dump it upon request
       CALL pao_ml_print(pao, pao%ml_training_matrices)
@@ -400,7 +400,7 @@ CONTAINS
 !> \param ml_prior ...
 !> \param training_matrices ...
 ! **************************************************************************************************
-   SUBROUTINE pao_ml_substract_prior(ml_prior, training_matrices)
+   SUBROUTINE pao_ml_subtract_prior(ml_prior, training_matrices)
       INTEGER, INTENT(IN)                                :: ml_prior
       TYPE(training_matrix_type), DIMENSION(:), TARGET   :: training_matrices
 
@@ -430,7 +430,7 @@ CONTAINS
          END DO
       END DO
 
-   END SUBROUTINE pao_ml_substract_prior
+   END SUBROUTINE pao_ml_subtract_prior
 
 ! **************************************************************************************************
 !> \brief Print some statistics about the training set and dump it upon request
@@ -476,7 +476,7 @@ CONTAINS
    END SUBROUTINE pao_ml_print
 
 ! **************************************************************************************************
-!> \brief Calls the actual learning algorthim to traing on the given matrices
+!> \brief Calls the actual learning algorithm to training on the given matrices
 !> \param pao ...
 ! **************************************************************************************************
    SUBROUTINE pao_ml_train(pao)
@@ -592,7 +592,7 @@ CONTAINS
    END SUBROUTINE pao_ml_predict
 
 ! **************************************************************************************************
-!> \brief Queries the actual learning algorthim to make a prediction
+!> \brief Queries the actual learning algorithm to make a prediction
 !> \param pao ...
 !> \param ikind ...
 !> \param descriptor ...
@@ -672,7 +672,7 @@ CONTAINS
                                      iatom=iatom, &
                                      descriptor=descriptor)
 
-         ! calcaulte derivate of machine learning prediction
+         ! calculate derivate of machine learning prediction
          CALL pao_ml_gradient_low(pao, ikind=ikind, &
                                   descriptor=descriptor, &
                                   outer_deriv=block_G(:, 1), &

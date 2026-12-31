@@ -66,7 +66,7 @@ void dbm_create(dbm_matrix_t **matrix_out, dbm_distribution_t *dist,
 }
 
 /*******************************************************************************
- * \brief Releases a matrix and all its ressources.
+ * \brief Releases a matrix and all its resources.
  * \author Ole Schuett
  ******************************************************************************/
 void dbm_release(dbm_matrix_t *matrix) {

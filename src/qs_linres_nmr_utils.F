@@ -116,7 +116,7 @@ CONTAINS
 
       IF (output_unit > 0) THEN
          WRITE (output_unit, "(/,T20,A,/)") "*** Start NMR Chemical Shift Calculation ***"
-         WRITE (output_unit, "(T10,A,/)") "Inizialization of the NMR environment"
+         WRITE (output_unit, "(T10,A,/)") "Initialization of the NMR environment"
       END IF
 
       ! If current_density or full_nmr different allocations are required
@@ -162,7 +162,7 @@ CONTAINS
                       pw_env=pw_env, &
                       scf_control=scf_control)
       !
-      ! Check if restat also psi0 should be restarted
+      ! Check if restart also psi0 should be restarted
       !IF(nmr_env%restart_nmr .AND. scf_control%density_guess/=restart_guess)THEN
       !   CPABORT("restart_nmr requires density_guess=restart")
       !ENDIF

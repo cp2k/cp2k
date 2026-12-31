@@ -713,7 +713,7 @@ CONTAINS
       IF (bas(1:3) == "ORB") THEN
          bas = "ORBITAL   "
       ELSE IF (bas(1:3) == "AUX") THEN
-         bas = "AUXILLIARY"
+         bas = "AUXILIARY"
       ELSE IF (bas(1:3) == "LRI") THEN
          bas = "LOCAL RI"
       ELSE IF (bas(1:3) == "NUC") THEN

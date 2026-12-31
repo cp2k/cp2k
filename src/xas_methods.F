@@ -1147,7 +1147,7 @@ CONTAINS
 !>      05.2005 created [MI]
 !> \author MI
 !> \note
-!>      the iteration counter is not finilized yet
+!>      the iteration counter is not finalized yet
 ! **************************************************************************************************
    SUBROUTINE xas_write(sp_em, sp_ab, estate, xas_section, iatom, state_to_be_excited, &
                         lfomo, length)
@@ -1274,7 +1274,7 @@ CONTAINS
 !> \brief write the PDOS after the XAS SCF, i.e., with one excited core
 !> \param qs_env ...
 !> \param xas_section ...
-!> \param mos mos from which the eigenvalues and expansion coeffiecients are obtained
+!> \param mos mos from which the eigenvalues and expansion coefficients are obtained
 !> \param iatom index of the atom that has been excited
 !> \par History
 !>      03.2016 created [MI]

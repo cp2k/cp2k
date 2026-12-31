@@ -76,7 +76,7 @@ PROGRAM kpoint_lattice_fft_unittest
    CALL check_image_reconstruction(mp_comm)
    CALL init_fft(FFT_LIBRARY_BACKEND_DEFAULT, alltoall=.FALSE., pool_limit=4, &
                  wisdom_file="", plan_style=FFT_LIBRARY_FFTW_MODE_ESTIMATE, status=status)
-   IF (status /= 0) ERROR STOP "FFT library initalization step failed"
+   IF (status /= 0) ERROR STOP "FFT library initialization step failed"
 
    nkp_grid = [4, 4, 4]
    hmat = RESHAPE([4.0_dp, 0.1_dp, 0.2_dp, &

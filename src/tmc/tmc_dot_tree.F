@@ -290,7 +290,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief creates new dot and arrow from element one level up (for subtree)
-!>        additional handling of nodes with swaped elements
+!>        additional handling of nodes with swapped elements
 !> \param new_element the actual global element
 !> \param tmc_params ...
 !> \author Mandes 12.2012

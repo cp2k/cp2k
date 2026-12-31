@@ -89,7 +89,7 @@ MODULE qs_p_env_types
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief relases the given p_env (see doc/ReferenceCounting.html)
+!> \brief releases the given p_env (see doc/ReferenceCounting.html)
 !> \param p_env the environment to release
 !> \par History
 !>      07.2002 created [fawzi]

@@ -62,7 +62,7 @@
          INTEGER                                            :: i, j, k, m, t
          LOGICAL                                            :: swapped
 
-         ! a,t:  used during swaping of elements in arr and indices
+         ! a,t:  used during swapping of elements in arr and indices
 
          swapped = .TRUE.
 

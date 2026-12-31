@@ -618,7 +618,7 @@ CONTAINS
       ! sum all the data onto the first processor col where the original vector is stored
       CALL sum_replicated_vector_blocks(work_col, prow_group)
 
-      ! Local copy on the first mpi col (as this is the localtion of the vec_res blocks) of the result vector
+      ! Local copy on the first mpi col (as this is the location of the vec_res blocks) of the result vector
       ! from the replicated to the original vector. Let's play it safe and use the iterator
       CALL dbcsr_iterator_start(iter, vec_out)
       DO WHILE (dbcsr_iterator_blocks_left(iter))
@@ -690,7 +690,7 @@ CONTAINS
          fast_vec_col%blk_map(prow)%ptr(1:row_size, 1:col_size) = vec_bl(1:row_size, 1:col_size)
       END DO
       CALL dbcsr_iterator_stop(iter)
-      ! Replicate the data on all processore in the row
+      ! Replicate the data on all processors in the row
       CALL bcast_replicated_vector_blocks(work_col, prow_group, 0)
 
       ! Perform the local multiply. Here it is obvious why the vectors are replicated on the mpi rows and cols

@@ -17,7 +17,7 @@
 !> \return ...
 !> \par History
 !>      05.2007 Created
-!> \author Manuel Guidon (adapted from Numerical recipies)
+!> \author Manuel Guidon (adapted from Numerical recipes)
 ! **************************************************************************************************
       ELEMENTAL ${"IMPURE " if int(impure) else ""}$FUNCTION expint(n, x, exp_mx)
          INTEGER, INTENT(IN)                                :: n

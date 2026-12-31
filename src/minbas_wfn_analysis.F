@@ -295,7 +295,7 @@ CONTAINS
                END DO
             END DO
          END IF
-         ! MO expansion completness
+         ! MO expansion completeness
          DO ispin = 1, nspin
             CALL get_mo_set(mos(ispin), homo=homo, nmo=nmo)
             IF (unit_nr > 0) THEN

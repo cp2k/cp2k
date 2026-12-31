@@ -211,7 +211,7 @@ CONTAINS
 !> \param flexible_electron_count the number of electrons can be changed
 !> \date 15.05.2001
 !> \par History
-!>      11.2002 splitted initialization in two phases [fawzi]
+!>      11.2002 split initialization in two phases [fawzi]
 !> \author Matthias Krack
 ! **************************************************************************************************
    SUBROUTINE allocate_mo_set(mo_set, nao, nmo, nelectron, n_el_f, maxocc, &
@@ -531,7 +531,7 @@ CONTAINS
    END SUBROUTINE set_mo_set
 
 ! **************************************************************************************************
-!> \brief   Check if the set of MOs in mo_set specifed by the MO index range [first_mo,last_mo]
+!> \brief   Check if the set of MOs in mo_set specified by the MO index range [first_mo,last_mo]
 !>          an integer occupation within a tolerance.
 !> \param   mo_set :: MO set for which the uniform occupation will be checked
 !> \param   first_mo :: Index of first MO for the checked MO range

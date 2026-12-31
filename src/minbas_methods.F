@@ -187,7 +187,7 @@ CONTAINS
          NULLIFY (quambo)
          CALL dbcsr_allocate_matrix_set(quambo, nspin)
          DO ispin = 1, nspin
-            ! coeficients
+            ! coefficients
             ALLOCATE (quambo(ispin)%matrix)
             CALL dbcsr_create(matrix=quambo(ispin)%matrix, &
                               name="QUAMBO", dist=dbcsr_dist, matrix_type=dbcsr_type_no_symmetry, &

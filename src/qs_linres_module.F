@@ -305,7 +305,7 @@ CONTAINS
    END SUBROUTINE dcdr_linres
 
 ! **************************************************************************************************
-!> \brief Driver for the linear response calculatios
+!> \brief Driver for the linear response calculations
 !> \param force_env ...
 !> \par History
 !>      06.2005 created [MI]
@@ -673,7 +673,7 @@ CONTAINS
          ! Loop over field direction
          DO iB = 1, 3
             !
-            ! Build current response and succeptibility
+            ! Build current response and susceptibility
             CALL current_build_current(current_env, qs_env, iB)
             CALL current_build_chi(current_env, qs_env, iB)
             !

@@ -9,7 +9,7 @@
 !> \brief Reading of input parameters for the pw_poisson-modules.
 !> \par History
 !>      01.2014 Code moved into separate module to make pw_poisson-modules
-!>              independet from input_section_types and input_constants.
+!>              independent from input_section_types and input_constants.
 !> \author Ole Schuett
 ! **************************************************************************************************
 MODULE pw_poisson_read_input

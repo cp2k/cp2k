@@ -331,7 +331,7 @@ CONTAINS
                                            settings, natom=SIZE(particles_mix%els))
             ! Transfer settings to mixed_cdft
             CALL mixed_cdft_transfer_settings(force_env, mixed_cdft, settings)
-            ! Initilize necessary structures
+            ! Initialize necessary structures
             CALL mixed_cdft_init_structures(force_env, force_env_qs, mixed_env, mixed_cdft, settings)
             ! Write information about the mixed CDFT calculation
             IF (iounit > 0) THEN
@@ -449,7 +449,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Build CDFT weight and gradient on 2N processors and copy it to two N processor subgroups
 !> \param force_env the force_env that holds the CDFT states
-!> \param calculate_forces if forces should be calculted
+!> \param calculate_forces if forces should be calculated
 !> \par History
 !>       01.2016  created [Nico Holmberg]
 ! **************************************************************************************************
@@ -956,7 +956,7 @@ CONTAINS
                          pw_env=pw_env_target)
          CALL pw_env_get(pw_env_target, auxbas_pw_pool=auxbas_pw_pool_target)
          cdft_control_target => dft_control_target%qs_control%cdft_control
-         ! The constraint can be transferred only when the constraint defitions are identical in all CDFT states
+         ! The constraint can be transferred only when the constraint definitions are identical in all CDFT states
          IF (mixed_cdft%identical_constraints) THEN
             ! Weight function
             DO igroup = 1, SIZE(cdft_control_target%group)
@@ -1142,7 +1142,7 @@ CONTAINS
       ! All work matrices defined in the wavefunction basis get deallocated on exit.
       ! Any analyses which depend on these work matrices are performed within.
       CALL mixed_cdft_interaction_matrices(force_env)
-      ! Calculate eletronic couplings between states (Lowdin/rotation)
+      ! Calculate electronic couplings between states (Lowdin/rotation)
       CALL mixed_cdft_calculate_coupling_low(force_env)
       ! Print out couplings
       CALL mixed_cdft_print_couplings(force_env)
@@ -2240,7 +2240,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Becke constraint adapted to mixed calculations, details in qs_cdft_methods.F
 !> \param force_env the force_env that holds the CDFT states
-!> \param calculate_forces determines if forces should be calculted
+!> \param calculate_forces determines if forces should be calculated
 !> \par History
 !>       02.2016  created [Nico Holmberg]
 !>       03.2016  added dynamic load balancing (dlb)
@@ -2287,7 +2287,7 @@ CONTAINS
 !> \brief Initialize the mixed Becke constraint calculation
 !> \param force_env the force_env that holds the CDFT states
 !> \param mixed_cdft container for structures needed to build the mixed CDFT constraint
-!> \param calculate_forces determines if forces should be calculted
+!> \param calculate_forces determines if forces should be calculated
 !> \param is_constraint a list used to determine which atoms in the system define the constraint
 !> \param in_memory decides whether to build the weight function gradients in parallel before solving
 !>                  the CDFT states or later during the SCF procedure of the individual states

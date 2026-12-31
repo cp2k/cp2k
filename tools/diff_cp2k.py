@@ -193,7 +193,7 @@ def main():
         nargs="+",
         dest="grep",
         default="",
-        help="Fields to grep (check the inclusion correspondance of the words)",
+        help="Fields to grep (check the inclusion correspondence of the words)",
     )
     parser.add_argument(
         "-e",
@@ -201,7 +201,7 @@ def main():
         nargs="+",
         dest="filter",
         default="",
-        help="Fields to grep (check the exact correspondance of the words)",
+        help="Fields to grep (check the exact correspondence of the words)",
     )
     parser.add_argument(
         "-t",

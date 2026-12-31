@@ -83,7 +83,7 @@ CONTAINS
          WRITE (iw, '(T2,A)') '!-----------------------------------------------------------------------------!'
       END IF
 
-      ! initialize MAO coeficients from diagonal blocks of the Q matrix
+      ! initialize MAO coefficients from diagonal blocks of the Q matrix
       smat => matrix_smm(1)%matrix
       DO ispin = 1, nspin
          CALL mao_initialization(mao_coef(ispin)%matrix, matrix_q(ispin)%matrix, smat, eps1, iolevel, iw)

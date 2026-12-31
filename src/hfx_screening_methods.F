@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Several screening methods used in HFX calcualtions
+!> \brief Several screening methods used in HFX calculations
 !> \par History
 !>      04.2008 created [Manuel Guidon]
 !> \author Manuel Guidon
@@ -283,7 +283,7 @@ CONTAINS
 !> \author Manuel Guidon
 !> \note
 !>      This routine calculates (ab|ab) for different distances Rab = |a-b|
-!>      and uses the powell optimiztion routines in order to fit the results
+!>      and uses the powell optimization routines in order to fit the results
 !>      in the following form:
 !>
 !>                 (ab|ab) = (ab|ab)(Rab) = c2*Rab^2 + c0
@@ -647,7 +647,7 @@ CONTAINS
 !> \author Manuel Guidon
 !> \note
 !>      This routine calculates the pair-distribution radius of a product
-!>      Gaussian and uses the powell optimiztion routines in order to fit
+!>      Gaussian and uses the powell optimization routines in order to fit
 !>      the results in the following form:
 !>
 !>                 (ab| = (ab(Rab) = c2*Rab^2 + c0

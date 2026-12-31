@@ -424,7 +424,7 @@ CONTAINS
                                atom_of_kind=atom_of_kind, &
                                kind_of=kind_of)
 
-      !! Create helper arrray for mapping local basis functions to global ones
+      !! Create helper array for mapping local basis functions to global ones
       ALLOCATE (last_sgf_global(0:natom))
       last_sgf_global(0) = 0
       DO iatom = 1, natom
@@ -618,7 +618,7 @@ CONTAINS
          ALLOCATE (ede_work2_virial(1))
       END IF
 
-      !! Start caluclating integrals of the form (ab|cd) or (ij|kl)
+      !! Start calculating integrals of the form (ab|cd) or (ij|kl)
       !! In order to do so, there is a main four-loop structure that takes into account the two symmetries
       !!
       !!   (ab|cd) = (ba|cd) = (ab|dc) = (ba|dc)
@@ -1493,7 +1493,7 @@ CONTAINS
       ! END IF
 
 !$OMP MASTER
-      !! Print some memeory information if this is the first step
+      !! Print some memory information if this is the first step
       IF (actual_x_data%memory_parameter%recalc_forces) THEN
          tmp_i8(1:6) = [shm_storage_counter_integrals, shm_neris_onthefly, shm_neris_incore, &
                         shm_neris_total, shm_nprim_ints, shm_stor_count_max_val]
@@ -1845,9 +1845,9 @@ CONTAINS
 !> \param pbc buffer that will contain P(b,c)
 !> \param pad buffer that will contain P(a,d)
 !> \param pac buffer that will contain P(a,c)
-!> \param fac mulitplication factor (spin, symmetry)
+!> \param fac multiplication factor (spin, symmetry)
 !> \param prim primitive forces
-!> \param force storage loacation for forces
+!> \param force storage location for forces
 !> \param forces_map index table
 !> \param coord which of the 12 coords to be updated
 !> \param pbd_resp ...
@@ -1955,7 +1955,7 @@ CONTAINS
 !> \param pbc buffer that will contain P(b,c)
 !> \param pad buffer that will contain P(a,d)
 !> \param pac buffer that will contain P(a,c)
-!> \param fac mulitplication factor (spin, symmetry)
+!> \param fac multiplication factor (spin, symmetry)
 !> \param prim primitive forces
 !> \param tmp_virial ...
 !> \param coord which of the 12 coords to be updated

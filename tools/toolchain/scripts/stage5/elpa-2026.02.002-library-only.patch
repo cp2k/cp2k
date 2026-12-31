@@ -14,7 +14,7 @@
                             l_rqs, mpi_comm_cols_self, p_col, l_col, l_col_out)
          endif
  
--        write(error_unit,*) "Returning early from merge_systems (na1==1 .or. na1==2)"
+-        write(error_unit,*) "Returing early from merge_systems (na1==1 .or. na1==2)"
 +        if (wantDebug) then
 +          write(error_unit,*) "Returning early from merge_systems (na1==1 .or. na1==2)"
 +        endif

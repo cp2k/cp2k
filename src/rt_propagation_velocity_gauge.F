@@ -352,7 +352,7 @@ CONTAINS
          maxl = MAX(maxlppnl, maxlgto)
          CALL init_orbital_pointers(maxl + 1)
 
-         ! initalize sab_int types to store the integrals
+         ! initialize sab_int types to store the integrals
          NULLIFY (sap_int)
          ALLOCATE (sap_int(nkind*nkind))
 
@@ -569,7 +569,7 @@ CONTAINS
          maxl = MAX(maxlppnl, maxlgto)
          CALL init_orbital_pointers(maxl + 1)
 
-         ! initalize sab_int types to store the integrals
+         ! initialize sab_int types to store the integrals
          NULLIFY (sap_int)
          ALLOCATE (sap_int(nkind*nkind))
 
@@ -1081,7 +1081,7 @@ CONTAINS
          maxl = MAX(maxlppnl, maxlgto)
          CALL init_orbital_pointers(maxl + 1)
 
-         ! initalize sab_int types to store the integrals
+         ! initialize sab_int types to store the integrals
          ALLOCATE (sap_int(nkind*nkind))
 
          ! get basis set

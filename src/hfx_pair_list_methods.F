@@ -83,8 +83,8 @@ CONTAINS
 !> \param[in]  npgfa              Number of primitives in shell A
 !> \param[in]  npgfb              Number of primitives in shell B
 !> \param[out] bra                Pointer to Bra_t structure to populate
-!> \param[in]  screen1            Screening coeffiecients for the AB pair based on most diffuse pgf
-!> \param[in]  screen2            Screening coeffiecients for the CD pair based on most diffuse pgf
+!> \param[in]  screen1            Screening coefficients for the AB pair based on most diffuse pgf
+!> \param[in]  screen2            Screening coefficients for the CD pair based on most diffuse pgf
 !> \param[in]  pgf                Screening coeeficents for primitive gaussians
 !> \param[in]  log10_pmax         Log10 of maximum integral prefactor
 !> \param[in]  log10_eps_schwarz  Log10 of Schwarz screening threshold

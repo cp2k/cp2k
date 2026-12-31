@@ -147,7 +147,7 @@ MODULE qs_core_hamiltonian
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Cosntruction of the QS Core Hamiltonian Matrix
+!> \brief Construction of the QS Core Hamiltonian Matrix
 !> \param qs_env ...
 !> \param calculate_forces ...
 !> \author Creation (11.03.2002,MK)

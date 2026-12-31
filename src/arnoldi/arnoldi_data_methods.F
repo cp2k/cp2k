@@ -177,7 +177,7 @@ CONTAINS
       END IF
       IF (control%generalized_ev .AND. control%nrestart == 0) THEN
          CALL cp_abort(__LOCATION__, &
-                       'outer loops are mandatory for generalized EV, set nrestart appropriatly')
+                       'outer loops are mandatory for generalized EV, set nrestart appropriately')
       END IF
       IF (SIZE(matrix) /= 2 .AND. control%generalized_ev) THEN
          CALL cp_abort(__LOCATION__, &

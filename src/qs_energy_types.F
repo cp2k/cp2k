@@ -75,7 +75,7 @@ MODULE qs_energy_types
                        mp2 = 0.0_dp, &
                        ! single excitations correction for all
                        ! non-scf orbital(density) corrections
-                       ! for example, almo delocalization corrction
+                       ! for example, almo delocalization correction
                        singles_corr = 0.0_dp, &
                        ! excitation energy
                        excited_state = 0.0_dp, &

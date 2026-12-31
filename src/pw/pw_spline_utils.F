@@ -730,7 +730,7 @@ CONTAINS
 !>      or by inlining suboptimal code is produced (nag))
 !> \param weights a 3x3x3 array with the linear operator
 !> \param in_val the argument for the linear operator
-!> \param out_val place where the value of the linear oprator should be added
+!> \param out_val place where the value of the linear operator should be added
 !> \param pw_in pw to be able to get the needed meta data about in_val and
 !>        out_val
 !> \param bo boundaries of in_val and out_val
@@ -814,7 +814,7 @@ CONTAINS
 !> \brief applies a nearest neighbor linear operator to a pw in real space
 !> \param weights a 3x3x3 array with the linear operator
 !> \param pw_in the argument for the linear operator
-!> \param pw_out place where the value of the linear oprator should be added
+!> \param pw_out place where the value of the linear operator should be added
 !> \author fawzi
 !> \note
 !>      has specialized versions for derivative operator (with central values==0)
@@ -840,7 +840,7 @@ CONTAINS
 !> \brief calculates the values of a nearest neighbor smearing
 !> \param pw_in the argument for the linear operator
 !> \param pw_out place where the smeared values should be added
-!> \param coeffs array with the coefficent of the smearing, ordered with
+!> \param coeffs array with the coefficient of the smearing, ordered with
 !>        the distance from the center: coeffs(1) the coeff of the central
 !>        element, coeffs(2) the coeff of the 6 element with distance 1,
 !>        coeff(3) the coeff of the 12 elements at distance sqrt(2),
@@ -881,7 +881,7 @@ CONTAINS
 !>      periodic boundary conditions are applied
 !> \param pw_in the argument for the linear operator
 !> \param pw_out place where the smeared values should be added
-!> \param coeffs array with the coefficent of the front (positive) plane
+!> \param coeffs array with the coefficient of the front (positive) plane
 !>        of the central derivative, ordered with
 !>        the distance from the center: coeffs(1) the coeff of the central
 !>        element, coeffs(2) the coeff of the 4 element with distance 1,
@@ -957,16 +957,16 @@ CONTAINS
 !> \param weights_1d the weights of the 1d smearing
 !> \param w_border0 the 1d weight at the border (when pbc is false)
 !> \param w_border1 the 1d weights for a point one off the border
-!>        (w_border1(1) is the weight of the coefficent at the border)
+!>        (w_border1(1) is the weight of the coefficient at the border)
 !>        (used if pbc is false)
 !> \param pbc if periodic boundary conditions should be applied
 !> \param safe_computation ...
 !> \author fawzi
 !> \note
-!>      coarse looping is continuos, I did not check if keeping the fine looping
+!>      coarse looping is continuous, I did not check if keeping the fine looping
 !>      contiguous is better.
 !>      And I ask myself yet again why, why we use x-slice distribution,
-!>      z-slice distribution would be much better performancewise
+!>      z-slice distribution would be much better performance-wise
 !>      (and would semplify this code enormously).
 !>      fine2coarse has much more understandable parallel part (build up of
 !>      send/rcv sizes,... but worse if you have really a lot of processors,
@@ -1758,7 +1758,7 @@ CONTAINS
 !> \param weights_1d the weights of the 1d smearing
 !> \param w_border0 the 1d weight at the border
 !> \param w_border1 the 1d weights for a point one off the border
-!>        (w_border1(1) is the weight of the coefficent at the border)
+!>        (w_border1(1) is the weight of the coefficient at the border)
 !> \param pbc ...
 !> \param safe_computation ...
 !> \author fawzi
@@ -2630,7 +2630,7 @@ CONTAINS
    END SUBROUTINE pw_spline_do_precond
 
 ! **************************************************************************************************
-!> \brief solves iteratively (CG) a systmes of linear equations
+!> \brief solves iteratively (CG) a systems of linear equations
 !>           linOp(coeffs)=values
 !>      (for example those needed to find the coefficients of a spline)
 !>      Returns true if the it succeeded to achieve the requested accuracy

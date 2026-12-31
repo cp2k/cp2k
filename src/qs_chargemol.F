@@ -581,7 +581,7 @@ CONTAINS
 
          ! !===========================================================================!
          !  MO occupation numbers
-         !  nonesense for roks at the moment
+         !  nonsense for roks at the moment
          ! !===========================================================================!
          WRITE (iwfx, "(A)") "<Molecular Orbital Occupation Numbers>"
          IF (.NOT. dft_control%roks) THEN
@@ -617,7 +617,7 @@ CONTAINS
 
          ! !===========================================================================!
          ! MO Spin types
-         ! nonesense for ROKS
+         ! nonsense for ROKS
          ! !===========================================================================!
          WRITE (iwfx, "(A)") "<Molecular Orbital Spin Types>"
          DO imo = 1, mos(1)%homo

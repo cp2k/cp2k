@@ -223,7 +223,7 @@ CONTAINS
          END DO ! idir
       END IF
       !
-      ! Dellocate grids for the calculation of jrho and the shift
+      ! Deallocate grids for the calculation of jrho and the shift
       DO ispin = 1, nspins
          DO idir = 1, 3
             CALL auxbas_pw_pool%give_back_pw(shift_pw_gspace(idir, ispin))
@@ -260,7 +260,7 @@ CONTAINS
       INTEGER, DIMENSION(2)                              :: bo
       INTEGER, DIMENSION(:), POINTER                     :: atom_list
       LOGICAL                                            :: do_nics, paw_atom
-      REAL(dp)                                           :: ddiff, dist, dum, itegrated_jrho, &
+      REAL(dp)                                           :: ddiff, dist, dum, integrated_jrho, &
                                                             r_jatom(3), rdiff(3), rij(3), s_1, &
                                                             s_2, scale_fac_1, shift_gapw_radius
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: j_grid
@@ -313,7 +313,7 @@ CONTAINS
       nkind = SIZE(atomic_kind_set, 1)
       natom_tot = SIZE(particle_set, 1)
       nspins = dft_control%nspins
-      itegrated_jrho = 0.0_dp
+      integrated_jrho = 0.0_dp
       !
       idir2_1 = MODULO(idir, 3) + 1
       idir3_1 = MODULO(idir + 1, 3) + 1
@@ -404,7 +404,7 @@ CONTAINS
                   DO ia = 1, na
                      DO ir = 1, nr
                         j_grid(ira) = (jrho_h_grid(ir, ia) - jrho_s_grid(ir, ia))*grid_atom%weight(ia, ir)
-                        itegrated_jrho = itegrated_jrho + j_grid(ira)
+                        integrated_jrho = integrated_jrho + j_grid(ira)
                         ira = ira + 1
                      END DO
                   END DO
@@ -457,10 +457,10 @@ CONTAINS
       END DO ! ikind
       !
       !
-      CALL para_env%sum(itegrated_jrho)
+      CALL para_env%sum(integrated_jrho)
       IF (output_unit > 0) THEN
          WRITE (output_unit, '(T2,A,E24.16)') 'Integrated local j_'&
-              &//ACHAR(idir + 119)//ACHAR(iB + 119)//'(r)=', itegrated_jrho
+              &//ACHAR(idir + 119)//ACHAR(iB + 119)//'(r)=', integrated_jrho
       END IF
       !
       CALL para_env%sum(cs_loc_tmp)

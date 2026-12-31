@@ -165,7 +165,7 @@ CONTAINS
       ALLOCATE (ri_data%kp_RI_neighbors(natom*ri_data%ncell_RI, natom))
       ri_data%kp_RI_neighbors = .FALSE.
 
-      !Along the RI direction we have basis elements spread accross ncell_RI images.
+      !Along the RI direction we have basis elements spread across ncell_RI images.
       nblks_RI = SIZE(ri_data%bsizes_RI_split)
       ALLOCATE (bsizes_RI_ext(nblks_RI*ri_data%ncell_RI))
       DO i_RI = 1, ri_data%ncell_RI
@@ -567,13 +567,13 @@ CONTAINS
       !F_mu^0,nu^b = -0.5 sum_a,c P_sigma^0,lambda^c (mu^0, sigma^a| P^0) V_P^0,Q^b (Q^b| nu^b lambda^a+c)
       !with V_P^0,Q^b = (P^0|R^0)^-1 * (R^0|S^b) * (S^b|Q^b)^-1
 
-      !We use a local RI basis set for each atom in the system, which inlcudes RI basis elements for
+      !We use a local RI basis set for each atom in the system, which includes RI basis elements for
       !each neighboring atom standing within the KIND radius (decay of Gaussian with smallest exponent)
 
-      !We also limit the number of periodic images we consider accorrding to the HFX potentail in the
+      !We also limit the number of periodic images we consider accorrding to the HFX potential in the
       !RI basis, because if V_P^0,Q^b is zero everywhere, then image b can be ignored (RI basis less diffuse)
 
-      !We manage to calculate each KS matrix doing a double loop on iamges, and a double loop on atoms
+      !We manage to calculate each KS matrix doing a double loop on images, and a double loop on atoms
       !First, we pre-contract and store P_sigma^0,lambda^c (mu^0, sigma^a| P^0) (P^0|R^0)^-1 into T_mu^0,lambda^a+c,P^0
       !The remaining potential action on the right fitted pairs is geometry-dependent.
       !Store its unique G_j(P^x;nu^0,lambda^l), with x=p-b and l=a+c-b,
@@ -1098,12 +1098,12 @@ CONTAINS
       CALL para_env_sub%from_split(para_env, igroup)
       CALL cp_blacs_env_create(blacs_env_sub, para_env_sub)
 
-      !Get the ususal sparsity pattern
+      !Get the usual sparsity pattern
       ALLOCATE (sparsity_pattern(natom, natom, nimg))
       CALL get_sparsity_pattern(sparsity_pattern, ri_data, qs_env)
       CALL get_sub_dist(sparsity_pattern, ngroups, ri_data)
 
-      !Get the 2-center quantities in the subgroups (note: main group derivs are deleted wihtin)
+      !Get the 2-center quantities in the subgroups (note: main group derivs are deleted within)
       ALLOCATE (t_2c_inv(natom), mat_2c_pot(nimg), rho_ao_t_sub(nspins, nimg), t_2c_work(5), &
                 t_2c_der_metric_sub(natom, 3), mat_der_pot_sub(nimg, 3), t_2c_bint(natom), &
                 t_2c_metric(natom), t_2c_binv(natom))
@@ -1327,7 +1327,7 @@ CONTAINS
                   !                      + pot^T * S^-1(iat) *R_PQ       to trace with S^(x) (jat)
 
                   !Because 3c tensors are all precontracted with the inverse RI metric,
-                  !t_2c_R is currently implicitely multiplied by S^-1(iat) from the left
+                  !t_2c_R is currently implicitly multiplied by S^-1(iat) from the left
                   !and S^-1(jat) from the right, directly in the proper format for the trace
                   !with the HFX potential derivative
 
@@ -2233,7 +2233,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief A routine that returns all allowed i,a+c pairs such that, for the given value of b, we have
-!>        i = a+c-b. Takes into account that image i corrsponds to the 3c ints, which are ordered in
+!>        i = a+c-b. Takes into account that image i corresponds to the 3c ints, which are ordered in
 !>        their own way
 !> \param iapc_pairs ...
 !> \param b_index ...
@@ -3175,7 +3175,7 @@ CONTAINS
       END DO
       batch_ranges_nze(n_batch_nze + 1) = nimg_nze + 1
 
-      !Create the stack tensors in the approriate distribution
+      !Create the stack tensors in the appropriate distribution
       ALLOCATE (rho_stack(2), ints_stack(2), res_stack(2))
       CALL get_stack_tensors(res_stack, rho_stack, ints_stack, rho_ao_t(1, 1), &
                              ri_data%t_3c_int_ctr_1(1, 1), batch_size, ri_data, qs_env)
@@ -3604,7 +3604,7 @@ CONTAINS
       TYPE(dbt_iterator_type)                            :: iter
       TYPE(mp_request_type), ALLOCATABLE, DIMENSION(:)   :: recv_req, send_req
 
-      !Stategy: we loop over the main tensor, and send all the data. Then we loop over the sub tensor
+      !Strategy: we loop over the main tensor, and send all the data. Then we loop over the sub tensor
       !         and receive it. We do all of it with async MPI communication. The sub tensor needs
       !         to have blocks pre-reserved though
 
@@ -3785,7 +3785,7 @@ CONTAINS
    END SUBROUTINE copy_3c_to_subgroup
 
 ! **************************************************************************************************
-!> \brief A routine that gather the pieces of the KS matrix accross the subgroup and puts it in the
+!> \brief A routine that gather the pieces of the KS matrix across the subgroup and puts it in the
 !>        main group. Each b_img, iatom, jatom tuple is one a single CPU
 !> \param ks_t ...
 !> \param ks_t_sub ...
@@ -4761,7 +4761,7 @@ CONTAINS
       natom = SIZE(sparsity_pattern, 2)
       nimg = SIZE(sparsity_pattern, 3)
 
-      !To avoid unnecessary data replication accross the subgroups, we want to have a limited number
+      !To avoid unnecessary data replication across the subgroups, we want to have a limited number
       !of subgroup with the data of a given iatom. At the minimum, all groups have 1 atom
       !We assume that the cost associated to each iatom is roughly the same
       IF (.NOT. ALLOCATED(ri_data%iatom_to_subgroup)) THEN
@@ -4818,7 +4818,7 @@ CONTAINS
    END SUBROUTINE get_sub_dist
 
 ! **************************************************************************************************
-!> \brief A rouine that updates the sparsity pattern for force calculation, where all i,j,b combinations
+!> \brief A routine that updates the sparsity pattern for force calculation, where all i,j,b combinations
 !>        are visited.
 !> \param force_pattern ...
 !> \param scf_pattern ...
@@ -5236,7 +5236,7 @@ CONTAINS
    END SUBROUTINE get_stack_tensors
 
 ! **************************************************************************************************
-!> \brief Fill the stack of 3c tensors accrding to the order in the images input
+!> \brief Fill the stack of 3c tensors according to the order in the images input
 !> \param t_3c_stack ...
 !> \param t_3c_in ...
 !> \param images ...
@@ -5419,7 +5419,7 @@ CONTAINS
       REAL(dp), ALLOCATABLE, DIMENSION(:, :, :)          :: blk
       TYPE(dbt_iterator_type)                            :: iter
 
-      !Note: t_3c_apc and t_stacked must have the same ditribution
+      !Note: t_3c_apc and t_stacked must have the same distribution
       CALL dbt_get_info(t_3c_apc, nblks_total=nblks_3c)
 
 !$OMP PARALLEL DEFAULT(NONE) SHARED(t_3c_apc,t_stacked,idx,nblks_3c) PRIVATE(iter,ind,blk,found,current_idx)
@@ -5443,7 +5443,7 @@ CONTAINS
    END SUBROUTINE unstack_t_3c_apc
 
 ! **************************************************************************************************
-!> \brief copies the 3c integrals correspoinding to a single atom mu from the general (P^0| mu^0 sigam^a)
+!> \brief copies the 3c integrals corresponding to a single atom mu from the general (P^0| mu^0 sigam^a)
 !> \param t_3c_at ...
 !> \param t_3c_ints ...
 !> \param iatom ...
@@ -5657,7 +5657,7 @@ CONTAINS
       END DO
       DEALLOCATE (t_3c_der_RI_prv, t_3c_der_AO_prv)
 
-      !Reorder 3c derivatives to be consistant with ints
+      !Reorder 3c derivatives to be consistent with ints
       CALL reorder_3c_derivs(t_3c_der_RI, ri_data)
       CALL reorder_3c_derivs(t_3c_der_AO, ri_data)
 

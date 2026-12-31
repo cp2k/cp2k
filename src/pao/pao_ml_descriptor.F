@@ -271,7 +271,7 @@ CONTAINS
             jatom = neighbor_order(j)
             katom = neighbor_order(k)
 
-            ! get weigths and betas
+            ! get weights and betas
             CALL get_atomic_kind(particle_set(jatom)%atomic_kind, kind_number=jkind)
             CALL get_qs_kind(qs_kind_set(jkind), pao_descriptors=jpao_descriptors)
             CALL get_atomic_kind(particle_set(katom)%atomic_kind, kind_number=kkind)
@@ -326,7 +326,7 @@ CONTAINS
                jatom = neighbor_order(j)
                katom = neighbor_order(k)
 
-               ! get weigths and betas
+               ! get weights and betas
                CALL get_atomic_kind(particle_set(jatom)%atomic_kind, kind_number=jkind)
                CALL get_qs_kind(qs_kind_set(jkind), pao_descriptors=jpao_descriptors)
                CALL get_atomic_kind(particle_set(katom)%atomic_kind, kind_number=kkind)

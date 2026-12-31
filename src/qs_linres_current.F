@@ -522,7 +522,7 @@ CONTAINS
       END IF
       !
       !
-      ! Dellocate grids for the calculation of jrho and the shift
+      ! Deallocate grids for the calculation of jrho and the shift
       CALL cp_fm_release(psi1)
       CALL cp_fm_release(p_psi1)
 
@@ -1106,7 +1106,7 @@ CONTAINS
          nb1 = (jpgf - 1)*ncoset(lb_max(jset)) + 1
          nb2 = jpgf*ncoset(lb_max(jset))
 
-         ! Four calls to the general collocate density, to multply the correct function
+         ! Four calls to the general collocate density, to multiply the correct function
          ! to each density matrix
 
          !
@@ -1631,7 +1631,7 @@ CONTAINS
                   point(1) = REAL(i - 1 + lb_local(1) - lb(1), dp)*dr(1)
                   point = pbc(point, cell)
                   !
-                  ! run over the overlaping boxes
+                  ! run over the overlapping boxes
                   natms_local = 0
                   kmin = INT((point(3) + offset(3) - gauge_atom_radius)/dbox(3))
                   kmax = INT((point(3) + offset(3) + gauge_atom_radius)/dbox(3))
@@ -1842,7 +1842,7 @@ CONTAINS
             box_center(3) = (REAL(k, dp) + 0.5_dp)*dbox(3)
             box_center_wrap = pbc(box_center, cell)
             !
-            ! find the atoms that are in the overlaping boxes
+            ! find the atoms that are in the overlapping boxes
             natms_local = 0
             kmin = FLOOR((box_center(3) - gauge_atom_radius)/dbox(3))
             kmax = FLOOR((box_center(3) + gauge_atom_radius)/dbox(3))
@@ -2066,7 +2066,7 @@ CONTAINS
             box_center(2) = (REAL(jbox, dp) + 0.5_dp)*dbox(2)
             box_center(3) = (REAL(kbox, dp) + 0.5_dp)*dbox(3)
             !
-            ! find the atoms that are in the overlaping boxes
+            ! find the atoms that are in the overlapping boxes
             natms_local0 = box(ibox, jbox, kbox)%n
             r_ptr => box(ibox, jbox, kbox)%r
             !
@@ -2443,7 +2443,7 @@ CONTAINS
                                                 moments=op_mom_ao, basis_type=basis_type, &
                                                 minimum_image=.FALSE., ordered=.TRUE.)
             !
-            ! collecte the states that belong to a given center
+            ! collective the states that belong to a given center
             CALL cp_fm_set_all(psi0, 0.0_dp)
             CALL cp_fm_set_all(psi_rxp, 0.0_dp)
             CALL cp_fm_set_all(psi_D, 0.0_dp)
@@ -2500,7 +2500,7 @@ CONTAINS
                END DO
             END DO
             !
-            ! Multuply left and right by the appropriate coefficients and sum into the
+            ! Multiply left and right by the appropriate coefficients and sum into the
             ! correct component of the chi tensor using the appropriate multiplicative factor
             ! (don't forget the occupation number)
             ! Loop over the cartesian components of the tensor
@@ -2829,7 +2829,7 @@ CONTAINS
                                              minimum_image=.FALSE., ordered=.TRUE.)
          !
          !
-         ! Multuply left and right by the appropriate coefficients and sum into the
+         ! Multiply left and right by the appropriate coefficients and sum into the
          ! correct component of the chi tensor using the appropriate multiplicative factor
          ! (don't forget the occupation number)
          ! Loop over the cartesian components of the tensor

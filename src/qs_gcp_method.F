@@ -131,7 +131,7 @@ CONTAINS
          WRITE (unit_nr, *)
          WRITE (unit_nr, *) " Pair potential geometrical counterpoise (gCP) calculation"
          WRITE (unit_nr, *)
-         WRITE (unit_nr, "(T15,A,T74,F7.4)") " Gloabal Parameters:     sigma = ", gcp_env%sigma, &
+         WRITE (unit_nr, "(T15,A,T74,F7.4)") " Global Parameters:     sigma = ", gcp_env%sigma, &
             "                         alpha = ", gcp_env%alpha, &
             "                         beta  = ", gcp_env%beta, &
             "                         eta   = ", gcp_env%eta

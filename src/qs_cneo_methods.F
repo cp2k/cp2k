@@ -184,7 +184,7 @@ CONTAINS
       NULLIFY (npgf_s, gcc_s)
       CALL get_gto_basis_set(nuc_soft_basis, npgf=npgf_s, gcc=gcc_s)
       ! There is such a limitation because we rely on atomic code to build S, T and U.
-      ! Usually l=5 is more than enough, suppoting PB6H basis.
+      ! Usually l=5 is more than enough, supporting PB6H basis.
       IF (maxl > lmat) THEN
          CALL cp_abort(__LOCATION__, "Nuclear basis with angular momentum higher than "// &
                        "atom_types::lmat is not supported yet.")

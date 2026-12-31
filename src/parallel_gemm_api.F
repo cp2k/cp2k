@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \brief basic linear algebra operations for full matrixes
 !> \par History
-!>      08.2002 splitted out of qs_blacs [fawzi]
+!>      08.2002 split out of qs_blacs [fawzi]
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
 MODULE parallel_gemm_api

@@ -169,7 +169,7 @@ CONTAINS
          NULLIFY (molecule_kind_set)
          i = topology%nmol_type
          CALL allocate_molecule_kind_set(molecule_kind_set, i)
-         IF (iw > 0) WRITE (iw, *) "    Allocated molecule_kind_set, Dimenstion of ", &
+         IF (iw > 0) WRITE (iw, *) "    Allocated molecule_kind_set, Dimension of ", &
             SIZE(molecule_kind_set)
       END IF
       CALL timestop(handle2)

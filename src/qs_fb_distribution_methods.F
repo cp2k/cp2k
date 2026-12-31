@@ -245,7 +245,7 @@ CONTAINS
       ! atoms one by one:
       !   1. FIRST to the next processor in the preferred list that has
       !      cost below average. IF no such proc is found, THEN
-      !   2. to the next procesor in the overall list that has cost
+      !   2. to the next processor in the overall list that has cost
       !      below average.
       ! repeat until the cost on this processor is less than or equal
       ! to the average cost

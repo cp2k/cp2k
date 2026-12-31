@@ -55,7 +55,7 @@
 # lloc, lpopt,  rc(5),   dvloc0
     4    5   1.83228      0.00000
 #
-# VANDERBILT-KLEINMAN-BYLANDER PROJECTIONRs
+# VANDERBILT-KLEINMAN-BYLANDER PROJECTORS
 # l, nproj, debl
     0    2   3.20000
     1    2   4.00000

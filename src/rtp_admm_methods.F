@@ -287,7 +287,7 @@ CONTAINS
 !> \param mos_aux_fit the MO's of the auxiliary fitting basis set
 !> \param rtp ...
 !> \param rtp_coeff_aux_fit ...
-!> \param geometry_did_change flag to indicate if the geomtry changed
+!> \param geometry_did_change flag to indicate if the geometry changed
 !> \par History
 !>      05.2008 created [Manuel Guidon]
 !> \author Manuel Guidon

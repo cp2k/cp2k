@@ -82,7 +82,7 @@ CONTAINS
       REAL(KIND=dp), PARAMETER                           :: error_threshold = 1.0E-12_dp
 
       CHARACTER(LEN=default_string_length)               :: abas, basname
-      CHARACTER(LEN=default_string_length), DIMENSION(1) :: basline
+      CHARACTER(LEN=default_string_length), DIMENSION(1) :: baseline
       CHARACTER(LEN=default_string_length), DIMENSION(3) :: headline
       INTEGER                                            :: i, ider, is, iunit, j, k, l, lhomo, ll, &
                                                             lval, m, maxl, mb, method, mo, n, &
@@ -658,12 +658,12 @@ CONTAINS
       headline(3) = "#"
       CALL grb_print_basis(header=headline, iunit=iunit)
       ! valence basis
-      basline(1) = ""
-      WRITE (basline(1), "(T2,A)") ADJUSTL(ptable(atom_ref%z)%symbol)
+      baseline(1) = ""
+      WRITE (baseline(1), "(T2,A)") ADJUSTL(ptable(atom_ref%z)%symbol)
       DO ider = 0, nder
-         basline(1) = ""
-         WRITE (basline(1), "(T2,A,T5,A,I1)") ADJUSTL(ptable(atom_ref%z)%symbol), TRIM(ADJUSTL(basname))//"-VAL-", ider
-         CALL grb_print_basis(header=basline, nprim=vbasis(ider)%basis%nprim(0), nbas=vbasis(ider)%basis%nbas, &
+         baseline(1) = ""
+         WRITE (baseline(1), "(T2,A,T5,A,I1)") ADJUSTL(ptable(atom_ref%z)%symbol), TRIM(ADJUSTL(basname))//"-VAL-", ider
+         CALL grb_print_basis(header=baseline, nprim=vbasis(ider)%basis%nprim(0), nbas=vbasis(ider)%basis%nbas, &
                               al=vbasis(ider)%basis%am(:, 0), gcc=qbasis, iunit=iunit)
       END DO
       ! polarization basis
@@ -674,15 +674,15 @@ CONTAINS
             nbas(i) = l - i + 1
          END DO
          i = l - maxl
-         basline(1) = ""
-         WRITE (basline(1), "(T2,A,T5,A,I1)") ADJUSTL(ptable(atom_ref%z)%symbol), TRIM(ADJUSTL(basname))//"-POL-", i
-         CALL grb_print_basis(header=basline, nprim=num_pol, nbas=nbas, al=alp, gcc=pbasis, iunit=iunit)
+         baseline(1) = ""
+         WRITE (baseline(1), "(T2,A,T5,A,I1)") ADJUSTL(ptable(atom_ref%z)%symbol), TRIM(ADJUSTL(basname))//"-POL-", i
+         CALL grb_print_basis(header=baseline, nprim=num_pol, nbas=nbas, al=alp, gcc=pbasis, iunit=iunit)
       END DO
       ! extension set
       IF (SUM(next_bas) > 0) THEN
-         basline(1) = ""
-         WRITE (basline(1), "(T2,A,T5,A)") ADJUSTL(ptable(atom_ref%z)%symbol), TRIM(ADJUSTL(basname))//"-EXT"
-         CALL grb_print_basis(header=basline, nprim=next_prim(0), nbas=next_bas, al=ale, gcc=ebasis, iunit=iunit)
+         baseline(1) = ""
+         WRITE (baseline(1), "(T2,A,T5,A)") ADJUSTL(ptable(atom_ref%z)%symbol), TRIM(ADJUSTL(basname))//"-EXT"
+         CALL grb_print_basis(header=baseline, nprim=next_prim(0), nbas=next_bas, al=ale, gcc=ebasis, iunit=iunit)
       END IF
       !
       CALL close_file(unit_number=iunit)
@@ -1222,13 +1222,13 @@ CONTAINS
 
       n = nbas
       ALLOCATE (smat(n, n), tmat(n, n), potmat(n, n), confmat(n, n), hmat(n, n))
-      ! calclulate overlap matrix
+      ! calculate overlap matrix
       CALL sg_overlap(smat(1:n, 1:n), lval, am(1:n), am(1:n))
-      ! calclulate kinetic energy matrix
+      ! calculate kinetic energy matrix
       CALL sg_kinetic(tmat(1:n, 1:n), lval, am(1:n), am(1:n))
-      ! calclulate core potential matrix
+      ! calculate core potential matrix
       CALL sg_nuclear(potmat(1:n, 1:n), lval, am(1:n), am(1:n))
-      ! calclulate confinement potential matrix
+      ! calculate confinement potential matrix
       cf = 0.1_dp
       k = 10
       CALL sg_conf(confmat, rconf, k, lval, am(1:n), am(1:n))

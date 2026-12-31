@@ -533,7 +533,7 @@ CONTAINS
       INTEGER                                            :: i
       REAL(KIND=dp), DIMENSION(3)                        :: abc
 
-      ! Only orthorombic cell for now
+      ! Only orthorhombic cell for now
       CALL get_cell(cell, abc=abc)
 
       DO i = 1, 3
