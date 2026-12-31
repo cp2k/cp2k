@@ -63,8 +63,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_dipsurf_potential'
 
       INTEGER                                            :: handle, i, i_above, i_below, &
-                                                            idir_surfdip, ilayer_min, ilow, irho, &
-                                                            ispin, isurf, iup, jsurf, width
+                                                            idir_surfdip, ilayer_min, ilow, &
+                                                            index_step_up, irho, ispin, isurf, &
+                                                            iup, jsurf, width
       INTEGER, DIMENSION(3)                              :: ngrid
       INTEGER, DIMENSION(:, :), POINTER                  :: bo
       REAL(dp) :: cutoff, dh(3, 3), dip_fac, dip_hh, dsurf, height_min, hh, pos_surf_dip, &
@@ -184,8 +185,8 @@ CONTAINS
       CALL pw_scale(wf_r, 1.0_dp/wf_r%pw_grid%vol)
       rhoavsurf = rhoavsurf/wf_r%pw_grid%vol
 
-      surfarea = cell%hmat(isurf, isurf)*cell%hmat(jsurf, jsurf) - &
-                 cell%hmat(isurf, jsurf)*cell%hmat(jsurf, isurf)
+      surfarea = ABS(cell%hmat(isurf, isurf)*cell%hmat(jsurf, jsurf) - &
+                     cell%hmat(isurf, jsurf)*cell%hmat(jsurf, isurf))
       dsurf = surfarea/REAL(ngrid(isurf)*ngrid(jsurf), dp)
 
       IF (wf_r%pw_grid%para%mode /= PW_MODE_LOCAL) THEN
@@ -240,10 +241,11 @@ CONTAINS
       CALL pw_zero(vdip_r)
       vdip_fac = dip_hh*4.0_dp*pi
 
+      ! SIGN: the grid index decreases with height if the cell vector points along the negative axis.
       DO i = ilayer_min + 1, ilayer_min + ngrid(idir_surfdip)
          hh = REAL((i - ilayer_min), dp)*dh(idir_surfdip, idir_surfdip)
          vdip = vdip_fac*(-0.5_dp + (hh/cell%hmat(idir_surfdip, idir_surfdip)))* &
-                v_hartree_rspace%pw_grid%dvol/surfarea
+                SIGN(v_hartree_rspace%pw_grid%dvol, dh(idir_surfdip, idir_surfdip))/surfarea
          IF (i > iup) THEN
             irho = i - ngrid(idir_surfdip)
          ELSE
@@ -286,10 +288,9 @@ CONTAINS
 !    dipole correction reference plane. Note: v_hartree_rspace does not carry the GAPW one-center
 !    (hard/soft) corrections, but those are localized on the atoms and vanish at these sampling
 !    points, which by construction lie in the vacuum.
-      i_below = ilayer_min - 1
-      IF (i_below < ilow) i_below = iup
-      i_above = ilayer_min + 1
-      IF (i_above > iup) i_above = ilow
+      index_step_up = NINT(SIGN(1.0_dp, dh(idir_surfdip, idir_surfdip)))
+      i_below = ilow + MODULO(ilayer_min - index_step_up - ilow, ngrid(idir_surfdip))
+      i_above = ilow + MODULO(ilayer_min + index_step_up - ilow, ngrid(idir_surfdip))
 
       vac_below = 0.0_dp
       vac_above = 0.0_dp

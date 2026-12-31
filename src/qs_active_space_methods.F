@@ -1764,10 +1764,10 @@ CONTAINS
 
          ! set the cutoff radius for the Greens function in case we use ANALYTIC Poisson solver
          CALL get_qs_env(qs_env, cell=cell)
-         rc = cell%hmat(1, 1)
+         rc = ABS(cell%hmat(1, 1))
          DO iwa1 = 1, 3
             ! TODO: I think this is not the largest possible radius inscribed in the cell
-            rc = MIN(rc, 0.5_dp*cell%hmat(iwa1, iwa1))
+            rc = MIN(rc, 0.5_dp*ABS(cell%hmat(iwa1, iwa1)))
          END DO
          poisson_env%green_fft%radius = rc
 

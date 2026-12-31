@@ -14,6 +14,7 @@
 MODULE rs_methods
 
    USE kinds,                           ONLY: dp
+   USE mathlib,                         ONLY: get_diag
    USE pw_grid_types,                   ONLY: pw_grid_type
    USE pw_methods,                      ONLY: pw_integrate_function,&
                                               pw_scale,&
@@ -91,7 +92,7 @@ CONTAINS
       drdz => drs_grid(3)%r
 
       ! 3-point stencil central differences
-      h(1:3) = 2.0_dp*f%pw_grid%dr(1:3)
+      h(1:3) = 2.0_dp*SIGN(f%pw_grid%dr(1:3), get_diag(f%pw_grid%dh))
 !$OMP     PARALLEL DO DEFAULT(NONE) &
 !$OMP                 PRIVATE(i,j,k) &
 !$OMP                 SHARED(drdx,drdy,drdz,h,lb,r,ub)
@@ -161,7 +162,7 @@ CONTAINS
       drdz => drs_grid(3)%r
 
       ! 5-point stencil central differences
-      h(1:3) = 12.0_dp*f%pw_grid%dr(1:3)
+      h(1:3) = 12.0_dp*SIGN(f%pw_grid%dr(1:3), get_diag(f%pw_grid%dh))
 !$OMP     PARALLEL DO DEFAULT(NONE) &
 !$OMP                 PRIVATE(i,j,k) &
 !$OMP                 SHARED(drdx,drdy,drdz,h,lb,r,ub)
@@ -231,7 +232,7 @@ CONTAINS
       drdz => drs_grid(3)%r
 
       ! 7-point stencil central differences
-      h(1:3) = 60.0_dp*f%pw_grid%dr(1:3)
+      h(1:3) = 60.0_dp*SIGN(f%pw_grid%dr(1:3), get_diag(f%pw_grid%dh))
 !$OMP     PARALLEL DO DEFAULT(NONE) &
 !$OMP                 PRIVATE(i,j,k) &
 !$OMP                 SHARED(drdx,drdy,drdz,h,lb,r,ub)
@@ -290,6 +291,12 @@ CONTAINS
       REAL(dp), DIMENSION(3)                             :: dr
 
       CALL timeset(routineN, handle)
+
+      IF (ANY(get_diag(pw_grid%dh) < 0.0_dp)) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "The Dirichlet and dielectric regions of the implicit Poisson solver are "// &
+                       "implemented only for cell vectors A, B, C along +x, +y, +z.")
+      END IF
 
       dr = pw_grid%dr
       bounds = pw_grid%bounds

@@ -716,10 +716,11 @@ CONTAINS
          current_env%gauge_name = "R_AND_STEP_FUNCTION"
       CASE (current_gauge_atom)
          current_env%gauge_name = "ATOM"
-         IF (.NOT. cell%orthorhombic) THEN
+         IF (.NOT. cell%orthorhombic .OR. &
+             ANY([cell%hmat(1, 1), cell%hmat(2, 2), cell%hmat(3, 3)] < 0.0_dp)) THEN
             CALL cp_abort(__LOCATION__, &
                           "The induced current with GAUGE ATOM is implemented only for orthorhombic cells with "// &
-                          "A, B, C along x, y, z. Use GAUGE R_AND_STEP_FUNCTION for other cells.")
+                          "A, B, C along +x, +y, +z. Use GAUGE R_AND_STEP_FUNCTION for other cells.")
          END IF
       CASE DEFAULT
          CPABORT("Unknown gauge, try again...")

@@ -29,6 +29,7 @@ MODULE qs_external_potential
                                               default_string_length,&
                                               dp,&
                                               int_8
+   USE mathlib,                         ONLY: get_diag
    USE maxwell_solver_interface,        ONLY: maxwell_solver
    USE message_passing,                 ONLY: mp_comm_type
    USE particle_types,                  ONLY: particle_type
@@ -99,7 +100,7 @@ CONTAINS
                CALL get_qs_env(qs_env, input=input)
                ext_pot_section => section_vals_get_subs_vals(input, "DFT%EXTERNAL_POTENTIAL")
 
-               dr = v_ee%pw_grid%dr
+               dr = SIGN(v_ee%pw_grid%dr, get_diag(v_ee%pw_grid%dh))
                dvol = v_ee%pw_grid%dvol
                CALL pw_zero(v_ee)
 
@@ -414,7 +415,7 @@ CONTAINS
       num_pe = grid%pw_grid%para%group%num_pe
       tag = 1
 
-      dr = grid%pw_grid%dr
+      dr = SIGN(grid%pw_grid%dr, get_diag(grid%pw_grid%dh))
       lbounds = grid%pw_grid%bounds(1, :)
       ubounds = grid%pw_grid%bounds(2, :)
       lbounds_local = grid%pw_grid%bounds_local(1, :)

@@ -2659,7 +2659,7 @@ CONTAINS
                        "Please choose a cell that has 90° angles to the z-direction.")
       END IF
       ! for integration, we need the dz and the conversion from H -> eV and a_Bohr -> Å
-      bs_env%unit_ldos_int_z_inv_Ang2_eV = bs_env%hmat(3, 3)/REAL(n_z, KIND=dp)/evolt/angstrom**2
+      bs_env%unit_ldos_int_z_inv_Ang2_eV = ABS(bs_env%hmat(3, 3))/REAL(n_z, KIND=dp)/evolt/angstrom**2
 
       ! one LDOS summed over all k points and both spin channels
       IF (.NOT. ALLOCATED(LDOS_2d)) THEN

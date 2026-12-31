@@ -643,8 +643,8 @@ CONTAINS
          END IF
 
          CALL get_cell(cell=cell, h=hmat)
-         resp_env%box_hi = [hmat(1, 1), hmat(2, 2), hmat(3, 3)]
-         resp_env%box_low = 0.0_dp
+         resp_env%box_hi = MAX(0.0_dp, [hmat(1, 1), hmat(2, 2), hmat(3, 3)])
+         resp_env%box_low = MIN(0.0_dp, [hmat(1, 1), hmat(2, 2), hmat(3, 3)])
          CALL section_vals_val_get(sphere_section, "X_HI", explicit=explicit)
          IF (explicit) CALL section_vals_val_get(sphere_section, "X_HI", &
                                                  r_val=resp_env%box_hi(1))
