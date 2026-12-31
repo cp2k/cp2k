@@ -364,6 +364,7 @@ list(
   kg_tnadd_mat.F
   kg_vertex_coloring_methods.F
   kpoint_coulomb_2c.F
+  kpoint_full_mesh_orbitals.F
   kpoint_io.F
   kpoint_k_r_trafo_simple.F
   kpoint_lattice_fft.F

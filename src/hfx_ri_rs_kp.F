@@ -87,6 +87,7 @@ MODULE hfx_ri_rs_kp
    USE kinds,                           ONLY: default_path_length,&
                                               dp,&
                                               int_8
+   USE kpoint_lattice_fft,              ONLY: supercell_index_of_cell
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
    USE mathconstants,                   ONLY: twopi,&
@@ -2316,8 +2317,8 @@ CONTAINS
                 image_count(n_supercell_cells))
       DO ib = 1, n_blocks
          sort_key(ib) = blocks(2, ib) + n_atom_8*(blocks(3, ib) - 1)
-         cell(:) = MODULO(blocks(4, ib)*kpoints_scf%index_to_cell(:, blocks(1, ib)), n_mesh)
-         supercell_cell(ib) = 1 + cell(1) + n_mesh(1)*(cell(2) + n_mesh(2)*cell(3))
+         supercell_cell(ib) = supercell_index_of_cell( &
+                              blocks(4, ib)*kpoints_scf%index_to_cell(:, blocks(1, ib)), n_mesh)
       END DO
       CALL sort(sort_key, n_blocks, order)
       n_cells_without_image = 0

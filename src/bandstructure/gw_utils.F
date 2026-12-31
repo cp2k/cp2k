@@ -66,6 +66,7 @@ MODULE gw_utils
    USE cp_output_handling,              ONLY: cp_p_file,&
                                               cp_print_key_generate_filename,&
                                               cp_print_key_should_output
+   USE cryssym,                         ONLY: full_grid_gen
    USE dbt_api,                         ONLY: &
         dbt_clear, dbt_create, dbt_destroy, dbt_filter, dbt_iterator_blocks_left, &
         dbt_iterator_next_block, dbt_iterator_start, dbt_iterator_stop, dbt_iterator_type, &
@@ -136,7 +137,6 @@ MODULE gw_utils
                                               chi_name,&
                                               post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: G_occ_vir_column_factors,&
-                                              compute_xkp,&
                                               gw_flavour_label,&
                                               hfx_matrix_minus_fourier_sum,&
                                               prepare_bandstructure_transform,&
@@ -1626,6 +1626,7 @@ CONTAINS
                                                             u
       INTEGER, DIMENSION(3)                              :: nkp_grid, nkp_grid_extra, periodic
       REAL(KIND=dp)                                      :: n_dim_inv
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: xkp_mesh, xkp_mesh_extra
 
       CALL timeset(routineN, handle)
 
@@ -1709,8 +1710,12 @@ CONTAINS
       IF (bs_env%gw_implementation == ri_rs_kp) THEN
          kpoints_chi_eps_W%xkp = bs_env%kpoints_scf_desymm%xkp(1:3, :)
       ELSE
-         CALL compute_xkp(kpoints_chi_eps_W%xkp, 1, nkp_orig, nkp_grid)
-         CALL compute_xkp(kpoints_chi_eps_W%xkp, nkp_orig + 1, nkp, nkp_grid_extra)
+         ! first half of each mesh, k and -k are equivalent
+         ALLOCATE (xkp_mesh(3, PRODUCT(nkp_grid)), xkp_mesh_extra(3, PRODUCT(nkp_grid_extra)))
+         CALL full_grid_gen(nkp_grid, xkp_mesh, shift=[0.0_dp, 0.0_dp, 0.0_dp])
+         CALL full_grid_gen(nkp_grid_extra, xkp_mesh_extra, shift=[0.0_dp, 0.0_dp, 0.0_dp])
+         kpoints_chi_eps_W%xkp(:, 1:nkp_orig) = xkp_mesh(:, 1:nkp_orig)
+         kpoints_chi_eps_W%xkp(:, nkp_orig + 1:nkp) = xkp_mesh_extra(:, 1:nkp_extra)
       END IF
 
       SELECT CASE (bs_env%gw_implementation)

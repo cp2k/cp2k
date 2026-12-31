@@ -20,7 +20,7 @@ MODULE spectral_localizer_bloch
    USE ieee_exceptions, ONLY: IEEE_ALL, ieee_get_halting_mode, ieee_set_halting_mode
 #endif
    USE kinds, ONLY: dp
-   USE kpoint_lattice_fft, ONLY: k_grid_to_cell_fft
+   USE kpoint_lattice_fft, ONLY: cell_of_supercell_index, k_grid_to_cell_fft, supercell_index_of_cell
    USE message_passing, ONLY: mp_para_env_type
    USE spectral_localizer_dbcsr, ONLY: localizer_dbcsr_check, localizer_dbcsr_release, localizer_matrix_type
 #include "./base/base_uses.f90"
@@ -112,8 +112,7 @@ CONTAINS
          cell_index(ik) = 1 + MODULO((ik - 1)/ns, ncell)
       END DO
       DO ik = 1, ncell
-         cells(:, ik) = [MODULO(ik - 1, grid(1)), MODULO((ik - 1)/grid(1), grid(2)), &
-                         (ik - 1)/(grid(1)*grid(2))]
+         cells(:, ik) = cell_of_supercell_index(ik, grid)
          xkp(:, ik) = REAL(cells(:, ik), dp)/REAL(grid, dp)
       END DO
       ALLOCATE (hc(nsmall, nsmall, ncell), sc(nsmall, nsmall, ncell), &
@@ -246,7 +245,7 @@ CONTAINS
       INTEGER, INTENT(IN) :: grid(3), starts(:), cell_index(:)
       TYPE(localizer_matrix_type), INTENT(OUT) :: matrix
 
-      INTEGER :: row, col, i, j, c, d(3), myprow, mypcol, t, u
+      INTEGER :: row, col, i, j, c, myprow, mypcol
       INTEGER, POINTER :: sizes(:), rows(:), cols(:)
       TYPE(dbcsr_distribution_type) :: distribution
 
@@ -256,16 +255,12 @@ CONTAINS
       CALL dbcsr_create(matrix%real_part, template=template%real_part)
       CALL dbcsr_create(matrix%imaginary_part, template=template%imaginary_part)
       DO row = 1, SIZE(starts)
-         t = cell_index(row) - 1
          i = starts(row)
          DO col = 1, SIZE(starts)
             IF (rows(row) /= myprow .OR. cols(col) /= mypcol) CYCLE
-            u = cell_index(col) - 1
             j = starts(col)
-            d = MODULO([MODULO(u, grid(1)) - MODULO(t, grid(1)), &
-                        MODULO(u/grid(1), grid(2)) - MODULO(t/grid(1), grid(2)), &
-                        u/(grid(1)*grid(2)) - t/(grid(1)*grid(2))], grid)
-            c = 1 + d(1) + grid(1)*(d(2) + grid(2)*d(3))
+            c = supercell_index_of_cell(cell_of_supercell_index(cell_index(col), grid) &
+                                        - cell_of_supercell_index(cell_index(row), grid), grid)
             CALL dbcsr_put_block(matrix%real_part, row, col, &
                                  REAL(blocks(i:i + sizes(row) - 1, j:j + sizes(col) - 1, c), dp))
             CALL dbcsr_put_block(matrix%imaginary_part, row, col, &

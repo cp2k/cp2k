@@ -23,10 +23,10 @@ MODULE smeagol_matrix_utils
    USE kinds, ONLY: dp, &
                     dp_size, &
                     int_8
+   USE kpoint_methods, ONLY: get_index_by_cell
    USE message_passing, ONLY: mp_para_env_type, &
                               mp_request_type, &
                               mp_waitall
-   USE negf_matrix_utils, ONLY: get_index_by_cell
 #if defined(__SMEAGOL)
    USE parallel, ONLY: GetNodeOrbs, &
                        GlobalToLocalOrb, &

@@ -22,6 +22,7 @@ MODULE qs_band_structure
    USE cp_files,                        ONLY: close_file,&
                                               open_file
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
+   USE cryssym,                         ONLY: full_grid_gen
    USE dft_plus_u,                      ONLY: plus_u_kp_prepare,&
                                               tensorial_kp_projectors
    USE hfx_ri_rs_kp,                    ONLY: hfx_matrices_at_band_kpoints
@@ -780,10 +781,9 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN), OPTIONAL  :: kp_shift
       LOGICAL, INTENT(IN), OPTIONAL                      :: gamma_centered
 
-      INTEGER                                            :: i, idim, ix, iy, iz, npoints
-      INTEGER, DIMENSION(3)                              :: ik
+      INTEGER                                            :: i, npoints
       LOGICAL                                            :: gamma_mesh
-      REAL(KIND=dp), DIMENSION(3)                        :: kpt_latt, shift
+      REAL(KIND=dp), DIMENSION(3)                        :: shift
 
       CPASSERT(.NOT. ASSOCIATED(kpoint))
 
@@ -831,25 +831,7 @@ CONTAINS
          kpoint%nkp = npoints
          ALLOCATE (kpoint%xkp(3, npoints), kpoint%wkp(npoints))
          kpoint%wkp(:) = 1._dp/REAL(npoints, KIND=dp)
-         i = 0
-         DO ix = 1, mp_grid(1)
-            DO iy = 1, mp_grid(2)
-               DO iz = 1, mp_grid(3)
-                  i = i + 1
-                  ik = [ix, iy, iz]
-                  DO idim = 1, 3
-                     IF (gamma_mesh .AND. MOD(mp_grid(idim), 2) == 0) THEN
-                        kpt_latt(idim) = REAL(2*ik(idim) - mp_grid(idim), KIND=dp)/ &
-                                         (2._dp*REAL(mp_grid(idim), KIND=dp))
-                     ELSE
-                        kpt_latt(idim) = REAL(2*ik(idim) - mp_grid(idim) - 1, KIND=dp)/ &
-                                         (2._dp*REAL(mp_grid(idim), KIND=dp))
-                     END IF
-                  END DO
-                  kpoint%xkp(1:3, i) = kpt_latt(1:3) + shift(1:3)
-               END DO
-            END DO
-         END DO
+         CALL full_grid_gen(mp_grid, kpoint%xkp, shift=shift, gamma_centered=gamma_mesh)
          ! default: no symmetry settings
          ALLOCATE (kpoint%kp_sym(kpoint%nkp))
          DO i = 1, kpoint%nkp

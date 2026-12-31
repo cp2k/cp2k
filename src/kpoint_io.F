@@ -35,6 +35,7 @@ MODULE kpoint_io
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
                                               dp
+   USE kpoint_methods,                  ONLY: get_index_by_cell
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
    USE message_passing,                 ONLY: mp_para_env_type
@@ -61,7 +62,7 @@ MODULE kpoint_io
 
    PUBLIC :: read_kpoints_restart, &
              write_kpoints_restart
-   PUBLIC :: get_cell, write_kpoints_file_header
+   PUBLIC :: write_kpoints_file_header
 
 ! **************************************************************************************************
 
@@ -93,7 +94,6 @@ CONTAINS
       INTEGER                                            :: file_version, handle, ic, ikey, ires, &
                                                             ispin, nimages, nspin
       INTEGER, DIMENSION(3)                              :: cell
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       TYPE(cp_fm_type), POINTER                          :: fmat
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
@@ -124,10 +124,6 @@ CONTAINS
 
                nspin = SIZE(denmat, 1)
                nimages = SIZE(denmat, 2)
-               NULLIFY (cell_to_index)
-               IF (nimages > 1) THEN
-                  CALL get_kpoint_info(kpoint=kpoints, cell_to_index=cell_to_index)
-               END IF
                CPASSERT(ASSOCIATED(scf_env%scf_work1))
                fmat => scf_env%scf_work1(1)
 
@@ -135,7 +131,7 @@ CONTAINS
                   IF (ires > 0) WRITE (ires) ispin, nspin, nimages
                   DO ic = 1, nimages
                      IF (nimages > 1) THEN
-                        cell = get_cell(ic, cell_to_index)
+                        cell = kpoints%index_to_cell(:, ic)
                      ELSE
                         cell = 0
                      END IF
@@ -160,35 +156,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE write_kpoints_restart
-
-! **************************************************************************************************
-!> \brief ...
-!> \param ic ...
-!> \param cell_to_index ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION get_cell(ic, cell_to_index) RESULT(cell)
-      INTEGER, INTENT(IN)                                :: ic
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      INTEGER, DIMENSION(3)                              :: cell
-
-      INTEGER                                            :: i1, i2, i3
-
-      cell = 0
-      ALLCELL: DO i3 = LBOUND(cell_to_index, 3), UBOUND(cell_to_index, 3)
-         DO i2 = LBOUND(cell_to_index, 2), UBOUND(cell_to_index, 2)
-            DO i1 = LBOUND(cell_to_index, 1), UBOUND(cell_to_index, 1)
-               IF (cell_to_index(i1, i2, i3) == ic) THEN
-                  cell(1) = i1
-                  cell(2) = i2
-                  cell(3) = i3
-                  EXIT ALLCELL
-               END IF
-            END DO
-         END DO
-      END DO ALLCELL
-
-   END FUNCTION get_cell
 
 ! **************************************************************************************************
 !> \brief ...
@@ -498,7 +465,7 @@ CONTAINS
                CALL cp_fm_read_unformatted(fmat, rst_unit)
                !
                IF (nimages > 1) THEN
-                  image = get_index(cell, cell_to_index)
+                  image = get_index_by_cell(cell, cell_to_index)
                ELSE IF (SUM(ABS(cell(:))) == 0) THEN
                   image = 1
                ELSE
@@ -536,30 +503,5 @@ CONTAINS
       END IF
 
    END SUBROUTINE read_kpoints_restart_low
-
-! **************************************************************************************************
-!> \brief ...
-!> \param cell ...
-!> \param cell_to_index ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION get_index(cell, cell_to_index) RESULT(index)
-      INTEGER, DIMENSION(3), INTENT(IN)                  :: cell
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      INTEGER                                            :: index
-
-      IF (CELL(1) >= LBOUND(cell_to_index, 1) .AND. CELL(1) <= UBOUND(cell_to_index, 1) .AND. &
-          CELL(2) >= LBOUND(cell_to_index, 2) .AND. CELL(2) <= UBOUND(cell_to_index, 2) .AND. &
-          CELL(3) >= LBOUND(cell_to_index, 3) .AND. CELL(3) <= UBOUND(cell_to_index, 3)) THEN
-
-         index = cell_to_index(cell(1), cell(2), cell(3))
-
-      ELSE
-
-         index = 0
-
-      END IF
-
-   END FUNCTION get_index
 
 END MODULE kpoint_io

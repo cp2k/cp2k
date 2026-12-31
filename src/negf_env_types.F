@@ -53,8 +53,7 @@ MODULE negf_env_types
    USE negf_io,                         ONLY: negf_print_matrix_to_file,&
                                               negf_read_matrix_from_file,&
                                               negf_restart_file_name
-   USE negf_matrix_utils,               ONLY: invert_cell_to_index,&
-                                              negf_copy_contact_matrix,&
+   USE negf_matrix_utils,               ONLY: negf_copy_contact_matrix,&
                                               negf_copy_sym_dbcsr_to_fm_submat,&
                                               number_of_atomic_orbitals
    USE negf_subgroup_types,             ONLY: negf_subgroup_env_type
@@ -704,15 +703,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_env_contact_init_matrices'
 
-      INTEGER                                            :: handle, iatom, ispin, nao, natoms, &
-                                                            nimages, nspins
+      INTEGER                                            :: handle, iatom, ispin, nao, natoms, nspins
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_list0, atom_list1
-      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: index_to_cell
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: do_kpoints
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matkp
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp, matrix_s_kp, rho_ao_kp
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matkp, matrix_ks_kp, matrix_s_kp, &
+                                                            rho_ao_kp
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -723,7 +718,6 @@ CONTAINS
 
       CALL get_qs_env(qs_env_contact, &
                       dft_control=dft_control, &
-                      do_kpoints=do_kpoints, &
                       kpoints=kpoints, &
                       matrix_ks_kp=matrix_ks_kp, &
                       matrix_s_kp=matrix_s_kp, &
@@ -753,18 +747,6 @@ CONTAINS
       END DO
 
       nspins = dft_control%nspins
-      nimages = dft_control%nimages
-
-      IF (do_kpoints) THEN
-         CALL get_kpoint_info(kpoints, cell_to_index=cell_to_index)
-      ELSE
-         ALLOCATE (cell_to_index(0:0, 0:0, 0:0))
-         cell_to_index(0, 0, 0) = 1
-      END IF
-
-      ALLOCATE (index_to_cell(3, nimages))
-      CALL invert_cell_to_index(cell_to_index, nimages, index_to_cell)
-      IF (.NOT. do_kpoints) DEALLOCATE (cell_to_index)
 
       NULLIFY (fm_struct)
       nao = number_of_atomic_orbitals(subsys, atom_list0)
@@ -788,7 +770,7 @@ CONTAINS
       CALL cp_fm_struct_release(fm_struct)
 
       ! extract matrices: s_00, s_01
-      matkp => matrix_s_kp(1, :)
+      matkp => matrix_s_kp(1:1, :)
       CALL negf_copy_contact_matrix(fm_cell0=contact_env%s_00, &
                                     fm_cell1=contact_env%s_01, &
                                     direction_axis=contact_env%direction_axis, &
@@ -799,7 +781,7 @@ CONTAINS
 
       ! extract matrices: h_00, h_01, rho_00, rho_01
       DO ispin = 1, nspins
-         matkp => matrix_ks_kp(ispin, :)
+         matkp => matrix_ks_kp(ispin:ispin, :)
          CALL negf_copy_contact_matrix(fm_cell0=contact_env%h_00(ispin), &
                                        fm_cell1=contact_env%h_01(ispin), &
                                        direction_axis=contact_env%direction_axis, &
@@ -808,7 +790,7 @@ CONTAINS
                                        subsys=subsys, mpi_comm_global=para_env, &
                                        kpoints=kpoints)
 
-         matkp => rho_ao_kp(ispin, :)
+         matkp => rho_ao_kp(ispin:ispin, :)
          CALL negf_copy_contact_matrix(fm_cell0=contact_env%rho_00(ispin), &
                                        fm_cell1=contact_env%rho_01(ispin), &
                                        direction_axis=contact_env%direction_axis, &
