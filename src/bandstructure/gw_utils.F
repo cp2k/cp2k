@@ -77,8 +77,7 @@ MODULE gw_utils
                                               q0_corr_wire
    USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: q0_corr_slab_axes
    USE gw_ri_rs_kp_q0_corr,             ONLY: prepare_ri_rs_gamma_correction
-   USE gw_utils_compute_V_and_W,        ONLY: get_V_tr_R,&
-                                              restart_file_name,&
+   USE gw_utils_compute_V_and_W,        ONLY: restart_file_name,&
                                               restart_matrix_name
    USE gw_utils_fm,                     ONLY: fm_invert,&
                                               fm_regularized_metric_inverse
@@ -105,7 +104,6 @@ MODULE gw_utils
                                               default_string_length,&
                                               dp,&
                                               int_8
-   USE kpoint_k_r_trafo_simple,         ONLY: rs_to_kp
    USE kpoint_transform,                ONLY: rskp_prepared_transform_type,&
                                               rskp_transform_evaluate,&
                                               rskp_transform_release
@@ -168,6 +166,8 @@ MODULE gw_utils
                                               local_complex_power,&
                                               min_screening_exponent,&
                                               read_ri_rs_input,&
+                                              ri_2c_integrals_cells_to_q,&
+                                              ri_2c_integrals_of_all_cells,&
                                               ri_2c_matrix_gamma,&
                                               ri_rs_set_basis_and_parallel_environment,&
                                               set_erfc_ri_metric,&
@@ -1398,7 +1398,7 @@ CONTAINS
 
       bs_env%eps_eigval_mat_RI = 0.0_dp
 
-      ! k points: regularization_RI is set above
+      ! RI-RS with k-points: regularization_RI is set above
       IF (bs_env%gw_implementation /= ri_rs_kp) THEN
          IF (bs_env%input_regularization_RI >= 0.0_dp) THEN
             bs_env%regularization_RI = bs_env%input_regularization_RI
@@ -3828,49 +3828,38 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'heuristic_RI_regularization'
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: M
-      INTEGER                                            :: handle, ikp, ikp_local, n_RI, nkp, &
-                                                            nkp_local, u
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: M
+      INTEGER                                            :: handle, ikp, n_RI, nkp, u
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: M_cells
       REAL(KIND=dp)                                      :: cond_nr, cond_nr_max, max_ev, &
                                                             max_ev_ikp, min_ev, min_ev_ikp
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: M_R
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_M_R
 
       CALL timeset(routineN, handle)
 
       ! compute M^R_PQ = <φ_P,0|erfc(ωr)/r|φ_Q,R> for RI metric
-      CALL get_V_tr_R(M_R, bs_env%ri_metric, 0.0_dp, bs_env, qs_env)
+      CALL ri_2c_integrals_of_all_cells(fm_M_R, M_cells, bs_env%ri_metric, 0.0_dp, &
+                                        qs_env, bs_env%basis_set_RI, bs_env%fm_struct_RI_RI)
 
       nkp = bs_env%nkp_chi_eps_W_orig_plus_extra
       n_RI = bs_env%n_RI
 
-      nkp_local = 0
-      DO ikp = 1, nkp
-         ! trivial parallelization over k-points
-         IF (MODULO(ikp, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
-         nkp_local = nkp_local + 1
-      END DO
+      ALLOCATE (M(n_RI, n_RI))
 
-      ALLOCATE (M(n_RI, n_RI, nkp_local))
-
-      ikp_local = 0
       cond_nr_max = 0.0_dp
       min_ev = 1000.0_dp
       max_ev = -1000.0_dp
 
       DO ikp = 1, nkp
 
+         ! M(k) = sum_R e^ikR M^R, computed by all MPI ranks together
+         CALL ri_2c_integrals_cells_to_q(fm_M_R, M_cells, bs_env%kpoints_chi_eps_W%xkp(1:3, ikp), M)
+
          ! trivial parallelization
          IF (MODULO(ikp, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
 
-         ikp_local = ikp_local + 1
-
-         ! M(k) = sum_R e^ikR M^R
-         CALL rs_to_kp(M_R, M(:, :, ikp_local), &
-                       bs_env%kpoints_scf_desymm%index_to_cell, &
-                       bs_env%kpoints_chi_eps_W%xkp(1:3, ikp))
-
          ! compute condition number of M_PQ(k)
-         CALL local_complex_power(M(:, :, ikp_local), 1.0_dp, 0.0_dp, cond_nr, min_ev_ikp, max_ev_ikp)
+         CALL local_complex_power(M, 1.0_dp, 0.0_dp, cond_nr, min_ev_ikp, max_ev_ikp)
 
          IF (cond_nr > cond_nr_max) cond_nr_max = cond_nr
          IF (max_ev_ikp > max_ev) max_ev = max_ev_ikp
@@ -3888,6 +3877,8 @@ CONTAINS
          WRITE (u, FMT="(T2,A,ES34.1)") "Max. abs. eigenvalue of RI metric matrix M(k)", max_ev
          WRITE (u, FMT="(T2,A,ES50.1)") "Max. condition number of M(k)", cond_nr_max
       END IF
+
+      CALL cp_fm_release(fm_M_R)
 
       CALL timestop(handle)
 

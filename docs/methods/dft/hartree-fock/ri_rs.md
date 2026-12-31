@@ -404,7 +404,8 @@ The advice on the SCF guess, on `RI_AO_RATIO` and on `RS_AO_RATIO` of the
   [TIKHONOV](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.TIKHONOV),
   [REGULARIZATION_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.REGULARIZATION_RI) and
   `RI_CUTOFF_ATTENUATION` in both inputs, `D_LP_COMPUTATION ANALYTIC`, the same `AUTO_RI` settings
-  and a plane-wave cutoff that gives commensurate grids in the unit cell and in the supercell.
+  and a plane-wave cutoff that gives commensurate grids in the unit cell and in the supercell; only
+  the default of `TIKHONOV` differs between the two.
   Against the four-center exchange of the same cell, the total energy of a $4 \times 4$ supercell of
   a hexagonal boron nitride monolayer (32 atoms) differs by 1.4 mHa (truncated interaction, 4 Å) and
   0.9 mHa (short-range interaction, $\omega_\text{x} = 0.3$) with `RI_AO_RATIO 3`, and by less than

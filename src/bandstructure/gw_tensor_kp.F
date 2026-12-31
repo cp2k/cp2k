@@ -14,7 +14,8 @@ MODULE gw_tensor_kp
    USE bibliography,                    ONLY: Pasquier2025,&
                                               cite_reference
    USE cp_fm_redistribution,            ONLY: cp_fm_to_replicated_array
-   USE cp_fm_types,                     ONLY: cp_fm_set_all,&
+   USE cp_fm_types,                     ONLY: cp_fm_release,&
+                                              cp_fm_set_all,&
                                               cp_fm_set_submatrix,&
                                               cp_fm_type
    USE dbt_api,                         ONLY: dbt_clear,&
@@ -50,7 +51,9 @@ MODULE gw_tensor_kp
                                               t_destroy_2d
    USE post_scf_bandstructure_utils,    ONLY: get_all_VBM_CBM_bandgaps
    USE qs_environment_types,            ONLY: qs_environment_type
-   USE ri_rs_api,                       ONLY: local_complex_power
+   USE ri_rs_api,                       ONLY: local_complex_power,&
+                                              ri_2c_integrals_cells_to_q,&
+                                              ri_2c_integrals_of_all_cells
    USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
    USE time_frequency_grids,            ONLY: negative_time,&
                                               positive_time
@@ -685,7 +688,8 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: M_inv
       INTEGER                                            :: handle, ikp, ikp_local, n_RI, nkp, &
                                                             nkp_local, nkp_orig
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: M_R
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: M_cells
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_M_R
 
       CALL timeset(routineN, handle)
 
@@ -721,20 +725,19 @@ CONTAINS
       ! now get M^-1(k)*V^0.5(k)
 
       ! compute M^R_PQ = <φ_P,0|erfc(ωr)/r|φ_Q,R> for RI metric
-      CALL get_V_tr_R(M_R, bs_env%ri_metric, bs_env%regularization_RI, bs_env, qs_env)
+      CALL ri_2c_integrals_of_all_cells(fm_M_R, M_cells, bs_env%ri_metric, bs_env%regularization_RI, &
+                                        qs_env, bs_env%basis_set_RI, bs_env%fm_struct_RI_RI)
 
       ikp_local = 0
       DO ikp = 1, nkp
+
+         ! M(k) = sum_R e^ikR M^R, computed by all MPI ranks together
+         CALL ri_2c_integrals_cells_to_q(fm_M_R, M_cells, bs_env%kpoints_chi_eps_W%xkp(1:3, ikp), M_inv)
 
          ! trivial parallelization
          IF (MODULO(ikp, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
 
          ikp_local = ikp_local + 1
-
-         ! M(k) = sum_R e^ikR M^R
-         CALL rs_to_kp(M_R, M_inv, &
-                       bs_env%kpoints_scf_desymm%index_to_cell, &
-                       bs_env%kpoints_chi_eps_W%xkp(1:3, ikp))
 
          ! invert M_PQ(k)
          CALL local_complex_power(M_inv, -1.0_dp, 0.0_dp)
@@ -746,6 +749,8 @@ CONTAINS
          CALL gemm_square(M_inv, 'N', V_sqrt(:, :, ikp_local), 'C', M_inv_V_sqrt(:, :, ikp_local))
 
       END DO ! ikp
+
+      CALL cp_fm_release(fm_M_R)
 
       CALL timestop(handle)
 
@@ -764,13 +769,16 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Minv_scf_kp'
 
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: M_k
       INTEGER                                            :: handle, ikp, ikp_local, n_RI, nkp_local
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: M_R
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: M_cells
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_M_R
 
       CALL timeset(routineN, handle)
 
       ! M^R_PQ = <φ_P,0|erfc(ωr)/r|φ_Q,R> for the RI metric
-      CALL get_V_tr_R(M_R, bs_env%ri_metric, bs_env%regularization_RI, bs_env, qs_env)
+      CALL ri_2c_integrals_of_all_cells(fm_M_R, M_cells, bs_env%ri_metric, bs_env%regularization_RI, &
+                                        qs_env, bs_env%basis_set_RI, bs_env%fm_struct_RI_RI)
 
       nkp_local = 0
       DO ikp = 1, bs_env%nkp_scf_desymm
@@ -780,25 +788,26 @@ CONTAINS
       END DO
 
       n_RI = bs_env%n_RI
-      ALLOCATE (M_inv(n_RI, n_RI, nkp_local))
+      ALLOCATE (M_inv(n_RI, n_RI, nkp_local), M_k(n_RI, n_RI))
 
       ikp_local = 0
       DO ikp = 1, bs_env%nkp_scf_desymm
+
+         ! M(k) = sum_R e^ikR M^R, computed by all MPI ranks together
+         CALL ri_2c_integrals_cells_to_q(fm_M_R, M_cells, bs_env%kpoints_scf_desymm%xkp(1:3, ikp), M_k)
 
          ! trivial parallelization
          IF (MODULO(ikp, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
 
          ikp_local = ikp_local + 1
 
-         ! M(k) = sum_R e^ikR M^R
-         CALL rs_to_kp(M_R, M_inv(:, :, ikp_local), &
-                       bs_env%kpoints_scf_desymm%index_to_cell, &
-                       bs_env%kpoints_scf_desymm%xkp(1:3, ikp))
-
          ! invert M_PQ(k)
-         CALL local_complex_power(M_inv(:, :, ikp_local), -1.0_dp, 0.0_dp)
+         CALL local_complex_power(M_k, -1.0_dp, 0.0_dp)
+         M_inv(:, :, ikp_local) = M_k
 
       END DO ! ikp
+
+      CALL cp_fm_release(fm_M_R)
 
       CALL timestop(handle)
 
@@ -1040,7 +1049,9 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: M_kp, Mi_Vtr_Mi_kp, V_tr_kp
       INTEGER                                            :: handle, i_cell_R, ikp, n_RI, &
                                                             nimages_scf, nkp_scf
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: M_R, Mi_Vtr_Mi_R_arr, V_tr_R
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: M_cells
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Mi_Vtr_Mi_R_arr, V_tr_R
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_M_R
 
       CALL timeset(routineN, handle)
 
@@ -1048,21 +1059,22 @@ CONTAINS
       nkp_scf = bs_env%kpoints_scf_desymm%nkp
       n_RI = bs_env%n_RI
 
-      CALL get_V_tr_R(V_tr_R, bs_env%trunc_coulomb, 0.0_dp, bs_env, qs_env)
-      CALL get_V_tr_R(M_R, bs_env%ri_metric, bs_env%regularization_RI, bs_env, qs_env)
+      CALL get_V_tr_R(V_tr_R, bs_env%trunc_coulomb, bs_env, qs_env)
+      CALL ri_2c_integrals_of_all_cells(fm_M_R, M_cells, bs_env%ri_metric, bs_env%regularization_RI, &
+                                        qs_env, bs_env%basis_set_RI, bs_env%fm_struct_RI_RI)
 
       ALLOCATE (V_tr_kp(n_RI, n_RI), M_kp(n_RI, n_RI), &
                 Mi_Vtr_Mi_kp(n_RI, n_RI), Mi_Vtr_Mi_R_arr(n_RI, n_RI, nimages_scf))
       Mi_Vtr_Mi_R_arr(:, :, :) = 0.0_dp
 
       DO ikp = 1, nkp_scf
+         ! M(k) = sum_R e^ikR M^R, computed by all MPI ranks together
+         CALL ri_2c_integrals_cells_to_q(fm_M_R, M_cells, bs_env%kpoints_scf_desymm%xkp(1:3, ikp), M_kp)
+
          ! trivial parallelization
          IF (MODULO(ikp, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
          ! V_tr(k) = sum_R e^ikR V_tr^R
          CALL rs_to_kp(V_tr_R, V_tr_kp, bs_env%kpoints_scf_desymm%index_to_cell, &
-                       bs_env%kpoints_scf_desymm%xkp(1:3, ikp))
-         ! M(k)    = sum_R e^ikR M^R
-         CALL rs_to_kp(M_R, M_kp, bs_env%kpoints_scf_desymm%index_to_cell, &
                        bs_env%kpoints_scf_desymm%xkp(1:3, ikp))
          ! M(k) -> M^-1(k)
          CALL local_complex_power(M_kp, -1.0_dp, 0.0_dp)
@@ -1085,6 +1097,8 @@ CONTAINS
                            bs_env%mat_RI_RI_tensor%matrix, Mi_Vtr_Mi_R(i_cell_R), bs_env%para_env, &
                            bs_env%para_env_tensor%num_pe, bs_env%eps_filter)
       END DO
+
+      CALL cp_fm_release(fm_M_R)
 
       CALL timestop(handle)
 

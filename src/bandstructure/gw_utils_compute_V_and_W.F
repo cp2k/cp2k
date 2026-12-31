@@ -1145,14 +1145,12 @@ CONTAINS
 !> \brief ...
 !> \param V_tr_R ...
 !> \param pot_type ...
-!> \param regularization_RI ...
 !> \param bs_env ...
 !> \param qs_env ...
 ! **************************************************************************************************
-   SUBROUTINE get_V_tr_R(V_tr_R, pot_type, regularization_RI, bs_env, qs_env)
+   SUBROUTINE get_V_tr_R(V_tr_R, pot_type, bs_env, qs_env)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: V_tr_R
       TYPE(coulomb_operator_type)                        :: pot_type
-      REAL(KIND=dp)                                      :: regularization_RI
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
@@ -1204,8 +1202,7 @@ CONTAINS
 
       CALL build_2c_integrals(mat_V_tr_R, 0.0_dp, qs_env, sab_RI, bs_env%basis_set_RI, &
                               bs_env%basis_set_RI, pot_type, do_kpoints=.TRUE., &
-                              ext_kpoints=bs_env%kpoints_scf_desymm, &
-                              regularization_RI=regularization_RI)
+                              ext_kpoints=bs_env%kpoints_scf_desymm)
 
       ALLOCATE (fm_V_tr_R(nimages_scf_desymm))
       DO img = 1, nimages_scf_desymm

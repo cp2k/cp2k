@@ -352,7 +352,8 @@ after the SCF, and no [ADDED_MOS](#CP2K_INPUT.FORCE_EVAL.DFT.SCF.ADDED_MOS) are 
   [TIKHONOV](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.TIKHONOV),
   [REGULARIZATION_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.REGULARIZATION_RI) and
   `RI_CUTOFF_ATTENUATION` in both inputs, `D_LP_COMPUTATION ANALYTIC`, the same `AUTO_RI` settings
-  and a plane-wave cutoff that gives commensurate grids in the unit cell and in the supercell.
+  and a plane-wave cutoff that gives commensurate grids in the unit cell and in the supercell; only
+  the default of `TIKHONOV` differs between the two.
 - **Molecules:** For the water molecule, $E_\text{c}^\text{RPA}$ agrees within 0.15 mHa with the
   [RPA implementation for molecules](rpa-quartic.md) (`RI_RPA`) with the same basis sets.
 - **Occupations:** Without *k*-points, the occupations have to be integer; Fermi-Dirac smearing
