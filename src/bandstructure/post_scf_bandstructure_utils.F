@@ -127,7 +127,7 @@ MODULE post_scf_bandstructure_utils
    USE smearing_utils,                  ONLY: Smearkp,&
                                               fermi_dirac_occupation
    USE soc_pseudopotential_methods,     ONLY: V_SOC_xyz_from_pseudopotential,&
-                                              remove_soc_from_high_empty_levels
+                                              apply_soc_energy_window
    USE soc_pseudopotential_utils,       ONLY: add_cfm_submat,&
                                               cfm_add_on_diag,&
                                               create_cfm_double,&
@@ -314,6 +314,11 @@ CONTAINS
 
       CALL section_vals_val_get(soc_sec, "SOC_DIAG_OCC", r_val=bs_env%soc_diag_occ)
       CALL section_vals_val_get(soc_sec, "SOC_DIAG_VIRT", r_val=bs_env%soc_diag_virt)
+      ! SOC_DIAG_OCC/VIRT take precedence over SOC_WINDOW_OCC/VIRT
+      IF (bs_env%soc_diag_occ > 0.0_dp .OR. bs_env%soc_diag_virt > 0.0_dp) THEN
+         bs_env%soc_window_occ = -1.0_dp
+         bs_env%soc_window_virt = -1.0_dp
+      END IF
 
       CALL section_vals_val_get(soc_sec, "PRINT_SPIN_TEXTURE", l_val=bs_env%do_spin_texture)
       bs_env%do_spin_texture = bs_env%do_spin_texture .AND. bs_env%do_soc
@@ -1554,9 +1559,6 @@ CONTAINS
          band_edges_scf%DBG = 1000.0_dp
       END IF
 
-      ! centre of the SOC energy window: mid-gap of the alpha and beta levels together
-      bs_env%e_mid_gap_alpha_beta = 0.5_dp*(band_edges_scf_guess%VBM + band_edges_scf_guess%CBM)
-
       E_min = band_edges_scf_guess%VBM - 0.5_dp*energy_window_DOS
       E_max = band_edges_scf_guess%CBM + 0.5_dp*energy_window_DOS
 
@@ -1827,6 +1829,13 @@ CONTAINS
 
             ! compute DFT+SOC eigenvalues; based on these, compute band edges, DOS and LDOS
             CALL project_soc(qs_env, bs_env, ikp, cfm_mos_ikp, soc_mo, scf_window, first_window, gw_window)
+            IF (bs_env%soc_window_occ > 0.0_dp .OR. bs_env%soc_window_virt > 0.0_dp) THEN
+               CALL apply_soc_energy_window(soc_mo, [bs_env%eigenval_scf(:, ikp, 1), &
+                                                     bs_env%eigenval_scf(:, ikp, bs_env%n_spin)], &
+                                            band_edges_scf_guess%VBM, band_edges_scf_guess%CBM, &
+                                            bs_env%soc_window_occ, bs_env%soc_window_virt, &
+                                            bs_env%soc_window_smearing)
+            END IF
             CALL SOC_ev(bs_env, ikp, bs_env%eigenval_scf, scf_window, soc_mo, E_min, DOS_scf_SOC, PDOS_scf_SOC, &
                         band_edges_scf_SOC, eigenval_spinor, cfm_mos_ikp, cfm_spinor_wf_ikp)
             eigenval_spinor_all_scf(:, ikp, 1) = eigenval_spinor
@@ -2338,7 +2347,7 @@ CONTAINS
 !> \param ikp band or DOS k-point
 !> \param eigenval_no_SOC scalar band energies
 !> \param window spin-resolved ranges and offset in the shared projection
-!> \param soc_mo unmodified SOC projection at k
+!> \param soc_mo SOC projection at k after apply_soc_energy_window
 !> \param E_min lower limit of the DOS grid
 !> \param DOS density of states
 !> \param PDOS projected density of states
@@ -2391,12 +2400,6 @@ CONTAINS
          first = window%first(i)
          energies(1 + (i - 1)*m:i*m) = eigenval_no_SOC(first:first + m - 1, ikp, MIN(i, bs_env%n_spin))
       END DO
-      ! SOC_DIAG takes precedence over SOC_WINDOW even when its window spans all states.
-      IF (bs_env%soc_diag_occ <= 0.0_dp .AND. bs_env%soc_diag_virt <= 0.0_dp .AND. &
-          (bs_env%soc_window_occ > 0.0_dp .OR. bs_env%soc_window_virt > 0.0_dp)) THEN
-         CALL remove_soc_from_high_empty_levels(h, bs_env%soc_window_virt, bs_env%soc_window_smearing, &
-                                                energies, bs_env%e_mid_gap_alpha_beta)
-      END IF
       CALL cfm_add_on_diag(h, energies)
       CALL cp_cfm_create(vec, h%matrix_struct)
       CALL cp_cfm_heevd(h, vec, energies)
