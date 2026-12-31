@@ -6,7 +6,8 @@
 # 
 # Description: 
 # Delta pulse using density propagation method
-# Note: For all of these tests setting DENSITY_PROPAGATION to .TRUE. should return the same results (if not decrease the treshold for RTP propagation or start to worry). 
+# Note: For all of these tests setting DENSITY_PROPAGATION to .TRUE. should return the same results
+# (if not decrease the threshold for RTP propagation or start to worry). 
 #
 # 'simple molecule': Testing the different possibility to apply delta pulses
 "H2O-dens-pulse-1.inp"              = [{matcher = "E_total", tol = 1e-9, ref = -17.16754063268224}]
@@ -26,7 +27,8 @@
 "H2O-charged-dens-pulse-3.inp"      = [{matcher = "E_total", tol = 1e-9, ref = -16.80402085317819}]
 "H2O-charged-dens-pulse-4.inp"      = [{matcher = "E_total", tol = 1e-9, ref = -16.81031776489433}]
 "H2O-charged-dens-pulse-5.inp"      = [{matcher = "E_total", tol = 1e-9, ref = -16.80215384578111}]
-# 'simple molecule': use wfn-mixing and MOM method to prepare a new initial state. Provide the same results as MO-based for strict treshold.
+# 'simple molecule': use wfn-mixing and MOM method to prepare a new initial state. Provide the same
+# results as MO-based for strict threshold.
 "H2O-wfn-mix-dens-pulse-1.inp"      = [{matcher = "E_total", tol = 5e-9, ref = -16.80397942635466}]
 "H2O-mom-dens-pulse-1.inp"          = [{matcher = "E_total", tol = 1e-9, ref = -16.77310344331094}]
 # Periodic system: try with molecule in PBC and smearing

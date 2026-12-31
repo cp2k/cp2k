@@ -132,7 +132,7 @@ MODULE ec_env_types
       TYPE(oce_matrix_type), POINTER                   :: oce => NULL()
       ! reduce basis
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER        :: mao_coef => Null()
-      ! external energy calclulation
+      ! external energy calculation
       TYPE(cp_fm_type), DIMENSION(:), POINTER          :: mo_occ => NULL()
       TYPE(cp_fm_type), DIMENSION(:), POINTER          :: cpmos => NULL()
       ! CP equations

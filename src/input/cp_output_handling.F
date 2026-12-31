@@ -7,7 +7,7 @@
 
 ! **************************************************************************************************
 !> \brief routines to handle the output, The idea is to remove the
-!>      decision of wheter to output and what to output from the code
+!>      decision of whether to output and what to output from the code
 !>      that does the output, and centralize it here.
 !> \note
 !>      These were originally together with the log handling routines,
@@ -331,14 +331,14 @@ CONTAINS
 !> \param iteration_info information about the actual iteration level
 !> \param basis_section section that contains the printkey
 !> \param print_key_path path to the printkey- "%" between sections, and
-!>        optionally a "/" and a logical flag to check). Might be empty.
+!>        optionally a "/" and a logical flag to check. Might be empty.
 !> \param used_print_key here the print_key that was used is returned
 !> \param first_time if it ist the first time that an output is written
 !>        (not fully correct, but most of the time)
 !> \return ...
 !> \author fawzi
 !> \note
-!>      not all the propreties support can be stored
+!>      not all the properties support can be stored
 ! **************************************************************************************************
    FUNCTION cp_print_key_should_output(iteration_info, basis_section, &
                                        print_key_path, used_print_key, first_time) &
@@ -1203,7 +1203,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Sets flag which determines whether or not to use MPI I/O for I/O routines that
-!>        have been parallized with MPI
+!>        have been parallelized with MPI
 !> \param flag ...
 !> \par History
 !>      09.2018 created [Nico Holmberg]
@@ -1216,7 +1216,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Gets flag which determines whether or not to use MPI I/O for I/O routines that
-!>        have been parallized with MPI
+!>        have been parallelized with MPI
 !> \return ...
 !> \par History
 !>      09.2018 created [Nico Holmberg]

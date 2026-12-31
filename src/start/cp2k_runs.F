@@ -155,7 +155,7 @@ CONTAINS
 !> \author Joost VandeVondele
 !> \note
 !>      para_env should be a valid communicator
-!>      output_unit should be writeable by at least the lowest rank of the mpi group
+!>      output_unit should be writable by at least the lowest rank of the mpi group
 !>
 !>      recursive because a given run_type might need to be able to perform
 !>      another cp2k_run as part of its job (e.g. farming, classical equilibration, ...)

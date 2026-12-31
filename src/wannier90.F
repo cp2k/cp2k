@@ -78,7 +78,7 @@ MODULE wannier90
    CHARACTER(LEN=20)  :: length_unit
    INTEGER            :: stdout
 
-   !parameters dervied from input
+   !parameters derived from input
    INTEGER            :: num_kpts
    REAL(KIND=dp)      :: real_lattice(3, 3)
    REAL(KIND=dp)      :: recip_lattice(3, 3)
@@ -735,9 +735,9 @@ CONTAINS
       !==========================================================================!
       !                                                                          !
       ! Find the correct set of shells to satisfy B1                             !
-      !  The stratagy is:                                                        !
+      !  The strategy is:                                                        !
       !        Take the bvectors from the next shell                             !
-      !        Reject them if they are parallel to existing b vectors           !
+      !        Reject them if they are parallel to existing b vectors            !
       !        Test to see if we satisfy B1, if not add another shell and repeat !
       !                                                                          !
       !==========================================================================!

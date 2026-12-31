@@ -227,7 +227,7 @@ CONTAINS
       END DO
 
       ! find which groups of classes (superclasses) that can be solved independently.
-      ! only classes with more than one element that are connected need to be reordered simultaniously
+      ! only classes with more than one element that are connected need to be reordered simultaneously
 
       ! find these connected components in a recursive way
       superclass_of_atom = -1

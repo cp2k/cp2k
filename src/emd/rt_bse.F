@@ -155,7 +155,7 @@ CONTAINS
       ! Run the initial SCF calculation / read SCF restart information
       CALL force_env_calc_energy_force(force_env, calc_force=.FALSE., consistent_energies=.FALSE.)
 
-      ! Allocate all persistant storage and read input that does not need further processing
+      ! Allocate all persistent storage and read input that does not need further processing
       CALL create_rtbse_env(rtbse_env, force_env)
 
       CALL print_rtbse_header_info(rtbse_env)

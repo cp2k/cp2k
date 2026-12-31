@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \par History
 !>      cjm, FEB 20 2001:  added subroutine initialize_extended_parameters
-!>      cjm, MAY 03 2001:  reorganized and added separtate routines for
+!>      cjm, MAY 03 2001:  reorganized and added separate routines for
 !>                         nhc_part, nhc_baro, nhc_ao, npt
 !> \author CJM
 ! **************************************************************************************************

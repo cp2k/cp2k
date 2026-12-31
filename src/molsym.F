@@ -1749,7 +1749,7 @@ CONTAINS
    END SUBROUTINE tensor
 
 ! **************************************************************************************************
-!> \brief Transformation the Cartesian coodinates with the matrix tenvec.
+!> \brief Transformation the Cartesian coordinates with the matrix tenvec.
 !>        The coordinate axes can be switched according to the index
 !>        vector idx. If idx(1) is equal to 3 instead to 1, then the first
 !>        eigenvector (smallest eigenvalue) of the molecular tensor of

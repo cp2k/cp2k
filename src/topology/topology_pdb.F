@@ -31,7 +31,7 @@
 !> 77 - 78       LString(2)      element       Element symbol, right-justified.
 !> 79 - 80       LString(2)      charge        Charge on the atom.
 !>
-!> 81 -          Real(*)         Charge Ext.   This last field is an extenstion to
+!> 81 -          Real(*)         Charge Ext.   This last field is an extension to
 !>                                             standard PDB to provide a full charge
 !>                                             without limitation of digits.
 !>

@@ -1,5 +1,5 @@
 *  AMBER parm99SB force field conversion
-*  See: Protiens: Str. Func. and Bioinfo. 65, 712 (2006)
+*  See: Proteins: Str. Func. and Bioinfo. 65, 712 (2006)
 *
 
 !
@@ -23,7 +23,7 @@
 !
 !  Also note that long-range interactions are handeled differently between
 !  AMBER and CHARMM.  To avoid differences when comparing energies and
-!  forces the the cuttoffs were set to be large in the individule
+!  forces the the cutoffs were set to be large in the individual
 !  comparison input files, i.e. 80 Angs.
 !
 !  created by Jeffery Klauda (jbklauda@umd.edu)

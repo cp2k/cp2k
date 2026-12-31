@@ -79,7 +79,7 @@ iteration levels are involved in a certain task, set `NOTICE` or `STACK` for the
 
 With these in mind, some crucial settings in a printkey can be explained.
 
-- The `EACH` section: How often this proprety is printed. A value of 1 set for an iteration level
+- The `EACH` section: How often this property is printed. A value of 1 set for an iteration level
   means printing once every 1 step, 5 means once every 5 steps, and a non-positive integer means no
   printing at all. It will ignore iteration levels not present in the current task even if specified
   such as `GEO_OPT` in a MD task; different printkeys can have different default `EACH` values as
@@ -359,7 +359,7 @@ symmetry settings. K-point restart files generated with `FULL_GRID ON` can be us
 `FULL_GRID OFF` in the restart calculation (or vice versa). Both converge to the same energy,
 typically in 1 SCF step.
 
-A complete example of k-point samping and restart files is demonstrated below. Despite distinctions
+A complete example of k-point sampling and restart files is demonstrated below. Despite distinctions
 described above, the relevant input keywords are otherwise identical with the implicit gamma case.
 
 ```text

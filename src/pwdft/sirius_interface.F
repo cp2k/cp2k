@@ -682,7 +682,7 @@ CONTAINS
                                      usage, &
                                      4096)
 
-         ! ignore the keyword parametes for sections dftd3 and dftd4.
+         ! ignore the keyword parameters for sections dftd3 and dftd4.
          IF (((section_name == 'dftd3') .OR. (section_name == 'dftd4')) .AND. (option_name == 'parameters')) THEN
             CYCLE
          END IF

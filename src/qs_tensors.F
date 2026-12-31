@@ -2793,7 +2793,7 @@ CONTAINS
 
       IF (do_symmetric) THEN
          DO img = 1, nimg
-            !Derivtive matrix is assymetric
+            !Derivative matrix is asymmetric
             DO i_xyz = 1, 3
                CPASSERT(dbcsr_get_matrix_type(t2c_der(img, i_xyz)) == dbcsr_type_antisymmetric)
             END DO

@@ -448,7 +448,7 @@ CONTAINS
          task_list%taskstop(ipair, igrid_level) = task_list%ntasks
       END IF
 
-      ! Debug task destribution
+      ! Debug task distribution
       IF (debug_this_module) THEN
          output_unit = cp_logger_get_default_unit_nr(local=.TRUE.)
          tasks => task_list%tasks
@@ -2571,7 +2571,7 @@ CONTAINS
          ! it might fully fit in the halo of the neighbor
          ! if its radius is smaller than the maximum radius
          ! the list of possible neighbors is stored here as a bit pattern
-         ! to reconstruct what the rank of the neigbor is,
+         ! to reconstruct what the rank of the neighbor is,
          ! we can use (note this requires the correct rs_grid)
          !  IF (BTEST(bit_pattern,0)) rank=rs_grid_locate_rank(rs_desc,tasks(ntasks)%destination,[-1,0,0])
          !  IF (BTEST(bit_pattern,1)) rank=rs_grid_locate_rank(rs_desc,tasks(ntasks)%destination,[+1,0,0])

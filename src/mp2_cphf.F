@@ -138,7 +138,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Solve Z-vector equations necessary for the calculation of the MP2
 !>        gradients, in order to be consistent here the parameters for the
-!>        calculation of the CPHF like updats have to be exactly equal to the
+!>        calculation of the CPHF like updates have to be exactly equal to the
 !>        SCF case
 !> \param qs_env ...
 !> \param mp2_env ...
@@ -1813,7 +1813,7 @@ CONTAINS
                deb = force(1)%overlap_admm(1:3, 1)
                IF (use_virial) e_dummy = third_tr(virial%pv_virial)
             END IF
-            ! Add the second half of the projector deriatives contracting the first order
+            ! Add the second half of the projector derivatives contracting the first order
             ! density matrix with the fockian in the auxiliary basis
             IF (do_exx) THEN
                CALL admm_projection_derivative(qs_env, matrix_ks_aux, matrix_p_mp2)

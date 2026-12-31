@@ -512,7 +512,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief creates a struct with twice the number of blocks on each core.
 !>        If matrix A has to be multiplied with B anc C, a
-!>        significant speedup of pdgemm can be acchieved by joining the matrices
+!>        significant speedup of pdgemm can be achieved by joining the matrices
 !>        in a new one with this structure (see arnoldi in rt_matrix_exp)
 !> \param fmstruct the struct to create
 !> \param struct struct of either A or B

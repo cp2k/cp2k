@@ -701,10 +701,10 @@ CONTAINS
          CALL zcopy(SIZE(source%local_data), source%local_data(1, 1), 1, destination%local_data(1, 1), 1)
       ELSE
          IF (source%matrix_struct%nrow_global /= destination%matrix_struct%nrow_global) THEN
-            CPABORT("cannot copy between full matrixes of differen sizes")
+            CPABORT("cannot copy between full matrixes of different sizes")
          END IF
          IF (source%matrix_struct%ncol_global /= destination%matrix_struct%ncol_global) THEN
-            CPABORT("cannot copy between full matrixes of differen sizes")
+            CPABORT("cannot copy between full matrixes of different sizes")
          END IF
 #if defined(__parallel)
          CALL pzcopy(source%matrix_struct%nrow_global* &

@@ -319,7 +319,7 @@ CONTAINS
             END IF
          END DO
       END IF
-      ! Broadcast buffer informations
+      ! Broadcast buffer information
       CALL broadcast_input_information(parser)
 
       CALL timestop(handle)
@@ -549,7 +549,7 @@ CONTAINS
 
          ! Check for EOF
          IF (parser%icol == -1) THEN
-            CPABORT("Unexpectetly reached EOF"//TRIM(parser_location(parser)))
+            CPABORT("Unexpectedly reached EOF"//TRIM(parser_location(parser)))
          END IF
 
          length = MIN(len_trim_inputline - parser%icol1 + 1, length)

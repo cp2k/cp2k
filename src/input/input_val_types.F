@@ -57,7 +57,7 @@ MODULE input_val_types
 !> \param l_val , i_val, c_val, r_val: arrays with logical,integer,character
 !>        or real values. Only one should be associated (and namely the one
 !>        specified in type_of_var).
-!> \param enum an enumaration to map char to integers
+!> \param enum an enumeration to map char to integers
 !> \author fawzi
 ! **************************************************************************************************
    TYPE val_type
@@ -92,7 +92,7 @@ CONTAINS
 !> \param lc_val ...
 !> \param lc_vals ...
 !> \param lc_vals_ptr ...
-!> \param enum the enumaration type this value is using
+!> \param enum the enumeration type this value is using
 !> \author fawzi
 !> \note
 !>      using an enumeration only i_val/i_vals/i_vals_ptr are accepted
@@ -468,13 +468,13 @@ CONTAINS
 !> \brief writes out the values stored in the val
 !> \param val the val to write
 !> \param unit_nr the number of the unit to write to
-!> \param unit the unit of mesure in which the output should be written
+!> \param unit the unit of measure in which the output should be written
 !>        (overrides unit_str)
-!> \param unit_str the unit of mesure in which the output should be written
+!> \param unit_str the unit of measure in which the output should be written
 !> \param fmt ...
 !> \author fawzi
 !> \note
-!>      unit of mesure used only for reals
+!>      unit of measure used only for reals
 ! **************************************************************************************************
    SUBROUTINE val_write(val, unit_nr, unit, unit_str, fmt)
 

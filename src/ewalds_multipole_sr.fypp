@@ -7,7 +7,7 @@
 #:mute
 
    #:def ewalds_multipole_sr_macro(mode, damping=False, store_energy=False, store_forces=False)
-      ! Compute the Short Range constribution according the task
+      ! Compute the Short Range contribution according the task
       f = HUGE(0.0_dp)
       tij = HUGE(0.0_dp)
       tij_a = HUGE(0.0_dp)

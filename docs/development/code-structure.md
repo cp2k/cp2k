@@ -22,7 +22,7 @@ Source files should have prefixes corresponding to their main functionalities. F
 - `qmmm_*` for QM/MM related source codes
 - `message_*` for MPI message passing related source codes
 - `machine_*` for architecture dependent codes
-- `admm_*` for auxilliary density matrix (ADMM) method related codes
+- `admm_*` for auxiliary density matrix (ADMM) method related codes
 - `ai_*` for integrals of the primitive cartesian Gaussians
 - `atomic_*` for datatypes related to information on atoms in a simulation
 - `atom_*` for atomic calculations

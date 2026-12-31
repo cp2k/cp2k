@@ -219,7 +219,7 @@ CONTAINS
    END SUBROUTINE ewald_env_set
 
 ! **************************************************************************************************
-!> \brief allocates and intitializes a ewald_env
+!> \brief allocates and initializes a ewald_env
 !> \param ewald_env the object to create
 !> \param para_env ...
 !> \par History

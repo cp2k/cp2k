@@ -37,7 +37,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief initializes the structure that holds running averages of MC variables
-!> \param averages the mc_averages strucutre you want to initialize
+!> \param averages the mc_averages structure you want to initialize
 !>
 !>    Suitable for parallel.
 !> \author MJM
@@ -68,7 +68,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief deallocates the structure that holds running averages of MC variables
-!> \param averages the mc_averages strucutre you want to release
+!> \param averages the mc_averages structure you want to release
 !>
 !>    Suitable for parallel.
 !> \author MJM

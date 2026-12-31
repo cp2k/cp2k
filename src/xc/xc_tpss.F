@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \brief Calculates the tpss functional.
 !> \note
-!>      The derivation of the formulaes is lengthly, and not fully trivial,
+!>      The derivation of the formulas is lengthly, and not fully trivial,
 !>      so I have put it in doc/tpss.mw
 !> \par History
 !>      05.2004 created

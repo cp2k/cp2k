@@ -308,7 +308,7 @@ CONTAINS
       IF (iw > 0) WRITE (iw, '(A,I0)') " XTL_INFO| Number of total atoms :: ", natom
       IF (iw > 0) WRITE (iw, '(A10,1X,3F12.6)') (TRIM(id2str(atom_info%id_atmname(ii))), atom_info%r(1:3, ii), ii=1, natom)
 
-      ! Releasse local cell type and parser
+      ! Release local cell type and parser
       CALL cell_release(cell)
       CALL parser_release(parser)
 

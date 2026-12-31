@@ -349,7 +349,7 @@ CONTAINS
 
       CALL get_qs_env(qs_env, mos=mos)
 
-      ! Inital guess to use
+      ! Initial guess to use
       NULLIFY (p_rmpv)
 
       ! Using ether ground-state DM or ATOMIC GUESS requires
@@ -377,7 +377,7 @@ CONTAINS
          CPABORT("OT-Diag initial guess: not implemented for MAOs")
       END IF
 
-      ! Initital guess obtained for OT Diagonalization
+      ! Initial guess obtained for OT Diagonalization
       SELECT CASE (ec_env%ec_initial_guess)
       CASE (ec_ot_atomic)
 
@@ -394,7 +394,7 @@ CONTAINS
          p_rmpv => rho_ao(:, 1)
 
       CASE DEFAULT
-         CPABORT("Unknown inital guess for OT-Diagonalization (Harris functional)")
+         CPABORT("Unknown initial guess for OT-Diagonalization (Harris functional)")
       END SELECT
 
       DO ispin = 1, nspins

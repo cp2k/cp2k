@@ -871,7 +871,7 @@ CONTAINS
       ALLOCATE (kernel_scf(-n_range:n_range))
       ALLOCATE (kern_1_scf(-n_range:n_range))
 
-      !Lengthes of the box (use FFT dimension)
+      !Lengths of the box (use FFT dimension)
       a1 = hgrid*REAL(n01, KIND=dp)
       a2 = hgrid*REAL(n02, KIND=dp)
       a3 = hgrid*REAL(n03, KIND=dp)

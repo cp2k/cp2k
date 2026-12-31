@@ -56,7 +56,7 @@ where $\delta_{ij}$ is the Kronecker delta. The user sets $\alpha^S=2$ for compu
 excitations and $\alpha^T=0$ for computing triplet excitations. $v_{pq,rs}$ is the bare Coulomb
 interaction and $W_{pq,rs}(\omega=0)$ the statically ($\omega=0$) screened Coulomb interaction,
 where $p,q,r,s \in [ 1, N_\mathrm{occ}+N_\mathrm{empty}]$ are KS orbital indices. Note here, that
-the screened Coulomb interaction is always computed from DFT quantitites, i.e. $W_{0}(\omega=0)$
+the screened Coulomb interaction is always computed from DFT quantities, i.e. $W_{0}(\omega=0)$
 enters the BSE. $(\mathbf{X}^{(n)},\mathbf{Y}^{(n)})$ with elements $X_{ia}^{(n)}$ and
 $Y_{ia}^{(n)}$ are the eigenvectors of the excitation $n$, which relate to the wave function of the
 electronic excitation,

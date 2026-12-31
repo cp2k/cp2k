@@ -581,7 +581,7 @@ CONTAINS
 ! ***************************************************************************
 !> \brief Calculate model helium-solute interaction energy and forces
 !>        between one helium bead and the corresponding solute time
-!>        slice asuming water solute.
+!>        slice assuming water solute.
 !> \param solute_x  solute positions ARR(3*NATOMS)
 !>        to global atom indices
 !> \param helium    only needed for helium_pbc call at the moment

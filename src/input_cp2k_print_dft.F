@@ -2394,7 +2394,7 @@ CONTAINS
          description="Controls the printing of the cube files with "// &
          "the dielectric function used by the SCCS model. "// &
          "This function determines the cavity formed by a solute in "// &
-         "a solvent and thus it can be used for the visualisaton of the cavity.", &
+         "a solvent and thus it can be used for the visualisation of the cavity.", &
          print_level=debug_print_level, &
          filename="", &
          each_iter_names=s2a("QS_SCF"), &
@@ -3464,7 +3464,7 @@ CONTAINS
                                         "unoccupied MOs if the SCF%ADDED_MOS keyword was used.", &
                                         "The original MO is taken from the result of additional MOs calculated a "// &
                                         "posteriori of the SCF by request of the user. E.g. by specifying print%mo_cubes%nlumo. ", &
-                                        "The orginal MO is from an external .wfn file. Use the keyword "// &
+                                        "The original MO is from an external .wfn file. Use the keyword "// &
                                         "ORIG_EXT_FILE_NAME to define its name."), &
                           enum_i_vals=[wfn_mix_orig_occ, wfn_mix_orig_virtual, wfn_mix_orig_external])
       CALL section_add_keyword(subsection, keyword)

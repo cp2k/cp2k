@@ -113,7 +113,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="INTENSITIES_FILE_NAME", &
-                          description="File containting a list of intensities, "// &
+                          description="File containing a list of intensities, "// &
                           "one per line, in a.u. "// &
                           "They are applied sequentially, one per frame. "// &
                           "If the number of frames exceeds the number of values, "// &
@@ -343,7 +343,7 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="RAMP_ENV", &
-                          description="Parameters for an trapeziodal envelop ", &
+                          description="Parameters for an trapezoidal envelop ", &
                           n_keywords=6, n_subsections=1, repeats=.TRUE.)
 
       NULLIFY (keyword)

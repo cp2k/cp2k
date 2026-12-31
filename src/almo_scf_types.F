@@ -187,7 +187,7 @@ MODULE almo_scf_types
       ! ALMO  constraint type.
       INTEGER :: constraint_type = 0
 
-      ! Desciptors of molecules
+      ! Descriptors of molecules
       !INTEGER, DIMENSION(:), ALLOCATABLE        :: molecule_index_of_atom
       !INTEGER, DIMENSION(:), ALLOCATABLE        :: first_atom_of_molecule
       !INTEGER, DIMENSION(:), ALLOCATABLE        :: nbasis_of_molecule
@@ -202,13 +202,13 @@ MODULE almo_scf_types
       !REAL(KIND=dp),DIMENSION(:,:), ALLOCATABLE :: mu_of_atom
 
       ! All AO and MO matrices are distributed for parallel computations.
-      ! The following flags specify what constitues a block for a parallel
+      ! The following flags specify what constitutes a block for a parallel
       ! distribution. Both AOs and MOs can be divided into atomic or
       ! molecular blocks. Domain blocks should be equal or larger than
       ! the distribution blocks (otherwise retain_sparsity does not work).
       ! Possible values: almo_mat_distr_atomic, almo_mat_distr_molecular
       INTEGER :: mat_distr_aos = 0, mat_distr_mos = 0
-      ! Define mappping from a distribution block to a domain
+      ! Define mapping from a distribution block to a domain
       INTEGER, DIMENSION(:), ALLOCATABLE :: domain_index_of_ao_block
       INTEGER, DIMENSION(:), ALLOCATABLE :: domain_index_of_mo_block
 
@@ -340,7 +340,7 @@ MODULE almo_scf_types
       ! kohn-sham matrix (alpha,beta - if necessary)
       TYPE(dbcsr_type), DIMENSION(:), ALLOCATABLE :: matrix_ks
       ! the diff between ks_blk and ks_0deloc is that blk is a blocked matrix
-      ! 0deloc stores the matrix that correponds to zero-delocalization state
+      ! 0deloc stores the matrix that corresponds to zero-delocalization state
       TYPE(dbcsr_type), DIMENSION(:), ALLOCATABLE :: matrix_ks_blk
       TYPE(dbcsr_type), DIMENSION(:), ALLOCATABLE :: matrix_ks_0deloc
       ! density NxN (alpha,beta - if necessary)
@@ -386,7 +386,7 @@ MODULE almo_scf_types
       TYPE(fragment_type)                            :: fragment = fragment_type()
 
       ! keywords that control electron delocalization treatment
-      ! RZK-warning: many of these varibles should be collected
+      ! RZK-warning: many of these variables should be collected
       !  into an optimizer_options_type variable
       INTEGER         :: deloc_method = 0
       LOGICAL         :: deloc_use_occ_orbs = .FALSE.
@@ -549,7 +549,7 @@ CONTAINS
    END SUBROUTINE print_optimizer_options
 
 ! **************************************************************************************************
-!> \brief release the almo scf envirnoment
+!> \brief release the almo scf environment
 !> \param almo_scf_env ...
 !> \par History
 !>       2016.11 created [Rustam Z Khaliullin]

@@ -81,7 +81,7 @@ def check_warnings(fhandle):
             continue
 
         # line directives issues by gcc directly
-        # we ignore non-absolut paths, because they point to indermediate fypp output
+        # we ignore non-absolute paths, because they point to indermediate fypp output
         if line.startswith("/") and line.endswith(":"):
             loc = line.rsplit(":")[0].strip()
             loc_short = path.basename(loc)

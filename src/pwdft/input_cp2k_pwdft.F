@@ -121,7 +121,7 @@ CONTAINS
       CALL section_release(subsection)
 
       !
-      ! uncomment these lines when nlcg is officialy supported in cp2k
+      ! uncomment these lines when nlcg is officially supported in cp2k
       !
 #if defined(__SIRIUS_NLCG)
       CALL create_sirius_section(subsection, 'nlcg')

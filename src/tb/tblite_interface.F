@@ -175,7 +175,7 @@ CONTAINS
 #endif
 
 ! **************************************************************************************************
-!> \brief intialize geometry objects ...
+!> \brief initialize geometry objects ...
 !> \param qs_env ...
 !> \param tb ...
 ! **************************************************************************************************
@@ -2178,7 +2178,7 @@ CONTAINS
       ALLOCATE (basis_set_list(SIZE(qs_kind_set)))
       CALL basis_set_list_setup(basis_set_list, "ORB", qs_kind_set)
 
-      ! allocate dipole/quadrupole moment matrix elemnts
+      ! allocate dipole/quadrupole moment matrix elements
       CALL dbcsr_allocate_matrix_set(tb%dipbra, dip_n*nimg)
       CALL dbcsr_allocate_matrix_set(tb%dipket, dip_n*nimg)
       CALL dbcsr_allocate_matrix_set(tb%quadbra, quad_n*nimg)

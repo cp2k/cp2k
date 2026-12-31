@@ -225,7 +225,7 @@ CONTAINS
          END IF
       END DO
 
-      ! fit mo coeffcients
+      ! fit mo coefficients
       CALL admm_fit_mo_coeffs(admm_env, matrix_s_aux_fit, matrix_s_aux_fit_vs_orb, &
                               mos, mos_aux_fit, s_mstruct_changed, upf)
 
@@ -1812,7 +1812,7 @@ CONTAINS
                         matrix_ks_aux_fit_dft_kp=matrix_ks_aux_fit_dft, &
                         matrix_s_aux_fit_kp=matrix_s_aux_fit)
 
-      !Here we buld the KS matrix: KS_hfx = gsi^2/3*KS_dft, the we then pass as the ususal KS_aux_fit
+      !Here we buld the KS matrix: KS_hfx = gsi^2/3*KS_dft, the we then pass as the usual KS_aux_fit
       NULLIFY (matrix_ks_aux_fit)
       ALLOCATE (matrix_ks_aux_fit(SIZE(matrix_ks_aux_fit_hfx, 1), SIZE(matrix_ks_aux_fit_hfx, 2)))
       DO img = 1, SIZE(matrix_ks_aux_fit_hfx, 2)
@@ -2055,7 +2055,7 @@ CONTAINS
       END IF
 
       IF (admm_env%do_admmp) THEN
-         !Need to substract labda*gsi*S_aux to gsi**2*K_aux
+         !Need to subtract labda*gsi*S_aux to gsi**2*K_aux
          fac = CMPLX(-admm_env%gsi(ispin)*admm_env%lambda_merlot(ispin), 0.0_dp, dp)
          fac2 = CMPLX(admm_env%gsi(ispin)**2, 0.0_dp, dp)
          CALL cp_cfm_scale_and_add(fac2, cK, fac, csmat)

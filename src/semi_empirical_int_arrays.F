@@ -30,7 +30,7 @@ MODULE semi_empirical_int_arrays
    INTEGER, DIMENSION(9), PUBLIC        :: se_orbital_pointer = [1, 4, 2, 3, 9, 8, 7, 6, 5]
    INTEGER, DIMENSION(9), PUBLIC        :: se_map_alm = [1, 3, 4, 2, 8, 6, 5, 7, 9]
 
-   ! Arrays to treat the invertion of the reference frame for the integrals
+   ! Arrays to treat the inversion of the reference frame for the integrals
    ! Using the same indexing convention of the integrals
    INTEGER, PARAMETER, DIMENSION(2, 9), PUBLIC        :: map_x_to_z = RESHAPE([ &
                                                                               1, 0, & ! s    <-> s

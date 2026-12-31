@@ -730,7 +730,7 @@ CONTAINS
             END IF
 
             ! x_j+1 = x_j + alpha*p_j
-            ! save response-denisty of this iteration
+            ! save response-density of this iteration
             CALL dbcsr_add(matrix_cg_z(ispin)%matrix, matrix_cg(ispin)%matrix, 1.0_dp, alpha(ispin))
          END DO
 
@@ -1356,7 +1356,7 @@ CONTAINS
 !> \param eps_filter filtering threshold for sparse matrices
 !> \param anticomm   Calculate anticommutator
 !> \param alpha      Scaling of anti-/commutator
-!> \param beta       Scaling of inital content of result matrix
+!> \param beta       Scaling of initial content of result matrix
 !>
 !> \par History
 !>       2020.07 Fabian Belleflamme  (based on commutator_symm)
@@ -1488,7 +1488,7 @@ CONTAINS
    END SUBROUTINE projector
 
 ! **************************************************************************************************
-!> \brief performs a tranformation of a matrix back to/into orthonormal basis
+!> \brief performs a transformation of a matrix back to/into orthonormal basis
 !>        in case of P a scaling of 0.5 has to be applied for closed shell case
 !> \param matrix       matrix to be transformed
 !> \param matrix_trafo transformation matrix

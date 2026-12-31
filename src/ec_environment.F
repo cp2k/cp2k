@@ -94,7 +94,7 @@ MODULE ec_environment
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Allocates and intitializes ec_env
+!> \brief Allocates and initializes ec_env
 !> \param qs_env The QS environment
 !> \param ec_env The energy correction environment (the object to create)
 !> \param dft_section The DFT section
@@ -392,7 +392,7 @@ CONTAINS
          END IF
          IF (ec_env%energy_functional == ec_functional_ext .AND. ec_env%basis_inconsistent) THEN
             CALL cp_abort(__LOCATION__, &
-                          "Exteranl Energy: Correction and ground state need to use the same basis. "// &
+                          "External Energy: Correction and ground state need to use the same basis. "// &
                           "Checked by comparing basis set names only.")
          END IF
          !

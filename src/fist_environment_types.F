@@ -412,7 +412,7 @@ CONTAINS
    END SUBROUTINE fist_env_set
 
 ! **************************************************************************************************
-!> \brief allocates and intitializes a fist_env
+!> \brief allocates and initializes a fist_env
 !> \param fist_env the object to create
 !> \param para_env the parallel environment for the qs_env
 !> \par History

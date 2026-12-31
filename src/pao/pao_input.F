@@ -566,7 +566,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="CG_RESET_LIMIT", &
-                          description="The CG is reseted if the cosine of the angle between the last "// &
+                          description="The CG is reset if the cosine of the angle between the last "// &
                           "search direction and the new gradient is larger that the limit.", &
                           default_r_val=0.1_dp)
       CALL section_add_keyword(section, keyword)

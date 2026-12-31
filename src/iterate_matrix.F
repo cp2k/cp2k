@@ -72,7 +72,7 @@ CONTAINS
 !>         det(I+X) = Exp(Trace(Ln(I+X)))
 !>         Ln(I+X) = X - X^2/2 + X^3/3 - X^4/4 + ..
 !>        The series converges only if the Frobenius norm of X is less than 1.
-!>        If it is more than one we compute (recursevily) the determinant of
+!>        If it is more than one we compute (recursively) the determinant of
 !>        the square root of (I+X).
 !> \param matrix ...
 !> \param det - determinant
@@ -111,7 +111,7 @@ CONTAINS
 
       ! Note: tmp1 and tmp2 have the same matrix type as the
       ! initial matrix (tmp3 does not have symmetry constraints)
-      ! this might lead to uninteded results with anti-symmetric
+      ! this might lead to unintended results with anti-symmetric
       ! matrices
       CALL dbcsr_create(tmp1, template=matrix, &
                         matrix_type=dbcsr_type_no_symmetry)
@@ -1412,7 +1412,7 @@ CONTAINS
          CASE (ls_scf_submatrix_sign_direct, ls_scf_submatrix_sign_direct_muadj, ls_scf_submatrix_sign_direct_muadj_lowmem)
             CALL dense_matrix_sign_direct(sm_sign, sm, sm_size)
          CASE DEFAULT
-            CPABORT("Unkown submatrix sign method.")
+            CPABORT("Unknown submatrix sign method.")
          END SELECT
          CALL dissection%copy_resultcol(my_sms(i), sm_sign)
          DEALLOCATE (sm, sm_sign)

@@ -978,7 +978,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: res
 
       ! Calculate sinh(x)/x
-      ! Split the intervall to prevent numerical instabilities
+      ! Split the interval to prevent numerical instabilities
       IF (ABS(x) > 3.0e-4_dp) THEN
          res = SINH(x)/x
       ELSE
@@ -1720,7 +1720,7 @@ CONTAINS
       CALL get_elements2send_row(data2send_row, fm_global%matrix_struct, col_indices_sub, index2send_row)
 
       ! Create a map how much data has to be sent to what process coordinate, interchange rows and columns to transpose the matrices
-      ! Do the reverse for the recieve processes
+      ! Do the reverse for the receive processes
       CALL get_elements2send_col(data2recv_col, fm_sub%matrix_struct, row_indices_global, index2recv_col)
       CALL get_elements2send_row(data2recv_row, fm_sub%matrix_struct, col_indices_global, index2recv_row)
       CALL timestop(handle2)

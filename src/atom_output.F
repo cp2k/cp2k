@@ -248,7 +248,7 @@ CONTAINS
 !> \brief Printing of the atomic iterations when ZMP is active.
 !> \param iter  current iteration number
 !> \param deps  convergence
-!> \param atom  intormation about the atomic kind
+!> \param atom  information about the atomic kind
 !> \param iw    output file unit
 !> \author D. Varsano [daniele.varsano@nano.cnr.it]
 ! **************************************************************************************************
@@ -476,7 +476,7 @@ CONTAINS
          CASE DEFAULT
          CASE (GTO_BASIS)
             IF (.NOT. atom_basis%geometrical) THEN
-               WRITE (iw, '(/,T3,A)') "ORBITAL COEFFICENTS (Quickstep normalization)"
+               WRITE (iw, '(/,T3,A)') "ORBITAL COEFFICIENTS (Quickstep normalization)"
                im = MIN(6, SIZE(wfn, 2))
                DO l = 0, lmat
                   IF (atom_basis%nbas(l) > 0) THEN

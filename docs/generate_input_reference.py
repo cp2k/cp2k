@@ -331,7 +331,7 @@ def render_keyword(
     if data_type == "keyword":
         data_type = "enum"
 
-    # Need to distiguish between multiple values (n_var) and repeating keyword.
+    # Need to distinguish between multiple values (n_var) and repeating keyword.
     repeats = keyword.attrib["repeats"] == "yes"
     n_var = int(get_text(data_type_element.find("N_VAR")))
 

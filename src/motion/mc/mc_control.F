@@ -328,7 +328,7 @@ CONTAINS
       ! end the timing
       CALL timestop(handle)
 
-      ! deallcoate
+      ! deallocate
       DEALLOCATE (nchains)
       DEALLOCATE (r)
       DEALLOCATE (atom_symbols)

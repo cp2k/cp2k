@@ -199,7 +199,7 @@ CONTAINS
 
       DO ikp = 1, nkp
 
-         ! parallization, we either have all kpoints on all processors or a single kpoint per group
+         ! parallelization, we either have all kpoints on all processors or a single kpoint per group
          do_this_ikp = (ikp_local == -1) .OR. (ikp_local == 0 .AND. ikp == 1) .OR. (ikp_local == ikp)
          IF (.NOT. do_this_ikp) CYCLE
 

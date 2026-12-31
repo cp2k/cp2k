@@ -91,7 +91,7 @@ MODULE pw_poisson_types
                                                PS_IMPLICIT = 1400
 
 ! **************************************************************************************************
-!> \brief parameters for the poisson solver independet of input_section
+!> \brief parameters for the poisson solver independent of input_section
 !> \author Ole Schuett
 ! **************************************************************************************************
    TYPE pw_poisson_parameter_type
@@ -140,7 +140,7 @@ MODULE pw_poisson_types
    END TYPE pw_poisson_type
 
 ! **************************************************************************************************
-!> \brief contains all the informations needed by the fft based poisson solvers
+!> \brief contains all the information needed by the fft based poisson solvers
 !> \author JGH,Teo,fawzi
 ! **************************************************************************************************
    TYPE greens_fn_type

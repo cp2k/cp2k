@@ -24,7 +24,7 @@ It can be used to speed up the next step significantly.
 ## Step 3: Optimize PAO basis for training structures
 
 Choose a [PAO_BASIS_SIZE](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND.PAO_BASIS_SIZE) for each atomic kind.
-Good results can already be optained with a minimal basis sets. Slightly larger-than-minimal PAO
+Good results can already be obtained with a minimal basis sets. Slightly larger-than-minimal PAO
 basis sets can significantly increase the accuracy. However, they are also tougher to optimize and
 machine learn.
 
@@ -33,11 +33,11 @@ Most of the PAO settings are in the [PAO](#CP2K_INPUT.FORCE_EVAL.DFT.LS_SCF.PAO)
 ```
 &PAO
   EPS_PAO    1.0E-7                    ! convergence threshold of PAO optimization
-  MAX_PAO    10000                     ! minimal PAO basis usually converge withing 2000 steps.
+  MAX_PAO    10000                     ! minimal PAO basis usually converge within 2000 steps.
   
-  MAX_CYCLES 500                       ! tunning parameter for PAO optimization scheme
-  MIXING     0.5                       ! tunning parameter for PAO optimization scheme
-  PREOPT_DM_FILE primay_basis.dm       ! restart DM from primary basis for great speedup
+  MAX_CYCLES 500                       ! tuning parameter for PAO optimization scheme
+  MIXING     0.5                       ! tuning parameter for PAO optimization scheme
+  PREOPT_DM_FILE primary_basis.dm      ! restart DM from primary basis for great speedup
   
   LINPOT_REGULARIZATION_DELTA 1E-6     !!!! Critical parameter for accuracy vs learnability trade-off !!!!
   

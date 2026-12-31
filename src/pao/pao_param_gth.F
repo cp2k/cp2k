@@ -103,7 +103,7 @@ CONTAINS
       CALL dbcsr_reserve_diag_blocks(pao%matrix_V_terms)
       CALL dbcsr_set(pao%matrix_V_terms, 0.0_dp)
 
-      ! calculate and store poential terms
+      ! calculate and store potential terms
 !$OMP PARALLEL DEFAULT(NONE) SHARED(pao,qs_env,blk_sizes_pri,natoms,nterms) &
 !$OMP PRIVATE(iter,arow,acol,iatom,jatom,N,idx,vec_V_terms,block_V_term)
       CALL dbcsr_iterator_start(iter, pao%matrix_V_terms)

@@ -1117,7 +1117,7 @@ CONTAINS
 !> \param cluster_cost vector with the cost of each cluster
 !> \param piv_cost pivoting vector sorting the cluster_cost
 !> \param proc_cost cost per processor, on input 0 everywhere
-!> \param cluster_assign assgnment of clusters on proc
+!> \param cluster_assign assignment of clusters on proc
 !> \param nproc number of processor over which clusters are distributed
 ! **************************************************************************************************
    SUBROUTINE assign_clusters(cluster_cost, piv_cost, proc_cost, cluster_assign, nproc)

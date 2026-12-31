@@ -242,7 +242,7 @@ CONTAINS
 
       CALL init_propagation_run(qs_env)
       IF (.NOT. rtp_control%fixed_ions) THEN
-         !derivativs of the overlap needed for EMD
+         !derivatives of the overlap needed for EMD
          CALL calc_S_derivs(qs_env)
          ! a bit hidden, but computes SinvH and SinvB (calc_SinvH for CN,EM and ARNOLDI)
          ! make_etrs_exp in case of ETRS in combination with TAYLOR and PADE
@@ -327,7 +327,7 @@ CONTAINS
                             mos=mos, &
                             nelectron_spin=nelectron_spin)
             IF (ASSOCIATED(mos)) THEN
-               !The wavefunction was minimized by an mo based algorith. P is therefore calculated from the mos
+               !The wavefunction was minimized by an mo based algorithm. P is therefore calculated from the mos
                IF (ASSOCIATED(rtp%mos)) THEN
                   IF (ASSOCIATED(rtp%mos%old)) THEN
                      ! Delta kick was applied and the results is in rtp%mos%old
@@ -731,7 +731,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Allocates and fills the local moment matrices (only available for linear scaling)
-!> \param rtp Real time propagtion properties - local moment matrices are stored there
+!> \param rtp Real time propagation properties - local moment matrices are stored there
 !> \param qs_env QS environment necessary for moment matrix calculation
 ! **************************************************************************************************
    SUBROUTINE rt_init_local_moments(rtp, qs_env)

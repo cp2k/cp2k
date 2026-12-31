@@ -424,7 +424,7 @@ CONTAINS
                CALL fermi_distribution(energies(iMO), mu, probe(ip)%T, fermi_fun)
                !sum fermi distribution * coefficients
                sum_fermi_fun = sum_fermi_fun + (fermi_fun*C)
-               !sum cofficients
+               !sum coefficients
                sum_coeff = sum_coeff + C
             END IF
          END DO probes2

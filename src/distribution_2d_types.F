@@ -289,7 +289,7 @@ CONTAINS
 !>      08.2003 adapted qs_distribution_2d_create write done by Matthias[fawzi]
 !> \author Fawzi Mohamed
 !> \note
-!>      to clean up, make safer wrt. grabage in distribution_2d%n_*
+!>      to clean up, make safer wrt. garbage in distribution_2d%n_*
 ! **************************************************************************************************
    SUBROUTINE distribution_2d_write(distribution_2d, unit_nr, local, &
                                     long_description)

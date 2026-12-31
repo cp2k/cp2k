@@ -247,7 +247,7 @@ For applied field pulse not centered at zero in time, one can use
 [START_TIME](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.FT.START_TIME) to set the center of
 Fourier transforms to a provided time $t_0$. Furthermore, the damping $\gamma$ in the Fourier
 transform is controlled by [DAMPING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.FT.DAMPING)
-parameter. Explicilty, in such case, the Fourier transform of function $f(t)$ is
+parameter. Explicitly, in such case, the Fourier transform of function $f(t)$ is
 
 $$ f(\omega) = \int dt e^{i (\omega + i \gamma) t } f(t + t_0)
 $$

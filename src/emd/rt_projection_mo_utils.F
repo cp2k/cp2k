@@ -103,7 +103,7 @@ CONTAINS
                                    i_val=proj_mo%ref_nlumo)
          IF (proj_mo%ref_nlumo < 0) CPABORT("REF_ADD_LUMO must not be negative.")
 
-         ! Relevent only in EMD
+         ! Relevant only in EMD
          IF (.NOT. rtp_control%fixed_ions) THEN
             CALL section_vals_val_get(proj_mo_section, "PROPAGATE_REF", i_rep_section=i_rep, &
                                       l_val=proj_mo%propagate_ref)

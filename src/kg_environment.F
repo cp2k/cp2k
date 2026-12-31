@@ -82,7 +82,7 @@ MODULE kg_environment
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Allocates and intitializes kg_env
+!> \brief Allocates and initializes kg_env
 !> \param qs_env ...
 !> \param kg_env the object to create
 !> \param qs_kind_set ...

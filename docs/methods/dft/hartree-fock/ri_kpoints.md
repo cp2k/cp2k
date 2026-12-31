@@ -89,7 +89,7 @@ The HFX potential was selected as the Truncated Coulomb operator with a cutoff r
 Angstroms. As for all periodic HFX calculations, a limited range potential is required. In case of
 k-point calculations, a sphere with the radius of $R_C$ must fit the in the BvK supercell
 (equivalent of L/2 requirement in $\Gamma$-point calculations). If the requirement is not met, a
-warning is issued. The ideal truncation radius to be used for converged results is system dependend,
+warning is issued. The ideal truncation radius to be used for converged results is system dependent,
 and careful testing should be done. In practice, most calculations are converged from $R_C = 6.0$
 Angstroms on.
 
@@ -225,7 +225,7 @@ There are a few important input parameters for RI-HFXk calculations:
   possible accuracy, while only marginally increasing the costs.
 - [KP_NGROUPS](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI.KP_NGROUPS): this is a performance keyword.
   During the calculation of the real-space exact-exchange matrices, the work is split among MPI
-  subcommunicators. Using more groups drastically speeds up the calculation (efficienctly up to 16
+  subcommunicators. Using more groups drastically speeds up the calculation (efficiency up to 16
   groups, reasonably up to 32). This comes with a memory overhead though, as some data must be
   replicated on each subgroup. The total number of MPI ranks must be divisible by the number of
   groups.

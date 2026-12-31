@@ -119,7 +119,7 @@ MODULE pao_types
 !> \var matrix_X_ready            set when matrix_X is initialized
 !> \var matrix_P_ready            set when density matrix is initialized
 !> \var constants_ready           set when stuff, which does not depend of atomic positions is ready
-!> \var need_initial_scf          set when the initial density matrix is not self-consistend
+!> \var need_initial_scf          set when the initial density matrix is not self-consistent
 !> \var matrix_X                  parameters of pao basis, which eventually determine matrix_U. Uses diag_distribution.
 !> \var matrix_U0                 constant pre-rotation which serves as initial guess for exp-parametrization.
 !>                                Uses diag_distribution.

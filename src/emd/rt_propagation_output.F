@@ -1854,7 +1854,7 @@ CONTAINS
       IF (do_headers) THEN
          IF ((do_comp /= rt_file_comp_both .AND. SIZE(headers) < ncols + 1) &
              .OR. (do_comp == rt_file_comp_both .AND. SIZE(headers) < 2*ncols + 1)) THEN
-            CPABORT("Not enought headers to print the file!")
+            CPABORT("Not enough headers to print the file!")
          END IF
       END IF
 

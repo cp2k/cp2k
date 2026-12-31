@@ -409,7 +409,7 @@ CONTAINS
    END SUBROUTINE read_topology_psf
 
 ! **************************************************************************************************
-!> \brief Post processing of PSF informations
+!> \brief Post processing of PSF information
 !> \param topology ...
 !> \param subsys_section ...
 ! **************************************************************************************************

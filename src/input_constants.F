@@ -897,7 +897,7 @@ MODULE input_constants
                                                hfx_library_is_libGint = 2, &
                                                hfx_library_is_both = 12
 
-   ! mode selctive vibrational analysis
+   ! mode selective vibrational analysis
    INTEGER, PARAMETER, PUBLIC               :: ms_guess_bfgs = 1, &
                                                ms_guess_atomic = 2, &
                                                ms_guess_restart = 3, &
@@ -1077,7 +1077,7 @@ MODULE input_constants
 
    INTEGER, PARAMETER, PUBLIC               :: ls_scf_line_search_3point = 3, &
                                                ls_scf_line_search_3point_2d = 6
-   ! some ZMP paramenters
+   ! some ZMP parameters
    INTEGER, PARAMETER, PUBLIC               :: use_coulomb = 1, &
                                                use_diff = 2, &
                                                use_no = 3

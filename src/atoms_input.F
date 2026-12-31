@@ -416,7 +416,7 @@ CONTAINS
          END IF ! core_particle_set
 
          !-----------------------------------------------------------------------------
-         ! 3. Check corrispondence and convert coordinates into internal cp2k coordinates
+         ! 3. Check correspondence and convert coordinates into internal cp2k coordinates
          !-----------------------------------------------------------------------------
          DO ishell = 1, nshell
             atomic_kind => particle_set(at_index(ishell))%atomic_kind

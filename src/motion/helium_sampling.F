@@ -1280,7 +1280,7 @@ CONTAINS
          DO j = 1, k
             IF (p(j) == p(k + 1)) RETURN
          END DO
-         ! acummulate the needed values for the final
+         ! accumulate the needed values for the final
          ! accept/reject step:
          s1 = s1 + ipmatrix(p(k), i)
          s2 = s2 + ipmatrix(p(k), perm(p(k)))

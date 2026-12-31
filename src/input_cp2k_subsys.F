@@ -2003,7 +2003,7 @@ CONTAINS
       CPASSERT(.NOT. ASSOCIATED(section))
       NULLIFY (keyword)
       CALL section_create(section, __LOCATION__, TRIM(header), &
-                          description="Speficy bonds (via atom kinds) for fine tuning of 1-2 "// &
+                          description="Specify bonds (via atom kinds) for fine tuning of 1-2 "// &
                           "exclusion lists. If this section is not present the 1-2 exclusion is "// &
                           "applied to all bond kinds. When this section is present the 1-2 exclusion "// &
                           "is applied ONLY to the bonds defined herein. This section allows ONLY fine tuning of 1-2 "// &

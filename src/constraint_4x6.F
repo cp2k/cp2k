@@ -590,7 +590,7 @@ CONTAINS
          pos(:, index_c) = r3(:)
          pos(:, index_d) = r4(:)
 
-         ! update velocites with full multiplier
+         ! update velocities with full multiplier
          vel(:, index_a) = v1(:)
          vel(:, index_b) = v2(:)
          vel(:, index_c) = v3(:)
@@ -875,7 +875,7 @@ CONTAINS
          pos(:, index_c) = r3(:)
          pos(:, index_d) = r4(:)
 
-         ! update velocites with full multiplier
+         ! update velocities with full multiplier
          vel(:, index_a) = v1(:)
          vel(:, index_b) = v2(:)
          vel(:, index_c) = v3(:)

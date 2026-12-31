@@ -85,7 +85,7 @@ CONTAINS
 
       ! copy eigenvectors around the gap from H_evals into evals array
       IF (PRESENT(evals)) THEN
-         CPASSERT(MOD(SIZE(evals), 2) == 0) ! gap will be exactely in the middle
+         CPASSERT(MOD(SIZE(evals), 2) == 0) ! gap will be exactly in the middle
          i = SIZE(evals)/2
          j = MIN(m, i)
          evals(1 + i - j:i) = H_evals(1 + m - j:m) ! eigenvalues below gap

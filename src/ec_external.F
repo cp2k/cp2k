@@ -594,7 +594,7 @@ CONTAINS
             CALL cp_fm_release(emat)
             CALL cp_fm_maxabsval(ec_env%mo_occ(ispin), c_max)
             IF (unit_nr > 0) THEN
-               WRITE (unit_nr, "(T3,A,T50,I2,T61,F20.12)") "External:: Max value of MO coeficients", ispin, c_max
+               WRITE (unit_nr, "(T3,A,T50,I2,T61,F20.12)") "External:: Max value of MO coefficients", ispin, c_max
                WRITE (unit_nr, "(T3,A,T50,I2,T61,F20.12)") "External:: Max value of MO gradients", ispin, a_max
             END IF
          END DO

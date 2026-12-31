@@ -121,7 +121,7 @@ CONTAINS
          END DO
          CPASSERT(masst > 0.0_dp)
          rcom = rcom/masst
-         ! Intertia Tensor
+         ! Inertia Tensor
          Ip = 0.0_dp
          DO iparticle = 1, natoms
             mass = 1.0_dp
@@ -528,7 +528,7 @@ CONTAINS
    END SUBROUTINE write_trajectory
 
 ! **************************************************************************************************
-!> \brief Info on the unit to be opened to dump MD informations
+!> \brief Info on the unit to be opened to dump MD information
 !> \param section ...
 !> \param path ...
 !> \param my_form ...

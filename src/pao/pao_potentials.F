@@ -299,10 +299,10 @@ CONTAINS
       nn2 = ncoset(basis_set%lmax(jset))
 
       ! Calculate strides of sab matrix
-      ! This matrix is also in the uncontraced cartensian basis,
+      ! This matrix is also in the uncontraced cartesian basis,
       ! however it contains only a single shell.
       ! Its index runs over all primitive gaussians of the set
-      ! and then for each gaussian over all configrations of *the given shell*.
+      ! and then for each gaussian over all configurations of *the given shell*.
       l1 = basis_set%l(ishell, iset)
       l2 = basis_set%l(jshell, jset)
       n1 = ncoset(l1) - ncoset(l1 - 1)

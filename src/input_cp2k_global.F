@@ -573,7 +573,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="CALLGRAPH", &
                           description="At the end of the run write a callgraph to file, "// &
-                          "which contains detailed timing informations. "// &
+                          "which contains detailed timing information. "// &
                           "This callgraph can be viewed e.g. with the open-source program kcachegrind.", &
                           usage="CALLGRAPH {NONE|MASTER|ALL}", &
                           default_i_val=CALLGRAPH_NONE, lone_keyword_i_val=CALLGRAPH_MASTER, &

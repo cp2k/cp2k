@@ -250,7 +250,7 @@ CONTAINS
          ! get runtime information
          CALL get_runtime_info()
 
-         ! Intialize CUDA/HIP before MPI
+         ! Initialize CUDA/HIP before MPI
          ! Needed for HIP on ALPS & LUMI
          CALL offload_init()
 
@@ -541,7 +541,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief removes the default environments of the f_env to the stack of the
-!>      defaults, and sets ierr accordingly to the failuers stored in error
+!>      defaults, and sets ierr accordingly to the failures stored in error
 !>      It also releases the error
 !> \param f_env the f_env from where to take the defaults
 !> \param ierr variable that will be set to a number different from 0 if
@@ -610,7 +610,7 @@ CONTAINS
 !>        it will not be freed when you get rid of the force_env
 !> \param output_unit if given it should be the unit for the output
 !>        and no file is open (should be valid on the processor with rank 0)
-!> \param owns_out_unit if the output unit should be closed upon destroing
+!> \param owns_out_unit if the output unit should be closed upon destroying
 !>        of the force_env (defaults to true if not default_output_unit)
 !> \param input the parsed input, if given and valid it is used
 !>        instead of parsing from file

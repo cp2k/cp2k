@@ -1,5 +1,5 @@
 #Testing the XAS_TDP method and the keyword combinations it involves
-#Checking that the user can spefify his own RI_XAS basis set + simple LDA
+#Checking that the user can specify his own RI_XAS basis set + simple LDA
 "He-LDA-extRI_XAS.inp"              = [{matcher = "XAS_excit_ener", tol = 1e-07, ref = 25.875010}]
 #Checking that the searched excitation energies can be defined by a range
 "Ne-LDA-e_range.inp"                = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 829.640328}]
@@ -9,7 +9,7 @@
 "H2O-B3LYP-full.inp"                = [{matcher = "XAS_excit_ener", tol = 1e-08, ref = 519.822873}]
 #Checking the ability to restart for PDOS and CUBES
 "H2O-B3LYP-full-restart.inp"        = []
-#Checking the projection over MOs in RTP/EMD. This also include projection on excitated stated prediced in xas_tdp
+#Checking the projection over MOs in RTP/EMD. This also include projection on excitated stated predicted in xas_tdp
 "H2O-projection-mo.inp"             = []
 "H2O-projection-mo-emd.inp"         = []
 #Checking that 2 atoms of different kinds can be excited

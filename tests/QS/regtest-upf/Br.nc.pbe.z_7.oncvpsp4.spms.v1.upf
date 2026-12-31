@@ -19,7 +19,7 @@
  ONCVPSP  (Optimized Norm-Conservinng Vanderbilt PSeudopotential)
  scalar-relativistic version 4.0.1 06/04/2019 by D. R. Hamann
  The code is available through a link at URL www.mat-simresearch.com.
- Documentation with the package provides a full discription of the
+ Documentation with the package provides a full description of the
  input data below.
 
 
@@ -55,7 +55,7 @@
 # lloc, lpopt,  rc(5),   dvloc0
     4    5   1.83228      0.00000
 #
-# VANDERBILT-KLEINMAN-BYLANDER PROJECTORs
+# VANDERBILT-KLEINMAN-BYLANDER PROJECTIONRs
 # l, nproj, debl
     0    2   3.20000
     1    2   4.00000

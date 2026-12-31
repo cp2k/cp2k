@@ -465,7 +465,7 @@ CONTAINS
                      CALL virial_pair_force(pv_thread, f0, force_a, rab)
                   END IF
                ELSE
-                  ! calclulate integrals
+                  ! calculate integrals
                   IF (nder == 0) THEN
                      CALL kinetic(la_max(iset), la_min(iset), npgfa(iset), rpgfa(:, iset), zeta(:, iset), &
                                   lb_max(jset), lb_min(jset), npgfb(jset), rpgfb(:, jset), zetb(:, jset), &

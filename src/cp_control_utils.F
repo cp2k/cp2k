@@ -1129,7 +1129,7 @@ CONTAINS
       qs_control%eps_ppl = 1.0E-2_dp
       !
       qs_control%gapw_control%eps_cpc = value
-      ! expexted error in the density
+      ! expected error in the density
       qs_control%eps_rho_gspace = value
       qs_control%eps_rho_rspace = value
       ! error in the gradient, can be the sqrt of the error in the energy, ignored if map_consistent

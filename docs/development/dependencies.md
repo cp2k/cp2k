@@ -1,6 +1,6 @@
 # Dependency management
 
-CP2K meanwhile relies on a variety of libaries for additional features or improved performance on a
+CP2K meanwhile relies on a variety of libraries for additional features or improved performance on a
 large variety of architectures. Because each new dependency increases the maintenance costs, we
 provide some hints on the different aspects to consider.
 
@@ -9,14 +9,14 @@ provide some hints on the different aspects to consider.
 Each external library is expected to be accessed from a wrapper module. This module encapsulates the
 new functionality and is expected to write workarounds which are called if the library is not
 included. Introduce a new preprocessor flag of the kind `__<LIBRARY_NAME>` (with the library name
-being captialized) and
+being capitalized) and
 [apply conditional compilation and mark unused dummy arguments depending on presence or absence of the library](preprocessing.md).
 
 ## cp2k_info.F
 
 This files compiles all infos on the executable including the linked libraries. Add an additional
 flag (usually the library name in lower case) similarly to the other features conditionally compiled
-if the corresponding preprocesser flag `__<LIBRARY_NAME>` is defined. This flag is later used for
+if the corresponding preprocessor flag `__<LIBRARY_NAME>` is defined. This flag is later used for
 regtesting.
 
 ## Regtesting

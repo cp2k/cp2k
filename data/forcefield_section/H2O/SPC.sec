@@ -2,7 +2,7 @@
     # SPC water
     # H. J. C. Berendsen, J. R. Grigera, and T. P. Straatsma, J. Phys. Chem. 91, 6269 (1987)
     # https://doi.org/10.1021/j100308a038
-    # Note: This force field requires a correpsonding &G3X3 constraint section
+    # Note: This force field requires a corresponding &G3X3 constraint section
     #       in &MOTION / &CONSTRAINT
     #       Alternatively, an unconstrained flexible variant of this force field can be defined
     #       by setting the K parameters in the sections &BEND and &BOND to non-zero values.

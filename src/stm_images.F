@@ -84,7 +84,7 @@ CONTAINS
 !>        approximation is applied, occupied and a sufficient number of
 !>        unoccupied eigenstates are needed (depending on the given Bias potential)
 !>        and should be computed in advance. Unoccupied states are calculated
-!>        before enetering this module when NLUMO =/ 0
+!>        before entering this module when NLUMO =/ 0
 ! **************************************************************************************************
 
    SUBROUTINE th_stm_image(qs_env, stm_section, particles, unoccupied_orbs, &

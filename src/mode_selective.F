@@ -248,7 +248,7 @@ CONTAINS
       CALL timestop(handle)
    END SUBROUTINE ms_vb_anal
 ! **************************************************************************************************
-!> \brief Generates the first displacement vector for a mode selctive vibrational
+!> \brief Generates the first displacement vector for a mode selective vibrational
 !>      analysis. At the moment this is a random number for selected atoms
 !> \param para_env ...
 !> \param nrep ...
@@ -1067,7 +1067,7 @@ CONTAINS
       ALLOCATE (H_save(ms_vib%mat_size, ms_vib%mat_size))
       ALLOCATE (eigenval(ms_vib%mat_size))
 
-      !!!!!!!!!!!!  calculate the new derivativ and the approximate hessian
+      !!!!!!!!!!!!  calculate the new derivative and the approximate hessian
 
       DO i = 1, nrep
          DO j = 1, 3*natoms

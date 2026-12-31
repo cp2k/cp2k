@@ -219,7 +219,7 @@ CONTAINS
    END SUBROUTINE mincrawl_steer
 
 ! **************************************************************************************************
-!> \brief Helper routine for mincrawl_steer, choses minimum based on its score.
+!> \brief Helper routine for mincrawl_steer, chooses minimum based on its score.
 !> \param this ...
 !> \return ...
 !> \author Ole Schuett

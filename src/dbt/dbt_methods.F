@@ -2422,7 +2422,7 @@ CONTAINS
          ASSOCIATE (batch_ranges => tensor%contraction_storage%batch_ranges)
             nbatches = sizes_of_arrays(tensor%contraction_storage%batch_ranges) - 1
             ! for good load balancing the process grid dimensions should be chosen adapted to the
-            ! tensor dimenions. For batched contraction the tensor dimensions should be divided by
+            ! tensor dimensions. For batched contraction the tensor dimensions should be divided by
             ! the number of batches (number of index ranges).
             DO idim = 1, ndims_tensor(tensor)
                CALL get_ith_array(tensor%contraction_storage%batch_ranges, idim, array)

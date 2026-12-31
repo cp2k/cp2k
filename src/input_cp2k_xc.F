@@ -1167,7 +1167,7 @@ CONTAINS
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
 
-      ! Ignore selected pair interactins
+      ! Ignore selected pair interactions
       CALL keyword_create(keyword, __LOCATION__, name="D3_EXCLUDE_KIND_PAIR", &
                           description="Specifies the atomic kinds for interactions excluded from the DFT-D3 calculation.", &
                           usage="D3_EXCLUDE_KIND_PAIR kind1 kind2 ", repeats=.TRUE., &

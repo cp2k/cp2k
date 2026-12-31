@@ -63,7 +63,7 @@ with a wall time of 2149 seconds (compared to 2578 seconds with MEMORY_CUT set t
 
 Finally, the value of 6 was chosen for the MIN_BLOCK_SIZE keyword, while the default is 5. This is a
 trade-off between better sparsity for smaller block size, and higher efficiency of block-wise
-matrix-matrix mulitplications for larger sizes. This mostly matters for the force calculations of
+matrix-matrix multiplications for larger sizes. This mostly matters for the force calculations of
 large system, because the bottleneck of the calculation involves the contraction of fairly dense
 tensors. The H2O-128-RPA-TZ.inp input file with MIN_BLOCK_SIZE 5 runs in 4105 seconds on 32 nodes,
 versus 3710 seconds with a block size of 6.

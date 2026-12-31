@@ -1866,7 +1866,7 @@ CONTAINS
       ! target functional
       density%op = t23*(0.3_dp*(3.0_dp*pi*pi)**t23)*density%op**t23
 
-      ! initiallize parameter
+      ! initialize parameter
       ostate%nf = 0
       ostate%nvar = num_pol*num_gau + num_gau
       DO i = 1, num_gau

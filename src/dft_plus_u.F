@@ -400,7 +400,7 @@ CONTAINS
             IF (eigval(i) > 0._dp) THEN
                slam(i, 1) = SQRT(eigval(i))
             ELSE
-               CPABORT("S matrix not positive definit")
+               CPABORT("S matrix not positive definite")
             END IF
          END DO
          DO i = 1, nsgf

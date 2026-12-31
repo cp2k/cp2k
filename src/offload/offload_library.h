@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 /*******************************************************************************
- * \brief Initalize runtime.
+ * \brief Initialize runtime.
  * \author Rocco Meli
  ******************************************************************************/
 void offload_init(void);

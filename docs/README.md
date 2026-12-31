@@ -159,7 +159,7 @@ For a all typography options see the
 - Input keyword: `[STRESS_TENSOR](#CP2K_INPUT.FORCE_EVAL.STRESS_TENSOR)`
   - This will also highlight the keyword in the list and generate a "mentions" backlink following
     the description in the input reference
-  - In case there is a name conflit, append `_SECTION` to the link to the section and keep the link
+  - In case there is a name conflict, append `_SECTION` to the link to the section and keep the link
     to the keyword as-is: use `[POTENTIAL](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND.POTENTIAL_SECTION)`
     for the section `&POTENTIAL` and `[POTENTIAL](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND.POTENTIAL)` for
     the keyword `POTENTIAL`

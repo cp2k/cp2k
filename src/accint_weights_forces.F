@@ -588,7 +588,7 @@ CONTAINS
          CASE DEFAULT
             CALL cp_abort(__LOCATION__, &
                           "Only 0, 1, 2, 3 are supported as the "// &
-                          "polynomial order value in accuarte XC integration.")
+                          "polynomial order value in accurate XC integration.")
          END SELECT
       END DO
 
@@ -800,7 +800,7 @@ CONTAINS
             END IF
          END IF
 
-         ! romove the nlcc densities
+         ! remove the nlcc densities
          IF (ASSOCIATED(rho_nlcc) .AND. order <= 1) THEN
             factor = -1.0_dp
             DO ispin = 1, nspins
