@@ -80,7 +80,7 @@
 /src/negf_*                  @dryndyk
 
 # Post Hartree-Fock
-/src/mp2_*                   @JWilhelm @fstein93
+/src/mp2_*                   @fstein93
 /src/rpa_*                   @JWilhelm @fstein93
 /src/bandstructure/          @JWilhelm
 /src/ri_rs/                  @JWilhelm
