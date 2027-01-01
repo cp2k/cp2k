@@ -40,4 +40,10 @@
   {matcher = "TextAbsent", text = "K-point smearing includes the first band"},
   {matcher = "TextAbsent", text = "K-point smearing includes the last band"},
 ]
+# The reduced 3x3x1 mesh must reproduce diagonalization on all nine points.
+"Al-kpoint-mermin-trust.inp"           = [
+  {matcher = "OT_SCF_convergence", tol = 1e-6, ref = 0.0},
+  {matcher = "E_total", tol = 1e-8, ref = -2.489657884399010},
+  {matcher = "OT_Hxc_adjoint_error", tol = 1e-11, ref = 0.0},
+]
 #EOF
