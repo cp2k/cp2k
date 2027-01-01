@@ -196,7 +196,7 @@ CONTAINS
          CPABORT("Lattice FFT needs a regular k-point grid or an explicitly allowed subset")
       END IF
       nfft = nkp_grid([3, 2, 1])
-      grid_index = grid_index([3, 2, 1], :)
+      grid_index(:, :) = grid_index([3, 2, 1], :)
       ALLOCATE (k_slot(SIZE(xkp, 2)), cell_slot(SIZE(cells, 2)))
       DO ik = 1, SIZE(xkp, 2)
          k_slot(ik) = grid_index(1, ik) + nfft(1)* &
