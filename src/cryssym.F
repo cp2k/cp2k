@@ -1795,7 +1795,8 @@ CONTAINS
 !> \brief Order equivalent star maps independently of the backend's operation numbers.
 !>        In a truncated band space, different maps to the same point need not act
 !>        identically. Prefer fewer permuted atoms and integer translations.
-!>        Break ties by largest trace (closest to the identity), then by the
+!>        Prefer proper rotations to reflections to avoid unnecessary changes of
+!>        handedness. Break ties by largest trace (closest to the identity), then by the
 !>        lexicographically largest direct-lattice matrix in column order.
 !>        Each reduction tries a rotation before its time-reversed counterpart.
 !> \param csym accepted atomic operations, including their original identifiers
@@ -1811,7 +1812,7 @@ CONTAINS
       IF (n <= 1 .OR. csym%istriz /= 1) RETURN
       h_inv = inv_3x3(csym%hmat)
       eps = MAX(1.e-12_dp, 10.0_dp*csym%delta)
-      ALLOCATE (keys(12, n), order(n))
+      ALLOCATE (keys(13, n), order(n))
       DO i = 1, n
          ! Restore signed permutations only if the entire Cartesian matrix is integral at roundoff.
          cart = ANINT(csym%rt(:, :, i))
@@ -1822,7 +1823,8 @@ CONTAINS
             IF (csym%f0(j, i) /= j) keys(1, i) = keys(1, i) + 1
          END DO
          keys(2, i) = MERGE(1, 0, ANY(ABS(csym%vt(:, i) - ANINT(csym%vt(:, i))) > eps))
-         keys(3:, i) = [-rot(1, 1) - rot(2, 2) - rot(3, 3), -RESHAPE(rot, [9])]
+         keys(3, i) = MERGE(0, 1, det_3x3(REAL(rot, dp)) > 0.0_dp)
+         keys(4:, i) = [-rot(1, 1) - rot(2, 2) - rot(3, 3), -RESHAPE(rot, [9])]
       END DO
       CALL sort(keys, 1, n, 1, SIZE(keys, 1), order)
       csym%ibrot(:n) = csym%ibrot(order)
