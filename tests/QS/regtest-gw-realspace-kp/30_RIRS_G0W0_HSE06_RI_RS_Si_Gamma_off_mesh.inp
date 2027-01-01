@@ -54,7 +54,9 @@
         &RI_RS
           D_LP_COMPUTATION ANALYTIC
           EPS_FILTER 1.0E-4
+          RI_CUTOFF_ATTENUATION 0.8
           &AUTO_RI
+            LMAX 2
             RI_AO_RATIO 2
           &END AUTO_RI
           &GRID_OPTIMIZATION
@@ -83,11 +85,13 @@
       &END BANDSTRUCTURE_PATH
       &GW
         EPS_FILTER 1.0E-4
+        RI_CUTOFF_ATTENUATION 0.8
         FREQ_MAX_FIT 27.211
         NUM_TIME_FREQ_POINTS 6
         &RI_RS
           TIKHONOV 1.0E-8
           &AUTO_RI
+            LMAX 2
             RI_AO_RATIO 2
           &END AUTO_RI
           &GRID_OPTIMIZATION

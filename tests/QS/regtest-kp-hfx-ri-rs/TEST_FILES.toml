@@ -27,18 +27,18 @@
   {matcher = "M031", tol = 1e-4, ref = 16435.48853}
 ]
 "06_RIRS_MIX_CL_Si_forces_stress.inp"                = [
-  {matcher = "M011", tol = 1e-8, ref = -8.408235255},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0145465309},
-  {matcher = "M031", tol = 1e-4, ref = -83735.27344}
+  {matcher = "M011", tol = 1e-8, ref = -8.408254817},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.014015946},
+  {matcher = "M031", tol = 1e-4, ref = -93967.90971}
 ]
 "07_RIRS_HSE06_Si_restart_band_structure.inp"        = [
   {matcher = "M011", tol = 1e-8, ref = -7.824027218},
   {matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.69347557}
 ]
 "08_RIRS_HF_Si_numeric_dlp_forces_stress.inp"        = [
-  {matcher = "M011", tol = 1e-8, ref = -7.600116191},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.00709465517},
-  {matcher = "M031", tol = 1e-4, ref = -162566.4715}
+  {matcher = "M011", tol = 1e-8, ref = -7.60090192},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.00629207801},
+  {matcher = "M031", tol = 1e-4, ref = -169073.7461}
 ]
 "09_RIRS_HF_HI_soc_forces_stress.inp"                = [
   {matcher = "M011", tol = 1e-8, ref = -11.71460721},
@@ -55,22 +55,22 @@
 # than the tolerance; the forces on atom 2 in 15 and 16 are compared with reference values.
 # M011 is the energy at the last displaced geometry and therefore differs between 15 and 16.
 "15_RIRS_HF_H2_Gamma.inp"                            = [
-  {matcher = "M011", tol = 1e-8, ref = -1.115644833},
-  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = 0.0206315209},
-  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = 0.0790771937},
-  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.00157466502},
-  {matcher = "M031", tol = 1e-4, ref = -3.353168582e-05}
+  {matcher = "M011", tol = 1e-8, ref = -1.113137193},
+  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = 0.0199329483},
+  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = 0.0787685549},
+  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.00210935111},
+  {matcher = "M031", tol = 1e-4, ref = -3.32337992e-05}
 ]
 "16_RIRS_HF_H2_1x1x1.inp"                            = [
-  {matcher = "M011", tol = 1e-8, ref = -1.115687425},
-  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = 0.0206315209},
-  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = 0.0790771937},
-  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.00157466502},
-  {matcher = "M031", tol = 1e-4, ref = -3.353168582e-05}
+  {matcher = "M011", tol = 1e-8, ref = -1.113179949},
+  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = 0.0199329483},
+  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = 0.0787685549},
+  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.00210935111},
+  {matcher = "M031", tol = 1e-4, ref = -3.32337992e-05}
 ]
 # Negative short-range exchange via MIX_CL. Reference from SHORTRANGE with FRACTION -1.
 "17_RIRS_H2_Gamma_signed_MIX_CL.inp"                 = [
-  {matcher = "M011", tol = 1e-8, ref = -0.2483968979},
+  {matcher = "M011", tol = 1e-8, ref = -0.2508183771},
   {matcher = "DEBUG_force_sum", tol = 5e-5, ref = 0.0},
   {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
 ]

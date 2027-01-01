@@ -52,7 +52,9 @@
         &RI_RS
           D_LP_COMPUTATION ANALYTIC
           EPS_FILTER 1.0E-10
+          RI_CUTOFF_ATTENUATION 0.8
           &AUTO_RI
+            LMAX 1
             RI_AO_RATIO 3
           &END AUTO_RI
           &GRID_OPTIMIZATION
