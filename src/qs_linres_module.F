@@ -511,6 +511,8 @@ CONTAINS
                       dft_control=dft_control, matrix_ks=matrix_ks, mos=mos, rho=rho)
       CALL qs_rho_get(rho, rho_ao=rho_ao)
 
+      CALL section_vals_val_get(lr_section, "RESTART", l_val=linres_control%linres_restart)
+
       ! Localized Psi0 are required when the position operator has to be defined (nmr)
       loc_section => section_vals_get_subs_vals(lr_section, "LOCALIZE")
       CALL section_vals_val_get(loc_section, "_SECTION_PARAMETERS_", &
@@ -531,7 +533,6 @@ CONTAINS
          CALL qs_rho_update_rho(rho, qs_env=qs_env)
       END IF
 
-      CALL section_vals_val_get(lr_section, "RESTART", l_val=linres_control%linres_restart)
       CALL section_vals_val_get(lr_section, "MAX_ITER", i_val=linres_control%max_iter)
       CALL section_vals_val_get(lr_section, "EPS", r_val=linres_control%eps)
       CALL section_vals_val_get(lr_section, "EPS_FILTER", r_val=linres_control%eps_filter)

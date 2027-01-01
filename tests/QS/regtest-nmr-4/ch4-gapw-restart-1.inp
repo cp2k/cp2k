@@ -27,14 +27,15 @@
   &END DFT
   &PROPERTIES
     &LINRES
-      MAX_ITER 10
+      MAX_ITER 3
       PRECONDITIONER FULL_ALL
       RESTART T
-      RESTART_FILE_NAME ch4-gapw-1-RESTART.lr
+      RESTART_FILE_NAME ch4-gapw-1-
       &CURRENT
         GAUGE R_AND_STEP_FUNCTION
       &END CURRENT
       &LOCALIZE
+        METHOD CRAZY
       &END LOCALIZE
       &NMR
       &END NMR

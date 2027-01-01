@@ -87,7 +87,8 @@ MODULE qs_loc_utils
 ! *** Public ***
    PUBLIC :: qs_loc_env_init, loc_write_restart, loc_write_wfn_restart, loc_set_mo_coeff, &
              retain_history, qs_loc_init, compute_berry_operator, &
-             set_loc_centers, set_loc_wfn_lists, qs_loc_control_init
+             set_loc_centers, set_loc_wfn_lists, qs_loc_control_init, &
+             match_localized_states_to_ref
 
 CONTAINS
 
@@ -1659,5 +1660,68 @@ CONTAINS
       CALL timestop(state)
 
    END SUBROUTINE set_loc_wfn_lists
+
+! **************************************************************************************************
+!> \brief The localization can give the same orbitals in another order and with opposite signs.
+!>        This routine sorts the orbitals of mo_new like those of mo_ref: orbital i of mo_ref, one
+!>        after the other, gets the orbital of mo_new with the largest overlap that is not used yet,
+!>        with the sign that makes this overlap positive.
+!> \param mo_new the first SIZE(centers_and_spreads, 2) columns are the localized orbitals
+!> \param mo_ref localized orbitals of an earlier calculation
+!> \param matrix_S ...
+!> \param centers_and_spreads center (rows 1 to 3) and spreads (other rows) of each localized orbital of mo_new
+! **************************************************************************************************
+   SUBROUTINE match_localized_states_to_ref(mo_new, mo_ref, matrix_S, centers_and_spreads)
+
+      TYPE(cp_fm_type), INTENT(IN)                       :: mo_new, mo_ref
+      TYPE(dbcsr_type), POINTER                          :: matrix_S
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: centers_and_spreads
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'match_localized_states_to_ref'
+
+      INTEGER                                            :: handle, istate, nao, nloc
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: state_in_mo_new
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: is_free
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: orbital_sign
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: overlap
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_tmp
+      TYPE(cp_fm_type)                                   :: fm_overlap, mo_tmp
+
+      CALL timeset(routineN, handle)
+
+      nloc = SIZE(centers_and_spreads, 2)
+      CALL cp_fm_get_info(mo_new, nrow_global=nao)
+      NULLIFY (fm_struct_tmp)
+      CALL cp_fm_struct_create(fm_struct_tmp, nrow_global=nloc, ncol_global=nloc, &
+                               template_fmstruct=mo_new%matrix_struct)
+      CALL cp_fm_create(fm_overlap, fm_struct_tmp)
+      CALL cp_fm_struct_release(fm_struct_tmp)
+      CALL cp_fm_create(mo_tmp, mo_new%matrix_struct)
+
+      ! fm_overlap_ij = < orbital i of mo_ref | orbital j of mo_new >
+      CALL cp_dbcsr_sm_fm_multiply(matrix_S, mo_new, mo_tmp, nloc)
+      CALL parallel_gemm('T', 'N', nloc, nloc, nao, 1.0_dp, mo_ref, mo_tmp, 0.0_dp, fm_overlap)
+
+      ALLOCATE (is_free(nloc), orbital_sign(nloc), overlap(1, nloc), state_in_mo_new(nloc))
+      is_free(:) = .TRUE.
+      DO istate = 1, nloc
+         CALL cp_fm_get_submatrix(fm_overlap, overlap, istate, 1, 1, nloc)
+         state_in_mo_new(istate) = MAXLOC(ABS(overlap(1, :)), DIM=1, MASK=is_free)
+         is_free(state_in_mo_new(istate)) = .FALSE.
+         orbital_sign(istate) = SIGN(1.0_dp, overlap(1, state_in_mo_new(istate)))
+      END DO
+
+      DO istate = 1, nloc
+         CALL cp_fm_to_fm(mo_new, mo_tmp, 1, state_in_mo_new(istate), istate)
+      END DO
+      CALL cp_fm_column_scale(mo_new, orbital_sign, source=mo_tmp)
+      centers_and_spreads(:, :) = centers_and_spreads(:, state_in_mo_new)
+
+      CALL cp_fm_release(fm_overlap)
+      CALL cp_fm_release(mo_tmp)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE match_localized_states_to_ref
 
 END MODULE qs_loc_utils

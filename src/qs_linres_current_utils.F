@@ -396,7 +396,8 @@ CONTAINS
          !
          ! The restart files of (dk-dl)xp contain only the states of center k of each response function. Their
          ! residual cannot be computed, so they are used only for the orbitals they were written with, the same
-         ! center of every orbital (rows 1 to 3) and the same order in which the centers are solved (row 4).
+         ! center of every orbital (rows 1 to 3) and, if not all centers are in the file, the same order in which
+         ! the centers are solved (row 4).
          ALLOCATE (centers_and_solving_order(4, max_states, nspins))
          centers_and_solving_order(:, :, :) = 0.0_dp
          DO ispin = 1, nspins
