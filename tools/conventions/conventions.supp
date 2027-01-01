@@ -155,6 +155,9 @@ xc_gauxc_interface.F: Found CALL GET_ENVIRONMENT_VARIABLE in procedure "print_ga
 # MCL_COMM_MODE is MCL's own setting. It must be checked before the input is read to decide whether MCL is initialized for a MiMiC run
 message_passing.F: Found CALL GET_ENVIRONMENT_VARIABLE in procedure "mp_world_init" https://cp2k.org/conv#c107
 
+# MPI launcher rank variables must be checked before MPI_Init to skip MPI initialization for standalone --help/--version queries
+cp2k.F: Found CALL GET_ENVIRONMENT_VARIABLE in procedure "is_mpi_launched" https://cp2k.org/conv#c107
+
 
 # TODO remove: https://github.com/cp2k/cp2k/issues/6183
 fde_methods.F: Found CALL EXECUTE_COMMAND_LINE in procedure "fde_spawn" https://cp2k.org/conv#c106
