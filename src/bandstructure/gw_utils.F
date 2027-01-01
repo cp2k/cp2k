@@ -29,6 +29,7 @@ MODULE gw_utils
    USE cell_types,                      ONLY: cell_type,&
                                               get_cell,&
                                               pbc,&
+                                              plane_distance,&
                                               scaled_to_real
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_type
@@ -122,7 +123,6 @@ MODULE gw_utils
                                               mp_mem_used_per_rank_GB,&
                                               mp_para_env_type
    USE mp2_gpw,                         ONLY: create_mat_munu
-   USE mp2_ri_2c,                       ONLY: trunc_coulomb_for_exchange
    USE parallel_gemm_api,               ONLY: contract_ABA_diag
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
@@ -1328,6 +1328,29 @@ CONTAINS
    END SUBROUTINE project_mo_coeff_onto_valence_basis
 
 ! **************************************************************************************************
+!> \brief Cutoff radius R of the truncated Coulomb operator θ(R - r)/r of the exchange with k-points:
+!>        half of the shortest distance between opposite faces of the unit cell times the smallest
+!>        element of n_cells; both minima over the periodic directions
+!> \param cell unit cell
+!> \param n_cells number of cells along each lattice vector: k-point mesh of the SCF (RI-RS) or the
+!>        grid of the cell images of the atomic orbitals (tensor-based GW)
+!> \return R
+! **************************************************************************************************
+   FUNCTION exchange_cutoff_radius_kp(cell, n_cells) RESULT(cutoff_radius)
+      TYPE(cell_type), POINTER                           :: cell
+      INTEGER, DIMENSION(3), INTENT(IN)                  :: n_cells
+      REAL(KIND=dp)                                      :: cutoff_radius
+
+      REAL(KIND=dp), DIMENSION(3)                        :: face_distance
+
+      face_distance(:) = [plane_distance(1, 0, 0, cell), plane_distance(0, 1, 0, cell), &
+                          plane_distance(0, 0, 1, cell)]
+      cutoff_radius = 0.5_dp*MINVAL(face_distance, MASK=cell%perd /= 0)* &
+                      MINVAL(n_cells, MASK=cell%perd /= 0)
+
+   END FUNCTION exchange_cutoff_radius_kp
+
+! **************************************************************************************************
 !> \brief Length of the shortest nonzero lattice vector L = n1 a1 + n2 a2 + n3 a3 with n_i = 0 in
 !>        non-periodic directions (|n_i| <= 2 covers any reasonably reduced cell).
 !> \param cell ...
@@ -1367,8 +1390,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'set_heuristic_parameters'
       REAL(KIND=dp), PARAMETER :: regularization_ri_non_periodic_and_gamma = 1.0E-6_dp
 
-      INTEGER                                            :: exchange_grid(3), handle, u
-      LOGICAL                                            :: do_BvK_cell
+      INTEGER                                            :: handle, u
       TYPE(cell_type), POINTER                           :: cell
 
       CALL timeset(routineN, handle)
@@ -1440,26 +1462,22 @@ CONTAINS
       ! Coulomb operator for the exchange self-energy. Periodic systems use the truncated
       ! operator described by Guidon, VandeVondele, and Hutter, JCTC 5, 3010 (2009).
       IF (bs_env%do_periodic) THEN
-         do_BvK_cell = bs_env%gw_implementation == tensor_kp .OR. &
-                       bs_env%gw_implementation == ri_rs_kp
+         CALL get_qs_env(qs_env, cell=cell)
+         bs_env%trunc_coulomb%potential_type = do_potential_truncated
+         bs_env%trunc_coulomb%filename = "t_c_g.dat"
          SELECT CASE (bs_env%gw_implementation)
          CASE (ri_rs_kp)
             ! The Born-von Karman cell follows the SCF k mesh, not the AO image-list extent.
-            exchange_grid = bs_env%kpoints_scf_desymm%nkp_grid
-         CASE DEFAULT
-            exchange_grid = bs_env%cell_grid_scf_desymm
-         END SELECT
-         CALL trunc_coulomb_for_exchange(qs_env, bs_env%trunc_coulomb, &
-                                         rel_cutoff_trunc_coulomb_ri_x=0.5_dp, &
-                                         cell_grid=exchange_grid, &
-                                         do_BvK_cell=do_BvK_cell)
-
-         ! Γ-only supercell: the lattice-summed truncated operator sum_L θ(R_c - |r + L|)/|r + L|
-         ! counts every pair separation once for R_c <= |L_min|/2, half the shortest lattice vector.
-         IF (bs_env%gamma_point_W) THEN
-            CALL get_qs_env(qs_env, cell=cell)
+            bs_env%trunc_coulomb%cutoff_radius = &
+               exchange_cutoff_radius_kp(cell, bs_env%kpoints_scf_desymm%nkp_grid)
+         CASE (tensor_kp)
+            bs_env%trunc_coulomb%cutoff_radius = &
+               exchange_cutoff_radius_kp(cell, bs_env%cell_grid_scf_desymm)
+         CASE (ri_rs_Gamma, ri_rs_Gamma_static_cohsex, tensor_Gamma, tensor_Gamma_static_cohsex)
+            ! Γ-only supercell: the lattice-summed truncated operator sum_L θ(R_c - |r + L|)/|r + L|
+            ! counts every pair separation once for R_c <= |L_min|/2, half the shortest lattice vector.
             bs_env%trunc_coulomb%cutoff_radius = 0.5_dp*shortest_periodic_lattice_vector(cell)
-         END IF
+         END SELECT
       ELSE
          bs_env%trunc_coulomb%potential_type = do_potential_coulomb
          bs_env%trunc_coulomb%cutoff_radius = -1.0_dp

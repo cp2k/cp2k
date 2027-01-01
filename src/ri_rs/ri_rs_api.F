@@ -18,7 +18,8 @@ MODULE ri_rs_api
                                                    store_auto_ri_basis_of_first_geometry,&
                                                    store_grid_and_auto_ri_of_first_geometry
    USE ri_rs_gamma_dbcsr_matrices,           ONLY: choose_grid_block_batches,&
-                                                   ri_2c_matrix_gamma
+                                                   ri_2c_matrix_gamma,&
+                                                   ri_aux_2c_integrals_gamma
    USE ri_rs_gamma_exchange,                 ONLY: add_madelung_exchange_term,&
                                                    create_ao_matrix_in_phi_layout,&
                                                    exchange_interaction_in_ri_basis,&
@@ -117,7 +118,8 @@ MODULE ri_rs_api
    ! term, the panels of grid rows and the RI two-centre matrices
    PUBLIC :: add_madelung_exchange_term, choose_grid_block_batches, &
              create_ao_matrix_in_phi_layout, exchange_interaction_in_ri_basis, &
-             exchange_matrix_gamma, madelung_constant_3d, ri_2c_matrix_gamma
+             exchange_matrix_gamma, madelung_constant_3d, ri_2c_matrix_gamma, &
+             ri_aux_2c_integrals_gamma
 
    ! three-centre integrals (μν|P) of all or selected atom triples
    PUBLIC :: build_3c_integral_block

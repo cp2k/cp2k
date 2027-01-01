@@ -59,7 +59,6 @@ MODULE gw_tensor_Gamma
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE machine,                         ONLY: m_walltime
-   USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
    USE parallel_gemm_api,               ONLY: contract_ABA_diag,&
                                               fm_contract_ABA,&
                                               parallel_gemm
@@ -71,6 +70,7 @@ MODULE gw_tensor_Gamma
    USE post_scf_bandstructure_utils,    ONLY: cfm_ikp_from_fm_Gamma,&
                                               get_all_VBM_CBM_bandgaps
    USE qs_environment_types,            ONLY: qs_environment_type
+   USE ri_rs_api,                       ONLY: ri_aux_2c_integrals_gamma
    USE time_frequency_grids,            ONLY: negative_time,&
                                               positive_time
 #include "../base/base_uses.f90"
@@ -608,8 +608,7 @@ CONTAINS
       CALL dbcsr_create(mat_Sigma_x_Gamma, template=bs_env%mat_ao_ao%matrix)
 
       ! 1. Compute truncated Coulomb operator matrix V^tr(k=0) (cutoff rad: cellsize/2)
-      CALL RI_2c_integral_mat(qs_env, fm_Vtr_Gamma, bs_env%fm_RI_RI%matrix_struct, bs_env%n_RI, &
-                              bs_env%trunc_coulomb)
+      CALL ri_aux_2c_integrals_gamma(qs_env, fm_Vtr_Gamma, bs_env%fm_RI_RI%matrix_struct, bs_env%trunc_coulomb)
 
       ! M^-1(k=0) V^tr M^-1(k=0) -> fm_Vtr_Gamma
       CALL fm_contract_ABA(bs_env%fm_Minv_Gamma, fm_Vtr_Gamma(:, 1))

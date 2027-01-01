@@ -16,14 +16,16 @@ MODULE ri_rs_gamma_dbcsr_matrices
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, &
-        dbcsr_distribution_release, dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_data_size, &
-        dbcsr_get_info, dbcsr_get_occupation, dbcsr_get_readonly_block_p, &
-        dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, dbcsr_iterator_readonly_start, &
-        dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, &
-        dbcsr_p_type, dbcsr_put_block, dbcsr_release, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
+        dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_distribution_get, &
+        dbcsr_distribution_new, dbcsr_distribution_release, dbcsr_distribution_type, &
+        dbcsr_finalize, dbcsr_get_data_size, dbcsr_get_info, dbcsr_get_occupation, &
+        dbcsr_get_readonly_block_p, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
+        dbcsr_iterator_readonly_start, dbcsr_iterator_start, dbcsr_iterator_stop, &
+        dbcsr_iterator_type, dbcsr_multiply, dbcsr_p_type, dbcsr_put_block, dbcsr_release, &
+        dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry, dbcsr_type_symmetric
    USE cp_dbcsr_contrib,                ONLY: dbcsr_hadamard_product_inplace
-   USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+                                              copy_fm_to_dbcsr,&
                                               max_elements_per_block
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
@@ -41,10 +43,18 @@ MODULE ri_rs_gamma_dbcsr_matrices
    USE machine,                         ONLY: m_flush
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_para_env_type
-   USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
    USE parallel_gemm_api,               ONLY: fm_contract_ABA
+   USE particle_methods,                ONLY: get_particle_set
+   USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: angstrom
-   USE qs_environment_types,            ONLY: qs_environment_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_integral_utils,               ONLY: basis_set_list_setup
+   USE qs_kind_types,                   ONLY: qs_kind_type
+   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type,&
+                                              release_neighbor_list_sets
+   USE qs_tensors,                      ONLY: build_2c_integrals,&
+                                              build_2c_neighbor_lists
    USE ri_rs_ao_on_grid,                ONLY: evaluate_ao_basis_on_grid
    USE ri_rs_memory_budget,             ONLY: budget_after_reserve,&
                                               bytes_per_GB,&
@@ -61,7 +71,8 @@ MODULE ri_rs_gamma_dbcsr_matrices
              print_matrix_occupation, contract_grid_block_batches, mask_grid_blocks_near_batch, &
              count_elements_of_batch_template, memory_of_grid_block_batch_GB, &
              choose_grid_block_batches, build_coulomb_matrix_in_ri_basis, &
-             pair_images, ri_2c_matrix_gamma, ri_matrix_in_z_layout
+             pair_images, ri_aux_2c_integrals_gamma, ri_2c_matrix_gamma, &
+             ri_matrix_in_z_layout
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_gamma_dbcsr_matrices'
 
@@ -1690,6 +1701,68 @@ CONTAINS
    END SUBROUTINE keep_grid_panel
 
 ! **************************************************************************************************
+!> \brief Two-centre matrix A_PQ = Σ_T (φ_P|v|φ_Q T) of the RI_AUX functions, without the contraction of
+!>        AUTO_RI; φ_Q T is φ_Q shifted by the lattice vector T (molecules: only T = 0)
+!> \param qs_env cell, atoms and the RI_AUX basis
+!> \param fm_matrix A, indexed (1, 1), created here in the layout fm_struct
+!> \param fm_struct layout of A on the process grid of qs_env: n x n, n the number of RI_AUX functions
+!> \param v_operator v
+! **************************************************************************************************
+   SUBROUTINE ri_aux_2c_integrals_gamma(qs_env, fm_matrix, fm_struct, v_operator)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: fm_matrix
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
+      TYPE(coulomb_operator_type), INTENT(IN)            :: v_operator
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ri_aux_2c_integrals_gamma'
+
+      INTEGER                                            :: handle, natom, nkind
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: n_ri_of_atom
+      TYPE(dbcsr_distribution_type), POINTER             :: dbcsr_dist
+      TYPE(dbcsr_type)                                   :: mat_all_pairs
+      TYPE(dbcsr_type), DIMENSION(1)                     :: mat_symmetric
+      TYPE(gto_basis_set_p_type), ALLOCATABLE, &
+         DIMENSION(:)                                    :: basis_set_RI
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_RI
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+
+      CALL timeset(routineN, handle)
+
+      CALL get_qs_env(qs_env, natom=natom, nkind=nkind, dbcsr_dist=dbcsr_dist, &
+                      qs_kind_set=qs_kind_set, particle_set=particle_set)
+
+      ALLOCATE (n_ri_of_atom(natom), basis_set_RI(nkind))
+      CALL basis_set_list_setup(basis_set_RI, "RI_AUX", qs_kind_set)
+      CALL get_particle_set(particle_set, qs_kind_set, nsgf=n_ri_of_atom, basis=basis_set_RI)
+
+      ! A_PQ, summed over T, for one of the two atom pairs (A, B) and (B, A): A_PQ is symmetric
+      NULLIFY (sab_RI)
+      CALL build_2c_neighbor_lists(sab_RI, basis_set_RI, basis_set_RI, v_operator, "RI_2c_nl_gamma", &
+                                   qs_env, sym_ij=.TRUE.)
+      CALL dbcsr_create(mat_symmetric(1), "(RI|RI)", dbcsr_dist, dbcsr_type_symmetric, &
+                        n_ri_of_atom, n_ri_of_atom)
+      CALL build_2c_integrals(mat_symmetric, 0.0_dp, qs_env, sab_RI, basis_set_RI, basis_set_RI, v_operator)
+      CALL release_neighbor_list_sets(sab_RI)
+
+      ! A_PQ for both atom pairs; copy_dbcsr_to_fm needs more memory for a symmetric matrix
+      CALL dbcsr_create(mat_all_pairs, template=mat_symmetric(1), matrix_type=dbcsr_type_no_symmetry)
+      CALL dbcsr_desymmetrize(mat_symmetric(1), mat_all_pairs)
+      CALL dbcsr_release(mat_symmetric(1))
+
+      ALLOCATE (fm_matrix(1, 1))
+      CALL cp_fm_create(fm_matrix(1, 1), fm_struct)
+      CALL copy_dbcsr_to_fm(mat_all_pairs, fm_matrix(1, 1))
+      CALL dbcsr_release(mat_all_pairs)
+      DEALLOCATE (n_ri_of_atom)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE ri_aux_2c_integrals_gamma
+
+! **************************************************************************************************
 !> \brief Two-centre matrix A_PQ = Σ_T (φ_P|v|φ_Q T) of the RI functions at the Γ-point or of a
 !>        molecule; with AUTO_RI A_pq = Σ_PQ U_Pp A_PQ U_Qq.
 !> \param qs_env cell, atoms and the RI_AUX basis (with AUTO_RI the reference functions)
@@ -1708,13 +1781,11 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ri_2c_matrix_gamma'
 
       INTEGER                                            :: handle, n_ref
-      TYPE(coulomb_operator_type)                        :: my_operator
       TYPE(cp_fm_struct_type), POINTER                   :: struct_ref
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_ref
 
       CALL timeset(routineN, handle)
 
-      my_operator = v_operator
       IF (auto_ri%enabled) THEN
          ! A_PQ of the reference functions, A_pq = Σ_PQ U_Pp A_PQ U_Qq
          CPASSERT(auto_ri%ready)
@@ -1722,16 +1793,14 @@ CONTAINS
          NULLIFY (struct_ref)
          CALL cp_fm_struct_create(struct_ref, context=fm_struct%context, nrow_global=n_ref, &
                                   ncol_global=n_ref)
-         CALL RI_2c_integral_mat(qs_env, fm_ref, struct_ref, n_ref, my_operator, &
-                                 regularization_RI=0.0_dp)
+         CALL ri_aux_2c_integrals_gamma(qs_env, fm_ref, struct_ref, v_operator)
          ALLOCATE (fm_matrix(1, 1))
          CALL cp_fm_create(fm_matrix(1, 1), fm_struct)
          CALL auto_ri_contract_ri_matrix(auto_ri, fm_ref(1, 1), fm_matrix(1, 1))
          CALL cp_fm_release(fm_ref)
          CALL cp_fm_struct_release(struct_ref)
       ELSE
-         CALL RI_2c_integral_mat(qs_env, fm_matrix, fm_struct, fm_struct%nrow_global, my_operator, &
-                                 regularization_RI=0.0_dp)
+         CALL ri_aux_2c_integrals_gamma(qs_env, fm_matrix, fm_struct, v_operator)
       END IF
 
       CALL timestop(handle)

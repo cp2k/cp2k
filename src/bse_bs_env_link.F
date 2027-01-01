@@ -64,7 +64,6 @@ MODULE bse_bs_env_link
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE mo_window,                       ONLY: mo_window_type
-   USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
    USE parallel_gemm_api,               ONLY: fm_contract_ABA,&
                                               parallel_gemm
    USE qs_environment_types,            ONLY: get_qs_env,&
@@ -72,6 +71,7 @@ MODULE bse_bs_env_link
    USE qs_tensors,                      ONLY: neighbor_list_3c_destroy
    USE qs_tensors_types,                ONLY: create_2c_tensor,&
                                               create_3c_tensor
+   USE ri_rs_api,                       ONLY: ri_aux_2c_integrals_gamma
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -365,9 +365,9 @@ CONTAINS
 
       n_RI = bs_env%n_RI
       ! bare Coulomb V_PQ (coulomb_op keeps its default, the full 1/r) and the RI metric M_PQ
-      CALL RI_2c_integral_mat(qs_env, fm_V, bs_env%fm_RI_RI%matrix_struct, n_RI, coulomb_op)
+      CALL ri_aux_2c_integrals_gamma(qs_env, fm_V, bs_env%fm_RI_RI%matrix_struct, coulomb_op)
       IF (need_screening) THEN
-         CALL RI_2c_integral_mat(qs_env, fm_M, bs_env%fm_RI_RI%matrix_struct, n_RI, bs_env%ri_metric)
+         CALL ri_aux_2c_integrals_gamma(qs_env, fm_M, bs_env%fm_RI_RI%matrix_struct, bs_env%ri_metric)
       END IF
 
       ! [V^1/2]_PQ and [V^-1/2]_PQ by symmetric roots; eigenvalues of V under the GW's threshold are dropped

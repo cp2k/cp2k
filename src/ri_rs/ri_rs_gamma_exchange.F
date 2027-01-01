@@ -43,13 +43,13 @@ MODULE ri_rs_gamma_exchange
                                                    erfc_cutoff,&
                                                    inv_3x3
    USE message_passing,                      ONLY: mp_para_env_type
-   USE mp2_ri_2c,                            ONLY: RI_2c_integral_mat
    USE physcon,                              ONLY: angstrom
    USE qs_environment_types,                 ONLY: get_qs_env,&
                                                    qs_environment_type
    USE ri_rs_gamma_dbcsr_matrices,           ONLY: contract_grid_block_batches,&
                                                    create_square_dbcsr_distribution,&
                                                    release_dbcsr_distribution_and_matrices,&
+                                                   ri_aux_2c_integrals_gamma,&
                                                    ri_matrix_in_z_layout
    USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: charges_of_ri_functions
    USE ri_rs_types,                          ONLY: erfc_zero_mode,&
@@ -283,11 +283,11 @@ CONTAINS
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_term
 
       IF (ALLOCATED(fm_V)) THEN
-         CALL RI_2c_integral_mat(qs_env, fm_term, fm_struct, fm_struct%nrow_global, v_operator)
+         CALL ri_aux_2c_integrals_gamma(qs_env, fm_term, fm_struct, v_operator)
          CALL cp_fm_scale_and_add(1.0_dp, fm_V(1, 1), factor, fm_term(1, 1))
          CALL cp_fm_release(fm_term)
       ELSE
-         CALL RI_2c_integral_mat(qs_env, fm_V, fm_struct, fm_struct%nrow_global, v_operator)
+         CALL ri_aux_2c_integrals_gamma(qs_env, fm_V, fm_struct, v_operator)
          IF (factor /= 1.0_dp) CALL cp_fm_scale(factor, fm_V(1, 1))
       END IF
 
