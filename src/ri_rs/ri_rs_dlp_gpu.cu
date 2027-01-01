@@ -340,9 +340,7 @@ extern "C" bool ri_rs_dlp_ao_create(Batch *s, const AOConfig *config) {
   if (g > available / n)
     return false;
   available -= n * g;
-  s->ao_slots =
-      std::min(size_t(c.slots),
-               std::min(available, s->config.workspace / sizeof(double)) / g);
+  s->ao_slots = std::min(size_t(c.slots), available / g);
   if (!s->ao_slots ||
       !s->allocate(v.primary, (c.count + n) * l + (n + s->ao_slots) * g))
     return false;
