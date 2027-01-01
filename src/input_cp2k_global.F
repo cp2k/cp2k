@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -790,7 +790,9 @@ CONTAINS
                           "the environment variable COSMA_CPU_MAX_MEMORY caps them per MPI rank "// &
                           "(in MB), at some cost in runtime. "// &
                           "The performance of Scalapack's pxgemm on GPU's depends "// &
-                          "crucially on the BLOCK_SIZES. Make sure optimized kernels are available.", &
+                          "crucially on the BLOCK_SIZES. Make sure optimized kernels are available. "// &
+                          "For matrix powers, real matrices always use SYRK, while complex matrices "// &
+                          "use HERK with SCALAPACK and GEMM with COSMA.", &
                           default_i_val=default_matmul, &
                           enum_i_vals=[do_scalapack, do_scalapack, do_cosma], &
                           enum_c_vals=s2a("SCALAPACK", "PDGEMM", "COSMA"), &

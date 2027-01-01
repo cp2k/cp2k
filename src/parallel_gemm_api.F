@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -55,6 +55,8 @@ MODULE parallel_gemm_api
       MODULE PROCEDURE parallel_gemm_cfm
    END INTERFACE parallel_gemm
 
+   ! Eigenvalue filtering preserves K=N in matrix power reconstruction.
+   ! For small K, triangular completion may outweigh the savings of SYRK/HERK.
    INTERFACE parallel_gram
       MODULE PROCEDURE fm_gram, cfm_gram
    END INTERFACE parallel_gram
