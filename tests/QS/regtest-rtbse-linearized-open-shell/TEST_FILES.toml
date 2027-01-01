@@ -38,11 +38,11 @@
 "h2_linrtbse_tda_full_rirs_open_shell_auto_ri.inp" = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 36},
   {matcher = "RIRS_Grid", tol = 1e-12, ref = 96},
-  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 11.4736},
-  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 17.4254},
-  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 23.7849},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.11370981951},
-  {matcher = "LinRTBSE_static_pol_xx_total", tol = 1e-03, ref = 0.22741963901}
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 11.4757},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 17.4298},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 23.7773},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.1138244694},
+  {matcher = "LinRTBSE_static_pol_xx_total", tol = 1e-03, ref = 0.2276489388}
 ]
 "h3_linrtbse_tda_open_shell.inp"                   = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 7.4398},

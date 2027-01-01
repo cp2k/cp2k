@@ -11,6 +11,7 @@
 !>      09.2026 created
 ! **************************************************************************************************
 MODULE ri_rs_grid_setup
+   USE auto_ri_types,                   ONLY: auto_ri_type
    USE bibliography,                    ONLY: Tyagi2026b,&
                                               cite_reference
    USE cell_types,                      ONLY: pbc
@@ -37,9 +38,11 @@ CONTAINS
 !>        or by reading pretabulated atomic grids.
 !> \param ri_rs RI-RS settings, cell, atoms and the data of
 !>        ri_rs_set_basis_and_parallel_environment; the grid on exit
+!> \param auto_ri AUTO_RI basis, used by the optimization of the grid
 ! **************************************************************************************************
-   SUBROUTINE setup_ri_rs_grid(ri_rs)
+   SUBROUTINE setup_ri_rs_grid(ri_rs, auto_ri)
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
 
       ! every RI-RS method (GW, static COHSEX, RPA, HFX, RT-BSE) builds its grid here
       CALL cite_reference(Tyagi2026b)
@@ -59,7 +62,7 @@ CONTAINS
          !
          ! [(μν|P) - Σ_l ϕ_μ(r_l) ϕ_ν(r_l) Z_lP^(A)]²
          !
-         CALL optimize_ri_rs_grid(ri_rs)
+         CALL optimize_ri_rs_grid(ri_rs, auto_ri)
 
       ELSE
 

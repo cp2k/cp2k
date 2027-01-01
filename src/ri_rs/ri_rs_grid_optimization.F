@@ -13,6 +13,8 @@
 ! **************************************************************************************************
 MODULE ri_rs_grid_optimization
    USE OMP_LIB,                         ONLY: omp_get_num_threads
+   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_needed_functions,&
+                                              auto_ri_type
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
@@ -45,7 +47,6 @@ MODULE ri_rs_grid_optimization
                                               lebedev_grid
    USE machine,                         ONLY: m_flush,&
                                               m_walltime
-   USE mathlib,                         ONLY: diamat_all
    USE message_passing,                 ONLY: mp_comm_split_type_shared,&
                                               mp_comm_type,&
                                               mp_mem_avail_per_rank_GB,&
@@ -91,9 +92,6 @@ MODULE ri_rs_grid_optimization
    REAL(KIND=dp), PARAMETER, PRIVATE :: jacobi_floor = 1.0E-16_dp
    ! Largest fit matrix K of the grid optimization that every rank factors itself (LAPACK).
    INTEGER, PARAMETER, PRIVATE :: max_grid_points_of_replicated_K = 2000
-   ! Part of Σ_μνP (μν|P)² that the grid optimization may leave out; far below the fit errors, typically 1E-8 to 1E-6.
-   ! It only acts on the choice of the grid points: the final Z_lP are fitted to all RI functions.
-   REAL(KIND=dp), PARAMETER, PRIVATE :: eps_neglected_ri_combinations = 1.0E-10_dp
 
    TYPE z_lp_block_buffer_type
       INTEGER                                            :: nblks = 0
@@ -113,9 +111,11 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Initialize Lebedev grids and subsequently optimize their grid-point coordinates.
 !> \param ri_rs ...
+!> \param auto_ri AUTO_RI basis; the grid is optimized for its functions
 ! **************************************************************************************************
-   SUBROUTINE optimize_ri_rs_grid(ri_rs)
+   SUBROUTINE optimize_ri_rs_grid(ri_rs, auto_ri)
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'optimize_ri_rs_grid'
 
@@ -136,7 +136,7 @@ CONTAINS
       CALL prepare_ri_rs_grid_optimization(ri_rs)
 
       ! C_A contains atom images within R_cut; distribute (μν|P) within its MPI group.
-      CALL build_cluster_3c_int(ri_rs, atom_env, cluster_3c_int)
+      CALL build_cluster_3c_int(ri_rs, auto_ri, atom_env, cluster_3c_int)
       ! The fit matrix of a cluster is distributed block-cyclically over the ranks of its group.
       CALL cp_blacs_env_create(blacs_env=atom_blacs_env, para_env=atom_env)
 
@@ -279,8 +279,8 @@ CONTAINS
          RETURN
       END IF
       ! E_loc(norm) = (1/N_c) Σ_A [E_A / Σ_{P ∈ A, μν ∈ C_A} |(μν|P)|²] over the N_c
-      ! representatives A of the translation orbits: with tied grids E_{A+t} = E_A, so this is the
-      ! average over all atoms.
+      ! representatives A of the translation orbits: with tied grids and the same RI functions
+      ! E_{A+t} = E_A, so this is the average over all atoms.
       ncenters = SIZE(ri_rs%grid_opt%grid_centers)
       CALL ri_rs%para_env%sum(errors)
       normalized_error = SUM(errors)/REAL(ncenters, dp)
@@ -488,7 +488,6 @@ CONTAINS
          CALL atoms_of_ri_rs_cluster(ri_rs%particle_set, ri_rs%cell, center, &
                                      ri_rs%grid_opt%cutoff_atomic_cluster, atoms)
          nao = SUM(ri_rs%sizes_AO(atoms))
-         ! an upper bound: keep_relevant_ri_combinations leaves out some of them later
          nri = sizes_ri(center)
          ngrid = SUM(ri_rs%atomic_grids(atoms)%npts)
          ! D_ll' and its Cholesky factor are distributed over the group, but these dense
@@ -522,13 +521,15 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Three-centre integrals (μν|P) of the atomic clusters, distributed over groups of MPI ranks.
-!>        P are the functions of the centre atom, afterwards combined by keep_relevant_ri_combinations.
+!>        P are the RI functions of the centre atom; with AUTO_RI (μν|p) = Σ_P (μν|P) U_Pp.
 !> \param ri_rs ...
+!> \param auto_ri AUTO_RI basis
 !> \param atom_env Communicator shared by the ranks processing the same atom clusters.
 !> \param cluster_3c_int Clusters of the group of this rank, with the packed upper AO triangle.
 ! **************************************************************************************************
-   SUBROUTINE build_cluster_3c_int(ri_rs, atom_env, cluster_3c_int)
+   SUBROUTINE build_cluster_3c_int(ri_rs, auto_ri, atom_env, cluster_3c_int)
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(mp_para_env_type), POINTER                    :: atom_env
       TYPE(local_cluster_3c_integrals_type), &
          ALLOCATABLE, INTENT(OUT)                        :: cluster_3c_int(:)
@@ -536,25 +537,32 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_cluster_3c_int'
 
       INTEGER :: handle, iatom, icenter, icluster, iimage, ij, ik, ikind, imu, inu, jatom, jsize, &
-         katom, ksize, max_ao, my_group, n_ranks_over_memory, nao, ncenters, ngroups, nri, offset
+         katom, ksize, max_ao, my_group, n_ranks_over_memory, nao, ncenters, ngroups, nri, &
+         nri_ref, offset
       INTEGER, ALLOCATABLE                               :: ao_offset(:), cells(:, :), &
                                                             n_cluster_atoms(:), pair_offset(:), &
-                                                            sizes_ri(:)
+                                                            sizes_ref_ri(:), sizes_ri(:)
       REAL(KIND=dp)                                      :: available_GB, resident_bytes
-      REAL(KIND=dp), ALLOCATABLE                         :: block(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: block(:, :, :), block_p(:, :, :), &
+                                                            U_Pp(:, :)
       TYPE(three_centre_context_type)                    :: integral_context
       TYPE(three_centre_workspace_type)                  :: workspace
 
       CALL timeset(routineN, handle)
 
-      ! These reference integrals use the full auxiliary basis, including with AUTO_RI.
-      ALLOCATE (sizes_ri(ri_rs%n_atom))
+      ALLOCATE (sizes_ref_ri(ri_rs%n_atom))
       DO iatom = 1, ri_rs%n_atom
          ikind = ri_rs%particle_set(iatom)%atomic_kind%kind_number
-         sizes_ri(iatom) = ri_rs%basis_set_RI(ikind)%gto_basis_set%nsgf
+         sizes_ref_ri(iatom) = ri_rs%basis_set_RI_3c(ikind)%gto_basis_set%nsgf
       END DO
+      IF (auto_ri%enabled) THEN
+         ALLOCATE (sizes_ri, SOURCE=auto_ri%sizes_opt_RI)
+      ELSE
+         ALLOCATE (sizes_ri, SOURCE=sizes_ref_ri)
+      END IF
       ! Clusters C_A only around the representatives A of the translation orbits: the clusters
-      ! of the images are translated copies and contribute identical E_A.
+      ! of the images are translated copies. Their AUTO_RI functions can differ (antiferromagnets);
+      ! the grid is then optimized for those of the representative.
       ncenters = SIZE(ri_rs%grid_opt%grid_centers)
       ngroups = grid_fit_groups(ri_rs, sizes_ri)
       ! Consecutive ranks form a group within one node, so the sums and the ScaLAPACK
@@ -565,7 +573,7 @@ CONTAINS
       ! clusters my_group + 1, my_group + 1 + ngroups, ...; none if my_group >= ncenters
       ALLOCATE (cluster_3c_int((ncenters - my_group + ngroups - 1)/ngroups))
       CALL three_centre_context_create(integral_context, ri_rs%ri_metric, ri_rs%basis_set_AO, &
-                                       ri_rs%basis_set_AO, ri_rs%basis_set_RI, &
+                                       ri_rs%basis_set_AO, ri_rs%basis_set_RI_3c, &
                                        ri_rs%atomic_kind_set, ri_rs%cell, ri_rs%n_atom, &
                                        ri_rs%para_env, ri_rs%particle_set)
       CALL mp_mem_avail_per_rank_GB(ri_rs%para_env, available_GB)
@@ -587,9 +595,11 @@ CONTAINS
             nao = nao + ri_rs%sizes_AO(iatom)
          END DO
          ! Only the RI functions P of the centre atom (image 1, cell 0) enter E_A; μ, ν run over the whole cluster.
-         ! Every rank of atom_env keeps all P: the fit splits the grid points and AO pairs
+         ! Every rank of atom_env keeps all P (AUTO_RI: all p): the fit splits the grid points and AO pairs
          ! over the ranks.
          nri = sizes_ri(icenter)
+         nri_ref = sizes_ref_ri(icenter)
+         IF (auto_ri%enabled) CALL auto_ri_contraction_of_needed_functions(auto_ri, icenter, U_Pp)
          ! AO pairs are contiguous within each upper-triangle column.
          CPASSERT(INT(nao, int_8)*(nao + 1_int_8)/2 <= HUGE(nao))
          ALLOCATE (pair_offset(nao + 1))
@@ -601,10 +611,10 @@ CONTAINS
          max_ao = MAXVAL(ri_rs%sizes_AO(cluster_3c_int(icluster)%atom_indices))
          !$OMP PARALLEL DEFAULT(NONE) IF(SIZE(cells, 2) > 1) &
          !$OMP SHARED(ri_rs, cells, cluster_3c_int, icluster, icenter, ao_offset, nri, &
-         !$OMP        max_ao, integral_context, pair_offset) &
-         !$OMP PRIVATE(ij, ik, jatom, katom, jsize, ksize, imu, inu, offset, workspace, block)
+         !$OMP        max_ao, integral_context, pair_offset, auto_ri, U_Pp, nri_ref) &
+         !$OMP PRIVATE(ij, ik, jatom, katom, jsize, ksize, imu, inu, offset, workspace, block, block_p)
          CALL three_centre_workspace_create(workspace, integral_context)
-         ALLOCATE (block(max_ao, max_ao, nri))
+         ALLOCATE (block(max_ao, max_ao, nri_ref), block_p(max_ao, max_ao, nri))
          ! Each upper-triangle AO image pair writes distinct AO-pair columns of Int_3c.
          !$OMP DO COLLAPSE(2) SCHEDULE(DYNAMIC)
          DO ik = 1, SIZE(cells, 2)
@@ -614,25 +624,30 @@ CONTAINS
                katom = cluster_3c_int(icluster)%atom_indices(ik)
                jsize = ri_rs%sizes_AO(jatom)
                ksize = ri_rs%sizes_AO(katom)
-               block(:jsize, :ksize, :) = 0.0_dp
+               block(:, :ksize, :) = 0.0_dp
                CALL three_centre_integrals_of_atom_triple(block, integral_context, workspace, &
                                                           atom_j=jatom, atom_k=katom, &
                                                           atom_i=icenter, cell_j=cells(:, ij), &
                                                           cell_k=cells(:, ik), &
                                                           cell_i=cells(:, 1))
+               IF (auto_ri%enabled) THEN
+                  CALL dgemm('N', 'N', max_ao*ksize, nri, nri_ref, 1.0_dp, block, max_ao**2, &
+                             U_Pp, nri_ref, 0.0_dp, block_p, max_ao**2)
+               ELSE
+                  block_p(:jsize, :ksize, :) = block(:jsize, :ksize, :)
+               END IF
                DO inu = 1, ksize
                   offset = pair_offset(ao_offset(ik) + inu) + ao_offset(ij)
                   DO imu = 1, MERGE(inu, jsize, ij == ik)
-                     cluster_3c_int(icluster)%Int_3c(:, offset + imu) = block(imu, inu, :)
+                     cluster_3c_int(icluster)%Int_3c(:, offset + imu) = block_p(imu, inu, :)
                   END DO
                END DO
             END DO
          END DO
          !$OMP END DO NOWAIT
-         DEALLOCATE (block)
+         DEALLOCATE (block, block_p)
          CALL three_centre_workspace_release(workspace)
          !$OMP END PARALLEL
-         CALL keep_relevant_ri_combinations(cluster_3c_int(icluster)%Int_3c, pair_offset, atom_env)
          ! ||B||² of the upper triangle with off-diagonal pairs counted twice.
          cluster_3c_int(icluster)%Int_3c_norm2 = 0.0_dp
          DO inu = 1, nao
@@ -667,101 +682,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE build_cluster_3c_int
-
-! **************************************************************************************************
-!> \brief Replaces (μν|P) by B_i,μν = Σ_P V_Pi (μν|P) with the eigenvectors V of G_PQ = Σ_μν (μν|P)(μν|Q).
-!>        V is orthogonal: the fit error Σ_μνP [(μν|P) - Σ_l ϕ_μ(r_l) ϕ_ν(r_l) Z_lP]² minimized over Z_lP
-!>        is the same for all B_i,μν as for all (μν|P). To save time, combinations i whose
-!>        eigenvalues, Σ_μν B_i,μν², add up to less than
-!>        eps_neglected_ri_combinations of the trace of G are left out, which changes the error by less than that.
-!>        Eigenvalues whose relative difference is below eps_degenerate are kept or left out together;
-!>        pair_block pairs μν are transformed at a time, so that the work array stays small.
-!> \param int_3c (μν|P) on entry, B_i,μν on return, indexed (P, pair) with the pairs μ <= ν
-!> \param pair_offset number of pairs before each ν; the last pair of each ν is μ = ν
-!> \param atom_env MPI group in which every rank has all (μν|P)
-! **************************************************************************************************
-   SUBROUTINE keep_relevant_ri_combinations(int_3c, pair_offset, atom_env)
-      REAL(KIND=dp), ALLOCATABLE, INTENT(INOUT)          :: int_3c(:, :)
-      INTEGER, INTENT(IN)                                :: pair_offset(:)
-      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'keep_relevant_ri_combinations'
-      INTEGER, PARAMETER                                 :: pair_block = 256
-      REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-3_dp
-
-      INTEGER                                            :: first, handle, last, n_left_out, &
-                                                            n_pairs, n_ri, pair
-      REAL(KIND=dp)                                      :: left_out
-      REAL(KIND=dp), ALLOCATABLE                         :: B(:, :), eigenvalues(:), G(:, :), &
-                                                            G_of_thread(:, :), weight(:), &
-                                                            weighted(:, :)
-
-      CALL timeset(routineN, handle)
-
-      n_ri = SIZE(int_3c, 1)
-      n_pairs = SIZE(int_3c, 2)
-      ! off-diagonal pairs count for μν and νμ
-      ALLOCATE (weight(n_pairs), SOURCE=2.0_dp)
-      weight(pair_offset(2:)) = 1.0_dp
-
-      ! G_PQ = Σ_μν (μν|P)(μν|Q)
-      ALLOCATE (G(n_ri, n_ri), SOURCE=0.0_dp)
-      !$OMP PARALLEL DEFAULT(NONE) SHARED(G, int_3c, weight, atom_env, n_pairs, n_ri) &
-      !$OMP PRIVATE(G_of_thread, last, pair, weighted)
-      ALLOCATE (G_of_thread(n_ri, n_ri), SOURCE=0.0_dp)
-      ALLOCATE (weighted(n_ri, pair_block))
-      !$OMP DO SCHEDULE(STATIC)
-      DO first = 1 + atom_env%mepos*pair_block, n_pairs, atom_env%num_pe*pair_block
-         last = MIN(first + pair_block - 1, n_pairs)
-         DO pair = first, last
-            weighted(:, pair - first + 1) = weight(pair)*int_3c(:, pair)
-         END DO
-         CALL dgemm('N', 'T', n_ri, n_ri, last - first + 1, 1.0_dp, weighted, n_ri, int_3c(1, first), n_ri, &
-                    1.0_dp, G_of_thread, n_ri)
-      END DO
-      !$OMP END DO
-      !$OMP CRITICAL(keep_relevant_ri_combinations_G)
-      G(:, :) = G + G_of_thread
-      !$OMP END CRITICAL(keep_relevant_ri_combinations_G)
-      DEALLOCATE (G_of_thread, weighted)
-      !$OMP END PARALLEL
-      CALL atom_env%sum(G)
-
-      ! G V = V Λ, eigenvalues in ascending order; V overwrites G
-      ALLOCATE (eigenvalues(n_ri))
-      IF (atom_env%mepos == 0) CALL diamat_all(G, eigenvalues)
-      CALL atom_env%bcast(eigenvalues, 0)
-      CALL atom_env%bcast(G, 0)
-      n_left_out = 0
-      left_out = MAX(eigenvalues(1), 0.0_dp)
-      DO WHILE (left_out <= eps_neglected_ri_combinations*SUM(eigenvalues) .AND. n_left_out < n_ri - 1)
-         n_left_out = n_left_out + 1
-         left_out = left_out + MAX(eigenvalues(n_left_out + 1), 0.0_dp)
-      END DO
-      ! degenerate combinations stay together
-      DO WHILE (n_left_out > 0)
-         IF (eigenvalues(n_left_out + 1) > (1.0_dp + eps_degenerate)*eigenvalues(n_left_out)) EXIT
-         n_left_out = n_left_out - 1
-      END DO
-      IF (n_left_out == 0) THEN
-         CALL timestop(handle)
-         RETURN
-      END IF
-
-      ! B_i,μν = Σ_P V_Pi (μν|P)
-      ALLOCATE (B(n_ri - n_left_out, n_pairs))
-      !$OMP PARALLEL DO DEFAULT(NONE) SHARED(int_3c, B, G, n_left_out, n_pairs, n_ri) PRIVATE(last) SCHEDULE(STATIC)
-      DO first = 1, n_pairs, pair_block
-         last = MIN(first + pair_block - 1, n_pairs)
-         CALL dgemm('T', 'N', n_ri - n_left_out, last - first + 1, n_ri, 1.0_dp, G(1, n_left_out + 1), n_ri, &
-                    int_3c(1, first), n_ri, 0.0_dp, B(1, first), n_ri - n_left_out)
-      END DO
-      !$OMP END PARALLEL DO
-      CALL MOVE_ALLOC(B, int_3c)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE keep_relevant_ri_combinations
 
 ! **************************************************************************************************
 !> \brief Write one output line with a cluster size and the elements of all atoms whose cluster has
@@ -807,7 +727,7 @@ CONTAINS
 !> \brief Evaluate ϕ_μ(r_l) on G_A and compute the normalized local error E_A and its gradient.
 !>        Every rank of atom_env evaluates the AO values and their derivatives on its own grid
 !>        points first_row:last_row (rows_of_rank) and accumulates the gradient of these points.
-!> \param cluster_3c_int Local atom indices and three-centre integrals B_i,μν.
+!> \param cluster_3c_int Local atom indices and three-centre integrals.
 !> \param ri_rs ...
 !> \param atom_env ...
 !> \param atom_blacs_env BLACS context of atom_env for the fit matrix
@@ -2035,7 +1955,7 @@ CONTAINS
 !>        (rows_of_rank), the explicit residual on its AO pairs.
 !>        The balancing convention and RI-RS reference are given in solve_Z_lP_of_cluster.
 !> \param phi unscaled AO values ϕ_μ(r_l) indexed (grid point, AO), replicated within atom_env
-!> \param int_3c upper-triangle three-center integrals indexed (combination i of RI functions of the centre, AO pair)
+!> \param int_3c upper-triangle three-center integrals indexed (RI function of the centre, AO pair)
 !> \param integral_norm2 ||B||² over all RI columns of the cluster
 !> \param tikhonov regularization in the Jacobi-scaled space
 !> \param atom_env MPI group sharing the grid points of the cluster

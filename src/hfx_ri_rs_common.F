@@ -42,8 +42,7 @@ MODULE hfx_ri_rs_common
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_scf_types,                    ONLY: qs_scf_env_type
    USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active
-   USE ri_rs_api,                       ONLY: discard_auto_ri_basis_of_first_geometry,&
-                                              ri_rs_first_geometry_type,&
+   USE ri_rs_api,                       ONLY: ri_rs_first_geometry_type,&
                                               ri_rs_set_basis_and_parallel_environment
    USE scf_control_types,               ONLY: scf_control_type
 #include "./base/base_uses.f90"
@@ -118,7 +117,7 @@ CONTAINS
 !>        is optimized once more. All later steps and geometries use this basis. With ultrasoft
 !>        pseudopotentials and k-points, P_μν(R) is zero (hfx_ri_upf_state), and the first basis is kept.
 !> \param qs_env SCF environment
-!> \param first_geometry AUTO_RI basis of the first geometry, removed here if it is optimized again
+!> \param first_geometry AUTO_RI basis and RI-RS grid of the first geometry, removed here if they are optimized again
 !> \param rho_ao density matrix P_μν(R) of this SCF step, indexed (spin, image)
 !> \param density_matrix_of_atoms density matrix for which AUTO_RI was optimized (hfx_ri_rs_base_type)
 !> \param max_change largest allowed change of the density matrix of an atom
@@ -160,8 +159,9 @@ CONTAINS
       rebuild = change > max_change
       IF (.NOT. rebuild) RETURN
 
-      first_geometry%auto_ri_basis_is_final = .TRUE.
-      CALL discard_auto_ri_basis_of_first_geometry(first_geometry)
+      ! the next setup optimizes the AUTO_RI basis and the RI-RS grid for its functions again and stores both
+      first_geometry = ri_rs_first_geometry_type(forces_in_run=first_geometry%forces_in_run, &
+                                                 auto_ri_basis_is_final=.TRUE.)
       unit_nr = cp_logger_get_default_io_unit(cp_get_default_logger())
       IF (unit_nr > 0) WRITE (unit_nr, '(/,T2,A,T71,F10.3)') &
          "AUTO_RI| RI basis optimized again, change of an atomic density matrix:", change

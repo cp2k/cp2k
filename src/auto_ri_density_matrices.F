@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -343,6 +343,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Rank that owns atom iatom: it solves the eigenvalue problem of the atom, Eq. (8). With more ranks than
 !>        atoms, every atom has a block of consecutive ranks (ranks_that_share_an_atom), and this is the first one.
+!>        This also holds in the communicator of the ranks that have atoms.
 !> \param iatom ...
 !> \param n_atom ...
 !> \param para_env ...

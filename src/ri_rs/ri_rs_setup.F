@@ -147,7 +147,7 @@ CONTAINS
                                                  ri_rs%eps_filter, ri_rs%unit_nr)
          END IF
          ! Place atom-centered RI-RS grids at r_l = R_A + r_l^(A), then flatten them into one grid.
-         CALL setup_ri_rs_grid(ri_rs)
+         CALL setup_ri_rs_grid(ri_rs, auto_ri)
          ! χ_PQ = Zᵀ χ_grid Z has rank ≤ n_grid: n_grid ≤ n_RI leaves RI directions unscreened.
          CALL ri_sizes_of_atoms(ri_rs, auto_ri, sizes_RI)
          n_RI = SUM(sizes_RI)

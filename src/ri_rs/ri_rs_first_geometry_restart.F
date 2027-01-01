@@ -36,7 +36,7 @@ MODULE ri_rs_first_geometry_restart
 
    PUBLIC :: grid_and_auto_ri_from_first_geometry, &
              store_grid_and_auto_ri_of_first_geometry, auto_ri_basis_from_first_geometry, &
-             store_auto_ri_basis_of_first_geometry, discard_auto_ri_basis_of_first_geometry
+             store_auto_ri_basis_of_first_geometry
 
 CONTAINS
 
@@ -116,8 +116,8 @@ CONTAINS
 !> \brief First geometry of an MD or optimisation: keeps its RI-RS grid, AUTO_RI basis and
 !>        computation of d_lP for all later geometries (grid_and_auto_ri_from_first_geometry) and
 !>        writes them to <PROJECT>-<method>.restart for later runs (RESTART_FILE_NAME); nothing if
-!>        the data are already available (later geometry, or read from a restart file). Called again
-!>        if AUTO_RI is optimized again in the first SCF: the file gets the new RI basis.
+!>        the data are already available (later geometry, or read from a restart file). If AUTO_RI is
+!>        optimized again in the first SCF, they are stored a second time, and the file is overwritten.
 !> \param first_geometry data of the first geometry, filled here if not yet available
 !> \param ri_rs RI-RS environment of the first geometry
 !> \param auto_ri AUTO_RI basis of the first geometry
@@ -135,25 +135,18 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       CHARACTER(LEN=*), INTENT(IN)                       :: method
 
-      LOGICAL                                            :: auto_ri_basis_is_new, grid_is_new
-
-      grid_is_new = .NOT. first_geometry%available
-      auto_ri_basis_is_new = auto_ri%enabled .AND. .NOT. ALLOCATED(first_geometry%U_Pp_atom)
-      IF (grid_is_new) THEN
-         first_geometry%atomic_grids = ri_rs%atomic_grids
-         ! the index of a grid point changes with the spatial order of the atoms: input order
-         ALLOCATE (first_geometry%fractional_grid(3, ri_rs%n_grid_points))
-         first_geometry%fractional_grid(:, ri_rs%grid_point_input_order) = &
-            MATMUL(ri_rs%cell%h_inv, ri_rs%grid_points)
-         first_geometry%d_lP_by_quadrature = ri_rs%d_lP_by_quadrature
-         ALLOCATE (first_geometry%checksum_basis_sets, SOURCE=ri_rs%checksum_basis_sets)
-         first_geometry%omega_ri_metric = ri_rs%ri_metric%omega
-         first_geometry%available = .TRUE.
-      END IF
+      IF (first_geometry%available) RETURN
+      first_geometry%atomic_grids = ri_rs%atomic_grids
+      ! the index of a grid point changes with the spatial order of the atoms: input order
+      ALLOCATE (first_geometry%fractional_grid(3, ri_rs%n_grid_points))
+      first_geometry%fractional_grid(:, ri_rs%grid_point_input_order) = &
+         MATMUL(ri_rs%cell%h_inv, ri_rs%grid_points)
+      first_geometry%d_lP_by_quadrature = ri_rs%d_lP_by_quadrature
+      ALLOCATE (first_geometry%checksum_basis_sets, SOURCE=ri_rs%checksum_basis_sets)
+      first_geometry%omega_ri_metric = ri_rs%ri_metric%omega
+      first_geometry%available = .TRUE.
       CALL store_auto_ri_basis_of_first_geometry(first_geometry, auto_ri)
-      IF ((grid_is_new .OR. auto_ri_basis_is_new) .AND. para_env%is_source()) THEN
-         CALL write_first_geometry_restart_file(first_geometry, particle_set, method)
-      END IF
+      IF (para_env%is_source()) CALL write_first_geometry_restart_file(first_geometry, particle_set, method)
 
    END SUBROUTINE store_grid_and_auto_ri_of_first_geometry
 
@@ -175,21 +168,6 @@ CONTAINS
       ALLOCATE (first_geometry%U_Pp_atom_offset, SOURCE=auto_ri%U_Pp_atom_offset)
 
    END SUBROUTINE store_auto_ri_basis_of_first_geometry
-
-! **************************************************************************************************
-!> \brief Removes the AUTO_RI basis from the data of the first geometry, which keep the RI-RS
-!>        grid: the next setup of this geometry builds the AUTO_RI basis again, and
-!>        store_grid_and_auto_ri_of_first_geometry stores it
-!> \param first_geometry data of the first geometry
-! **************************************************************************************************
-   SUBROUTINE discard_auto_ri_basis_of_first_geometry(first_geometry)
-      TYPE(ri_rs_first_geometry_type), INTENT(INOUT)     :: first_geometry
-
-      IF (.NOT. ALLOCATED(first_geometry%U_Pp_atom)) RETURN
-      DEALLOCATE (first_geometry%sizes_opt_RI, first_geometry%sizes_ref_RI, &
-                  first_geometry%U_Pp_atom, first_geometry%U_Pp_atom_offset)
-
-   END SUBROUTINE discard_auto_ri_basis_of_first_geometry
 
 ! **************************************************************************************************
 !> \brief Writes <PROJECT>-<method>.restart: ω of the RI metric and the checksums of the basis sets, to which the

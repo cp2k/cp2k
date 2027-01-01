@@ -320,8 +320,8 @@ CONTAINS
                           "the SCF of the first geometry. The value is approximately the number of electrons of "// &
                           "the atom that have moved to other orbitals. With the default value, an "// &
                           "SCF that starts from converged PBE orbitals normally keeps its first RI "// &
-                          "basis. The new optimization takes time, because the fit coefficients "// &
-                          "have to be computed again. With a very large value, the RI basis is "// &
+                          "basis. The new optimization takes time, because the RI-RS grid and the "// &
+                          "fit coefficients have to be computed again. With a very large value, the RI basis is "// &
                           "never optimized again.", &
                           default_r_val=max_change_density_matrix_default, usage="MAX_CHANGE_DENSITY_MATRIX 0.5")
       CALL section_add_keyword(section, keyword)

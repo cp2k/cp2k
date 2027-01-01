@@ -694,7 +694,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Ranks that compute the same atom. With more ranks than atoms, every atom has a block of consecutive ranks.
 !>        They add up large arrays, which is fast only within a node. The first one is rank_of_atom. The
-!>        ranks above largest_number_of_ranks_per_atom of a block have no atom.
+!>        ranks beyond the first largest_number_of_ranks_per_atom of a block have no atom.
 !> \param para_env all ranks
 !> \param n_atom ...
 !> \param atom_env the ranks that compute the same atom as this rank; if there are not more ranks than atoms, only this rank

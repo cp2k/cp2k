@@ -93,7 +93,7 @@ MODULE ri_rs_types
       ! RI_RS_RPA: the MD or optimisation computes forces or the stress at some geometry
       LOGICAL                                          :: forces_in_run = .FALSE.
       ! atomic_grids and the computation of d_lP are those of the first geometry: later geometries of an MD or
-      ! optimisation, and the second optimization of the AUTO_RI basis in the SCF of the first geometry
+      ! optimisation
       LOGICAL                                          :: use_grid_of_first_geometry = .FALSE.
       ! the AUTO_RI basis is that of the first geometry: the first geometry has stored one
       LOGICAL                                          :: use_auto_ri_of_first_geometry = .FALSE.

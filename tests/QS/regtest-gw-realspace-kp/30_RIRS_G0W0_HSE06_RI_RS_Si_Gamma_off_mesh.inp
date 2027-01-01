@@ -57,11 +57,11 @@
           RI_CUTOFF_ATTENUATION 0.8
           &AUTO_RI
             LMAX 2
-            RI_AO_RATIO 2
+            RI_AO_RATIO 3
           &END AUTO_RI
           &GRID_OPTIMIZATION
-            MAX_ITER 5
-            RS_AO_RATIO 6
+            MAX_ITER 10
+            RS_AO_RATIO 10
           &END GRID_OPTIMIZATION
         &END RI_RS
       &END HF
@@ -85,19 +85,19 @@
       &END BANDSTRUCTURE_PATH
       &GW
         EPS_FILTER 1.0E-4
-        RI_CUTOFF_ATTENUATION 0.8
         FREQ_MAX_FIT 27.211
         NUM_TIME_FREQ_POINTS 6
+        RI_CUTOFF_ATTENUATION 0.8
         &RI_RS
           TIKHONOV 1.0E-8
           &AUTO_RI
             LMAX 2
-            RI_AO_RATIO 2
+            RI_AO_RATIO 3
           &END AUTO_RI
           &GRID_OPTIMIZATION
             CUTOFF_ATOMIC_CLUSTER [angstrom] 2.5
-            MAX_ITER 5
-            RS_AO_RATIO 6
+            MAX_ITER 10
+            RS_AO_RATIO 10
           &END GRID_OPTIMIZATION
         &END RI_RS
       &END GW
