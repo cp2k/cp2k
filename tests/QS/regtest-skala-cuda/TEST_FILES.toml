@@ -5,7 +5,7 @@
 ]
 "H2_NATIVE_SKALA_GPW_GTH_KP_INV_STRESS.inp"      = [
   {matcher = "E_total", tol = 1e-8, ref = -0.80886153970707},
-  {matcher = "M072", tol = 2e-6, ref = 0.00211956913},
+  {matcher = "M072", tol = 2e-6, ref = 0.0021195766},
   {matcher = "M031", tol = 1e-5, ref = -20638.3260109},
   {matcher = "SKALA_native_cuda_device"}
 ]
@@ -39,7 +39,7 @@
 ]
 "H2_NATIVE_SKALA_GAPW_GPWTYPE_KP_INV_STRESS.inp" = [
   {matcher = "E_total", tol = 1e-8, ref = -0.80886153970707},
-  {matcher = "M072", tol = 2e-6, ref = 0.00211956913},
+  {matcher = "M072", tol = 2e-6, ref = 0.0021195766},
   {matcher = "M031", tol = 1e-5, ref = -20638.3260109},
   {matcher = "SKALA_native_cuda_device"}
 ]
