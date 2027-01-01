@@ -75,8 +75,9 @@ CONTAINS
       TYPE(quadrature_block_values_type), TARGET         :: cache, empty
 
       blocks%nblocks = 1
-      blocks%first = [1, 2]
-      blocks%indices = [1]
+      ALLOCATE (blocks%first(2), blocks%indices(1))
+      blocks%first(:) = [1, 2]
+      blocks%indices(:) = [1]
       cache%n_slots = SIZE(integral, 3)
       ALLOCATE (cache%values(1, 1, cache%n_slots), cache%point_bound(1, cache%n_slots))
       cache%values(1, 1, :) = [(REAL(i, dp), i=1, cache%n_slots)]
@@ -133,7 +134,7 @@ CONTAINS
       basis%zet = LOG(2.0_dp)
       basis%sphi = 1.0_dp
       ALLOCATE (aux%short_abscissae(0:1), aux%short_moments(0:6, 0:1, 1, 1), aux%coefficients(1, 1))
-      aux%short_abscissae = [0.0_dp, 16.0_dp]
+      aux%short_abscissae(:) = [0.0_dp, 16.0_dp]
       aux%short_moments = 0.0_dp
       aux%short_moments(0, :, 1, 1) = 2.0_dp
       aux%coefficients = 1.0_dp
