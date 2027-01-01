@@ -93,7 +93,7 @@ MODULE qs_linres_methods
 
    ! *** Public subroutines ***
    PUBLIC :: linres_localize, linres_solver
-   PUBLIC :: linres_write_restart, linres_read_restart
+   PUBLIC :: linres_write_restart, linres_read_restart, linres_restart_file_name
    PUBLIC :: build_dm_response
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_methods'
@@ -985,6 +985,41 @@ CONTAINS
    END SUBROUTINE linres_write_restart
 
 ! **************************************************************************************************
+!> \brief Name of the restart file that is read for one response function
+!> \param logger ...
+!> \param linres_section ...
+!> \param my_middle part of the file name that belongs to this response function, e.g. RESTART-nmr_p
+!> \return ...
+! **************************************************************************************************
+   FUNCTION linres_restart_file_name(logger, linres_section, my_middle) RESULT(filename)
+
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(section_vals_type), POINTER                   :: linres_section
+      CHARACTER(LEN=*), INTENT(IN)                       :: my_middle
+      CHARACTER(LEN=default_path_length)                 :: filename
+
+      INTEGER                                            :: ia, ie, n_rep_val, restart_position
+      TYPE(section_vals_type), POINTER                   :: print_key
+
+      CALL section_vals_val_get(linres_section, "WFN_RESTART_FILE_NAME", n_rep_val=n_rep_val)
+
+      IF (n_rep_val > 0) THEN
+         CALL section_vals_val_get(linres_section, "WFN_RESTART_FILE_NAME", c_val=filename)
+         CALL xstring(filename, ia, ie)
+         ! the full name of one restart file, such as WATER-RESTART-nmr_p.lr, is shortened to its root WATER-
+         restart_position = INDEX(filename(ia:ie), "RESTART-", BACK=.TRUE.)
+         IF (restart_position > 0 .AND. filename(MAX(ia, ie - 2):ie) == ".lr") ie = ia + restart_position - 2
+         filename = filename(ia:ie)//TRIM(my_middle)//".lr"
+      ELSE
+         ! try to read from the filename that is generated automatically from the printkey
+         print_key => section_vals_get_subs_vals(linres_section, "PRINT%RESTART")
+         filename = cp_print_key_generate_filename(logger, print_key, &
+                                                   extension=".lr", middle_name=TRIM(my_middle), my_local=.FALSE.)
+      END IF
+
+   END FUNCTION linres_restart_file_name
+
+! **************************************************************************************************
 !> \brief ...
 !> \param qs_env ...
 !> \param linres_section ...
@@ -1014,7 +1049,7 @@ CONTAINS
       CHARACTER(LEN=default_path_length)                 :: filename
       CHARACTER(LEN=default_string_length)               :: my_middle
       INTEGER :: handle, i, i_block, ia, ie, iostat, iounit, ispin, iv, iv1, ivec_tmp, j, &
-         max_block, n_rep_val, nao, nao_tmp, nmo, nmo_tmp, nspins, nspins_tmp, rst_unit
+         max_block, nao, nao_tmp, nmo, nmo_tmp, nspins, nspins_tmp, rst_unit
       LOGICAL                                            :: file_exists, file_is_valid
       REAL(KIND=dp)                                      :: eps_in_file
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: orbital_in_file
@@ -1025,13 +1060,12 @@ CONTAINS
       TYPE(linres_control_type), POINTER                 :: linres_control
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(section_vals_type), POINTER                   :: print_key
 
       file_exists = .FALSE.
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (linres_control, mos, para_env, logger, print_key, vecbuffer)
+      NULLIFY (linres_control, mos, para_env, logger, vecbuffer)
       logger => cp_get_default_logger()
 
       iounit = cp_print_key_unit_nr(logger, linres_section, &
@@ -1046,9 +1080,6 @@ CONTAINS
 
       rst_unit = -1
       IF (para_env%is_source()) THEN
-         CALL section_vals_val_get(linres_section, "WFN_RESTART_FILE_NAME", &
-                                   n_rep_val=n_rep_val)
-
          CALL XSTRING(tag, ia, ie)
          IF (PRESENT(ind)) THEN
             my_middle = "RESTART-"//tag(ia:ie)//TRIM(ADJUSTL(cp_to_string(ivec)))
@@ -1056,16 +1087,7 @@ CONTAINS
             my_middle = "RESTART-"//tag(ia:ie)
          END IF
 
-         IF (n_rep_val > 0) THEN
-            CALL section_vals_val_get(linres_section, "WFN_RESTART_FILE_NAME", c_val=filename)
-            CALL xstring(filename, ia, ie)
-            filename = filename(ia:ie)//TRIM(my_middle)//".lr"
-         ELSE
-            ! try to read from the filename that is generated automatically from the printkey
-            print_key => section_vals_get_subs_vals(linres_section, "PRINT%RESTART")
-            filename = cp_print_key_generate_filename(logger, print_key, &
-                                                      extension=".lr", middle_name=TRIM(my_middle), my_local=.FALSE.)
-         END IF
+         filename = linres_restart_file_name(logger, linres_section, my_middle)
          INQUIRE (FILE=filename, exist=file_exists)
          !
          ! open file

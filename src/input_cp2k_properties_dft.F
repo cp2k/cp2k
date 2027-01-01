@@ -513,7 +513,9 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="WFN_RESTART_FILE_NAME", &
                           variants=["RESTART_FILE_NAME"], &
                           description="Root of the file names where to read the response functions from "// &
-                          "which to restart the calculation of the linear response", &
+                          "which to restart the calculation of the linear response, for example WATER- for "// &
+                          "WATER-RESTART-nmr_p.lr and WATER-RESTART-nmr_rxp.lr. The full name of one of these "// &
+                          "files can be given, too. The other files are then read as well.", &
                           usage="WFN_RESTART_FILE_NAME <FILENAME>", &
                           type_of_var=lchar_t)
       CALL section_add_keyword(section, keyword)

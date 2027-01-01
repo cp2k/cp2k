@@ -275,11 +275,13 @@ CONTAINS
 !> \param target_time ...
 !> \param start_time ...
 !> \param restricted ...
+!> \param converged the tolerance is below eps_localization
 !> \par History
 !> \author Joost VandeVondele (02.2010)
 ! **************************************************************************************************
    SUBROUTINE jacobi_rotations(weights, zij, vectors, para_env, max_iter, &
-                               eps_localization, sweeps, out_each, target_time, start_time, restricted)
+                               eps_localization, sweeps, out_each, target_time, start_time, restricted, &
+                               converged)
 
       REAL(KIND=dp), INTENT(IN)                          :: weights(:)
       TYPE(cp_fm_type), INTENT(IN)                       :: zij(:, :), vectors
@@ -290,14 +292,18 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: out_each
       REAL(dp)                                           :: target_time, start_time
       INTEGER                                            :: restricted
+      LOGICAL, INTENT(OUT)                               :: converged
+
+      REAL(KIND=dp)                                      :: tolerance
 
       IF (para_env%num_pe == 1) THEN
          CALL jacobi_rotations_serial(weights, zij, vectors, max_iter, eps_localization, &
-                                      sweeps, out_each, restricted=restricted)
+                                      sweeps, out_each, restricted, tolerance)
       ELSE
          CALL jacobi_rot_para(weights, zij, vectors, para_env, max_iter, eps_localization, &
-                              sweeps, out_each, target_time, start_time, restricted=restricted)
+                              sweeps, out_each, target_time, start_time, restricted, tolerance)
       END IF
+      converged = (tolerance < eps_localization)
 
    END SUBROUTINE jacobi_rotations
 
@@ -312,9 +318,10 @@ CONTAINS
 !> \param sweeps ...
 !> \param out_each ...
 !> \param restricted ...
+!> \param tolerance largest gradient after the last sweep
 ! **************************************************************************************************
    SUBROUTINE jacobi_rotations_serial(weights, zij, vectors, max_iter, eps_localization, sweeps, &
-                                      out_each, restricted)
+                                      out_each, restricted, tolerance)
       REAL(KIND=dp), INTENT(IN)                          :: weights(:)
       TYPE(cp_fm_type), INTENT(IN)                       :: zij(:, :), vectors
       INTEGER, INTENT(IN)                                :: max_iter
@@ -322,13 +329,14 @@ CONTAINS
       INTEGER                                            :: sweeps
       INTEGER, INTENT(IN)                                :: out_each
       INTEGER                                            :: restricted
+      REAL(KIND=dp), INTENT(OUT)                         :: tolerance
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'jacobi_rotations_serial'
 
       COMPLEX(KIND=dp), POINTER                          :: mii(:), mij(:), mjj(:)
       INTEGER                                            :: dim2, handle, idim, istate, jstate, &
                                                             nstate, unit_nr
-      REAL(KIND=dp)                                      :: ct, st, t1, t2, theta, tolerance
+      REAL(KIND=dp)                                      :: ct, st, t1, t2, theta
       TYPE(cp_cfm_type)                                  :: c_rmat
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: c_zij
       TYPE(cp_fm_type)                                   :: rmat
@@ -571,12 +579,13 @@ CONTAINS
 !> \param out_each ...
 !> \param nextra ...
 !> \param do_cg ...
+!> \param converged the tolerance is below eps_localization
 !> \param nmo ...
 !> \param vectors_2 ...
 !> \param mos_guess ...
 ! **************************************************************************************************
    SUBROUTINE jacobi_cg_edf_ls(para_env, weights, zij, vectors, max_iter, eps_localization, &
-                               iter, out_each, nextra, do_cg, nmo, vectors_2, mos_guess)
+                               iter, out_each, nextra, do_cg, converged, nmo, vectors_2, mos_guess)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       REAL(KIND=dp), INTENT(IN)                          :: weights(:)
       TYPE(cp_fm_type), INTENT(IN)                       :: zij(:, :), vectors
@@ -585,6 +594,7 @@ CONTAINS
       INTEGER                                            :: iter
       INTEGER, INTENT(IN)                                :: out_each, nextra
       LOGICAL, INTENT(IN)                                :: do_cg
+      LOGICAL, INTENT(OUT)                               :: converged
       INTEGER, INTENT(IN), OPTIONAL                      :: nmo
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: vectors_2, mos_guess
 
@@ -1165,6 +1175,7 @@ CONTAINS
          END IF ! nextra > 0
 
       END DO ! iteration
+      converged = (mintol < eps_localization)
 
       IF ((unit_nr > 0) .AND. (iter == max_iter)) THEN
          WRITE (unit_nr, '(T4,A,T4,A)') "Min. Itr.", "Min. Tol."
@@ -1766,13 +1777,15 @@ CONTAINS
 !> \param max_iter ...
 !> \param eps_localization ...
 !> \param iterations ...
+!> \param converged the tolerance is below eps_localization
 ! **************************************************************************************************
-   SUBROUTINE direct_mini(weights, zij, vectors, max_iter, eps_localization, iterations)
+   SUBROUTINE direct_mini(weights, zij, vectors, max_iter, eps_localization, iterations, converged)
       REAL(KIND=dp), INTENT(IN)                          :: weights(:)
       TYPE(cp_fm_type), INTENT(IN)                       :: zij(:, :), vectors
       INTEGER, INTENT(IN)                                :: max_iter
       REAL(KIND=dp), INTENT(IN)                          :: eps_localization
       INTEGER                                            :: iterations
+      LOGICAL, INTENT(OUT)                               :: converged
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'direct_mini'
       COMPLEX(KIND=dp), PARAMETER                        :: cone = (1.0_dp, 0.0_dp), &
@@ -1959,7 +1972,8 @@ CONTAINS
                WRITE (output_unit, '(T5,I10,T18,I10,T31,2F20.6,F10.3)') line_searches, Iterations, Omega, tol, ds_min
                CALL m_flush(output_unit)
             END IF
-            IF (tol < eps_localization .OR. iterations > max_iter) EXIT
+            converged = (tol < eps_localization)
+            IF (converged .OR. iterations > max_iter) EXIT
 
             IF (.TRUE.) THEN ! do conjugate gradient CG
                CALL cp_fm_trace(matrix_G, matrix_G_old, normg_cross)
@@ -2160,12 +2174,13 @@ CONTAINS
 !> \param target_time ...
 !> \param start_time ...
 !> \param restricted ...
+!> \param tolerance largest gradient after the last sweep
 !> \par History
 !>      use allgather for improved performance
 !> \author MI (11.2009)
 ! **************************************************************************************************
    SUBROUTINE jacobi_rot_para(weights, zij, vectors, para_env, max_iter, eps_localization, &
-                              sweeps, out_each, target_time, start_time, restricted)
+                              sweeps, out_each, target_time, start_time, restricted, tolerance)
 
       REAL(KIND=dp), INTENT(IN)                          :: weights(:)
       TYPE(cp_fm_type), INTENT(IN)                       :: zij(:, :), vectors
@@ -2176,6 +2191,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: out_each
       REAL(dp)                                           :: target_time, start_time
       INTEGER                                            :: restricted
+      REAL(KIND=dp), INTENT(OUT)                         :: tolerance
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'jacobi_rot_para'
 
@@ -2246,7 +2262,7 @@ CONTAINS
       ALLOCATE (rotmat(nstate, 2*nblock_max))
 
       CALL jacobi_rot_para_core(weights, para_env, max_iter, sweeps, out_each, dim2, nstate, nblock_max, ns_bound, &
-                                cz_ij_loc, rotmat, output_unit, eps_localization=eps_localization, &
+                                cz_ij_loc, rotmat, output_unit, tol_out=tolerance, eps_localization=eps_localization, &
                                 target_time=target_time, start_time=start_time)
 
       ilow1 = ns_bound(para_env%mepos, 1)
@@ -2532,14 +2548,14 @@ CONTAINS
       END IF
 
       DO lsweep = 1, max_iter + 1
-         sweeps = lsweep
-         IF (sweeps == max_iter + 1) THEN
+         IF (lsweep == max_iter + 1) THEN
             IF (output_unit > 0) THEN
                WRITE (output_unit, *) ' LOCALIZATION! loop did not converge within the maximum number of iterations.'
                WRITE (output_unit, *) '               Present  Max. gradient = ', tolerance
             END IF
             EXIT
          END IF
+         sweeps = lsweep
          t1 = m_walltime()
 
          DO iperm = 1, nperm
@@ -2860,7 +2876,6 @@ CONTAINS
 
          CALL para_env%max(gmax)
          tolerance = gmax
-         IF (PRESENT(tol_out)) tol_out = tolerance
 
          func = 0.0_dp
          DO i = ns_bound(para_env%mepos, 1), ns_bound(para_env%mepos, 2)
@@ -2887,6 +2902,7 @@ CONTAINS
          END IF
 
       END DO ! lsweep
+      IF (PRESENT(tol_out)) tol_out = tolerance
 
       ! buffer for message passing
       DEALLOCATE (rmat_recv_all)

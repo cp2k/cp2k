@@ -30,7 +30,7 @@
       MAX_ITER 3
       PRECONDITIONER FULL_ALL
       RESTART T
-      RESTART_FILE_NAME ch4-gapw-1-
+      RESTART_FILE_NAME ch4-gapw-1-RESTART-nmr_p.lr
       &CURRENT
         GAUGE R_AND_STEP_FUNCTION
       &END CURRENT

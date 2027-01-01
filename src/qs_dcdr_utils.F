@@ -69,6 +69,7 @@ MODULE qs_dcdr_utils
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_ks_types,                     ONLY: qs_ks_env_type
+   USE qs_linres_methods,               ONLY: linres_restart_file_name
    USE qs_linres_types,                 ONLY: dcdr_env_type,&
                                               linres_control_type
    USE qs_loc_types,                    ONLY: get_qs_loc_env,&
@@ -158,20 +159,19 @@ CONTAINS
       CHARACTER(LEN=default_path_length)                 :: filename
       CHARACTER(LEN=default_string_length)               :: my_middle
       INTEGER :: beta_tmp, handle, i, i_block, ia, ie, iostat, iounit, ispin, j, lambda_tmp, &
-         max_block, n_rep_val, nao, nao_tmp, nmo, nmo_tmp, nspins, nspins_tmp, rst_unit
+         max_block, nao, nao_tmp, nmo, nmo_tmp, nspins, nspins_tmp, rst_unit
       LOGICAL                                            :: file_exists
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: vecbuffer
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(section_vals_type), POINTER                   :: print_key
 
       file_exists = .FALSE.
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (mos, para_env, logger, print_key, vecbuffer)
+      NULLIFY (mos, para_env, logger, vecbuffer)
       logger => cp_get_default_logger()
 
       iounit = cp_print_key_unit_nr(logger, linres_section, &
@@ -185,23 +185,11 @@ CONTAINS
 
       rst_unit = -1
       IF (para_env%is_source()) THEN
-         CALL section_vals_val_get(linres_section, "WFN_RESTART_FILE_NAME", &
-                                   n_rep_val=n_rep_val)
-
          CALL XSTRING(tag, ia, ie)
          my_middle = "RESTART-"//tag(ia:ie)//TRIM("-")//TRIM(ADJUSTL(cp_to_string(beta))) &
                      //TRIM("-")//TRIM(ADJUSTL(cp_to_string(lambda)))
 
-         IF (n_rep_val > 0) THEN
-            CALL section_vals_val_get(linres_section, "WFN_RESTART_FILE_NAME", c_val=filename)
-            CALL xstring(filename, ia, ie)
-            filename = filename(ia:ie)//TRIM(my_middle)//".lr"
-         ELSE
-            ! try to read from the filename that is generated automatically from the printkey
-            print_key => section_vals_get_subs_vals(linres_section, "PRINT%RESTART")
-            filename = cp_print_key_generate_filename(logger, print_key, &
-                                                      extension=".lr", middle_name=TRIM(my_middle), my_local=.FALSE.)
-         END IF
+         filename = linres_restart_file_name(logger, linres_section, my_middle)
          INQUIRE (FILE=filename, exist=file_exists)
          !
          ! open file
