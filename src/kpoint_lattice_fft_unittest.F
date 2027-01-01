@@ -17,6 +17,8 @@ PROGRAM kpoint_lattice_fft_unittest
                                               k_grid_to_cell_release,&
                                               k_grid_to_cell_work_type,&
                                               regular_kpoint_grid
+   USE kpoint_transform,                ONLY: cell_to_k_transform,&
+                                              rskp_backend_gemm
    USE lattice_preconditioner_operator, ONLY: apply_lattice_inverse_dense,&
                                               apply_lattice_state_inverse_dense,&
                                               build_lattice_inverse,&
@@ -106,54 +108,56 @@ PROGRAM kpoint_lattice_fft_unittest
       END DO
    END DO
 
-   CALL cell_to_k_grid_fft(values_rs, index_to_cell, xkp, nkp_grid, transformed, used_fft)
-   IF (.NOT. used_fft) ERROR STOP "Complete regular grid did not use lattice FFT"
+   CALL cell_to_k_grid_fft(values_rs, index_to_cell, xkp, nkp_grid, transformed)
    CALL direct_reference(values_rs, index_to_cell, xkp, direct)
    IF (MAXVAL(ABS(transformed - direct)) > 2.0E-12_dp) THEN
       ERROR STOP "Shifted lattice FFT differs from direct transform"
    END IF
 
+   CALL cell_to_k_grid_fft(values_rs(1:0, :, :), index_to_cell, xkp, nkp_grid, transformed(1:0, :, :))
+   CALL cell_to_k_grid_fft(values_rs, index_to_cell, xkp, nkp_grid, transformed, accumulate=.TRUE.)
+   IF (MAXVAL(ABS(transformed - 2.0_dp*direct)) > 4.0E-12_dp) THEN
+      ERROR STOP "Accumulated lattice FFT differs from direct transform"
+   END IF
+
    selected_kpoints = [64, 2, 31]
    ! A reduced request retains the full mesh spacing and shift, including a single point.
    CALL cell_to_k_grid_fft(values_rs, index_to_cell, xkp(:, selected_kpoints), nkp_grid, &
-                           selected_transformed, used_fft)
-   IF (.NOT. used_fft) ERROR STOP "Regular-grid subset did not use lattice FFT"
+                           selected_transformed)
    IF (MAXVAL(ABS(selected_transformed - direct(:, :, selected_kpoints))) > 2.0E-12_dp) THEN
       ERROR STOP "Subset lattice FFT differs from direct transform"
    END IF
    CALL cell_to_k_grid_fft(values_rs, index_to_cell, xkp(:, selected_kpoints), nkp_grid, &
-                           selected_transformed(:, :, 1:2), used_fft, selected_kpoints=[3, 1])
-   IF (.NOT. used_fft) ERROR STOP "Selection within a subset did not use lattice FFT"
+                           selected_transformed(:, :, 1:2), selected_kpoints=[3, 1])
    IF (MAXVAL(ABS(selected_transformed(:, :, 1:2) - direct(:, :, selected_kpoints([3, 1])))) > 2.0E-12_dp) THEN
       ERROR STOP "Subset selection confused local and full-grid indices"
    END IF
-   CALL cell_to_k_grid_fft(values_rs, index_to_cell, xkp(:, 31:31), nkp_grid, selected_transformed(:, :, 1:1), used_fft)
-   IF (.NOT. used_fft) ERROR STOP "Single requested grid point did not use lattice FFT"
+   CALL cell_to_k_grid_fft(values_rs, index_to_cell, xkp(:, 31:31), nkp_grid, selected_transformed(:, :, 1:1))
    IF (MAXVAL(ABS(selected_transformed(:, :, 1) - direct(:, :, 31))) > 2.0E-12_dp) THEN
       ERROR STOP "Single-point lattice FFT lost the mesh shift"
    END IF
 
    CALL cell_to_k_grid_fft(values_rs, index_to_cell, xkp, nkp_grid, selected_transformed, &
-                           used_fft, 2, hmat, selected_kpoints=selected_kpoints)
-   IF (.NOT. used_fft) ERROR STOP "Selected derivative did not use lattice FFT"
+                           2, hmat, selected_kpoints=selected_kpoints)
    CALL direct_reference(values_rs, index_to_cell, xkp, direct, 2, hmat)
    IF (MAXVAL(ABS(selected_transformed - direct(:, :, selected_kpoints))) > 5.0E-12_dp) THEN
       ERROR STOP "Selected lattice-FFT derivative differs from direct transform"
    END IF
    CALL cell_to_k_grid_fft(values_rs, index_to_cell, xkp(:, selected_kpoints), nkp_grid, &
-                           selected_transformed, used_fft, 2, hmat)
-   IF (.NOT. used_fft) ERROR STOP "Subset derivative did not use lattice FFT"
+                           selected_transformed, 2, hmat)
    IF (MAXVAL(ABS(selected_transformed - direct(:, :, selected_kpoints))) > 5.0E-12_dp) THEN
       ERROR STOP "Subset lattice-FFT derivative differs from direct transform"
    END IF
 
    xkp_bad = xkp
    xkp_bad(1, nkp) = xkp_bad(1, nkp) + 0.03125_dp
-   CALL cell_to_k_grid_fft(values_rs, index_to_cell, xkp_bad, nkp_grid, transformed, used_fft)
-   IF (used_fft) ERROR STOP "Irregular k-point list incorrectly used lattice FFT"
+   IF (regular_kpoint_grid(xkp_bad, nkp_grid, allow_incomplete=.TRUE.)) THEN
+      ERROR STOP "Irregular k-point list accepted as an FFT mesh"
+   END IF
+   CALL cell_to_k_transform(values_rs, index_to_cell, xkp_bad, nkp_grid, transformed, rskp_backend_gemm)
    CALL direct_reference(values_rs, index_to_cell, xkp_bad, direct)
-   IF (MAXVAL(ABS(transformed - direct)) > 1.0E-14_dp) THEN
-      ERROR STOP "Direct lattice-transform fallback is inconsistent"
+   IF (MAXVAL(ABS(transformed - direct)) > 2.0E-12_dp) THEN
+      ERROR STOP "Irregular k-point GEMM differs from direct transform"
    END IF
 
    ! An incomplete shifted grid must use the supplied, non-normalized weights.
@@ -298,9 +302,8 @@ PROGRAM kpoint_lattice_fft_unittest
          base_input(i, j) = SIN(0.11_dp*REAL(2*i + 3*j, KIND=dp))
       END DO
    END DO
-   CALL build_lattice_inverse(base_overlap, base_dims, inverse_k, projection_error, used_fft, info)
+   CALL build_lattice_inverse(base_overlap, base_dims, inverse_k, projection_error, info)
    IF (info /= 0) ERROR STOP "Positive lattice overlap failed block Cholesky inversion"
-   IF (.NOT. used_fft) ERROR STOP "Block-circulant overlap construction did not use lattice FFT"
    IF (projection_error > 2.0E-15_dp) ERROR STOP "Exact block-circulant overlap was changed by projection"
    ! Check the large-problem scale without duplicating the heuristic's formula.
    cost_ratio = lattice_fft_cost_ratio([100, 100, 1], 1000, 1000, 16)
@@ -334,8 +337,8 @@ PROGRAM kpoint_lattice_fft_unittest
    defect_operator = base_overlap
    defect_operator(5, 5) = defect_operator(5, 5) + 0.90_dp
    defect_operator(6, 6) = defect_operator(6, 6) + 0.60_dp
-   CALL build_lattice_inverse(defect_operator, base_dims, inverse_k, projection_error, used_fft, info)
-   IF (info /= 0 .OR. .NOT. used_fft) ERROR STOP "Defective lattice operator failed construction"
+   CALL build_lattice_inverse(defect_operator, base_dims, inverse_k, projection_error, info)
+   IF (info /= 0) ERROR STOP "Defective lattice operator failed construction"
    IF (projection_error <= 1.0E-3_dp) ERROR STOP "Localized defect did not break lattice translations"
    CALL build_lattice_local_correction( &
       defect_operator, base_dims, 1, correction_indices, local_operator, coarse_inverse, &

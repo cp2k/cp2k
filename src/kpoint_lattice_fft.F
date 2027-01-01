@@ -6,21 +6,18 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Sparse direct and regular-grid lattice Fourier transforms.
+!> \brief Regular-grid lattice Fourier transforms.
 !>
 !>        Image cells are folded modulo the reciprocal grid; shifted meshes use a phase twist.
 !>        Forward transforms can embed a regular-grid subset. The inverse transform can also
 !>        embed an explicitly allowed subset with its supplied weights and zero missing points.
-!>        Only the forward wrapper still permits a direct phase sum for irregular grids.
 ! **************************************************************************************************
 MODULE kpoint_lattice_fft
    USE fft_api,                         ONLY: fft_3d_local
    USE fft_tools,                       ONLY: BWFFT,&
-                                              FFT_RADIX_NEXT,&
                                               FWFFT,&
                                               fft_allocate,&
-                                              fft_deallocate,&
-                                              fft_radix_operations
+                                              fft_deallocate
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE mathconstants,                   ONLY: gaussi,&
@@ -40,9 +37,9 @@ MODULE kpoint_lattice_fft
              cell_to_k_grid_work_type
    PUBLIC :: k_grid_to_cell_fft, k_grid_to_cell_prepare, k_grid_to_cell_execute, &
              k_grid_to_cell_release
-   PUBLIC :: k_grid_to_cell_work_type, lattice_fft_shape, regular_kpoint_grid
+   PUBLIC :: k_grid_to_cell_work_type, regular_kpoint_grid
    PUBLIC :: k_grid_to_cell_panel_width, k_grid_to_cell_pair_major_batch
-   PUBLIC :: lattice_fft_prepare_geometry, lattice_fft_real_sink_type
+   PUBLIC :: lattice_fft_real_sink_type
 
    ! Largest deviation of N*k from an integer for a k-point of a regular mesh with N points
    REAL(KIND=dp), PARAMETER :: map_tolerance = 2.0E-10_dp
@@ -61,7 +58,6 @@ MODULE kpoint_lattice_fft
 
    ! Reusable forward lattice geometry and bounded numerical FFT workspace.
    TYPE cell_to_k_grid_work_type
-      LOGICAL :: regular = .FALSE.
       INTEGER :: nfft(3) = 0
       INTEGER, ALLOCATABLE, PRIVATE :: k_slot(:), cell_slot(:)
       COMPLEX(KIND=dp), ALLOCATABLE, PRIVATE :: cell_factor(:)
@@ -166,124 +162,51 @@ CONTAINS
       END DO
       regular = .TRUE.
 
-      IF (regular .AND. PRESENT(k_offset)) k_offset = offset
+      IF (PRESENT(k_offset)) k_offset = offset
 
    END FUNCTION regular_kpoint_grid
 
 ! **************************************************************************************************
-!> \brief Find backend-supported FFT dimensions that preserve the original lattice grid.
-!>        Sample the padded transform at integer multiples of the original cell indices.
-!> \param n original grid dimensions
-!> \param nfft supported integer multiples, if available
-!> \param allow_arbitrary use exact dimensions when supported by the active FFT backend
-!> \return whether all dimensions have a supported multiple
+!> \brief Map a regular mesh and its image cells to FFT slots in z,y,x storage order.
+!> \param xkp reciprocal coordinates
+!> \param nkp_grid regular mesh dimensions
+!> \param cells lattice translations
+!> \param grid_index FFT indices of the supplied k points
+!> \param nfft FFT dimensions in storage order
+!> \param k_offset common reciprocal-coordinate offset
+!> \param k_slot linear FFT slots of the k points
+!> \param cell_slot linear FFT slots of the image cells
+!> \param allow_incomplete allow a subset of the mesh
 ! **************************************************************************************************
-   LOGICAL FUNCTION lattice_fft_shape(n, nfft, allow_arbitrary) RESULT(compatible)
-
-      INTEGER, DIMENSION(3), INTENT(IN)                  :: n
-      INTEGER, DIMENSION(3), INTENT(OUT)                 :: nfft
-      LOGICAL, INTENT(IN), OPTIONAL                      :: allow_arbitrary
-
-      INTEGER                                            :: attempt, d, radix_length
-
-      compatible = .FALSE.
-      nfft = n
-      IF (ANY(n <= 0)) RETURN
-      IF (PRESENT(allow_arbitrary)) THEN
-         IF (allow_arbitrary) THEN
-            ! The PW grid radix list is a cost heuristic, not a capability limit.
-            compatible = .TRUE.
-            RETURN
-         END IF
-      END IF
-      DO d = 1, 3
-         DO attempt = 0, 15
-            IF (nfft(d) == 1) EXIT
-            IF (nfft(d) >= 2) THEN
-               CALL fft_radix_operations(nfft(d), radix_length, FFT_RADIX_NEXT)
-               IF (radix_length == nfft(d)) EXIT
-            END IF
-            nfft(d) = nfft(d) + n(d)
-         END DO
-         IF (attempt > 15) RETURN
-      END DO
-      compatible = .TRUE.
-
-   END FUNCTION lattice_fft_shape
-
-! **************************************************************************************************
-!> \brief Prepare shared lattice FFT geometry in internal z,y,x storage order.
-!>        An optional translated origin maps R to R-cell_origin. The output phase
-!>        restores exp(2*pi*i*m*cell_origin/nkp_grid) for a forward transform;
-!>        the physical k offset is returned separately for caller-specific factors.
-!> \param xkp ...
-!> \param nkp_grid ...
-!> \param cells ...
-!> \param grid_index ...
-!> \param nfft ...
-!> \param k_offset ...
-!> \param cell_index ...
-!> \param cell_linear ...
-!> \param cell_origin ...
-!> \param origin_phase ...
-!> \param allow_incomplete ...
-!> \param grid_linear ...
-!> \return ...
-! **************************************************************************************************
-   LOGICAL FUNCTION lattice_fft_prepare_geometry(xkp, nkp_grid, cells, grid_index, nfft, k_offset, &
-                                                 cell_index, cell_linear, cell_origin, origin_phase, &
-                                                 allow_incomplete, grid_linear) RESULT(compatible)
+   SUBROUTINE lattice_fft_prepare_geometry(xkp, nkp_grid, cells, grid_index, nfft, k_offset, &
+                                           k_slot, cell_slot, allow_incomplete)
       REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
       INTEGER, INTENT(IN)                                :: nkp_grid(3), cells(:, :)
-      INTEGER, INTENT(OUT)                               :: grid_index(:, :), nfft(3)
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: grid_index(:, :)
+      INTEGER, INTENT(OUT)                               :: nfft(3)
       REAL(KIND=dp), INTENT(OUT)                         :: k_offset(3)
-      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: cell_index(:, :), cell_linear(:)
-      INTEGER, INTENT(IN), OPTIONAL                      :: cell_origin(3)
-      COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: origin_phase(:)
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: k_slot(:), cell_slot(:)
       LOGICAL, INTENT(IN), OPTIONAL                      :: allow_incomplete
-      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: grid_linear(:)
 
-      INTEGER                                            :: d, icell, ik, INDEX(3), origin(3), &
-                                                            physical_axis, SHAPE(3)
-      REAL(KIND=dp)                                      :: arg
+      INTEGER                                            :: icell, ik, INDEX(3)
 
-      compatible = regular_kpoint_grid(xkp, nkp_grid, grid_index, k_offset, allow_incomplete)
-      IF (.NOT. compatible) RETURN
-      compatible = lattice_fft_shape(nkp_grid, shape, allow_arbitrary=.TRUE.)
-      IF (.NOT. compatible) RETURN
-
-      nfft = SHAPE([3, 2, 1])
+      CPASSERT(SIZE(cells, 1) >= 3)
+      ALLOCATE (grid_index(3, SIZE(xkp, 2)))
+      IF (.NOT. regular_kpoint_grid(xkp, nkp_grid, grid_index, k_offset, allow_incomplete)) THEN
+         CPABORT("Lattice FFT needs a regular k-point grid or an explicitly allowed subset")
+      END IF
+      nfft = nkp_grid([3, 2, 1])
       grid_index = grid_index([3, 2, 1], :)
-      IF (PRESENT(grid_linear)) THEN
-         ALLOCATE (grid_linear(SIZE(xkp, 2)))
-         DO ik = 1, SIZE(xkp, 2)
-            grid_linear(ik) = grid_index(1, ik) + nfft(1)* &
-                              (grid_index(2, ik) - 1 + nfft(2)*(grid_index(3, ik) - 1))
-         END DO
-      END IF
-      origin = 0
-      IF (PRESENT(cell_origin)) origin = cell_origin
-      IF (PRESENT(cell_index)) ALLOCATE (cell_index(3, SIZE(cells, 2)))
-      IF (PRESENT(cell_linear)) ALLOCATE (cell_linear(SIZE(cells, 2)))
-      DO icell = 1, SIZE(cells, 2)
-         DO d = 1, 3
-            physical_axis = 4 - d
-            INDEX(d) = 1 + MODULO(cells(physical_axis, icell) - origin(physical_axis), &
-                                  nkp_grid(physical_axis))*(nfft(d)/nkp_grid(physical_axis))
-         END DO
-         IF (PRESENT(cell_index)) cell_index(:, icell) = index
-         IF (PRESENT(cell_linear)) cell_linear(icell) = &
-            INDEX(1) + nfft(1)*(INDEX(2) - 1 + nfft(2)*(INDEX(3) - 1))
+      ALLOCATE (k_slot(SIZE(xkp, 2)), cell_slot(SIZE(cells, 2)))
+      DO ik = 1, SIZE(xkp, 2)
+         k_slot(ik) = grid_index(1, ik) + nfft(1)* &
+                      (grid_index(2, ik) - 1 + nfft(2)*(grid_index(3, ik) - 1))
       END DO
-      IF (PRESENT(origin_phase)) THEN
-         CPASSERT(SIZE(origin_phase) == SIZE(xkp, 2))
-         DO ik = 1, SIZE(xkp, 2)
-            arg = SUM(REAL(grid_index([3, 2, 1], ik) - 1, dp)*REAL(origin, dp)/REAL(nkp_grid, dp))
-            origin_phase(ik) = EXP(gaussi*twopi*arg)
-         END DO
-      END IF
-
-   END FUNCTION lattice_fft_prepare_geometry
+      DO icell = 1, SIZE(cells, 2)
+         index = MODULO(cells([3, 2, 1], icell), nfft)
+         cell_slot(icell) = 1 + INDEX(1) + nfft(1)*(INDEX(2) + nfft(2)*INDEX(3))
+      END DO
+   END SUBROUTINE lattice_fft_prepare_geometry
 
 ! **************************************************************************************************
 !> \brief Transform a batch of real matrices from image cells to every supplied k point.
@@ -292,18 +215,16 @@ CONTAINS
 !> \param xkp reciprocal coordinates of all requested k points
 !> \param nkp_grid dimensions of the candidate regular reciprocal grid
 !> \param values_k complex matrices at every k point
-!> \param used_fft reports whether the regular-grid FFT path was used
 !> \param deriv_direction optional Cartesian k derivative (1, 2, or 3)
 !> \param hmat direct-lattice cell matrix, required for a derivative
 !> \param selected_kpoints optional indices of k points to retain in values_k
-!> \param require_fft abort if FFT cannot be used; never execute a direct phase sum
 !> \param work optional prepared geometry, unchanged throughout repeated calls
 !> \param cell_first first prepared image-map column for this batch
 !> \param max_workspace_bytes optional soft FFT workspace target; one element always fits the policy
-!> \param accumulate add to values_k; abort on FFT execution failure to avoid partial accumulation
+!> \param accumulate add to the existing output
 ! **************************************************************************************************
    SUBROUTINE cell_to_k_grid_fft(values_rs, index_to_cell, xkp, nkp_grid, values_k, &
-                                 used_fft, deriv_direction, hmat, selected_kpoints, require_fft, work, cell_first, &
+                                 deriv_direction, hmat, selected_kpoints, work, cell_first, &
                                  max_workspace_bytes, accumulate)
 
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: values_rs
@@ -312,12 +233,10 @@ CONTAINS
       INTEGER, DIMENSION(3), INTENT(IN)                  :: nkp_grid
       COMPLEX(KIND=dp), DIMENSION(:, :, :), &
          INTENT(INOUT)                                   :: values_k
-      LOGICAL, INTENT(OUT), OPTIONAL                     :: used_fft
       INTEGER, INTENT(IN), OPTIONAL                      :: deriv_direction
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN), &
          OPTIONAL                                        :: hmat
       INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: selected_kpoints
-      LOGICAL, INTENT(IN), OPTIONAL                      :: require_fft
       TYPE(cell_to_k_grid_work_type), INTENT(INOUT), &
          OPTIONAL, TARGET                                :: work
       INTEGER, INTENT(IN), OPTIONAL                      :: cell_first
@@ -331,7 +250,7 @@ CONTAINS
                                                             slot, start, width
       INTEGER(KIND=int_8)                                :: budget, first, matrix_index, needed, &
                                                             ngrid, nvalues
-      LOGICAL                                            :: add, success
+      LOGICAL                                            :: add
       TYPE(cell_to_k_grid_work_type), POINTER            :: plan
       TYPE(cell_to_k_grid_work_type), TARGET             :: local_work
 
@@ -370,117 +289,98 @@ CONTAINS
          plan => local_work
          CALL cell_to_k_grid_prepare(plan, index_to_cell, xkp, nkp_grid, deriv_direction, hmat)
       END IF
-      IF (.NOT. plan%regular .AND. PRESENT(require_fft)) THEN
-         IF (require_fft) THEN
-            CPABORT("Forced lattice FFT needs a supported regular grid or subset")
-         END IF
+      CPASSERT(ALLOCATED(plan%cell_factor) .AND. ALLOCATED(plan%k_slot))
+      start = 1
+      IF (PRESENT(cell_first)) start = cell_first
+      CPASSERT(start >= 1)
+      IF (SIZE(values_rs, 3) > SIZE(plan%cell_factor) - start + 1) THEN
+         CPABORT("Lattice FFT image range exceeds the prepared geometry")
       END IF
-      success = .FALSE.
-      IF (plan%regular) THEN
-         start = 1
-         IF (PRESENT(cell_first)) start = cell_first
-         CPASSERT(start >= 1)
-         IF (SIZE(values_rs, 3) > SIZE(plan%cell_factor) - start + 1) THEN
-            CPABORT("Lattice FFT image range exceeds the prepared geometry")
-         END IF
-         ngrid = PRODUCT(INT(plan%nfft, int_8))
-         ! A single pair may exceed this soft limit; otherwise keep workspaces bounded.
-         budget = fft_workspace_bytes
-         IF (PRESENT(max_workspace_bytes)) budget = MAX(fft_panel_element_bytes*ngrid, max_workspace_bytes)
-         nvalues = SIZE(values_rs, 1, KIND=int_8)*SIZE(values_rs, 2, KIND=int_8)
-         ! The FFT wrappers and allocated buffer sizes use default INTEGER.
-         CPASSERT(ngrid <= HUGE(0))
-         width = INT(MIN(nvalues, MAX(1_int_8, budget/(fft_panel_element_bytes*ngrid)), &
-                         INT(HUGE(0), int_8)/ngrid))
-         IF (width == 0) THEN
-            success = .TRUE.
-         ELSE
-            needed = ngrid*width
-            CPASSERT(needed <= HUGE(0))
-            CALL reserve_fft_buffers(plan%buffers, needed, budget)
-            ! Flatten both matrix dimensions so each FFT batch spans whole columns.
-            DO first = 1_int_8, nvalues, INT(width, int_8)
-               nbatch = INT(MIN(INT(width, int_8), nvalues - first + 1_int_8))
-               input(1:nbatch, 1:INT(ngrid)) => plan%buffers%input(1:INT(ngrid)*nbatch)
-               input = z_zero
-               ! Read adjacent AO elements together while retaining each element's image order.
+      ngrid = PRODUCT(INT(plan%nfft, int_8))
+      ! A single pair may exceed this soft limit; otherwise keep workspaces bounded.
+      budget = fft_workspace_bytes
+      IF (PRESENT(max_workspace_bytes)) budget = MAX(fft_panel_element_bytes*ngrid, max_workspace_bytes)
+      nvalues = SIZE(values_rs, 1, KIND=int_8)*SIZE(values_rs, 2, KIND=int_8)
+      ! The FFT wrappers and allocated buffer sizes use default INTEGER.
+      CPASSERT(ngrid > 0 .AND. ngrid <= HUGE(0))
+      width = INT(MIN(nvalues, MAX(1_int_8, budget/(fft_panel_element_bytes*ngrid)), &
+                      INT(HUGE(0), int_8)/ngrid))
+      IF (width > 0) THEN
+         needed = ngrid*width
+         CPASSERT(needed <= HUGE(0))
+         CALL reserve_fft_buffers(plan%buffers, needed, budget)
+         ! Flatten both matrix dimensions so each FFT batch spans whole columns.
+         DO first = 1_int_8, nvalues, INT(width, int_8)
+            nbatch = INT(MIN(INT(width, int_8), nvalues - first + 1_int_8))
+            input(1:nbatch, 1:INT(ngrid)) => plan%buffers%input(1:INT(ngrid)*nbatch)
+            input = z_zero
+            ! Read adjacent AO elements together while retaining each element's image order.
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
 !$OMP IF(INT(nbatch, int_8)*SIZE(values_rs, 3, KIND=int_8) >= fft_parallel_values) &
 !$OMP SHARED(input, plan, values_rs, first, nbatch, start) &
 !$OMP PRIVATE(image_first, icell, image, slot, i, matrix_index, matrix_row, matrix_column)
-               DO row_first = 1, nbatch, fft_pack_rows
-                  DO image_first = 1, SIZE(values_rs, 3), fft_pack_cells
-                     DO icell = image_first, MIN(image_first + fft_pack_cells - 1, SIZE(values_rs, 3))
-                        image = start + icell - 1
-                        slot = plan%cell_slot(image)
-                        IF (SIZE(values_rs, 2) == 1) THEN
+            DO row_first = 1, nbatch, fft_pack_rows
+               DO image_first = 1, SIZE(values_rs, 3), fft_pack_cells
+                  DO icell = image_first, MIN(image_first + fft_pack_cells - 1, SIZE(values_rs, 3))
+                     image = start + icell - 1
+                     slot = plan%cell_slot(image)
+                     IF (SIZE(values_rs, 2) == 1) THEN
 !$OMP SIMD
-                           DO i = row_first, MIN(row_first + fft_pack_rows - 1, nbatch)
-                              input(i, slot) = input(i, slot) + &
-                                               plan%cell_factor(image)*values_rs(INT(first) + i - 1, 1, icell)
-                           END DO
-                        ELSE
+                        DO i = row_first, MIN(row_first + fft_pack_rows - 1, nbatch)
+                           input(i, slot) = input(i, slot) + &
+                                            plan%cell_factor(image)*values_rs(INT(first) + i - 1, 1, icell)
+                        END DO
+                     ELSE
 !$OMP SIMD PRIVATE(matrix_index, matrix_row, matrix_column)
-                           DO i = row_first, MIN(row_first + fft_pack_rows - 1, nbatch)
-                              matrix_index = first + INT(i - 2, int_8)
-                              matrix_row = INT(MODULO(matrix_index, INT(SIZE(values_rs, 1), int_8))) + 1
-                              matrix_column = INT(matrix_index/INT(SIZE(values_rs, 1), int_8)) + 1
-                              input(i, slot) = input(i, slot) + &
-                                               plan%cell_factor(image)*values_rs(matrix_row, matrix_column, icell)
-                           END DO
-                        END IF
-                     END DO
+                        DO i = row_first, MIN(row_first + fft_pack_rows - 1, nbatch)
+                           matrix_index = first + INT(i - 2, int_8)
+                           matrix_row = INT(MODULO(matrix_index, INT(SIZE(values_rs, 1), int_8))) + 1
+                           matrix_column = INT(matrix_index/INT(SIZE(values_rs, 1), int_8)) + 1
+                           input(i, slot) = input(i, slot) + &
+                                            plan%cell_factor(image)*values_rs(matrix_row, matrix_column, icell)
+                        END DO
+                     END IF
                   END DO
                END DO
+            END DO
 !$OMP END PARALLEL DO
-               CALL fft_3d_local(BWFFT, plan%nfft, nbatch, .TRUE., .TRUE., plan%buffers%input, plan%buffers%output)
-               output(1:nbatch, 1:INT(ngrid)) => plan%buffers%output(1:INT(ngrid)*nbatch)
+            CALL fft_3d_local(BWFFT, plan%nfft, nbatch, .TRUE., .TRUE., plan%buffers%input, plan%buffers%output)
+            output(1:nbatch, 1:INT(ngrid)) => plan%buffers%output(1:INT(ngrid)*nbatch)
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
 !$OMP IF(INT(nbatch, int_8)*SIZE(values_k, 3, KIND=int_8) >= fft_parallel_values) &
 !$OMP SHARED(output, plan, values_k, selected_kpoints, first, nbatch, add) &
 !$OMP PRIVATE(ik, i, matrix_index, matrix_row, matrix_column)
-               DO ik_out = 1, SIZE(values_k, 3)
-                  ik = ik_out
-                  IF (PRESENT(selected_kpoints)) ik = selected_kpoints(ik_out)
-                  IF (SIZE(values_k, 2) == 1) THEN
-                     IF (add) THEN
-                        values_k(INT(first):INT(first) + nbatch - 1, 1, ik_out) = &
-                           values_k(INT(first):INT(first) + nbatch - 1, 1, ik_out) + &
-                           output(:, plan%k_slot(ik))
-                     ELSE
-                        values_k(INT(first):INT(first) + nbatch - 1, 1, ik_out) = &
-                           output(:, plan%k_slot(ik))
-                     END IF
+            DO ik_out = 1, SIZE(values_k, 3)
+               ik = ik_out
+               IF (PRESENT(selected_kpoints)) ik = selected_kpoints(ik_out)
+               IF (SIZE(values_k, 2) == 1) THEN
+                  IF (add) THEN
+                     values_k(INT(first):INT(first) + nbatch - 1, 1, ik_out) = &
+                        values_k(INT(first):INT(first) + nbatch - 1, 1, ik_out) + &
+                        output(:, plan%k_slot(ik))
                   ELSE
-                     DO i = 1, nbatch
-                        matrix_index = first + INT(i - 2, int_8)
-                        matrix_row = INT(MODULO(matrix_index, INT(SIZE(values_k, 1), int_8))) + 1
-                        matrix_column = INT(matrix_index/INT(SIZE(values_k, 1), int_8)) + 1
-                        IF (add) THEN
-                           values_k(matrix_row, matrix_column, ik_out) = &
-                              values_k(matrix_row, matrix_column, ik_out) + &
-                              output(i, plan%k_slot(ik))
-                        ELSE
-                           values_k(matrix_row, matrix_column, ik_out) = &
-                              output(i, plan%k_slot(ik))
-                        END IF
-                     END DO
+                     values_k(INT(first):INT(first) + nbatch - 1, 1, ik_out) = &
+                        output(:, plan%k_slot(ik))
                   END IF
-               END DO
-!$OMP END PARALLEL DO
+               ELSE
+                  DO i = 1, nbatch
+                     matrix_index = first + INT(i - 2, int_8)
+                     matrix_row = INT(MODULO(matrix_index, INT(SIZE(values_k, 1), int_8))) + 1
+                     matrix_column = INT(matrix_index/INT(SIZE(values_k, 1), int_8)) + 1
+                     IF (add) THEN
+                        values_k(matrix_row, matrix_column, ik_out) = &
+                           values_k(matrix_row, matrix_column, ik_out) + &
+                           output(i, plan%k_slot(ik))
+                     ELSE
+                        values_k(matrix_row, matrix_column, ik_out) = &
+                           output(i, plan%k_slot(ik))
+                     END IF
+                  END DO
+               END IF
             END DO
-            success = .TRUE.
-         END IF
+!$OMP END PARALLEL DO
+         END DO
       END IF
-      IF (.NOT. success) THEN
-         IF (PRESENT(require_fft)) THEN
-            IF (require_fft) THEN
-               CPABORT("Forced lattice FFT execution failed")
-            END IF
-         END IF
-         CALL direct_cell_to_k(values_rs, index_to_cell, xkp, values_k, deriv_direction, hmat, selected_kpoints, add)
-      END IF
-      IF (PRESENT(used_fft)) used_fft = success
       IF (.NOT. PRESENT(work)) CALL cell_to_k_grid_release(local_work)
       CALL timestop(handle)
    END SUBROUTINE cell_to_k_grid_fft
@@ -489,7 +389,7 @@ CONTAINS
 !> \brief Prepare fixed forward lattice maps; the caller keeps geometry and k points unchanged.
 !> \param work owned image/grid maps and reusable FFT buffers
 !> \param index_to_cell image translations, including repeated cells from different atom pairs
-!> \param xkp full reciprocal grid
+!> \param xkp reciprocal grid or subset
 !> \param nkp_grid reciprocal-grid dimensions
 !> \param deriv_direction optional Cartesian derivative direction
 !> \param hmat direct-lattice cell matrix for a derivative
@@ -507,11 +407,8 @@ CONTAINS
       REAL(KIND=dp)                                      :: arg, cell_vector(3), k_offset(3)
 
       CALL cell_to_k_grid_release(work)
-      ALLOCATE (grid_index(3, SIZE(xkp, 2)))
-      work%regular = lattice_fft_prepare_geometry(xkp, nkp_grid, index_to_cell, grid_index, &
-                                                  work%nfft, k_offset, cell_linear=work%cell_slot, &
-                                                  grid_linear=work%k_slot, allow_incomplete=.TRUE.)
-      IF (.NOT. work%regular) RETURN
+      CALL lattice_fft_prepare_geometry(xkp, nkp_grid, index_to_cell, grid_index, work%nfft, k_offset, &
+                                        work%k_slot, work%cell_slot, allow_incomplete=.TRUE.)
       IF (PRESENT(deriv_direction)) THEN
          CPASSERT(PRESENT(hmat))
          CPASSERT(deriv_direction >= 1 .AND. deriv_direction <= 3)
@@ -641,17 +538,14 @@ CONTAINS
       IF (SIZE(xkp, 1) < 3 .OR. SIZE(index_to_cell, 1) < 3 .OR. nkp == 0) THEN
          CALL cp_abort(__LOCATION__, "Inconsistent reciprocal-grid mapping in inverse lattice FFT")
       END IF
-      ALLOCATE (work%weight(nkp), grid_index(3, nkp))
+      ALLOCATE (work%weight(nkp))
       work%weight(:) = 1.0_dp/REAL(nkp, dp)
       IF (PRESENT(weights)) THEN
          CPASSERT(SIZE(weights) == nkp)
          work%weight(:) = weights
       END IF
-      IF (.NOT. lattice_fft_prepare_geometry(xkp, nkp_grid, index_to_cell, grid_index, &
-                                             work%nfft, k_offset, cell_linear=work%cell_slot, &
-                                             grid_linear=work%k_slot, allow_incomplete=allow_incomplete)) THEN
-         CPABORT("Inverse lattice FFT needs a regular grid or an explicitly allowed subset")
-      END IF
+      CALL lattice_fft_prepare_geometry(xkp, nkp_grid, index_to_cell, grid_index, work%nfft, k_offset, &
+                                        work%k_slot, work%cell_slot, allow_incomplete)
       ! For uniform k weights, apply the common scale once at extraction.
       work%uniform_weights = ALL(work%weight == work%weight(1))
 
@@ -659,8 +553,7 @@ CONTAINS
       ! On an inversion-closed parent mesh, missing samples have zero weight.
       ! Keep the public k-to-k permutation exclusive to complete meshes.
       half_shift = NINT(2.0_dp*k_offset*REAL(nkp_grid, dp))
-      IF (ALL(work%nfft == nkp_grid([3, 2, 1])) .AND. &
-          ALL(ABS(2.0_dp*k_offset*REAL(nkp_grid, dp) - REAL(half_shift, dp)) <= map_tolerance)) THEN
+      IF (ALL(ABS(2.0_dp*k_offset*REAL(nkp_grid, dp) - REAL(half_shift, dp)) <= map_tolerance)) THEN
          ALLOCATE (slot_to_k(PRODUCT(work%nfft)), SOURCE=0)
          IF (nkp == SIZE(slot_to_k)) ALLOCATE (work%k_partner(nkp))
          ALLOCATE (work%real_pairs(3, nkp))
@@ -1007,52 +900,5 @@ CONTAINS
       END IF
       work = k_grid_to_cell_work_type()
    END SUBROUTINE k_grid_to_cell_release
-
-! **************************************************************************************************
-!> \brief Direct phase-sum fallback for arbitrary reciprocal-point lists.
-!> \param values_rs ...
-!> \param index_to_cell ...
-!> \param xkp ...
-!> \param values_k ...
-!> \param deriv_direction ...
-!> \param hmat ...
-!> \param selected_kpoints ...
-!> \param accumulate add to the existing output
-! **************************************************************************************************
-   SUBROUTINE direct_cell_to_k(values_rs, index_to_cell, xkp, values_k, &
-                               deriv_direction, hmat, selected_kpoints, accumulate)
-
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: values_rs
-      INTEGER, DIMENSION(:, :), INTENT(IN)               :: index_to_cell
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: xkp
-      COMPLEX(KIND=dp), DIMENSION(:, :, :), &
-         INTENT(INOUT)                                   :: values_k
-      INTEGER, INTENT(IN), OPTIONAL                      :: deriv_direction
-      REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN), &
-         OPTIONAL                                        :: hmat
-      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: selected_kpoints
-      LOGICAL, INTENT(IN)                                :: accumulate
-
-      COMPLEX(KIND=dp)                                   :: factor
-      INTEGER                                            :: icell, ik, ik_out
-      REAL(KIND=dp)                                      :: arg
-      REAL(KIND=dp), DIMENSION(3)                        :: cell_vector
-
-      IF (.NOT. accumulate) values_k = z_zero
-      DO ik_out = 1, SIZE(values_k, 3)
-         ik = ik_out
-         IF (PRESENT(selected_kpoints)) ik = selected_kpoints(ik_out)
-         DO icell = 1, SIZE(values_rs, 3)
-            arg = SUM(xkp(1:3, ik)*REAL(index_to_cell(1:3, icell), KIND=dp))
-            factor = EXP(gaussi*twopi*arg)
-            IF (PRESENT(deriv_direction)) THEN
-               cell_vector = MATMUL(hmat, REAL(index_to_cell(1:3, icell), KIND=dp))
-               factor = factor*gaussi*cell_vector(deriv_direction)
-            END IF
-            values_k(:, :, ik_out) = values_k(:, :, ik_out) + factor*values_rs(:, :, icell)
-         END DO
-      END DO
-
-   END SUBROUTINE direct_cell_to_k
 
 END MODULE kpoint_lattice_fft
