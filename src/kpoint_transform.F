@@ -2389,7 +2389,7 @@ CONTAINS
             IF (ALLOCATED(work)) DEALLOCATE (work)
 !$OMP END PARALLEL
             CALL k_grid_to_cell_execute(fft_work, values_k(:, :, 1:last - first + 1), &
-                                        values_real=values_rs, require_fft=.TRUE.)
+                                        values_real=values_rs)
             j = nimage
             DO image = 1, nimage
                i = (image - 1)*nelement

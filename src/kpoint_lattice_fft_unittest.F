@@ -15,7 +15,8 @@ PROGRAM kpoint_lattice_fft_unittest
                                               k_grid_to_cell_execute,&
                                               k_grid_to_cell_prepare,&
                                               k_grid_to_cell_release,&
-                                              k_grid_to_cell_work_type
+                                              k_grid_to_cell_work_type,&
+                                              regular_kpoint_grid
    USE lattice_preconditioner_operator, ONLY: apply_lattice_inverse_dense,&
                                               apply_lattice_state_inverse_dense,&
                                               build_lattice_inverse,&
@@ -167,11 +168,11 @@ PROGRAM kpoint_lattice_fft_unittest
                                            transformed(:, :, ik)
       END DO
    END DO
+   IF (regular_kpoint_grid(xkp(:, 1:9), nkp_grid)) ERROR STOP "Incomplete grid accepted as a full mesh"
    CALL k_grid_to_cell_prepare(inverse_work, xkp(:, 1:9), nkp_grid, index_to_cell, &
                                weights=subset_weights, allow_incomplete=.TRUE.)
    DO i = 1, 2
-      CALL k_grid_to_cell_execute(inverse_work, transformed(i:i, :, 1:9), weighted_result(i:i, :, :), used_fft)
-      IF (.NOT. used_fft) ERROR STOP "Prepared incomplete grid did not use FFT"
+      CALL k_grid_to_cell_execute(inverse_work, transformed(i:i, :, 1:9), weighted_result(i:i, :, :))
    END DO
    IF (MAXVAL(ABS(weighted_result - weighted_reference)) > 3.0E-12_dp) THEN
       ERROR STOP "Prepared weighted inverse differs from explicit phase sum"
@@ -189,8 +190,8 @@ PROGRAM kpoint_lattice_fft_unittest
       ERROR STOP "Repeated inverse extraction retained the previous real output"
    END IF
    CALL k_grid_to_cell_execute(inverse_work, transformed(1:0, :, 1:9), values_real=real_result(1:0, :, :), &
-                               used_fft=used_fft, n_transforms=n_transforms)
-   IF (.NOT. used_fft .OR. n_transforms /= 0_int_8) ERROR STOP "An empty inverse panel did not complete"
+                               n_transforms=n_transforms)
+   IF (n_transforms /= 0_int_8) ERROR STOP "Empty inverse panel executed a transform"
    CALL k_grid_to_cell_release(inverse_work)
 
    ! Real-output pairing preserves Re(T[A]) even for arbitrary complex input with

@@ -285,7 +285,7 @@ CONTAINS
          CPASSERT(SIZE(norm_squared) == n_cells)
          ALLOCATE (sink%norms(2, n_cells), SOURCE=0.0_dp)
       END IF
-      CALL k_grid_to_cell_execute(work%inverse, values_k, require_fft=.TRUE., &
+      CALL k_grid_to_cell_execute(work%inverse, values_k, &
                                   max_workspace_bytes=X_ll_fft_batch_bytes, real_sink=sink, &
                                   k_columns=k_columns)
       IF (PRESENT(norm_squared)) THEN

@@ -76,7 +76,6 @@ MODULE kpoint_methods
                                               k_grid_to_cell_prepare,&
                                               k_grid_to_cell_release,&
                                               k_grid_to_cell_work_type,&
-                                              lattice_fft_shape,&
                                               regular_kpoint_grid
    USE kpoint_mo_symmetry_methods,      ONLY: kpoint_same_periodic
    USE kpoint_transform,                ONLY: &
@@ -2969,17 +2968,15 @@ CONTAINS
          POINTER                                         :: sendbuf
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: values_k
-      INTEGER                                            :: batch, count, fft_status, first, group, &
-                                                            handle, i, ikp, j, left, length, &
-                                                            local_k, mine, nc, nel, ngroup, nkp, &
-                                                            nowned, offset, pos, width
+      INTEGER                                            :: batch, count, first, group, handle, i, &
+                                                            ikp, j, left, length, local_k, mine, &
+                                                            nc, nel, ngroup, nkp, nowned, offset, &
+                                                            pos, width
       INTEGER(KIND=int_8)                                :: count_limit, exchange_bytes, fft_bytes, &
                                                             tile_size
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: rcount, rdispl, scount, sdispl
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: cells, ranges
       INTEGER, DIMENSION(2)                              :: choice
-      INTEGER, DIMENSION(3)                              :: nfft
-      LOGICAL                                            :: compatible, fft_success, used_fft
       REAL(KIND=dp), CONTIGUOUS, POINTER                 :: values_rs(:, :, :)
       TYPE(k_grid_to_cell_work_type)                     :: fft_work_data
       TYPE(mp_para_env_type), POINTER                    :: inter
@@ -2987,16 +2984,8 @@ CONTAINS
       owned = [1, 0]
       CPASSERT(kpoint%rskp_transform == rskp_backend_fft)
       nkp = SIZE(kpoint%xkp, 2)
-      IF (ANY(kpoint%nkp_grid <= 0)) THEN
-         CPABORT("Inverse FFT needs a regular k-point grid")
-      END IF
-      compatible = lattice_fft_shape(kpoint%nkp_grid, nfft, allow_arbitrary=.TRUE.)
-      IF (.NOT. compatible) THEN
-         CPABORT("Inverse FFT grid is unsupported")
-      END IF
-      compatible = regular_kpoint_grid(kpoint%xkp, kpoint%nkp_grid, allow_incomplete=.TRUE.)
-      IF (.NOT. compatible) THEN
-         CPABORT("Inverse FFT needs a regular k-point subset")
+      IF (nkp == 0 .OR. ANY(kpoint%nkp_grid <= 0)) THEN
+         CPABORT("Inverse FFT needs a nonempty k-point grid")
       END IF
 
       inter => kpoint%para_env_inter_kp
@@ -3049,7 +3038,6 @@ CONTAINS
          CALL k_grid_to_cell_prepare(fft_work_data, kpoint%xkp, kpoint%nkp_grid, cells, &
                                      weights=kpoint%wkp, allow_incomplete=.TRUE.)
       END IF
-      fft_success = .TRUE.
       DO batch = 1, MAXVAL(ranges(2, :) - ranges(1, :) + 1), width
          count = MAX(0, MIN(width, nowned - batch + 1))
          offset = 0
@@ -3090,21 +3078,12 @@ CONTAINS
          END DO
 !$OMP END PARALLEL DO
          IF (ngroup > 1) CALL inter%alltoall(sendbuf, scount, sdispl, recvbuf, rcount, rdispl)
-         used_fft = .TRUE.
          IF (count > 0) THEN
             values_k(1:count, 1:1, 1:nkp) => recvbuf(1:count*nkp)
             CALL k_grid_to_cell_execute(fft_work_data, values_k, values_real=values_rs(batch:batch + count - 1, :, :), &
-                                        max_workspace_bytes=fft_bytes, &
-                                        used_fft=used_fft, require_fft=.TRUE., &
-                                        allow_direct_fallback=.FALSE.)
+                                        max_workspace_bytes=fft_bytes)
          END IF
-         fft_success = fft_success .AND. used_fft
       END DO
-      fft_status = MERGE(1, 0, fft_success)
-      CALL kpoint%blacs_env_all%para_env%min(fft_status)
-      IF (fft_status == 0) THEN
-         CPABORT("Inverse lattice FFT execution failed")
-      END IF
       CALL k_grid_to_cell_release(fft_work_data)
       IF (ngroup > 1) DEALLOCATE (sendbuf)
       NULLIFY (sendbuf)
