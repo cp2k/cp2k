@@ -45,7 +45,7 @@
       &HF
         FRACTION 1.0
         &INTERACTION_POTENTIAL
-          OMEGA 0.33
+          OMEGA ${OMEGA}
           POTENTIAL_TYPE ${POTENTIAL}
           @IF ${POTENTIAL} == MIX_CL
           SCALE_COULOMB 0.75
@@ -75,7 +75,7 @@
   &END PRINT
   &SUBSYS
     &CELL
-      ABC [bohr] 8.21 9.28 10.15
+      ABC [bohr] ${CELL_LENGTHS}
       PERIODIC ${PLANE}
     &END CELL
     &COORD

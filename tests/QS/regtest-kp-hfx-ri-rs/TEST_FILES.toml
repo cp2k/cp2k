@@ -27,18 +27,18 @@
   {matcher = "M031", tol = 1e-4, ref = 16435.48853}
 ]
 "06_RIRS_MIX_CL_Si_forces_stress.inp"                = [
-  {matcher = "M011", tol = 1e-8, ref = -8.407267323},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0146185035},
-  {matcher = "M031", tol = 1e-4, ref = -82816.55953}
+  {matcher = "M011", tol = 1e-8, ref = -8.408235255},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0145465309},
+  {matcher = "M031", tol = 1e-4, ref = -83735.27344}
 ]
 "07_RIRS_HSE06_Si_restart_band_structure.inp"        = [
   {matcher = "M011", tol = 1e-8, ref = -7.824027218},
   {matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.69347557}
 ]
 "08_RIRS_HF_Si_numeric_dlp_forces_stress.inp"        = [
-  {matcher = "M011", tol = 1e-8, ref = -7.597615889},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.00714480543},
-  {matcher = "M031", tol = 1e-4, ref = -159867.7289}
+  {matcher = "M011", tol = 1e-8, ref = -7.600116191},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.00709465517},
+  {matcher = "M031", tol = 1e-4, ref = -162566.4715}
 ]
 "09_RIRS_HF_HI_soc_forces_stress.inp"                = [
   {matcher = "M011", tol = 1e-8, ref = -11.71460721},
@@ -91,9 +91,9 @@
   {matcher = "M031", tol = 1e-4, ref = 5.223052595e-06}
 ]
 "22_RIRS_H2_slab_mix_cl.inp"                         = [
-  {matcher = "M011", tol = 1e-8, ref = -0.882174577},
-  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = 0.00487379539},
-  {matcher = "M031", tol = 1e-4, ref = 1.99915708e-05}
+  {matcher = "M011", tol = 1e-8, ref = -0.9100096135},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.0238100353},
+  {matcher = "M031", tol = 1e-4, ref = 8.698898118e-05}
 ]
 # Even MONKHORST-PACK mesh, shifted by half a mesh step: the density matrix changes sign from cell to cell of the supercell
 "23_RIRS_HSE06_Si_shifted_k_mesh_band_structure.inp" = [{matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.74173927}]

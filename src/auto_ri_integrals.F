@@ -713,7 +713,10 @@ CONTAINS
 !> \brief Matrix X_Pi = v_Pi/SQRT(M_PP λ_i) with Xᵀ M X = 1 from the eigenvectors v and eigenvalues λ of
 !>        M_PQ/SQRT(M_PP M_QQ), without the eigenvalues that are numerically zero or negative. M is the RI metric or
 !>        the overlap matrix of the functions of an atom or a cluster. The norms SQRT(M_PP) of steep and
-!>        diffuse RI functions differ by many orders of magnitude.
+!>        diffuse RI functions differ by many orders of magnitude. Blocks of functions between which all M_PQ are
+!>        exactly zero, such as the RI functions of one atom with different l or m, are diagonalized one after the
+!>        other. Otherwise rounding errors can mix eigenvectors with different l, and the amount of mixing depends on
+!>        the LAPACK library.
 !> \param M_PQ ...
 !> \param X_Pi ...
 !> \param indefinite M has an eigenvalue below -negative_eigenval_tolerance times the largest one. For the RI metric
@@ -728,28 +731,50 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'orthonormal_combinations_of_functions'
 
-      INTEGER                                            :: handle, i, n, rank
+      INTEGER                                            :: handle, i, n, n_block, n_checked
+      INTEGER, ALLOCATABLE                               :: kept(:), P(:)
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: done, is_new
       REAL(KIND=dp)                                      :: largest
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval, inverse_norm
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eigenvec
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval, eigenval_of_block, inverse_norm
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eigenvec, eigenvec_of_block
 
       CALL timeset(routineN, handle)
 
       n = SIZE(M_PQ, 1)
       CPASSERT(n > 0 .AND. SIZE(M_PQ, 2) == n)
       ALLOCATE (inverse_norm, SOURCE=[(1.0_dp/SQRT(M_PQ(i, i)), i=1, n)])
-      ALLOCATE (eigenvec(n, n), eigenval(n))
-      DO i = 1, n
-         eigenvec(:, i) = 0.5_dp*inverse_norm*(M_PQ(:, i) + M_PQ(i, :))*inverse_norm(i)
+      ALLOCATE (eigenvec(n, n), SOURCE=0.0_dp)
+      ALLOCATE (eigenval(n), P(n), is_new(n))
+      ALLOCATE (done(n), SOURCE=.FALSE.)
+      DO WHILE (.NOT. ALL(done))
+         ! P(1:n_block): the first function that is left and all functions connected with it by M_PQ /= 0
+         P(1) = FINDLOC(done, .FALSE., DIM=1)
+         done(P(1)) = .TRUE.
+         n_block = 1
+         n_checked = 0
+         DO WHILE (n_checked < n_block)
+            n_checked = n_checked + 1
+            is_new(:) = .NOT. done .AND. (M_PQ(:, P(n_checked)) /= 0.0_dp .OR. M_PQ(P(n_checked), :) /= 0.0_dp)
+            P(n_block + 1:n_block + COUNT(is_new)) = PACK([(i, i=1, n)], is_new)
+            n_block = n_block + COUNT(is_new)
+            done(:) = done .OR. is_new
+         END DO
+         ALLOCATE (eigenvec_of_block(n_block, n_block), eigenval_of_block(n_block))
+         DO i = 1, n_block
+            eigenvec_of_block(:, i) = 0.5_dp*inverse_norm(P(1:n_block))*inverse_norm(P(i))* &
+                                      (M_PQ(P(1:n_block), P(i)) + M_PQ(P(i), P(1:n_block)))
+         END DO
+         CALL diamat_all(eigenvec_of_block, eigenval_of_block, dac=.TRUE.)
+         eigenvec(P(1:n_block), P(1:n_block)) = eigenvec_of_block
+         eigenval(P(1:n_block)) = eigenval_of_block
+         DEALLOCATE (eigenvec_of_block, eigenval_of_block)
       END DO
-      CALL diamat_all(eigenvec, eigenval, dac=.TRUE.)
-      largest = eigenval(n)
-      IF (PRESENT(indefinite)) indefinite = largest <= 0.0_dp .OR. eigenval(1) < -negative_eigenval_tolerance*largest
-      rank = COUNT(eigenval > smallest_eigenval_of_metric*largest)
-      ALLOCATE (X_Pi(n, rank))
-      ! eigenvalues in ascending order: the last ones are kept
-      DO i = 1, rank
-         X_Pi(:, i) = inverse_norm*eigenvec(:, n - rank + i)/SQRT(eigenval(n - rank + i))
+      largest = MAXVAL(eigenval)
+      IF (PRESENT(indefinite)) indefinite = largest <= 0.0_dp .OR. MINVAL(eigenval) < -negative_eigenval_tolerance*largest
+      ALLOCATE (kept, SOURCE=PACK([(i, i=1, n)], eigenval > smallest_eigenval_of_metric*largest))
+      ALLOCATE (X_Pi(n, SIZE(kept)))
+      DO i = 1, SIZE(kept)
+         X_Pi(:, i) = inverse_norm*eigenvec(:, kept(i))/SQRT(eigenval(kept(i)))
       END DO
 
       CALL timestop(handle)
