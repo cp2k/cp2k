@@ -123,7 +123,7 @@ CONTAINS
       tol1 = SQRT(-LOG(eps*rcut*(2.0_dp*tol*alpha)**2))
       IF (cell%orthorhombic) THEN
          DO idim = 1, 3
-            gmax(idim) = NINT(0.25_dp + cell%hmat(idim, idim)*alpha*tol1/pi)
+            gmax(idim) = NINT(0.25_dp + ABS(cell%hmat(idim, idim))*alpha*tol1/pi)
          END DO
       ELSE
          DO idim = 1, 3

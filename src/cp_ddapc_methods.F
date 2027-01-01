@@ -673,7 +673,7 @@ CONTAINS
       tol1 = SQRT(-LOG(eps*rcut*(2.0_dp*tol*alpha)**2))
       IF (cell%orthorhombic) THEN
          DO iaxis = 1, 3
-            gmax(iaxis) = NINT(0.25_dp + cell%hmat(iaxis, iaxis)*alpha*tol1/pi)
+            gmax(iaxis) = NINT(0.25_dp + ABS(cell%hmat(iaxis, iaxis))*alpha*tol1/pi)
          END DO
       ELSE
          DO iaxis = 1, 3

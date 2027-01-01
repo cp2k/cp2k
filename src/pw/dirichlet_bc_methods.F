@@ -111,7 +111,6 @@ CONTAINS
       n_aa_cylindrical = poisson_params%dbc_params%n_aa_cylindrical
       aa_cylindrical_nsides => poisson_params%dbc_params%aa_cylindrical_nsides
       pw_grid => pw_pool%pw_grid
-      CALL setup_grid_axes(pw_grid, x_glbl, y_glbl, z_glbl, x_locl, y_locl, z_locl)
       n_dbcs = n_aa_planar + n_aa_cuboidal + n_planar + SUM(aa_cylindrical_nsides)
 
       SELECT CASE (poisson_params%ps_implicit_params%boundary_condition)
@@ -119,6 +118,7 @@ CONTAINS
          IF (n_dbcs == 0) THEN
             CPABORT("No Dirichlet region is defined.")
          END IF
+         CALL setup_grid_axes(pw_grid, x_glbl, y_glbl, z_glbl, x_locl, y_locl, z_locl)
 
          ALLOCATE (dbcs(n_dbcs))
          IF (unit_nr > 0) THEN

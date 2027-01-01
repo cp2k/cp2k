@@ -196,7 +196,7 @@ CONTAINS
 
       !CPASSERT(cell%orthorhombic)
       DO i = 1, 3
-         abc(i) = cell_hmat(i, i)
+         abc(i) = ABS(cell_hmat(i, i))
       END DO
       dim = COUNT(poisson_params%periodic == 1)
 

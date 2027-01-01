@@ -334,7 +334,7 @@ CONTAINS
       check = .TRUE.
       DO i = 1, 3
          IF (topology%cell%perd(i) == 0) THEN
-            check = check .AND. (dims(i) < cdims(i))
+            check = check .AND. (dims(i) < ABS(cdims(i)))
          END IF
       END DO
       my_ignore_outside_box = .FALSE.

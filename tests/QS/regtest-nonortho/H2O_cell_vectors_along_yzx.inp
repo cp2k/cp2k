@@ -1,0 +1,64 @@
+# The cell vectors A, B and C point along y, z and x. The total energy has to be the same as with
+# A, B and C along x, y and z. This checks an external potential, which depends on the position, and
+# the gradients that the SCCS model calculates with finite differences along the cell vectors.
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT H2O_cell_vectors_along_yzx
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_SET
+    POTENTIAL_FILE_NAME POTENTIAL
+    &EXTERNAL_POTENTIAL
+      FUNCTION A*SIN(2*3.14159265358979*X/B)
+      PARAMETERS A B
+      VALUES [eV] 1.0 [angstrom] 5.0
+    &END EXTERNAL_POTENTIAL
+    &MGRID
+      CUTOFF 200
+      &RS_GRID
+        DISTRIBUTION_TYPE DISTRIBUTED
+      &END RS_GRID
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-10
+    &END QS
+    &SCCS
+      DERIVATIVE_METHOD CD5
+      EPS_SCCS 1.0E-6
+      EPS_SCF 0.3
+    &END SCCS
+    &SCF
+      EPS_SCF 1.0E-6
+      MAX_SCF 30
+      SCF_GUESS ATOMIC
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PADE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      A 0.0 5.0 0.0
+      B 0.0 0.0 5.4
+      C 5.0 0.0 0.0
+    &END CELL
+    &COORD
+      O 1.1 0.0 -0.065587
+      H 1.0 -0.757136 0.520545
+      H 1.0 0.757136 0.520545
+    &END COORD
+    &KIND H
+      BASIS_SET DZVP-GTH-PADE
+      POTENTIAL GTH-PADE-q1
+    &END KIND
+    &KIND O
+      BASIS_SET DZVP-GTH-PADE
+      POTENTIAL GTH-PADE-q6
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

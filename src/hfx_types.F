@@ -2570,7 +2570,7 @@ CONTAINS
       DO i = 1, SIZE(x_data%neighbor_cells)
          R_max_stress = MAX(R_max_stress, MAXVAL(ABS(x_data%neighbor_cells(i)%cell_r(:))))
       END DO
-      R_max_stress = R_max_stress + ABS(MAXVAL(cell%hmat(:, :)))
+      R_max_stress = R_max_stress + MAXVAL(ABS(cell%hmat(:, :)))
       x_data%periodic_parameter%R_max_stress = R_max_stress
       x_data%neighbor_cell_hmat = cell%hmat
 

@@ -16,7 +16,7 @@ MODULE qs_active_space_methods
                          get_admm_env, &
                          admm_env_release
    USE atomic_kind_types, ONLY: atomic_kind_type
-   USE cell_types, ONLY: cell_type, use_perd_none, use_perd_xyz
+   USE cell_types, ONLY: cell_type, plane_distance, use_perd_none, use_perd_xyz
    USE cell_methods, ONLY: init_cell, set_cell_param, write_cell_low
    USE cp_blacs_env, ONLY: cp_blacs_env_type, cp_blacs_env_create, cp_blacs_env_release, BLACS_GRID_SQUARE
    USE cp_control_types, ONLY: dft_control_type, qs_control_type
@@ -1634,7 +1634,7 @@ CONTAINS
       LOGICAL                                            :: print1, print2, &
                                                             skip_load_balance_distributed
       REAL(KIND=dp)                                      :: dvol, erint, pair_int, &
-                                                            progression_factor, rc, rsize, t1, t2
+                                                            progression_factor, rsize, t1, t2
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eri
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
@@ -1764,12 +1764,9 @@ CONTAINS
 
          ! set the cutoff radius for the Greens function in case we use ANALYTIC Poisson solver
          CALL get_qs_env(qs_env, cell=cell)
-         rc = cell%hmat(1, 1)
-         DO iwa1 = 1, 3
-            ! TODO: I think this is not the largest possible radius inscribed in the cell
-            rc = MIN(rc, 0.5_dp*cell%hmat(iwa1, iwa1))
-         END DO
-         poisson_env%green_fft%radius = rc
+         ! largest sphere inside the cell
+         poisson_env%green_fft%radius = 0.5_dp*MIN(plane_distance(1, 0, 0, cell), plane_distance(0, 1, 0, cell), &
+                                                   plane_distance(0, 0, 1, cell))
 
          ! Overwrite the Greens function with the one we want
          CALL pw_eri_green_create(poisson_env%green_fft, eri_env)

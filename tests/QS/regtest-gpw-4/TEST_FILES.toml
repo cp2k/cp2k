@@ -51,6 +51,8 @@
 "H2O_wavelet_YZ.inp"     = [{matcher = "E_total", tol = 3e-14, ref = -16.58705135369517}]
 #function to compute splined values - distributed grids
 "NO2-EFG-1.inp"          = [{matcher = "M019", tol = 7e-09, ref = 0.2895206349779316}]
+# cell vectors A, B, C along y, z, x: reference value of ABC 6.0 6.0 6.4 with A, B, C along x, y, z
+"NO2-EFG-1_yzx.inp"      = [{matcher = "M019", tol = 1e-07, ref = 3.920234702129839}]
 "H2O-8.inp"              = [{matcher = "E_total", tol = 6e-13, ref = -16.99998002342145}]
 "H2O-9.inp"              = [{matcher = "E_total", tol = 5e-13, ref = -17.16151288985621}]
 # a system with a very small (1x1) KS matrix

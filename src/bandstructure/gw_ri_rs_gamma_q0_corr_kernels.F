@@ -869,7 +869,7 @@ CONTAINS
 
       n_atom = SIZE(particles)
       CALL q0_corr_slab_axes(cell%perd, i_par, i_normal)
-      l_z = cell%hmat(i_normal, i_normal)
+      l_z = ABS(cell%hmat(i_normal, i_normal))
       DO iatom = 1, n_atom
          d = particles(iatom)%r(i_normal) - particles(1)%r(i_normal)
          d = d - l_z*ANINT(d/l_z)
