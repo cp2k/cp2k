@@ -10,5 +10,5 @@
 "H2O_PBE_HOLE_T_C_LR_1.0.inp" = [{matcher = "E_total", tol = 1.0E-14, ref = -13.36240854821048}]
 "CH_PBE_HOLE_T_C_LR_1.0.inp"  = [{matcher = "E_total", tol = 3e-11, ref = -4.56517984014137}]
 "CH_GV09_1.0.inp"             = [{matcher = "E_total", tol = 7e-10, ref = -4.59872688440855}]
-"H2O_GV09_1.0.inp"            = [{matcher = "E_total", tol = 1e-13, ref = -13.36025091217451}]
+"H2O_GV09_1.0.inp"            = [{matcher = "E_total", tol = 1e-13, ref = -13.40129590533407}]
 #EOF

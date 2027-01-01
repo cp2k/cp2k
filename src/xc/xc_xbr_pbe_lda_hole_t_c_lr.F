@@ -387,7 +387,7 @@ CONTAINS
 
             Fermi = alpha/(EXP((Fx - mu)/N) + 1.0_dp)
 
-            e_0(ip) = e_0(ip) + (Fermi*e_0_pbe + (1.0_dp - Fermi)*e_0_br)*sx
+            e_0(ip) = e_0(ip) + Fermi*e_0_pbe + (1.0_dp - Fermi)*e_0_br
 
             IF (grad_deriv >= 1) THEN
 
@@ -396,17 +396,17 @@ CONTAINS
                dFermi_dtau = -Fermi**2/alpha/N*(e_tau_br/e_0_lda)*EXP((Fx - mu)/N)
                dFermi_dlaplace_rho = -Fermi**2/alpha/N*(e_laplace_rho_br/e_0_lda)*EXP((Fx - mu)/N)
 
-               e_rho(ip) = e_rho(ip) + (Fermi*e_rho_pbe + dFermi_drho*e_0_pbe + &
-                                        (1.0_dp - Fermi)*e_rho_br - dFermi_drho*e_0_br)*sx
+               e_rho(ip) = e_rho(ip) + Fermi*e_rho_pbe + dFermi_drho*e_0_pbe + &
+                           (1.0_dp - Fermi)*e_rho_br - dFermi_drho*e_0_br
 
-               e_ndrho(ip) = e_ndrho(ip) + (Fermi*e_ndrho_pbe + dFermi_dndrho*e_0_pbe + &
-                                            (1.0_dp - Fermi)*e_ndrho_br - dFermi_dndrho*e_0_br)*sx
+               e_ndrho(ip) = e_ndrho(ip) + Fermi*e_ndrho_pbe + dFermi_dndrho*e_0_pbe + &
+                             (1.0_dp - Fermi)*e_ndrho_br - dFermi_dndrho*e_0_br
 
-               e_tau(ip) = e_tau(ip) + (dFermi_dtau*e_0_pbe + &
-                                        (1.0_dp - Fermi)*e_tau_br - dFermi_dtau*e_0_br)*sx
+               e_tau(ip) = e_tau(ip) + dFermi_dtau*e_0_pbe + &
+                           (1.0_dp - Fermi)*e_tau_br - dFermi_dtau*e_0_br
 
-               e_laplace_rho(ip) = e_laplace_rho(ip) + (dFermi_dlaplace_rho*e_0_pbe + &
-                                                        (1.0_dp - Fermi)*e_laplace_rho_br - dFermi_dlaplace_rho*e_0_br)*sx
+               e_laplace_rho(ip) = e_laplace_rho(ip) + dFermi_dlaplace_rho*e_0_pbe + &
+                                   (1.0_dp - Fermi)*e_laplace_rho_br - dFermi_dlaplace_rho*e_0_br
             END IF
 
          END IF
@@ -659,7 +659,7 @@ CONTAINS
 
             Fermi = alpha/(EXP((Fx - mu)/N) + 1.0_dp)
 
-            e_0(ip) = e_0(ip) + (Fermi*e_0_pbe + (1.0_dp - Fermi)*e_0_br)*sx
+            e_0(ip) = e_0(ip) + Fermi*e_0_pbe + (1.0_dp - Fermi)*e_0_br
 
             IF (grad_deriv >= 1) THEN
 
@@ -668,17 +668,17 @@ CONTAINS
                dFermi_dtau = -Fermi**2/alpha/N*(e_tau_br/e_0_lda)*EXP((Fx - mu)/N)
                dFermi_dlaplace_rho = -Fermi**2/alpha/N*(e_laplace_rho_br/e_0_lda)*EXP((Fx - mu)/N)
 
-               e_rho(ip) = e_rho(ip) + (Fermi*e_rho_pbe + dFermi_drho*e_0_pbe + &
-                                        (1.0_dp - Fermi)*e_rho_br - dFermi_drho*e_0_br)*sx
+               e_rho(ip) = e_rho(ip) + Fermi*e_rho_pbe + dFermi_drho*e_0_pbe + &
+                           (1.0_dp - Fermi)*e_rho_br - dFermi_drho*e_0_br
 
-               e_ndrho(ip) = e_ndrho(ip) + (Fermi*e_ndrho_pbe + dFermi_dndrho*e_0_pbe + &
-                                            (1.0_dp - Fermi)*e_ndrho_br - dFermi_dndrho*e_0_br)*sx
+               e_ndrho(ip) = e_ndrho(ip) + Fermi*e_ndrho_pbe + dFermi_dndrho*e_0_pbe + &
+                             (1.0_dp - Fermi)*e_ndrho_br - dFermi_dndrho*e_0_br
 
-               e_tau(ip) = e_tau(ip) + (dFermi_dtau*e_0_pbe + &
-                                        (1.0_dp - Fermi)*e_tau_br - dFermi_dtau*e_0_br)*sx
+               e_tau(ip) = e_tau(ip) + dFermi_dtau*e_0_pbe + &
+                           (1.0_dp - Fermi)*e_tau_br - dFermi_dtau*e_0_br
 
-               e_laplace_rho(ip) = e_laplace_rho(ip) + (dFermi_dlaplace_rho*e_0_pbe + &
-                                                        (1.0_dp - Fermi)*e_laplace_rho_br - dFermi_dlaplace_rho*e_0_br)*sx
+               e_laplace_rho(ip) = e_laplace_rho(ip) + dFermi_dlaplace_rho*e_0_pbe + &
+                                   (1.0_dp - Fermi)*e_laplace_rho_br - dFermi_dlaplace_rho*e_0_br
             END IF
 
          END IF
