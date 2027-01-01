@@ -79,9 +79,9 @@ MODULE vibrational_analysis
         a_bohr, angstrom, bohr, boltzmann, c_light, debye, e_mass, h_bar, hertz, joule, kelvin, &
         kjmol, massunit, n_avogadro, pascal, vibfac, wavenumbers
    USE replica_methods,                 ONLY: rep_env_calc_e_f,&
-                                              rep_env_create
-   USE replica_types,                   ONLY: rep_env_release,&
-                                              replica_env_type
+                                              rep_env_create,&
+                                              rep_env_release
+   USE replica_types,                   ONLY: replica_env_type
    USE scine_utils,                     ONLY: write_scine
    USE util,                            ONLY: sort
 #include "../base/base_uses.f90"

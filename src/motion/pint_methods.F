@@ -137,9 +137,9 @@ MODULE pint_methods
         thermostat_gle, thermostat_none, thermostat_nose, thermostat_piglet, thermostat_pile, &
         thermostat_qtb
    USE replica_methods,                 ONLY: rep_env_calc_e_f,&
-                                              rep_env_create
-   USE replica_types,                   ONLY: rep_env_release,&
-                                              replica_env_type
+                                              rep_env_create,&
+                                              rep_env_release
+   USE replica_types,                   ONLY: replica_env_type
    USE simpar_types,                    ONLY: create_simpar_type,&
                                               release_simpar_type
 #include "../base/base_uses.f90"
