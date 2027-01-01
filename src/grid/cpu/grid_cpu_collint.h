@@ -23,8 +23,23 @@
 #define GRID_MAX_LP_OPTIMIZED 9
 
 #if (GRID_DO_COLLOCATE)
+#include <stdint.h>
 #define GRID_CONST_WHEN_COLLOCATE const
 #define GRID_CONST_WHEN_INTEGRATE
+
+/*******************************************************************************
+ * \brief Lazily zeroes local z-plane k on first touch by a worker thread.
+ ******************************************************************************/
+static inline void touch_z_plane(uint8_t *touched_z, double *grid, const int k,
+                                 const int nz, const size_t plane_elems) {
+  if (touched_z != NULL && plane_elems > 0) {
+    cp_assert(k >= 0 && k < nz);
+    if (!touched_z[k]) {
+      memset(grid + (size_t)k * plane_elems, 0, plane_elems * sizeof(double));
+      touched_z[k] = 1;
+    }
+  }
+}
 #else
 #define GRID_CONST_WHEN_COLLOCATE
 #define GRID_CONST_WHEN_INTEGRATE const
@@ -345,7 +360,12 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
                    const int npts_global[3], const int npts_local[3],
                    const int shift_local[3], const double radius,
                    GRID_CONST_WHEN_COLLOCATE double *cxyz,
-                   GRID_CONST_WHEN_INTEGRATE double *grid) {
+                   GRID_CONST_WHEN_INTEGRATE double *grid
+#if (GRID_DO_COLLOCATE)
+                   ,
+                   uint8_t *touched_z
+#endif
+) {
 
   // *** position of the gaussian product
   //
@@ -458,6 +478,9 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
 
   // Loop over k dimension of the cube.
   const int kstart = *((*sphere_bounds_iter)++);
+#if (GRID_DO_COLLOCATE)
+  const size_t plane_elems = (size_t)npts_local[0] * (size_t)npts_local[1];
+#endif
   const size_t cxy_size = (lp + 1) * (lp + 1) * 2;
   double cxy[cxy_size];
   for (int k1 = kstart; k1 <= 0; k1++) {
@@ -470,6 +493,8 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
 #if (GRID_DO_COLLOCATE)
     // collocate
     ortho_cxyz_to_cxy(lp, k1, k2, cmax, pol, cxyz, cxy);
+    touch_z_plane(touched_z, grid, kg1, npts_local[2], plane_elems);
+    touch_z_plane(touched_z, grid, kg2, npts_local[2], plane_elems);
 #endif
 
     // Specialize the entire row loop once per pair of planes.
@@ -900,7 +925,12 @@ static inline void __attribute__((always_inline)) general_cijk_kloop_low(
     const double radius, const int num_squarings, const double exp_ij[],
     const double exp_jk[], const double exp_ik[], double *cij,
     GRID_CONST_WHEN_COLLOCATE double *cijk,
-    GRID_CONST_WHEN_INTEGRATE double *grid) {
+    GRID_CONST_WHEN_INTEGRATE double *grid
+#if (GRID_DO_COLLOCATE)
+    ,
+    uint8_t *touched_z
+#endif
+) {
 
   const double *h0 = dh[0], *h1 = dh[1], *h2 = dh[2];
   const double h00 = h0[0] * h0[0] + h0[1] * h0[1] + h0[2] * h0[2];
@@ -935,6 +965,9 @@ static inline void __attribute__((always_inline)) general_cijk_kloop_low(
   const double disc_k2_coeff = h00 * det_dh2;
 
   const int cij_size = (lp + 1) * (lp + 1);
+#if (GRID_DO_COLLOCATE)
+  const size_t plane_elems = (size_t)npts_local[0] * (size_t)npts_local[1];
+#endif
   for (int k = index_min[2]; k <= index_max[2]; k++) {
     const int kg = map_k[k - index_min[2]];
     if (kg < 0) {
@@ -968,6 +1001,7 @@ static inline void __attribute__((always_inline)) general_cijk_kloop_low(
 #if (GRID_DO_COLLOCATE)
     // collocate
     general_cijk_to_cij(lp, dk, cijk, cij);
+    touch_z_plane(touched_z, grid, kg, npts_local[2], plane_elems);
     general_cij_to_grid(lp, k, kg, jsmin, jsmax, npts_local, index_min,
                         index_max, map_i, map_j, sections_i, sections_j, dh, gp,
                         radius, num_squarings, exp_ij, exp_jk, exp_ik, cij,
@@ -997,7 +1031,12 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
                      const int npts_local[3], const int shift_local[3],
                      const int border_width[3], const double radius,
                      GRID_CONST_WHEN_COLLOCATE double *cijk,
-                     GRID_CONST_WHEN_INTEGRATE double *grid) {
+                     GRID_CONST_WHEN_INTEGRATE double *grid
+#if (GRID_DO_COLLOCATE)
+                     ,
+                     uint8_t *touched_z
+#endif
+) {
 
   // Default for border_mask == 0.
   int bounds_i[2] = {0, npts_local[0] - 1};
@@ -1106,14 +1145,24 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
         general_cijk_kloop_low(ilp, npts_local, index_min, index_max, map_i,
                                map_j, map_k, sections_i, sections_j, sections_k,
                                dh, gp, radius, num_squarings, exp_ij, exp_jk,
-                               exp_ik, cij, cijk, grid);
+                               exp_ik, cij, cijk, grid
+#if (GRID_DO_COLLOCATE)
+                               ,
+                               touched_z
+#endif
+        );
       }
     }
   } else {
     general_cijk_kloop_low(lp, npts_local, index_min, index_max, map_i, map_j,
                            map_k, sections_i, sections_j, sections_k, dh, gp,
                            radius, num_squarings, exp_ij, exp_jk, exp_ik, cij,
-                           cijk, grid);
+                           cijk, grid
+#if (GRID_DO_COLLOCATE)
+                           ,
+                           touched_z
+#endif
+    );
   }
 }
 
@@ -1267,7 +1316,12 @@ general_cxyz_to_grid(const int border_mask, const int lp, const double zetp,
                      const int npts_local[3], const int shift_local[3],
                      const int border_width[3], const double radius,
                      GRID_CONST_WHEN_COLLOCATE double *cxyz,
-                     GRID_CONST_WHEN_INTEGRATE double *grid) {
+                     GRID_CONST_WHEN_INTEGRATE double *grid
+#if (GRID_DO_COLLOCATE)
+                     ,
+                     uint8_t *touched_z
+#endif
+) {
 
   const size_t cijk_size = (lp + 1) * (lp + 1) * (lp + 1);
   double cijk[cijk_size];
@@ -1278,7 +1332,7 @@ general_cxyz_to_grid(const int border_mask, const int lp, const double zetp,
   general_cxyz_to_cijk(lp, dh, cxyz, cijk);
   general_cijk_to_grid(border_mask, lp, zetp, dh, dh_inv, rp, npts_global,
                        npts_local, shift_local, border_width, radius, cijk,
-                       grid);
+                       grid, touched_z);
 #else
   // integrate
   general_cijk_to_grid(border_mask, lp, zetp, dh, dh_inv, rp, npts_global,
@@ -1299,18 +1353,33 @@ cxyz_to_grid(const bool orthorhombic, const int border_mask, const int lp,
              const int npts_global[3], const int npts_local[3],
              const int shift_local[3], const int border_width[3],
              const double radius, GRID_CONST_WHEN_COLLOCATE double *cxyz,
-             GRID_CONST_WHEN_INTEGRATE double *grid) {
+             GRID_CONST_WHEN_INTEGRATE double *grid
+#if (GRID_DO_COLLOCATE)
+             ,
+             uint8_t *touched_z
+#endif
+) {
 
   enum grid_library_kernel k;
   if (orthorhombic && border_mask == 0) {
     k = (GRID_DO_COLLOCATE) ? GRID_COLLOCATE_ORTHO : GRID_INTEGRATE_ORTHO;
     ortho_cxyz_to_grid(lp, zetp, dh, dh_inv, rp, npts_global, npts_local,
-                       shift_local, radius, cxyz, grid);
+                       shift_local, radius, cxyz, grid
+#if (GRID_DO_COLLOCATE)
+                       ,
+                       touched_z
+#endif
+    );
   } else {
     k = (GRID_DO_COLLOCATE) ? GRID_COLLOCATE_GENERAL : GRID_INTEGRATE_GENERAL;
     general_cxyz_to_grid(border_mask, lp, zetp, dh, dh_inv, rp, npts_global,
                          npts_local, shift_local, border_width, radius, cxyz,
-                         grid);
+                         grid
+#if (GRID_DO_COLLOCATE)
+                         ,
+                         touched_z
+#endif
+    );
   }
   grid_library_counter_add(lp, GRID_BACKEND_CPU, k, 1);
 }
@@ -1490,7 +1559,12 @@ cab_to_grid(const bool orthorhombic, const int border_mask, const int la_max,
             const int npts_local[3], const int shift_local[3],
             const int border_width[3], const double radius,
             const int cab_stride, GRID_CONST_WHEN_COLLOCATE double *cab,
-            GRID_CONST_WHEN_INTEGRATE double *grid) {
+            GRID_CONST_WHEN_INTEGRATE double *grid
+#if (GRID_DO_COLLOCATE)
+            ,
+            uint8_t *touched_z
+#endif
+) {
 
   // Check if radius is too small to be mapped onto grid of given resolution.
   double dh_max = 0.0;
@@ -1523,7 +1597,8 @@ cab_to_grid(const bool orthorhombic, const int border_mask, const int la_max,
   cab_to_cxyz(la_max, la_min, lb_max, lb_min, prefactor, ra, rb, rp, cab_stride,
               cab, cxyz);
   cxyz_to_grid(orthorhombic, border_mask, lp, zetp, dh, dh_inv, rp, npts_global,
-               npts_local, shift_local, border_width, radius, cxyz, grid);
+               npts_local, shift_local, border_width, radius, cxyz, grid,
+               touched_z);
 #else
   // integrate
   cxyz_to_grid(orthorhombic, border_mask, lp, zetp, dh, dh_inv, rp, npts_global,
