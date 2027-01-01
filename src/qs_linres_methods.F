@@ -73,8 +73,10 @@ MODULE qs_linres_methods
                                               qs_loc_env_create,&
                                               qs_loc_env_type
    USE qs_loc_utils,                    ONLY: loc_write_restart,&
+                                              match_localized_states_to_ref,&
                                               qs_loc_control_init,&
-                                              qs_loc_init
+                                              qs_loc_init,&
+                                              retain_history
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
    USE qs_p_env_methods,                ONLY: p_env_check_i_alloc,&
@@ -91,7 +93,7 @@ MODULE qs_linres_methods
 
    ! *** Public subroutines ***
    PUBLIC :: linres_localize, linres_solver
-   PUBLIC :: linres_write_restart, linres_read_restart
+   PUBLIC :: linres_write_restart, linres_read_restart, linres_restart_file_name
    PUBLIC :: build_dm_response
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_methods'
@@ -121,8 +123,10 @@ CONTAINS
       INTEGER                                            :: iounit, ispin, istate, nmoloc(2)
       LOGICAL                                            :: my_centers_only
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: mos_localized
+      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: mos_ref
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
       TYPE(localized_wfn_control_type), POINTER          :: localized_wfn_control
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(qs_loc_env_type), POINTER                     :: qs_loc_env
@@ -139,8 +143,8 @@ CONTAINS
       my_centers_only = .FALSE.
       IF (PRESENT(centers_only)) my_centers_only = centers_only
 
-      NULLIFY (mos, mo_coeff, qs_loc_env)
-      CALL get_qs_env(qs_env=qs_env, mos=mos)
+      NULLIFY (matrix_s, mos, mo_coeff, mos_ref, qs_loc_env)
+      CALL get_qs_env(qs_env=qs_env, matrix_s=matrix_s, mos=mos)
       ALLOCATE (qs_loc_env)
       CALL qs_loc_env_create(qs_loc_env)
       linres_control%qs_loc_env => qs_loc_env
@@ -168,6 +172,25 @@ CONTAINS
       DO ispin = 1, nspins
          CALL qs_loc_driver(qs_env, qs_loc_env, loc_print_section, myspin=ispin, &
                             ext_mo_coeff=mos_localized(ispin))
+      END DO
+
+      ! The response functions in the restart files belong to the localized orbitals of the run that wrote them. A new
+      ! localization can give the same orbitals in another order and with opposite signs: undo this.
+      IF (localized_wfn_control%set_of_states == state_loc_all) THEN
+         IF (linres_control%linres_restart) THEN
+            ! without a file, mos_ref stays equal to mos_localized and nothing changes
+            CALL retain_history(mos_ref, mos_localized)
+            CALL linres_read_restart(qs_env, lr_section, mos_ref, 1, "psi0")
+            DO ispin = 1, nspins
+               CALL match_localized_states_to_ref(mos_localized(ispin), mos_ref(ispin), matrix_s(1)%matrix, &
+                                                  localized_wfn_control%centers_set(ispin)%array)
+            END DO
+            CALL cp_fm_release(mos_ref)
+         END IF
+         CALL linres_write_restart(qs_env, lr_section, mos_localized, 1, "psi0")
+      END IF
+
+      DO ispin = 1, nspins
          CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff)
          CALL cp_fm_to_fm(mos_localized(ispin), mo_coeff)
       END DO
@@ -904,7 +927,7 @@ CONTAINS
 
          IF (iounit > 0) THEN
             WRITE (UNIT=iounit, FMT="(T2,A)") &
-               "LINRES| Writing response functions to the restart file <"//TRIM(ADJUSTL(filename))//">"
+               "LINRES| Writing the restart file <"//TRIM(ADJUSTL(filename))//">"
          END IF
 
          !
@@ -962,6 +985,41 @@ CONTAINS
    END SUBROUTINE linres_write_restart
 
 ! **************************************************************************************************
+!> \brief Name of the restart file that is read for one response function
+!> \param logger ...
+!> \param linres_section ...
+!> \param my_middle part of the file name that belongs to this response function, e.g. RESTART-nmr_p
+!> \return ...
+! **************************************************************************************************
+   FUNCTION linres_restart_file_name(logger, linres_section, my_middle) RESULT(filename)
+
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(section_vals_type), POINTER                   :: linres_section
+      CHARACTER(LEN=*), INTENT(IN)                       :: my_middle
+      CHARACTER(LEN=default_path_length)                 :: filename
+
+      INTEGER                                            :: ia, ie, n_rep_val, restart_position
+      TYPE(section_vals_type), POINTER                   :: print_key
+
+      CALL section_vals_val_get(linres_section, "WFN_RESTART_FILE_NAME", n_rep_val=n_rep_val)
+
+      IF (n_rep_val > 0) THEN
+         CALL section_vals_val_get(linres_section, "WFN_RESTART_FILE_NAME", c_val=filename)
+         CALL xstring(filename, ia, ie)
+         ! the full name of one restart file, such as WATER-RESTART-nmr_p.lr, is shortened to its root WATER-
+         restart_position = INDEX(filename(ia:ie), "RESTART-", BACK=.TRUE.)
+         IF (restart_position > 0 .AND. filename(MAX(ia, ie - 2):ie) == ".lr") ie = ia + restart_position - 2
+         filename = filename(ia:ie)//TRIM(my_middle)//".lr"
+      ELSE
+         ! try to read from the filename that is generated automatically from the printkey
+         print_key => section_vals_get_subs_vals(linres_section, "PRINT%RESTART")
+         filename = cp_print_key_generate_filename(logger, print_key, &
+                                                   extension=".lr", middle_name=TRIM(my_middle), my_local=.FALSE.)
+      END IF
+
+   END FUNCTION linres_restart_file_name
+
+! **************************************************************************************************
 !> \brief ...
 !> \param qs_env ...
 !> \param linres_section ...
@@ -991,7 +1049,7 @@ CONTAINS
       CHARACTER(LEN=default_path_length)                 :: filename
       CHARACTER(LEN=default_string_length)               :: my_middle
       INTEGER :: handle, i, i_block, ia, ie, iostat, iounit, ispin, iv, iv1, ivec_tmp, j, &
-         max_block, n_rep_val, nao, nao_tmp, nmo, nmo_tmp, nspins, nspins_tmp, rst_unit
+         max_block, nao, nao_tmp, nmo, nmo_tmp, nspins, nspins_tmp, rst_unit
       LOGICAL                                            :: file_exists, file_is_valid
       REAL(KIND=dp)                                      :: eps_in_file
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: orbital_in_file
@@ -1002,13 +1060,12 @@ CONTAINS
       TYPE(linres_control_type), POINTER                 :: linres_control
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(section_vals_type), POINTER                   :: print_key
 
       file_exists = .FALSE.
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (linres_control, mos, para_env, logger, print_key, vecbuffer)
+      NULLIFY (linres_control, mos, para_env, logger, vecbuffer)
       logger => cp_get_default_logger()
 
       iounit = cp_print_key_unit_nr(logger, linres_section, &
@@ -1023,9 +1080,6 @@ CONTAINS
 
       rst_unit = -1
       IF (para_env%is_source()) THEN
-         CALL section_vals_val_get(linres_section, "WFN_RESTART_FILE_NAME", &
-                                   n_rep_val=n_rep_val)
-
          CALL XSTRING(tag, ia, ie)
          IF (PRESENT(ind)) THEN
             my_middle = "RESTART-"//tag(ia:ie)//TRIM(ADJUSTL(cp_to_string(ivec)))
@@ -1033,16 +1087,7 @@ CONTAINS
             my_middle = "RESTART-"//tag(ia:ie)
          END IF
 
-         IF (n_rep_val > 0) THEN
-            CALL section_vals_val_get(linres_section, "WFN_RESTART_FILE_NAME", c_val=filename)
-            CALL xstring(filename, ia, ie)
-            filename = filename(ia:ie)//TRIM(my_middle)//".lr"
-         ELSE
-            ! try to read from the filename that is generated automatically from the printkey
-            print_key => section_vals_get_subs_vals(linres_section, "PRINT%RESTART")
-            filename = cp_print_key_generate_filename(logger, print_key, &
-                                                      extension=".lr", middle_name=TRIM(my_middle), my_local=.FALSE.)
-         END IF
+         filename = linres_restart_file_name(logger, linres_section, my_middle)
          INQUIRE (FILE=filename, exist=file_exists)
          !
          ! open file
@@ -1055,7 +1100,7 @@ CONTAINS
                            unit_number=rst_unit)
 
             IF (iounit > 0) WRITE (iounit, "(T2,A)") &
-               "LINRES| Reading response wavefunctions from the restart file <"//TRIM(ADJUSTL(filename))//">"
+               "LINRES| Reading the restart file <"//TRIM(ADJUSTL(filename))//">"
          ELSE
             IF (iounit > 0) WRITE (iounit, "(T2,A)") &
                "LINRES| Restart file  <"//TRIM(ADJUSTL(filename))//"> not found"
@@ -1133,9 +1178,15 @@ CONTAINS
                ALLOCATE (centers_and_order_in_file, MOLD=centers_and_solving_order)
                ALLOCATE (orbital_in_file(nao))
                READ (rst_unit, IOSTAT=iostat) eps_in_file, centers_and_order_in_file
-               IF (iostat == 0) file_is_valid = eps_in_file <= linres_control%eps .AND. &
-                                                MAXVAL(ABS(centers_and_solving_order - centers_and_order_in_file)) < &
-                                                SQRT(linres_control%eps)
+               IF (iostat == 0) THEN
+                  ! with all centers in the file, the order in which they were solved does not matter
+                  IF (ind == NINT(MAXVAL(centers_and_order_in_file(4, :, :)))) THEN
+                     centers_and_order_in_file(4, :, :) = centers_and_solving_order(4, :, :)
+                  END IF
+                  file_is_valid = eps_in_file <= linres_control%eps .AND. &
+                                  MAXVAL(ABS(centers_and_solving_order - centers_and_order_in_file)) < &
+                                  SQRT(linres_control%eps)
+               END IF
             END IF
             ! compare all coefficients: an orbital with the opposite sign has a response with the opposite sign
             DO ispin = 1, nspins

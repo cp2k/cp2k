@@ -513,7 +513,9 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="WFN_RESTART_FILE_NAME", &
                           variants=["RESTART_FILE_NAME"], &
                           description="Root of the file names where to read the response functions from "// &
-                          "which to restart the calculation of the linear response", &
+                          "which to restart the calculation of the linear response, for example WATER- for "// &
+                          "WATER-RESTART-nmr_p.lr and WATER-RESTART-nmr_rxp.lr. The full name of one of these "// &
+                          "files can be given, too. The other files are then read as well.", &
                           usage="WFN_RESTART_FILE_NAME <FILENAME>", &
                           type_of_var=lchar_t)
       CALL section_add_keyword(section, keyword)
@@ -568,7 +570,8 @@ CONTAINS
          CALL cp_print_key_section_create(print_key, __LOCATION__, "RESTART", &
                                           description="Controls the dumping of restart file of the response wavefunction. "// &
                                           "For each set of response functions, i.e. for each perturbation, "// &
-                                          "one different restart file is dumped. These restart files should be "// &
+                                          "one different restart file is dumped. Another file contains the localized "// &
+                                          "orbitals (LOCALIZE). These restart files should be "// &
                                           "employed only to restart the same type of LINRES calculation, "// &
                                           "i.e. with the same perturbation.", &
                                           print_level=low_print_level, common_iter_levels=3, each_iter_names=s2a("ITER"), &

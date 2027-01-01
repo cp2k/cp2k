@@ -214,31 +214,32 @@ CONTAINS
                                  ispin, print_loc_section, zij=zij_fm_set, only_initial_out=.TRUE.)
 
       sweeps = 0
+      converged = .TRUE.
 
       SELECT CASE (method)
       CASE (do_loc_jacobi)
          CALL jacobi_rotations(weights, zij_fm_set, vectors, para_env, max_iter=max_iter, &
                                eps_localization=eps_localization, sweeps=sweeps, &
                                out_each=out_each, target_time=target_time, start_time=start_time, &
-                               restricted=restricted)
+                               restricted=restricted, converged=converged)
       CASE (do_loc_gapo)
          IF (my_do_mixed) THEN
             IF (nextra > 0) THEN
                IF (PRESENT(guess_mos)) THEN
                   CALL jacobi_cg_edf_ls(para_env, weights, zij_fm_set, vectors, max_iter, &
                                         eps_localization, sweeps, out_each, nextra, &
-                                        qs_loc_env%localized_wfn_control%do_cg_po, &
+                                        qs_loc_env%localized_wfn_control%do_cg_po, converged, &
                                         nmo=nmo, vectors_2=vectors_2, mos_guess=guess_mos)
                ELSE
                   CALL jacobi_cg_edf_ls(para_env, weights, zij_fm_set, vectors, max_iter, &
                                         eps_localization, sweeps, out_each, nextra, &
-                                        qs_loc_env%localized_wfn_control%do_cg_po, &
+                                        qs_loc_env%localized_wfn_control%do_cg_po, converged, &
                                         nmo=nmo, vectors_2=vectors_2)
                END IF
             ELSE
                CALL jacobi_cg_edf_ls(para_env, weights, zij_fm_set, vectors, max_iter, &
                                      eps_localization, sweeps, out_each, 0, &
-                                     qs_loc_env%localized_wfn_control%do_cg_po)
+                                     qs_loc_env%localized_wfn_control%do_cg_po, converged)
             END IF
          ELSE
             CPABORT("GAPO works only with STATES MIXED")
@@ -255,7 +256,7 @@ CONTAINS
             CALL jacobi_rotations(weights, zij_fm_set, vectors, para_env, max_iter=max_iter, &
                                   eps_localization=eps_localization, sweeps=sweeps, &
                                   out_each=out_each, target_time=target_time, start_time=start_time, &
-                                  restricted=restricted)
+                                  restricted=restricted, converged=converged)
          END IF
       CASE (do_loc_crazy)
          CALL crazy_rotations(weights, zij_fm_set, vectors, max_iter=max_iter, max_crazy_angle=max_crazy_angle, &
@@ -270,7 +271,7 @@ CONTAINS
                CALL jacobi_rotations(weights, zij_fm_set, vectors, para_env, max_iter=max_iter, &
                                      eps_localization=eps_localization, sweeps=sweeps, &
                                      out_each=out_each, target_time=target_time, start_time=start_time, &
-                                     restricted=restricted)
+                                     restricted=restricted, converged=converged)
             ELSE
                IF (output_unit > 0) WRITE (output_unit, "(T4,A,I6,/,T4,A)") &
                   " Crazy Wannier localization not converged after ", sweeps, &
@@ -279,7 +280,7 @@ CONTAINS
          END IF
       CASE (do_loc_direct)
          CALL direct_mini(weights, zij_fm_set, vectors, max_iter=max_iter, &
-                          eps_localization=eps_localization, iterations=sweeps)
+                          eps_localization=eps_localization, iterations=sweeps, converged=converged)
       CASE (do_loc_l1_norm_sd)
          IF (.NOT. cell%orthorhombic) THEN
             CPABORT("Non-orthorhombic cell with the selected method NYI")
@@ -296,8 +297,13 @@ CONTAINS
          CPABORT("Unknown localization method")
       END SELECT
       IF (output_unit > 0) THEN
-         IF (sweeps <= max_iter) WRITE (output_unit, '(T4,A,I3,A,I6,A)') " Localization  for spin ", ispin, &
-            " converged in ", sweeps, " iterations"
+         IF (.NOT. converged) THEN
+            WRITE (output_unit, '(T4,A,I3,A,I6,A)') " Localization  for spin ", ispin, &
+               " not converged after ", sweeps, " iterations"
+         ELSE IF (sweeps > 0) THEN
+            WRITE (output_unit, '(T4,A,I3,A,I6,A)') " Localization  for spin ", ispin, &
+               " converged in ", sweeps, " iterations"
+         END IF
       END IF
 
       CALL centers_spreads_berry(qs_loc_env, nmoloc, cell, weights, &
