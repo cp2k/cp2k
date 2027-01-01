@@ -1020,7 +1020,7 @@ CONTAINS
                DO ipgf = 1, npgfa(iset)
                   igrid_level = gaussian_gridlevel(gridlevel_info, zeta(ipgf, iset))
                   rs_grid => rs_v(igrid_level)
-                  map_it(ipgf) = map_gaussian_here(rs_grid, cell%h_inv, ra, offset, group_size, my_pos)
+                  map_it(ipgf) = map_gaussian_here(rs_grid, ra, offset, group_size, my_pos)
                END DO
                offset = offset + 1
                !
@@ -1221,7 +1221,7 @@ CONTAINS
                         zetp = zeta(ipgf, iset) + zeta(jpgf, jset)
                         igrid_level = gaussian_gridlevel(gridlevel_info, zetp)
                         rs_grid => rs_v(igrid_level)
-                        map_it2(ipgf, jpgf) = map_gaussian_here(rs_grid, cell%h_inv, ra, offset, group_size, my_pos)
+                        map_it2(ipgf, jpgf) = map_gaussian_here(rs_grid, ra, offset, group_size, my_pos)
                      END DO
                   END DO
                   offset = offset + 1
@@ -1441,7 +1441,7 @@ CONTAINS
                igrid_level = gaussian_gridlevel(gridlevel_info, zeta(ipgf, iset))
                rs_grid => rs_v(igrid_level)
 
-               IF (map_gaussian_here(rs_grid, cell%h_inv, ra, offset, group_size, my_pos)) THEN
+               IF (map_gaussian_here(rs_grid, ra, offset, group_size, my_pos)) THEN
                   radius = exp_radius_very_extended(la_min=la_min(iset), la_max=la_max(iset), &
                                                     lb_min=0, lb_max=0, ra=ra, rb=ra, rp=ra, &
                                                     zetp=zeta(ipgf, iset), eps=eps_rho_rspace, &

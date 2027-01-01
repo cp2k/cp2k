@@ -193,7 +193,7 @@ CONTAINS
                               zetp = zeta(ipgf, iset) + zeta(jpgf, jset)
                               igrid_level = gaussian_gridlevel(gridlevel_info, zetp)
                               rs_grid => rs_rho(igrid_level)
-                              map_it2(ipgf, jpgf) = map_gaussian_here(rs_grid, cell%h_inv, ra, offset, group_size, my_pos)
+                              map_it2(ipgf, jpgf) = map_gaussian_here(rs_grid, ra, offset, group_size, my_pos)
                            END DO
                         END DO
                         ! skip empty sets (not uncommon for soft nuclear basis)
@@ -474,7 +474,7 @@ CONTAINS
                            zetp = zeta(ipgf, iset) + zeta(jpgf, jset)
                            igrid_level = gaussian_gridlevel(gridlevel_info, zetp)
                            rs_grid => rs_rho(igrid_level)
-                           map_it2(ipgf, jpgf) = map_gaussian_here(rs_grid, cell%h_inv, ra, offset, group_size, my_pos)
+                           map_it2(ipgf, jpgf) = map_gaussian_here(rs_grid, ra, offset, group_size, my_pos)
                         END DO
                      END DO
                      ! skip empty sets (not uncommon for soft nuclear basis)

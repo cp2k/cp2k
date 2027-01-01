@@ -2429,7 +2429,7 @@ CONTAINS
 
                   ! The last three parameters are used to check whether a given function is within the own range.
                   ! Here, it is always the case, so let's enforce it because mod(0, 1)==0
-                  IF (map_gaussian_here(rs_v(igrid_level), cell%h_inv, ra, 0, 1, 0)) THEN
+                  IF (map_gaussian_here(rs_v(igrid_level), ra, 0, 1, 0)) THEN
                      DO ipgf = 1, npgfa(iset)
                         o1 = (ipgf - 1)*ncoset(la_max(iset))
                         igrid_level = gaussian_gridlevel(pw_env_ext%gridlevel_info, zeta(ipgf, iset))

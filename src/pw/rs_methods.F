@@ -303,7 +303,8 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      IF (.NOT. pw_grid%orthorhombic) THEN
+      IF (.NOT. pw_grid%orthorhombic .OR. &
+          ANY([pw_grid%dh(1, 1), pw_grid%dh(2, 2), pw_grid%dh(3, 3)] < 0.0_dp)) THEN
          CALL cp_abort(__LOCATION__, &
                        "The Dirichlet and dielectric regions of the implicit Poisson solver are "// &
                        "implemented only for cell vectors A, B, C along +x, +y, +z.")

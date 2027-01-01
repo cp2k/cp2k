@@ -47,7 +47,8 @@ ortho_cx_to_grid(const int lp, const int k1, const int k2, const int j1,
   const int jd = (2 * j1 - 1) / 2; // distance from center in grid points
   const double jr = jd * dh[1][1]; // distance from center in a.u.
   const double jremain = kremain - jr * jr;
-  const int istart = (int)ceil(-1e-8 - sqrt(fmax(0.0, jremain)) * dh_inv[0][0]);
+  const double dx_inv = fabs(dh_inv[0][0]);
+  const int istart = (int)ceil(-1e-8 - sqrt(fmax(0.0, jremain)) * dx_inv);
   const int iend = 1 - istart;
 
   for (int i = istart; i <= iend; i++) {
@@ -145,7 +146,8 @@ static inline void ortho_cxy_to_grid(
   const int kd = (2 * k1 - 1) / 2; // distance from center in grid points
   const double kr = kd * dh[2][2]; // distance from center in a.u.
   const double kremain = disr_radius * disr_radius - kr * kr;
-  const int jstart = (int)ceil(-1e-8 - sqrt(fmax(0.0, kremain)) * dh_inv[1][1]);
+  const double dy_inv = fabs(dh_inv[1][1]);
+  const int jstart = (int)ceil(-1e-8 - sqrt(fmax(0.0, kremain)) * dy_inv);
 
   const size_t cx_size = (lp + 1) * 4;
   double cx[cx_size];
@@ -220,14 +222,14 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
   // hence (0.0,0.0,0.0) in real space is rsgrid%lb on the rsgrid in Fortran
   // and (1,1,1) on grid here in C.
 
-  // cubecenter(:) = FLOOR(MATMUL(dh_inv, rp))
+  // cubecenter(:) = MATMUL(dh_inv, rp), rounded as in grid_cube_center
   int cubecenter[3];
   for (int i = 0; i < 3; i++) {
     double dh_inv_rp = 0.0;
     for (int j = 0; j < 3; j++) {
       dh_inv_rp += dh_inv[j][i] * rp[j];
     }
-    cubecenter[i] = (int)floor(dh_inv_rp);
+    cubecenter[i] = grid_cube_center(dh_inv_rp, dh[i][i]);
   }
 
   double roffset[3];
@@ -236,14 +238,15 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
   }
 
   // The radius is discretized, which makes sphere bounds cacheable.
-  const double drmin = fmin(dh[0][0], fmin(dh[1][1], dh[2][2]));
+  const double drmin =
+      fmin(fabs(dh[0][0]), fmin(fabs(dh[1][1]), fabs(dh[2][2])));
   const double disr_radius =
       grid_sphere_radius(grid_sphere_index(radius, drmin), drmin);
 
   // Cube bounds.
   int lb_cube[3], ub_cube[3];
   for (int i = 0; i < 3; i++) {
-    lb_cube[i] = (int)ceil(-1e-8 - disr_radius * dh_inv[i][i]);
+    lb_cube[i] = (int)ceil(-1e-8 - disr_radius * fabs(dh_inv[i][i]));
     ub_cube[i] = 1 - lb_cube[i];
     // If grid is not period check that cube fits without wrapping.
     if (npts_global[i] != npts_local[i]) {
@@ -307,7 +310,7 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
   const int (*map)[2 * cmax + 1] = (const int (*)[2 * cmax + 1]) map_mutable;
 
   // Loop over k dimension of the cube.
-  const int kstart = (int)ceil(-1e-8 - disr_radius * dh_inv[2][2]);
+  const int kstart = (int)ceil(-1e-8 - disr_radius * fabs(dh_inv[2][2]));
   const size_t cxy_size = (lp + 1) * (lp + 1) * 2;
   double cxy[cxy_size];
   for (int k1 = kstart; k1 <= 0; k1++) {

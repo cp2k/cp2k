@@ -272,11 +272,6 @@ compute_cube_properties(const T radius, const T *const __restrict__ dh_,
   rp1 = compute_coordinates(dh_inv_, rp.x, rp.y, rp.z);
   // convert_to_lattice_coordinates(dh_inv_, rp, &rp1);
 
-  /* compute the grid point that is the closest to the sphere center. */
-  cubecenter.x = std::floor(rp1.x);
-  cubecenter.y = std::floor(rp1.y);
-  cubecenter.z = std::floor(rp1.z);
-
   /* setting up the cube parameters */
 
   if (orthorhombic_) {
@@ -305,6 +300,10 @@ compute_cube_properties(const T radius, const T *const __restrict__ dh_,
     const T disr_radius =
         grid_sphere_radius(grid_sphere_index(radius, drmin), drmin);
 
+    cubecenter.x = grid_cube_center(rp1.x, dh_[0]);
+    cubecenter.y = grid_cube_center(rp1.y, dh_[4]);
+    cubecenter.z = grid_cube_center(rp1.z, dh_[8]);
+
     rp2.x = cubecenter.x;
     rp2.y = cubecenter.y;
     rp2.z = cubecenter.z;
@@ -328,9 +327,9 @@ compute_cube_properties(const T radius, const T *const __restrict__ dh_,
     /* it is in the lattice vector frame */
     rp3 = compute_coordinates(dh_inv_, rp2.x, rp2.y, rp2.z);
     /* lower and upper bounds */
-    lb_cube.x = std::ceil(-1e-8 - rp3.x);
-    lb_cube.y = std::ceil(-1e-8 - rp3.y);
-    lb_cube.z = std::ceil(-1e-8 - rp3.z);
+    lb_cube.x = std::ceil(-1e-8 - std::abs(rp3.x));
+    lb_cube.y = std::ceil(-1e-8 - std::abs(rp3.y));
+    lb_cube.z = std::ceil(-1e-8 - std::abs(rp3.z));
 
     /* it is in the lattice vector frame */
     rp2 = compute_coordinates(dh_inv_, roffset.x, roffset.y, roffset.z);
@@ -348,6 +347,11 @@ compute_cube_properties(const T radius, const T *const __restrict__ dh_,
     cube_size.z = 2 - 2 * lb_cube.z;
     return disr_radius;
   } else {
+    /* grid point below the center of the Gaussian */
+    cubecenter.x = std::floor(rp1.x);
+    cubecenter.y = std::floor(rp1.y);
+    cubecenter.z = std::floor(rp1.z);
+
     int3 ub_cube;
 
     lb_cube.x = INT_MAX;

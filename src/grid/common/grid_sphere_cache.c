@@ -23,11 +23,16 @@ static int single_sphere_bounds(const double disr_radius, const double dh[3][3],
 
   int ibound = 0;
 
+  // dh_inv is negative for a cell vector along -x, -y or -z.
+  const double dx_inv = fabs(dh_inv[0][0]);
+  const double dy_inv = fabs(dh_inv[1][1]);
+  const double dz_inv = fabs(dh_inv[2][2]);
+
   // The cube contains an even number of grid points in each direction and
   // collocation is always performed on a pair of two opposing grid points.
   // Hence, the points with index 0 and 1 are both assigned distance zero via
   // the formular distance=(2*index-1)/2.
-  const int kgmin = ceil(-1e-8 - disr_radius * dh_inv[2][2]);
+  const int kgmin = ceil(-1e-8 - disr_radius * dz_inv);
   if (bounds != NULL) {
     bounds[ibound] = kgmin;
   }
@@ -36,7 +41,7 @@ static int single_sphere_bounds(const double disr_radius, const double dh[3][3],
     const int kd = (2 * kg - 1) / 2; // distance from center in grid points
     const double kr = kd * dh[2][2]; // distance from center in a.u.
     const double kremain = disr_radius * disr_radius - kr * kr;
-    const int jgmin = ceil(-1e-8 - sqrt(fmax(0.0, kremain)) * dh_inv[1][1]);
+    const int jgmin = ceil(-1e-8 - sqrt(fmax(0.0, kremain)) * dy_inv);
     if (bounds != NULL) {
       bounds[ibound] = jgmin;
     }
@@ -45,7 +50,7 @@ static int single_sphere_bounds(const double disr_radius, const double dh[3][3],
       const int jd = (2 * jg - 1) / 2; // distance from center in grid points
       const double jr = jd * dh[1][1]; // distance from center in a.u.
       const double jremain = kremain - jr * jr;
-      const int igmin = ceil(-1e-8 - sqrt(fmax(0.0, jremain)) * dh_inv[0][0]);
+      const int igmin = ceil(-1e-8 - sqrt(fmax(0.0, jremain)) * dx_inv);
       if (bounds != NULL) {
         bounds[ibound] = igmin;
       }
@@ -102,8 +107,9 @@ void grid_sphere_cache_lookup(const double radius, const double dh[3][3],
   // Prepare the cache.
   grid_sphere_cache *cache = grid_library_get_sphere_cache();
 
-  // Find or create cache entry for given grid.
-  const double dr0 = dh[0][0], dr1 = dh[1][1], dr2 = dh[2][2];
+  // Find or create cache entry for given grid. The bounds do not depend on the
+  // direction of the cell vectors.
+  const double dr0 = fabs(dh[0][0]), dr1 = fabs(dh[1][1]), dr2 = fabs(dh[2][2]);
   grid_sphere_cache_entry *entry = NULL;
   bool found = false;
 
