@@ -40,14 +40,16 @@ CONTAINS
 !> \param max_ev optional maximum absolute eigenvalue
 !> \param relative_eps optional threshold relative to the largest eigenvalue
 !> \param layout optional single-rank eigensolver layout
+!> \param inverse_power inverse of the power on the same retained eigenspace
 ! **************************************************************************************************
-   SUBROUTINE local_complex_power(matrix, exponent, eps, cond_nr, min_ev, max_ev, relative_eps, layout)
+   SUBROUTINE local_complex_power(matrix, exponent, eps, cond_nr, min_ev, max_ev, relative_eps, layout, inverse_power)
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: matrix
       REAL(KIND=dp), INTENT(IN)                          :: exponent, eps
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: cond_nr, min_ev, max_ev
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: relative_eps
       TYPE(cp_fm_struct_type), INTENT(IN), OPTIONAL, &
          TARGET                                          :: layout
+      COMPLEX(KIND=dp), INTENT(OUT), OPTIONAL            :: inverse_power(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'local_complex_power'
 
@@ -71,18 +73,19 @@ CONTAINS
       eigenvalue_cutoff = eps
       IF (PRESENT(relative_eps)) eigenvalue_cutoff = MAX(eps, relative_eps*MAXVAL(eigenvalues))
 
-      ! Reconstruct matrix**exponent as X X^H, where
-      ! X = U*diag(eigenvalues**(exponent/2)).
+      ! X Xᴴ with X = U diag(λ^(exponent/2)). Use matrix as scratch for the inverse
+      ! power on the same eigenspace before overwriting it with the requested power.
       DO i = 1, n
          IF (eigenvalue_cutoff < eigenvalues(i)) THEN
             sqrt_power_eval = eigenvalues(i)**(0.5_dp*exponent)
+            IF (PRESENT(inverse_power)) matrix(:, i) = eigenvectors(:, i)*eigenvalues(i)**(-0.5_dp*exponent)
+            eigenvectors(:, i) = eigenvectors(:, i)*sqrt_power_eval
          ELSE
-            sqrt_power_eval = 0.0_dp
+            IF (PRESENT(inverse_power)) matrix(:, i) = z_zero
+            eigenvectors(:, i) = z_zero
          END IF
-         eigenvectors(:, i) = eigenvectors(:, i)*sqrt_power_eval
       END DO
-
-      ! X X^H = U*diag(eigenvalues**exponent)*U^H.
+      IF (PRESENT(inverse_power)) CALL gemm_square(matrix, 'N', matrix, 'C', inverse_power)
       CALL gemm_square(eigenvectors, 'N', eigenvectors, 'C', matrix)
 
       DEALLOCATE (eigenvalues, eigenvectors)
