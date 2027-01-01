@@ -96,8 +96,7 @@ MODULE kpoint_methods
                                               z_zero
    USE mathlib,                         ONLY: inv_3x3
    USE memory_utilities,                ONLY: reallocate
-   USE message_passing,                 ONLY: mp_cart_type,&
-                                              mp_comm_type,&
+   USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
    USE parallel_gemm_api,               ONLY: contract_ABA_diag,&
                                               parallel_gemm
@@ -929,9 +928,7 @@ CONTAINS
 
       INTEGER                                            :: handle, igr, ngr, niogrp, nkp, &
                                                             nkp_grp, nkp_loc, npe, unit_nr
-      INTEGER, DIMENSION(2)                              :: dims, pos
       LOGICAL                                            :: aux_fit
-      TYPE(mp_cart_type)                                 :: comm_cart
       TYPE(mp_para_env_type), POINTER                    :: para_env_inter_kp, para_env_kp
 
       CALL timeset(routineN, handle)
@@ -988,10 +985,7 @@ CONTAINS
             CPABORT("kpoint%parallel_group_size cannot be smaller than -1")
          END IF
          nkp_grp = npe/ngr
-         ! processor dimensions
-         dims(1) = ngr
-         dims(2) = nkp_grp
-         IF ((dims(1)*dims(2) /= npe)) THEN
+         IF (ngr*nkp_grp /= npe) THEN
             CPABORT("Number of processors is not divisible by the kpoint group size.")
          END IF
          IF (nkp_grp > nkp) THEN
@@ -999,13 +993,12 @@ CONTAINS
          END IF
 
          ! Create the subgroups, one for each k-point group and one interconnecting group
-         CALL comm_cart%create(comm_old=para_env, ndims=2, dims=dims)
-         pos = comm_cart%mepos_cart
+         ! A group consists of neighboring ranks: less communication between nodes in the
+         ! diagonalization if the ranks are placed on the nodes one after the other.
          ALLOCATE (para_env_kp)
-         CALL para_env_kp%from_split(comm_cart, pos(2))
+         CALL para_env_kp%from_split(para_env, para_env%mepos/ngr)
          ALLOCATE (para_env_inter_kp)
-         CALL para_env_inter_kp%from_split(comm_cart, pos(1))
-         CALL comm_cart%free()
+         CALL para_env_inter_kp%from_split(para_env, MODULO(para_env%mepos, ngr))
 
          niogrp = 0
          IF (para_env%is_source()) niogrp = 1
