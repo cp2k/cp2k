@@ -949,6 +949,8 @@ if(CP2K_USE_LIBTORCH)
   if(CP2K_USE_SKALA_FTORCH)
     find_package(FTorch CONFIG REQUIRED)
     # FTorch 2.0 does not install a package version file. Check its array API.
+    # TODO: Replace the probe with a versioned find_package once the minimum
+    # supported FTorch release includes the version file (FTorch PR #677).
     include(CheckFortranSourceCompiles)
     function(cp2k_check_ftorch)
       get_target_property(CMAKE_REQUIRED_INCLUDES FTorch::ftorch
