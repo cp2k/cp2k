@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -534,6 +534,9 @@ CONTAINS
          DO ic = 1, crys_sym%nrtot
             krot(1:3, 1:3) = krot_cache(1:3, 1:3, ic)
             DO isign = 1, 2
+               IF (ALLOCATED(crys_sym%mesh_op)) THEN
+                  IF (.NOT. crys_sym%mesh_op(isign, ic)) CYCLE
+               END IF
                ir = MERGE(crys_sym%ibrot(ic), -crys_sym%ibrot(ic), isign == 1)
                IF (ir == crys_sym%kpop(is)) CYCLE
                kgvec(1:3) = crys_sym%kpmesh(1:3, is) - &
@@ -586,6 +589,9 @@ CONTAINS
             frot(1:3, 1:3) = frot_cache(1:3, 1:3, ic)
             krot(1:3, 1:3) = krot_cache(1:3, 1:3, ic)
             DO isign = 1, 2
+               IF (ALLOCATED(crys_sym%mesh_op)) THEN
+                  IF (.NOT. crys_sym%mesh_op(isign, ic)) CYCLE
+               END IF
                ir = MERGE(crys_sym%ibrot(ic), -crys_sym%ibrot(ic), isign == 1)
                IF (ir == crys_sym%kpop(is)) CYCLE
                kgvec(1:3) = crys_sym%kpmesh(1:3, is) - &

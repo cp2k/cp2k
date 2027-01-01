@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -80,6 +80,8 @@ MODULE cryssym
       REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE :: kpmesh
       INTEGER, DIMENSION(:, :), ALLOCATABLE       :: kplink
       INTEGER, DIMENSION(:), ALLOCATABLE          :: kpop
+      ! Spatial operations with and without time reversal on the actual shifted mesh.
+      LOGICAL, ALLOCATABLE                        :: mesh_op(:, :)
       !SPGLIB
       CHARACTER(LEN=11)                           :: international_symbol = ""
       CHARACTER(LEN=6)                            :: pointgroup_symbol = ""
@@ -240,6 +242,7 @@ CONTAINS
       IF (ALLOCATED(csym%kpop)) THEN
          DEALLOCATE (csym%kpop)
       END IF
+      IF (ALLOCATED(csym%mesh_op)) DEALLOCATE (csym%mesh_op)
       IF (ALLOCATED(csym%rt)) THEN
          DEALLOCATE (csym%rt)
       END IF
@@ -473,6 +476,7 @@ CONTAINS
 
       csym%nkpoint = 0
       csym%mesh(1:3) = nk(1:3)
+      IF (ALLOCATED(csym%mesh_op)) DEALLOCATE (csym%mesh_op)
       csym%nrtot = 0
       IF (ALLOCATED(csym%rt)) DEALLOCATE (csym%rt)
       IF (ALLOCATED(csym%vt)) DEALLOCATE (csym%vt)
@@ -664,6 +668,7 @@ CONTAINS
       csym%spglib_backend = spglib_backend
       csym%nkpoint = 0
       csym%mesh(1:3) = 0
+      IF (ALLOCATED(csym%mesh_op)) DEALLOCATE (csym%mesh_op)
       csym%nrtot = 0
       IF (ALLOCATED(csym%rt)) DEALLOCATE (csym%rt)
       IF (ALLOCATED(csym%vt)) DEALLOCATE (csym%vt)
@@ -1223,6 +1228,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: eps
       REAL(KIND=dp), DIMENSION(3)                        :: rr
 
+      CALL prepare_mesh_operations(csym, xkp(:, 1))
       nkpts = SIZE(wkp)
       eps = MAX(1.e-12_dp, 10.0_dp*csym%delta)
       ALLOCATE (kscore(nkpts), op_score(nrot), krot(3, 3, nrot))
@@ -1248,6 +1254,7 @@ CONTAINS
 
          DO iop = 1, nrot
             DO isign = 1, 2
+               IF (.NOT. csym%mesh_op(isign, iop)) CYCLE
                rr(1:3) = MATMUL(REAL(krot(1:3, 1:3, iop), KIND=dp), xkp(1:3, i))
                kr = csym%ibrot(iop)
                IF (isign == 2) THEN
@@ -1678,6 +1685,7 @@ CONTAINS
                                                             nskipped
       INTEGER, DIMENSION(3, 3)                           :: krot
       LOGICAL                                            :: valid
+      LOGICAL, ALLOCATABLE                               :: allowed(:, :)
       REAL(KIND=dp)                                      :: eps
       REAL(KIND=dp), DIMENSION(3)                        :: rr
 
@@ -1685,6 +1693,12 @@ CONTAINS
       eps = MAX(1.e-12_dp, 10.0_dp*csym%delta)
       nskipped = 0
 
+      CALL prepare_mesh_operations(csym, xkp(:, 1))
+      ALLOCATE (allowed(2, nrot))
+      DO iop = 1, nrot
+         krot = reciprocal_rotation(srot(:, :, iop))
+         allowed(:, iop) = mesh_symmetry(krot, xkp(:, 1), csym%mesh)
+      END DO
       wkp = 0.0_dp
       kpop = 0
       csym%kplink(1, :) = 0
@@ -1699,6 +1713,7 @@ CONTAINS
          DO iop = 1, nrot
             krot = reciprocal_rotation(srot(:, :, iop))
             DO isign = 1, 2
+               IF (.NOT. allowed(isign, iop)) CYCLE
                rr(1:3) = MATMUL(REAL(krot(1:3, 1:3), KIND=dp), xkp(1:3, i))
                IF (isign == 2) rr(1:3) = -rr(1:3)
 
@@ -1770,6 +1785,9 @@ CONTAINS
          IF (iop > SIZE(csym%rt, 3)) CYCLE
          IF (csym%ibrot(iop) == 0) CYCLE
          DO ibsign = 1, 2
+            IF (ALLOCATED(csym%mesh_op)) THEN
+               IF (.NOT. csym%mesh_op(ibsign, iop)) CYCLE
+            END IF
             wcart(1:3) = alat*(xref(1)*b1(1:3) + xref(2)*b2(1:3) + xref(3)*b3(1:3))
             wcart(1:3) = kp_apply_operation(wcart(1:3), csym%rt(1:3, 1:3, iop))
             IF (ibsign == 2) THEN
@@ -1845,6 +1863,52 @@ CONTAINS
    END FUNCTION reciprocal_rotation
 
 ! **************************************************************************************************
+!> \brief A rotation must permute the entire quadrature, not just map one pair of points.
+!>        In mesh indices both the linear part D R D^-1 and the offset D (R o - o)
+!>        must be integral, where D is the diagonal matrix of mesh dimensions.
+!> \param krot reciprocal lattice rotation
+!> \param origin first mesh point o, including any shift
+!> \param mesh dimensions of the regular grid
+!> \return compatibility of R and -R, respectively
+! **************************************************************************************************
+   PURE FUNCTION mesh_symmetry(krot, origin, mesh) RESULT(allowed)
+      INTEGER, INTENT(IN)                                :: krot(3, 3)
+      REAL(dp), INTENT(IN)                               :: origin(3)
+      INTEGER, INTENT(IN)                                :: mesh(3)
+      LOGICAL                                            :: allowed(2)
+
+      REAL(dp)                                           :: mapped(3), rotation(3, 3)
+      TYPE(crys_sym_grid_type)                           :: grid(1)
+
+      rotation(:, :) = REAL(krot, dp)
+      mapped = MATMUL(rotation, origin)
+      grid(1) = crys_sym_grid_type(mesh, spherical=.TRUE.)
+      allowed(1) = crys_sym_grid_compatible(rotation, mapped - origin, grid)
+      allowed(2) = crys_sym_grid_compatible(-rotation, -mapped - origin, grid)
+   END FUNCTION mesh_symmetry
+
+! **************************************************************************************************
+!> \brief Cache the allowed mappings for representative selection and subsequent star completion.
+!> \param csym crystal symmetry with Cartesian rotations and regular mesh dimensions
+!> \param origin first mesh point
+! **************************************************************************************************
+   SUBROUTINE prepare_mesh_operations(csym, origin)
+      TYPE(csym_type), INTENT(INOUT)                     :: csym
+      REAL(dp), INTENT(IN)                               :: origin(3)
+
+      INTEGER                                            :: i
+      REAL(dp)                                           :: h_inv(3, 3), krot(3, 3)
+
+      h_inv = inv_3x3(csym%hmat)
+      ALLOCATE (csym%mesh_op(2, csym%nrtot))
+      DO i = 1, csym%nrtot
+         ! Convert the Cartesian rotation to the reciprocal lattice basis before rounding.
+         krot = MATMUL(TRANSPOSE(csym%hmat), MATMUL(csym%rt(:, :, i), TRANSPOSE(h_inv)))
+         csym%mesh_op(:, i) = mesh_symmetry(NINT(krot), origin, csym%mesh)
+      END DO
+   END SUBROUTINE prepare_mesh_operations
+
+! **************************************************************************************************
 !> \brief Reduce a CP2K Monkhorst-Pack mesh using K290 symmetry operations
 !> \param csym ...
 !> \param xkp full k-point mesh in reciprocal lattice coordinates
@@ -1881,6 +1945,7 @@ CONTAINS
       eps = MAX(1.e-12_dp, 10.0_dp*csym%delta)
       nskipped_overlaps = 0
 
+      CALL prepare_mesh_operations(csym, xkp(:, 1))
       wkp = 0.0_dp
       kpop = 0
       csym%kplink(1, :) = 0
@@ -1894,6 +1959,7 @@ CONTAINS
 
          DO iop = 1, nc
             DO ibsign = 1, 2
+               IF (.NOT. csym%mesh_op(ibsign, iop)) CYCLE
                kr = ib(iop)
                wcart(1:3) = alat*(xkp(1, i)*b1(1:3) + xkp(2, i)*b2(1:3) + xkp(3, i)*b3(1:3))
                wcart(1:3) = kp_apply_operation(wcart(1:3), r(1:3, 1:3, kr))
