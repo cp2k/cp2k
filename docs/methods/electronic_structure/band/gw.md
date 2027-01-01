@@ -231,7 +231,9 @@ automatically for the material:
   ([RI_RS/AUTO_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.AUTO_RI)): CP2K starts
   from a large RI basis and compresses it for every atom. On average, the system gets
   [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.AUTO_RI.RI_AO_RATIO) RI
-  functions per basis function. We recommend `RI_AO_RATIO 3` (this is also the default).
+  functions per basis function. We recommend `RI_AO_RATIO 3` (this is also the default). By default,
+  the RI functions of an atom are optimized for this atom alone up to 3.1, and for larger values
+  also for its nearest neighbors.
 - **Automatic RI-RS grid**
   ([RI_RS/GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.GRID_OPTIMIZATION)):
   CP2K optimizes the positions of the grid points around every atom such that the RI-RS formula

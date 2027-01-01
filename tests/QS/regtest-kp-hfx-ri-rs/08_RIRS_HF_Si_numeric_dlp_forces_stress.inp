@@ -47,6 +47,7 @@
           D_LP_COMPUTATION NUMERIC
           EPS_FILTER 1.0E-2
           &AUTO_RI
+            MAX_CHANGE_DENSITY_MATRIX 10.0
             RI_AO_RATIO 2
           &END AUTO_RI
           &GRID_OPTIMIZATION

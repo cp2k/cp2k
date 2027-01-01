@@ -11,39 +11,39 @@
 # eigenvalue of the overlap matrix from the screening. ADMM: QS/regtest-kp-hfx-ri-rs-admm
 "01_RIRS_HF_Si_energy.inp"                           = [{matcher = "M011", tol = 1e-8, ref = -7.640553487}]
 "02_RIRS_PBE0_Si_UKS_GAPW_forces_stress.inp"         = [
-  {matcher = "M011", tol = 1e-8, ref = -7.828251526},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0140897124},
-  {matcher = "M031", tol = 1e-4, ref = 6627.701863}
+  {matcher = "M011", tol = 1e-8, ref = -7.833238085},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0141622782},
+  {matcher = "M031", tol = 1e-4, ref = 3463.088976}
 ]
 "03_RIRS_HF_Si_force_debug.inp"                      = [{matcher = "DEBUG_force_sum", tol = 5.0E-5, ref = 0.0000000}]
 "04_RIRS_PBE0_Al_smearing_forces_stress.inp"         = [
-  {matcher = "M011", tol = 1e-8, ref = -4.046668306},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0110501172},
-  {matcher = "M031", tol = 1e-4, ref = 257970.8445}
+  {matcher = "M011", tol = 1e-8, ref = -4.048132014},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0112431745},
+  {matcher = "M031", tol = 1e-4, ref = 257148.5322}
 ]
 "05_RIRS_HSE06_HI_soc_forces_stress.inp"             = [
-  {matcher = "M011", tol = 1e-8, ref = -11.99842917},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0123004489},
-  {matcher = "M031", tol = 1e-4, ref = 15208.42497}
+  {matcher = "M011", tol = 1e-8, ref = -12.00254036},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0165000441},
+  {matcher = "M031", tol = 1e-4, ref = 16435.48853}
 ]
 "06_RIRS_MIX_CL_Si_forces_stress.inp"                = [
-  {matcher = "M011", tol = 1e-8, ref = -8.406129611},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0142750156},
-  {matcher = "M031", tol = 1e-4, ref = -79850.42706}
+  {matcher = "M011", tol = 1e-8, ref = -8.407267323},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.0146185035},
+  {matcher = "M031", tol = 1e-4, ref = -82816.55953}
 ]
 "07_RIRS_HSE06_Si_restart_band_structure.inp"        = [
   {matcher = "M011", tol = 1e-8, ref = -7.824027218},
   {matcher = "BS_band_5_energy", tol = 1e-6, ref = 10.69347557}
 ]
 "08_RIRS_HF_Si_numeric_dlp_forces_stress.inp"        = [
-  {matcher = "M011", tol = 1e-8, ref = -7.583352605},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.00773123569},
-  {matcher = "M031", tol = 1e-4, ref = -142781.5705}
+  {matcher = "M011", tol = 1e-8, ref = -7.597615889},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.00714480543},
+  {matcher = "M031", tol = 1e-4, ref = -159867.7289}
 ]
 "09_RIRS_HF_HI_soc_forces_stress.inp"                = [
-  {matcher = "M011", tol = 1e-8, ref = -11.69331332},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0128089617},
-  {matcher = "M031", tol = 1e-4, ref = -5337.300802}
+  {matcher = "M011", tol = 1e-8, ref = -11.71460721},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -0.000575168743},
+  {matcher = "M031", tol = 1e-4, ref = 1211.140587}
 ]
 "11_RIRS_HF_He_overlap_eigenvalue.inp"               = [{matcher = "M011", tol = 1e-8, ref = -2.809556083}]
 # Atoms of the H chain more than 5 Angstrom apart are outside the range of the overlap: their density matrix
@@ -78,16 +78,17 @@
 # three SCF steps with Broyden mixing, starting from the density matrix of that file
 "18_PBE_Si_energy.inp"                               = [{matcher = "M011", tol = 1e-8, ref = -7.818063430924926}]
 "19_RIRS_HSE06_Si_restart_from_PBE.inp"              = [{matcher = "M011", tol = 1e-8, ref = -7.842902052}]
-# Two-dimensional exchange with out-of-plane forces and in-plane stress.
+# Two-dimensional exchange with out-of-plane forces and in-plane stress. To save time, only 22 has p
+# functions in the RI basis.
 "20_RIRS_HF_H2_slab.inp"                             = [
-  {matcher = "M011", tol = 1e-8, ref = -1.104935764},
-  {matcher = "QS_atom_1_force_z", tol = 1e-5, ref = 0.0672472617},
-  {matcher = "M031", tol = 1e-4, ref = 1.078284321e-05}
+  {matcher = "M011", tol = 1e-8, ref = -1.104204417},
+  {matcher = "QS_atom_1_force_z", tol = 1e-5, ref = 0.0670997179},
+  {matcher = "M031", tol = 1e-4, ref = 8.239442914e-06}
 ]
 "21_RIRS_H2_slab_short_range.inp"                    = [
-  {matcher = "M011", tol = 1e-8, ref = -0.797354187},
-  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = 0.00120983524},
-  {matcher = "M031", tol = 1e-4, ref = 5.926507532e-06}
+  {matcher = "M011", tol = 1e-8, ref = -0.7968471328},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = 0.000753500589},
+  {matcher = "M031", tol = 1e-4, ref = 5.223052595e-06}
 ]
 "22_RIRS_H2_slab_mix_cl.inp"                         = [
   {matcher = "M011", tol = 1e-8, ref = -0.882174577},

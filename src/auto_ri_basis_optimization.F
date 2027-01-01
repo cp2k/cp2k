@@ -111,6 +111,9 @@ MODULE auto_ri_basis_optimization
    INTEGER, PARAMETER :: columns_per_block = 32
    ! ε of Eq. (22)
    REAL(KIND=dp), PARAMETER :: allowed_loss_of_removed_exponents = 0.5_dp
+   ! The part of φ_p with one l is regarded as a rounding error if its squared norm in the RI metric is below this
+   ! fraction of (φ_p|φ_p) = 1
+   REAL(KIND=dp), PARAMETER :: rounding_noise_of_l_parts = 1.0E-16_dp
    ! M_ss of Eq. (20) is increased by this fraction, because functions with neighbouring exponents are nearly
    ! linearly dependent in a dense pool
    REAL(KIND=dp), PARAMETER :: relative_shift_of_M_ss = 1.0E-10_dp
@@ -289,7 +292,10 @@ CONTAINS
 !                                                                                                  !
 ! λ_0 = ε/N_at Σ_{A,p} λ_p,   p left out by RI_AO_RATIO,                                           !
 !                                                                                                  !
-! and at least the rounding errors of λ_p (rounding_noise_of_lambda).                              !
+! and at least the rounding errors of λ_p (rounding_noise_of_lambda). First, the parts of φ_p with !
+! one l whose squared norm in the metric (1) is below rounding_noise_of_l_parts are set to zero:   !
+! they can be rounding errors, and multiplied by a large λ_p these could decide which exponents    !
+! are removed.                                                                                     !
 ! With                                                                                             !
 !                                                                                                  !
 ! M_st = (φ_slm_l|φ_tlm_l),   F^A_st = Σ_{p∈A,m_l} max(λ_p, λ_0) U_(slm_l)p U_(tlm_l)p,      (20)  !
@@ -1699,7 +1705,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Eqs. (20)-(22): fits the functions φ_p by fewer exponents of the pool, one is removed after
-!>        the other. The coefficients U_Pp of the removed exponents are zero on exit.
+!>        the other. The coefficients U_Pp of the removed exponents and of rounding errors are zero on exit.
 !> \param auto_ri U_Pp of the selected functions
 !> \param ri_rs RI pool of every kind and RI metric
 !> \param lambda λ_p of all functions, indexed (p, atom); the selected ones are the first of every atom
@@ -1711,8 +1717,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'remove_unneeded_exponents'
 
-      INTEGER                                            :: first, handle, i, iatom, ikind, iset, &
-                                                            ishell, l, lmax, m, nopt, nref
+      INTEGER                                            :: first, handle, i, iatom, ikind, iopt, &
+                                                            iset, ishell, l, lmax, m, nopt, nref
       INTEGER, ALLOCATABLE                               :: atoms(:), kind_of_atom(:), P(:)
       REAL(KIND=dp)                                      :: lambda_0
       REAL(KIND=dp), ALLOCATABLE                         :: F_st(:, :, :), fit_st(:, :), M_PQ(:, :)
@@ -1746,6 +1752,11 @@ CONTAINS
                nopt = auto_ri%sizes_opt_RI(atoms(i))
                first = auto_ri%U_Pp_atom_offset(atoms(i))
                U_Pp(1:nref, 1:nopt) => auto_ri%U_Pp_atom(first:first + nref*nopt - 1)
+               ! Rounding errors: parts of φ_p with this l that are set to zero
+               DO iopt = 1, nopt
+                  IF (SUM([(DOT_PRODUCT(U_Pp(P + m, iopt), MATMUL(M_PQ(P, P), U_Pp(P + m, iopt))), m=0, 2*l)]) &
+                      < rounding_noise_of_l_parts) U_Pp([(P + m, m=0, 2*l)], iopt) = 0.0_dp
+               END DO
                DO m = 0, 2*l
                   F_st(:, :, i) = F_st(:, :, i) + &
                                   MATMUL(U_Pp(P + m, :)*SPREAD(MAX(lambda(:nopt, atoms(i)), lambda_0), 1, SIZE(P)), &

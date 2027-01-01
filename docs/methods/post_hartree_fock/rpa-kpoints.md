@@ -147,7 +147,9 @@ The keywords and convergence parameters are:
   [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.AUTO_RI.RI_AO_RATIO):
   Automatic RI basis. `RI_AO_RATIO` is the number of RI basis functions per Gaussian basis function
   (default: 3). The benchmark below was computed with 4 and an earlier version of `AUTO_RI`. The
-  error decreases further with larger values.
+  error decreases further with larger values. By default, the RI functions of an atom are optimized
+  for this atom alone up to 3.1, and for larger values also for its nearest neighbors: compare total
+  energies only between calculations with the same `RI_AO_RATIO`.
 - [RI_RS/GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.GRID_OPTIMIZATION)
   with
   [RS_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.GRID_OPTIMIZATION.RS_AO_RATIO):

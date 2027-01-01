@@ -55,7 +55,7 @@
         &RI_RS
           EPS_FILTER 1.0E-10
           &AUTO_RI
-            LMAX 1
+            LMAX ${LMAX}
             RI_AO_RATIO 3
           &END AUTO_RI
           &GRID_OPTIMIZATION
