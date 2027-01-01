@@ -40,8 +40,10 @@ def ofname(omp_num_threads, mpi_ranks, input_file, version):
     )
 
 
+# CP2K prints the energy in the last 26 characters of this line (format F26.15). It dropped
+# the colon after the unit in 2025.1, and the number can overwrite the end of a long unit name.
 TOTAL_FORCE_EVAL_RE = re.compile(
-    r"^\s*ENERGY\| Total FORCE_EVAL.+?:\s*(?P<energy>.+)\n", re.MULTILINE
+    r"^[ \t]*ENERGY\| Total FORCE_EVAL \(.+?\) energy \[.*(.{26})$", re.MULTILINE
 )
 
 
@@ -79,9 +81,12 @@ def run_benchmark(cp2k_exe_dir, input_file, mpi_wrapper="mpiexec -np {mpi_ranks}
             )
 
             fhandle.seek(0)  # be kind, rewind
-            for match in TOTAL_FORCE_EVAL_RE.finditer(fhandle.read()):
-                pass  # get the last match (it's an MD, we have multiple total energies)
-            energies += [float(match["energy"])]
+            total_energies = TOTAL_FORCE_EVAL_RE.findall(fhandle.read())
+            if not total_energies:
+                print(f"ERROR: no total energy found in '{outfile}'")
+                sys.exit(1)
+            # get the last match (it's an MD, we have multiple total energies)
+            energies += [float(total_energies[-1])]
             print(f".. run was successful, final total energy: {energies[-1]:20.14f}")
 
     mean = sum(energies) / len(energies)

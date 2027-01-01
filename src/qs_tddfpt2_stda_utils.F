@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -438,7 +438,7 @@ CONTAINS
          IF (work%S_eigenvalues(i) > 0._dp) THEN
             slam(i, 1) = SQRT(work%S_eigenvalues(i))
          ELSE
-            CPABORT("S matrix not positive definit")
+            CPABORT("S matrix not positive definite")
          END IF
       END DO
       DO i = 1, nsgf

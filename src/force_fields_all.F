@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -477,7 +477,7 @@ CONTAINS
             "FORCEFIELD| Checking for unique torsion terms"
       END IF
 
-      ! Now decide whether we need to check D-C-B-A type combination in addtion to usual A-B-C-D
+      ! Now decide whether we need to check D-C-B-A type combination in addition to usual A-B-C-D
       ! We don't need it for Amber FF
       chk_reverse = (ff_type%ff_type /= do_ff_amber)
 
@@ -3617,7 +3617,7 @@ CONTAINS
    END SUBROUTINE issue_duplications
 
 ! **************************************************************************************************
-!> \brief Store informations on possible missing ForceFields parameters
+!> \brief Store information on possible missing ForceFields parameters
 !> \param atm1 ...
 !> \param atm2 ...
 !> \param atm3 ...
@@ -3784,7 +3784,7 @@ CONTAINS
    END SUBROUTINE store_FF_missing_par
 
 ! **************************************************************************************************
-!> \brief Search sorted 2d array of integers for a first occurence of value `val` in row `row`
+!> \brief Search sorted 2d array of integers for a first occurrence of value `val` in row `row`
 !> \param array 2d array of integers
 !> \param val value to search
 !> \param row row to search, default = 1

@@ -650,7 +650,12 @@ download_pkg_from_urlpath() {
   local __filename="$2"
   local __url="$3/${__filename}"
   local __outfile="${4:-${__filename}}"
-  local __command="wget ${DOWNLOADER_FLAGS} --tries=5 --quiet ${__url} -O ${__outfile}"
+
+  local __flags="${DOWNLOADER_FLAGS} --tries=5 --quiet"
+  if [ -t 2 ] && wget --show-progress --version > /dev/null 2>&1; then
+    __flags+=" --show-progress"
+  fi
+  local __command="wget ${__flags} ${__url} -O ${__outfile}"
   echo "${__command}"
   # download
   if ! eval "${__command}"; then

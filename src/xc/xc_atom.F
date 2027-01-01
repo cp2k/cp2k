@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -69,7 +69,7 @@ CONTAINS
 ! The grid is the angular grid corresponding to a given point ir_pnt on the radial grid.
 ! The derivatives are calculated on this one dimensional grid, the results are stored in
 ! exc, vxc(1:na,ir_pnt,ispin), vxg(1:na,ir_pnt,ispin), vxg_cross(1:na,ir_pnt,ispin)
-! Afterwords the arrays containing the derivatives are put to zero so that the routine
+! Afterwards the arrays containing the derivatives are put to zero so that the routine
 ! can safely be called for the next radial point ir_pnt
 
       TYPE(section_vals_type), POINTER                   :: xc_fun_section
@@ -421,7 +421,7 @@ CONTAINS
 ! The grid is the angular grid corresponding to a given point ir on the radial grid.
 ! The derivatives are calculated on this one dimensional grid, the results are stored in
 ! vxc(1:na,ir,ispin), vxg(1:na,ir,ispin), vxg_cross(1:na,ir,ispin)
-! Afterwords the arrays containing the derivatives are put to zero so that the routine
+! Afterwards the arrays containing the derivatives are put to zero so that the routine
 ! can safely be called for the next radial point ir
 
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set, rho1_set
@@ -606,7 +606,7 @@ CONTAINS
             rho_set%owns%norm_drho = .TRUE.
             rho_set%has%norm_drho = .FALSE.
          END IF
-!     Allocate the storage space for the norm of the gradient of rhoa and of rhob separatedly
+!     Allocate the storage space for the norm of the gradient of rhoa and of rhob separately
          IF (needs%norm_drho_spin) THEN
             NULLIFY (rho_set%norm_drhoa, rho_set%norm_drhob)
             ALLOCATE (rho_set%norm_drhoa(bo(1, 1):bo(2, 1), bo(1, 2):bo(2, 2), bo(1, 3):bo(2, 3)))
@@ -836,7 +836,7 @@ CONTAINS
             rho_set%owns%norm_drho = .TRUE.
             rho_set%has%norm_drho = .TRUE.
          END IF
-         ! Give the norm of the gradient of rhoa and of rhob separatedly
+         ! Give the norm of the gradient of rhoa and of rhob separately
          IF (needs%norm_drho_spin) THEN
             IF (.NOT. tddft_split) THEN
                DO ia = 1, na

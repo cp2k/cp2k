@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -274,7 +274,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="S_SQRT_METHOD", &
-                          description="Method for the caclulation of the sqrt of S.", &
+                          description="Method for the calculation of the sqrt of S.", &
                           usage="S_SQRT_METHOD NEWTONSCHULZ", &
                           default_i_val=ls_s_sqrt_ns, &
                           enum_c_vals=s2a("NEWTONSCHULZ", "PROOT"), &
@@ -542,7 +542,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="S_SQRT_METHOD", &
-                          description="Method for the caclulation of the sqrt of S.", &
+                          description="Method for the calculation of the sqrt of S.", &
                           usage="S_SQRT_METHOD NEWTONSCHULZ", &
                           default_i_val=ls_s_sqrt_ns, &
                           enum_c_vals=s2a("NEWTONSCHULZ", "PROOT"), &

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -581,7 +581,7 @@ CONTAINS
 ! ***************************************************************************
 !> \brief Calculate model helium-solute interaction energy and forces
 !>        between one helium bead and the corresponding solute time
-!>        slice asuming water solute.
+!>        slice assuming water solute.
 !> \param solute_x  solute positions ARR(3*NATOMS)
 !>        to global atom indices
 !> \param helium    only needed for helium_pbc call at the moment

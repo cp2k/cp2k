@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -83,6 +83,7 @@ MODULE gw_ri_rs_kp_q0_corr
                                               evolt
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: greens_function_half_exponent,&
+                                              hfx_matrix_minus_fourier_sum,&
                                               occupied_and_empty_band_range,&
                                               orbital_occupation
    USE qs_environment_types,            ONLY: get_qs_env,&
@@ -114,6 +115,9 @@ MODULE gw_ri_rs_kp_q0_corr
    REAL(KIND=dp), PARAMETER :: gaussian_cutoff = 36.0_dp
    ! A wave vector q with |q| below eps_q_gamma (bohr⁻¹) is the Γ point.
    REAL(KIND=dp), PARAMETER :: eps_q_gamma = 1.0E-8_dp
+   ! Displacement δ (bohr⁻¹) of the k points in the numerical derivative of the exchange matrix: the
+   ! relative error of the central difference is about (δR)²/6 = 1E-6 for cells at R = 30 bohr.
+   REAL(KIND=dp), PARAMETER :: k_displacement = 1.0E-4_dp
 
 CONTAINS
 
@@ -130,6 +134,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_ri_rs_gamma_correction'
 
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: dhfx_dk(:, :, :, :, :)
       INTEGER                                            :: handle, i_image, i_spin, n_img
       LOGICAL                                            :: created_scf_image_map
       TYPE(dbcsr_p_type), POINTER                        :: matrix_h(:, :), matrix_s(:, :)
@@ -183,10 +188,76 @@ CONTAINS
       END DO
       CALL kpoint_release(kpoints_all)
       IF (created_scf_image_map) CALL kpoint_release(kpoints_scf)
+      ! RPA does not need the transition dipoles
+      IF (.NOT. bs_env%do_ri_rs_rpa) THEN
+         CALL k_derivative_of_hfx_matrix_minus_fourier_sum(qs_env, bs_env, dhfx_dk)
+         IF (ALLOCATED(dhfx_dk)) CALL MOVE_ALLOC(dhfx_dk, gwkp_env%dhfx_dk)
+      END IF
 
       CALL timestop(handle)
 
    END SUBROUTINE prepare_ri_rs_gamma_correction
+
+! **************************************************************************************************
+!> \brief The transition dipoles contain ∂H_μν(k)/∂k_α. After an SCF with HF%RI_RS, the images
+!>        K_μν(R) of the exchange matrix give K_μν(k) on the SCF k mesh, but not its slope there.
+!>        Compute the missing part at every mesh point k,
+!>
+!>          ∂ΔK_μν(k)/∂k_α = [ΔK_μν(k + δ e_α) - ΔK_μν(k - δ e_α)]/(2δ),
+!>          ΔK_μν(k) = K_μν(k) - Σ_R e^{ik·R} K_μν(R)      (hfx_matrix_minus_fourier_sum).
+!>
+!> \param qs_env exchange data and Kohn-Sham matrix of the SCF
+!> \param bs_env k mesh and cell
+!> \param dhfx_dk ∂ΔK_μν(k)/∂k_α of the k points of this rank, indexed (μ, ν, k, spin, α);
+!>        not allocated without HF%RI_RS
+! **************************************************************************************************
+   SUBROUTINE k_derivative_of_hfx_matrix_minus_fourier_sum(qs_env, bs_env, dhfx_dk)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: dhfx_dk(:, :, :, :, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'k_derivative_of_hfx_matrix_minus_fourier_sum'
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: delta_K(:, :, :, :)
+      INTEGER                                            :: handle, i_dir, i_side, ikp, n_k
+      INTEGER, DIMENSION(3)                              :: periodic
+      REAL(KIND=dp)                                      :: displacement(3), hmat(3, 3)
+      REAL(KIND=dp), ALLOCATABLE                         :: xkp(:, :)
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: cfm_delta_K(:, :)
+
+      CALL timeset(routineN, handle)
+
+      CALL get_qs_env(qs_env, cell=cell)
+      CALL get_cell(cell=cell, h=hmat, periodic=periodic)
+      n_k = bs_env%nkp_scf_desymm
+      ALLOCATE (xkp(3, n_k))
+      directions: DO i_dir = 1, 3
+         IF (periodic(i_dir) == 0) CYCLE directions
+         DO i_side = 1, -1, -2
+            ! δ e_α in units of the reciprocal lattice vectors
+            displacement(:) = REAL(i_side, dp)*k_displacement*hmat(i_dir, :)/twopi
+            DO ikp = 1, n_k
+               xkp(:, ikp) = bs_env%kpoints_scf_desymm%xkp(:, ikp) + displacement
+            END DO
+            CALL hfx_matrix_minus_fourier_sum(qs_env, bs_env, xkp, cfm_delta_K)
+            IF (.NOT. ALLOCATED(cfm_delta_K)) EXIT directions
+            ! the k points are distributed over the ranks like those of the MO coefficients
+            CALL mo_coefficients_of_rank(bs_env%para_env, cfm_delta_K, delta_K)
+            CALL cp_cfm_release(cfm_delta_K)
+            IF (.NOT. ALLOCATED(dhfx_dk)) THEN
+               ALLOCATE (dhfx_dk(bs_env%n_ao, bs_env%n_ao, SIZE(delta_K, 3), bs_env%n_spin, 3), &
+                         SOURCE=z_zero)
+            END IF
+            dhfx_dk(:, :, :, :, i_dir) = dhfx_dk(:, :, :, :, i_dir) + &
+                                         REAL(i_side, dp)/(2.0_dp*k_displacement)*delta_K
+            DEALLOCATE (delta_K)
+         END DO
+      END DO directions
+
+      CALL timestop(handle)
+
+   END SUBROUTINE k_derivative_of_hfx_matrix_minus_fourier_sum
 
 ! **************************************************************************************************
 !> \brief Γ-point correction: head and wing coefficients, integrated over the Brillouin zone.
@@ -267,9 +338,11 @@ CONTAINS
       END DO
       ! Γ-correction matrix elements in the actual SCF MO gauge.  q_x cancels analytically against
       ! the 1/q and 1/q² factors, so q_x=1 is used after the limit has been taken.
-      IF (ALLOCATED(bs_env%cfm_mo_coeff_kp_valence)) THEN
-         ! all-electron GW: the transition moments need the eigenvectors of H(k); the orbitals
-         ! projected onto the valence basis are none (∂H/∂k of the hard functions does not cancel)
+      IF (ALLOCATED(bs_env%cfm_mo_coeff_kp_valence) .AND. .NOT. ALLOCATED(gwkp_env%dhfx_dk)) THEN
+         ! all-electron GW: the transition moments need the eigenvectors of H(k), not the orbitals
+         ! projected onto the valence basis (∂H/∂k of the hard functions does not cancel).
+         ! After an SCF with HF%RI_RS, the images of H are exact only on the k mesh of the SCF: no
+         ! head from the dense k mesh.
          CALL gw_gamma_transition_moments(bs_env, gwkp_env, bs_env%kpoints_scf_desymm, &
                                           bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), &
                                           gwkp_env%eigenvalues_G, last_occupied(1:bs_env%n_spin), &
@@ -921,16 +994,20 @@ CONTAINS
 !> in 3D, a quadrature of the plane in 2D. R' are the shortest images R + N L of the cell in the
 !> supercell of the mesh, exp(iq₁·(R' - R)) with a mesh point q₁ the Bloch phase of a shifted
 !> mesh. The mesh sum at q /= 0 is subtracted by the lattice FFT, the shell average of the value at
-!> q = 0 of a Γ-centred mesh once more with phase 1. In 3D the returned coefficient multiplies
-!> the factored head density 4π Z_l0(0)*conjg(Z_l'0(0))/M_0(0)²; in 2D it has units of inverse
-!> in-plane momentum.
+!> q = 0 of a Γ-centred mesh once more with phase 1. If the operator keeps its exact value at the
+!> mesh point q = 0 instead of the shell average, the model enters there with its terms G /= 0.
+!> In 3D the returned coefficient multiplies the factored head density
+!> 4π Z_l0(0)*conjg(Z_l'0(0))/M_0(0)²; in 2D it has units of inverse in-plane momentum.
 !> \param bs_env ...
 !> \param cells ...
+!> \param full_slab_coulomb_at_q_zero the operator at the mesh point q = 0 is its value there
+!>        (Ewald sum without the singular term at q + G = 0), not the average over the neighbours
 !> \param coefficients ...
 ! **************************************************************************************************
-   SUBROUTINE singular_head_cell_coefficients(bs_env, cells, coefficients)
+   SUBROUTINE singular_head_cell_coefficients(bs_env, cells, full_slab_coulomb_at_q_zero, coefficients)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       INTEGER, INTENT(IN)                                :: cells(:, :)
+      LOGICAL, INTENT(IN)                                :: full_slab_coulomb_at_q_zero
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: coefficients(:)
 
       COMPLEX(KIND=dp)                                   :: bloch_phase
@@ -946,6 +1023,7 @@ CONTAINS
       is_slab = ALL(bs_env%periodic == [1, 1, 0])
       CALL reciprocal_lattice_and_gaussian_exponent(bs_env, bmat, n_dim, measure, alpha)
       CALL q_mesh_and_gamma_shell_average(bs_env, q_mesh, shell_weights)
+      IF (full_slab_coulomb_at_q_zero) shell_weights(:) = 0.0_dp
       IF (is_slab) CALL slab_plane_quadrature(bs_env, cells, alpha, nodes, weights)
       ALLOCATE (coefficients(SIZE(cells, 2)), SOURCE=z_zero)
       DO icell = bs_env%para_env%mepos + 1, SIZE(cells, 2), bs_env%para_env%num_pe
@@ -970,15 +1048,16 @@ CONTAINS
       CALL bs_env%para_env%sum(coefficients)
 
       ! (1/N_q) Σ_q≠0 Σ_G exp(-α|q+G|²) exp(-iqR)/|q+G|^(d-1) for all cells R at once; the mesh
-      ! point q = 0 enters only through the shell average, or, on a mesh of one point, with the
-      ! terms G /= 0, which W(q = 0) keeps, and in 3D with the regular part -α of the term G = 0,
-      ! exp(-α q²)/q² = 1/q² - α + O(q²), like the Ewald sum
+      ! point q = 0 enters only through the shell average, or, on a mesh of one point or for an
+      ! exact value at q = 0, with the terms G /= 0, which V(q = 0) keeps, and in 3D with the
+      ! regular part -α of the term G = 0, exp(-α q²)/q² = 1/q² - α + O(q²), like the Ewald sum
       CALL lattice_vectors_within_radius(bmat, n_dim, SQRT(gaussian_cutoff/alpha) + &
                                          MAXVAL(NORM2(q_mesh, DIM=1)), g_vectors)
       ALLOCATE (mesh_values(1, 1, nk), SOURCE=z_zero)
       ALLOCATE (mesh_cells(1, 1, SIZE(cells, 2)))
       DO iq = bs_env%para_env%mepos + 1, nk, bs_env%para_env%num_pe
-         IF (nk > 1 .AND. NORM2(q_mesh(:, iq)) < eps_q_gamma) CYCLE
+         IF (nk > 1 .AND. NORM2(q_mesh(:, iq)) < eps_q_gamma .AND. &
+             .NOT. full_slab_coulomb_at_q_zero) CYCLE
          DO i_g = 1, SIZE(g_vectors, 2)
             p(:) = q_mesh(:, iq) + g_vectors(:, i_g)
             p2 = DOT_PRODUCT(p, p)
@@ -2330,6 +2409,14 @@ CONTAINS
          END DO
          i_k = first_k + para_env%mepos
          i_k_local = (first_k - 1)/para_env%num_pe + 1
+         ! after an SCF with HF%RI_RS: ∂H/∂k_α of the images + ∂[K(k) - Σ_R e^{ikR} K(R)]/∂k_α
+         IF (ALLOCATED(gwkp_env%dhfx_dk)) THEN
+            DO i_spin = 1, n_spin
+               operators_k(:, :, 3*(1 + i_spin) + 1:3*(1 + i_spin) + 3) = &
+                  operators_k(:, :, 3*(1 + i_spin) + 1:3*(1 + i_spin) + 3) + &
+                  gwkp_env%dhfx_dk(:, :, i_k_local, i_spin, :)
+            END DO
+         END IF
          DO i_spin = 1, n_spin
             n_mo = nmo_spin(i_spin)
             nocc = last_occupied(i_spin)
@@ -2418,6 +2505,7 @@ CONTAINS
       DEALLOCATE (bloch, cell_cartesian, coeff_owned, d_cols, h_cols, nmo_spin, operators_k, phase_angle, phase_cos, &
                   phase_sin, recv_buffer, recv_counts, recv_displs, s_cols, send_counts, send_displs, &
                   weight_im, weight_re)
+      IF (ALLOCATED(gwkp_env%dhfx_dk)) DEALLOCATE (gwkp_env%dhfx_dk)
       DEALLOCATE (gwkp_env%gamma_corr_index_to_cell, gwkp_env%gamma_corr_cell_to_index)
       NULLIFY (gwkp_env%gamma_corr_index_to_cell, gwkp_env%gamma_corr_cell_to_index)
 

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -216,6 +216,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ec_diag_solver_kp'
 
       INTEGER                                            :: handle, i, ispin, nsize
+      LOGICAL                                            :: relax_multiplicity_failed
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: fmwork
@@ -241,7 +242,13 @@ CONTAINS
       ! Diagonalization
       CALL diag_kp_basic(matrix_ks, matrix_s, ec_env%kpoints, fmwork)
       ! MO occupations
-      CALL kpoint_set_mo_occupation(ec_env%kpoints, ec_env%smear)
+      CALL kpoint_set_mo_occupation(ec_env%kpoints, ec_env%smear, &
+                                    relax_multiplicity_failed=relax_multiplicity_failed)
+      IF (relax_multiplicity_failed) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RELAX_MULTIPLICITY: degenerate orbitals, no common level of both spins gives "// &
+                       "the right number of electrons. Use ENERGY_CORRECTION%ELECTRONIC_TEMPERATURE.")
+      END IF
       ! density matrices
       CALL kpoint_density_matrices(ec_env%kpoints)
       CALL kpoint_density_matrices(ec_env%kpoints, .TRUE.)
@@ -342,7 +349,7 @@ CONTAINS
 
       CALL get_qs_env(qs_env, mos=mos)
 
-      ! Inital guess to use
+      ! Initial guess to use
       NULLIFY (p_rmpv)
 
       ! Using ether ground-state DM or ATOMIC GUESS requires
@@ -370,7 +377,7 @@ CONTAINS
          CPABORT("OT-Diag initial guess: not implemented for MAOs")
       END IF
 
-      ! Initital guess obtained for OT Diagonalization
+      ! Initial guess obtained for OT Diagonalization
       SELECT CASE (ec_env%ec_initial_guess)
       CASE (ec_ot_atomic)
 
@@ -387,7 +394,7 @@ CONTAINS
          p_rmpv => rho_ao(:, 1)
 
       CASE DEFAULT
-         CPABORT("Unknown inital guess for OT-Diagonalization (Harris functional)")
+         CPABORT("Unknown initial guess for OT-Diagonalization (Harris functional)")
       END SELECT
 
       DO ispin = 1, nspins

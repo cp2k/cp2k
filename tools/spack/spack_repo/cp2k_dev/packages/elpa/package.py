@@ -13,6 +13,16 @@ class Elpa(BuiltinElpa):
     # Backports the width-1 tail block fixes from ELPA branch bugfix_elpa2_65_65_64.
     patch("elpa-2026.02.002-nx1-tail-block.patch", when="@2026.02.002")
 
+    def patch(self):
+        super().patch()
+        # ROCm 6 and later provide the rocsolver header only in the rocsolver folder
+        if self.spec.satisfies("@2026.02.002 +rocm"):
+            filter_file(
+                r"^#include <rocsolver\.h>$",
+                "#include <rocsolver/rocsolver.h>",
+                "test/shared/GPU/ROCm/test_rocmFunctions.hip",
+            )
+
     def flag_handler(self, name, flags):
         flags, env_flags, build_system_flags = super().flag_handler(name, flags)
         # MPICH built with --enable-two-level-namespace (macOS default of Spack) identifies the

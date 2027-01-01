@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -342,7 +342,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="AUTO_RMAX_SCALE", &
                           description="IF RMAX or RMAX_KIND keywords are not present, defines the "// &
-                          "maximumn distance a fit point is away from an atom based on "// &
+                          "maximum distance a fit point is away from an atom based on "// &
                           "the formula: rmax(kind) = AUTO_RMAX_SCALE * vdW_radius(kind). "// &
                           "The van der Waals radiii of the elements are based on data from "// &
                           "table chosen by AUTO_VDW_RADII_TABLE.", &

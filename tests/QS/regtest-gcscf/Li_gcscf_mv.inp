@@ -31,7 +31,7 @@
         ALGORITHM STANDARD
       &END DIAGONALIZATION
       &GCE ON
-        MIXING_COEF 0.3
+        MIXING_COEF 0.2
         TARGET_WORKFUNCTION [eV] 4.5
       &END GCE
       &MIXING

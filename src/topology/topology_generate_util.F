@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -853,7 +853,7 @@ CONTAINS
                WRITE (output_unit, '(T2,"GENERATE|",A)') &
                   " ERROR in connectivity generation!", &
                   " The THRESHOLD to select possible bonds is bigger than the MAX bondlength", &
-                  " used to build the neighbors lists. Increase the BONDLENGTH_MAX patameter"
+                  " used to build the neighbors lists. Increase the BONDLENGTH_MAX parameter"
                WRITE (output_unit, '(T2,"GENERATE|",2(A,F11.6),A)') &
                   " Present THRESHOLD (", my_maxrad*bondparm_factor, " )."// &
                   " Present BONDLENGTH_MAX (", r_max(1, 1), " )"

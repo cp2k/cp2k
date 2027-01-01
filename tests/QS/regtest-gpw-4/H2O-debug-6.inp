@@ -12,6 +12,7 @@
       &PRINT
         &MOLECULAR_DIPOLES
           PERIODIC T
+          REFERENCE COM
         &END MOLECULAR_DIPOLES
       &END PRINT
     &END LOCALIZE

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -269,7 +269,8 @@ CONTAINS
       IF (qs_upf_inverse_scf_active(ks_env)) THEN
          CALL get_ks_env(ks_env, upf_inverse=upf)
          IF (native_skala_grid) upf_atom_model = model_info%uses_atom_composite_grid
-         upf_atom_xc = dft_control%qs_control%gapw_xc .OR. upf_atom_model .OR. (native_skala_grid .AND. ALLOCATED(upf%paw))
+         upf_atom_xc = dft_control%qs_control%gapw_xc .OR. dft_control%qs_control%gapw .OR. &
+                       upf_atom_model .OR. (native_skala_grid .AND. ALLOCATED(upf%paw))
          IF (upf_atom_model) defer_native_skala_to_atom_composite = .TRUE.
       END IF
       CPASSERT(.NOT. defer_native_skala_to_atom_composite .OR. native_skala_grid)
@@ -689,8 +690,8 @@ CONTAINS
             IF (do_adiabatic_rescaling .OR. my_scaling /= 1.0_dp) THEN
                CPABORT("Inverse atom XC functional rescaling is not implemented")
             END IF
-            ! Only the PW contribution to exc carries a volume derivative. Keep the
-            ! Cartesian atom quadrature in exc1 for both GPW and GAPW_XC.
+            ! Only the PW contribution to exc carries a volume derivative.
+            ! Keep the Cartesian atom quadrature in exc1.
             CALL get_ks_env(ks_env, energy=inverse_energy)
             IF (my_just_energy) THEN
                CALL qs_upf_inverse_scf_xc_evaluate(ks_env, rho_r, xc_section, inverse_energy%exc1, kinetic=tau)
@@ -786,7 +787,7 @@ CONTAINS
             NULLIFY (diagnostics_pw_pool)
          END IF
 
-         ! calclulate non-local vdW functional
+         ! calculate non-local vdW functional
          ! only if this XC_SECTION has it
          ! if yes, we use the dispersion_env from ks_env
          ! this is dangerous, as it assumes a special connection xc_section -> qs_env
@@ -798,7 +799,7 @@ CONTAINS
             CALL pw_env_get(pw_env, vdw_pw_pool=vdw_pw_pool)
             np = PRODUCT(vdw_pw_pool%pw_grid%npts_local)
             ALLOCATE (rhonl(np), drhonl(np, 3))
-            CALL prepare_nlvdw_density(rho_r, rhonl, drhonl, vdw_pw_pool, xc_pw_pool)
+            CALL prepare_nlvdw_density(rho_r, rhonl, drhonl, vdw_pw_pool, xc_pw_pool, rho_g=rho_g)
             IF (my_just_energy) THEN
                CALL calculate_vxc_nlvdw(vxcnl, rhonl, drhonl, edisp, dispersion_env, &
                                         my_just_energy, vdw_pw_pool, para_env)
@@ -1428,7 +1429,7 @@ CONTAINS
          IF (ASSOCIATED(tau_r) .AND. .NOT. qs_upf_inverse_scf_active(ks_env)) THEN
             CALL qs_upf_inverse_core_kinetic(ks_env, tau_r, -1.0_dp)
          END IF
-         ! calclulate non-local vdW functional
+         ! calculate non-local vdW functional
          ! only if this XC_SECTION has it
          ! if yes, we use the dispersion_env from ks_env
          ! this is dangerous, as it assumes a special connection xc_section -> qs_env
@@ -1440,7 +1441,11 @@ CONTAINS
             CALL pw_env_get(pw_env, vdw_pw_pool=vdw_pw_pool)
             np = PRODUCT(vdw_pw_pool%pw_grid%npts_local)
             ALLOCATE (rhonl(np), drhonl(np, 3))
-            CALL prepare_nlvdw_density(rho_r, rhonl, drhonl, vdw_pw_pool, xc_pw_pool)
+            IF (rho_g_valid .OR. uf_grid) THEN
+               CALL prepare_nlvdw_density(rho_r, rhonl, drhonl, vdw_pw_pool, xc_pw_pool, rho_g=rho_g)
+            ELSE
+               CALL prepare_nlvdw_density(rho_r, rhonl, drhonl, vdw_pw_pool, xc_pw_pool)
+            END IF
             CALL vdw_pw_pool%create_pw(vxcnl)
             CALL calculate_vxc_nlvdw(vxcnl, rhonl, drhonl, edisp, dispersion_env, &
                                      .FALSE., vdw_pw_pool, para_env)

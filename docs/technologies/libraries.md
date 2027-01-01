@@ -4,6 +4,10 @@ This is a list of external libraries whom CP2K has CMake options to link against
 tools, see [](./tools).
 
 ```{contents} Table of Contents
+---
+depth: 1
+local:
+---
 ```
 
 ## BLAS and LAPACK (required, base functionality)
@@ -377,6 +381,10 @@ SPLA support requires an MPI build and is enabled with `-DCP2K_USE_SPLA=ON`. To 
 SPLA must be built with its Fortran interface and a GPU backend. SPLA decides at runtime whether an
 individual operation is suitable for offloading.
 
+With `PREFERRED_DGEMM_LIBRARY SPLA`, large contracted 3D reciprocal Ewald sums can keep their
+accumulator on the GPU. Set `-DCP2K_ENABLE_EWALD_GPU=OFF` to run these sums on the CPU while keeping
+SPLA offloading enabled elsewhere.
+
 ## DeePMD-kit (wider range of interaction potentials)
 
 DeePMD-kit provides Deep Potential models. Support for its C interface can be enabled by passing
@@ -398,6 +406,19 @@ potentials support can be enabled by passing `-DCP2K_USE_ACE=ON` to CMake.
   ML-PACE/ace-evaluator and yaml-cpp/include from the library is also needed (see toolchain for
   example).
 - See [](../methods/machine_learning/ace) for more details of the usage.
+
+## Prokyon (on-the-fly machine learning of interatomic potentials)
+
+Prokyon trains machine-learning force fields on the fly during a CP2K simulation. To speed up the
+simulation, fast ML steps replace most of the expensive reference steps once the model is reliable.
+Support can be enabled by passing `-DCP2K_USE_PROKYON=ON` to CMake.
+
+- For more information see <https://prokyon-lib.org>.
+- The CP2K toolchain and the Spack-based build via `make_cp2k.sh` install it by default.
+- Pass `-Dprokyon_ROOT=/path/to/prokyon` to CMake if the library is not installed in a default
+  location. CP2K needs the OpenMP variant `libprokyon_omp` and the Fortran module of Prokyon, which
+  has to be built with the same Fortran compiler as CP2K.
+- See [&OTF_MLFF](#CP2K_INPUT.FORCE_EVAL.OTF_MLFF) for the input options.
 
 ## DFTD4 (dispersion correction)
 

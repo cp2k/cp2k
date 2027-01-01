@@ -7,7 +7,7 @@
 "wat_freq_freeze.inp"         = [{matcher = "Vib_freq", tol = 1.0E-14, ref = -37.593283504}]
 "wat_mode_sel.inp"            = []
 "wat_mode_sel_range.inp"      = []
-# MD inititalization with velocities from vibrational analysis
+# MD initialization with velocities from vibrational analysis
 "wat_md_vib_init.inp"         = [{matcher = "M070", tol = 1.0E-1, ref = 165.644}]
 "ethene-vib-mode-sel-int.inp" = [{matcher = "M021", tol = 1.0E-14, ref = 57.938395}]
 # new mode_selective tests for several restart types

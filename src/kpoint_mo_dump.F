@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -36,8 +36,11 @@ MODULE kpoint_mo_dump
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
                                               cp_logger_type
-   USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
+   USE cp_output_handling,              ONLY: cp_p_file,&
+                                              cp_print_key_finished_output,&
+                                              cp_print_key_should_output,&
                                               cp_print_key_unit_nr
+   USE input_constants,                 ONLY: soc_method_none
    USE input_section_types,             ONLY: section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp
@@ -55,6 +58,7 @@ MODULE kpoint_mo_dump
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               get_qs_kind_set,&
                                               qs_kind_type
+   USE qs_kpoint_operators,             ONLY: kpoint_slot_s
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
@@ -79,7 +83,7 @@ CONTAINS
 !>  The output file contains, for each k-point:
 !>    - Eigenvalues and occupations
 !>    - MO coefficient matrix C(k) (real and imaginary parts)
-!>    - Overlap matrix S(k)  (if AO_EXPORT_TYPE = OVERLAP_MATRIX)
+!>    - Orbital normalization metric (if AO_EXPORT_TYPE = OVERLAP_MATRIX)
 !>  Plus a header with cell, atom info, and either GTO basis set definition
 !>  (AO_EXPORT_TYPE = GTO_BASIS) or AO metadata list (AO_EXPORT_TYPE = OVERLAP_MATRIX).
 !>
@@ -92,17 +96,24 @@ CONTAINS
 !>
 !> \param qs_env  the QS environment (after converged SCF with k-points)
 !> \param print_section  the &MO_KP print key section (contains NDIGITS, AO_EXPORT_TYPE)
+!> \param spinor_coeff Distributed SOC eigenvectors for the local k points
+!> \param spinor_energies Spinor energies in hartree for all k points
+!> \param spinor_occupations Occupations of the spinor states
 ! **************************************************************************************************
-   SUBROUTINE write_kpoint_mo_data(qs_env, print_section)
+   SUBROUTINE write_kpoint_mo_data(qs_env, print_section, spinor_coeff, spinor_energies, spinor_occupations)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: print_section
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(IN), &
+         OPTIONAL                                        :: spinor_coeff
+      REAL(dp), DIMENSION(:, :), INTENT(IN), OPTIONAL    :: spinor_energies, spinor_occupations
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'write_kpoint_mo_data'
       CHARACTER(LEN=6), PARAMETER                        :: angmom = "spdfgh"
 
       CHARACTER(LEN=2)                                   :: element_symbol
-      CHARACTER(LEN=20)                                  :: fmtstr_gto, fmtstr_sparse, fmtstr_vec
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: C_buf
+      CHARACTER(LEN=20)                                  :: fmtstr_gto, fmtstr_sparse, fmtstr_spin, &
+                                                            fmtstr_vec
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: C_buf, metric, spin_buf
       INTEGER :: ao_export_type, atom_shell_index, handle, i, iao, iatom, ikind, ikp, ikp_loc, &
          imo, ipgf, iset, isgf_global, ishell, ispin, iw, j, lshell, m_ao, n, nao, natom, ndigits, &
          nkp, nmo, nset_atom, nspins, output_unit, unit_choice, z_nuc
@@ -111,7 +122,8 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: npgf_set, nshell_set
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_set, l_set, last_sgf_set
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: use_real_wfn, write_overlap
+      LOGICAL                                            :: do_kpoints, native_metric, use_real_wfn, &
+                                                            write_overlap, write_spinors
       REAL(KIND=dp)                                      :: expzet, prefac, scale_factor, thresh, &
                                                             zeff
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eval_buf, occ_buf
@@ -139,9 +151,20 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
-      CALL timeset(routineN, handle)
-
+      ! With SPINORS, write the scalar and SOC states together after the final
+      ! SOC diagonalization so their MO phases and ordering always agree.
       logger => cp_get_default_logger()
+      CALL section_vals_val_get(print_section, "SPINORS", l_val=write_spinors)
+      IF (write_spinors) THEN
+         IF (.NOT. BTEST(cp_print_key_should_output(logger%iter_info, print_section, ""), cp_p_file)) RETURN
+         CALL get_qs_env(qs_env, dft_control=dft_control, do_kpoints=do_kpoints)
+         IF (dft_control%soc_method == soc_method_none .OR. .NOT. do_kpoints) THEN
+            CPABORT("MO_KP SPINORS requires DFT%SOC and KPOINTS")
+         END IF
+      END IF
+      IF (write_spinors .NEQV. PRESENT(spinor_coeff)) RETURN
+
+      CALL timeset(routineN, handle)
       output_unit = cp_logger_get_default_io_unit(logger)
 
       ! ================================================================
@@ -178,6 +201,11 @@ CONTAINS
          CALL get_mo_set(mo_set=mos_kp(1), nmo=nmo)
       END IF
       CALL para_env_inter_kp%max(nmo)
+      IF (write_spinors) THEN
+         CPASSERT(PRESENT(spinor_energies) .AND. PRESENT(spinor_occupations))
+         CPASSERT(nspins == 1 .AND. SIZE(spinor_energies, 1) == 2*nmo)
+         ALLOCATE (spin_buf(2*nmo, 2*nmo))
+      END IF
 
       IF (output_unit > 0) THEN
          WRITE (output_unit, '(/,T3,A)') "KPOINT_MO_DUMP| Writing k-point wavefunction data"
@@ -198,11 +226,13 @@ CONTAINS
       ndigits = MIN(MAX(3, ndigits), 30)
       CALL section_vals_val_get(print_section, "AO_EXPORT_TYPE", i_val=ao_export_type)
       write_overlap = (ao_export_type == mokp_ao_overlap_matrix)
+      native_metric = ALLOCATED(kpoints%native_operators(kpoint_slot_s)%matrices)
 
       ! Build format strings controlled by NDIGITS
       WRITE (UNIT=fmtstr_sparse, FMT='("(2I6,1X,ES",I0,".",I0,"E3)")') ndigits + 10, ndigits
       WRITE (UNIT=fmtstr_vec, FMT='("(5ES",I0,".",I0,"E3)")') ndigits + 10, ndigits
       WRITE (UNIT=fmtstr_gto, FMT='("(2ES",I0,".",I0,"E3)")') ndigits + 10, ndigits
+      WRITE (UNIT=fmtstr_spin, FMT='("(4ES",I0,".",I0,"E3)")') ndigits + 10, ndigits
       thresh = 10.0_dp**(-ndigits)
 
       ! ================================================================
@@ -219,9 +249,12 @@ CONTAINS
       IF (.NOT. use_real_wfn) ALLOCATE (C_buf(nao, nmo))
       ALLOCATE (eval_buf(nmo), occ_buf(nmo))
 
-      ! S(k) infrastructure: only needed in MATRIX mode
+      ! Only the Gaussian overlap needs the real-space transformation.
       IF (write_overlap) THEN
          ALLOCATE (Sre_buf(nao, nao), Sim_buf(nao, nao))
+      END IF
+      IF (write_overlap .AND. native_metric) ALLOCATE (metric(nao, nao))
+      IF (write_overlap .AND. .NOT. native_metric) THEN
 
          ALLOCATE (rmatrix, cmatrix, tmpmat)
          CALL dbcsr_create(rmatrix, template=matrix_s(1, 1)%matrix, &
@@ -251,7 +284,14 @@ CONTAINS
       ! WRITE HEADER
       ! ================================================================
       IF (iw > 0) THEN
-         WRITE (iw, '(A)') "# CP2K_KPOINT_MO_DUMP, Version 2.0"
+         ! Version 2.1 keeps the 2.0 layout but stores the augmented normalization metric.
+         IF (write_spinors) THEN
+            WRITE (iw, '(A)') "# CP2K_KPOINT_MO_DUMP, Version 2.2"
+         ELSE IF (write_overlap .AND. native_metric) THEN
+            WRITE (iw, '(A)') "# CP2K_KPOINT_MO_DUMP, Version 2.1"
+         ELSE
+            WRITE (iw, '(A)') "# CP2K_KPOINT_MO_DUMP, Version 2.0"
+         END IF
          IF (unit_choice == 2) THEN
             WRITE (iw, '(A)') "# All energies in Hartree, lengths in Angstrom, k-points in fractional reciprocal coords"
          ELSE
@@ -445,30 +485,38 @@ CONTAINS
          END DO ! ispin
 
          ! ==============================================================
-         ! B) Overlap matrix S(k) — only in MATRIX mode
+         ! B) Orbital normalization metric
          ! ==============================================================
          IF (write_overlap) THEN
 
-            CALL dbcsr_set(rmatrix, 0.0_dp)
-            IF (use_real_wfn) THEN
-               CALL rskp_transform(rmatrix=rmatrix, rsmat=matrix_s, ispin=1, &
-                                   xkp=xkp(1:3, ikp), cell_to_index=cell_to_index, &
-                                   sab_nl=sab_nl)
-               CALL dbcsr_desymmetrize(rmatrix, tmpmat)
-               CALL copy_dbcsr_to_fm(tmpmat, fm_S_global)
-               CALL cp_fm_get_submatrix(fm_S_global, Sre_buf)
-               Sim_buf(:, :) = 0.0_dp
+            IF (native_metric) THEN
+               metric = CMPLX(0.0_dp, 0.0_dp, KIND=dp)
+               IF (ikp >= kp_range(1) .AND. ikp <= kp_range(2)) THEN
+                  ikp_loc = ikp - kp_range(1) + 1
+                  CALL cp_cfm_get_submatrix(kpoints%native_operators(kpoint_slot_s)%matrices(ikp_loc, 1), metric)
+               END IF
+               CALL para_env_inter_kp%sum(metric)
+               Sre_buf(:, :) = REAL(metric, KIND=dp)
+               Sim_buf(:, :) = AIMAG(metric)
             ELSE
-               CALL dbcsr_set(cmatrix, 0.0_dp)
-               CALL rskp_transform(rmatrix=rmatrix, cmatrix=cmatrix, rsmat=matrix_s, &
-                                   ispin=1, xkp=xkp(1:3, ikp), &
-                                   cell_to_index=cell_to_index, sab_nl=sab_nl)
+               CALL dbcsr_set(rmatrix, 0.0_dp)
+               IF (use_real_wfn) THEN
+                  CALL rskp_transform(rmatrix=rmatrix, rsmat=matrix_s, ispin=1, &
+                                      xkp=xkp(1:3, ikp), cell_to_index=cell_to_index, &
+                                      sab_nl=sab_nl)
+                  Sim_buf(:, :) = 0.0_dp
+               ELSE
+                  CALL dbcsr_set(cmatrix, 0.0_dp)
+                  CALL rskp_transform(rmatrix=rmatrix, cmatrix=cmatrix, rsmat=matrix_s, &
+                                      ispin=1, xkp=xkp(1:3, ikp), &
+                                      cell_to_index=cell_to_index, sab_nl=sab_nl)
+                  CALL dbcsr_desymmetrize(cmatrix, tmpmat)
+                  CALL copy_dbcsr_to_fm(tmpmat, fm_S_global)
+                  CALL cp_fm_get_submatrix(fm_S_global, Sim_buf)
+               END IF
                CALL dbcsr_desymmetrize(rmatrix, tmpmat)
                CALL copy_dbcsr_to_fm(tmpmat, fm_S_global)
                CALL cp_fm_get_submatrix(fm_S_global, Sre_buf)
-               CALL dbcsr_desymmetrize(cmatrix, tmpmat)
-               CALL copy_dbcsr_to_fm(tmpmat, fm_S_global)
-               CALL cp_fm_get_submatrix(fm_S_global, Sim_buf)
             END IF
 
             IF (iw > 0) THEN
@@ -497,6 +545,28 @@ CONTAINS
 
          END IF ! write_overlap
 
+         IF (write_spinors) THEN
+            spin_buf = 0.0_dp
+            IF (ikp >= kp_range(1) .AND. ikp <= kp_range(2)) THEN
+               ikp_loc = ikp - kp_range(1) + 1
+               CALL cp_cfm_get_submatrix(spinor_coeff(ikp_loc), spin_buf)
+            END IF
+            CALL para_env_inter_kp%sum(spin_buf)
+            IF (iw > 0) THEN
+               WRITE (iw, '(A,I0)') "# BEGIN_SPINORS ikp = ", ikp
+               WRITE (iw, '(A)') "# SPINOR_EIGENVALUES"
+               WRITE (iw, fmtstr_vec) spinor_energies(:, ikp)
+               WRITE (iw, '(A)') "# SPINOR_OCCUPATIONS"
+               WRITE (iw, fmtstr_vec) spinor_occupations(:, ikp)
+               WRITE (iw, '(A)') "# SPINOR_COEFFICIENTS (per spinor, per MO: Re(up) Im(up) Re(down) Im(down))"
+               DO j = 1, 2*nmo
+                  ! Same Cartesian spin convention as in soc_spinor_output.
+                  WRITE (iw, fmtstr_spin) (-spin_buf(i + nmo, j), spin_buf(i, j), i=1, nmo)
+               END DO
+               WRITE (iw, '(A,I0)') "# END_SPINORS ikp = ", ikp
+            END IF
+         END IF
+
       END DO ! ikp
 
       ! ================================================================
@@ -514,7 +584,7 @@ CONTAINS
       END IF
 
       ! Release work arrays
-      IF (write_overlap) THEN
+      IF (write_overlap .AND. .NOT. native_metric) THEN
          CALL cp_fm_release(fm_S_global)
          CALL dbcsr_deallocate_matrix(rmatrix)
          CALL dbcsr_deallocate_matrix(cmatrix)

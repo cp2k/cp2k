@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -415,7 +415,7 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="nose", &
-                          description="paramameters of the Nose Hoover thermostat chain", &
+                          description="parameters of the Nose Hoover thermostat chain", &
                           citations=[Nose1984a, Nose1984b])
 
       NULLIFY (keyword, subsection)
@@ -480,7 +480,7 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="GLE", &
-                          description="paramameters of the gle thermostat. This section can be generated "// &
+                          description="parameters of the gle thermostat. This section can be generated "// &
                           "from <https://gle4md.org/index.html?page=matrix>.", &
                           citations=[Ceriotti2009, Ceriotti2009b])
 
@@ -501,7 +501,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="A_LIST", &
                           description="A matrix The defaults give optimal sampling for most "// &
-                          "cristalline and liquid compounds. Generated with the parameters set kv_4-4.a "// &
+                          "crystalline and liquid compounds. Generated with the parameters set kv_4-4.a "// &
                           "centered on w_0=40 cm^-1.", usage="A_LIST real real real", &
                           type_of_var=real_t, unit_str="internal_cp2k", &
                           n_var=-1, repeats=.TRUE.)

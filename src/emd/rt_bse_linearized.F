@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -101,8 +101,7 @@ MODULE rt_bse_linearized
         output_restart_linearized, print_rk4_timestep_info, read_restart_C, read_restart_density, &
         read_restart_info, read_restart_trace, restart_step_count, trim_restart_marker
    USE rt_bse_ri_rs,                    ONLY: compute_hartree_ri_rs,&
-                                              compute_hartree_ri_rs_complex,&
-                                              compute_hartree_ri_rs_from_diag_complex,&
+                                              compute_hartree_ri_rs_from_diag_real,&
                                               rt_bse_ri_rs_ensure_V_aux,&
                                               rt_bse_ri_rs_ensure_W0_grid
    USE rt_bse_types,                    ONLY: create_rtbse_env,&
@@ -179,7 +178,7 @@ CONTAINS
       ! Run the initial SCF calculation / read SCF restart information
       CALL force_env_calc_energy_force(force_env, calc_force=.FALSE., consistent_energies=.FALSE.)
 
-      ! Allocate all persistant storage and read input that does not need further processing
+      ! Allocate all persistent storage and read input that does not need further processing
       CALL create_rtbse_env(rtbse_env, force_env, linearized=.TRUE.)
       ! the set the readers open, chosen before the SCF
       rtbse_env%restart_set = restart_set
@@ -1660,62 +1659,44 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_shared_hartree'
 
-      INTEGER                                            :: handle, ispin
-      LOGICAL                                            :: use_hartree, use_sex
+      INTEGER                                            :: handle, ispin, part
+      LOGICAL                                            :: use_grid_diag
 
       CALL timeset(routineN, handle)
 
-      ! Steps:
-      !   1. RI-RS with SEX on: V^H from the grid density SEX harvested
-      !   2. Otherwise: ρ^total_µν = sum_σ ρ_σ,µν
-      !   3. V^H[ρ^total] on RI-RS or AO-RI, complex in TDA, real in ABBA
-
-      use_hartree = rtbse_env%kernel_hartree
-      use_sex = rtbse_env%kernel_exchange
-      ! Shared cross-spin Hartree, emitted BARE (no spin_degeneracy — consumer scales g on output).
-      ! RI-RS reuses the spin-summed grid diagonal; AO-RI contracts rho_total = sum_σ ρ_σ.
-      ! ABBA's Hermitian input: real Hartree path (Im ≡ 0); TDA's non-Hermitian input: complex.
-      IF (use_hartree) THEN
-         ! 1. RI-RS with SEX on: V^H from the grid density SEX harvested
-         IF (rtbse_env%rirs_kernel .AND. use_sex) THEN
-            ! V^H_λσ = sum_l φ_λ(r_l) v_l φ_σ(r_l), v_l = sum_l' V_ll' (n^re_l' + i n^im_l');
-            ! hartree_diag_im (n^im) is allocated for TDA only, so ABBA passes an absent n_im
-            CALL compute_hartree_ri_rs_from_diag_complex(rtbse_env, rtbse_env%hartree_diag_re, &
-                                                         rtbse_env%hartree_total_ao, n_im=rtbse_env%hartree_diag_im)
-         ELSE
-            ! 2. Otherwise: ρ^total_µν = sum_σ ρ_σ,µν
+      IF (rtbse_env%kernel_hartree) THEN
+         use_grid_diag = rtbse_env%rirs_kernel .AND. rtbse_env%kernel_exchange
+         IF (.NOT. use_grid_diag) THEN
+            ! Sum the AO density over spins. The consumer applies the spin degeneracy.
             CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
             DO ispin = 1, rtbse_env%n_spin
                CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), rtbse_env%rho_total_ao_scratch, &
                                          CMPLX(1.0_dp, 0.0_dp, KIND=dp), rtbse_env%rho_ao_scratch(ispin))
             END DO
-            ! 3. V^H[ρ^total] on RI-RS or AO-RI, complex in TDA, real in ABBA
-            IF (rtbse_env%rirs_kernel) THEN
+         END IF
+
+         ASSOCIATE (work => rtbse_env%real_workspace, rho => rtbse_env%rho_total_ao_scratch)
+            ! Only TDA needs the imaginary component. RI-RS can reuse the grid density from SEX.
+            IF (use_grid_diag) THEN
+               CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, rtbse_env%hartree_diag_re, work(1))
                IF (rtbse_env%tda_active) THEN
-                  CALL compute_hartree_ri_rs_complex(rtbse_env, rtbse_env%rho_total_ao_scratch, &
-                                                     rtbse_env%hartree_total_ao)
-               ELSE
-                  ! Hermitian input: real RI-RS on Re(ρ_total) -> cfm with Im ≡ 0.
-                  CALL cp_cfm_to_fm(msource=rtbse_env%rho_total_ao_scratch, &
-                                    mtargetr=rtbse_env%real_workspace(1))
-                  CALL compute_hartree_ri_rs(rtbse_env, rtbse_env%real_workspace(1), &
-                                             rtbse_env%hartree_curr_ao)
-                  CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr_ao, &
-                                    mtarget=rtbse_env%hartree_total_ao)
+                  CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, rtbse_env%hartree_diag_im, work(2))
                END IF
             ELSE
-               IF (rtbse_env%tda_active) THEN
-                  CALL get_hartree_complex(rtbse_env, rtbse_env%rho_total_ao_scratch, &
-                                           rtbse_env%hartree_total_ao)
-               ELSE
-                  ! Hermitian input: real AO-RI on Re(ρ_total) -> cfm with Im ≡ 0.
-                  CALL get_hartree(rtbse_env, rtbse_env%rho_total_ao_scratch, &
-                                   rtbse_env%hartree_curr_ao)
-                  CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr_ao, &
-                                    mtarget=rtbse_env%hartree_total_ao)
-               END IF
+               DO part = 1, MERGE(2, 1, rtbse_env%tda_active)
+                  IF (rtbse_env%rirs_kernel) THEN
+                     CALL compute_hartree_ri_rs(rtbse_env, rho, work(part), imaginary=part == 2)
+                  ELSE
+                     CALL get_hartree(rtbse_env, rho, work(part), imaginary=part == 2)
+                  END IF
+               END DO
             END IF
-         END IF
+            IF (rtbse_env%tda_active) THEN
+               CALL cp_fm_to_cfm(work(1), work(2), rtbse_env%hartree_total_ao)
+            ELSE
+               CALL cp_fm_to_cfm(msourcer=work(1), mtarget=rtbse_env%hartree_total_ao)
+            END IF
+         END ASSOCIATE
       END IF
       CALL timestop(handle)
    END SUBROUTINE build_shared_hartree
@@ -1730,7 +1711,7 @@ CONTAINS
 !>        The ε term acts on the whole input; the kernel term is zero on OO and VV.
 !>        Besides the scratch named at l_drho it overwrites the AO staging (rho_ao_scratch,
 !>        rho_total_ao_scratch), the RI-RS grid accumulators (hartree_diag_re/_im) and the AO/MO
-!>        transform workspaces (real_workspace, real_workspace_mo, ao_mo_workspace, hartree_curr_ao).
+!>        transform workspaces (real_workspace, real_workspace_mo, ao_mo_workspace).
 !>        It applies the kernels initialize_hartree_potential and initialize_sex_selfenergy set up.
 !> \param rtbse_env RT-BSE environment
 !> \param drho Per-spin MO density (mo_active x mo_active each) the Liouvillian acts on
@@ -2715,59 +2696,6 @@ CONTAINS
       DEALLOCATE (C_old)
       CALL timestop(handle)
    END SUBROUTINE apply_restart_basis_bridge
-
-! **************************************************************************************************
-!> \brief Complex-linear Hartree contraction. Calls the real-input get_hartree on
-!>        Re(rho_AO) and on Im(rho_AO) separately and assembles
-!>           v_AO = V_H[Re(rho_AO)] + i * V_H[Im(rho_AO)] .
-!>        Required for non-Hermitian input, which carries an imaginary part: the OV-only density of
-!>        a TDA stage, whose VO kernel is the conjugate transpose of the OV one, and the TDA
-!>        diagnostic's OV probes.
-!>        The real kernel get_hartree realises V^H_λσ = sum_PQ (λσ|P) V_PQ [sum_µν (µν|Q) Δρ_µν].
-!> \param rtbse_env RT-BSE environment
-!> \param rho_cfm AO complex input density
-!> \param v_cfm AO complex Hartree output (overwritten)
-! **************************************************************************************************
-   SUBROUTINE get_hartree_complex(rtbse_env, rho_cfm, v_cfm)
-      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type), INTENT(IN)                      :: rho_cfm
-      TYPE(cp_cfm_type)                                  :: v_cfm
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_hartree_complex'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      ! Mirrors get_sigma_complex: split rho_cfm into real and imaginary fm parts,
-      ! call the real-input Hartree contraction on each, then assemble
-      ! v_cfm = V_H[Re(rho_cfm)] + i*V_H[Im(rho_cfm)].
-      ! Scratch usage:
-      !   real_workspace(1) - holds Re(rho) then V_H[Re]
-      !   real_workspace(2) - holds Im(rho) then V_H[Im]
-      !   sigma_complex_workspace(1) - cfm wrapper feeding the real-input slot of get_hartree
-
-      ! V^H[Re(Δρ^AO)] -> real_workspace(1)
-      CALL cp_cfm_to_fm(msource=rho_cfm, mtargetr=rtbse_env%real_workspace(1))
-      CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace(1), &
-                        mtarget=rtbse_env%sigma_complex_workspace(1))
-      CALL get_hartree(rtbse_env, rtbse_env%sigma_complex_workspace(1), &
-                       rtbse_env%real_workspace(1))
-
-      ! Imaginary part: extract Im(rho_cfm) into real_workspace(2)
-      CALL cp_cfm_to_fm(msource=rho_cfm, mtargeti=rtbse_env%real_workspace(2))
-      CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace(2), &
-                        mtarget=rtbse_env%sigma_complex_workspace(1))
-      CALL get_hartree(rtbse_env, rtbse_env%sigma_complex_workspace(1), &
-                       rtbse_env%real_workspace(2))
-
-      ! Assemble v_cfm = real_workspace(1) + i * real_workspace(2)
-      CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace(1), &
-                        msourcei=rtbse_env%real_workspace(2), &
-                        mtarget=v_cfm)
-
-      CALL timestop(handle)
-   END SUBROUTINE get_hartree_complex
 
 ! **************************************************************************************************
 !> \brief Builds the dipole source of the linearized EOM on the MO-active block of spin σ,

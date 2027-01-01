@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -854,7 +854,7 @@ CONTAINS
          END DO
       END IF
       !
-      ! Dellocate grids for the calculation of jrho and the shift
+      ! Deallocate grids for the calculation of jrho and the shift
       CALL auxbas_pw_pool%give_back_pw(pw_gspace_work)
       DO ispin = 1, dft_control%nspins
          DO idir = 1, 3

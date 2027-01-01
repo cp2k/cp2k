@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -50,10 +50,10 @@ MODULE pw_env_types
 !> \param xc_pw_pool the pool used for xc calculation on grid (might be the
 !>        same as the finest, or finer still).
 !> \param vdw_pw_pool the pool used for vdw-nl calculation on grid (might be the
-!>        same or a grid with a new cutoff
+!>        same or a grid with a new cutoff)
 !> \param gridlevel_info gaussian gridlevel info
 !> \param cube_info info on cube and max sphere size for multigrids
-!> \param aux_bas which multigrid is the auxiliar basis
+!> \param aux_bas which multigrid is the auxiliary basis
 !>
 !>      readonly attributes
 !> \param auxbas_pw_pool a pool that allocates grids in the auxiliary basis

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -813,22 +813,18 @@ CONTAINS
                partition_nthread = 1
 !$             partition_nthread = omp_get_max_threads()
                ALLOCATE (partition_ws(0:partition_nthread - 1))
-!$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(NONE) &
-!$OMP PRIVATE(composite_local_atom, iatom, grid_atom, nr, na, &
-!$OMP         composite_partition_target_image, ir, ia, composite_row, composite_point, &
-!$OMP         partition_tid, partition_weight) &
-!$OMP SHARED(cell, composite_atom_coords, composite_atom_end, composite_atom_kind, &
-!$OMP        composite_atom_start, composite_atomic_grid_weights, composite_base_grid_weights, &
-!$OMP        composite_grid_coords, &
-!$OMP        composite_grid_weights, composite_local_atoms, &
-!$OMP        composite_local_natom, composite_partition_layout, my_kind_set, particle_set, &
-!$OMP        partition_ws)
+               ! A process owns only a few atoms: the threads share the radial shells of each atom.
                DO composite_local_atom = 1, composite_local_natom
                   iatom = composite_local_atoms(composite_local_atom)
                   composite_partition_target_image = iatom
                   CALL get_qs_kind(my_kind_set(composite_atom_kind(iatom)), grid_atom=grid_atom)
                   nr = grid_atom%nr
                   na = grid_atom%ng_sphere
+!$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(NONE) &
+!$OMP PRIVATE(ir, ia, composite_row, composite_point, partition_tid, partition_weight) &
+!$OMP SHARED(composite_atom_start, composite_atomic_grid_weights, composite_base_grid_weights, &
+!$OMP        composite_grid_coords, composite_grid_weights, composite_partition_layout, &
+!$OMP        composite_partition_target_image, grid_atom, iatom, na, nr, particle_set, partition_ws)
                   DO ir = 1, nr
                      DO ia = 1, na
                         composite_row = composite_atom_start(iatom) + (ir - 1)*na + ia - 1
@@ -852,8 +848,8 @@ CONTAINS
                            composite_base_grid_weights(composite_row)*partition_weight
                      END DO
                   END DO
-               END DO
 !$OMP END PARALLEL DO
+               END DO
                DEALLOCATE (partition_ws)
                skala_state%native_atom%native_comp_coords(:, :) = composite_grid_coords
                skala_state%native_atom%native_comp_base_w(:) = composite_base_grid_weights
@@ -999,12 +995,8 @@ CONTAINS
                END IF
 
                ! NLCC for separate hard and soft one-center densities.
-               donlcc = .FALSE.
-               IF (nlcc) THEN
-                  NULLIFY (rho_nlcc)
-                  rho_nlcc => my_kind_set(ikind)%nlcc_pot
-                  IF (ASSOCIATED(rho_nlcc)) donlcc = .TRUE.
-               END IF
+               rho_nlcc => my_kind_set(ikind)%nlcc_pot
+               donlcc = nlcc .AND. ASSOCIATED(rho_nlcc)
             END IF
 
             ! Distribute the atoms of this kind
@@ -1564,7 +1556,8 @@ CONTAINS
                   composite_model_atom_force(:, composite_local_atoms(composite_local_atom)) = &
                      composite_atom_coord_grad(:, composite_local_atom)
                END DO
-               nchunks_per_atom = 4
+               ! A process owns only a few atoms: the threads share the grid points of each atom.
+               nchunks_per_atom = 64
                ALLOCATE (chunk_atom(composite_local_natom*nchunks_per_atom), &
                          chunk_begin(composite_local_natom*nchunks_per_atom), &
                          chunk_end(composite_local_natom*nchunks_per_atom))
@@ -1587,15 +1580,13 @@ CONTAINS
                ntasks = itask
                CALL timeset("calculate_vxc_atom_force", force_handle)
 !$OMP PARALLEL DO SCHEDULE(STATIC) DEFAULT(NONE) &
-!$OMP PRIVATE(composite_local_atom, composite_row, composite_smooth_gradient_value, &
-!$OMP         composite_value_batch, iatom, idir, ispin, jdir, interpolation_stencil) &
-!$OMP SHARED(cell, composite_atom_end, composite_atom_start, composite_grad_grad, skala_state, &
-!$OMP        composite_grid_coords, composite_local_atoms, composite_local_natom, &
-!$OMP        lsd, qs_env, smooth_rho_r) &
+!$OMP PRIVATE(composite_row, composite_smooth_gradient_value, &
+!$OMP         composite_value_batch, idir, ispin, itask, jdir, interpolation_stencil) &
+!$OMP SHARED(cell, chunk_begin, chunk_end, composite_grad_grad, skala_state, &
+!$OMP        composite_grid_coords, lsd, ntasks, qs_env, smooth_rho_r) &
 !$OMP REDUCTION(+:composite_feature_virial)
-               DO composite_local_atom = 1, composite_local_natom
-                  iatom = composite_local_atoms(composite_local_atom)
-                  DO composite_row = composite_atom_start(iatom), composite_atom_end(iatom)
+               DO itask = 1, ntasks
+                  DO composite_row = chunk_begin(itask), chunk_end(itask)
                      CALL get_native_grid_stencil(smooth_rho_r(1)%pw_grid, cell, &
                                                   composite_row, composite_grid_coords(:, composite_row), &
                                                   interpolation_stencil, .FALSE., skala_state=skala_state)
@@ -2221,9 +2212,10 @@ CONTAINS
 !$OMP END CRITICAL(skala_atom_composite_adjoint_compact)
 !$OMP END PARALLEL
             CALL timestop(adjoint_handle)
-            ALLOCATE (adjoint_local_flat(skala_state%native_atom%native_need_nfg, smooth_rho_r(1)%pw_grid%ngpts_local))
+            ! With blocked FFTs the local real-space and reciprocal-space sizes can differ.
+            ngl = PRODUCT(smooth_rho_r(1)%pw_grid%npts_local)
+            ALLOCATE (adjoint_local_flat(skala_state%native_atom%native_need_nfg, ngl))
  CALL native_grid_exchange_scatter(smooth_rho_r(1)%pw_grid%para%group, adjoint_compact, adjoint_local_flat, skala_state=skala_state)
-            ngl = smooth_rho_r(1)%pw_grid%ngpts_local
             ALLOCATE (smooth_density_adjoint_storage(ngl, adjoint_nchannels), &
                       smooth_grad_adjoint_storage(ngl, 3, adjoint_nchannels), &
                       smooth_kin_adjoint_storage(ngl, adjoint_nchannels))
@@ -4586,12 +4578,8 @@ CONTAINS
             END IF
 
             ! NLCC: prepare rho and drho of the core charge for this KIND
-            donlcc = .FALSE.
-            IF (nlcc) THEN
-               NULLIFY (rho_nlcc)
-               rho_nlcc => my_kind_set(ikind)%nlcc_pot
-               IF (ASSOCIATED(rho_nlcc)) donlcc = .TRUE.
-            END IF
+            rho_nlcc => my_kind_set(ikind)%nlcc_pot
+            donlcc = nlcc .AND. ASSOCIATED(rho_nlcc)
 
             ! Distribute the atoms of this kind
 

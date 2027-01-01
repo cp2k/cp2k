@@ -1,0 +1,56 @@
+# With the replicated grid, each MPI rank calculates a part of the finite-difference gradients. The total
+# energy must not depend on the number of MPI ranks.
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT H2O_sccs_cd5_replicated
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_SET
+    POTENTIAL_FILE_NAME POTENTIAL
+    &MGRID
+      CUTOFF 200
+      &RS_GRID
+        DISTRIBUTION_TYPE REPLICATED
+      &END RS_GRID
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-10
+    &END QS
+    &SCCS
+      DERIVATIVE_METHOD CD5
+      EPS_SCCS 1.0E-6
+      EPS_SCF 0.3
+    &END SCCS
+    &SCF
+      EPS_SCF 1.0E-6
+      MAX_SCF 30
+      SCF_GUESS ATOMIC
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PADE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 5.0 5.0 5.4
+    &END CELL
+    &COORD
+      O 1.1 0.0 -0.065587
+      H 1.0 -0.757136 0.520545
+      H 1.0 0.757136 0.520545
+    &END COORD
+    &KIND H
+      BASIS_SET DZVP-GTH-PADE
+      POTENTIAL GTH-PADE-q1
+    &END KIND
+    &KIND O
+      BASIS_SET DZVP-GTH-PADE
+      POTENTIAL GTH-PADE-q6
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -127,6 +127,7 @@ MODULE f77_interface
                                               offload_init,&
                                               offload_set_chosen_device
    USE periodic_table,                  ONLY: init_periodic_table
+   USE prokyon_control_methods,         ONLY: prokyon_env_init
    USE pwdft_environment,               ONLY: pwdft_init
    USE pwdft_environment_types,         ONLY: pwdft_env_create,&
                                               pwdft_environment_type
@@ -249,7 +250,7 @@ CONTAINS
          ! get runtime information
          CALL get_runtime_info()
 
-         ! Intialize CUDA/HIP before MPI
+         ! Initialize CUDA/HIP before MPI
          ! Needed for HIP on ALPS & LUMI
          CALL offload_init()
 
@@ -540,7 +541,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief removes the default environments of the f_env to the stack of the
-!>      defaults, and sets ierr accordingly to the failuers stored in error
+!>      defaults, and sets ierr accordingly to the failures stored in error
 !>      It also releases the error
 !> \param f_env the f_env from where to take the defaults
 !> \param ierr variable that will be set to a number different from 0 if
@@ -609,7 +610,7 @@ CONTAINS
 !>        it will not be freed when you get rid of the force_env
 !> \param output_unit if given it should be the unit for the output
 !>        and no file is open (should be valid on the processor with rank 0)
-!> \param owns_out_unit if the output unit should be closed upon destroing
+!> \param owns_out_unit if the output unit should be closed upon destroying
 !>        of the force_env (defaults to true if not default_output_unit)
 !> \param input the parsed input, if given and valid it is used
 !>        instead of parsing from file
@@ -864,6 +865,7 @@ CONTAINS
                          subsys_section=subsys_section, use_motion_section=use_motion_section)
             CALL force_env_create(my_force_env, root_section, qs_env=qs_env, para_env=my_para_env, globenv=globenv, &
                                   force_env_section=force_env_section)
+            CALL prokyon_env_init(my_force_env%prokyon_env, qs_env, force_env_section, my_para_env)
 
          CASE (do_qmmm)
             qmmm_section => section_vals_get_subs_vals(force_env_section, "QMMM")

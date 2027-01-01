@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -194,7 +194,6 @@ CONTAINS
 !>      (c) The Numerical Algorithms Group (NAG) Ltd, 2008 on behalf of the HECToR project
 !>      - Create a descriptor for realspace grids with a number of border
 !>        points as exactly given by the optional argument border_points.
-!>        These grids are always distributed.
 !>        (27.11.2013, Matthias Krack)
 !> \author JGH (18-Mar-2001)
 ! **************************************************************************************************
@@ -273,12 +272,6 @@ CONTAINS
          IF (input_settings%distribution_type == rsgrid_replicated) THEN
 
             n_slices = 1
-            IF (border_size > 0) THEN
-               CALL cp_abort(__LOCATION__, &
-                             "An explicit border size > 0 is not yet working for "// &
-                             "replicated realspace grids. Request DISTRIBUTION_TYPE "// &
-                             "distributed for RS_GRID explicitly.")
-            END IF
 
          ELSE
 
@@ -295,7 +288,7 @@ CONTAINS
                IF (PRODUCT(n_slices_tmp) /= desc%group_size) CYCLE
 
                ! we see if there has been a input constraint
-               ! i.e. if the layout is not -1 we need to fullfil it
+               ! i.e. if the layout is not -1 we need to fulfil it
                IF (.NOT. ALL(PACK(n_slices_tmp == input_settings%distribution_layout, &
                                   [-1, -1, -1] /= input_settings%distribution_layout) &
                              )) CYCLE
@@ -369,7 +362,7 @@ CONTAINS
             END DO
          ELSE
             ! CASE 2 : general case
-            ! periodicity is no longer enforced arbritary directions
+            ! periodicity is no longer enforced arbitrary directions
             IF (border_size == 0) THEN
                desc%perd = 1
                DO dir = 1, 3
@@ -660,7 +653,7 @@ CONTAINS
       CALL timeset(routineN//"_"//TRIM(ADJUSTL(cp_to_string(CEILING(pw%pw_grid%cutoff/10)*10))), handle)
 
       IF (.NOT. ASSOCIATED(rs%desc%pw, pw%pw_grid)) THEN
-         CPABORT("Different rs and pw indentifiers")
+         CPABORT("Different rs and pw identifiers")
       END IF
 
       IF (rs%desc%distributed) THEN
@@ -704,7 +697,7 @@ CONTAINS
       CALL timeset(routineN//"_"//TRIM(ADJUSTL(cp_to_string(CEILING(pw%pw_grid%cutoff/10)*10))), handle)
 
       IF (.NOT. ASSOCIATED(rs%desc%pw, pw%pw_grid)) THEN
-         CPABORT("Different rs and pw indentifiers")
+         CPABORT("Different rs and pw identifiers")
       END IF
 
       IF (rs%desc%distributed) THEN

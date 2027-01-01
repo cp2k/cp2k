@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -42,7 +42,7 @@ MODULE bibliography
                             Seifert1996, Elstner1998, Zhechkov2005, Henkelman1999, Henkelman2014, Xiao2014, &
                             Frigo2005, McGrath2005, Nose1984a, Nose1984b, Brelaz1979, Bussi2007, &
                             Genovese2006, Genovese2007, Evans1983, Minary2003, Byrd1995, &
-                            VandeVondele2007, Ortiz1994, Becke1988, Perdew1996, Zhang1998, &
+                            VandeVondele2007, Ye2022, Ortiz1994, Becke1988, Perdew1996, Zhang1998, &
                             Perdew2008, Lee1988, Heyd2006, Vydrov2006, Heyd2003, Heyd2004, &
                             Vosko1980, Aguado2003, Essmann1995, Ewald1921, Darden1993, &
                             Bazant1996, Bazant1997, Goedecker2002, Lenosky2000, Siepmann1995, &
@@ -96,7 +96,7 @@ MODULE bibliography
                             Sander2015, Schreiber2008, vanSetten2015, Setyawan2010, Ahart2024, Knysh2024, &
                             Schambeck2024, Mewes2018, Sertcan2024, Drautz2019, Lysogorskiy2021, Bochkarev2024, &
                             VazdaCruz2021, Chen2025, Hernandez2025, Marek2025, Hehn2022, Hehn2024, Pasquier2025, &
-                            Hedin1965, Hybertsen1986, Tyagi2024, Tyagi2026, &
+                            Hedin1965, Hybertsen1986, Tyagi2024, Tyagi2026, Tyagi2026b, &
                             Hanasaki2025, Graml2026, Graml2026b, Tan2025, Broyden1965, Johnson1988, Kerker1981, &
                             FuHo1983, MethfesselPaxton1989, Marzari1999, dosSantos2023, Mermin1965, &
                             KuhneHeskeProdan2020, Schreder2021, Schreder2024_1, &
@@ -687,6 +687,12 @@ CONTAINS
                          "in gas and condensed phases", &
                          source="J. Chem. Phys.", volume="127", pages="114105", &
                          year=2007, doi="10.1063/1.2770708")
+
+      CALL add_reference(key=Ye2022, &
+                         authors=s2a("H.-Z. Ye", "T. C. Berkelbach"), &
+                         title="Correlation-Consistent Gaussian Basis Sets for Solids Made Simple", &
+                         source="J. Chem. Theory Comput.", volume="18", pages="1595-1606", &
+                         year=2022, doi="10.1021/acs.jctc.1c01245")
 
       CALL add_reference(key=Ortiz1994, &
                          authors=s2a("G. Ortiz", "P. Ballone"), &
@@ -2318,6 +2324,12 @@ CONTAINS
                          title="Electron affinity of liquid water", &
                          source="In preparation", &
                          year=2026)
+
+      CALL add_reference(key=Tyagi2026b, &
+                         authors=s2a("R. Tyagi", "M. Graml", "J. Wilhelm"), &
+                         title="Low-Scaling G0W0 with Real-Space Resolution of the Identity for Thousands of Atoms", &
+                         source="arXiv", pages="2612.18643", &
+                         year=2026, doi="10.48550/arXiv.2612.18643")
 
       CALL add_reference(key=Pasquier2025, &
                          authors=s2a("R. Pasquier", "M. Camarasa-Gómez", &

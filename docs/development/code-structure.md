@@ -22,7 +22,7 @@ Source files should have prefixes corresponding to their main functionalities. F
 - `qmmm_*` for QM/MM related source codes
 - `message_*` for MPI message passing related source codes
 - `machine_*` for architecture dependent codes
-- `admm_*` for auxilliary density matrix (ADMM) method related codes
+- `admm_*` for auxiliary density matrix (ADMM) method related codes
 - `ai_*` for integrals of the primitive cartesian Gaussians
 - `atomic_*` for datatypes related to information on atoms in a simulation
 - `atom_*` for atomic calculations
@@ -79,7 +79,7 @@ calculations
   - Container type: `qs_rho_type`
 - Kohn-Sham-matrices, potentials and work arrays.
   - Module: `qs_ks_types`
-  - File: qs_ks_types.F\`
+  - File: `qs_ks_types.F`
   - Container type: `qs_ks_env_type`
 - All components related to Quickstep-DFT-calculations.
   - Module: `qs_env_types`

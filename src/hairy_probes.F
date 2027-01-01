@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -424,7 +424,7 @@ CONTAINS
                CALL fermi_distribution(energies(iMO), mu, probe(ip)%T, fermi_fun)
                !sum fermi distribution * coefficients
                sum_fermi_fun = sum_fermi_fun + (fermi_fun*C)
-               !sum cofficients
+               !sum coefficients
                sum_coeff = sum_coeff + C
             END IF
          END DO probes2

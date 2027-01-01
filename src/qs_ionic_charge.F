@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -16,40 +16,29 @@ MODULE qs_ionic_charge
    USE pw_methods,                      ONLY: pw_real_fourier_aliases
    USE pw_types,                        ONLY: pw_c1d_gs_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              has_gaussian_upf,&
                                               qs_kind_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: uses_augmented_gpw, ionic_charge_fourier, ionic_charge_geometry
+   PUBLIC :: use_fourier_ionic_charge, ionic_charge_fourier, ionic_charge_geometry
 
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Identify the GPW grid used for USPP or PAW densities.
+!> \brief Select the Fourier source for native Gaussian UPFs on the GPW Coulomb grid.
 !> \param control Quickstep method selection.
 !> \param kinds Gaussian kinds in the system.
-!> \return Whether GPW uses an ultrasoft or PAW dataset.
+!> \return Whether GPW or GAPW_XC uses at least one native UPF.
 ! **************************************************************************************************
-   LOGICAL FUNCTION uses_augmented_gpw(control, kinds) RESULT(enabled)
+   LOGICAL FUNCTION use_fourier_ionic_charge(control, kinds) RESULT(enabled)
       TYPE(qs_control_type), INTENT(IN)                  :: control
       TYPE(qs_kind_type), INTENT(IN)                     :: kinds(:)
 
-      INTEGER                                            :: ikind
-
-      enabled = .FALSE.
-      IF (.NOT. (control%gpw .OR. control%gapw_xc)) RETURN
-      DO ikind = 1, SIZE(kinds)
-         IF (kinds(ikind)%ghost) CYCLE
-         IF (.NOT. ASSOCIATED(kinds(ikind)%sgp_potential)) CYCLE
-         IF (.NOT. ALLOCATED(kinds(ikind)%sgp_potential%upf_data)) CYCLE
-         ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
-            enabled = pot%is_ultrasoft .OR. pot%is_paw
-         END ASSOCIATE
-         IF (enabled) RETURN
-      END DO
-   END FUNCTION uses_augmented_gpw
+      enabled = (control%gpw .OR. control%gapw_xc) .AND. has_gaussian_upf(kinds)
+   END FUNCTION use_fourier_ionic_charge
 
 ! **************************************************************************************************
 !> \brief Evaluate the physical wave vectors represented by one real FFT coefficient.

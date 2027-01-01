@@ -22,6 +22,7 @@ As such, the following documentation applies to the current CP2K master branch a
 ```{contents} Table of Contents
 ---
 depth: 4
+local:
 ---
 ```
 
@@ -258,7 +259,9 @@ Usage: make_cp2k.sh [-ase ASE_VERSION]
                     [-cv | --cp2k_version (pdbg | psmp | sdbg | ssmp | ssmp-static)]
                     [-df | --disable | --disable_feature (all | FEATURE | PACKAGE | none)]
                     [-ef | --enable | --enable_feature (all | FEATURE | PACKAGE | none)]
-                    [-gm | -gpu  | --gpu_model (<CUDA SM code> | P100 | V100 | T400 | A100 | H100 | H200 | GH200 | B200 | none)]
+                    [-fow | --fail_on_warnings]
+                    [-gm | -gpu  | --gpu_model (<CUDA SM code> | P100 | V100 | T400 | A100 | H100 | H200 | GH200 | B200 |
+                                                <AMD GPU target> | Mi50 | Mi100 | Mi250 | Mi300 | none)]
                     [-gromacs GROMACS_VERSION]
                     [-gv | --gcc_version (10 | 11 | 12 | 13 | 14 | 15 | 16)]
                     [-h | --help]
@@ -273,6 +276,7 @@ Usage: make_cp2k.sh [-ase ASE_VERSION]
                     [-rc | --rebuild_cp2k]
                     [-si | --system_info]
                     [-sp | --spack_path PATH]
+                    [-target | --spack_target (TARGET | host)]
                     [-t | --test "TESTOPTS"]
                     [-ta | --test_ase]
                     [-tc | --test_coverage]
@@ -294,9 +298,11 @@ Flags:
  -cray                 : Use Cray specific spack configuration
  --disable_feature     : Disable feature or package
  --enable_feature      : Enable feature or package (default: all)
+ --fail_on_warnings    : Fail if the CMake configuration step of CP2K issues any warning
  --gcc_version         : Use the specified GCC version (default: automatically decided by spack)
                          On macOS, only the default GCC (16 or later) of the host is supported
- --gpu_model           : Select GPU model (default: none)
+ --gpu_model           : Select GPU model (default: none), i.e. an NVIDIA GPU (CUDA) or an AMD GPU (HIP/ROCm)
+                         AMD GPUs require a ROCm installation in ROCM_PATH (default: /opt/rocm)
  -gromacs              : Build GROMACS with CP2K support
  --help                : Print this help information
  --install_path        : Define the CP2K installation path (default: ./install)
@@ -312,6 +318,9 @@ Flags:
  --rebuild_cp2k        : Rebuild CP2K: removes the build folder (default: no)
  --spack_path          : Define the path in which the spack folder with the CP2K dependencies is created
                          (default: the path defined by --build_path)
+ --spack_target        : Build all CP2K dependencies for the Spack target TARGET (default: host), e.g. x86_64
+                         for portable binaries (combine with "-preset none" for the CP2K build)
+                         See "spack arch --known-targets" for the available targets
  --system_info         : Print information about the system (OS, hardware, tools) and quit,
                          e.g. to be included in a bug report
  --test                : Perform a regression test run after a successful build
@@ -339,7 +348,7 @@ Hints:
 
 Packages: all | ace | cosma | deepmd | dftd4 | dlaf | elpa | gauxc | greenx | hdf5 | libfci |
           libgint | libint2 | libsmeagol | libtorch | libvdwxc | libxs | mimic | openpmd | pexsi | plumed |
-          sirius | spfft | spglib | spla | tblite | trexio | vori 
+          prokyon | sirius | spfft | spglib | spla | tblite | trexio | vori 
 
 Features: cray_pm_accel_energy | cusolver_mp | dbm_gpu | elpa_gpu | grid_gpu | libxc_gpu | fft_gpu |
           spla_gemm_offloading | unified_memory
@@ -392,6 +401,42 @@ building anything:
 
 Please include this output when reporting a build problem.
 
+#### GPU builds
+
+The flag `--gpu_model` (`-gpu`) enables the GPU acceleration of CP2K and of the dependencies
+supporting it. NVIDIA GPUs are selected by their model name or CUDA SM code and require a CUDA
+toolkit (`nvcc`), e.g.
+
+```shell
+./make_cp2k.sh -gpu A100
+```
+
+AMD GPUs are selected by their model name (`Mi50`, `Mi100`, `Mi250`, or `Mi300`) or their AMD GPU
+target (e.g. `gfx942`). They require a ROCm installation in `ROCM_PATH` (default: `/opt/rocm`), e.g.
+of a ROCm container image, whose packages are employed by Spack as external packages, i.e. ROCm is
+not built by Spack:
+
+```shell
+./make_cp2k.sh -gpu Mi300
+```
+
+#### Portable builds
+
+By default, Spack builds all dependencies for the CPU of the host, and the CMake preset compiles
+CP2K with `-march=native` (`-mcpu=native` on Arm64). Such binaries may fail on older CPUs, e.g. on
+another node type of a cluster. The flag `--spack_target` (`-target`) selects another Spack target
+for all dependencies, e.g. the generic target `x86_64`, and `-preset none` builds CP2K without
+architecture-specific flags:
+
+```shell
+./make_cp2k.sh -target x86_64 -preset none
+```
+
+The available targets are listed by `spack arch --known-targets`. All dependencies get a new hash
+for another target and are thus rebuilt, unless a binary cache provides them for that target. The
+target of an existing Spack environment is not changed. Use `--build_deps` (`-bd`) to rebuild the
+dependencies after changing the target.
+
 (native-build-on-macos)=
 
 #### Native build on macOS
@@ -419,8 +464,8 @@ only the version of the default GCC on macOS.
 
 On Arm64 (macOS and Linux `aarch64`), the CMake preset `native-gnu-arm64` is used by default.
 
-On macOS, LibTorch and the features requiring it (DeePMD-kit, GauXC) are disabled for the time
-being, because PyTorch cannot be built with GCC on macOS yet.
+On macOS, LibTorch is built with GCC for the CPU only, i.e. without Metal (MPS) support. This
+applies also to DeePMD-kit and GauXC, which use LibTorch.
 
 MPICH selects the libfabric provider `sockets` by default on macOS, whose spinning progress threads
 slow down concurrent MPI runs drastically, e.g. during a regression test run. Therefore, the script
@@ -561,7 +606,7 @@ Here are some other important general options you may want to know:
   the build directory. For GPU-accelerated builds, it is strongly advised to use `Ninja` as
   generator, which is also used by `make_cp2k.sh`; in this case, please ensure that Ninja is
   installed on your host system.
-- `-DCMAKE_BUILD_TYPE` Valid vaules are `Release` (default) and `Debug` (enables debug settings and
+- `-DCMAKE_BUILD_TYPE` Valid values are `Release` (default) and `Debug` (enables debug settings and
   generates `pdbg` or `sdbg` instead of `psmp` or `ssmp`; recommended for development).
 - `-DCMAKE_INSTALL_PREFIX` Specifies the installation path.
 - `-DCMAKE_INSTALL_LIBDIR` Specifies the library path under the installation path. The default is
@@ -570,7 +615,8 @@ Here are some other important general options you may want to know:
   convenience, while an install from [package manager distributions](./distributions) respects the
   `GNUInstallDirs` convention.
 - `-DBUILD_SHARED_LIBS` Specifies if shared libraries (e.g. `libcp2k.so`) will be built. Default is
-  `ON`; if set `OFF`, static libraries (e.g. `libcp2k.a`) will be built instead.
+  `ON`, suitable for [pycp2k integration](../technologies/python.md#installation); if set to `OFF`,
+  static libraries (e.g. `libcp2k.a`) will be built instead.
 - `-DCMAKE_POSITION_INDEPENDENT_CODE` Specifies if position-independent code is enabled.
 
 Along with some options with CP2K:
@@ -581,9 +627,11 @@ Along with some options with CP2K:
   directory, which CP2K prioritizes when attempting to retrieve the data. It should *always* be
   specified as an absolute path. It is created by copying over the existing `data` directory to the
   location during installation. Default is `share/cp2k/data` under `-DCMAKE_INSTALL_PREFIX`.
-- `-DCP2K_INSTALL_UNITTESTS` Specifies whether to install unit-test executables. Default is `ON`.
-- `-DCP2K_ENABLE_CONSISTENCY_CHECKS` Only used for
-  [testing](https://dashboard.cp2k.org/archive/misc/index.html).
+- `-DCP2K_INSTALL_UNITTESTS` Specifies whether to build and install unit-test executables. Default
+  is `ON`, which also generates a list `unit_tests_{version}.txt` alongside the executables to be
+  picked up in subsequent [regtesting](../development/regtesting).
+- `-DCP2K_ENABLE_CONSISTENCY_CHECKS` Only used to ensure consistency between existing source files
+  and known filenames in a [dashboard test](https://dashboard.cp2k.org/archive/misc/index.html).
 - `-DCP2K_USE_CRAY_PM_ENERGY` Enables power monitoring on Cray systems.
 - `-DCP2K_USE_CRAY_PM_ACCEL_ENERGY` Enables power monitoring of accelerators on Cray systems.
 - `-DCP2K_USE_DBCSR_CONFIG` Make dbcsr cmake options (`DBCSR_USE_BLA`) available.
@@ -643,7 +691,10 @@ Two directories will be created under `CP2K_ROOT` in this procedure.
   generic `rm -r build/` will work.
 - `install/` (name determined by `-DCMAKE_INSTALL_PREFIX`) contains the installed CP2K files. Unlike
   `build/`, `install/` must be kept in place as it includes several important subdirectories:
-  - `bin` for binary executables like `cp2k.psmp` and soft links;
+  - `bin` for binary executables and soft links;
   - `include` for module files and headers;
   - `lib` or `lib64` (name determined by `-DCMAKE_INSTALL_LIBDIR`) for libraries; and
   - `share` for some other files such as basis data (`-DCP2K_DATA_DIR`).
+
+Binary executables under `install/bin/` include the main `cp2k.psmp` program, some auxiliary tools
+like `graph.psmp`, and with `-DCP2K_INSTALL_UNITTESTS=ON`, a number of unit tests `*_unittest.psmp`.

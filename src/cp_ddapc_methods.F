@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -673,7 +673,7 @@ CONTAINS
       tol1 = SQRT(-LOG(eps*rcut*(2.0_dp*tol*alpha)**2))
       IF (cell%orthorhombic) THEN
          DO iaxis = 1, 3
-            gmax(iaxis) = NINT(0.25_dp + cell%hmat(iaxis, iaxis)*alpha*tol1/pi)
+            gmax(iaxis) = NINT(0.25_dp + ABS(cell%hmat(iaxis, iaxis))*alpha*tol1/pi)
          END DO
       ELSE
          DO iaxis = 1, 3
@@ -811,7 +811,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Evaluates the electrostatic potential due to a simple solvation model
-!>      Spherical cavity in a dieletric medium
+!>      Spherical cavity in a dielectric medium
 !> \param solvation_section ...
 !> \param particle_set ...
 !> \param M ...

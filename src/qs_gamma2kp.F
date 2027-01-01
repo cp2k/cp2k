@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -12,9 +12,10 @@
 !> \author JGH
 ! **************************************************************************************************
 MODULE qs_gamma2kp
+   USE cell_types,                      ONLY: cell_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
                                               dbcsr_p_type
    USE cp_subsys_types,                 ONLY: cp_subsys_type
    USE input_constants,                 ONLY: atomic_guess,&
@@ -69,6 +70,7 @@ CONTAINS
 
       INTEGER                                            :: iatom, ispin, xc_func
       LOGICAL                                            :: without_xc_terms
+      TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_subsys_type), POINTER                      :: cp_subsys
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -85,7 +87,15 @@ CONTAINS
                       para_env=para_env, &
                       blacs_env=blacs_env, &
                       input=force_env_section, &
-                      cp_subsys=cp_subsys)
+                      cp_subsys=cp_subsys, cell=cell)
+
+      ! Rebuilding exchange with the k-point fit changes the native Gamma-only slab Hamiltonian.
+      IF (ASSOCIATED(qs_env%x_data) .AND. COUNT(cell%perd == 1) == 2) THEN
+         IF (qs_env%x_data(1, 1)%do_hfx_ri_rs_gamma) THEN
+            CALL cp_abort(__LOCATION__, "For this RI-RS slab calculation, specify DFT%KPOINTS "// &
+                          "(SCHEME GAMMA or a regular mesh) and set POTENTIAL_TYPE to COULOMB, SHORTRANGE or MIX_CL.")
+         END IF
+      END IF
 
       NULLIFY (subsys_section)
 
@@ -171,7 +181,7 @@ CONTAINS
       TYPE(qs_rho_type), INTENT(IN)                      :: source
       TYPE(qs_rho_type), INTENT(INOUT)                   :: destination
 
-      INTEGER                                            :: idir, ispin
+      INTEGER                                            :: idir, iimage, ispin
       LOGICAL                                            :: drho_g_valid, drho_r_valid, rho_g_valid, &
                                                             rho_r_valid, soft_valid, tau_g_valid, &
                                                             tau_r_valid
@@ -197,8 +207,10 @@ CONTAINS
       DO ispin = 1, SIZE(rho_r_in)
          CALL pw_copy(rho_r_in(ispin), rho_r_out(ispin))
          CALL pw_copy(rho_g_in(ispin), rho_g_out(ispin))
-         CALL dbcsr_add(matrix_a=ao_out(ispin, 1)%matrix, alpha_scalar=0.0_dp, &
-                        matrix_b=ao_in(ispin, 1)%matrix, beta_scalar=1.0_dp)
+         ! At Gamma all images have the same density matrix, but each has its own block pattern.
+         DO iimage = 1, SIZE(ao_out, 2)
+            CALL dbcsr_copy(ao_out(ispin, iimage)%matrix, ao_in(ispin, 1)%matrix, keep_sparsity=.TRUE.)
+         END DO
          ! XC fields need not be allocated when with_xc_terms is false.
          IF (ASSOCIATED(tau_r_out) .AND. tau_r_valid) THEN
             CPASSERT(ASSOCIATED(tau_r_in))

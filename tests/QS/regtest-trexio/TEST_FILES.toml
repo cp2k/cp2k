@@ -1,7 +1,15 @@
 # runs are executed in the same order as in this file
 # the second field tells which test should be run in order to compare with the last available output
 # see regtest/TEST_FILES
+"diamond_kp_inv_full.inp" = [
+  {matcher = "TextPresent", text = "TREXIO| Diagonalizing the full k-point grid for export."},
+  {matcher = "Atomic_force_1_z", tol = 1.0E-6, ref = 1.71638043E-02}
+]
 "diamond_kp_rks.inp"      = []
 "diamond_kp_sym_full.inp" = []
 "h2o_pbc_uks_cart.inp"    = []
+"h3_roks_kp_full.inp"     = [
+  {matcher = "TextPresent", text = "TREXIO| Reused SCF MO coefficients for the full k-point grid."}
+]
+"lih_ot.inp"              = [{matcher = "Atomic_force_2_x", tol = 1.0E-5, ref = 1.40882477E-01}]
 #EOF

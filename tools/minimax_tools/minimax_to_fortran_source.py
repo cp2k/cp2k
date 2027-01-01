@@ -46,7 +46,7 @@ def parse_data_set(input_path: Path) -> List[Approximation]:
     with open(input_path / "tabelle", "r", encoding="utf8") as fh:
         lines = [line.strip() for line in fh.readlines()]
 
-    ExpectEnum = Literal["HEADER", "SEPERATOR", "BODY"]
+    ExpectEnum = Literal["HEADER", "SEPARATOR", "BODY"]
     expect: ExpectEnum = "HEADER"
     approx: List[Approximation] = []
 
@@ -56,10 +56,10 @@ def parse_data_set(input_path: Path) -> List[Approximation]:
                 break  # we are done
             assert line.startswith("k =  |")
             kvals = [int(x) for x in line[6:].split()]
-            expect = "SEPERATOR"
+            expect = "SEPARATOR"
             continue
 
-        if expect == "SEPERATOR":
+        if expect == "SEPARATOR":
             assert line == "-" * 76
             expect = "BODY"
             continue
@@ -203,7 +203,7 @@ def generate_fortran_code(approx: List[Approximation]) -> str:
     output += [
         "!--------------------------------------------------------------------------------------------------!",
         "!   CP2K: A general program to perform molecular dynamics simulations                              !",
-        "!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !",
+        "!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !",
         "!                                                                                                  !",
         "!   SPDX-License-Identifier: GPL-2.0-or-later                                                      !",
         "!--------------------------------------------------------------------------------------------------!",

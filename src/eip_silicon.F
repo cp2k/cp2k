@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -899,7 +899,7 @@ CONTAINS
 !> \brief Bazant's EDIP (environment-dependent interatomic potential) for Silicon
 !>      by Stefan Goedecker
 !> \param nat number of atoms
-!> \param alat lattice constants of the orthorombic box containing the particles
+!> \param alat lattice constants of the orthorhombic box containing the particles
 !> \param rxyz0 atomic positions in Angstrom, may be modified on output.
 !>               If an atom is outside the box the program will bring it back
 !>               into the box by translations through alat
@@ -2061,7 +2061,7 @@ CONTAINS
 !> \brief Lenosky's "highly optimized empirical potential model of silicon"
 !>      by Stefan Goedecker
 !> \param nat number of atoms
-!> \param alat lattice constants of the orthorombic box containing the particles
+!> \param alat lattice constants of the orthorhombic box containing the particles
 !> \param rxyz0 atomic positions in Angstrom, may be modified on output.
 !>               If an atom is outside the box the program will bring it back
 !>               into the box by translations through alat
@@ -3841,7 +3841,7 @@ CONTAINS
 !     do 20 i
 !     do 30 j
 !     do 40 k
-!     the pairlists lsta and lstb are used for the perodic boundary conditions
+!     the pairlists lsta and lstb are used for the periodic boundary conditions
 !-----------------------------------------------------------------------------------------
 
       DO i = 1, nat

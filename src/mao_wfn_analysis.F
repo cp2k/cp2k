@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -140,7 +140,7 @@ CONTAINS
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho
 
-! only do MAO analysis if explicitely requested
+! only do MAO analysis if explicitly requested
 
       CALL section_vals_get(input_section, explicit=explicit)
       IF (.NOT. explicit) RETURN
@@ -253,7 +253,7 @@ CONTAINS
          END IF
       END DO
       DO ispin = 1, nspin
-         ! coeficients
+         ! coefficients
          ALLOCATE (mao_coef(ispin)%matrix)
          CALL dbcsr_create(matrix=mao_coef(ispin)%matrix, &
                            name="MAO_COEF", dist=dbcsr_dist, matrix_type=dbcsr_type_no_symmetry, &

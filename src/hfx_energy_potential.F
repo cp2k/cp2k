@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -254,6 +254,11 @@ CONTAINS
 
       NULLIFY (dft_control, matrix_ks_aux_fit_hfx)
 
+      ! RI-RS HFX without k-points (DFT%XC%HF%RI_RS) has no four-centre integrals
+      IF (x_data(1, 1)%do_hfx_ri_rs_gamma) THEN
+         CALL cp_abort(__LOCATION__, "DFT%XC%HF%RI_RS without k-points is implemented only "// &
+                       "for the exchange matrix and energy of the SCF")
+      END IF
       CALL timeset(routineN, handle)
 
       CALL cite_reference(Guidon2008)
@@ -307,7 +312,7 @@ CONTAINS
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
 
-      ! This initialization is needed to prevent a segmentation fault. The correct assigment is done below
+      ! This initialization is needed to prevent a segmentation fault. The correct assignment is done below
       my_nspins = 0
       IF (PRESENT(nspins)) my_nspins = nspins
 
@@ -790,7 +795,7 @@ CONTAINS
 !$OMP BARRIER
 
       !! Initialize schwarz screening matrices for near field estimates and boxing screening matrices
-      !! for far field estimates. The update is only performed if the geomtry of the system changed.
+      !! for far field estimates. The update is only performed if the geometry of the system changed.
       !! If the system is periodic, then the corresponding routines are called and some variables
       !! are initialized
 
@@ -857,7 +862,7 @@ CONTAINS
 
       use_only_alpha_spin = treat_lsd_in_core .OR. .NOT. my_nspins == 2
 
-      ! Set up the gpu enviroment for libGint
+      ! Set up the gpu environment for libGint
       IF (use_libGint) THEN
 
          CALL offload_activate_chosen_device()
@@ -869,7 +874,7 @@ CONTAINS
          CALL libGint_update_env(fac, memory_parameter, do_periodic, cell, actual_x_data, &
                                  nneighbors, max_pgf, natom, kind_of, particle_set, basis_parameter)
 
-         ! Every cycle, comunicate the updated density to libGint
+         ! Every cycle, communicate the updated density to libGint
          IF (use_only_alpha_spin) THEN
             CALL libGint_set_density(full_density_alpha)
          ELSE
@@ -2007,7 +2012,7 @@ CONTAINS
 
       IF (.NOT. distribute_fock_matrix) THEN
          ! ** It is easier to correct the following expression by the diagonal energy contribution,
-         ! ** than explicitly going throuhg the diagonal elements
+         ! ** than explicitly going through the diagonal elements
          DO img = 1, nkimages
             DO pa = 1, SIZE(full_ks_alpha, 1)
                ene_x_aa = ene_x_aa + full_ks_alpha(pa, img)*full_density_alpha(pa, img)
@@ -2029,7 +2034,7 @@ CONTAINS
          ehfx = 0.5_dp*(ene_x_aa + ene_x_bb)
       END IF
 
-      !! Print some memeory information if this is the first step
+      !! Print some memory information if this is the first step
       IF (my_geo_change) THEN
          tmp_i8(1:8) = [shm_storage_counter_integrals, shm_neris_onthefly, shm_neris_incore, shm_neris_disk, &
                         shm_neris_total, shm_stor_count_int_disk, shm_nprim_ints, shm_stor_count_max_val]

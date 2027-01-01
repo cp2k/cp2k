@@ -1,0 +1,62 @@
+! Zinc-blende GaAs with k-points and a loose EPS_PPNL: the screening of the nonlocal pseudopotential
+! must not depend on the order of the two atoms of a pair (atom pairs with themselves in other cells).
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT GaAs_eps_ppnl
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &KPOINTS
+      SCHEME MONKHORST-PACK 2 2 2
+    &END KPOINTS
+    &MGRID
+      CUTOFF 120
+      REL_CUTOFF 40
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-10
+      EPS_PPNL 1.0E-4
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-6
+      MAX_SCF 50
+      SCF_GUESS ATOMIC
+      &MIXING
+        ALPHA 0.5
+        METHOD BROYDEN_MIXING
+      &END MIXING
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PADE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 4.0 4.0 4.0
+      ALPHA_BETA_GAMMA 60 60 60
+    &END CELL
+    &COORD
+      SCALED
+      Ga 0.00 0.00 0.00
+      As 0.25 0.25 0.25
+    &END COORD
+    &KIND Ga
+      BASIS_SET DZVP-MOLOPT-SR-GTH
+      POTENTIAL GTH-PADE-q13
+    &END KIND
+    &KIND As
+      BASIS_SET DZVP-MOLOPT-SR-GTH
+      POTENTIAL GTH-PADE-q5
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

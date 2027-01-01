@@ -137,21 +137,25 @@ async def main() -> None:
         print(f"Error: Work base dir must not be relative to cp2k/tests dir.")
         sys.exit(1)
     print("Copying test files ...", end="")
-    shutil.copytree(cfg.cp2k_root / "tests", cfg.work_base_dir)
+    shutil.copytree(cfg.cp2k_root / "tests", cfg.work_base_dir, symlinks=True)
     print(" done")
 
     batches: List[Batch] = []
 
-    # Read UNIT_TESTS.
+    # Perform unittests when CMake option CP2K_INSTALL_UNITTESTS is ON (CMake will generate the
+    # unit_tests_{version}.txt listing the name of the binaries) and skip_unittests is not set.
+    unit_tests_fn = cfg.binary_dir / f"unit_tests_{cfg.version}.txt"
     if not cfg.skip_unittests:
-        unit_tests_fn = cfg.cp2k_root / "tests" / "UNIT_TESTS"
-        for line in unit_tests_fn.read_text(encoding="utf8").split("\n"):
-            line = line.split("#", 1)[0].strip()
-            if line:
-                batch = Batch(f"UNIT/{line}", cfg)
-                batch.workdir.mkdir(parents=True)
-                batch.unittests.append(Unittest(line.split()[0], batch.workdir))
-                batches.append(batch)
+        if unit_tests_fn.is_file():
+            for line in unit_tests_fn.read_text(encoding="utf8").split("\n"):
+                line = line.split("#", 1)[0].strip()
+                if line:
+                    batch = Batch(f"UNIT/{line}", cfg)
+                    batch.workdir.mkdir(parents=True)
+                    batch.unittests.append(Unittest(line.split()[0], batch.workdir))
+                    batches.append(batch)
+        else:
+            print(f"Warning: Could not find {unit_tests_fn}, skipping unittests.")
 
     # Read TEST_DIRS.
     if not cfg.skip_regtests:
@@ -621,7 +625,13 @@ async def run_unittests(batch: Batch, cfg: Config) -> List[TestResult]:
     results: List[TestResult] = []
     for test in batch.unittests:
         start_time = time.perf_counter()
-        child = await cfg.launch_exe(test.name, str(cfg.cp2k_root), cwd=batch.workdir)
+        # Only grid_unittest requires the CP2K root directory as argument
+        if test.name == "grid_unittest":
+            child = await cfg.launch_exe(
+                test.name, str(cfg.cp2k_root), cwd=batch.workdir
+            )
+        else:
+            child = await cfg.launch_exe(test.name, cwd=batch.workdir)
         output, returncode, timed_out = await wait_for_child_process(child, cfg.timeout)
         duration = time.perf_counter() - start_time
         test.out_path.write_bytes(output)

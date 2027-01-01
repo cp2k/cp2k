@@ -1,4 +1,4 @@
-# H2O ice structure with 2 potential (exact and approimate)
+# H2O ice structure with 2 potential (exact and approximate)
 # using moves: atom/molecule displacement, molecule rotation and proton reorder
 # on one temperature
 &GLOBAL
@@ -13,7 +13,7 @@
 &MOTION
   &TMC
     ENERGY_FILE_NAME H2O_ice.inp
-    ESIMATE_ACC_PROB .TRUE.
+    ESTIMATE_ACC_PROB .TRUE.
     GROUP_CC_SIZE 0
     GROUP_ENERGY_NR 1
     GROUP_ENERGY_SIZE 1

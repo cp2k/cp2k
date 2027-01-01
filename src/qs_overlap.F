@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -803,7 +803,7 @@ CONTAINS
 !> \brief   Calculation of the force contribution from an overlap matrix
 !>          over Cartesian Gaussian functions.
 !> \param   ks_env the QS environment
-!> \param   force holds the calcuated force Tr(P dS/dR)
+!> \param   force holds the calculated force Tr(P dS/dR)
 !> \param   basis_type_a basis set to be used for bra in <a|b>
 !> \param   basis_type_b basis set to be used for ket in <a|b>
 !> \param   sab_nl pair list (must be consistent with basis sets!)

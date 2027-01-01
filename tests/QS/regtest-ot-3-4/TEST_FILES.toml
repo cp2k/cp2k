@@ -44,4 +44,10 @@
   {matcher = "Integrated_spin_density", tol = 1e-6, ref = 0.5},
   {matcher = "Electronic_entropic_energy", tol = 1e-5, ref = -0.00356162312810},
 ]
+"LiH-gamma-mo-ks-matrix-forces.inp"          = [{matcher = "Atomic_force_2_x", tol = 1.0E-5, ref = 1.40882477E-01}]
+"LiH-gamma-mo-molden-forces.inp"             = [{matcher = "Atomic_force_2_x", tol = 1.0E-5, ref = 1.40882477E-01}]
+"LiH-kpoint-orbital-energies.inp"            = [
+  {matcher = "M048", tol = 1.0E-4, ref = -0.174973},
+  {matcher = "Atomic_force_2_x", tol = 1.0E-4, ref = 1.37990801E-01}
+]
 #EOF

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -1280,7 +1280,7 @@ CONTAINS
          DO j = 1, k
             IF (p(j) == p(k + 1)) RETURN
          END DO
-         ! acummulate the needed values for the final
+         ! accumulate the needed values for the final
          ! accept/reject step:
          s1 = s1 + ipmatrix(p(k), i)
          s2 = s2 + ipmatrix(p(k), perm(p(k)))

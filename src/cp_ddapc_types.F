@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -364,7 +364,7 @@ CONTAINS
                                                             galpha, gsq, gsqi, rcut, tol, tol1
 
       deth = ABS(det_3x3(hmat))
-      rcut = MIN(hmat(1, 1), hmat(2, 2), hmat(3, 3))/2.0_dp
+      rcut = MIN(ABS(hmat(1, 1)), ABS(hmat(2, 2)), ABS(hmat(3, 3)))/2.0_dp
       CALL section_vals_val_get(multipole_section, "RCUT", n_rep_val=n_rep)
       IF (n_rep == 1) CALL section_vals_val_get(multipole_section, "RCUT", r_val=rcut)
       CALL section_vals_val_get(multipole_section, "EWALD_PRECISION", r_val=eps)
@@ -373,9 +373,9 @@ CONTAINS
       alpha = SQRT(ABS(LOG(eps*rcut*tol)))/rcut
       galpha = 1.0_dp/(4.0_dp*alpha*alpha)
       tol1 = SQRT(-LOG(eps*rcut*(2.0_dp*tol*alpha)**2))
-      nmax1 = NINT(0.25_dp + hmat(1, 1)*alpha*tol1/pi)
-      nmax2 = NINT(0.25_dp + hmat(2, 2)*alpha*tol1/pi)
-      nmax3 = NINT(0.25_dp + hmat(3, 3)*alpha*tol1/pi)
+      nmax1 = NINT(0.25_dp + ABS(hmat(1, 1))*alpha*tol1/pi)
+      nmax2 = NINT(0.25_dp + ABS(hmat(2, 2))*alpha*tol1/pi)
+      nmax3 = NINT(0.25_dp + ABS(hmat(3, 3))*alpha*tol1/pi)
       fac = 1.e0_dp/deth
       fvec = 2.0_dp*pi/[hmat(1, 1), hmat(2, 2), hmat(3, 3)]
       ndim = (nmax1 + 1)*(2*nmax2 + 1)*(2*nmax3 + 1) - 1

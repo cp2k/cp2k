@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -323,7 +323,7 @@ CONTAINS
                mpole_rho%Qlm_tot(1:nchan_q) = mpole_rho%Qlm_tot(1:nchan_q) + &
                                               mpole_rho%Qlm_h(1:nchan_q) - mpole_rho%Qlm_s(1:nchan_q)
 
-               ! Multipoles of CNEO quantum nuclear charge distribuition
+               ! Multipoles of CNEO quantum nuclear charge distribution
                IF (ASSOCIATED(cneo_potential)) THEN
                   IF (rhoz_cneo_set(iatom)%ready) THEN
                      DO iso = 1, MIN(nsoset(lmax0), cneo_potential%harmonics%max_iso_not0)
@@ -343,7 +343,7 @@ CONTAINS
                rho0_atom_set(iatom)%vrho0_rad_h%r_coef(1:nr, iso) = &
                   vg0_h(1:nr, l)*mpole_rho%Qlm_tot(iso)
 
-               ! When CNEO is enabled, it is possible for rho0 to have a higher angualr momentum
+               ! When CNEO is enabled, it is possible for rho0 to have a higher angular momentum
                ! than that of the electronic density. In that case, the nuclear density must have
                ! a higher angular momentum, but cneo_potential%harmonics%slm_int is not initialized.
                ! For higher angular momenta, simply use the fact that slm_int(iso>1)=0

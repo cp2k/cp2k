@@ -1,0 +1,56 @@
+# Two He atoms 7.0 Angstrom apart: EPS_FILTER_MATRIX removes the block of the overlap matrix
+# between them, the neighbor list keeps the pair; the momentum matrices of the velocity form
+# must contain this block.
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT He2-LDA-eps_filter_matrix
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_def2_QZVP_RI_ALL
+    POTENTIAL_FILE_NAME POTENTIAL
+    &QS
+      EPS_FILTER_MATRIX 1.0E-5
+      METHOD GAPW
+    &END QS
+    &XAS_TDP
+      DIPOLE_FORM VELOCITY
+      GRID He 150 250
+      N_EXCITED 10
+      TAMM_DANCOFF
+      &DONOR_STATES
+        AT_LIST 1
+        DEFINE_EXCITED BY_INDEX
+        N_SEARCH 2
+        STATE_TYPES 1s
+      &END DONOR_STATES
+      &KERNEL
+        &XC_FUNCTIONAL
+          &LDA_XC_TETER93
+          &END LDA_XC_TETER93
+        &END XC_FUNCTIONAL
+      &END KERNEL
+    &END XAS_TDP
+    &XC
+      &XC_FUNCTIONAL PADE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 14.0 7.0 7.0
+    &END CELL
+    &COORD
+      He 3.5 3.0 3.0
+      He 10.5 3.0 3.0
+    &END COORD
+    &KIND He
+      BASIS_SET def2-QZVP
+      BASIS_SET RI_XAS RI-5Z
+      POTENTIAL ALL
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

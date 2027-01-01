@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -243,7 +243,7 @@ CONTAINS
       IF (output_unit > 0) WRITE (UNIT=output_unit, FMT='(/,(T3,A,T61,I10))') &
          " Calculate PDOS at iteration step ", iterstep
       CALL get_qs_env(qs_env=qs_env, &
-                      matrix_s=s_matrix, &
+                      matrix_metric=s_matrix, &
                       dft_control=dft_control)
 
       CALL get_atomic_kind_set(atomic_kind_set, natom=natom)
@@ -488,9 +488,9 @@ CONTAINS
                   ratom = particle_set(iatom)%r
                   r_vec = pbc(ratom, r, cell)
                   IF (cell%orthorhombic) THEN
-                     IF (cell%perd(1) == 0) r_vec(1) = MODULO(r_vec(1), cell%hmat(1, 1))
-                     IF (cell%perd(2) == 0) r_vec(2) = MODULO(r_vec(2), cell%hmat(2, 2))
-                     IF (cell%perd(3) == 0) r_vec(3) = MODULO(r_vec(3), cell%hmat(3, 3))
+                     IF (cell%perd(1) == 0) r_vec(1) = MODULO(r_vec(1), ABS(cell%hmat(1, 1)))
+                     IF (cell%perd(2) == 0) r_vec(2) = MODULO(r_vec(2), ABS(cell%hmat(2, 2)))
+                     IF (cell%perd(3) == 0) r_vec(3) = MODULO(r_vec(3), ABS(cell%hmat(3, 3)))
                   END IF
 
                   in_x = 0
@@ -1139,7 +1139,7 @@ CONTAINS
       CALL get_qs_env(qs_env=qs_env, &
                       kpoints=kpoints, &
                       dft_control=dft_control, &
-                      matrix_s_kp=matrix_s_kp, &
+                      matrix_metric_kp=matrix_s_kp, &
                       scf_env=scf_env, &
                       atomic_kind_set=atomic_kind_set, &
                       qs_kind_set=qs_kind_set, &
@@ -1215,12 +1215,13 @@ CONTAINS
 
       emin = HUGE(0.0_dp)
       emax = -HUGE(0.0_dp)
-      e_fermi(:) = 0.0_dp
+      e_fermi(:) = -HUGE(0.0_dp)
       hoco(:) = -HUGE(0.0_dp)
       fractional_occupation = .FALSE.
       IF (kpoints%nkp /= 0) THEN
          DO ik = 1, SIZE(kpoints%kp_env)
             kp => kpoints%kp_env(ik)
+            IF (kp%wkp == 0.0_dp) CYCLE
             DO ispin = 1, nspins
                mo_set => kp%mos(ispin)
                CALL get_mo_set(mo_set=mo_set, nmo=nmo_kp, mu=e_fermi(ispin))
@@ -1282,6 +1283,7 @@ CONTAINS
          DO ik = 1, SIZE(kpoints%kp_env)
             kp => kpoints%kp_env(ik)
             wkp = kp%wkp
+            IF (wkp == 0.0_dp) CYCLE
             DO ispin = 1, nspins
                mo_set => kp%mos(ispin)
                CALL get_mo_set(mo_set=mo_set, nao=nao, nmo=nmo_kp)

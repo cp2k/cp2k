@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \brief basic linear algebra operations for full matrixes
 !> \par History
-!>      08.2002 splitted out of qs_blacs [fawzi]
+!>      08.2002 split out of qs_blacs [fawzi]
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
 MODULE parallel_gemm_api

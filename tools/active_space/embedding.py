@@ -54,7 +54,9 @@ def validate(result, h1, eri, nelec, args, label):
     if not np.isfinite(s2) or abs(s2) > args.spin_tol:
         raise ValueError(f"{label} state fails the singlet check: <S^2> = {s2:.8g}")
     residual = result.residual
-    if not np.isfinite(residual) or residual > args.residual_tol:
+    if not np.isfinite(residual) or (
+        args.residual_tol is not None and residual > args.residual_tol
+    ):
         raise ValueError(f"Projected residual {residual:.3g} Ha exceeds tolerance")
     if not (
         np.isfinite(result.energy)
@@ -70,6 +72,39 @@ def validate(result, h1, eri, nelec, args, label):
         flush=True,
     )
     return result
+
+
+def unrestricted_state(solver, c, n, nelec, sab):
+    """Contract spin operators with the supplied alpha-beta orbital overlap."""
+    dm, gamma = solver.make_rdm12s(c, n, nelec)
+    return np.asarray(dm), np.asarray(gamma), spin_square(gamma[1], nelec, sab)
+
+
+def spin_square(gamma_ab, nelec, sab):
+    ms = (nelec[0] - nelec[1]) / 2
+    exchange = np.einsum("pqrs,ps,qr", gamma_ab, sab, sab, optimize=True)
+    return ms**2 + sum(nelec) / 2 - exchange
+
+
+def check_unrestricted(result, h1, eri, nelec, args):
+    d, g = result.rdm1, result.rdm2
+    energy = np.sum(h1 * d) + sum(
+        f * np.sum(a * b) for f, a, b in zip((0.5, 1.0, 0.5), eri, g, strict=True)
+    )
+    if not np.isfinite(energy) or not np.isclose(
+        energy, result.energy, atol=1.0e-9, rtol=0.0
+    ):
+        raise ValueError("Inconsistent unrestricted density matrices")
+    if not np.allclose(d, d.swapaxes(1, 2), atol=1.0e-9, rtol=0.0) or not np.allclose(
+        np.trace(d, axis1=1, axis2=2), nelec, atol=1.0e-8, rtol=0.0
+    ):
+        raise ValueError("Invalid spin populations")
+    if (
+        not np.isfinite(result.residual)
+        or (args.residual_tol is not None and result.residual > args.residual_tol)
+        or not np.isfinite(result.spin_square)
+    ):
+        raise ValueError("Invalid or unconverged unrestricted state")
 
 
 def receive(sock, shape, dtype=np.float64):
@@ -100,8 +135,10 @@ def serve(sock, args, prepare):
                 raise ValueError("CP2K spin channels do not match the solver")
             if not unrestricted and (mult != 1 or electrons % 2):
                 raise ValueError("Expected a restricted singlet (one spin channel)")
-            if not 0 < electrons < 2 * n or n > 63:
-                raise ValueError("Invalid active space or 63-orbital limit exceeded")
+            if not 0 < electrons < 2 * n:
+                raise ValueError("Invalid active space")
+            if n > 63 and getattr(args, "bitstrings", True):
+                raise ValueError("Determinant bit strings support at most 63 orbitals")
             if mult < 1 or (electrons + mult - 1) % 2:
                 raise ValueError("Invalid electron count and multiplicity")
             na = (electrons + mult - 1) // 2
@@ -142,6 +179,11 @@ def serve(sock, args, prepare):
                     )
                 )
             if args.output:
+                # The dimension of a pair space can exceed uint64. Keep the
+                # exact count readable with np.load's default allow_pickle=False.
+                count = result.size
+                if count > np.iinfo(np.uint64).max:
+                    count = str(count)
                 np.savez_compressed(
                     args.output,
                     h1=h1,
@@ -151,7 +193,7 @@ def serve(sock, args, prepare):
                     rdm1=result.rdm1,
                     rdm2=result.rdm2,
                     rdm1s=result.rdm1s,
-                    determinants=result.size,
+                    determinants=count,
                     spin_square=result.spin_square,
                     projected_residual=result.residual,
                     **extra,
@@ -166,7 +208,8 @@ def serve(sock, args, prepare):
             raise ValueError(f"Unexpected active-space command {command!r}")
 
 
-def socket_options(parser):
+def socket_options(parser, *, bitstrings=True):
+    parser.set_defaults(bitstrings=bitstrings)
     parser.add_argument(
         "--spin-analysis",
         action="store_true",

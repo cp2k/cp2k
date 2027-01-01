@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -142,7 +142,6 @@ void dbm_multiply_gpu_process_batch(const dbm_batch_t *batch,
   // Assume GPU device was activated earlier.
   dbm_shard_gpu_t *const shard_g = &ctx->shards_c_dev[kshard];
   const int ntasks = batch->ntasks;
-  double *old_data_dev = NULL;
 
   if (0 < ntasks) {
     cp_assert(NULL != shard_c && NULL != shard_g);
@@ -157,6 +156,7 @@ void dbm_multiply_gpu_process_batch(const dbm_batch_t *batch,
 #endif
 
     // Reallocate shard_g->data if necessary.
+    double *old_data_dev = NULL;
     if (shard_c->data_promised > shard_g->data_allocated) {
       shard_g->data_allocated = DBM_ALLOCATION_FACTOR * shard_c->data_promised;
       cp_assert(shard_c->data_promised <= shard_g->data_allocated);
@@ -191,6 +191,12 @@ void dbm_multiply_gpu_process_batch(const dbm_batch_t *batch,
       offloadStreamSynchronize(shard_g->stream);
     }
 #endif
+
+    // Wait for earlier transfers before growing the host buffer.
+    offloadEventSynchronize(shard_g->event);
+    if (NULL != old_data_dev) {
+      offload_mempool_device_free(old_data_dev);
+    }
   }
 
   if (finish) { // Start downloading the current shard of matrix_c.
@@ -202,17 +208,6 @@ void dbm_multiply_gpu_process_batch(const dbm_batch_t *batch,
                            shard_g->data_size * sizeof(double),
                            shard_g->stream);
   }
-
-  if (0 < ntasks) {
-    // Wait for:
-    // - Batch to be uploaded (before refilling it).
-    // - Safely freeing device buffer (if resized).
-    offloadEventSynchronize(shard_g->event);
-
-    if (NULL != old_data_dev) {
-      offload_mempool_device_free(old_data_dev);
-    }
-  }
 }
 
 /*******************************************************************************
@@ -221,7 +216,7 @@ void dbm_multiply_gpu_process_batch(const dbm_batch_t *batch,
  ******************************************************************************/
 void dbm_multiply_gpu_stop(dbm_multiply_gpu_context_t *ctx) {
   // Assume GPU device was activated earlier.
-  // Wait for completion, then free gpu ressources.
+  // Wait for completion, then free gpu resources.
 #pragma omp parallel for DBM_OMP_SCHEDULE
   for (int i = 0; i < ctx->nshards; i++) {
     dbm_shard_gpu_t *const shard_g = &ctx->shards_c_dev[i];

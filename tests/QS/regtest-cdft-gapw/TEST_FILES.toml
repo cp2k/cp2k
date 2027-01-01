@@ -19,8 +19,9 @@
   {matcher = "M072", tol = 5e-5, ref = 3.26838970e-3},
 ]
 "H2He_becke_molecular.inp"    = [
-  {matcher = "M071", tol = 1e-7, ref = 0.848418046163},
+  {matcher = "M071", tol = 1e-7, ref = 0.848418723172},
   {matcher = "M072", tol = 5e-5, ref = 4.01333954e-2},
+  {matcher = "Atomic_force_1_x", tol = 1e-06, ref = -1.07160287E-01},
 ]
 "H2_cdft_ci_periodic.inp"     = [
   {matcher = "M073", tol = 2e-8, ref = 348.162067682219},

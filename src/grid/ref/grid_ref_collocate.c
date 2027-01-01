@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -12,7 +12,7 @@
 #include "grid_ref_prepare_pab.h"
 
 /*******************************************************************************
- * \brief Collocates a single product of primitiv Gaussians.
+ * \brief Collocates a single product of primitive Gaussians.
  *        See grid_ref_collocate.h for details.
  * \author Ole Schuett
  ******************************************************************************/

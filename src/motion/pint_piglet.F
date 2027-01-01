@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -172,11 +172,11 @@ CONTAINS
       ! Select algorithm for S-matrix initialization
       IF (matrix_init == matrix_init_cholesky) THEN
          IF (para_env%is_source()) THEN
-            CALL pint_write_line("PIGLET| Initalizing S-matrices using cholesky decomposition.")
+            CALL pint_write_line("PIGLET| Initializing S-matrices using cholesky decomposition.")
          END IF
       ELSE IF (matrix_init == matrix_init_diagonal) THEN
          IF (para_env%is_source()) THEN
-            CALL pint_write_line("PIGLET| Initalizing S-matrices using full diagonalization.")
+            CALL pint_write_line("PIGLET| Initializing S-matrices using full diagonalization.")
          END IF
       ELSE
          CPWARN("No PIGLET init algorithm selected. Selecting cholesky decomposition")
@@ -494,7 +494,7 @@ CONTAINS
       END DO
 
       ! the piglet is such a strong thermostat, that it messes up the "exact" integration.
-      ! The thermostats energy will rise lineary, because "it will suck up its own mess" (quote from Michele Ceriotti)
+      ! The thermostats energy will rise linearly, because "it will suck up its own mess" (quote from Michele Ceriotti)
       piglet_therm%thermostat_energy = piglet_therm%thermostat_energy - 0.5_dp*delta_ekin
 
       CALL timestop(handle)

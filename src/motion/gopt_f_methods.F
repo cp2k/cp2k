@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -218,7 +218,7 @@ CONTAINS
    END SUBROUTINE apply_qmmm_translation
 
 ! **************************************************************************************************
-!> \brief evaluete the potential energy and its gradients using an array
+!> \brief evaluate the potential energy and its gradients using an array
 !>      with same dimension as the particle_set
 !> \param gopt_env the geometry optimization environment
 !> \param x the position where the function should be evaluated

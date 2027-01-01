@@ -25,7 +25,7 @@ a single much larger one.
 
 Finally, a lot of 4-center 2-electron integrals have to be computed. Thanks to the core-valence
 separation and the sudden approximation, all required integrals involve the core state from which
-the exciation takes place. This allows for a core-specific resolution of the identity scheme (RI).
+the excitation takes place. This allows for a core-specific resolution of the identity scheme (RI).
 For the Coulomb integrals:
 
 $$
@@ -64,7 +64,7 @@ neighbors or adding their RI basis function for the projection.
 
 For these approximations to work, the core states to be excited need to be identified among the
 Kohn-Sham oritals. They need to have a strong $1s$, $2s$ or $2p$ nature and be well localized. Not
-fullfilling these conditions will lead to wrong results.
+fulfilling these conditions will lead to wrong results.
 
 ## The XAS_TDP input section
 
@@ -118,7 +118,7 @@ input file is displayed below:
     &END MGRID
 
     &QS
-      METHOD GAPW                         ! It is necesary to use the GAPW method for
+      METHOD GAPW                         ! It is necessary to use the GAPW method for
     &END QS                               ! accurate description of core states
 
     &POISSON
@@ -295,7 +295,7 @@ be efficiently simulated.
 
       &XC
          &XC_FUNCTIONAL PBE               ! This is the PBEh functional with 45% HFX
-            &PBE                          ! Large fraction of HFX are ususally needed for XAS LR-TDDFT
+            &PBE                          ! Large fraction of HFX are usually needed for XAS LR-TDDFT
                SCALE_X 0.55
             &END
          &END XC_FUNCTIONAL
@@ -303,7 +303,7 @@ be efficiently simulated.
          &HF
             FRACTION 0.45
             &INTERACTION_POTENTIAL
-               POTENTIAL_TYPE TRUNCATED   ! The tuncated Coulomb potential has to be used in PBCs
+               POTENTIAL_TYPE TRUNCATED   ! The truncated Coulomb potential has to be used in PBCs
                CUTOFF_RADIUS 5.0          ! with a cutoff radius lower than half the cell size
             &END INTERACTION_POTENTIAL
             &SCREENING
@@ -317,7 +317,7 @@ be efficiently simulated.
             DEFINE_EXCITED BY_KIND        ! We define the excited atoms by kind, which is named Alx here
             KIND_LIST Alx                 ! There is only one Alx atom in the coordinates since all Al
             STATE_TYPES 1s                ! atoms are equivalent under symmetry. The Alx atom is the only
-            N_SEARCH 1                    ! one decribed at all-electron level, which is why we use
+            N_SEARCH 1                    ! one described at all-electron level, which is why we use
          &END DONOR_STATES                ! N_SEARCH = 1. There is also no need to LOCALIZE
 
          TAMM_DANCOFF                     ! TDA is turned on by default, but we make it explicit here
@@ -486,7 +486,7 @@ This example covers L-edge spectroscopy with the addition of spin-orbit coupling
       BASIS_SET def2-TZVPD
       POTENTIAL ALL
       RADIAL_GRID 80                ! The GAPW grids are also used to evaluate the SOC operator
-      LEBEDEV_GRID 120              ! it is good practice to use sligthly larger ones than the default
+      LEBEDEV_GRID 120              ! it is good practice to use slightly larger ones than the default
     &END KIND
     &KIND Ti
       BASIS_SET def2-TZVPD
@@ -561,7 +561,7 @@ come with their own ADMM basis.
 
 ### How do I make my calculation more accurate ?
 
-The first necessity is to have a good ground state calculation. Thus, any change of paramter
+The first necessity is to have a good ground state calculation. Thus, any change of parameter
 improving the `SCF` will reflect on the quality of the LR-TDDFT calculation.
 
 Within [XAS_TDP](#CP2K_INPUT.FORCE_EVAL.DFT.XAS_TDP), a few parameters may play a role:
@@ -587,10 +587,10 @@ provided.
 
 ### How do I make my calculation faster ?
 
-All points mentioned above in the accuracy section can also be tweaked for performence. In general,
+All points mentioned above in the accuracy section can also be tweaked for performance. In general,
 lowering accuracy will lead to faster calculations.
 
-For large systems, it is recommanded to use the
+For large systems, it is recommended to use the
 [OT](#CP2K_INPUT.FORCE_EVAL.DFT.SCF.DIAGONALIZATION.OT) iterative solver rather than the default
 full digonalization. This should improve the scaling of the method. See the NaAlO$_2$ example.
 
@@ -598,9 +598,9 @@ The Tamm-Dancoff approximation is well established and generally yields results 
 TDDFT. It is moreover much cheaper than the latter. It is turned on by default, but you may want to
 make sure it is enabled.
 
-The use of [ADMM](#CP2K_INPUT.FORCE_EVAL.DFT.AUXILIARY_DENSITY_MATRIX_METHOD) is highly recommanded
+The use of [ADMM](#CP2K_INPUT.FORCE_EVAL.DFT.AUXILIARY_DENSITY_MATRIX_METHOD) is highly recommended
 for large systems, where the ground state HFX evaluation is the main bottleneck. It is also
-recommanded to use pseudopotentials on all atoms that are not excited as all-electron basis set tend
+recommended to use pseudopotentials on all atoms that are not excited as all-electron basis set tend
 to be large. If there exist no proper ADMM basis for the all-electron basis used for the excited
 atom, you may use the full basis as `AUX_FIT`. If the latter is very diffuse, it may be beneficial
 to remove the most diffuse elements.
@@ -636,7 +636,7 @@ The numerical integration of the XC kernel $(\lambda|f_{xc}|\mu)$ is not accurat
 case, you may want to increase the density of the integration grid with the
 [GRID](#CP2K_INPUT.FORCE_EVAL.DFT.XAS_TDP.GRID) keyword, increase the
 [RI_REGION](#CP2K_INPUT.FORCE_EVAL.DFT.XAS_TDP.KERNEL.RI_REGION) and/or increase the quality of the
-genenerated RI basis set. Note that using an external RI basis set may also help as the basis
+generated RI basis set. Note that using an external RI basis set may also help as the basis
 generation scheme may fail (For example: def2-QZVP for Zn, use def2-QZVP-RIFIT in this case).
 
 Finally, keep in mind that calculated spectra need to be rigidly shifted by some energy to match

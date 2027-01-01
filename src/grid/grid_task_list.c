@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -132,18 +132,6 @@ void grid_create_task_list(
     cp_assert(task_list != NULL);
     memset(task_list, 0, sizeof(grid_task_list_internal));
     *task_list_out = task_list;
-
-    // Resolve AUTO to a concrete backend.
-    if (config.backend == GRID_BACKEND_AUTO) {
-#if (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)) &&                     \
-    !defined(__NO_OFFLOAD_GRID)
-      task_list->backend = GRID_BACKEND_GPU;
-#else
-      task_list->backend = GRID_BACKEND_CPU;
-#endif
-    } else {
-      task_list->backend = config.backend;
-    }
   } else {
     // Reuse existing task list.
     task_list = (grid_task_list_internal *)*task_list_out;
@@ -158,6 +146,29 @@ void grid_create_task_list(
     return;
   } else {
     task_list->empty = false;
+  }
+
+  // Resolve AUTO to a concrete backend.
+  if (config.backend == GRID_BACKEND_AUTO) {
+#if (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)) &&                     \
+    !defined(__NO_OFFLOAD_GRID)
+    task_list->backend = GRID_BACKEND_GPU;
+#else
+    task_list->backend = GRID_BACKEND_CPU;
+#endif
+  } else {
+    task_list->backend = config.backend;
+  }
+
+  // For diagonal dh, the GPU backend ignores orthorhombic and uses the routines
+  // for cell vectors along +x, +y and +z. They are wrong along -x, -y or -z.
+  const bool diagonal = dh[0][0][1] == 0.0 && dh[0][0][2] == 0.0 &&
+                        dh[0][1][0] == 0.0 && dh[0][1][2] == 0.0 &&
+                        dh[0][2][0] == 0.0 && dh[0][2][1] == 0.0;
+  const bool negative =
+      dh[0][0][0] < 0.0 || dh[0][1][1] < 0.0 || dh[0][2][2] < 0.0;
+  if (task_list->backend == GRID_BACKEND_GPU && diagonal && negative) {
+    task_list->backend = GRID_BACKEND_CPU;
   }
 
   // Keep the arguments as long as calls are to be written to file.

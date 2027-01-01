@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -13,10 +13,12 @@
 MODULE xas_tdp_utils
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+   USE cp_cfm_types,                    ONLY: cp_cfm_add_fm_block,&
+                                              cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_get_submatrix,&
                                               cp_cfm_release,&
+                                              cp_cfm_set_element,&
                                               cp_cfm_type,&
                                               cp_fm_to_cfm
    USE cp_dbcsr_api,                    ONLY: &
@@ -37,7 +39,6 @@ MODULE xas_tdp_utils
                                               dbcsr_deallocate_matrix_set
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
                                               cp_fm_contract_AB_diag,&
-                                              cp_fm_scale,&
                                               cp_fm_trace,&
                                               cp_fm_transpose,&
                                               cp_fm_uplo_to_full
@@ -61,6 +62,8 @@ MODULE xas_tdp_utils
                                               tddfpt_triplet,&
                                               xas_dip_len
    USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: gaussi,&
+                                              z_one
    USE mathlib,                         ONLY: get_diag
    USE message_passing,                 ONLY: mp_para_env_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
@@ -730,7 +733,7 @@ CONTAINS
 !> \param evecs the corresponding eigenvectors (fm)
 !> \param evals the corresponding eigenvalues
 !> \param neig the number of wanted eigenvalues
-!> \param do_sf whther spin-flip TDDFT is on
+!> \param do_sf whether spin-flip TDDFT is on
 !> \param donor_state ...
 !> \param xas_tdp_env ...
 !> \param xas_tdp_control ...
@@ -781,7 +784,7 @@ CONTAINS
       nocc = nelec_spin(1)/2*ndo_mo
       IF (do_os) nocc = SUM(nelec_spin)*ndo_mo
 
-!  Initialize relevent matrices
+!  Initialize relevant matrices
       ALLOCATE (ot_prec)
       CALL dbcsr_create(ot_prec, template=matrix_tdp)
       CALL cp_fm_struct_create(ortho_struct, context=blacs_env, para_env=para_env, &
@@ -877,7 +880,7 @@ CONTAINS
          nlumo(1) = neig/ndo_mo
       END IF
 
-      !Building the guess vectors based on the LUMOs. Copy LUMOs into approriate spin/do_mo
+      !Building the guess vectors based on the LUMOs. Copy LUMOs into appropriate spin/do_mo
       !quadrant/block. Order within a block does not matter
       !Note: in spin-flip, the upper left quadrant is for beta-alpha transition, so guess are alpha LUMOs
       start_row = 0
@@ -1366,7 +1369,7 @@ CONTAINS
    END SUBROUTINE build_metric
 
 ! **************************************************************************************************
-!> \brief Builds the auxiliary matrix (A-D+E)^+0.5 needed for the transofrmation of the
+!> \brief Builds the auxiliary matrix (A-D+E)^+0.5 needed for the transformation of the
 !>        full-TDDFT problem into an Hermitian one
 !> \param threshold a threshold for allowed negative eigenvalues
 !> \param sx the amount of exact exchange
@@ -1465,7 +1468,7 @@ CONTAINS
                                                             row_dist, row_dist_new
       LOGICAL                                            :: do_roks, do_uks
       REAL(dp)                                           :: eps_filter, gs_sum, soc, spin_trace(2)
-      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: diag, tmp_evals
+      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: diag, gs_soc_x, tmp_evals
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: domo_soc_x, domo_soc_y, domo_soc_z, &
                                                             gsex_block
       REAL(dp), DIMENSION(:), POINTER                    :: sc_evals, sf_evals
@@ -1473,9 +1476,8 @@ CONTAINS
       TYPE(cp_cfm_type)                                  :: evecs_cfm, pert_cfm
       TYPE(cp_fm_struct_type), POINTER                   :: full_struct, gsex_struct, prod_struct, &
                                                             vec_struct, work_struct
-      TYPE(cp_fm_type)                                   :: gsex_fm, img_fm, prod_work, real_fm, &
-                                                            vec_soc_x, vec_soc_y, vec_soc_z, &
-                                                            vec_work, work_fm
+      TYPE(cp_fm_type)                                   :: gsex_fm, prod_work, vec_soc_x, &
+                                                            vec_soc_y, vec_soc_z, vec_work, work_fm
       TYPE(cp_fm_type), POINTER                          :: gs_coeffs, mo_coeff, sc_coeffs, sf_coeffs
       TYPE(dbcsr_distribution_type), POINTER             :: coeffs_dist, dbcsr_dist, prod_dist
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -1537,15 +1539,14 @@ CONTAINS
 ! Creating the real and the imaginary part of the SOC perturbation matrix
       CALL cp_fm_struct_create(full_struct, context=blacs_env, para_env=para_env, &
                                nrow_global=ntot, ncol_global=ntot)
-      CALL cp_fm_create(real_fm, full_struct, set_zero=.TRUE.)
-      CALL cp_fm_create(img_fm, full_struct, set_zero=.TRUE.)
+      CALL cp_cfm_create(pert_cfm, full_struct, set_zero=.TRUE.)
 
 ! Put the excitation energies on the diagonal of the real  matrix. Element 1,1 is the ground state
       DO isc = 1, nsc
-         CALL cp_fm_set_element(real_fm, 1 + isc, 1 + isc, sc_evals(isc))
+         CALL cp_cfm_set_element(pert_cfm, 1 + isc, 1 + isc, CMPLX(sc_evals(isc), KIND=dp))
       END DO
       DO isf = 1, nsf
-         CALL cp_fm_set_element(real_fm, 1 + nsc + isf, 1 + nsc + isf, sf_evals(isf))
+         CALL cp_cfm_set_element(pert_cfm, 1 + nsc + isf, 1 + nsc + isf, CMPLX(sf_evals(isf), KIND=dp))
       END DO
 
 ! Create the bdcsr machinery
@@ -1659,7 +1660,7 @@ CONTAINS
          soc = SUM(diag(1:ndo_mo)) - SUM(diag(ndo_mo + 1:ndo_so)) !minus sign because of spin integration
 
          !purely imaginary contribution
-         CALL cp_fm_set_element(img_fm, 1, 1 + isc, soc)
+         CALL cp_cfm_set_element(pert_cfm, 1, 1 + isc, gaussi*soc)
       END DO !isc
 
 !  Then ground-state/spin-flip SOC:
@@ -1668,12 +1669,13 @@ CONTAINS
       !compute  -sc_coeffs*SOC_x*gs_coeffs, imaginary contribution
       CALL parallel_gemm('T', 'N', nex*ndo_so, ndo_so, nao, -1.0_dp, sc_coeffs, vec_soc_x, 0.0_dp, gsex_fm)
 
+      ALLOCATE (gs_soc_x(nsf))
       DO isf = 1, nsf
          CALL cp_fm_get_submatrix(fm=gsex_fm, target_m=gsex_block, start_row=(isf - 1)*ndo_so + 1, &
                                   start_col=1, n_rows=ndo_so, n_cols=ndo_so)
          diag(:) = get_diag(gsex_block)
          soc = SUM(diag) !alpha and beta parts are simply added due to spin integration
-         CALL cp_fm_set_element(img_fm, 1, 1 + nsc + isf, soc)
+         gs_soc_x(isf) = soc
       END DO !isf
 
       !compute -sc_coeffs*SOC_y*gs_coeffs, real contribution
@@ -1685,8 +1687,9 @@ CONTAINS
          diag(:) = get_diag(gsex_block)
          soc = SUM(diag(1:ndo_mo)) ! alpha-beta
          soc = soc - SUM(diag(ndo_mo + 1:ndo_so)) !beta-alpha
-         CALL cp_fm_set_element(real_fm, 1, 1 + nsc + isf, soc)
+         CALL cp_cfm_set_element(pert_cfm, 1, 1 + nsc + isf, CMPLX(soc, gs_soc_x(isf), dp))
       END DO !isf
+      DEALLOCATE (gs_soc_x)
 
       !ground-state cleanup
       CALL cp_fm_release(gsex_fm)
@@ -1718,8 +1721,7 @@ CONTAINS
                                 pref_diags=gs_sum, symmetric=.TRUE.)
 
       CALL copy_dbcsr_to_fm(dbcsr_tmp, work_fm)
-      CALL cp_fm_to_fm_submat(msource=work_fm, mtarget=img_fm, nrow=nex, ncol=nex, s_firstrow=1, &
-                              s_firstcol=1, t_firstrow=2, t_firstcol=2)
+      CALL cp_cfm_add_fm_block(work_fm, pert_cfm, 2, 2, gaussi)
 
 !  Then spin-flip/spin-flip SOC
 !  <Psi_Isf|SOC|Psi_Jsf> =
@@ -1742,8 +1744,7 @@ CONTAINS
                                 pref_diags=gs_sum, symmetric=.TRUE.)
 
       CALL copy_dbcsr_to_fm(dbcsr_tmp, work_fm)
-      CALL cp_fm_to_fm_submat(msource=work_fm, mtarget=img_fm, nrow=nex, ncol=nex, s_firstrow=1, &
-                              s_firstcol=1, t_firstrow=1 + nsc + 1, t_firstcol=1 + nsc + 1)
+      CALL cp_cfm_add_fm_block(work_fm, pert_cfm, 2 + nsc, 2 + nsc, gaussi)
 
 !  Finally the spin-conserving/spin-flip interaction
 ! <Psi_Isc|SOC|Psi_Jsf> =   sum_k,sigma <psi^Isc_k,sigma|SOC|psi^Isf_k,tau>
@@ -1766,8 +1767,7 @@ CONTAINS
                                 tracea_start=tas, traceb_start=tbs)
 
       CALL copy_dbcsr_to_fm(dbcsr_tmp, work_fm)
-      CALL cp_fm_to_fm_submat(msource=work_fm, mtarget=img_fm, nrow=nex, ncol=nex, s_firstrow=1, &
-                              s_firstcol=1, t_firstrow=2, t_firstcol=1 + nsc + 1)
+      CALL cp_cfm_add_fm_block(work_fm, pert_cfm, 2, 2 + nsc, gaussi)
 
       !follow up with the real contribution
       CALL dbcsr_multiply('N', 'N', 1.0_dp, orb_soc_y, dbcsr_sf, 0.0_dp, dbcsr_work, filter_eps=eps_filter)
@@ -1778,15 +1778,7 @@ CONTAINS
                                 tracea_start=tas, traceb_start=tbs)
 
       CALL copy_dbcsr_to_fm(dbcsr_tmp, work_fm)
-      CALL cp_fm_to_fm_submat(msource=work_fm, mtarget=real_fm, nrow=nex, ncol=nex, s_firstrow=1, &
-                              s_firstcol=1, t_firstrow=2, t_firstcol=1 + nsc + 1)
-
-!  Setting up the complex Hermitian perturbed matrix
-      CALL cp_cfm_create(pert_cfm, full_struct)
-      CALL cp_fm_to_cfm(real_fm, img_fm, pert_cfm)
-
-      CALL cp_fm_release(real_fm)
-      CALL cp_fm_release(img_fm)
+      CALL cp_cfm_add_fm_block(work_fm, pert_cfm, 2, 2 + nsc, z_one)
 
 !  Diagonalize the perturbed matrix
       ALLOCATE (tmp_evals(ntot))
@@ -1844,7 +1836,7 @@ CONTAINS
 !>       energies and corresponding linear combinations of lr_coeffs.
 !>       The AMEWs are normalized
 !>       Only for spin-restricted calculations
-!>       The ms=-1,+1 triplets are not explicitely computed in the first place. Assume they have
+!>       The ms=-1,+1 triplets are not explicitly computed in the first place. Assume they have
 !>       the same energy as the ms=0 triplets and apply the spin raising and lowering operators
 !>       on the latter to get their AMEWs => this is the qusi-degenerate perturbation theory
 !>       approach by Neese (QDPT)
@@ -1863,7 +1855,7 @@ CONTAINS
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_size, col_dist, row_blk_size, &
                                                             row_dist, row_dist_new
       REAL(dp)                                           :: eps_filter, soc_gst, sqrt2
-      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: diag, tmp_evals
+      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: diag, gs_soc_x, tmp_evals
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: domo_soc_x, domo_soc_y, domo_soc_z, &
                                                             gstp_block
       REAL(dp), DIMENSION(:), POINTER                    :: sg_evals, tp_evals
@@ -1871,9 +1863,8 @@ CONTAINS
       TYPE(cp_cfm_type)                                  :: evecs_cfm, hami_cfm
       TYPE(cp_fm_struct_type), POINTER                   :: full_struct, gstp_struct, prod_struct, &
                                                             vec_struct, work_struct
-      TYPE(cp_fm_type)                                   :: gstp_fm, img_fm, prod_fm, real_fm, &
-                                                            tmp_fm, vec_soc_x, vec_soc_y, &
-                                                            vec_soc_z, work_fm
+      TYPE(cp_fm_type)                                   :: gstp_fm, prod_fm, tmp_fm, vec_soc_x, &
+                                                            vec_soc_y, vec_soc_z, work_fm
       TYPE(cp_fm_type), POINTER                          :: gs_coeffs, sg_coeffs, tp_coeffs
       TYPE(dbcsr_distribution_type), POINTER             :: coeffs_dist, dbcsr_dist, prod_dist
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -1917,18 +1908,17 @@ CONTAINS
       CALL get_qs_env(qs_env, para_env=para_env, blacs_env=blacs_env)
       CALL cp_fm_struct_create(full_struct, context=blacs_env, para_env=para_env, &
                                nrow_global=ntot, ncol_global=ntot)
-      CALL cp_fm_create(real_fm, full_struct, set_zero=.TRUE.)
-      CALL cp_fm_create(img_fm, full_struct, set_zero=.TRUE.)
+      CALL cp_cfm_create(hami_cfm, full_struct, set_zero=.TRUE.)
 
-!  Put the excitation energies on the diagonal of the real matrix
+!  Put the excitation energies on the diagonal
       DO isg = 1, nsg
-         CALL cp_fm_set_element(real_fm, 1 + isg, 1 + isg, sg_evals(isg))
+         CALL cp_cfm_set_element(hami_cfm, 1 + isg, 1 + isg, CMPLX(sg_evals(isg), KIND=dp))
       END DO
       DO itp = 1, ntp
          ! first T^-1, then T^0, then T^+1
-         CALL cp_fm_set_element(real_fm, 1 + itp + nsg, 1 + itp + nsg, tp_evals(itp))
-         CALL cp_fm_set_element(real_fm, 1 + itp + ntp + nsg, 1 + itp + ntp + nsg, tp_evals(itp))
-         CALL cp_fm_set_element(real_fm, 1 + itp + 2*ntp + nsg, 1 + itp + 2*ntp + nsg, tp_evals(itp))
+         CALL cp_cfm_set_element(hami_cfm, 1 + itp + nsg, 1 + itp + nsg, CMPLX(tp_evals(itp), KIND=dp))
+         CALL cp_cfm_set_element(hami_cfm, 1 + itp + ntp + nsg, 1 + itp + ntp + nsg, CMPLX(tp_evals(itp), KIND=dp))
+         CALL cp_cfm_set_element(hami_cfm, 1 + itp + 2*ntp + nsg, 1 + itp + 2*ntp + nsg, CMPLX(tp_evals(itp), KIND=dp))
       END DO
 
 !  Create the dbcsr machinery (for fast MM, the core of this routine)
@@ -2026,13 +2016,13 @@ CONTAINS
       !gs-triplet with Ms=+-1, imaginary part
       CALL parallel_gemm('T', 'N', ndo_mo*ntp, ndo_mo, nao, -1.0_dp, tp_coeffs, vec_soc_x, 0.0_dp, gstp_fm)
 
+      ALLOCATE (gs_soc_x(ntp))
       DO itp = 1, ntp
          CALL cp_fm_get_submatrix(fm=gstp_fm, target_m=gstp_block, start_row=(itp - 1)*ndo_mo + 1, &
                                   start_col=1, n_rows=ndo_mo, n_cols=ndo_mo)
          diag(:) = get_diag(gstp_block)
          soc_gst = SUM(diag)
-         CALL cp_fm_set_element(img_fm, 1, 1 + nsg + itp, -1.0_dp*soc_gst) ! <0|H_x|T^-1>
-         CALL cp_fm_set_element(img_fm, 1, 1 + nsg + 2*ntp + itp, soc_gst) ! <0|H_x|T^+1>
+         gs_soc_x(itp) = soc_gst
       END DO
 
       !gs-triplet with Ms=+-1, real part
@@ -2043,9 +2033,11 @@ CONTAINS
                                   start_col=1, n_rows=ndo_mo, n_cols=ndo_mo)
          diag(:) = get_diag(gstp_block)
          soc_gst = SUM(diag)
-         CALL cp_fm_set_element(real_fm, 1, 1 + nsg + itp, -1.0_dp*soc_gst) ! <0|H_y|T^-1>
-         CALL cp_fm_set_element(real_fm, 1, 1 + nsg + 2*ntp + itp, -1.0_dp*soc_gst) ! <0|H_y|T^+1>
+         ! The two spin projections have opposite imaginary parts.
+         CALL cp_cfm_set_element(hami_cfm, 1, 1 + nsg + itp, CMPLX(-soc_gst, -gs_soc_x(itp), dp))
+         CALL cp_cfm_set_element(hami_cfm, 1, 1 + nsg + 2*ntp + itp, CMPLX(-soc_gst, gs_soc_x(itp), dp))
       END DO
+      DEALLOCATE (gs_soc_x)
 
       !gs-triplet with Ms=0, purely imaginary
       CALL parallel_gemm('T', 'N', ndo_mo*ntp, ndo_mo, nao, -1.0_dp, tp_coeffs, vec_soc_z, 0.0_dp, gstp_fm)
@@ -2055,7 +2047,7 @@ CONTAINS
                                   start_col=1, n_rows=ndo_mo, n_cols=ndo_mo)
          diag(:) = get_diag(gstp_block)
          soc_gst = sqrt2*SUM(diag)
-         CALL cp_fm_set_element(img_fm, 1, 1 + nsg + ntp + itp, soc_gst)
+         CALL cp_cfm_set_element(hami_cfm, 1, 1 + nsg + ntp + itp, gaussi*soc_gst)
       END DO
 
       !gs clean-up
@@ -2083,15 +2075,10 @@ CONTAINS
 
       !<S|H_x|T^-1>
       CALL copy_dbcsr_to_fm(dbcsr_tmp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, mtarget=img_fm, nrow=nex, ncol=nex, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=2, &
-                              t_firstcol=1 + nsg + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2, 2 + nsg, gaussi)
 
       !<S|H_x|T^+1> takes a minus sign
-      CALL cp_fm_scale(-1.0_dp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, mtarget=img_fm, nrow=nex, ncol=nex, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=2, &
-                              t_firstcol=1 + nsg + 2*ntp + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2, 2 + nsg + 2*ntp, -gaussi)
 
       !singlet-triplet with Ms=+-1, real part
       CALL dbcsr_multiply('N', 'N', 1.0_dp, orb_soc_y, dbcsr_tp, 0.0_dp, dbcsr_work, filter_eps=eps_filter)
@@ -2102,14 +2089,10 @@ CONTAINS
 
       !<S|H_y|T^-1>
       CALL copy_dbcsr_to_fm(dbcsr_tmp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, mtarget=real_fm, nrow=nex, ncol=nex, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=2, &
-                              t_firstcol=1 + nsg + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2, 2 + nsg, z_one)
 
       !<S|H_y|T^+1>
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, mtarget=real_fm, nrow=nex, ncol=nex, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=2, &
-                              t_firstcol=1 + nsg + 2*ntp + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2, 2 + nsg + 2*ntp, z_one)
 
       !singlet-triplet with Ms=0, purely imaginary
       CALL dbcsr_multiply('N', 'N', 1.0_dp, orb_soc_z, dbcsr_tp, 0.0_dp, dbcsr_work, filter_eps=eps_filter)
@@ -2120,9 +2103,7 @@ CONTAINS
 
       !<S|H_z|T^0>
       CALL copy_dbcsr_to_fm(dbcsr_tmp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, mtarget=img_fm, nrow=nex, ncol=nex, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=2, &
-                              t_firstcol=1 + nsg + ntp + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2, 2 + nsg + ntp, gaussi)
 
       !Now the triplet-triplet SOC
       !start by computing the overlap
@@ -2139,16 +2120,11 @@ CONTAINS
 
       !<T^0|H_x|T^+1>
       CALL copy_dbcsr_to_fm(dbcsr_tmp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, mtarget=img_fm, nrow=nex, ncol=nex, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=1 + nsg + ntp + 1, &
-                              t_firstcol=1 + nsg + 2*ntp + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2 + nsg + ntp, 2 + nsg + 2*ntp, gaussi)
 
       !<T^-1|H_x|T^0>, takes a minus sign and a transpose (because computed <T^0|H_x|T^-1>)
       CALL cp_fm_transpose(tmp_fm, work_fm)
-      CALL cp_fm_scale(-1.0_dp, work_fm)
-      CALL cp_fm_to_fm_submat(msource=work_fm, mtarget=img_fm, nrow=nex, ncol=nex, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=1 + nsg + 1, &
-                              t_firstcol=1 + nsg + ntp + 1)
+      CALL cp_cfm_add_fm_block(work_fm, hami_cfm, 2 + nsg, 2 + nsg + ntp, -gaussi)
 
       !Ms=0 to Ms=+-1 SOC, real part
       CALL dbcsr_multiply('N', 'N', 1.0_dp, orb_soc_y, dbcsr_tp, 0.0_dp, dbcsr_work, filter_eps=eps_filter)
@@ -2159,16 +2135,11 @@ CONTAINS
 
       !<T^0|H_y|T^+1>
       CALL copy_dbcsr_to_fm(dbcsr_tmp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, mtarget=real_fm, nrow=nex, ncol=nex, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=1 + nsg + ntp + 1, &
-                              t_firstcol=1 + nsg + 2*ntp + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2 + nsg + ntp, 2 + nsg + 2*ntp, z_one)
 
       !<T^-1|H_y|T^0>, takes a minus sign and a transpose
       CALL cp_fm_transpose(tmp_fm, work_fm)
-      CALL cp_fm_scale(-1.0_dp, work_fm)
-      CALL cp_fm_to_fm_submat(msource=work_fm, mtarget=real_fm, nrow=nex, ncol=nex, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=1 + nsg + 1, &
-                              t_firstcol=1 + nsg + ntp + 1)
+      CALL cp_cfm_add_fm_block(work_fm, hami_cfm, 2 + nsg, 2 + nsg + ntp, -z_one)
 
       !Ms=1 to Ms=1 and Ms=-1 to Ms=-1 SOC, purely imaginary
       CALL dbcsr_multiply('N', 'N', 1.0_dp, orb_soc_z, dbcsr_tp, 0.0_dp, dbcsr_work, filter_eps=eps_filter)
@@ -2179,28 +2150,16 @@ CONTAINS
 
       !<T^+1|H_z|T^+1>
       CALL copy_dbcsr_to_fm(dbcsr_tmp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, mtarget=img_fm, nrow=nex, ncol=nex, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=1 + nsg + 2*ntp + 1, &
-                              t_firstcol=1 + nsg + 2*ntp + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2 + nsg + 2*ntp, 2 + nsg + 2*ntp, gaussi)
 
       !<T^-1|H_z|T^-1>, takes a minus sign
-      CALL cp_fm_scale(-1.0_dp, tmp_fm)
-      CALL cp_fm_to_fm_submat(msource=tmp_fm, mtarget=img_fm, nrow=nex, ncol=nex, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=1 + nsg + 1, &
-                              t_firstcol=1 + nsg + 1)
+      CALL cp_cfm_add_fm_block(tmp_fm, hami_cfm, 2 + nsg, 2 + nsg, -gaussi)
 
 !  Intermediate clean-up
       CALL cp_fm_struct_release(work_struct)
       CALL cp_fm_release(work_fm)
       CALL cp_fm_release(tmp_fm)
       DEALLOCATE (diag, domo_soc_x, domo_soc_y, domo_soc_z)
-
-!  Set-up the complex hermitian perturbation matrix
-      CALL cp_cfm_create(hami_cfm, full_struct)
-      CALL cp_fm_to_cfm(real_fm, img_fm, hami_cfm)
-
-      CALL cp_fm_release(real_fm)
-      CALL cp_fm_release(img_fm)
 
 !  Diagonalize the Hamiltonian
       ALLOCATE (tmp_evals(ntot))
@@ -2621,7 +2580,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Computes the os SOC matrix elements between excited states AMEWs based on the LR orbitals
-!> \param amew_soc output dbcsr matrix with the SOC in the AMEW basis (needs to be fully resereved)
+!> \param amew_soc output dbcsr matrix with the SOC in the AMEW basis (needs to be fully reserved)
 !> \param lr_soc dbcsr matrix with the SOC wrt the LR orbitals
 !> \param lr_overlap dbcsr matrix with the excited states LR orbital overlap
 !> \param domo_soc the SOC in the basis of the donor MOs
@@ -2718,7 +2677,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Computes the rcs SOC matrix elements between excited states AMEWs based on the LR orbitals
-!> \param amew_soc output dbcsr matrix with the SOC in the AMEW basis (needs to be fully resereved)
+!> \param amew_soc output dbcsr matrix with the SOC in the AMEW basis (needs to be fully reserved)
 !> \param lr_soc dbcsr matrix with the SOC wrt the LR orbitals
 !> \param lr_overlap dbcsr matrix with the excited states LR orbital overlap
 !> \param domo_soc the SOC in the basis of the donor MOs
@@ -2796,7 +2755,7 @@ CONTAINS
 !> \param xas_tdp_control ...
 !> \param qs_env ...
 !> \param gs_coeffs the ground state coefficients, given for open-shell because in ROKS, the gs_coeffs
-!>                  are stored slightly differently within SOC for efficiency and code uniquness
+!>                  are stored slightly differently within SOC for efficiency and code uniqueness
 ! **************************************************************************************************
    SUBROUTINE compute_soc_dipole_fosc(soc_evecs_cfm, dbcsr_soc_package, donor_state, xas_tdp_env, &
                                       xas_tdp_control, qs_env, gs_coeffs)
@@ -2911,7 +2870,7 @@ CONTAINS
 !> \param xas_tdp_control ...
 !> \param qs_env ...
 !> \param gs_coeffs the ground state coefficients, given for open-shell because in ROKS, the gs_coeffs
-!>                  are stored slightly differently within SOC for efficiency and code uniquness
+!>                  are stored slightly differently within SOC for efficiency and code uniqueness
 ! **************************************************************************************************
    SUBROUTINE compute_soc_quadrupole_fosc(soc_evecs_cfm, dbcsr_soc_package, donor_state, &
                                           xas_tdp_env, xas_tdp_control, qs_env, gs_coeffs)

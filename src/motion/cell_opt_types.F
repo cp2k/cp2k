@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -57,7 +57,7 @@ MODULE cell_opt_types
              cell_opt_fold_symmetry_rows
 
 ! **************************************************************************************************
-!> \brief Type containing all informations abour the simulation cell optimization
+!> \brief Type containing all information abour the simulation cell optimization
 !> \par History
 !>      none
 !> \author Teodoro Laino - created [tlaino] - 03.2008 - Zurich University

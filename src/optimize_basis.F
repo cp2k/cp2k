@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -204,7 +204,7 @@ CONTAINS
    END SUBROUTINE driver_para_opt_basis
 
 ! **************************************************************************************************
-!> \brief low level optimization routine includes initialization of the subsytems
+!> \brief low level optimization routine includes initialization of the subsystems
 !>        powell optimizer and deallocation of the various force envs
 !> \param opt_bas ...
 !> \param input_declaration ...
@@ -1071,7 +1071,7 @@ CONTAINS
                                   ierr=stat)
          END IF
 
-         ! some weirdness with the default stacks defaults have to be addded to get the
+         ! some weirdness with the default stacks defaults have to be added to get the
          ! correct default program name this causes trouble with the timer stack if kept
          CALL f_env_add_defaults(f_env_id(icalc), f_env)
          force_env => f_env%force_env
@@ -1223,7 +1223,7 @@ CONTAINS
    END SUBROUTINE init_free_vars
 
 ! **************************************************************************************************
-!> \brief variable initialization for the powell vector from low level informations
+!> \brief variable initialization for the powell vector from low level information
 !>        constraint exponents will be mapped on a fermi function
 !> \param subset ...
 !> \param ix ...

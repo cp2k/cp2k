@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -16,6 +16,7 @@ MODULE basis_set_types
 
    USE ai_coulomb,                      ONLY: coulomb2
    USE bibliography,                    ONLY: VandeVondele2007,&
+                                              Ye2022,&
                                               cite_reference
    USE cp_linked_list_input,            ONLY: cp_sll_val_next,&
                                               cp_sll_val_type
@@ -642,7 +643,7 @@ CONTAINS
                                 last_cgf, last_sgf, n, gcc, maxco, maxl, maxpgf, maxsgf_set, maxshell, maxso, nco_sum, &
                                 npgf_sum, nshell_sum, maxder, short_kind_radius, npgf_seg_sum, ccon)
 
-      ! Get informations about a Gaussian-type orbital (GTO) basis set.
+      ! Get information about a Gaussian-type orbital (GTO) basis set.
 
       ! - Creation (10.01.2002,MK)
 
@@ -1258,6 +1259,7 @@ CONTAINS
          tmp = basis_set_file_name
          CALL uppercase(tmp)
          IF (INDEX(tmp, "MOLOPT") /= 0) CALL cite_reference(VandeVondele2007)
+         IF (INDEX(tmp, "CCGTH") /= 0) CALL cite_reference(Ye2022)
       END DO
 
       ! Search for the requested basis set in the basis set file
@@ -1276,6 +1278,9 @@ CONTAINS
          tmp = basis_set_name
          CALL uppercase(tmp)
          IF (INDEX(tmp, "MOLOPT") /= 0) CALL cite_reference(VandeVondele2007)
+         IF (INDEX(tmp, "CC-PVDZ-GTH-HF") /= 0 .OR. &
+             INDEX(tmp, "CC-PVTZ-GTH-HF") /= 0 .OR. &
+             INDEX(tmp, "CC-PVQZ-GTH-HF") /= 0) CALL cite_reference(Ye2022)
 
          nset = 0
          maxshell = 0

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -79,7 +79,7 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    ! Quadrature workspaces and rank groups are planned before allocating d_lP or splitting ranks.
    TYPE d_lP_quadrature_plan_type
       INTEGER  :: n_l_groups = 1, ngroups = 1
-      REAL(dp) :: peak_GB = HUGE(1.0_dp), partial_GB = 0.0_dp, receive_GB = 0.0_dp, spare_GB = 0.0_dp
+      REAL(dp) :: peak_GB = HUGE(1.0_dp), partial_GB = 0.0_dp, spare_GB = 0.0_dp
    END TYPE d_lP_quadrature_plan_type
 
    REAL(dp), PARAMETER :: bytes_per_MiB = 1024.0_dp**2
@@ -209,15 +209,13 @@ CONTAINS
                                                             nlocal_T, nt
       LOGICAL                                            :: preferred
       REAL(dp) :: cell_bytes, contraction_bytes, field_bytes, local_bytes, output_bytes, peak_GB, &
-         receive_bytes, reduction_bytes, row_bytes, selection_bytes, summed_rows_bytes, &
-         workspace_bytes
+         reduction_bytes, row_bytes, selection_bytes, summed_rows_bytes, workspace_bytes
 
       n_grid = ri_rs_kp%ri_rs%n_grid_points
       n_ranks = ri_rs_kp%ri_rs%para_env%num_pe
       nt = SIZE(map%slot)
       row_bytes = real_bytes*ri_rs_kp%n_RI
       output_bytes = row_bytes*CEILING(REAL(n_grid, dp)/n_ranks)*map%n_stored
-      receive_bytes = row_bytes*CEILING(REAL(n_grid, dp)/n_ranks)*nt
       maxnp = MAXVAL(ri_rs_kp%i_RI_end_from_atom - ri_rs_kp%i_RI_start_from_atom + 1)
       layouts: DO n_l_groups = 1, n_ranks
          IF (MODULO(n_ranks, n_l_groups) /= 0) CYCLE layouts
@@ -244,17 +242,19 @@ CONTAINS
                block_cells = MAX(1, MIN(nlocal_T, INT(message_batch_bytes/(row_bytes*MAX(1, n_grid/n_l_groups)))))
                reduction_bytes = block_cells*(cell_bytes + field_bytes*(group_size/ngroups))
             END IF
-            ! During redistribution the summed rows, packed send and full receive coexist
-            ! with the folded output. The local partial sums have already been released.
+            ! During redistribution the summed rows, the send and the receive buffer coexist with the
+            ! folded output. The local partial sums have already been released. Each buffer holds at
+            ! least one T cell of every rank of the memory group.
             peak_GB = (output_bytes + selection_bytes + radial_table_budget + &
                        MAX(local_bytes + workspace_bytes, &
                            local_bytes + summed_rows_bytes + reduction_bytes, &
-                           2.0_dp*summed_rows_bytes + receive_bytes))/bytes_per_GB
+                           summed_rows_bytes + 2.0_dp*MAX(message_batch_bytes, &
+                                                          ngroups*row_bytes*CEILING(REAL(n_grid, dp)/n_ranks))))/bytes_per_GB
             IF (PRESENT(image_GB)) peak_GB = peak_GB + image_GB/n_l_groups
             preferred = peak_GB <= budget_GB .AND. cell_bytes*nt <= partial_sum_share*budget_GB*bytes_per_GB
             IF (preferred .OR. peak_GB < plan%peak_GB) THEN
                plan = d_lP_quadrature_plan_type(n_l_groups, ngroups, peak_GB, local_bytes/bytes_per_GB, &
-                                                receive_bytes/bytes_per_GB, MAX(0.0_dp, budget_GB - peak_GB))
+                                                MAX(0.0_dp, budget_GB - peak_GB))
             END IF
             IF (preferred) EXIT layouts
          END DO
@@ -297,8 +297,6 @@ CONTAINS
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T61,I20)') 'd_lP independent integration groups:', &
             integration_comm%num_pe
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T66,F12.3,A)') 'd_lP partial sums per rank:', plan%partial_GB, ' GB'
-         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T66,F12.3,A)') &
-            'd_lP redistribution receive buffer:', plan%receive_GB, ' GB'
          FLUSH (ri_rs_kp%ri_rs%unit_nr)
       END IF
 
@@ -344,10 +342,7 @@ CONTAINS
       IF (nranks == 1) THEN
          rows(:, :, :) = partial(:, :, :)
       ELSE IF (nl > 0 .AND. np > 0 .AND. nt > 0) THEN
-         block_cells = MAX(1, MIN(nt, INT(message_batch_bytes/(real_bytes*REAL(nl, dp)*REAL(np, dp)))))
-         IF (INT(nl, int_8)*INT(np, int_8)*INT(block_cells, int_8) > INT(HUGE(0), int_8)) THEN
-            CPABORT('d_lP reduction block exceeds the MPI count range')
-         END IF
+         block_cells = cells_per_message_batch(nl, np, nt)
          ALLOCATE (packed(nl*np*block_cells), received(n_rows_kept*np*block_cells*nranks))
          DO first_T = 1, nt, block_cells
             last_T = MIN(nt, first_T + block_cells - 1)
@@ -390,10 +385,32 @@ CONTAINS
    END SUBROUTINE sum_d_lP_R_over_mpi_ranks
 
 ! **************************************************************************************************
+!> \brief Number of T cells that are sent together: as many as fit into message_batch_bytes, at least one.
+!> \param n_rows Number of l rows per cell.
+!> \param np Number of RI functions P.
+!> \param nt Number of T cells to be sent.
+!> \return Number of T cells per batch.
+! **************************************************************************************************
+   FUNCTION cells_per_message_batch(n_rows, np, nt) RESULT(block_cells)
+      INTEGER, INTENT(IN)                                :: n_rows, np, nt
+      INTEGER                                            :: block_cells
+
+      REAL(dp)                                           :: numbers_per_cell
+
+      numbers_per_cell = MAX(1.0_dp, REAL(n_rows, dp)*REAL(np, dp))
+      IF (numbers_per_cell > REAL(HUGE(0), dp)) THEN
+         CPABORT('d_lP of one cell exceeds the MPI count range')
+      END IF
+      block_cells = MAX(1, MIN(nt, INT(message_batch_bytes/(real_bytes*numbers_per_cell))))
+
+   END FUNCTION cells_per_message_batch
+
+! **************************************************************************************************
 !> \brief Move the summed rows of the field group's T cells to the l rows of each rank.
 !> The ranks of one field group own the cells T = g+1+i G (g = rank in the group, G = group size)
 !> and share the same l rows, which are the union of their own l rows. Rank g sends each member
-!> its l rows of the cells of g, so the data never leave the field group.
+!> its l rows of the cells of g, so the data never leave the field group. The cells are sent in
+!> batches, so the message buffers and the MPI counts do not grow with the number of cells.
 !> \param field_comm Ranks of the field group.
 !> \param rows Summed rows of the group's l range, indexed (l,P,local T).
 !> \param first_l First l row owned by this rank.
@@ -409,17 +426,17 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'distribute_d_lP_R_by_l'
 
-      INTEGER                                            :: first_group_l, handle, igroup, ip, it, &
-                                                            local_it, n_group, nlocal_l, np, nt, &
-                                                            position, slot
+      INTEGER :: block_cells, first_group_l, first_local_it, handle, igroup, ip, it, local_it, &
+         my_rank, n_group, nlocal_l, np, nt, position, slot
       REAL(dp), ALLOCATABLE                              :: receive_values(:), send_values(:)
-      INTEGER, DIMENSION(field_comm%num_pe)              :: cell_counts, first_rows, recv_counts, &
-                                                            recv_offsets, row_counts, send_counts, &
-                                                            send_offsets
+      INTEGER, DIMENSION(field_comm%num_pe)              :: cell_counts, first_rows, n_cells, &
+                                                            recv_counts, recv_offsets, row_counts, &
+                                                            send_counts, send_offsets
 
       CALL timeset(routineN, handle)
 
       n_group = field_comm%num_pe
+      my_rank = field_comm%mepos + 1
       np = SIZE(d_lP_R, 2)
       nt = SIZE(map%slot)
       IF (ALLOCATED(map%cells)) d_lP_R = 0.0_dp
@@ -431,47 +448,47 @@ CONTAINS
       DO igroup = 1, n_group
          cell_counts(igroup) = (nt - igroup + n_group)/n_group
       END DO
-      CPASSERT(SIZE(rows, 3) == cell_counts(field_comm%mepos + 1))
-      IF (SIZE(rows, KIND=int_8) > INT(HUGE(0), int_8) .OR. INT(nlocal_l, int_8)*np*nt > INT(HUGE(0), int_8)) THEN
-         CPABORT('d_lP redistribution exceeds the MPI count range')
-      END IF
-      send_counts(:) = row_counts*np*SIZE(rows, 3)
-      recv_counts(:) = nlocal_l*np*cell_counts
-      send_offsets(1) = 0
-      recv_offsets(1) = 0
-      DO igroup = 2, n_group
-         send_offsets(igroup) = send_offsets(igroup - 1) + send_counts(igroup - 1)
-         recv_offsets(igroup) = recv_offsets(igroup - 1) + recv_counts(igroup - 1)
-      END DO
-      ALLOCATE (send_values(SUM(send_counts)), receive_values(SUM(recv_counts)))
-      DO igroup = 1, n_group
-         position = send_offsets(igroup)
-         DO local_it = 1, SIZE(rows, 3)
-            DO ip = 1, np
-               send_values(position + 1:position + row_counts(igroup)) = &
-                  rows(first_rows(igroup) - first_group_l + 1:first_rows(igroup) - first_group_l + row_counts(igroup), &
-                       ip, local_it)
-               position = position + row_counts(igroup)
+      CPASSERT(SIZE(rows, 3) == cell_counts(my_rank))
+      ! Every rank sends its next block_cells cells in each batch; the first rank has the most cells.
+      ! For one cell of every rank, no rank sends or receives more than n_group*MAXVAL(row_counts) rows.
+      block_cells = cells_per_message_batch(n_group*MAXVAL(row_counts), np, cell_counts(1))
+      ALLOCATE (send_values(SIZE(rows, 1)*np*block_cells), receive_values(n_group*nlocal_l*np*block_cells))
+      DO first_local_it = 1, cell_counts(1), block_cells
+         n_cells(:) = MAX(0, MIN(block_cells, cell_counts - first_local_it + 1))
+         send_counts(:) = row_counts*np*n_cells(my_rank)
+         recv_counts(:) = nlocal_l*np*n_cells
+         DO igroup = 1, n_group
+            send_offsets(igroup) = (first_rows(igroup) - first_group_l)*np*n_cells(my_rank)
+            recv_offsets(igroup) = (igroup - 1)*nlocal_l*np*block_cells
+            position = send_offsets(igroup)
+            DO local_it = first_local_it, first_local_it + n_cells(my_rank) - 1
+               DO ip = 1, np
+                  send_values(position + 1:position + row_counts(igroup)) = &
+                     rows(first_rows(igroup) - first_group_l + 1:first_rows(igroup) - first_group_l + row_counts(igroup), &
+                          ip, local_it)
+                  position = position + row_counts(igroup)
+               END DO
             END DO
          END DO
-      END DO
-      CALL field_comm%alltoall(send_values, send_counts, send_offsets, &
-                               receive_values, recv_counts, recv_offsets)
-      DO igroup = 1, n_group
-         position = recv_offsets(igroup)
-         DO it = igroup, nt, n_group
-            DO ip = 1, np
-               IF (ALLOCATED(map%cells)) THEN
-                  slot = ABS(map%slot(it))
-                  d_lP_R(:, ip, slot) = d_lP_R(:, ip, slot) + &
-                                        REAL(SIGN(1, map%slot(it)), dp)*receive_values(position + 1:position + nlocal_l)
-                  IF (map%separate_gamma) THEN
-                     d_lP_R(:, ip, map%n_stored) = d_lP_R(:, ip, map%n_stored) + receive_values(position + 1:position + nlocal_l)
+         CALL field_comm%alltoall(send_values, send_counts, send_offsets, &
+                                  receive_values, recv_counts, recv_offsets)
+         DO igroup = 1, n_group
+            position = recv_offsets(igroup)
+            DO local_it = first_local_it, first_local_it + n_cells(igroup) - 1
+               it = igroup + (local_it - 1)*n_group
+               DO ip = 1, np
+                  IF (ALLOCATED(map%cells)) THEN
+                     slot = ABS(map%slot(it))
+                     d_lP_R(:, ip, slot) = d_lP_R(:, ip, slot) + &
+                                           REAL(SIGN(1, map%slot(it)), dp)*receive_values(position + 1:position + nlocal_l)
+                     IF (map%separate_gamma) THEN
+                        d_lP_R(:, ip, map%n_stored) = d_lP_R(:, ip, map%n_stored) + receive_values(position + 1:position + nlocal_l)
+                     END IF
+                  ELSE
+                     d_lP_R(:, ip, it) = receive_values(position + 1:position + nlocal_l)
                   END IF
-               ELSE
-                  d_lP_R(:, ip, it) = receive_values(position + 1:position + nlocal_l)
-               END IF
-               position = position + nlocal_l
+                  position = position + nlocal_l
+               END DO
             END DO
          END DO
       END DO

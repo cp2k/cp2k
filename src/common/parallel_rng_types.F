@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -1124,7 +1124,7 @@ CONTAINS
 !> \brief ...
 !> \param self ...
 !> \param output_unit ...
-!> \param write_all if .TRUE., then print all stream informations (the default is .FALSE.).
+!> \param write_all if .TRUE., then print all stream information (the default is .FALSE.).
 ! **************************************************************************************************
    SUBROUTINE write (self, output_unit, write_all)
       CLASS(rng_stream_type), INTENT(IN)                 :: self

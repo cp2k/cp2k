@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -177,7 +177,7 @@ CONTAINS
       END IF
       IF (control%generalized_ev .AND. control%nrestart == 0) THEN
          CALL cp_abort(__LOCATION__, &
-                       'outer loops are mandatory for generalized EV, set nrestart appropriatly')
+                       'outer loops are mandatory for generalized EV, set nrestart appropriately')
       END IF
       IF (SIZE(matrix) /= 2 .AND. control%generalized_ev) THEN
          CALL cp_abort(__LOCATION__, &

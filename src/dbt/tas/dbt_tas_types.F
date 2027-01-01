@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -91,7 +91,7 @@ MODULE dbt_tas_types
 !> \var matrix              matrix on subgroup
 !> \var nblkrows            total number of rows
 !> \var nblkcols            total number of columns
-!> \var nblkrowscols_split  nblkrows or nblkcols depending on which is splitted
+!> \var nblkrowscols_split  nblkrows or nblkcols depending on which is split
 !> \var nfullrows           total number of full (not blocked) rows
 !> \var nfullcols           total number of full (not blocked) columns
 !> \var valid               has been created?

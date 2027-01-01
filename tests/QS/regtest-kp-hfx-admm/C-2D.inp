@@ -21,7 +21,7 @@
       SCHEME MONKHORST-PACK 2 2 1
     &END KPOINTS
     &MGRID
-      CUTOFF 120
+      CUTOFF 200
       REL_CUTOFF 30
     &END MGRID
     &POISSON
@@ -33,7 +33,7 @@
       EPS_PGF_ORB 1E-5
     &END QS
     &SCF
-      EPS_SCF 1.0E-05
+      EPS_SCF 1.0E-06
       MAX_SCF 128
       &DIAGONALIZATION
         ALGORITHM STANDARD

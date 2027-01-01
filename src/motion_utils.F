@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -25,7 +25,9 @@ MODULE motion_utils
                                  cp_print_key_should_output, &
                                  cp_print_key_unit_nr
    USE cp_subsys_types, ONLY: cp_subsys_get, &
-                              cp_subsys_type
+                              cp_subsys_type, &
+                              pack_subsys_particles, &
+                              unpack_subsys_particles
    USE cp_units, ONLY: cp_unit_from_cp2k
    USE force_env_types, ONLY: force_env_get, &
                               force_env_type
@@ -127,7 +129,7 @@ CONTAINS
          END DO
          CPASSERT(masst > 0.0_dp)
          rcom = rcom/masst
-         ! Intertia Tensor
+         ! Inertia Tensor
          Ip = 0.0_dp
          DO iparticle = 1, natoms
             mass = 1.0_dp
@@ -312,16 +314,15 @@ CONTAINS
                                                             section_ref, step_str, time_str, &
                                                             unit_str
       CHARACTER(LEN=timestamp_length)                    :: timestamp
-      INTEGER                                            :: handle, i, ii, iskip, nat, outformat, &
-                                                            traj_unit
+      INTEGER                                            :: handle, i, ii, iskip, nat, nparticle, &
+                                                            outformat, traj_unit
       INTEGER, POINTER                                   :: force_mixing_indices(:), &
                                                             force_mixing_labels(:)
-      LOGICAL                                            :: charge_beta, charge_extended, &
-                                                            charge_occup, explicit, &
-                                                            my_extended_xmol_title, new_file, &
-                                                            print_kind
+      LOGICAL :: charge_beta, charge_extended, charge_occup, explicit, include_fixed_atoms, &
+                 my_extended_xmol_title, new_file, print_kind
       REAL(dp), ALLOCATABLE                              :: fml_array(:)
       REAL(KIND=dp)                                      :: unit_conv
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: f_tmp
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_subsys_type), POINTER                      :: subsys
@@ -524,11 +525,29 @@ CONTAINS
                                             array=fml_array, print_kind=print_kind)
             DEALLOCATE (fml_array)
          ELSE
+            include_fixed_atoms = .FALSE.
+            SELECT CASE (TRIM(my_pk_name))
+            CASE ("FORCES", "SHELL_FORCES", "CORE_FORCES")
+               CALL section_vals_val_get(root_section, &
+                                         "MOTION%PRINT%"//TRIM(my_pk_name)//"%INCLUDE_FIXED_ATOMS", &
+                                         l_val=include_fixed_atoms)
+            END SELECT
+            IF (include_fixed_atoms .AND. ALLOCATED(force_env%f_with_fixed_atoms)) THEN
+               CALL cp_subsys_get(subsys, nparticle=nparticle)
+               CPASSERT(SIZE(force_env%f_with_fixed_atoms) == 3*nparticle)
+               ALLOCATE (f_tmp(3*nparticle))
+               CALL pack_subsys_particles(subsys, f=f_tmp)
+               CALL unpack_subsys_particles(subsys, f=force_env%f_with_fixed_atoms)
+            END IF
             CALL write_particle_coordinates(particle_set, traj_unit, outformat, TRIM(id_wpc), TRIM(title), cell, &
                                             unit_conv=unit_conv, print_kind=print_kind, &
                                             charge_occup=charge_occup, &
                                             charge_beta=charge_beta, &
                                             charge_extended=charge_extended)
+            IF (ALLOCATED(f_tmp)) THEN
+               CALL unpack_subsys_particles(subsys, f=f_tmp)
+               DEALLOCATE (f_tmp)
+            END IF
          END IF
       END IF
 
@@ -539,7 +558,7 @@ CONTAINS
    END SUBROUTINE write_trajectory
 
 ! **************************************************************************************************
-!> \brief Info on the unit to be opened to dump MD informations
+!> \brief Info on the unit to be opened to dump MD information
 !> \param section ...
 !> \param path ...
 !> \param my_form ...

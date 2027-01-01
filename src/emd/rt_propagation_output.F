@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -1854,7 +1854,7 @@ CONTAINS
       IF (do_headers) THEN
          IF ((do_comp /= rt_file_comp_both .AND. SIZE(headers) < ncols + 1) &
              .OR. (do_comp == rt_file_comp_both .AND. SIZE(headers) < 2*ncols + 1)) THEN
-            CPABORT("Not enought headers to print the file!")
+            CPABORT("Not enough headers to print the file!")
          END IF
       END IF
 

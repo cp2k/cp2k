@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -15,7 +15,8 @@ MODULE qs_upf_inverse
    USE cp_control_types,                ONLY: dft_control_type
    USE cryssym,                         ONLY: crys_sym_lattice_rotations
    USE gaussian_basis_fields,           ONLY: gaussian_basis_fields_periodic
-   USE input_constants,                 ONLY: uspp_method_inverse
+   USE input_constants,                 ONLY: uspp_method_inverse,&
+                                              uspp_method_inverse_1c
    USE kinds,                           ONLY: dp
    USE lebedev,                         ONLY: deallocate_lebedev_grids,&
                                               get_number_of_lebedev_grid,&
@@ -23,6 +24,7 @@ MODULE qs_upf_inverse
                                               lebedev_average_points,&
                                               lebedev_grid
    USE message_passing,                 ONLY: mp_comm_type
+   USE orbital_pointers,                ONLY: ncoset
    USE particle_types,                  ONLY: particle_type
    USE qs_grid_atom,                    ONLY: allocate_grid_atom,&
                                               create_grid_atom,&
@@ -49,12 +51,34 @@ MODULE qs_upf_inverse
    PRIVATE
 
    PUBLIC :: qs_upf_inverse_type, qs_upf_inverse_prepare, qs_upf_inverse_from_ks
-   PUBLIC :: qs_upf_inverse_response, qs_upf_inverse_release, split_reconstruction
+   PUBLIC :: qs_upf_inverse_response, qs_upf_inverse_release, split_reconstruction, split_gaussians
    PUBLIC :: qs_upf_inverse_evaluate, qs_upf_inverse_coefficients_response, qs_upf_atom_kind_grid
-   PUBLIC :: qs_upf_inverse_atomic_overlap
+   PUBLIC :: qs_upf_inverse_atomic_overlap, qs_upf_reference_rotations
    PUBLIC :: qs_upf_inverse_atomic_operators
+   PUBLIC :: qs_upf_inverse_center_fields
+   PUBLIC :: qs_upf_inverse_centered_pairs, centered_grid, centered_shell
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Keep the angular quadrature fixed under strain and independent of k-point reduction.
+!> \param cell Current cell, used at initialization if the reference is unspecified.
+!> \param cell_ref Optional reference cell from the subsystem.
+!> \param reference Angular reference lattice retained across cell changes and restarts.
+!> \param rotations Cartesian operations of the reference lattice, identity first.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_reference_rotations(cell, cell_ref, reference, rotations)
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      TYPE(cell_type), INTENT(IN), POINTER               :: cell_ref
+      REAL(dp), INTENT(INOUT)                            :: reference(3, 3)
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: rotations(:, :, :)
+
+      IF (ALL(reference == 0.0_dp)) THEN
+         reference = cell%hmat
+         IF (ASSOCIATED(cell_ref)) reference = cell_ref%hmat
+      END IF
+      CALL crys_sym_lattice_rotations(reference, rotations)
+   END SUBROUTINE qs_upf_reference_rotations
 
 ! **************************************************************************************************
 !> \brief Read native geometry, ORB bases and original USPP operators from a prepared KS environment.
@@ -69,8 +93,9 @@ CONTAINS
 !> \param info Zero on success, otherwise the inverse-factorization status.
 !> \param atom_local Optional nonoverlapping one-center inverse; the general reference is the default.
 !> \param direct Use original projectors and soft orbitals without reconstruction.
+!> \param basis_type Gaussian basis for these columns. Defaults to ORB.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_from_ks(ks_env, points, weights, images, reduced_k, comm, frame, info, atom_local, direct)
+   SUBROUTINE qs_upf_inverse_from_ks(ks_env, points, weights, images, reduced_k, comm, frame, info, atom_local, direct, basis_type)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       REAL(dp), INTENT(IN)                               :: points(:, :), weights(:)
       INTEGER, INTENT(IN)                                :: images(:, :)
@@ -79,7 +104,10 @@ CONTAINS
       TYPE(qs_upf_inverse_type), INTENT(OUT)             :: frame
       INTEGER, INTENT(OUT)                               :: info
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_local, direct
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
 
+      INTEGER                                            :: ikind
+      LOGICAL                                            :: average_nc
       REAL(dp), ALLOCATABLE                              :: rotations(:, :, :)
       TYPE(cell_type), POINTER                           :: cell, cell_ref
       TYPE(dft_control_type), POINTER                    :: control
@@ -92,15 +120,22 @@ CONTAINS
       CPASSERT(ASSOCIATED(kinds) .AND. ASSOCIATED(particles) .AND. ASSOCIATED(cell))
       CPASSERT(ASSOCIATED(uspp))
 
-      IF (ALL(control%qs_control%upf_angular_reference_cell == 0.0_dp)) THEN
-         control%qs_control%upf_angular_reference_cell = cell%hmat
-         IF (ASSOCIATED(cell_ref)) control%qs_control%upf_angular_reference_cell = cell_ref%hmat
+      average_nc = .FALSE.
+      IF (control%qs_control%uspp_method == uspp_method_inverse_1c) THEN
+         DO ikind = 1, SIZE(kinds)
+            IF (kinds(ikind)%ghost .OR. .NOT. ASSOCIATED(kinds(ikind)%sgp_potential)) CYCLE
+            ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
+               IF (pot%pseudo_type == "NC" .AND. pot%number_of_proj > 0) average_nc = .TRUE.
+            END ASSOCIATE
+         END DO
       END IF
-      IF (control%qs_control%uspp_method == uspp_method_inverse) THEN
-         CALL crys_sym_lattice_rotations(control%qs_control%upf_angular_reference_cell, rotations)
+      IF (control%qs_control%uspp_method == uspp_method_inverse .OR. average_nc) THEN
+         CALL qs_upf_reference_rotations(cell, cell_ref, control%qs_control%upf_angular_reference_cell, rotations)
       END IF
       CALL qs_upf_inverse_prepare(kinds, particles, cell, uspp, points, weights, images, reduced_k, comm, &
-                                  frame, info, atom_local, direct, control%qs_control%gapw_control%quadrature, rotations)
+                                  frame, info, atom_local, direct, control%qs_control%gapw_control%quadrature, &
+                                  rotations, basis_type, sample_direct=control%do_admm .OR. control%qs_control%gapw)
+      frame%compact_gaussians = control%qs_control%upf_inverse_compact .AND. ALL(cell%perd == 1) .AND. .NOT. frame%direct
    END SUBROUTINE qs_upf_inverse_from_ks
 
 ! **************************************************************************************************
@@ -123,9 +158,11 @@ CONTAINS
 !> \param direct Use original projectors and soft orbitals without reconstruction.
 !> \param quadrature Radial quadrature rule for the atom-centered integrals.
 !> \param rotations Optional reference-cell rotations used to average the angular quadrature.
+!> \param basis_type Gaussian basis for these columns. Defaults to ORB.
+!> \param sample_direct Retain explicit DIRECT grid fields when the caller needs them.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_prepare(kinds, particles, cell, uspp, points, weights, images, reduced_k, comm, &
-                                     frame, info, atom_local, direct, quadrature, rotations)
+                                     frame, info, atom_local, direct, quadrature, rotations, basis_type, sample_direct)
       TYPE(qs_kind_type), INTENT(INOUT)                  :: kinds(:)
       TYPE(particle_type), INTENT(IN)                    :: particles(:)
       TYPE(cell_type), INTENT(IN)                        :: cell
@@ -139,6 +176,8 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_local, direct
       INTEGER, INTENT(IN)                                :: quadrature
       REAL(dp), INTENT(IN), OPTIONAL                     :: rotations(:, :, :)
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
+      LOGICAL, INTENT(IN), OPTIONAL                      :: sample_direct
 
       COMPLEX(dp), ALLOCATABLE                           :: coupling(:, :), overlaps(:, :)
       INTEGER                                            :: atom, axis, center, degree, first, &
@@ -146,6 +185,7 @@ CONTAINS
                                                             nproj, p, q
       LOGICAL                                            :: use_atomic
       TYPE(gto_basis_set_type), POINTER                  :: basis
+      LOGICAL                                            :: nc_kind(SIZE(kinds))
 
       CPASSERT(SIZE(points, 1) == 3 .AND. SIZE(points, 2) == SIZE(weights))
       CPASSERT(SIZE(images, 1) == 3 .AND. SIZE(images, 2) > 0)
@@ -164,6 +204,7 @@ CONTAINS
       npoint = SIZE(weights)
       frame%point_comm = comm
       frame%cell = cell%hmat
+      frame%periodicity = cell%perd
       frame%reduced_k = reduced_k
       ALLOCATE (frame%points, SOURCE=points)
       ALLOCATE (frame%weights, SOURCE=weights)
@@ -176,7 +217,7 @@ CONTAINS
          CPASSERT(ASSOCIATED(particles(atom)%atomic_kind))
          ikind = particles(atom)%atomic_kind%kind_number
          CPASSERT(ikind >= 1 .AND. ikind <= SIZE(kinds))
-         CALL get_qs_kind(kinds(ikind), basis_set=basis, basis_type='ORB')
+         CALL get_qs_kind(kinds(ikind), basis_set=basis, basis_type=basis_type)
          CPASSERT(ASSOCIATED(basis))
          degree = MAX(degree, MAXVAL(basis%lmax) + 3)
          frame%bases(atom)%gto_basis_set => basis
@@ -185,22 +226,38 @@ CONTAINS
          frame%ao_last(atom) = nao
          frame%positions(:, atom) = particles(atom)%r
       END DO
-      ALLOCATE (frame%gaussian(npoint, nao), frame%gaussian_gradient(npoint, nao, 3), &
-                frame%soft(npoint, nao), frame%soft_gradient(npoint, nao, 3))
-      DO atom = 1, SIZE(particles)
-         first = frame%ao_first(atom)
-         last = frame%ao_last(atom)
-         CALL gaussian_basis_fields_periodic(frame%bases(atom)%gto_basis_set, points, frame%positions(:, atom), &
-                          frame%cell, images, reduced_k, frame%gaussian(:, first:last), frame%gaussian_gradient(:, first:last, :), &
-                                             cutoff_squared=4.0_dp*frame%bases(atom)%gto_basis_set%kind_radius**2)
+      ! The augmentation indices are also used by the density patches. Append
+      ! only nonlocal NC centers, preserving the original augmentation order.
+      nc_kind = .FALSE.
+      DO ikind = 1, SIZE(kinds)
+         IF (kinds(ikind)%ghost .OR. .NOT. ASSOCIATED(kinds(ikind)%sgp_potential)) CYCLE
+         ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
+            nc_kind(ikind) = TRIM(pot%pseudo_type) == "NC" .AND. pot%number_of_proj > 0
+            IF (.NOT. nc_kind(ikind)) CYCLE
+            IF (kinds(ikind)%sgp_potential%upf_projectors%degree < MAXVAL(pot%lbeta)) THEN
+               CALL upf_projector_init(pot, MAXVAL(pot%lbeta), kinds(ikind)%sgp_potential%upf_projectors)
+            END IF
+         END ASSOCIATE
       END DO
-      ncenter = SIZE(uspp%center_atoms)
-      ALLOCATE (frame%center_atoms, SOURCE=uspp%center_atoms)
-      ALLOCATE (frame%center_kinds, SOURCE=uspp%center_kinds)
+      DO atom = 1, SIZE(particles)
+         IF (nc_kind(particles(atom)%atomic_kind%kind_number)) frame%nc_centers = frame%nc_centers + 1
+      END DO
+      center = SIZE(uspp%center_atoms)
+      ncenter = center + frame%nc_centers
+      ALLOCATE (frame%center_atoms(ncenter), frame%center_kinds(ncenter))
+      frame%center_atoms(:center) = uspp%center_atoms
+      frame%center_kinds(:center) = uspp%center_kinds
+      DO atom = 1, SIZE(particles)
+         ikind = particles(atom)%atomic_kind%kind_number
+         IF (.NOT. nc_kind(ikind)) CYCLE
+         center = center + 1
+         frame%center_atoms(center) = atom
+         frame%center_kinds(center) = ikind
+      END DO
       ALLOCATE (frame%projector_first(ncenter), frame%projector_last(ncenter), &
                 frame%beta_cache(SIZE(kinds)), frame%delta_cache(SIZE(kinds)))
       ALLOCATE (frame%atomic_cache(SIZE(kinds)))
-      IF (.NOT. use_atomic) THEN
+      IF (.NOT. use_atomic .OR. (frame%nc_centers > 0 .AND. .NOT. frame%direct)) THEN
          ALLOCATE (frame%defining_atom_grids(SIZE(kinds)))
          CALL init_lebedev_grids()
       END IF
@@ -212,7 +269,7 @@ CONTAINS
          CPASSERT(particles(atom)%atomic_kind%kind_number == ikind)
          IF (frame%beta_cache(ikind)%nproj == 0) THEN
             ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
-               IF (use_atomic) THEN
+               IF (use_atomic .AND. (.NOT. nc_kind(ikind) .OR. frame%direct)) THEN
                   CALL upf_inverse_fields_init(pot, frame%beta_cache(ikind), frame%delta_cache(ikind), frame%direct)
                   CALL upf_inverse_atomic_init(pot, degree, frame%atomic_cache(ikind), info, frame%direct)
                   IF (info /= 0) RETURN
@@ -236,40 +293,36 @@ CONTAINS
          nproj = nproj + frame%beta_cache(ikind)%nproj
          frame%projector_last(center) = nproj
       END DO
-      IF (.NOT. use_atomic) CALL deallocate_lebedev_grids()
-      ALLOCATE (frame%beta(npoint, nproj), frame%delta(npoint, nproj), frame%delta_gradient(npoint, nproj, 3), &
-                frame%q(nproj, nproj), frame%radial_q(nproj, nproj), frame%dion(nproj, nproj), frame%coefficients(nproj, nao))
+      IF (ALLOCATED(frame%defining_atom_grids)) CALL deallocate_lebedev_grids()
+      ALLOCATE (frame%q(nproj, nproj), frame%radial_q(nproj, nproj), frame%dion(nproj, nproj), frame%coefficients(nproj, nao))
       frame%q(:, :) = CMPLX(0.0_dp, 0.0_dp, dp)
       frame%radial_q(:, :) = CMPLX(0.0_dp, 0.0_dp, dp)
       frame%dion(:, :) = CMPLX(0.0_dp, 0.0_dp, dp)
       DO center = 1, ncenter
          ikind = frame%center_kinds(center)
-         atom = frame%center_atoms(center)
          first = frame%projector_first(center)
          last = frame%projector_last(center)
-         frame%radial_q(first:last, first:last) = uspp%augmentation(ikind)%q
+         IF (.NOT. nc_kind(ikind)) frame%radial_q(first:last, first:last) = uspp%augmentation(ikind)%q
          ASSOCIATE (projectors => kinds(ikind)%sgp_potential%upf_projectors, &
                     pot => kinds(ikind)%sgp_potential%upf_data)
+            IF (.NOT. nc_kind(ikind)) THEN
             DO q = 1, last - first + 1
                DO p = 1, last - first + 1
                   IF (projectors%angular_index(p) /= projectors%angular_index(q)) CYCLE
                   frame%q(first + p - 1, first + q - 1) = pot%qij(projectors%radial_index(p), projectors%radial_index(q))
                END DO
             END DO
+            END IF
          END ASSOCIATE
          frame%dion(first:last, first:last) = kinds(ikind)%sgp_potential%upf_projectors%d
-         CALL upf_radial_fields_periodic(frame%beta_cache(ikind), points, frame%positions(:, atom), &
-                                         frame%cell, images, reduced_k, frame%beta(:, first:last))
-         CALL upf_radial_fields_periodic(frame%delta_cache(ikind), points, frame%positions(:, atom), &
-                                  frame%cell, images, reduced_k, frame%delta(:, first:last), frame%delta_gradient(:, first:last, :))
       END DO
       IF (use_atomic) THEN
          IF (.NOT. frame%direct) CALL check_atomic_domains(frame, info)
          IF (info /= 0) RETURN
          ALLOCATE (overlaps(nproj, nao))
+         frame%atom_local = .TRUE.
          CALL atomic_coefficients(frame, overlaps)
          frame%coefficients(:, :) = overlaps
-         frame%atom_local = .TRUE.
       ELSE
          ALLOCATE (coupling(nproj, nproj), overlaps(nproj, nao))
          CALL qs_upf_inverse_centered_pairs(frame, coupling, overlaps)
@@ -277,6 +330,33 @@ CONTAINS
          IF (info /= 0) RETURN
          CALL upf_inverse_project(frame%inverse, overlaps, frame%coefficients)
       END IF
+      ! DIRECT uses Quickstep's Gaussian grid routines in GPW and GAPW_XC.
+      ! ADMM still needs orbital samples for the auxiliary and mixed overlaps.
+      IF (frame%direct .AND. PRESENT(sample_direct)) THEN
+         IF (.NOT. sample_direct) RETURN
+      END IF
+      ALLOCATE (frame%gaussian(npoint, nao), frame%gaussian_gradient(npoint, nao, 3), &
+                frame%soft(npoint, nao), frame%soft_gradient(npoint, nao, 3))
+      DO atom = 1, SIZE(particles)
+         first = frame%ao_first(atom)
+         last = frame%ao_last(atom)
+         CALL gaussian_basis_fields_periodic(frame%bases(atom)%gto_basis_set, points, frame%positions(:, atom), &
+                                             frame%cell, images, reduced_k, frame%gaussian(:, first:last), &
+                                             frame%gaussian_gradient(:, first:last, :), &
+                                             cutoff_squared=4.0_dp*frame%bases(atom)%gto_basis_set%kind_radius**2)
+      END DO
+      ALLOCATE (frame%beta(npoint, nproj), frame%delta(npoint, nproj), frame%delta_gradient(npoint, nproj, 3))
+      DO center = 1, ncenter
+         ikind = frame%center_kinds(center)
+         atom = frame%center_atoms(center)
+         first = frame%projector_first(center)
+         last = frame%projector_last(center)
+         CALL upf_radial_fields_periodic(frame%beta_cache(ikind), points, frame%positions(:, atom), &
+                                         frame%cell, images, reduced_k, frame%beta(:, first:last))
+         CALL upf_radial_fields_periodic(frame%delta_cache(ikind), points, frame%positions(:, atom), &
+                                         frame%cell, images, reduced_k, frame%delta(:, first:last), &
+                                         frame%delta_gradient(:, first:last, :))
+      END DO
       CALL upf_inverse_basis(frame%gaussian, frame%delta, frame%coefficients, frame%soft)
       DO axis = 1, 3
          CALL upf_inverse_basis(frame%gaussian_gradient(:, :, axis), frame%delta_gradient(:, :, axis), &
@@ -297,10 +377,10 @@ CONTAINS
       REAL(dp)                                           :: displacement(3), ra, radius, rb
 
       info = 0
-      DO a = 1, SIZE(frame%center_atoms)
+      DO a = 1, SIZE(frame%center_atoms) - frame%nc_centers
          ka = frame%center_kinds(a)
          ra = frame%delta_cache(ka)%radius
-         DO b = 1, SIZE(frame%center_atoms)
+         DO b = 1, SIZE(frame%center_atoms) - frame%nc_centers
             kb = frame%center_kinds(b)
             rb = frame%delta_cache(kb)%radius
             IF (ra == 0.0_dp .AND. rb == 0.0_dp) CYCLE
@@ -337,14 +417,19 @@ CONTAINS
                                                             cell_response(3, 3), &
                                                             reduced_k_response(3)
 
-      INTEGER                                            :: atom, center, first, ikind, last, p, q
+      COMPLEX(dp), ALLOCATABLE                           :: change(:, :), coupling(:, :), &
+                                                            draw(:, :), raw(:, :)
+      INTEGER                                            :: atom, center, first, ikind, last, &
+                                                            nactive, p, q
 
       CPASSERT(ALLOCATED(frame%atomic_cache))
       IF (PRESENT(response)) THEN
          CPASSERT(PRESENT(atom_response))
          CPASSERT(PRESENT(cell_response) .AND. PRESENT(reduced_k_response))
       END IF
-      DO center = 1, SIZE(frame%center_atoms)
+      nactive = SIZE(frame%center_atoms)
+      IF (.NOT. frame%direct) nactive = nactive - frame%nc_centers
+      DO center = 1, nactive
          ikind = frame%center_kinds(center)
          atom = frame%center_atoms(center)
          p = frame%projector_first(center)
@@ -370,6 +455,21 @@ CONTAINS
             END IF
          END DO
       END DO
+      IF (nactive == SIZE(frame%center_atoms)) RETURN
+      ! The inverse is block triangular. The NC rows are B_N - <beta_N|Delta> W,
+      ! using the same atom-centered overlaps and derivatives as the general inverse.
+      p = frame%projector_last(nactive)
+      q = SIZE(overlaps, 1)
+      ALLOCATE (coupling(q, q), raw(q, SIZE(overlaps, 2)))
+      IF (PRESENT(response)) THEN
+         ALLOCATE (change(q, q), draw(q, SIZE(overlaps, 2)))
+         CALL qs_upf_inverse_centered_pairs(frame, coupling, raw, change, draw, atom_response, cell_response, reduced_k_response)
+         response(p + 1:, :) = draw(p + 1:, :) - MATMUL(change(p + 1:, :p), overlaps(:p, :)) - &
+                               MATMUL(coupling(p + 1:, :p), response(:p, :))
+      ELSE
+         CALL qs_upf_inverse_centered_pairs(frame, coupling, raw)
+      END IF
+      overlaps(p + 1:, :) = raw(p + 1:, :) - MATMUL(coupling(p + 1:, :p), overlaps(:p, :))
    END SUBROUTINE atomic_coefficients
 
 ! **************************************************************************************************
@@ -439,7 +539,7 @@ CONTAINS
             CALL atomic_coefficients(frame, overlaps, dw, atom_response, cell_response, reduced_k_response)
          END IF
       END IF
-      DO center = 1, SIZE(frame%center_atoms)
+      DO center = 1, SIZE(frame%center_atoms) - frame%nc_centers
          ikind = frame%center_kinds(center)
          IF (.NOT. frame%atom_local) THEN
             IF (frame%delta_cache(ikind)%radius <= 0.0_dp) CYCLE
@@ -509,8 +609,8 @@ CONTAINS
 !> \param points New local Cartesian points, indexed (axis,point), possibly empty.
 !> \param soft Inverse-transformed basis values, overwritten.
 !> \param gradient Their physical spatial gradients, overwritten.
-!> \param soft_response Optional joint response, required with the other response arguments.
-!> \param gradient_response Optional physical-gradient response.
+!> \param soft_response Optional joint response, required when requesting geometry derivatives.
+!> \param gradient_response Optional physical-gradient response, requiring soft_response.
 !> \param point_response Optional Cartesian motion of the evaluation points.
 !> \param atom_response Optional Cartesian motion of all native atoms.
 !> \param cell_response Optional lattice response at fixed reduced Bloch convention.
@@ -550,28 +650,38 @@ CONTAINS
                            PRESENT(cell_response) .OR. PRESENT(reduced_k_response) .OR. &
                            PRESENT(coefficients_response)
       IF (calculate_response) THEN
-         CPASSERT(PRESENT(soft_response) .AND. PRESENT(gradient_response))
+         CPASSERT(PRESENT(soft_response))
          CPASSERT(PRESENT(point_response) .AND. PRESENT(atom_response))
          CPASSERT(PRESENT(cell_response) .AND. PRESENT(reduced_k_response))
          CPASSERT(PRESENT(coefficients_response))
          CPASSERT(ALL(SHAPE(soft_response) == [npoint, nao]))
-         CPASSERT(ALL(SHAPE(gradient_response) == [npoint, nao, 3]))
+         IF (PRESENT(gradient_response)) THEN
+            CPASSERT(ALL(SHAPE(gradient_response) == [npoint, nao, 3]))
+         END IF
          CPASSERT(ALL(SHAPE(point_response) == SHAPE(points)))
          CPASSERT(ALL(SHAPE(atom_response) == SHAPE(frame%positions)))
          CPASSERT(ALL(SHAPE(coefficients_response) == SHAPE(frame%coefficients)))
       END IF
       ALLOCATE (chi(npoint, nao), gc(npoint, nao, 3), delta(npoint, nproj), gd(npoint, nproj, 3))
       IF (calculate_response) THEN
-         ALLOCATE (dchi(npoint, nao), dgc(npoint, nao, 3), ddelta(npoint, nproj), dgd(npoint, nproj, 3))
+         ALLOCATE (dchi(npoint, nao), ddelta(npoint, nproj))
+         IF (PRESENT(gradient_response)) ALLOCATE (dgc(npoint, nao, 3), dgd(npoint, nproj, 3))
       END IF
       DO atom = 1, SIZE(frame%bases)
          first = frame%ao_first(atom)
          last = frame%ao_last(atom)
-         IF (calculate_response) THEN
+         IF (PRESENT(gradient_response)) THEN
             CALL gaussian_basis_fields_periodic(frame%bases(atom)%gto_basis_set, points, frame%positions(:, atom), &
                                                 frame%cell, frame%images, frame%reduced_k, chi(:, first:last), &
                                                 gc(:, first:last, :), dchi(:, first:last), dgc(:, first:last, :), &
                                                 point_response, atom_response(:, atom), cell_response, reduced_k_response, &
+                                                cutoff_squared=4.0_dp*frame%bases(atom)%gto_basis_set%kind_radius**2)
+         ELSE IF (calculate_response) THEN
+            CALL gaussian_basis_fields_periodic(frame%bases(atom)%gto_basis_set, points, frame%positions(:, atom), &
+                                                frame%cell, frame%images, frame%reduced_k, chi(:, first:last), &
+                                                gc(:, first:last, :), response=dchi(:, first:last), &
+                                                point_response=point_response, center_response=atom_response(:, atom), &
+                                                cell_response=cell_response, reduced_k_response=reduced_k_response, &
                                                 cutoff_squared=4.0_dp*frame%bases(atom)%gto_basis_set%kind_radius**2)
          ELSE
             CALL gaussian_basis_fields_periodic(frame%bases(atom)%gto_basis_set, points, frame%positions(:, atom), &
@@ -582,10 +692,8 @@ CONTAINS
       IF (frame%direct) THEN
          soft(:, :) = chi
          gradient(:, :, :) = gc
-         IF (calculate_response) THEN
-            soft_response(:, :) = dchi
-            gradient_response(:, :, :) = dgc
-         END IF
+         IF (calculate_response) soft_response(:, :) = dchi
+         IF (PRESENT(gradient_response)) gradient_response(:, :, :) = dgc
          RETURN
       END IF
       DO center = 1, SIZE(frame%center_atoms)
@@ -593,11 +701,17 @@ CONTAINS
          ikind = frame%center_kinds(center)
          first = frame%projector_first(center)
          last = frame%projector_last(center)
-         IF (calculate_response) THEN
+         IF (PRESENT(gradient_response)) THEN
             CALL upf_radial_fields_periodic(frame%delta_cache(ikind), points, frame%positions(:, atom), &
                                             frame%cell, frame%images, frame%reduced_k, delta(:, first:last), gd(:, first:last, :), &
                                             ddelta(:, first:last), dgd(:, first:last, :), point_response, atom_response(:, atom), &
                                             cell_response, reduced_k_response)
+         ELSE IF (calculate_response) THEN
+            CALL upf_radial_fields_periodic(frame%delta_cache(ikind), points, frame%positions(:, atom), &
+                                            frame%cell, frame%images, frame%reduced_k, delta(:, first:last), gd(:, first:last, :), &
+                                            response=ddelta(:, first:last), points_response=point_response, &
+                                            center_response=atom_response(:, atom), cell_response=cell_response, &
+                                            reduced_k_response=reduced_k_response)
          ELSE
             CALL upf_radial_fields_periodic(frame%delta_cache(ikind), points, frame%positions(:, atom), &
                                             frame%cell, frame%images, frame%reduced_k, delta(:, first:last), gd(:, first:last, :))
@@ -609,7 +723,7 @@ CONTAINS
       END IF
       DO axis = 1, 3
          CALL upf_inverse_basis(gc(:, :, axis), gd(:, :, axis), frame%coefficients, gradient(:, :, axis))
-         IF (calculate_response) THEN
+         IF (PRESENT(gradient_response)) THEN
             CALL upf_inverse_basis_response(dgc(:, :, axis), gd(:, :, axis), dgd(:, :, axis), frame%coefficients, &
                                             coefficients_response, gradient_response(:, :, axis))
          END IF
@@ -627,15 +741,18 @@ CONTAINS
 !> \param coefficients_response Response of W=K^-1 B.
 !> \param soft_response Optional response of the inverse AO values.
 !> \param gradient_response Optional response of their physical spatial gradients.
+!> \param gaussian_response Retain the Gaussian part of the soft response for analytic local integrals.
 ! **************************************************************************************************
    SUBROUTINE qs_upf_inverse_response(frame, point_response, atom_response, cell_response, reduced_k_response, &
-                                      weights_response, coefficients_response, soft_response, gradient_response)
+                                      weights_response, coefficients_response, soft_response, gradient_response, &
+                                      gaussian_response)
       TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
       REAL(dp), INTENT(IN) :: point_response(:, :), atom_response(:, :), cell_response(3, 3), &
          reduced_k_response(3), weights_response(:)
       COMPLEX(dp), INTENT(OUT)                           :: coefficients_response(:, :)
       COMPLEX(dp), INTENT(OUT), OPTIONAL                 :: soft_response(:, :), &
                                                             gradient_response(:, :, :)
+      COMPLEX(dp), ALLOCATABLE, INTENT(OUT), OPTIONAL    :: gaussian_response(:, :)
 
       COMPLEX(dp), ALLOCATABLE                           :: chi(:, :), dchi(:, :), ddelta(:, :), &
                                                             delta(:, :), dgc(:, :, :), &
@@ -649,9 +766,12 @@ CONTAINS
       CPASSERT(ALL(SHAPE(atom_response) == SHAPE(frame%positions)))
       CPASSERT(SIZE(weights_response) == SIZE(frame%weights))
       npoint = SIZE(frame%weights)
-      nao = SIZE(frame%gaussian, 2)
+      nao = SIZE(frame%coefficients, 2)
       nproj = SIZE(frame%coefficients, 1)
       CPASSERT(ALL(SHAPE(coefficients_response) == [nproj, nao]))
+      CALL qs_upf_inverse_coefficients_response(frame, atom_response, cell_response, reduced_k_response, coefficients_response)
+      IF (.NOT. PRESENT(soft_response) .AND. .NOT. PRESENT(gradient_response) .AND. &
+          .NOT. PRESENT(gaussian_response)) RETURN
       IF (PRESENT(soft_response)) THEN
          CPASSERT(ALL(SHAPE(soft_response) == [npoint, nao]))
       END IF
@@ -716,8 +836,8 @@ CONTAINS
                                             reduced_k_response=reduced_k_response)
          END IF
       END DO
-      CALL qs_upf_inverse_coefficients_response(frame, atom_response, cell_response, reduced_k_response, coefficients_response)
       IF (ALLOCATED(frame%patch_center)) THEN
+         CALL split_gaussians(frame, dchi, dgc, point_response, atom_response, cell_response, reduced_k_response)
          CALL split_reconstruction(frame, ddelta)
          IF (PRESENT(gradient_response)) THEN
             DO axis = 1, 3
@@ -735,6 +855,7 @@ CONTAINS
                                             frame%coefficients, coefficients_response, gradient_response(:, :, axis))
          END DO
       END IF
+      IF (PRESENT(gaussian_response)) CALL MOVE_ALLOC(dchi, gaussian_response)
    END SUBROUTINE qs_upf_inverse_response
 
 ! **************************************************************************************************
@@ -792,6 +913,95 @@ CONTAINS
          delta(n + np + p, first:last) = 0.0_dp
       END DO
    END SUBROUTINE split_reconstruction
+
+! **************************************************************************************************
+!> \brief Sample compact Gaussian primitives on the same moving grid as their difference waves.
+!>        For each center, remove its compact part on the coarse grid and the negative row of
+!>        its own patch. Both rows of every other patch retain half, as in split_reconstruction.
+!> \param frame Inverse quadrature and original Gaussian contractions.
+!> \param gaussian Gaussian values or their geometry response.
+!> \param gradient Spatial gradients or their geometry response.
+!> \param point_response Motion of the grid points.
+!> \param atom_response Motion of the atomic centers.
+!> \param cell_response Lattice response.
+!> \param reduced_k_response Change in the reduced Bloch vector.
+! **************************************************************************************************
+   SUBROUTINE split_gaussians(frame, gaussian, gradient, point_response, atom_response, cell_response, reduced_k_response)
+      TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
+      COMPLEX(dp), INTENT(INOUT)                         :: gaussian(:, :)
+      COMPLEX(dp), INTENT(INOUT), OPTIONAL               :: gradient(:, :, :)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: point_response(:, :), &
+                                                            atom_response(:, :), &
+                                                            cell_response(3, 3), &
+                                                            reduced_k_response(3)
+
+      COMPLEX(dp), ALLOCATABLE                           :: compact(:, :), grad(:, :, :), &
+                                                            values(:, :)
+      INTEGER                                            :: atom, axis, center, column, first, ipgf, &
+                                                            iset, last, n, ncart, np, row
+      REAL(dp)                                           :: radius
+      REAL(dp), ALLOCATABLE                              :: remove_weight(:)
+      REAL(dp), ALLOCATABLE, TARGET                      :: sphi(:, :)
+      TYPE(gto_basis_set_type)                           :: basis
+
+      IF (.NOT. frame%compact_gaussians) RETURN
+      IF (PRESENT(point_response)) THEN
+         CPASSERT(PRESENT(atom_response) .AND. PRESENT(cell_response))
+         CPASSERT(PRESENT(reduced_k_response))
+      END IF
+      n = frame%coarse_points
+      np = frame%patch_points
+      DO center = 1, SIZE(frame%center_atoms)
+         radius = frame%delta_cache(frame%center_kinds(center))%radius
+         IF (radius <= 0.0_dp) CYCLE
+         atom = frame%center_atoms(center)
+         basis = frame%bases(atom)%gto_basis_set
+         IF (.NOT. ASSOCIATED(basis%pgf_radius)) CYCLE
+         ! Keep the original normalization and AO order, including partially compact contractions.
+         DO iset = 1, basis%nset
+            ncart = ncoset(basis%lmax(iset))
+            first = basis%first_sgf(1, iset)
+            last = basis%last_sgf(basis%nshell(iset), iset)
+            DO ipgf = 1, basis%npgf(iset)
+               IF (basis%pgf_radius(ipgf, iset) <= 0.0_dp .OR. basis%pgf_radius(ipgf, iset) >= radius) CYCLE
+               IF (.NOT. ALLOCATED(sphi)) ALLOCATE (sphi(SIZE(basis%sphi, 1), basis%nsgf), SOURCE=0.0_dp)
+               row = (ipgf - 1)*ncart
+               sphi(row + 1:row + ncart, first:last) = basis%sphi(row + 1:row + ncart, first:last)
+            END DO
+         END DO
+         IF (.NOT. ALLOCATED(sphi)) CYCLE
+         basis%sphi => sphi
+         ALLOCATE (compact(n + 2*np, basis%nsgf))
+         IF (PRESENT(gradient)) ALLOCATE (grad(n + 2*np, basis%nsgf, 3))
+         IF (PRESENT(point_response)) THEN
+            ALLOCATE (values, MOLD=compact)
+            CALL gaussian_basis_fields_periodic(basis, frame%points, frame%positions(:, atom), frame%cell, frame%images, &
+                                                frame%reduced_k, values, response=compact, gradient_response=grad, &
+                                                point_response=point_response, center_response=atom_response(:, atom), &
+                                                cell_response=cell_response, reduced_k_response=reduced_k_response, &
+                                                cutoff_squared=4.0_dp*basis%kind_radius**2)
+            DEALLOCATE (values)
+         ELSE
+            CALL gaussian_basis_fields_periodic(basis, frame%points, frame%positions(:, atom), frame%cell, frame%images, &
+                                                frame%reduced_k, compact, grad, cutoff_squared=4.0_dp*basis%kind_radius**2)
+         END IF
+         IF (.NOT. ALLOCATED(remove_weight)) ALLOCATE (remove_weight(n + 2*np))
+         remove_weight(:n) = 1.0_dp
+         remove_weight(n + 1:n + np) = MERGE(0.0_dp, 0.5_dp, frame%patch_center == center)
+         remove_weight(n + np + 1:) = 1.0_dp - remove_weight(n + 1:n + np)
+         DO column = 1, basis%nsgf
+            first = frame%ao_first(atom) + column - 1
+            gaussian(:, first) = gaussian(:, first) - remove_weight*compact(:, column)
+            IF (.NOT. PRESENT(gradient)) CYCLE
+            DO axis = 1, 3
+               gradient(:, first, axis) = gradient(:, first, axis) - remove_weight*grad(:, column, axis)
+            END DO
+         END DO
+         NULLIFY (basis%sphi)
+         DEALLOCATE (sphi, compact)
+         IF (ALLOCATED(grad)) DEALLOCATE (grad)
+      END DO
+   END SUBROUTINE split_gaussians
 
 ! **************************************************************************************************
 !> \brief Release owned fields and borrowed basis pointers before destroying their KS environment.
@@ -879,6 +1089,7 @@ CONTAINS
       nao = SIZE(frame%coefficients, 2)
       nproj = SIZE(frame%coefficients, 1)
       DO center = frame%point_comm%mepos + 1, SIZE(frame%center_atoms), frame%point_comm%num_pe
+         IF (frame%atom_local .AND. center <= SIZE(frame%center_atoms) - frame%nc_centers) CYCLE
          atom = frame%center_atoms(center)
          kind = frame%center_kinds(center)
          first = frame%projector_first(center)
@@ -1200,5 +1411,103 @@ CONTAINS
       CALL lebedev_average_points(original, grid%wa, directions, weights, rotations)
       IF (SIZE(weights) == grid%ng_sphere) DEALLOCATE (directions, weights)
    END SUBROUTINE qs_upf_atom_angular_average
+
+! **************************************************************************************************
+!> \brief Home-center contribution d_a=-Delta_a*W_a to the inverse-minus-Gaussian field.
+!>        W_a uses the prepared local inverse or the full coupled reference solve.
+!>        Pair this difference with the complete soft-plus-Gaussian field for center residuals.
+!>        No spatial partition is applied, including when original wave supports overlap.
+!> \param frame Existing inverse and original radial cache.
+!> \param center Index in the original frame's center/projector order.
+!> \param points Local Cartesian points, possibly an empty batch.
+!> \param difference Center difference in the full AO order.
+!> \param gradient Physical Cartesian gradient of that center difference.
+!> \param difference_response Optional joint field response, with all other response arguments.
+!> \param gradient_response Optional physical-gradient response.
+!> \param point_response Optional Cartesian evaluation-point motion.
+!> \param atom_response Optional Cartesian motion of all native atoms.
+!> \param cell_response Optional lattice motion.
+!> \param reduced_k_response Optional reduced Bloch-vector motion.
+!> \param coefficients_response Optional dW from the original defining quadrature.
+! **************************************************************************************************
+   SUBROUTINE qs_upf_inverse_center_fields(frame, center, points, difference, gradient, &
+                                           difference_response, gradient_response, point_response, &
+                                           atom_response, cell_response, reduced_k_response, coefficients_response)
+      TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
+      INTEGER, INTENT(IN)                                :: center
+      REAL(dp), INTENT(IN)                               :: points(:, :)
+      COMPLEX(dp), INTENT(OUT)                           :: difference(:, :), gradient(:, :, :)
+      COMPLEX(dp), INTENT(OUT), OPTIONAL                 :: difference_response(:, :), &
+                                                            gradient_response(:, :, :)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: point_response(:, :), &
+                                                            atom_response(:, :), &
+                                                            cell_response(3, 3), &
+                                                            reduced_k_response(3)
+      COMPLEX(dp), INTENT(IN), OPTIONAL                  :: coefficients_response(:, :)
+
+      INTEGER, PARAMETER                                 :: home_image(3, 1) = 0
+
+      COMPLEX(dp), ALLOCATABLE                           :: ddelta(:, :), delta(:, :), dgd(:, :, :), &
+                                                            gd(:, :, :)
+      INTEGER                                            :: atom, axis, first, ikind, last, nao, np, &
+                                                            nproj
+      LOGICAL                                            :: calculate_response
+
+      CPASSERT(frame%atom_local .OR. frame%inverse%ready)
+      CPASSERT(center >= 1 .AND. center <= SIZE(frame%center_atoms))
+      CPASSERT(SIZE(points, 1) == 3)
+      atom = frame%center_atoms(center)
+      ikind = frame%center_kinds(center)
+      first = frame%projector_first(center)
+      last = frame%projector_last(center)
+      np = SIZE(points, 2)
+      nao = SIZE(frame%coefficients, 2)
+      nproj = last - first + 1
+      CPASSERT(ALL(SHAPE(difference) == [np, nao]))
+      CPASSERT(ALL(SHAPE(gradient) == [np, nao, 3]))
+      calculate_response = PRESENT(difference_response) .OR. PRESENT(gradient_response) .OR. &
+                           PRESENT(point_response) .OR. PRESENT(atom_response) .OR. &
+                           PRESENT(cell_response) .OR. PRESENT(reduced_k_response) .OR. &
+                           PRESENT(coefficients_response)
+      ALLOCATE (delta(np, nproj), gd(np, nproj, 3))
+      IF (calculate_response) THEN
+         CPASSERT(PRESENT(difference_response))
+         CPASSERT(PRESENT(point_response) .AND. PRESENT(atom_response))
+         CPASSERT(PRESENT(cell_response) .AND. PRESENT(reduced_k_response))
+         CPASSERT(PRESENT(coefficients_response))
+         CPASSERT(ALL(SHAPE(difference_response) == [np, nao]))
+         IF (PRESENT(gradient_response)) THEN
+            CPASSERT(ALL(SHAPE(gradient_response) == [np, nao, 3]))
+         END IF
+         CPASSERT(ALL(SHAPE(point_response) == SHAPE(points)))
+         CPASSERT(ALL(SHAPE(atom_response) == SHAPE(frame%positions)))
+         CPASSERT(ALL(SHAPE(coefficients_response) == SHAPE(frame%coefficients)))
+         ALLOCATE (ddelta(np, nproj))
+         IF (PRESENT(gradient_response)) THEN
+            ALLOCATE (dgd(np, nproj, 3))
+            CALL upf_radial_fields_periodic(frame%delta_cache(ikind), points, frame%positions(:, atom), &
+                                            frame%cell, home_image, frame%reduced_k, delta, gd, ddelta, dgd, &
+                                            point_response, atom_response(:, atom), cell_response, reduced_k_response)
+         ELSE
+            CALL upf_radial_fields_periodic(frame%delta_cache(ikind), points, frame%positions(:, atom), &
+                                            frame%cell, home_image, frame%reduced_k, delta, gd, response=ddelta, &
+                                            points_response=point_response, center_response=atom_response(:, atom), &
+                                            cell_response=cell_response, reduced_k_response=reduced_k_response)
+         END IF
+         difference_response = -MATMUL(ddelta, frame%coefficients(first:last, :)) - &
+                               MATMUL(delta, coefficients_response(first:last, :))
+      ELSE
+         CALL upf_radial_fields_periodic(frame%delta_cache(ikind), points, frame%positions(:, atom), &
+                                         frame%cell, home_image, frame%reduced_k, delta, gd)
+      END IF
+      difference = -MATMUL(delta, frame%coefficients(first:last, :))
+      DO axis = 1, 3
+         gradient(:, :, axis) = -MATMUL(gd(:, :, axis), frame%coefficients(first:last, :))
+         IF (PRESENT(gradient_response)) THEN
+            gradient_response(:, :, axis) = -MATMUL(dgd(:, :, axis), frame%coefficients(first:last, :)) - &
+                                            MATMUL(gd(:, :, axis), coefficients_response(first:last, :))
+         END IF
+      END DO
+   END SUBROUTINE qs_upf_inverse_center_fields
 
 END MODULE qs_upf_inverse

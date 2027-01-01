@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -113,11 +113,11 @@ CONTAINS
                   mm_cell%hmat(3, 3)**2)
       CALL section_vals_val_get(qmmm_periodic, "GMAX", r_val=Gmax)
       CALL section_vals_val_get(qmmm_periodic, "REPLICA", i_val=n_rep_real_val)
-      fac = 2.0e0_dp*Pi/[mm_cell%hmat(1, 1), mm_cell%hmat(2, 2), mm_cell%hmat(3, 3)]
+      fac = 2.0e0_dp*Pi/ABS([mm_cell%hmat(1, 1), mm_cell%hmat(2, 2), mm_cell%hmat(3, 3)])
       Kmax = CEILING(Gmax/Fac)
-      Vol = mm_cell%hmat(1, 1)* &
-            mm_cell%hmat(2, 2)* &
-            mm_cell%hmat(3, 3)
+      Vol = ABS(mm_cell%hmat(1, 1)* &
+                mm_cell%hmat(2, 2)* &
+                mm_cell%hmat(3, 3))
       Ndim = (Kmax(1) + 1)*(2*Kmax(2) + 1)*(2*Kmax(3) + 1)
       ig_start = 1
       n_rep_real = n_rep_real_val
@@ -201,15 +201,15 @@ CONTAINS
                      mymaxradius = MAX(mymaxradius, exp_radius(0, alpha, eps_mm_rspace, Prefactor, rlow=mymaxradius))
                   END IF
                END DO
-               box(1) = (qm_cell_small%hmat(1, 1) - mm_cell%hmat(1, 1))/2.0_dp
-               box(2) = (qm_cell_small%hmat(2, 2) - mm_cell%hmat(2, 2))/2.0_dp
-               box(3) = (qm_cell_small%hmat(3, 3) - mm_cell%hmat(3, 3))/2.0_dp
+               box(1) = (qm_cell_small%hmat(1, 1) - ABS(mm_cell%hmat(1, 1)))/2.0_dp
+               box(2) = (qm_cell_small%hmat(2, 2) - ABS(mm_cell%hmat(2, 2)))/2.0_dp
+               box(3) = (qm_cell_small%hmat(3, 3) - ABS(mm_cell%hmat(3, 3)))/2.0_dp
                IF (ANY(box > 0.0_dp)) THEN
                   CPABORT("QM cell and MM cell differ in size")
                END IF
-               n_rep_real(1) = CEILING((box(1) + mymaxradius)/mm_cell%hmat(1, 1))
-               n_rep_real(2) = CEILING((box(2) + mymaxradius)/mm_cell%hmat(2, 2))
-               n_rep_real(3) = CEILING((box(3) + mymaxradius)/mm_cell%hmat(3, 3))
+               n_rep_real(1) = CEILING((box(1) + mymaxradius)/ABS(mm_cell%hmat(1, 1)))
+               n_rep_real(2) = CEILING((box(2) + mymaxradius)/ABS(mm_cell%hmat(2, 2)))
+               n_rep_real(3) = CEILING((box(3) + mymaxradius)/ABS(mm_cell%hmat(3, 3)))
             END IF
 
          CASE DEFAULT

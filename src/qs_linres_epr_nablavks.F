@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -598,7 +598,7 @@ CONTAINS
                CALL auxbas_pw_pool%give_back_pw(v_coulomb_rtemp)
             ELSE
 
-               ! Attic of the atomic parallellisation
+               ! Attic of the atomic parallelisation
                !
                ! bo(2)
                ! bo = get_limit(natom, para_env%num_pe, para_env%mepos)

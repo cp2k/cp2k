@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -53,6 +53,8 @@ MODULE qs_energy_init
                                               external_e_potential
    USE qs_gcp_method,                   ONLY: calculate_gcp_pairpot
    USE qs_gcp_types,                    ONLY: qs_gcp_type
+   USE qs_kind_types,                   ONLY: has_augmented_upf,&
+                                              qs_kind_type
    USE qs_ks_methods,                   ONLY: qs_ks_allocate_basics
    USE qs_ks_types,                     ONLY: get_ks_env,&
                                               qs_ks_env_type,&
@@ -60,7 +62,9 @@ MODULE qs_energy_init
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_neighbor_lists,               ONLY: build_qs_neighbor_lists
    USE qs_update_s_mstruct,             ONLY: qs_env_update_s_mstruct
-   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_initialize,&
+   USE qs_upf_inverse_coulomb,          ONLY: qs_upf_inverse_coulomb_attach
+   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active,&
+                                              qs_upf_inverse_scf_initialize,&
                                               qs_upf_inverse_scf_reset
    USE qs_uspp_methods,                 ONLY: qs_uspp_init_ao_matrix
    USE ri_environment_methods,          ONLY: build_ri_matrices
@@ -116,6 +120,9 @@ CONTAINS
       CALL qs_upf_inverse_scf_reset(ks_env)
       CALL qs_energies_init_hamiltonians(qs_env, calc_forces, molecule_only)
       CALL qs_upf_inverse_scf_initialize(ks_env)
+      IF (dft_control%qs_control%gapw .AND. qs_upf_inverse_scf_active(ks_env)) THEN
+         CALL qs_upf_inverse_coulomb_attach(qs_env)
+      END IF
       CALL get_ks_env(ks_env, complex_ks=ks_is_complex)
       CALL qs_ks_allocate_basics(qs_env, is_complex=ks_is_complex)
 
@@ -268,6 +275,7 @@ CONTAINS
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
       TYPE(qs_energy_type), POINTER                      :: energy
       TYPE(qs_gcp_type), POINTER                         :: gcp_env
+      TYPE(qs_kind_type), POINTER                        :: kinds(:)
       TYPE(section_vals_type), POINTER                   :: input
 
       CALL timeset(routineN, handle)
@@ -285,8 +293,15 @@ CONTAINS
 
       ! calculate cell index for k-point calculations
       IF (do_kpoints) THEN
-         CALL get_qs_env(qs_env, sab_kp=sab_nl, sab_kp_nosym=sab_nl_nosym)
-         CALL kpoint_init_cell_index(kpoints, sab_nl, para_env, dft_control%nimages)
+         CALL get_qs_env(qs_env, sab_kp=sab_nl, sab_kp_nosym=sab_nl_nosym, qs_kind_set=kinds)
+         IF (ASSOCIATED(sab_nl_nosym) .AND. has_augmented_upf(kinds)) THEN
+            ! The RI domain contains both signs of each translation. The standard
+            ! Hermitian operator still uses the original symmetric neighbor list.
+            CALL kpoint_init_cell_index(kpoints, sab_nl_nosym, para_env, dft_control%nimages)
+            CALL set_kpoint_info(kpoints, sab_nl=sab_nl)
+         ELSE
+            CALL kpoint_init_cell_index(kpoints, sab_nl, para_env, dft_control%nimages)
+         END IF
          CALL set_kpoint_info(kpoints, sab_nl_nosym=sab_nl_nosym)
       END IF
       IF (dft_control%qs_control%cdft) THEN

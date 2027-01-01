@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -69,7 +69,7 @@ MODULE qs_harris_utils
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Allocates and intitializes harris_env
+!> \brief Allocates and initializes harris_env
 !> \param qs_env The QS environment
 !> \param harris_env The Harris method environment (the object to create)
 !> \param harris_section The Harris method input section

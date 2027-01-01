@@ -1,6 +1,6 @@
 #!-------------------------------------------------------------------------------------------------!
 #!   CP2K: A general program to perform molecular dynamics simulations                             !
-#!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                  !
+#!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                  !
 #!                                                                                                 !
 #!   SPDX-License-Identifier: GPL-2.0-or-later                                                     !
 #!-------------------------------------------------------------------------------------------------!
@@ -53,27 +53,42 @@ list(
   auto_ri_basis_optimization.F
   auto_ri_integrals.F
   auto_ri_types.F
+  pseudopotentials/gth_local_fields.F
+  pseudopotentials/gth_projector_fields.F
   pseudopotentials/upf_types.F
   pseudopotentials/paw_core_kinetic.F
   pseudopotentials/paw_dataset.F
+  pseudopotentials/paw_exchange.F
   pseudopotentials/paw_onecenter.F
   pseudopotentials/paw_types.F
   pseudopotentials/paw_xc.F
   aobasis/gaussian_basis_fields.F
   pseudopotentials/upf_core.F
   pseudopotentials/upf_inverse.F
+  pseudopotentials/upf_inverse_coulomb.F
+  pseudopotentials/upf_inverse_lattice.F
   pseudopotentials/upf_inverse_quadrature.F
   pseudopotentials/upf_radial_fields.F
   pseudopotentials/uspp_augmentation.F
   qs_upf/qs_upf_inverse.F
+  qs_upf/qs_upf_inverse_admm.F
+  qs_upf/qs_upf_inverse_admm_charge.F
+  qs_upf/qs_upf_inverse_admm_xc.F
   qs_upf/qs_upf_inverse_atom_grid.F
   qs_upf/qs_upf_inverse_augmentation.F
   qs_upf/qs_upf_inverse_core.F
+  qs_upf/qs_upf_inverse_coulomb.F
+  qs_upf/qs_upf_inverse_density.F
   qs_upf/qs_upf_inverse_forces.F
   qs_upf/qs_upf_inverse_gaussian.F
+  qs_upf/qs_upf_inverse_gaussian_pairs.F
   qs_upf/qs_upf_inverse_grid.F
+  qs_upf/qs_upf_inverse_gth.F
+  qs_upf/qs_upf_inverse_hfx.F
   qs_upf/qs_upf_inverse_kpoints.F
+  qs_upf/qs_upf_inverse_lattice.F
   qs_upf/qs_upf_inverse_paw.F
+  qs_upf/qs_upf_inverse_ri.F
   qs_upf/qs_upf_inverse_scf.F
   qs_upf/qs_upf_inverse_scf_xc.F
   qs_upf/qs_upf_inverse_types.F
@@ -273,8 +288,10 @@ list(
   hfx_pw_methods.F
   hfx_ri.F
   hfx_ri_kp.F
+  hfx_ri_rs_common.F
+  hfx_ri_rs_gamma.F
   hfx_ri_rs_kp.F
-  hfx_ri_rs_kp_types.F
+  hfx_ri_rs_types.F
   hfx_screening_methods.F
   hfx_types.F
   hirshfeld_methods.F
@@ -316,6 +333,7 @@ list(
   input_cp2k_nnp.F
   input_cp2k_poisson.F
   input_cp2k_projection_rtp.F
+  input_cp2k_prokyon.F
   input_cp2k_properties_dft.F
   input_cp2k_read.F
   input_cp2k_resp.F
@@ -496,6 +514,8 @@ list(
   pme.F
   pme_tools.F
   population_analyses.F
+  prokyon_control_methods.F
+  prokyon_interface_types.F
   lattice_preconditioner_operator.F
   low_rank_preconditioner_model.F
   preconditioner_apply.F
@@ -984,6 +1004,7 @@ list(
   bandstructure/post_scf_bandstructure_methods.F
   bandstructure/post_scf_bandstructure_types.F
   bandstructure/post_scf_bandstructure_utils.F
+  bandstructure/rpa_ri_rs_gamma.F
   bandstructure/rpa_ri_rs_kp.F
   bandstructure/rpa_ri_rs_kp_forces_stress.F
   bandstructure/rpa_ri_rs_kp_forces_stress_utils.F)
@@ -1396,6 +1417,7 @@ list(
   ri_rs/ri_rs_api.F
   ri_rs/ri_rs_first_geometry_restart.F
   ri_rs/ri_rs_gamma_dbcsr_matrices.F
+  ri_rs/ri_rs_gamma_exchange.F
   ri_rs/ri_rs_grid_atomic_clusters.F
   ri_rs/ri_rs_grid_optimization.F
   ri_rs/ri_rs_grid_read_from_file.F

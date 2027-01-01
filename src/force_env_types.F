@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -58,6 +58,8 @@ MODULE force_env_types
    USE nnp_environment_types,           ONLY: nnp_env_get,&
                                               nnp_env_release,&
                                               nnp_type
+   USE prokyon_control_methods,         ONLY: prokyon_env_release
+   USE prokyon_interface_types,         ONLY: prokyon_env_type
    USE pwdft_environment_types,         ONLY: pwdft_energy_type,&
                                               pwdft_env_get,&
                                               pwdft_env_release,&
@@ -145,6 +147,7 @@ MODULE force_env_types
    TYPE force_env_type
       INTEGER :: ref_count = 0, in_use = 0, method_name_id = 0
       REAL(KIND=dp)                                    :: additional_potential = 0.0_dp
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE         :: f_with_fixed_atoms
       TYPE(fist_environment_type), POINTER             :: fist_env => NULL()
       TYPE(meta_env_type), POINTER                     :: meta_env => NULL()
       TYPE(fp_type), POINTER                           :: fp_env => NULL()
@@ -162,6 +165,7 @@ MODULE force_env_types
       TYPE(ipi_environment_type), POINTER              :: ipi_env => NULL()
       TYPE(section_vals_type), POINTER                 :: force_env_section => NULL()
       TYPE(section_vals_type), POINTER                 :: root_section => NULL()
+      TYPE(prokyon_env_type), POINTER                  :: prokyon_env => NULL()
    END TYPE force_env_type
 
 ! **************************************************************************************************
@@ -294,8 +298,13 @@ CONTAINS
                CALL qmmmx_env_release(force_env%qmmmx_env)
                DEALLOCATE (force_env%qmmmx_env)
             END IF
+            IF (ASSOCIATED(force_env%prokyon_env)) THEN
+               CALL prokyon_env_release(force_env%prokyon_env)
+               DEALLOCATE (force_env%prokyon_env)
+            END IF
             CALL section_vals_release(force_env%force_env_section)
             CALL section_vals_release(force_env%root_section)
+            IF (ALLOCATED(force_env%f_with_fixed_atoms)) DEALLOCATE (force_env%f_with_fixed_atoms)
             DEALLOCATE (force_env)
          END IF
       END IF
@@ -304,7 +313,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief returns various attributes about the force environment
-!> \param force_env the force environment you what informations about
+!> \param force_env the force environment you what information about
 !> \param in_use ...
 !> \param fist_env ...
 !> \param qs_env ...

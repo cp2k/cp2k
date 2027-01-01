@@ -1,12 +1,12 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief This is the start of a dbt_api, all publically needed functions
+!> \brief This is the start of a dbt_api, all publicly needed functions
 !>        are exported here. The others remain private to the library.
 !>        Currently, this is the CP2K used set.
 !>        Ultimately, a reduced subset and well defined api will remain,

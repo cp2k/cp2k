@@ -42,6 +42,9 @@
 ]
 "10_PBE_HI_soc_self_consistent_bands_cubes.inp"   = [
   {matcher = "M011", tol = 1e-8, ref = -12.01124506452981},
+  {matcher = "TextPresent", file = "hi.mokp", text = "# CP2K_KPOINT_MO_DUMP, Version 2.2"},
+  {matcher = "TextPresent", file = "hi.mokp", text = "# SPINOR_COEFFICIENTS"},
+  {matcher = "TextPresent", file = "hi.mokp", text = "# END_SPINORS ikp = 8"},
   {matcher = "SOC_spinor_cube_m_x_integral", tol = 1e-4, ref = 0.49842},
   {matcher = "SOC_spinor_cube_m_y_integral", tol = 1e-4, ref = 0.86329},
   {matcher = "SOC_spinor_band_spin_x", tol = 1e-4, ref = -0.67922}

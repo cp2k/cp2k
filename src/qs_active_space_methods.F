@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -16,7 +16,7 @@ MODULE qs_active_space_methods
                          get_admm_env, &
                          admm_env_release
    USE atomic_kind_types, ONLY: atomic_kind_type
-   USE cell_types, ONLY: cell_type, use_perd_none, use_perd_xyz
+   USE cell_types, ONLY: cell_type, plane_distance, use_perd_none, use_perd_xyz
    USE cell_methods, ONLY: init_cell, set_cell_param, write_cell_low
    USE cp_blacs_env, ONLY: cp_blacs_env_type, cp_blacs_env_create, cp_blacs_env_release, BLACS_GRID_SQUARE
    USE cp_control_types, ONLY: dft_control_type, qs_control_type
@@ -55,7 +55,7 @@ MODULE qs_active_space_methods
       avas_selection, iao_projection, casci_canonical, eri_method_full_gpw, eri_method_gpw_ht, eri_operator_coulomb, &
       eri_operator_erf, eri_operator_erfc, eri_operator_gaussian, eri_operator_yukawa, &
       eri_operator_trunc, eri_operator_lr_trunc, &
-      fci_solver, manual_selection, mao_projection, no_solver, qiskit_solver, wannier_projection, &
+      fci_solver, manual_selection, mao_projection, no_solver, socket_solver, wannier_projection, &
       eri_poisson_analytic, eri_poisson_periodic, eri_poisson_mt, high_spin_roks, &
       ot_precond_full_single_inverse, ot_precond_solver_default
    USE kpoint_types, ONLY: get_kpoint_info, kpoint_type
@@ -1177,7 +1177,7 @@ CONTAINS
             CALL m_flush(iw)
          END IF
          CALL para_env%sync()
-      CASE (qiskit_solver)
+      CASE (socket_solver)
          CALL rsdft_embedding(qs_env, active_space_env, as_input)
          CALL qs_scf_compute_properties(qs_env, wf_type="MC-DFT", do_mp2=.FALSE.)
       CASE (fci_solver)
@@ -1634,7 +1634,7 @@ CONTAINS
       LOGICAL                                            :: print1, print2, &
                                                             skip_load_balance_distributed
       REAL(KIND=dp)                                      :: dvol, erint, pair_int, &
-                                                            progression_factor, rc, rsize, t1, t2
+                                                            progression_factor, rsize, t1, t2
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eri
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
@@ -1764,12 +1764,9 @@ CONTAINS
 
          ! set the cutoff radius for the Greens function in case we use ANALYTIC Poisson solver
          CALL get_qs_env(qs_env, cell=cell)
-         rc = cell%hmat(1, 1)
-         DO iwa1 = 1, 3
-            ! TODO: I think this is not the largest possible radius inscribed in the cell
-            rc = MIN(rc, 0.5_dp*cell%hmat(iwa1, iwa1))
-         END DO
-         poisson_env%green_fft%radius = rc
+         ! largest sphere inside the cell
+         poisson_env%green_fft%radius = 0.5_dp*MIN(plane_distance(1, 0, 0, cell), plane_distance(0, 1, 0, cell), &
+                                                   plane_distance(0, 0, 1, cell))
 
          ! Overwrite the Greens function with the one we want
          CALL pw_eri_green_create(poisson_env%green_fft, eri_env)
@@ -3699,7 +3696,7 @@ CONTAINS
 
 #ifndef __NO_SOCKETS
 ! **************************************************************************************************
-!> \brief Creates the socket, spawns the client and connects to it
+!> \brief Creates the socket and waits for an external client to connect
 !> \param socket_fd the socket file descriptor
 !> \param client_fd the client file descriptor
 !> \param as_input active space inpute section
@@ -3963,10 +3960,10 @@ CONTAINS
             END IF
 
          ELSE IF (TRIM(header) == "HAVEDATA") THEN
-            ! qiskit has data to transfer, let them know we want it and wait for it
+            ! Request the available data from the client
             CALL para_env%sync()
             IF (ionode) THEN
-               IF (debug .AND. iw > 0) WRITE (iw, *) "@SERVER: Qiskit has data to transfer"
+               IF (debug .AND. iw > 0) WRITE (iw, *) "@SERVER: Client has data to transfer"
                CALL writebuffer(client_fd, "GETDENSITY  ", header_len)
 
                ! read the active energy and density

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -78,7 +78,7 @@ MODULE wannier90
    CHARACTER(LEN=20)  :: length_unit
    INTEGER            :: stdout
 
-   !parameters dervied from input
+   !parameters derived from input
    INTEGER            :: num_kpts
    REAL(KIND=dp)      :: real_lattice(3, 3)
    REAL(KIND=dp)      :: recip_lattice(3, 3)
@@ -735,9 +735,9 @@ CONTAINS
       !==========================================================================!
       !                                                                          !
       ! Find the correct set of shells to satisfy B1                             !
-      !  The stratagy is:                                                        !
+      !  The strategy is:                                                        !
       !        Take the bvectors from the next shell                             !
-      !        Reject them if they are parallel to existing b vectors           !
+      !        Reject them if they are parallel to existing b vectors            !
       !        Test to see if we satisfy B1, if not add another shell and repeat !
       !                                                                          !
       !==========================================================================!

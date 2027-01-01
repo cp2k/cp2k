@@ -1,11 +1,12 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 !> \brief Native SCF consumers of the inverse atom-centered XC residual.
 MODULE qs_upf_inverse_scf_xc
+   USE ao_util,                         ONLY: exp_radius
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type
    USE cp_control_types,                ONLY: dft_control_type
@@ -19,12 +20,13 @@ MODULE qs_upf_inverse_scf_xc
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
    USE particle_types,                  ONLY: particle_type
+   USE paw_core_kinetic,                ONLY: paw_core_tau_value
    USE pw_types,                        ONLY: pw_r3d_rs_type
    USE qs_grid_atom,                    ONLY: grid_atom_type
-   USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              qs_kind_type
+   USE qs_kind_types,                   ONLY: qs_kind_type
    USE qs_ks_types,                     ONLY: get_ks_env,&
                                               qs_ks_env_type
+   USE qs_nlcc_methods,                 ONLY: get_nlcc_gaussians
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
    USE qs_upf_inverse,                  ONLY: qs_upf_atom_kind_grid,&
@@ -69,8 +71,9 @@ CONTAINS
 !> \param potential Optional native unweighted XC potentials to receive the background transpose.
 !> \param kinetic Optional native kinetic densities, including the prescribed core.
 !> \param kinetic_potential Optional native XC potentials to receive the kinetic background transpose.
+!> \param auxiliary Separate ADMM fields and projected density matrices.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_scf_xc_evaluate(ks_env, density, xc_section, energy, potential, kinetic, kinetic_potential)
+   SUBROUTINE qs_upf_inverse_scf_xc_evaluate(ks_env, density, xc_section, energy, potential, kinetic, kinetic_potential, auxiliary)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: density(:)
       TYPE(section_vals_type), POINTER                   :: xc_section
@@ -78,6 +81,8 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: potential(:)
       TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: kinetic(:)
       TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: kinetic_potential(:)
+      TYPE(qs_upf_inverse_scf_type), INTENT(INOUT), &
+         OPTIONAL, TARGET                                :: auxiliary
 
       COMPLEX(dp), ALLOCATABLE                           :: gamma(:, :), matrix(:, :, :)
       INTEGER                                            :: nao, nk, np, ns, spin
@@ -105,7 +110,8 @@ CONTAINS
           section_get_ival(xc_section, "XC_GRID%XC_SMOOTH_RHO") /= xc_rho_no_smooth) THEN
          CPABORT("Inverse mixed XC currently requires XC_DERIV PW and XC_SMOOTH_RHO NONE")
       END IF
-      CALL frame_refs(state, frames, augmentation, kweights)
+      CALL frame_refs(state, frames, augmentation, kweights, auxiliary)
+      IF (PRESENT(auxiliary)) state => auxiliary
       nk = SIZE(frames)
       nao = SIZE(frames(1)%frame%coefficients, 2)
       ns = SIZE(density)
@@ -117,19 +123,21 @@ CONTAINS
          augmentation => state%xc_augmentation
       END IF
       np = SIZE(state%atom_grid%weights)
-      IF (ALLOCATED(state%xc_matrices)) DEALLOCATE (state%xc_matrices)
-      ALLOCATE (state%xc_matrices(nao, nao, nk, ns))
-      IF (ASSOCIATED(state%bloch%kpoints)) THEN
-         DO spin = 1, ns
-            CALL qs_upf_inverse_kpoints_density(state%bloch, spin, matrix)
-            state%xc_matrices(:, :, :, spin) = matrix
-         END DO
-      ELSE
-         CALL qs_rho_get(rho, rho_ao_kp=density_ao)
-         DO spin = 1, ns
-            CALL qs_upf_inverse_matrix_gather(state%frame%ao, density_ao(spin, 1)%matrix, gamma)
-            state%xc_matrices(:, :, 1, spin) = gamma
-         END DO
+      IF (.NOT. PRESENT(auxiliary)) THEN
+         IF (ALLOCATED(state%xc_matrices)) DEALLOCATE (state%xc_matrices)
+         ALLOCATE (state%xc_matrices(nao, nao, nk, ns))
+         IF (ASSOCIATED(state%bloch%kpoints)) THEN
+            DO spin = 1, ns
+               CALL qs_upf_inverse_kpoints_density(state%bloch, spin, matrix)
+               state%xc_matrices(:, :, :, spin) = matrix
+            END DO
+         ELSE
+            CALL qs_rho_get(rho, rho_ao_kp=density_ao)
+            DO spin = 1, ns
+               CALL qs_upf_inverse_matrix_gather(state%frame%ao, density_ao(spin, 1)%matrix, gamma)
+               state%xc_matrices(:, :, 1, spin) = gamma
+            END DO
+         END IF
       END IF
       state%xc_grid => density(1)%pw_grid
       CALL qs_upf_inverse_xc_pw_fields(density, state%xc_fields, kinetic)
@@ -137,7 +145,7 @@ CONTAINS
       CALL core_fields(ks_env, state, state%core_cache, core, core_gradient)
       IF (PRESENT(kinetic)) THEN
          ALLOCATE (core_tau(np, ns))
-         CALL core_fields(ks_env, state, state%core_tau_cache, core_tau)
+         CALL core_fields(ks_env, state, state%core_tau_cache, core_tau, kinetic=.TRUE.)
       END IF
       CALL qs_upf_inverse_xc_grid_evaluate(frames, augmentation, state%xc_matrices, kweights, &
                                            state%atom_grid%points, state%atom_grid%weights, state%xc_fields, &
@@ -179,13 +187,16 @@ CONTAINS
 !> \param cell_response ...
 !> \param reduced_k_response ...
 !> \param response Globally reduced additional energy gradient.
+!> \param auxiliary Separate ADMM fields and projected density matrices.
 ! **************************************************************************************************
-   SUBROUTINE qs_upf_inverse_scf_xc_response(ks_env, atom_response, cell_response, reduced_k_response, response)
+   SUBROUTINE qs_upf_inverse_scf_xc_response(ks_env, atom_response, cell_response, reduced_k_response, response, auxiliary)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       REAL(dp), INTENT(IN)                               :: atom_response(:, :), &
                                                             cell_response(3, 3), &
                                                             reduced_k_response(:, :)
       REAL(dp), INTENT(OUT)                              :: response
+      TYPE(qs_upf_inverse_scf_type), INTENT(INOUT), &
+         OPTIONAL, TARGET                                :: auxiliary
 
       COMPLEX(dp), ALLOCATABLE                           :: coefficients(:, :, :)
       INTEGER                                            :: axis, ik, nk, np, ns, other, stride
@@ -206,8 +217,9 @@ CONTAINS
       CALL get_ks_env(ks_env, upf_inverse=state, cell=cell, para_env=para_env)
       CALL comm%set_handle(para_env%get_handle())
       CPASSERT(ASSOCIATED(state))
-      IF (.NOT. ASSOCIATED(state%xc_grid)) RETURN
-      CALL frame_refs(state, frames, augmentation, kweights)
+      IF (.NOT. PRESENT(auxiliary) .AND. .NOT. ASSOCIATED(state%xc_grid)) RETURN
+      CALL frame_refs(state, frames, augmentation, kweights, auxiliary)
+      IF (PRESENT(auxiliary)) state => auxiliary
       frame => frames(1)%frame
       nk = SIZE(frames)
       NULLIFY (kernels)
@@ -248,7 +260,7 @@ CONTAINS
       CALL core_fields(ks_env, state, state%core_cache, core, core_gradient, points, atom_response, cell_response)
       IF (stride == 5) THEN
          ALLOCATE (core_tau(np, ns))
-         CALL core_fields(ks_env, state, state%core_tau_cache, core_tau, point_response=points, &
+         CALL core_fields(ks_env, state, state%core_tau_cache, core_tau, kinetic=.TRUE., point_response=points, &
                           atom_response=atom_response, cell_response=cell_response)
       END IF
       CALL qs_upf_inverse_xc_grid_response(frames, augmentation, state%xc_matrices, kweights, &
@@ -264,13 +276,16 @@ CONTAINS
 !> \param frames ...
 !> \param augmentation ...
 !> \param kweights Normalized weights in the same order as the frames.
+!> \param auxiliary Optional auxiliary basis context.
 ! **************************************************************************************************
-   SUBROUTINE frame_refs(state, frames, augmentation, kweights)
+   SUBROUTINE frame_refs(state, frames, augmentation, kweights, auxiliary)
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
       TYPE(qs_upf_inverse_frame_ref_type), ALLOCATABLE, &
          INTENT(OUT)                                     :: frames(:)
       TYPE(qs_upf_inverse_augmentation_type), POINTER    :: augmentation
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: kweights(:)
+      TYPE(qs_upf_inverse_scf_type), INTENT(INOUT), &
+         OPTIONAL, TARGET                                :: auxiliary
 
       INTEGER                                            :: ik
 
@@ -286,6 +301,12 @@ CONTAINS
          ALLOCATE (frames(1))
          frames(1)%frame => state%frame%ao
          augmentation => state%augmentation
+      END IF
+      IF (PRESENT(auxiliary)) THEN
+         DO ik = 1, SIZE(frames)
+            frames(ik)%frame => state%bloch%admm(ik)%auxiliary%ao
+         END DO
+         augmentation => auxiliary%augmentation
       END IF
    END SUBROUTINE frame_refs
 
@@ -303,10 +324,11 @@ CONTAINS
       TYPE(qs_upf_inverse_type), INTENT(IN)              :: frame
       LOGICAL, INTENT(IN)                                :: model
 
-      INTEGER                                            :: atom, ikind, quadrature
-      INTEGER, ALLOCATABLE                               :: kind_of(:)
+      INTEGER                                            :: atom, exponent, ikind, m, quadrature
+      INTEGER, ALLOCATABLE                               :: kind_of(:), nct(:)
       REAL(dp)                                           :: core_radius
-      REAL(dp), ALLOCATABLE                              :: radial(:, :), support(:)
+      REAL(dp), ALLOCATABLE                              :: coefficients(:, :), radial(:, :), &
+                                                            support(:), widths(:)
       REAL(dp), POINTER                                  :: core_tau(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(dft_control_type), POINTER                    :: control
@@ -332,6 +354,19 @@ CONTAINS
          CALL qs_upf_atom_kind_grid(kinds(ikind), quadrature, grid)
          grids(ikind)%grid => grid
          IF (kinds(ikind)%ghost) CYCLE
+         IF (ASSOCIATED(kinds(ikind)%gth_potential)) THEN
+            CALL get_nlcc_gaussians(kinds(ikind), widths, nct, coefficients)
+            DO exponent = 1, SIZE(widths)
+               DO m = 1, nct(exponent)
+                  IF (coefficients(m, exponent) == 0.0_dp) CYCLE
+                  state%core_cache(ikind)%radius = MAX(state%core_cache(ikind)%radius, &
+                                       exp_radius(2*m - 2, 1.0_dp/(2.0_dp*widths(exponent)**2), control%qs_control%eps_rho_rspace, &
+                                                                  coefficients(m, exponent)/widths(exponent)**(2*m - 2)))
+               END DO
+            END DO
+            CYCLE
+         END IF
+         IF (.NOT. ASSOCIATED(kinds(ikind)%sgp_potential)) CYCLE
          ASSOCIATE (pot => kinds(ikind)%sgp_potential%upf_data)
             ! The PW background keeps its compensation charge and smooth core. The
             ! atom-centered model instead sees AE minus PS products and the AE core.
@@ -343,7 +378,7 @@ CONTAINS
                      aug%nproj = aug%paw_waves%delta%nproj
                      aug%realspace_radius = aug%paw_waves%delta%radius
                   END ASSOCIATE
-               ELSE
+               ELSE IF (pot%is_ultrasoft) THEN
                   state%xc_kinetic(ikind) = state%kinetic_cache(ikind)
                   IF (ASSOCIATED(state%bloch%kpoints)) THEN
                      state%xc_augmentation%kinds(ikind) = state%bloch%augmentation%kinds(ikind)
@@ -370,11 +405,12 @@ CONTAINS
                END IF
             END IF
             IF (ALLOCATED(state%core_tau_cache)) THEN
-               IF (model .AND. pot%is_paw) THEN
-                  core_tau => state%paw(ikind)%xcgrid%core_tau(:, 1)
-               ELSE
-                  core_tau => qs_upf_inverse_core_tau_table(pot, state, ikind)
+               IF (pot%is_paw) THEN
+                  ! Keep the support for image bounds. PAW evaluates tau from the signed waves.
+                  state%core_tau_cache(ikind)%radius = state%paw(ikind)%xcgrid%core_field%radius
+                  CYCLE
                END IF
+               core_tau => qs_upf_inverse_core_tau_table(pot, state, ikind)
                IF (ASSOCIATED(core_tau)) THEN
                   IF (ANY(core_tau /= 0.0_dp)) THEN
                      ALLOCATE (radial(SIZE(pot%r), 1))
@@ -391,7 +427,7 @@ CONTAINS
       DO atom = 1, SIZE(atoms)
          ikind = atoms(atom)%atomic_kind%kind_number
          kind_of(atom) = ikind
-         CALL get_qs_kind(kinds(ikind), basis_set=basis, basis_type='ORB')
+         basis => frame%bases(atom)%gto_basis_set
          support(atom) = MAX(basis%kind_radius, frame%beta_cache(ikind)%radius, &
                              frame%delta_cache(ikind)%radius, state%core_cache(ikind)%radius)
          IF (ASSOCIATED(state%bloch%kpoints)) THEN
@@ -458,8 +494,9 @@ CONTAINS
 !> \param point_response ...
 !> \param atom_response ...
 !> \param cell_response ...
+!> \param kinetic Use the kinetic density, including the PAW core on atomic grids.
 ! **************************************************************************************************
-   SUBROUTINE core_fields(ks_env, state, cache, density, gradient, point_response, atom_response, cell_response)
+   SUBROUTINE core_fields(ks_env, state, cache, density, gradient, point_response, atom_response, cell_response, kinetic)
       TYPE(qs_ks_env_type), INTENT(IN)                   :: ks_env
       TYPE(qs_upf_inverse_scf_type), INTENT(IN)          :: state
       TYPE(upf_radial_fields_type), INTENT(IN)           :: cache(:)
@@ -468,22 +505,61 @@ CONTAINS
       REAL(dp), INTENT(IN), OPTIONAL                     :: point_response(:, :), &
                                                             atom_response(:, :), &
                                                             cell_response(3, 3)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: kinetic
 
       COMPLEX(dp), ALLOCATABLE                           :: dg(:, :, :), dv(:, :), spatial(:, :, :), &
                                                             value(:, :)
-      INTEGER                                            :: atom, ikind, np, spin
+      INTEGER                                            :: atom, i, ikind, image, np, spin
+      LOGICAL                                            :: use_tau
+      REAL(dp)                                           :: extent, motion(3), origin(3), r(3), r2, &
+                                                            radius, slope, tau
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), POINTER                       :: atoms(:)
+      TYPE(qs_kind_type), POINTER                        :: kinds(:)
 
-      CALL get_ks_env(ks_env, particle_set=atoms, cell=cell)
+      CALL get_ks_env(ks_env, particle_set=atoms, cell=cell, qs_kind_set=kinds)
+      use_tau = .FALSE.
+      IF (PRESENT(kinetic)) use_tau = kinetic
       np = SIZE(density, 1)
       density = 0.0_dp
       IF (PRESENT(gradient)) gradient = 0.0_dp
       ALLOCATE (value(np, 1), spatial(np, 1, 3), dv(np, 1), dg(np, 1, 3))
       DO atom = 1, SIZE(atoms)
          ikind = atoms(atom)%atomic_kind%kind_number
-         IF (cache(ikind)%nproj == 0) CYCLE
-         IF (PRESENT(point_response)) THEN
+         IF (use_tau .AND. ALLOCATED(state%paw)) THEN
+            IF (state%paw(ikind)%active) THEN
+               extent = cache(ikind)%radius
+               IF (extent <= 0.0_dp) CYCLE
+               DO image = 1, SIZE(state%core_images, 2)
+                  origin = atoms(atom)%r + MATMUL(cell%hmat, REAL(state%core_images(:, image), dp))
+                  IF (PRESENT(point_response)) THEN
+                     CPASSERT(PRESENT(atom_response) .AND. PRESENT(cell_response))
+                     motion = atom_response(:, atom) + MATMUL(cell_response, REAL(state%core_images(:, image), dp))
+                  END IF
+                  DO i = 1, np
+                     r = state%atom_grid%points(:, i) - origin
+                     r2 = DOT_PRODUCT(r, r)
+                     IF (r2 > extent**2) CYCLE
+                     radius = SQRT(r2)
+                     ! Reconstructed Skala uses the AE core. Other atomic grids use the smooth core.
+                     CALL paw_core_tau_value(state%paw(ikind)%xcgrid%core_field, radius, &
+                                             ALLOCATED(state%xc_kinetic), tau, slope)
+                     IF (PRESENT(point_response)) THEN
+                        IF (radius == 0.0_dp) CYCLE
+                        tau = slope*DOT_PRODUCT(r, point_response(:, i) - motion)/radius
+                     END IF
+                     density(i, :) = density(i, :) + tau/REAL(SIZE(density, 2), dp)
+                  END DO
+               END DO
+               CYCLE
+            END IF
+         END IF
+         IF (cache(ikind)%nproj == 0) THEN
+            ! A native Gaussian core contributes charge only, never a model kinetic density.
+            IF (cache(ikind)%radius <= 0.0_dp .OR. .NOT. ASSOCIATED(kinds(ikind)%gth_potential)) CYCLE
+            CALL gaussian_core_fields(kinds(ikind), state, atom, atoms(atom)%r, cell%hmat, cache(ikind)%radius, &
+                                      value(:, 1), spatial(:, 1, :), point_response, atom_response, cell_response)
+         ELSE IF (PRESENT(point_response)) THEN
             CPASSERT(PRESENT(atom_response) .AND. PRESENT(cell_response))
             CALL upf_radial_fields_periodic(cache(ikind), state%atom_grid%points, atoms(atom)%r, &
                                             cell%hmat, state%core_images, [0.0_dp, 0.0_dp, 0.0_dp], value, spatial, dv, dg, &
@@ -502,5 +578,77 @@ CONTAINS
          END DO
       END DO
    END SUBROUTINE core_fields
+
+! **************************************************************************************************
+!> \brief Evaluate a native GTH core or its directional derivative on the moving XC grid.
+!> \param kind GTH kind.
+!> \param state Atomic points and periodic images.
+!> \param atom Atom index.
+!> \param center Atomic position.
+!> \param h Cell matrix.
+!> \param radius Gaussian support.
+!> \param value Density or its variation.
+!> \param gradient Gradient or its variation.
+!> \param point_response Displacements of the atomic quadrature points.
+!> \param atom_response Atomic displacements.
+!> \param cell_response Cell variation.
+! **************************************************************************************************
+SUBROUTINE gaussian_core_fields(kind, state, atom, center, h, radius, value, gradient, point_response, atom_response, cell_response)
+   TYPE(qs_kind_type), INTENT(IN)                     :: kind
+   TYPE(qs_upf_inverse_scf_type), INTENT(IN)          :: state
+   INTEGER, INTENT(IN)                                :: atom
+   REAL(dp), INTENT(IN)                               :: center(3), h(3, 3), radius
+   COMPLEX(dp), INTENT(OUT)                           :: value(:), gradient(:, :)
+   REAL(dp), INTENT(IN), OPTIONAL                     :: point_response(:, :), atom_response(:, :), &
+                                                         cell_response(3, 3)
+
+   INTEGER                                            :: i, image, j, m
+   INTEGER, ALLOCATABLE                               :: nct(:)
+   REAL(dp)                                           :: d2pdx2, dpdx, dr(3), ex, first, inv_width2, &
+                                                         motion(3), origin(3), p, r(3), r2, &
+                                                         second, x
+   REAL(dp), ALLOCATABLE                              :: coefficients(:, :), widths(:)
+
+      CALL get_nlcc_gaussians(kind, widths, nct, coefficients)
+      value = CMPLX(0.0_dp, 0.0_dp, dp)
+      gradient = CMPLX(0.0_dp, 0.0_dp, dp)
+      DO image = 1, SIZE(state%core_images, 2)
+         origin = center + MATMUL(h, REAL(state%core_images(:, image), dp))
+         IF (PRESENT(point_response)) THEN
+            CPASSERT(PRESENT(atom_response) .AND. PRESENT(cell_response))
+            motion = atom_response(:, atom) + MATMUL(cell_response, REAL(state%core_images(:, image), dp))
+         END IF
+         DO i = 1, SIZE(value)
+            r = state%atom_grid%points(:, i) - origin
+            r2 = DOT_PRODUCT(r, r)
+            IF (r2 > radius**2) CYCLE
+            DO j = 1, SIZE(widths)
+               IF (nct(j) == 0) CYCLE
+               inv_width2 = 1.0_dp/widths(j)**2
+               x = r2*inv_width2
+               ! Evaluate the radial polynomial and both derivatives in one pass.
+               p = coefficients(nct(j), j)
+               dpdx = 0.0_dp
+               d2pdx2 = 0.0_dp
+               DO m = nct(j) - 1, 1, -1
+                  d2pdx2 = d2pdx2*x + 2.0_dp*dpdx
+                  dpdx = dpdx*x + p
+                  p = p*x + coefficients(m, j)
+               END DO
+               ex = EXP(-0.5_dp*x)
+               first = 2.0_dp*inv_width2*ex*(dpdx - 0.5_dp*p)
+               IF (PRESENT(point_response)) THEN
+                  dr = point_response(:, i) - motion
+                  second = 4.0_dp*inv_width2**2*ex*(d2pdx2 - dpdx + 0.25_dp*p)
+                  value(i) = value(i) + first*DOT_PRODUCT(r, dr)
+                  gradient(i, :) = gradient(i, :) + first*dr + second*DOT_PRODUCT(r, dr)*r
+               ELSE
+                  value(i) = value(i) + ex*p
+                  gradient(i, :) = gradient(i, :) + first*r
+               END IF
+            END DO
+         END DO
+      END DO
+   END SUBROUTINE gaussian_core_fields
 
 END MODULE qs_upf_inverse_scf_xc

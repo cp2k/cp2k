@@ -44,7 +44,7 @@
         &INTERACTION_POTENTIAL
           !this is too small for a real calculation. The only requirement is that it is
           !smaller than N_kp * L/2 in each direction. Potential range has a drastic effect
-          !on efficiency, as it greatly increses the number of periodic images to consider
+          !on efficiency, as it greatly increases the number of periodic images to consider
           CUTOFF_RADIUS 0.5
           POTENTIAL_TYPE TRUNCATED
         &END INTERACTION_POTENTIAL

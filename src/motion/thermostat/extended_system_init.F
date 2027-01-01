@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \par History
 !>      cjm, FEB 20 2001:  added subroutine initialize_extended_parameters
-!>      cjm, MAY 03 2001:  reorganized and added separtate routines for
+!>      cjm, MAY 03 2001:  reorganized and added separate routines for
 !>                         nhc_part, nhc_baro, nhc_ao, npt
 !> \author CJM
 ! **************************************************************************************************

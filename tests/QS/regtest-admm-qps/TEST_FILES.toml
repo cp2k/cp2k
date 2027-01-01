@@ -1,10 +1,10 @@
 # runs are executed in the same order as in this file
 # the second field tells which test should be run in order to compare with the last available output
 # see regtest/TEST_FILES
-"H2O-ADMMP-GAPW.inp" = [{matcher = "M011", tol = 1e-10, ref = -16.674662378251735}]
-"H2O-ADMMQ-OPTX.inp" = [{matcher = "M011", tol = 1e-10, ref = -16.786704774572648}]
-"H2O-ADMMS-HYB.inp"  = [{matcher = "M011", tol = 1e-10, ref = -17.029441849557315}]
-"O2-ADMMP-HYB.inp"   = [{matcher = "M011", tol = 1e-10, ref = -31.67423555311101}]
-"O2-ADMMQ-GAPW.inp"  = [{matcher = "M011", tol = 1e-10, ref = -31.286160089243321}]
-"O2-ADMMS-OPTX.inp"  = [{matcher = "M011", tol = 1e-10, ref = -31.077925126592806}]
+"H2O-ADMMP-GAPW.inp" = [{matcher = "M011", tol = 1e-10, ref = -16.741487772292388}]
+"H2O-ADMMQ-OPTX.inp" = [{matcher = "M011", tol = 1e-10, ref = -16.759729529615747}]
+"H2O-ADMMS-HYB.inp"  = [{matcher = "M011", tol = 1e-10, ref = -17.058255473952215}]
+"O2-ADMMP-HYB.inp"   = [{matcher = "M011", tol = 1e-10, ref = -31.730737334454407}]
+"O2-ADMMQ-GAPW.inp"  = [{matcher = "M011", tol = 1e-10, ref = -31.21278083950977}]
+"O2-ADMMS-OPTX.inp"  = [{matcher = "M011", tol = 1e-10, ref = -31.205928439472608}]
 #EOF

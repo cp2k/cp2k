@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -57,6 +57,11 @@ bool fft_fftw_lib_use_mpi();
  * \author Frederick Stein
  ******************************************************************************/
 bool fft_fftw_lib_has_guru_interface();
+
+/*******************************************************************************
+ * \brief Whether the FFTW library can export and import wisdom.
+ ******************************************************************************/
+bool fft_fftw_lib_has_wisdom();
 
 /*******************************************************************************
  * \brief Allocate buffer of type double.

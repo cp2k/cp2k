@@ -28,6 +28,7 @@ with performance numbers.
 Benchmarks currently available:
 
 - [Fayalite-FIST](Fayalite-FIST)
+- [GPU (Quickstep with CUDA and cuSOLVERMp)](GPU)
 - [QS](QS)
 - [QS_DM_LS](QS_DM_LS)
 - [QS_HFX](QS_HFX)

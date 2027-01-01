@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -794,7 +794,7 @@ CONTAINS
 !> \param zf Density (input/output)
 !>                   ZF(i1,i3,i2)
 !>                   i1=1,md1 , i2=1,md2/nproc , i3=1,md3
-!> \param scal factor of renormalization of the FFT in order to acheve unitarity
+!> \param scal factor of renormalization of the FFT in order to achieve unitarity
 !>                   and the correct dimension
 !> \param mpi_group ...
 !> \date October 2006
@@ -1500,7 +1500,7 @@ CONTAINS
 !> \param zf Density (input/output)
 !>                   ZF(i1,i3,i2)
 !>                   i1=1,md1 , i2=1,md2/nproc , i3=1,md3
-!> \param scal factor of renormalization of the FFT in order to acheve unitarity
+!> \param scal factor of renormalization of the FFT in order to achieve unitarity
 !>                   and the correct dimension
 !> \param mpi_group ...
 !> \date February 2006

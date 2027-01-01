@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -10,7 +10,7 @@
 !>                                   Steepest Decents
 !>                                   Conjugate Gradient
 !> \par History
-!>      Initial parallellization of jacobi (JVDV 07.2003)
+!>      Initial parallelization of jacobi (JVDV 07.2003)
 !>      direct minimization using exponential parametrization (JVDV 09.2003)
 !>      crazy rotations go fast (JVDV 10.2003)
 !> \author CJM (04.2003)
@@ -202,7 +202,7 @@ CONTAINS
             END DO
          END IF
          !
-         ! incrementaly rotate the MOs
+         ! incrementally rotate the MOs
          CALL parallel_gemm('N', 'N', n, k, k, 1.0_dp, C, U, 0.0_dp, CTmp)
          CALL cp_fm_to_fm(CTmp, C)
          !

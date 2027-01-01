@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -38,7 +38,7 @@ MODULE local_gemm_api
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'local_gemm_api'
 
    PUBLIC :: local_gemm_ctxt_type, local_gemm_pool_type, &
-             local_gemm_set_library
+             local_gemm_set_library, local_gemm_ewald_available
 
    INTEGER, PARAMETER, PUBLIC :: &
       LOCAL_GEMM_PU_HOST = 0, &
@@ -53,12 +53,14 @@ MODULE local_gemm_api
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE :: create => local_gemm_create
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE :: destroy => local_gemm_destroy
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE :: set_op_threshold_gpu => local_gemm_set_op_threshold_gpu
-      PROCEDURE, PASS(ctx), NON_OVERRIDABLE, PRIVATE :: gemm_d => local_dgemm
-      ! The specific binding also accepts a submatrix starting at an array element.
+      ! The specific bindings also accept a submatrix starting at an array element.
+      PROCEDURE, PASS(ctx), NON_OVERRIDABLE :: gemm_d => local_dgemm
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE :: gemm_z => local_zgemm
       PROCEDURE, PASS(ctx), PRIVATE :: matrix_d => local_dgemm_matrix
       PROCEDURE, PASS(ctx), PRIVATE :: matrix_z => local_zgemm_matrix
-      GENERIC :: gemm => gemm_d, gemm_z, matrix_d, matrix_z
+      PROCEDURE, PASS(ctx), NON_OVERRIDABLE, PRIVATE :: gemm_d_ptr => local_dgemm_ptr
+      PROCEDURE, PASS(ctx), NON_OVERRIDABLE, PRIVATE :: gemm_z_ptr => local_zgemm_ptr
+      GENERIC :: gemm => gemm_d, gemm_z, matrix_d, matrix_z, gemm_d_ptr, gemm_z_ptr
    END TYPE
 
    ! One independent context per concurrent caller on this rank's chosen device.
@@ -84,7 +86,78 @@ MODULE local_gemm_api
    #:endfor
    PUBLIC :: prepare_matrices
 
+   TYPE, PUBLIC :: local_zfactor
+      PRIVATE
+      TYPE(local_gemm_pool_type) :: pool
+      TYPE(local_zmatrix) :: matrix
+   CONTAINS
+      PROCEDURE :: upload => upload_zfactor
+      PROCEDURE :: multiply => multiply_zfactor
+      PROCEDURE :: release => release_zfactor
+   END TYPE
+
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Cache a fixed left operand if the per-rank device budget allows it.
+!> \param factor cached matrix and context
+!> \param a host operand
+!> \param ranks upper bound on the ranks sharing a device
+! **************************************************************************************************
+   SUBROUTINE upload_zfactor(factor, a, ranks)
+      CLASS(local_zfactor), INTENT(INOUT) :: factor
+      COMPLEX(dp), INTENT(IN), TARGET :: a(:, :)
+      INTEGER, INTENT(IN) :: ranks
+
+      CALL factor%release()
+      IF (.NOT. local_gemm_ewald_available()) RETURN
+      IF (SIZE(a, KIND=int_8) == 0 .OR. .NOT. IS_CONTIGUOUS(a)) RETURN
+      CPASSERT(ranks > 0)
+      CALL prepare_matrices(factor%pool, 1, ranks, [2*SIZE(a, KIND=int_8)], [1])
+      IF (factor%pool%backend < 0) RETURN
+      CALL factor%matrix%create(factor%pool, a)
+      CALL factor%matrix%upload(a)
+   END SUBROUTINE upload_zfactor
+
+! **************************************************************************************************
+!> \brief Multiply a host panel by a fixed left operand using its device copy when available.
+!> \param factor cache for this operand
+!> \param a original, unchanged host operand
+!> \param b input panel
+!> \param c output panel
+! **************************************************************************************************
+   SUBROUTINE multiply_zfactor(factor, a, b, c)
+      CLASS(local_zfactor), INTENT(INOUT) :: factor
+      COMPLEX(dp), INTENT(IN) :: a(:, :), b(:, :)
+      COMPLEX(dp), INTENT(OUT) :: c(:, :)
+      COMPLEX(dp), PARAMETER :: one = (1.0_dp, 0.0_dp), zero = (0.0_dp, 0.0_dp)
+      INTEGER :: m, n, k
+
+      m = SIZE(a, 1)
+      k = SIZE(a, 2)
+      n = SIZE(b, 2)
+      CPASSERT(SIZE(b, 1) == k .AND. SIZE(c, 1) == m .AND. SIZE(c, 2) == n)
+      IF (m == 0 .OR. n == 0) RETURN
+      IF (k == 0) THEN
+         c(:, :) = zero
+      ELSE IF (ASSOCIATED(factor%matrix%values)) THEN
+         CPASSERT(ALL(SHAPE(factor%matrix%values) == SHAPE(a)))
+         CALL factor%pool%worker(1)%gemm_z('N', 'N', m, n, k, one, factor%matrix%values, m, b, k, zero, c, m)
+      ELSE
+         CALL zgemm('N', 'N', m, n, k, one, a, m, b, k, zero, c, m)
+      END IF
+   END SUBROUTINE multiply_zfactor
+
+! **************************************************************************************************
+!> \brief Drop the device copy and its context.
+!> \param factor cache to release
+! **************************************************************************************************
+   SUBROUTINE release_zfactor(factor)
+      CLASS(local_zfactor), INTENT(INOUT) :: factor
+
+      CALL factor%matrix%free()
+      CALL factor%pool%release()
+   END SUBROUTINE release_zfactor
 
 ! **************************************************************************************************
 !> \brief Budget all live matrices before creating any buffer. Assume all ranks share the device.
@@ -92,7 +165,7 @@ CONTAINS
 !> \param workers number of concurrent callers
 !> \param ranks number of participating ranks
 !> \param lengths per-buffer sizes in double precision words
-!> \param copies number of buffers for each length
+!> \param copies number of buffers for each length, zero for unused buffers
 !> \param partitions optional CPU column partitions, combined for a single resident product
 !> \param width caller column block size, unchanged on host fallback
 !> \param resident_width column block size used to calculate device lengths
@@ -119,7 +192,8 @@ CONTAINS
       IF (available <= reserve) RETURN
       remaining = (available - reserve)/8/ranks
       DO index_buffer = 1, SIZE(lengths)
-         IF (copies(index_buffer) <= 0) RETURN
+         IF (copies(index_buffer) < 0) RETURN
+         IF (copies(index_buffer) == 0) CYCLE
          IF (lengths(index_buffer) > remaining/copies(index_buffer)) RETURN
          remaining = remaining - lengths(index_buffer)*copies(index_buffer)
       END DO
@@ -225,23 +299,29 @@ CONTAINS
 !> \param accumulator output matrix
 !> \param factor_row starting row of first operand
 !> \param multiplier_col starting column of second operand
+!> \param factor_col starting column of first operand
+!> \param multiplier_row starting row of second operand
 ! **************************************************************************************************
       SUBROUTINE local_${prefix}$gemm_matrix(opA, opB, m, n, k, alpha, factor, multiplier, beta, accumulator, &
-                                             ctx, factor_row, multiplier_col)
+                                             ctx, factor_row, multiplier_col, factor_col, multiplier_row)
          CHARACTER, INTENT(IN) :: opA, opB
          INTEGER, INTENT(IN) :: m, n, k
          ${scalar}$ (dp), INTENT(IN) :: alpha, beta
          TYPE(local_${prefix}$matrix), INTENT(IN) :: factor, multiplier
          TYPE(local_${prefix}$matrix), INTENT(INOUT) :: accumulator
          CLASS(local_gemm_ctxt_type), INTENT(INOUT) :: ctx
-         INTEGER, OPTIONAL, INTENT(IN) :: factor_row, multiplier_col
+         INTEGER, OPTIONAL, INTENT(IN) :: factor_row, multiplier_col, factor_col, multiplier_row
 
-         INTEGER :: row_start, col_start
+         INTEGER :: ia, ja, ib, jb
 
-         row_start = 1
-         col_start = 1
-         IF (PRESENT(factor_row)) row_start = factor_row
-         IF (PRESENT(multiplier_col)) col_start = multiplier_col
+         ia = 1
+         ja = 1
+         ib = 1
+         jb = 1
+         IF (PRESENT(factor_row)) ia = factor_row
+         IF (PRESENT(factor_col)) ja = factor_col
+         IF (PRESENT(multiplier_row)) ib = multiplier_row
+         IF (PRESENT(multiplier_col)) jb = multiplier_col
          CALL multiply(factor%values, multiplier%values, accumulator%values)
       CONTAINS
 ! **************************************************************************************************
@@ -255,15 +335,26 @@ CONTAINS
             ${scalar}$ (dp), INTENT(INOUT) :: product(SIZE(accumulator%values, 1), *)
 
             IF (ASSOCIATED(accumulator%staging)) THEN
-               CALL local_${prefix}$gemm(opA, opB, m, n, k, alpha, operand(row_start, 1), SIZE(operand, 1), &
-                                         weights(1, col_start), SIZE(weights, 1), beta, product, SIZE(product, 1), ctx)
+               CALL local_${prefix}$gemm(opA, opB, m, n, k, alpha, operand(ia, ja), SIZE(operand, 1), &
+                                         weights(ib, jb), SIZE(weights, 1), beta, product, SIZE(product, 1), ctx)
             ELSE
-               CALL ${prefix}$gemm(opA, opB, m, n, k, alpha, operand(row_start, 1), SIZE(operand, 1), &
-                                   weights(1, col_start), SIZE(weights, 1), beta, product, SIZE(product, 1))
+               CALL ${prefix}$gemm(opA, opB, m, n, k, alpha, operand(ia, ja), SIZE(operand, 1), &
+                                   weights(ib, jb), SIZE(weights, 1), beta, product, SIZE(product, 1))
             END IF
          END SUBROUTINE multiply
       END SUBROUTINE local_${prefix}$gemm_matrix
    #:endfor
+
+! **************************************************************************************************
+!> \brief Can a reciprocal Ewald sum keep its GEMM output on the selected device?
+!> \return True for a GPU SPLA backend with Ewald offloading enabled.
+! **************************************************************************************************
+   LOGICAL FUNCTION local_gemm_ewald_available() RESULT(enabled)
+      enabled = .FALSE.
+#if defined(__SPLA) && defined(__OFFLOAD_GEMM) && !defined(__NO_OFFLOAD_EWALD)
+      IF (do_dgemm == do_dgemm_spla) enabled = offload_get_device_count() > 0
+#endif
+   END FUNCTION local_gemm_ewald_available
 
 ! **************************************************************************************************
 !> \brief Prepare GPU-capable contexts before entering an OpenMP region.
@@ -331,22 +422,13 @@ CONTAINS
          CLASS(local_gemm_ctxt_type), INTENT(INOUT)         :: ctx
 
          INTEGER                                            :: handle
-#if defined(__SPLA) && defined(__OFFLOAD_GEMM)
-         INTEGER                                            :: spla_error
-#endif
          CHARACTER(LEN=*), PARAMETER                        :: routineN = 'local_gemm'
 
          IF (m == 0 .OR. n == 0) RETURN
          IF (ctx%timing) CALL timeset(routineN, handle)
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM)
          IF (do_dgemm == do_dgemm_spla) THEN
-            CPASSERT(C_ASSOCIATED(ctx%spla_context))
-            CALL offload_activate_chosen_device()
-            spla_error = spla_${prefix}$gemm(spla_operation(opA), spla_operation(opB), m, n, k, alpha, &
-                                             C_LOC(A(1, 1)), lda, C_LOC(B(1, 1)), ldb, beta, &
-                                             C_LOC(C(1, 1)), ldc, ctx%spla_context)
-            IF (spla_error /= SPLA_SUCCESS) &
-               CALL cp_abort(__LOCATION__, "spla_${prefix}$gemm failed: "//cp_to_string(spla_error))
+            CALL local_${prefix}$gemm_ptr(opA, opB, m, n, k, alpha, A, lda, B, ldb, beta, C_LOC(C(1, 1)), ldc, ctx)
          ELSE
 #endif
             CALL ${prefix}$gemm(opA, opB, m, n, k, alpha, A, lda, B, ldb, beta, C, ldc)
@@ -356,6 +438,62 @@ CONTAINS
          IF (ctx%timing) CALL timestop(handle)
 
       END SUBROUTINE local_${prefix}$gemm
+
+! **************************************************************************************************
+!> \brief SPLA GEMM with host operands and a host or device output pointer.
+!>        SPLA waits for stream zero on entry and synchronizes its GEMM streams before returning.
+!> \param opA operation on A (N/T/C, case insensitive)
+!> \param opB operation on B (N/T/C, case insensitive)
+!> \param m output rows
+!> \param n output columns
+!> \param k contraction dimension
+!> \param alpha product scale
+!> \param A left operand
+!> \param lda leading dimension of A
+!> \param B right operand
+!> \param ldb leading dimension of B
+!> \param beta output scale
+!> \param C output pointer, must not overlap A or B
+!> \param ldc leading dimension of C
+!> \param ctx caller-owned context
+! **************************************************************************************************
+      SUBROUTINE local_${prefix}$gemm_ptr(opA, opB, m, n, k, alpha, A, lda, B, ldb, beta, C, ldc, ctx)
+         CHARACTER, INTENT(IN)                              :: opA, opB
+         INTEGER, INTENT(IN)                                :: m, n, k, lda, ldb, ldc
+         ${scalar}$ (KIND=dp), INTENT(IN)                    :: alpha, beta
+         ${scalar}$ (KIND=dp), INTENT(IN), TARGET            :: A(lda, *), B(ldb, *)
+         TYPE(C_PTR), INTENT(IN)                            :: C
+         CLASS(local_gemm_ctxt_type), INTENT(INOUT)         :: ctx
+
+#if defined(__SPLA) && defined(__OFFLOAD_GEMM)
+         INTEGER                                            :: spla_error
+
+         IF (m == 0 .OR. n == 0) RETURN
+         CPASSERT(C_ASSOCIATED(ctx%spla_context))
+         CALL offload_activate_chosen_device()
+         spla_error = spla_${prefix}$gemm(spla_operation(opA), spla_operation(opB), m, n, k, alpha, &
+                                          C_LOC(A(1, 1)), lda, C_LOC(B(1, 1)), ldb, beta, &
+                                          C, ldc, ctx%spla_context)
+         IF (spla_error /= SPLA_SUCCESS) &
+            CALL cp_abort(__LOCATION__, "spla_${prefix}$gemm failed: "//cp_to_string(spla_error))
+#else
+         MARK_USED(opA)
+         MARK_USED(opB)
+         MARK_USED(m)
+         MARK_USED(n)
+         MARK_USED(k)
+         MARK_USED(alpha)
+         MARK_USED(A(1, 1))
+         MARK_USED(lda)
+         MARK_USED(B(1, 1))
+         MARK_USED(ldb)
+         MARK_USED(beta)
+         MARK_USED(C)
+         MARK_USED(ldc)
+         MARK_USED(ctx)
+         CPABORT("Pointer output requires SPLA GEMM offloading.")
+#endif
+      END SUBROUTINE local_${prefix}$gemm_ptr
    #:endfor
 
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM)

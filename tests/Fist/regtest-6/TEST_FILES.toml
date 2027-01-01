@@ -4,6 +4,11 @@
 "water_3_ddist.inp"         = [{matcher = "M002", tol = 1.0E-14, ref = 0.124331490580E-01}]
 # distributed grid for spme/pme
 "JAC_distr.inp"             = [{matcher = "M002", tol = 1.0E-14, ref = -123.353543684}]
+# PME in a monoclinic cell with different numbers of grid points along A and C
+"zro2_monoclinic_pme.inp"   = [
+  {matcher = "M011", tol = 1.0E-12, ref = -31.964359384385524},
+  {matcher = "M031", tol = 1.0E-09, ref = -1.70295389467E+05},
+]
 # Central Force Water test (Nir)
 "cf_genpot.inp"             = [{matcher = "M002", tol = 1.0E-14, ref = -0.437747928494E+00}]
 # Tersoff potential test
@@ -13,6 +18,7 @@
 "Si_tersoff_3.inp"          = [{matcher = "M002", tol = 1.0E-14, ref = -0.759727944846E+01}]
 "C_tersoff.inp"             = [{matcher = "M002", tol = 1.0E-14, ref = -0.971545611681E+02}]
 "SiH_tersoff.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -0.343343965527E+01}]
+"Si_Ar_tersoff_lj.inp"      = [{matcher = "M011", tol = 1.0E-10, ref = -0.000453997318213}]
 "Si_tersoff_coulomb.inp"    = [
   {matcher = "M011", tol = 1.0E-12, ref = 0.125},
   {matcher = "FIST_atom_1_force_x", tol = 1.0E-12, ref = -0.015625},
@@ -32,10 +38,13 @@
 "pdb_kind_mass.inp"         = [{matcher = "PDB_KIND_H_MASS", tol = 1.0E-14, ref = 2.0}]
 #fist debug run
 "cf_genpot_debug.inp"       = []
+# colvars with points: fixed point and atoms of a kind, points used in another order than defined; BOND_ROTATION with atoms 5, 9, 2, 11
+"colvar_points_debug.inp"   = [{matcher = "M011", tol = 1.0E-12, ref = 0.073849602648907}]
 # buck-morse potential
 "uo2_buckmorse_nve.inp"     = [{matcher = "M002", tol = 1.0E-14, ref = -0.507683890563E+02}]
 # colvar dist xyz component test
 "water_3_dist_xyz.inp"      = [{matcher = "M002", tol = 1.0E-14, ref = 0.367836190353E-03}]
+"water_2_dist_sign.inp"     = [{matcher = "M_CONS_QTY", tol = 1.0E-10, ref = 0.181079672355E-01}]
 "argon_ext.inp"             = [{matcher = "M002", tol = 1.0E-14, ref = 0.184419373617E-01}]
 # nve thermal region temperature function
 "argon_tfunc.inp"           = [{matcher = "M002", tol = 1.0E-14, ref = -0.220132511592E+00}]
@@ -43,6 +52,13 @@
 "extern_pot-test-01.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = -0.237349831229E+01}]
 "extern_pot-test-02.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = -0.237349831229E+01}]
 "extern_pot-test-03.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = -0.237349831229E+01}]
+#external potential on all atoms, then a second one on a list of atoms
+"ext_pot_all_then_list.inp" = [
+  {matcher = "M011", tol = 1.0E-12, ref = 11.438543511364513},
+  {matcher = "FIST_atom_1_force_x", tol = 1.0E-8, ref = -9.43710789E-02},
+]
+#external potential that couples X, Y and Z: analytical against numerical forces
+"extern_pot-xyz-debug.inp"  = []
 #Siepmann-Sprik potential test
 "siepmann_sprik_top.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = -0.138487875314E-01}]
 "siepmann_sprik_fcc.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = -0.561022623398E-02}]

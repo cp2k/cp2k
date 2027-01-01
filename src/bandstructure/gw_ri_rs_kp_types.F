@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -46,14 +46,15 @@ MODULE gw_ri_rs_kp_types
       INTEGER, ALLOCATABLE          :: jobs(:, :), counts(:), mesh_index(:), partner(:), &
                                        partner_slot(:)
       COMPLEX(KIND=dp), ALLOCATABLE :: partner_orbitals(:, :, :, :)
-      INTEGER                       :: first_image(3) = 0, last_image(3) = 0
-      REAL(KIND=dp), ALLOCATABLE    :: image_weights(:, :, :)
    END TYPE sigma_projection_type
 
    ! Work data shared by the periodic GW stages; input settings remain in bs_env.
    TYPE :: gwkp_type
       REAL(KIND=dp), ALLOCATABLE                 :: eigenvalues_G(:, :, :)
       COMPLEX(dp), ALLOCATABLE                  :: psi_lm_k(:, :, :, :)
+      ! Core functions with forces: ψ_nk(r_l) from the valence rows of the SCF coefficients, for E^EXX
+      ! (psi_lm_k holds the orbitals projected onto the valence basis, for χ)
+      COMPLEX(dp), ALLOCATABLE                  :: psi_valence_rows_lm_k(:, :, :, :)
       REAL(dp), ALLOCATABLE                     :: sigma_c_bands(:, :, :, :, :), sigma_x_bands(:, :, :)
       ! Band Bloch orbitals on the RI-RS grid, only of the band k points owned in the Σ ranks, MOD(k-1,P).
       COMPLEX(dp), ALLOCATABLE                  :: band_orbitals(:, :, :, :)
@@ -63,6 +64,25 @@ MODULE gw_ri_rs_kp_types
       ! X(q,iω) = M(q) (s/N_k) Σ_k,ia d_ia m_ia* w_ia(iω) per owned q, L0(iω) = (s/N_k) Σ_k,ia |m_ia|² w_ia(iω).
       COMPLEX(dp), ALLOCATABLE                  :: leak_e(:, :), leak_x(:, :, :)
       REAL(dp), ALLOCATABLE                     :: leak_l0(:)
+      ! Charges of the Γ-point model of V_ll'(q) and W_ll'(q): for a slab the charges
+      ! Σ_P Z_lP(0) [M(0)⁻¹ c]_P of the RI-fitted densities of the grid points, scaled like Z_l0(0),
+      ! in 3D the exact charges Z_l0(0)
+      COMPLEX(dp), ALLOCATABLE                  :: gamma_model_charges(:)
+      ! Slab on a Γ-centred mesh without frozen core bands: Σˣ uses V(q = 0) in full instead of the
+      ! average over the neighbours of the Γ-point
+      LOGICAL                                   :: full_slab_coulomb_at_q_zero = .FALSE.
+      ! Slab and wire: charges q_l = Σ_P Z_lP(0) [M(0)⁻¹ c]_P of the RI-fitted densities of the grid
+      ! points, the weight of the q -> 0 singularity of V_ll'(q)
+      COMPLEX(dp), ALLOCATABLE                  :: fitted_grid_charges(:)
+      ! |c|, the norm of the charges c_P of the RI functions
+      REAL(dp)                                  :: fitted_charge_norm = 0.0_dp
+      ! RPA forces of a slab or wire: E^EXX contains Λ W with the weight W of the 1/|q| or ln|q| term
+      ! (add_exchange_singular_weight) and Λ = c [⟨F⟩_BZ - S/N_q]; Λ ∂W/∂q_l and
+      ! N_k |c| M(0)⁻¹ c/|c| for the derivative through Z(0)
+      REAL(dp)                                  :: exchange_singular_weight = 0.0_dp, &
+                                                   exchange_singular_prefactor = 0.0_dp
+      COMPLEX(dp), ALLOCATABLE                  :: exchange_singular_charge_adjoint(:), &
+                                                   exchange_singular_ri_adjoint(:)
       ! RPA forces and stress: W_PQ_tau then holds dE_c/dχ_PQ(q,iτ) instead of Wᶜ
       LOGICAL                                   :: rpa_derivative = .FALSE.
       ! v0 = M(0)⁻¹ c/|c| (unit charge)
@@ -94,6 +114,9 @@ MODULE gw_ri_rs_kp_types
       REAL(dp)                                  :: dE_c_d_sum_f_one_minus_f = 0.0_dp
       ! t = 1/|c|, the exact value of the charge Σ_P c*_P ⟨P|ψ_nk ψ*_nk⟩ in units of |c|
       REAL(dp)                                  :: exact_ll_charge = 0.0_dp
+      ! Frozen core, from compute_K_q_and_charge_neutralisation_of_chi to compute_Sigma_x_from_V:
+      ! fit coefficients M(q)⁻¹ (φ_P|v|g_c)(q) of the potential of the compensation Gaussians g_c
+      COMPLEX(dp), ALLOCATABLE                  :: compensation_potential_fit(:, :, :)
       ! RPA correlation energy per unit cell, summed from the Cholesky factors of ε(q,iω) in compute_W0
       REAL(dp)                                  :: e_c_rpa = 0.0_dp
       ! E^EXX per unit cell without the correction of the 1/q² singularity,
@@ -112,6 +135,9 @@ MODULE gw_ri_rs_kp_types
       ! AO image operators retained only until the Γ-point correction contraction.
       TYPE(dbcsr_p_type), POINTER               :: gamma_corr_d(:, :) => NULL(), &
                                                    gamma_corr_h(:, :) => NULL(), gamma_corr_s(:, :) => NULL()
+      ! after an SCF with HF%RI_RS: ∂/∂k_α of K_µν(k) - Σ_R e^{ik·R} K_µν(R) at the k points of
+      ! this rank
+      COMPLEX(dp), ALLOCATABLE                  :: dhfx_dk(:, :, :, :, :)
       TYPE(kp_transform_plan_type)              :: gamma_corr_plan, gamma_corr_scf_plan
       INTEGER, POINTER                          :: gamma_corr_index_to_cell(:, :) => NULL(), &
                                                    gamma_corr_cell_to_index(:, :, :) => NULL()
@@ -123,11 +149,14 @@ MODULE gw_ri_rs_kp_types
       ! dE/dR_A and strain derivative of E = E^EXX + E_c^RPA - E^xc
       REAL(dp), ALLOCATABLE                     :: dE_dR(:, :)
       REAL(dp)                                  :: virial(3, 3) = 0.0_dp
-      ! -⟨ψ_pk|v^xc|ψ_qk⟩, unrelaxed density matrices Θ_pq(k), Θ̃_pq(k), dE/dϕ_μ(r_l) and the
-      ! orbital coefficients C_μn(k), all for the k points of this rank and every spin
-      COMPLEX(dp), ALLOCATABLE                  :: minus_xc_mo(:, :, :, :), theta(:, :, :, :), &
+      ! one-body operator ⟨ψ_pk|O|ψ_qk⟩ (-v^xc, Σˣ of the steep functions), unrelaxed density
+      ! matrices Θ_pq(k), Θ̃_pq(k), dE/dϕ_μ(r_l) and the orbital coefficients C_μn(k), all for
+      ! the k points of this rank and every spin
+      COMPLEX(dp), ALLOCATABLE                  :: one_body_mo(:, :, :, :), theta(:, :, :, :), &
                                                    theta_energy(:, :, :, :), xi(:, :, :, :), &
                                                    mo_coeff(:, :, :, :)
+      ! core functions: Ω + Ωᴴ of the projection onto the valence basis, dE_c = Re Tr[dS (Ω + Ωᴴ)]
+      COMPLEX(dp), ALLOCATABLE                  :: projection_overlap(:, :, :, :)
       ! dE_c/dZ_lP(q), dE/dM_PQ(q), dE/dV_PQ(q) for the q points of this rank
       COMPLEX(dp), ALLOCATABLE                  :: chi_z_adjoint(:, :, :), gamma_M(:, :, :), &
                                                    gamma_V(:, :, :)

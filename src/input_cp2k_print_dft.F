@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -613,6 +613,12 @@ CONTAINS
                           enum_i_vals=[mokp_ao_gto_basis, mokp_ao_overlap_matrix])
       CALL section_add_keyword(print_key, keyword)
       CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="SPINORS", &
+                          description="Include spinor energies, occupations and complex up/down coefficients "// &
+                          "in the scalar MO basis at each k point. Requires DFT%SOC.", &
+                          default_l_val=.FALSE.)
+      CALL section_add_keyword(print_key, keyword)
+      CALL keyword_release(keyword)
       CALL section_add_subsection(section, print_key)
       CALL section_release(print_key)
 
@@ -720,7 +726,8 @@ CONTAINS
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="FULL_KPOINT_GRID", &
                           description="For symmetry-reduced k-point SCF calculations, export MOs on the "// &
-                          "full unreduced k-point grid instead of the irreducible grid.", &
+                          "full unreduced k-point grid instead of the irreducible grid. This includes -k if "// &
+                          "the SCF calculates only one of k and -k.", &
                           usage="FULL_KPOINT_GRID <LOGICAL>", default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(subsection, keyword)
@@ -728,7 +735,9 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="REUSE_SCF_MOS", &
                           description="When FULL_KPOINT_GRID is active, try to reconstruct the full-grid "// &
                           "MO coefficients from the symmetry-reduced SCF orbitals before falling back to "// &
-                          "a full-grid diagonalization.", &
+                          "a full-grid diagonalization. Ignored for ROKS, HAIRY_PROBES, PLUS_U_METHOD LOWDIN "// &
+                          "or TENSORIAL, and ultrasoft or PAW pseudopotentials: the export then always uses "// &
+                          "the SCF orbitals.", &
                           usage="REUSE_SCF_MOS T", default_l_val=.TRUE.)
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
@@ -759,7 +768,9 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="REUSE_SCF_MOS", &
                           description="When FULL_KPOINT_GRID is active, try to reconstruct the full-grid "// &
                           "MO coefficients from the symmetry-reduced SCF orbitals before falling back to "// &
-                          "a full-grid diagonalization.", &
+                          "a full-grid diagonalization. Ignored for ROKS, PLUS_U_METHOD LOWDIN "// &
+                          "or TENSORIAL, and ultrasoft or PAW pseudopotentials: the export then always uses "// &
+                          "the SCF orbitals.", &
                           usage="REUSE_SCF_MOS T", default_l_val=.TRUE.)
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
@@ -2383,7 +2394,7 @@ CONTAINS
          description="Controls the printing of the cube files with "// &
          "the dielectric function used by the SCCS model. "// &
          "This function determines the cavity formed by a solute in "// &
-         "a solvent and thus it can be used for the visualisaton of the cavity.", &
+         "a solvent and thus it can be used for the visualisation of the cavity.", &
          print_level=debug_print_level, &
          filename="", &
          each_iter_names=s2a("QS_SCF"), &
@@ -2533,6 +2544,14 @@ CONTAINS
                           variants=["ADDED_BANDS"], &
                           description="Number of MOs/Bands added to the Band Structure calculation.", &
                           default_i_val=0)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="SAMPLE_IN_SCF", &
+                          description="For USPP or PAW, include missing band points with zero "// &
+                          "integration weight in a periodic semilocal single-point calculation with SCF diagonalization. "// &
+                          "Use Gamma or an unreduced SCF mesh. The restart mesh includes the additional points.", &
+                          default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -2788,8 +2807,11 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DELTA_E", &
-                          description="Energy spacing of the DOS/PDOS output grid.", &
-                          usage="DELTA_E 0.0005", type_of_var=real_t, default_r_val=0.001_dp)
+                          description="Energy spacing of the DOS/PDOS output grid. "// &
+                          "Values without an explicit unit are in Hartree, "// &
+                          "also when the energy axis of the DOS is printed in eV.", &
+                          usage="DELTA_E [eV] 0.01", type_of_var=real_t, unit_str="hartree", &
+                          default_r_val=0.001_dp)
       CALL section_add_keyword(print_key, keyword)
       CALL keyword_release(keyword)
 
@@ -3256,7 +3278,9 @@ CONTAINS
       NULLIFY (keyword)
 
       CALL cp_print_key_section_create(print_key, __LOCATION__, "STM", &
-                                       description="Controls the printing of cubes for the generation of STM images.", &
+                                       description="Controls the printing of cubes for the generation of STM images. "// &
+                                       "With GAPW, they are computed from the soft basis functions, without the "// &
+                                       "corrections inside the atomic spheres.", &
                                        print_level=debug_print_level, filename="")
       CALL keyword_create(keyword, __LOCATION__, name="stride", &
                           description="The stride (X,Y,Z) used to write the cube file "// &
@@ -3440,7 +3464,7 @@ CONTAINS
                                         "unoccupied MOs if the SCF%ADDED_MOS keyword was used.", &
                                         "The original MO is taken from the result of additional MOs calculated a "// &
                                         "posteriori of the SCF by request of the user. E.g. by specifying print%mo_cubes%nlumo. ", &
-                                        "The orginal MO is from an external .wfn file. Use the keyword "// &
+                                        "The original MO is from an external .wfn file. Use the keyword "// &
                                         "ORIG_EXT_FILE_NAME to define its name."), &
                           enum_i_vals=[wfn_mix_orig_occ, wfn_mix_orig_virtual, wfn_mix_orig_external])
       CALL section_add_keyword(subsection, keyword)

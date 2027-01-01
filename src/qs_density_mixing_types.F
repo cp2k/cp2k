@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -54,19 +54,22 @@ MODULE qs_density_mixing_types
                                  multisecant_mixing_nr = 6, &
                                  new_pulay_mixing_nr = 7
    PUBLIC :: cp_1d_z_p_type, mixing_storage_create, mixing_storage_type, mixing_storage_release, &
-             create_mixing_section
+             create_mixing_section, mixing_vector_history_release
 
    TYPE cp_1d_z_p_type
       COMPLEX(dp), DIMENSION(:), POINTER :: cc => NULL()
    END TYPE cp_1d_z_p_type
 
    TYPE mixing_storage_type
+      ! Mix the density matrix P with the same coefficients as the density on the grid.
+      LOGICAL                                           :: mix_density_matrix = .FALSE.
       ! Replicated density coordinates are appended on world rank zero only.
       INTEGER                                           :: naux = 0
-      COMPLEX(KIND=dp), ALLOCATABLE                     :: aux_buffer(:, :)
+      ! Rank-local coordinates and consecutive residuals for complete Bloch densities.
+      COMPLEX(dp), ALLOCATABLE                         :: vector_input(:, :), vector_residual(:, :)
+      INTEGER                                           :: vector_next = 1, vector_count = 0, vector_iteration = -1
    INTEGER                                           :: ig_max = -1, ncall = -1, ncall_p(2) = -1, nbuffer = -1, n_simple_mix = -1, &
                                                            nskip_mixing = -1, p_metric_method = -1
-      INTEGER, POINTER, DIMENSION(:)                    :: ig_global_index => NULL()
       LOGICAL                                           :: gmix_p = .FALSE.
       LOGICAL, POINTER, DIMENSION(:)                    :: paw => NULL()
       CHARACTER(LEN=15)                                 :: iter_method = ""
@@ -83,7 +86,6 @@ MODULE qs_density_mixing_types
       REAL(KIND=dp), DIMENSION(:), POINTER              :: kerker_factor_mag => NULL()
       REAL(KIND=dp), DIMENSION(:), POINTER              :: special_metric => NULL()
       REAL(KIND=dp), DIMENSION(:, :), POINTER           :: weight => NULL()
-      REAL(KIND=dp), DIMENSION(:, :), POINTER           :: norm_res_buffer => NULL()
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER        :: fmat => NULL(), gmat => NULL(), pulay_matrix => NULL(), smat => NULL()
       !
       INTEGER                                           :: nat_local = -1, max_shell = -1
@@ -114,6 +116,20 @@ MODULE qs_density_mixing_types
    END TYPE mixing_storage_type
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Release a local-vector history at an SCF, geometry or distribution boundary.
+!> \param mixing_store Mixing owner whose grid and atomic histories remain unchanged.
+! **************************************************************************************************
+   SUBROUTINE mixing_vector_history_release(mixing_store)
+      TYPE(mixing_storage_type), INTENT(INOUT)           :: mixing_store
+
+      IF (ALLOCATED(mixing_store%vector_input)) DEALLOCATE (mixing_store%vector_input)
+      IF (ALLOCATED(mixing_store%vector_residual)) DEALLOCATE (mixing_store%vector_residual)
+      mixing_store%vector_next = 1
+      mixing_store%vector_count = 0
+      mixing_store%vector_iteration = -1
+   END SUBROUTINE mixing_vector_history_release
 
 ! **************************************************************************************************
 !> \brief creates a mixing_storage
@@ -176,8 +192,6 @@ CONTAINS
       NULLIFY (mixing_store%drho_buffer)
       NULLIFY (mixing_store%rhoin_buffer)
       NULLIFY (mixing_store%res_buffer)
-      NULLIFY (mixing_store%norm_res_buffer)
-      NULLIFY (mixing_store%ig_global_index)
       NULLIFY (mixing_store%paw)
       NULLIFY (mixing_store%cpc_h_in)
       NULLIFY (mixing_store%cpc_s_in)
@@ -230,6 +244,8 @@ CONTAINS
          CALL section_vals_val_get(mixing_section, "REGULARIZATION", r_val=mixing_store%reg_par)
          CALL section_vals_val_get(mixing_section, "MAX_STEP", r_val=mixing_store%sigma_max)
          CALL section_vals_val_get(mixing_section, "R_FACTOR", r_val=mixing_store%r_step)
+         ! NBUFFER previous steps and the present step
+         mixing_store%nbuffer = mixing_store%nbuffer + 1
       CASE (new_pulay_mixing_nr)
          CALL section_vals_val_get(mixing_section, "PULAY_ALPHA", r_val=mixing_store%pulay_alpha)
          CALL section_vals_val_get(mixing_section, "PULAY_BETA", r_val=mixing_store%pulay_beta)
@@ -252,7 +268,7 @@ CONTAINS
 
       INTEGER                                            :: i, j, k
 
-      IF (ALLOCATED(mixing_store%aux_buffer)) DEALLOCATE (mixing_store%aux_buffer)
+      CALL mixing_vector_history_release(mixing_store)
       IF (ALLOCATED(mixing_store%broyden_gram)) DEALLOCATE (mixing_store%broyden_gram)
       mixing_store%naux = 0
 
@@ -272,10 +288,11 @@ CONTAINS
          DEALLOCATE (mixing_store%pulay_matrix)
       END IF
 
+      ! History descriptors can exist before their individual vectors.
       IF (ASSOCIATED(mixing_store%rhoin_buffer)) THEN
          DO i = 1, SIZE(mixing_store%rhoin_buffer, 2)
             DO j = 1, SIZE(mixing_store%rhoin_buffer, 1)
-               DEALLOCATE (mixing_store%rhoin_buffer(j, i)%cc)
+               IF (ASSOCIATED(mixing_store%rhoin_buffer(j, i)%cc)) DEALLOCATE (mixing_store%rhoin_buffer(j, i)%cc)
             END DO
          END DO
          DEALLOCATE (mixing_store%rhoin_buffer)
@@ -367,24 +384,16 @@ CONTAINS
       IF (ASSOCIATED(mixing_store%res_buffer)) THEN
          DO i = 1, SIZE(mixing_store%res_buffer, 2)
             DO j = 1, SIZE(mixing_store%res_buffer, 1)
-               DEALLOCATE (mixing_store%res_buffer(j, i)%cc)
+               IF (ASSOCIATED(mixing_store%res_buffer(j, i)%cc)) DEALLOCATE (mixing_store%res_buffer(j, i)%cc)
             END DO
          END DO
          DEALLOCATE (mixing_store%res_buffer)
       END IF
 
-      IF (ASSOCIATED(mixing_store%norm_res_buffer)) THEN
-         DEALLOCATE (mixing_store%norm_res_buffer)
-      END IF
-
-      IF (ASSOCIATED(mixing_store%ig_global_index)) THEN
-         DEALLOCATE (mixing_store%ig_global_index)
-      END IF
-
       IF (ASSOCIATED(mixing_store%drho_buffer)) THEN
          DO i = 1, SIZE(mixing_store%drho_buffer, 2)
             DO j = 1, SIZE(mixing_store%drho_buffer, 1)
-               DEALLOCATE (mixing_store%drho_buffer(j, i)%cc)
+               IF (ASSOCIATED(mixing_store%drho_buffer(j, i)%cc)) DEALLOCATE (mixing_store%drho_buffer(j, i)%cc)
             END DO
          END DO
          DEALLOCATE (mixing_store%drho_buffer)
@@ -392,21 +401,21 @@ CONTAINS
 
       IF (ASSOCIATED(mixing_store%last_res)) THEN
          DO i = 1, SIZE(mixing_store%last_res)
-            DEALLOCATE (mixing_store%last_res(i)%cc)
+            IF (ASSOCIATED(mixing_store%last_res(i)%cc)) DEALLOCATE (mixing_store%last_res(i)%cc)
          END DO
          DEALLOCATE (mixing_store%last_res)
       END IF
 
       IF (ASSOCIATED(mixing_store%rhoin)) THEN
          DO i = 1, SIZE(mixing_store%rhoin)
-            DEALLOCATE (mixing_store%rhoin(i)%cc)
+            IF (ASSOCIATED(mixing_store%rhoin(i)%cc)) DEALLOCATE (mixing_store%rhoin(i)%cc)
          END DO
          DEALLOCATE (mixing_store%rhoin)
       END IF
 
       IF (ASSOCIATED(mixing_store%rhoin_old)) THEN
          DO i = 1, SIZE(mixing_store%rhoin_old)
-            DEALLOCATE (mixing_store%rhoin_old(i)%cc)
+            IF (ASSOCIATED(mixing_store%rhoin_old(i)%cc)) DEALLOCATE (mixing_store%rhoin_old(i)%cc)
          END DO
          DEALLOCATE (mixing_store%rhoin_old)
       END IF
@@ -453,7 +462,7 @@ CONTAINS
       IF (ASSOCIATED(mixing_store%delta_res)) THEN
          DO i = 1, SIZE(mixing_store%delta_res, 2)
             DO j = 1, SIZE(mixing_store%delta_res, 1)
-               DEALLOCATE (mixing_store%delta_res(j, i)%cc)
+               IF (ASSOCIATED(mixing_store%delta_res(j, i)%cc)) DEALLOCATE (mixing_store%delta_res(j, i)%cc)
             END DO
          END DO
          DEALLOCATE (mixing_store%delta_res)
@@ -462,7 +471,7 @@ CONTAINS
       IF (ASSOCIATED(mixing_store%u_vec)) THEN
          DO i = 1, SIZE(mixing_store%u_vec, 2)
             DO j = 1, SIZE(mixing_store%u_vec, 1)
-               DEALLOCATE (mixing_store%u_vec(j, i)%cc)
+               IF (ASSOCIATED(mixing_store%u_vec(j, i)%cc)) DEALLOCATE (mixing_store%u_vec(j, i)%cc)
             END DO
          END DO
          DEALLOCATE (mixing_store%u_vec)
@@ -471,7 +480,7 @@ CONTAINS
       IF (ASSOCIATED(mixing_store%z_vec)) THEN
          DO i = 1, SIZE(mixing_store%z_vec, 2)
             DO j = 1, SIZE(mixing_store%z_vec, 1)
-               DEALLOCATE (mixing_store%z_vec(j, i)%cc)
+               IF (ASSOCIATED(mixing_store%z_vec(j, i)%cc)) DEALLOCATE (mixing_store%z_vec(j, i)%cc)
             END DO
          END DO
          DEALLOCATE (mixing_store%z_vec)
@@ -564,7 +573,12 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, &
                           name="METHOD", &
-                          description="Mixing method to be applied", &
+                          description="Mixing method to be applied. For complete Bloch densities, "// &
+                          "the Broyden methods mix the distributed complex density matrices "// &
+                          "using their k-point weights. With USPP or PAW in GAPW and GAPW_XC at Gamma, "// &
+                          "both methods mix the real density matrix. Kerker screening applies only to grid mixing. "// &
+                          "With Hartree-Fock exchange computed from the density matrix, the methods on the grid "// &
+                          "mix the density matrix with the same coefficients.", &
                           repeats=.FALSE., &
                           usage="METHOD KERKER_MIXING", &
                           default_i_val=default_mix, &
@@ -801,7 +815,7 @@ CONTAINS
                           repeats=.FALSE., &
                           n_var=1, &
                           type_of_var=real_t, &
-                          default_r_val=0.1_dp, &
+                          default_r_val=0.4_dp, &
                           usage="MAX_STEP .2")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -810,11 +824,16 @@ CONTAINS
                           name="R_FACTOR", &
                           description="Control factor for the magnitude of the "// &
                           "unpredicted step size in the update by the "// &
-                          "multisecant mixing scheme", &
+                          "multisecant mixing scheme: the step size is R_FACTOR times "// &
+                          "the norm of the predicted step divided by the norm of the residual, "// &
+                          "restricted to the range from 0.1*MAX_STEP to MAX_STEP. "// &
+                          "With 0.0 the step size is MAX_STEP. With small values the density "// &
+                          "changes little from step to step, so that EPS_SCF can be reached "// &
+                          "before the density is converged.", &
                           repeats=.FALSE., &
                           n_var=1, &
                           type_of_var=real_t, &
-                          default_r_val=0.05_dp, &
+                          default_r_val=0.0_dp, &
                           usage="R_FACTOR .12")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -852,8 +871,8 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="GMIX_P", &
-                          description="Activate the mixing of the density matrix, using the same"// &
-                          " mixing coefficient applied for the g-space mixing.", &
+                          description="With GAPW, mix also the part of the density around the atoms when the density on the "// &
+                          "grid is mixed. Without effect in GPW and GAPW_XC and with DIRECT_P_MIXING.", &
                           repeats=.FALSE., &
                           lone_keyword_l_val=.TRUE., &
                           default_l_val=.FALSE., &

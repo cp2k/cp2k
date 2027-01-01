@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -610,7 +610,7 @@ CONTAINS
       energy%efield = ener_field
 
       IF (.NOT. just_energy) THEN
-         ! Add the result to mo_derivativs
+         ! Add the result to mo_derivatives
          DO ispin = 1, dft_control%nspins
             CALL copy_fm_to_dbcsr(mo_derivs_tmp(ispin), mo_derivs(ispin)%matrix)
          END DO
@@ -1107,7 +1107,7 @@ CONTAINS
          DO i = 1, 3
             di(i) = -omega*(fieldpol(i) - 2._dp*twopi*ci(i))*dfilter(i)
          END DO
-         ! Add the result to mo_derivativs
+         ! Add the result to mo_derivatives
          DO ispin = 1, dft_control%nspins
             CALL copy_dbcsr_to_fm(mo_derivs(ispin)%matrix, mo_coeff_tmp(ispin))
             DO idir = 1, 3

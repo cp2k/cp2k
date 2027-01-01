@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -106,7 +106,7 @@ CONTAINS
       TYPE(set_type)                                     :: nonzero_rows
 
       ! TODO: Should we buffer the list of non-zero rows for each submatrix instead of recalculating it each time?
-      DO i = (sm_id - 1)*this%cols_per_sm + 1, sm_id*this%cols_per_sm     ! all colums that determine submatrix sm_id
+      DO i = (sm_id - 1)*this%cols_per_sm + 1, sm_id*this%cols_per_sm     ! all columns that determine submatrix sm_id
          DO j = this%coo_col_offsets(i), this%coo_col_offsets(i + 1) - 1  ! all blocks that are within this column
             CALL nonzero_rows%insert(this%coo_rows(j))
          END DO
@@ -189,7 +189,7 @@ CONTAINS
 
       ! TODO: We could do even more sanity checks here, e.g., the matrix must not be stored symmetrically
 
-      ! For the submatrix method, we need global knwoledge about which blocks are actually used. Therefore, we create a COO
+      ! For the submatrix method, we need global knowledge about which blocks are actually used. Therefore, we create a COO
       ! representation of the blocks (without their contents) on all ranks.
 
       ! TODO: Right now, the COO contains all blocks. Also we transfer all blocks. We could skip half of them due to the matrix
@@ -287,7 +287,7 @@ CONTAINS
       flops_total = 0.0D0
       DO i = 1, this%number_of_submatrices
          CALL nonzero_rows%reset
-         DO j = (i - 1)*this%cols_per_sm + 1, i*this%cols_per_sm            ! all colums that determine submatrix i
+         DO j = (i - 1)*this%cols_per_sm + 1, i*this%cols_per_sm            ! all columns that determine submatrix i
             DO k = this%coo_col_offsets(j), this%coo_col_offsets(j + 1) - 1 ! all blocks that are within this column
                CALL nonzero_rows%insert(this%coo_rows(k))
             END DO
@@ -346,7 +346,7 @@ CONTAINS
       !$OMP DO schedule(guided)
       DO i = 1, this%number_of_submatrices
          CALL nonzero_rows_t(mytid)%sets(1)%reset
-         DO j = (i - 1)*this%cols_per_sm + 1, i*this%cols_per_sm            ! all colums that determine submatrix i
+         DO j = (i - 1)*this%cols_per_sm + 1, i*this%cols_per_sm            ! all columns that determine submatrix i
             DO k = this%coo_col_offsets(j), this%coo_col_offsets(j + 1) - 1 ! all blocks that are within this column
                ! This block will be required to assemble the final block matrix as it is within an inducing column for submatrix i.
                ! Figure out who stores it and insert it into the result_blocks_* sets.
@@ -613,7 +613,7 @@ CONTAINS
 
       ! TODO: Should we buffer the list of non-zero rows for each submatrix instead of recalculating it each time?
       CALL nonzero_rows%reset
-      DO i = (sm_id - 1)*this%cols_per_sm + 1, sm_id*this%cols_per_sm     ! all colums that determine submatrix sm_id
+      DO i = (sm_id - 1)*this%cols_per_sm + 1, sm_id*this%cols_per_sm     ! all columns that determine submatrix sm_id
          DO j = this%coo_col_offsets(i), this%coo_col_offsets(i + 1) - 1  ! all blocks that are within this column
             CALL nonzero_rows%insert(this%coo_rows(j))
          END DO
@@ -719,7 +719,7 @@ CONTAINS
 
       ! TODO: Should we buffer the list of non-zero rows for each submatrix instead of recalculating it each time?
       sm_col_offset = 0
-      DO i = (sm_id - 1)*this%cols_per_sm + 1, sm_id*this%cols_per_sm     ! all colums that determine submatrix sm_id
+      DO i = (sm_id - 1)*this%cols_per_sm + 1, sm_id*this%cols_per_sm     ! all columns that determine submatrix sm_id
          DO j = this%coo_col_offsets(i), this%coo_col_offsets(i + 1) - 1  ! all blocks that are within this column
             CALL nonzero_rows%insert(this%coo_rows(j))
          END DO

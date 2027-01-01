@@ -1,13 +1,13 @@
 #!-------------------------------------------------------------------------------------------------!
 #!   CP2K: A general program to perform molecular dynamics simulations                             !
-#!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                  !
+#!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                  !
 #!                                                                                                 !
 #!   SPDX-License-Identifier: GPL-2.0-or-later                                                     !
 #!-------------------------------------------------------------------------------------------------!
 #:mute
 
    #:def ewalds_multipole_sr_macro(mode, damping=False, store_energy=False, store_forces=False)
-      ! Compute the Short Range constribution according the task
+      ! Compute the Short Range contribution according the task
       f = HUGE(0.0_dp)
       tij = HUGE(0.0_dp)
       tij_a = HUGE(0.0_dp)

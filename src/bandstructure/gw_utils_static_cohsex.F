@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -41,8 +41,11 @@ MODULE gw_utils_static_cohsex
                                               cp_print_key_should_output,&
                                               cp_print_key_unit_nr
    USE cp_realspace_grid_cube,          ONLY: cp_pw_to_cube
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_ao_head_sigma
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_slab
    USE gw_utils_compute_V_and_W,        ONLY: fm_read,&
-                                              fm_write
+                                              fm_write,&
+                                              restart_matrix_name
    USE input_constants,                 ONLY: cohsex_qp_update
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -59,10 +62,7 @@ MODULE gw_utils_static_cohsex
    USE post_scf_bandstructure_types,    ONLY: Sigma_c_freq_zero_name,&
                                               post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: get_all_VBM_CBM_bandgaps
-   USE pw_env_methods,                  ONLY: pw_env_create,&
-                                              pw_env_rebuild
    USE pw_env_types,                    ONLY: pw_env_get,&
-                                              pw_env_release,&
                                               pw_env_type
    USE pw_pool_types,                   ONLY: pw_pool_type
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
@@ -87,11 +87,33 @@ MODULE gw_utils_static_cohsex
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_static_cohsex'
 
    PUBLIC :: cite_static_cohsex, &
+             add_ao_head_to_static_Sigma_c, &
              read_Sigma_c_freq_zero, &
              write_Sigma_c_freq_zero, &
              static_cohsex_QP_energies
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Slab: head of the 2D Γ-point correction in the AO basis added to the static Σ^c,
+!>          Σ^c(0) += ½ (ΔS[G^vir] − ΔS[G^occ]),  ΔS of q0_corr_ao_head_sigma ;
+!>        returns at once for other geometries.
+!> \param bs_env band-structure environment
+!> \param fm_Sigma_c_Gamma Σ^c_λσ(iω=0,k=0) per spin, updated in place
+! **************************************************************************************************
+   SUBROUTINE add_ao_head_to_static_Sigma_c(bs_env, fm_Sigma_c_Gamma)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: fm_Sigma_c_Gamma
+
+      INTEGER                                            :: ispin
+
+      IF (bs_env%q0_corr%geometry /= q0_corr_slab) RETURN
+      DO ispin = 1, bs_env%n_spin
+         CALL q0_corr_ao_head_sigma(bs_env, 1, 0.0_dp, ispin, fm_Sigma_c_Gamma(ispin), &
+                                    fm_Sigma_c_Gamma(ispin), 0.5_dp)
+      END DO
+
+   END SUBROUTINE add_ao_head_to_static_Sigma_c
 
 ! **************************************************************************************************
 !> \brief Read the static COHSEX restart file Σ^c_λσ(iω=0,k=0), one per spin
@@ -113,7 +135,8 @@ CONTAINS
       DO ispin = 1, bs_env%n_spin
          t1 = m_walltime()
          CALL cp_fm_create(fm_Sigma_c_Gamma(ispin), bs_env%fm_s_Gamma%matrix_struct)
-         CALL fm_read(fm_Sigma_c_Gamma(ispin), bs_env, Sigma_c_freq_zero_name, ispin)
+         CALL fm_read(fm_Sigma_c_Gamma(ispin), bs_env, restart_matrix_name(bs_env, Sigma_c_freq_zero_name), &
+                      ispin)
          IF (bs_env%unit_nr > 0) THEN
             WRITE (bs_env%unit_nr, '(T2,A,T55,A,F10.1,A)') &
                'Read Σ^c(k=0) from file,', ' Execution time', m_walltime() - t1, ' s'
@@ -140,7 +163,8 @@ CONTAINS
       INTEGER                                            :: ispin
 
       DO ispin = 1, bs_env%n_spin
-         CALL fm_write(fm_Sigma_c_Gamma(ispin), ispin, Sigma_c_freq_zero_name, qs_env)
+         CALL fm_write(fm_Sigma_c_Gamma(ispin), ispin, restart_matrix_name(bs_env, Sigma_c_freq_zero_name), &
+                       qs_env)
       END DO
 
    END SUBROUTINE write_Sigma_c_freq_zero
@@ -431,7 +455,7 @@ CONTAINS
       INTEGER                                            :: first_mo, handle, ivector, last_mo, &
                                                             n_mo, nelectron, nhomo, nlumo, unit_nr
       INTEGER, DIMENSION(:), POINTER                     :: stride
-      LOGICAL                                            :: own_pw_env, print_coeff, print_cubes, &
+      LOGICAL                                            :: print_coeff, print_cubes, &
                                                             print_energies, print_mo, print_occ
       REAL(KIND=dp)                                      :: maxocc
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -521,18 +545,11 @@ CONTAINS
                          cell=cell, &
                          dft_control=dft_control, &
                          particle_set=particle_set, &
-                         pw_env=pw_env, &
                          subsys=subsys)
          CALL qs_subsys_get(subsys, particles=particles)
 
-         ! GW releases the SCF grids (create_and_init_bs_env_for_gw, kept for GAPW): collocate on
-         ! private grids
-         own_pw_env = .NOT. ASSOCIATED(pw_env)
-         IF (own_pw_env) THEN
-            CALL pw_env_create(pw_env)
-            CALL pw_env_rebuild(pw_env, qs_env)
-         END IF
-
+         ! kept by create_and_init_bs_env_for_gw, which releases the other data of the SCF
+         pw_env => bs_env%pw_env_MO_cubes
          CALL pw_env_get(pw_env, auxbas_pw_pool=auxbas_pw_pool)
          CALL auxbas_pw_pool%create_pw(wf_r)
          CALL auxbas_pw_pool%create_pw(wf_g)
@@ -553,7 +570,6 @@ CONTAINS
 
          CALL auxbas_pw_pool%give_back_pw(wf_r)
          CALL auxbas_pw_pool%give_back_pw(wf_g)
-         IF (own_pw_env) CALL pw_env_release(pw_env)
       END IF
 
       CALL timestop(handle)

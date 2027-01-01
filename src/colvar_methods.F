@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -213,7 +213,7 @@ CONTAINS
       CALL section_vals_get(dfunct_section, explicit=my_subsection(7))
       CALL section_vals_get(qparm_section, explicit=my_subsection(8))
       CALL section_vals_get(hydronium_shell_section, explicit=my_subsection(9))
-      ! These are just special cases since they are not present in their own defition of COLVARS
+      ! These are just special cases since they are not present in their own definition of COLVARS
       IF (ASSOCIATED(reaction_path_section)) THEN
          CALL section_vals_get(reaction_path_section, &
                                explicit=my_subsection(10))
@@ -952,7 +952,9 @@ CONTAINS
          END DO
       ELSE IF (my_subsection(22)) THEN
          ! Ring Puckering
+         wrk_section => ring_puckering_section
          CALL colvar_create(colvar, ring_puckering_colvar_id)
+         CALL colvar_check_points(colvar, ring_puckering_section, cell)
          CALL section_vals_val_get(ring_puckering_section, "ATOMS", i_vals=iatms)
          colvar%ring_puckering_param%nring = SIZE(iatms)
          ALLOCATE (colvar%ring_puckering_param%atoms(SIZE(iatms)))
@@ -1968,7 +1970,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: fi
 
       IF (colvar%use_points) THEN
-         CALL eval_point_der(colvar%points, i, colvar%dsdr, fi)
+         CALL eval_point_der(colvar%points, colvar%i_point, i, colvar%dsdr, fi)
       ELSE
          colvar%dsdr(:, i) = colvar%dsdr(:, i) + fi
       END IF
@@ -2670,7 +2672,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: particles
 
-      INTEGER                                            :: i, idum
+      INTEGER                                            :: i
       REAL(dp)                                           :: a, b, fmod, t0, t1, t2, t3, xdum(3), &
                                                             xij(3), xkj(3)
       REAL(KIND=dp)                                      :: dp1b1(3), dp1b2(3), dp2b1(3), dp2b2(3), &
@@ -2724,17 +2726,13 @@ CONTAINS
       dp2b2 = -xij(:)*t0 + xkj(:)*t2*t3
 
       xdum = dp1b1*fmod
-      idum = colvar%rotation_param%i_at1_bond1
-      CALL put_derivative(colvar, idum, xdum)
+      CALL put_derivative(colvar, 1, xdum)
       xdum = dp2b1*fmod
-      idum = colvar%rotation_param%i_at2_bond1
-      CALL put_derivative(colvar, idum, xdum)
+      CALL put_derivative(colvar, 2, xdum)
       xdum = dp1b2*fmod
-      idum = colvar%rotation_param%i_at1_bond2
-      CALL put_derivative(colvar, idum, xdum)
+      CALL put_derivative(colvar, 3, xdum)
       xdum = dp2b2*fmod
-      idum = colvar%rotation_param%i_at2_bond2
-      CALL put_derivative(colvar, idum, xdum)
+      CALL put_derivative(colvar, 4, xdum)
 
    END SUBROUTINE rotation_colvar
 
@@ -2941,23 +2939,26 @@ CONTAINS
       r12 = SQRT(xij(1)**2 + xij(2)**2 + xij(3)**2)
 
       IF (colvar%dist_param%sign_d) THEN
+         ! The derivative of a coordinate difference is the unit vector of the axis, whatever the sign of the difference
+         fi(:) = 0.0_dp
          SELECT CASE (colvar%dist_param%axis_id)
          CASE (do_clv_x)
             colvar%ss = xij(1)
+            fi(1) = 1.0_dp
          CASE (do_clv_y)
             colvar%ss = xij(2)
+            fi(2) = 1.0_dp
          CASE (do_clv_z)
             colvar%ss = xij(3)
+            fi(3) = 1.0_dp
          CASE DEFAULT
-            !do_clv_xyz
+            CPABORT("DISTANCE: SIGN needs a single axis (AXIS X, Y or Z).")
          END SELECT
-
       ELSE
          colvar%ss = r12
+         fi(:) = xij/r12
       END IF
-
-      fi(:) = xij/r12
-      fj(:) = -xij/r12
+      fj(:) = -fi
 
       CALL put_derivative(colvar, 1, fi)
       CALL put_derivative(colvar, 2, fj)
@@ -3360,7 +3361,7 @@ CONTAINS
       IF ((ll + ABS(mm)) > maxfac) THEN
          CPABORT("(l+m) > maxfac")
       END IF
-      ! use absolute m to compenstate for the defficiency of legendre
+      ! use absolute m to compensate for the defficiency of legendre
       sqrt_c1 = SQRT(((2*ll + 1)*fac(ll - ABS(mm)))/(4*pi*fac(ll + ABS(mm))))
       pre_fac = bond*sqrt_c1
       dylm = pre_fac*dplm
@@ -4200,7 +4201,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: my_particles
 
 ! If we defined the coordination number with KINDS then we have still
-! to fill few missing informations...
+! to fill few missing information...
 
       NULLIFY (particles_i)
       CPASSERT(colvar%type_id == coord_colvar_id)
@@ -4328,7 +4329,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: my_particles
 
 ! If we defined the coordination number with KINDS then we have still
-! to fill few missing informations...
+! to fill few missing information...
 
       NULLIFY (particles_i)
       CPASSERT(colvar%type_id == mindist_colvar_id)
@@ -4363,10 +4364,10 @@ CONTAINS
       den_Q = 0.0_dp
       DO i = 1, n_coord_from
          ii = colvar%mindist_param%i_coord_from(i)
-         rpi = my_particles(ii)%r(1:3)
+         CALL get_coordinates(colvar, ii, rpi, my_particles)
          DO j = 1, n_coord_to
             jj = colvar%mindist_param%i_coord_to(j)
-            rpj = my_particles(jj)%r(1:3)
+            CALL get_coordinates(colvar, jj, rpj, my_particles)
             rij = pbc(rpj, rpi, cell)
             r12 = SQRT(rij(1)*rij(1) + rij(2)*rij(2) + rij(3)*rij(3))
             rfact = r12/r_cut
@@ -4398,10 +4399,10 @@ CONTAINS
       sum_rij = 0.0_dp
       DO i = 1, n_dist_from
          ii = colvar%mindist_param%i_dist_from(i)
-         rpi = my_particles(ii)%r(1:3)
+         CALL get_coordinates(colvar, ii, rpi, my_particles)
          DO j = 1, n_coord_from
             jj = colvar%mindist_param%i_coord_from(j)
-            rpj = my_particles(jj)%r(1:3)
+            CALL get_coordinates(colvar, jj, rpj, my_particles)
             rij = pbc(rpj, rpi, cell)
             r12 = SQRT(rij(1)*rij(1) + rij(2)*rij(2) + rij(3)*rij(3))
 
@@ -5255,7 +5256,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: my_particles
 
 ! If we defined the coordination number with KINDS then we have still
-! to fill few missing informations...
+! to fill few missing information...
 
       NULLIFY (particles_i)
       CPASSERT(colvar%type_id == population_colvar_id)
@@ -5311,7 +5312,7 @@ CONTAINS
          END DO
 
          func = EXP(-(ncoord - n_0)**2/(2.0_dp*sigma*sigma))
-         dfunc = -func*(ncoord - n_0)/(sigma*sigma)
+         dfunc = -norm*func*(ncoord - n_0)/(sigma*sigma)
 
          population = population + norm*func
          DO jj = 1, n_atoms_to

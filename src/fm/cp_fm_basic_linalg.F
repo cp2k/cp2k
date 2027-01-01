@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -2300,7 +2300,7 @@ CONTAINS
    END SUBROUTINE cp_fm_rot_rows
 
 ! **************************************************************************************************
-!> \brief Applies a planar rotation defined by cs and sn to the i'th and j'th columnns.
+!> \brief Applies a planar rotation defined by cs and sn to the i'th and j'th columns.
 !> \param matrix ...
 !> \param icol ...
 !> \param jcol ...

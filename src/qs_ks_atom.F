@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -114,7 +114,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief The correction to the KS matrix due to the GAPW local terms to the hartree and
-!>      XC contributions is here added. The correspondig forces contribution are also calculated
+!>      XC contributions is here added. The corresponding forces contribution are also calculated
 !>      if required. Each sparse-matrix block A-B is corrected by all the atomic contributions
 !>      centered on atoms C for which the triplet A-C-B exists (they are close enough)
 !>      To this end special lists are used

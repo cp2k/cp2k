@@ -35,14 +35,14 @@
       EXTRAPOLATION GEXT_PROJ
     &END QS
     &SCF
-      EPS_SCF 1.0E-6
+      EPS_SCF 1.0E-8
       MAX_SCF 25
       SCF_GUESS ATOMIC
       &OT ON
         MINIMIZER DIIS
       &END OT
       &OUTER_SCF ON
-        EPS_SCF 1.0E-6
+        EPS_SCF 1.0E-8
         MAX_SCF 20
       &END OUTER_SCF
     &END SCF

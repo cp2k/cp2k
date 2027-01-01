@@ -25,18 +25,18 @@ During post-HF calculations, the ERIs discussed above are contracted with variou
 with a specific order of operations for maximum performance. The details can be found in
 [](#Wilhelm2016b) for the initial RPA energy implementation. [](#Bussy2023) covers the detailed
 implementation of SOS-MP2 and RPA nuclear gradients. Calculations for the energy, forces, MD, cell
-and gemoetry optimization are possible. While these low-scaling methods have more favorable scaling
+and geometry optimization are possible. While these low-scaling methods have more favorable scaling
 than their standard implementations (sub-cubic vs quartic), they suffer from a heavy prefactor.
 Therefore, they are only interesting for large to very large systems (hundreds of atoms), and will
 still consume a lot of resources. For smaller system, the standard MP2 and RPA implementations are
-recomended (they also have gradients implemented).
+recommended (they also have gradients implemented).
 
 ## Simple examples
 
 We cover two simple examples of low-scaling post-HF calculations: SOS-MP2 water MD, and titania
 RPA@PBE0 cell optimization. These examples are meant to be representative of the available options,
-and the parameters to pay attention to. They are also relatively afforable (although the titania
-input might require a few nodes on an HPC). To maintain a resonable cost, the systems are small and
+and the parameters to pay attention to. They are also relatively affordable (although the titania
+input might require a few nodes on an HPC). To maintain a reasonable cost, the systems are small and
 with low quality basis sets. In practice, such small systems should be simulated with the standard
 quartic scaling implementation. Moreover, it is never recommended to run post-HF calculations with
 double-zeta quality basis sets.
@@ -62,11 +62,11 @@ potential, with cutoff radius < L/2, as always required in periodic HF. Here, th
 Angstroms is somewhat small, and simulating a larger water box would be advised.
 
 A numerical Laplace transform is used to reduce the scaling of the method. The integral is replaced
-by a weighted sum over a few grid points, placed according to the MINIMAX algortihm. Typically,
+by a weighted sum over a few grid points, placed according to the MINIMAX algorithm. Typically,
 using 6-8 points is enough. CP2K can go up to 20 points, although more points do not necessarily
 increase accuracy (and sometime bring numerical instability). The MINIMAX quadrature depends on the
-band gap of the system and the total spread of the SCF eigenvalues. If the seleceted number of grid
-point is innapropriate, a warning is issued.
+band gap of the system and the total spread of the SCF eigenvalues. If the selected number of grid
+point is inappropriate, a warning is issued.
 
 ```none
 &GLOBAL
@@ -191,7 +191,7 @@ Note the truncated Coulomb potential used for HFX, and its cutoff radius of 4.5 
 necessary for periodic HFX calculations. This cutoff radius is on the shorter size, and using a
 larger simulation cell would be advised.
 
-The `MINIMAX_QUADRATURE` is explicitely requested in the input. This is a necessary step for
+The `MINIMAX_QUADRATURE` is explicitly requested in the input. This is a necessary step for
 efficiency, as the default grid follows a Clenshaw-Curtis scheme, which requires many more
 integration points for the same accuracy.
 
@@ -321,7 +321,7 @@ integration points for the same accuracy.
 
 ## Important input parameters
 
-There are a few importnat input parameters for low-scaling post-HF calculations:
+There are a few important input parameters for low-scaling post-HF calculations:
 
 - `SORT_BASIS`, in the DFT input section, should be set to EXP. This way, basis elements are sorted
   according to their exponents, leading to increased sparsity and performance.

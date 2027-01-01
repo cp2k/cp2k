@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -227,7 +227,7 @@ CONTAINS
       END DO
 
       ! find which groups of classes (superclasses) that can be solved independently.
-      ! only classes with more than one element that are connected need to be reordered simultaniously
+      ! only classes with more than one element that are connected need to be reordered simultaneously
 
       ! find these connected components in a recursive way
       superclass_of_atom = -1

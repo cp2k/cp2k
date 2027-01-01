@@ -2,12 +2,11 @@
 
 # author: Ole Schuett
 
-# shellcheck disable=SC1091
-source /opt/cp2k-toolchain/install/setup
-
 echo -e "\n========== Installing Dependencies =========="
-apt-get update -qq
-apt-get install -qq --no-install-recommends \
+apt-get -o Acquire::Retries=3 update -qq
+export DEBIAN_FRONTEND=noninteractive
+export DEBCONF_NONINTERACTIVE_SEEN=true
+apt-get -o Acquire::Retries=3 install -qq --no-install-recommends \
   git \
   python3 \
   python3-venv \
@@ -26,6 +25,14 @@ cd /opt/i-pi
 pip3 install --quiet .
 pip3 install --quiet scipy # missing from i-pi requirements
 
+# The launch script of the CP2K installation sets up the environment for the CP2K binary
+CP2K=(/opt/cp2k/install/bin/launch cp2k.psmp)
+if ! "${CP2K[@]}" --version; then
+  echo -e "\nERROR: The CP2K binary cannot be launched"
+  echo -e "\nSummary: The CP2K binary cannot be launched.\nStatus: FAILED\n"
+  exit 0
+fi
+
 echo -e "\n========== Running i-Pi Tests =========="
 
 cd /opt/i-pi/examples/clients/cp2k/nvt_cl
@@ -40,7 +47,7 @@ ulimit -t ${TIMEOUT_SEC} # Limit cpu time.
   cd run_1
   echo 42 > cp2k_exit_code
   sleep 10 # give i-pi some time to startup
-  OMP_NUM_THREADS=2 timeout ${TIMEOUT_SEC} /opt/cp2k/build/bin/cp2k.ssmp ../in.cp2k
+  OMP_NUM_THREADS=2 timeout ${TIMEOUT_SEC} "${CP2K[@]}" ../in.cp2k
   echo $? > cp2k_exit_code
 ) &
 
@@ -69,7 +76,6 @@ fi
 echo -e "\n========== Running i-Pi Protocol Tests =========="
 
 cd /opt
-export CP2K_DATA_DIR="/opt/cp2k/data"
 TIMEOUT_SEC="300"
 ulimit -t ${TIMEOUT_SEC} # Limit cpu time.
 export OMP_NUM_THREADS=2
@@ -80,14 +86,14 @@ export OMP_NUM_THREADS=2
   cd run_client
   echo 42 > cp2k_client_exit_code
   sleep 10 # give server some time to startup
-  timeout ${TIMEOUT_SEC} /opt/cp2k/build/bin/cp2k.ssmp /opt/cp2k/tests/i-PI/ipi_client.inp
+  timeout ${TIMEOUT_SEC} "${CP2K[@]}" /opt/cp2k/tests/i-PI/ipi_client.inp
   echo $? > cp2k_client_exit_code
 ) &
 
 # launch cp2k in server mode
 mkdir -p run_server
 cd run_server
-timeout ${TIMEOUT_SEC} /opt/cp2k/build/bin/cp2k.ssmp /opt/cp2k/tests/i-PI/ipi_server.inp
+timeout ${TIMEOUT_SEC} "${CP2K[@]}" /opt/cp2k/tests/i-PI/ipi_server.inp
 SERVER_EXIT_CODE=$?
 
 wait # for cp2k client to shutdown

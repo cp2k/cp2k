@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -169,7 +169,7 @@ CONTAINS
 !> \param hartree_local ...
 !> \param qs_env ...
 !> \param sub_env        the full sub_environment needed for calculation
-!> \param gapw           Flag indicating GAPW cacluation
+!> \param gapw           Flag indicating GAPW calculation
 !> \param work_v_gspace  work reciprocal-space grid to store Coulomb potential (modified on exit)
 !> \param work_v_rspace  work real-space grid to store Coulomb potential (modified on exit)
 !> \param tddfpt_mgrid ...

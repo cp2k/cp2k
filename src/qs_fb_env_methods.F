@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -372,7 +372,7 @@ CONTAINS
       CALL cp_fm_create(fm_matrix_filtered_ks, &
                         fm_struct, &
                         name="FM_MATRIX_FILTERED_KS")
-      ! creaate work matrix
+      ! create work matrix
       CALL cp_fm_create(fm_matrix_work, fm_struct, name="FM_MATRIX_WORK")
       CALL cp_fm_create(fm_matrix_ortho, fm_struct, name="FM_MATRIX_ORTHO")
       ! all fm matrices are created, so can release fm_struct
@@ -635,7 +635,7 @@ CONTAINS
                          "matrix. The new filtered basis may not be linearly "// &
                          "independent set. Revert to using inverse square-root "// &
                          "of the overlap. To avoid this warning, you can try "// &
-                         "to use a higher filter termperature.")
+                         "to use a higher filter temperature.")
             my_method = cholesky_off
          ELSE
             SELECT CASE (my_method)
@@ -947,7 +947,7 @@ CONTAINS
    END SUBROUTINE fb_env_build_atomic_halos
 
 ! **************************************************************************************************
-!> \brief Automatically construct the trial functiosn used for generating
+!> \brief Automatically construct the trial functions used for generating
 !>        the filter matrix. It tries to use the single zeta subset from
 !>        the system GTO basis set as the trial functions
 !> \param fb_env : the filter matrix environment

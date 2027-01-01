@@ -13,7 +13,7 @@ element_decoupled_kalman
 ### general keywords
 ########################################################################################################################
 nn_type_short 1                                 # 1=Behler-Parrinello, 2=Pair NN
-runner_mode 2                            # 1=calculate symmetry functions, 2=fitting mode, 3=predicition mode (mode)
+runner_mode 2                            # 1=calculate symmetry functions, 2=fitting mode, 3=prediction mode (mode)
 number_of_elements 2                      # number of elements                                   (nelem)                       MODE1+2+3+4
 elements O H                             # specification of elements                            (element)                     MODE1+2+3+4
 random_seed 22                         # seed for initial random weight parameters and train/test splitting (iseed)         MODE1+2
@@ -67,7 +67,7 @@ test_fraction 0.1                         # threshold for splitting between fitt
 # SAMPLE TYPE 2: symfunction_short O 2  O 7.14214 0.0 11.338              ! central_atom type neighbor_atom eta rshift funccutoff
 # SAMPLE TYPE 3: symfunction_short O 3 Zn Zn 0.03571 -1.0 16.0  7.55891   ! central_atom type neighbor_atom1 neighbor_atom2 eta lambda zeta funccutoff
 # SAMPLE TYPE 4: symfunction_short O 4  O 7.14214 11.338                  ! central_atom type neighbor_atom eta funccutoff
-# SAMPLE TYPE 5: symfunction_short O 5 1.000                              ! central_atom type eta                         ! CARTESIAN COORDIATES 
+# SAMPLE TYPE 5: symfunction_short O 5 1.000                              ! central_atom type eta                         ! CARTESIAN COORDINATES 
 # SAMPLE TYPE 6: symfunction_short O 6  O 11.338                          ! central_atom type neighbor_atom funccutoff    ! BOND LENGTH
 
 cutoff_type 1

@@ -11,8 +11,8 @@ moments. For the ordered plane $(X,Y)$, the covariant localizer is
 
 $$
 L=\begin{pmatrix}
-H-ES & \kappa[(X-xS)-i(Y-yS)]\\
-\kappa[(X-xS)+i(Y-yS)] & -(H-ES)
+ES-H & \kappa[(X-xS)-i(Y-yS)]\\
+\kappa[(X-xS)+i(Y-yS)] & H-ES
 \end{pmatrix},\qquad B=\operatorname{diag}(S,S).
 $$
 
@@ -20,6 +20,10 @@ Here $H$, $S$, $X$ and $Y$ are AO matrices, $(x,y)$ and $E$ are the query positi
 $\kappa$ has units of energy per length. For class A, the index is half the signature of $L$. The
 gap is the smallest absolute generalized eigenvalue of $(L,B)$, not a pivot magnitude. LAPACK
 pivoted LDL factorization is checked against the eigenvalue result.
+
+Exchanging the two axes reverses the class-A index. For a fixed ordered plane, negate class-A
+indices obtained with the former $H-ES$ upper block before comparing them with this convention. The
+localizer gap and the class-AII index are unchanged.
 
 ```text
 &PROPERTIES
@@ -51,6 +55,10 @@ Nonperiodic directions must have size one. For two dimensions, `PLANE` must agre
 periodic directions in both `CELL` and `POISSON`. Three dimensions require `PERIODIC XYZ`. The torus
 is built at the frozen SCF potential, independently of the SCF mesh and its symmetry reduction.
 Finite Cartesian coordinates are not substituted for periodic position operators.
+
+In two dimensions let $C_j$ and $D_j$ be the AO matrices of the cosine and sine of the torus angle
+measured from the query point along direction $j$. The upper diagonal block is
+$ES-H+\eta(2S-C_1-C_2)$ and the upper off-diagonal block is $\eta(D_1-iD_2)$.
 
 ## Numerical controls
 

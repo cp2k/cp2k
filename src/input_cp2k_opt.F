@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -47,7 +47,7 @@ MODULE input_cp2k_opt
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief input section for optimization of the auxililary basis for LRIGPW
+!> \brief input section for optimization of the auxiliary basis for LRIGPW
 !> \param section the section to create
 !> \author Dorothea Golze [05.2014]
 ! **************************************************************************************************
@@ -245,10 +245,10 @@ CONTAINS
                           usage="POT_GUESS NONE", &
                           enum_c_vals=s2a("NONE", "DIFF", "Fermi_Amaldi", "RESP"), &
                           enum_desc=s2a("Initial guess is zero grid.", &
-                                        "Initial density difference. A euristic but working approach.", &
+                                        "Initial density difference. A heuristic but working approach.", &
                                         "Fermi-Amaldi potential. More rigorous than DIFF, although less efficient.", &
-                                        "Coulomb interaction between the subsystem using RESP charges)"// &
-                                        " on the total system."), &
+                                        "Coulomb interaction between the subsystem using RESP charges "// &
+                                        "on the total system."), &
                           enum_i_vals=[embed_none, embed_diff, embed_fa, embed_resp], &
                           default_i_val=embed_none)
       CALL section_add_keyword(section, keyword)

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -15,7 +15,7 @@
 !>      Teo (11.2005) : Moved all information on force field  pair_potential to
 !>                      a much lighter memory structure
 !>      Teo 09.2006   : Split all routines force_field I/O in a separate file
-!>      10.2008 Teodoro Laino [tlaino] :  splitted from force_fields_input in order
+!>      10.2008 Teodoro Laino [tlaino] :  split from force_fields_input in order
 !>              to collect in a unique module only the functions to read external FF
 !> \author CJM
 ! **************************************************************************************************

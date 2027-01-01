@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -511,6 +511,31 @@ CONTAINS
                           enum_desc=s2a("Soft Gaussian orbitals", "General coupled inverse", "Nonoverlapping atom-local inverse"), &
                           enum_i_vals=[uspp_method_direct, uspp_method_inverse, uspp_method_inverse_1c], &
                           default_i_val=uspp_method_inverse_1c)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="UPF_INVERSE_COMPACT", &
+                          description="For periodic USPP and PAW with INVERSE or INVERSE_1C, integrate Gaussian primitives "// &
+                          "whose screening radii fit inside the reconstruction region on the moving atomic grid. "// &
+                          "The basis and interpolation order are unchanged. Check convergence in CUTOFF and EPS_PGF_ORB.", &
+                          usage="UPF_INVERSE_COMPACT TRUE", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="UPF_INVERSE_HIGH_ORDER", &
+                          description="For three-dimensional periodic USPP and PAW with INVERSE or INVERSE_1C, "// &
+                          "increase the polynomial degree reproduced by the grid transfer from three to five. "// &
+                          "UPF_INVERSE_COMPACT independently selects the Gaussian primitives on the moving grids.", &
+                          usage="UPF_INVERSE_HIGH_ORDER TRUE", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="UPF_ANGULAR_REFERENCE_CELL", &
+                          description="Lattice vectors defining the rotations used to average the UPF angular quadrature. "// &
+                          "The default is the Quickstep reference cell or the initial cell if no reference cell is set. "// &
+                          "This reference is independent of the FFT grid and is retained in cell restarts.", &
+                          usage="UPF_ANGULAR_REFERENCE_CELL ax ay az bx by bz cx cy cz", &
+                          n_var=9, type_of_var=real_t, unit_str="bohr")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

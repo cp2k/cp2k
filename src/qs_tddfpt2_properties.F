@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -138,7 +138,7 @@ CONTAINS
 !> \par History
 !>    * 05.2016 created as 'tddfpt_print_summary' [Sergey Chulkov]
 !>    * 06.2018 dipole operator based on the Berry-phase formula [Sergey Chulkov]
-!>    * 08.2018 splited of from 'tddfpt_print_summary' and merged with code from 'tddfpt'
+!>    * 08.2018 split of from 'tddfpt_print_summary' and merged with code from 'tddfpt'
 !>              [Sergey Chulkov]
 !> \note \parblock
 !>       Adapted version of the subroutine find_contributions() which was originally created
@@ -666,7 +666,7 @@ CONTAINS
 !> \param min_amplitude      the smallest excitation amplitude to print
 !> \par History
 !>    * 05.2016 created as 'tddfpt_print_summary' [Sergey Chulkov]
-!>    * 08.2018 splited of from 'tddfpt_print_summary' [Sergey Chulkov]
+!>    * 08.2018 split of from 'tddfpt_print_summary' [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE tddfpt_print_excitation_analysis(log_unit, evects, evals, gs_mos, matrix_s, spinflip, &
                                                min_amplitude)
@@ -1279,7 +1279,7 @@ CONTAINS
          nmo_virt(ispin) = SIZE(gs_mos(ispin)%evals_virt)
       END DO
 
-      ! Prepare fm with all MO coefficents, i.e. nao x nao
+      ! Prepare fm with all MO coefficients, i.e. nao x nao
       ALLOCATE (mo_coeff(nspins))
       CALL cp_fm_struct_create(fm_struct_mo_coeff, nrow_global=nao, ncol_global=nao, &
                                context=blacs_env)

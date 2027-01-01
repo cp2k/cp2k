@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -617,7 +617,7 @@ CONTAINS
          CALL section_create(section, __LOCATION__, name="XALMO_OPTIMIZER_TRUSTR", &
                              description="Controls the trust-region optimization of extended ALMOs. "// &
                              "Trust radius is varied in the outer loop. Once the trust radius is "// &
-                             "chosen (and fixed) the model function can be minized using various "// &
+                             "chosen (and fixed) the model function can be minimized using various "// &
                              "approaches. Currently, an iterative conjugate-gradient approach is "// &
                              "used and controlled by the inner loop", &
                              n_keywords=10, n_subsections=0, repeats=.FALSE.)
@@ -997,7 +997,7 @@ CONTAINS
       NULLIFY (section)
 
       CALL section_create(section, __LOCATION__, name="FRAGMENT", &
-                          description="Specifies the caracteristics of "// &
+                          description="Specifies the characteristics of "// &
                           "each fragments.", &
                           n_keywords=3, n_subsections=0, repeats=.TRUE.)
       NULLIFY (keyword)

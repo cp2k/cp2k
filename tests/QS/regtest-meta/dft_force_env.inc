@@ -12,15 +12,15 @@
     &QS
     &END QS
     &SCF
-      EPS_SCF 1.0E-5
+      EPS_SCF 1.0E-7
       MAX_SCF 20
       SCF_GUESS ATOMIC
       &OT
-        MINIMIZER CG
-        PRECONDITIONER FULL_SINGLE_INVERSE
+        MINIMIZER DIIS
+        PRECONDITIONER FULL_ALL
       &END OT
       &OUTER_SCF
-        EPS_SCF 1.0E-5
+        EPS_SCF 1.0E-7
         MAX_SCF 5
       &END OUTER_SCF
       &PRINT

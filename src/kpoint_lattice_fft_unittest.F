@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -15,8 +15,7 @@ PROGRAM kpoint_lattice_fft_unittest
                                               k_grid_to_cell_execute,&
                                               k_grid_to_cell_prepare,&
                                               k_grid_to_cell_release,&
-                                              k_grid_to_cell_work_type,&
-                                              lattice_fft_profile_type
+                                              k_grid_to_cell_work_type
    USE lattice_preconditioner_operator, ONLY: apply_lattice_inverse_dense,&
                                               apply_lattice_state_inverse_dense,&
                                               build_lattice_inverse,&
@@ -67,7 +66,7 @@ PROGRAM kpoint_lattice_fft_unittest
    COMPLEX(KIND=dp), DIMENSION(2, 3, ncell)            :: weighted_reference, weighted_result
    REAL(KIND=dp)                                       :: real_result(2, 3, ncell)
    REAL(KIND=dp)                                       :: inverse_shift(3), inverse_weights(nkp)
-   TYPE(lattice_fft_profile_type)                      :: inverse_profile
+   INTEGER(KIND=int_8)                                 :: n_transforms
 
    CALL mp_world_init(mp_comm)
    ! Select the active offload device before initializing the FFT library.
@@ -77,7 +76,7 @@ PROGRAM kpoint_lattice_fft_unittest
    CALL check_image_reconstruction(mp_comm)
    CALL init_fft(FFT_LIBRARY_BACKEND_DEFAULT, alltoall=.FALSE., pool_limit=4, &
                  wisdom_file="", plan_style=FFT_LIBRARY_FFTW_MODE_ESTIMATE, status=status)
-   IF (status /= 0) ERROR STOP "FFT library initalization step failed"
+   IF (status /= 0) ERROR STOP "FFT library initialization step failed"
 
    nkp_grid = [4, 4, 4]
    hmat = RESHAPE([4.0_dp, 0.1_dp, 0.2_dp, &
@@ -190,8 +189,8 @@ PROGRAM kpoint_lattice_fft_unittest
       ERROR STOP "Repeated inverse extraction retained the previous real output"
    END IF
    CALL k_grid_to_cell_execute(inverse_work, transformed(1:0, :, 1:9), values_real=real_result(1:0, :, :), &
-                               used_fft=used_fft)
-   IF (.NOT. used_fft) ERROR STOP "An empty inverse panel did not complete"
+                               used_fft=used_fft, n_transforms=n_transforms)
+   IF (.NOT. used_fft .OR. n_transforms /= 0_int_8) ERROR STOP "An empty inverse panel did not complete"
    CALL k_grid_to_cell_release(inverse_work)
 
    ! Real-output pairing preserves Re(T[A]) even for arbitrary complex input with
@@ -234,14 +233,12 @@ PROGRAM kpoint_lattice_fft_unittest
       END DO
       CALL k_grid_to_cell_prepare(inverse_work, xkp(:, 1:inverse_nkp), nkp_grid, index_to_cell, &
                                   weights=inverse_weights(1:inverse_nkp))
-      inverse_profile = lattice_fft_profile_type()
       CALL k_grid_to_cell_execute(inverse_work, transformed(:, :, 1:inverse_nkp), values_real=real_result, &
-                                  profile=inverse_profile)
+                                  n_transforms=n_transforms)
       IF (MAXVAL(ABS(real_result - REAL(weighted_reference, dp))) > 2.0E-11_dp) THEN
          ERROR STOP "Paired real-output FFT changed the weighted real projection"
       END IF
-      IF (inverse_profile%two_real .NEQV. (inverse_case /= 4)) ERROR STOP "Incorrect real FFT pairing eligibility"
-      IF (inverse_case /= 4 .AND. inverse_profile%transforms /= 3_int_8) ERROR STOP "Real FFT transforms were not halved"
+      IF (n_transforms /= MERGE(6_int_8, 3_int_8, inverse_case == 4)) ERROR STOP "Incorrect real FFT pairing count"
       CALL k_grid_to_cell_execute(inverse_work, transformed(:, :, 1:inverse_nkp), weighted_result)
       IF (MAXVAL(ABS(weighted_result - weighted_reference)) > 2.0E-11_dp) THEN
          ERROR STOP "Real-output pairing changed a subsequent complex inverse transform"
@@ -249,7 +246,8 @@ PROGRAM kpoint_lattice_fft_unittest
       ! Three physical elements in two-element panels exercise a lone packed tail.
       real_result = values_rs
       CALL k_grid_to_cell_execute(inverse_work, transformed(1:1, :, 1:inverse_nkp), values_real=real_result(1:1, :, :), &
-                                  max_workspace_bytes=96_int_8*inverse_nkp)
+                                  max_workspace_bytes=96_int_8*inverse_nkp, n_transforms=n_transforms)
+      IF (n_transforms /= MERGE(3_int_8, 2_int_8, inverse_case == 4)) ERROR STOP "Incorrect odd-panel FFT count"
       IF (MAXVAL(ABS(real_result(1, :, :) - REAL(weighted_reference(1, :, :), dp))) > 3.0E-11_dp) THEN
          ERROR STOP "Paired inverse extraction or odd tail changed the original real field"
       END IF

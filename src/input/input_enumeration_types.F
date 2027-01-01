@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -29,7 +29,7 @@ MODULE input_enumeration_types
    PUBLIC :: enum_create, enum_retain, enum_release, enum_i2c, enum_c2i
 
 ! **************************************************************************************************
-!> \brief represents an enumaration, i.e. a mapping between strings and numbers
+!> \brief represents an enumeration, i.e. a mapping between strings and numbers
 !> \param ref_count reference count
 !> \param c_vals string values
 !> \param i_vals integer values

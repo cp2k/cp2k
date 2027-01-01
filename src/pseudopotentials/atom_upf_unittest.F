@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -16,8 +16,8 @@ PROGRAM atom_upf_unittest
                                               sgp_construction
    USE atom_types,                      ONLY: &
         CGTO_BASIS, atom_basis_gridrep, atom_basis_type, atom_integrals, atom_potential_type, &
-        init_atom_basis, init_atom_basis_default_pp, init_atom_potential, release_atom_basis, &
-        release_atom_potential, sgp_pseudo, upf_pseudo
+        init_atom_basis, init_atom_basis_default_pp, init_atom_potential, lmat, &
+        release_atom_basis, release_atom_potential, sgp_pseudo, upf_pseudo
    USE atom_upf,                        ONLY: atom_read_upf,&
                                               atom_release_upf,&
                                               atom_upfpot_type
@@ -61,6 +61,7 @@ PROGRAM atom_upf_unittest
                                               create_grid_atom,&
                                               deallocate_grid_atom,&
                                               grid_atom_type
+   USE qs_kind_types,                   ONLY: set_pseudo_state
    USE upf_projector_integrals,         ONLY: angular_operators,&
                                               upf_projector_init,&
                                               upf_projector_type
@@ -69,7 +70,6 @@ PROGRAM atom_upf_unittest
                                               upf_nlcc_kinetic
 
    IMPLICIT NONE
-   LOGICAL :: source_root_argument
 
    CHARACTER(LEN=default_path_length) :: filename
    INTEGER :: i, io_unit
@@ -83,6 +83,9 @@ PROGRAM atom_upf_unittest
    CALL check_projector_addition_theorem()
    CALL check_atomic_potential()
    CALL check_upf_units()
+   CALL check_core_occupations(31, [2, 7, 10, 0], [6, 6, 0, 0])      ! Ga
+   CALL check_core_occupations(46, [0, 6, 10, 0], [8, 12, 10, 0])    ! Pd
+   CALL check_core_occupations(59, [6, 12, 11, 0], [6, 12, 10, 2])   ! Pr with 4f in the core
    CALL check_spin_orbit_upf()
    CALL check_j_projectors()
    CALL check_nlcc_fit()
@@ -122,11 +125,6 @@ PROGRAM atom_upf_unittest
    ! This also permits auditing a complete SSSP library without bundling it in CP2K.
    DO i = 1, COMMAND_ARGUMENT_COUNT()
       CALL GET_COMMAND_ARGUMENT(i, filename)
-      ! do_regtest.py passes the CP2K source root before any optional UPF audit files.
-      IF (i == 1) THEN
-         INQUIRE (FILE=TRIM(filename)//"/tests/UNIT_TESTS", EXIST=source_root_argument)
-         IF (source_root_argument) CYCLE
-      END IF
       CALL atom_read_upf(pot, TRIM(filename))
       IF (ABS(SUM(pot%econf) - pot%zion) > 1.e-10_dp) ERROR STOP "UPF valence count mismatch"
       IF (.NOT. ALL(ieee_is_finite(pot%vlocal))) ERROR STOP "Non-finite UPF local potential"
@@ -151,6 +149,29 @@ PROGRAM atom_upf_unittest
    CALL cp2k_finalize()
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Check the shell occupations used for the atomic guess.
+!> \param z Atomic number.
+!> \param config Valence occupations for s, p, d, and f.
+!> \param expected_core Corresponding frozen core occupations.
+! **************************************************************************************************
+   SUBROUTINE check_core_occupations(z, config, expected_core)
+      INTEGER, INTENT(IN)                                :: z
+      INTEGER, INTENT(IN), TARGET                        :: config(0:3)
+      INTEGER, INTENT(IN)                                :: expected_core(0:3)
+
+      INTEGER                                            :: core(0:lmat, 10), total(0:lmat, 10), &
+                                                            valence(0:lmat, 10)
+      INTEGER, POINTER                                   :: econf(:)
+
+      econf => config
+      CALL set_pseudo_state(econf, z, valence, core, total)
+      IF (ANY(SUM(core(0:3, :), DIM=2) /= expected_core)) ERROR STOP "Incorrect frozen core occupations"
+      IF (ANY(SUM(valence(0:3, :), DIM=2) /= config) .OR. ANY(valence < 0) .OR. SUM(total) /= z) THEN
+         ERROR STOP "Incorrect valence occupations"
+      END IF
+   END SUBROUTINE check_core_occupations
 
 ! **************************************************************************************************
 !> \brief ...
@@ -223,6 +244,7 @@ CONTAINS
       CALL atom_read_upf(pot, fixture, read_augmentation=.TRUE.)
       IF (pot%generated /= 'Generated using "atomic"') ERROR STOP 'Quoted UPF header value was changed'
       IF (ANY(pot%econf(0:3) /= [1, 6, 9, 0])) ERROR STOP 'Wrong 62-electron core subtraction'
+      CALL check_core_occupations(78, pot%econf, [10, 18, 20, 14])
       IF (ANY(SHAPE(pot%qijl) /= [3, 3, 3]) .OR. LBOUND(pot%qijl, 3) /= 0) ERROR STOP 'Wrong augmentation shape'
       IF (MAXVAL(ABS(pot%qij - RESHAPE([2._dp, 0._dp, 0._dp, 3._dp], [2, 2]))) > 1.e-14_dp) THEN
          ERROR STOP 'PP_Q normalization changed'

@@ -2,12 +2,14 @@
 
 # author: Ole Schuett
 
-# shellcheck disable=SC1091
-source /opt/cp2k-toolchain/install/setup
+# Report a failure of the setup steps below, which abort the script due to "bash -e"
+trap 'echo -e "\nSummary: Setup of the manual generation failed.\nStatus: FAILED\n"' ERR
 
 echo -e "\n========== Installing Dependencies =========="
-apt-get update -qq
-apt-get install -qq --no-install-recommends \
+apt-get -o Acquire::Retries=3 update -qq
+export DEBIAN_FRONTEND=noninteractive
+export DEBCONF_NONINTERACTIVE_SEEN=true
+apt-get -o Acquire::Retries=3 install -qq --no-install-recommends \
   default-jre-headless \
   libsaxonhe-java \
   python3 \
@@ -27,10 +29,12 @@ echo -e "\n========== Generating Manual =========="
 mkdir -p /workspace/artifacts/manual
 cd /workspace/artifacts/manual
 
-/opt/cp2k/build/bin/cp2k.pdbg --version
-/opt/cp2k/build/bin/cp2k.pdbg --xml
+# The launch script of the CP2K installation sets up the environment for the CP2K binary
+/opt/cp2k/install/bin/launch cp2k.pdbg --version
+/opt/cp2k/install/bin/launch cp2k.pdbg --xml
 
 set +e # disable error trapping for remainder of script
+trap - ERR
 (
   set -e # abort if error is encountered
   /opt/cp2k/docs/generate_input_reference.py ./cp2k_input.xml

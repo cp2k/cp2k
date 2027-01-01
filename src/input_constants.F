@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -235,12 +235,6 @@ MODULE input_constants
                                                molecular_guess = 10, &
                                                eht_guess = 11, &
                                                external_density_guess = 12
-
-   ! Minimum tracking linear response SCF initialization modes
-   INTEGER, PARAMETER, PUBLIC               :: mtlr_initialization_unresolved = 0, &
-                                               mtlr_atomic_perturbations = 1, &
-                                               mtlr_reference_from_atomic = 2, &
-                                               mtlr_reference_from_restart = 3
 
    ! Projection formulas for the maximum overlap method
    INTEGER, PARAMETER, PUBLIC               :: momproj_norm = 0, &
@@ -904,7 +898,7 @@ MODULE input_constants
                                                hfx_library_is_libGint = 2, &
                                                hfx_library_is_both = 12
 
-   ! mode selctive vibrational analysis
+   ! mode selective vibrational analysis
    INTEGER, PARAMETER, PUBLIC               :: ms_guess_bfgs = 1, &
                                                ms_guess_atomic = 2, &
                                                ms_guess_restart = 3, &
@@ -1084,7 +1078,7 @@ MODULE input_constants
 
    INTEGER, PARAMETER, PUBLIC               :: ls_scf_line_search_3point = 3, &
                                                ls_scf_line_search_3point_2d = 6
-   ! some ZMP paramenters
+   ! some ZMP parameters
    INTEGER, PARAMETER, PUBLIC               :: use_coulomb = 1, &
                                                use_diff = 2, &
                                                use_no = 3
@@ -1254,7 +1248,7 @@ MODULE input_constants
 
    ! Active space external solvers
    INTEGER, PARAMETER, PUBLIC               :: no_solver = 200, &
-                                               qiskit_solver = 201, &
+                                               socket_solver = 201, &
                                                fci_solver = 202
 
    ! callgraph parameters

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -38,6 +38,7 @@ MODULE cp_control_utils
                                               cp_unit_to_cp2k
    USE eeq_input,                       ONLY: read_eeq_param
    USE force_fields_input,              ONLY: read_gp_section
+   USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE input_constants,                 ONLY: &
         admm1_type, admm2_type, admmp_type, admmq_type, admms_type, constant_env, custom_env, &
         do_admm_aux_exch_func_bee, do_admm_aux_exch_func_bee_libxc, do_admm_aux_exch_func_default, &
@@ -82,6 +83,7 @@ MODULE cp_control_utils
                                               default_string_length,&
                                               dp
    USE mathconstants,                   ONLY: fourpi
+   USE mathlib,                         ONLY: det_3x3
    USE pair_potential_types,            ONLY: pair_potential_reallocate
    USE periodic_table,                  ONLY: get_ptable_info
    USE qs_cdft_utils,                   ONLY: read_cdft_control_section
@@ -522,16 +524,6 @@ CONTAINS
       dft_control%dft_plus_u = .FALSE.
       CALL section_vals_val_get(dft_section, "PLUS_U_METHOD", i_val=method_id)
       dft_control%plus_u_method_id = method_id
-
-      ! Minimum tracking linear response U and J
-      CALL section_vals_val_get(dft_section, "EPS_U_J_LOOP", r_val=dft_control%eps_u_j_loop)
-      CALL section_vals_val_get(dft_section, "MAX_MTLR_LOOP", i_val=dft_control%max_mtlr_iter)
-      CALL section_vals_val_get(dft_section, "MTLR_REFERENCE_SCF", &
-                                explicit=dft_control%mtlr_reference_scf_explicit)
-      IF (dft_control%mtlr_reference_scf_explicit) THEN
-         CALL section_vals_val_get(dft_section, "MTLR_REFERENCE_SCF", &
-                                   l_val=dft_control%mtlr_reference_scf)
-      END IF
 
       ! Smearing in use
       dft_control%smear = .FALSE.
@@ -1137,7 +1129,7 @@ CONTAINS
       qs_control%eps_ppl = 1.0E-2_dp
       !
       qs_control%gapw_control%eps_cpc = value
-      ! expexted error in the density
+      ! expected error in the density
       qs_control%eps_rho_gspace = value
       qs_control%eps_rho_rspace = value
       ! error in the gradient, can be the sqrt of the error in the energy, ignored if map_consistent
@@ -1255,6 +1247,26 @@ CONTAINS
       CALL section_vals_val_get(qs_section, "EXTRAPOLATION_ORDER", i_val=qs_control%wf_extrapolation_order)
 
       CALL section_vals_val_get(qs_section, "USPP_METHOD", i_val=qs_control%uspp_method)
+      CALL section_vals_val_get(qs_section, "UPF_INVERSE_COMPACT", l_val=qs_control%upf_inverse_compact)
+      CALL section_vals_val_get(qs_section, "UPF_INVERSE_HIGH_ORDER", l_val=qs_control%upf_inverse_high_order)
+      CALL section_vals_val_get(qs_section, "UPF_ANGULAR_REFERENCE_CELL", explicit=explicit)
+      IF (explicit) THEN
+         CALL section_vals_val_get(qs_section, "UPF_ANGULAR_REFERENCE_CELL", r_vals=scal)
+         ASSOCIATE (reference => qs_control%upf_angular_reference_cell)
+            reference = RESHAPE(scal, [3, 3])
+            IF (.NOT. ALL(ieee_is_finite(reference))) CPABORT("Invalid UPF angular reference lattice")
+            IF (PRESENT(cell)) THEN
+               IF (ASSOCIATED(cell)) THEN
+                  DO j = 1, 3
+                     CALL cell_transform_input_cartesian(cell, reference(:, j))
+                  END DO
+               END IF
+            END IF
+            IF (det_3x3(reference) <= 0.0_dp) THEN
+               CPABORT("The UPF angular reference lattice must have positive volume")
+            END IF
+         END ASSOCIATE
+      END IF
 
       !Method
       CALL section_vals_val_get(qs_section, "METHOD", i_val=qs_control%method_id)
@@ -2510,10 +2522,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'write_dft_control'
 
       CHARACTER(LEN=20)                                  :: tmpStr
-      INTEGER                                            :: handle, i, i_rep, max_mtlr_iter, n_rep, &
-                                                            output_unit
+      INTEGER                                            :: handle, i, i_rep, n_rep, output_unit
       REAL(KIND=dp)                                      :: density_cut, density_smooth_cut_range, &
-                                                            eps_u_j_loop, gradient_cut, tau_cut
+                                                            gradient_cut, tau_cut
       REAL(KIND=dp), DIMENSION(3)                        :: efield_vnm
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(enumeration_type), POINTER                    :: enum
@@ -2622,14 +2633,6 @@ CONTAINS
                "DFT+U| Method", ADJUSTR(TRIM(enum_i2c(enum, dft_control%plus_u_method_id)))
             WRITE (UNIT=output_unit, FMT="(T2,A)") &
                "DFT+U| Check atomic kind information for details"
-            IF (dft_control%mtlr_u_j) THEN
-               CALL section_vals_val_get(dft_section, "EPS_U_J_LOOP", r_val=eps_u_j_loop)
-               WRITE (UNIT=output_unit, FMT="(T2,A,T67,ES14.7E3)") &
-                  "MTLR U J| EPS_U_J_LOOP", eps_u_j_loop
-               CALL section_vals_val_get(dft_section, "MAX_MTLR_LOOP", i_val=max_mtlr_iter)
-               WRITE (UNIT=output_unit, FMT="(T2,A,T67,I10)") &
-                  "MTLR U J| MAX_MTLR_LOOP", max_mtlr_iter
-            END IF
             CALL section_release(section)
          END IF
 

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -17,7 +17,6 @@ MODULE rpa_gw_sigma_x
    USE admm_types,                      ONLY: admm_type,&
                                               get_admm_env
    USE bse_util,                        ONLY: bse_window_from_mos
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale_and_add_fm
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_release,&
@@ -27,7 +26,7 @@ MODULE rpa_gw_sigma_x
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_p_type, dbcsr_release, &
         dbcsr_release_p, dbcsr_scale, dbcsr_set, dbcsr_type_antisymmetric, dbcsr_type_symmetric
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_cfm,&
                                               cp_dbcsr_sm_fm_multiply,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
@@ -62,8 +61,7 @@ MODULE rpa_gw_sigma_x
                                               kpoint_env_type,&
                                               kpoint_type
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: gaussi,&
-                                              z_one,&
+   USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_para_env_type
    USE mo_window,                       ONLY: mo_window_type
@@ -877,7 +875,6 @@ CONTAINS
                                                             cfm_sigma_x_minus_vxc_mo_basis, cfm_tmp
       TYPE(cp_cfm_type), POINTER                         :: cmo_coeff
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
-      TYPE(cp_fm_type)                                   :: fwork_im, fwork_re
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(mo_set_type), POINTER                         :: mo_set
 
@@ -900,8 +897,6 @@ CONTAINS
       vec_Sigma_x_minus_vxc_gw_im = 0.0_dp
 
       CALL cp_cfm_get_info(mo_set%cmo_coeff, matrix_struct=matrix_struct)
-      CALL cp_fm_create(fwork_re, matrix_struct)
-      CALL cp_fm_create(fwork_im, matrix_struct)
       CALL cp_cfm_create(cfm_sigma_x_minus_vxc, matrix_struct)
       CALL cp_cfm_create(cfm_sigma_x_minus_vxc_mo_basis, matrix_struct)
       CALL cp_cfm_create(cfm_tmp, matrix_struct)
@@ -919,12 +914,8 @@ CONTAINS
 
          DO ispin = 1, nspins
 
-            ! v_xc_n to fm matrix
-            CALL copy_dbcsr_to_fm(matrix_sigma_x_minus_vxc(ispin, ikp)%matrix, fwork_re)
-            CALL copy_dbcsr_to_fm(matrix_sigma_x_minus_vxc_im(ispin, ikp)%matrix, fwork_im)
-
-            CALL cp_cfm_scale_and_add_fm(z_zero, cfm_sigma_x_minus_vxc, z_one, fwork_re)
-            CALL cp_cfm_scale_and_add_fm(z_one, cfm_sigma_x_minus_vxc, gaussi, fwork_im)
+            CALL copy_dbcsr_to_cfm(matrix_sigma_x_minus_vxc(ispin, ikp)%matrix, &
+                                   matrix_sigma_x_minus_vxc_im(ispin, ikp)%matrix, cfm_sigma_x_minus_vxc)
 
             cmo_coeff => kp%mos(ispin)%cmo_coeff
 
@@ -995,8 +986,6 @@ CONTAINS
          END IF
       END DO
 
-      CALL cp_fm_release(fwork_re)
-      CALL cp_fm_release(fwork_im)
       CALL cp_cfm_release(cfm_sigma_x_minus_vxc)
       CALL cp_cfm_release(cfm_sigma_x_minus_vxc_mo_basis)
       CALL cp_cfm_release(cfm_tmp)

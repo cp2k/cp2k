@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -62,7 +62,7 @@ MODULE kinds
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Print informations about the used data types.
+!> \brief Print information about the used data types.
 !> \param iw ...
 !> \par History
 !>      Adapted by JGH for Cp2k

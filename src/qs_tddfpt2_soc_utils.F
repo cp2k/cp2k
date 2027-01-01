@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -83,7 +83,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Build the atomic dipole operator
 !> \param soc_env ...
-!> \param tddfpt_control informations on how to build the operaot
+!> \param tddfpt_control information on how to build the operaot
 !> \param qs_env Qucikstep environment
 !> \param gs_mos ...
 ! **************************************************************************************************
@@ -135,7 +135,7 @@ CONTAINS
          !! This will lead to S C^virt C^virt,T Q_q (vgl Strand et al., J. Chem Phys. 150, 044702, 2019)
          CALL length_rep(qs_env, gs_mos, soc_env)
       CASE (tddfpt_dipole_velocity)
-         !!This Routine calcluates the dipole Operator within the velocity-form within the ao basis
+         !!This Routine calculates the dipole Operator within the velocity-form within the ao basis
          !!This operation is only used in xas_tdp and qs_tddfpt_soc.
          CALL build_lin_mom_matrix(qs_env, soc_env%dipmat_ao, minimum_image=.FALSE.)
          !! This will precomute SC^virt, (omega^a-omega^i)^-1 and C^virt dS/dq
@@ -371,7 +371,7 @@ CONTAINS
       sggs = .FALSE.
       IF (PRESENT(gs_coeffs)) sggs = .TRUE.
 
-      ispin = 1 !! only rcs availble
+      ispin = 1 !! only rcs available
       nex = SIZE(evec_fm, 2)
       IF (.NOT. sggs) ALLOCATE (WCdSC_tmp(ispin, nex))
       CALL get_qs_env(qs_env, blacs_env=blacs_env, para_env=para_env)

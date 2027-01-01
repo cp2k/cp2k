@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -745,7 +745,7 @@ CONTAINS
    END SUBROUTINE generate_initial_basis
 
 ! **************************************************************************************************
-!> \brief get low level information about how to construc new basis sets from reference
+!> \brief get low level information about how to construct new basis sets from reference
 !> \param kind_section ...
 !> \param deriv_info ...
 !> \param ikind ...
@@ -766,7 +766,7 @@ CONTAINS
       set1_section => section_vals_get_subs_vals(kind_section, "DERIVED_BASIS_SETS", &
                                                  i_rep_section=ikind)
       DO jset = 1, nsets
-         ! stracnge but as derive info is allcated from 0 to n the count over here has to be shifted
+         ! stracnge but as derive info is allocated from 0 to n the count over here has to be shifted
          iset = jset + 1
          CALL section_vals_val_get(set1_section, "BASIS_SET_NAME", c_val=deriv_info(iset)%basis_name, &
                                    i_rep_section=jset)
@@ -921,7 +921,7 @@ CONTAINS
    END SUBROUTINE set_constraint
 
 ! **************************************************************************************************
-!> \brief Initialize the optimization vector with the values from the refernece sets
+!> \brief Initialize the optimization vector with the values from the reference sets
 !> \param x ...
 !> \param basis ...
 !> \param x_ind ...
@@ -955,7 +955,7 @@ CONTAINS
    END SUBROUTINE assign_x_to_basis
 
 ! **************************************************************************************************
-!> \brief Fill the reference set and get the free varialbles from input
+!> \brief Fill the reference set and get the free variables from input
 !> \param kind1_section ...
 !> \param flex_basis ...
 !> \param template_basis_file ...

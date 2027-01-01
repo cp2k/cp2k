@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -533,7 +533,7 @@ CONTAINS
       INTEGER                                            :: i
       REAL(KIND=dp), DIMENSION(3)                        :: abc
 
-      ! Only orthorombic cell for now
+      ! Only orthorhombic cell for now
       CALL get_cell(cell, abc=abc)
 
       DO i = 1, 3

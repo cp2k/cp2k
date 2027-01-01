@@ -1,0 +1,114 @@
+&GLOBAL
+  PRINT_LEVEL MEDIUM
+  PROJECT periodic-h2-k3-hse06-ri-rs
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME REGTEST_BASIS
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    SORT_BASIS EXP
+    &KPOINTS
+      PARALLEL_GROUP_SIZE -1
+      SCHEME MONKHORST-PACK 3 3 3
+    &END KPOINTS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 40
+    &END MGRID
+    &POISSON
+      PERIODIC XYZ
+      POISSON_SOLVER PERIODIC
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.0E-12
+      EPS_PGF_ORB 1.0E-12
+      METHOD GPW
+    &END QS
+    &SCF
+      ADDED_MOS -1
+      EPS_EIGVAL 1.0E-12
+      EPS_SCF 1.0E-7
+      MAX_SCF 100
+      SCF_GUESS ATOMIC
+      &MIXING
+        ALPHA 0.4
+        BETA 0.5
+        METHOD BROYDEN_MIXING
+        NBROYDEN 8
+      &END MIXING
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &HF
+        FRACTION 0.25
+        &INTERACTION_POTENTIAL
+          OMEGA 0.11
+          POTENTIAL_TYPE SHORTRANGE
+        &END INTERACTION_POTENTIAL
+        &RI_RS
+          EPS_FILTER 1.0E-10
+          &AUTO_RI
+            RI_AO_RATIO 3
+          &END AUTO_RI
+          &GRID_OPTIMIZATION
+            RS_AO_RATIO 8
+          &END GRID_OPTIMIZATION
+        &END RI_RS
+      &END HF
+      &XC_FUNCTIONAL
+        &PBE
+          SCALE_C 1.0
+          SCALE_X 0.0
+        &END PBE
+        &XWPBE
+          OMEGA 0.11
+          SCALE_X -0.25
+          SCALE_X0 1.0
+        &END XWPBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PROPERTIES
+    &BANDSTRUCTURE
+      &BANDSTRUCTURE_PATH
+        NPOINTS 2
+        SPECIAL_POINT GAMMA 0 0 0
+        SPECIAL_POINT P 0 0.3333333333333333 0.3333333333333333
+      &END BANDSTRUCTURE_PATH
+      &GW
+        EPS_FILTER 1.0E-10
+        FREQ_MAX_FIT 27.211
+        NUM_TIME_FREQ_POINTS 12
+        &RI_RS
+          TIKHONOV 1.0E-8
+          &GRID_OPTIMIZATION
+            CUTOFF_ATOMIC_CLUSTER [angstrom] 2.5
+            MAX_ITER 20
+            RS_AO_RATIO 6
+          &END GRID_OPTIMIZATION
+        &END RI_RS
+      &END GW
+    &END BANDSTRUCTURE
+  &END PROPERTIES
+  &SUBSYS
+    &CELL
+      ABC 3.0 3.0 3.0
+      PERIODIC XYZ
+    &END CELL
+    &COORD
+      H 3.63 4.0 4.0
+      H 4.37 4.0 4.0
+    &END COORD
+    &KIND H
+      BASIS_SET RIRS-KP-TEST
+      BASIS_SET RI_AUX RI-RIRS-KP-TEST
+      POTENTIAL GTH-PBE-q1
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

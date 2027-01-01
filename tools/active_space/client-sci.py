@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Classical selected configuration interaction for CP2K's restricted QISKIT socket."""
+"""Classical selected configuration interaction for CP2K's restricted socket."""
 
 import argparse
 from itertools import combinations
@@ -39,7 +39,11 @@ def solve(h1, eri, nelec, args):
     """Build a fresh selected space for each embedding potential."""
     n = len(h1)
     check_space(n, nelec)
-    if args.pyscf:
+    if args.backend == "vibe":
+        from vibe_ci import truncated_ci
+
+        result = truncated_ci(h1, eri, nelec, target=args.determinants)
+    elif args.backend == "pyscf":
         result = pyscf_solve(h1, eri, nelec, args)
     else:
         pairs = nelec[0]
@@ -78,15 +82,22 @@ def prepare(eri, nelec, args):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     socket_options(parser)
-    modes = parser.add_mutually_exclusive_group(required=True)
+    modes = parser.add_mutually_exclusive_group()
     modes.add_argument(
+        "--backend", choices=("native", "pyscf", "vibe"), default="native"
+    )
+    modes.add_argument(
+        "--pyscf",
+        dest="backend",
+        action="store_const",
+        const="pyscf",
+        help="Alias for --backend pyscf",
+    )
+    parser.add_argument(
         "--determinants",
         type=int,
         metavar="N",
-        help="Maximum number of determinants including spin partners",
-    )
-    modes.add_argument(
-        "--pyscf", action="store_true", help="Use PySCF threshold selection instead"
+        help="Determinant budget (native) or selection target (vibe-qc)",
     )
     parser.add_argument(
         "--adaptive", type=int, metavar="STEPS", help="Residual expansions (default 3)"
@@ -113,14 +124,21 @@ def parse_args(argv=None):
         "coeff_cutoff",
         "select_cutoff",
     )
-    if args.pyscf:
-        if args.adaptive or args.initial:
-            parser.error("--adaptive and --initial require --determinants")
+    if args.backend != "native" and (args.adaptive or args.initial):
+        parser.error("--adaptive and --initial require the native backend")
+    if args.backend == "pyscf":
+        if args.determinants:
+            parser.error(
+                "--determinants is incompatible with PySCF threshold selection"
+            )
         args.coeff_cutoff = args.coeff_cutoff or 5e-3
         args.select_cutoff = args.select_cutoff or 5e-5
     else:
+        if not args.determinants:
+            parser.error("--determinants is required for native and vibe-qc selection")
         if args.coeff_cutoff or args.select_cutoff:
-            parser.error("Threshold selection requires --pyscf")
+            parser.error("Threshold selection requires --backend pyscf")
+    if args.backend == "native":
         args.adaptive = args.adaptive or 3
         if args.initial and args.initial > args.determinants:
             parser.error("--initial must not exceed --determinants")

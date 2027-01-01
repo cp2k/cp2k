@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -212,7 +212,7 @@ CONTAINS
       CALL dbcsr_reserve_diag_blocks(matrix_X_nondiag)
       CALL dbcsr_complete_redistribute(pao%matrix_X, matrix_X_nondiag)
 
-      ! Compuation of matrix_G uses distr. of matrix_s, afterwards we redistribute to diag_distribution.
+      ! Computation of matrix_G uses distr. of matrix_s, afterwards we redistribute to diag_distribution.
       IF (gradient) THEN
          CALL dbcsr_create(matrix_G_nondiag, &
                            name="PAO matrix_G_nondiag", &

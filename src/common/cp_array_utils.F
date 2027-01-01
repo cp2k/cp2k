@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -10,7 +10,7 @@
 ! **************************************************************************************************
 !> \brief various utilities that regard array of different kinds:
 !>      output, allocation,...
-!>      maybe it is not a good idea mixing output and memeory utils...
+!>      maybe it is not a good idea mixing output and memory utils...
 !> \par History
 !>      12.2001 first version [fawzi]
 !>      3.2002 templatized [fawzi]

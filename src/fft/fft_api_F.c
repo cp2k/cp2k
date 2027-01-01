@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -157,6 +157,11 @@ int fft_backend_in_use_F() {
  * \author Frederick Stein
  ******************************************************************************/
 bool fft_has_guru_interface_F() { return fft_lib_has_guru_interface(); }
+
+/*******************************************************************************
+ * \brief Fortran interface for fft_lib_has_wisdom.
+ ******************************************************************************/
+bool fft_has_wisdom_F() { return fft_lib_has_wisdom(); }
 
 /*******************************************************************************
  * \brief Fortran interface for fft_register_1d_local.

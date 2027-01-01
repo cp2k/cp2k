@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -139,10 +139,11 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_sgf, last_sgf
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: list_cubes, row_blk_sizes
       INTEGER, DIMENSION(:, :, :), POINTER               :: statetrueindex
-      LOGICAL                                            :: append_cube, should_stop
+      LOGICAL                                            :: append_cube, dxp_converged, should_stop
       REAL(dp)                                           :: dk(3), dkl(3), dl(3)
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: dkl_vec_ii, dkl_vec_iii
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: vecbuf_dklxp0
+      REAL(dp), ALLOCATABLE, DIMENSION(:, :, :)          :: centers_and_solving_order
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_2d_i_p_type), DIMENSION(:), POINTER        :: center_list
       TYPE(cp_2d_r_p_type), DIMENSION(:), POINTER        :: centers_set
@@ -370,7 +371,7 @@ CONTAINS
             CALL cp_fm_set_all(psi1(ispin), 0.0_dp)
          END DO
          !
-         ! The correction is state depedent a loop over the states is necessary
+         ! The correction is state dependent a loop over the states is necessary
          max_nbr_center = MAXVAL(nbr_center(1:nspins))
          max_states = MAXVAL(nstates(1:nspins))
          !
@@ -393,14 +394,35 @@ CONTAINS
             CALL cp_fm_struct_release(tmp_fm_struct)
          END DO ! ispin
          !
+         ! The restart files of (dk-dl)xp contain only the states of center k of each response function. Their
+         ! residual cannot be computed, so they are used only for the orbitals they were written with, the same
+         ! center of every orbital (rows 1 to 3) and the same order in which the centers are solved (row 4).
+         ALLOCATE (centers_and_solving_order(4, max_states, nspins))
+         centers_and_solving_order(:, :, :) = 0.0_dp
+         DO ispin = 1, nspins
+            DO jcenter = 1, nbr_center(ispin)
+               DO j = center_list(ispin)%array(1, jcenter), center_list(ispin)%array(1, jcenter + 1) - 1
+                  jstate = center_list(ispin)%array(2, j)
+                  centers_and_solving_order(1:3, jstate, ispin) = centers_set(ispin)%array(1:3, jcenter)
+               END DO
+            END DO
+         END DO
+         !
          DO idir = 1, 3
             IF (should_stop) EXIT
             DO ispin = 1, nspins
-               CALL cp_fm_set_all(psi1_D(ispin, idir), 0.0_dp)
+               centers_and_solving_order(4, 1:nbr_center(ispin), ispin) = &
+                  statetrueindex(idir, 1:nbr_center(ispin), ispin)
             END DO
             first_center = 0
             IF (linres_control%linres_restart) THEN
-               CALL linres_read_restart(qs_env, lr_section, psi1_D(:, idir), idir, "nmr_dxp-", ind=first_center)
+               CALL linres_read_restart(qs_env, lr_section, psi1_D(:, idir), idir, "nmr_dxp-", ind=first_center, &
+                                        orbitals=psi0_order, centers_and_solving_order=centers_and_solving_order)
+            END IF
+            IF (first_center == 0) THEN
+               DO ispin = 1, nspins
+                  CALL cp_fm_set_all(psi1_D(ispin, idir), 0.0_dp)
+               END DO
             END IF
             IF (first_center > 0) THEN
                IF (output_unit > 0) THEN
@@ -410,6 +432,7 @@ CONTAINS
                END IF
             END IF
             !
+            dxp_converged = .TRUE.
             ! here we run over the max number of states, then we need
             ! to be careful with overflow while doing uks calculations.
             DO icenter = 1, max_nbr_center
@@ -487,6 +510,7 @@ CONTAINS
                   !
                   ! Optimize the response wavefunctions
                   CALL linres_solver(p_env, qs_env, psi1, h1_psi0, psi0_order, output_unit, should_stop)
+                  dxp_converged = dxp_converged .AND. linres_control%converged
                   !
                   IF (output_unit > 0) THEN
                      WRITE (output_unit, "(T10,A,/)")&
@@ -509,13 +533,17 @@ CONTAINS
                      current_env%full_done(idir*ispin, icenter) = .TRUE.
                   END DO ! ispin
                   !
+                  ! the next run does not solve the centers up to icenter again: all of them must be converged
+                  IF (dxp_converged) THEN
+                     CALL linres_write_restart(qs_env, lr_section, psi1_D(:, idir), idir, "nmr_dxp-", ind=icenter, &
+                                               orbitals=psi0_order, &
+                                               centers_and_solving_order=centers_and_solving_order)
+                  END IF
                ELSE
                   DO ispin = 1, nspins
                      current_env%full_done(idir*ispin, icenter) = .TRUE.
                   END DO ! ispin
                END IF
-               CALL linres_write_restart(qs_env, lr_section, psi1_D(:, idir), idir, "nmr_dxp-", ind=icenter)
-
             END DO ! center
             !
             ! print response functions
@@ -536,7 +564,7 @@ CONTAINS
          ! clean up
          CALL cp_fm_release(fm_work_ii)
          CALL cp_fm_release(fm_work_iii)
-         DEALLOCATE (dkl_vec_ii, dkl_vec_iii, vecbuf_dklxp0)
+         DEALLOCATE (centers_and_solving_order, dkl_vec_ii, dkl_vec_iii, vecbuf_dklxp0)
 
       END IF
       !
@@ -665,7 +693,7 @@ CONTAINS
 
       IF (output_unit > 0) THEN
          WRITE (output_unit, "(/,T20,A,/)") "*** Start current Calculation ***"
-         WRITE (output_unit, "(T10,A,/)") "Inizialization of the current environment"
+         WRITE (output_unit, "(T10,A,/)") "Initialization of the current environment"
       END IF
 
       CALL current_env_cleanup(current_env)
@@ -688,6 +716,12 @@ CONTAINS
          current_env%gauge_name = "R_AND_STEP_FUNCTION"
       CASE (current_gauge_atom)
          current_env%gauge_name = "ATOM"
+         IF (.NOT. cell%orthorhombic .OR. &
+             ANY([cell%hmat(1, 1), cell%hmat(2, 2), cell%hmat(3, 3)] < 0.0_dp)) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "The induced current with GAUGE ATOM is implemented only for orthorhombic cells with "// &
+                          "A, B, C along +x, +y, +z. Use GAUGE R_AND_STEP_FUNCTION for other cells.")
+         END IF
       CASE DEFAULT
          CPABORT("Unknown gauge, try again...")
       END SELECT
@@ -737,7 +771,7 @@ CONTAINS
       CALL section_vals_val_get(current_section, "FORCE_NO_FULL", l_val=force_no_full)
       IF (force_no_full) current_env%full = .FALSE.
       !
-      ! Check if restat also psi0 should be restarted
+      ! Check if restart also psi0 should be restarted
       !IF(current_env%restart_current .AND. scf_control%density_guess/=restart_guess)THEN
       !   CPABORT("restart_nmr requires density_guess=restart")
       !ENDIF
@@ -821,7 +855,7 @@ CONTAINS
             DO istate = 1, SIZE(center_array, 2)
                DO i = 1, SIZE(selected_states_on_atom_list, 1)
                   iatom = selected_states_on_atom_list(i)
-                  r(:) = pbc(center_array(1:3, istate) - particle_set(iatom)%r(:), cell)
+                  r(:) = pbc(particle_set(iatom)%r(:), center_array(1:3, istate), cell)
                   ! SQRT(DOT_PRODUCT(r, r)) <= current_env%selected_states_atom_radius
                   IF ((DOT_PRODUCT(r, r)) <= (current_env%selected_states_atom_radius &
                                               *current_env%selected_states_atom_radius)) &

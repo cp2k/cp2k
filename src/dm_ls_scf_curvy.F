@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -196,7 +196,7 @@ CONTAINS
                         curvy_data%matrix_BCH, ls_scf_env%eps_filter, step_size, curvy_data%BCH_saved, &
                         curvy_data%n_bch_hist)
 
-! line_search type has the value appropriate to the numeber of energy calculations needed
+! line_search type has the value appropriate to the number of energy calculations needed
       curvy_data%line_search_step = MOD(curvy_data%line_search_step, curvy_data%line_search_type) + 1
       IF (curvy_data%line_search_step == 1) THEN
          DO ispin = 1, SIZE(curvy_data%matrix_p)

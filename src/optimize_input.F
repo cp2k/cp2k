@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -322,7 +322,7 @@ CONTAINS
                                   input_path=input_path, output_path=output_path, &
                                   mpi_comm=mpi_comm_minion, initial_variables=initial_variables, ierr=ierr)
 
-            ! set to zero initialy, for easier mp_summing
+            ! set to zero initially, for easier mp_summing
             energy_var = 0.0_dp
             force_var = 0.0_dp
 

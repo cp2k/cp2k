@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -305,7 +305,7 @@ CONTAINS
                            z, -y, -x, -z, y, -x, -z, -y, x, -z, -y, -x], [3, nd])
             END DO
          ELSE
-            CPABORT("Subsytem D: np is not modulo 3 (check argument #3)")
+            CPABORT("Subsystem D: np is not modulo 3 (check argument #3)")
          END IF
          nlgp = nlgp + nd*np/3
       CASE DEFAULT

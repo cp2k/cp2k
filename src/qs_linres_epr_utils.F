@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -139,7 +139,7 @@ CONTAINS
                       pw_env=pw_env, &
                       scf_control=scf_control)
       !
-      ! Check if restat also psi0 should be restarted
+      ! Check if restart also psi0 should be restarted
       !IF(epr_env%restart_epr .AND. scf_control%density_guess/=restart_guess)THEN
       !   CPABORT("restart_epr requires density_guess=restart")
       !ENDIF

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -439,6 +439,8 @@ CONTAINS
          ! matching orbit or a taken slot gives an atom-order-dependent partition
          ! and aborts
          refj = 0
+         n_cand(1:3) = 0
+         res_cand = 0.0_dp
          DO j = 1, nref
             jatom = ref_atom(j)
             IF (group_of_atom(jatom) /= group_of_atom(iatom)) CYCLE
@@ -494,8 +496,6 @@ CONTAINS
             ref_base(refj) = uf%n_channels + 1
             uf%n_channels = uf%n_channels + (last_sgf(iatom) - first_sgf(iatom) + 1)
             uf%channel_group(ref_base(refj):uf%n_channels) = group_of_atom(iatom)
-            n_cand(1:3) = 0
-            res_cand = 0.0_dp
          END IF
 
          slot_count(refj) = slot_count(refj) + 1

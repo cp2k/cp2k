@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -78,7 +78,7 @@ CONTAINS
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="SHG_INTEGRALS_TEST", &
                           description="Parameters for testing the SHG 2-center integrals for "// &
-                          "different r12 operators. Test w.r.t. performance and accurarcy.", &
+                          "different r12 operators. Test w.r.t. performance and accuracy.", &
                           n_keywords=4, n_subsections=1)
 
       CALL create_basis_section(subsection)

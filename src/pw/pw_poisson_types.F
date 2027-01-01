@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -91,7 +91,7 @@ MODULE pw_poisson_types
                                                PS_IMPLICIT = 1400
 
 ! **************************************************************************************************
-!> \brief parameters for the poisson solver independet of input_section
+!> \brief parameters for the poisson solver independent of input_section
 !> \author Ole Schuett
 ! **************************************************************************************************
    TYPE pw_poisson_parameter_type
@@ -140,7 +140,7 @@ MODULE pw_poisson_types
    END TYPE pw_poisson_type
 
 ! **************************************************************************************************
-!> \brief contains all the informations needed by the fft based poisson solvers
+!> \brief contains all the information needed by the fft based poisson solvers
 !> \author JGH,Teo,fawzi
 ! **************************************************************************************************
    TYPE greens_fn_type
@@ -186,7 +186,7 @@ CONTAINS
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       TYPE(pw_grid_type), POINTER                        :: mt_super_ref_pw_grid, dct_pw_grid
 
-      INTEGER                                            :: dim, i, ig, iz, n, nz
+      INTEGER                                            :: dim, i, ig, ix, iy, iz, n, nz
       REAL(KIND=dp)                                      :: g2, g3d, gg, gxy, gz, j0g, j1g, k0g, &
                                                             k1g, rlength, zlength
       REAL(KIND=dp), DIMENSION(3)                        :: abc
@@ -196,7 +196,7 @@ CONTAINS
 
       !CPASSERT(cell%orthorhombic)
       DO i = 1, 3
-         abc(i) = cell_hmat(i, i)
+         abc(i) = ABS(cell_hmat(i, i))
       END DO
       dim = COUNT(poisson_params%periodic == 1)
 
@@ -322,14 +322,16 @@ CONTAINS
          CASE (ANALYTIC2D)
 
             iz = green%special_dimension ! iz is the direction with NO PBC
+            ix = MOD(iz, 3) + 1
+            iy = MOD(iz + 1, 3) + 1
             zlength = green%slab_size ! zlength is the thickness of the cell
             DO ig = grid%first_gne0, grid%ngpts_cut_local
                nz = grid%g_hat(iz, ig)
                g2 = grid%gsq(ig)
                g3d = fourpi/g2
-               gxy = MAX(0.0_dp, g2 - grid%g(iz, ig)*grid%g(iz, ig))
-               gg = 0.5_dp*SQRT(gxy)
-               gf%array(ig) = g3d*(1.0_dp - (-1.0_dp)**nz*EXP(-gg*zlength))
+               ! not SQRT(g2 - gz*gz): with fused multiply-add, this is not exactly 0 for G normal to the slab
+               gxy = SQRT(grid%g(ix, ig)**2 + grid%g(iy, ig)**2)
+               gf%array(ig) = g3d*(1.0_dp - (-1.0_dp)**nz*EXP(-0.5_dp*gxy*zlength))
             END DO
             IF (grid%have_g0) gf%array(1) = 0.0_dp
 

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -48,7 +48,8 @@ MODULE qs_moments
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot,&
                                               dbcsr_dot_batch,&
                                               dbcsr_trace
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
+                                              dbcsr_nbl_pattern_type
    USE cp_dbcsr_operations,             ONLY: cp_dbcsr_sm_fm_multiply,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
@@ -158,7 +159,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief ...
 !> \param qs_env ...
-!> \param moments ...
+!> \param moments blocks of the orbital neighbor list that are missing are added
 !> \param nmoments ...
 !> \param ref_point ...
 !> \param ref_points ...
@@ -193,6 +194,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3)                        :: half_cell, ra, rab, rac, rb, rbc, rc
       TYPE(block_p_type), ALLOCATABLE, DIMENSION(:)      :: mint
       TYPE(cell_type), POINTER                           :: cell
+      TYPE(dbcsr_nbl_pattern_type)                       :: sab_orb_blocks
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
       TYPE(gto_basis_set_type), POINTER                  :: basis_set_a, basis_set_b
       TYPE(neighbor_list_iterator_p_type), &
@@ -229,6 +231,12 @@ CONTAINS
       IF (my_minimum_image) THEN
          half_cell = 0.5_dp*NORM2(cell%hmat, DIM=1)
       END IF
+
+      ! Some callers create the moment matrices as copies of the overlap matrix,
+      ! which lacks the blocks removed by EPS_FILTER_MATRIX.
+      DO i = component_start, nm
+         CALL cp_dbcsr_alloc_block_from_nbl(moments(i)%matrix, sab_orb, sab_orb_blocks)
+      END DO
 
       nkind = SIZE(qs_kind_set)
       ! Allocate work storage
@@ -3388,7 +3396,7 @@ CONTAINS
 !> \brief Add the spin-orbit coupling operator V^SOC(k) = sigma . V(k) (or its k-derivative) to a
 !>        2*nao spinor matrix. The real-space components VSOC_rs store V^SOC without the imaginary
 !>        unit (real, antisymmetric), so the physical Hermitian component is W_c = i*V_c(k). The
-!>        Pauli placement mirrors H_KS_spinor_kp in post_scf_bandstructure_utils.F:
+!>        Pauli placement mirrors project_soc in post_scf_bandstructure_utils.F:
 !>        uu += W_z ; dd += -W_z ; ud += W_x + i*W_y ; du += W_x - i*W_y.
 !> \param mat_spinor 2*nao spinor matrix to be updated in place
 !> \param VSOC_rs real-space SOC images, dim (3=xyz, nao, nao, n_img)
@@ -3756,8 +3764,7 @@ CONTAINS
                                                             cfm_moment, cfm_operator, cfm_work
       TYPE(cp_cfm_type), POINTER                         :: cmo_coeff_source
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
-      TYPE(cp_fm_type)                                   :: fm_dummy, fm_mo_coeff_global, &
-                                                            fm_operator_imag, fm_operator_real
+      TYPE(cp_fm_type)                                   :: fm_dummy, fm_mo_coeff_global
       TYPE(cp_fm_type), POINTER                          :: fm_mo_coeff_source
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: overlap_deriv, overlap_deriv_xyz
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -3857,8 +3864,6 @@ CONTAINS
             CALL cp_fm_struct_create(fm_struct, nrow_global=nao, ncol_global=nao, &
                                      para_env=para_env, context=blacs_env_all)
             CALL cp_cfm_create(cfm_operator, fm_struct)
-            CALL cp_fm_create(fm_operator_real, fm_struct)
-            CALL cp_fm_create(fm_operator_imag, fm_struct)
             CALL cp_fm_struct_release(fm_struct)
 
             IF (my_kpgrp) THEN
@@ -3896,9 +3901,7 @@ CONTAINS
 
             DO i_dir = 1, 3
                ! The derivative transforms are anti-Hermitian at each k point.
-               CALL rskp_transform_evaluate(transform, i_dir, ikp, kpoints_scf%xkp, &
-                                            fm_operator_real, fm_operator_imag)
-               CALL cp_fm_to_cfm(fm_operator_real, fm_operator_imag, cfm_operator)
+               CALL rskp_transform_evaluate(transform, i_dir, ikp, kpoints_scf%xkp, cfm=cfm_operator)
                CALL parallel_gemm("N", "N", nao, nmo, nao, z_one, cfm_operator, &
                                   cfm_mo_coeff_global, z_zero, cfm_work)
                CALL parallel_gemm("C", "N", nmo, nmo, nao, z_one, cfm_mo_coeff_global, &
@@ -3920,8 +3923,6 @@ CONTAINS
             CALL cp_cfm_release(cfm_work)
             CALL cp_cfm_release(cfm_moment)
             CALL cp_cfm_release(cfm_operator)
-            CALL cp_fm_release(fm_operator_real)
-            CALL cp_fm_release(fm_operator_imag)
             DEALLOCATE (eigenvalues_kp)
          END DO
       END DO

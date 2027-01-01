@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -333,7 +333,7 @@ CONTAINS
          IF (tmc_env%params%task_type == task_type_MC) THEN
             IF (tmc_env%params%move_types%mv_weight(mv_type_MD) > 0.0_dp) THEN
                CALL init_vel(vel=global_tree%conf(i)%elem%vel, atoms=tmc_env%params%atoms, &
-                             temerature=tmc_env%params%Temp(i), &
+                             temperature=tmc_env%params%Temp(i), &
                              rng_stream=tmc_env%rng_stream, &
                              rnd_seed=global_tree%conf(i)%elem%rng_seed)
                global_tree%conf(i)%elem%ekin = calc_e_kin(vel=global_tree%conf(i)%elem%vel, &

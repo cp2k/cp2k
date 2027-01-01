@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -471,7 +471,7 @@ CONTAINS
          CASE (mp2_ri_optimize_basis)
             WRITE (unit_nr, '(T2,A)') "MP2| Optimize RI auxiliary basis"
          CASE (ri_rs_rpa_method)
-            WRITE (unit_nr, '(T2,A)') "RI-RS-RPA| using real-space RI with k-point sampling"
+            WRITE (unit_nr, '(T2,A)') "RI-RS-RPA| using the real-space resolution of the identity"
          CASE DEFAULT
             CPABORT("Unknown MP2 method")
          END SELECT

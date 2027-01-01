@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -53,7 +53,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief ... Collect the Q(w) (fm_mat_Q) matrix to create rpa_sigma a derived type variable.
-!>             and write out the choosen parametrization for the cubic spline.
+!>             and write out the chosen parametrization for the cubic spline.
 !> \param rpa_sigma ...
 !> \param sigma_param ...
 !> \param fm_mat_Q ...

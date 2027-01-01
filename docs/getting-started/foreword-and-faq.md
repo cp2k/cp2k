@@ -10,9 +10,8 @@ While CP2K started as an implementation of quantum chemical methods (more specif
 `QUICKSTEP` module, as presented at [](#VandeVondele2005)) for molecular dynamics simulation,
 decades of ensuing development has witnessed a vast team of collaborators with their innumerable
 contributions and the ever-growing user base with their valuable feedbacks, to whom we wish to
-express sincere gratitude. As CP2K is freely available in various ways and does not requite
-registration to use, it is difficult to gather accurate usage stats; but the
-[list of publications using CP2K](https://www.cp2k.org/science) speaks for itself.
+express sincere gratitude. The
+[list of selected publications using CP2K](https://www.cp2k.org/science) really speaks for itself.
 
 We would like to ask you, users of CP2K, to acknowledge our work by citing the publications as
 listed on the [Bibliography](../bibliography) page and printed as REFERENCES at the end of output
@@ -36,7 +35,7 @@ Historically there were two formulations developed for _ab initio_ molecular dyn
 the Car-Parrinello Molecular Dynamics ({term}`CPMD`), and the Born-Oppenheimer Molecular Dynamics
 ({term}`BOMD`). A program named simply also as `CPMD` began its development back in the 1990s
 featuring the Car-Parrinello Molecular Dynamics; the sister project, named as CP2K, would become its
-spiritual successor in the wake of the New Millenium.
+spiritual successor in the wake of the New Millennium.
 
 Due to the fact that the original CPMD formulation has not actually been implemented yet, the name
 CP2K may sound slightly non-indicative. The BOMD formulation is the major one employed by CP2K and
@@ -154,8 +153,8 @@ match its crystal structure; this is because the ordered packing pattern in the 
 creates an environment capable of driving conformational changes. Oftentimes literatures convert a
 periodic structure to an isolated model of finite size and apply modifications on the edge in the
 form of terminal capping atoms/groups or point charges; these treatments are usually intended to
-adapt the structure to quantum chemical softwares with no PBC support, but in CP2K they may not
-offer extra advantages over an appropriate PBC for translational symmetry.
+adapt the structure to quantum chemical software with no PBC support, but in CP2K they may not offer
+extra advantages over an appropriate PBC for translational symmetry.
 
 In certain cases, the same process can be simulated both with and without PBC. For example, the
 reaction between hydroxyl and hydrogen may be modelled as a single $\mathrm{H_2}$ molecule colliding
@@ -172,6 +171,17 @@ features in the `QUICKSTEP` module of CP2K, as elaborated on [](../methods/dft/k
 very active field of development, with many new implementations and performance enhancement becoming
 available only recently; so, stay tuned and do not get distracted by outdated unofficial accounts.
 
+## How large is CP2K's user base?
+
+There is no requirement to register for using CP2K and the code is freely available in various ways;
+this makes it difficult to gather accurate usage stats. To provide feedback to funding agencies we
+therefor look at citations of method papers, or look at website access. The latter info can be found
+here:
+
+- [Main site](https://awstats.cp2k.org/www.cp2k.org/)
+- [Manual site](https://awstats.cp2k.org/manual.cp2k.org/)
+- [GitHub Download](https://www.cp2k.org/static/download_stats.html)
+
 ## What is the software ecosystem of CP2K like?
 
 There is a large arsenal of third-party auxiliary programs and libraries, interfaced with CP2K in
@@ -184,6 +194,9 @@ computation and pre- and post-processing workflow. See for instance:
 
 ## Where can I reach out to the community for asking questions, making contributions, etc.?
 
-Please find the `SUPPORT.md` document for discussion venues, recommended practice for requesting
-help, and possible ways of contribution. These contents are previously on this page but have been
-refactored for brevity.
+See documents:
+
+- [SUPPORT.md](https://github.com/cp2k/cp2k/blob/master/SUPPORT.md) for discussion venues and
+  recommended practice for requesting help;
+- [CONTRIBUTING.md](https://github.com/cp2k/cp2k/blob/master/CONTRIBUTING.md) for possible ways of
+  making contributions.

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -31,7 +31,7 @@
 !> 77 - 78       LString(2)      element       Element symbol, right-justified.
 !> 79 - 80       LString(2)      charge        Charge on the atom.
 !>
-!> 81 -          Real(*)         Charge Ext.   This last field is an extenstion to
+!> 81 -          Real(*)         Charge Ext.   This last field is an extension to
 !>                                             standard PDB to provide a full charge
 !>                                             without limitation of digits.
 !>

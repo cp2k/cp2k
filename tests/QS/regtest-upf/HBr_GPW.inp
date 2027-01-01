@@ -46,7 +46,8 @@
     &END COORD
     &KIND H
       BASIS_SET DZVP-MOLOPT-PBE-GTH-q1
-      POTENTIAL UPF ../regtest-kind/H.pbe-hgh.UPF
+      POTENTIAL UPF
+      POTENTIAL_FILE_NAME ../regtest-kind/H.pbe-hgh.UPF
     &END KIND
     &KIND Br
       BASIS_SET DZVP-MOLOPT-PBE-GTH-q7

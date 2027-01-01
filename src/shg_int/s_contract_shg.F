@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -987,7 +987,7 @@ CONTAINS
 !>         integrals and their scalar derivatives
 !> \param npgfa number of primitive Gaussian on a
 !> \param nshella number of shells for a
-!> \param scon_ra2m contraction matrix on a containg the combinatorial factors
+!> \param scon_ra2m contraction matrix on a containing the combinatorial factors
 !> \param npgfb number of primitive Gaussian on b
 !> \param nshellb number of shells for b
 !> \param sconb SHG contraction/normalization matrix for b

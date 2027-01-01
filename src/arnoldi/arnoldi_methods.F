@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -46,10 +46,10 @@ MODULE arnoldi_methods
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Alogorithm for the implicit restarts in the arnoldi method
+!> \brief Algorithm for the implicit restarts in the arnoldi method
 !>        this is an early implementation which scales subspace size^4
 !>        by replacing the lapack calls with direct math the
-!>        QR and  gemms can be made linear and a N^2 sacling will be acchieved
+!>        QR and  gemms can be made linear and a N^2 sacling will be achieved
 !>        however this already sets the framework but should be used with care.
 !>        Currently all based on lapack.
 !> \param arnoldi_env ...
@@ -168,7 +168,7 @@ CONTAINS
       ndim = control%current_step
       ALLOCATE (levec(ndim, ndim))
 
-      ! Needs antoher interface as the calls to real and complex geev differ (sucks!)
+      ! Needs another interface as the calls to real and complex geev differ (sucks!)
       ! only perform the diagonalization on processors which hold data
       IF (control%generalized_ev) THEN
          CALL arnoldi_symm_local_diag('V', ar_data%Hessenberg(1:ndim, 1:ndim), ndim, &

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -16,6 +16,7 @@ MODULE gw_ri_rs_kp
                                               compute_W0,&
                                               compute_chi,&
                                               compute_sigma_c_from_w_pq,&
+                                              prepare_band_orbitals_of_sigma_c,&
                                               prepare_ri_rs,&
                                               release_gw_work
    USE gw_utils,                        ONLY: de_init_bs_env,&
@@ -86,6 +87,7 @@ CONTAINS
 !>  (9) V_ll′(q) = Σ_PQ Z_lP(q) [K(q)K(q)†]_PQ Z_l′Q(q)*,
 !>      V_ll′(R) = Re[Σ_q w_q exp(-iq·R) V_ll′(q)] + ΔV_Γ,ll′(R),
 !>      Σˣ_ll′(R;σ) = -G^occ_ll′(R,0;σ) V_ll′(R).
+!>      Slab on a Γ-centred mesh: [M(0)⁻¹V(0)M(0)⁻¹]_PQ instead of [K(0)K(0)†]_PQ at q = 0.
 !>
 !> (10) Σˣ_ll′(k;σ) = Σ_R exp(ik·R) Σˣ_ll′(R;σ),
 !>      Σˣ_nkσ = Σ_ll′ ψ_nkσ(r_l)* Σˣ_ll′(k;σ) ψ_nkσ(r_l′).
@@ -169,6 +171,7 @@ CONTAINS
       n_mo = bs_env%n_mo_retained
       e_fermi_scf = bs_env%e_fermi
       IF (bs_env%gw_flavour == evGW0) ALLOCATE (eigenvalues_G_next(n_mo, nkp, bs_env%n_spin))
+      CALL prepare_band_orbitals_of_sigma_c(bs_env, gwkp_env)
 
       ! G₀W₀ takes one cycle. evGW₀ updates G on the SCF mesh while W₀ stays fixed.
       DO i_iter = 1, bs_env%evgw0_n_iter

@@ -89,6 +89,11 @@
         EPS_SCF 1.0E-5
         MAX_SCF 2
       &END OUTER_SCF
+      &PRINT
+        &RESTART
+          FILENAME state_1
+        &END RESTART
+      &END PRINT
     &END SCF
     &XC
       &XC_FUNCTIONAL
@@ -151,6 +156,11 @@
         EPS_SCF 1.0E-5
         MAX_SCF 2
       &END OUTER_SCF
+      &PRINT
+        &RESTART
+          FILENAME state_2
+        &END RESTART
+      &END PRINT
     &END SCF
     &XC
       &XC_FUNCTIONAL

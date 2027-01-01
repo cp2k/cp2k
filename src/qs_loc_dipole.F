@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -108,7 +108,7 @@ CONTAINS
             rcc = pbc(rcc, cell)
             charge_tot = REAL(dft_control%charge, KIND=dp)
             ria = twopi*MATMUL(cell%h_inv, rcc)
-            zphase = CMPLX(COS(ria), SIN(ria), KIND=dp)**charge_tot
+            zphase = CMPLX(COS(ria), -SIN(ria), KIND=dp)**charge_tot
             ggamma = z_one
 
             ! Nuclear charges

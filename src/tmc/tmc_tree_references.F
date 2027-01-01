@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -111,7 +111,7 @@ CONTAINS
       CALL search_and_remove_reference_in_list(gt_ptr=gt_ptr, &
                                                elem=gt_ptr%conf(gt_ptr%mv_conf)%elem, tmc_env=tmc_env)
 
-      ! in case of parallel tempering also the reference in the second swaped configuration has to be removed
+      ! in case of parallel tempering also the reference in the second swapped configuration has to be removed
       IF (gt_ptr%swaped) THEN
          CALL search_and_remove_reference_in_list(gt_ptr=gt_ptr, &
                                                   elem=gt_ptr%conf(gt_ptr%mv_conf + 1)%elem, tmc_env=tmc_env)
@@ -168,7 +168,7 @@ CONTAINS
                             cp_to_string(ptr%sub_tree_nr)// &
                             "element "//cp_to_string(ptr%nr)// &
                             "global tree element"//cp_to_string(tmp_gt_list_ptr%gt_elem%nr)// &
-                            "swaped"//cp_to_string(tmp_gt_list_ptr%gt_elem%swaped)// &
+                            "swapped"//cp_to_string(tmp_gt_list_ptr%gt_elem%swaped)// &
                             "moved elem"//cp_to_string(tmp_gt_list_ptr%gt_elem%mv_conf)// &
                             "with the related subtree, elements: "// &
                             TRIM(ADJUSTL(list_of_nr)))

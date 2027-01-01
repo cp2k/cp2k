@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -77,7 +77,7 @@ CONTAINS
 !> \param compute_tau reconstruct the kinetic-energy density instead of rho
 !> \param rho_source density structure providing the smooth rho or tau field
 !> \param allow_nonorthorhombic permit a general cell for non-XRD reconstruction
-!> \date   14.03.2008 (splitted from the routine xray_diffraction_spectrum)
+!> \date   14.03.2008 (split from the routine xray_diffraction_spectrum)
 !> \author Matthias Krack
 !> \note   This code assumes that the g-vectors are ordered (in gsq and %cc)
 ! **************************************************************************************************
@@ -103,7 +103,7 @@ CONTAINS
          json, la, lb, maxco, maxso, na, natom, nb, ncoa, ncob, ncotot, nkind, nsatbas, nset, &
          nsoa, nsob, nsotot, nspin
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, lmax, lmin, npgf, o2nindex
-      LOGICAL                                            :: my_compute_tau, orthorhombic, paw_atom, &
+      LOGICAL                                            :: my_compute_tau, paw_atom, &
                                                             permit_nonorthorhombic
       REAL(KIND=dp)                                      :: alpha, eps_rho_gspace, rho_total, scale, &
                                                             volume
@@ -198,11 +198,10 @@ CONTAINS
 
       rho_soft = pw_integrate_function(rhotot_elec_gspace, isign=-1)
 
-      CALL get_pw_grid_info(pw_grid=rhotot_elec_gspace%pw_grid, vol=volume, &
-                            orthorhombic=orthorhombic)
+      CALL get_pw_grid_info(pw_grid=rhotot_elec_gspace%pw_grid, vol=volume)
       permit_nonorthorhombic = .FALSE.
       IF (PRESENT(allow_nonorthorhombic)) permit_nonorthorhombic = allow_nonorthorhombic
-      IF (.NOT. orthorhombic .AND. .NOT. permit_nonorthorhombic) THEN
+      IF (.NOT. cell%orthorhombic .AND. .NOT. permit_nonorthorhombic) THEN
          CALL cp_abort(__LOCATION__, &
                        "The calculation of XRD spectra for non-orthorhombic cells is not implemented")
       END IF

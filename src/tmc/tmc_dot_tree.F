@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -290,7 +290,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief creates new dot and arrow from element one level up (for subtree)
-!>        additional handling of nodes with swaped elements
+!>        additional handling of nodes with swapped elements
 !> \param new_element the actual global element
 !> \param tmc_params ...
 !> \author Mandes 12.2012

@@ -95,7 +95,7 @@ points (gray) sampled.
 This type of sampling is employed for isolated molecules and porous periodic structures suchs as
 metal-organic frameworks (MOFs). All grid points within a given spherical shell around the atom are
 included in the fitting, see Figure 1. The spherical shells are defined by a minimal radius
-$r_\mathrm{min}$ and a maximal radius $r_\mathrm{max}$. The paramters $r_\mathrm{min}$ and
+$r_\mathrm{min}$ and a maximal radius $r_\mathrm{max}$. The parameters $r_\mathrm{min}$ and
 $r_\mathrm{max}$ can be defined specifically for each element and are, by default, based on the van
 der Waals (vdW) radii. For the vdW radii, the values from the Cambridge Structural Database
 `CAMBRIDGE` or the Universal Force Field `UFF` can be specified via
@@ -329,7 +329,7 @@ Use the keyword
 [AUTO_RMIN_SCALE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.RESP.SPHERE_SAMPLING.AUTO_RMIN_SCALE) and
 [AUTO_RMAX_SCALE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.RESP.SPHERE_SAMPLING.AUTO_RMAX_SCALE) to scale
 the van der Waals radii as described above. Note that small numerical deviations compared to the
-*REPEAT code* are possible since the fitting is embedded in a GPW framwork as described in
+*REPEAT code* are possible since the fitting is embedded in a GPW framework as described in
 [Phys. Chem. Chem. Phys., 17 , 14307-14316 (2015)](https://doi.org/10.1039/C4CP04638B) , whereas the
 *REPEAT code* uses Ewald summation.
 

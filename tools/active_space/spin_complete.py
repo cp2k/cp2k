@@ -40,7 +40,7 @@ def pair_maps(strings, n, pairs, same):
     return group, det.ravel()[order], (p * n + q).ravel()[order], phase.ravel()[order]
 
 
-def diagonalize(h1, eri, pairs, strings):
+def projected_operators(h1, eri, pairs, strings):
     """Build the physical Hamiltonian and spin operator only on selected pairs."""
     n = len(h1)
     size = len(strings)
@@ -81,6 +81,12 @@ def diagonalize(h1, eri, pairs, strings):
                 (phase[swap], (ij[0][swap], ij[1][swap])), shape=ham.shape
             )
         del left, right, ij, phase, values
+    return ham, spin, maps
+
+
+def diagonalize(h1, eri, pairs, strings):
+    ham, spin, maps = projected_operators(h1, eri, pairs, strings)
+    size = len(strings)
     if size == 1:
         x = np.ones(1)
     else:

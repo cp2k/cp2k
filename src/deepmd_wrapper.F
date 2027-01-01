@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -184,7 +184,7 @@ CONTAINS
    END SUBROUTINE deepmd_model_compute
 
 ! **************************************************************************************************
-!> \brief Releases a deepmd model and all its ressources.
+!> \brief Releases a deepmd model and all its resources.
 !> \param model Pointer to the DP model.
 ! **************************************************************************************************
    SUBROUTINE deepmd_model_release(model)

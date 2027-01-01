@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -317,7 +317,8 @@ GRID_DEVICE static void prepare_pab(const enum grid_func func, const orbital a,
                                     const double zetb, const double pab_val,
                                     cab_store *cab) {
 
-  // This switch statment will be in an inner loop but only with few iterations.
+  // This switch statement will be in an inner loop but only with few
+  // iterations.
   switch (func) {
   case GRID_FUNC_AB:
     prepare_pab_AB(a, b, pab_val, cab);

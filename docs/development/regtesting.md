@@ -6,6 +6,8 @@ and after a modification reduces the risk of introducing unintended regressions.
 strongly encouraged to run at least a representative test set before relying on a self-built CP2K
 binary for production calculations.
 
+For visibility, the soft link `./tests/README.md` redirects to this page.
+
 ## Dashboard
 
 A number of regression-test configurations are run automatically by members of the CP2K community.
@@ -19,14 +21,16 @@ similar system.
 We aim for the regression suite to exercise as much of CP2K as practical. Regular
 [coverage reports](https://www.cp2k.org/static/coverage/) help identify poorly tested paths. When
 adding functionality, please add a focused test where possible; improving coverage is a useful
-contribution in its own right.
+contribution in its own right. Existing features yet to be covered by tests are tracked in issue
+[#4694](https://github.com/cp2k/cp2k/issues/4694).
 
 ## How does it work?
 
 The regression suite is run by
 [`tests/do_regtest.py`](https://github.com/cp2k/cp2k/blob/master/tests/do_regtest.py). The driver:
 
-- runs the standalone unit-test executables listed in `tests/UNIT_TESTS`;
+- runs the standalone unit-test executables in the installation directory of the binaries if CP2K is
+  built with the CMake option `-DCP2K_INSTALL_UNITTESTS=ON`;
 - runs the input-based tests listed through `tests/TEST_DIRS` and their `TEST_FILES.toml` files;
 - compares selected output values with validated references; and
 - prints a summary and writes detailed failures to `error_summary` in the test work directory.
@@ -171,25 +175,51 @@ The test suite is controlled by files in the
 - `TEST_DIRS` lists the regression-test directories. A line can also contain conditions on the CP2K
   feature flags or on the number of MPI ranks, so that a directory is run only when it is
   applicable.
-- `UNIT_TESTS` lists standalone unit-test executables run by the driver.
-- `TEST_FILES.toml` exists in each regression-test directory. Its entries associate a CP2K input
-  file with zero or more matcher specifications. An input is executed only once even when several
-  quantities are checked.
-- `matchers.py` implements the available matchers. A matcher specification normally names the
-  matcher and gives its reference value and tolerance; it may also select a generated output file.
+- `TEST_FILES.toml` exists in each regression-test directory. Each entry associates a CP2K input
+  file with zero or more matcher specifications; an input is executed only once even when several
+  items are checked. Entries are executed in the same order as listed in `TEST_FILES.toml`, so any
+  of the output files from an earlier input can be read in later inputs of the same directory.
+- `matchers.toml` lists the available matchers derived from the implemented classes in the separate
+  `matcher_classes.py`. A matcher specification normally names the matcher and gives its reference
+  value and tolerance; it may also select a generated output file.
 
-To add a regression test, place a focused input in an appropriate directory (or create a new one),
-record the quantities to be checked in `TEST_FILES.toml`, and ensure that the directory is listed in
-`TEST_DIRS`. Adding a short comment about what a test covers can make later failures much easier to
-diagnose.
+To add a regression test, place a focused input in an appropriate directory (or create a new one and
+list it together with requirements in `TEST_DIRS`) and record the items to be checked in the entry
+of `TEST_FILES.toml`. Optionally, adding a short comment about what a test covers can make later
+failures much easier to diagnose. Existing matcher from `matchers.toml` can be reused, or when
+necessary, a new custom matcher derived from one of the classes in `matcher_classes.py` can be added
+to `matchers.toml` for usage. The following classes are available:
+
+- `GenericMatcher` is for the reference value and tolerance of a numerical result. For instance, the
+  `M011` matcher in `matchers.toml` with `pattern = 'ENERGY| Total FORCE_EVAL'` and `column  = 9`
+  locates the numerical result in the 9th field (column) on the *last* line of the main output file
+  that matches the text pattern `ENERGY| Total FORCE_EVAL`; to check that the value is within 1e-14
+  of the expected -23.366642891095845 (either decimal or scientific notation is okay), the
+  `TEST_FILES.toml` entry is given as `{matcher = "M011", tol = 1e-14, ref = -23.366642891095845}`.
+- `TextMatcher` is for the presence or absence of a plaintext string. The derived matchers are
+  `TextPresent` and `TextAbsent` in `matchers.toml`; to check that the SCF cycles have converged,
+  for example, the entry is given as `{matcher = "TextAbsent", text = "SCF run NOT converged"}`.
 
 ```{note}
-Only directories listed in `TEST_DIRS` are considered by the driver.  If a new test directory is not
-listed there, the test will never be run and cannot detect later regressions.
+Only directories listed in `TEST_DIRS` are considered by the driver. If a directory is not listed
+there, the test will never be run and cannot detect later regressions. For instance, the directories
+named `untested_inputs` list input files which have a more meaningful setup compared to the regtests
+but that are not checked at every single commit.
 ```
 
 When changing a reference value or tolerance, explain why in the corresponding pull request.
 Tolerances should allow expected numerical variation without hiding meaningful regressions.
+
+There is a very large number of tests. For this reason, each individual test should be fast (e.g.
+shorter than a minute on a regular laptop with an `sdbg` version of the code). Since these tests do
+not need to return meaningful results (just consistent results), one can use e.g. small basis sets,
+low cutoffs, small EPS_DEFAULT, ... Similarly, each test should not use too much disk space; one
+should use a lower `PRINT_LEVEL` together with selectively activated printkeys, accompanied by e.g.
+turning off the binary wavefunction restarts from `FORCE_EVAL/DFT/SCF/PRINT/RESTART` in a QS run.
+
+If justified or unavoidable, tests that take a long time to run should be registered as an entry in
+`SLOW_TESTS_SUPPRESSIONS`, and tests producing more than 2 MiB of output anytime during execution
+should be registered in `HUGE_TESTS_SUPPRESSIONS`.
 
 ## Run with sbatch
 
@@ -303,7 +333,8 @@ cp2k-source
     ├── do_regtest.py
     ├── TEST_DIRS
     ├── TEST_FILES.toml directories ...
-    └── matchers.py
+    ├── matcher_classes.py
+    └── matchers.toml
 
 cp2k-prebuilt
 └── bin/
@@ -316,11 +347,14 @@ Run the test driver from `cp2k-source` and point it to the prebuilt binary direc
 cd /PATH/TO/cp2k-source
 
 ./tests/do_regtest.py \
-  --skip_unittests \
   --workbasedir "${SCRATCH}/cp2k_regtesting" \
   /PATH/TO/cp2k-prebuilt/bin psmp
 ```
 
-Use `--skip_unittests` only when the precompiled installation does not provide the corresponding
-`*_unittest.psmp` executables. When a compatible data directory is not available in the source tree,
-add `--cp2kdatadir /PATH/TO/data` (or set `CP2K_DATA_DIR`) explicitly.
+When a compatible data directory is not available in the source tree, explicitly add the option
+`--cp2kdatadir /PATH/TO/data` or set the environment variable `CP2K_DATA_DIR`.
+
+Previously, the unit tests were always installed alongside the main CP2K executable, and the option
+`--skip_unittests` was necessary in case they were not available. With the introduction of CMake
+option `CP2K_INSTALL_UNITTESTS`, an opt-out installation no longer needs `--skip_unittests` in the
+subsequent regtests.

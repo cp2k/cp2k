@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -949,7 +949,7 @@ CONTAINS
       CASE DEFAULT
          mm = ABS(m)
          IF (mm > l) CPABORT("m out of bounds")
-! use recurence from numerical recipies
+! use recurrence from numerical recipes
          pmm = 1.0_dp
          IF (mm > 0) THEN
             somx2 = SQRT((1.0_dp - x)*(1.0_dp + x))

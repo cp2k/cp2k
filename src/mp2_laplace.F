@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -58,8 +58,8 @@ CONTAINS
       DO iiB = 1, ncol_local
          i_global = col_indices(iiB)
 
-         iocc = MAX(1, i_global - 1)/virtual + 1
-         avirt = i_global - (iocc - 1)*virtual
+         iocc = (i_global - 1)/virtual + 1
+         avirt = MOD(i_global - 1, virtual) + 1
 
          laplace_transf = EXP(0.5_dp*(Eigenval(iocc) - Eigenval(avirt + homo))*dajquad)
 

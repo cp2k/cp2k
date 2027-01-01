@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -522,7 +522,7 @@ CONTAINS
       END IF
       !
       !
-      ! Dellocate grids for the calculation of jrho and the shift
+      ! Deallocate grids for the calculation of jrho and the shift
       CALL cp_fm_release(psi1)
       CALL cp_fm_release(p_psi1)
 
@@ -588,6 +588,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_jrho_resp'
       INTEGER, PARAMETER                                 :: max_tasks = 2000
+      REAL(KIND=dp), PARAMETER                           :: equal_distance = 1.0E-8_dp
 
       CHARACTER(LEN=default_string_length)               :: basis_type
       INTEGER :: adbmdab_func, bcol, brow, buffer_size_recv, buffer_size_send, cindex, curr_tasks, &
@@ -604,8 +605,8 @@ CONTAINS
                                                             do_igaim, my_retain_rsgrid, my_soft
       REAL(dp), DIMENSION(:, :, :), POINTER              :: my_current, my_gauge, my_rho
       REAL(KIND=dp)                                      :: eps_rho_rspace, f, kind_radius_a, &
-                                                            kind_radius_b, Lxo2, Lyo2, Lzo2, &
-                                                            prefactor, radius, scale, scale2, zetp
+                                                            kind_radius_b, prefactor, radius, &
+                                                            scale, scale2, zetp
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: buf_send
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: buf_a, buf_b, buf_c, buf_d
       REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rb, rp
@@ -714,10 +715,6 @@ CONTAINS
                            maxsgf=maxsgf, &
                            maxsgf_set=maxsgf_set)
 
-      Lxo2 = SQRT(SUM(cell%hmat(:, 1)**2))/2.0_dp
-      Lyo2 = SQRT(SUM(cell%hmat(:, 2)**2))/2.0_dp
-      Lzo2 = SQRT(SUM(cell%hmat(:, 3)**2))/2.0_dp
-
       my_soft = .FALSE.
       IF (PRESENT(soft_valid)) my_soft = soft_valid
       IF (my_soft) THEN
@@ -809,9 +806,9 @@ CONTAINS
          sphi_b => basis_set_b%sphi
          zetb => basis_set_b%zet
 
-         IF (ABS(rab(1)) > Lxo2 .OR. ABS(rab(2)) > Lyo2 .OR. ABS(rab(3)) > Lzo2) THEN
-            CYCLE
-         END IF
+         ! only the nearest periodic image of atom b, or all images that are
+         ! equally far away (within equal_distance, in bohr)
+         IF (NORM2(rab) > NORM2(pbc(particle_set(iatom)%r, particle_set(jatom)%r, cell)) + equal_distance) CYCLE
 
          brow = iatom
          bcol = jatom
@@ -1109,7 +1106,7 @@ CONTAINS
          nb1 = (jpgf - 1)*ncoset(lb_max(jset)) + 1
          nb2 = jpgf*ncoset(lb_max(jset))
 
-         ! Four calls to the general collocate density, to multply the correct function
+         ! Four calls to the general collocate density, to multiply the correct function
          ! to each density matrix
 
          !
@@ -1634,7 +1631,7 @@ CONTAINS
                   point(1) = REAL(i - 1 + lb_local(1) - lb(1), dp)*dr(1)
                   point = pbc(point, cell)
                   !
-                  ! run over the overlaping boxes
+                  ! run over the overlapping boxes
                   natms_local = 0
                   kmin = INT((point(3) + offset(3) - gauge_atom_radius)/dbox(3))
                   kmax = INT((point(3) + offset(3) + gauge_atom_radius)/dbox(3))
@@ -1845,7 +1842,7 @@ CONTAINS
             box_center(3) = (REAL(k, dp) + 0.5_dp)*dbox(3)
             box_center_wrap = pbc(box_center, cell)
             !
-            ! find the atoms that are in the overlaping boxes
+            ! find the atoms that are in the overlapping boxes
             natms_local = 0
             kmin = FLOOR((box_center(3) - gauge_atom_radius)/dbox(3))
             kmax = FLOOR((box_center(3) + gauge_atom_radius)/dbox(3))
@@ -2069,7 +2066,7 @@ CONTAINS
             box_center(2) = (REAL(jbox, dp) + 0.5_dp)*dbox(2)
             box_center(3) = (REAL(kbox, dp) + 0.5_dp)*dbox(3)
             !
-            ! find the atoms that are in the overlaping boxes
+            ! find the atoms that are in the overlapping boxes
             natms_local0 = box(ibox, jbox, kbox)%n
             r_ptr => box(ibox, jbox, kbox)%r
             !
@@ -2446,7 +2443,7 @@ CONTAINS
                                                 moments=op_mom_ao, basis_type=basis_type, &
                                                 minimum_image=.FALSE., ordered=.TRUE.)
             !
-            ! collecte the states that belong to a given center
+            ! collective the states that belong to a given center
             CALL cp_fm_set_all(psi0, 0.0_dp)
             CALL cp_fm_set_all(psi_rxp, 0.0_dp)
             CALL cp_fm_set_all(psi_D, 0.0_dp)
@@ -2503,7 +2500,7 @@ CONTAINS
                END DO
             END DO
             !
-            ! Multuply left and right by the appropriate coefficients and sum into the
+            ! Multiply left and right by the appropriate coefficients and sum into the
             ! correct component of the chi tensor using the appropriate multiplicative factor
             ! (don't forget the occupation number)
             ! Loop over the cartesian components of the tensor
@@ -2832,7 +2829,7 @@ CONTAINS
                                              minimum_image=.FALSE., ordered=.TRUE.)
          !
          !
-         ! Multuply left and right by the appropriate coefficients and sum into the
+         ! Multiply left and right by the appropriate coefficients and sum into the
          ! correct component of the chi tensor using the appropriate multiplicative factor
          ! (don't forget the occupation number)
          ! Loop over the cartesian components of the tensor

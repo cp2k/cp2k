@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -229,41 +229,6 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, &
-                          name="EPS_U_J_LOOP", &
-                          description="Convergence threshold for the self-consistent update of U and J parameters "// &
-                          "in the minimum tracking linear response calculation.", &
-                          repeats=.FALSE., &
-                          n_var=1, &
-                          unit_str="hartree", &
-                          default_r_val=1.0E-2_dp, &
-                          usage="EPS_U_J_LOOP [eV] 0.01")
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, &
-                          name="MTLR_REFERENCE_SCF", &
-                          description="Controls the unperturbed reference SCF for minimum tracking linear "// &
-                          "response. With SCF_GUESS ATOMIC, the default is OFF. If enabled, an unperturbed "// &
-                          "reference SCF is first converged and its orbitals initialize every perturbation. "// &
-                          "With SCF_GUESS RESTART, a reference SCF is required and uses the standard "// &
-                          "restart initial guess.", &
-                          repeats=.FALSE., &
-                          type_of_var=logical_t, &
-                          lone_keyword_l_val=.TRUE., &
-                          usage="MTLR_REFERENCE_SCF ON")
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, &
-                          name="MAX_MTLR_LOOP", &
-                          description="Max number of iterations for calculated self-consistent linear response U and J.", &
-                          repeats=.FALSE., &
-                          default_i_val=10, &
-                          usage="MAX_MTLR_LOOP 10")
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, &
                           name="RELAX_MULTIPLICITY", &
                           variants=["RELAX_MULTIP"], &
                           description="Tolerance in Hartrees. Do not enforce the occupation "// &
@@ -318,7 +283,9 @@ CONTAINS
                           description="For slab calculations with asymmetric geometries, activate the correction of "// &
                           "the electrostatic potential with "// &
                           "by compensating for the surface dipole. Implemented only for slabs with normal "// &
-                          "parallel to one Cartesian axis. The normal direction is given by the keyword SURF_DIP_DIR", &
+                          "parallel to one Cartesian axis. The normal direction is given by the keyword SURF_DIP_DIR. "// &
+                          "The dipole moment of a charged slab depends on the position of the plane where the "// &
+                          "correction is applied: set SURF_DIP_POS to keep this plane fixed when atoms move.", &
                           usage="SURF_DIP", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE., &
@@ -342,7 +309,7 @@ CONTAINS
                           name="SURF_DIP_POS", &
                           description="This keyword assigns an user defined position in Angstroms "// &
                           "in the direction normal to the surface (given by SURF_DIP_DIR). "// &
-                          "The default value is -1.0_dp which appplies the correction at a position "// &
+                          "The default value is -1.0_dp which applies the correction at a position "// &
                           "that has minimum electron density on the grid.", &
                           usage="SURF_DIP_POS -1.0_dp", &
                           default_r_val=-1.0_dp)
@@ -387,6 +354,10 @@ CONTAINS
       CALL keyword_release(keyword)
 
       NULLIFY (subsection)
+      CALL create_mtlr_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
       CALL create_scf_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
@@ -541,6 +512,64 @@ CONTAINS
       CALL section_release(subsection)
 
    END SUBROUTINE create_dft_section
+
+! **************************************************************************************************
+!> \brief Minimum-tracking linear response for Hubbard U and Hund's J.
+!> \param section ...
+! **************************************************************************************************
+   SUBROUTINE create_mtlr_section(section)
+      TYPE(section_type), POINTER :: section
+
+      TYPE(keyword_type), POINTER :: keyword
+      TYPE(section_type), POINTER :: target
+
+      NULLIFY (keyword, target)
+      CALL section_create(section, __LOCATION__, name="MTLR", &
+                          description="Calculate self-consistent Hubbard U and Hund's J with RUN_TYPE MTLR. "// &
+                          "Use UKS and PLUS_U_METHOD LOWDIN or TENSORIAL. All target KINDs are updated together.", &
+                          n_keywords=3, n_subsections=1, repeats=.FALSE.)
+
+      CALL keyword_create(keyword, __LOCATION__, name="MAX_ITER", &
+                          description="Maximum number of U/J iterations.", default_i_val=10, usage="MAX_ITER 10")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="EPS_U_J", &
+                          description="Converge when the changes in both U and J are below this threshold for every target.", &
+                          unit_str="eV", default_r_val=0.1_dp/evolt, usage="EPS_U_J [eV] 0.01")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="REFERENCE_SCF", &
+                          description="Converge an unperturbed reference at each U/J iteration and use its orbitals "// &
+                          "for every perturbation. Required with SCF_GUESS RESTART.", &
+                          default_l_val=.TRUE., lone_keyword_l_val=.TRUE., usage="REFERENCE_SCF ON")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL section_create(target, __LOCATION__, name="TARGET", &
+                          description="Perturb each listed atom separately. Repeat this section to specify "// &
+                          "different perturbation strengths for different targets.", &
+                          n_keywords=2, n_subsections=0, repeats=.TRUE.)
+      CALL keyword_create(keyword, __LOCATION__, name="ATOM", &
+                          description="Global atom indices in the full structure, starting at 1. Select at most one "// &
+                          "representative per KIND with active DFT_PLUS_U. Its U and J apply to the entire KIND.", &
+                          type_of_var=integer_t, n_var=-1, usage="ATOM 9 13")
+      CALL section_add_keyword(target, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="PERTURBATION_STRENGTH", &
+                          description="List of 3 to 9 local perturbations. Each value requires a separate SCF per atom.", &
+                          repeats=.FALSE., n_var=-1, type_of_var=real_t, unit_str="hartree", &
+                          default_r_vals=[-0.2_dp, -0.1_dp, 0.0_dp, 0.1_dp, 0.2_dp]* &
+                          cp_unit_to_cp2k(value=1.0_dp, unit_str="eV"), &
+                          usage="PERTURBATION_STRENGTH [eV] -0.20 -0.10 0.00 0.10 0.20")
+      CALL section_add_keyword(target, keyword)
+      CALL keyword_release(keyword)
+
+      CALL section_add_subsection(section, target)
+      CALL section_release(target)
+   END SUBROUTINE create_mtlr_section
 
 ! **************************************************************************************************
 !> \brief Hairy Probe DFT Model
@@ -1643,7 +1672,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="ASPC_ORDER", &
-                          description="Speciefies how many steps will be used for extrapolation. "// &
+                          description="Specifies how many steps will be used for extrapolation. "// &
                           "One will be always used which is means X(t+dt)=X(t)", &
                           usage="ASPC_ORDER 3", &
                           default_i_val=3)
@@ -1684,7 +1713,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="SC_CHECK_START", &
-                          description="Speciefies how many iteration steps will be done without "// &
+                          description="Specifies how many iteration steps will be done without "// &
                           "a check for self consistency. Can save some time in big calculations.", &
                           usage="SC_CHECK_START 3", &
                           default_i_val=0)
@@ -1786,7 +1815,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="VELOCITY_GAUGE", &
                           description="Perform propagation in the velocity gauge using the explicit vector potential"// &
-                          " only a constant vector potential as of now (corresonding to a delta-pulse)."// &
+                          " only a constant vector potential as of now (corresponding to a delta-pulse)."// &
                           " uses DELTA_PULSE_SCALE and DELTA_PULSE_DIRECTION to define the vector potential", &
                           usage="VELOCITY_GAUGE T", &
                           default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
@@ -1997,7 +2026,7 @@ CONTAINS
       CALL section_add_subsection(print_section, print_key)
       CALL section_release(print_key)
 
-      ! Marek : Add print option for ASCII density files - DEVELPMENT ONLY?
+      ! Marek : Add print option for ASCII density files - DEVELOPMENT ONLY?
       CALL cp_print_key_section_create(print_key, __LOCATION__, "DENSITY_MATRIX", &
                                        description="Prints the density matrix at iterations in clear text to a file", &
                                        print_level=high_print_level, common_iter_levels=0, &

@@ -208,6 +208,16 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
     sed -E \
       -e "/^    cmake:\$/a\\      buildable: false\\n      externals:\\n        - spec: \"cmake@${CMAKE_VERSION}\"\\n          prefix: \"${CMAKE_PREFIX}\"" \
       -i "${CP2K_CONFIG_FILE}"
+    # Use also the git of the host, which is only a build dependency of some Python packages (e.g. of
+    # PyTorch), because its dependency curl does not link with GCC if the macOS SDK used by GCC is
+    # older than the one used by CMake.
+    GIT_VERSION="$(git --version | awk '{print $3}')"
+    GIT_PREFIX="${SPACK_BUILD_PATH}/git"
+    mkdir -p "${GIT_PREFIX}/bin"
+    ln -sf "$(command -v git)" "${GIT_PREFIX}/bin/git"
+    sed -E \
+      -e "/^  packages:\$/a\\    git:\\n      buildable: false\\n      externals:\\n        - spec: \"git@${GIT_VERSION}\"\\n          prefix: \"${GIT_PREFIX}\"" \
+      -i "${CP2K_CONFIG_FILE}"
   fi
 
   # Apply selected MPI type if needed
@@ -248,6 +258,36 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
       -e 's/"~cuda\s+~gdrcopy"/"\~cuda"/' \
       -e '/\s*-\s+"libgint@/ s/^ /#/' \
       -i "${CP2K_CONFIG_FILE}"
+  fi
+
+  # Activate ROCm (HIP) in the spack configuration file if requested. The ROCm packages are
+  # taken from the ROCm installation (ROCM_PATH) as external packages, since building ROCm with
+  # Spack would take hours. The CP2K dependencies with AMD GPU support require +rocm and the
+  # AMD GPU target (amdgpu_target) of the selected GPU model, if their recipe provides it
+  # (COSMA and SpLA have only a rocm variant). All other packages prefer that target.
+  if [[ -n "${AMDGPU_TARGET:-}" ]]; then
+    ROCM_EXTERNALS=""
+    for package in comgr hip hipblas hipblas-common hipcub hipfft hipify-clang hiprand hipsolver \
+      hipsparse hsa-rocr-dev llvm-amdgpu rocblas rocfft rocm-cmake rocm-core rocm-device-libs \
+      rocm-smi-lib rocminfo rocprim rocprofiler-register rocrand rocsolver rocsparse rocthrust \
+      roctracer-dev-api; do
+      if [[ "${package}" == "llvm-amdgpu" ]]; then
+        prefix="${ROCM_PATH}/llvm"
+      else
+        prefix="${ROCM_PATH}"
+      fi
+      ROCM_EXTERNALS+="\\n\\n    ${package}:\\n      buildable: false\\n      externals:"
+      ROCM_EXTERNALS+="\\n        - spec: ${package}@${ROCM_VERSION}\\n          prefix: ${prefix}"
+    done
+    # SpFFT has no package entry with requirements yet
+    ROCM_EXTERNALS+="\\n\\n    spfft:\\n      require:\\n        - \"+rocm amdgpu_target=${AMDGPU_TARGET}\"\\n"
+    sed -E \
+      -e "/^  packages:\$/a\\${ROCM_EXTERNALS:4}" \
+      -e "0,/\"~rocm\"/s//\"~rocm\"\\n        - \"amdgpu_target=${AMDGPU_TARGET}\"/" \
+      -e "/^    (dbcsr|dla-future|elpa|sirius):\$/{n; s/^      require:\$/&\\n        - \"+rocm amdgpu_target=${AMDGPU_TARGET}\"/}" \
+      -e "/^    (cosma|spla):\$/{n; s/^      require:\$/&\\n        - \"+rocm\"/}" \
+      -i "${CP2K_CONFIG_FILE}"
+    echo -e "\nThe CP2K dependencies will be built with ROCm ${ROCM_VERSION} support (amdgpu_target=${AMDGPU_TARGET})"
   fi
 
   # Activate OpenCL support if requested
@@ -326,6 +366,19 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
     GCC_BLOCK="${GCC_BLOCK}" awk '{print} /^  packages:$/ {print ENVIRON["GCC_BLOCK"]}' "${CP2K_CONFIG_FILE}" \
       > "${CP2K_CONFIG_FILE}.tmp" && mv -f "${CP2K_CONFIG_FILE}.tmp" "${CP2K_CONFIG_FILE}"
     echo "Spack uses only the external GCC compiler ${GCC_SPEC} ($(command -v gcc))"
+  fi
+
+  # Build all packages for the requested Spack target instead of the host target, e.g. the
+  # generic target x86_64 for portable binaries (all packages get a new hash for another target).
+  # Package-specific requirements replace those of "all", so each list needs the target as well,
+  # except for virtual packages whose requirements select only the provider.
+  if [[ -n "${SPACK_TARGET:-}" ]]; then
+    sed -E \
+      -e "/^    (blas|fftw-api|lapack|mpi|scalapack):\$/{n;b}" \
+      -e "/^      require:\$/a\\        - \"target=${SPACK_TARGET}\"" \
+      -e "/^    all:\$/a\\      require:\\n        - \"target=${SPACK_TARGET}\"" \
+      -i "${CP2K_CONFIG_FILE}"
+    echo "All CP2K dependencies will be built by spack for the target ${SPACK_TARGET}"
   fi
 
   # Create CP2K environment if needed

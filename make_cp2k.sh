@@ -297,7 +297,9 @@ case "$(uname -m)" in
     ;;
 esac
 CRAY="no"
+AMDGPU_TARGET=""
 CUDA_SM_CODE=0
+FAIL_ON_WARNINGS="no"
 GCC_VERSION="auto"
 GPU_MODEL="none"
 GROMACS_VERSION=""
@@ -317,6 +319,7 @@ REBUILD_CP2K="no"
 RUN_BENCHMARK="no"
 RUN_TEST="no"
 SED_PATTERN_LIST=""
+SPACK_TARGET=""
 TESTOPTS=""
 TEST_ASE="no"
 TEST_CMAKE_CONFIG="yes"
@@ -448,7 +451,7 @@ while [[ $# -gt 0 ]]; do
             case "${CP2K_VERSION}" in
               ssmp-static)
                 CMAKE_FEATURE_FLAG_ALL="-DCP2K_USE_EVERYTHING=ON"
-                for package in libfci libint2 libxc libxs spglib vori tblite; do
+                for package in libfci libint2 libxc libxs prokyon spglib vori tblite; do
                   CMAKE_FEATURE_FLAGS+=" -DCP2K_USE_${package^^}=ON"
                 done
                 for package in ace deepmd gauxc greenx hdf5 libtorch pexsi taco trexio; do
@@ -485,8 +488,8 @@ while [[ $# -gt 0 ]]; do
             # Enable or disable all features
             CMAKE_FEATURE_FLAG_ALL="-DCP2K_USE_EVERYTHING=${ON_OFF}"
             for package in adios2 cosma deepmdkit dla-future dla-future-fortran elpa \
-              gauxc greenx hdf5 libfabric libfci libint2 libvdwxc libsmeagol libvori \
-              libxc libxs libxsmm mimic-mcl openpmd-api pace pexsi plumed py-torch sirius \
+              gauxc greenx hdf5 libfabric libfci libint libvdwxc libsmeagol libvori \
+              libxc libxs libxsmm mimic-mcl openpmd-api pace pexsi plumed prokyon py-torch sirius \
               spfft spglib spla taco tblite trexio; do
               SED_PATTERN_LIST+=" -e '/\s*-\s+\"${package}@/ ${SUBST}"
             done
@@ -497,7 +500,7 @@ while [[ $# -gt 0 ]]; do
             ;;
           ace | cosma | deepmd | dftd4 | dlaf | elpa | gauxc | greenx | hdf5 | libfci | libgint | \
             libint2 | libsmeagol | libtorch | libxc | libxs | mimic | openpmd | pexsi | plumed | \
-            spglib | taco | tblite | trexio | vori)
+            prokyon | spglib | taco | tblite | trexio | vori)
             CMAKE_FEATURE_FLAGS+=" -DCP2K_USE_${2^^}=${ON_OFF}"
             # Translate package selection to sed pattern
             case "${2,,}" in
@@ -505,7 +508,7 @@ while [[ $# -gt 0 ]]; do
                 SED_PATTERN_LIST+=" -e '/\s*-\s+\"p${2,,}@/ ${SUBST}"
                 ;;
               cosma | elpa | greenx | hdf5 | libfci | libgint | libsmeagol | libxc | pexsi | plumed | \
-                spglib | taco | trexio)
+                prokyon | spglib | taco | trexio)
                 SED_PATTERN_LIST+=" -e '/\s*-\s+\"${2,,}@/ ${SUBST}"
                 ;;
               deepmd)
@@ -615,6 +618,10 @@ while [[ $# -gt 0 ]]; do
       fi
       shift 2
       ;;
+    -fow | --fail_on_warnings)
+      FAIL_ON_WARNINGS="yes"
+      shift 1
+      ;;
     -gm | -gpu | --gpu_model)
       if (($# > 1)); then
         case "${2^^}" in
@@ -647,16 +654,37 @@ while [[ $# -gt 0 ]]; do
           60 | 70 | 75 | 80 | 86 | 87 | 89 | 90 | 100 | 120 | 121)
             CUDA_SM_CODE=${2}
             ;;
+          MI50 | MI100 | MI250 | MI300)
+            # AMD GPUs are supported via HIP (ROCm), CP2K expects the model names like Mi300
+            GPU_MODEL="Mi${2:2}"
+            case "${GPU_MODEL}" in
+              Mi50)
+                AMDGPU_TARGET="gfx906"
+                ;;
+              Mi100)
+                AMDGPU_TARGET="gfx908"
+                ;;
+              Mi250)
+                AMDGPU_TARGET="gfx90a"
+                ;;
+              Mi300)
+                AMDGPU_TARGET="gfx942"
+                ;;
+            esac
+            ;;
+          GFX906 | GFX908 | GFX90A | GFX942 | GFX950)
+            AMDGPU_TARGET="${2,,}"
+            ;;
           NONE)
             GPU_MODEL="${2,,}"
             ;;
           *)
-            echo -e "\nERROR: Unknown GPU model \"${2}\" specified (choose <CUDA SM code>, P100, V100, T400, A100, A40, H100, H200, GH200, B200 or none)\n"
+            echo -e "\nERROR: Unknown GPU model \"${2}\" specified (choose <CUDA SM code>, P100, V100, T400, A100, A40, H100, H200, GH200, B200, <AMD GPU target>, Mi50, Mi100, Mi250, Mi300 or none)\n"
             exit 1
             ;;
         esac
       else
-        echo -e "\nERROR: No argument found for flag \"${1}\" (choose <CUDA SM code>, P100, V100, T400, A100, A40, H100, H200, GH200, B200 or none)\n"
+        echo -e "\nERROR: No argument found for flag \"${1}\" (choose <CUDA SM code>, P100, V100, T400, A100, A40, H100, H200, GH200, B200, <AMD GPU target>, Mi50, Mi100, Mi250, Mi300 or none)\n"
         exit 1
       fi
       shift 2
@@ -819,6 +847,22 @@ while [[ $# -gt 0 ]]; do
       fi
       shift 2
       ;;
+    -target | --spack_target)
+      if (($# > 1)) && [[ "${2}" =~ ^[A-Za-z0-9_.]+$ ]]; then
+        case "${2,,}" in
+          host | native | none)
+            SPACK_TARGET=""
+            ;;
+          *)
+            SPACK_TARGET="${2}"
+            ;;
+        esac
+      else
+        echo "ERROR: No valid Spack target found for flag \"${1}\" (e.g. x86_64, x86_64_v3, zen4, aarch64, neoverse_v2 or host)"
+        exit 1
+      fi
+      shift 2
+      ;;
     -t | --test)
       RUN_TEST="yes"
       if (($# > 1)); then
@@ -926,19 +970,6 @@ case "${MPI_MODE}" in
     ;;
 esac
 
-# PyTorch (py-torch) does not build with GCC on macOS yet, thus LibTorch and the features
-# requiring it (DeePMD-kit, GauXC) are disabled for the time being
-if [[ "$(uname -s)" == "Darwin" ]]; then
-  if [[ "${CMAKE_FEATURE_FLAGS}" == *"-DCP2K_USE_EVERYTHING=ON"* ]] ||
-    [[ "${CMAKE_FEATURE_FLAGS}" =~ -DCP2K_USE_(LIBTORCH|DEEPMD|GAUXC)=ON ]]; then
-    echo -e "\nINFO: LibTorch is not yet supported on macOS and LibTorch, DeePMD, and GauXC are disabled"
-    CMAKE_FEATURE_FLAGS+=" -DCP2K_USE_LIBTORCH=OFF -DCP2K_USE_DEEPMD=OFF -DCP2K_USE_GAUXC=OFF"
-    for package in py-torch deepmdkit gauxc; do
-      SED_PATTERN_LIST+=" -e '/\s*-\s+\"${package}@/ s/^ /#/'"
-    done
-  fi
-fi
-
 # Set default GROMACS version if GROMACS/CP2K testing is requested
 if [[ ${TEST_GROMACS} == "yes" ]]; then
   GROMACS_VERSION=${GROMACS_VERSION:-v2026.3}
@@ -1016,9 +1047,9 @@ fi
 CMAKE_FEATURE_FLAGS="$(unique_cmake_flags "${CMAKE_FEATURE_FLAGS}")"
 
 export ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEPS_ONLY BUILD_SHARED_LIBS CHECK_CONVENTIONS CMAKE_FEATURE_FLAGS \
-  CMAKE_FEATURE_FLAGS_GPU CP2K_BUILD_TYPE CP2K_REVISION CRAY CUDA_SM_CODE DEPS_BUILD_TYPE Fortran_COMPILER_LAUNCHER \
+  CMAKE_FEATURE_FLAGS_GPU CP2K_BUILD_TYPE CP2K_REVISION CRAY CUDA_SM_CODE DEPS_BUILD_TYPE FAIL_ON_WARNINGS Fortran_COMPILER_LAUNCHER \
   GCC_VERSION GPU_MODEL GROMACS_VERSION IN_CONTAINER INSTALL_MESSAGE MPI_MODE NUM_PACKAGES NUM_PROCS \
-  REBUILD_CP2K RUN_BENCHMARK RUN_TEST TEST_COVERAGE TEST_ASE TEST_CMAKE_CONFIG TEST_GROMACS TESTOPTS USE_CACHE USE_OPENCL VERBOSE \
+  REBUILD_CP2K RUN_BENCHMARK RUN_TEST SPACK_TARGET TEST_COVERAGE TEST_ASE TEST_CMAKE_CONFIG TEST_GROMACS TESTOPTS USE_CACHE USE_OPENCL VERBOSE \
   VERBOSE_FLAG VERBOSE_MAKEFILE VERBOSE_SPACK
 
 # The Spack folder is created in the build path by default
@@ -1038,7 +1069,9 @@ if [[ "${HELP}" == "yes" ]]; then
   echo "                    [-cv | --cp2k_version (pdbg | psmp | sdbg | ssmp | ssmp-static)]"
   echo "                    [-df | --disable | --disable_feature (all | FEATURE | PACKAGE | none)]"
   echo "                    [-ef | --enable | --enable_feature (all | FEATURE | PACKAGE | none)]"
-  echo "                    [-gm | -gpu  | --gpu_model (<CUDA SM code> | P100 | V100 | T400 | A100 | H100 | H200 | GH200 | B200 | none)]"
+  echo "                    [-fow | --fail_on_warnings]"
+  echo "                    [-gm | -gpu  | --gpu_model (<CUDA SM code> | P100 | V100 | T400 | A100 | H100 | H200 | GH200 | B200 |"
+  echo "                                                <AMD GPU target> | Mi50 | Mi100 | Mi250 | Mi300 | none)]"
   echo "                    [-gromacs GROMACS_VERSION]"
   echo "                    [-gv | --gcc_version (10 | 11 | 12 | 13 | 14 | 15 | 16)]"
   echo "                    [-h | --help]"
@@ -1053,6 +1086,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo "                    [-rc | --rebuild_cp2k]"
   echo "                    [-si | --system_info]"
   echo "                    [-sp | --spack_path PATH]"
+  echo "                    [-target | --spack_target (TARGET | host)]"
   echo "                    [-t | --test \"TESTOPTS\"]"
   echo "                    [-ta | --test_ase]"
   echo "                    [-tc | --test_coverage]"
@@ -1074,9 +1108,11 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " -cray                 : Use Cray specific spack configuration"
   echo " --disable_feature     : Disable feature or package"
   echo " --enable_feature      : Enable feature or package (default: all)"
+  echo " --fail_on_warnings    : Fail if the CMake configuration step of CP2K issues any warning"
   echo " --gcc_version         : Use the specified GCC version (default: automatically decided by spack)"
   echo "                         On macOS, only the default GCC (16 or later) of the host is supported"
-  echo " --gpu_model           : Select GPU model (default: none)"
+  echo " --gpu_model           : Select GPU model (default: none), i.e. an NVIDIA GPU (CUDA) or an AMD GPU (HIP/ROCm)"
+  echo "                         AMD GPUs require a ROCm installation in ROCM_PATH (default: /opt/rocm)"
   echo " -gromacs              : Build GROMACS with CP2K support"
   echo " --help                : Print this help information"
   echo " --install_path        : Define the CP2K installation path (default: ./install)"
@@ -1092,6 +1128,9 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " --rebuild_cp2k        : Rebuild CP2K: removes the build folder (default: no)"
   echo " --spack_path          : Define the path in which the spack folder with the CP2K dependencies is created"
   echo "                         (default: the path defined by --build_path)"
+  echo " --spack_target        : Build all CP2K dependencies for the Spack target TARGET (default: host), e.g. x86_64"
+  echo "                         for portable binaries (combine with \"-preset none\" for the CP2K build)"
+  echo "                         See \"spack arch --known-targets\" for the available targets"
   echo " --system_info         : Print information about the system (OS, hardware, tools) and quit,"
   echo "                         e.g. to be included in a bug report"
   echo " --test                : Perform a regression test run after a successful build"
@@ -1119,7 +1158,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo ""
   echo "Packages: all | ace | cosma | deepmd | dftd4 | dlaf | elpa | gauxc | greenx | hdf5 | libfci |"
   echo "          libgint | libint2 | libsmeagol | libtorch | libvdwxc | libxs | mimic | openpmd | pexsi | plumed |"
-  echo "          sirius | spfft | spglib | spla | taco | tblite | trexio | vori "
+  echo "          prokyon | sirius | spfft | spglib | spla | taco | tblite | trexio | vori "
   echo ""
   echo "Features: cray_pm_accel_energy | cusolver_mp | dbm_gpu | elpa_gpu | grid_gpu | libxc_gpu | fft_gpu |"
   echo "          spla_gemm_offloading | unified_memory"
@@ -1144,12 +1183,15 @@ echo "CP2K_REVISION       = ${CP2K_REVISION}"
 echo "CP2K_VERSION        = ${CP2K_VERSION}"
 echo "CRAY                = ${CRAY}"
 echo "DEPS_BUILD_TYPE     = ${DEPS_BUILD_TYPE}"
+echo "FAIL_ON_WARNINGS    = ${FAIL_ON_WARNINGS}"
 echo "GCC_VERSION         = ${GCC_VERSION}"
 if [[ -n ${GROMACS_VERSION} ]]; then
   echo "GROMACS_VERSION     = ${GROMACS_VERSION}"
 fi
 if ((CUDA_SM_CODE > 0)); then
   echo "GPU                 = ${GPU_MODEL} (CUDA SM code: ${CUDA_SM_CODE})"
+elif [[ -n "${AMDGPU_TARGET}" ]]; then
+  echo "GPU                 = ${GPU_MODEL} (AMD GPU target: ${AMDGPU_TARGET})"
 else
   echo "GPU                 = ${GPU_MODEL}"
 fi
@@ -1177,6 +1219,7 @@ if [[ "${RUN_TEST}" == "yes" ]]; then
   echo "TESTOPTS            = \"${TESTOPTS}\""
 fi
 echo "SPACK_PATH          = ${SPACK_PATH}"
+echo "SPACK_TARGET        = ${SPACK_TARGET:-host}"
 echo "TEST_ASE            = ${TEST_ASE}"
 echo "TEST_CMAKE_CONFIG   = ${TEST_CMAKE_CONFIG}"
 echo "TEST_COVERAGE       = ${TEST_COVERAGE}"
@@ -1353,15 +1396,49 @@ if ((CUDA_SM_CODE > 0)); then
   [[ -n "${CUDA_VERSION:-}" ]] && echo -e "\nCUDA_VERSION        = ${CUDA_VERSION} (nvcc compiler)"
   [[ -n "${CUDA_HOME:-}" ]] && echo -e "\nCUDA_HOME           = ${CUDA_HOME}"
   echo ""
+elif [[ -n "${AMDGPU_TARGET}" ]]; then
+  # Perform AMD GPU (HIP) related settings. The ROCm installation (e.g. of a ROCm container
+  # image) is employed by Spack as external packages, since ROCm is not built by Spack.
+  if [[ "${IS_DARWIN}" == "yes" ]]; then
+    echo -e "\nERROR: AMD GPUs (HIP) are not supported on macOS\n"
+    exit 1
+  fi
+  ROCM_PATH="${ROCM_PATH:-/opt/rocm}"
+  for file in bin/hipconfig .info/version; do
+    if [[ ! -e "${ROCM_PATH}/${file}" ]]; then
+      echo -e "\nERROR: No ROCm installation found in ROCM_PATH=${ROCM_PATH} (${file} is missing)"
+      echo -e "       Set ROCM_PATH to the folder of a ROCm (development) installation\n"
+      exit 1
+    fi
+  done
+  # The version file contains e.g. 10.2.0-123
+  ROCM_VERSION="$(cut -d- -f1 "${ROCM_PATH}/.info/version")"
+  if command -v rocminfo &> /dev/null || [[ -x "${ROCM_PATH}/bin/rocminfo" ]]; then
+    echo -e "AMD GPUs found by rocminfo: $(PATH="${PATH}:${ROCM_PATH}/bin" rocminfo 2> /dev/null |
+      awk '/^\s*Name:\s+gfx/ {print $2}' | sort -u | tr '\n' ' ')"
+  fi
+  CMAKE_CUDA_FLAGS="-DCP2K_USE_ACCEL=HIP"
+  CMAKE_CUDA_FLAGS+=" -DCP2K_WITH_GPU=${GPU_MODEL}"
+  CMAKE_CUDA_FLAGS+=" -DCMAKE_HIP_ARCHITECTURES=${AMDGPU_TARGET}"
+  CMAKE_CUDA_FLAGS+=" -DCMAKE_HIP_COMPILER=${ROCM_PATH}/llvm/bin/clang++"
+  CMAKE_CUDA_FLAGS+=" -DCMAKE_PREFIX_PATH=${ROCM_PATH}"
+  CMAKE_CUDA_FLAGS+=" ${CMAKE_FEATURE_FLAGS_GPU}"
+  CMAKE_CUDA_FLAGS="$(unique_cmake_flags "${CMAKE_CUDA_FLAGS}")"
+  echo -e "\nCMAKE_CUDA_FLAGS    = ${CMAKE_CUDA_FLAGS}"
+  echo -e "\nROCM_VERSION        = ${ROCM_VERSION} (ROCM_PATH=${ROCM_PATH})"
+  echo ""
 else
   CMAKE_CUDA_FLAGS="-DCP2K_USE_ACCEL=OFF"
+fi
+if ((CUDA_SM_CODE == 0)); then
   # CUDA is required for LibGint
   CMAKE_FEATURE_FLAGS+=" -DCP2K_USE_LIBGINT=OFF"
   CMAKE_FEATURE_FLAGS="$(unique_cmake_flags "${CMAKE_FEATURE_FLAGS}")"
   echo -e "\nINFO: LibGint requires CUDA support which is not enabled"
   echo -e "      The CMAKE_FEATURE_FLAGS have been updated to disable LibGint\n"
 fi
-export CMAKE_CUDA_FLAGS
+# CMAKE_CUDA_FLAGS holds the CMake flags for the GPU acceleration (CUDA, HIP, or none)
+export AMDGPU_TARGET CMAKE_CUDA_FLAGS ROCM_PATH ROCM_VERSION
 
 # Cut extension from the CP2K version (e.g. ssmp-static -> ssmp)
 export VERSION=${CP2K_VERSION%%-*}
@@ -1389,13 +1466,13 @@ export CONFIG_PATH="${INSTALL_PREFIX}/config"
 export IMAGE_TAG=${IMAGE_TAG:-<IMAGE ID>}
 
 # Variables written to the configuration file options.conf (unset variables are skipped)
-OPTIONS_CONFIG="ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEPS_ONLY BUILD_PATH BUILD_SHARED_LIBS
+OPTIONS_CONFIG="AMDGPU_TARGET ASE_VERSION BENCHMARK_PROFILE BUILD_DEPS BUILD_DEPS_ONLY BUILD_PATH BUILD_SHARED_LIBS
   CHECK_CONVENTIONS CMAKE_BUILD_PATH CMAKE_CUDA_FLAGS CMAKE_FEATURE_FLAGS CMAKE_FEATURE_FLAGS_GPU CMAKE_PRESET
   CONFIG_PATH CP2K_BUILD_TYPE CP2K_CONFIG_FILE CP2K_ENV CP2K_REVISION CP2K_ROOT CP2K_VERSION CRAY CUDA_HOME
-  CUDA_SM_CODE CUDA_VERSION DEPS_BUILD_TYPE Fortran_COMPILER_LAUNCHER GCC_VERSION GPU_MODEL GROMACS_VERSION
+  CUDA_SM_CODE CUDA_VERSION DEPS_BUILD_TYPE FAIL_ON_WARNINGS Fortran_COMPILER_LAUNCHER GCC_VERSION GPU_MODEL GROMACS_VERSION
   IMAGE_TAG IN_CONTAINER INSTALL_MESSAGE INSTALL_PREFIX MPI_MODE NUM_PACKAGES NUM_PROCS NVCC_VERSION
-  REBUILD_CP2K RUN_BENCHMARK RUN_TEST SED_PATTERN_LIST SPACK_BUILD_PATH SPACK_CACHE SPACK_DISABLE_LOCAL_CONFIG
-  SPACK_ROOT SPACK_USER_CACHE_PATH SPACK_USER_CONFIG_PATH SPACK_VERSION TEST_ASE TEST_CMAKE_CONFIG TEST_COVERAGE TEST_GROMACS
+  REBUILD_CP2K ROCM_PATH ROCM_VERSION RUN_BENCHMARK RUN_TEST SED_PATTERN_LIST SPACK_BUILD_PATH SPACK_CACHE SPACK_DISABLE_LOCAL_CONFIG
+  SPACK_ROOT SPACK_TARGET SPACK_USER_CACHE_PATH SPACK_USER_CONFIG_PATH SPACK_VERSION TEST_ASE TEST_CMAKE_CONFIG TEST_COVERAGE TEST_GROMACS
   TESTOPTS USE_CACHE USE_CUSOLVER_MP USE_EXTERNALS USE_MPI USE_OPENCL VERBOSE VERBOSE_FLAG VERBOSE_MAKEFILE
   VERBOSE_SPACK VERSION"
 

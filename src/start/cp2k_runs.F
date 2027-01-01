@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -155,7 +155,7 @@ CONTAINS
 !> \author Joost VandeVondele
 !> \note
 !>      para_env should be a valid communicator
-!>      output_unit should be writeable by at least the lowest rank of the mpi group
+!>      output_unit should be writable by at least the lowest rank of the mpi group
 !>
 !>      recursive because a given run_type might need to be able to perform
 !>      another cp2k_run as part of its job (e.g. farming, classical equilibration, ...)

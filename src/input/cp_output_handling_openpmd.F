@@ -1,13 +1,13 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
 !> \brief routines to handle the output, The idea is to remove the
-!>      decision of wheter to output and what to output from the code
+!>      decision of whether to output and what to output from the code
 !>      that does the output, and centralize it here.
 !> \note
 !>      These were originally together with the log handling routines,
@@ -176,7 +176,7 @@ MODULE cp_output_handling_openpmd
    ! End data members for openPMD output. !
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-#else ! defined(__OPENPMD)
+#else
 
    TYPE :: cp_openpmd_per_call_value_type
       ! nothing there
@@ -519,7 +519,7 @@ CONTAINS
       file_index = cp_openpmd_add_filedata(basename_copied, emplace_new)
    END FUNCTION cp_openpmd_get_openpmd_file_entry
 
-#else ! defined(__OPENPMD)
+#else
 
    FUNCTION cp_openpmd_get_value_unit_nr(key) RESULT(value)
       INTEGER, INTENT(IN)                                :: key

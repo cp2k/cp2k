@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -100,7 +100,7 @@ CONTAINS
 !> \param msg_type defines the message types, see message tags definition
 !> \param send_recv 1= send, 0= receive
 !> \param dest defines the target or source of message
-!>              (-1=braodcast, 0= master, 1... working group)
+!>              (-1=broadcast, 0= master, 1... working group)
 !> \param para_env defines the mpi communicator
 !> \param tmc_params stuct with parameters (global settings)
 !> \param elem a subtree element from which info are readed or written in
@@ -385,7 +385,7 @@ CONTAINS
    END SUBROUTINE tmc_message
 
 ! **************************************************************************************************
-!> \brief set the messege just with an status tag
+!> \brief set the message just with an status tag
 !> \param m_send the message structure
 !> \author Mandes 12.2012
 ! **************************************************************************************************
@@ -408,7 +408,7 @@ CONTAINS
    !============================================================================
 !! **************************************************************************************************
 !!> \brief the message for sending the atom mass
-!!>        (number of atoms is also tranfered)
+!!>        (number of atoms is also transferred)
 !!>        atom names have to be done separately,
 !!>        because character send only with bcast possible
 !!> \param tmc_parms th send the cell properties
@@ -450,7 +450,7 @@ CONTAINS
 !
 !! **************************************************************************************************
 !!> \brief the message for reading the atom mass
-!!>        (number of atoms is also tranfered)
+!!>        (number of atoms is also transferred)
 !!>        atom names have to be done separately,
 !!>        because character send only with bcast possible
 !!> \param tmc_parms th send the cell properties
@@ -1416,10 +1416,10 @@ CONTAINS
          counter = counter + 2
       END IF
 
-      CALL add_mv_prob(move_types=tmc_params%nmc_move_types, prob_opt=tmc_params%esimate_acc_prob, &
+      CALL add_mv_prob(move_types=tmc_params%nmc_move_types, prob_opt=tmc_params%estimate_acc_prob, &
                        mv_counter=mv_counter, acc_counter=acc_counter)
       IF (.NOT. ANY(tmc_params%sub_box_size <= 0.1_dp)) THEN
-         CALL add_mv_prob(move_types=tmc_params%nmc_move_types, prob_opt=tmc_params%esimate_acc_prob, &
+         CALL add_mv_prob(move_types=tmc_params%nmc_move_types, prob_opt=tmc_params%estimate_acc_prob, &
                           subbox_counter=subbox_counter, subbox_acc_counter=subbox_acc_counter)
       END IF
 
@@ -1437,7 +1437,7 @@ CONTAINS
    !============================================================================
 ! **************************************************************************************************
 !> \brief creating message for requesting analysing a new configuration
-!>        we plot temperatur index into the sub tree number and
+!>        we plot temperature index into the sub tree number and
 !>        the Markov chain number into the element number
 !> \param list_elem ...
 !> \param m_send the message structure
@@ -1613,16 +1613,16 @@ CONTAINS
 
       INTEGER                                            :: act_rank, dest_rank, stat
       LOGICAL                                            :: flag
-      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: rank_stoped
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: rank_stopped
 
 !    INTEGER, DIMENSION(MPI_STATUS_SIZE)      :: status_single
 
       CPASSERT(ASSOCIATED(para_env))
       CPASSERT(ASSOCIATED(tmc_params))
 
-      ALLOCATE (rank_stoped(0:para_env%num_pe - 1))
-      rank_stoped(:) = .FALSE.
-      rank_stoped(para_env%mepos) = .TRUE.
+      ALLOCATE (rank_stopped(0:para_env%num_pe - 1))
+      rank_stopped(:) = .FALSE.
+      rank_stopped(para_env%mepos) = .TRUE.
 
       ! global master
       IF (PRESENT(worker_info)) THEN
@@ -1653,7 +1653,7 @@ CONTAINS
       ! receive stop message receipt
       IF (para_env%mepos == MASTER_COMM_ID) THEN
          wait_for_receipts: DO
-            ! check incomming messages
+            ! check incoming messages
             stat = TMC_STATUS_WAIT_FOR_NEW_TASK
             dest_rank = 999
             IF (PRESENT(worker_info)) THEN
@@ -1679,7 +1679,7 @@ CONTAINS
                   CPABORT("group master should not receive cancel receipt")
                END IF
             CASE (TMC_STATUS_STOP_RECEIPT)
-               rank_stoped(dest_rank) = .TRUE.
+               rank_stopped(dest_rank) = .TRUE.
             CASE (TMC_STAT_ENERGY_RESULT, TMC_STAT_NMC_RESULT, TMC_STAT_MD_RESULT, &
                   TMC_STAT_SCF_STEP_ENER_RECEIVE, TMC_STAT_APPROX_ENERGY_RESULT, TMC_STAT_ANALYSIS_RESULT)
                ! nothing to do, canceling message already sent
@@ -1688,7 +1688,7 @@ CONTAINS
                              "master received status "//cp_to_string(stat)// &
                              " while stopping workers")
             END SELECT
-            IF (ALL(rank_stoped)) EXIT wait_for_receipts
+            IF (ALL(rank_stopped)) EXIT wait_for_receipts
          END DO wait_for_receipts
       ELSE
          CPABORT("only (group) master should stop other participants")

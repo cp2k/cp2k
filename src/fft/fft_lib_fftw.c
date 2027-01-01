@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -1037,6 +1037,21 @@ void fft_fftw_finalize_lib(const char *wisdom_file, const cp_mpi_comm_t comm) {
  * \author Frederick Stein
  ******************************************************************************/
 bool fft_fftw_lib_has_guru_interface() { return has_guru_interface; }
+
+/*******************************************************************************
+ * \brief Whether the FFTW library can export and import wisdom. The FFTW
+ *        interface of MKL has these functions, but they export nothing.
+ ******************************************************************************/
+bool fft_fftw_lib_has_wisdom() {
+#if defined(__FFTW3)
+  char *const wisdom = fftw_export_wisdom_to_string();
+  const bool has_wisdom = (wisdom != NULL);
+  free(wisdom);
+  return has_wisdom;
+#else
+  return false;
+#endif
+}
 
 /*******************************************************************************
  * \brief Allocate buffer of type double.

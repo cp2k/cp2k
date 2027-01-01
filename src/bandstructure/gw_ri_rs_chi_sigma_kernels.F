@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -22,7 +22,9 @@ MODULE gw_ri_rs_chi_sigma_kernels
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_type
-   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_add_mo_diag_to_ao,&
+                                              q0_corr_ao_head_sigma
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_slab
    USE gw_utils,                        ONLY: G_occ_vir
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_flush,&
@@ -100,8 +102,12 @@ CONTAINS
 
       n_panels = SIZE(pan_first)
       IF (bs_env%unit_nr > 0) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T74,I9)') &
-            'Number of batches for χ, Σ matrices', n_panels
+         IF (bs_env%do_ri_rs_rpa) THEN
+            WRITE (bs_env%unit_nr, '(T2,A,T73,I9)') 'Number of batches for χ matrices', n_panels
+         ELSE
+            WRITE (bs_env%unit_nr, '(T2,A,T74,I9)') &
+               'Number of batches for χ, Σ matrices', n_panels
+         END IF
          WRITE (bs_env%unit_nr, '(A)') ' '
          CALL m_flush(bs_env%unit_nr)
       END IF
@@ -155,9 +161,15 @@ CONTAINS
          IF (i_t == 1) THEN
             CALL print_matrix_occupation(bs_env%ri_rs%mat_Z_lP, 'Z_lP', bs_env%para_env, bs_env%unit_nr)
             IF (bs_env%unit_nr > 0) THEN
-               WRITE (bs_env%unit_nr, '(T2,A,T73,F7.2,A)') &
-                  'Percentage of non-zero matrix elements in G_ll'', χ_ll'', W_ll''', &
-                  first_grid_occ*100.0_dp, ' %'
+               IF (bs_env%do_ri_rs_rpa) THEN
+                  WRITE (bs_env%unit_nr, '(T2,A,T73,F7.2,A)') &
+                     'Percentage of non-zero matrix elements in G_ll'', χ_ll''', &
+                     first_grid_occ*100.0_dp, ' %'
+               ELSE
+                  WRITE (bs_env%unit_nr, '(T2,A,T73,F7.2,A)') &
+                     'Percentage of non-zero matrix elements in G_ll'', χ_ll'', W_ll''', &
+                     first_grid_occ*100.0_dp, ' %'
+               END IF
                CALL m_flush(bs_env%unit_nr)
             END IF
             CALL print_matrix_occupation(mat_chi_Gamma_tau(i_t)%matrix, 'χ_PQ', &
@@ -277,7 +289,7 @@ CONTAINS
 !>          Σ^c_λσ(iτ<0) = -Σ_ll' ϕ_λ(r_l) [ (ϕ G^occ ϕᵀ)_ll' ∘ (Z W_f Zᵀ)_ll' ] ϕ_σ(r_l')
 !>          Σ^c_λσ(iτ>0) = +Σ_ll' ϕ_λ(r_l) [ (ϕ G^vir ϕᵀ)_ll' ∘ (Z W_f Zᵀ)_ll' ] ϕ_σ(r_l')
 !>        with G^occ/vir_µν(i|τ|) = Σ_n^occ/vir C_µn e^(-|(ϵ_n-ϵ_F)τ|) C_νn, l, l' grid points and
-!>        W_f = M⁻¹ W M⁻¹ (M⁺ W M⁺ in the Γ-only driver).
+!>        W_f = M⁻¹ W M⁻¹ (M⁺ W M⁺ in the Γ-only driver). Slab: Σ^c(∓i|τ_j|) ∓= ΔS[G^occ/vir(i|τ_j|)].
 !> \param bs_env band-structure environment (grid, Z_lP, ϕ_µ(r_l), MOs, time grid)
 !> \param fm_W_time W_f(iτ_j), one dense RI x RI matrix per time point
 !> \param fm_Sigma_c_Gamma_time Σ^c_λσ(±i|τ_j|) at the Γ-point, (n_t, positive/negative time, n_spin);
@@ -367,6 +379,12 @@ CONTAINS
                                         fm_Sigma_c_Gamma_time(i_t, 3 - i_sector, ispin))
                END IF
             END DO
+
+            ! 2D head of the Γ-point correction in the AO basis (slab) at this τ:
+            ! Σ^c(−i|τ|) −= ΔS[G^occ] (FM sector 2), Σ^c(+i|τ|) += ΔS[G^vir] (FM sector 1)
+            IF (bs_env%q0_corr%geometry == q0_corr_slab) THEN
+               CALL q0_corr_ao_head_sigma(bs_env, i_t, tau, ispin, fm_Sigma_pair(2), fm_Sigma_pair(1), 1.0_dp)
+            END IF
 
             ! Report the first-time outputs before releasing the current DBCSR pair.
             IF (i_t == 1) THEN

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -1135,7 +1135,7 @@ CONTAINS
                   derivative = a(j, i)
                END IF
             END DO
-            IF (ABS(a(i, i) - a(i - 1, i - 1)) >= safe*err) RETURN
+            IF (ABS(a(i, i) - a(i - 1, i - 1)) >= safe*err) EXIT
          END DO
       ELSE
          CPABORT("DX provided equals zero!")

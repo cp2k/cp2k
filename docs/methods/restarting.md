@@ -17,6 +17,7 @@ by this guide. Refer to the dedicated documentation and input section for those 
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 
@@ -78,7 +79,7 @@ iteration levels are involved in a certain task, set `NOTICE` or `STACK` for the
 
 With these in mind, some crucial settings in a printkey can be explained.
 
-- The `EACH` section: How often this proprety is printed. A value of 1 set for an iteration level
+- The `EACH` section: How often this property is printed. A value of 1 set for an iteration level
   means printing once every 1 step, 5 means once every 5 steps, and a non-positive integer means no
   printing at all. It will ignore iteration levels not present in the current task even if specified
   such as `GEO_OPT` in a MD task; different printkeys can have different default `EACH` values as
@@ -358,7 +359,7 @@ symmetry settings. K-point restart files generated with `FULL_GRID ON` can be us
 `FULL_GRID OFF` in the restart calculation (or vice versa). Both converge to the same energy,
 typically in 1 SCF step.
 
-A complete example of k-point samping and restart files is demonstrated below. Despite distinctions
+A complete example of k-point sampling and restart files is demonstrated below. Despite distinctions
 described above, the relevant input keywords are otherwise identical with the implicit gamma case.
 
 ```text
@@ -435,15 +436,43 @@ The CP2K test suite includes k-point restart tests in `tests/QS/regtest-kp-1/`.
 
 ### Harris Chain
 
-The Harris functional converts a k-point wavefunction into a gamma-point wavefunction, enabling
-k-point-converged densities to seed gamma-point calculations. The three-step chain is: `k-point SCF`
-→ `k-point Harris functional` → `gamma-point DFT`.
+The Harris functional approximates the energy of an expensive SCF calculation from the density of a
+cheaper one. The SCF iterations are done only in the cheap calculation, and the expensive settings
+are used just once afterwards. There are two uses, which can be combined:
 
-**Step 1: K-point SCF** — generates `{PROJECT}-1_0.kp`:
+| Purpose          | SCF calculation  | Harris functional (one evaluation) |
+| ---------------- | ---------------- | ---------------------------------- |
+| Dense k-points   | Gamma point only | dense k-point mesh                 |
+| Larger basis set | small basis set  | large basis set                    |
+
+In these two examples, the energy error becomes much smaller:
+
+| Example (PBE)                                     | SCF only            | With the Harris functional |
+| ------------------------------------------------- | ------------------- | -------------------------- |
+| Diamond, 64 atoms: Gamma point → `3x3x3` k-points | 86 meV per atom     | 0.2 meV per atom           |
+| Water, 32 molecules: DZVP → TZV2P basis set       | 43 meV per molecule | 0.5 meV per molecule       |
+
+The table shows absolute errors against an SCF calculation with the dense k-point mesh or the large
+basis set; the Harris energy can also be too low. The error is small only if the density of the
+cheap SCF calculation is already close to the density of the expensive one. For the k-points, use a
+large cell. For the basis set, start from DZVP rather than from a minimal basis set such as SZV.
+
+The example below shows the use for k-points. There are three steps:
+
+| Step         | Calculation type  | k-points         | SCF iterations                   | Result                               |
+| ------------ | ----------------- | ---------------- | -------------------------------- | ------------------------------------ |
+| 1            | SCF               | Gamma point only | many, but each is cheap          | electron density                     |
+| 2            | Harris functional | dense mesh       | none, uses the density of step 1 | energy with k-points                 |
+| 3 (optional) | SCF               | dense mesh       | often fewer, starts from step 2  | self-consistent energy with k-points |
+
+If the accuracy of step 2 is sufficient, step 3 is not needed. For the 64 atoms of diamond on 8 MPI
+ranks, steps 1 and 2 take 7 s, and an SCF calculation with k-points takes 26 s.
+
+**Step 1: Gamma-point SCF** (much cheaper than an SCF with a dense k-point mesh):
 
 ```none
 &GLOBAL
-  PROJECT Carbon
+  PROJECT Carbon_gamma
   RUN_TYPE ENERGY
 &END GLOBAL
 
@@ -451,11 +480,6 @@ k-point-converged densities to seed gamma-point calculations. The three-step cha
   &DFT
     BASIS_SET_FILE_NAME BASIS_SET
     POTENTIAL_FILE_NAME GTH_POTENTIALS
-    &KPOINTS
-      FULL_GRID ON
-      SCHEME MONKHORST-PACK 2 2 2
-      SYMMETRY ON
-    &END KPOINTS
     &SCF
       SCF_GUESS ATOMIC
       &PRINT
@@ -464,7 +488,7 @@ k-point-converged densities to seed gamma-point calculations. The three-step cha
       &END PRINT
     &END SCF
     &XC
-      &XC_FUNCTIONAL PADE
+      &XC_FUNCTIONAL PBE
       &END XC_FUNCTIONAL
     &END XC
   &END DFT
@@ -481,14 +505,13 @@ k-point-converged densities to seed gamma-point calculations. The three-step cha
 &END FORCE_EVAL
 ```
 
-This generates `Carbon-1_0.kp`.
+This generates `Carbon_gamma-RESTART.wfn`.
 
-**Step 2: Harris functional with k-points** — reads the `.kp` file and writes a gamma-point
-wavefunction to `{PROJECT}-Harris-1_0.kp` via `HARRIS_OUTPUT_WFN`:
+**Step 2: Harris functional with k-points** (one evaluation, no SCF iterations with k-points):
 
 ```none
 &GLOBAL
-  PROJECT Carbon
+  PROJECT Carbon_harris
   RUN_TYPE ENERGY
 &END GLOBAL
 
@@ -496,10 +519,10 @@ wavefunction to `{PROJECT}-Harris-1_0.kp` via `HARRIS_OUTPUT_WFN`:
   &DFT
     BASIS_SET_FILE_NAME BASIS_SET
     POTENTIAL_FILE_NAME GTH_POTENTIALS
-    WFN_RESTART_FILE_NAME ./Carbon-1_0.kp
+    WFN_RESTART_FILE_NAME ./Carbon_gamma-RESTART.wfn
     &ENERGY_CORRECTION
       ENERGY_FUNCTIONAL HARRIS
-      HARRIS_BASIS HARRIS
+      HARRIS_BASIS ORBITAL
       &KPOINTS
         FULL_GRID ON
         SCHEME MONKHORST-PACK 2 2 2
@@ -518,38 +541,33 @@ wavefunction to `{PROJECT}-Harris-1_0.kp` via `HARRIS_OUTPUT_WFN`:
       SCF_GUESS RESTART
       &PRINT
         &RESTART OFF
-      &END RESTART
-    &END PRINT
+        &END RESTART
+      &END PRINT
+    &END SCF
     &XC
-      &XC_FUNCTIONAL PADE
+      &XC_FUNCTIONAL PBE
       &END XC_FUNCTIONAL
     &END XC
   &END DFT
   &SUBSYS
     &KIND C
       BASIS_SET ORB DZVP-GTH-PADE
-      BASIS_SET HARRIS SZV-GTH-PADE
       POTENTIAL GTH-PADE-q4
     &END KIND
   &END SUBSYS
 &END FORCE_EVAL
 ```
 
-Key points:
+- The `KPOINTS` section is inside `ENERGY_CORRECTION`, not directly in `DFT`.
+- The energy with k-points is printed as `Etotal Harris Functional`.
+- `HARRIS_OUTPUT_WFN` writes `Carbon_harris-Harris-1_0.kp`. It is only needed for step 3.
+- Steps 1 and 2 can also be one run: use `SCF_GUESS ATOMIC` in this input and skip step 1.
 
-- `ENERGY_CORRECTION` + `ENERGY_FUNCTIONAL HARRIS` enables the Harris functional
-- `HARRIS_BASIS HARRIS` uses the smaller Harris basis set
-- `KPOINTS` in `ENERGY_CORRECTION` must match the step 1 grid
-- `HARRIS_OUTPUT_WFN` writes `{PROJECT}-Harris-1_0.kp`
-- The `KIND` section needs both the orbital and the `HARRIS` basis set
-
-This generates `Carbon-Harris-1_0.kp`.
-
-**Step 3: Gamma-point DFT** — reads the Harris wavefunction and optionally writes a `.wfn` file:
+**Step 3 (optional): k-point SCF** (starts from the density matrix of step 2):
 
 ```none
 &GLOBAL
-  PROJECT Carbon_gamma
+  PROJECT Carbon_kpoints
   RUN_TYPE ENERGY
 &END GLOBAL
 
@@ -557,15 +575,17 @@ This generates `Carbon-Harris-1_0.kp`.
   &DFT
     BASIS_SET_FILE_NAME BASIS_SET
     POTENTIAL_FILE_NAME GTH_POTENTIALS
-    WFN_RESTART_FILE_NAME ./Carbon-Harris-1_0.kp
+    WFN_RESTART_FILE_NAME ./Carbon_harris-Harris-1_0.kp
+    &KPOINTS
+      FULL_GRID ON
+      SCHEME MONKHORST-PACK 2 2 2
+      SYMMETRY ON
+    &END KPOINTS
     &SCF
       SCF_GUESS RESTART
-      &PRINT
-        &RESTART ON
-      &END RESTART
-    &END PRINT
+    &END SCF
     &XC
-      &XC_FUNCTIONAL PADE
+      &XC_FUNCTIONAL PBE
       &END XC_FUNCTIONAL
     &END XC
   &END DFT
@@ -578,12 +598,20 @@ This generates `Carbon-Harris-1_0.kp`.
 &END FORCE_EVAL
 ```
 
-- No `KPOINTS` section — this is a gamma-point calculation
-- `&RESTART ON` writes `Carbon_gamma-RESTART.wfn`
+To change to a larger basis set in step 2, set `HARRIS_BASIS HARRIS` and give the large basis set as
+`BASIS_SET HARRIS` in the `KIND` section, next to the small one in `BASIS_SET ORB`. Both basis sets
+use the same `POTENTIAL`. Step 3 must then use the large basis set as `BASIS_SET ORB`. If only the
+basis set changes, omit `KPOINTS` and `HARRIS_OUTPUT_WFN`: without k-points, CP2K does not write a
+restart file for step 3.
 
-The CP2K test suite includes these Harris chain tests in `tests/QS/regtest-harris-kp/`
-(`cc_kp_01.inp`, `cc_kp_02.inp`, `cc_kp_03.inp`) which demonstrate the three-step k-point restart
-process.
+Limitations:
+
+- Step 1 cannot be a k-point SCF, and step 2 does not work with `METHOD GAPW` or `GAPW_XC`. In these
+  cases CP2K stops with an error message.
+
+The regtests `cc_kp_01.inp`, `cc_kp_02.inp` and `cc_kp_03.inp` in `tests/QS/regtest-harris-kp/` run
+such a chain. They only test the restart files and use a `HARRIS` basis set that is smaller than the
+one of step 1, which is not useful for real calculations.
 
 ### Band and NEB Calculations
 

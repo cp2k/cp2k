@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -151,9 +151,7 @@ MODULE admm_types
                                                    M => Null(), &
                                                    M_purify => Null(), &
                                                    P_to_be_purified => Null(), &
-                                                   lambda_inv2 => Null(), &
                                                    C_hat => Null(), &
-                                                   P_tilde => Null(), &
                                                    ks_to_be_merged => Null(), &
                                                    scf_work_aux_fit => Null()
       TYPE(eigvals_p_type), DIMENSION(:), &
@@ -325,9 +323,7 @@ CONTAINS
       ALLOCATE (admm_env%mo_derivs_tmp(nspins))
       ALLOCATE (admm_env%H_corr(nspins))
       ALLOCATE (admm_env%ks_to_be_merged(nspins))
-      ALLOCATE (admm_env%lambda_inv2(nspins))
       ALLOCATE (admm_env%C_hat(nspins))
-      ALLOCATE (admm_env%P_tilde(nspins))
 
       DO ispin = 1, nspins
          CALL get_mo_set(mos(ispin), mo_coeff=mo_coeff, nmo=nmo)
@@ -366,9 +362,7 @@ CONTAINS
          CALL cp_fm_create(admm_env%work_aux_nmo(ispin), fm_struct_aux_nmo, name="work_aux_nmo")
          CALL cp_fm_create(admm_env%work_aux_nmo2(ispin), fm_struct_aux_nmo, name="work_aux_nmo2")
          CALL cp_fm_create(admm_env%mo_derivs_tmp(ispin), fm_struct_orb_nmo, name="mo_derivs_tmp")
-         CALL cp_fm_create(admm_env%lambda_inv2(ispin), fm_struct_nmo_nmo, name="lambda_inv2")
          CALL cp_fm_create(admm_env%C_hat(ispin), fm_struct_aux_nmo, name="C_hat")
-         CALL cp_fm_create(admm_env%P_tilde(ispin), fm_struct_aux_aux, name="P_tilde")
          CALL cp_fm_create(admm_env%ks_to_be_merged(ispin), fm_struct_orb_orb, name="KS_to_be_merged")
 
          ALLOCATE (admm_env%eigvals_lambda(ispin)%eigvals)
@@ -468,9 +462,7 @@ CONTAINS
       CALL cp_fm_release(admm_env%lambda)
       CALL cp_fm_release(admm_env%lambda_inv)
       CALL cp_fm_release(admm_env%lambda_inv_sqrt)
-      CALL cp_fm_release(admm_env%lambda_inv2)
       CALL cp_fm_release(admm_env%C_hat)
-      CALL cp_fm_release(admm_env%P_tilde)
       CALL cp_fm_release(admm_env%R)
       CALL cp_fm_release(admm_env%R_purify)
       CALL cp_fm_release(admm_env%H)
@@ -487,7 +479,6 @@ CONTAINS
       CALL cp_fm_release(admm_env%work_aux_nmo2)
       CALL cp_fm_release(admm_env%mo_derivs_tmp)
       CALL cp_fm_release(admm_env%ks_to_be_merged)
-      CALL cp_fm_release(admm_env%lambda_inv2)
       DO ispin = 1, SIZE(admm_env%eigvals_lambda)
          DEALLOCATE (admm_env%eigvals_lambda(ispin)%eigvals%data)
          DEALLOCATE (admm_env%eigvals_P_to_be_purified(ispin)%eigvals%data)

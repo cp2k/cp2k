@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -222,7 +222,7 @@ CONTAINS
    END SUBROUTINE get_cell_scaling
 
 ! **************************************************************************************************
-!> \brief neares distance of atoms within the periodic boundary condition
+!> \brief nearest distance of atoms within the periodic boundary condition
 !> \param x1 ...
 !> \param x2 ...
 !> \param cell ...
@@ -340,15 +340,15 @@ CONTAINS
 !>         (Gaussian) Deviates
 !> \param vel ...
 !> \param atoms ...
-!> \param temerature ...
+!> \param temperature ...
 !> \param rng_stream ...
 !> \param rnd_seed ...
 !> \author Mandes 11.2012
 ! **************************************************************************************************
-   SUBROUTINE init_vel(vel, atoms, temerature, rng_stream, rnd_seed)
+   SUBROUTINE init_vel(vel, atoms, temperature, rng_stream, rnd_seed)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: vel
       TYPE(tmc_atom_type), DIMENSION(:), POINTER         :: atoms
-      REAL(KIND=dp)                                      :: temerature
+      REAL(KIND=dp)                                      :: temperature
       TYPE(rng_stream_type), INTENT(INOUT)               :: rng_stream
       REAL(KIND=dp), DIMENSION(3, 2, 3)                  :: rnd_seed
 
@@ -368,7 +368,7 @@ CONTAINS
          mass_tmp = atoms(INT(i/REAL(3, KIND=dp)) + 1)%mass
 
          vel(i) = SQRT(-2.0_dp*LOG(rnd1))*COS(2.0_dp*PI*rnd2)* &
-                  SQRT(kB*temerature/mass_tmp)
+                  SQRT(kB*temperature/mass_tmp)
       END DO
       CALL rng_stream%get(bg=rnd_seed(:, :, 1), cg=rnd_seed(:, :, 2), ig=rnd_seed(:, :, 3))
 
@@ -506,10 +506,10 @@ CONTAINS
    END FUNCTION compute_prob
 
 ! **************************************************************************************************
-!> \brief extimates the probability of acceptance considering the intermetiate
+!> \brief estimates the probability of acceptance considering the intermetiate
 !>        step energies
 !> \param elem_old old/parent sub tree element
-!> \param elem_new new/actual sub tree element, which schould be checked
+!> \param elem_new new/actual sub tree element, which should be checked
 !> \param E_classical_diff difference in the classical energy of the old and
 !>        new configuration
 !> \param rnd_nr random number acceptance check will be done with

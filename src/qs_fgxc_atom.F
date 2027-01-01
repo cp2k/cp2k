@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -256,12 +256,8 @@ CONTAINS
             END IF
             !
             ! NLCC: prepare rho and drho of the core charge for this KIND
-            donlcc = .FALSE.
-            IF (nlcc) THEN
-               NULLIFY (rho_nlcc)
-               rho_nlcc => kind_set(ikind)%nlcc_pot
-               IF (ASSOCIATED(rho_nlcc)) donlcc = .TRUE.
-            END IF
+            rho_nlcc => kind_set(ikind)%nlcc_pot
+            donlcc = nlcc .AND. ASSOCIATED(rho_nlcc)
 
             ! Distribute the atoms of this kind
             num_pe = para_env%num_pe
@@ -682,12 +678,8 @@ CONTAINS
             END IF
             !
             ! NLCC: prepare rho and drho of the core charge for this KIND
-            donlcc = .FALSE.
-            IF (nlcc) THEN
-               NULLIFY (rho_nlcc)
-               rho_nlcc => kind_set(ikind)%nlcc_pot
-               IF (ASSOCIATED(rho_nlcc)) donlcc = .TRUE.
-            END IF
+            rho_nlcc => kind_set(ikind)%nlcc_pot
+            donlcc = nlcc .AND. ASSOCIATED(rho_nlcc)
 
             ! Distribute the atoms of this kind
             num_pe = para_env%num_pe

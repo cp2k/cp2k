@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -489,7 +489,7 @@ CONTAINS
             nnp_env%actfnct(i) = nnp_actfnct_quad
          CASE DEFAULT
             CALL cp_abort(__LOCATION__, TRIM(printtag)// &
-                          "| Activation function unkown")
+                          "| Activation function unknown")
          END SELECT
       END DO
 

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -92,7 +92,7 @@ CONTAINS
       END DO
       IF (zz /= 1) zval = zz
 
-      ! read and set up inofrmation on the basis sets
+      ! read and set up information on the basis sets
       ALLOCATE (ae_basis, pp_basis)
       basis_section => section_vals_get_subs_vals(atom_section, "AE_BASIS")
       NULLIFY (ae_basis%grid)

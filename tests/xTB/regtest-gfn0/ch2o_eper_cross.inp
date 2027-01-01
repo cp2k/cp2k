@@ -1,0 +1,46 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT ch2o_eper_cross
+  RUN_TYPE DEBUG
+&END GLOBAL
+
+&DEBUG
+  DEBUG_FORCES T
+  DEBUG_STRESS_TENSOR T
+  DX 0.001
+  STOP_ON_MISMATCH F
+&END DEBUG
+
+&FORCE_EVAL
+  METHOD Quickstep
+  STRESS_TENSOR ANALYTICAL
+  &DFT
+    &PERIODIC_EFIELD
+      INTENSITY 0.01
+      POLARISATION 5 2 1
+    &END PERIODIC_EFIELD
+    &QS
+      EPS_DEFAULT 1.E-14
+      METHOD xTB
+      &XTB
+        GFN_TYPE 0
+        VDW_POTENTIAL DFTD3
+      &END XTB
+    &END QS
+    &SCF
+      SCF_GUESS NONE
+    &END SCF
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 6.0 6.0 6.0
+    &END CELL
+    # C sits at half of the cell: the finite displacements move it across
+    &COORD
+      O     1.772756    0.000000    0.000000
+      C     3.000000    0.000000    0.000000
+      H     3.591848    0.939607    0.000000
+      H     3.591848   -0.939607    0.000000
+    &END COORD
+  &END SUBSYS
+&END FORCE_EVAL

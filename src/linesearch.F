@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -454,7 +454,7 @@ CONTAINS
 
          IF (step_size < 0) THEN
             step_size = this%tiny_step_size
-            IF (unit_nr > 0) WRITE (unit_nr, *) label, "LS| makeing a step of size TINY_STEP_SIZE"
+            IF (unit_nr > 0) WRITE (unit_nr, *) label, "LS| making a step of size TINY_STEP_SIZE"
          END IF
 
          IF (step_size > this%max_step_size) THEN

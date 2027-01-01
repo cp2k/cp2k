@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -241,7 +241,7 @@ CONTAINS
    END SUBROUTINE setup_dct_pw_grids
 
 ! **************************************************************************************************
-!> \brief Finds the process ids for mpi_isend destiations and mpi_irecv sources
+!> \brief Finds the process ids for mpi_isend destinations and mpi_irecv sources
 !>   for expanding and shrinking a pw_r3d_rs_type data
 !> \param pw_grid the original plane wave grid
 !> \param neumann_directions directions in which dct should be performed

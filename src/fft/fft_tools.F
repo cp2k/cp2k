@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -16,7 +16,7 @@
 !>                         not to zero
 !>                         Some interfaces could be further simplified by avoiding
 !>                         an initial copy. However, this assumes contiguous arrays
-!>      IAB (15-Oct-2008): Moved mp_cart_sub calls out of cube_tranpose_* and into
+!>      IAB (15-Oct-2008): Moved mp_cart_sub calls out of cube_transpose_* and into
 !>                         fft_scratch type, reducing number of calls dramatically
 !>      IAB (05-Dec-2008): Moved all other non-essential MPI calls into scratch type
 !>      IAB (09-Jan-2009): Added fft_plan_type to store FFT data, including cached FFTW plans

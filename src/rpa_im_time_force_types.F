@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -57,13 +57,13 @@ MODULE rpa_im_time_force_types
       !The weighted sum of the O(tau) matrices for thre response
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER :: sum_O_tau => NULL()
 
-      !The weigthed sum of the YP matrices for the trace with the Fockian derivative
+      !The weighted sum of the YP matrices for the trace with the Fockian derivative
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER :: sum_YP_tau => NULL()
 
       !Split block size info
       INTEGER, DIMENSION(:), ALLOCATABLE  :: bsizes_RI_split, bsizes_AO_split
 
-      !Keep track of atom index for splitted blocks
+      !Keep track of atom index for split blocks
       INTEGER, DIMENSION(:), ALLOCATABLE  :: idx_to_at_AO, idx_to_at_RI
 
       !Is it a periodic calculation

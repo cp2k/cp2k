@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -976,7 +976,7 @@ CONTAINS
 !>        The choice of the linear quadrupole was REALLY unhappy
 !>        in the first development of the NDDO codes. That choice makes
 !>        impossible the merging of the integral code with or without d-orbitals
-!>        unless a reparametrization of all NDDO codes for s and p orbitals will
+!>        unless a reparameterization of all NDDO codes for s and p orbitals will
 !>        be performed.. more over the choice of the linear quadrupole does not make
 !>        calculations rotational invariants (of course the rotational invariant
 !>        can be forced). The definitions of quadrupoles for d-orbitals is the
@@ -1031,7 +1031,7 @@ CONTAINS
 !>        The choice of the linear quadrupole was REALLY unhappy
 !>        in the first development of the NDDO codes. That choice makes
 !>        impossible the merging of the integral code with or without d-orbitals
-!>        unless a reparametrization of all NDDO codes for s and p orbitals will
+!>        unless a reparameterization of all NDDO codes for s and p orbitals will
 !>        be performed.. more over the choice of the linear quadrupole does not make
 !>        calculations rotational invariants (of course the rotational invariant
 !>        can be forced). The definitions of quadrupoles for d-orbitals is the
@@ -1112,7 +1112,7 @@ CONTAINS
 !>        The choice of the linear quadrupole was REALLY unhappy
 !>        in the first development of the NDDO codes. That choice makes
 !>        impossible the merging of the integral code with or without d-orbitals
-!>        unless a reparametrization of all NDDO codes for s and p orbitals will
+!>        unless a reparameterization of all NDDO codes for s and p orbitals will
 !>        be performed.. more over the choice of the linear quadrupole does not make
 !>        calculations rotational invariants (of course the rotational invariant
 !>        can be forced). The definitions of quadrupoles for d-orbitals is the
@@ -1710,7 +1710,7 @@ CONTAINS
       CPASSERT(ASSOCIATED(ij_matrix))
       IF (PRESENT(do_invert)) do_invert = .FALSE.
       IF ((sepi%natorb > 1) .OR. (sepj%natorb > 1)) THEN
-         ! Compute Geomtric data and interatomic distance
+         ! Compute Geometric data and interatomic distance
          !     CA  = COS(PHI)    , SA  = SIN(PHI)
          !     CB  = COS(THETA)  , SB  = SIN(THETA)
          !     C2A = COS(2*PHI)  , S2A = SIN(2*PHI)
@@ -1903,7 +1903,7 @@ CONTAINS
          END IF
          ! Evaluate Derivatives if required
          IF (do_derivatives) THEN
-            ! This condition is necessary because derivatives uses the invertion of the
+            ! This condition is necessary because derivatives uses the inversion of the
             ! axis for treating the divergence point along z-axis
             CPASSERT(eval)
             x11_d = 0.0_dp; x11_d(1) = 1.0_dp

@@ -2,12 +2,11 @@
 
 # author: Ole Schuett
 
-# shellcheck disable=SC1091
-source /opt/cp2k-toolchain/install/setup
-
 echo -e "\n========== Installing Dependencies =========="
-apt-get update -qq
-apt-get install -qq --no-install-recommends \
+apt-get -o Acquire::Retries=3 update -qq
+export DEBIAN_FRONTEND=noninteractive
+export DEBCONF_NONINTERACTIVE_SEEN=true
+apt-get -o Acquire::Retries=3 install -qq --no-install-recommends \
   git \
   python3 \
   python3-venv \
@@ -29,6 +28,14 @@ pip3 install ".[cp2k]"
 # See also https://github.com/cp2k/cp2k-input-tools/issues/110
 pip3 install Pint==0.24.4
 
+# The launch script of the CP2K installation sets up the environment for the CP2K binary
+CP2K=(/opt/cp2k/install/bin/launch cp2k.psmp)
+if ! "${CP2K[@]}" --version; then
+  echo -e "\nERROR: The CP2K binary cannot be launched"
+  echo -e "\nSummary: The CP2K binary cannot be launched.\nStatus: FAILED\n"
+  exit 0
+fi
+
 echo -e "\n========== Running Phonopy Test =========="
 mkdir tmp
 cd tmp
@@ -39,7 +46,7 @@ set +e # disable error trapping for remainder of script
   set -e # abort on error
   # Following example/Si-CP2K/README.md
   phonopy-init --cp2k -c Si.inp -d --dim="2 2 2"
-  OMP_NUM_THREADS=2 /opt/cp2k/build/bin/cp2k.ssmp Si-supercell-001.inp &> cp2k.out
+  OMP_NUM_THREADS=2 "${CP2K[@]}" Si-supercell-001.inp &> cp2k.out
   phonopy-init --cp2k -f Si-supercell-001-forces-1_0.xyz
 )
 EXIT_CODE=$?

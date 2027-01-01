@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -147,7 +147,7 @@ MODULE qs_core_hamiltonian
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Cosntruction of the QS Core Hamiltonian Matrix
+!> \brief Construction of the QS Core Hamiltonian Matrix
 !> \param qs_env ...
 !> \param calculate_forces ...
 !> \author Creation (11.03.2002,MK)

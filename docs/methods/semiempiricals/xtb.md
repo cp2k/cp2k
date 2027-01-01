@@ -16,6 +16,7 @@ with tblite and later there is an example on how to run GFN1-xTB with the native
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 

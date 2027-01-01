@@ -6,8 +6,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_NAME}")/.." && pwd -P)"
 
-libwignernj_ver="0.8.0"
-libwignernj_sha256="7220cea92652040d6456aba92ff151124d9c69ce8695840490c18dd25a0da80c"
+libwignernj_ver="0.9.0"
+libwignernj_sha256="0a5d1d0470ae9412669b484945efed5bdc4be2015f5d5388ea35e1e1c42cb683"
 
 source "${SCRIPT_DIR}/common_vars.sh"
 source "${SCRIPT_DIR}/tool_kit.sh"

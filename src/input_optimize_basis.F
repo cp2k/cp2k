@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -131,7 +131,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="GROUP_PARTITION", &
                           description="Allows the specification of the group mpi group sizes in parallel "// &
-                          "runs. If less Groups than tasks are speciefied, consecutive calculations "// &
+                          "runs. If less Groups than tasks are specified, consecutive calculations "// &
                           "Will be assigned to one group (derived basis sets and then training sets) "// &
                           "If keyword is skipped, equal group sizes will be generated trying to fit all calculations.", &
                           repeats=.TRUE., &
@@ -520,7 +520,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="REMOVE_CONTRACTION", &
                           description="Can be used to remove a contraction from the reference basis set. "// &
-                          "The contraction is speciefied by set number, angular momentum and number of contraction."// &
+                          "The contraction is specified by set number, angular momentum and number of contraction."// &
                           " The descriptors always assume the structure of the input basis set.", &
                           repeats=.TRUE., usage="REMOVE_CONTRACTION SET L ICONTRACTION", type_of_var=integer_t, n_var=3)
       CALL section_add_keyword(section, keyword)

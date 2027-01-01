@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -27,6 +27,9 @@ MODULE ri_rs_kp_d_lP_analytic_types
       INTEGER, ALLOCATABLE :: row_order(:), last_pair(:), pair_order(:), product_end(:), counts(:)
       INTEGER, ALLOCATABLE :: mu(:), nu(:), product_index(:)
       REAL(dp), ALLOCATABLE :: norm_1(:, :), norm_2(:, :), ao_1(:), ao_2(:), rotated(:)
+      ! For every row of the segment and of the batch: the shell pairs that pass the
+      ! screening at that row, one bit per pair
+      INTEGER(int_8), ALLOCATABLE :: row_mask(:, :), batch_row_mask(:, :)
       REAL(dp), ALLOCATABLE :: packed(:), products(:), values(:, :)
    END TYPE contraction_batch_type
 

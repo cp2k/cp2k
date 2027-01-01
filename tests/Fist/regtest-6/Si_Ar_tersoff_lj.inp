@@ -1,0 +1,54 @@
+! Only the pairs with Ar are within a cutoff: two Si-Ar images at 5 Angstrom and two Ar-Ar images at 8 Angstrom.
+! E = 2*V_SiAr(5 Angstrom) + V_ArAr(8 Angstrom), because an atom and its own image count half
+&GLOBAL
+  PROJECT Si_Ar_tersoff_lj
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD FIST
+  &MM
+    &FORCEFIELD
+      &CHARGE
+        ATOM Si
+        CHARGE 0.0
+      &END CHARGE
+      &CHARGE
+        ATOM Ar
+        CHARGE 0.0
+      &END CHARGE
+      &NONBONDED
+        &LENNARD-JONES
+          ATOMS Ar Ar
+          EPSILON [K_e] 119.8
+          SIGMA [angstrom] 3.405
+        &END LENNARD-JONES
+        &LENNARD-JONES
+          ATOMS Si Ar
+          EPSILON [K_e] 150.0
+          SIGMA [angstrom] 3.6
+        &END LENNARD-JONES
+        &TERSOFF
+          ATOMS Si Si
+        &END TERSOFF
+      &END NONBONDED
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE NONE
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      ABC 8.0 30.0 30.0
+    &END CELL
+    &COORD
+      Si -2.0 0.0 -1.5
+      Ar  2.0 0.0  1.5
+    &END COORD
+    &TOPOLOGY
+      CONNECTIVITY OFF
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL

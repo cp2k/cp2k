@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -208,7 +208,7 @@ CONTAINS
 !> \param reports ...
 !> \param iw ...
 !> \param threshold ...
-!> \param sort_by_exclusiv_cost ...
+!> \param sort_by_exclusive_cost ...
 !> \param cost_type ...
 !> \param report_maxloc ...
 !> \param para_env ...
@@ -216,11 +216,11 @@ CONTAINS
 !>      01.2014 Refactored (Ole Schuett)
 !> \author JGH
 ! **************************************************************************************************
-   SUBROUTINE print_reports(reports, iw, threshold, sort_by_exclusiv_cost, cost_type, report_maxloc, para_env)
+   SUBROUTINE print_reports(reports, iw, threshold, sort_by_exclusive_cost, cost_type, report_maxloc, para_env)
       TYPE(list_routinereport_type), INTENT(IN)          :: reports
       INTEGER, INTENT(IN)                                :: iw
       REAL(KIND=dp), INTENT(IN)                          :: threshold
-      LOGICAL, INTENT(IN)                                :: sort_by_exclusiv_cost
+      LOGICAL, INTENT(IN)                                :: sort_by_exclusive_cost
       INTEGER, INTENT(IN)                                :: cost_type
       LOGICAL, INTENT(IN)                                :: report_maxloc
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
@@ -272,7 +272,7 @@ CONTAINS
       ALLOCATE (max_costs(num_routines))
       DO i = 1, num_routines
          r_report_i => list_get(reports, i)
-         IF (sort_by_exclusiv_cost) THEN
+         IF (sort_by_exclusive_cost) THEN
             max_costs(i) = r_report_i%max_ecost
          ELSE
             max_costs(i) = r_report_i%max_icost

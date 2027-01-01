@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -177,7 +177,7 @@ CONTAINS
    END FUNCTION point_no_pbc
 
 ! **************************************************************************************************
-!> \brief Parser informations from the cp2k input/restart
+!> \brief Parser information from the cp2k input/restart
 !> \param unit ...
 !> \param section ...
 !> \param keyword ...

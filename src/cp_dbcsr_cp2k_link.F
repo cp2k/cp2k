@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -22,15 +22,12 @@ MODULE cp_dbcsr_cp2k_link
                                               Schuett2016,&
                                               cite_reference
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_finalize,&
-                                              dbcsr_get_block_p,&
-                                              dbcsr_get_default_config,&
-                                              dbcsr_has_symmetry,&
-                                              dbcsr_reserve_blocks,&
-                                              dbcsr_set,&
-                                              dbcsr_set_config,&
-                                              dbcsr_type
-   USE cp_dbcsr_operations,             ONLY: max_elements_per_block
+   USE cp_dbcsr_api,                    ONLY: &
+        dbcsr_create, dbcsr_finalize, dbcsr_get_block_p, dbcsr_get_default_config, &
+        dbcsr_has_symmetry, dbcsr_p_type, dbcsr_reserve_blocks, dbcsr_set, dbcsr_set_config, &
+        dbcsr_type
+   USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
+                                              max_elements_per_block
    USE input_keyword_types,             ONLY: keyword_create,&
                                               keyword_release,&
                                               keyword_type
@@ -65,7 +62,7 @@ MODULE cp_dbcsr_cp2k_link
 
    PUBLIC :: create_dbcsr_section
    PUBLIC :: cp_dbcsr_config
-   PUBLIC :: cp_dbcsr_alloc_block_from_nbl, dbcsr_nbl_pattern_type
+   PUBLIC :: cp_dbcsr_alloc_block_from_nbl, cp_dbcsr_create_set_from_nbl, dbcsr_nbl_pattern_type
    PUBLIC :: cp_dbcsr_to_csr_screening
 
    PRIVATE
@@ -183,7 +180,7 @@ CONTAINS
 
       CALL dbcsr_get_default_config(num_layers_3D=idefault)
       CALL keyword_create(keyword, __LOCATION__, name="num_layers_3D", &
-                          description="Number of layers for the 3D multplication algorithm.", &
+                          description="Number of layers for the 3D multiplication algorithm.", &
                           usage="num_layers_3D 1", &
                           default_i_val=idefault)
       CALL section_add_keyword(section, keyword)
@@ -277,7 +274,7 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="avoid_after_busy", &
                           description="If enabled, stacks are not processed by the acc-driver " &
                           //"after it has signaled congestion during a round of flushing. " &
-                          //"For the next round of flusing the driver is used again.", &
+                          //"For the next round of flushing the driver is used again.", &
                           default_l_val=ldefault)
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
@@ -525,6 +522,43 @@ CONTAINS
       blocks%nblocks = n
 
    END SUBROUTINE collect_nbl_blocks
+
+! **************************************************************************************************
+!> \brief Create zero matrices sharing the block pattern of one neighbor list.
+!> \param matrices Matrix set indexed by component and image
+!> \param ncomp Number of components
+!> \param nimages Number of images
+!> \param template Matrix supplying the distribution and block sizes
+!> \param sab_orb Neighbor list defining the local blocks
+!> \param matrix_type Override the storage symmetry of the template
+! **************************************************************************************************
+   SUBROUTINE cp_dbcsr_create_set_from_nbl(matrices, ncomp, nimages, template, sab_orb, matrix_type)
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrices
+      INTEGER, INTENT(IN)                                :: ncomp, nimages
+      TYPE(dbcsr_type), INTENT(IN)                       :: template
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_orb
+      CHARACTER, INTENT(IN), OPTIONAL                    :: matrix_type
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_dbcsr_create_set_from_nbl'
+
+      INTEGER                                            :: comp, handle, img
+      TYPE(dbcsr_nbl_pattern_type)                       :: pattern
+
+      CALL timeset(routineN, handle)
+
+      CALL dbcsr_allocate_matrix_set(matrices, ncomp, nimages)
+      DO img = 1, nimages
+         DO comp = 1, ncomp
+            ALLOCATE (matrices(comp, img)%matrix)
+            CALL dbcsr_create(matrices(comp, img)%matrix, template=template, matrix_type=matrix_type)
+            CALL cp_dbcsr_alloc_block_from_nbl(matrices(comp, img)%matrix, sab_orb, pattern)
+         END DO
+      END DO
+
+      CALL timestop(handle)
+
+   END SUBROUTINE cp_dbcsr_create_set_from_nbl
 
 ! **************************************************************************************************
 !> \brief Apply distance screening to refine sparsity pattern of matrices in CSR

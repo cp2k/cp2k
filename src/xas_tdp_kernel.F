@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -138,7 +138,7 @@ CONTAINS
          PQ => xas_tdp_env%ri_inv_coul
          CALL ri_all_blocks_mm(contr1_int, PQ)
 
-         ! If not already done (e.g. when multpile donor states for a given excited atom), broadcast
+         ! If not already done (e.g. when multiple donor states for a given excited atom), broadcast
          ! the RI matrix (Q|fxc|R) on all procs
          IF (.NOT. xas_tdp_env%fxc_avail) THEN
             ! Find on which processor the integrals (Q|fxc|R) for this atom are stored
@@ -206,7 +206,7 @@ CONTAINS
 !>        (aI_sigma|J_tau b) ~= (aI_sigma|P) * (P|Q) * (Q|J_tau b)
 !> \param coul_ker the Coulomb kernel
 !> \param contr1_int the once contracted RI integrals (aI|P)
-!> \param dist the inherited dbcsr ditribution
+!> \param dist the inherited dbcsr distribution
 !> \param blk_size the inherited block sizes
 !> \param xas_tdp_env ...
 !> \param xas_tdp_control ...
@@ -240,7 +240,7 @@ CONTAINS
       rhs_int => contr1_int ! the incoming contr1_int is not modified
       ALLOCATE (lhs_int(SIZE(contr1_int)))
       CALL copy_ri_contr_int(lhs_int, rhs_int) ! RHS containts (Q|JB)^T
-      CALL ri_all_blocks_mm(lhs_int, PQ) ! LHS contatins (aI|P)*(P|Q)^-1
+      CALL ri_all_blocks_mm(lhs_int, PQ) ! LHS contains (aI|P)*(P|Q)^-1
 
       !In the special case of ROKS, same MOs for each spin => put same (aI|Jb) product on the
       !alpha-alpha, alpha-beta and beta-beta quadrants of the kernel matrix.
@@ -265,7 +265,7 @@ CONTAINS
    END SUBROUTINE coulomb
 
 ! **************************************************************************************************
-!> \brief Create the matrix containing the XC kenrel in the spin-conserving open-shell case:
+!> \brief Create the matrix containing the XC kernel in the spin-conserving open-shell case:
 !>        (aI_sigma|fxc|J_tau b) ~= (aI_sigma|P) (P|Q)^-1 (Q|fxc|R) (R|S)^-1 (S|J_tau b)
 !> \param xc_ker the kernel matrix
 !> \param contr1_int_PQ the once contracted RI integrals, with inverse coulomb: (aI_sigma|P) (P|Q)^-1
@@ -311,7 +311,7 @@ CONTAINS
 
          ! In the case of UKS, donor MOs might be different for different spins. Moreover, the
          ! fxc itself might change since fxc = fxc_sigma,tau
-         ! => Carfully treat each spin-quadrant separately
+         ! => Carefully treat each spin-quadrant separately
 
          ! alpha-alpha spin quadrant (upper-lefet)
          quadrants = [.TRUE., .FALSE., .FALSE.]
@@ -439,7 +439,7 @@ CONTAINS
       IF (xas_tdp_control%do_uks) THEN
 
          ! In the case of UKS, donor MOs might be different for different spins
-         ! => Carfully treat each spin-quadrant separately
+         ! => Carefully treat each spin-quadrant separately
          ! NO alpha-beta because of the delta_sigma,tau
 
          ! alpha-alpha spin quadrant (upper-lefet)
@@ -481,7 +481,7 @@ CONTAINS
 !>        triplets: (aI|fxc|Jb) = (aI|P) (P|Q)^-1 (Q|fxc_alp,alp-fxc_alp,bet|R) (R|S)^-1 (S|Jb)
 !> \param sg_xc_ker the singlet kernel matrix
 !> \param tp_xc_ker the triplet kernel matrix
-!> \param contr1_int_PQ the once contracted RI integrals including inverse 2-center Coulomb prodcut:
+!> \param contr1_int_PQ the once contracted RI integrals including inverse 2-center Coulomb product:
 !>                      (aI|P)*(P|Q)^-1
 !> \param dist inherited dbcsr dist
 !> \param blk_size inherited block sizes
@@ -514,7 +514,7 @@ CONTAINS
       ri_atom = donor_state%at_index
       nsgfp = SIZE(xas_tdp_env%ri_fxc(ri_atom, 1)%array, 1)
       rhs_int => contr1_int_PQ ! RHS contains [ (aI|P)*(P|Q)^-1 ]^T
-      ALLOCATE (lhs_int(SIZE(contr1_int_PQ))) ! LHS will contatin (aI|P)*(P|Q)^-1 * (Q|fxc|R)
+      ALLOCATE (lhs_int(SIZE(contr1_int_PQ))) ! LHS will contain (aI|P)*(P|Q)^-1 * (Q|fxc|R)
 
       ! Work structures
       ALLOCATE (fxc(nsgfp, nsgfp))
@@ -808,7 +808,7 @@ CONTAINS
 !>        spin-orbital. A RI is done: (aJ_sigma|I_tau b) = (aJ_sigma|P) * (P|Q)^-1 * (Q|I_tau b)
 !> \param offdiag_ex_ker the off-diagonal, spin-conserving exchange kernel in dbcsr format
 !> \param contr1_int the once-contracted RI integrals: (aJ_sigma|P)
-!> \param dist the inherited dbcsr ditribution
+!> \param dist the inherited dbcsr distribution
 !> \param blk_size the inherited block sizes
 !> \param donor_state ...
 !> \param xas_tdp_env ...
@@ -923,7 +923,7 @@ CONTAINS
       ! Need to desymmetrize matrix as as a template
       CALL dbcsr_desymmetrize(work, template)
 
-      ! Allocate space for block indicies to reserve.
+      ! Allocate space for block indices to reserve.
       max_nblks = dbcsr_get_num_blocks(template)
       ALLOCATE (reserve_rows(max_nblks), reserve_cols(max_nblks))
 
@@ -952,7 +952,7 @@ CONTAINS
    END SUBROUTINE reserve_contraction_blocks
 
 ! **************************************************************************************************
-!> \brief Contract the ri 3-center integrals stored in a tensor with repect to the donor MOs coeffs,
+!> \brief Contract the ri 3-center integrals stored in a tensor with respect to the donor MOs coeffs,
 !>        for a given excited atom k => (aI|k) = sum_b c_Ib (ab|k)
 !> \param contr_int the contracted integrals as array of dbcsr matrices
 !> \param op_type for which operator type we contract (COULOMB or EXCHANGE)
@@ -963,7 +963,7 @@ CONTAINS
 !> \note  In the output matrices, (aI_b|k) is stored at block a,b where I_b is the partial
 !>        contraction that only includes coeffs from atom b. Note that the contracted matrix is
 !>        not symmetric. To get the fully contracted matrix over b, one need to add the block
-!>        columns of (aI_b|k) (get an array of size nao*nsgfp). This step is unnessary in our case
+!>        columns of (aI_b|k) (get an array of size nao*nsgfp). This step is unnecessary in our case
 !>        because we assume locality of donor state, and only one column od (aI_b|k) is pouplated
 ! **************************************************************************************************
    SUBROUTINE contract2_AO_to_doMO(contr_int, op_type, donor_state, xas_tdp_env, xas_tdp_control, qs_env)
@@ -1164,7 +1164,7 @@ CONTAINS
 !> \param atom_k the atom for which we contract
 !>       It is assumed that the contraction coefficients for MO I are all on atom_k
 !>       We do the classic thing when we fill half the matrix and add its transposed to get the full
-!>       one, but here, the matrix is not symmetric, hence we explicitely have 2 input matrices
+!>       one, but here, the matrix is not symmetric, hence we explicitly have 2 input matrices
 !>       The distribution of the integrals and the normal dbcsr matrix are compatible out of the box
 ! **************************************************************************************************
    SUBROUTINE contract2_AO_to_doMO_low(ab_Q, vec, mat_aIb, mat_bIa, atom_k)
@@ -1295,7 +1295,7 @@ CONTAINS
    END SUBROUTINE ri_all_blocks_mm
 
 ! **************************************************************************************************
-!> \brief Copies an (partial) array of contracted RI integrals into anoter one
+!> \brief Copies an (partial) array of contracted RI integrals into another one
 !> \param new_int where the copy is stored
 !> \param ref_int what is copied
 !> \note Allocate the matrices of new_int if not done already
@@ -1326,7 +1326,7 @@ CONTAINS
 !> \param qs_env ...
 !> \param eps_filter filter for dbcsr matrix multiplication
 !> \param mo_transpose whether the MO blocks should be transpose, i.e. (aI|Jb) => (aJ|Ib)
-!> \note It is assumed that the kerenl matrix is NOT symmetric
+!> \note It is assumed that the kernel matrix is NOT symmetric
 !>       There are three quadrants, corresponding to 1: the upper-left (diagonal), 2: the
 !>       upper-right (off-diagonal) and 3: the lower-right (diagonal).
 !>       Need to finalize the kernel matrix after calling this routine (possibly multiple times)

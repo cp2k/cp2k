@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -42,6 +42,7 @@ MODULE core_ppnl
    USE sap_kind_types, ONLY: alist_type, &
                              clist_type, &
                              get_alist, &
+                             ppnl_negligible, &
                              release_sap_int, &
                              sap_int_type, &
                              sap_sort
@@ -177,8 +178,6 @@ CONTAINS
 !$    INTEGER                                            :: lock_num, hash
 !$    INTEGER, PARAMETER                                 :: nlock = 501
 
-      MARK_USED(int_8)
-
       do_dR = .FALSE.
       IF (PRESENT(deltaR)) do_dR = .TRUE.
       doat = .FALSE.
@@ -284,8 +283,8 @@ CONTAINS
             END IF
          END DO
 
-         ! Allocate sap int
-         DO slot = 1, sap_ppnl(1)%nl_size
+         ! Prepend projector images in reverse order to retain the neighbor list order in each bucket.
+         DO slot = sap_ppnl(1)%nl_size, 1, -1
 
             ikind = sap_ppnl(1)%nlist_task(slot)%ikind
             kkind = sap_ppnl(1)%nlist_task(slot)%jkind
@@ -310,14 +309,20 @@ CONTAINS
                   sap_int(iac)%alist(i)%nclist = 0
                END DO
             END IF
-            IF (.NOT. ASSOCIATED(sap_int(iac)%alist(ilist)%clist)) THEN
-               sap_int(iac)%alist(ilist)%aatom = iatom
-               sap_int(iac)%alist(ilist)%nclist = nneighbor
-               ALLOCATE (sap_int(iac)%alist(ilist)%clist(nneighbor))
-               DO i = 1, nneighbor
-                  sap_int(iac)%alist(ilist)%clist(i)%catom = 0
-               END DO
+            alist_ac => sap_int(iac)%alist(ilist)
+            IF (.NOT. ASSOCIATED(alist_ac%clist)) THEN
+               alist_ac%aatom = iatom
+               alist_ac%nclist = nneighbor
+               ALLOCATE (alist_ac%clist(nneighbor))
+               alist_ac%clist(:)%catom = 0
+               ! A power-of-two table needs at most two buckets per neighbor.
+               ALLOCATE (alist_ac%image_head(0:MASKR(BIT_SIZE(nneighbor) - LEADZ(nneighbor))), &
+                         alist_ac%image_next(nneighbor), SOURCE=0)
             END IF
+            jneighbor = sap_ppnl(1)%nlist_task(slot)%inode
+            i = projector_bucket(alist_ac, katom, sap_ppnl(1)%nlist_task(slot)%cell)
+            alist_ac%image_next(jneighbor) = alist_ac%image_head(i)
+            alist_ac%image_head(i) = jneighbor
          END DO
 
          ! Calculate the overlap integrals <a|p>
@@ -547,7 +552,7 @@ CONTAINS
 !$OMP          sab_orb, matrix_p, matrix_p_l, sap_int, nkind, eps_ppnl, force, spotential, &
 !$OMP          doat, do_dR, deltaR, &
 !$OMP          locks, virial, use_virial, calculate_forces, do_soc, do_soc_force, natom) &
-!$OMP PRIVATE (ikind, jkind, iatom, jatom, cell_b, &
+!$OMP PRIVATE (ikind, jkind, iatom, jatom, cell_b, cell_c, &
 !$OMP          slot, f0, irow, icol, h_block, lock_num, &
 !$OMP          angular_blocks, response_blocks, soc_density, destination, disp_row, disp_col, atk, &
 !$OMP          found, p_block, i_dim, iac, ibc, alist_ac, alist_bc, a_edge, b_edge, row_edge, col_edge, &
@@ -649,13 +654,20 @@ CONTAINS
                CALL get_alist(sap_int(ibc), alist_bc, jatom)
                IF (.NOT. ASSOCIATED(alist_ac)) CYCLE
                IF (.NOT. ASSOCIATED(alist_bc)) CYCLE
+               IF (alist_bc%nclist == 0) CYCLE
                DO kac = 1, alist_ac%nclist
                   a_edge => alist_ac%clist(kac)
-                  DO kbc = 1, alist_bc%nclist
+                  IF (a_edge%catom == 0) CYCLE
+                  ! The same projector image must satisfy R_AC = R_AB + R_BC.
+                  cell_c = a_edge%cell - cell_b
+                  i = projector_bucket(alist_bc, a_edge%catom, cell_c)
+                  kbc = alist_bc%image_head(i)
+                  DO WHILE (kbc /= 0)
                      b_edge => alist_bc%clist(kbc)
+                     kbc = alist_bc%image_next(kbc)
                      IF (a_edge%catom /= b_edge%catom) CYCLE
-                     IF (ANY(cell_b + b_edge%cell - a_edge%cell /= 0)) CYCLE
-                     scalar_active = a_edge%maxac*b_edge%maxach >= eps_ppnl
+                     IF (ANY(b_edge%cell /= cell_c)) CYCLE
+                     scalar_active = .NOT. ppnl_negligible(a_edge, b_edge, eps_ppnl)
                      soc_active = .FALSE.
                      IF (do_soc) THEN
                         ! Keep the scalar acceptance for SOC forces, and screen the SOC interaction independently.
@@ -747,7 +759,7 @@ CONTAINS
                            CALL virial_pair_force(pv_thread, 1.0_dp, force_col, col_edge%rac)
                         END IF
                      END IF
-                     EXIT ! We have found a match and there can be only one single match
+                     EXIT
                   END DO
                END DO
             END DO
@@ -807,6 +819,28 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE build_core_ppnl
+
+! **************************************************************************************************
+!> \brief Map a projector atom and its periodic image to a bucket in one AO neighbor list.
+!> \param list neighbors of the AO center
+!> \param catom projector atom
+!> \param cell lattice translation relative to the AO center
+!> \return bucket index, with collisions resolved by comparing the atom and cell
+! **************************************************************************************************
+   PURE FUNCTION projector_bucket(list, catom, cell) RESULT(bucket)
+      TYPE(alist_type), INTENT(IN)                       :: list
+      INTEGER, INTENT(IN)                                :: catom, cell(3)
+      INTEGER                                            :: bucket
+
+      INTEGER(KIND=int_8), PARAMETER :: &
+         primes(3) = [73856093_int_8, 19349663_int_8, 83492791_int_8]
+
+      INTEGER(KIND=int_8)                                :: key
+
+      ! Mix the high bits into the index for atom numbers separated by a power-of-two stride.
+      key = 2654435769_int_8*INT(catom, int_8) + DOT_PRODUCT(INT(cell, int_8), primes)
+      bucket = INT(IAND(SHIFTR(key, 16), UBOUND(list%image_head, 1, KIND=int_8)))
+   END FUNCTION projector_bucket
 
 ! **************************************************************************************************
 !> \brief Apply the three real angular momentum generators to GTH projector overlaps.

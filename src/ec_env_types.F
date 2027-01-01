@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -132,7 +132,7 @@ MODULE ec_env_types
       TYPE(oce_matrix_type), POINTER                   :: oce => NULL()
       ! reduce basis
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER        :: mao_coef => Null()
-      ! external energy calclulation
+      ! external energy calculation
       TYPE(cp_fm_type), DIMENSION(:), POINTER          :: mo_occ => NULL()
       TYPE(cp_fm_type), DIMENSION(:), POINTER          :: cpmos => NULL()
       ! CP equations

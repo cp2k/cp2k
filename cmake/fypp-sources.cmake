@@ -1,6 +1,6 @@
 #!-------------------------------------------------------------------------------------------------!
 #!   CP2K: A general program to perform molecular dynamics simulations                             !
-#!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                  !
+#!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                  !
 #!                                                                                                 !
 #!   SPDX-License-Identifier: GPL-2.0-or-later                                                     !
 #!-------------------------------------------------------------------------------------------------!
@@ -67,7 +67,7 @@ function(ADD_FYPP_SOURCES OUTVAR)
     endif()
   endforeach()
 
-  # build a custom target to fypp seperately (required for example by the doc
+  # build a custom target to fypp separately (required for example by the doc
   # target) cmake 3.27.5 seems to have issues with these two next commands. I do
   # not use the fypp target anyway
 

@@ -6,8 +6,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-libxsmm_ver="3fcab12"
-libxsmm_sha256="f5057a04dfc188ce81ab1f37295160ed6d0b9ace94e68d1f8ae4e50159544cff"
+libxsmm_ver="2.1.1"
+libxsmm_sha256="fa9d49af45d22c922b62d90476d7037b73cf5961046e743f246e0b10ec781b36"
 source "${SCRIPT_DIR}"/common_vars.sh
 source "${SCRIPT_DIR}"/tool_kit.sh
 source "${SCRIPT_DIR}"/signal_trap.sh
@@ -34,26 +34,20 @@ EOF
     if verify_checksums "${install_lock_file}"; then
       echo "libxsmm-${libxsmm_ver} is already installed, skipping it."
     else
-      if [ -f "libxsmm-${libxsmm_ver}.tar.gz" ] && checksum "${libxsmm_sha256}" "libxsmm-${libxsmm_ver}.tar.gz"; then
-        echo "libxsmm-${libxsmm_ver}.tar.gz is found and checksum is right"
-      else
-        download_pkg_from_urlpath "${libxsmm_sha256}" "${libxsmm_ver}" \
-          https://codeload.github.com/libxsmm/libxsmm/tar.gz "libxsmm-${libxsmm_ver}.tar.gz"
-      fi
+      retrieve_package "${libxsmm_sha256}" "libxsmm-${libxsmm_ver}.tar.gz"
       echo "Installing from scratch into ${pkg_install_dir}"
       [ -d libxsmm-${libxsmm_ver} ] && rm -rf libxsmm-${libxsmm_ver}
       tar -xzf libxsmm-${libxsmm_ver}.tar.gz
       cd libxsmm-${libxsmm_ver}
       # Not "build": the source has a file BUILD, and macOS file names ignore case.
-      mkdir build-cp2k && cd build-cp2k
-      cmake \
+      cmake -Bbuild-cp2k \
         -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
         -DCMAKE_INSTALL_LIBDIR="lib" \
         -DCMAKE_VERBOSE_MAKEFILE=ON \
         -DLIBXSMM_FORTRAN=ON \
-        .. > configure.log 2>&1 || tail_excerpt configure.log
-      make install -j $(get_nprocs) > make.log 2>&1 || tail_excerpt make.log
-      cd ..
+        > configure.log 2>&1 || tail_excerpt configure.log
+      cmake --build build-cp2k -t install -j $(get_nprocs) \
+        > build.log 2>&1 || tail_excerpt build.log
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage4/$(basename ${SCRIPT_NAME})"
     fi
     ;;

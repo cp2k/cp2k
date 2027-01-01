@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -60,7 +60,7 @@ MODULE lri_integrals
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief calcuates the lri integrals using solid harmonic Gaussians
+!> \brief calculates the lri integrals using solid harmonic Gaussians
 !> \param lri_env ...
 !> \param lrii ...
 !> \param rab distance vector
@@ -95,7 +95,7 @@ CONTAINS
    END SUBROUTINE lri_int
 
 ! **************************************************************************************************
-!> \brief calcuates the lri integrals using solid harmonic Gaussians
+!> \brief calculates the lri integrals using solid harmonic Gaussians
 !> \param lri_env ...
 !> \param lrii ...
 !> \param lriint ...
@@ -376,7 +376,7 @@ CONTAINS
    END SUBROUTINE lri_dint2
 
 ! **************************************************************************************************
-!> \brief calculates the lri intergrals according to the Obara-Saika (OS)
+!> \brief calculates the lri integrals according to the Obara-Saika (OS)
 !>        scheme
 !> \param lri_env ...
 !> \param lrii ...
@@ -454,7 +454,7 @@ CONTAINS
    END SUBROUTINE lri_int_os
 
 ! **************************************************************************************************
-!> \brief calcuates the lri integrals using solid harmonic Gaussians
+!> \brief calculates the lri integrals using solid harmonic Gaussians
 !> \param lri_env ...
 !> \param lrii ...
 !> \param rab distance vector

@@ -12,6 +12,7 @@ semi-empirical methods, and Born-Oppenheimer ab-initio molecular dynamics (AIMD)
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 

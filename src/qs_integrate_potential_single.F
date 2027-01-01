@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -68,7 +68,7 @@ MODULE qs_integrate_potential_single
                                               qs_environment_type
    USE qs_force_types,                  ONLY: qs_force_type
    USE qs_ionic_charge,                 ONLY: ionic_charge_geometry,&
-                                              uses_augmented_gpw
+                                              use_fourier_ionic_charge
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               get_qs_kind_set,&
                                               qs_kind_type
@@ -277,7 +277,7 @@ CONTAINS
             IF (use_virial) THEN
                virial%pv_ppl = virial%pv_ppl + my_virial_a*rho_rspace%pw_grid%dvol
                virial%pv_virial = virial%pv_virial + my_virial_a*rho_rspace%pw_grid%dvol
-               CPABORT("Virial not debuged for CORE_PPL")
+               CPABORT("Virial not debugged for CORE_PPL")
             END IF
          END DO
 
@@ -299,13 +299,15 @@ CONTAINS
 !> \param debug_stress ...
 !> \param iotag ...
 !> \param force_scale spin factor for the auxiliary exchange contribution
+!> \param kind_mask Optional selection matching the collocated core field.
 ! **************************************************************************************************
-   SUBROUTINE integrate_rho_nlcc(rho_rspace, qs_env, debug_forces, debug_stress, iotag, force_scale)
+   SUBROUTINE integrate_rho_nlcc(rho_rspace, qs_env, debug_forces, debug_stress, iotag, force_scale, kind_mask)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: rho_rspace
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: debug_forces, debug_stress
       CHARACTER(LEN=*), OPTIONAL                         :: iotag
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: force_scale
+      LOGICAL, INTENT(IN), OPTIONAL                      :: kind_mask(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_rho_nlcc'
 
@@ -316,6 +318,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nct_nlcc
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, cores
       LOGICAL                                            :: debfor, debstr, use_virial
+      REAL(dp)                                           :: cutoff
       REAL(KIND=dp)                                      :: alpha, eps_rho_rspace, fconv, radius
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: alpha_nlcc
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: cval_nlcc
@@ -381,9 +384,17 @@ CONTAINS
       IF (debfor) fodeb(1:3) = force(1)%gth_nlcc(1:3, 1)
       IF (debstr) stdeb = virial%pv_nlcc
 
+      ! Use the same support as calculate_rho_nlcc for the selected Gaussian cores.
+      cutoff = MERGE(0.0_dp, 1.0_dp, PRESENT(kind_mask))
       eps_rho_rspace = dft_control%qs_control%eps_rho_rspace
 
+      IF (PRESENT(kind_mask)) THEN
+         CPASSERT(SIZE(kind_mask) == SIZE(atomic_kind_set))
+      END IF
       DO ikind = 1, SIZE(atomic_kind_set)
+         IF (PRESENT(kind_mask)) THEN
+            IF (.NOT. kind_mask(ikind)) CYCLE
+         END IF
 
          CALL get_atomic_kind(atomic_kind_set(ikind), natom=natom, atom_list=atom_list)
          CALL get_nlcc_gaussians(qs_kind_set(ikind), alpha_nlcc, nct_nlcc, cval_nlcc)
@@ -491,7 +502,7 @@ CONTAINS
                                                  ra=ra, rb=ra, rp=ra, &
                                                  zetp=1/(2*alpha**2), eps=eps_rho_rspace, &
                                                  pab=pab, o1=0, o2=0, &  ! without map_consistent
-                                                 prefactor=1.0_dp, cutoff=1.0_dp)
+                                                 prefactor=1.0_dp, cutoff=cutoff)
 
                CALL integrate_pgf_product(ni, 1/(2*alpha**2), 0, &
                                           0, 0.0_dp, 0, ra, [0.0_dp, 0.0_dp, 0.0_dp], &
@@ -577,7 +588,7 @@ CONTAINS
       END IF
 
       CALL get_qs_env(qs_env=qs_env, dft_control=dft_control, qs_kind_set=qs_kind_set)
-      IF (.NOT. PRESENT(calpha) .AND. uses_augmented_gpw(dft_control%qs_control, qs_kind_set)) THEN
+      IF (.NOT. PRESENT(calpha) .AND. use_fourier_ionic_charge(dft_control%qs_control, qs_kind_set)) THEN
          CALL integrate_core_fourier(v_rspace, qs_env, atecc)
          CALL timestop(handle)
          RETURN

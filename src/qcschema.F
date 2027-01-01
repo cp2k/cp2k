@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -314,7 +314,7 @@ CONTAINS
          CPABORT("QS environment not associated, QCSchema interface quitting")
       END IF
 
-      ! we need the AS environemnt to get all the SCF data
+      ! we need the AS environment to get all the SCF data
       IF (.NOT. ASSOCIATED(active_space_env)) THEN
          CPABORT("Active space environment not associated, QCSchema interface quitting")
       END IF
@@ -582,7 +582,7 @@ CONTAINS
       END IF
 
       ! success
-      ! TODO: how to check if the calculation was succesful?
+      ! TODO: how to check if the calculation was successful?
       qcschema_env%success = .TRUE.
 
       ! return result

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -281,7 +281,7 @@ CONTAINS
                         row_sizes_new, col_sizes_new, reuse_arrays=.TRUE.)
       CALL dbcsr_distribution_release(dist_new)
 
-      ! fill out reqired blocks with 1.0_dp to tell the dbcsr library
+      ! fill out required blocks with 1.0_dp to tell the dbcsr library
       ! which blocks to keep
       IF (init_domains) THEN
 

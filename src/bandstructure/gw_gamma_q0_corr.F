@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -10,20 +10,22 @@
 !>        tensor-based Γ-only GW share: set-up and frequency set of the correction, the maps of
 !>        the auxiliary charge c_P (V(0), F_density, G_extern) and the 3D sphere-tail operator,
 !>        AO commutators [H, r^α] and transition dipoles, MO exponentials and dipole products of
-!>        the head and wings, products with the smooth inverse M⁺_c of the RI metric, the fold of
-!>        ΔW into W_f = M⁺ W M⁺ (1D, 2D) or of the sphere-tail term (3D), and the transform of
-!>        MO-diagonal Σ^c shifts to the AO basis. Physics and notation: gw_ri_rs_Gamma_q0_corr.
+!>        the head and wings, products with the inverse M⁺_c of the RI metric, the fold of ΔW into
+!>        W_f = M⁺ W M⁺ (1D) or of the sphere-tail term (3D), the 2D head in Σ^c (AO basis)
+!>        and the transform of MO-diagonal Σ^c shifts to the AO basis. Physics and notation: gw_ri_rs_Gamma_q0_corr.
 ! **************************************************************************************************
 MODULE gw_gamma_q0_corr
    USE atomic_kind_types,               ONLY: atomic_kind_type
+   USE auto_ri_types,                   ONLY: auto_ri_contract_ri_matrix,&
+                                              auto_ri_contract_ri_vector
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type
    USE commutator_rpnl,                 ONLY: build_com_mom_nl
    USE constants_operator,              ONLY: operator_verfc
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_create, dbcsr_desymmetrize, dbcsr_p_type, dbcsr_release, dbcsr_scale, dbcsr_set, &
-        dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry
+        dbcsr_create, dbcsr_desymmetrize, dbcsr_get_info, dbcsr_p_type, dbcsr_release, &
+        dbcsr_scale, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_reserve_all_blocks
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
@@ -32,7 +34,8 @@ MODULE gw_gamma_q0_corr
                                               dbcsr_deallocate_matrix_set
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
                                               cp_fm_scale_and_add
-   USE cp_fm_diag,                      ONLY: cp_fm_syevd
+   USE cp_fm_diag,                      ONLY: cp_fm_power,&
+                                              cp_fm_syevd
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
@@ -49,12 +52,10 @@ MODULE gw_gamma_q0_corr
                                               q0_corr_type,&
                                               q0_corr_wire
    USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: q0_corr_cell_geometry,&
+                                              q0_corr_head_node_kernel,&
                                               q0_corr_image_stencil,&
-                                              q0_corr_madelung_3d,&
-                                              q0_corr_n_tab_rem,&
-                                              q0_corr_n_tab_slab,&
                                               q0_corr_slab_axes,&
-                                              q0_corr_z_moments
+                                              slab_atom_heights
    USE input_constants,                 ONLY: ri_rs_Gamma_static_cohsex,&
                                               tensor_Gamma_static_cohsex
    USE kinds,                           ONLY: dp
@@ -64,19 +65,25 @@ MODULE gw_gamma_q0_corr
                                               kpoint_release,&
                                               kpoint_type
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: twopi
+   USE mathconstants,                   ONLY: pi,&
+                                              twopi
    USE message_passing,                 ONLY: mp_comm_type
-   USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
-   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE parallel_gemm_api,               ONLY: fm_contract_ABA,&
+                                              parallel_gemm
    USE particle_types,                  ONLY: particle_type
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,    ONLY: G_occ_vir_column_factors
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
-   USE qs_operators_ao,                 ONLY: build_lin_mom_matrix
-   USE ri_rs_api,                       ONLY: charges_of_ri_functions
+   USE qs_operators_ao,                 ONLY: build_exp_abs_z_matrix,&
+                                              build_lin_mom_matrix
+   USE ri_rs_api,                       ONLY: charges_of_ri_functions,&
+                                              madelung_constant_3d,&
+                                              ri_2c_matrix_gamma
+   USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -91,7 +98,9 @@ MODULE gw_gamma_q0_corr
 
    PUBLIC :: q0_corr_init, &
              q0_corr_commutator_matrices, &
-             q0_corr_build_coulomb_maps, &
+             q0_corr_coulomb_at_zero, &
+             q0_corr_build_coulomb_maps_and_ao_form_factors, &
+             q0_corr_ri_charge_vector, &
              q0_corr_add_folded_to_W, &
              q0_corr_tail_operator, &
              q0_corr_transition_dipoles, &
@@ -101,7 +110,8 @@ MODULE gw_gamma_q0_corr
              q0_corr_eh_weights, &
              q0_corr_fm_times_rep, &
              q0_corr_minv_c_rep, &
-             q0_corr_add_mo_diag_to_ao
+             q0_corr_add_mo_diag_to_ao, &
+             q0_corr_ao_head_sigma
 
 CONTAINS
 
@@ -111,7 +121,7 @@ CONTAINS
 !>          K_PQ = V^tr_PQ − V^E_PQ − ξ c_P c_Q ,
 !>
 !>        V^tr = (P|θ(R_c − r)/r|Q) the truncated Coulomb operator of Σ^x, V^E = qc%fm_V_zero, ξ the
-!>        Madelung constant and c_P = ∫φ_P the auxiliary charges.
+!>        Madelung constant and c_P = ∫φ_P the auxiliary charges (AUTO_RI: of φ_p = Σ_P U_Pp φ_P).
 !> \param qs_env QS environment, for the cell and the RI 2c integrals
 !> \param bs_env band-structure environment; needs qc%fm_V_zero and the charges
 !> \param fm_K K_PQ, created here in the RI x RI structure
@@ -138,14 +148,13 @@ CONTAINS
       qc => bs_env%q0_corr
       CPASSERT(qc%geometry == q0_corr_bulk)
       CPASSERT(qc%V_zero_cached)
-      CPASSERT(.NOT. bs_env%auto_ri%enabled)
 
       CALL get_qs_env(qs_env, cell=cell)
-      xi_madelung = q0_corr_madelung_3d(cell%hmat)
+      xi_madelung = madelung_constant_3d(cell%hmat)
 
       ! V^tr_PQ = (P|v_tr|Q) at the Γ-point, the raw integrals (no M⁻¹) of the Σ^x operator
-      CALL RI_2c_integral_mat(qs_env, fm_Vtr, bs_env%fm_struct_RI_RI, bs_env%n_RI, &
-                              bs_env%trunc_coulomb)
+      CALL ri_2c_matrix_gamma(qs_env, fm_Vtr, bs_env%fm_struct_RI_RI, bs_env%trunc_coulomb, &
+                              bs_env%auto_ri)
 
       ! K = V^tr − V^E − ξ c cᵀ with the unnormalized charges c = |c| ĉ
       CALL cp_fm_create(fm_K, bs_env%fm_struct_RI_RI)
@@ -175,21 +184,21 @@ CONTAINS
 !>          F_density = M⁺_c Π V_b^(1/2) ,    G_extern = V(0) Π V_b^(−1/2) ,
 !>
 !>        with Π_PQ = δ_PQ − ĉ_P ĉ_Q (slab, wire) or Π = 1 (bulk) and V_b^(±1/2) restricted to the
-!>        eigenvalues λ > eps_null_V_b λ_max.
+!>        eigenvalues λ > eps_null_V_b λ_max. Slab (no wings): no G_extern,
+!>        but the AO form factors of the head (q0_corr_ao_form_factors).
 !> \param qs_env QS environment, for the 2c Coulomb integrals and the RI_AUX basis
-!> \param bs_env band-structure environment; fills bs_env%q0_corr (charge, maps)
+!> \param bs_env band-structure environment; fills bs_env%q0_corr (charge, maps, AO form factors)
 ! **************************************************************************************************
-   SUBROUTINE q0_corr_build_coulomb_maps(qs_env, bs_env)
+   SUBROUTINE q0_corr_build_coulomb_maps_and_ao_form_factors(qs_env, bs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'q0_corr_build_coulomb_maps'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'q0_corr_build_coulomb_maps_and_ao_form_factors'
 
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: charge_cplx
       INTEGER                                            :: col, handle, i_col, i_row, n_RI, &
                                                             ncol_local, nrow_local, row
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(KIND=dp)                                      :: cut, norm_c, t_start
+      REAL(KIND=dp)                                      :: cut, t_start
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, scaling
       TYPE(cp_fm_type)                                   :: fm_inv_sqrt, fm_Pi, fm_sqrt, fm_Vb, &
                                                             fm_vec, fm_work
@@ -207,19 +216,9 @@ CONTAINS
       ! 1. V_PQ(0), Ewald sum without G = 0, distributed in qc%fm_V_zero.
       CALL q0_corr_coulomb_at_zero(qs_env, bs_env)
 
-      ! 2. ĉ_P = c_P/|c|, c_P = ∫ dr φ_P(r), replicated.
+      ! 2. ĉ_P = c_P/|c|, c_P = ∫ dr φ_P(r), replicated; with AUTO_RI c_p = Σ_P U_Pp c_P.
       ALLOCATE (qc%charge(n_RI))
-      ! charges_of_ri_functions returns c_P as complex numbers; they are real.
-      ALLOCATE (charge_cplx(SIZE(qc%charge)))
-      CALL charges_of_ri_functions(qs_env, charge_cplx)
-      qc%charge(:) = REAL(charge_cplx, dp)
-      DEALLOCATE (charge_cplx)
-      norm_c = NORM2(qc%charge)
-      IF (norm_c <= 0.0_dp) THEN
-         CPABORT('Gamma-point correction: the RI_AUX basis carries no charge at all')
-      END IF
-      qc%charge(:) = qc%charge/norm_c
-      qc%charge_norm = norm_c
+      CALL q0_corr_ri_charge_vector(qs_env, bs_env, qc%charge, qc%charge_norm)
 
       ! Π_PQ = δ_PQ − ĉ_P ĉ_Q (slab, wire), Π_PQ = δ_PQ (bulk), on the local block.
       CALL cp_fm_create(fm_Pi, bs_env%fm_struct_RI_RI)
@@ -255,13 +254,15 @@ CONTAINS
       CALL cp_fm_to_fm(fm_vec, fm_work)
       CALL cp_fm_column_scale(fm_work, scaling)
       CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, fm_work, fm_vec, 0.0_dp, fm_sqrt)
-      ! V_b^(-1/2) = (U diag(λ^(-1/2))) Uᵀ on the same retained subspace
-      CALL cp_fm_create(fm_inv_sqrt, bs_env%fm_struct_RI_RI)
-      scaling(:) = 0.0_dp
-      WHERE (eigenvalues > cut) scaling = 1.0_dp/SQRT(eigenvalues)
-      CALL cp_fm_to_fm(fm_vec, fm_work)
-      CALL cp_fm_column_scale(fm_work, scaling)
-      CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, fm_work, fm_vec, 0.0_dp, fm_inv_sqrt)
+      ! V_b^(-1/2) = (U diag(λ^(-1/2))) Uᵀ on the same retained subspace (wings only)
+      IF (qc%geometry /= q0_corr_slab) THEN
+         CALL cp_fm_create(fm_inv_sqrt, bs_env%fm_struct_RI_RI)
+         scaling(:) = 0.0_dp
+         WHERE (eigenvalues > cut) scaling = 1.0_dp/SQRT(eigenvalues)
+         CALL cp_fm_to_fm(fm_vec, fm_work)
+         CALL cp_fm_column_scale(fm_work, scaling)
+         CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, fm_work, fm_vec, 0.0_dp, fm_inv_sqrt)
+      END IF
       CALL cp_fm_release(fm_vec)
       CALL cp_fm_release(fm_Vb)
       DEALLOCATE (eigenvalues, scaling)
@@ -271,21 +272,27 @@ CONTAINS
       CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_Pi, fm_sqrt, 0.0_dp, fm_work)
       ! F_density = M⁺_c (Π V_b^(1/2))
       CALL q0_corr_minv_c_fm(bs_env, fm_work, qc%fm_F_density)
-      ! G_extern = V(0) Π V_b^(−1/2), the full V(0) on the left, no metric inverse.
-      CALL cp_fm_create(qc%fm_G_extern, bs_env%fm_struct_RI_RI)
-      CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_Pi, fm_inv_sqrt, 0.0_dp, fm_work)
-      CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, qc%fm_V_zero, fm_work, &
-                         0.0_dp, qc%fm_G_extern)
+      ! G_extern = V(0) Π V_b^(−1/2), the full V(0) on the left, no metric inverse (wings only).
+      IF (qc%geometry /= q0_corr_slab) THEN
+         CALL cp_fm_create(qc%fm_G_extern, bs_env%fm_struct_RI_RI)
+         CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_Pi, fm_inv_sqrt, 0.0_dp, fm_work)
+         CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, qc%fm_V_zero, fm_work, &
+                            0.0_dp, qc%fm_G_extern)
+         CALL cp_fm_release(fm_inv_sqrt)
+      END IF
 
       CALL cp_fm_release(fm_Pi)
       CALL cp_fm_release(fm_work)
       CALL cp_fm_release(fm_sqrt)
-      CALL cp_fm_release(fm_inv_sqrt)
 
       qc%wall_time = qc%wall_time + m_walltime() - t_start
+
+      ! 2D: E^n_λσ = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 1, 2
+      IF (qc%geometry == q0_corr_slab) CALL q0_corr_ao_form_factors(qs_env, bs_env)
+
       CALL timestop(handle)
 
-   END SUBROUTINE q0_corr_build_coulomb_maps
+   END SUBROUTINE q0_corr_build_coulomb_maps_and_ao_form_factors
 
 ! **************************************************************************************************
 !> \brief V_PQ(q = 0) of the RI basis, the Ewald sum with the singular G = 0 term omitted.
@@ -302,6 +309,7 @@ CONTAINS
 !>
 !>          V_PQ(0) = Σ_{L∈box} (P0|erfc(ωr)/r|QL)
 !>                  + (4π/Ω) Σ_{G≠0} exp(−G²/4ω²)/G² ρ_P(G) ρ_Q(G)* − π/(Ωω²) c_P c_Q .
+!>        AUTO_RI: V_pq(0) = Σ_PQ U_Pp V_PQ(0) U_Qq.
 !> \param qs_env QS environment, for cell, particles and the RI_AUX basis
 !> \param bs_env band-structure environment (SIZE_LATTICE_SUM); V(0) is stored in qc%fm_V_zero
 ! **************************************************************************************************
@@ -315,13 +323,15 @@ CONTAINS
                                                             omega_rc_3d = 8.0_dp
 
       INTEGER                                            :: handle, ikind, ipgf, iset, n_images, &
-                                                            ndim, re_im, size_box
+                                                            n_V, ndim, re_im, size_box
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: sizes_V
       REAL(KIND=dp)                                      :: alpha_min, ewald_omega, height_min, &
                                                             max_imag, max_real, mu_min, omega_eff, &
                                                             r_c
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(cp_fm_type)                                   :: fm_work
+      TYPE(cp_fm_struct_type), POINTER                   :: struct_V
+      TYPE(cp_fm_type)                                   :: fm_V, fm_work
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_V
       TYPE(gto_basis_set_type), POINTER                  :: basis
       TYPE(kpoint_type), POINTER                         :: kpoints_zero
@@ -344,16 +354,29 @@ CONTAINS
       ! The box of the lattice sum comes from nkp_grid, so keep the production mesh here.
       kpoints_zero%nkp_grid = bs_env%nkp_grid_chi_eps_W_orig
 
-      ! mat_V(1, 1) = Re V(0), mat_V(1, 2) = Im V(0), all blocks reserved and zeroed.
-      NULLIFY (mat_V)
+      ! mat_V(1, 1) = Re V(0), mat_V(1, 2) = Im V(0), all blocks reserved and zeroed, in the layout
+      ! of mat_RI_RI; with AUTO_RI of the reference functions (blocks of the atoms as mat_RI_RI)
+      NULLIFY (mat_V, struct_V)
       ALLOCATE (mat_V(1:1, 2))
+      IF (bs_env%auto_ri%enabled) THEN
+         n_V = SUM(bs_env%auto_ri%sizes_ref_RI)
+         ALLOCATE (sizes_V(SIZE(bs_env%auto_ri%sizes_ref_RI)))
+         sizes_V(:) = bs_env%auto_ri%sizes_ref_RI
+      ELSE
+         n_V = bs_env%n_RI
+         CALL dbcsr_get_info(bs_env%mat_RI_RI%matrix, row_blk_size=sizes_V)
+      END IF
       DO re_im = 1, 2
          NULLIFY (mat_V(1, re_im)%matrix)
          ALLOCATE (mat_V(1, re_im)%matrix)
-         CALL dbcsr_create(mat_V(1, re_im)%matrix, template=bs_env%mat_RI_RI%matrix)
+         CALL dbcsr_create(mat_V(1, re_im)%matrix, template=bs_env%mat_RI_RI%matrix, &
+                           row_blk_size=sizes_V, col_blk_size=sizes_V)
          CALL dbcsr_reserve_all_blocks(mat_V(1, re_im)%matrix)
          CALL dbcsr_set(mat_V(1, re_im)%matrix, 0.0_dp)
       END DO
+      IF (bs_env%auto_ri%enabled) DEALLOCATE (sizes_V)
+      CALL cp_fm_struct_create(struct_V, template_fmstruct=bs_env%fm_struct_RI_RI, &
+                               nrow_global=n_V, ncol_global=n_V)
 
       qc => bs_env%q0_corr
       ndim = COUNT(cell%perd /= 0)
@@ -407,20 +430,29 @@ CONTAINS
                                       atomic_kind_set=atomic_kind_set, size_lattice_sum=size_box, &
                                       operator_type=operator_verfc, ikp_start=1, ikp_end=1, omega=ewald_omega)
 
-      ! Re V(0) is kept in qc%fm_V_zero, which the regular W path reuses.
+      ! Re V(0) is kept in qc%fm_V_zero, which the regular W path reuses; AUTO_RI:
+      ! V_pq(0) = Σ_PQ U_Pp V_PQ(0) U_Qq
+      CALL cp_fm_create(fm_V, struct_V)
+      CALL cp_fm_set_all(fm_V, 0.0_dp)
+      CALL copy_dbcsr_to_fm(mat_V(1, 1)%matrix, fm_V)
+      CALL add_ewald_reciprocal(fm_V, qs_env, "RI_AUX", ewald_omega)
+      CALL cp_fm_maxabsval(fm_V, max_real)
       CALL cp_fm_create(qc%fm_V_zero, bs_env%fm_struct_RI_RI)
-      CALL cp_fm_set_all(qc%fm_V_zero, 0.0_dp)
-      CALL copy_dbcsr_to_fm(mat_V(1, 1)%matrix, qc%fm_V_zero)
-      CALL add_ewald_reciprocal(qc%fm_V_zero, qs_env, "RI_AUX", ewald_omega)
+      IF (bs_env%auto_ri%enabled) THEN
+         CALL auto_ri_contract_ri_matrix(bs_env%auto_ri, fm_V, qc%fm_V_zero)
+      ELSE
+         CALL cp_fm_to_fm(fm_V, qc%fm_V_zero)
+      END IF
+      CALL cp_fm_release(fm_V)
       qc%V_zero_cached = .TRUE.
-      CALL cp_fm_maxabsval(qc%fm_V_zero, max_real)
 
       ! Im V(0), checked on the distributed matrix.
-      CALL cp_fm_create(fm_work, bs_env%fm_struct_RI_RI)
+      CALL cp_fm_create(fm_work, struct_V)
       CALL cp_fm_set_all(fm_work, 0.0_dp)
       CALL copy_dbcsr_to_fm(mat_V(1, 2)%matrix, fm_work)
       CALL cp_fm_maxabsval(fm_work, max_imag)
       CALL cp_fm_release(fm_work)
+      CALL cp_fm_struct_release(struct_V)
       CALL dbcsr_deallocate_matrix_set(mat_V)
       DEALLOCATE (kpoints_zero%xkp)
       CALL kpoint_release(kpoints_zero)
@@ -435,7 +467,7 @@ CONTAINS
    END SUBROUTINE q0_corr_coulomb_at_zero
 
 ! **************************************************************************************************
-!> \brief Decide whether the Γ-point correction runs and set wire, slab or bulk, the 3D sphere-tail
+!> \brief Decide whether the Γ-point correction runs and set the axes of a wire or slab, the 3D sphere-tail
 !>        switch, the measure (wire repeat L, layer area A or cell volume Ω), the reciprocal
 !>        vectors b_i and the frequency set of the correction:
 !>
@@ -444,8 +476,8 @@ CONTAINS
 !>
 !>        so f(iω_k) = Σ_t t2w(k, t) f(iτ_t) and the outputs (τ points, or ω = 0) are
 !>        f_out(i) = Σ_k w2t(i, k) f(iω_k).
-!> \param bs_env band-structure environment; sets q0_corr%enabled, %geometry, %i_wire,
-!>        %i_normal, %i_par, %tail_3d, %measure, %b_recip and %static, %n_w, %freq, %t2w, %w2t of bs_env%ri_rs
+!> \param bs_env band-structure environment; sets q0_corr%enabled, %i_wire,
+!>        %i_normal, %i_par, %tail_3d, %measure, %kappa, %b_recip, %static, %n_w, %freq, %t2w, %w2t
 ! **************************************************************************************************
    SUBROUTINE q0_corr_init(bs_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -490,16 +522,6 @@ CONTAINS
          qc%w2t(:, :) = bs_env%time_frequency_grid%cosine_frequency_to_time(1:n_t, 1:n_t)
       END IF
 
-      ! Wire (E_1 Coulomb over the repeat L), slab (2π/q head over the layer area) or bulk
-      ! (4π/q² head over the cell volume).
-      SELECT CASE (COUNT(bs_env%periodic /= 0))
-      CASE (1)
-         qc%geometry = q0_corr_wire
-      CASE (2)
-         qc%geometry = q0_corr_slab
-      CASE DEFAULT
-         qc%geometry = q0_corr_bulk
-      END SELECT
       qc%i_wire = 0
       ! slab: layer normal i_normal and in-plane axes i_par (check_gw_input: a_{i_par} ⊥ ê_{i_normal})
       qc%i_normal = 0
@@ -517,11 +539,12 @@ CONTAINS
                           '(e.g. PERIODIC X with A = L 0 0)')
          END IF
       END IF
-      ! Sphere-tail term of the 3D head (q0_corr_tail_operator): off for slabs, wires and
-      ! AUTO_RI; an anisotropic head switches it off later (q0_corr_direction_coefficients).
-      qc%tail_3d = qc%geometry == q0_corr_bulk .AND. .NOT. bs_env%auto_ri%enabled
+      ! Sphere-tail term of the 3D head (q0_corr_tail_operator): off for slabs and wires; an
+      ! anisotropic head switches it off later (q0_corr_direction_coefficients).
+      qc%tail_3d = qc%geometry == q0_corr_bulk
       ! L, A or Ω and the reciprocal vectors.
       CALL q0_corr_cell_geometry(bs_env, qc%geometry == q0_corr_slab, qc%measure, qc%b_recip, qc%i_wire)
+      IF (qc%geometry == q0_corr_slab) qc%kappa = SQRT(pi/qc%measure)
 
    END SUBROUTINE q0_corr_init
 
@@ -807,6 +830,72 @@ CONTAINS
    END SUBROUTINE q0_corr_minv_c_fm
 
 ! **************************************************************************************************
+!> \brief Number of functions φ_P of the RI_AUX basis of the kinds: the RI functions of the fit,
+!>        or with AUTO_RI its reference functions.
+!> \param bs_env band-structure environment
+!> \return number of functions of RI_AUX
+! **************************************************************************************************
+   FUNCTION n_ri_aux(bs_env) RESULT(n_aux)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER                                            :: n_aux
+
+      n_aux = bs_env%n_RI
+      IF (bs_env%auto_ri%enabled) n_aux = SUM(bs_env%auto_ri%sizes_ref_RI)
+
+   END FUNCTION n_ri_aux
+
+! **************************************************************************************************
+!> \brief A quantity linear in the functions φ_P of RI_AUX (charge, moment) for the RI functions
+!>        of the fit: v_p = Σ_P U_Pp v_P with AUTO_RI (atom-local U), v = v_aux otherwise.
+!> \param bs_env band-structure environment
+!> \param v_aux v_P of the functions of RI_AUX (n_ri_aux)
+!> \param v v of the RI functions of the fit (n_RI)
+! **************************************************************************************************
+   SUBROUTINE ri_aux_vector_to_fit_basis(bs_env, v_aux, v)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: v_aux
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v
+
+      IF (bs_env%auto_ri%enabled) THEN
+         CALL auto_ri_contract_ri_vector(bs_env%auto_ri, v_aux, v)
+      ELSE
+         v(:) = v_aux(:)
+      END IF
+
+   END SUBROUTINE ri_aux_vector_to_fit_basis
+
+! **************************************************************************************************
+!> \brief Normalized charge vector ĉ_P = c_P/|c|, c_P = ∫ dr φ_P(r) (AUTO_RI: c_p = Σ_P U_Pp c_P)
+!>        of the RI functions of the fit, replicated on all ranks.
+!> \param qs_env QS environment, for the RI_AUX basis
+!> \param bs_env band-structure environment
+!> \param c_hat ĉ of the RI functions of the fit (n_RI)
+!> \param c_norm |c| (optional)
+! **************************************************************************************************
+   SUBROUTINE q0_corr_ri_charge_vector(qs_env, bs_env, c_hat, c_norm)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: c_hat
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: c_norm
+
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: charge_cplx
+      REAL(KIND=dp)                                      :: norm_c
+
+      ! charges_of_ri_functions returns c_P as complex numbers; they are real.
+      ALLOCATE (charge_cplx(n_ri_aux(bs_env)))
+      CALL charges_of_ri_functions(qs_env, charge_cplx)
+      CALL ri_aux_vector_to_fit_basis(bs_env, REAL(charge_cplx, dp), c_hat)
+      DEALLOCATE (charge_cplx)
+      norm_c = NORM2(c_hat)
+      IF (norm_c <= 0.0_dp) THEN
+         CPABORT('RI-RS: the RI_AUX basis carries no charge at all (c_P = 0 for all P)')
+      END IF
+      c_hat(:) = c_hat(:)/norm_c
+      IF (PRESENT(c_norm)) c_norm = norm_c
+
+   END SUBROUTINE q0_corr_ri_charge_vector
+
+! **************************************************************************************************
 !> \brief Factorized exponentials of the response at the time τ,
 !>
 !>          e_i = e^(−|ε_i − ε_F| τ) ,   e_a = e^(−|ε_a − ε_F| τ) ,   e_i e_a = e^(−Δ_ia τ) ,
@@ -926,19 +1015,10 @@ CONTAINS
 !>        outputs i of the frequency set: W_i = W(iτ_i) (dynamic) or W(iω = 0) (static COHSEX),
 !>        ΔW_i = Σ_k w2t_ik ΔW(iω_k) with w2t = γ̃^cos (dynamic) or 1 (static, ω_k = 0).
 !>        3D: W_f,i += [Σ_k w2t_ik (1/ε_0(iω_k) − 1)] M⁺ K M⁺ (K: q0_corr_tail_operator).
-!>        2D: with ∫dr φ_P e^{−q|z−z_s|} ≈ c_P − q m_P + (q²/2) s_P (q0_corr_z_moments) and all
-!>        kernels at the in-plane minimum-image displacement R_PQ of the atoms of P, Q (classes A, B):
-!>
-!>          ΔW_PQ(iω) = (1/A) [ c_P c_Q (K_h + K^rem_h,AB) − (m_P c_Q + c_P m_Q) K_h1
-!>                              + (m_P m_Q + (s_P c_Q + c_P s_Q)/2) K_h2 ]
-!>                    + (1/√A) Σ_α [ T_Pα (c_Q (K_w,α + K^rem_w,α,B) − m_Q K_w1,α)
-!>                                   − (c_P (K_w,α + K^rem_w,α,A) − m_P K_w1,α) T_Qα ] ,
-!>
-!>        written as ΔW = E K Eᵀ with per-atom coefficient columns E = [E_a | E_T(iω)] and folded as
-!>        M⁺_c ΔW M⁺_c = F K Fᵀ, F = M⁺_c E, M⁺_c the smooth inverse with ε_c.
+!>        2D: nothing, the head enters Σ^c (q0_corr_ao_head_sigma).
 !>        1D: q0_corr_add_folded_to_W_wire.
 !> \param bs_env band-structure environment; uses and releases the correction data of qc
-!> \param qs_env QS environment, for the atom positions and the z moments of the RI_AUX basis
+!> \param qs_env QS environment, for the atom positions
 !> \param fm_W_folded_time M⁺ W_i M⁺ per output i (SIZE(qc%w2t, 1) of them: the time points, or
 !>        the single ω = 0); the folded correction is added
 ! **************************************************************************************************
@@ -949,37 +1029,24 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'q0_corr_add_folded_to_W'
 
-      INTEGER :: A_at, B_at, handle, i_atom, i_col, i_row, i_t, I_glob, J_glob, k, l, n_atom, n_ea, &
-                 n_out, n_RI, n_w, ncol_local, nrow_local
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_RI
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(KIND=dp)                                      :: inv_A, inv_sqrt_A, start_time, w_t
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: c, m_z, s_z, v_ab, v_ba
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: coef, frac_atom
-      TYPE(cp_fm_struct_type), POINTER                   :: struct_aa, struct_F, struct_Ta
-      TYPE(cp_fm_type)                                   :: fm_F_a, fm_F_T, fm_KT, fm_tmp
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_H, fm_K_aa, fm_K_Ta
+      INTEGER                                            :: handle, i_t, n_RI
+      REAL(KIND=dp)                                      :: start_time, w_t
+      TYPE(cp_fm_type)                                   :: fm_KT, fm_tmp
       TYPE(q0_corr_type), POINTER                        :: qc
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
       CALL timeset(routineN, handle)
-      start_time = m_walltime()
 
       qc => bs_env%q0_corr
       CPASSERT(qc%ready)
-      n_RI = bs_env%n_RI
-      ! n_w correction frequencies ω_k, n_out outputs i (τ points, or ω = 0)
-      n_w = qc%n_w
-      n_out = SIZE(qc%w2t, 1)
-      CPASSERT(SIZE(fm_W_folded_time) == n_out)
+      CPASSERT(SIZE(fm_W_folded_time) == SIZE(qc%w2t, 1))
 
       SELECT CASE (qc%geometry)
       CASE (q0_corr_bulk)
-         ! ------------------------------------------------------------------------------------------
-         ! 3D: W_f,i += w_i M⁺ K M⁺,  w_i = Σ_k w2t_ik (1/ε_0(iω_k) − 1)
-         ! ------------------------------------------------------------------------------------------
+         ! W_f,i += w_i M⁺ K M⁺,  w_i = Σ_k w2t_ik (1/ε_0(iω_k) − 1)
+         start_time = m_walltime()
          IF (qc%tail_3d) THEN
             CPASSERT(ALLOCATED(qc%tail_factor))
+            n_RI = bs_env%n_RI
             CALL cp_fm_create(fm_tmp, bs_env%fm_struct_RI_RI)
             CALL cp_fm_create(fm_KT, bs_env%fm_struct_RI_RI)
             CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, qc%fm_K_tail, bs_env%fm_Minv_Gamma, &
@@ -988,293 +1055,22 @@ CONTAINS
                                0.0_dp, fm_KT)
             CALL cp_fm_release(fm_tmp)
             CALL cp_fm_release(qc%fm_K_tail)
-            DO i_t = 1, n_out
+            DO i_t = 1, SIZE(fm_W_folded_time)
                w_t = SUM(qc%w2t(i_t, :)*qc%tail_factor)
                CALL cp_fm_scale_and_add(1.0_dp, fm_W_folded_time(i_t), w_t, fm_KT)
             END DO
             CALL cp_fm_release(fm_KT)
          END IF
          qc%wall_time = qc%wall_time + m_walltime() - start_time
-         CALL timestop(handle)
-         RETURN
-      CASE (q0_corr_wire)
-         ! ------------------------------------------------------------------------------------------
-         ! 1D: per-frequency fold of the five wire kernels (timing line printed there)
-         ! ------------------------------------------------------------------------------------------
-         qc%wall_time = qc%wall_time + m_walltime() - start_time
-         CALL q0_corr_add_folded_to_W_wire(bs_env, qs_env, fm_W_folded_time)
-         CALL timestop(handle)
-         RETURN
       CASE (q0_corr_slab)
-         ! 2D: below
+         ! the head enters Σ^c in the AO basis (q0_corr_ao_head_sigma)
+      CASE (q0_corr_wire)
+         CALL q0_corr_add_folded_to_W_wire(bs_env, qs_env, fm_W_folded_time)
       CASE DEFAULT
          CPABORT("Gamma-point correction: geometry not set")
       END SELECT
 
-      ! ------------------------------------------------------------------------------------------
-      ! 2D: 1. charges c_P = |c| ĉ_P, fractional atom positions along a_{i_par(1)}, a_{i_par(2)},
-      !        atom of every RI function and the out-of-plane moments m_P, s_P
-      ! ------------------------------------------------------------------------------------------
-      inv_A = 1.0_dp/qc%measure
-      inv_sqrt_A = 1.0_dp/SQRT(qc%measure)
-      ALLOCATE (c(n_RI))
-      c(:) = qc%charge_norm*qc%charge
-      NULLIFY (particle_set)
-      CALL get_qs_env(qs_env, particle_set=particle_set)
-      n_atom = SIZE(particle_set)
-      ALLOCATE (frac_atom(2, n_atom), atom_of_RI(n_RI))
-      DO i_atom = 1, n_atom
-         frac_atom(1, i_atom) = DOT_PRODUCT(bs_env%ri_rs%cell%h_inv(qc%i_par(1), :), particle_set(i_atom)%r)
-         frac_atom(2, i_atom) = DOT_PRODUCT(bs_env%ri_rs%cell%h_inv(qc%i_par(2), :), particle_set(i_atom)%r)
-         atom_of_RI(bs_env%i_RI_start_from_atom(i_atom):bs_env%i_RI_end_from_atom(i_atom)) = i_atom
-      END DO
-      ALLOCATE (m_z(n_RI), s_z(n_RI))
-      CALL q0_corr_z_moments(qs_env, m_z, s_z)
-      n_ea = 3*n_atom
-
-      ! layouts: F (n_RI x n_ea, rows as M⁺), K_aa (n_ea x n_ea), K_Ta (n_ea x n_ea, rows (A,α))
-      NULLIFY (struct_F, struct_aa, struct_Ta)
-      CALL cp_fm_struct_create(struct_F, template_fmstruct=bs_env%fm_struct_RI_RI, ncol_global=n_ea)
-      CALL cp_fm_struct_create(struct_aa, template_fmstruct=bs_env%fm_struct_RI_RI, &
-                               nrow_global=n_ea, ncol_global=n_ea)
-      struct_Ta => struct_aa
-
-      ! 2. F_a = M⁺_c E_a, E_a(P, (A,k)) = {c_P, m_P, s_P}_k on the atom of P
-      ALLOCATE (coef(n_RI, 3))
-      coef(:, 1) = c(:)
-      coef(:, 2) = m_z(:)
-      coef(:, 3) = s_z(:)
-      CALL cp_fm_create(fm_F_a, struct_F)
-      CALL q0_corr_minv_c_atom_columns(bs_env, coef, atom_of_RI, n_atom, fm_F_a)
-
-      ! 3. K_aa,i = Σ_j c_ij K_aa(iω_j) (c_ij = w2t_ij) per output i and K_Ta(iω_j) per frequency
-      !    j on their local elements
-      CPASSERT(n_out <= n_w)
-      ALLOCATE (fm_K_aa(n_out), fm_K_Ta(n_w), v_ab(n_w), v_ba(n_w))
-      DO i_t = 1, n_w
-         IF (i_t <= n_out) CALL cp_fm_create(fm_K_aa(i_t), struct_aa)
-         CALL cp_fm_create(fm_K_Ta(i_t), struct_Ta)
-      END DO
-      CALL cp_fm_get_info(fm_K_aa(1), nrow_local=nrow_local, ncol_local=ncol_local, &
-                          row_indices=row_indices, col_indices=col_indices)
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(dynamic, 4) &
-!$OMP          SHARED(ncol_local, nrow_local, row_indices, col_indices, fm_K_aa, fm_K_Ta, bs_env, qc, &
-!$OMP                 frac_atom, n_out, n_w, inv_A, inv_sqrt_A) &
-!$OMP          PRIVATE(i_col, i_row, I_glob, J_glob, A_at, B_at, k, l, v_ab, v_ba, i_t)
-      DO i_col = 1, ncol_local
-         J_glob = col_indices(i_col)
-         B_at = (J_glob - 1)/3 + 1
-         l = MOD(J_glob - 1, 3) + 1
-         DO i_row = 1, nrow_local
-            I_glob = row_indices(i_row)
-            A_at = (I_glob - 1)/3 + 1
-            k = MOD(I_glob - 1, 3) + 1
-            ! head block, symmetrized over the two orderings of the atom pair
-            CALL head_element(A_at, B_at, k, l, v_ab)
-            CALL head_element(B_at, A_at, l, k, v_ba)
-            DO i_t = 1, n_out
-               fm_K_aa(i_t)%local_data(i_row, i_col) = 0.5_dp*inv_A*SUM(qc%w2t(i_t, :)*(v_ab + v_ba))
-            END DO
-            ! wing block: row (A,α = k), column (B,l); average of the Ta and the transposed aT form
-            CALL wing_element(A_at, B_at, k, l, v_ab, v_ba)
-            DO i_t = 1, n_w
-               fm_K_Ta(i_t)%local_data(i_row, i_col) = 0.5_dp*inv_sqrt_A*(v_ab(i_t) + v_ba(i_t))
-            END DO
-         END DO
-      END DO
-!$OMP END PARALLEL DO
-
-      ! 4. H_i = Σ_j c_ij F_T(iω_j) K_Ta(iω_j)
-      ALLOCATE (fm_H(n_out))
-      DO i_t = 1, n_out
-         CALL cp_fm_create(fm_H(i_t), struct_F, set_zero=.TRUE.)
-      END DO
-      CALL cp_fm_create(fm_F_T, struct_F)
-      CALL cp_fm_create(fm_tmp, struct_F)
-      DO k = 1, n_w
-         ! F_T(iω_k) = M⁺_c E_T(iω_k), E_T(P, (A,α)) = T_Pα(iω_k) on the atom of P
-         coef(:, 1:3) = qc%T_RI(:, 1:3, k)
-         CALL q0_corr_minv_c_atom_columns(bs_env, coef, atom_of_RI, n_atom, fm_F_T)
-         CALL parallel_gemm('N', 'N', n_RI, n_ea, n_ea, 1.0_dp, fm_F_T, fm_K_Ta(k), 0.0_dp, fm_tmp)
-         DO i_t = 1, n_out
-            CALL cp_fm_scale_and_add(1.0_dp, fm_H(i_t), qc%w2t(i_t, k), fm_tmp)
-         END DO
-      END DO
-      CALL cp_fm_release(fm_F_T)
-      CALL cp_fm_release(fm_tmp)
-      DO i_t = 1, n_w
-         CALL cp_fm_release(fm_K_Ta(i_t))
-      END DO
-
-      ! 5. Y_i = ½ F_a K_aa,i + H_i,  W_f,i += Y_i F_aᵀ + F_a Y_iᵀ
-      DO i_t = 1, n_out
-         CALL parallel_gemm('N', 'N', n_RI, n_ea, n_ea, 0.5_dp, fm_F_a, fm_K_aa(i_t), 1.0_dp, fm_H(i_t))
-         CALL cp_fm_release(fm_K_aa(i_t))
-         CALL parallel_gemm('N', 'T', n_RI, n_RI, n_ea, 1.0_dp, fm_H(i_t), fm_F_a, 1.0_dp, &
-                            fm_W_folded_time(i_t))
-         CALL parallel_gemm('N', 'T', n_RI, n_RI, n_ea, 1.0_dp, fm_F_a, fm_H(i_t), 1.0_dp, &
-                            fm_W_folded_time(i_t))
-         CALL cp_fm_release(fm_H(i_t))
-      END DO
-      DEALLOCATE (fm_H, fm_K_aa, fm_K_Ta)
-      CALL cp_fm_release(fm_F_a)
-      CALL cp_fm_struct_release(struct_F)
-      CALL cp_fm_struct_release(struct_aa)
-
-      ! The correction is now inside W; its ingredients are dead.
-      DEALLOCATE (qc%K_head, qc%K_wing, qc%T_RI)
-      DEALLOCATE (qc%K_head1, qc%K_head2, qc%K_wing1)
-      DEALLOCATE (qc%K_rem_head, qc%K_rem_wing)
-      DEALLOCATE (c, frac_atom, atom_of_RI, m_z, s_z, coef, v_ab, v_ba)
-
-      qc%wall_time = qc%wall_time + m_walltime() - start_time
-      IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(T2,A,T59,A,F7.1,A)') &
-         'Computed Γ-point correction of W (2D slab),', 'Execution time', qc%wall_time, ' s'
-
       CALL timestop(handle)
-
-   CONTAINS
-
-! **************************************************************************************************
-!> \brief Table points and weights of the kernel at the minimum-image fractional displacement of
-!>        atoms X − Y (layout of q0_corr_tabulate: i_R = 1 + i_u + n i_v over [−1/2, 1/2]²):
-!>        K(R_XY) = Σ_p wt_p K(idx_p), the product of the 1D stencils of q0_corr_image_stencil
-!>        (bilinear, or the average of the images ±1/2 per direction at a tie).
-!> \param X first atom
-!> \param Y second atom
-!> \param n table points per direction
-!> \param idx table indices
-!> \param wt weights
-! **************************************************************************************************
-      SUBROUTINE pair_stencil(X, Y, n, idx, wt)
-         INTEGER, INTENT(IN)                                :: X, Y, n
-         INTEGER, DIMENSION(4), INTENT(OUT)                 :: idx
-         REAL(KIND=dp), DIMENSION(4), INTENT(OUT)           :: wt
-
-         INTEGER                                            :: a, b
-         INTEGER, DIMENSION(2)                              :: i_u, i_v
-         REAL(KIND=dp), DIMENSION(2)                        :: w_u, w_v
-
-         CALL q0_corr_image_stencil(frac_atom(1, X) - frac_atom(1, Y), n, i_u, w_u)
-         CALL q0_corr_image_stencil(frac_atom(2, X) - frac_atom(2, Y), n, i_v, w_v)
-         DO b = 1, 2
-            DO a = 1, 2
-               idx(a + 2*(b - 1)) = 1 + i_u(a) + n*i_v(b)
-               wt(a + 2*(b - 1)) = w_u(a)*w_v(b)
-            END DO
-         END DO
-      END SUBROUTINE pair_stencil
-
-! **************************************************************************************************
-!> \brief Head kernel of coefficient types (k, l) for the atom pair (X, Y), at R_XY, per frequency
-!>        (without the 1/A): c c: K_h + K^rem_h, c m / m c: −K_h1, m m: K_h2, c s / s c: K_h2/2.
-!> \param X atom of the first function
-!> \param Y atom of the second function
-!> \param k coefficient type of the first (1 c, 2 m, 3 s)
-!> \param l coefficient type of the second
-!> \param v kernel per frequency
-! **************************************************************************************************
-      SUBROUTINE head_element(X, Y, k, l, v)
-         INTEGER, INTENT(IN)                                :: X, Y, k, l
-         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v
-
-         INTEGER                                            :: cls_hi, cls_lo, i_pair, kl, p
-         INTEGER, DIMENSION(4)                              :: idx
-         REAL(KIND=dp), DIMENSION(4)                        :: wt
-
-         v(:) = 0.0_dp
-         kl = 10*MIN(k, l) + MAX(k, l)
-         IF (kl == 23 .OR. kl == 33) RETURN
-         ! K(R_XY) = Σ_p wt_p K(idx_p)
-         CALL pair_stencil(X, Y, q0_corr_n_tab_slab, idx, wt)
-         DO p = 1, 4
-            SELECT CASE (kl)
-            CASE (11)
-               v(:) = v(:) + wt(p)*qc%K_head(idx(p), :)
-            CASE (12)
-               v(:) = v(:) + wt(p)*qc%K_head1(idx(p), :)
-            CASE (22, 13)
-               v(:) = v(:) + wt(p)*qc%K_head2(idx(p), :)
-            END SELECT
-         END DO
-         ! c m / m c: −K_h1
-         IF (kl == 12) v(:) = -v(:)
-         ! (s_P c_Q + c_P s_Q)/2: half of K_h2 in each of the c s and s c entries
-         IF (kl == 13) v(:) = 0.5_dp*v(:)
-         ! remainder outside the cell, charge-charge only, per pair of form-factor classes
-         IF (kl == 11) THEN
-            CALL pair_stencil(X, Y, q0_corr_n_tab_rem, idx, wt)
-            cls_lo = MIN(qc%atom_class(X), qc%atom_class(Y))
-            cls_hi = MAX(qc%atom_class(X), qc%atom_class(Y))
-            i_pair = cls_lo + cls_hi*(cls_hi - 1)/2
-            DO p = 1, 4
-               v(:) = v(:) + wt(p)*qc%K_rem_head(idx(p), :, i_pair)
-            END DO
-         END IF
-      END SUBROUTINE head_element
-
-! **************************************************************************************************
-!> \brief Wing kernels (without 1/√A) of the element (T_X α, coefficient type l of atom Y), with the
-!>        class of Y, in the Ta form and in the aT form of the transposed element (s: 0):
-!>          Ta at R_XY: c: K_w,α + K^rem_w,α,     m: −K_w1,α
-!>          aT at R_YX: c: −(K_w,α + K^rem_w,α),  m: +K_w1,α     (K^rem only for in-plane α)
-!> \param X atom of T
-!> \param Y atom of the coefficient
-!> \param alpha Cartesian component of T
-!> \param l coefficient type
-!> \param v_ta Ta form per frequency
-!> \param v_at aT form per frequency
-! **************************************************************************************************
-      SUBROUTINE wing_element(X, Y, alpha, l, v_ta, v_at)
-         INTEGER, INTENT(IN)                                :: X, Y, alpha, l
-         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v_ta, v_at
-
-         v_ta(:) = 0.0_dp
-         v_at(:) = 0.0_dp
-         IF (l == 3) RETURN
-         CALL wing_kernel(X, Y, Y, alpha, l, v_ta)
-         CALL wing_kernel(Y, X, Y, alpha, l, v_at)
-         v_at(:) = -v_at(:)
-      END SUBROUTINE wing_element
-
-! **************************************************************************************************
-!> \brief Wing kernel at R_XY with the class of atom Z: c: K_w,α + K^rem_w,α, m: −K_w1,α.
-!> \param X first atom of the displacement
-!> \param Y second atom of the displacement
-!> \param Z atom whose height / class selects the form factor
-!> \param alpha Cartesian component
-!> \param l coefficient type (1 c, 2 m)
-!> \param v kernel per frequency
-! **************************************************************************************************
-      SUBROUTINE wing_kernel(X, Y, Z, alpha, l, v)
-         INTEGER, INTENT(IN)                                :: X, Y, Z, alpha, l
-         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v
-
-         INTEGER                                            :: j_par, p
-         INTEGER, DIMENSION(4)                              :: idx
-         REAL(KIND=dp), DIMENSION(4)                        :: wt
-
-         ! K(R_XY) = Σ_p wt_p K(idx_p)
-         CALL pair_stencil(X, Y, q0_corr_n_tab_slab, idx, wt)
-         v(:) = 0.0_dp
-         DO p = 1, 4
-            IF (l == 1) THEN
-               v(:) = v(:) + wt(p)*qc%K_wing(idx(p), alpha, :)
-            ELSE
-               v(:) = v(:) + wt(p)*qc%K_wing1(idx(p), alpha, :)
-            END IF
-         END DO
-         ! m: −K_w1,α
-         IF (l /= 1) v(:) = -v(:)
-         ! remainder of the in-plane α = i_par(j_par), stored as component j_par
-         j_par = FINDLOC(qc%i_par, alpha, DIM=1)
-         IF (l == 1 .AND. j_par > 0) THEN
-            CALL pair_stencil(X, Y, q0_corr_n_tab_rem, idx, wt)
-            DO p = 1, 4
-               v(:) = v(:) + wt(p)*qc%K_rem_wing(idx(p), j_par, :, qc%atom_class(Z))
-            END DO
-         END IF
-      END SUBROUTINE wing_kernel
 
    END SUBROUTINE q0_corr_add_folded_to_W
 
@@ -1619,4 +1415,275 @@ CONTAINS
       CALL cp_fm_release(fm_C_scaled)
 
    END SUBROUTINE add_SC_diag_SCt
+
+! **************************************************************************************************
+!> \brief AO form factors of the 2D head, E^n_λσ = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 1, 2, κ = sqrt(π/A),
+!>        z along the layer normal, z_s the height of the sheet plane.
+!> \param qs_env QS environment (overlap, neighbor list, particles, cell)
+!> \param bs_env band-structure environment; fills bs_env%q0_corr%fm_ao_form
+! **************************************************************************************************
+   SUBROUTINE q0_corr_ao_form_factors(qs_env, bs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'q0_corr_ao_form_factors'
+
+      INTEGER                                            :: handle, n
+      REAL(KIND=dp)                                      :: start_time, z_sheet
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_form, matrix_s
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_orb
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(q0_corr_type), POINTER                        :: qc
+
+      CALL timeset(routineN, handle)
+      start_time = m_walltime()
+      qc => bs_env%q0_corr
+
+      NULLIFY (matrix_s, mat_form, sab_orb, particle_set, cell)
+      CALL get_qs_env(qs_env, matrix_s=matrix_s, sab_orb=sab_orb, particle_set=particle_set, cell=cell)
+      CALL dbcsr_allocate_matrix_set(mat_form, 2)
+      DO n = 1, 2
+         ALLOCATE (mat_form(n)%matrix)
+         CALL dbcsr_create(mat_form(n)%matrix, template=matrix_s(1)%matrix, name='AO FORM FACTOR')
+         CALL cp_dbcsr_alloc_block_from_nbl(mat_form(n)%matrix, sab_orb)
+      END DO
+
+      CALL slab_atom_heights(particle_set, cell, z_sheet)
+      CALL build_exp_abs_z_matrix(qs_env, mat_form, [qc%kappa, 2.0_dp*qc%kappa], qc%i_normal, z_sheet, &
+                                  ABS(cell%hmat(qc%i_normal, qc%i_normal)))
+
+      IF (ALLOCATED(qc%fm_ao_form)) CALL cp_fm_release(qc%fm_ao_form)
+      ALLOCATE (qc%fm_ao_form(2))
+      DO n = 1, 2
+         CALL cp_fm_create(qc%fm_ao_form(n), bs_env%fm_s_Gamma%matrix_struct)
+         CALL copy_dbcsr_to_fm(mat_form(n)%matrix, qc%fm_ao_form(n))
+      END DO
+      CALL dbcsr_deallocate_matrix_set(mat_form)
+
+      qc%wall_time = qc%wall_time + m_walltime() - start_time
+
+      CALL timestop(handle)
+
+   END SUBROUTINE q0_corr_ao_form_factors
+
+! **************************************************************************************************
+!> \brief Adds the head and zone remainder of the 2D Γ-point correction to Σ^c in the AO basis at output i,
+!>
+!>          Σ^c(∓i|τ|) ∓= factor ΔS[G^occ/vir],
+!>          ΔS[G]_λσ = Σ_{κρ} (S^½)_λκ ΔS̃_κρ (S^½)_ρσ,
+!>          ΔS̃_κρ = Σ_{n=0}^{2} K_i^(n)(A(κ), A(ρ)) [(X^n f)(X^n f)ᵀ]_κρ,
+!>          X^0 = S^½ C,  X^n = S^½ C (Cᵀ E^n C) for n = 1, 2,  f_m of G^occ/vir = C f² Cᵀ,
+!>          K_i^(n)(A,B) = k_i^(n)(A,B)/A.
+!>
+!>        The atomic charges of ψ_n ψ_m are Löwdin charges (from S^½ C), which are at most 1. Mulliken
+!>        charges, C_κn (S C)_κm, have no upper bound for empty orbitals of a diffuse basis.
+!> \param bs_env band-structure environment (MOs, energies, AO form factors, kernel tables)
+!> \param i_out output i of the frequency set (time point τ_i, or 1 for ω = 0)
+!> \param tau |τ_i| (0 for static COHSEX)
+!> \param ispin spin channel
+!> \param fm_Sigma_neg Σ^c(−i|τ|), layout of fm_s_Gamma, updated in place
+!> \param fm_Sigma_pos Σ^c(+i|τ|), layout of fm_s_Gamma, updated in place
+!> \param factor factor of ΔS (1; ½ for static COHSEX, with fm_Sigma_neg = fm_Sigma_pos = Σ^c(0))
+! **************************************************************************************************
+   SUBROUTINE q0_corr_ao_head_sigma(bs_env, i_out, tau, ispin, fm_Sigma_neg, fm_Sigma_pos, factor)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: i_out
+      REAL(KIND=dp), INTENT(IN)                          :: tau
+      INTEGER, INTENT(IN)                                :: ispin
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_Sigma_neg, fm_Sigma_pos
+      REAL(KIND=dp), INTENT(IN)                          :: factor
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'q0_corr_ao_head_sigma'
+
+      INTEGER                                            :: first_mo, handle, i_atom, i_sector, n, &
+                                                            n_ao, ncol_local, nrow_local
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_ao, cseg, rseg
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      REAL(KIND=dp)                                      :: start_time
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: column_factors
+      TYPE(cp_fm_type)                                   :: fm_dS, fm_work, fm_X
+      TYPE(q0_corr_type), POINTER                        :: qc
+
+      CALL timeset(routineN, handle)
+      start_time = m_walltime()
+
+      qc => bs_env%q0_corr
+      CPASSERT(qc%geometry == q0_corr_slab)
+      CPASSERT(i_out >= 1 .AND. i_out <= SIZE(qc%K_head, 2))
+      n_ao = bs_env%n_ao
+
+      ! S^½ and X^n, n = 0, 1, 2, per spin, built at the first call
+      IF (.NOT. ALLOCATED(qc%fm_ao_form_mo)) CALL lowdin_form_factors_times_mos(bs_env)
+
+      ! atom A(µ) of every AO and the runs of local rows (columns) on one atom
+      ALLOCATE (atom_of_ao(n_ao))
+      DO i_atom = 1, bs_env%n_atom
+         atom_of_ao(bs_env%i_ao_start_from_atom(i_atom):bs_env%i_ao_end_from_atom(i_atom)) = i_atom
+      END DO
+      CALL cp_fm_get_info(fm_Sigma_neg, nrow_local=nrow_local, ncol_local=ncol_local, &
+                          row_indices=row_indices, col_indices=col_indices)
+      CALL local_index_ranges_per_atom(row_indices(1:nrow_local), atom_of_ao, rseg)
+      CALL local_index_ranges_per_atom(col_indices(1:ncol_local), atom_of_ao, cseg)
+
+      CALL cp_fm_create(fm_work, qc%fm_ao_form_mo(1, ispin)%matrix_struct)
+      CALL cp_fm_create(fm_X, fm_Sigma_neg%matrix_struct)
+      CALL cp_fm_create(fm_dS, fm_Sigma_neg%matrix_struct)
+
+      ! i_sector 1: G^occ into Σ^c(−i|τ|), 2: G^vir into Σ^c(+i|τ|)
+      DO i_sector = 1, 2
+         ! f_m of G_occ_vir over the sector
+         CALL G_occ_vir_column_factors(bs_env, tau, ispin, i_sector == 1, first_mo, column_factors)
+         IF (SIZE(column_factors) > 0) THEN
+            ! ΔS = Σ_n K^(n) ∘ (X^n f)(X^n f)ᵀ
+            CALL cp_fm_set_all(fm_dS, 0.0_dp)
+            DO n = 0, 2
+               CALL build_ao_propagator(qc%fm_ao_form_mo(n + 1, ispin), column_factors, first_mo, fm_work, fm_X)
+               CALL add_head_kernel_times_matrix(qc, i_out, n, atom_of_ao, rseg, cseg, fm_X, fm_dS)
+            END DO
+            ! ΔS ← S^½ ΔS S^½
+            CALL fm_contract_ABA(qc%fm_s_half, fm_dS, workspace=fm_X)
+            IF (i_sector == 1) THEN
+               CALL cp_fm_scale_and_add(1.0_dp, fm_Sigma_neg, -factor, fm_dS)
+            ELSE
+               CALL cp_fm_scale_and_add(1.0_dp, fm_Sigma_pos, factor, fm_dS)
+            END IF
+         END IF
+         DEALLOCATE (column_factors)
+      END DO
+
+      CALL cp_fm_release(fm_work)
+      CALL cp_fm_release(fm_X)
+      CALL cp_fm_release(fm_dS)
+      DEALLOCATE (atom_of_ao, rseg, cseg)
+
+      qc%wall_time = qc%wall_time + m_walltime() - start_time
+
+      CALL timestop(handle)
+
+   END SUBROUTINE q0_corr_ao_head_sigma
+
+! **************************************************************************************************
+!> \brief S^½ and, for every spin, the matrices X^n (qc%fm_ao_form_mo(n + 1, spin)) of
+!>        q0_corr_ao_head_sigma, in the layout of fm_mo_coeff_Gamma; releases E^1, E^2.
+!> \param bs_env band-structure environment (S, MOs, AO form factors)
+! **************************************************************************************************
+   SUBROUTINE lowdin_form_factors_times_mos(bs_env)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      INTEGER                                            :: ispin, n, n_ao, n_dependent, n_mo
+      TYPE(cp_fm_type)                                   :: fm_work
+      TYPE(q0_corr_type), POINTER                        :: qc
+
+      qc => bs_env%q0_corr
+      CPASSERT(ALLOCATED(qc%fm_ao_form))
+      n_ao = bs_env%n_ao
+      n_mo = MIN(n_ao, bs_env%n_mo_retained)
+
+      ! S^½
+      CALL cp_fm_create(fm_work, bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_fm_create(qc%fm_s_half, bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_fm_to_fm(bs_env%fm_s_Gamma, qc%fm_s_half)
+      CALL cp_fm_power(qc%fm_s_half, fm_work, 0.5_dp, 0.0_dp, n_dependent)
+
+      ALLOCATE (qc%fm_ao_form_mo(3, bs_env%n_spin))
+      DO ispin = 1, bs_env%n_spin
+         ! X^0_κm = Σ_λ (S^½)_κλ C_λm
+         CALL cp_fm_create(qc%fm_ao_form_mo(1, ispin), bs_env%fm_mo_coeff_Gamma(ispin)%matrix_struct)
+         CALL parallel_gemm('N', 'N', n_ao, n_ao, n_ao, 1.0_dp, qc%fm_s_half, &
+                            bs_env%fm_mo_coeff_Gamma(ispin), 0.0_dp, qc%fm_ao_form_mo(1, ispin))
+         DO n = 1, 2
+            ! X^n_κm = Σ_p X^0_κp Σ_λσ C_λp E^n_λσ C_σm  (= S^(-½) E^n C if C Cᵀ = S^(-1))
+            CALL cp_fm_create(qc%fm_ao_form_mo(n + 1, ispin), bs_env%fm_mo_coeff_Gamma(ispin)%matrix_struct)
+            CALL fm_contract_ABA(bs_env%fm_mo_coeff_Gamma(ispin), qc%fm_ao_form(n), fm_work, &
+                                 workspace=qc%fm_ao_form_mo(n + 1, ispin))
+            CALL parallel_gemm('N', 'N', n_ao, n_ao, n_mo, 1.0_dp, qc%fm_ao_form_mo(1, ispin), &
+                               fm_work, 0.0_dp, qc%fm_ao_form_mo(n + 1, ispin))
+         END DO
+      END DO
+      CALL cp_fm_release(fm_work)
+      CALL cp_fm_release(qc%fm_ao_form)
+
+   END SUBROUTINE lowdin_form_factors_times_mos
+
+! **************************************************************************************************
+!> \brief Runs of consecutive local indices on one atom: run r covers the local indices
+!>        seg(r) .. seg(r + 1) − 1 (SIZE(seg) = number of runs + 1).
+!> \param indices global AO index of every local row (column)
+!> \param atom_of_ao atom of every AO
+!> \param seg run boundaries, allocated here
+! **************************************************************************************************
+   SUBROUTINE local_index_ranges_per_atom(indices, atom_of_ao, seg)
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: indices, atom_of_ao
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: seg
+
+      INTEGER                                            :: i, n_seg
+      INTEGER, DIMENSION(SIZE(indices)+1)                :: start
+
+      n_seg = 0
+      DO i = 1, SIZE(indices)
+         IF (i > 1) THEN
+            IF (atom_of_ao(indices(i)) == atom_of_ao(indices(i - 1))) CYCLE
+         END IF
+         n_seg = n_seg + 1
+         start(n_seg) = i
+      END DO
+      start(n_seg + 1) = SIZE(indices) + 1
+      ALLOCATE (seg(n_seg + 1))
+      seg(:) = start(1:n_seg + 1)
+
+   END SUBROUTINE local_index_ranges_per_atom
+
+! **************************************************************************************************
+!> \brief fm_acc += K_i^(n) ∘ X on the local elements, with the node kernel
+!>        K_i^(n)(A,B) = k_i^(n)(A,B)/A of q0_corr_ao_head_sigma evaluated once
+!>        per pair of runs of local rows and columns on one atom each.
+!> \param qc Γ-point correction data (tables at the outputs, cell area)
+!> \param i_out output i
+!> \param n interpolation node, 0, 1 or 2
+!> \param atom_of_ao atom of every AO
+!> \param rseg runs of local rows (local_index_ranges_per_atom)
+!> \param cseg runs of local columns
+!> \param fm_X X
+!> \param fm_acc result, layout of fm_X
+! **************************************************************************************************
+   SUBROUTINE add_head_kernel_times_matrix(qc, i_out, n, atom_of_ao, rseg, cseg, fm_X, fm_acc)
+      TYPE(q0_corr_type), INTENT(IN)                     :: qc
+      INTEGER, INTENT(IN)                                :: i_out, n
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: atom_of_ao, rseg, cseg
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_X, fm_acc
+
+      INTEGER                                            :: A_at, B_at, c0, c1, i_pair, i_seg, &
+                                                            j_seg, n_cseg, n_rseg, r0, r1
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      REAL(KIND=dp)                                      :: inv_A, kern
+
+      CALL cp_fm_get_info(fm_X, row_indices=row_indices, col_indices=col_indices)
+      inv_A = 1.0_dp/qc%measure
+      n_rseg = SIZE(rseg) - 1
+      n_cseg = SIZE(cseg) - 1
+
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(dynamic, 16) &
+!$OMP          SHARED(n_rseg, n_cseg, rseg, cseg, row_indices, col_indices, atom_of_ao, qc, i_out, &
+!$OMP                 n, inv_A, fm_X, fm_acc) &
+!$OMP          PRIVATE(i_pair, i_seg, j_seg, r0, r1, c0, c1, A_at, B_at, kern)
+      DO i_pair = 1, n_rseg*n_cseg
+         i_seg = MOD(i_pair - 1, n_rseg) + 1
+         j_seg = (i_pair - 1)/n_rseg + 1
+         r0 = rseg(i_seg)
+         r1 = rseg(i_seg + 1) - 1
+         c0 = cseg(j_seg)
+         c1 = cseg(j_seg + 1) - 1
+         A_at = atom_of_ao(row_indices(r0))
+         B_at = atom_of_ao(col_indices(c0))
+         ! K_i^(n)(A,B), symmetric in A and B because the tables are even in R
+         kern = inv_A*q0_corr_head_node_kernel(qc, A_at, B_at, n, i_out)
+         fm_acc%local_data(r0:r1, c0:c1) = fm_acc%local_data(r0:r1, c0:c1) + &
+                                           kern*fm_X%local_data(r0:r1, c0:c1)
+      END DO
+!$OMP END PARALLEL DO
+
+   END SUBROUTINE add_head_kernel_times_matrix
+
 END MODULE gw_gamma_q0_corr

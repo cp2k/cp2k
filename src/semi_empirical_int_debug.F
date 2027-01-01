@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -377,7 +377,7 @@ SUBROUTINE check_dcore_nucint_ana(sepi, sepj, r, dcore, itype, se_int_control, s
 END SUBROUTINE check_dcore_nucint_ana
 
 ! **************************************************************************************************
-!> \brief Low level comparison function between numberical and analytical values
+!> \brief Low level comparison function between numerical and analytical values
 !> \param num ...
 !> \param ana ...
 !> \param minval ...
@@ -746,7 +746,7 @@ SUBROUTINE check_rotint_ana(sepi, sepj, rijv, w, dw, se_int_control, se_taper)
       END DO
    END IF
    IF (PRESENT(dw)) THEN
-      ! Numerical derivatives are obviosly a big problem..
+      ! Numerical derivatives are obviously a big problem..
       ! First of all let's decide if the value we get for delta is compatible
       ! with a reasonable value of the integral.. (compatible if the value of the
       ! integral is greater than 1.0E-6)

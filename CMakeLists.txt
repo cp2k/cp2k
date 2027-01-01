@@ -1,6 +1,6 @@
 #!-------------------------------------------------------------------------------------------------!
 #!   CP2K: A general program to perform molecular dynamics simulations                             !
-#!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                  !
+#!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                  !
 #!                                                                                                 !
 #!   SPDX-License-Identifier: GPL-2.0-or-later                                                     !
 #!-------------------------------------------------------------------------------------------------!
@@ -117,6 +117,7 @@ option(CP2K_USE_MPI "Enable MPI support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_LIBXS
        "Enable LIBXS support; required if OpenCL backend enabled"
        ${CP2K_USE_EVERYTHING})
+option(CP2K_USE_PROKYON "Enable Prokyon support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_SPGLIB "Enable Spglib support" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_TACO "Enable TACO trajectory output" ${CP2K_USE_EVERYTHING})
 option(CP2K_USE_TREXIO "Enable TREXIO support" ${CP2K_USE_EVERYTHING})
@@ -210,6 +211,13 @@ cmake_dependent_option(
   CP2K_USE_SPLA_GEMM_OFFLOADING
   "Enable SpLA dgemm offloading (only valid with GPU support on)" ON
   "CP2K_USE_ACCEL MATCHES \"HIP|CUDA\" AND CP2K_USE_SPLA" OFF)
+
+cmake_dependent_option(
+  CP2K_ENABLE_EWALD_GPU
+  "Enable the GPU Ewald accumulator through SpLA and the shared offload API."
+  ON
+  "CP2K_USE_ACCEL MATCHES \"HIP|CUDA\" AND CP2K_USE_SPLA_GEMM_OFFLOADING"
+  OFF)
 
 cmake_dependent_option(
   CP2K_USE_CRAY_PM_ACCEL_ENERGY
@@ -465,7 +473,7 @@ if((CP2K_USE_ACCEL MATCHES CUDA) OR (CP2K_USE_ACCEL MATCHES HIP))
   set(CP2K_GPU_ARCH_NUMBER_Mi250 gfx90a)
   set(CP2K_GPU_ARCH_NUMBER_Mi300 gfx942)
 
-  # CMAKE_HIP_ARCHITECTURES and CMAKE_CUDA_ARCHITECTURES are the prefered
+  # CMAKE_HIP_ARCHITECTURES and CMAKE_CUDA_ARCHITECTURES are the preferred
   # mechanism to set the GPU architecture. We still offer the CP2K_WITH_GPU
   # option to avoid breaking the ci/cd or any other scripts based on this
   # option.
@@ -906,6 +914,10 @@ if(CP2K_USE_ACE)
                       INTERFACE_LINK_LIBRARIES)
 endif()
 
+if(CP2K_USE_PROKYON)
+  find_package(prokyon CONFIG REQUIRED COMPONENTS Fortran)
+endif()
+
 if(CP2K_USE_TBLITE)
   find_package(tblite CONFIG REQUIRED)
   if(tblite_VERSION VERSION_LESS "0.8.0")
@@ -1112,7 +1124,8 @@ if(CP2K_USE_ACCEL MATCHES "CUDA" OR CP2K_USE_ACCEL MATCHES "HIP")
     "      - FFT: ${CP2K_ENABLE_FFT_GPU}\n"
     "      - LIBXC: ${CP2K_ENABLE_LIBXC_GPU}\n"
     "      - ECP: ${CP2K_ENABLE_ECP_GPU}\n"
-    "      - NNP: ${CP2K_ENABLE_NNP_GPU}\n")
+    "      - NNP: ${CP2K_ENABLE_NNP_GPU}\n"
+    "      - Ewald: ${CP2K_ENABLE_EWALD_GPU}\n")
 endif()
 
 if(CP2K_USE_ACCEL MATCHES "OPENCL")
@@ -1233,6 +1246,11 @@ if(CP2K_USE_ACE)
   )
 endif()
 
+if(CP2K_USE_PROKYON)
+  message("  - Prokyon\n" "    - Version: ${prokyon_VERSION}\n"
+          "    - CMake package: ${prokyon_DIR}\n")
+endif()
+
 if(CP2K_USE_LIBSMEAGOL)
   message("  - LibSMEAGOL\n"
           "    - Include directories: ${CP2K_LIBSMEAGOL_INCLUDE_DIRS}\n"
@@ -1332,6 +1350,10 @@ endif()
 
 if(NOT CP2K_USE_ACE)
   message("  - ACE (libpace)")
+endif()
+
+if(NOT CP2K_USE_PROKYON)
+  message("  - Prokyon")
 endif()
 
 if(NOT CP2K_USE_TBLITE)
@@ -1466,6 +1488,11 @@ install(
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/cp2k"
   FILES_MATCHING
   PATTERN "*.cmake")
+
+if(CP2K_INSTALL_UNITTESTS)
+  install(FILES "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/unit_tests_${__cp2k_ext}.txt"
+          DESTINATION "${CMAKE_INSTALL_BINDIR}")
+endif()
 
 # Create symlink: popt -> psmp, sopt -> ssmp
 foreach(__ext_pair "psmp:popt" "ssmp:sopt")

@@ -34,7 +34,7 @@ def main() -> None:
         files=args.training_data,
     )
 
-    # Check compatability between model and training data.
+    # Check compatibility between model and training data.
     assert dataset.kind.atomic_number == model.atomic_number
     assert dataset.kind.pao_basis_size == model.pao_basis_size
     assert dataset.kind.prim_basis_name == model.prim_basis_name

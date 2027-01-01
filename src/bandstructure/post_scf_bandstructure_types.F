@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -40,16 +40,22 @@ MODULE post_scf_bandstructure_types
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
                                               dp
+   USE kpoint_transform,                ONLY: rskp_prepared_transform_type,&
+                                              rskp_transform_release
    USE kpoint_types,                    ONLY: kpoint_release,&
                                               kpoint_type
    USE message_passing,                 ONLY: mp_para_env_release,&
                                               mp_para_env_type
    USE physcon,                         ONLY: evolt
+   USE pw_env_types,                    ONLY: pw_env_release,&
+                                              pw_env_type
    USE qs_tensors_types,                ONLY: neighbor_list_3c_type
    USE ri_rs_kp_types,                  ONLY: ri_rs_kp_release,&
                                               ri_rs_kp_type
    USE ri_rs_types,                     ONLY: ri_rs_env,&
                                               ri_rs_release
+   USE task_list_types,                 ONLY: deallocate_task_list,&
+                                              task_list_type
    USE time_frequency_grids,            ONLY: time_frequency_grid_release,&
                                               time_frequency_grid_type
 #include "../base/base_uses.f90"
@@ -106,7 +112,13 @@ MODULE post_scf_bandstructure_types
                                                          do_gw_ri_rs = .FALSE., &
                                                          do_dos_pdos = .FALSE., &
                                                          do_floquet = .FALSE., &
-                                                         do_spin_texture = .FALSE.
+                                                         do_spin_texture = .FALSE., &
+                                                         do_ri_rs_rpa = .FALSE.
+
+      ! grid tasks of the full orbitals for the LDOS
+      TYPE(task_list_type), POINTER                   :: task_list_LDOS => NULL()
+      ! plane-wave grids of the SCF for the MO cubes of static COHSEX
+      TYPE(pw_env_type), POINTER                      :: pw_env_MO_cubes => NULL()
 
       ! various eigenvalues computed in GW code, some depend on k-points
       ! and have therefore three dimensions (band index, k-point, spin)
@@ -192,8 +204,6 @@ MODULE post_scf_bandstructure_types
       REAL(KIND=dp)                                :: temperature = 0.0_dp
       REAL(KIND=dp)                                :: spin_degeneracy = -1.0_dp
       REAL(KIND=dp), DIMENSION(2)                  :: e_fermi = -1.0_dp
-      ! mid-gap energy of the alpha and beta levels together: centre of the SOC energy window
-      REAL(KIND=dp)                                :: e_mid_gap_alpha_beta = -1.0_dp
 
       ! kpoint mesh for chi, eps, W
       INTEGER, DIMENSION(:), POINTER               :: nkp_grid_DOS_input => NULL(), &
@@ -351,9 +361,8 @@ MODULE post_scf_bandstructure_types
                                                       basis_set_RI
       INTEGER, DIMENSION(:), ALLOCATABLE           :: sizes_AO, &
                                                       sizes_RI
-      ! all-electron GW with frozen core: the valence basis sets (contracted functions with all
-      ! exponents <= GW%SEPARATE_CORE_VALENCE_BASIS) of the RI-RS grid, of χ, W, Σᶜ and of the RI-RS
-      ! part of Σˣ; valence_aos(i) is the index μ in basis_set_AO of the i-th valence function
+      ! frozen core with core functions: valence basis sets (exponents <= SEPARATE_CORE_VALENCE_BASIS)
+      ! of the RI-RS grid, χ, W, Σᶜ; valence_aos(i) = index μ of the i-th valence function
       TYPE(gto_basis_set_p_type), &
          DIMENSION(:), ALLOCATABLE                 :: basis_set_AO_valence
       INTEGER, DIMENSION(:), ALLOCATABLE           :: valence_aos
@@ -374,10 +383,9 @@ MODULE post_scf_bandstructure_types
       INTEGER, DIMENSION(:), ALLOCATABLE           :: spin_texture_atoms, &
                                                       soc_wf_state_index
 
-      ! sizes: mat_V_SOC_xyz: xyz, img
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: mat_V_SOC_xyz => NULL()
-      ! small-cell GW: dimension = number of kpoints; large-cell GW: Gamma-point, dimension = 1
-      TYPE(cp_cfm_type), DIMENSION(:), ALLOCATABLE :: cfm_SOC_spinor_ao
+      ! Cartesian SOC coefficients before multiplication by the imaginary unit.
+      TYPE(cp_fm_type), ALLOCATABLE :: fm_soc_Gamma(:)
+      TYPE(rskp_prepared_transform_type), ALLOCATABLE :: soc_transform
 
       ! parameters for DOS and PDOS calculation
       REAL(KIND=dp)                                :: energy_window_DOS = -1.0_dp, &
@@ -440,8 +448,7 @@ MODULE post_scf_bandstructure_types
       TYPE(cp_cfm_type), DIMENSION(:, :), ALLOCATABLE   :: cfm_mo_coeff_kp_valence
       TYPE(cp_fm_type), DIMENSION(:), ALLOCATABLE       :: fm_G_S, &
                                                            fm_Sigma_x_R
-      TYPE(cp_fm_type), DIMENSION(:, :), ALLOCATABLE    :: fm_V_xc_R, &
-                                                           fm_chi_R_t, &
+      TYPE(cp_fm_type), DIMENSION(:, :), ALLOCATABLE    :: fm_chi_R_t, &
                                                            fm_MWM_R_t
       TYPE(cp_fm_type), DIMENSION(:, :, :), ALLOCATABLE :: fm_Sigma_c_R_neg_tau, &
                                                            fm_Sigma_c_R_pos_tau
@@ -477,6 +484,9 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CPASSERT(ASSOCIATED(bs_env))
+
+      IF (ALLOCATED(bs_env%soc_transform)) CALL rskp_transform_release(bs_env%soc_transform)
+      CALL cp_fm_release(bs_env%fm_soc_Gamma)
 
       CALL safe_kpoints_release(bs_env%kpoints_chi_eps_W)
       CALL safe_kpoints_release(bs_env%kpoints_DOS)
@@ -550,7 +560,6 @@ CONTAINS
 
       CALL cp_fm_release(bs_env%fm_G_S)
       CALL cp_fm_release(bs_env%fm_Sigma_x_R)
-      CALL cp_fm_release(bs_env%fm_V_xc_R)
       CALL cp_fm_release(bs_env%fm_chi_R_t)
       CALL cp_fm_release(bs_env%fm_MWM_R_t)
       CALL cp_fm_release(bs_env%fm_Sigma_c_R_neg_tau)
@@ -596,12 +605,10 @@ CONTAINS
       END IF
       IF (ALLOCATED(bs_env%basis_set_RI)) DEALLOCATE (bs_env%basis_set_RI)
 
-      ! SOC cfm_1d and arrays
-      CALL safe_dbcsr_deallocate_matrix_set_2d(bs_env%mat_V_SOC_xyz)
-      CALL safe_cfm_destroy_1d(bs_env%cfm_SOC_spinor_ao)
-
       CALL auto_ri_release(bs_env%auto_ri)
 
+      IF (ASSOCIATED(bs_env%task_list_LDOS)) CALL deallocate_task_list(bs_env%task_list_LDOS)
+      CALL pw_env_release(bs_env%pw_env_MO_cubes)
       IF (ALLOCATED(bs_env%spin_texture_atoms)) DEALLOCATE (bs_env%spin_texture_atoms)
       IF (ALLOCATED(bs_env%soc_wf_state_index)) DEALLOCATE (bs_env%soc_wf_state_index)
 
@@ -682,17 +689,6 @@ CONTAINS
       IF (ASSOCIATED(dbcsr_array)) CALL dbcsr_deallocate_matrix_set(dbcsr_array)
 
    END SUBROUTINE safe_dbcsr_deallocate_matrix_set_1d
-
-! **************************************************************************************************
-!> \brief ...
-!> \param dbcsr_array ...
-! **************************************************************************************************
-   SUBROUTINE safe_dbcsr_deallocate_matrix_set_2d(dbcsr_array)
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: dbcsr_array
-
-      IF (ASSOCIATED(dbcsr_array)) CALL dbcsr_deallocate_matrix_set(dbcsr_array)
-
-   END SUBROUTINE safe_dbcsr_deallocate_matrix_set_2d
 
 ! **************************************************************************************************
 !> \brief ...

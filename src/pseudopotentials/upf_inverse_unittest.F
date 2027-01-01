@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -17,21 +17,31 @@ PROGRAM upf_inverse_unittest
    USE ieee_arithmetic,                 ONLY: ieee_quiet_nan,&
                                               ieee_value
    USE kinds,                           ONLY: dp
+   USE lebedev,                         ONLY: deallocate_lebedev_grids,&
+                                              init_lebedev_grids
    USE mathconstants,                   ONLY: pi
+   USE mathlib,                         ONLY: det_3x3,&
+                                              invmat
    USE orbital_pointers,                ONLY: init_orbital_pointers,&
                                               ncoset
-   USE paw_onecenter,                   ONLY: paw_onecenter_hartree,&
-                                              paw_onecenter_init,&
-                                              paw_onecenter_type
+   USE paw_core_kinetic,                ONLY: paw_core_field_type,&
+                                              paw_core_tau,&
+                                              paw_core_tau_value
+   USE paw_dataset,                     ONLY: paw_kind_init
+   USE paw_onecenter,                   ONLY: paw_onecenter_hartree
+   USE paw_types,                       ONLY: paw_kind_type
+   USE periodic_table,                  ONLY: init_periodic_table
    USE upf_core,                        ONLY: upf_core_fourier
    USE upf_inverse,                     ONLY: &
         upf_inverse_atomic_residual, upf_inverse_atomic_type, upf_inverse_basis, &
         upf_inverse_basis_response, upf_inverse_init, upf_inverse_operator, &
         upf_inverse_operator_response, upf_inverse_project, upf_inverse_project_response, &
         upf_inverse_type
+   USE upf_inverse_coulomb,             ONLY: upf_inverse_coulomb_fourier_kernel
    USE upf_projector_integrals,         ONLY: upf_projector_angular_init,&
                                               upf_projector_type
-   USE upf_types,                       ONLY: atom_upfpot_type
+   USE upf_types,                       ONLY: atom_upfpot_type,&
+                                              upf_radial_weights
 
    IMPLICIT NONE
    REAL(dp), PARAMETER :: step = 1.e-5_dp
@@ -40,19 +50,22 @@ PROGRAM upf_inverse_unittest
    CALL check_atomic_residual()
    CALL check_gaussian_fields()
    CALL check_core_fourier()
-   CALL check_paw_hartree()
+   CALL check_fourier_coulomb()
+   CALL check_paw_onecenter()
+   CALL check_paw_core_tau()
    WRITE (*, '(A)') 'upf_inverse_unittest PASS'
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Analytic PAW Hartree correction and projector derivative for one s partial wave.
+!> \brief PAW angular symmetry, analytic Hartree correction and projector derivative for one s partial wave.
 ! **************************************************************************************************
-   SUBROUTINE check_paw_hartree()
-      REAL(dp), PARAMETER                                :: occupation = 0.8_dp
+   SUBROUTINE check_paw_onecenter()
+      REAL(dp), PARAMETER                                :: c = SQRT(0.5_dp), occupation = 0.8_dp
 
-      REAL(dp)                                           :: energy, potential(1, 1)
+      REAL(dp)                                           :: energy, potential(1, 1), &
+                                                            rotations(3, 3, 2)
       TYPE(atom_upfpot_type)                             :: pot
-      TYPE(paw_onecenter_type)                           :: onecenter
+      TYPE(paw_kind_type)                                :: cache
       TYPE(upf_projector_type)                           :: projectors
 
       pot%is_paw = .TRUE.
@@ -61,16 +74,121 @@ CONTAINS
       pot%lbeta = 0
       ALLOCATE (pot%r, SOURCE=[0.0_dp, 0.25_dp, 0.5_dp, 0.75_dp, 1.0_dp])
       pot%paw%cutoff_index = SIZE(pot%r)
+      ALLOCATE (pot%rab(5), SOURCE=0.25_dp)
+      ALLOCATE (pot%paw%rho_core(5), SOURCE=0.0_dp)
       ALLOCATE (pot%paw%ae_wfc, SOURCE=RESHAPE(SQRT(pot%r), [5, 1]))
       ALLOCATE (pot%paw%ps_wfc, SOURCE=0.5_dp*pot%paw%ae_wfc)
       pot%qijl(:, 1, 0) = 0.25_dp*pot%r
       CALL upf_projector_angular_init(pot%lbeta, 0, projectors)
-      CALL paw_onecenter_init(pot, projectors, onecenter)
-      CALL paw_onecenter_hartree(onecenter, RESHAPE([occupation], [1, 1]), energy, potential)
+      ! A half-turn exchanges the x axis with the xy diagonal. The six-point rule alone
+      ! gives different fourth moments along these directions.
+      rotations(:, :, 1) = RESHAPE([1.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp], [3, 3])
+      rotations(:, :, 2) = RESHAPE([c, c, 0.0_dp, c, -c, 0.0_dp, 0.0_dp, 0.0_dp, -1.0_dp], [3, 3])
+      CALL init_lebedev_grids()
+      CALL paw_kind_init(pot, projectors, 6, cache, rotations)
+      CALL deallocate_lebedev_grids()
+      ASSOCIATE (x => cache%xcgrid%directions(1, :), y => cache%xcgrid%directions(2, :), w => cache%xcgrid%wa)
+         CALL check(ABS(SUM(w) - 4.0_dp*pi), 'PAW angular normalization')
+         CALL check(ABS(SUM(w*(x**4 - (c*(x + y))**4))), 'PAW angular symmetry')
+      END ASSOCIATE
+      CALL paw_onecenter_hartree(cache%onecenter, RESHAPE([occupation], [1, 1]), energy, potential)
       ! The two radial sources are r and r/2. The s harmonic cancels the kernel's 4*pi factor.
       CALL check(ABS(energy - occupation**2/8.0_dp), 'PAW compensated Hartree energy', 2.e-15_dp)
       CALL check(ABS(potential(1, 1) - occupation/4.0_dp), 'PAW compensated Hartree derivative', 2.e-15_dp)
-   END SUBROUTINE check_paw_hartree
+   END SUBROUTINE check_paw_onecenter
+
+! **************************************************************************************************
+!> \brief Signed shell/PW coupling, reciprocal zero limit and joint geometry response.
+! **************************************************************************************************
+   SUBROUTINE check_fourier_coulomb()
+      INTEGER, PARAMETER                                 :: ng = 4, nh = 3, nr = 2
+
+      COMPLEX(dp)                                        :: derivative(ng, nr, nh), &
+                                                            kernel(ng, nr, nh), other(ng, nr, nh), &
+                                                            samples(ng, nr, nh, 2)
+      INTEGER                                            :: axis, info, l(nh), lm(nh), &
+                                                            miller(3, ng), side
+      REAL(dp) :: cell(3, 3), changed_cell(3, 3), dcell(3, 3), deformation(3, 3), dg(3, ng), &
+         dp_center(3), dr(nr), dvolume, g(3, ng), inverse_cell(3, 3), position(3), radii(nr), &
+         shift, volume
+
+      radii = [0.3_dp, 1.2_dp]
+      l = [0, 1, 2]
+      lm = [1, 3, 7]
+      g(:, 1) = 0.0_dp
+      g(:, 2) = [0.7_dp, 0.0_dp, 0.0_dp]
+      g(:, 3) = [0.3_dp, -0.2_dp, 0.4_dp]
+      g(:, 4) = -g(:, 3)
+      position = [0.2_dp, -0.7_dp, 0.4_dp]
+      volume = 7.0_dp
+      dr = [0.07_dp, -0.03_dp]
+      dg = 0.13_dp - 0.1_dp*g
+      dp_center = [-0.04_dp, 0.08_dp, 0.02_dp]
+      CALL upf_inverse_coulomb_fourier_kernel(radii, l, lm, g, position, volume, kernel, derivative, &
+                                              dr, dg, dp_center, 0.3_dp)
+      CALL check(MAXVAL(ABS(kernel(1, :, 1) - SQRT(4*pi)/volume)), 'shell monopole Fourier normalization')
+      CALL check(MAXVAL(ABS(kernel(1, :, 2:))), 'zero higher shell multipoles at G=0', 0.0_dp)
+      CALL check(MAXVAL(ABS(kernel(2, :, 1) - SQRT(4*pi)/volume* &
+                            EXP(CMPLX(0.0_dp, -DOT_PRODUCT(g(:, 2), position), dp))* &
+                            SIN(0.7_dp*radii)/(0.7_dp*radii))), 'analytic spherical shell form factor')
+      CALL check(MAXVAL(ABS(kernel(3, :, :) - CONJG(kernel(4, :, :)))), 'real density reciprocal conjugacy')
+      CALL check(MAXVAL(ABS(derivative(1, :, 2) - CMPLX(0.0_dp, &
+                                               -SQRT(12*pi)/volume*radii*dg(3, 1)/3.0_dp, dp))), 'dipole Fourier derivative at G=0')
+      DO side = 1, 2
+         shift = step*(2*side - 3)
+         CALL upf_inverse_coulomb_fourier_kernel(radii + shift*dr, l, lm, g + shift*dg, &
+                                                 position + shift*dp_center, volume + shift*0.3_dp, samples(:, :, :, side))
+      END DO
+      CALL check(MAXVAL(ABS((samples(:, :, :, 2) - samples(:, :, :, 1))/(2*step) - derivative)), &
+                 'shell Fourier radius center reciprocal volume response', 2.e-9_dp)
+      CALL upf_inverse_coulomb_fourier_kernel(radii, l, lm, g, position, volume, other)
+      CALL check(MAXVAL(ABS(kernel - other)), 'optional Fourier response preserves forward map', 0.0_dp)
+
+      ! A real grid needs independent boundary signs, beyond reciprocal conjugacy.
+      cell = 0.0_dp
+      DO axis = 1, 3
+         cell(axis, axis) = REAL(8 - axis, dp)
+      END DO
+      miller(:, 1) = 0
+      miller(:, 2) = [-3, 0, 0]
+      miller(:, 3) = [-3, -3, 1]
+      miller(:, 4) = [-3, -3, -3]
+      lm(3) = 5
+      position = 0.0_dp
+      inverse_cell = cell
+      CALL invmat(inverse_cell, info)
+      IF (info /= 0) ERROR STOP 'Singular Fourier boundary cell'
+      g = 2*pi*MATMUL(TRANSPOSE(inverse_cell), REAL(miller, dp))
+      volume = det_3x3(cell)
+      CALL upf_inverse_coulomb_fourier_kernel(radii, l, lm, g, position, volume, kernel, &
+                                              cell=cell, grid_shape=[6, 6, 6])
+      CALL check(MAXVAL(ABS(kernel(3:, :, 3))), 'independent atomic quadrupole boundary signs', 2.e-15_dp)
+      cell(1, 2) = 0.3_dp
+      cell(2, 3) = 0.2_dp
+      inverse_cell = cell
+      CALL invmat(inverse_cell, info)
+      IF (info /= 0) ERROR STOP 'Singular sheared Fourier boundary cell'
+      g = 2*pi*MATMUL(TRANSPOSE(inverse_cell), REAL(miller, dp))
+      position = [0.2_dp, -0.7_dp, 0.4_dp]
+      dcell = RESHAPE([0.03_dp, -0.01_dp, 0.02_dp, 0.01_dp, -0.02_dp, 0.01_dp, -0.02_dp, 0.03_dp, 0.01_dp], [3, 3])
+      deformation = MATMUL(dcell, inverse_cell)
+      dg = -MATMUL(TRANSPOSE(deformation), g)
+      dvolume = volume*(deformation(1, 1) + deformation(2, 2) + deformation(3, 3))
+      CALL upf_inverse_coulomb_fourier_kernel(radii, l, lm, g, position, volume, kernel, derivative, &
+                                              dr, dg, dp_center, dvolume, cell, [6, 6, 6], dcell)
+      DO side = 1, 2
+         shift = step*(2*side - 3)
+         changed_cell = cell + shift*dcell
+         inverse_cell = changed_cell
+         CALL invmat(inverse_cell, info)
+         IF (info /= 0) ERROR STOP 'Singular displaced Fourier boundary cell'
+         CALL upf_inverse_coulomb_fourier_kernel(radii + shift*dr, l, lm, &
+                                               2*pi*MATMUL(TRANSPOSE(inverse_cell), REAL(miller, dp)), position + shift*dp_center, &
+                                             det_3x3(changed_cell), samples(:, :, :, side), cell=changed_cell, grid_shape=[6, 6, 6])
+      END DO
+      CALL check(MAXVAL(ABS((samples(:, :, :, 2) - samples(:, :, :, 1))/(2*step) - derivative)), &
+                 'real boundary shell center and general cell response', 2.e-9_dp)
+   END SUBROUTINE check_fourier_coulomb
 
 ! **************************************************************************************************
 !> \brief Original core normalization, finite endpoint and joint phase/lattice/volume derivative.
@@ -109,6 +227,55 @@ CONTAINS
       CALL upf_core_fourier(pot, g, position, 3.0_dp, rho, dr, dg)
       CALL check(MAXVAL(ABS(rho)) + MAXVAL(ABS(dr)) + MAXVAL(ABS(dg)), "Absent partial core", 0.0_dp)
    END SUBROUTINE check_core_fourier
+
+! **************************************************************************************************
+!> \brief Check the smooth core, the radial wave and its finite tail between mesh points.
+! **************************************************************************************************
+   SUBROUTINE check_paw_core_tau()
+      REAL(dp), PARAMETER :: samples(3) = [0.53_dp, 1.15_dp, 1.86_dp]
+
+      INTEGER                                            :: col, i
+      REAL(dp)                                           :: left, radius, right, slope, tau, unused
+      REAL(dp), ALLOCATABLE                              :: table(:, :)
+      TYPE(atom_upfpot_type)                             :: pot
+      TYPE(paw_core_field_type)                          :: field
+
+      CALL init_periodic_table()
+      pot%symbol = 'Li'
+      pot%zion = 1.0_dp
+      pot%is_paw = .TRUE.
+      ALLOCATE (pot%paw, pot%r(9), pot%rab(9))
+      pot%r(:) = [(0.25_dp*i, i=1, 9)]
+      pot%rab(:) = 0.25_dp
+      pot%paw%cutoff_index = 4
+      ALLOCATE (pot%paw%gipaw_core_orbitals, pot%paw%rho_core(9))
+      ASSOCIATE (shell => pot%paw%gipaw_core_orbitals)
+         ALLOCATE (shell%indices(1), shell%principal_quantum_numbers(1), shell%angular_momenta(1), shell%wfc(9, 1))
+         shell%indices = 1
+         shell%principal_quantum_numbers = 1
+         shell%angular_momenta = 0
+         ASSOCIATE (u => shell%wfc(:, 1))
+            u(:) = pot%r*EXP(-pot%r)
+            u(8:) = 0.0_dp
+            u(:) = u/SQRT(SUM(upf_radial_weights(pot)*u**2))
+            pot%paw%rho_core(:) = (u/pot%r)**2/(2.0_dp*pi)
+         END ASSOCIATE
+      END ASSOCIATE
+      CALL paw_core_tau(pot, table, field)
+      DO col = 1, 2
+         DO i = 1, SIZE(pot%r)
+            CALL paw_core_tau_value(field, pot%r(i), col == 1, tau, slope)
+            CALL check(ABS(tau - table(i, col)), 'PAW core kinetic density at a radial node', 1.e-13_dp)
+         END DO
+         DO i = 1, SIZE(samples)
+            radius = samples(i)
+            CALL paw_core_tau_value(field, radius, col == 1, tau, slope)
+            CALL paw_core_tau_value(field, radius - step, col == 1, left, unused)
+            CALL paw_core_tau_value(field, radius + step, col == 1, right, unused)
+            CALL check(ABS(slope - (right - left)/(2*step)), 'PAW core kinetic density derivative', 1.e-7_dp)
+         END DO
+      END DO
+   END SUBROUTINE check_paw_core_tau
 
 ! **************************************************************************************************
 !> \brief ...
@@ -268,7 +435,7 @@ CONTAINS
 
       COMPLEX(dp)                                        :: dg(nf, nb, 3), dv(nf, nb), g(nf, nb, 3), &
                                                             gss(nf, nb, 3, 2), other(nf, nb), &
-                                                            v(nf, nb), vs(nf, nb, 2)
+                                                            phase, v(nf, nb), vs(nf, nb, 2)
       INTEGER                                            :: axis, ico, image, images(3, 3), row, &
                                                             side, translated_images(3, 3)
       REAL(dp) :: bloch(3), cell(3, 3), center(3), dc(3, 3), dcenter(3), dk(3), dpnt(3, nf), &
@@ -354,6 +521,20 @@ CONTAINS
       END DO
       CALL gaussian_basis_fields_periodic(basis, x, center + cell(:, 1), cell, translated_images, bloch, other)
       CALL check(MAXVAL(ABS(other - EXP(CMPLX(0.0_dp, -2*pi*bloch(1), dp))*v)), 'native Gaussian lattice representative')
+      ! With r^2 <= 5, image 1 contributes everywhere, image 2 nowhere and image 3 only at the last point.
+      CALL gaussian_basis_fields_evaluate(basis, x - SPREAD(center, 2, nf), value, gradient)
+      xp(:, nf) = x(:, nf) - center - MATMUL(cell, REAL(images(:, 3), dp))
+      samples(:, :, 1) = 0.0_dp
+      gs(:, :, :, 1) = 0.0_dp
+      CALL gaussian_basis_fields_evaluate(basis, xp(:, nf:nf), samples(nf:nf, :, 1), gs(nf:nf, :, :, 1))
+      CALL gaussian_basis_fields_periodic(basis, x, center, cell, images, bloch, v, g, dv, dg, &
+                                          reduced_k_response=dk, cutoff_squared=5.0_dp)
+      phase = EXP(CMPLX(0.0_dp, 2*pi*DOT_PRODUCT(bloch, REAL(images(:, 3), dp)), dp))
+      CALL check(MAXVAL(ABS(v - value - phase*samples(:, :, 1))), 'screened Gaussian Bloch sum')
+      CALL check(MAXVAL(ABS(g - gradient - phase*gs(:, :, :, 1))), 'screened Gaussian Bloch gradient')
+      phase = phase*CMPLX(0.0_dp, 2*pi*DOT_PRODUCT(dk, REAL(images(:, 3), dp)), dp)
+      CALL check(MAXVAL(ABS(dv - phase*samples(:, :, 1))), 'screened Gaussian phase response')
+      CALL check(MAXVAL(ABS(dg - phase*gs(:, :, :, 1))), 'screened Gaussian gradient phase response')
       CALL deallocate_gto_basis_set(basis)
    END SUBROUTINE check_gaussian_fields
 

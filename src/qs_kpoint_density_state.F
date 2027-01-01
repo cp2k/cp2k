@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -10,15 +10,24 @@
 !>        No inverse transformation to a finite real-space image set is used for mixing.
 ! **************************************************************************************************
 MODULE qs_kpoint_density_state
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_transpose
+   USE cp_cfm_diag,                     ONLY: cp_cfm_diag_workspace_type,&
+                                              cp_cfm_heevd_local,&
+                                              cp_cfm_local_workspace_prepare
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_submatrix,&
-                                              cp_cfm_set_submatrix
+                                              cp_cfm_release,&
+                                              cp_cfm_set_submatrix,&
+                                              cp_cfm_type
+   USE cp_fm_diag,                      ONLY: local_gvd_fits
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE input_constants,                 ONLY: uspp_method_inverse,&
                                               uspp_method_inverse_1c
    USE kinds,                           ONLY: dp
    USE kpoint_types,                    ONLY: kpoint_env_type,&
                                               kpoint_type
+   USE qs_charge_mixing,                ONLY: broyden_vector_mixing
+   USE qs_density_mixing_types,         ONLY: mixing_storage_type
    USE qs_kpoint_operators,             ONLY: kpoint_slot_s
 #include "./base/base_uses.f90"
 
@@ -29,7 +38,7 @@ MODULE qs_kpoint_density_state
    PUBLIC :: kpoint_density_state_accept, kpoint_density_state_delta, kpoint_density_state_restore
    PUBLIC :: kpoint_density_state_write, kpoint_density_state_read
    PUBLIC :: kpoint_density_state_mulliken
-   PUBLIC :: kpoint_density_metric_transport
+   PUBLIC :: kpoint_density_metric_transport, kpoint_density_state_broyden
 CONTAINS
 
 ! **************************************************************************************************
@@ -56,15 +65,15 @@ CONTAINS
       INTEGER                                            :: ik, nspin, spin
 
       CPASSERT(.NOT. ALLOCATED(kpoints%native_density))
-      nspin = SIZE(kpoints%kp_env(1)%pmat, 2)
+      nspin = SIZE(kpoints%kp_env(1)%mos)
       ALLOCATE (kpoints%native_density(SIZE(kpoints%kp_env), nspin), &
                 kpoints%native_trial(SIZE(kpoints%kp_env), nspin))
       DO spin = 1, nspin
          DO ik = 1, SIZE(kpoints%kp_env)
             CALL cp_cfm_create(kpoints%native_density(ik, spin), &
-                               kpoints%kp_env(ik)%pmat(1, spin)%matrix_struct)
+                               kpoints%kp_env(ik)%density_struct)
             CALL cp_cfm_create(kpoints%native_trial(ik, spin), &
-                               kpoints%kp_env(ik)%pmat(1, spin)%matrix_struct)
+                               kpoints%kp_env(ik)%density_struct)
             kpoints%native_density(ik, spin)%local_data = CMPLX(0.0_dp, 0.0_dp, dp)
             kpoints%native_trial(ik, spin)%local_data = CMPLX(0.0_dp, 0.0_dp, dp)
          END DO
@@ -218,6 +227,7 @@ CONTAINS
       END DO
       DEALLOCATE (density, metric, previous_metric)
       kpoints%native_density_seeded = .TRUE.
+      kpoints%native_restart_pending = .TRUE.
       kpoints%native_trial_valid = .FALSE.
       CALL kpoint_density_state_restore(kpoints)
    END SUBROUTINE kpoint_density_state_read
@@ -236,14 +246,16 @@ CONTAINS
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: transform(:, :)
       INTEGER, INTENT(OUT)                               :: info
 
-      COMPLEX(dp), ALLOCATABLE                           :: relative(:, :), upper(:, :), work(:)
+      COMPLEX(dp), ALLOCATABLE                           :: relative(:, :), upper(:, :)
       INTEGER                                            :: n
-      REAL(dp), ALLOCATABLE                              :: real_work(:), values(:)
+      REAL(dp), ALLOCATABLE                              :: values(:)
 
       n = SIZE(metric, 1)
       CPASSERT(n > 0 .AND. ALL(SHAPE(metric) == [n, n]))
       CPASSERT(ALL(SHAPE(previous_metric) == [n, n]))
       info = -1
+      ! ZHEEVD and ZHEGVD have the same minimum real workspace for eigenvectors.
+      IF (.NOT. local_gvd_fits(n, .TRUE.)) RETURN
       IF (.NOT. ALL(ieee_is_finite(REAL(metric, dp))) .OR. .NOT. ALL(ieee_is_finite(AIMAG(metric)))) RETURN
       IF (.NOT. ALL(ieee_is_finite(REAL(previous_metric, dp))) .OR. &
           .NOT. ALL(ieee_is_finite(AIMAG(previous_metric)))) RETURN
@@ -262,9 +274,14 @@ CONTAINS
          info = -1
          RETURN
       END IF
-      ALLOCATE (values(n), work(2*n), real_work(3*n))
-      CALL zheev('V', 'U', n, relative, n, values, work, SIZE(work), real_work, info)
-      IF (info /= 0) RETURN
+      BLOCK
+         TYPE(cp_cfm_diag_workspace_type)                :: ws
+
+         CALL cp_cfm_local_workspace_prepare(ws, n, relative)
+         CALL cp_cfm_heevd_local(relative, info=info, ws=ws)
+         IF (info /= 0) RETURN
+         CALL MOVE_ALLOC(ws%evals, values)
+      END BLOCK
       IF (.NOT. ALL(ieee_is_finite(values)) .OR. MINVAL(values) <= 0.0_dp) THEN
          info = n + 1
          RETURN
@@ -290,10 +307,10 @@ CONTAINS
       DO spin = 1, SIZE(kpoints%native_trial, 2)
          DO ik = 1, SIZE(kpoints%native_trial, 1)
             kp => kpoints%kp_env(ik)
-            kpoints%native_trial(ik, spin)%local_data(:, :) = CMPLX(kp%pmat(1, spin)%local_data, 0.0_dp, dp)
-            IF (.NOT. kpoints%use_real_wfn) THEN
-               kpoints%native_trial(ik, spin)%local_data(:, :) = &
-                  kpoints%native_trial(ik, spin)%local_data + CMPLX(0.0_dp, kp%pmat(2, spin)%local_data, dp)
+            IF (kpoints%use_real_wfn) THEN
+               kpoints%native_trial(ik, spin)%local_data(:, :) = CMPLX(kp%pmat(spin)%local_data, 0.0_dp, dp)
+            ELSE
+               kpoints%native_trial(ik, spin)%local_data(:, :) = kp%cpmat(spin)%local_data
             END IF
          END DO
       END DO
@@ -301,7 +318,7 @@ CONTAINS
    END SUBROUTINE kpoint_density_state_capture
 
 ! **************************************************************************************************
-!> \brief Maximum complex AO density change, reduced over the world once without k weights.
+!> \brief Maximum complex AO density change over positive-weight k points.
 !> \param kpoints ...
 !> \param delta ...
 ! **************************************************************************************************
@@ -315,6 +332,7 @@ CONTAINS
       delta = 0.0_dp
       DO spin = 1, SIZE(kpoints%native_trial, 2)
          DO ik = 1, SIZE(kpoints%native_trial, 1)
+            IF (kpoints%wkp(kpoints%kp_range(1) + ik - 1) == 0.0_dp) CYCLE
             delta = MAX(delta, MAXVAL(ABS(kpoints%native_trial(ik, spin)%local_data - &
                                           kpoints%native_density(ik, spin)%local_data)))
          END DO
@@ -323,7 +341,7 @@ CONTAINS
    END SUBROUTINE kpoint_density_state_delta
 
 ! **************************************************************************************************
-!> \brief Accept a convex direct density step. The raw trial remains available for finalization.
+!> \brief Mix active densities and take the latest trial at each zero-weight point.
 !> \param kpoints ...
 !> \param alpha ...
 ! **************************************************************************************************
@@ -337,7 +355,7 @@ CONTAINS
       CPASSERT(alpha >= 0.0_dp .AND. alpha <= 1.0_dp)
       DO spin = 1, SIZE(kpoints%native_trial, 2)
          DO ik = 1, SIZE(kpoints%native_trial, 1)
-            IF (alpha == 1.0_dp) THEN
+            IF (alpha == 1.0_dp .OR. kpoints%wkp(kpoints%kp_range(1) + ik - 1) == 0.0_dp) THEN
                kpoints%native_density(ik, spin)%local_data(:, :) = kpoints%native_trial(ik, spin)%local_data
             ELSE
                kpoints%native_density(ik, spin)%local_data(:, :) = &
@@ -348,6 +366,90 @@ CONTAINS
       END DO
       CALL kpoint_density_state_restore(kpoints)
    END SUBROUTINE kpoint_density_state_accept
+
+! **************************************************************************************************
+!> \brief Mix complete group-local Bloch matrices with the real k-weighted Frobenius product.
+!>        Spin pairs are represented by orthonormal charge/magnetization combinations.
+!>        The raw trial is retained for convergence and unmixed finalization. Zero-weight
+!>        points take their trial value and do not enter the history scalar product.
+!> \param kpoints Accepted and trial densities on their actual matrix and k-point owners.
+!> \param mixing_store Broyden parameters, including independent magnetization damping.
+!> \param mixing_method Standard or modified Broyden.
+!> \param iteration Native SCF iteration.
+! **************************************************************************************************
+   SUBROUTINE kpoint_density_state_broyden(kpoints, mixing_store, mixing_method, iteration)
+      TYPE(kpoint_type), INTENT(INOUT)                   :: kpoints
+      TYPE(mixing_storage_type), POINTER                 :: mixing_store
+      INTEGER, INTENT(IN)                                :: mixing_method, iteration
+
+      COMPLEX(dp), ALLOCATABLE                           :: input(:), trial(:)
+      INTEGER                                            :: first, ik, last, n, nlocal, nspin, spin
+      REAL(dp)                                           :: factor, sign_spin
+      REAL(dp), ALLOCATABLE                              :: alpha(:)
+      TYPE(cp_cfm_type)                                  :: adjoint
+
+      CPASSERT(kpoints%native_trial_valid)
+      nspin = SIZE(kpoints%native_density, 2)
+      CPASSERT(nspin == 1 .OR. nspin == 2)
+      nlocal = 0
+      DO ik = 1, SIZE(kpoints%native_density, 1)
+         nlocal = nlocal + nspin*SIZE(kpoints%native_density(ik, 1)%local_data)
+      END DO
+      ALLOCATE (input(nlocal), trial(nlocal), alpha(nlocal))
+      first = 1
+      DO ik = 1, SIZE(kpoints%native_density, 1)
+         factor = SQRT(kpoints%wkp(kpoints%kp_range(1) + ik - 1))
+         IF (nspin == 2) factor = factor/SQRT(2.0_dp)
+         n = SIZE(kpoints%native_density(ik, 1)%local_data)
+         DO spin = 1, nspin
+            last = first + n - 1
+            input(first:last) = factor*RESHAPE(kpoints%native_density(ik, 1)%local_data, [n])
+            trial(first:last) = factor*RESHAPE(kpoints%native_trial(ik, 1)%local_data, [n])
+            IF (nspin == 2) THEN
+               sign_spin = REAL(3 - 2*spin, dp)
+               input(first:last) = input(first:last) + &
+                                   factor*sign_spin*RESHAPE(kpoints%native_density(ik, 2)%local_data, [n])
+               trial(first:last) = trial(first:last) + &
+                                   factor*sign_spin*RESHAPE(kpoints%native_trial(ik, 2)%local_data, [n])
+            END IF
+            alpha(first:last) = mixing_store%alpha
+            IF (spin == 2 .AND. mixing_store%alpha_mag >= 0.0_dp) alpha(first:last) = mixing_store%alpha_mag
+            first = last + 1
+         END DO
+      END DO
+      CALL broyden_vector_mixing(mixing_method, mixing_store, input, trial, kpoints%para_env, iteration, alpha)
+      first = 1
+      DO ik = 1, SIZE(kpoints%native_density, 1)
+         factor = SQRT(kpoints%wkp(kpoints%kp_range(1) + ik - 1))
+         n = SIZE(kpoints%native_density(ik, 1)%local_data)
+         last = first + n - 1
+         DO spin = 1, nspin
+            IF (factor == 0.0_dp) THEN
+               kpoints%native_density(ik, spin)%local_data(:, :) = kpoints%native_trial(ik, spin)%local_data
+            ELSE IF (nspin == 1) THEN
+               kpoints%native_density(ik, spin)%local_data(:, :) = &
+                  RESHAPE(trial(first:last)/factor, SHAPE(kpoints%native_density(ik, spin)%local_data))
+            ELSE
+               sign_spin = REAL(3 - 2*spin, dp)
+               kpoints%native_density(ik, spin)%local_data(:, :) = &
+                  RESHAPE((trial(first:last) + sign_spin*trial(first + n:last + n))/(SQRT(2.0_dp)*factor), &
+                          SHAPE(kpoints%native_density(ik, spin)%local_data))
+            END IF
+            IF (factor /= 0.0_dp) THEN
+               ! The real Broyden coefficients preserve Hermiticity in exact arithmetic.
+               ! Remove accumulated roundoff before this density is used in the next iteration.
+               ASSOCIATE (density => kpoints%native_density(ik, spin))
+                  CALL cp_cfm_create(adjoint, density%matrix_struct)
+                  CALL cp_cfm_transpose(density, 'C', adjoint)
+                  density%local_data(:, :) = 0.5_dp*(density%local_data + adjoint%local_data)
+                  CALL cp_cfm_release(adjoint)
+               END ASSOCIATE
+            END IF
+         END DO
+         first = first + nspin*n
+      END DO
+      CALL kpoint_density_state_restore(kpoints)
+   END SUBROUTINE kpoint_density_state_broyden
 
 ! **************************************************************************************************
 !> \brief Restore the accepted P(k) used by the next native commutator/DIIS evaluation.
@@ -363,9 +465,10 @@ CONTAINS
       DO spin = 1, SIZE(kpoints%native_density, 2)
          DO ik = 1, SIZE(kpoints%native_density, 1)
             kp => kpoints%kp_env(ik)
-            kp%pmat(1, spin)%local_data(:, :) = REAL(kpoints%native_density(ik, spin)%local_data, dp)
-            IF (.NOT. kpoints%use_real_wfn) THEN
-               kp%pmat(2, spin)%local_data(:, :) = AIMAG(kpoints%native_density(ik, spin)%local_data)
+            IF (kpoints%use_real_wfn) THEN
+               kp%pmat(spin)%local_data(:, :) = REAL(kpoints%native_density(ik, spin)%local_data, dp)
+            ELSE
+               kp%cpmat(spin)%local_data(:, :) = kpoints%native_density(ik, spin)%local_data
             END IF
          END DO
       END DO

@@ -1,12 +1,12 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Split and build its own idependent core_core SE interaction module
+!> \brief Split and build its own independent core_core SE interaction module
 !> \author Teodoro Laino [tlaino] - 05.2009
 !> \par History
 !>      Teodoro Laino (05.2009) [tlaino] - create

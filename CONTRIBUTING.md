@@ -35,7 +35,11 @@ So,...
 
 ## Contribute to the Website
 
-The [CP2K website](www.cp2k.org) used to be hosted in a wiki. Starting from December 2026 it resides
-completely in a github repository [`cp2k-website`](https://github.com/cp2k/cp2k-website) and is now
-built as a static site with Astro. Open pull requests there to suggest revisions to a page, say
-[science](https://www.cp2k.org/science).
+The [CP2K website](https://www.cp2k.org) used to be hosted in a DokuWiki system. Since December 2026
+it has been migrated to the github repository [`cp2k-website`](https://github.com/cp2k/cp2k-website)
+and is now built as a static site with Astro. It is intended to be the landing page for an overview
+of the software program and, on top of it, the CP2K organization members, publications, funding,
+workshop and meeting events, and contact information.
+
+In particular, the [science](https://www.cp2k.org/science) page is a collection of highlight studies
+for the great works from CP2K users: pull request for suggested updates welcomed!

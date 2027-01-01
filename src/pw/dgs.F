@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -291,7 +291,7 @@ CONTAINS
       INTEGER                                            :: i
 
       DO i = 1, 3
-         unit_cell_hmat(:, i) = cell_hmat(:, i)/REAL(npts(:), KIND=dp)
+         unit_cell_hmat(:, i) = cell_hmat(:, i)/REAL(npts(i), KIND=dp)
       END DO
 
    END SUBROUTINE dg_find_basis

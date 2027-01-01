@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -30,7 +30,7 @@ MODULE semi_empirical_int_arrays
    INTEGER, DIMENSION(9), PUBLIC        :: se_orbital_pointer = [1, 4, 2, 3, 9, 8, 7, 6, 5]
    INTEGER, DIMENSION(9), PUBLIC        :: se_map_alm = [1, 3, 4, 2, 8, 6, 5, 7, 9]
 
-   ! Arrays to treat the invertion of the reference frame for the integrals
+   ! Arrays to treat the inversion of the reference frame for the integrals
    ! Using the same indexing convention of the integrals
    INTEGER, PARAMETER, DIMENSION(2, 9), PUBLIC        :: map_x_to_z = RESHAPE([ &
                                                                               1, 0, & ! s    <-> s

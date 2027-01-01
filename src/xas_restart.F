@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -9,7 +9,7 @@
 !> \brief Initialize the XAS orbitals for specific core excitations
 !>       Either the GS orbitals are used as initial guess, or the
 !>       xas mos are read from a previous calculation.
-!>       In the latter case, the core-hole potetial should be the same.
+!>       In the latter case, the core-hole potential should be the same.
 !> \note
 !>       The restart with the same core-hole potential should be checked
 !>       and a wrong restart should stop the program
@@ -379,7 +379,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Once the mos and the occupation numbers are initialized
-!>      the electronic density of the excited state can be calclated
+!>      the electronic density of the excited state can be calculated
 !> \param qs_env ...
 !> \param scf_env ...
 !> \param scf_control ...
@@ -441,10 +441,12 @@ CONTAINS
             CPABORT('TB Code not available')
          ELSE IF (dft_control%qs_control%semi_empirical) THEN
             CPABORT('SE Code not possible')
-         ELSE
+         ELSE IF (dft_control%qs_control%gapw) THEN
             CALL get_qs_env(qs_env=qs_env, rho_atom_set=rho_atom)
             CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, &
                              para_env, rho_atom=rho_atom)
+         ELSE
+            CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, para_env)
          END IF
       END IF
 

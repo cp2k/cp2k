@@ -586,7 +586,7 @@ def findWord(word, text, options=re.IGNORECASE):
     return pos
 
 
-def enforceDeclDependecies(declarations):
+def enforceDeclDependencies(declarations):
     """enforces the dependencies between the vars
     and compacts the declarations, returns the variables needed by other variables"""
     nvars = sum(len(d["vars"]) for d in declarations)
@@ -679,7 +679,7 @@ def sortDeclarations(declarations):
 
     for decl in declarations:
         decl["vars"].sort(key=lambda x: x.lower())
-    enforceDeclDependecies(declarations)
+    enforceDeclDependencies(declarations)
 
 
 def writeRoutine(routine, outFile):
@@ -1023,7 +1023,7 @@ def cleanDeclarations(routine, logger):
         # try to have arg/param/local, but checks for dependencies arg/param
         # and param/local
         argDecl.extend(paramDecl)
-        enforceDeclDependecies(argDecl)
+        enforceDeclDependencies(argDecl)
         splitPos = 0
         for i in range(len(argDecl) - 1, -1, -1):
             if not any(a.lower() == "parameter" for a in argDecl[i]["attributes"]):
@@ -1032,7 +1032,7 @@ def cleanDeclarations(routine, logger):
         paramDecl = argDecl[splitPos:]
         argDecl = argDecl[:splitPos]
         paramDecl.extend(localDecl)
-        enforceDeclDependecies(paramDecl)
+        enforceDeclDependencies(paramDecl)
         splitPos = 0
         for i in range(len(paramDecl) - 1, -1, -1):
             if any(a.lower() == "parameter" for a in paramDecl[i]["attributes"]):
@@ -1066,7 +1066,7 @@ def cleanDeclarations(routine, logger):
     except Exception:
         if "name" in routine.keys():
             logger.critical("exception cleaning routine " + routine["name"])
-        logger.critical("parsedDeclartions={}".format(routine["parsedDeclarations"]))
+        logger.critical("parsedDeclarations={}".format(routine["parsedDeclarations"]))
         raise
 
     newDecl = StringIO()
@@ -1303,7 +1303,7 @@ def writeUseShort(m, name_width, file):
 
 
 def prepareImplicitUses(modules):
-    """Transforms a modulesDict into an implictUses (dictionary of module names
+    """Transforms a modulesDict into an implicitUses (dictionary of module names
     each containing a dictionary with the only, and the special key '_WHOLE_'
     which is true if the whole module is implicitly present"""
     mods = {}

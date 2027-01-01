@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -66,7 +66,7 @@ MODULE qs_rho0_types
       ! These are put here because it is preferred that function rho0_s_grid_create
       ! can initialize PW for both rho0 and nuclear rho1s. This is akin to the behavior
       ! that init_rho0 also initializes data structures for CNEO nuclear charge densities,
-      ! such that code modifications are mimimal for places where init_rho0 and
+      ! such that code modifications are minimal for places where init_rho0 and
       ! rho0_s_grid_create are called.
       LOGICAL    :: do_cneo = .FALSE.              ! if CNEO potential is used
       REAL(dp)   :: tot_rhoz_cneo_s = 0.0_dp       ! soft nuclear charge on the local grid

@@ -12,6 +12,9 @@ precompiled binary in the release for the very first experience prior to a local
 your machine.
 
 ```{contents} Table of Contents
+---
+local:
+---
 ```
 
 ## Input File

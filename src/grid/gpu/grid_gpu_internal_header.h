@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -25,6 +25,7 @@
 extern "C" {
 #include "../common/grid_basis_set.h"
 #include "../common/grid_constants.h"
+#include "../common/grid_sphere_cache.h"
 }
 
 #include "grid_gpu_context.h"
@@ -276,7 +277,7 @@ compute_cube_properties(const T radius, const T *const __restrict__ dh_,
   cubecenter.y = std::floor(rp1.y);
   cubecenter.z = std::floor(rp1.z);
 
-  /* seting up the cube parameters */
+  /* setting up the cube parameters */
 
   if (orthorhombic_) {
 
@@ -300,10 +301,9 @@ compute_cube_properties(const T radius, const T *const __restrict__ dh_,
     norm2 = std::sqrt(norm2);
     norm3 = std::sqrt(norm3);
 
+    const T drmin = std::min(norm1, std::min(norm2, norm3));
     const T disr_radius =
-        std::min(norm1, std::min(norm2, norm3)) *
-        (std::max(1,
-                  (int)ceil(radius / std::min(norm1, std::min(norm2, norm3)))));
+        grid_sphere_radius(grid_sphere_index(radius, drmin), drmin);
 
     rp2.x = cubecenter.x;
     rp2.y = cubecenter.y;

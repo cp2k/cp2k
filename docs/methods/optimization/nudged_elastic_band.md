@@ -41,14 +41,18 @@ In addition to a force-evaluation method and `RUN_TYPE BAND`, set the following:
 - `PERIODIC XYZ` for `FORCE_EVAL/SUBSYS/CELL`. Do not request cell symmetry or `CANONICALIZE TRUE`.
   For explicitly oriented cells, `CANONICALIZE FALSE` preserves the supplied orientation.
 
-Every input [REPLICA](#CP2K_INPUT.MOTION.BAND.REPLICA) needs
+Every input [REPLICA](#CP2K_INPUT.MOTION.BAND.REPLICA) needs a cell. You can specify it with
 [CELL_MATRIX](#CP2K_INPUT.MOTION.BAND.REPLICA.CELL_MATRIX). Its nine entries are the Cartesian
 components of vectors A, B, and C, in that order, in angstrom by default. For example,
 `CELL_MATRIX 10 0 0 0.8 9.7 0 -0.3 0.4 10.2` specifies $\mathbf A=(10,0,0)$,
 $\mathbf B=(0.8,9.7,0)$, and $\mathbf C=(-0.3,0.4,10.2)$. Replica `COORD` entries contain only
 Cartesian coordinates, without element or kind labels, in the same atom order as
-`FORCE_EVAL/SUBSYS/COORD`. Alternatively, use `COORD_FILE_NAME` with an XYZ file. The cell must
-still be supplied through `CELL_MATRIX`.
+`FORCE_EVAL/SUBSYS/COORD`.
+
+Alternatively, use [COORD_FILE_NAME](#CP2K_INPUT.MOTION.BAND.REPLICA.COORD_FILE_NAME) with an XYZ
+file. For example, the extended XYZ comment line
+`Lattice="10 0 0 0.8 9.7 0 -0.3 0.4 10.2" Properties=species:S:1:pos:R:3` specifies the same cell in
+angstrom. If both are present, `CELL_MATRIX` takes precedence.
 
 Provide right-handed endpoint cells in a common orientation and with the same lattice
 correspondence. For example, both can have A along X and B in the XY plane. A common rigid rotation

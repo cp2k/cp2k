@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: BSD-3-Clause                                                          !
 !--------------------------------------------------------------------------------------------------!
@@ -237,7 +237,7 @@ CONTAINS
 
       ! Can not call dbcsr_get_block_p because it's INTENT(INOUT) :-(
 
-      !! At least check that the norm (=checksum) of excesive blocks is small.
+      !! At least check that the norm (=checksum) of excessive blocks is small.
       !TODO: sum norm2 across all mpi ranks.
       !TODO: re-add INTERFACE to dbm_checksum_c, which got removed by prettify.
       !rel_diff = ABS(dbm_checksum_c(matrix%c_ptr) - norm2)/MAX(1.0_dp, norm2)
@@ -367,7 +367,7 @@ CONTAINS
    END FUNCTION dbm_is_created
 
 ! **************************************************************************************************
-!> \brief Releases a matrix and all its ressources.
+!> \brief Releases a matrix and all its resources.
 !> \param matrix ...
 !> \author Ole Schuett
 ! **************************************************************************************************

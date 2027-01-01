@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -22,15 +22,17 @@ MODULE input_cp2k_check
                                               cp_unit_set_release,&
                                               cp_unit_set_type
    USE input_constants,                 ONLY: &
-        cohsex_off, custom_env, do_qs, do_region_global, do_thermo_al, do_thermo_csvr, &
-        do_thermo_gle, do_thermo_nose, do_thermo_same_as_part, gaussian_env, mimic_run, negf_run, &
-        npt_f_ensemble, npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_bse_ham_gw, &
-        rtp_bse_ham_ks, rtp_bse_header_bse, rtp_bse_header_ipa, rtp_bse_header_rpa, &
-        rtp_bse_header_tdhf, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
-        rtp_bse_screening_none, rtp_bse_screening_screened, rtp_method_bse, &
-        rtp_method_bse_linearized, vdw_nl_LMKLL, xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, &
-        xc_funct_bp, xc_funct_hcth120, xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, &
-        xc_funct_pbe, xc_funct_pbe0, xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
+        cell_opt_run, cohsex_off, custom_env, debug_run, default_fire2_method_id, &
+        default_fire_method_id, do_band, do_qs, do_region_global, do_thermo_al, do_thermo_csvr, &
+        do_thermo_gle, do_thermo_nose, do_thermo_same_as_part, ehrenfest, gaussian_env, &
+        geo_opt_run, mimic_run, mon_car_run, mtlr_run, negf_run, npt_f_ensemble, npt_i_ensemble, &
+        npt_ia_ensemble, pint_run, real_time_propagation, rtp_bse_ham_gw, rtp_bse_ham_ks, &
+        rtp_bse_header_bse, rtp_bse_header_ipa, rtp_bse_header_rpa, rtp_bse_header_tdhf, &
+        rtp_bse_screening_alpha, rtp_bse_screening_bare, rtp_bse_screening_none, &
+        rtp_bse_screening_screened, rtp_method_bse, rtp_method_bse_linearized, vdw_nl_LMKLL, &
+        vib_anal, xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, xc_funct_bp, xc_funct_hcth120, &
+        xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, xc_funct_pbe, xc_funct_pbe0, &
+        xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
    USE input_keyword_types,             ONLY: keyword_type
    USE input_parsing,                   ONLY: section_vals_parse
    USE input_section_types,             ONLY: &
@@ -145,6 +147,7 @@ CONTAINS
          CALL check_properties_bse(sections, iforce_eval)
          CALL check_rtbse_linearized_input(input_file, sections, iforce_eval)
       END DO
+      CALL check_otf_mlff(input_file, sections)
 
       ! additional checks for a MiMiC run
       IF (run_type == mimic_run) THEN
@@ -174,6 +177,85 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE check_cp2k_input
+
+! **************************************************************************************************
+!> \brief Refuses, before the SCF, the input combinations OTF_MLFF cannot run
+!> \param input_file the parsed input, for GLOBAL%RUN_TYPE and MOTION
+!> \param force_env_sections the FORCE_EVAL sections
+! **************************************************************************************************
+   SUBROUTINE check_otf_mlff(input_file, force_env_sections)
+      TYPE(section_vals_type), POINTER                   :: input_file, force_env_sections
+
+      INTEGER                                            :: force_eval_method, iforce_eval, &
+                                                            n_otf_mlff, nforce_eval, optimizer, &
+                                                            run_type
+      LOGICAL                                            :: do_electrons, do_otf_mlff, predict_energy
+      TYPE(section_vals_type), POINTER                   :: electrons_sec, otf_mlff_sec
+
+      NULLIFY (electrons_sec, otf_mlff_sec)
+      n_otf_mlff = 0
+      predict_energy = .TRUE.
+      CALL section_vals_get(force_env_sections, n_repetition=nforce_eval)
+      DO iforce_eval = 1, nforce_eval
+         otf_mlff_sec => section_vals_get_subs_vals(force_env_sections, "OTF_MLFF", &
+                                                    i_rep_section=iforce_eval)
+         CALL section_vals_val_get(otf_mlff_sec, "_SECTION_PARAMETERS_", l_val=do_otf_mlff)
+         IF (.NOT. do_otf_mlff) CYCLE
+         n_otf_mlff = n_otf_mlff + 1
+         CALL section_vals_val_get(otf_mlff_sec, "PREDICT_ENERGY", l_val=predict_energy)
+         CALL section_vals_val_get(force_env_sections, "METHOD", i_rep_section=iforce_eval, &
+                                   i_val=force_eval_method)
+         IF (force_eval_method /= do_qs) THEN
+            CPABORT("OTF_MLFF is only available for METHOD QUICKSTEP.")
+         END IF
+      END DO
+      IF (n_otf_mlff == 0) RETURN
+
+      ! Prokyon can only be initialized once per process, and models on different processes would write
+      ! to the same files, because these are named after the project
+      IF (n_otf_mlff > 1) THEN
+         CPABORT("OTF_MLFF can only be used in one FORCE_EVAL section.")
+      END IF
+
+      CALL section_vals_val_get(input_file, "GLOBAL%RUN_TYPE", i_val=run_type)
+      SELECT CASE (run_type)
+      CASE (do_band, pint_run, vib_anal)
+         CALL cp_abort(__LOCATION__, &
+                       "OTF_MLFF does not support RUN_TYPE BAND, PINT and VIBRATIONAL_ANALYSIS, "// &
+                       "because they need more than one force environment.")
+      CASE (ehrenfest, real_time_propagation, mtlr_run)
+         CALL cp_abort(__LOCATION__, &
+                       "OTF_MLFF does not support RUN_TYPE EHRENFEST_DYN, RT_PROPAGATION and MTLR, "// &
+                       "because they need the wavefunctions, which Prokyon does not predict.")
+      END SELECT
+
+      ! ELECTRONS needs the Fermi level of every step, but it is only calculated in reference steps.
+      ! Constant-potential MD also changes the number of electrons, which the model does not know.
+      electrons_sec => section_vals_get_subs_vals(input_file, "MOTION%MD%ELECTRONS")
+      CALL section_vals_get(electrons_sec, explicit=do_electrons)
+      IF (do_electrons) THEN
+         CPABORT("OTF_MLFF cannot be used together with the section MD%ELECTRONS.")
+      END IF
+
+      IF (.NOT. predict_energy) THEN
+         ! Only the first two run types have an optimizer
+         optimizer = default_fire_method_id
+         SELECT CASE (run_type)
+         CASE (geo_opt_run)
+            CALL section_vals_val_get(input_file, "MOTION%GEO_OPT%OPTIMIZER", i_val=optimizer)
+         CASE (cell_opt_run)
+            CALL section_vals_val_get(input_file, "MOTION%CELL_OPT%OPTIMIZER", i_val=optimizer)
+         CASE (debug_run, mon_car_run)
+            CPABORT("RUN_TYPE DEBUG and MC with OTF_MLFF require PREDICT_ENERGY.")
+         END SELECT
+         IF (optimizer /= default_fire_method_id .AND. optimizer /= default_fire2_method_id) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "PREDICT_ENERGY F is only possible with the optimizers FIRE and FIRE2, "// &
+                          "because the others need the energy.")
+         END IF
+      END IF
+
+   END SUBROUTINE check_otf_mlff
 
 ! **************************************************************************************************
 !> \brief Refuses, before the SCF, the input combinations PROPERTIES%BSE cannot run: no GW in

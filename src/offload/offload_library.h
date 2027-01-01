@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 /*******************************************************************************
- * \brief Initalize runtime.
+ * \brief Initialize runtime.
  * \author Rocco Meli
  ******************************************************************************/
 void offload_init(void);

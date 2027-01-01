@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -23,7 +23,7 @@ PROGRAM pw_unittest
                                               mp_comm_type,&
                                               mp_comm_world,&
                                               mp_para_env_type
-   USE mt_util,                         ONLY: mt2d_kernel_strain
+   USE mt_util,                         ONLY: slab_kernel_strain
    USE offload_api,                     ONLY: offload_get_device_count,&
                                               offload_set_chosen_device
    USE pw_copy_all,                     ONLY: pw_copy_match
@@ -39,9 +39,11 @@ PROGRAM pw_unittest
                                               pw_integral_ab,&
                                               pw_real_fourier_aliases,&
                                               pw_transfer
-   USE pw_poisson_methods,              ONLY: pw_poisson_set,&
+   USE pw_poisson_methods,              ONLY: pw_poisson_rebuild,&
+                                              pw_poisson_set,&
                                               pw_poisson_solve
-   USE pw_poisson_types,                ONLY: pw_poisson_mt,&
+   USE pw_poisson_types,                ONLY: pw_poisson_analytic,&
+                                              pw_poisson_mt,&
                                               pw_poisson_type
    USE pw_pool_types,                   ONLY: pw_pool_create
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
@@ -73,8 +75,9 @@ PROGRAM pw_unittest
    CALL check_pw_integral_and_poisson()
    CALL check_pw_products()
    CALL check_mt2d_kernel()
+   CALL check_slab_kernels_of_poisson_solvers()
    CALL check_sanitize_xtnt_1d()
-   PRINT '(A,ES16.7)', 'PW integral and MT2D kernel maximum scaled error: ', max_error
+   PRINT '(A,ES16.7)', 'PW integral and slab kernel maximum scaled error: ', max_error
    CALL cp2k_finalize()
 
 CONTAINS
@@ -628,12 +631,11 @@ CONTAINS
 
       INTEGER                                            :: alpha, beta, ip, iz, jp, miller(3), &
                                                             mode, modes(3, 5), sign_step
-      REAL(dp)                                           :: derivative, g(3), h_inv(3, 3), kernel, &
+      REAL(dp)                                           :: derivative, g(3), h_inv(3, 3), &
                                                             lengths(3), shifted_g(3), &
                                                             shifted_kernel(4), strain(3, 3)
 
-      ! Rotate the Cartesian vacuum axis. A shear within the periodic plane is
-      ! permitted; only normal/periodic mixing is excluded by the MT2D kernel.
+      ! Rotate the Cartesian vacuum axis, with a shear within the periodic plane.
       DO iz = 1, 3
          ip = MOD(iz, 3) + 1
          jp = MOD(iz + 1, 3) + 1
@@ -652,8 +654,7 @@ CONTAINS
          DO mode = 1, SIZE(modes, 2)
             miller = modes(:, mode)
             g = 2.0_dp*pi*MATMUL(TRANSPOSE(h_inv), REAL(miller, dp))
-            CALL mt2d_kernel_strain(g, iz, lengths(iz), kernel, strain)
-            CALL check_error(kernel, mt2d_kernel_reference(g, iz, lengths(iz)), 3.e-14_dp)
+            CALL slab_kernel_strain(g, iz, lengths(iz), mt2d_kernel_reference(g, iz, lengths(iz)), strain)
             CALL check_error(MAXVAL(ABS(strain(iz, :))), 0.0_dp, 0.0_dp)
             CALL check_error(MAXVAL(ABS(strain(:, iz))), 0.0_dp, 0.0_dp)
             IF (mode <= 3) CALL check_error(MAXVAL(ABS(strain)), 0.0_dp, 0.0_dp)
@@ -679,6 +680,49 @@ CONTAINS
          END DO
       END DO
    END SUBROUTINE check_mt2d_kernel
+
+! **************************************************************************************************
+!> \brief Compare the Coulomb kernels of a slab in the Poisson solvers MT and ANALYTIC with the
+!>        reference for every G /= 0, with the slab normal along x, y and z. For G normal to the slab,
+!>        a rounding error in the in-plane length of G shows up here.
+! **************************************************************************************************
+   SUBROUTINE check_slab_kernels_of_poisson_solvers()
+      INTEGER, PARAMETER :: solvers(2) = [pw_poisson_mt, pw_poisson_analytic]
+      REAL(dp), PARAMETER :: lengths(3) = [1.7_dp, 2.3_dp, 1.9_dp]
+
+      INTEGER                                            :: axis, i_solver, ig, iz
+      REAL(dp)                                           :: cell(3, 3), kernel
+      TYPE(mp_comm_type)                                 :: comm
+      TYPE(pw_grid_type), POINTER                        :: grid
+      TYPE(pw_poisson_type)                              :: poisson
+
+      CALL comm%set_handle(mp_comm_world%get_handle())
+      cell = 0.0_dp
+      DO axis = 1, 3
+         cell(axis, axis) = lengths(axis)
+      END DO
+      NULLIFY (grid)
+      CALL pw_grid_create(grid, comm, cell, grid_span=FULLSPACE, npts=[9, 9, 9], odd=.TRUE., fft_usage=.FALSE.)
+      DO i_solver = 1, SIZE(solvers)
+         DO iz = 1, 3
+            ALLOCATE (poisson%pw_pools(1))
+            CALL pw_pool_create(poisson%pw_pools(1)%pool, grid)
+            poisson%pw_level = 1
+            poisson%parameters%solver = solvers(i_solver)
+            poisson%parameters%periodic = 1
+            poisson%parameters%periodic(iz) = 0
+            poisson%parameters%mt_alpha = 1.0_dp
+            CALL pw_poisson_set(poisson, cell_hmat=cell, use_level=1)
+            CALL pw_poisson_rebuild(poisson)
+            DO ig = grid%first_gne0, grid%ngpts_cut_local
+               kernel = mt2d_kernel_reference(grid%g(:, ig), iz, lengths(iz))
+               CALL check_error(ABS(poisson%green_fft%influence_fn%array(ig) - kernel), 0.0_dp, 3.e-13_dp)
+            END DO
+            CALL poisson%release()
+         END DO
+      END DO
+      CALL pw_grid_release(grid)
+   END SUBROUTINE check_slab_kernels_of_poisson_solvers
 
 ! **************************************************************************************************
 !> \brief Evaluate the original MT2D influence kernel independently of its strain derivative.

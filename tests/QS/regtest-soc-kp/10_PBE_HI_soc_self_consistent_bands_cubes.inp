@@ -33,6 +33,10 @@
         NLUMO 1
         STRIDE 4
       &END MO_CUBES
+      &MO_KP ON
+        FILENAME =hi.mokp
+        SPINORS T
+      &END MO_KP
     &END PRINT
     &QS
       EPS_DEFAULT 1.0E-24

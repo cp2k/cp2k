@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -925,8 +925,7 @@ CONTAINS
                WRITE (filename, '(A6,I3.3,A5,I2.2,a15)') "_NEXC_", istate, "_NTO_", i, "_Particle_State"
             END IF
             info_approx_trunc = TRIM(ADJUSTL(info_approximation))
-            info_approx_trunc = info_approx_trunc(2:LEN_TRIM(info_approx_trunc) - 1)
-            filename = TRIM(info_approx_trunc)//TRIM(filename)
+            filename = TRIM(info_approx_trunc(2:LEN_TRIM(info_approx_trunc) - 1))//TRIM(filename)
             mpi_io = .TRUE.
             unit_nr_cube = cp_print_key_unit_nr(logger, print_section, '', extension=".cube", &
                                                 middle_name=TRIM(filename), file_position=my_pos_cube, &

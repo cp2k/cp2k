@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -105,12 +105,13 @@ CONTAINS
                                                             ikind, ip, ithread, iw, j, jatom, &
                                                             katom, natom, nkind, npme, nthread, &
                                                             numexp, unit_nr
+      INTEGER, DIMENSION(3)                              :: np
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, cores, stride
       LOGICAL                                            :: build, in_memory, mpi_io
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: is_constraint
       REAL(KIND=dp)                                      :: alpha, chi, coef, eps_cavity, ircov, &
                                                             jrcov, radius, uij
-      REAL(KIND=dp), DIMENSION(3)                        :: cell_v, dist_vec, r, r1, ra
+      REAL(KIND=dp), DIMENSION(3)                        :: dist_vec, k_c, p_shift, r, r1, ra
       REAL(KIND=dp), DIMENSION(:), POINTER               :: radii_list
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: pab
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -221,19 +222,15 @@ CONTAINS
          ALLOCATE (becke_control%vector_buffer%position_vecs(3, natom))
       END IF
       ALLOCATE (becke_control%vector_buffer%R12(natom, natom))
+      np = group(1)%weight%pw_grid%npts
+      k_c = 0.5_dp*REAL(np, dp)
+      p_shift = MATMUL(group(1)%weight%pw_grid%dh, k_c)
       ! Calculate pairwise distances between each atom pair
-      DO i = 1, 3
-         cell_v(i) = cell%hmat(i, i)
-      END DO
       DO iatom = 1, natom - 1
          DO jatom = iatom + 1, natom
-            r = particle_set(iatom)%r
-            r1 = particle_set(jatom)%r
-            DO i = 1, 3
-               r(i) = MODULO(r(i), cell%hmat(i, i)) - cell%hmat(i, i)/2._dp
-               r1(i) = MODULO(r1(i), cell%hmat(i, i)) - cell%hmat(i, i)/2._dp
-            END DO
-            dist_vec = (r - r1) - ANINT((r - r1)/cell_v)*cell_v
+            r = pbc(particle_set(iatom)%r, cell, positive_range=.TRUE.) - p_shift
+            r1 = pbc(particle_set(jatom)%r, cell, positive_range=.TRUE.) - p_shift
+            dist_vec = pbc(r1, r, cell)
             ! Store pbc corrected position and pairwise distance vectors for later reuse
             IF (becke_control%vector_buffer%store_vectors) THEN
                becke_control%vector_buffer%position_vecs(:, iatom) = r(:)
@@ -371,11 +368,7 @@ CONTAINS
                   iatom = cores(j)
                   atom_a = atom_list(iatom)
                   pab(1, 1) = coef
-                  IF (becke_control%vector_buffer%store_vectors) THEN
-                     ra(:) = becke_control%vector_buffer%position_vecs(:, atom_a) + cell_v(:)/2._dp
-                  ELSE
-                     ra(:) = pbc(particle_set(atom_a)%r, cell)
-                  END IF
+                  ra(:) = pbc(particle_set(atom_a)%r, cell, positive_range=.TRUE.)
                   IF (is_constraint(atom_a)) THEN
                      radius = exp_radius_very_extended(la_min=0, la_max=0, lb_min=0, lb_max=0, &
                                                        ra=ra, rb=ra, rp=ra, zetp=alpha, &
@@ -410,7 +403,7 @@ CONTAINS
             ALLOCATE (stride(3))
             stride = [2, 2, 2]
             mpi_io = .TRUE.
-            ! Note PROGRAM_RUN_INFO section neeeds to be active!
+            ! Note PROGRAM_RUN_INFO section needs to be active!
             unit_nr = cp_print_key_unit_nr(logger, cdft_constraint_section, "PROGRAM_RUN_INFO", &
                                            middle_name="BECKE_CAVITY", &
                                            extension=".cube", file_position="REWIND", &
@@ -1253,7 +1246,7 @@ CONTAINS
                                         middle_name=middle_name, &
                                         extension=".cube", file_position="REWIND", &
                                         log_filename=.FALSE., mpi_io=mpi_io)
-         ! Note PROGRAM_RUN_INFO section neeeds to be active!
+         ! Note PROGRAM_RUN_INFO section needs to be active!
          IF (para_env%is_source() .AND. unit_nr < 1) THEN
             CALL cp_abort(__LOCATION__, &
                           "Please turn on PROGRAM_RUN_INFO to print CDFT weight function.")

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -181,7 +181,7 @@ CONTAINS
    END SUBROUTINE cp_subsys_release
 
 ! **************************************************************************************************
-!> \brief sets various propreties of the subsys
+!> \brief sets various properties of the subsys
 !> \param subsys the subsys you want to modify
 !> \param atomic_kinds ...
 !> \param particles ...

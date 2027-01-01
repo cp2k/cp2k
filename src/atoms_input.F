@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -416,7 +416,7 @@ CONTAINS
          END IF ! core_particle_set
 
          !-----------------------------------------------------------------------------
-         ! 3. Check corrispondence and convert coordinates into internal cp2k coordinates
+         ! 3. Check correspondence and convert coordinates into internal cp2k coordinates
          !-----------------------------------------------------------------------------
          DO ishell = 1, nshell
             atomic_kind => particle_set(at_index(ishell))%atomic_kind

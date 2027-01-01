@@ -1,10 +1,13 @@
-# Other Tools
+# Third-Party Tools
 
-This is a list of 3rd party softwares that interact with CP2K. It is migrated from the old page
-"Tools for simplifying your life with CP2K" (`www.cp2k.org/tools`). For external libraries that a
-CP2K build links against through CMake option, see [](./libraries.md).
+This is a list of 3rd party software that interact with CP2K. For external libraries that a CP2K
+build links against through CMake option, see [](./libraries.md).
 
 ```{contents} Table of Contents
+---
+depth: 1
+local:
+---
 ```
 
 ## AiiDA Workflow and Provenance Engine
@@ -107,7 +110,7 @@ For more information see <https://phonopy.github.io/phonopy/cp2k.html>.
 The pwtools package, written by Steve Schmerler, is a Python package for pre- and postprocessing of
 atomistic calculations, mostly targeted to Quantum Espresso, CPMD, CP2K and LAMMPS. It has tools
 extending numpy/scipy and a set of powerful parsers and data types for storing calculation data in a
-code-agnositc manner, thereby enabling easy comparison and interchange of results from different
+code-agnostic manner, thereby enabling easy comparison and interchange of results from different
 codes.
 
 The project is hosted at <https://github.com/elcorto/pwtools>. Documentation can be found at

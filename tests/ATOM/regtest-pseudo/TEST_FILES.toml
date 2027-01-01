@@ -6,6 +6,7 @@
 "H-B3LYP-q1.inp"          = [{matcher = "M056", tol = 4e-07, ref = 2.5428630897}]
 "O-B97-q6.inp"            = [{matcher = "M056", tol = 1e-06, ref = 30.4819187720}]
 "O-PBE0-q6.inp"           = [{matcher = "M056", tol = 1e-06, ref = 2038.8603433324}]
+"Bi-PBE0-q15.inp"         = [{matcher = "M035", tol = 1e-10, ref = -71.082821282905}]
 "O_KG.inp"                = [{matcher = "M061", tol = 5e-04, ref = 0.9385713054E-01}]
 "C_nlcc_1.inp"            = [{matcher = "M035", tol = 1e-12, ref = -6.841350380260}]
 "C_nlcc_2.inp"            = [{matcher = "M035", tol = 1e-12, ref = -6.886838336582}]

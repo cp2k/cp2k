@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \brief Calculates the tpss functional.
 !> \note
-!>      The derivation of the formulaes is lengthly, and not fully trivial,
+!>      The derivation of the formulas is lengthly, and not fully trivial,
 !>      so I have put it in doc/tpss.mw
 !> \par History
 !>      05.2004 created

@@ -1,5 +1,5 @@
 ! 12.2017 major bug fix. removed wrong cycle that was caussing segfault and
-!         added check on intergral (incore and disk) counts. [Tobias Binninger + Valery Weber]
+!         added check on integral (incore and disk) counts. [Tobias Binninger + Valery Weber]
 !         see https://groups.google.com/forum/#!topic/cp2k/pc6B14XOALY
 !
 ! Warning: the segfault easily disappears with little modification (cell size, atomic positions, BS, ...).

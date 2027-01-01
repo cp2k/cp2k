@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -196,7 +196,7 @@ CONTAINS
    END SUBROUTINE exstate_potential_release
 
 ! **************************************************************************************************
-!> \brief Allocates and intitializes exstate_env
+!> \brief Allocates and initializes exstate_env
 !> \param ex_env the object to create
 !> \param excited_state ...
 !> \param dft_section ...

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -84,7 +84,7 @@ CONTAINS
    END SUBROUTINE molecular_scf_guess_env_init
 
 ! **************************************************************************************************
-!> \brief Destroyes both data and environment
+!> \brief Destroys both data and environment
 !> \param env ...
 !> \par History
 !>       2014.10 created [Rustam Z Khaliullin]

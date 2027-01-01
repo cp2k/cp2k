@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -334,7 +334,7 @@ CONTAINS
       check = .TRUE.
       DO i = 1, 3
          IF (topology%cell%perd(i) == 0) THEN
-            check = check .AND. (dims(i) < cdims(i))
+            check = check .AND. (dims(i) < ABS(cdims(i)))
          END IF
       END DO
       my_ignore_outside_box = .FALSE.

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -892,7 +892,7 @@ CONTAINS
          sendrecv_sizes(pe) = sendrecv_sizes(pe) + nrows_blk*ncols_blk
          sendrecv_pair_counts(pe) = sendrecv_pair_counts(pe) + 1
       END DO
-      ! calculate displacements of the data of each destibation pe in
+      ! calculate displacements of the data of each destination pe in
       ! send buffer and in the list of pairs to be sent
       sendrecv_disps = 0
       sendrecv_pair_disps = 0
@@ -952,7 +952,7 @@ CONTAINS
       check_ok = fb_matrix_data_has_data(matrix_storage)
       CPASSERT(check_ok)
 
-      ! get com pair informations
+      ! get com pair information
       CALL fb_com_atom_pairs_get(atom_pairs=atom_pairs_send, &
                                  pairs=pairs_send, &
                                  npairs=npairs_send, &
@@ -1138,7 +1138,7 @@ CONTAINS
       check_ok = fb_matrix_data_has_data(matrix_storage)
       CPASSERT(check_ok)
 
-      ! get com pair informations
+      ! get com pair information
       CALL fb_com_atom_pairs_get(atom_pairs=atom_pairs_send, &
                                  pairs=pairs_send, &
                                  npairs=npairs_send, &

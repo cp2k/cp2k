@@ -26,6 +26,7 @@ below unless the variable-cell case needs an additional setting.
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 
@@ -220,7 +221,7 @@ trust radius for quasi-Newton methods and the line-search settings for conjugate
   response of the cell. Restarts resume from the saved structure with zero fictitious velocity. The
   same optimizers are available for Cartesian NEB via
   [OPT_TYPE](#CP2K_INPUT.MOTION.BAND.OPTIMIZE_BAND.OPT_TYPE). For FIRE in NEB, images are not
-  rotated or reparametrized during optimization.
+  rotated or reparameterized during optimization.
 
 For `CG`, the one-dimensional minimization along each search direction is controlled by
 [CG/LINE_SEARCH](#CP2K_INPUT.MOTION.GEO_OPT.CG.LINE_SEARCH). The

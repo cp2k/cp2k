@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -448,7 +448,7 @@ CONTAINS
    END SUBROUTINE deallocate_molecule_kind_set
 
 ! **************************************************************************************************
-!> \brief   Get informations about a molecule kind.
+!> \brief   Get information about a molecule kind.
 !> \param molecule_kind ...
 !> \param atom_list ...
 !> \param bond_list ...
@@ -641,7 +641,7 @@ CONTAINS
    END SUBROUTINE get_molecule_kind
 
 ! **************************************************************************************************
-!> \brief   Get informations about a molecule kind set.
+!> \brief   Get information about a molecule kind set.
 !> \param molecule_kind_set ...
 !> \param maxatom ...
 !> \param natom ...

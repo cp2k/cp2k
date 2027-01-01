@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -146,7 +146,10 @@ MODULE qs_scf_types
       TYPE(qs_ot_type), POINTER, DIMENSION(:)  :: qs_ot_env => NULL()
       ! K-point operator routing and overlap are valid for one inner SCF loop.
       TYPE(kpoint_operator_context_type), ALLOCATABLE :: ot_operator_ctx
+      LOGICAL :: ace_compressed = .FALSE.
       LOGICAL :: ot_ks_valid = .FALSE.
+      ! RELAX_MULTIPLICITY with k-points could not be used in the last SCF step
+      LOGICAL :: relax_multiplicity_failed = .FALSE.
       TYPE(qs_diis_buffer_type), POINTER :: scf_diis_buffer => NULL()
       TYPE(qs_scf_subspace_buffer_type), POINTER :: scf_subspace_buffer => NULL()
       TYPE(subspace_env_type), POINTER :: subspace_env => NULL()

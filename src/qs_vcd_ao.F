@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -70,6 +70,7 @@ MODULE qs_vcd_ao
    USE sap_kind_types,                  ONLY: alist_type,&
                                               build_sap_ints,&
                                               get_alist,&
+                                              ppnl_negligible,&
                                               release_sap_int,&
                                               sap_int_type,&
                                               sap_sort
@@ -297,7 +298,7 @@ CONTAINS
                DO kbc = 1, alist_bc%nclist
                   IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
                   IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
-                     IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
+                     IF (ppnl_negligible(alist_ac%clist(kac), alist_bc%clist(kbc), eps_ppnl)) CYCLE
                      acint => alist_ac%clist(kac)%acint
                      bcint => alist_bc%clist(kbc)%acint
                      achint => alist_ac%clist(kac)%achint
@@ -1581,7 +1582,7 @@ CONTAINS
 
       ! We put zero as a reference point, because actually in the integrals we need two different ones:
       !  < a | (r - R^\lambda_\beta) * [V, r_\alpha - R^\eta_\alpha] | b >
-      !  The first reference point can be added in a seperate step as the term will be
+      !  The first reference point can be added in a separate step as the term will be
       !        - R^\lambda_\beta * < a | [V, r_\alpha] | b >
       !      = + R^\lambda_\beta * < a | [r_\alpha, V] | b >
       !  The second reference point is not important, because it disappears in the commutator
@@ -1668,7 +1669,7 @@ CONTAINS
                DO kbc = 1, alist_bc%nclist
                   IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
 
-                  ! Some documention, considering the C1 O1 O2 molecule
+                  ! Some documentation, considering the C1 O1 O2 molecule
                   ! The integrals are <a|p>
                   ! sap_int(1:2, 1:2) -> [(a=C, p=C), (a=C, p=O), (a=O, p=C), (a=O, p=0)]
                   ! the (a=O, p=C) entry has an alist
@@ -1677,7 +1678,7 @@ CONTAINS
                   !     alist(O2) -> clist(C1)%acint are the integrals
 
                   IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
-                     IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
+                     IF (ppnl_negligible(alist_ac%clist(kac), alist_bc%clist(kbc), eps_ppnl)) CYCLE
                      acint => alist_ac%clist(kac)%acint
                      bcint => alist_bc%clist(kbc)%acint
                      achint => alist_ac%clist(kac)%achint
@@ -1880,7 +1881,7 @@ CONTAINS
                DO kbc = 1, alist_bc%nclist
                   IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
                   IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
-                     IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
+                     IF (ppnl_negligible(alist_ac%clist(kac), alist_bc%clist(kbc), eps_ppnl)) CYCLE
                      acint => alist_ac%clist(kac)%acint
                      bcint => alist_bc%clist(kbc)%acint
                      achint => alist_ac%clist(kac)%achint

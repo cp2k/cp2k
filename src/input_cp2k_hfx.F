@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -314,11 +314,11 @@ CONTAINS
                           "a short-range potential, the default screening range is solved from "// &
                           "$\frac{\mathrm{erfc}(\omega \cdot r)}{r} = \epsilon_{\mathrm{schwarz}}$ "// &
                           "by Newton-Raphson method, with $\epsilon_{\mathrm{schwarz}}$ set by "// &
-                          "SCREENING/EPS_SCHWARZ. With RI_RS (POTENTIAL_TYPE COULOMB or "// &
-                          "SHORTRANGE), CUTOFF_RADIUS is the distance beyond the overlap of "// &
+                          "SCREENING/EPS_SCHWARZ. With RI_RS and k-points (POTENTIAL_TYPE COULOMB, "// &
+                          "SHORTRANGE or MIX_CL), CUTOFF_RADIUS is the distance beyond the overlap of "// &
                           "the basis functions up to which atom pairs enter the exchange "// &
                           "matrix $K_{\mu\nu}(\mathbf{R})$. Its default is half the shortest "// &
-                          "edge of the supercell of the k mesh ($N_i$ k-points along the "// &
+                          "periodic edge of the supercell of the k mesh ($N_i$ k-points along the "// &
                           "cell vector $\mathbf{a}_i$ give the edge $N_i |\mathbf{a}_i|$), "// &
                           "taken from the cell at the start of the run and kept during a "// &
                           "cell optimization.", &
@@ -388,7 +388,7 @@ CONTAINS
          "using the density matrix. Will be disabled for the "// &
          "response part of forces in MP2/RPA/TDDFT. "// &
          "This results in a significant speedup for large systems, "// &
-         "but might require a somewhat tigher EPS_SCHWARZ_FORCES.", &
+         "but might require a somewhat tighter EPS_SCHWARZ_FORCES.", &
          usage="SCREEN_P_FORCES TRUE", &
          default_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
@@ -487,7 +487,7 @@ CONTAINS
       CALL keyword_create( &
          keyword, __LOCATION__, &
          name="STORAGE_LOCATION", &
-         description="Loaction where ERI's are stored if MAX_DISK_SPACE /=0 "// &
+         description="Location where ERI's are stored if MAX_DISK_SPACE /=0 "// &
          "Expects a path to a directory. ", &
          usage="STORAGE_LOCATION /data/scratch", &
          default_c_val=".")
@@ -616,8 +616,8 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="KP_USE_DELTA_P", &
-                          description="This kweyword controls whether the KS matrix at each SCF cycle "// &
-                          "is built by adding the contribution of the denisty difference (wrt to previous step) "// &
+                          description="This keyword controls whether the KS matrix at each SCF cycle "// &
+                          "is built by adding the contribution of the density difference (wrt to previous step) "// &
                           "to the KS matrix of the previous step. As the SCF converges, the density fluctuations "// &
                           "get smaller and sparsity increases, leading to faster SCF steps. Not always "// &
                           "numerically stable => turn off if SCF struggles to converge.", &
@@ -771,7 +771,7 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="FLAVOR_SWITCH_MEMORY_CUT", &
                           description="Memory reduction factor to be applied upon RI_FLAVOR switching "// &
                           "from MO to RHO. The RHO flavor typically requires more memory, "// &
-                          "and depending on the ressources available, a higher MEMORY_CUT.", &
+                          "and depending on the resources available, a higher MEMORY_CUT.", &
                           default_i_val=3)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -863,8 +863,8 @@ CONTAINS
    END SUBROUTINE create_hf_ri_section
 
 ! **************************************************************************************************
-!> \brief Creates the section of the Hartree-Fock exchange with k-points and the real-space
-!>        resolution of the identity (RI-RS): the RI-RS grid, the AUTO_RI basis and the RI metric
+!> \brief Creates the section of the Hartree-Fock exchange with the real-space resolution of the
+!>        identity (RI-RS): the RI-RS grid, the AUTO_RI basis and the RI metric
 !> \param section DFT%XC%HF%RI_RS input section
 ! **************************************************************************************************
    SUBROUTINE create_hf_ri_rs_section(section)
@@ -887,10 +887,11 @@ CONTAINS
                           "builds it once, from the density matrix of the SCF guess. One uses "// &
                           "N > 0 when the SCF guess is far from the converged density, so "// &
                           "that the RI basis fits orbitals close to the converged ones. A "// &
-                          "rebuild keeps the RI-RS grid and computes again the RI-RS fit "// &
-                          "coefficients $Z_{\ell P}$ and the Coulomb interaction of the grid "// &
-                          "points. Rebuilds happen only in the SCF of the first geometry and "// &
-                          "stop once the SCF error is below REBUILD_EPS_SCF_FACTOR times "// &
+                          "rebuild computes again the RI-RS fit coefficients $Z_{\ell P}$ and "// &
+                          "the Coulomb interaction of the grid points, with DFT%KPOINTS on the "// &
+                          "same RI-RS grid; without DFT%KPOINTS it repeats the whole set-up of "// &
+                          "the geometry. Rebuilds happen only in the SCF of the first geometry "// &
+                          "and stop once the SCF error is below REBUILD_EPS_SCF_FACTOR times "// &
                           "EPS_SCF; later geometries and runs that read RESTART_FILE_NAME use "// &
                           "the last basis. Often simpler: start from a converged PBE "// &
                           "calculation (SCF_GUESS RESTART), whose orbitals are close to the "// &

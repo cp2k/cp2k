@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -11,6 +11,8 @@
 !>      09.2026 created
 ! **************************************************************************************************
 MODULE ri_rs_grid_setup
+   USE bibliography,                    ONLY: Tyagi2026b,&
+                                              cite_reference
    USE cell_types,                      ONLY: pbc
    USE kinds,                           ONLY: dp,&
                                               int_8
@@ -38,6 +40,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE setup_ri_rs_grid(ri_rs)
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
+
+      ! every RI-RS method (GW, static COHSEX, RPA, HFX, RT-BSE) builds its grid here
+      CALL cite_reference(Tyagi2026b)
 
       CPASSERT(ASSOCIATED(ri_rs%basis_set_AO))
 

@@ -40,6 +40,6 @@
     TRANSA FALSE
     TRANSB TRUE
     !  BETA 0.5
-    ! KEEPSPARSE (borken)
+    ! KEEPSPARSE (broken)
   &END CP_DBCSR
 &END TEST

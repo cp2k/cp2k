@@ -40,7 +40,7 @@
     &END QS
     &SCF
       ADDED_MOS 8
-      EPS_SCF 1.0E-5
+      EPS_SCF 1.0E-3
       MAX_SCF 40
       SCF_GUESS ATOMIC
       &OT
@@ -50,7 +50,7 @@
         ROTATION
       &END OT
       &OUTER_SCF
-        EPS_SCF 1.0E-5
+        EPS_SCF 1.0E-3
         MAX_SCF 10
       &END OUTER_SCF
       &SMEAR

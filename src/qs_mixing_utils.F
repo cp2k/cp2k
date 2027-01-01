@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -10,27 +10,28 @@ MODULE qs_mixing_utils
    USE bibliography,                    ONLY: Sundararaman2017,&
                                               cite_reference
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
-                                              dbcsr_p_type,&
-                                              dbcsr_set,&
-                                              dbcsr_type,&
-                                              dbcsr_type_symmetric
+   USE cp_dbcsr_api,                    ONLY: &
+        dbcsr_create, dbcsr_get_block_p, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
+        dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_set, &
+        dbcsr_type, dbcsr_type_symmetric
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
                                               dbcsr_nbl_pattern_type
-   USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_vector,&
+                                              copy_vector_to_dbcsr,&
+                                              dbcsr_allocate_matrix_set,&
+                                              dbcsr_number_of_local_elements
    USE distribution_1d_types,           ONLY: distribution_1d_type
    USE kinds,                           ONLY: dp
+   USE kpoint_types,                    ONLY: get_kpoint_info,&
+                                              kpoint_type
    USE mathconstants,                   ONLY: z_zero
    USE message_passing,                 ONLY: mp_para_env_type
    USE pw_types,                        ONLY: pw_c1d_gs_type
-   USE qs_density_mixing_types,         ONLY: broyden_mixing_nr,&
-                                              cp_1d_z_p_type,&
-                                              gspace_mixing_nr,&
-                                              mixing_storage_type,&
-                                              modified_broyden_mixing_nr,&
-                                              multisecant_mixing_nr,&
-                                              new_pulay_mixing_nr,&
-                                              pulay_mixing_nr
+   USE qs_charge_mixing,                ONLY: broyden_vector_mixing
+   USE qs_density_mixing_types,         ONLY: &
+        broyden_mixing_nr, cp_1d_z_p_type, gspace_mixing_nr, mixing_storage_type, &
+        mixing_vector_history_release, modified_broyden_mixing_nr, multisecant_mixing_nr, &
+        new_pulay_mixing_nr, pulay_mixing_nr
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
@@ -48,8 +49,9 @@ MODULE qs_mixing_utils
    INTEGER, PARAMETER, PRIVATE          :: max_dftb_scc_vars = 1, &
                                            max_xtb_scc_vars = 28
 
-   PUBLIC :: mixing_allocate, mixing_init, mixing_density, charge_mixing_init, &
-             self_consistency_check
+   PUBLIC :: mixing_allocate, mixing_init, rho_g_and_density_matrix_to_vector, &
+             vector_to_rho_g_and_density_matrix, charge_mixing_init, self_consistency_check, &
+             broyden_density_matrix
 
 CONTAINS
 
@@ -100,6 +102,96 @@ CONTAINS
    END SUBROUTINE self_consistency_check
 
 ! **************************************************************************************************
+!> \brief Mix a symmetric Gamma density in the same charge and magnetization coordinates as at k-points.
+!> \param density Current density, replaced with the mixed density on return.
+!> \param delta Unmixed output minus input in the fixed SCF sparsity pattern.
+!> \param store Broyden history and damping parameters.
+!> \param method Standard or modified Broyden.
+!> \param iteration Current SCF iteration.
+!> \param para_env Communicator over the distributed matrix blocks.
+! **************************************************************************************************
+   SUBROUTINE broyden_density_matrix(density, delta, store, method, iteration, para_env)
+      TYPE(dbcsr_p_type), INTENT(INOUT)                  :: density(:, :)
+      TYPE(dbcsr_p_type), INTENT(IN)                     :: delta(:, :)
+      TYPE(mixing_storage_type), POINTER                 :: store
+      INTEGER, INTENT(IN)                                :: method, iteration
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+
+      COMPLEX(dp), ALLOCATABLE                           :: input(:), trial(:)
+      INTEGER                                            :: col, first, last, n, nspin, offset, &
+                                                            pass, row, spin
+      LOGICAL                                            :: found
+      REAL(dp)                                           :: scale
+      REAL(dp), ALLOCATABLE                              :: alpha(:)
+      REAL(dp), DIMENSION(:, :), POINTER                 :: block, p, dp_block
+      TYPE(dbcsr_iterator_type)                          :: iter
+
+      nspin = SIZE(density, 1)
+      CPASSERT(SIZE(density, 2) == 1 .AND. (nspin == 1 .OR. nspin == 2))
+      ! Use one fixed ordering on each rank, including ranks without blocks.
+      n = 0
+      CALL dbcsr_iterator_start(iter, delta(1, 1)%matrix)
+      DO WHILE (dbcsr_iterator_blocks_left(iter))
+         CALL dbcsr_iterator_next_block(iter, row, col, block)
+         n = n + SIZE(block)
+      END DO
+      CALL dbcsr_iterator_stop(iter)
+      ALLOCATE (input(n*nspin), trial(n*nspin), alpha(n*nspin))
+      alpha = store%alpha
+      IF (nspin == 2 .AND. store%alpha_mag >= 0.0_dp) alpha(n + 1:) = store%alpha_mag
+      DO pass = 1, 2
+         offset = 0
+         CALL dbcsr_iterator_start(iter, delta(1, 1)%matrix)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, row, col, block)
+            ! Off-diagonal blocks occur twice in the full Frobenius product.
+            scale = MERGE(1.0_dp, SQRT(2.0_dp), row == col)
+            DO spin = 1, nspin
+               first = offset + (spin - 1)*n + 1
+               last = first + SIZE(block) - 1
+               CALL dbcsr_get_block_p(density(spin, 1)%matrix, row, col, p, found)
+               CPASSERT(found)
+               IF (pass == 1) THEN
+                  CALL dbcsr_get_block_p(delta(spin, 1)%matrix, row, col, dp_block, found)
+                  CPASSERT(found)
+                  input(first:last) = scale*RESHAPE(p, [SIZE(block)])
+                  trial(first:last) = input(first:last) + scale*RESHAPE(dp_block, [SIZE(block)])
+               ELSE
+                  p(:, :) = RESHAPE(REAL(trial(first:last), dp)/scale, SHAPE(p))
+               END IF
+            END DO
+            offset = offset + SIZE(block)
+         END DO
+         CALL dbcsr_iterator_stop(iter)
+         IF (pass == 1) THEN
+            IF (nspin == 2) THEN
+               CALL spin_transform(input)
+               CALL spin_transform(trial)
+            END IF
+            CALL broyden_vector_mixing(method, store, input, trial, para_env, iteration, alpha)
+            IF (nspin == 2) CALL spin_transform(trial)
+         END IF
+      END DO
+   CONTAINS
+! **************************************************************************************************
+!> \brief The orthonormal spin-to-charge and magnetization transform is its own inverse.
+!> \param values Two consecutive spin or charge and magnetization vectors.
+! **************************************************************************************************
+      SUBROUTINE spin_transform(values)
+         COMPLEX(dp), INTENT(INOUT)                         :: values(:)
+
+         COMPLEX(dp)                                        :: up
+         INTEGER                                            :: i
+
+         DO i = 1, n
+            up = values(i)
+            values(i) = (up + values(i + n))/SQRT(2.0_dp)
+            values(i + n) = (up - values(i + n))/SQRT(2.0_dp)
+         END DO
+      END SUBROUTINE spin_transform
+   END SUBROUTINE broyden_density_matrix
+
+! **************************************************************************************************
 !> \brief  allocation needed when density mixing is used
 !> \param qs_env ...
 !> \param mixing_method ...
@@ -127,23 +219,32 @@ CONTAINS
       INTEGER                                            :: handle, i, ia, iat, ic, ikind, ispin, &
                                                             max_shell, na, natom, nbuffer, nel, &
                                                             nimg, nkind
-      LOGICAL                                            :: charge_mixing
+      LOGICAL                                            :: charge_mixing, do_kpoints
       TYPE(dbcsr_nbl_pattern_type)                       :: pattern
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dbcsr_type), POINTER                          :: refmatrix
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(distribution_1d_type), POINTER                :: distribution_1d
+      TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb
       TYPE(rho_atom_type), DIMENSION(:), POINTER         :: rho_atom
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (matrix_s, dft_control, sab_orb, refmatrix, rho_atom)
+      NULLIFY (matrix_s, dft_control, sab_orb, refmatrix, rho_atom, kpoints)
       CALL get_qs_env(qs_env, &
-                      sab_orb=sab_orb, &
                       matrix_s_kp=matrix_s, &
-                      dft_control=dft_control)
+                      dft_control=dft_control, &
+                      kpoints=kpoints, &
+                      do_kpoints=do_kpoints)
+      ! The new density matrix is copied to rho_ao and needs the same blocks (see qs_rho_rebuild).
+      ! With k-points and Hartree-Fock exchange, atom pairs without overlap have blocks, too.
+      IF (do_kpoints) THEN
+         CALL get_kpoint_info(kpoints, sab_nl=sab_orb)
+      ELSE
+         CALL get_qs_env(qs_env, sab_orb=sab_orb)
+      END IF
 
       charge_mixing = dft_control%qs_control%dftb .OR. dft_control%qs_control%xtb &
                       .OR. dft_control%qs_control%semi_empirical
@@ -374,12 +475,6 @@ CONTAINS
 
          !   *** allocate multisecant buffer ***
          IF (mixing_method == multisecant_mixing_nr) THEN
-            IF (.NOT. ASSOCIATED(mixing_store%norm_res_buffer)) THEN
-               ALLOCATE (mixing_store%norm_res_buffer(nbuffer, nspins))
-            END IF
-         END IF
-
-         IF (mixing_method == multisecant_mixing_nr) THEN
             IF (.NOT. ASSOCIATED(mixing_store%rhoin_buffer)) THEN
                ALLOCATE (mixing_store%rhoin_buffer(nbuffer, nspins))
                DO ispin = 1, nspins
@@ -415,36 +510,111 @@ CONTAINS
    END SUBROUTINE mixing_buffer_allocate
 
 ! **************************************************************************************************
-!> \brief View the physical density, appending auxiliary coordinates on their owning rank.
-!> \param mixing_store Owns the optional enlarged work buffer.
-!> \param rho_g Physical plane-wave density; its storage and grid are unchanged.
-!> \param density Vectors passed to the existing mixing algorithms.
+!> \brief Copy the quantities that are mixed to one vector per spin: the density rho(G), the density
+!>        matrix P and the auxiliary coordinates on world rank zero. The mixing methods store and
+!>        combine these vectors. With rho(G) alone, they point to rho_g.
+!> \param mixing_store ...
+!> \param rho_g ...
+!> \param para_env ...
+!> \param vector One vector per spin: rho(G), P, auxiliary coordinates. Deallocated by
+!>        vector_to_rho_g_and_density_matrix.
+!> \param density_matrix Matrices P (spin, cell), needed if mix_density_matrix is set.
 !> \param auxiliary Replicated density coordinates in electrons, scaled to Fourier-density units.
 ! **************************************************************************************************
-   SUBROUTINE mixing_density(mixing_store, rho_g, density, auxiliary)
+   SUBROUTINE rho_g_and_density_matrix_to_vector(mixing_store, rho_g, para_env, vector, &
+                                                 density_matrix, auxiliary)
       TYPE(mixing_storage_type), POINTER                 :: mixing_store
-      TYPE(pw_c1d_gs_type), INTENT(IN)                   :: rho_g(:)
-      TYPE(cp_1d_z_p_type), ALLOCATABLE, INTENT(OUT)     :: density(:)
+      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(cp_1d_z_p_type), ALLOCATABLE, INTENT(OUT)     :: vector(:)
+      TYPE(dbcsr_p_type), INTENT(IN), OPTIONAL           :: density_matrix(:, :)
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: auxiliary(:, :)
 
-      INTEGER                                            :: ispin, ng
+      INTEGER                                            :: ispin, naux, ng, np, nspin
+      REAL(KIND=dp), ALLOCATABLE                         :: p_elements(:)
 
+      nspin = SIZE(rho_g)
       IF (mixing_store%naux > 0) THEN
          CPASSERT(PRESENT(auxiliary))
          CPASSERT(SIZE(auxiliary, 1) == mixing_store%naux)
-         CPASSERT(SIZE(auxiliary, 2) == SIZE(rho_g))
+         CPASSERT(SIZE(auxiliary, 2) == nspin)
       END IF
       ng = SIZE(rho_g(1)%array)
-      ALLOCATE (density(SIZE(rho_g)))
-      DO ispin = 1, SIZE(rho_g)
-         density(ispin)%cc => rho_g(ispin)%array
-         IF (ALLOCATED(mixing_store%aux_buffer)) THEN
-            density(ispin)%cc => mixing_store%aux_buffer(:, ispin)
-            density(ispin)%cc(:ng) = rho_g(ispin)%array
-            density(ispin)%cc(ng + 1:) = auxiliary(:, ispin)/rho_g(ispin)%pw_grid%vol
+      CPASSERT(PRESENT(density_matrix) .EQV. mixing_store%mix_density_matrix)
+      np = 0
+      ! One complex number holds two matrix elements
+      IF (mixing_store%mix_density_matrix) THEN
+         np = (dbcsr_number_of_local_elements(density_matrix(1, :)) + 1)/2
+      END IF
+      naux = 0
+      IF (para_env%mepos == 0) naux = mixing_store%naux
+
+      ALLOCATE (vector(nspin), p_elements(2*np))
+      DO ispin = 1, nspin
+         vector(ispin)%cc => rho_g(ispin)%array
+         IF (np + naux == 0) CYCLE
+         ALLOCATE (vector(ispin)%cc(ng + np + naux))
+         vector(ispin)%cc(:ng) = rho_g(ispin)%array
+         IF (np > 0) THEN
+            ! The norm of rho(G) does not grow with the size of the cell, the one of P does.
+            ! The factor 1/SQRT(volume) keeps the ratio of both the same for every cell.
+            CALL copy_dbcsr_to_vector(density_matrix(ispin, :), p_elements)
+            vector(ispin)%cc(ng + 1:ng + np) = CMPLX(p_elements(1::2), p_elements(2::2), KIND=dp)/ &
+                                               SQRT(rho_g(ispin)%pw_grid%vol)
          END IF
+         IF (naux > 0) vector(ispin)%cc(ng + np + 1:) = auxiliary(:, ispin)/rho_g(ispin)%pw_grid%vol
       END DO
-   END SUBROUTINE mixing_density
+   END SUBROUTINE rho_g_and_density_matrix_to_vector
+
+! **************************************************************************************************
+!> \brief Copy the mixed vectors of rho_g_and_density_matrix_to_vector back.
+!> \param mixing_store ...
+!> \param vector ...
+!> \param para_env ...
+!> \param rho_g ...
+!> \param density_matrix ...
+!> \param auxiliary ...
+! **************************************************************************************************
+   SUBROUTINE vector_to_rho_g_and_density_matrix(mixing_store, vector, para_env, rho_g, &
+                                                 density_matrix, auxiliary)
+      TYPE(mixing_storage_type), POINTER                 :: mixing_store
+      TYPE(cp_1d_z_p_type), INTENT(INOUT)                :: vector(:)
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+      TYPE(dbcsr_p_type), INTENT(IN), OPTIONAL           :: density_matrix(:, :)
+      REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: auxiliary(:, :)
+
+      INTEGER                                            :: ispin, ng, np
+      REAL(KIND=dp), ALLOCATABLE                         :: p_elements(:)
+
+      ng = SIZE(rho_g(1)%array)
+      np = 0
+      IF (mixing_store%mix_density_matrix) THEN
+         np = (dbcsr_number_of_local_elements(density_matrix(1, :)) + 1)/2
+         ALLOCATE (p_elements(2*np))
+         DO ispin = 1, SIZE(rho_g)
+            p_elements(1::2) = REAL(vector(ispin)%cc(ng + 1:ng + np), KIND=dp)
+            p_elements(2::2) = AIMAG(vector(ispin)%cc(ng + 1:ng + np))
+            p_elements(:) = SQRT(rho_g(ispin)%pw_grid%vol)*p_elements
+            CALL copy_vector_to_dbcsr(p_elements, density_matrix(ispin, :))
+         END DO
+      END IF
+      IF (mixing_store%naux > 0) THEN
+         IF (para_env%mepos == 0) THEN
+            DO ispin = 1, SIZE(rho_g)
+               auxiliary(:, ispin) = REAL(vector(ispin)%cc(ng + np + 1:), dp)*rho_g(ispin)%pw_grid%vol
+            END DO
+         END IF
+         CALL para_env%bcast(auxiliary, 0)
+      END IF
+      ! A vector that is not longer than rho(G) points to rho_g
+      IF (SIZE(vector(1)%cc) > ng) THEN
+         DO ispin = 1, SIZE(rho_g)
+            rho_g(ispin)%array = vector(ispin)%cc(:ng)
+            DEALLOCATE (vector(ispin)%cc)
+         END DO
+      END IF
+   END SUBROUTINE vector_to_rho_g_and_density_matrix
 
 ! **************************************************************************************************
 !> \brief  initialiation needed when gspace mixing is used
@@ -454,11 +624,13 @@ CONTAINS
 !> \param para_env ...
 !> \param rho_atom ...
 !> \param auxiliary Replicated real density coordinates, included once in the mixing metric.
+!> \param density_matrix Matrices P (spin, cell), needed if mix_density_matrix is set.
 !> \par History
 !>      05.2009 created [MI]
 !> \author MI
 ! **************************************************************************************************
-   SUBROUTINE mixing_init(mixing_method, rho, mixing_store, para_env, rho_atom, auxiliary)
+   SUBROUTINE mixing_init(mixing_method, rho, mixing_store, para_env, rho_atom, auxiliary, &
+                          density_matrix)
       INTEGER, INTENT(IN)                                :: mixing_method
       TYPE(qs_rho_type), POINTER                         :: rho
       TYPE(mixing_storage_type), POINTER                 :: mixing_store
@@ -466,11 +638,14 @@ CONTAINS
       TYPE(rho_atom_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: rho_atom
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: auxiliary(:, :)
+      TYPE(dbcsr_p_type), INTENT(IN), OPTIONAL           :: density_matrix(:, :)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mixing_init'
 
-      INTEGER :: handle, iat, ib, icoef1, icoef2, ig, ig1, ig_count, iproc, ispin, n1, n2, natom, &
-         nbuffer, ncoef_h1, ncoef_h2, ncoef_s1, ncoef_s2, ng, nimg, nspin, nvec
+      INTEGER                                            :: handle, iat, ib, icoef1, icoef2, ig, &
+                                                            ig1, ispin, n1, n2, natom, nbuffer, &
+                                                            ncoef_h1, ncoef_h2, ncoef_s1, &
+                                                            ncoef_s2, ng, nimg, nspin, nvec
       REAL(dp)                                           :: bconst, beta, cpc_h_tmp, cpc_s_tmp, &
                                                             fdamp, g2max, g2min, kmin, qk, qkappa, &
                                                             qm
@@ -482,27 +657,22 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      CALL mixing_vector_history_release(mixing_store)
       NULLIFY (g2, g_vec, rho_ao_kp, rho_g)
       CALL qs_rho_get(rho, rho_ao_kp=rho_ao_kp, rho_g=rho_g)
 
       nspin = SIZE(rho_g)
       ng = SIZE(rho_g(1)%pw_grid%gsq, 1)
       nimg = SIZE(rho_ao_kp, 2)
-      IF (PRESENT(auxiliary) .OR. mixing_store%naux > 0) THEN
+      IF (PRESENT(auxiliary) .OR. mixing_store%naux > 0 .OR. mixing_store%mix_density_matrix) THEN
          mixing_store%ncall = 0
          mixing_store%ncall_p = 0
       END IF
       mixing_store%naux = 0
       IF (PRESENT(auxiliary)) mixing_store%naux = SIZE(auxiliary, 1)
-      nvec = ng
-      IF (ALLOCATED(mixing_store%aux_buffer)) DEALLOCATE (mixing_store%aux_buffer)
-      IF (mixing_store%naux > 0) THEN
-         IF (para_env%mepos == 0) THEN
-            nvec = ng + mixing_store%naux
-            ALLOCATE (mixing_store%aux_buffer(nvec, nspin))
-         END IF
-      END IF
-      CALL mixing_density(mixing_store, rho_g, density, auxiliary)
+      CALL rho_g_and_density_matrix_to_vector(mixing_store, rho_g, para_env, density, &
+                                              density_matrix, auxiliary)
+      nvec = SIZE(density(1)%cc)
       mixing_store%ig_max = ng
       g2 => rho_g(1)%pw_grid%gsq
       g_vec => rho_g(1)%pw_grid%g
@@ -568,6 +738,11 @@ CONTAINS
       IF (nspin == 2) THEN
          mixing_store%rhoin(1)%cc = density(1)%cc + density(2)%cc
          mixing_store%rhoin(2)%cc = density(1)%cc - density(2)%cc
+      END IF
+      IF (nvec > ng) THEN
+         DO ispin = 1, nspin
+            DEALLOCATE (density(ispin)%cc)
+         END DO
       END IF
       IF (ASSOCIATED(mixing_store%rhoin_buffer)) THEN
          DO ispin = 1, nspin
@@ -724,22 +899,8 @@ CONTAINS
             mixing_store%p_metric(ig) = (g2(ig) + fdamp)/MAX(g2(ig), 1.E-10_dp)
          END DO
          IF (rho_g(1)%pw_grid%have_g0) mixing_store%p_metric(1) = bconst
-         ! Keep the original G cutoff; auxiliary coordinates have unit metric.
+         ! Keep the original G cutoff; P and auxiliary coordinates have unit metric.
          IF (nvec > ng) mixing_store%p_metric(mixing_store%ig_max + 1:ng) = 0.0_dp
-      ELSE IF (mixing_method == multisecant_mixing_nr) THEN
-         IF (ASSOCIATED(mixing_store%ig_global_index)) DEALLOCATE (mixing_store%ig_global_index)
-         ALLOCATE (mixing_store%ig_global_index(nvec))
-         mixing_store%ig_global_index = 0
-         ig_count = 0
-         DO iproc = 0, para_env%num_pe - 1
-            IF (para_env%mepos == iproc) THEN
-               DO ig = 1, nvec
-                  ig_count = ig_count + 1
-                  mixing_store%ig_global_index(ig) = ig_count
-               END DO
-            END IF
-            CALL para_env%bcast(ig_count, iproc)
-         END DO
       END IF
 
       IF (nvec > ng) mixing_store%ig_max = nvec

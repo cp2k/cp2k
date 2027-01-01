@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -708,7 +708,7 @@ CONTAINS
 !> \param int2el ...
 !> \par History
 !>      04.2007 created [tlaino]
-!>      05.2008 New driver for integral invertion (supports d-orbitals)
+!>      05.2008 New driver for integral inversion (supports d-orbitals)
 !> \author Teodoro Laino - Zurich University
 ! **************************************************************************************************
    SUBROUTINE invert_integral(sepi, sepj, int1el, int2el)

@@ -1,0 +1,69 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT h3_roks_kp_full
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD QUICKSTEP
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_SET
+    MULTIPLICITY 2
+    POTENTIAL_FILE_NAME POTENTIAL
+    # both spins have the same orbitals: they are rotated to the k-point missing in the SCF, not diagonalized
+    ROKS
+    &KPOINTS
+      GAMMA_CENTERED T
+      SCHEME MONKHORST-PACK 3 1 1
+      SYMMETRY T
+    &END KPOINTS
+    &MGRID
+      CUTOFF 100
+    &END MGRID
+    &PRINT
+      &TREXIO
+        FULL_KPOINT_GRID T
+      &END TREXIO
+    &END PRINT
+    &QS
+      EPS_DEFAULT 1.0E-12
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-6
+      MAX_SCF 20
+      SCF_GUESS ATOMIC
+      &OT
+        ALGORITHM IRAC
+        MINIMIZER CG
+        PRECONDITIONER FULL_ALL
+        ROTATION
+      &END OT
+      &OUTER_SCF
+        EPS_SCF 1.0E-6
+        MAX_SCF 20
+      &END OUTER_SCF
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PADE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 6.0 6.0 6.0
+    &END CELL
+    &COORD
+      H 0.0 0.0 0.0
+      H 1.2 0.0 0.0
+      H 0.3 1.1 0.0
+    &END COORD
+    &KIND H
+      BASIS_SET SZV-GTH-PADE
+      POTENTIAL GTH-PADE-q1
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

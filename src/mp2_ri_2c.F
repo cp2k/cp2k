@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -23,22 +23,21 @@ MODULE mp2_ri_2c
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale_and_add_fm
    USE cp_cfm_diag,                     ONLY: cp_cfm_power
    USE cp_cfm_types,                    ONLY: cp_cfm_copy_general,&
                                               cp_cfm_create,&
                                               cp_cfm_release,&
                                               cp_cfm_to_cfm,&
                                               cp_cfm_to_fm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+                                              cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_desymmetrize, &
         dbcsr_distribution_release, dbcsr_distribution_type, dbcsr_p_type, dbcsr_release, &
         dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry, dbcsr_type_symmetric
    USE cp_dbcsr_contrib,                ONLY: dbcsr_reserve_all_blocks
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_cfm,&
+                                              copy_dbcsr_to_fm,&
                                               cp_dbcsr_dist2d_to_dist,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
@@ -84,8 +83,7 @@ MODULE mp2_ri_2c
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
    USE machine,                         ONLY: m_flush
-   USE mathconstants,                   ONLY: gaussi,&
-                                              z_one,&
+   USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_release,&
@@ -450,7 +448,6 @@ CONTAINS
       INTEGER, DIMENSION(3)                              :: nkp_grid_orig, periodic
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(cp_fm_type)                                   :: fm_matrix_L_work
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s_RI_aux_transl, matrix_v_RI_kp
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
@@ -480,7 +477,6 @@ CONTAINS
       DO ikp = 1, nkp
          CALL cp_cfm_create(cfm_matrix_L_kpoints(ikp), fm_matrix_L_struct)
       END DO
-      CALL cp_fm_create(fm_matrix_L_work, fm_matrix_L_struct)
 
       CALL allocate_matrix_v_RI_kp(matrix_v_RI_kp, matrix_s_RI_aux_transl, nkp)
 
@@ -517,10 +513,9 @@ CONTAINS
       END IF
 
       DO ikp = 1, nkp
-         CALL copy_dbcsr_pair_to_cfm(matrix_v_RI_kp(ikp, 1)%matrix, matrix_v_RI_kp(ikp, 2)%matrix, &
-                                     fm_matrix_L_work, cfm_matrix_L_kpoints(ikp))
+         CALL copy_dbcsr_to_cfm(matrix_v_RI_kp(ikp, 1)%matrix, matrix_v_RI_kp(ikp, 2)%matrix, &
+                                cfm_matrix_L_kpoints(ikp))
       END DO
-      CALL cp_fm_release(fm_matrix_L_work)
 
       CALL dbcsr_deallocate_matrix_set(matrix_v_RI_kp)
 
@@ -789,10 +784,6 @@ CONTAINS
          DO ikp = 1, nkp
             CALL cp_cfm_create(cfm_matrix_M_kpoints(ikp), fm_matrix_L_struct)
          END DO
-      ELSE
-         ALLOCATE (fm_matrix_M_kpoints(1, 1))
-         CALL cp_fm_create(fm_matrix_M_kpoints(1, 1), fm_matrix_L_struct)
-         CALL cp_fm_set_all(fm_matrix_M_kpoints(1, 1), 0.0_dp)
       END IF
 
       NULLIFY (fm_struct)
@@ -831,12 +822,15 @@ CONTAINS
                            name='S_RI non_symm', matrix_type=dbcsr_type_no_symmetry)
 
          CALL dbcsr_desymmetrize(matrix_s_RI_aux_transl(1, 1)%matrix, matrix_s_RI_aux_desymm)
+         IF (.NOT. my_put_mat_KS_env) CALL dbcsr_deallocate_matrix_set(matrix_s_RI_aux_transl)
 
          CALL copy_dbcsr_to_fm(matrix_s_RI_aux_desymm, fm_matrix_S_global)
-
-         CALL cp_fm_copy_general(fm_matrix_S_global, fm_matrix_M_kpoints(1, 1), para_env)
-
          CALL dbcsr_deallocate_matrix(matrix_s_RI_aux_desymm)
+
+         ! Keep the destination out of the DBCSR redistribution workspace.
+         ALLOCATE (fm_matrix_M_kpoints(1, 1))
+         CALL cp_fm_create(fm_matrix_M_kpoints(1, 1), fm_matrix_L_struct)
+         CALL cp_fm_copy_general(fm_matrix_S_global, fm_matrix_M_kpoints(1, 1), para_env)
 
       END IF
 
@@ -853,34 +847,13 @@ CONTAINS
          CALL MOVE_ALLOC(fm_matrix_M_kpoints, fm_matrix_Minv_L_gamma)
       END IF
 
-      IF (.NOT. my_put_mat_KS_env) THEN
+      IF (do_kpoints .AND. .NOT. my_put_mat_KS_env) THEN
          CALL dbcsr_deallocate_matrix_set(matrix_s_RI_aux_transl)
       END IF
 
       CALL timestop(handle)
 
    END SUBROUTINE RI_2c_integral_mat_core
-
-! **************************************************************************************************
-!> \brief Copies a real/imaginary DBCSR pair into its native complex full-matrix representation.
-!> \param matrix_re ...
-!> \param matrix_im ...
-!> \param fm_work ...
-!> \param cfm_matrix ...
-! **************************************************************************************************
-   SUBROUTINE copy_dbcsr_pair_to_cfm(matrix_re, matrix_im, fm_work, cfm_matrix)
-      TYPE(dbcsr_type), POINTER                          :: matrix_re, matrix_im
-      TYPE(cp_fm_type), INTENT(INOUT)                    :: fm_work
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: cfm_matrix
-
-      CALL cp_fm_set_all(fm_work, 0.0_dp)
-      CALL copy_dbcsr_to_fm(matrix_re, fm_work)
-      CALL cp_fm_to_cfm(msourcer=fm_work, mtarget=cfm_matrix)
-
-      CALL cp_fm_set_all(fm_work, 0.0_dp)
-      CALL copy_dbcsr_to_fm(matrix_im, fm_work)
-      CALL cp_cfm_scale_and_add_fm(z_one, cfm_matrix, gaussi, fm_work)
-   END SUBROUTINE copy_dbcsr_pair_to_cfm
 
 ! **************************************************************************************************
 !> \brief ...

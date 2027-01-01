@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -116,7 +116,7 @@ CONTAINS
             CALL get_maxabs_eigval(rtp, s_mat, matrix_ks, rtp_control)
          END IF
       END IF
-      ! Safety check for the matrix exponantial scheme wrt the MO representation
+      ! Safety check for the matrix exponential scheme wrt the MO representation
       IF ((rtp_control%mat_exp == do_pade .OR. rtp_control%mat_exp == do_arnoldi) .AND. rtp%linear_scaling) THEN
          ! get a useful output_unit
          logger => cp_get_default_logger()

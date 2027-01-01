@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -121,7 +121,7 @@ CONTAINS
       CALL section_release(subsection)
 
       !
-      ! uncomment these lines when nlcg is officialy supported in cp2k
+      ! uncomment these lines when nlcg is officially supported in cp2k
       !
 #if defined(__SIRIUS_NLCG)
       CALL create_sirius_section(subsection, 'nlcg')
@@ -481,8 +481,10 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DELTA_E", &
-                          description="Histogramm energy spacing.", &
-                          usage="DELTA_E 0.0005", type_of_var=real_t, default_r_val=0.001_dp)
+                          description="Energy spacing of the DOS histogram. "// &
+                          "Values without an explicit unit are in Hartree.", &
+                          usage="DELTA_E [eV] 0.01", type_of_var=real_t, unit_str="hartree", &
+                          default_r_val=0.001_dp)
       CALL section_add_keyword(print_key, keyword)
       CALL keyword_release(keyword)
 

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -173,7 +173,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="S_SQRT_METHOD", &
-                          description="Method for the caclulation of the sqrt of S.", &
+                          description="Method for the calculation of the sqrt of S.", &
                           usage="S_SQRT_METHOD NEWTONSCHULZ", &
                           default_i_val=ls_s_sqrt_ns, &
                           enum_c_vals=s2a("NEWTONSCHULZ", "PROOT"), &
@@ -435,7 +435,7 @@ CONTAINS
                           usage="LINE_SEARCH 3POINT", default_i_val=ls_scf_line_search_3point, &
                           enum_c_vals=s2a("3POINT", "3POINT_2D"), &
                           enum_desc=s2a("Performs a three point line search", &
-                                        "Only for spin unrestricted calcualtions. Separate step sizes for alpha and beta spin"// &
+                                        "Only for spin unrestricted calculations. Separate step sizes for alpha and beta spin"// &
                                         " using a fit to a 2D parabolic function"), &
                           enum_i_vals=[ls_scf_line_search_3point, ls_scf_line_search_3point_2d])
       CALL section_add_keyword(section, keyword)

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -455,7 +455,7 @@ CONTAINS
 !> \param mat_s the overlap matrix used to find neighbors
 !> \param radius the cutoff radius after which atoms are not considered neighbors
 !> \param qs_env ...
-!> \param all_neighbors the array uniquely contatining all indices of all atoms involved
+!> \param all_neighbors the array uniquely containing all indices of all atoms involved
 !> \param neighbor_set array of arrays containing the neighbors of all given atoms
 ! **************************************************************************************************
    SUBROUTINE find_neighbors(base_atoms, mat_s, radius, qs_env, all_neighbors, neighbor_set)
@@ -606,7 +606,7 @@ CONTAINS
    END SUBROUTINE find_neighbors
 
 ! **************************************************************************************************
-!> \brief Returns the RI inverse overlap for a subset of the RI_XAS matrix spaning a given
+!> \brief Returns the RI inverse overlap for a subset of the RI_XAS matrix spanning a given
 !>        excited atom and its neighbors.
 !> \param ri_sinv the inverse overlap as a dbcsr matrix
 !> \param ri_sinv_offset starting index of each neighbor block in ri_sinv
@@ -1216,7 +1216,7 @@ CONTAINS
             END DO
          END IF
 
-         !put the so on the grid with the approriate coefficients and sum
+         !put the so on the grid with the appropriate coefficients and sum
          CALL daxpy(n, ri_dcoeff_so(1)%array(starti + iso), so, 1, rhoa(:, :, 1), 1)
 
          IF (nspins == 2) THEN
@@ -1361,7 +1361,7 @@ CONTAINS
       ! Loop over the cartesian gaussian functions and evaluate them
       DO iset = 1, nset
 
-         !allocate space to store the cartesian orbtial on the grid
+         !allocate space to store the cartesian orbital on the grid
          ALLOCATE (co(na, sr:er, npgf(iset)*ncoset(lmax(iset))))
          IF (do_gga) ALLOCATE (dco(na, sr:er, 3, npgf(iset)*ncoset(lmax(iset))))
 
@@ -2000,7 +2000,7 @@ CONTAINS
 
       CALL release_batch_info(batch_info)
 
-      !Not necessary to sync, but makes sure that any load inbalance is reported here
+      !Not necessary to sync, but makes sure that any load imbalance is reported here
       CALL para_env%sync()
 
       CALL timestop(handle)
@@ -2212,7 +2212,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Computes the first integration of the GGA part of <phi_i|fxc|phi_j>, i.e. int fxc*phi_j.
-!>        The result is of the form Vxc - div(Vxg). Up to 3 results are returned, correspoinding to
+!>        The result is of the form Vxc - div(Vxg). Up to 3 results are returned, corresponding to
 !>        f_aa, f_ab and (if open-shell) f_bb
 !> \param vxc ...
 !> \param vxg ...
@@ -2318,7 +2318,7 @@ CONTAINS
 !$OMP END DO NOWAIT
       END IF
 
-      !Vxc, take the grid weight into acocunt
+      !Vxc, take the grid weight into account
 !$OMP DO SCHEDULE(STATIC) COLLAPSE(2)
       DO ir = 1, nr
          DO ia = 1, na
@@ -2477,7 +2477,7 @@ CONTAINS
 !$OMP END DO NOWAIT
       END IF
 
-      !Vxc, take the grid weight into acocunt
+      !Vxc, take the grid weight into account
 !$OMP DO SCHEDULE(STATIC) COLLAPSE(2)
       DO ir = 1, nr
          DO ia = 1, na
@@ -2623,7 +2623,7 @@ CONTAINS
 !$OMP END DO NOWAIT
          END IF
 
-         !Vxc, take the grid weight into acocunt
+         !Vxc, take the grid weight into account
 !$OMP DO SCHEDULE(STATIC) COLLAPSE(2)
          DO ir = 1, nr
             DO ia = 1, na
@@ -2934,7 +2934,7 @@ CONTAINS
          CALL xc_derivative_get(deriv, deriv_data=d2e(3)%array)
       END IF
 
-      !Compute the kernel on the grid. Already take weight into acocunt there
+      !Compute the kernel on the grid. Already take weight into account there
       ALLOCATE (fxc(na, nr))
 !$OMP PARALLEL DO COLLAPSE(2) SCHEDULE(STATIC) DEFAULT(NONE), &
 !$OMP SHARED(grid_atom,fxc,d1e,d2e,dft_control,na,nr,rhoa,rhob), &
@@ -3201,7 +3201,7 @@ CONTAINS
                              maxso=maxso, npgf=npgf, nset=nset, zet=zet)
 
 !  Separate the functions into purely r and purely angular parts, compute them all
-!  and use matrix mutliplication for the integral. We use f for x derivative and g for y
+!  and use matrix multiplication for the integral. We use f for x derivative and g for y
 
       ! Separating the functions. Note that the radial part is the same for x and y derivatives
       ALLOCATE (a1(na, nset*maxso, 3), a2(na, nset*maxso, 3))

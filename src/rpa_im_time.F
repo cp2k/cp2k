@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -19,14 +19,14 @@ MODULE rpa_im_time
                                               cp_cfm_get_info,&
                                               cp_cfm_release,&
                                               cp_cfm_to_cfm,&
-                                              cp_cfm_to_fm,&
                                               cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_clear, dbcsr_copy, dbcsr_create, dbcsr_distribution_get, &
         dbcsr_distribution_type, dbcsr_filter, dbcsr_get_info, dbcsr_init_p, dbcsr_p_type, &
         dbcsr_release_p, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_reserve_all_blocks
-   USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
+   USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
+                                              copy_fm_to_dbcsr,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE cp_fm_types,                     ONLY: cp_fm_create,&
@@ -1228,7 +1228,6 @@ CONTAINS
       REAL(KIND=dp)                                      :: arg, coskl, sinkl
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: xkp
-      TYPE(cp_fm_type)                                   :: fm_mat_im, fm_mat_re
       TYPE(dbcsr_type), POINTER                          :: mat_work_im, mat_work_re
       TYPE(kpoint_env_type), POINTER                     :: kp
 
@@ -1248,9 +1247,6 @@ CONTAINS
                         template=mat_dm_global_work(1)%matrix, &
                         matrix_type=dbcsr_type_no_symmetry)
 
-      CALL cp_fm_create(fm_mat_re, density%matrix_struct)
-      CALL cp_fm_create(fm_mat_im, density%matrix_struct)
-
       CALL get_kpoint_info(kpoints, xkp=xkp, wkp=wkp)
 
       CPASSERT(SIZE(mat_dm_global_work) == SIZE(index_to_cell, 2))
@@ -1266,10 +1262,7 @@ CONTAINS
          kp => kpoints%kp_env(ik)
          ik_global = kp%nkpoint
          CALL build_kpoint_density_matrix_rpa(kpoints, ik, ispin, tau, e_fermi, sector, density)
-         CALL cp_cfm_to_fm(density, fm_mat_re, fm_mat_im)
-
-         CALL copy_fm_to_dbcsr(fm_mat_re, mat_work_re, keep_sparsity=.FALSE.)
-         CALL copy_fm_to_dbcsr(fm_mat_im, mat_work_im, keep_sparsity=.FALSE.)
+         CALL copy_cfm_to_dbcsr(density, mat_work_re, mat_work_im)
 
          DO icell = 1, SIZE(mat_dm_global_work)
 
@@ -1292,8 +1285,6 @@ CONTAINS
 
       CALL dbcsr_release_p(mat_work_re)
       CALL dbcsr_release_p(mat_work_im)
-      CALL cp_fm_release(fm_mat_re)
-      CALL cp_fm_release(fm_mat_im)
 
       CALL timestop(handle)
 

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -21,14 +21,17 @@ MODULE rpa_gw
    USE cell_types,                      ONLY: cell_type,&
                                               get_cell
    USE core_ppnl,                       ONLY: build_core_ppnl
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale,&
-                                              cp_cfm_scale_and_add,&
-                                              cp_cfm_scale_and_add_fm,&
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale_and_add,&
                                               cp_cfm_transpose
    USE cp_cfm_diag,                     ONLY: cp_cfm_geeig_canon
-   USE cp_cfm_types,                    ONLY: &
-        cp_cfm_copy_general, cp_cfm_create, cp_cfm_get_info, cp_cfm_release, cp_cfm_set_all, &
-        cp_cfm_to_cfm, cp_cfm_to_fm, cp_cfm_type, cp_fm_to_cfm
+   USE cp_cfm_types,                    ONLY: cp_cfm_copy_general,&
+                                              cp_cfm_create,&
+                                              cp_cfm_get_info,&
+                                              cp_cfm_release,&
+                                              cp_cfm_set_all,&
+                                              cp_cfm_to_cfm,&
+                                              cp_cfm_type,&
+                                              cp_fm_to_cfm
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_filter, dbcsr_get_info, dbcsr_init_p, &
@@ -38,8 +41,11 @@ MODULE rpa_gw
         dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_add_on_diag,&
                                               dbcsr_scale_by_vector
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
+                                              cp_dbcsr_create_set_from_nbl
+   USE cp_dbcsr_operations,             ONLY: copy_cfm_to_dbcsr,&
+                                              copy_dbcsr_to_cfm,&
+                                              copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
@@ -56,9 +62,14 @@ MODULE rpa_gw
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: &
-        cp_fm_copy_general, cp_fm_create, cp_fm_get_info, cp_fm_release, cp_fm_set_all, &
-        cp_fm_to_fm, cp_fm_to_fm_submat, cp_fm_to_fm_submat_general, cp_fm_type
+   USE cp_fm_types,                     ONLY: cp_fm_copy_general,&
+                                              cp_fm_create,&
+                                              cp_fm_get_info,&
+                                              cp_fm_release,&
+                                              cp_fm_set_all,&
+                                              cp_fm_to_fm,&
+                                              cp_fm_to_fm_submat_general,&
+                                              cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_unit_nr,&
                                               cp_logger_type
@@ -153,6 +164,7 @@ MODULE rpa_gw
                                               propagator_sector_occupied,&
                                               propagator_sector_virtual
    USE scf_control_types,               ONLY: scf_control_type
+   USE soc_pseudopotential_utils,       ONLY: create_cfm_double
    USE time_frequency_grids,            ONLY: negative_time,&
                                               positive_time,&
                                               time_frequency_grid_type,&
@@ -548,8 +560,8 @@ CONTAINS
          nm_global = col_indices(iiB)
 
          ! transform the index nm to n and m, formulae copied from Mauro's code
-         n_global = MAX(1, nm_global - 1)/nmo + 1
-         m_global = nm_global - (n_global - 1)*nmo
+         n_global = (nm_global - 1)/nmo + 1
+         m_global = MOD(nm_global - 1, nmo) + 1
          n_global = n_global + homo - gw_corr_lev_occ
 
          IF (m_global <= homo) THEN
@@ -1027,8 +1039,8 @@ CONTAINS
                                DOT_PRODUCT(fm_mat_S_gw_work%local_data(:, iiB), fm_mat_S_gw%local_data(:, iiB))
 
          ! transform the index nm of vec_W_gw back to n and m, formulae copied from Mauro's code
-         n_global = MAX(1, nm_global - 1)/nmo + 1
-         m_global = nm_global - (n_global - 1)*nmo
+         n_global = (nm_global - 1)/nmo + 1
+         m_global = MOD(nm_global - 1, nmo) + 1
          n_global = n_global + homo - gw_corr_lev_occ
 
          ! compute self-energy for imaginary frequencies
@@ -1563,26 +1575,26 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_and_print_soc'
 
-      INTEGER :: handle, i_dim, i_glob, i_row, ikp, j_col, j_glob, n_level_gw, nao, ncol_local, &
-         nder, nkind, nkp_self_energy, nrow_local, periodic(3), size_real_space
+      INTEGER                                            :: handle, i_dim, i_glob, i_row, ikp, &
+                                                            j_col, j_glob, n_level_gw, nao, &
+                                                            ncol_local, nkp_self_energy, nrow_local
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: index0
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      LOGICAL                                            :: calculate_forces, use_virial
       REAL(KIND=dp) :: avg_occ_QP_shift, avg_virt_QP_shift, E_CBM_GW_SOC, E_GAP_GW_SOC, E_HOMO, &
-         E_HOMO_GW_SOC, E_i, E_j, E_LUMO, E_LUMO_GW_SOC, E_VBM_GW_SOC, E_window, eps_ppnl
+         E_HOMO_GW_SOC, E_i, E_j, E_LUMO, E_LUMO_GW_SOC, E_VBM_GW_SOC, E_window
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues_without_soc_sorted
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(cp_cfm_type)                                  :: cfm_mat_h_double, cfm_mat_h_ks, &
-                                                            cfm_mat_s_double, cfm_mat_work_double, &
-                                                            cfm_mo_coeff, cfm_mo_coeff_double
+      TYPE(cp_cfm_type)                                  :: cfm_mat_h_double, cfm_mat_s_double, &
+                                                            cfm_mat_work_double, &
+                                                            cfm_mo_coeff_double, soc_block, &
+                                                            soc_work
       TYPE(cp_cfm_type), POINTER                         :: cmos
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, matrix_s_desymm
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_VSOC_l_nosymm, mat_VSOC_lx_kp, &
-                                                            mat_VSOC_ly_kp, mat_VSOC_lz_kp, &
-                                                            matrix_dummy, matrix_l, &
-                                                            matrix_pot_dummy
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_VSOC_lx_kp, mat_VSOC_ly_kp, &
+                                                            mat_VSOC_lz_kp, matrix_dummy, &
+                                                            matrix_l, matrix_pot_dummy
+      TYPE(dbcsr_type), DIMENSION(3)                     :: mat_l_gamma
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints_Sigma
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -1607,73 +1619,42 @@ CONTAINS
                       particle_set=particle_set, &
                       sap_ppnl=sap_ppnl, &
                       dft_control=dft_control, &
-                      cell=cell, &
-                      nkind=nkind, &
                       scf_control=scf_control)
 
-      calculate_forces = .FALSE.
-      use_virial = .FALSE.
-      nder = 0
-      eps_ppnl = dft_control%qs_control%eps_ppnl
+      NULLIFY (matrix_l, matrix_pot_dummy, matrix_dummy, force, virial)
+      CALL cp_dbcsr_create_set_from_nbl(matrix_l, 3, 1, matrix_s(1)%matrix, sab_orb, dbcsr_type_antisymmetric)
+      CALL cp_dbcsr_create_set_from_nbl(matrix_pot_dummy, 1, 1, matrix_s(1)%matrix, sab_orb)
 
-      CALL get_cell(cell=cell, periodic=periodic)
+      CALL build_core_ppnl(matrix_pot_dummy, matrix_dummy, force, virial, .FALSE., .FALSE., 0, &
+                           qs_kind_set, atomic_kind_set, particle_set, sab_orb, sap_ppnl, &
+                           dft_control%qs_control%eps_ppnl, nimages=1, basis_type="ORB", matrix_l=matrix_l)
+      CALL dbcsr_deallocate_matrix_set(matrix_pot_dummy)
 
-      size_real_space = 3**(periodic(1) + periodic(2) + periodic(3))
-
-      NULLIFY (matrix_l)
-      CALL dbcsr_allocate_matrix_set(matrix_l, 3, 1)
       DO i_dim = 1, 3
-         ALLOCATE (matrix_l(i_dim, 1)%matrix)
-         CALL dbcsr_create(matrix_l(i_dim, 1)%matrix, template=matrix_s(1)%matrix, &
-                           matrix_type=dbcsr_type_antisymmetric)
-         CALL cp_dbcsr_alloc_block_from_nbl(matrix_l(i_dim, 1)%matrix, sab_orb)
-         CALL dbcsr_set(matrix_l(i_dim, 1)%matrix, 0.0_dp)
+         CALL dbcsr_desymmetrize(matrix_l(i_dim, 1)%matrix, mat_l_gamma(i_dim))
       END DO
-
-      NULLIFY (matrix_pot_dummy)
-      CALL dbcsr_allocate_matrix_set(matrix_pot_dummy, 1, 1)
-      ALLOCATE (matrix_pot_dummy(1, 1)%matrix)
-      CALL dbcsr_create(matrix_pot_dummy(1, 1)%matrix, template=matrix_s(1)%matrix)
-      CALL cp_dbcsr_alloc_block_from_nbl(matrix_pot_dummy(1, 1)%matrix, sab_orb)
-      CALL dbcsr_set(matrix_pot_dummy(1, 1)%matrix, 0.0_dp)
-
-      CALL build_core_ppnl(matrix_pot_dummy, matrix_dummy, force, virial, calculate_forces, use_virial, nder, &
-                           qs_kind_set, atomic_kind_set, particle_set, sab_orb, sap_ppnl, eps_ppnl, &
-                           nimages=1, basis_type="ORB", matrix_l=matrix_l)
-
-      CALL alloc_mat_set_2d(mat_VSOC_l_nosymm, 3, size_real_space, matrix_s(1)%matrix, explicitly_no_symmetry=.TRUE.)
-      DO i_dim = 1, 3
-         CALL dbcsr_desymmetrize(matrix_l(i_dim, 1)%matrix, mat_VSOC_l_nosymm(i_dim, 1)%matrix)
-      END DO
+      CALL dbcsr_deallocate_matrix_set(matrix_l)
 
       kpoints_Sigma => qs_env%mp2_env%ri_rpa_im_time%kpoints_Sigma
 
-      CALL mat_kp_from_mat_gamma(qs_env, mat_VSOC_lx_kp, mat_VSOC_l_nosymm(1, 1)%matrix, kpoints_Sigma, 1, .FALSE.)
-      CALL mat_kp_from_mat_gamma(qs_env, mat_VSOC_ly_kp, mat_VSOC_l_nosymm(2, 1)%matrix, kpoints_Sigma, 1, .FALSE.)
-      CALL mat_kp_from_mat_gamma(qs_env, mat_VSOC_lz_kp, mat_VSOC_l_nosymm(3, 1)%matrix, kpoints_Sigma, 1, .FALSE.)
+      CALL mat_kp_from_mat_gamma(qs_env, mat_VSOC_lx_kp, mat_l_gamma(1), kpoints_Sigma, 1, .FALSE.)
+      CALL mat_kp_from_mat_gamma(qs_env, mat_VSOC_ly_kp, mat_l_gamma(2), kpoints_Sigma, 1, .FALSE.)
+      CALL mat_kp_from_mat_gamma(qs_env, mat_VSOC_lz_kp, mat_l_gamma(3), kpoints_Sigma, 1, .FALSE.)
+      DO i_dim = 1, 3
+         CALL dbcsr_release(mat_l_gamma(i_dim))
+      END DO
 
       nkp_self_energy = kpoints_Sigma%nkp
 
       CALL get_mo_set(kpoints_Sigma%kp_env(1)%mos(1), cmo_coeff=cmos)
 
-      CALL create_cfm_double_row_col_size(cmos, cfm_mat_h_double)
-      CALL create_cfm_double_row_col_size(cmos, cfm_mat_s_double)
-      CALL create_cfm_double_row_col_size(cmos, cfm_mo_coeff_double)
-      CALL create_cfm_double_row_col_size(cmos, cfm_mat_work_double)
-
-      CALL cp_cfm_set_all(cfm_mo_coeff_double, z_zero)
-
-      CALL cp_cfm_create(cfm_mo_coeff, cmos%matrix_struct)
-      CALL cp_cfm_create(cfm_mat_h_ks, cmos%matrix_struct)
-
+      CALL create_cfm_double(cfm_mat_h_double, cfm_orig=cmos)
+      CALL cp_cfm_create(cfm_mat_s_double, cfm_mat_h_double%matrix_struct)
+      CALL cp_cfm_create(cfm_mo_coeff_double, cfm_mat_h_double%matrix_struct)
+      CALL cp_cfm_create(cfm_mat_work_double, cfm_mat_h_double%matrix_struct)
+      CALL cp_cfm_create(soc_block, cmos%matrix_struct)
+      CALL cp_cfm_create(soc_work, cmos%matrix_struct)
       CALL cp_cfm_get_info(matrix=cmos, nrow_global=nao)
-
-      NULLIFY (matrix_s_desymm)
-      CALL dbcsr_allocate_matrix_set(matrix_s_desymm, 1)
-      ALLOCATE (matrix_s_desymm(1)%matrix)
-      CALL dbcsr_create(matrix=matrix_s_desymm(1)%matrix, template=matrix_s(1)%matrix, &
-                        matrix_type=dbcsr_type_no_symmetry)
-      CALL dbcsr_desymmetrize(matrix_s(1)%matrix, matrix_s_desymm(1)%matrix)
 
       ALLOCATE (eigenvalues(2*nao))
       eigenvalues = 0.0_dp
@@ -1693,7 +1674,6 @@ CONTAINS
       DO ikp = 1, nkp_self_energy
 
          CALL get_mo_set(kpoints_Sigma%kp_env(ikp)%mos(1), cmo_coeff=cmos)
-         CALL cp_cfm_to_cfm(cmos, cfm_mo_coeff)
 
          ! ispin = 1
          avg_occ_QP_shift = SUM(Eigenval(homo(1) - gw_corr_lev_occ(1) + 1:homo(1), ikp, 1) - &
@@ -1710,22 +1690,22 @@ CONTAINS
                                                                       + avg_virt_QP_shift
          END IF
 
-         CALL cp_cfm_set_all(cfm_mat_h_double, z_zero)
-         CALL add_dbcsr_submatrix(cfm_mat_h_double, mat_VSOC_lx_kp(ikp, 1:2), cfm_mat_h_ks, nao + 1, 1, z_one, .TRUE.)
-         CALL add_dbcsr_submatrix(cfm_mat_h_double, mat_VSOC_ly_kp(ikp, 1:2), cfm_mat_h_ks, nao + 1, 1, gaussi, .TRUE.)
-         CALL add_dbcsr_submatrix(cfm_mat_h_double, mat_VSOC_lz_kp(ikp, 1:2), cfm_mat_h_ks, 1, 1, z_one, .FALSE.)
-         CALL add_dbcsr_submatrix(cfm_mat_h_double, mat_VSOC_lz_kp(ikp, 1:2), cfm_mat_h_ks, nao + 1, nao + 1, -z_one, .FALSE.)
+         ! Form Lx + i Ly once and place its adjoint in the opposite spin block.
+         CALL copy_dbcsr_to_cfm(mat_VSOC_lx_kp(ikp, 1)%matrix, mat_VSOC_lx_kp(ikp, 2)%matrix, soc_block)
+         CALL copy_dbcsr_to_cfm(mat_VSOC_ly_kp(ikp, 1)%matrix, mat_VSOC_ly_kp(ikp, 2)%matrix, soc_work)
+         CALL cp_cfm_scale_and_add(z_one, soc_block, gaussi, soc_work)
+         CALL cp_cfm_transpose(soc_block, 'C', soc_work)
+         CALL cp_cfm_to_cfm(soc_block, cfm_mat_h_double, nao, nao, 1, 1, nao + 1, 1)
+         CALL cp_cfm_to_cfm(soc_work, cfm_mat_h_double, nao, nao, 1, 1, 1, nao + 1)
 
-         ! trafo to MO basis
-         cfm_mo_coeff_double%local_data = z_zero
-         CALL add_cfm_submatrix(cfm_mo_coeff_double, cfm_mo_coeff, 1, 1)
-         CALL add_cfm_submatrix(cfm_mo_coeff_double, cfm_mo_coeff, nao + 1, nao + 1)
+         CALL copy_dbcsr_to_cfm(mat_VSOC_lz_kp(ikp, 1)%matrix, mat_VSOC_lz_kp(ikp, 2)%matrix, soc_block)
+         CALL cp_cfm_to_cfm(soc_block, cfm_mat_h_double, nao, nao, 1, 1, 1, 1)
+         CALL cp_cfm_to_cfm(soc_block, cfm_mat_h_double, nao, nao, 1, 1, nao + 1, nao + 1, alpha=-z_one)
 
-         CALL cp_cfm_get_info(matrix=cfm_mat_h_double, &
-                              nrow_local=nrow_local, &
-                              ncol_local=ncol_local, &
-                              row_indices=row_indices, &
-                              col_indices=col_indices)
+         ! Transform to the MO basis with the same coefficients for both spins.
+         CALL cp_cfm_set_all(cfm_mo_coeff_double, z_zero)
+         CALL cp_cfm_to_cfm(cmos, cfm_mo_coeff_double, nao, nao, 1, 1, 1, 1)
+         CALL cp_cfm_to_cfm(cmos, cfm_mo_coeff_double, nao, nao, 1, 1, nao + 1, nao + 1)
 
          CALL parallel_gemm(transa="N", transb="N", m=2*nao, n=2*nao, k=2*nao, alpha=z_one, &
                             matrix_a=cfm_mat_h_double, matrix_b=cfm_mo_coeff_double, beta=z_zero, &
@@ -1848,191 +1828,21 @@ CONTAINS
          END IF
       END IF
 
-      CALL dbcsr_deallocate_matrix_set(matrix_l)
-      CALL dbcsr_deallocate_matrix_set(mat_VSOC_l_nosymm)
-      CALL dbcsr_deallocate_matrix_set(matrix_pot_dummy)
       CALL dbcsr_deallocate_matrix_set(mat_VSOC_lx_kp)
       CALL dbcsr_deallocate_matrix_set(mat_VSOC_ly_kp)
       CALL dbcsr_deallocate_matrix_set(mat_VSOC_lz_kp)
-      CALL dbcsr_deallocate_matrix_set(matrix_s_desymm)
 
       CALL cp_cfm_release(cfm_mat_h_double)
       CALL cp_cfm_release(cfm_mat_s_double)
       CALL cp_cfm_release(cfm_mo_coeff_double)
-      CALL cp_cfm_release(cfm_mo_coeff)
-      CALL cp_cfm_release(cfm_mat_h_ks)
+      CALL cp_cfm_release(soc_block)
+      CALL cp_cfm_release(soc_work)
       CALL cp_cfm_release(cfm_mat_work_double)
       DEALLOCATE (eigenvalues)
 
       CALL timestop(handle)
 
    END SUBROUTINE calculate_and_print_soc
-
-! **************************************************************************************************
-!> \brief ...
-!> \param cfm_mat_target ...
-!> \param mat_source ...
-!> \param cfm_source_template ...
-!> \param nstart_row ...
-!> \param nstart_col ...
-!> \param factor ...
-!> \param add_also_herm_conj ...
-! **************************************************************************************************
-   SUBROUTINE add_dbcsr_submatrix(cfm_mat_target, mat_source, cfm_source_template, &
-                                  nstart_row, nstart_col, factor, add_also_herm_conj)
-      TYPE(cp_cfm_type)                                  :: cfm_mat_target
-      TYPE(dbcsr_p_type), DIMENSION(:)                   :: mat_source
-      TYPE(cp_cfm_type)                                  :: cfm_source_template
-      INTEGER                                            :: nstart_row, nstart_col
-      COMPLEX(KIND=dp)                                   :: factor
-      LOGICAL                                            :: add_also_herm_conj
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'add_dbcsr_submatrix'
-
-      INTEGER                                            :: handle, nao
-      TYPE(cp_cfm_type)                                  :: cfm_mat_work_double, &
-                                                            cfm_mat_work_double_2
-      TYPE(cp_fm_type)                                   :: fm_mat_work_double_im, &
-                                                            fm_mat_work_double_re, fm_mat_work_im, &
-                                                            fm_mat_work_re
-
-      CALL timeset(routineN, handle)
-
-      CALL cp_fm_create(fm_mat_work_double_re, cfm_mat_target%matrix_struct)
-      CALL cp_fm_create(fm_mat_work_double_im, cfm_mat_target%matrix_struct)
-      CALL cp_fm_set_all(fm_mat_work_double_re, 0.0_dp)
-      CALL cp_fm_set_all(fm_mat_work_double_im, 0.0_dp)
-
-      CALL cp_cfm_create(cfm_mat_work_double, cfm_mat_target%matrix_struct)
-      CALL cp_cfm_create(cfm_mat_work_double_2, cfm_mat_target%matrix_struct)
-      CALL cp_cfm_set_all(cfm_mat_work_double, z_zero)
-      CALL cp_cfm_set_all(cfm_mat_work_double_2, z_zero)
-
-      CALL cp_fm_create(fm_mat_work_re, cfm_source_template%matrix_struct)
-      CALL cp_fm_create(fm_mat_work_im, cfm_source_template%matrix_struct)
-
-      CALL copy_dbcsr_to_fm(mat_source(1)%matrix, fm_mat_work_re)
-      CALL copy_dbcsr_to_fm(mat_source(2)%matrix, fm_mat_work_im)
-
-      CALL cp_cfm_get_info(cfm_source_template, nrow_global=nao)
-
-      CALL cp_fm_to_fm_submat(msource=fm_mat_work_re, mtarget=fm_mat_work_double_re, &
-                              nrow=nao, ncol=nao, &
-                              s_firstrow=1, s_firstcol=1, &
-                              t_firstrow=nstart_row, t_firstcol=nstart_col)
-
-      CALL cp_fm_to_fm_submat(msource=fm_mat_work_im, mtarget=fm_mat_work_double_im, &
-                              nrow=nao, ncol=nao, &
-                              s_firstrow=1, s_firstcol=1, &
-                              t_firstrow=nstart_row, t_firstcol=nstart_col)
-
-      CALL cp_cfm_scale_and_add_fm(z_one, cfm_mat_work_double, z_one, fm_mat_work_double_re)
-      CALL cp_cfm_scale_and_add_fm(z_one, cfm_mat_work_double, gaussi, fm_mat_work_double_im)
-
-      CALL cp_cfm_scale(factor, cfm_mat_work_double)
-
-      CALL cp_cfm_scale_and_add(z_one, cfm_mat_target, z_one, cfm_mat_work_double)
-
-      IF (add_also_herm_conj) THEN
-         CALL cp_cfm_transpose(cfm_mat_work_double, 'C', cfm_mat_work_double_2)
-         CALL cp_cfm_scale_and_add(z_one, cfm_mat_target, z_one, cfm_mat_work_double_2)
-      END IF
-
-      CALL cp_fm_release(fm_mat_work_double_re)
-      CALL cp_fm_release(fm_mat_work_double_im)
-      CALL cp_cfm_release(cfm_mat_work_double)
-      CALL cp_cfm_release(cfm_mat_work_double_2)
-      CALL cp_fm_release(fm_mat_work_re)
-      CALL cp_fm_release(fm_mat_work_im)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE add_dbcsr_submatrix
-
-! **************************************************************************************************
-!> \brief ...
-!> \param cfm_mat_target ...
-!> \param cfm_mat_source ...
-!> \param nstart_row ...
-!> \param nstart_col ...
-! **************************************************************************************************
-   SUBROUTINE add_cfm_submatrix(cfm_mat_target, cfm_mat_source, nstart_row, nstart_col)
-
-      TYPE(cp_cfm_type)                                  :: cfm_mat_target, cfm_mat_source
-      INTEGER                                            :: nstart_row, nstart_col
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_cfm_submatrix'
-
-      INTEGER                                            :: handle, nao
-      TYPE(cp_fm_type)                                   :: fm_mat_work_double_im, &
-                                                            fm_mat_work_double_re, fm_mat_work_im, &
-                                                            fm_mat_work_re
-
-      CALL timeset(routineN, handle)
-
-      CALL cp_fm_create(fm_mat_work_double_re, cfm_mat_target%matrix_struct)
-      CALL cp_fm_create(fm_mat_work_double_im, cfm_mat_target%matrix_struct)
-      CALL cp_fm_set_all(fm_mat_work_double_re, 0.0_dp)
-      CALL cp_fm_set_all(fm_mat_work_double_im, 0.0_dp)
-
-      CALL cp_fm_create(fm_mat_work_re, cfm_mat_source%matrix_struct)
-      CALL cp_fm_create(fm_mat_work_im, cfm_mat_source%matrix_struct)
-      CALL cp_cfm_to_fm(cfm_mat_source, fm_mat_work_re, fm_mat_work_im)
-
-      CALL cp_cfm_get_info(cfm_mat_source, nrow_global=nao)
-
-      CALL cp_fm_to_fm_submat(msource=fm_mat_work_re, mtarget=fm_mat_work_double_re, &
-                              nrow=nao, ncol=nao, &
-                              s_firstrow=1, s_firstcol=1, &
-                              t_firstrow=nstart_row, t_firstcol=nstart_col)
-
-      CALL cp_fm_to_fm_submat(msource=fm_mat_work_im, mtarget=fm_mat_work_double_im, &
-                              nrow=nao, ncol=nao, &
-                              s_firstrow=1, s_firstcol=1, &
-                              t_firstrow=nstart_row, t_firstcol=nstart_col)
-
-      CALL cp_cfm_scale_and_add_fm(z_one, cfm_mat_target, z_one, fm_mat_work_double_re)
-      CALL cp_cfm_scale_and_add_fm(z_one, cfm_mat_target, gaussi, fm_mat_work_double_im)
-
-      CALL cp_fm_release(fm_mat_work_double_re)
-      CALL cp_fm_release(fm_mat_work_double_im)
-      CALL cp_fm_release(fm_mat_work_re)
-      CALL cp_fm_release(fm_mat_work_im)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE add_cfm_submatrix
-
-! **************************************************************************************************
-!> \brief ...
-!> \param cfm_orig ...
-!> \param cfm_double ...
-! **************************************************************************************************
-   SUBROUTINE create_cfm_double_row_col_size(cfm_orig, cfm_double)
-      TYPE(cp_cfm_type)                                  :: cfm_orig, cfm_double
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'create_cfm_double_row_col_size'
-
-      INTEGER                                            :: handle, ncol_global_orig, &
-                                                            nrow_global_orig
-      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_double
-
-      CALL timeset(routineN, handle)
-
-      CALL cp_cfm_get_info(matrix=cfm_orig, nrow_global=nrow_global_orig, ncol_global=ncol_global_orig)
-
-      CALL cp_fm_struct_create(fm_struct_double, &
-                               nrow_global=2*nrow_global_orig, &
-                               ncol_global=2*ncol_global_orig, &
-                               template_fmstruct=cfm_orig%matrix_struct)
-
-      CALL cp_cfm_create(cfm_double, fm_struct_double)
-
-      CALL cp_fm_struct_release(fm_struct_double)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE create_cfm_double_row_col_size
 
 ! **************************************************************************************************
 !> \brief ...
@@ -2758,7 +2568,7 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_aux_aux
       TYPE(cp_fm_type) :: fm_mat_eigv_P, fm_mat_P, fm_mat_P_sqrt_inv, fm_mat_s_aux_aux_inv, &
-         fm_mat_scaled_eigv_P, fm_mat_work_aux_aux, fm_mo_coeff_im, fm_mo_coeff_re
+         fm_mat_scaled_eigv_P, fm_mat_work_aux_aux
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, matrix_s_aux_aux, &
                                                             matrix_s_aux_orb
       TYPE(dbcsr_type), POINTER :: cosmat, cosmat_desymm, mat_mo_coeff_aux, mat_mo_coeff_aux_2, &
@@ -2794,7 +2604,7 @@ CONTAINS
 
       CALL setup_neighbor_list(sab_orb_mic, orb_basis_set_list, qs_env=qs_env, mic=.FALSE.)
 
-      ! create dbcsr matrix of mo_coeff for multiplcation
+      ! create dbcsr matrix of mo_coeff for multiplication
       NULLIFY (mat_mo_coeff_re)
       CALL dbcsr_init_p(mat_mo_coeff_re)
       CALL dbcsr_create(matrix=mat_mo_coeff_re, &
@@ -3128,15 +2938,7 @@ CONTAINS
 
          ELSE
 
-            ! get mo coeff at the ikp
-            CALL cp_fm_create(fm_mo_coeff_re, kpoints%kp_env(ikp)%mos(1)%cmo_coeff%matrix_struct)
-            CALL cp_fm_create(fm_mo_coeff_im, kpoints%kp_env(ikp)%mos(1)%cmo_coeff%matrix_struct)
-            CALL cp_cfm_to_fm(kpoints%kp_env(ikp)%mos(1)%cmo_coeff, &
-                              fm_mo_coeff_re, fm_mo_coeff_im)
-            CALL copy_fm_to_dbcsr(fm_mo_coeff_re, mat_mo_coeff_re, keep_sparsity=.FALSE.)
-            CALL copy_fm_to_dbcsr(fm_mo_coeff_im, mat_mo_coeff_im, keep_sparsity=.FALSE.)
-            CALL cp_fm_release(fm_mo_coeff_re)
-            CALL cp_fm_release(fm_mo_coeff_im)
+            CALL copy_cfm_to_dbcsr(kpoints%kp_env(ikp)%mos(1)%cmo_coeff, mat_mo_coeff_re, mat_mo_coeff_im)
 
             CALL dbcsr_desymmetrize(cosmat, cosmat_desymm)
 
@@ -6351,7 +6153,7 @@ CONTAINS
                                                             nmo, nspins
       TYPE(cp_cfm_type)                                  :: cfm_dummy, cfm_mo_coeff, cfm_work, vxc
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
-      TYPE(cp_fm_type)                                   :: fm_dummy, fm_tmp_im, fm_tmp_re
+      TYPE(cp_fm_type)                                   :: fm_dummy, fm_tmp_re
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints_Sigma, kpoints_Sigma_no_xc
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -6368,13 +6170,12 @@ CONTAINS
 
       nspins = dft_control%nspins
 
-      matrix_struct => kpoints_Sigma%kp_env(1)%wmat(1, 1)%matrix_struct
+      matrix_struct => kpoints_Sigma%kp_env(1)%density_struct
 
       CALL cp_cfm_create(vxc, matrix_struct)
       CALL cp_cfm_create(cfm_mo_coeff, matrix_struct)
       CALL cp_cfm_create(cfm_work, matrix_struct)
-      CALL cp_fm_create(fm_tmp_re, matrix_struct)
-      CALL cp_fm_create(fm_tmp_im, matrix_struct)
+      IF (kpoints_Sigma%use_real_wfn) CALL cp_fm_create(fm_tmp_re, matrix_struct)
 
       CALL cp_cfm_get_info(cfm_mo_coeff, nrow_global=nmo)
 
@@ -6393,8 +6194,7 @@ CONTAINS
                ELSE
                   CALL cp_fm_copy_general(fm_dummy, fm_tmp_re, para_env)
                END IF
-               CALL cp_fm_set_all(fm_tmp_im, 0.0_dp)
-               CALL cp_fm_to_cfm(fm_tmp_re, fm_tmp_im, cfm_mo_coeff)
+               CALL cp_fm_to_cfm(fm_tmp_re, mtarget=cfm_mo_coeff)
             ELSE
                IF (ASSOCIATED(mo_set%cmo_coeff)) THEN
                   CALL cp_cfm_copy_general(mo_set%cmo_coeff, cfm_mo_coeff, para_env)
@@ -6404,20 +6204,13 @@ CONTAINS
             END IF
             END ASSOCIATE
 
-            ASSOCIATE (wmat => kpoints_Sigma_no_xc%kp_env(ikp)%wmat)
-            IF (ASSOCIATED(wmat(1, ispin)%matrix_struct)) THEN
-               CALL cp_fm_copy_general(wmat(1, ispin), fm_tmp_re, para_env)
+            ASSOCIATE (wmat => kpoints_Sigma_no_xc%kp_env(ikp)%cwmat(ispin))
+            IF (ASSOCIATED(wmat%matrix_struct)) THEN
+               CALL cp_cfm_copy_general(wmat, vxc, para_env)
             ELSE
-               CALL cp_fm_copy_general(fm_dummy, fm_tmp_re, para_env)
-            END IF
-            IF (ASSOCIATED(wmat(2, ispin)%matrix_struct)) THEN
-               CALL cp_fm_copy_general(wmat(2, ispin), fm_tmp_im, para_env)
-            ELSE
-               CALL cp_fm_copy_general(fm_dummy, fm_tmp_im, para_env)
+               CALL cp_cfm_copy_general(cfm_dummy, vxc, para_env)
             END IF
             END ASSOCIATE
-
-            CALL cp_fm_to_cfm(fm_tmp_re, fm_tmp_im, vxc)
 
             CALL contract_ABA_diag(cfm_mo_coeff, vxc, &
                                    qs_env%mp2_env%ri_g0w0%vec_Sigma_x_minus_vxc_gw(:, ispin, ikp), cfm_work)
@@ -6429,8 +6222,7 @@ CONTAINS
       CALL cp_cfm_release(vxc)
       CALL cp_cfm_release(cfm_mo_coeff)
       CALL cp_cfm_release(cfm_work)
-      CALL cp_fm_release(fm_tmp_re)
-      CALL cp_fm_release(fm_tmp_im)
+      IF (kpoints_Sigma%use_real_wfn) CALL cp_fm_release(fm_tmp_re)
 
       CALL timestop(handle)
 
@@ -6479,7 +6271,7 @@ CONTAINS
       CALL get_atom_index_from_basis_function_index(qs_env, atom_from_bf, nao, "ORB")
 
       ! Use the AO layout for the operator; the auxiliary k-point solver supplies all nao MOs.
-      matrix_struct => kpoints_Sigma%kp_env(1)%wmat(1, ispin)%matrix_struct
+      matrix_struct => kpoints_Sigma%kp_env(1)%density_struct
       CALL cp_fm_create(fm_gamma, matrix_struct)
       ! The Gamma self-energy is real symmetric in exact arithmetic. Its general
       ! DBCSR storage allows tensor batches to accumulate both matrix orientations.
@@ -6548,50 +6340,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE alloc_mat_set
-
-! **************************************************************************************************
-!> \brief ...
-!> \param mat_set ...
-!> \param mat_size_1 ...
-!> \param mat_size_2 ...
-!> \param template ...
-!> \param explicitly_no_symmetry ...
-! **************************************************************************************************
-   SUBROUTINE alloc_mat_set_2d(mat_set, mat_size_1, mat_size_2, template, explicitly_no_symmetry)
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_set
-      INTEGER, INTENT(IN)                                :: mat_size_1, mat_size_2
-      TYPE(dbcsr_type), TARGET                           :: template
-      LOGICAL, OPTIONAL                                  :: explicitly_no_symmetry
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'alloc_mat_set_2d'
-
-      INTEGER                                            :: handle, i_size, j_size
-      LOGICAL                                            :: my_explicitly_no_symmetry
-
-      CALL timeset(routineN, handle)
-
-      my_explicitly_no_symmetry = .FALSE.
-      IF (PRESENT(explicitly_no_symmetry)) my_explicitly_no_symmetry = explicitly_no_symmetry
-
-      NULLIFY (mat_set)
-      CALL dbcsr_allocate_matrix_set(mat_set, mat_size_1, mat_size_2)
-      DO i_size = 1, mat_size_1
-         DO j_size = 1, mat_size_2
-            ALLOCATE (mat_set(i_size, j_size)%matrix)
-            IF (my_explicitly_no_symmetry) THEN
-               CALL dbcsr_create(matrix=mat_set(i_size, j_size)%matrix, template=template, &
-                                 matrix_type=dbcsr_type_no_symmetry)
-            ELSE
-               CALL dbcsr_create(matrix=mat_set(i_size, j_size)%matrix, template=template)
-            END IF
-            CALL dbcsr_copy(mat_set(i_size, j_size)%matrix, template)
-            CALL dbcsr_set(mat_set(i_size, j_size)%matrix, 0.0_dp)
-         END DO
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE alloc_mat_set_2d
 
 ! **************************************************************************************************
 !> \brief ...

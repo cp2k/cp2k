@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -361,7 +361,7 @@ CONTAINS
 
          IF (.NOT. ionode) r_old(:, :, :) = 0.0E0_dp
 
-! coodinates changed, so we need to broadcast those, even for the lbias
+! coordinates changed, so we need to broadcast those, even for the lbias
 ! case since bias_env needs to have the same coords as force_env
          CALL group%bcast(r_old, source)
 

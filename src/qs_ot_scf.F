@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -361,7 +361,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief initialises qs_ot_env so that mo_coeff is the current point
-!>        and that the minization can be started.
+!>        and that the minimization can be started.
 !> \param mo_array physical orbitals with synchronized full and sparse coefficients
 !> \param matrix_s ...
 !> \param qs_ot_env ...

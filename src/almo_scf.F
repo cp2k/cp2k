@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -253,7 +253,7 @@ CONTAINS
          END IF
       END IF
 
-      ! convenient local varibales
+      ! convenient local variables
       nmols = almo_scf_env%nmolecules
       natoms = almo_scf_env%natoms
 
@@ -981,7 +981,7 @@ CONTAINS
             WRITE (unit_nr, '(T2,A)') "optimization of block-diagonal ALMOs:"
             SELECT CASE (almo_scf_env%almo_update_algorithm)
             CASE (almo_scf_diag)
-               ! the DIIS algorith is the only choice for the diagonlaization-based algorithm
+               ! the DIIS algorithm is the only choice for the diagonlaization-based algorithm
                CALL print_optimizer_options(almo_scf_env%opt_block_diag_diis, unit_nr)
             CASE (almo_scf_pcg)
                ! print out PCG options

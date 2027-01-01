@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -164,6 +164,13 @@ bool fft_lib_has_guru_interface() {
     cp_assert(0 && "Unknown FFT library.");
     return false;
   }
+}
+
+/*******************************************************************************
+ * \brief Whether the library in use can export and import FFTW wisdom.
+ ******************************************************************************/
+bool fft_lib_has_wisdom() {
+  return fft_lib_choice == FFT_LIB_FFTW && fft_fftw_lib_has_wisdom();
 }
 
 /*******************************************************************************

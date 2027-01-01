@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -551,7 +551,7 @@ void dbm_multiply(const bool transa, const bool transb, const double alpha,
     phase[DBM_PHASE_MULTIPLY] += phase_lap(&tick);
   }
 
-  // Wait for all other MPI ranks to complete, then release ressources.
+  // Wait for all other MPI ranks to complete, then release resources.
   phase_bytes[DBM_PHASE_SHIFT] += iter->bytes_shift;
   dbm_comm_iterator_stop(iter);
   phase[DBM_PHASE_SHIFT] += phase_lap(&tick);

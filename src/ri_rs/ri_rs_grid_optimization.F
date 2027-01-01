@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -80,7 +80,8 @@ MODULE ri_rs_grid_optimization
    PUBLIC :: optimize_ri_rs_grid, select_ri_rs_grid_by_cholesky, rs_ao_ratio_of_kind, &
              translation_equivalent_atom_images, ri_rs_fit_error_and_grid_gradient, &
              solve_Z_lP_of_cluster, store_Z_lP_columns, scatter_Z_lP_blocks, &
-             z_lp_block_buffer_type
+             z_lp_block_buffer_type, jacobi_scale_of_ri_rs_fit, &
+             factorize_ri_rs_fit_matrix, create_ri_rs_fit_rhs, scale_rows_by_diag
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_grid_optimization'
 
@@ -1714,7 +1715,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_Z_lP_of_cluster'
 
-      INTEGER                                            :: handle, handle2, i, info, n_grid, n_rhs
+      INTEGER                                            :: handle, handle2, info, n_grid, n_rhs
       REAL(KIND=dp), ALLOCATABLE                         :: D_ll(:, :), jacobi_scale(:)
 
       CALL timeset(routineN, handle)
@@ -1726,13 +1727,7 @@ CONTAINS
       IF (PRESENT(para_env_sub)) THEN
          ! Only the row norms are replicated; the distributed solve builds D_ll' itself.
          ALLOCATE (jacobi_scale(n_grid))
-         !$OMP PARALLEL DO DEFAULT(NONE) &
-         !$OMP SHARED(n_grid, phi_local, jacobi_scale) &
-         !$OMP PRIVATE(i) SCHEDULE(STATIC)
-         DO i = 1, n_grid
-            jacobi_scale(i) = 1.0_dp/MAX(DOT_PRODUCT(phi_local(i, :), phi_local(i, :)), SQRT(jacobi_floor))
-         END DO
-         !$OMP END PARALLEL DO
+         CALL jacobi_scale_of_ri_rs_fit(phi_local, jacobi_scale)
       ELSE
          CALL cholesky_factor_of_ri_rs_fit(phi_local, tikhonov, D_ll, jacobi_scale, info)
          IF (info /= 0) CPABORT('RI-RS Cholesky factorization failed')
@@ -1756,6 +1751,30 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE solve_Z_lP_of_cluster
+
+! **************************************************************************************************
+!> \brief Jacobi scaling of the distributed RI-RS fit from the replicated AO values,
+!>          d_l = 1/max(Σ_μ ϕ_μ(r_l)², sqrt(jacobi_floor)) = 1/sqrt(max(D_ll, jacobi_floor)).
+!> \param phi AO values ϕ_μ(r_l) indexed (grid point, AO)
+!> \param jacobi_scale d_l
+! **************************************************************************************************
+   SUBROUTINE jacobi_scale_of_ri_rs_fit(phi, jacobi_scale)
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: phi
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: jacobi_scale
+
+      INTEGER                                            :: i, n_grid
+
+      n_grid = SIZE(phi, 1)
+      CPASSERT(SIZE(jacobi_scale) == n_grid)
+      !$OMP PARALLEL DO DEFAULT(NONE) &
+      !$OMP SHARED(n_grid, phi, jacobi_scale) &
+      !$OMP PRIVATE(i) SCHEDULE(STATIC)
+      DO i = 1, n_grid
+         jacobi_scale(i) = 1.0_dp/MAX(DOT_PRODUCT(phi(i, :), phi(i, :)), SQRT(jacobi_floor))
+      END DO
+      !$OMP END PARALLEL DO
+
+   END SUBROUTINE jacobi_scale_of_ri_rs_fit
 
 ! **************************************************************************************************
 !> \brief Build K = d D d + λ I and its Cholesky factor, with D_ll' = [Σ_μ ϕ_μ(r_l) ϕ_μ(r_l')]² and
@@ -1788,10 +1807,10 @@ CONTAINS
       DO i = 1, n_grid
          jacobi_scale(i) = 1.0_dp/MAX(cholesky_factor(i, i), SQRT(jacobi_floor))
       END DO
-      ! Add λ after Jacobi scaling; LAPACK needs only the lower triangle.
+      ! Add λ after Jacobi scaling. Assign the shrinking columns cyclically.
       !$OMP PARALLEL DO DEFAULT(NONE) &
       !$OMP SHARED(n_grid, cholesky_factor, jacobi_scale, tikhonov) &
-      !$OMP PRIVATE(j, i) SCHEDULE(DYNAMIC)
+      !$OMP PRIVATE(j, i) SCHEDULE(STATIC, 1)
       DO j = 1, n_grid
          DO i = j, n_grid
             cholesky_factor(i, j) = cholesky_factor(i, j)**2*jacobi_scale(i)*jacobi_scale(j)
@@ -1804,6 +1823,26 @@ CONTAINS
       CALL timestop(handle2)
       CALL timestop(handle)
    END SUBROUTINE cholesky_factor_of_ri_rs_fit
+
+! **************************************************************************************************
+!> \brief Balance independent panels across threads, keeping BLAS calls wide.
+!> \param n local columns or rows
+!> \param limit maximum panel width, a multiple of eight
+!> \return panel width
+! **************************************************************************************************
+   INTEGER FUNCTION fit_block_size(n, limit) RESULT(width)
+      INTEGER, INTENT(IN)                                :: n, limit
+
+      INTEGER, PARAMETER                                 :: granularity = 8
+
+      INTEGER                                            :: batches, threads
+
+      ! Spread panels evenly over the team. Round widths up to multiples of
+      ! eight to keep the BLAS kernels efficient for small local problems.
+      threads = omp_get_num_threads()
+      batches = ((n - 1)/limit/threads + 1)*threads
+      width = ((n - 1)/batches/granularity + 1)*granularity
+   END FUNCTION fit_block_size
 
 ! **************************************************************************************************
 !> \brief Solve Σ_l' K_ll' Z'_l'P = b_lP with the Cholesky factor of K that every rank of atom_env
@@ -1819,27 +1858,32 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE solve_ri_columns_with_cholesky_factor(cholesky_factor, b, tikhonov, atom_env, &
                                                     z_prime, response_coefficients)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: cholesky_factor, b
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(IN)                                      :: cholesky_factor, b
       REAL(KIND=dp), INTENT(IN)                          :: tikhonov
       TYPE(mp_para_env_type), POINTER                    :: atom_env
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: z_prime
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
-         OPTIONAL                                        :: response_coefficients
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: z_prime
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(OUT), OPTIONAL                           :: response_coefficients
 
-      INTEGER, PARAMETER                                 :: ri_batch_size = 32
+      INTEGER, PARAMETER                                 :: max_ri_batch_size = 32
 
       INTEGER                                            :: first, first_ri, info, irank, last, &
-                                                            last_ri, n_grid, n_ri, n_ri_of_rank
+                                                            last_ri, n_grid, n_ri, n_ri_of_rank, &
+                                                            ri_batch_size
       INTEGER, ALLOCATABLE                               :: counts(:), displacements(:)
       REAL(KIND=dp), ALLOCATABLE                         :: own_columns(:, :)
 
       n_grid = SIZE(b, 1)
       n_ri = SIZE(b, 2)
       CALL rows_of_rank(n_ri, atom_env%mepos, atom_env%num_pe, first_ri, last_ri)
-      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
+      !$OMP PARALLEL DEFAULT(NONE) &
       !$OMP SHARED(first_ri, last_ri, n_grid, b, z_prime, cholesky_factor, tikhonov, &
       !$OMP        response_coefficients) &
-      !$OMP PRIVATE(first, last, info)
+      !$OMP PRIVATE(first, last, info, ri_batch_size)
+      ri_batch_size = fit_block_size(last_ri - first_ri + 1, max_ri_batch_size)
+      !$OMP DO SCHEDULE(STATIC)
       DO first = first_ri, last_ri, ri_batch_size
          last = MIN(first + ri_batch_size - 1, last_ri)
          z_prime(:, first:last) = b(:, first:last)
@@ -1856,7 +1900,8 @@ CONTAINS
                                                    tikhonov*response_coefficients(:, first:last)
          END IF
       END DO
-      !$OMP END PARALLEL DO
+      !$OMP END DO NOWAIT
+      !$OMP END PARALLEL
       IF (atom_env%num_pe == 1) RETURN
 
       ! The columns of a rank are one contiguous block of the column-major matrix.
@@ -2142,7 +2187,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: ao_pair_block(:, :)
 
       n_grid = SIZE(v, 1)
-      IF (n_ri == 0) RETURN
+      IF (n_grid == 0 .OR. n_ri == 0) RETURN
       !$OMP PARALLEL DEFAULT(NONE) IF(n_grid > 32) SHARED(v, int_3c, coefficients, gradient, mu, nu, n_grid, n_ri) &
       !$OMP PRIVATE(ao_pair_block, l, last_row, grid_block, nrows, first, last, npairs, p, q, A, b, weight)
       grid_block = (n_grid - 1)/omp_get_num_threads() + 1
@@ -2198,22 +2243,21 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: v(n_grid, n_ao), z(n_grid, n_ri)
       REAL(KIND=dp), INTENT(INOUT)                       :: c(n_grid, n_ri), gradient(n_grid, n_ao)
 
-      INTEGER, PARAMETER                                 :: grid_block = 64
+      INTEGER, PARAMETER                                 :: max_grid_block = 64
 
-      INTEGER                                            :: first, ip, width
-      REAL(KIND=dp), ALLOCATABLE                         :: cross(:, :), cross_transposed(:, :), &
-                                                            overlap(:, :)
+      INTEGER                                            :: first, grid_block, ip, width
+      REAL(KIND=dp), ALLOCATABLE                         :: cross(:, :), overlap(:, :)
 
       !$OMP PARALLEL DEFAULT(NONE) &
       !$OMP SHARED(n_grid, n_ao, n_ri, first_row, last_row, v, z, c, gradient) &
-      !$OMP PRIVATE(first, width, ip, overlap, cross, cross_transposed)
+      !$OMP PRIVATE(first, width, ip, grid_block, overlap, cross)
       !$OMP DO SCHEDULE(STATIC)
       DO ip = 1, n_ri
          c(:, ip) = c(:, ip) - 0.5_dp*z(:, ip)
       END DO
       !$OMP END DO
-      ALLOCATE (overlap(n_grid, grid_block), cross(n_grid, grid_block), &
-                cross_transposed(n_grid, grid_block))
+      grid_block = fit_block_size(last_row - first_row + 1, max_grid_block)
+      ALLOCATE (overlap(n_grid, grid_block), cross(n_grid, grid_block))
       !$OMP DO SCHEDULE(STATIC)
       DO first = first_row, last_row, grid_block
          width = MIN(grid_block, last_row - first + 1)
@@ -2221,15 +2265,17 @@ CONTAINS
          CALL dgemm('N', 'T', n_grid, width, n_ri, 1.0_dp, z, n_grid, c(first, 1), n_grid, &
                     0.0_dp, cross, n_grid)
          CALL dgemm('N', 'T', n_grid, width, n_ri, 1.0_dp, c, n_grid, z(first, 1), n_grid, &
-                    0.0_dp, cross_transposed, n_grid)
+                    0.0_dp, overlap, n_grid)
+         ! Sum the two products before reusing the second buffer for the AO overlap.
+         cross(:, :width) = cross(:, :width) + overlap(:, :width)
          CALL dgemm('N', 'T', n_grid, width, n_ao, 1.0_dp, v, n_grid, v(first, 1), n_grid, &
                     0.0_dp, overlap, n_grid)
-         overlap(:, :width) = overlap(:, :width)*(cross(:, :width) + cross_transposed(:, :width))
+         overlap(:, :width) = overlap(:, :width)*cross(:, :width)
          CALL dgemm('T', 'N', width, n_ao, n_grid, 1.0_dp, overlap, n_grid, v, n_grid, &
                     1.0_dp, gradient(first, 1), n_grid)
       END DO
       !$OMP END DO NOWAIT
-      DEALLOCATE (overlap, cross, cross_transposed)
+      DEALLOCATE (overlap, cross)
       !$OMP END PARALLEL
    END SUBROUTINE add_grid_gradient
 
@@ -2250,6 +2296,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: all_rows_transposed(:, :), &
                                                             own_rows_transposed(:, :)
 
+      IF (atom_env%num_pe == 1) RETURN
       n_row = SIZE(matrix, 1)
       n_col = SIZE(matrix, 2)
       ALLOCATE (counts(atom_env%num_pe), displacements(atom_env%num_pe))
@@ -2296,7 +2343,7 @@ CONTAINS
       n_ri = SIZE(z, 2)
       norm2 = 0.0_dp
       maximum = 0.0_dp
-      IF (n_ri == 0) RETURN
+      IF (SIZE(mu) == 0 .OR. n_ri == 0) RETURN
       ALLOCATE (partial_norm2((SIZE(mu) - 1)/pair_block + 1))
       !$OMP PARALLEL DEFAULT(NONE) IF(SIZE(mu) > pair_block) SHARED(v, int_3c, z, mu, nu, n_grid, n_ri, partial_norm2) &
       !$OMP PRIVATE(first, last, products, fitted, p, weight, block_norm) REDUCTION(MAX:maximum)
@@ -2586,34 +2633,17 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_D_lp_distributed'
 
-      INTEGER                                            :: handle, info, n_loc, n_rhs, nrow_block_D
-      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_b, fm_struct_D
+      INTEGER                                            :: handle, info, n_loc
       TYPE(cp_fm_type)                                   :: fm_b, fm_D
 
       CALL timeset(routineN, handle)
       n_loc = SIZE(phi_local, 1)
-      n_rhs = SIZE(d_lp, 2)
 
-      NULLIFY (fm_struct_D, fm_struct_b)
-      CALL cp_fm_struct_create(fm_struct_D, para_env=para_env_sub, &
-                               context=blacs_env_sub, &
-                               nrow_global=n_loc, ncol_global=n_loc)
-      CALL cp_fm_struct_get(fm_struct_D, nrow_block=nrow_block_D)
-      CALL cp_fm_struct_create(fm_struct_b, para_env=para_env_sub, &
-                               context=blacs_env_sub, &
-                               nrow_global=n_loc, ncol_global=n_rhs, &
-                               nrow_block=nrow_block_D, ncol_block=nrow_block_D, &
-                               square_blocks=.FALSE., force_block=.TRUE.)
-      CALL cp_fm_create(fm_D, fm_struct_D)
-      CALL cp_fm_create(fm_b, fm_struct_b)
-
-      CALL build_ri_rs_fit_matrix(phi_local, d_vec, tikhonov, fm_D)
+      CALL factorize_ri_rs_fit_matrix(phi_local, d_vec, tikhonov, para_env_sub, blacs_env_sub, fm_D)
 
       ! Distribute the pre-scaled RHS and solve for Z'_lP within the BLACS subgroup.
+      CALL create_ri_rs_fit_rhs(fm_D, SIZE(d_lp, 2), fm_b)
       CALL cp_fm_set_submatrix(fm_b, d_lp)
-
-      CALL cp_fm_cholesky_decompose(fm_D, n=n_loc, info_out=info)
-      IF (info /= 0) CPABORT("pdpotrf failed in solve_D_lp_distributed")
 
       CALL cp_fm_cholesky_solve(fm_D, fm_b, n=n_loc, info_out=info)
       IF (info /= 0) CPABORT("pdpotrs failed in solve_D_lp_distributed")
@@ -2623,12 +2653,82 @@ CONTAINS
 
       CALL cp_fm_release(fm_D)
       CALL cp_fm_release(fm_b)
-      CALL cp_fm_struct_release(fm_struct_D)
-      CALL cp_fm_struct_release(fm_struct_b)
 
       CALL timestop(handle)
 
    END SUBROUTINE solve_D_lp_distributed
+
+! **************************************************************************************************
+!> \brief Builds the distributed Jacobi-scaled, regularized RI-RS fit matrix and factorizes it,
+!>        D'_ll' = d_l [Σ_μ ϕ_μ(r_l) ϕ_μ(r_l')]² d_l' + λ δ_ll' = U^T U.
+!> \param phi replicated AO values ϕ_μ(r_l) on the fitting grid
+!> \param d_vec Jacobi scaling vector d_l
+!> \param tikhonov regularization λ in the Jacobi-scaled space
+!> \param para_env ranks of the distributed matrix
+!> \param blacs_env BLACS context of these ranks
+!> \param fm_D Cholesky factor of D'_ll', created here; the caller releases it
+! **************************************************************************************************
+   SUBROUTINE factorize_ri_rs_fit_matrix(phi, d_vec, tikhonov, para_env, blacs_env, fm_D)
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: phi
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: d_vec
+      REAL(KIND=dp), INTENT(IN)                          :: tikhonov
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
+      TYPE(cp_fm_type), INTENT(OUT)                      :: fm_D
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'factorize_ri_rs_fit_matrix'
+
+      INTEGER                                            :: handle, info, n_grid
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_D
+
+      CALL timeset(routineN, handle)
+      n_grid = SIZE(phi, 1)
+      NULLIFY (fm_struct_D)
+      CALL cp_fm_struct_create(fm_struct_D, para_env=para_env, context=blacs_env, &
+                               nrow_global=n_grid, ncol_global=n_grid)
+      CALL cp_fm_create(fm_D, fm_struct_D)
+      CALL cp_fm_struct_release(fm_struct_D)
+
+      CALL build_ri_rs_fit_matrix(phi, d_vec, tikhonov, fm_D)
+
+      CALL cp_fm_cholesky_decompose(fm_D, n=n_grid, info_out=info)
+      IF (info /= 0) THEN
+         CALL cp_abort(__LOCATION__, "RI-RS: the Cholesky factorization of the fit "// &
+                       "matrix of Z_lP failed. Increase RI_RS%TIKHONOV.")
+      END IF
+
+      CALL timestop(handle)
+
+   END SUBROUTINE factorize_ri_rs_fit_matrix
+
+! **************************************************************************************************
+!> \brief Creates a distributed matrix of right-hand sides b_lP of the fit, n_grid × n_rhs, with
+!>        the row blocking of the fit matrix fm_D.
+!> \param fm_D distributed fit matrix (factorize_ri_rs_fit_matrix)
+!> \param n_rhs number of right-hand sides
+!> \param fm_b right-hand sides, created here; the caller releases it
+! **************************************************************************************************
+   SUBROUTINE create_ri_rs_fit_rhs(fm_D, n_rhs, fm_b)
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_D
+      INTEGER, INTENT(IN)                                :: n_rhs
+      TYPE(cp_fm_type), INTENT(OUT)                      :: fm_b
+
+      INTEGER                                            :: n_grid, nrow_block_D
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_b
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+
+      NULLIFY (fm_struct_b, blacs_env, para_env)
+      CALL cp_fm_get_info(fm_D, nrow_global=n_grid, nrow_block=nrow_block_D, &
+                          context=blacs_env, para_env=para_env)
+      CALL cp_fm_struct_create(fm_struct_b, para_env=para_env, context=blacs_env, &
+                               nrow_global=n_grid, ncol_global=n_rhs, &
+                               nrow_block=nrow_block_D, ncol_block=nrow_block_D, &
+                               square_blocks=.FALSE., force_block=.TRUE.)
+      CALL cp_fm_create(fm_b, fm_struct_b)
+      CALL cp_fm_struct_release(fm_struct_b)
+
+   END SUBROUTINE create_ri_rs_fit_rhs
 
 ! **************************************************************************************************
 !> \brief Builds the blocks owned by this rank of the block-cyclic, Jacobi-scaled, regularized

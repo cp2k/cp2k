@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -46,7 +46,7 @@ void dbm_create(dbm_matrix_t **matrix_out, dbm_distribution_t *dist,
                 const int row_sizes[nrows], const int col_sizes[ncols]);
 
 /*******************************************************************************
- * \brief Releases a matrix and all its ressources.
+ * \brief Releases a matrix and all its resources.
  * \author Ole Schuett
  ******************************************************************************/
 void dbm_release(dbm_matrix_t *matrix);

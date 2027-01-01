@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -159,7 +159,7 @@ CONTAINS
    END SUBROUTINE transport_env_create
 
 ! **************************************************************************************************
-!> \brief intitializes all fields of transport_env using the parameters read from
+!> \brief initializes all fields of transport_env using the parameters read from
 !>        the corresponding input section
 !> \param[inout] input         the input file
 !> \param[inout] transport_env the transport_env to be initialized
@@ -469,7 +469,7 @@ CONTAINS
       rowptr_local => csr_mat%rowptr_local
       colind_local => csr_mat%colind_local
       nzerow_local => csr_mat%nzerow_local
-      nzvals_local => csr_mat%nzval_local%r_dp ! support real double percision for now
+      nzvals_local => csr_mat%nzval_local%r_dp ! support real double precision for now
 
       IF (SIZE(rowptr_local) == 0) THEN
          csr_interop_mat%rowptr_local = C_NULL_PTR
@@ -588,7 +588,7 @@ CONTAINS
    END SUBROUTINE convert_csr_interop_to_dbcsr
 
 ! **************************************************************************************************
-!> \brief extraxts zeff (effective nuclear charges per atom) and nsgf (the size
+!> \brief extracts zeff (effective nuclear charges per atom) and nsgf (the size
 !>   of spherical Gaussian basis functions per atom) from qs_env and initializes
 !>   the corresponding arrays in transport_env%params
 !> \param[in] qs_env qs environment

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -332,7 +332,7 @@ CONTAINS
                         CALL timeset(routineN//"_expansion", handle3)
                         ASSOCIATE (my_local_i_aL => local_i_aL(:, :, iiB), my_local_j_aL => local_j_aL(:, :, jjB))
 
-                           ! calculate the integrals (ia|jb) strating from my local data ...
+                           ! calculate the integrals (ia|jb) starting from my local data ...
                            local_ab = 0.0_dp
                            IF ((my_alpha_beta_case) .AND. (calc_forces)) THEN
                               local_ba = 0.0_dp
@@ -1936,7 +1936,7 @@ CONTAINS
       tag = 43
 
       IF (ij_index <= my_ij_pairs) THEN
-         ! somethig to send
+         ! something to send
          ! start with myself
          CALL timeset(routineN//"_comm2_w", handle2)
          DO irep = 0, num_integ_group - 1
@@ -2451,7 +2451,7 @@ CONTAINS
                END DO
             ELSE
                CALL timeset(routineN//"_comm", handle2)
-               ! no work to be done, possible messeges to be exchanged
+               ! no work to be done, possible messages to be exchanged
                DO proc_shift = 1, comm_exchange%num_pe - 1
                   proc_send = MODULO(comm_exchange%mepos + proc_shift, comm_exchange%num_pe)
                   proc_receive = MODULO(comm_exchange%mepos - proc_shift, comm_exchange%num_pe)
@@ -2459,7 +2459,7 @@ CONTAINS
                   send_ijk_index = num_ijk(proc_send)
 
                   IF (ijk_index <= send_ijk_index) THEN
-                     ! somethig to send
+                     ! something to send
                      ijk_counter_send = (ijk_index - MIN(1, integ_group_pos2color_sub(proc_send)))*ngroup + &
                                         integ_group_pos2color_sub(proc_send)
                      send_i = ijk_map(1, ijk_counter_send)

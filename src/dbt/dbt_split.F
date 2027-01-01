@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -63,7 +63,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Split tensor blocks into smaller blocks
 !> \param tensor_in Input tensor
-!> \param tensor_out Output tensor (splitted blocks)
+!> \param tensor_out Output tensor (split blocks)
 !> \param blk_size_i block sizes for each of the tensor dimensions
 !> \param nodata don't copy data from tensor_in to tensor_out
 !> \author Patrick Seewald

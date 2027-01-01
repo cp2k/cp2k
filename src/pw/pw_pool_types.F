@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -291,7 +291,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief creates a multigrid structure
 !> \param pools the multigrid pool (i.e. an array of pw_pool)
-!> \param pws the multigrid of coefficent you want to initialize
+!> \param pws the multigrid of coefficient you want to initialize
 !> \par History
 !>      07.2004 created [fawzi]
 !> \author Fawzi Mohamed

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -14,11 +14,8 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE ri_rs_kp_G_ll
-   USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
    USE kinds,                           ONLY: dp,&
                                               int_8
-   USE kpoint_lattice_fft,              ONLY: fft_profile_enabled
-   USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_para_env_type
@@ -26,6 +23,7 @@ MODULE ri_rs_kp_G_ll
                                               ll_batch_cols,&
                                               mpi_batches_of_ll,&
                                               pack_ll_columns,&
+                                              schedule_ll_columns,&
                                               send_receive_ll_batch
    USE ri_rs_kp_compute_d_lP_numeric,   ONLY: write_ri_rs_progress
    USE ri_rs_kp_types,                  ONLY: X_ll_fft_type
@@ -65,10 +63,12 @@ CONTAINS
 !> \param k_points_total k points the loop of the caller counts in total; 0: no progress lines
 !> \param next_progress next milestone of write_ri_rs_progress
 !> \param progress_start wall time at the start of the loop of the caller
+!> \param k_columns return representatives only and their column map for X_ll_k_to_cells
+!>        (unallocated when all k points are independent)
 ! **************************************************************************************************
    SUBROUTINE compute_G_ll_k_from_MOs(plan, env, orbitals, band_weights, G_ll_k, progress_unit, &
                                       progress_label, k_points_done, k_points_total, &
-                                      next_progress, progress_start)
+                                      next_progress, progress_start, k_columns)
       TYPE(X_ll_fft_type), INTENT(IN)                    :: plan
       TYPE(mp_para_env_type), INTENT(IN)                 :: env
       COMPLEX(KIND=dp), INTENT(IN)                       :: orbitals(:, :, :)
@@ -80,6 +80,7 @@ CONTAINS
       INTEGER(KIND=int_8), INTENT(IN), OPTIONAL          :: k_points_total
       INTEGER, INTENT(INOUT), OPTIONAL                   :: next_progress
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: progress_start
+      INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: k_columns(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_G_ll_k_from_MOs'
       REAL(KIND=dp), PARAMETER                           :: signs(2) = [1.0_dp, -1.0_dp]
@@ -88,17 +89,13 @@ CONTAINS
                                                             sent(:)
       INTEGER :: chunk_first, first, handle, i_band, i_batch, i_col, i_first, i_job, i_k_local, &
          i_sign, k_batch, n_active, n_active_max, n_bands, n_chunk, n_cols, n_grid, n_jobs, n_k, &
-         n_ll, n_owned, n_rank, n_round, n_scheduled, unit_nr
-      INTEGER(KIND=int_8)                                :: active_bands, possible_bands
+         n_ll, n_owned, n_rank, n_round, n_scheduled
       INTEGER, ALLOCATABLE                               :: active_columns(:, :), k_jobs(:), &
-                                                            recv_counts(:), recv_displs(:)
-      REAL(KIND=dp)                                      :: beta, seconds(4), started, total_started
+                                                            recv_counts(:), recv_displs(:), &
+                                                            schedule(:)
+      REAL(KIND=dp)                                      :: beta
 
       CALL timeset(routineN, handle)
-      IF (fft_profile_enabled) total_started = m_walltime()
-      seconds = 0.0_dp
-      active_bands = 0_int_8
-      possible_bands = 0_int_8
 
       n_grid = SIZE(orbitals, 1)
       n_bands = SIZE(orbitals, 2)
@@ -115,23 +112,21 @@ CONTAINS
       n_active_max = MAX(1, MAXVAL(COUNT(band_weights /= 0.0_dp, DIM=1)))
       ALLOCATE (scaled_orbitals(n_grid, n_active_max, n_chunk), active_columns(0:2, n_chunk))
       active_columns(0, :) = 0
-      ALLOCATE (sent(MAX(1, n_ll*k_batch)), k_jobs(k_batch), &
-                recv_counts(0:n_rank - 1), recv_displs(0:n_rank - 1))
-      IF (fft_profile_enabled) seconds(1) = m_walltime() - total_started
+      IF (n_rank > 1) ALLOCATE (sent(MAX(1, n_ll*k_batch)))
+      ALLOCATE (k_jobs(k_batch), recv_counts(0:n_rank - 1), recv_displs(0:n_rank - 1))
+      CALL schedule_ll_columns(plan, plan%G_ll_source_k, schedule, k_columns)
       DO i_first = 1, n_k, n_rank*k_batch
          n_round = MIN(n_rank*k_batch, n_k - i_first + 1)
-         CALL mpi_batches_of_ll(plan, plan%G_ll_source_k, env, i_first, n_round, 0, &
+         CALL mpi_batches_of_ll(plan, schedule, env, i_first, n_round, 0, &
                                 k_jobs, n_owned, n_scheduled, recv_counts, recv_displs)
-         IF (n_scheduled > 0) THEN
-            IF (fft_profile_enabled) started = m_walltime()
+         IF (n_owned > 0) THEN
             ! Scale at most one k point per thread, then distribute the blocks of grid columns
             ! independently so one owned k point can occupy the whole team.
-            !$OMP PARALLEL DEFAULT(NONE) IF(n_owned > 0) &
+            !$OMP PARALLEL DEFAULT(NONE) &
             !$OMP SHARED(band_weights, k_jobs, n_bands, n_chunk, n_grid, n_owned, n_rank) &
-            !$OMP SHARED(active_columns, orbitals, scaled_orbitals, sent, plan) &
+            !$OMP SHARED(active_columns, orbitals, scaled_orbitals, sent, plan, G_ll_k, k_columns, i_first) &
             !$OMP PRIVATE(chunk_first, G_ll, i_band, i_batch, i_col, i_job, i_k_local, n_active) &
-            !$OMP PRIVATE(beta, first, i_sign, n_cols, n_jobs) &
-            !$OMP REDUCTION(+:active_bands, possible_bands)
+            !$OMP PRIVATE(beta, first, i_sign, n_cols, n_jobs)
             ALLOCATE (G_ll(n_grid, MIN(n_grid, ll_batch_cols)))
             DO chunk_first = 1, n_owned, n_chunk
                n_jobs = MIN(n_chunk, n_owned - chunk_first + 1)
@@ -148,10 +143,6 @@ CONTAINS
                      END DO
                      active_columns(i_sign, i_job) = n_active
                   END DO
-                  IF (fft_profile_enabled) THEN
-                     active_bands = active_bands + INT(n_active, int_8)
-                     possible_bands = possible_bands + INT(n_bands, int_8)
-                  END IF
                END DO
                !$OMP END DO
                ! Successive blocks of grid columns grow in cost. Interleave them among threads.
@@ -177,18 +168,24 @@ CONTAINS
                         beta = 1.0_dp
                      END DO
                      IF (active_columns(2, i_job) == 0) G_ll(:, :) = z_zero
-                     CALL pack_ll_columns(plan, i_col, n_cols, G_ll, n_owned, i_batch, sent)
+                     IF (n_rank == 1) THEN
+                        ! With one rank write directly to the receive column.
+                        first = k_jobs(i_batch)
+                        IF (PRESENT(k_columns)) first = i_first + i_batch - 1
+                        CALL pack_ll_columns(plan, i_col, n_cols, G_ll, 1, 1, G_ll_k(:, 1, first))
+                     ELSE
+                        CALL pack_ll_columns(plan, i_col, n_cols, G_ll, n_owned, i_batch, sent)
+                     END IF
                   END DO
                END DO
                !$OMP END DO
             END DO
             DEALLOCATE (G_ll)
             !$OMP END PARALLEL
-            IF (fft_profile_enabled) seconds(2) = seconds(2) + m_walltime() - started
-            IF (fft_profile_enabled) started = m_walltime()
-            CALL send_receive_ll_batch(plan, plan%G_ll_source_k, env, i_first, n_round, 0, &
+         END IF
+         IF (n_rank > 1 .AND. n_scheduled > 0) THEN
+            CALL send_receive_ll_batch(plan, schedule, env, i_first, n_round, 0, &
                                        n_owned, sent, recv_counts, recv_displs, G_ll_k)
-            IF (fft_profile_enabled) seconds(3) = seconds(3) + m_walltime() - started
          END IF
          IF (PRESENT(k_points_total)) THEN
             IF (k_points_total > 0) THEN
@@ -198,26 +195,9 @@ CONTAINS
             END IF
          END IF
       END DO
-      IF (plan%n_G_ll_from_conjugate > 0) THEN
-         IF (fft_profile_enabled) started = m_walltime()
+      IF (.NOT. PRESENT(k_columns) .AND. plan%n_G_ll_from_conjugate > 0) THEN
          CALL fill_conjugate_ll(plan%G_ll_source_k, G_ll_k)
-         IF (fft_profile_enabled) seconds(3) = seconds(3) + m_walltime() - started
       END IF
-      IF (fft_profile_enabled) seconds(4) = m_walltime() - total_started
-      unit_nr = 0
-      IF (fft_profile_enabled) unit_nr = cp_logger_get_default_io_unit()
-      IF (unit_nr > 0) THEN
-         WRITE (unit_nr, '(T2,A)') 'G_LL_PROFILE| logger-rank wall seconds, no MPI reduction'
-         WRITE (unit_nr, '(T2,A,2I12)') 'G_LL_PROFILE| k points / local (l,l''): ', n_k, &
-            SIZE(G_ll_k, 1)
-         WRITE (unit_nr, '(T2,A,2I16)') 'G_LL_PROFILE| active / possible local band columns: ', &
-            active_bands, possible_bands
-         WRITE (unit_nr, '(T2,A,I12)') 'G_LL_PROFILE| k points per rank / exchange: ', k_batch
-         WRITE (unit_nr, '(T2,A,I12)') 'G_LL_PROFILE| conjugate k points reused: ', &
-            plan%n_G_ll_from_conjugate
-         WRITE (unit_nr, '(T2,A,4F12.6)') 'G_LL_PROFILE| setup/build/transfer/total: ', seconds
-      END IF
-      DEALLOCATE (scaled_orbitals, active_columns, sent, k_jobs, recv_counts, recv_displs)
 
       CALL timestop(handle)
 
@@ -247,8 +227,15 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: weights_follow_eigenvalues(:)
 
       INTEGER                                            :: i_k, i_minus_k, i_source, &
-                                                            i_source_minus_k
+                                                            i_source_minus_k, n_rank, owner, &
+                                                            partner
+      INTEGER, ALLOCATABLE                               :: input(:)
+      INTEGER :: jobs(0:SIZE(plan%ll_counts) - 1)
 
+      n_rank = SIZE(plan%ll_counts)
+      DO owner = 0, n_rank - 1
+         jobs(owner) = (SIZE(plan%input_to_native) + n_rank - 1 - owner)/n_rank
+      END DO
       CPASSERT(PRESENT(eigenvalues) .EQV. PRESENT(weights_follow_eigenvalues))
       DO i_source = 1, SIZE(plan%input_to_native)
          i_source_minus_k = plan%inverse%k_partner(i_source)
@@ -262,10 +249,29 @@ CONTAINS
                 1024.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, MAXVAL(ABS(eigenvalues(:, i_k))), &
                                               MAXVAL(ABS(eigenvalues(:, i_minus_k))))) CYCLE
          END IF
+         partner = MODULO(i_minus_k - 1, n_rank)
+         jobs(partner) = jobs(partner) - 1
          plan%G_ll_source_k(i_source_minus_k) = i_source
          plan%n_G_ll_from_conjugate = plan%n_G_ll_from_conjugate + 1
       END DO
 
+      ! A mixed shift or partial reuse can leave a few owners with an extra round.
+      ! Switch only verified pairs. Native order keeps the choice independent of the batch width.
+      IF (.NOT. PRESENT(eigenvalues) .OR. MAXVAL(jobs) - MINVAL(jobs) <= 1) RETURN
+      ALLOCATE (input(SIZE(plan%input_to_native)))
+      input(plan%input_to_native) = [(i_k, i_k=1, SIZE(input))]
+      DO i_minus_k = 1, SIZE(input)
+         i_source_minus_k = input(i_minus_k)
+         i_source = plan%G_ll_source_k(i_source_minus_k)
+         IF (i_source == i_source_minus_k) CYCLE
+         owner = MODULO(plan%input_to_native(i_source) - 1, n_rank)
+         partner = MODULO(i_minus_k - 1, n_rank)
+         IF (jobs(owner) <= jobs(partner) + 1) CYCLE
+         plan%G_ll_source_k(i_source) = i_source_minus_k
+         plan%G_ll_source_k(i_source_minus_k) = i_source_minus_k
+         jobs(owner) = jobs(owner) - 1
+         jobs(partner) = jobs(partner) + 1
+      END DO
    END SUBROUTINE G_ll_minus_k_from_conjugate_G_ll_k
 
 END MODULE ri_rs_kp_G_ll

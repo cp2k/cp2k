@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -12,10 +12,19 @@
 ! **************************************************************************************************
 MODULE ri_rs_kp_setup
    USE auto_ri_types,                   ONLY: auto_ri_type
+   USE cp_control_types,                ONLY: dft_control_type
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp
    USE kpoint_types,                    ONLY: kpoint_create,&
+                                              kpoint_grid_shape,&
                                               kpoint_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_kind_types,                   ONLY: qs_kind_type
+   USE qs_ks_types,                     ONLY: get_ks_env
+   USE qs_upf_inverse_hfx,              ONLY: qs_upf_ri_rs_kp
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE ri_rs_ao_on_grid,                ONLY: compute_ao_and_ri_support_radii
    USE ri_rs_grid_setup,                ONLY: setup_ri_rs_grid
    USE ri_rs_kp_compute_Z_lP,           ONLY: compute_Z_lP_q
@@ -33,6 +42,8 @@ MODULE ri_rs_kp_setup
 
    ! Tolerance for a sum of fractional k-point coordinates to be a reciprocal lattice vector.
    REAL(KIND=dp), PARAMETER :: eps_kpoint = 1.0E-8_dp
+   ! A shift of the k mesh further away from a multiple of 1/(2N) was written with too few digits
+   REAL(KIND=dp), PARAMETER :: eps_rounded_shift = 1.0E-15_dp
 
 CONTAINS
 
@@ -54,10 +65,11 @@ CONTAINS
 !> \param derivatives keep the intermediates of the derivatives with respect to Z_lP, M and V
 !> \param qpoints mesh of the momentum transfers q = k - k' with the size of the k mesh; default:
 !>        the k mesh
+!> \param hfx_env SCF environment for the USPP/PAW exchange fit
 ! **************************************************************************************************
    SUBROUTINE ri_rs_kp_create(ri_rs_kp, ri_rs, kpoints, nkp, auto_ri, ao_image_cells, &
                               ri_matrix_struct, eps_filter, regularization_RI, derivatives, &
-                              qpoints)
+                              qpoints, hfx_env)
       TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
       TYPE(ri_rs_env), INTENT(INOUT), TARGET             :: ri_rs
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -68,11 +80,16 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter, regularization_RI
       LOGICAL, INTENT(IN)                                :: derivatives
       TYPE(kpoint_type), OPTIONAL, POINTER               :: qpoints
+      TYPE(qs_environment_type), OPTIONAL, POINTER       :: hfx_env
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ri_rs_kp_create'
 
+      COMPLEX(dp), ALLOCATABLE                           :: correction(:, :, :)
       INTEGER                                            :: handle, i1, i2, i3, i_cell, iatom, &
                                                             ikind, ikp, lower(3), n_atom
+      TYPE(dft_control_type), POINTER                    :: control
+      TYPE(qs_kind_type), POINTER                        :: kinds(:)
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
       CALL timeset(routineN, handle)
 
@@ -141,8 +158,14 @@ CONTAINS
       CALL indices_of_minus_q(ri_rs_kp%qpoints%xkp(:, :nkp), ri_rs_kp%index_of_minus_q)
       CALL local_index_of_q_points_of_rank(ri_rs_kp%index_of_minus_q, ri_rs%para_env%num_pe, &
                                            ri_rs_kp%local_index_of_q)
+      IF (ri_rs%use_upf_augmentation) THEN
+         CPASSERT(PRESENT(hfx_env))
+         CALL get_qs_env(hfx_env, qs_kind_set=kinds, dft_control=control)
+         CALL get_ks_env(hfx_env%ks_env, upf_inverse=state)
+         CALL qs_upf_ri_rs_kp(state, kinds, ri_rs_kp, control%qs_control%eps_ppnl, correction)
+      END IF
       CALL compute_Z_lP_q(ri_rs_kp, ri_rs%grid_points, ri_rs_kp%local_index_of_q, &
-                          Z_lP_q=ri_rs_kp%Z_lP_q, Z_lP_zero=ri_rs_kp%Z_lP_zero)
+                          Z_lP_q=ri_rs_kp%Z_lP_q, Z_lP_zero=ri_rs_kp%Z_lP_zero, correction=correction)
 
       CALL timestop(handle)
 
@@ -209,15 +232,17 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints_scf, kpoints
       LOGICAL, INTENT(IN), OPTIONAL                      :: gamma_centred
 
+      CHARACTER(LEN=2*default_string_length)             :: mesh_and_shift
       INTEGER                                            :: i_dim, ikp, ix, iy, iz
-      INTEGER, DIMENSION(3)                              :: n_mesh
+      INTEGER, DIMENSION(3)                              :: n_mesh, shift_in_half_steps
       LOGICAL                                            :: no_shift
+      REAL(KIND=dp), DIMENSION(3)                        :: half_steps
 
       no_shift = .FALSE.
       IF (PRESENT(gamma_centred)) no_shift = gamma_centred
       NULLIFY (kpoints)
       CALL kpoint_create(kpoints)
-      n_mesh(:) = kpoints_scf%nkp_grid
+      n_mesh(:) = kpoint_grid_shape(kpoints_scf)
       kpoints%kp_scheme = "GENERAL"
       kpoints%nkp_grid(:) = n_mesh
       kpoints%nkp = PRODUCT(n_mesh)
@@ -229,14 +254,34 @@ CONTAINS
             kpoints%kp_shift(i_dim) = kpoints%kp_shift(i_dim) + 0.5_dp/REAL(n_mesh(i_dim), dp)
          END IF
       END DO
+      ! The mesh holds -k for every k only if the shift is a multiple of half a mesh step
+      half_steps(:) = REAL(2*n_mesh, dp)*kpoints%kp_shift
+      shift_in_half_steps(:) = NINT(half_steps)
+      WRITE (mesh_and_shift, "(3(1X,I0),A,3(1X,F19.16))") n_mesh, " with the shift", &
+         kpoints%kp_shift
+      IF (ANY(ABS(half_steps - shift_in_half_steps) > eps_kpoint)) THEN
+         CALL cp_abort(__LOCATION__, "RI-RS needs -k for every k-point k of the mesh"// &
+                       TRIM(mesh_and_shift)//". For N k-points in a direction, the shift "// &
+                       "must be a multiple of 1/(2N). Write it with at least 16 digits, "// &
+                       "for example 0.0833333333333333 instead of 0.0833 for 1/12. "// &
+                       "For a mesh with the Gamma point, use GAMMA_CENTERED instead of a shift.")
+      ELSE IF (ANY(ABS(half_steps - shift_in_half_steps) > eps_rounded_shift*2*n_mesh)) THEN
+         CALL cp_warn(__LOCATION__, "The k-point mesh"//TRIM(mesh_and_shift)// &
+                      " has a rounded shift: a mesh with the Gamma point misses it "// &
+                      "slightly. RI-RS uses the nearest multiple of 1/(2N) for N k-points "// &
+                      "in a direction. For a mesh with the Gamma point, better use "// &
+                      "GAMMA_CENTERED instead of a shift.")
+      END IF
       ALLOCATE (kpoints%xkp(3, kpoints%nkp), kpoints%wkp(kpoints%nkp))
+      ! The numerator is an integer: adding the rounded shift itself (0.08333333333333 for 1/12)
+      ! would give 1E-15 instead of q = 0, where the Coulomb matrix V(q) ~ 1/q² is singular
       ikp = 0
       DO ix = 1, n_mesh(1)
          DO iy = 1, n_mesh(2)
             DO iz = 1, n_mesh(3)
                ikp = ikp + 1
-               kpoints%xkp(:, ikp) = REAL(2*[ix, iy, iz] - n_mesh - 1, dp)/REAL(2*n_mesh, dp) + &
-                                     kpoints%kp_shift
+               kpoints%xkp(:, ikp) = REAL(2*[ix, iy, iz] - n_mesh - 1 + shift_in_half_steps, dp)/ &
+                                     REAL(2*n_mesh, dp)
             END DO
          END DO
       END DO

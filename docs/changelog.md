@@ -11,11 +11,16 @@
 - VoronoiIPZ collective variable for proton tracking
   ([#5592](https://github.com/cp2k/cp2k/pull/5592))
 - Native spin polarization for GFN1/2-xTB ([#5611](https://github.com/cp2k/cp2k/pull/5611))
-- RI-RS GW for molecular and periodic systems ([#5621](https://github.com/cp2k/cp2k/pull/5621),
+- RI-RS GW, RPA and Hartree-Fock exchange for molecular and periodic systems (incl. forces and
+  stress for RPA and HFX) ([#5621](https://github.com/cp2k/cp2k/pull/5621),
   [#5780](https://github.com/cp2k/cp2k/pull/5780), [#5918](https://github.com/cp2k/cp2k/pull/5918),
   [#6003](https://github.com/cp2k/cp2k/pull/6003), [#6036](https://github.com/cp2k/cp2k/pull/6036),
-  [#6447](https://github.com/cp2k/cp2k/pull/6447))
-- Linearized RT-BSE and open-shell BSE ([#5627](https://github.com/cp2k/cp2k/pull/5627))
+  [#6447](https://github.com/cp2k/cp2k/pull/6447), [#6627](https://github.com/cp2k/cp2k/pull/6627),
+  [#6721](https://github.com/cp2k/cp2k/pull/6721), [#6883](https://github.com/cp2k/cp2k/pull/6883),
+  [#6982](https://github.com/cp2k/cp2k/pull/6982), [#7135](https://github.com/cp2k/cp2k/pull/7135))
+- Linearized RT-BSE (incl. RT-TDHF, RT-RPA and pulse driving) and open-shell BSE
+  ([#5627](https://github.com/cp2k/cp2k/pull/5627), [#6735](https://github.com/cp2k/cp2k/pull/6735),
+  [#6912](https://github.com/cp2k/cp2k/pull/6912))
 - Tensorial DFT+U+J and self-consistent minimum-tracking linear response
   ([#5631](https://github.com/cp2k/cp2k/pull/5631))
 - Parallelize and extend Floquet-Bloch calculations
@@ -39,8 +44,9 @@
 - NNP: Add GPU offload for Behler-Parrinello force evaluation
   ([#5869](https://github.com/cp2k/cp2k/pull/5869))
 - Basis optimization for HOMO-LUMO gaps ([#5870](https://github.com/cp2k/cp2k/pull/5870))
-- Extend OT to k-points and fractional occupations ([#5874](https://github.com/cp2k/cp2k/pull/5874),
-  [#5887](https://github.com/cp2k/cp2k/pull/5887), [#5916](https://github.com/cp2k/cp2k/pull/5916))
+- Extend OT to k-points, fractional occupations and fixed-occupation ADDED_MOS
+  ([#5874](https://github.com/cp2k/cp2k/pull/5874), [#5887](https://github.com/cp2k/cp2k/pull/5887),
+  [#5916](https://github.com/cp2k/cp2k/pull/5916), [#6555](https://github.com/cp2k/cp2k/pull/6555))
 - Blocked Davidson diagonalization for k-points ([#5934](https://github.com/cp2k/cp2k/pull/5934))
 - External cube densities for Harris calculations and SCF initialization
   ([#5920](https://github.com/cp2k/cp2k/pull/5920), [#5921](https://github.com/cp2k/cp2k/pull/5921),
@@ -48,7 +54,11 @@
 - Analytical third XC derivatives ([#5951](https://github.com/cp2k/cp2k/pull/5951))
 - Single-constraint Blue Moon postprocessing ([#5981](https://github.com/cp2k/cp2k/pull/5981))
 - Improved standalone Wannier90 export ([#5983](https://github.com/cp2k/cp2k/pull/5983))
-- Inverse-Hessian BFGS updates ([#6017](https://github.com/cp2k/cp2k/pull/6017))
+- Optimized k-point MPI/OpenMP parallelism and RSKP transforms
+  ([#5993](https://github.com/cp2k/cp2k/pull/5993), [#6063](https://github.com/cp2k/cp2k/pull/6063),
+  [#6454](https://github.com/cp2k/cp2k/pull/6454))
+- Inverse-Hessian BFGS updates (now default for GEO_OPT and CELL_OPT)
+  ([#6017](https://github.com/cp2k/cp2k/pull/6017), [#6575](https://github.com/cp2k/cp2k/pull/6575))
 - Freeze-and-thaw embedding with external subsystem solvers
   ([#6037](https://github.com/cp2k/cp2k/pull/6037))
 - Native Wilson-loop, Chern/Z2, inversion and phason analysis
@@ -58,17 +68,21 @@
 - Direct Python interface to libcp2k ([#6060](https://github.com/cp2k/cp2k/pull/6060),
   [#6107](https://github.com/cp2k/cp2k/pull/6107))
 - Block-Davidson BSE eigensolver for TDA and ABBA ([#6095](https://github.com/cp2k/cp2k/pull/6095))
-- Lowdin DFT+U with k-points ([#6109](https://github.com/cp2k/cp2k/pull/6109))
-- Static COHSEX in conventional and tensor GW ([#6116](https://github.com/cp2k/cp2k/pull/6116),
-  [#6133](https://github.com/cp2k/cp2k/pull/6133))
+- Lowdin and tensorial DFT+U with k-points ([#6109](https://github.com/cp2k/cp2k/pull/6109),
+  [#6764](https://github.com/cp2k/cp2k/pull/6764))
+- Static COHSEX in conventional, tensor and RI-RS GW
+  ([#6116](https://github.com/cp2k/cp2k/pull/6116), [#6133](https://github.com/cp2k/cp2k/pull/6133),
+  [#6852](https://github.com/cp2k/cp2k/pull/6852))
 - Improved CELL_OPT constraints ([#6123](https://github.com/cp2k/cp2k/pull/6123))
-- Native norm-conserving UPF pseudopotentials ([#6143](https://github.com/cp2k/cp2k/pull/6143))
+- Native UPF pseudopotential support (norm-conserving, ultrasoft and PAW) across GPW and GAPW
+  ([#6143](https://github.com/cp2k/cp2k/pull/6143), [#6188](https://github.com/cp2k/cp2k/pull/6188),
+  [#6643](https://github.com/cp2k/cp2k/pull/6643), [#6920](https://github.com/cp2k/cp2k/pull/6920))
 - Spectral-localizer and quadratic-pseudospectrum analysis
   ([#6150](https://github.com/cp2k/cp2k/pull/6150))
 - Kubo transport with spin-orbit coupling and Hall response
   ([#6157](https://github.com/cp2k/cp2k/pull/6157))
-- Band-structure Fermi levels and second-variational SOC windows
-  ([#6205](https://github.com/cp2k/cp2k/pull/6205))
+- Band-structure Fermi levels, SOC energy window and spin texture
+  ([#6205](https://github.com/cp2k/cp2k/pull/6205), [#6659](https://github.com/cp2k/cp2k/pull/6659))
 - Extended dispersion support for the wB97X family ([#6236](https://github.com/cp2k/cp2k/pull/6236))
 - Low-spin ROKS with GAPW, including RI-HFX ([#6257](https://github.com/cp2k/cp2k/pull/6257),
   [#6496](https://github.com/cp2k/cp2k/pull/6496))
@@ -80,20 +94,64 @@
   ([#6393](https://github.com/cp2k/cp2k/pull/6393))
 - Exact RPA diagonalization for molecular GW ([#6399](https://github.com/cp2k/cp2k/pull/6399))
 - Augmented MOLOPT basis sets for GTH ([#6403](https://github.com/cp2k/cp2k/pull/6403))
+- MPI parallelization for DFT-D4 and tblite backends
+  ([#6424](https://github.com/cp2k/cp2k/pull/6424))
 - CELL_OPT: optimize cell in reduced constraint coordinates
   ([#6433](https://github.com/cp2k/cp2k/pull/6433))
-- General unit specification for SUBSYS/VELOCITY ([#6548](https://github.com/cp2k/cp2k/pull/6548))
-- IDPP initialization for Cartesian bands ([#6570](https://github.com/cp2k/cp2k/pull/6570))
+- Band structure unfolding for k-point calculations
+  ([#6458](https://github.com/cp2k/cp2k/pull/6458))
 - All requested local FFTs can be performed on the GPU by requesting PREFERRED_FFT_LIBRARY GPU
   (requires CUDA- or HIP-offloading). The value DEFAULT asks for GPU or, if GPU-support is not
   available, FFTW (via FFTW3 or MKL). ([#6475](https://github.com/cp2k/cp2k/pull/6475))
+- Constant-potential MD with work-function potentiostat and charge mixing
+  ([#6479](https://github.com/cp2k/cp2k/pull/6479), [#6699](https://github.com/cp2k/cp2k/pull/6699))
+- Nevanlinna analytic continuation with reliability marks for GW
+  ([#6495](https://github.com/cp2k/cp2k/pull/6495))
+- General unit specification for SUBSYS/VELOCITY ([#6548](https://github.com/cp2k/cp2k/pull/6548))
+- Klopman-Ohno Ewald summation for native GFN1-xTB ([#6554](https://github.com/cp2k/cp2k/pull/6554))
+- Native Skala Hessian actions for GPW linear response
+  ([#6556](https://github.com/cp2k/cp2k/pull/6556))
+- FIRE and FIRE2 optimizers for GEO_OPT, CELL_OPT and Cartesian NEB
+  ([#6568](https://github.com/cp2k/cp2k/pull/6568))
+- IDPP and sequential IDPP initialization for Cartesian bands
+  ([#6570](https://github.com/cp2k/cp2k/pull/6570), [#6612](https://github.com/cp2k/cp2k/pull/6612))
+- Solid-state NEB and dimer search with variable cells
+  ([#6574](https://github.com/cp2k/cp2k/pull/6574), [#6613](https://github.com/cp2k/cp2k/pull/6613))
+- Lindh spring model Hessian for BFGS CELL_OPT ([#6748](https://github.com/cp2k/cp2k/pull/6748))
+- QZ-RPA and ccGTH basis sets, expanded HF_POTENTIALS, new HF_SOC_POTENTIALS, and all-electron
+  potentials for Rb–Bi (excl. lanthanides) ([#6801](https://github.com/cp2k/cp2k/pull/6801),
+  [#6965](https://github.com/cp2k/cp2k/pull/6965), [#7143](https://github.com/cp2k/cp2k/pull/7143),
+  [#7180](https://github.com/cp2k/cp2k/pull/7180))
+- Initial implementation of Semiconductor Bloch Equations
+  ([#6812](https://github.com/cp2k/cp2k/pull/6812))
+- Local cuSOLVER eigensolves without cuSOLVERMp and automatic distributed generalized cuSOLVER
+  ([#6818](https://github.com/cp2k/cp2k/pull/6818), [#7087](https://github.com/cp2k/cp2k/pull/7087))
+- Spin-orbit coupling in DFT energy, forces, stress and band structures via GTH, and perturbative
+  energy/bands via X2C ([#6860](https://github.com/cp2k/cp2k/pull/6860),
+  [#6995](https://github.com/cp2k/cp2k/pull/6995))
+- Four-center ADMM-HFX with k-points for 2D and 3D periodic systems (energy, forces and stress)
+  ([#6879](https://github.com/cp2k/cp2k/pull/6879), [#6934](https://github.com/cp2k/cp2k/pull/6934))
+- Complex Jacobi orbital localization along RTP and EMD
+  ([#6911](https://github.com/cp2k/cp2k/pull/6911))
+- Exact two-component (X2C) scalar-relativistic Hamiltonian
+  ([#6970](https://github.com/cp2k/cp2k/pull/6970))
+- Native OpenMP and CUDA/HIP evaluation of semilocal ECPs (replacing bundled libgrpp)
+  ([#6971](https://github.com/cp2k/cp2k/pull/6971), [#7082](https://github.com/cp2k/cp2k/pull/7082))
+- Active-space embedding extensions: zero-temperature ensemble FCI and external socket solvers
+  (PySCF, SQD, VQE/ADAPT-VQE, PyBEST) ([#7063](https://github.com/cp2k/cp2k/pull/7063),
+  [#7067](https://github.com/cp2k/cp2k/pull/7067), [#7378](https://github.com/cp2k/cp2k/pull/7378),
+  [#7464](https://github.com/cp2k/cp2k/pull/7464))
+- Automatic active-space selection (AVAS, IAO, MAO, Wannier) and local spin analysis
+  ([#7068](https://github.com/cp2k/cp2k/pull/7068), [#7084](https://github.com/cp2k/cp2k/pull/7084))
+- Analytical stress for UKS ADMMS and ADMMP ([#7075](https://github.com/cp2k/cp2k/pull/7075))
+- Option to print unconstrained forces on fixed atoms (`INCLUDE_FIXED_ATOMS`)
+  ([#7127](https://github.com/cp2k/cp2k/pull/7127), [#7194](https://github.com/cp2k/cp2k/pull/7194))
 
 ### New Libraries
 
 - Skala/FTorch interface ([#5703](https://github.com/cp2k/cp2k/pull/5703))
 - Use libwignernj for exact Wigner symbols and Gaunt coefficients
   ([#5961](https://github.com/cp2k/cp2k/pull/5961))
-- **TODO**
 
 ### Breaking Changes
 
@@ -108,13 +166,32 @@
 - Require FFTW3 as hard dependency ([#6119](https://github.com/cp2k/cp2k/pull/6119))
 - PREFERRED_FFT_LIBRARY does not anymore take the values FFTSG and FFTW3. The
   Stefan-Goedecker-backend was removed. ([#6475](https://github.com/cp2k/cp2k/pull/6475))
+- Remove the `TSHPSC` interaction potential in MP2 ([#6593](https://github.com/cp2k/cp2k/pull/6593))
+- Print the full k-point list only with `KPOINTS%VERBOSE`
+  ([#6599](https://github.com/cp2k/cp2k/pull/6599))
+- Remove `LOCALIZE%METHOD CS` and restrict RTP/EMD localization to `METHOD JACOBI` or `NONE`
+  ([#6676](https://github.com/cp2k/cp2k/pull/6676), [#6911](https://github.com/cp2k/cp2k/pull/6911))
 - The availability of a GPU-aware-MPI library may increase the performance of future releases
   significantly. Please consider installing one on your GPU-based hardware (OpenMPI, MPICH).
   ([#6682](https://github.com/cp2k/cp2k/pull/6682))
+- Remove the `GRID` `DGEMM` backend and `APPLY_CUTOFF` keyword
+  ([#6778](https://github.com/cp2k/cp2k/pull/6778))
+- Replace legacy H, C, N and O GTH-HF pseudopotentials in `HF_POTENTIALS` (and `POTENTIAL`) with
+  scalar-relativistic sets ([#6801](https://github.com/cp2k/cp2k/pull/6801),
+  [#6965](https://github.com/cp2k/cp2k/pull/6965))
+- Remove `APPROX_KP_EXTRAPOL` and k-mesh extrapolation in periodic large-cell Γ-point GW
+  ([#6852](https://github.com/cp2k/cp2k/pull/6852))
+- Remove obsolete `DFT%RELATIVISTIC` keywords (`TRANSFORMATION`, `Z_CUTOFF`, `POTENTIAL`,
+  `ZORA_TYPE FULL`); `METHOD ZORA` now defaults to `SCMP`
+  ([#6961](https://github.com/cp2k/cp2k/pull/6961))
 - A constant `DFT%EFIELD` normalises `POLARISATION` to length 1 (as time-dependent fields and
   `DFT%PERIODIC_EFIELD` do) and uses `AMPLITUDE` as the field strength
   ([#7031](https://github.com/cp2k/cp2k/pull/7031))
-- **TODO**
+- Reject PDB coordinate files containing multiple `MODEL` records
+  ([#7133](https://github.com/cp2k/cp2k/pull/7133))
+- Regenerate `BASIS_ADMM_UZH` from original ATOM inputs without retaining the old buggy sets; ADMM
+  hybrid-functional results may change significantly
+  ([#7216](https://github.com/cp2k/cp2k/pull/7216))
 
 ### Fixes
 
@@ -161,13 +238,83 @@
   ([#6370](https://github.com/cp2k/cp2k/pull/6370))
 - Fix native D4 smooth-cutoff ([#6424](https://github.com/cp2k/cp2k/pull/6424))
 - EMD/RTP fixes ([#6431](https://github.com/cp2k/cp2k/pull/6431),
-  [#6527](https://github.com/cp2k/cp2k/pull/6527), [#6531](https://github.com/cp2k/cp2k/pull/6533))
+  [#6527](https://github.com/cp2k/cp2k/pull/6527), [#6533](https://github.com/cp2k/cp2k/pull/6533),
+  [#6904](https://github.com/cp2k/cp2k/pull/6904))
 - GFN1 native fixes ([#6462](https://github.com/cp2k/cp2k/pull/6462))
 - Fix MO dimensions and restarts after linear dependency removal
   ([#6494](https://github.com/cp2k/cp2k/pull/6494), [#6510](https://github.com/cp2k/cp2k/pull/6510))
 - NEB wfn history fixes ([#6545](https://github.com/cp2k/cp2k/pull/6545),
   [#6578](https://github.com/cp2k/cp2k/pull/6578))
-- **TODO**
+- Include molecular rotational symmetry number in thermochemistry
+  ([#6560](https://github.com/cp2k/cp2k/pull/6560))
+- Fix low-scaling GW v_xc for hybrids/ADMM and UKS occupations
+  ([#6607](https://github.com/cp2k/cp2k/pull/6607), [#6877](https://github.com/cp2k/cp2k/pull/6877))
+- Fix ADMM k-point folded exchange and honor explicit RI-HFX short-range cutoffs
+  ([#6610](https://github.com/cp2k/cp2k/pull/6610), [#6628](https://github.com/cp2k/cp2k/pull/6628))
+- Drop fixed-width assumptions in CUBE reader ([#6661](https://github.com/cp2k/cp2k/pull/6661))
+- Fix TDDFT ADMM-GAPW forces and triplet/UKS LYP and B88 derivatives
+  ([#6662](https://github.com/cp2k/cp2k/pull/6662), [#7298](https://github.com/cp2k/cp2k/pull/7298),
+  [#7306](https://github.com/cp2k/cp2k/pull/7306))
+- Fix FIST neighbor-list pair weights and lost pairs when combining many-body and pair potentials
+  ([#6667](https://github.com/cp2k/cp2k/pull/6667), [#7498](https://github.com/cp2k/cp2k/pull/7498))
+- Fix GGA near-zero gradient, finer XC grid with CELL_REF, and spin-polarized PZ81/BEEF functionals
+  ([#6706](https://github.com/cp2k/cp2k/pull/6706), [#6742](https://github.com/cp2k/cp2k/pull/6742),
+  [#7320](https://github.com/cp2k/cp2k/pull/7320), [#7506](https://github.com/cp2k/cp2k/pull/7506))
+- Fix RPA/MP2/GW/BSE orbital indexing and SYRK RPA gradients
+  ([#6720](https://github.com/cp2k/cp2k/pull/6720), [#7232](https://github.com/cp2k/cp2k/pull/7232),
+  [#7342](https://github.com/cp2k/cp2k/pull/7342))
+- Fix CELL_OPT reference-cell gradients and GEO_OPT Lindh α table
+  ([#6751](https://github.com/cp2k/cp2k/pull/6751), [#6753](https://github.com/cp2k/cp2k/pull/6753))
+- Fix UKS smearing FIXED_MAGNETIC_MOMENT, k-point RELAX_MULTIPLICITY and smearing restarts
+  ([#6749](https://github.com/cp2k/cp2k/pull/6749), [#7025](https://github.com/cp2k/cp2k/pull/7025),
+  [#7228](https://github.com/cp2k/cp2k/pull/7228), [#7317](https://github.com/cp2k/cp2k/pull/7317))
+- Improve density mixing for spin-polarized, hybrid, multisecant and ROKS calculations
+  ([#6754](https://github.com/cp2k/cp2k/pull/6754), [#7270](https://github.com/cp2k/cp2k/pull/7270),
+  [#7475](https://github.com/cp2k/cp2k/pull/7475), [#7499](https://github.com/cp2k/cp2k/pull/7499))
+- Fix native DFT-D4 field-free EEQ charges, DFT-D4 FACTOR_S9_TERM scaling and DFT-D3 periodic
+  three-body weights ([#6782](https://github.com/cp2k/cp2k/pull/6782),
+  [#7318](https://github.com/cp2k/cp2k/pull/7318), [#7331](https://github.com/cp2k/cp2k/pull/7331))
+- Allow atomic-guess magnetization on closed-shell valence atoms and accept negative-entry cell
+  vectors ([#6785](https://github.com/cp2k/cp2k/pull/6785),
+  [#6794](https://github.com/cp2k/cp2k/pull/6794))
+- Fix NaN in grid collocate/integrate for small cell angles and GAPW contracted-shell one-center
+  expansion ([#6844](https://github.com/cp2k/cp2k/pull/6844),
+  [#7126](https://github.com/cp2k/cp2k/pull/7126))
+- Fix atomic relativistic transformation (DKH, ZORA) for contracted basis sets
+  ([#6857](https://github.com/cp2k/cp2k/pull/6857))
+- Fix DFT+U stress tensor for MULLIKEN and MULLIKEN_CHARGES
+  ([#6867](https://github.com/cp2k/cp2k/pull/6867))
+- Fix nonlocal vdW aborts on blocked density grids and multi-rank NON_LOCAL CUTOFF
+  ([#6910](https://github.com/cp2k/cp2k/pull/6910), [#6921](https://github.com/cp2k/cp2k/pull/6921))
+- Fix overlap forces/stress after complex k-point DIIS, pure-HF EXTERNAL_POTENTIAL and
+  non-overlapping k-point HFX pairs ([#6953](https://github.com/cp2k/cp2k/pull/6953),
+  [#7430](https://github.com/cp2k/cp2k/pull/7430), [#7449](https://github.com/cp2k/cp2k/pull/7449))
+- Fix MD restart preservation of CSVR barostat time constants and thermostat states
+  ([#6963](https://github.com/cp2k/cp2k/pull/6963), [#7265](https://github.com/cp2k/cp2k/pull/7265))
+- Fix Becke CDFT periodicity/triclinic cells and mixed-CDFT load balancing/gradients
+  ([#7092](https://github.com/cp2k/cp2k/pull/7092), [#7123](https://github.com/cp2k/cp2k/pull/7123))
+- Fix virtual-site MPI force distribution, FIXED_ATOMS motion/DOF, and stop on non-virtual-site MASS
+  0 atoms ([#7246](https://github.com/cp2k/cp2k/pull/7246),
+  [#7264](https://github.com/cp2k/cp2k/pull/7264), [#7280](https://github.com/cp2k/cp2k/pull/7280),
+  [#7281](https://github.com/cp2k/cp2k/pull/7281))
+- Fix coupled input-function derivatives, EXTERNAL_POTENTIAL ATOMS_LIST and harmonic improper angle
+  wrapping ([#7254](https://github.com/cp2k/cp2k/pull/7254),
+  [#7260](https://github.com/cp2k/cp2k/pull/7260), [#7295](https://github.com/cp2k/cp2k/pull/7295))
+- Fix moments with EPS_FILTER_MATRIX and localized/periodic dipoles in xTB, DFTB and FIST
+  ([#7271](https://github.com/cp2k/cp2k/pull/7271), [#7459](https://github.com/cp2k/cp2k/pull/7459),
+  [#7460](https://github.com/cp2k/cp2k/pull/7460), [#7477](https://github.com/cp2k/cp2k/pull/7477))
+- Fix LINRES/NMR restarts, non-orthorhombic nearest images and OT-localized properties
+  ([#7282](https://github.com/cp2k/cp2k/pull/7282), [#7283](https://github.com/cp2k/cp2k/pull/7283),
+  [#7296](https://github.com/cp2k/cp2k/pull/7296))
+- Fix metadynamics REFLECTIVE walls and duplicate LANGEVIN hill additions
+  ([#7284](https://github.com/cp2k/cp2k/pull/7284), [#7456](https://github.com/cp2k/cp2k/pull/7456))
+- Fix G3X3/G4X6 constraints and COLVAR &POINT, POPULATION and signed DISTANCE derivatives
+  ([#7288](https://github.com/cp2k/cp2k/pull/7288), [#7302](https://github.com/cp2k/cp2k/pull/7302),
+  [#7328](https://github.com/cp2k/cp2k/pull/7328), [#7334](https://github.com/cp2k/cp2k/pull/7334))
+- Conserve charge in Gaussian Hirshfeld and Hirshfeld-I analysis
+  ([#7391](https://github.com/cp2k/cp2k/pull/7391))
+- Fix STM image crash with GAPW and TREXIO/CASINO FULL_KPOINT_GRID export
+  ([#7500](https://github.com/cp2k/cp2k/pull/7500), [#7508](https://github.com/cp2k/cp2k/pull/7508))
 
 ______________________________________________________________________
 
@@ -294,7 +441,7 @@ ______________________________________________________________________
 
 - Fix missing (zero) orbital eigenvalues in the MOLDEN output
   ([#4364](https://github.com/cp2k/cp2k/pull/4364))
-- Fix gradient for peridic systems with tblite([#4397](https://github.com/cp2k/cp2k/pull/4397))
+- Fix gradient for periodic systems with tblite([#4397](https://github.com/cp2k/cp2k/pull/4397))
 - Fix stress tensor in tblite ([#4406](https://github.com/cp2k/cp2k/pull/4406))
 - Fix force constant in vibrational analysis ([#4427](https://github.com/cp2k/cp2k/pull/4427))
 - Fix molecule indexing when using MULTIPLE_UNIT_CELL
@@ -820,7 +967,7 @@ ______________________________________________________________________
 - Speedup for LRIGPW method
 - Support for the [ASE](https://wiki.fysik.dtu.dk/ase/) Python toolkit.
 - Updated [toolchain](https://github.com/cp2k/cp2k/tree/master/tools/toolchain)
-- Saveguard against known issue with CUDA cufft 7.0
+- Safeguard against known issue with CUDA cufft 7.0
 - Polarized atomic orbitals
 - REPEAT variant of the RESP atomic charge fitting method
 - Streamlined error handling
@@ -849,7 +996,7 @@ ______________________________________________________________________
 - New build-system, replaced makedepf90 with novel makedep.py
 - Started splitting code into sub-directories (packages) with well defined dependencies among each
   other
-- Auto-tunning framework for DBCSR cuda-kernels and many readily optimized kernel-parameters
+- Auto-tuning framework for DBCSR cuda-kernels and many readily optimized kernel-parameters
 - QM/MM for DFTB
 - LRIGPW
 - Hirshfeld population analysis

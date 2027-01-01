@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -50,7 +50,7 @@ MODULE qs_subsys_methods
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Creates a qs_subsys. Optionally an existsing cp_subsys is used.
+!> \brief Creates a qs_subsys. Optionally an existing cp_subsys is used.
 !> \param subsys ...
 !> \param para_env ...
 !> \param root_section ...

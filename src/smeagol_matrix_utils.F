@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -288,7 +288,7 @@ CONTAINS
       ! All non-zero matrix elements on a given row are stored on the same parallel process
       siesta_struct%ncols = nrows_total*ncells_siesta_total
 
-      ! allocate at least one array element to avoid SIGFAULT when passing unallocated arrays to subroutines
+      ! allocate at least one array element to avoid SEGFAULT when passing unallocated arrays to subroutines
       IF (nrows_local == 0) nrows_local = 1
 
       ALLOCATE (siesta_struct%n_nonzero_cols(nrows_local))

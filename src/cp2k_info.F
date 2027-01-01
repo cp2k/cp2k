@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -48,7 +48,7 @@ MODULE cp2k_info
 
    !!! Keep version in sync with CMakeLists.txt !!!
    CHARACTER(LEN=*), PARAMETER :: cp2k_version = "CP2K version 2026.2 (Development Version)"
-   CHARACTER(LEN=*), PARAMETER :: cp2k_year = "2026"
+   CHARACTER(LEN=*), PARAMETER :: cp2k_year = "2027"
    CHARACTER(LEN=*), PARAMETER :: cp2k_home = "https://www.cp2k.org/"
 
    ! compile time information
@@ -71,7 +71,7 @@ MODULE cp2k_info
    CHARACTER(LEN=*), PARAMETER :: compile_host = "unknown: -D__COMPILE_HOST=?"
 #endif
 
-   ! Local runtime informations
+   ! Local runtime information
    CHARACTER(LEN=default_path_length), PUBLIC       :: r_cwd
    CHARACTER(LEN=default_string_length), PUBLIC     :: r_host_name, r_user_name
    CHARACTER(LEN=timestamp_length), PUBLIC          :: r_timestamp
@@ -172,6 +172,9 @@ CONTAINS
 #endif
 #if defined(__ACE)
       flags = TRIM(flags)//" ace"
+#endif
+#if defined(__PROKYON)
+      flags = TRIM(flags)//" prokyon"
 #endif
 #if defined(__DEEPMD)
       flags = TRIM(flags)//" deepmd"
@@ -305,6 +308,9 @@ CONTAINS
 #if defined(__NO_OFFLOAD_NNP)
       flags = TRIM(flags)//" no_offload_nnp"
 #endif
+#if defined(__NO_OFFLOAD_EWALD)
+      flags = TRIM(flags)//" no_offload_ewald"
+#endif
 #if defined(__OFFLOAD_PROFILING)
       flags = TRIM(flags)//" offload_profiling"
 #endif
@@ -374,7 +380,7 @@ CONTAINS
          "******************************************************************************", &
          "*                                                                            *", &
          "*   CP2K: A general program to perform molecular dynamics simulations        *", &
-         "*   Copyright (C) 2000-2026  CP2K developer group <https://www.cp2k.org/>    *", &
+         "*   Copyright (C) 2000-2027  CP2K developer group <https://www.cp2k.org/>    *", &
          "*                                                                            *", &
          "*   This program is free software: you can redistribute it and/or modify     *", &
          "*   it under the terms of the GNU General Public License as published by     *", &

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -399,7 +399,7 @@ CONTAINS
          DEALLOCATE (max_contr)
       END IF !do_screen
 
-      !To minimize memory ops in contraction, we need to pre-allocate buffers, pre-tranpose sphi_a
+      !To minimize memory ops in contraction, we need to pre-allocate buffers, pre-transpose sphi_a
       !and also trim sphi in general to have contiguous arrays
       ALLOCATE (tspa(max_nset, nbasis), spb(max_nset, nbasis), spc(max_nset, nbasis))
       DO ibasis = 1, nbasis
@@ -641,7 +641,7 @@ CONTAINS
    END SUBROUTINE fill_pqX_tensor
 
 ! **************************************************************************************************
-!> \brief Builds a neighbor lists set for overlaping 2-center S_ab, where b is restricted on a
+!> \brief Builds a neighbor lists set for overlapping 2-center S_ab, where b is restricted on a
 !>        a given list of atoms. Used for Coulomb RI where (aI|P) = sum_b C_bI (ab|P), where
 !>        contraction coeff C_bI is assumed to be non-zero only on excited atoms
 !> \param ab_list the neighbor list
@@ -738,12 +738,12 @@ CONTAINS
    END SUBROUTINE build_xas_tdp_ovlp_nl
 
 ! **************************************************************************************************
-!> \brief Builds a neighbor lists set taylored for 3-center integral within XAS TDP, such that only
+!> \brief Builds a neighbor lists set tailored for 3-center integral within XAS TDP, such that only
 !>        excited atoms are taken into account for the list_c
 !> \param ac_list the neighbor list ready for 3-center integrals
 !> \param basis_a basis set list for atom a
 !> \param basis_c basis set list for atom c
-!> \param op_type to indicate whther the list should be built with overlap, Coulomb or else in mind
+!> \param op_type to indicate whether the list should be built with overlap, Coulomb or else in mind
 !> \param qs_env ...
 !> \param excited_atoms the indices of the excited atoms to consider (if not given, all atoms are taken)
 !> \param x_range in case some truncated/screened operator is used, gives its range

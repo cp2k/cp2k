@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -273,9 +273,9 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, nshell, orbitals
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf, l, last_sgf
       LOGICAL                                            :: debug, dft_plus_u_atom, do_kpoints, &
-                                                            found, if_plus_j, just_energy, smear
+                                                            found, if_plus_j, just_energy, smear, mtlr_kind, target_atom
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: orb_occ
-      REAL(KIND=dp) :: eps_scf, eps_u_ramping, fspin, hund_j, occ, perturbation_strength, sij, &
+      REAL(KIND=dp) :: eps_scf, eps_u_ramping, fspin, hund_j, occ, sij, &
                        trq, trq2, trqxq_hund_j, u_minus_j, u_minus_j_target, u_ramping
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigval, q_eigval
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: orbq, q_eigvec, q_matrix, q_opp_matrix, &
@@ -329,7 +329,7 @@ CONTAINS
       energy%dft_plus_u = 0.0_dp
 
       nspin = dft_control%nspins
-      IF (dft_control%mtlr_dft_with_perturbation) THEN
+      IF (dft_control%mtlr%ikind > 0) THEN
          IF (.NOT. ASSOCIATED(matrix_vhxc)) THEN
             CPABORT("MTLR requires the projected Hxc matrix for every spin channel.")
          END IF
@@ -400,7 +400,7 @@ CONTAINS
             IF (eigval(i) > 0._dp) THEN
                slam(i, 1) = SQRT(eigval(i))
             ELSE
-               CPABORT("S matrix not positive definit")
+               CPABORT("S matrix not positive definite")
             END IF
          END DO
          DO i = 1, nsgf
@@ -450,9 +450,7 @@ CONTAINS
          END IF
          CALL dbcsr_set(sm_v, 0.0_dp)
 
-         IF (dft_control%mtlr_dft_with_perturbation) THEN
-            IF (ispin == 1) perturbation_strength = 0.9_dp*dft_control%perturbation_strength
-            IF (ispin == 2) perturbation_strength = 1.1_dp*dft_control%perturbation_strength
+         IF (dft_control%mtlr%ikind > 0) THEN
             IF (.NOT. ASSOCIATED(matrix_vhxc(ispin)%matrix)) THEN
                CPABORT("MTLR projected Hxc matrix is not initialized.")
             END IF
@@ -559,7 +557,8 @@ CONTAINS
                END IF
             END IF
 
-            IF (u_minus_j == 0.0_dp .AND. hund_j == 0.0_dp) CYCLE
+            mtlr_kind = dft_control%mtlr%ikind == ikind
+            IF (u_minus_j == 0.0_dp .AND. hund_j == 0.0_dp .AND. .NOT. mtlr_kind) CYCLE
 
             ! Load the required Gaussian basis set data
             CALL get_gto_basis_set(gto_basis_set=orb_basis_set, &
@@ -592,10 +591,9 @@ CONTAINS
                q_opp_matrix(:, :) = 0.0_dp
             END IF
 
-            IF (dft_control%mtlr_dft_with_perturbation .AND. &
-                dft_control%mtlr_ikind == ikind) THEN
-               dft_control%vhxc(ispin) = 0.0_dp
-               dft_control%trq(ispin) = 0.0_dp
+            IF (mtlr_kind) THEN
+               dft_control%mtlr%vhxc(ispin) = 0.0_dp
+               dft_control%mtlr%trq(ispin) = 0.0_dp
             END IF
 
             ! Print headline if requested
@@ -639,9 +637,9 @@ CONTAINS
                                          block=q_opp_block, &
                                          found=found)
                END IF
-               IF (dft_control%mtlr_dft_with_perturbation .AND. &
-                   dft_control%mtlr_ikind == ikind .AND. &
-                   qs_kind_set(ikind)%dft_plus_u%lr_atom == atom_a) THEN
+               target_atom = dft_control%mtlr%atom == atom_a
+               NULLIFY (vhxc_block)
+               IF (target_atom) THEN
                   CALL dbcsr_get_block_p(matrix=sm_vhxc, &
                                          row=atom_a, &
                                          col=atom_a, &
@@ -657,10 +655,9 @@ CONTAINS
                      IF (hund_j /= 0.0_dp .AND. nspin == 2 .AND. ASSOCIATED(q_opp_block)) THEN
                         q_opp_matrix(i, i) = q_opp_block(isgf, isgf)
                      END IF
-                     IF (ASSOCIATED(vhxc_block) .AND. dft_control%mtlr_dft_with_perturbation .AND. &
-                         dft_control%mtlr_ikind == ikind .AND. qs_kind_set(ikind)%dft_plus_u%lr_atom == atom_a) THEN
-                        dft_control%vhxc(ispin) = dft_control%vhxc(ispin) + vhxc_block(isgf, isgf)
-                        dft_control%trq(ispin) = dft_control%trq(ispin) + q_block(isgf, isgf)
+                     IF (ASSOCIATED(vhxc_block)) THEN
+                        dft_control%mtlr%vhxc(ispin) = dft_control%mtlr%vhxc(ispin) + vhxc_block(isgf, isgf)
+                        dft_control%mtlr%trq(ispin) = dft_control%mtlr%trq(ispin) + q_block(isgf, isgf)
                      END IF
                   END DO
 
@@ -753,10 +750,8 @@ CONTAINS
                            isgf = shell_sgf(i)
                            IF (i == j) THEN
                               v_block(isgf, isgf) = u_minus_j*(0.5_dp - fspin*q_matrix(i, i))
-                              IF (dft_control%mtlr_dft_with_perturbation .AND. &
-                                  dft_control%mtlr_ikind == ikind .AND. &
-                                  qs_kind_set(ikind)%dft_plus_u%lr_atom == atom_a) THEN
-                                 v_block(isgf, isgf) = v_block(isgf, isgf) + perturbation_strength
+                              IF (target_atom) THEN
+                                 v_block(isgf, isgf) = v_block(isgf, isgf) + dft_control%mtlr%shift(ispin)
                               END IF
                            ELSE
                               CPASSERT(ABS(q_matrix(j, i)) < 1.0E-14_dp)
@@ -853,11 +848,10 @@ CONTAINS
 
             END DO ! next atom "iatom" of atomic kind "ikind"
 
-            IF (dft_control%mtlr_dft_with_perturbation .AND. &
-                dft_control%mtlr_ikind == ikind) THEN
-               dft_control%vhxc(ispin) = dft_control%vhxc(ispin)/REAL(n, dp)
-               CALL para_env%sum(dft_control%vhxc(ispin))
-               CALL para_env%sum(dft_control%trq(ispin))
+            IF (mtlr_kind) THEN
+               dft_control%mtlr%vhxc(ispin) = dft_control%mtlr%vhxc(ispin)/REAL(n, dp)
+               CALL para_env%sum(dft_control%mtlr%vhxc(ispin))
+               CALL para_env%sum(dft_control%mtlr%trq(ispin))
             END IF
 
             DEALLOCATE (shell_sgf, q_matrix)
@@ -994,9 +988,6 @@ CONTAINS
       CALL get_qs_env(qs_env, kpoints=kpoints, atomic_kind_set=kinds_set, qs_kind_set=qs_kinds, &
                       particle_set=particles, dft_control=dft_control)
       tensorial = dft_control%plus_u_method_id == plus_u_tensorial
-      IF (dft_control%mtlr_dft_with_perturbation) THEN
-         CPABORT("MTLR with projected DFT+U and k-points is not implemented")
-      END IF
       DO ik = 1, SIZE(kpoints%kp_sym)
          IF (kpoints%kp_sym(ik)%kpoint_sym%apply_symmetry) THEN
             CPABORT("Projected DFT+U requires a full k-point grid or time-reversal-only reduction")
@@ -1021,11 +1012,6 @@ CONTAINS
          IF (.NOT. active) CYCLE
          IF (ASSOCIATED(orbitals)) THEN
             CPABORT("Projected DFT+U with k-points does not support ENFORCE_OCCUPATION")
-         END IF
-         IF (tensorial) THEN
-            IF (qs_kinds(ikind)%dft_plus_u%do_mtlr .OR. qs_kinds(ikind)%dft_plus_u%u_j_loop) THEN
-               CPABORT("Self-consistent U/J with tensorial DFT+U and k-points is not implemented")
-            END IF
          END IF
          IF (u == 0.0_dp .AND. j == 0.0_dp) CYCLE
          CALL get_atomic_kind(kinds_set(ikind), atom_list=atoms)
@@ -1299,9 +1285,9 @@ CONTAINS
          CALL kpoint_operator_context_create(ctx, kpoints, fmwork, SIZE(density, 1))
          kp => kpoints%kp_env(1)
          IF (kpoints%use_real_wfn) THEN
-            CALL cp_fm_create(pmat, kp%pmat(1, 1)%matrix_struct)
+            CALL cp_fm_create(pmat, kp%density_struct)
          ELSE
-            CALL cp_cfm_create(cpmat, kp%pmat(1, 1)%matrix_struct)
+            CALL cp_cfm_create(cpmat, kp%density_struct)
          END IF
          kplocal = SIZE(kpoints%kp_env)
          kpmax = MAXVAL(kpoints%kp_dist(2, :) - kpoints%kp_dist(1, :) + 1)
@@ -1363,19 +1349,18 @@ CONTAINS
    END SUBROUTINE plus_u_kp_population
 
 ! **************************************************************************************************
-!> \brief Project and reduce a Bloch density with one accumulator and matrix workspace per worker.
+!> \brief Project a Bloch density and reduce the on-site occupations.
 !> \param kpoints Selected overlap columns and parallel distribution.
 !> \param q Weighted occupations; does not change the ground-state occupation caches.
-!> \param density Optional split-complex response; absent uses the current Bloch density.
+!> \param cdensity Optional complex response. If absent, use the SCF density.
 ! **************************************************************************************************
-   SUBROUTINE plus_u_kp_project(kpoints, q, density)
+   SUBROUTINE plus_u_kp_project(kpoints, q, cdensity)
       TYPE(kpoint_type), POINTER                         :: kpoints
       REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: q(:, :)
-      TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: density(:, :, :)
+      TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: cdensity(:, :)
 
       INTEGER                                            :: handle, ik, ispin, kplocal, m, nspin, &
-                                                            nworkers, thread
-      TYPE(cp_cfm_type), ALLOCATABLE                     :: work(:)
+                                                            nworkers
       TYPE(kpoint_env_type), POINTER                     :: kp
 
       m = SIZE(q, 1)
@@ -1383,40 +1368,26 @@ CONTAINS
       CALL timeset("plus_u_kp_population", handle)
       nspin = SIZE(q, 2)
       kplocal = SIZE(kpoints%kp_env)
-      kp => kpoints%kp_env(1)
       nworkers = 1
 !$    IF (kpoints%para_env_kp%num_pe == 1) nworkers = MIN(omp_get_max_threads(), kplocal)
-      ALLOCATE (work(nworkers))
       q(:, :) = 0.0_dp
-      IF (PRESENT(density) .OR. .NOT. kpoints%use_real_wfn) THEN
-         DO thread = 1, nworkers
-            CALL cp_cfm_create(work(thread), kp%pmat(1, 1)%matrix_struct)
-         END DO
-      END IF
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) NUM_THREADS(nworkers) IF(nworkers > 1) &
-!$OMP SHARED(kpoints,density,work,nspin,kplocal,nworkers) PRIVATE(ik,ispin,kp,thread) REDUCTION(+:q)
+!$OMP SHARED(kpoints,cdensity,nspin,kplocal,nworkers) PRIVATE(ik,ispin,kp) REDUCTION(+:q)
       DO ik = 1, kplocal
-         thread = 1
-!$       thread = omp_get_thread_num() + 1
          kp => kpoints%kp_env(ik)
          DO ispin = 1, nspin
-            IF (PRESENT(density)) THEN
-               CALL cp_fm_to_cfm(density(ik, 1, ispin), density(ik, 2, ispin), work(thread))
-               CALL plus_u_kp_accumulate(kp, q(:, ispin), cpmat=work(thread))
+            IF (PRESENT(cdensity)) THEN
+               CALL plus_u_kp_accumulate(kp, q(:, ispin), cpmat=cdensity(ik, ispin))
             ELSE IF (kpoints%use_real_wfn) THEN
-               CALL plus_u_kp_accumulate(kp, q(:, ispin), pmat=kp%pmat(1, ispin))
+               CALL plus_u_kp_accumulate(kp, q(:, ispin), pmat=kp%pmat(ispin))
             ELSE
-               CALL cp_fm_to_cfm(kp%pmat(1, ispin), kp%pmat(2, ispin), work(thread))
-               CALL plus_u_kp_accumulate(kp, q(:, ispin), cpmat=work(thread))
+               CALL plus_u_kp_accumulate(kp, q(:, ispin), cpmat=kp%cpmat(ispin))
             END IF
          END DO
       END DO
 !$OMP END PARALLEL DO
       ! Each entry is a local tile contraction: reduce once across groups AND group ranks.
       CALL kpoints%para_env%sum(q)
-      DO thread = 1, nworkers
-         CALL cp_cfm_release(work(thread))
-      END DO
       CALL timestop(handle)
    END SUBROUTINE plus_u_kp_project
 
@@ -1574,13 +1545,13 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Project a Bloch density response and return its orbital potential response, including +J.
 !> \param qs_env Quickstep environment with Bloch projectors and current U/J.
-!> \param density Unweighted split-complex Bloch density response (local k point, component, spin).
+!> \param cdensity Unweighted complex Bloch density response (local k point, spin).
 !> \param response Globally summed on-site potential response; ground-state caches are preserved.
 !> \param occupations On-site occupations of density, from which response is computed.
 ! **************************************************************************************************
-   SUBROUTINE plus_u_kp_kernel(qs_env, density, response, occupations)
+   SUBROUTINE plus_u_kp_kernel(qs_env, cdensity, response, occupations)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), INTENT(IN)                       :: density(:, :, :)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: cdensity(:, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: response(:, :)
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: occupations(:, :)
 
@@ -1594,11 +1565,11 @@ CONTAINS
 
       CALL get_qs_env(qs_env, kpoints=kpoints, particle_set=particles, qs_kind_set=qs_kinds)
       m = SIZE(kpoints%hubbard_q, 1)
-      nspin = SIZE(density, 3)
+      nspin = SIZE(cdensity, 2)
       ALLOCATE (response(m, nspin))
       response(:, :) = 0.0_dp
       IF (m == 0) RETURN
-      CALL plus_u_kp_project(kpoints, response, density)
+      CALL plus_u_kp_project(kpoints, response, cdensity)
       IF (PRESENT(occupations)) occupations(:, :) = response(:, :)
       IF (ALLOCATED(kpoints%shells)) THEN
          DO i = 1, SIZE(kpoints%shells)
@@ -1637,24 +1608,23 @@ CONTAINS
 !>        The optional arguments replace the Bloch density, occupations, on-site potential and W(k)
 !>        of the SCF, e.g. for the response of an energy that is not variational (DFT%SOC).
 !> \param kpoints Final Bloch densities, projector data and on-site potentials.
-!> \param density Split-complex Bloch density (local k point, component, spin) instead of P(k).
+!> \param density Complex Bloch density (local k point, spin) instead of P(k).
 !> \param occupations On-site occupations of density, instead of those of the SCF.
 !> \param potential On-site potential, instead of the one of the SCF.
-!> \param w_matrix Split-complex Bloch matrix (local k point, component, spin) updated instead of W(k).
+!> \param w_matrix Complex Bloch matrix (local k point, spin) updated instead of W(k).
 ! **************************************************************************************************
    SUBROUTINE plus_u_kp_forces(kpoints, density, occupations, potential, w_matrix)
       TYPE(kpoint_type), POINTER                         :: kpoints
-      TYPE(cp_fm_type), DIMENSION(:, :, :), INTENT(IN), &
-         OPTIONAL, TARGET                                :: density
+      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN), &
+         OPTIONAL                                        :: density
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL, TARGET                                :: occupations, potential
-      TYPE(cp_fm_type), DIMENSION(:, :, :), &
-         INTENT(INOUT), OPTIONAL, TARGET                 :: w_matrix
+      TYPE(cp_cfm_type), DIMENSION(:, :), &
+         INTENT(INOUT), OPTIONAL                         :: w_matrix
 
       INTEGER                                            :: handle, ik, ispin, iw, nworkers, thread
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: q, v
       TYPE(cp_cfm_type), ALLOCATABLE                     :: work(:, :)
-      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: pmat, wmat
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(local_gemm_ctxt_type), ALLOCATABLE            :: gemm(:)
 
@@ -1672,28 +1642,19 @@ CONTAINS
       kp => kpoints%kp_env(1)
       DO thread = 1, nworkers
          DO iw = 1, 2
-            CALL cp_cfm_create(work(iw, thread), kp%pmat(1, 1)%matrix_struct)
+            CALL cp_cfm_create(work(iw, thread), kp%density_struct)
          END DO
          CALL cp_cfm_create(work(3, thread), kp%hubbard_cb%matrix_struct)
          CALL gemm(thread)%create(LOCAL_GEMM_PU_GPU, timing=.FALSE.)
       END DO
 !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(DYNAMIC, 1) NUM_THREADS(nworkers) IF(nworkers > 1) &
-!$OMP SHARED(kpoints,work,gemm,nworkers,q,v,density,w_matrix) PRIVATE(ik,ispin,thread,kp,pmat,wmat)
+!$OMP SHARED(kpoints,work,gemm,nworkers,q,v,density,w_matrix) PRIVATE(ik,ispin,thread)
       DO ispin = 1, SIZE(v, 2)
          DO ik = 1, SIZE(kpoints%kp_env)
             thread = 1
 !$          thread = omp_get_thread_num() + 1
-            kp => kpoints%kp_env(ik)
-            pmat => kp%pmat(:, ispin)
-            IF (PRESENT(density)) pmat => density(ik, :, ispin)
-            IF (PRESENT(w_matrix)) THEN
-               wmat => w_matrix(ik, :, ispin)
-            ELSE
-               CPASSERT(ASSOCIATED(kp%wmat))
-               wmat => kp%wmat(:, ispin)
-            END IF
-            CALL plus_u_kp_force_matrix(kp, kpoints, q(:, ispin), v(:, ispin), pmat, wmat, &
-                                        work(:, thread), gemm(thread))
+            CALL plus_u_kp_force_matrix(kpoints, ik, ispin, q(:, ispin), v(:, ispin), &
+                                        work(:, thread), gemm(thread), density, w_matrix)
          END DO
       END DO
 !$OMP END PARALLEL DO
@@ -1708,41 +1669,47 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief One spin/k-point's Hermitian overlap derivative, factoring through the selected AO columns.
-!> \param kp K-point state; P and the overlap spectrum are preserved.
-!> \param state Projector definition.
+!> \param state Projector definition and Bloch matrices.
+!> \param ik Local k point.
+!> \param ispin Spin channel.
 !> \param q Packed on-site occupations of pmat for this spin.
 !> \param v Packed on-site potential for this spin.
-!> \param pmat Bloch density (real part, and imaginary part for complex wavefunctions).
-!> \param wmat W(k) in the same layout, updated.
+!> \param density Optional complex response replacing P(k).
+!> \param w_matrix Optional complex output replacing W(k).
 !> \param work Two square matrices and selected-column scratch, private to this worker.
 !> \param gemm Private local GEMM context; concurrent spins must not share the k-point context.
 ! **************************************************************************************************
-   SUBROUTINE plus_u_kp_force_matrix(kp, state, q, v, pmat, wmat, work, gemm)
-      TYPE(kpoint_env_type), POINTER                     :: kp
+   SUBROUTINE plus_u_kp_force_matrix(state, ik, ispin, q, v, work, gemm, density, w_matrix)
       TYPE(kpoint_type), INTENT(IN)                      :: state
+      INTEGER, INTENT(IN)                                :: ik, ispin
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: q, v
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: pmat
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: wmat
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: work(3)
+      TYPE(cp_cfm_type), INTENT(INOUT), TARGET           :: work(3)
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm
+      TYPE(cp_cfm_type), INTENT(IN), OPTIONAL, TARGET    :: density(:, :)
+      TYPE(cp_cfm_type), INTENT(INOUT), OPTIONAL         :: w_matrix(:, :)
 
       COMPLEX(KIND=dp)                                   :: value
       INTEGER                                            :: i, j, m, n, nc, nr
       INTEGER, POINTER                                   :: columns(:), rows(:)
-      LOGICAL                                            :: local, real_only
+      LOGICAL                                            :: local
+      TYPE(cp_cfm_type), POINTER                         :: pmat
+      TYPE(kpoint_env_type), POINTER                     :: kp
 
       IF (ALL(v == 0.0_dp)) RETURN
+      kp => state%kp_env(ik)
       CALL cp_cfm_get_info(work(1), nrow_global=n, nrow_local=nr, ncol_local=nc, &
                            row_indices=rows, col_indices=columns)
       local = PRODUCT(work(1)%matrix_struct%context%num_pe) == 1
-      real_only = SIZE(pmat) == 1
-      IF (real_only) THEN
-         CALL cp_fm_to_cfm(pmat(1), mtarget=work(1))
+      IF (PRESENT(density)) THEN
+         pmat => density(ik, ispin)
+      ELSE IF (state%use_real_wfn) THEN
+         CALL cp_fm_to_cfm(kp%pmat(ispin), mtarget=work(1))
+         pmat => work(1)
       ELSE
-         CALL cp_fm_to_cfm(pmat(1), pmat(2), work(1))
+         pmat => kp%cpmat(ispin)
       END IF
       IF (ASSOCIATED(kp%shells)) THEN
-         CALL tensorial_kp_overlap_gradient(kp, q, v, work, gemm)
+         CALL tensorial_kp_overlap_gradient(kp, q, v, pmat, work(2), work(3), gemm)
       ELSE
          CPASSERT(ALLOCATED(kp%lowdin_sqrt))
          CPASSERT(ASSOCIATED(kp%lowdin_evec%local_data))
@@ -1750,7 +1717,7 @@ CONTAINS
          ! The adjoint of the overlap square root divides by sqrt(s_i) + sqrt(s_j) in its eigenbasis.
          ! U**H * P * A * V * U = (U**H * P * B) * diag(v) * U(orbitals,:).
          ! Keep these products thin: only the final backtransform needs square GEMMs.
-         CALL plus_u_kp_gemm('N', 'N', n, m, n, work(1), kp%hubbard_cb, z_zero, work(2), gemm)
+         CALL plus_u_kp_gemm('N', 'N', n, m, n, pmat, kp%hubbard_cb, z_zero, work(2), gemm)
          CALL plus_u_kp_gemm('C', 'N', n, m, n, kp%lowdin_evec, work(2), z_zero, work(1), gemm)
          DO j = 1, nc
             IF (columns(j) <= m) work(1)%local_data(:nr, j) = v(columns(j))*work(1)%local_data(:nr, j)
@@ -1784,9 +1751,12 @@ CONTAINS
             ELSE
                value = work(2)%local_data(i, j) + work(1)%local_data(i, j)
             END IF
-            wmat(1)%local_data(i, j) = wmat(1)%local_data(i, j) - REAL(value, dp)
-            IF (.NOT. real_only) THEN
-               wmat(2)%local_data(i, j) = wmat(2)%local_data(i, j) - AIMAG(value)
+            IF (PRESENT(w_matrix)) THEN
+               w_matrix(ik, ispin)%local_data(i, j) = w_matrix(ik, ispin)%local_data(i, j) - value
+            ELSE IF (state%use_real_wfn) THEN
+               kp%wmat(ispin)%local_data(i, j) = kp%wmat(ispin)%local_data(i, j) - REAL(value, dp)
+            ELSE
+               kp%cwmat(ispin)%local_data(i, j) = kp%cwmat(ispin)%local_data(i, j) - value
             END IF
          END DO
       END DO
@@ -1799,13 +1769,16 @@ CONTAINS
 !> \param kp Bloch projectors and their site-aligned distribution.
 !> \param d Packed covariant occupations for one spin.
 !> \param v Packed on-site potential for the same spin.
-!> \param work Bloch density on entry in work(1), G on return in work(2), and a projector workspace.
+!> \param pmat Bloch density.
+!> \param gradient G on return.
+!> \param product Projector workspace.
 !> \param gemm Private worker GEMM context.
 ! **************************************************************************************************
-   SUBROUTINE tensorial_kp_overlap_gradient(kp, d, v, work, gemm)
+   SUBROUTINE tensorial_kp_overlap_gradient(kp, d, v, pmat, gradient, product, gemm)
       TYPE(kpoint_env_type), INTENT(IN)                  :: kp
       REAL(dp), INTENT(IN)                               :: d(:), v(:)
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: work(3)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: pmat
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: gradient, product
       TYPE(local_gemm_ctxt_type), INTENT(INOUT)          :: gemm
 
       COMPLEX(dp), ALLOCATABLE                           :: scale(:)
@@ -1815,8 +1788,8 @@ CONTAINS
 
       layout => kp%hubbard_cb%matrix_struct
       CALL cp_cfm_get_info(kp%hubbard_cb, nrow_global=nao, ncol_global=m, nrow_local=nr)
-      CALL plus_u_kp_gemm('N', 'N', nao, m, nao, work(1), kp%hubbard_cb, z_zero, work(3), gemm)
-      work(2)%local_data = z_zero
+      CALL plus_u_kp_gemm('N', 'N', nao, m, nao, pmat, kp%hubbard_cb, z_zero, product, gemm)
+      gradient%local_data = z_zero
       ALLOCATE (SCALE(nao), source=z_zero)
       DO ia = 1, SIZE(kp%shells)
          ASSOCIATE (site => kp%shells(ia))
@@ -1834,24 +1807,24 @@ CONTAINS
                         j = site%first(ir) + i - 1
                         IF (layout%g2p_row(j) /= layout%context%mepos(1)) CYCLE
                         row = layout%g2l_row(j)
-                        work(3)%local_data(row, col:col + n - 1) = work(3)%local_data(row, col:col + n - 1) - &
+                        product%local_data(row, col:col + n - 1) = product%local_data(row, col:col + n - 1) - &
                                                                    site%coef(ir)*metric_term(i, :)
                      END DO
                   END DO
                   ! Right-multiply the complete site block in place, retaining one AO-by-projector workspace.
-                  work(3)%local_data(:nr, col:col + n - 1) = MATMUL(work(3)%local_data(:nr, col:col + n - 1), &
+                  product%local_data(:nr, col:col + n - 1) = MATMUL(product%local_data(:nr, col:col + n - 1), &
                                                                     RESHAPE(v(lo:lo + n*n - 1), [n, n]))
                END BLOCK
             END IF
             ! C is atom-local. Scatter its radial shells instead of multiplying by a dense C**H.
             DO ir = 1, SIZE(site%coef)
                j = site%first(ir)
-               CALL cp_cfm_to_cfm(work(3), work(2), n, first, j)
+               CALL cp_cfm_to_cfm(product, gradient, n, first, j)
                SCALE(j:j + n - 1) = CMPLX(site%coef(ir), 0.0_dp, dp)
             END DO
          END ASSOCIATE
       END DO
-      CALL cp_cfm_column_scale(work(2), scale)
+      CALL cp_cfm_column_scale(gradient, scale)
    END SUBROUTINE tensorial_kp_overlap_gradient
 
 ! **************************************************************************************************
@@ -3193,7 +3166,7 @@ CONTAINS
                                                             found, mtlr_kind, print_occ, smear, &
                                                             target_atom
       REAL(KIND=dp) :: atom_energy, eps_scf, eps_u_ramping, error, fspin, hund_j, &
-                       shift, u_minus_j, u_minus_j_target, u_ramping, weight
+                       u_minus_j, u_minus_j_target, u_ramping, weight
       REAL(KIND=dp), ALLOCATABLE :: diagonal(:), force_kernel(:, :), metric(:, :), metric_force_kernel(:, :), &
                                     metric_inv(:, :), q(:, :), q_opp(:, :), v(:, :), vhxc(:, :)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: ao_coef
@@ -3224,7 +3197,7 @@ CONTAINS
       fspin = MERGE(1.0_dp, 0.5_dp, nspin == 2)
       print_occ = should_output .AND. (print_level > low_print_level)
       calculate_forces = PRESENT(matrix_w)
-      IF (dft_control%mtlr_dft_with_perturbation) THEN
+      IF (dft_control%mtlr%ikind > 0) THEN
          IF (.NOT. ASSOCIATED(matrix_vhxc)) THEN
             CPABORT("MTLR requires the projected Hxc matrix for every spin channel.")
          END IF
@@ -3250,11 +3223,10 @@ CONTAINS
          IF (PRESENT(matrix_h)) build_h = ASSOCIATED(matrix_h(ispin, 1)%matrix)
          IF (build_h) CALL dbcsr_set(sm_v, 0.0_dp)
          IF (calculate_forces) CALL dbcsr_set(force_v, 0.0_dp)
-         IF (dft_control%mtlr_dft_with_perturbation) THEN
+         IF (dft_control%mtlr%ikind > 0) THEN
             IF (.NOT. ASSOCIATED(matrix_vhxc(ispin)%matrix)) THEN
                CPABORT("MTLR projected Hxc matrix is not initialized.")
             END IF
-            shift = MERGE(0.9_dp, 1.1_dp, ispin == 1)*dft_control%perturbation_strength
          END IF
 
          DO ikind = 1, SIZE(qs_kind_set)
@@ -3277,7 +3249,8 @@ CONTAINS
                      "U(eff) = ", u_minus_j*evolt, " eV"
                END IF
             END IF
-            IF (u_minus_j == 0.0_dp .AND. hund_j == 0.0_dp) CYCLE
+            mtlr_kind = dft_control%mtlr%ikind == ikind
+            IF (u_minus_j == 0.0_dp .AND. hund_j == 0.0_dp .AND. .NOT. mtlr_kind) CYCLE
             IF (.NOT. ASSOCIATED(ao_coef)) CPABORT("Tensorial DFT+U requires associated ao_coef")
 
             ! Each radial shell contributes ao_coef(irad) to the same 2*l+1 projectors.
@@ -3297,16 +3270,15 @@ CONTAINS
                   ": "//TRIM(atomic_kind_name), "Atom   Shell  ", (ADJUSTR(sgf_symbol(0, lu, m)), m=-lu, lu), " Trace"
             END IF
 
-            mtlr_kind = dft_control%mtlr_dft_with_perturbation .AND. dft_control%mtlr_ikind == ikind
             IF (mtlr_kind) THEN
-               dft_control%vhxc(ispin) = 0.0_dp
-               dft_control%trq(ispin) = 0.0_dp
+               dft_control%mtlr%vhxc(ispin) = 0.0_dp
+               dft_control%mtlr%trq(ispin) = 0.0_dp
                ALLOCATE (vhxc(n, n))
             END IF
 
             DO jatom = 1, SIZE(atom_list)
                iatom = atom_list(jatom)
-               target_atom = mtlr_kind .AND. qs_kind_set(ikind)%dft_plus_u%lr_atom == iatom
+               target_atom = dft_control%mtlr%atom == iatom
                CALL dbcsr_get_block_p(sps(ispin), iatom, iatom, q_block, found)
                CALL dbcsr_get_block_p(sps(opp_spin), iatom, iatom, q_opp_block, found)
                CALL dbcsr_get_block_p(sm_s, iatom, iatom, s_block, found)
@@ -3337,8 +3309,8 @@ CONTAINS
                   q_opp(:, :) = MATMUL(q_opp, metric_inv)
 
                   IF (ASSOCIATED(vhxc_block)) THEN
-                     dft_control%vhxc(ispin) = SUM(vhxc*TRANSPOSE(metric_inv))
-                     dft_control%trq(ispin) = SUM([(q(i, i), i=1, n)])
+                     dft_control%mtlr%vhxc(ispin) = SUM(vhxc*TRANSPOSE(metric_inv))
+                     dft_control%mtlr%trq(ispin) = SUM([(q(i, i), i=1, n)])
                   END IF
 
                   ! Forces and stress use the variational occupations, before enforcement or the
@@ -3398,7 +3370,7 @@ CONTAINS
                   IF (build_h) THEN
                      IF (target_atom) THEN
                         DO i = 1, n
-                           v(i, i) = v(i, i) + shift
+                           v(i, i) = v(i, i) + dft_control%mtlr%shift(ispin)
                         END DO
                      END IF
                      ! q = D * metric_inv gives dE/dD = (dE/dq) * transpose(metric_inv).
@@ -3441,9 +3413,9 @@ CONTAINS
             END DO
 
             IF (mtlr_kind) THEN
-               dft_control%vhxc(ispin) = dft_control%vhxc(ispin)/REAL(n, dp)
-               CALL para_env%sum(dft_control%vhxc(ispin))
-               CALL para_env%sum(dft_control%trq(ispin))
+               dft_control%mtlr%vhxc(ispin) = dft_control%mtlr%vhxc(ispin)/REAL(n, dp)
+               CALL para_env%sum(dft_control%mtlr%vhxc(ispin))
+               CALL para_env%sum(dft_control%mtlr%trq(ispin))
                DEALLOCATE (vhxc)
             END IF
             DEALLOCATE (shell_first, metric, metric_inv, q, q_opp)

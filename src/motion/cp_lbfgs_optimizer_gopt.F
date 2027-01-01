@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -422,7 +422,7 @@ CONTAINS
             IF (optimizer%task(1:2) == 'FG') THEN
                IF (optimizer%isave(36) > optimizer%max_f_per_iter) THEN
                   optimizer%task = 'STOP: CPU, hit max f eval in iter'
-                  optimizer%status = 5 ! anormal exit
+                  optimizer%status = 5 ! abnormal exit
                   CALL cp_opt_gopt_setulb(optimizer, spgr=optimizer%obj_funct%spgr, iwunit=dataunit)
                ELSE
                   optimizer%status = 1

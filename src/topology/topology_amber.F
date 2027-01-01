@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -818,7 +818,7 @@ CONTAINS
       IF (do_forcefield) THEN
          CALL timeset(TRIM(routineN)//"_forcefield", handle2)
          ! ----------------------------------------------------------
-         ! Force Fields informations related to bonds
+         ! Force Fields information related to bonds
          ! ----------------------------------------------------------
          CALL reallocate(amb_info%bond_a, 1, buffer_size)
          CALL reallocate(amb_info%bond_b, 1, buffer_size)
@@ -840,7 +840,7 @@ CONTAINS
          CALL reallocate(amb_info%bond_r0, 1, nsize)
 
          ! ----------------------------------------------------------
-         ! Force Fields informations related to bends
+         ! Force Fields information related to bends
          ! ----------------------------------------------------------
          CALL reallocate(amb_info%bend_a, 1, buffer_size)
          CALL reallocate(amb_info%bend_b, 1, buffer_size)
@@ -864,7 +864,7 @@ CONTAINS
          CALL reallocate(amb_info%bend_theta0, 1, nsize)
 
          ! ----------------------------------------------------------
-         ! Force Fields informations related to torsions
+         ! Force Fields information related to torsions
          ! in amb_info%phi0 we store PHI0
          ! ----------------------------------------------------------
 

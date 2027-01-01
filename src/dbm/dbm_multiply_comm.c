@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -349,7 +349,7 @@ static void fill_send_buffers(
 }
 
 /*******************************************************************************
- * \brief Private comperator passed to qsort to compare two blocks by sum_index.
+ * \brief Private comparator passed to qsort to compare two blocks by sum_index.
  * \author Ole Schuett
  ******************************************************************************/
 static int compare_pack_blocks_by_sum_index(const void *a, const void *b) {
@@ -563,7 +563,7 @@ static dbm_packed_matrix_t pack_matrix(const bool trans_matrix,
                                        dbm_comm_iterator_t *iter) {
   cp_assert(cp_mpi_comms_are_similar(matrix->dist->comm, dist->comm));
 
-  // The row/col indicies are distributed along one cart dimension and the
+  // The row/col indices are distributed along one cart dimension and the
   // ticks are distributed along the other cart dimension.
   const dbm_dist_1d_t *dist_indices = (trans_dist) ? &dist->cols : &dist->rows;
   const dbm_dist_1d_t *dist_ticks = (trans_dist) ? &dist->rows : &dist->cols;

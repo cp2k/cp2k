@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -24,7 +24,7 @@ MODULE paw_onecenter
    PRIVATE
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'paw_onecenter'
 
-   PUBLIC :: paw_onecenter_type, paw_onecenter_init, paw_onecenter_hartree
+   PUBLIC :: paw_onecenter_type, paw_onecenter_init, paw_onecenter_hartree, paw_radial_coulomb
 
 CONTAINS
 

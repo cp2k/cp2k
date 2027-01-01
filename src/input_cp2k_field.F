@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -58,7 +58,12 @@ CONTAINS
                           description="parameters for finite periodic electric field computed using"// &
                           " the Berry phase approach. IMPORTANT: Can only be used in combination"// &
                           " with OT. Can not be used in combination with RTP or EMD,"// &
-                          " e.g. RESTART_RTP has to be .FALSE. when restarting the job.", &
+                          " e.g. RESTART_RTP has to be .FALSE. when restarting the job."// &
+                          " With xTB and DFTB the dipole is computed from the atomic charges and the coordinates"// &
+                          " in the input, without the Berry phase. Write each molecule whole, and molecules that"// &
+                          " exchange charge (e.g. hydrogen bonds) next to each other, even if they are partly outside"// &
+                          " of the cell. Otherwise energy and forces depend on the periodic images chosen."// &
+                          " In liquids and solids this cannot be avoided.", &
                           citations=[Souza2002, Umari2002], &
                           n_keywords=6, n_subsections=1, repeats=.TRUE.)
 
@@ -108,7 +113,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="INTENSITIES_FILE_NAME", &
-                          description="File containting a list of intensities, "// &
+                          description="File containing a list of intensities, "// &
                           "one per line, in a.u. "// &
                           "They are applied sequentially, one per frame. "// &
                           "If the number of frames exceeds the number of values, "// &
@@ -338,7 +343,7 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="RAMP_ENV", &
-                          description="Parameters for an trapeziodal envelop ", &
+                          description="Parameters for an trapezoidal envelop ", &
                           n_keywords=6, n_subsections=1, repeats=.TRUE.)
 
       NULLIFY (keyword)

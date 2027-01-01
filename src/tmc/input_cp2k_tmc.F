@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -53,7 +53,7 @@ CONTAINS
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create( &
          section, __LOCATION__, name="TMC", &
-         description="A parallelized MC algorithm, presampling the configurations, espacially the Markov chain elements", &
+         description="A parallelized MC algorithm, presampling the configurations, especially the Markov chain elements", &
          citations=[Schonherr2014], &
          n_keywords=1, n_subsections=1, repeats=.FALSE.)
 
@@ -206,9 +206,9 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, &
-                          name="ESIMATE_ACC_PROB", &
+                          name="ESTIMATE_ACC_PROB", &
                           description="set the estimation of the acceptance probability using run time information of the energy", &
-                          usage="ESIMATE_ACC_PROB {LOGICAL}", &
+                          usage="ESTIMATE_ACC_PROB {LOGICAL}", &
                           default_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -332,7 +332,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DOT_TREE", &
-                          description="file name for GrapgViz dot file", &
+                          description="file name for GraphViz dot file", &
                           usage="DOT_TREE {filename}", &
                           default_c_val="", lone_keyword_c_val=tmc_default_dot_file_name)
       CALL section_add_keyword(section, keyword)
@@ -672,10 +672,10 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, &
                           name="DIPOLE_ANALYSIS", &
-                          description="Enables analysis of dipole moments, espacially dielectric constant. "// &
+                          description="Enables analysis of dipole moments, especially dielectric constant. "// &
                           "An additional type can be specified, e.g. analyzing ice structures. "// &
                           "using SYM_XYZ also dipoles (-x,y,z) .. .. (-x,-y,z).... (-x,-y-z) "// &
-                          "are regarded, only use it if this configurations have "// &
+                          "are regarded, only use it if these configurations have "// &
                           "all the same energy.", &
                           usage="DIPOLE_ANALYSIS or DIPOLE_ANALYSIS {type}", &
                           default_c_val="", lone_keyword_c_val=tmc_default_unspecified_name)

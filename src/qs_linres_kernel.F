@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -763,7 +763,7 @@ CONTAINS
          CALL dbcsr_set(kpp1_env%v_ao(ispin)%matrix, 0.0_dp)
 
          IF (gapw_xc) THEN
-            ! XC and Hartree are integrated separatedly
+            ! XC and Hartree are integrated separately
             ! XC uses the soft basis set only
 
             IF (nspins == 1) THEN

@@ -1,12 +1,12 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Perform a temperature accelarated hybrid monte carlo (TAHMC) run using QUICKSTEP
+!> \brief Perform a temperature accelerated hybrid monte carlo (TAHMC) run using QUICKSTEP
 !> \par History
 !>      none
 !> \author Alin M Elena
@@ -838,11 +838,11 @@ CONTAINS
       logger => cp_get_default_logger()
       output_unit = cp_logger_get_default_io_unit(logger)
 
-! quantitites to be nullified for the get_md_env
+! quantities to be nullified for the get_md_env
       NULLIFY (simpar, force_env, para_env)
 ! quantities to be nullified for the force_env_get environment
       NULLIFY (subsys, cell)
-! quantitites to be nullified for the cp_subsys_get
+! quantities to be nullified for the cp_subsys_get
       NULLIFY (atomic_kinds, local_particles, particles, local_molecules, molecules, molecule_kinds, gci)
 
       CALL get_md_env(md_env=md_env, simpar=simpar, force_env=force_env, &
@@ -989,7 +989,7 @@ CONTAINS
          IF (output_unit > 0) THEN
             WRITE (output_unit, '(a,1x,i0)') "HMC|end mini-trajectory", i + ishift
 !!!!!!!! this prints z and theta(x) --ss0,ss-- needed to determine an acceptable k then
-            !  the instanteneous force and some instanteneous average for force
+            !  the instantaneous force and some instantaneous average for force
             WRITE (output_unit, '(a,1x,i0,1x)', advance="no") "#HMC|1 ", i + ishift
             DO j = 1, force_env%meta_env%n_colvar
                WRITE (output_unit, '(f16.8,1x,f16.8,1x,f16.8,1x,f16.8)', advance="no") force_env%meta_env%metavar(j)%ss0, &

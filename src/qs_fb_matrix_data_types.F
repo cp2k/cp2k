@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -53,9 +53,9 @@ MODULE qs_fb_matrix_data_types
 !> \param nblks     : number of blocks currently stored
 !> \param nencode   : integer used to encode global block coordinate (row, col)
 !>                    into a single combined integer
-!> \param ind       : hash table maping the global combined index of the blocks
+!> \param ind       : hash table mapping the global combined index of the blocks
 !>                    to the location in the data area
-!> \param blks      : data area, well the matrix elements are actuaally stored
+!> \param blks      : data area, well the matrix elements are actually stored
 !> \param lds       : leading dimensions of each block
 !> \author Lianheng Tong (LT) lianheng.tong@kcl.ac.uk
 ! **************************************************************************************************

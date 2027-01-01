@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -19,11 +19,11 @@ MODULE xas_tdp_correction
    USE cp_array_utils,                  ONLY: cp_1d_i_cp_type,&
                                               cp_1d_r_cp_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+   USE cp_cfm_types,                    ONLY: cp_cfm_add_fm_block,&
+                                              cp_cfm_create,&
                                               cp_cfm_get_submatrix,&
                                               cp_cfm_release,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+                                              cp_cfm_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_copy, dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, &
@@ -60,6 +60,8 @@ MODULE xas_tdp_correction
                                               section_vals_type
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_flush
+   USE mathconstants,                   ONLY: gaussi,&
+                                              z_one
    USE mathlib,                         ONLY: diag_complex
    USE message_passing,                 ONLY: mp_para_env_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
@@ -992,7 +994,7 @@ CONTAINS
       pdims = 0
       CALL dbt_pgrid_create(para_env, pdims, t_pgrid, tensor_dims=[natom, natom, 1])
 
-      !cyclic distribution accross all directions.
+      !cyclic distribution across all directions.
       ALLOCATE (proc_dist_3(nblk_ri))
       CALL dbt_default_distvec(natom, pdims(1), orb_blk_size, proc_dist_1)
       CALL dbt_default_distvec(natom, pdims(2), orb_blk_size, proc_dist_2)
@@ -1186,7 +1188,7 @@ CONTAINS
       END DO !ispin
 
       !create a empty tensor template for the fully contracted (ja|Io) MO integrals, for all spin
-      !configureations: alpha-alpha|alpha-alpha, alpha-alpha|beta-beta, etc.
+      !configurations: alpha-alpha|alpha-alpha, alpha-alpha|beta-beta, etc.
       ALLOCATE (ja_Io_template(nspins, nspins))
       DO ispin = 1, nspins
          DO jspin = 1, nspins
@@ -1291,7 +1293,7 @@ CONTAINS
          proc_id = ri_col_dist(donor_state%at_index)
          DEALLOCATE (ri_col_dist)
 
-         !preapre (oI_Y) tensor and (pI|Y) tensor in proper dist and blk sizes
+         !prepare (oI_Y) tensor and (pI|Y) tensor in proper dist and blk sizes
          pdims_2d(1) = nprows; pdims_2d(2) = npcols
          CALL dbt_pgrid_create(para_env, pdims_2d, t_pgrid)
 
@@ -1516,7 +1518,7 @@ CONTAINS
                      !the opposite spin contribution
                      tmp = c_os*ja_Ik_blk(idx1, idx2, idx3)**2
 
-                     !take factor 2 into acocunt (2 x 0.5 = 1)
+                     !take factor 2 into account (2 x 0.5 = 1)
                      contrib = contrib + tmp/denom
                      dev = dev - tmp/denom**2
 
@@ -1539,7 +1541,7 @@ CONTAINS
 !>        -0.5 * sum_abj |<Ij||ab>|^2/(omega + eps_j - eps_a - eps_b)**2
 !> \param contrib ...
 !> \param dev the first derivative
-!> \param aj_Ib_diff contatins the (aj|Ib) - (bj|Ia) tensor
+!> \param aj_Ib_diff contains the (aj|Ib) - (bj|Ia) tensor
 !> \param occ_evals ...
 !> \param virt_evals ...
 !> \param omega ...
@@ -1696,7 +1698,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief We try to compute the spin-orbit splitting via perturbation theory. We keep it
-!>\        cheap by only inculding the degenerate states (2p, 3d, 3p, etc.).
+!>\        cheap by only including the degenerate states (2p, 3d, 3p, etc.).
 !> \param soc_shifts the SOC corrected orbital shifts to apply to original energies, for both spins
 !> \param donor_state ...
 !> \param xas_tdp_env ...
@@ -1726,8 +1728,7 @@ CONTAINS
       TYPE(cp_fm_struct_type), POINTER                   :: ao_domo_struct, domo_domo_struct, &
                                                             doso_doso_struct
       TYPE(cp_fm_type)                                   :: alpha_gs_coeffs, ao_domo_work, &
-                                                            beta_gs_coeffs, domo_domo_work, &
-                                                            img_fm, real_fm
+                                                            beta_gs_coeffs, domo_domo_work
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks
       TYPE(dbcsr_type), POINTER                          :: orb_soc_x, orb_soc_y, orb_soc_z
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -1765,8 +1766,7 @@ CONTAINS
       CALL cp_fm_create(beta_gs_coeffs, ao_domo_struct)
       CALL cp_fm_create(ao_domo_work, ao_domo_struct)
       CALL cp_fm_create(domo_domo_work, domo_domo_struct)
-      CALL cp_fm_create(real_fm, doso_doso_struct)
-      CALL cp_fm_create(img_fm, doso_doso_struct)
+      CALL cp_cfm_create(hami_cfm, doso_doso_struct, set_zero=.TRUE.)
 
       ! Put the gs_coeffs in the correct format.
       IF (xas_tdp_control%do_uks) THEN
@@ -1787,63 +1787,51 @@ CONTAINS
       CALL cp_dbcsr_sm_fm_multiply(matrix_ks(1)%matrix, alpha_gs_coeffs, ao_domo_work, ncol=ndo_mo)
       CALL parallel_gemm('T', 'N', ndo_mo, ndo_mo, nao, 1.0_dp, alpha_gs_coeffs, ao_domo_work, 0.0_dp, &
                          domo_domo_work)
-      CALL cp_fm_to_fm_submat(msource=domo_domo_work, mtarget=real_fm, nrow=ndo_mo, ncol=ndo_mo, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=1, t_firstcol=1)
+      CALL cp_cfm_add_fm_block(domo_domo_work, hami_cfm, 1, 1, z_one)
 
       !beta-beta block in lower right quadrant
       beta_spin = 1; IF (xas_tdp_control%do_uks .OR. xas_tdp_control%do_roks) beta_spin = 2
       CALL cp_dbcsr_sm_fm_multiply(matrix_ks(beta_spin)%matrix, beta_gs_coeffs, ao_domo_work, ncol=ndo_mo)
       CALL parallel_gemm('T', 'N', ndo_mo, ndo_mo, nao, 1.0_dp, beta_gs_coeffs, ao_domo_work, 0.0_dp, &
                          domo_domo_work)
-      CALL cp_fm_to_fm_submat(msource=domo_domo_work, mtarget=real_fm, nrow=ndo_mo, ncol=ndo_mo, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=ndo_mo + 1, t_firstcol=ndo_mo + 1)
+      CALL cp_cfm_add_fm_block(domo_domo_work, hami_cfm, ndo_mo + 1, ndo_mo + 1, z_one)
 
       ! Compute the SOC matrix elements and add them to the real or imaginary part of the matrix
       ! alpha-alpha block, only Hz not zero, purely imaginary, addition
       CALL cp_dbcsr_sm_fm_multiply(orb_soc_z, alpha_gs_coeffs, ao_domo_work, ncol=ndo_mo)
       CALL parallel_gemm('T', 'N', ndo_mo, ndo_mo, nao, 1.0_dp, alpha_gs_coeffs, ao_domo_work, 0.0_dp, &
                          domo_domo_work)
-      CALL cp_fm_to_fm_submat(msource=domo_domo_work, mtarget=img_fm, nrow=ndo_mo, ncol=ndo_mo, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=1, t_firstcol=1)
+      CALL cp_cfm_add_fm_block(domo_domo_work, hami_cfm, 1, 1, gaussi)
 
       ! beta-beta block, only Hz not zero, purely imaginary, substraciton
       CALL cp_dbcsr_sm_fm_multiply(orb_soc_z, beta_gs_coeffs, ao_domo_work, ncol=ndo_mo)
       CALL parallel_gemm('T', 'N', ndo_mo, ndo_mo, nao, -1.0_dp, beta_gs_coeffs, ao_domo_work, 0.0_dp, &
                          domo_domo_work)
-      CALL cp_fm_to_fm_submat(msource=domo_domo_work, mtarget=img_fm, nrow=ndo_mo, ncol=ndo_mo, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=ndo_mo + 1, t_firstcol=ndo_mo + 1)
+      CALL cp_cfm_add_fm_block(domo_domo_work, hami_cfm, ndo_mo + 1, ndo_mo + 1, gaussi)
 
       ! alpha-beta block, two non-zero terms in Hx and Hy
       ! Hx term, purely imaginary, addition
       CALL cp_dbcsr_sm_fm_multiply(orb_soc_x, beta_gs_coeffs, ao_domo_work, ncol=ndo_mo)
       CALL parallel_gemm('T', 'N', ndo_mo, ndo_mo, nao, 1.0_dp, alpha_gs_coeffs, ao_domo_work, 0.0_dp, &
                          domo_domo_work)
-      CALL cp_fm_to_fm_submat(msource=domo_domo_work, mtarget=img_fm, nrow=ndo_mo, ncol=ndo_mo, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=1, t_firstcol=ndo_mo + 1)
+      CALL cp_cfm_add_fm_block(domo_domo_work, hami_cfm, 1, ndo_mo + 1, gaussi)
       ! Hy term, purely real, addition
       CALL cp_dbcsr_sm_fm_multiply(orb_soc_y, beta_gs_coeffs, ao_domo_work, ncol=ndo_mo)
       CALL parallel_gemm('T', 'N', ndo_mo, ndo_mo, nao, 1.0_dp, alpha_gs_coeffs, ao_domo_work, 0.0_dp, &
                          domo_domo_work)
-      CALL cp_fm_to_fm_submat(msource=domo_domo_work, mtarget=real_fm, nrow=ndo_mo, ncol=ndo_mo, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=1, t_firstcol=ndo_mo + 1)
+      CALL cp_cfm_add_fm_block(domo_domo_work, hami_cfm, 1, ndo_mo + 1, z_one)
 
       ! beta-alpha block, two non-zero terms in Hx and Hy
       ! Hx term, purely imaginary, addition
       CALL cp_dbcsr_sm_fm_multiply(orb_soc_x, alpha_gs_coeffs, ao_domo_work, ncol=ndo_mo)
       CALL parallel_gemm('T', 'N', ndo_mo, ndo_mo, nao, 1.0_dp, beta_gs_coeffs, ao_domo_work, 0.0_dp, &
                          domo_domo_work)
-      CALL cp_fm_to_fm_submat(msource=domo_domo_work, mtarget=img_fm, nrow=ndo_mo, ncol=ndo_mo, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=ndo_mo + 1, t_firstcol=1)
-      ! Hy term, purely real, substraction
+      CALL cp_cfm_add_fm_block(domo_domo_work, hami_cfm, ndo_mo + 1, 1, gaussi)
+      ! Hy term, purely real, subtraction
       CALL cp_dbcsr_sm_fm_multiply(orb_soc_y, alpha_gs_coeffs, ao_domo_work, ncol=ndo_mo)
       CALL parallel_gemm('T', 'N', ndo_mo, ndo_mo, nao, -1.0_dp, beta_gs_coeffs, ao_domo_work, 0.0_dp, &
                          domo_domo_work)
-      CALL cp_fm_to_fm_submat(msource=domo_domo_work, mtarget=real_fm, nrow=ndo_mo, ncol=ndo_mo, &
-                              s_firstrow=1, s_firstcol=1, t_firstrow=ndo_mo + 1, t_firstcol=1)
-
-      ! Cast everything in complex fm format
-      CALL cp_cfm_create(hami_cfm, doso_doso_struct)
-      CALL cp_fm_to_cfm(real_fm, img_fm, hami_cfm)
+      CALL cp_cfm_add_fm_block(domo_domo_work, hami_cfm, ndo_mo + 1, 1, z_one)
 
       ! And diagonalize. Since tiny matrix (6x6), diagonalize locally
       ALLOCATE (evals(ndo_so), evecs(ndo_so, ndo_so), hami(ndo_so, ndo_so))
@@ -1855,7 +1843,7 @@ CONTAINS
 
       ialpha = 1; ibeta = 1
       DO ido_mo = 1, ndo_so
-         !need to find out whether the eigenvalue corresponds to an alpha or beta spin-orbtial
+         !need to find out whether the eigenvalue corresponds to an alpha or beta spin-orbital
          alpha_tot_contrib = REAL(DOT_PRODUCT(evecs(1:ndo_mo, ido_mo), evecs(1:ndo_mo, ido_mo)))
          beta_tot_contrib = REAL(DOT_PRODUCT(evecs(ndo_mo + 1:ndo_so, ido_mo), evecs(ndo_mo + 1:ndo_so, ido_mo)))
 
@@ -1879,8 +1867,6 @@ CONTAINS
       CALL cp_fm_release(beta_gs_coeffs)
       CALL cp_fm_release(ao_domo_work)
       CALL cp_fm_release(domo_domo_work)
-      CALL cp_fm_release(real_fm)
-      CALL cp_fm_release(img_fm)
 
       CALL cp_cfm_release(hami_cfm)
 

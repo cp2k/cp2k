@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -22,8 +22,7 @@ MODULE ri_rs_kp_types
                                               int_1,&
                                               int_8
    USE kpoint_lattice_fft,              ONLY: k_grid_to_cell_release,&
-                                              k_grid_to_cell_work_type,&
-                                              lattice_fft_profile_type
+                                              k_grid_to_cell_work_type
    USE kpoint_types,                    ONLY: kpoint_type
    USE local_gemm_api,                  ONLY: local_gemm_pool_type
    USE ri_rs_types,                     ONLY: ri_rs_env
@@ -34,11 +33,11 @@ MODULE ri_rs_kp_types
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_types'
 
-   PUBLIC :: analytic_pair_type, ao_image_type, quadrature_block_values_type, X_ll_fft_batch_type, &
-             X_ll_fft_type, ll_segment_type, grid_blocks_type, &
-             radial_interpolation_type, ri_matrix_of_q_type, ri_rs_kp_type, space_group_type, &
-             d_lP_quadrature_grid_type, ri_rs_kp_release, ri_rs_translation_map_type, &
-             X_ll_fft_release
+   PUBLIC :: analytic_pair_type, pair_slot_type, ao_image_type, quadrature_block_values_type, &
+             X_ll_fft_batch_type, X_ll_fft_type, ll_segment_type, grid_blocks_type, &
+             radial_interpolation_type, nearest_cell_search_type, ri_matrix_of_q_type, &
+             ri_rs_kp_type, space_group_type, d_lP_quadrature_grid_type, ri_rs_kp_release, &
+             ri_rs_translation_map_type, X_ll_fft_release
 
    ! Fit coefficients Z_lP(q) and RI matrices of RI-RS with k-points
    TYPE ri_rs_kp_type
@@ -71,8 +70,14 @@ MODULE ri_rs_kp_types
       INTEGER, ALLOCATABLE                      :: cells_R_of_k_mesh(:, :)
       ! Z_lP(q) of the owned q and the fit at q = 0 with the charge column
       COMPLEX(dp), ALLOCATABLE                  :: Z_lP_q(:, :, :), Z_lP_zero(:, :, :)
-      ! K(q) = M(q)^-1 V(q)^1/2 of the owned q, in the order of local_index_of_q
+      ! GW and RPA: K(q) = M(q)^-1 V(q)^1/2 of the owned q, in the order of local_index_of_q
       COMPLEX(dp), ALLOCATABLE                  :: K_q(:, :, :)
+      ! Slab or wire on a Γ-centred mesh, on the rank that owns q = 0: V(0) is indefinite, and
+      ! M(0)⁻¹ V(0) M(0)⁻¹ = K(0) K(0)ᴴ + w v vᴴ (split_indefinite_coulomb_zero)
+      COMPLEX(dp), ALLOCATABLE                  :: coulomb_zero_vector(:)
+      REAL(dp)                                  :: coulomb_zero_weight = 0.0_dp
+      ! HFX slab correction, only on the rank that owns q = 0 and only for derivatives.
+      COMPLEX(dp), ALLOCATABLE                  :: slab_charge(:)
       ! Derivatives: M(q) = U λ Uᴴ of the owned q, Uᴴ V(q) U, M(0) = U λ Uᴴ
       COMPLEX(dp), ALLOCATABLE                  :: metric_vectors(:, :, :), &
                                                    coulomb_in_metric_eigenbasis_q(:, :, :), &
@@ -81,7 +86,7 @@ MODULE ri_rs_kp_types
       ! Blocks (a 0, b S'|c T') of the analytic d_lP of this rank that enter its derivative
       INTEGER(KIND=int_8), ALLOCATABLE          :: d_lP_derivative_blocks(:)
       ! M_PQ(R) of the RI metric, from compute_metric_inverse_at_q_zero to
-      ! compute_K_q_from_metric_and_coulomb
+      ! compute_ri_interaction_q
       TYPE(cp_fm_type), ALLOCATABLE             :: metric_lattice(:)
       INTEGER, ALLOCATABLE                      :: metric_lattice_cells(:, :)
    END TYPE ri_rs_kp_type
@@ -105,8 +110,7 @@ MODULE ri_rs_kp_types
       REAL(KIND=dp)                          :: fraction_of_all_ll = 1.0_dp
       INTEGER                                :: n_ll = 0, width = 0, k_batch = 0, output_batch = 1, &
                                                 n_G_ll_from_conjugate = 0, nmesh(3) = 0
-      INTEGER(KIND=int_8)                    :: nfft_grid = 0_int_8, spectrum_columns = 0_int_8
-      LOGICAL                                :: cache_hit = .FALSE.
+      INTEGER(KIND=int_8)                    :: nfft_grid = 0_int_8
       COMPLEX(KIND=dp), ALLOCATABLE          :: product_phase(:)
       INTEGER, ALLOCATABLE                   :: grid_linear(:), partner_linear(:), extract_q(:), &
                                                 extract_partner(:), mirror_cell(:)
@@ -115,17 +119,34 @@ MODULE ri_rs_kp_types
       INTEGER, ALLOCATABLE                   :: q_source(:), local_index_of_q(:)
       TYPE(ll_segment_type), ALLOCATABLE     :: segments(:)
       LOGICAL, ALLOCATABLE                   :: diagonal(:)
-      ! Signed stencil numerators with denominator 64. Unit weights need no array.
+      ! Signed weights of X_ll'(R) in the forward transform, times ll_stencil_denominator or
+      ! nearest_cell_denominator. Unit weights need no array.
       INTEGER(KIND=int_1), ALLOCATABLE :: weight(:, :)
       ! Lattice shift of the nearest image, directions with two nearest images, and r_l - r_l'
       INTEGER, ALLOCATABLE                   :: image_shift(:, :)
       INTEGER(KIND=int_1), ALLOCATABLE       :: image_tie(:, :)
       REAL(KIND=dp), ALLOCATABLE             :: displacement(:, :)
+      ! largest |x_i| of r_l - r_l' - image_shift = Σ_i x_i a_i
+      REAL(KIND=dp)                          :: largest_delta(3) = 0.0_dp
       TYPE(k_grid_to_cell_work_type)         :: inverse = k_grid_to_cell_work_type()
       TYPE(X_ll_fft_batch_type), ALLOCATABLE :: batches(:)
-      TYPE(lattice_fft_profile_type)         :: profile = lattice_fft_profile_type()
-      REAL(KIND=dp)                          :: setup_seconds = 0.0_dp
    END TYPE X_ll_fft_type
+
+   ! Search for the cells R with the shortest distance |d - R| among R + L, L = lattice vectors of the
+   ! supercell of a k mesh (nearest_cells)
+   TYPE nearest_cell_search_type
+      REAL(KIND=dp)                          :: hmat(3, 3) = 0.0_dp
+      INTEGER                                :: nmesh(3) = 0
+      ! The L that bound the Wigner-Seitz cell of the supercell, and |L|²/2 with the tolerance
+      REAL(KIND=dp), ALLOCATABLE             :: supercell_vectors(:, :), half_squares(:)
+      ! Cells c = R - s that are nearest for some d, hmat·c and L·(hmat·c)
+      INTEGER, ALLOCATABLE                   :: cells(:, :)
+      REAL(KIND=dp), ALLOCATABLE             :: cell_vectors(:, :), projections(:, :)
+      ! odd in the directions i in which the summand changes sign from R to R + N_i a_i
+      INTEGER                                :: sign_of_wrap(3) = 0
+      ! cells with |d - R|² above this value are left out, unless it is negative
+      REAL(KIND=dp)                          :: cutoff_squared = -1.0_dp
+   END TYPE nearest_cell_search_type
 
    !> values(P,Q,j) stores the Hermitian matrix A(q) of one q point in real numbers, with j an
    !> imaginary frequency or time: Re A_PQ at (P,Q) and Im A_PQ at (Q,P) for P <= Q.
@@ -190,6 +211,11 @@ MODULE ri_rs_kp_types
                                            seg_center(:, :), seg_radius(:), seg_weight(:)
    END TYPE analytic_pair_type
 
+   ! Most atom pairs at a given lattice shift have no shared grid rows.
+   TYPE pair_slot_type
+      TYPE(analytic_pair_type), ALLOCATABLE :: pair
+   END TYPE pair_slot_type
+
    ! Space group of the crystal for the analytic d_lP. Operation g maps atom a to atom
    ! atom_map(a, g) in cell atom_cell(:, a, g), lattice vectors with the integer matrix
    ! frac_rot(:, :, g) and the real solid harmonics of angular momentum l with sph_rot(:, :, l, g).
@@ -253,7 +279,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Release the inverse FFT workspace and the aligned inputs of the product column_batches.
-!>        Here and not in ri_rs_kp_X_ll_fft.F: hfx_ri_rs_kp_types.F releases its plan, and
+!>        Here and not in ri_rs_kp_X_ll_fft.F: hfx_ri_rs_types.F releases its plan, and
 !>        ri_rs_kp_X_ll_fft.F depends on the RI-RS setup, which hfx_types.F must not depend on.
 !> \param work plan of the k ↔ R transforms of the matrices of grid-point pairs (r_l, r_l')
 ! **************************************************************************************************

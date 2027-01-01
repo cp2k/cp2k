@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -222,7 +222,7 @@ CONTAINS
 
          !integral.. (identical to the coefficient for g(E))
 
-         ALLOCATE (aitchev_T(1:ncheb, 1:nwindow)) !after intergral. =>ainte
+         ALLOCATE (aitchev_T(1:ncheb, 1:nwindow)) !after integral. =>ainte
 
          DO iwindow = 1, nwindow
             DO icheb = 1, ncheb

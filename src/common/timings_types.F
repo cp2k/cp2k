@@ -1,13 +1,13 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
 !> \brief Types used by timings.F and timings_report.F
-!>        Due to the fortran restriction on cicular module-dependencies
+!>        Due to the fortran restriction on circular module-dependencies
 !>        the types, which are used through dict or list had to go
 !>        into the separate module timings_base_type.F
 !> \par History

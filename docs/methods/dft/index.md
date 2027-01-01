@@ -16,6 +16,7 @@ spin_orbit_coupling
 orbital_transformation
 convergence
 cutoff
+plus_u
 local_ri
 constrained
 cneo

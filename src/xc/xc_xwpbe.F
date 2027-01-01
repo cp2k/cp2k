@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -195,15 +195,22 @@ CONTAINS
          CPABORT("derivatives bigger than 2 not implemented")
       END IF
 
-!$OMP     PARALLEL DEFAULT(NONE) &
-!$OMP     SHARED(npoints, order, rho, norm_drho, e_0, e_rho, e_ndrho) &
-!$OMP     SHARED(epsilon_rho, sx, sx0, omega)
+      IF (omega == 0.0_dp) THEN
+         sx0 = sx0 + sx
+         sx = 0.0_dp
+      END IF
 
-      CALL xwpbe_lda_calc(npoints, order, rho=rho, norm_drho=norm_drho, &
-                          e_0=e_0, e_rho=e_rho, e_ndrho=e_ndrho, &
-                          epsilon_rho=epsilon_rho, sx=sx, sx0=sx0, omega=omega)
+      IF (sx /= 0.0_dp .OR. sx0 /= 0.0_dp) THEN
+!$OMP        PARALLEL DEFAULT(NONE) &
+!$OMP        SHARED(npoints, order, rho, norm_drho, e_0, e_rho, e_ndrho) &
+!$OMP        SHARED(epsilon_rho, sx, sx0, omega)
 
-!$OMP     END PARALLEL
+         CALL xwpbe_lda_calc(npoints, order, rho=rho, norm_drho=norm_drho, &
+                             e_0=e_0, e_rho=e_rho, e_ndrho=e_ndrho, &
+                             epsilon_rho=epsilon_rho, sx=sx, sx0=sx0, omega=omega)
+
+!$OMP        END PARALLEL
+      END IF
 
       IF (order == 2) THEN
          deriv => xc_dset_get_derivative(deriv_set, [deriv_rho, deriv_rho], &
@@ -257,7 +264,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: ss, ss2, sscale, t1, t2, t3, t4, t5, t6, &
                                                             t7, t8, ww
 
-!$OMP     DO
+!$OMP     DO SCHEDULE(DYNAMIC, 128)
 
       DO ip = 1, npoints
          my_rho = MAX(rho(ip), 0.0_dp)
@@ -3074,23 +3081,30 @@ CONTAINS
          CPABORT("derivatives bigger than 2 not implemented")
       END IF
 
-!$OMP     PARALLEL DEFAULT(NONE) &
-!$OMP     SHARED(npoints, order, rhoa, norm_drhoa, e_0, e_rhoa, e_ndrhoa) &
-!$OMP     SHARED(epsilon_rho, sx, sx0, omega) &
-!$OMP     SHARED(rhob, norm_drhob, e_rhob, e_ndrhob)
+      IF (omega == 0.0_dp) THEN
+         sx0 = sx0 + sx
+         sx = 0.0_dp
+      END IF
 
-      !Call lsd_calc for alpha - and beta - spins
+      IF (sx /= 0.0_dp .OR. sx0 /= 0.0_dp) THEN
+!$OMP        PARALLEL DEFAULT(NONE) &
+!$OMP        SHARED(npoints, order, rhoa, norm_drhoa, e_0, e_rhoa, e_ndrhoa) &
+!$OMP        SHARED(epsilon_rho, sx, sx0, omega) &
+!$OMP        SHARED(rhob, norm_drhob, e_rhob, e_ndrhob)
 
-      CALL xwpbe_lsd_calc(npoints, order, rho=rhoa, norm_drho=norm_drhoa, &
-                          e_0=e_0, e_rho=e_rhoa, e_ndrho=e_ndrhoa, &
-                          epsilon_rho=epsilon_rho, &
-                          sx=sx, sx0=sx0, omega=omega)
-      CALL xwpbe_lsd_calc(npoints, order, rho=rhob, norm_drho=norm_drhob, &
-                          e_0=e_0, e_rho=e_rhob, e_ndrho=e_ndrhob, &
-                          epsilon_rho=epsilon_rho, &
-                          sx=sx, sx0=sx0, omega=omega)
+         !Call lsd_calc for alpha - and beta - spins
 
-!$OMP     END PARALLEL
+         CALL xwpbe_lsd_calc(npoints, order, rho=rhoa, norm_drho=norm_drhoa, &
+                             e_0=e_0, e_rho=e_rhoa, e_ndrho=e_ndrhoa, &
+                             epsilon_rho=epsilon_rho, &
+                             sx=sx, sx0=sx0, omega=omega)
+         CALL xwpbe_lsd_calc(npoints, order, rho=rhob, norm_drho=norm_drhob, &
+                             e_0=e_0, e_rho=e_rhob, e_ndrho=e_ndrhob, &
+                             epsilon_rho=epsilon_rho, &
+                             sx=sx, sx0=sx0, omega=omega)
+
+!$OMP        END PARALLEL
+      END IF
 
       IF (order == 2) THEN
          ! spin scaling: the alpha and beta parts of the energy are independent, no mixed alpha-beta terms
@@ -3164,7 +3178,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: ss, ss2, sscale, t1, t2, t3, t4, t5, t6, &
                                                             t7, t8, ww
 
-!$OMP     DO
+!$OMP     DO SCHEDULE(DYNAMIC, 128)
 
       DO ip = 1, npoints
          !According to spin-scaling relation, we need twice the density and its gradient
@@ -3299,6 +3313,8 @@ CONTAINS
                                                             e_rho, ndrho_shifted, reduced_gradient, &
                                                             rho_shifted, s_shifted, sign_shifted, &
                                                             step_s
+
+      IF (sx == 0.0_dp .AND. sx0 == 0.0_dp) RETURN
 
       ALLOCATE (d_rho_e_ndrho(npoints), d_rho_e_rho(npoints), d_s_e_ndrho(npoints), &
                 d_s_e_rho(npoints), ds_dndrho(npoints), e_0(npoints), e_ndrho(npoints), &

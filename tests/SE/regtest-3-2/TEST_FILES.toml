@@ -1,6 +1,6 @@
 "H2_check.inp"       = [{matcher = "M011", tol = 1.0E-14, ref = -0.037115662799135}]
 "O2.inp"             = [{matcher = "M011", tol = 1.0E-14, ref = -23.350344185743410}]
-"H2O-3.inp"          = [{matcher = "M011", tol = 3e-14, ref = -23.374149178307782}]
+"H2O-3.inp"          = [{matcher = "M011", tol = 3e-14, ref = -23.37414917830852}]
 "N3-rp_colvar.inp"   = [{matcher = "M011", tol = 2e-08, ref = -270.21563443117373}]
 "Periclase.inp"      = [{matcher = "M011", tol = 6e-06, ref = -44.998481897026977}]
 "Periclase_2.inp"    = [{matcher = "M011", tol = 6e-06, ref = -42.8230822631}]

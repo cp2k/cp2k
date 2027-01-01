@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -25,7 +25,7 @@
 !>
 !>        L^α_μν(R): spin-orbit part of the pseudopotentials in the atomic-orbital basis
 !>        [Hartwigsen, Goedecker, Hutter, Phys. Rev. B 58, 3641 (1998), Eqs. (18), (19)]; spin
-!>        blocks as in H_KS_spinor_kp. With METHOD X2C, L^α_μν(R) are the spin-orbit
+!>        blocks as in project_soc. With METHOD X2C, L^α_μν(R) are the spin-orbit
 !>        matrices of the X2C Hamiltonian in the same convention (module x2c_relativistic_hamiltonian).
 !>        σ = ↑, ↓ label the row blocks 1..n_AO and n_AO+1..2n_AO of h;
 !>        they are the spin functions of a frame rotated by π about y. Spins along the Cartesian z
@@ -68,11 +68,15 @@ MODULE soc_total_energy
                                               cp_cfm_type,&
                                               cp_fm_to_cfm
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_copy, dbcsr_create, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
-        dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_set, &
-        dbcsr_type_antisymmetric
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
+                                              dbcsr_iterator_blocks_left,&
+                                              dbcsr_iterator_next_block,&
+                                              dbcsr_iterator_start,&
+                                              dbcsr_iterator_stop,&
+                                              dbcsr_iterator_type,&
+                                              dbcsr_p_type,&
+                                              dbcsr_type_antisymmetric
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_create_set_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
@@ -102,6 +106,7 @@ MODULE soc_total_energy
    USE kpoint_methods,                  ONLY: kpoint_env_initialize,&
                                               kpoint_initialize_mo_set,&
                                               kpoint_initialize_mos
+   USE kpoint_mo_dump,                  ONLY: write_kpoint_mo_data
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_create,&
                                               kpoint_env_type,&
@@ -113,7 +118,6 @@ MODULE soc_total_energy
                                               density_matrix_rs_from_bloch_matrices,&
                                               forces_from_relaxed_density_matrix_kp,&
                                               orbital_basis_matrices_create,&
-                                              orbital_basis_matrices_release,&
                                               relaxed_density_matrix_kp_from_z_vector
    USE mathconstants,                   ONLY: gaussi,&
                                               z_one,&
@@ -272,6 +276,8 @@ CONTAINS
       energy%total = energy%total + energy%soc
       CALL print_spinor_energies(qs_env, kpoints, spinor_energies, spinor_occupations)
       CALL write_spinor_cubes(qs_env, kpoints, spinor_coeff, spinor_energies)
+      CALL write_kpoint_mo_data(qs_env, section_vals_get_subs_vals(qs_env%input, "DFT%PRINT%MO_KP"), &
+                                spinor_coeff, spinor_energies, spinor_occupations)
 
       IF (calc_forces) THEN
 
@@ -333,10 +339,10 @@ CONTAINS
          CALL add_spin_orbit_pseudopotential_forces(qs_env, kpoints, spinor_coeff, &
                                                     spinor_occupations)
 
-         CALL orbital_basis_matrices_release(unrelaxed_density_matrix)
-         CALL orbital_basis_matrices_release(unrelaxed_energy_weighted_density_matrix)
-         CALL orbital_basis_matrices_release(relaxed_density_matrix)
-         CALL orbital_basis_matrices_release(energy_weighted_density_matrix)
+         CALL cp_cfm_release(unrelaxed_density_matrix)
+         CALL cp_cfm_release(unrelaxed_energy_weighted_density_matrix)
+         CALL cp_cfm_release(relaxed_density_matrix)
+         CALL cp_cfm_release(energy_weighted_density_matrix)
       END IF
       CALL spinor_coefficients_release(spinor_coeff)
 
@@ -361,9 +367,9 @@ CONTAINS
       REAL(KIND=dp)                                      :: spinor_entropy_term
       REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :), &
                                                             spinor_occupations(:, :)
+      TYPE(cp_cfm_type), ALLOCATABLE :: energy_weighted_density_matrix_k(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: spinor_coeff
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: energy_weighted_density_matrix
-      TYPE(cp_fm_type), ALLOCATABLE :: energy_weighted_density_matrix_k(:, :, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: energy_weighted_density_matrix_rs, matrix_w
       TYPE(dft_control_type), POINTER                    :: dft_control
 
@@ -376,6 +382,8 @@ CONTAINS
                                   spinor_entropy_term)
       CALL print_spinor_energies(qs_env, kpoints, spinor_energies, spinor_occupations)
       CALL write_spinor_cubes(qs_env, kpoints, spinor_coeff, spinor_energies)
+      CALL write_kpoint_mo_data(qs_env, section_vals_get_subs_vals(qs_env%input, "DFT%PRINT%MO_KP"), &
+                                spinor_coeff, spinor_energies, spinor_occupations)
 
       IF (calc_forces) THEN
 
@@ -391,11 +399,11 @@ CONTAINS
                                                        spinor_energies)
          CALL bloch_matrices_from_orbital_basis(kpoints, energy_weighted_density_matrix, &
                                                 energy_weighted_density_matrix_k)
-         CALL orbital_basis_matrices_release(energy_weighted_density_matrix)
+         CALL cp_cfm_release(energy_weighted_density_matrix)
          CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, &
                                                     energy_weighted_density_matrix_k, &
                                                     energy_weighted_density_matrix_rs)
-         CALL cp_fm_release(energy_weighted_density_matrix_k)
+         CALL cp_cfm_release(energy_weighted_density_matrix_k)
          DO i_img = 1, dft_control%nimages
             CALL dbcsr_copy(matrix_w(1, i_img)%matrix, &
                             energy_weighted_density_matrix_rs(1, i_img)%matrix)
@@ -436,9 +444,9 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :), &
                                                             spinor_occupations(:, :)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, wkp
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: density_matrix_k(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: spinor_coeff
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: density_matrix
-      TYPE(cp_fm_type), ALLOCATABLE                      :: density_matrix_k(:, :, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_matrix_rs
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -487,7 +495,7 @@ CONTAINS
       DO i_img = 1, dft_control%nimages
          CALL dbcsr_copy(scf_env%p_mix_new(1, i_img)%matrix, density_matrix_rs(1, i_img)%matrix)
       END DO
-      CALL cp_fm_release(density_matrix_k)
+      CALL cp_cfm_release(density_matrix_k)
       CALL dbcsr_deallocate_matrix_set(density_matrix_rs)
 
       ! 3. expectation value of the spin-orbit coupling; every Kohn-Sham build adds it to the
@@ -517,7 +525,7 @@ CONTAINS
       END DO
 
       DEALLOCATE (diagonal)
-      CALL orbital_basis_matrices_release(density_matrix)
+      CALL cp_cfm_release(density_matrix)
       CALL spinor_coefficients_release(spinor_coeff)
       IF (.NOT. do_kpoints) CALL kpoint_release(kpoints)
 
@@ -596,9 +604,10 @@ CONTAINS
          CPABORT("unknown DFT%SOC%METHOD")
       END SELECT
       IF (do_hfx) THEN
+         ! the exchange of the spinors and its response come from the k-point RI-RS HFX (hfx_ri_rs_kp)
          IF (.NOT. qs_env%x_data(1, 1)%do_hfx_ri_rs) THEN
             CALL cp_abort(__LOCATION__, "DFT%SOC with hybrid functionals (DFT%XC%HF) is "// &
-                          "implemented only with DFT%XC%HF%RI_RS")
+                          "implemented only with DFT%XC%HF%RI_RS and DFT%KPOINTS")
          END IF
          ! the exchange of spinors needs all four spin blocks of their density matrix, also
          ! without magnetisation: the spin-traced density matrix is not enough
@@ -850,7 +859,7 @@ CONTAINS
       DO i_dim = 1, 3
          DO ikp_local = 1, nkp_local
             CALL cp_cfm_create(soc_matrix_mo(ikp_local, i_dim), &
-                               kpoints%kp_env(ikp_local)%pmat(1, 1)%matrix_struct)
+                               kpoints%kp_env(ikp_local)%density_struct)
          END DO
          CALL ao_matrix_rs_in_orbital_basis(qs_env, kpoints, soc_matrix_rs, i_dim, 1, &
                                             soc_matrix_mo(:, i_dim))
@@ -902,7 +911,7 @@ CONTAINS
          IF (kpoints%para_env_kp%mepos == 0) spinor_energies(:, ikp) = spinor_energies_k
          CALL cp_cfm_release(hamiltonian)
          IF (PRESENT(spin_texture)) THEN
-            CALL add_spin_texture_of_local_coefficients(spinor_coeff_k, kp%pmat(1, 1)%matrix_struct, &
+            CALL add_spin_texture_of_local_coefficients(spinor_coeff_k, kp%density_struct, &
                                                         spin_texture(:, :, ikp))
          END IF
          IF (PRESENT(spinor_coeff)) THEN
@@ -1295,7 +1304,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'add_spin_orbit_pseudopotential_forces'
 
-      INTEGER                                            :: handle, i_dim, i_img, nimages
+      INTEGER                                            :: handle, nimages
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: use_virial
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -1326,38 +1335,23 @@ CONTAINS
       ! 2. Σ_α Σ_R Σ_μν p^α_μν(R) ∂L^α_μν(R)/∂R_A; build_core_ppnl also rebuilds L^α_μν(R) and the
       !    scalar projector term into scratch matrices; a zero density matrix gives no scalar force
       NULLIFY (matrix_l, potential_scratch, zero_density)
-      CALL dbcsr_allocate_matrix_set(matrix_l, 3, nimages)
-      CALL dbcsr_allocate_matrix_set(potential_scratch, 1, nimages)
-      CALL dbcsr_allocate_matrix_set(zero_density, 1, nimages)
-      DO i_img = 1, nimages
-         DO i_dim = 1, 3
-            ALLOCATE (matrix_l(i_dim, i_img)%matrix)
-            CALL dbcsr_create(matrix_l(i_dim, i_img)%matrix, template=matrix_s(1, 1)%matrix, &
-                              matrix_type=dbcsr_type_antisymmetric)
-            CALL cp_dbcsr_alloc_block_from_nbl(matrix_l(i_dim, i_img)%matrix, sab_orb)
-            CALL dbcsr_set(matrix_l(i_dim, i_img)%matrix, 0.0_dp)
-         END DO
-         ALLOCATE (potential_scratch(1, i_img)%matrix, zero_density(1, i_img)%matrix)
-         CALL dbcsr_create(potential_scratch(1, i_img)%matrix, template=matrix_s(1, 1)%matrix)
-         CALL cp_dbcsr_alloc_block_from_nbl(potential_scratch(1, i_img)%matrix, sab_orb)
-         CALL dbcsr_set(potential_scratch(1, i_img)%matrix, 0.0_dp)
-         CALL dbcsr_create(zero_density(1, i_img)%matrix, template=matrix_s(1, 1)%matrix)
-         CALL cp_dbcsr_alloc_block_from_nbl(zero_density(1, i_img)%matrix, sab_orb)
-         CALL dbcsr_set(zero_density(1, i_img)%matrix, 0.0_dp)
-      END DO
-      IF (ASSOCIATED(sap_ppnl)) CALL build_core_ppnl(potential_scratch, zero_density, force, virial, .TRUE., use_virial, 1, &
-                                                     qs_kind_set, atomic_kind_set, particle_set, sab_orb, sap_ppnl, &
-                                                     dft_control%qs_control%eps_ppnl, nimages=nimages, &
-                                                     cell_to_index=cell_to_index, &
-                                                     basis_type="ORB", matrix_l=matrix_l, matrix_p_l=soc_density_matrix_rs)
+      CALL cp_dbcsr_create_set_from_nbl(matrix_l, 3, nimages, matrix_s(1, 1)%matrix, sab_orb, dbcsr_type_antisymmetric)
+      IF (ASSOCIATED(sap_ppnl)) THEN
+         CALL cp_dbcsr_create_set_from_nbl(potential_scratch, 1, nimages, matrix_s(1, 1)%matrix, sab_orb)
+         CALL cp_dbcsr_create_set_from_nbl(zero_density, 1, nimages, matrix_s(1, 1)%matrix, sab_orb)
+         CALL build_core_ppnl(potential_scratch, zero_density, force, virial, .TRUE., use_virial, 1, &
+                              qs_kind_set, atomic_kind_set, particle_set, sab_orb, sap_ppnl, &
+                              dft_control%qs_control%eps_ppnl, nimages=nimages, cell_to_index=cell_to_index, &
+                              basis_type="ORB", matrix_l=matrix_l, matrix_p_l=soc_density_matrix_rs)
+         CALL dbcsr_deallocate_matrix_set(potential_scratch)
+         CALL dbcsr_deallocate_matrix_set(zero_density)
+      END IF
       IF (has_grpp(qs_kind_set)) THEN
          CALL build_core_grpp(matrix_l, soc_density_matrix_rs, force, virial, .TRUE., use_virial, qs_kind_set, &
                               atomic_kind_set, sab_orb, sac_ppl, nimages, cell_to_index, "ORB", .TRUE.)
       END IF
 
       CALL dbcsr_deallocate_matrix_set(matrix_l)
-      CALL dbcsr_deallocate_matrix_set(potential_scratch)
-      CALL dbcsr_deallocate_matrix_set(zero_density)
       CALL dbcsr_deallocate_matrix_set(soc_density_matrix_rs)
 
       CALL timestop(handle)
@@ -1406,8 +1400,8 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: p_block
       TYPE(cp_cfm_type)                                  :: density_matrix_spinor, down_down, &
                                                             down_up, up_down, up_up
-      TYPE(cp_cfm_type), ALLOCATABLE                     :: spin_density_matrix(:, :)
-      TYPE(cp_fm_type), ALLOCATABLE                      :: p_alpha_k(:, :, :)
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: p_alpha_k(:, :), &
+                                                            spin_density_matrix(:, :)
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: p_alpha
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -1430,16 +1424,16 @@ CONTAINS
          CALL spinor_density_matrix(n_ao, spinor_coeff(ikp_local), &
                                     spinor_occupations(:, kp_range(1) + ikp_local - 1), &
                                     density_matrix_spinor)
-         CALL cp_cfm_create(up_up, kp%pmat(1, 1)%matrix_struct)
-         CALL cp_cfm_create(up_down, kp%pmat(1, 1)%matrix_struct)
-         CALL cp_cfm_create(down_up, kp%pmat(1, 1)%matrix_struct)
-         CALL cp_cfm_create(down_down, kp%pmat(1, 1)%matrix_struct)
+         CALL cp_cfm_create(up_up, kp%density_struct)
+         CALL cp_cfm_create(up_down, kp%density_struct)
+         CALL cp_cfm_create(down_up, kp%density_struct)
+         CALL cp_cfm_create(down_down, kp%density_struct)
          CALL get_cfm_submat(up_up, density_matrix_spinor, 1, 1)
          CALL get_cfm_submat(up_down, density_matrix_spinor, 1, n_ao + 1)
          CALL get_cfm_submat(down_up, density_matrix_spinor, n_ao + 1, 1)
          CALL get_cfm_submat(down_down, density_matrix_spinor, n_ao + 1, n_ao + 1)
          DO i_dim = 1, 3
-            CALL cp_cfm_create(spin_density_matrix(ikp_local, i_dim), kp%pmat(1, 1)%matrix_struct)
+            CALL cp_cfm_create(spin_density_matrix(ikp_local, i_dim), kp%density_struct)
          END DO
          spin_density_matrix(ikp_local, 1)%local_data(:, :) = &
             factor*(up_down%local_data + down_up%local_data)
@@ -1460,7 +1454,7 @@ CONTAINS
          CALL bloch_matrices_from_orbital_basis(kpoints, spin_density_matrix(:, i_dim:i_dim), &
                                                 p_alpha_k)
          CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, p_alpha_k, p_alpha)
-         CALL cp_fm_release(p_alpha_k)
+         CALL cp_cfm_release(p_alpha_k)
          DO i_img = 1, nimages
             soc_density_matrix_rs(i_dim, i_img)%matrix => p_alpha(1, i_img)%matrix
             ! f = 1/2 for μ, ν on the same atom

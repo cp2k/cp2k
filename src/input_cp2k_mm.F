@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -908,7 +908,7 @@ CONTAINS
       CALL section_create( &
          section, __LOCATION__, name="QUADRUPOLE", &
          description="This section specifies that we will perform an SCF quadrupole calculation of the MM atoms. "// &
-         "Needs KEYWORD POL_SCF in POISSON secton", &
+         "Needs KEYWORD POL_SCF in POISSON section", &
          n_keywords=1, n_subsections=0, repeats=.TRUE.)
 
       NULLIFY (keyword)
@@ -943,7 +943,7 @@ CONTAINS
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="DIPOLE", &
                           description="This section specifies that we will perform an SCF dipole calculation of the MM atoms. "// &
-                          "Needs KEYWORD POL_SCF in POISSON secton", &
+                          "Needs KEYWORD POL_SCF in POISSON section", &
                           n_keywords=1, n_subsections=1, repeats=.TRUE.)
 
       NULLIFY (subsection, keyword)

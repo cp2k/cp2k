@@ -1,0 +1,57 @@
+&GLOBAL
+  PRINT_LEVEL medium
+  PROJECT O2_relax_multiplicity
+  RUN_TYPE energy
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_SET
+    ! The triplet state has to be found from the singlet start
+    MULTIPLICITY 1
+    POTENTIAL_FILE_NAME POTENTIAL
+    RELAX_MULTIPLICITY 1.0E-3
+    UKS
+    &KPOINTS
+      SCHEME MONKHORST-PACK 1 1 2
+    &END KPOINTS
+    &MGRID
+      CUTOFF 200
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-10
+    &END QS
+    &SCF
+      ADDED_MOS 2
+      EPS_SCF 1.0E-6
+      SCF_GUESS atomic
+      &MIXING
+        ALPHA 0.2
+        BETA 0.5
+        METHOD BROYDEN_MIXING
+      &END MIXING
+      &PRINT
+        &RESTART off
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PADE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 4.0 4.0 5.0
+    &END CELL
+    &COORD
+      O  0.000000  0.000000  0.608000
+      O  0.000000  0.000000 -0.608000
+    &END COORD
+    &KIND O
+      BASIS_SET DZVP-GTH-PADE
+      POTENTIAL GTH-PADE-q6
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

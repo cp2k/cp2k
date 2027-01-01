@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -67,6 +67,7 @@ MODULE hfx_admm_utils
                                               hfx_ri_update_ks
    USE hfx_ri_kp,                       ONLY: hfx_ri_update_forces_kp,&
                                               hfx_ri_update_ks_kp
+   USE hfx_ri_rs_gamma,                 ONLY: hfx_ri_rs_gamma_update_ks
    USE hfx_ri_rs_kp,                    ONLY: hfx_ri_rs_kp_update_ks
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
@@ -137,6 +138,7 @@ MODULE hfx_admm_utils
    USE qs_rho_types,                    ONLY: qs_rho_create,&
                                               qs_rho_get,&
                                               qs_rho_type
+   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active
    USE rt_propagation_types,            ONLY: rt_prop_type
    USE skala_model_selection,           ONLY: describe_skala_backend,&
                                               skala_model_info_type
@@ -231,7 +233,9 @@ CONTAINS
                                      admm_env=admm_env)
 
          ! Initialize the GAPW data types
-         IF (dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) THEN
+         ! UPF exchange uses the same atom grids and augmentation data as its primary density.
+         IF ((dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) .AND. &
+             .NOT. qs_upf_inverse_scf_active(qs_env%ks_env)) THEN
             CALL init_admm_gapw(qs_env)
          END IF
 
@@ -314,16 +318,18 @@ CONTAINS
                   CPABORT("ADMM with k-points needs a MONKHORST-PACK, MACDONALD or GAMMA k-point mesh")
                END IF
 
-               !Test combinations of input values. So far, only ADMM2 is availavle
+               !Test combinations of input values. So far, only ADMM2 is available
                IF (.NOT. admm_env%purification_method == do_admm_purify_none) THEN
-                  CPABORT("Only ADMM_PURIFICATION_METHOD NONE implemeted for ADMM K-points")
+                  CPABORT("Only ADMM_PURIFICATION_METHOD NONE implemented for ADMM K-points")
                END IF
                IF (.NOT. (dft_control%admm_control%method == do_admm_basis_projection &
                           .OR. dft_control%admm_control%method == do_admm_charge_constrained_projection)) THEN
                   CPABORT("Only BASIS_PROJECTION and CHARGE_CONSTRAINED_PROJECTION implemented for KP")
                END IF
                IF (admm_env%do_admms .OR. admm_env%do_admmp .OR. admm_env%do_admmq) THEN
-                  IF (use_real_wfn) CPABORT("Only KP-HFX ADMM2 is implemented with REAL wavefunctions")
+                  IF (use_real_wfn .AND. .NOT. qs_upf_inverse_scf_active(qs_env%ks_env)) THEN
+                     CPABORT("Only KP-HFX ADMM2 is implemented with REAL wavefunctions")
+                  END IF
                END IF
 
                CALL kpoint_initialize_mos(kpoints, admm_env%mos_aux_fit, for_aux_fit=.TRUE.)
@@ -957,8 +963,7 @@ CONTAINS
                                                             nimages, nspins
       LOGICAL                                            :: do_adiabatic_rescaling, &
                                                             s_mstruct_changed, use_virial
-      REAL(dp)                                           :: correction_factor, eh1, ehfx, eold
-      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: hf_energy
+      REAL(dp)                                           :: correction_factor, ehfx
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks_aux_fit_im, matrix_ks_im
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_h, matrix_ks_aux_fit_hfx_kp, &
                                                             matrix_ks_aux_fit_kp, matrix_ks_orb, &
@@ -1029,9 +1034,7 @@ CONTAINS
          END DO
       END DO
 
-      ALLOCATE (hf_energy(n_rep_hf))
-
-      eold = 0.0_dp
+      energy%ex = 0.0_dp
 
       DO irep = 1, n_rep_hf
 
@@ -1043,7 +1046,7 @@ CONTAINS
          END IF
          CALL qs_rho_get(rho_struct=rho_orb, rho_ao_kp=rho_ao_orb)
 
-         ! Finally the real hfx calulation
+         ! Finally the real hfx calculation
          ehfx = 0.0_dp
 
          IF (x_data(irep, 1)%do_hfx_ri) THEN
@@ -1068,6 +1071,8 @@ CONTAINS
                                          correction_factor, hfx_sections, calculate_forces)
          END IF
 
+         energy%ex = energy%ex + ehfx
+
          IF (calculate_forces .AND. x_data(irep, 1)%do_hfx_ri) THEN
             !Scale auxiliary density matrix for ADMMP (see Merlot2014) with gsi(ispin) to scale force
             IF (dft_control%do_admm) THEN
@@ -1084,14 +1089,9 @@ CONTAINS
          END IF
 
          CALL pw_env_get(pw_env, auxbas_pw_pool=auxbas_pw_pool, poisson_env=poisson_env)
-         eh1 = ehfx - eold
-         CALL pw_hfx(qs_env, eh1, hfx_sections, poisson_env, auxbas_pw_pool, irep)
-         eold = ehfx
+         CALL pw_hfx(qs_env, ehfx, hfx_sections, poisson_env, auxbas_pw_pool, irep)
 
       END DO
-
-      ! *** Set the total HFX energy
-      energy%ex = ehfx
 
       ! *** Add Core-Hamiltonian-Matrix ***
       DO ispin = 1, nspins
@@ -1171,7 +1171,7 @@ CONTAINS
       TYPE(qs_rho_type), POINTER                         :: rho_orb
       TYPE(rt_prop_type), POINTER                        :: rtp
       TYPE(section_vals_type), POINTER                   :: adiabatic_rescaling_section, &
-                                                            hfx_sections, input
+                                                            hfx_ri_rs_section, hfx_sections, input
       TYPE(virial_type), POINTER                         :: virial
 
       CALL timeset(routineN, handle)
@@ -1235,7 +1235,7 @@ CONTAINS
       eold = 0.0_dp
 
       DO irep = 1, n_rep_hf
-         ! Remember: Vhfx is added, energy is calclulated from total Vhfx,
+         ! Remember: Vhfx is added, energy is calculated from total Vhfx,
          ! so energy of last iteration is correct
 
          IF (do_adiabatic_rescaling .AND. hfx_treat_lsd_in_core) THEN
@@ -1256,7 +1256,7 @@ CONTAINS
             CALL get_qs_env(qs_env=qs_env, matrix_ks_kp=matrix_ks_orb, rho=rho_orb)
          END IF
          CALL qs_rho_get(rho_struct=rho_orb, rho_ao_kp=rho_ao_orb)
-         ! Finally the real hfx calulation
+         ! Finally the real hfx calculation
          ehfx = 0.0_dp
 
          IF (x_data(irep, 1)%do_hfx_ri) THEN
@@ -1265,13 +1265,26 @@ CONTAINS
                                   mo_array, rho_ao_orb, &
                                   s_mstruct_changed, nspins, &
                                   x_data(irep, 1)%general_parameter%fraction)
-            IF (dft_control%do_admm) THEN
-               !for ADMMS, we need the exchange matrix k(d) for both spins
-               DO ispin = 1, nspins
-                  CALL dbcsr_copy(matrix_ks_aux_fit_hfx(ispin)%matrix, matrix_ks_orb(ispin, 1)%matrix, &
-                                  name="HF exch. part of matrix_ks_aux_fit for ADMMS")
-               END DO
+
+         ELSE IF (x_data(irep, 1)%do_hfx_ri_rs_gamma) THEN
+
+            ! RI-RS HFX of a molecule or at the Γ-point: exchange matrix and energy
+            IF (calculate_forces) THEN
+               CPABORT("Forces and stress of DFT%XC%HF%RI_RS without k-points are not implemented")
             END IF
+            IF (qs_env%run_rtp .AND. qs_upf_inverse_scf_active(qs_env%ks_env)) THEN
+               CPABORT("Real-time TDDFT with USPP or PAW is not implemented with DFT%XC%HF%RI_RS")
+            END IF
+            IF (do_adiabatic_rescaling) THEN
+               CPABORT("DFT%XC%HF%RI_RS is not implemented with DFT%XC%ADIABATIC_RESCALING")
+            END IF
+            hfx_ri_rs_section => section_vals_get_subs_vals(hfx_sections, "RI_RS", &
+                                                            i_rep_section=irep)
+            CALL hfx_ri_rs_gamma_update_ks(qs_env, x_data(irep, 1)%ri_rs_hfx_gamma, hfx_ri_rs_section, &
+                                           x_data(irep, 1)%ri_rs_first_geometry, &
+                                           matrix_ks_orb, rho_ao_orb, ehfx, s_mstruct_changed, &
+                                           x_data(irep, 1)%general_parameter%fraction, &
+                                           x_data(irep, 1)%potential_parameter)
 
          ELSE
 
@@ -1280,6 +1293,15 @@ CONTAINS
                                           para_env, s_mstruct_changed, irep, distribute_fock_matrix, &
                                           ispin=ispin)
                ehfx = ehfx + eh1
+            END DO
+         END IF
+
+         IF ((x_data(irep, 1)%do_hfx_ri .OR. x_data(irep, 1)%do_hfx_ri_rs_gamma) .AND. &
+             dft_control%do_admm) THEN
+            !for ADMMS, we need the exchange matrix k(d) for both spins
+            DO ispin = 1, nspins
+               CALL dbcsr_copy(matrix_ks_aux_fit_hfx(ispin)%matrix, matrix_ks_orb(ispin, 1)%matrix, &
+                               name="HF exch. part of matrix_ks_aux_fit for ADMMS")
             END DO
          END IF
 
@@ -1353,6 +1375,15 @@ CONTAINS
                                      name="HF exch. part of matrix_ks_aux_fit for ADMMS")
                   END DO
                END IF
+
+            ELSE IF (x_data(irep, 1)%do_hfx_ri_rs_gamma) THEN
+
+               ! RI-RS HFX of the imaginary (antisymmetric) part of the density matrix
+               CALL hfx_ri_rs_gamma_update_ks(qs_env, x_data(irep, 1)%ri_rs_hfx_gamma, hfx_ri_rs_section, &
+                                              x_data(irep, 1)%ri_rs_first_geometry, &
+                                              matrix_ks_orb, rho_ao_orb, ehfxrt, .FALSE., &
+                                              x_data(irep, 1)%general_parameter%fraction, &
+                                              x_data(irep, 1)%potential_parameter)
 
             ELSE
                DO ispin = 1, mspin
@@ -1452,7 +1483,7 @@ CONTAINS
 !>          XWPBEX0:        PBE exchange hole for standard coulomb potential
 !>          PBE_HOLE_TC_LR: PBE exchange hole for longrange truncated coulomb potential
 !>
-!>        Above explanation is correct for the deafult case. If a specific functional is requested
+!>        Above explanation is correct for the default case. If a specific functional is requested
 !>        for the correction term (cfun), we get
 !>        Ex,hf = Ex,hf' + (cfun-cfun')
 !>        for all cases of operators.
@@ -2548,7 +2579,7 @@ CONTAINS
       rho_ao_kp(1:nspins, 1:1) => rho_ao(1:nspins)
 
       DO irep = 1, n_rep_hf
-         ! the real hfx calulation
+         ! the real hfx calculation
          ehfx = 0.0_dp
 
          IF (x_data(irep, 1)%do_hfx_ri) THEN

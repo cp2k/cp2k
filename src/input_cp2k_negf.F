@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -297,7 +297,7 @@ CONTAINS
                                    "the bulk contact adjacent to the screening region.", .FALSE.)
       CALL section_add_subsection(section, subsection)
       CALL create_atomlist_section(subsection2, "CELL", &
-                                   "a single bulk contact unit cell. Bulk Hamiltonian will be contstructed "// &
+                                   "a single bulk contact unit cell. Bulk Hamiltonian will be constructed "// &
                                    "using two such unit cells instead of performing k-point bulk calculation. "// &
                                    "FORCE_EVAL_SECTION must be 0.", .TRUE.)
       CALL section_add_subsection(subsection, subsection2)

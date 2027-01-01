@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -39,7 +39,6 @@ MODULE qs_scf_diagonalization
                                               hairy_probes_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
                                               dbcsr_create,&
-                                              dbcsr_init_p,&
                                               dbcsr_p_type,&
                                               dbcsr_release_p,&
                                               dbcsr_set,&
@@ -107,8 +106,7 @@ MODULE qs_scf_diagonalization
                                               z_zero
    USE message_passing,                 ONLY: mp_para_env_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE preconditioner,                  ONLY: dbcsr_pair_to_cfm,&
-                                              make_preconditioner_complex_full_kinetic,&
+   USE preconditioner,                  ONLY: make_preconditioner_complex_full_kinetic,&
                                               make_preconditioner_complex_full_s_inverse,&
                                               prepare_preconditioner,&
                                               restart_preconditioner
@@ -689,7 +687,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Kpoint diagonalization routine
 !>        Transforms matrices to kpoint, distributes kpoint groups, performs
-!>        general diagonalization (no storgae of overlap decomposition), stores
+!>        general diagonalization (no storage of overlap decomposition), stores
 !>        MOs, calculates occupation numbers, calculates density matrices
 !>        in kpoint representation, transforms density matrices to real space
 !> \param matrix_ks    Kohn-sham matrices (RS indices, global)
@@ -733,7 +731,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: coeffs
       REAL(dp), POINTER                                  :: effective_u(:, :), adiis_u(:, :)
       INTEGER :: backend, cdiis_ncall, handle, ib, ikp, ispin, kplocal, kpmax, &
-                 nb, nkp, nspin, omp_threads, nworkers
+                 nb, nspin, omp_threads, nworkers
       INTEGER, DIMENSION(2)                              :: kp_range
       INTEGER, DIMENSION(:, :), POINTER                  :: kp_dist
       LOGICAL :: adiis_cdiis, cache_smat, cdiis_step, do_diis, my_added_mos_auto_grow, &
@@ -762,7 +760,7 @@ CONTAINS
       IF (PRESENT(added_mos_auto_grow)) added_mos_auto_grow = .FALSE.
 
       NULLIFY (adiis_ks, effective_ks, sab_nl)
-      CALL get_kpoint_info(kpoints, nkp=nkp, use_real_wfn=use_real_wfn, kp_range=kp_range, &
+      CALL get_kpoint_info(kpoints, use_real_wfn=use_real_wfn, kp_range=kp_range, &
                            kp_dist=kp_dist, sab_nl=sab_nl)
       CPASSERT(ASSOCIATED(sab_nl))
       kplocal = kp_range(2) - kp_range(1) + 1
@@ -914,7 +912,8 @@ CONTAINS
                   IF (ikp > kplocal) CYCLE
                   CALL qs_diis_b_calc_err_kp(kpoints%scf_diis_buffer, ib, kp%mos, cksmat, csmat, &
                                              ispin, ikp, cmos, real_wfn=use_real_wfn, &
-                                             local=.FALSE., gemm_ctx=workspace(1)%gemm_ctx)
+                                             local=.FALSE., gemm_ctx=workspace(1)%gemm_ctx, &
+                                             zero_weight=kp%wkp == 0.0_dp)
 
                END DO !ispin
             END DO !ikp
@@ -923,7 +922,7 @@ CONTAINS
 
          ALLOCATE (coeffs(nb))
          CALL qs_diis_b_step_kp(kpoints%scf_diis_buffer, coeffs, ib, nb, scf_env%iter_delta, diis_error, &
-                                cdiis_step, scf_control%eps_diis, nspin, nkp, kplocal, &
+                                cdiis_step, scf_control%eps_diis, nspin, COUNT(kpoints%wkp /= 0.0_dp), kplocal, &
                                 MERGE(2, scf_control%nmixing, use_adiis), &
                                 scf_section, kpoints%para_env_inter_kp)
          diis_weight = 1.0_dp
@@ -990,8 +989,8 @@ CONTAINS
                   CALL cp_cfm_to_cfm(kpoints%scf_diis_buffer%smat(ikp), csmat)
                   CALL kp_diis_candidate(kpoints, ikp, ispin, coeffs, diis_weight, cksmat, cwork)
                   IF (use_real_wfn) THEN
-                     CALL cp_cfm_to_fm(cksmat, rksmat, fmlocal)
-                     CALL cp_cfm_to_fm(csmat, rsmat, fmlocal)
+                     CALL cp_cfm_to_fm(cksmat, mtargetr=rksmat)
+                     CALL cp_cfm_to_fm(csmat, mtargetr=rsmat)
                   END IF
                END IF
                kp => kpoints%kp_env(ikp)
@@ -1026,7 +1025,8 @@ CONTAINS
          ELSE
             CALL kpoint_set_mo_occupation(kpoints, scf_control%smear, &
                                           added_mos_auto=scf_control%added_mos_auto, &
-                                          added_mos_auto_grow=my_added_mos_auto_grow)
+                                          added_mos_auto_grow=my_added_mos_auto_grow, &
+                                          relax_multiplicity_failed=scf_env%relax_multiplicity_failed)
          END IF
          IF (my_added_mos_auto_grow) THEN
             IF (PRESENT(added_mos_auto_grow)) added_mos_auto_grow = .TRUE.
@@ -1127,7 +1127,7 @@ CONTAINS
                                   coeffs, potential, hfx_matrix)
       TYPE(kpoint_operator_context_type), INTENT(IN) :: ctx
       TYPE(kpoint_type), POINTER :: kpoints
-      TYPE(kp_diag_workspace_type), TARGET, INTENT(INOUT) :: workspace(:)
+      TYPE(kp_diag_workspace_type), INTENT(INOUT) :: workspace(:)
       TYPE(qs_scf_env_type), POINTER :: scf_env
       TYPE(scf_control_type), POINTER :: scf_control
       INTEGER, INTENT(IN) :: nspin, ib
@@ -1137,13 +1137,9 @@ CONTAINS
       REAL(dp), OPTIONAL, INTENT(IN) :: potential(:, :)
       TYPE(cp_cfm_type), DIMENSION(:, :), OPTIONAL, INTENT(IN) :: hfx_matrix
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: operators(:, :, :, :)
-      REAL(KIND=dp), ALLOCATABLE :: block_work(:)
-      INTEGER :: first, ik, ikp, ispin, j, kplocal, nbatch, nmatrices, nworkers, thread, width
+      INTEGER :: kplocal, nmatrices, nworkers, thread, width
       INTEGER(KIND=int_8) :: work_size
       LOGICAL :: build_h, build_s
-      TYPE(kpoint_env_type), POINTER :: kp
-      TYPE(kp_diag_workspace_type), POINTER :: work
 
       kplocal = kpoints%kp_range(2) - kpoints%kp_range(1) + 1
       IF (kplocal == 0) RETURN
@@ -1154,16 +1150,86 @@ CONTAINS
       width = 1
       work_size = 0_int_8
       IF (nmatrices > 0) CALL kpoint_operator_batch_size(ctx, nworkers, nmatrices, width, work_size)
+      IF (nworkers > 1) THEN
+!$OMP PARALLEL DEFAULT(NONE) NUM_THREADS(nworkers) &
+!$OMP SHARED(ctx,kpoints,workspace,scf_env,scf_control,nspin,cache_smat,reuse_smat,use_adiis,ib, &
+!$OMP        store_error,diis_weight,coeffs,potential,hfx_matrix,kplocal,build_h, &
+!$OMP        build_s,nmatrices,width,work_size) &
+!$OMP PRIVATE(thread)
+         thread = 1
+!$       thread = omp_get_thread_num() + 1
+         CALL kp_diag_local_phase_one_worker(ctx, kpoints, workspace(thread), scf_env, scf_control, nspin, &
+                                             cache_smat, reuse_smat, use_adiis, ib, store_error, diis_weight, &
+                                             kplocal, build_h, build_s, nmatrices, width, work_size, &
+                                             coeffs, potential, hfx_matrix)
+!$OMP END PARALLEL
+      ELSE
+         ! One worker runs outside of a parallel region: inside a parallel region of one thread, the OpenMP
+         ! runtime of GCC creates new threads for every threaded BLAS call of the solver.
+         CALL kp_diag_local_phase_one_worker(ctx, kpoints, workspace(1), scf_env, scf_control, nspin, &
+                                             cache_smat, reuse_smat, use_adiis, ib, store_error, diis_weight, &
+                                             kplocal, build_h, build_s, nmatrices, width, work_size, &
+                                             coeffs, potential, hfx_matrix)
+      END IF
+
+   END SUBROUTINE kp_diag_local_phase
+
+! **************************************************************************************************
+!> \brief Work of one worker in a local numerical phase: assemble H(k) and S(k) for its batches of k-points,
+!>        then store the DIIS error or solve. Called by every thread of the parallel region, or outside of
+!>        one for a single worker.
+!> \param ctx immutable prepared operators
+!> \param kpoints host environment
+!> \param work dense/phase/LAPACK storage of this worker
+!> \param scf_env SCF settings (read only during this phase)
+!> \param scf_control SCF control
+!> \param nspin spin count
+!> \param cache_smat retain the unmodified overlap
+!> \param reuse_smat overlap cache is already valid
+!> \param use_adiis shift an ADIIS candidate only
+!> \param ib DIIS insertion index
+!> \param store_error store raw F and its residual instead of solving
+!> \param diis_weight weight of the CDIIS candidate
+!> \param kplocal number of k-points of this MPI rank
+!> \param build_h assemble H(k)
+!> \param build_s assemble S(k)
+!> \param nmatrices number of assembled matrices per k-point
+!> \param width number of k-points per batch
+!> \param work_size size of the scratch array of the assembly
+!> \param coeffs optional DIIS coefficients for the second phase
+!> \param potential Optional on-site Hubbard potential paired with the prepared Hamiltonian.
+!> \param hfx_matrix optional HFX matrix K(k) added to H(k), indexed (local k, spin)
+! **************************************************************************************************
+   SUBROUTINE kp_diag_local_phase_one_worker(ctx, kpoints, work, scf_env, scf_control, nspin, &
+                                             cache_smat, reuse_smat, use_adiis, ib, store_error, diis_weight, &
+                                             kplocal, build_h, build_s, nmatrices, width, work_size, &
+                                             coeffs, potential, hfx_matrix)
+      TYPE(kpoint_operator_context_type), INTENT(IN)     :: ctx
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(kp_diag_workspace_type), INTENT(INOUT)        :: work
+      TYPE(qs_scf_env_type), POINTER                     :: scf_env
+      TYPE(scf_control_type), POINTER                    :: scf_control
+      INTEGER, INTENT(IN)                                :: nspin
+      LOGICAL, INTENT(IN)                                :: cache_smat, reuse_smat, use_adiis
+      INTEGER, INTENT(IN)                                :: ib
+      LOGICAL, INTENT(IN)                                :: store_error
+      REAL(KIND=dp), INTENT(IN)                          :: diis_weight
+      INTEGER, INTENT(IN)                                :: kplocal
+      LOGICAL, INTENT(IN)                                :: build_h, build_s
+      INTEGER, INTENT(IN)                                :: nmatrices, width
+      INTEGER(KIND=int_8), INTENT(IN)                    :: work_size
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: coeffs(:)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: potential(:, :)
+      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN), &
+         OPTIONAL                                        :: hfx_matrix
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: operators(:, :, :, :)
+      INTEGER                                            :: first, ik, ikp, ispin, j, nbatch
+      REAL(KIND=dp), ALLOCATABLE                         :: block_work(:)
+      TYPE(kpoint_env_type), POINTER                     :: kp
+
       ! Each worker assembles a bounded k tile, then consumes it using its private solver.
       ! The second CDIIS phase combines history without allocating operator tiles.
-!$OMP PARALLEL DEFAULT(NONE) NUM_THREADS(nworkers) IF(nworkers > 1) &
-!$OMP SHARED(ctx,kpoints,workspace,scf_env,scf_control,nspin,cache_smat,reuse_smat,use_adiis,ib, &
-!$OMP        store_error,diis_weight,coeffs,potential,hfx_matrix,kplocal,nworkers,build_h, &
-!$OMP        build_s,nmatrices,width,work_size) &
-!$OMP PRIVATE(first,ik,ikp,ispin,j,nbatch,thread,kp,work,operators,block_work)
-      thread = 1
-!$    thread = omp_get_thread_num() + 1
-      work => workspace(thread)
       ALLOCATE (operators(SIZE(work%cksmat%local_data, 1), SIZE(work%cksmat%local_data, 2), width, nmatrices), &
                 block_work(work_size))
 !$OMP DO SCHEDULE(DYNAMIC, 1)
@@ -1208,7 +1274,8 @@ CONTAINS
                END IF
                IF (store_error) THEN
                   CALL qs_diis_b_calc_err_kp(kpoints%scf_diis_buffer, ib, kp%mos, work%cksmat, work%csmat, &
-                                             ispin, ikp, work%cmos, local=.TRUE., gemm_ctx=work%gemm_ctx)
+                                             ispin, ikp, work%cmos, local=.TRUE., gemm_ctx=work%gemm_ctx, &
+                                             zero_weight=kp%wkp == 0.0_dp)
                ELSE
                   CALL kp_solve_complex(kp%mos(ispin), work, scf_env, scf_control, use_adiis)
                END IF
@@ -1217,9 +1284,8 @@ CONTAINS
       END DO
 !$OMP END DO
       DEALLOCATE (operators, block_work)
-!$OMP END PARALLEL
 
-   END SUBROUTINE kp_diag_local_phase
+   END SUBROUTINE kp_diag_local_phase_one_worker
 
 ! **************************************************************************************************
 !> \brief Form the same candidate on local and distributed layouts, preserving raw DIIS history.
@@ -1419,7 +1485,8 @@ CONTAINS
 
       CALL kpoint_set_mo_occupation(kpoints, scf_control%smear, &
                                     added_mos_auto=scf_control%added_mos_auto, &
-                                    added_mos_auto_grow=grow)
+                                    added_mos_auto_grow=grow, &
+                                    relax_multiplicity_failed=scf_env%relax_multiplicity_failed)
       IF (grow) RETURN
       CALL kpoint_density_matrices(kpoints)
       CALL kpoint_density_transform(kpoints, scf_env%p_mix_new, .FALSE., &
@@ -1482,8 +1549,8 @@ CONTAINS
 
       CALL get_qs_env(qs_env, mpools=mpools)
       CALL mpools_get(mpools, ao_ao_fm_pool=ao_ao_fm_pool)
-      ALLOCATE (fmwork(4))
-      DO i = 1, 4
+      ALLOCATE (fmwork(2))
+      DO i = 1, SIZE(fmwork)
          CALL fm_pool_create_fm(ao_ao_fm_pool, fmwork(i))
       END DO
       CALL kpoint_operator_context_create(op_ctx, kpoints, fmwork(1), nspin)
@@ -1513,7 +1580,7 @@ CONTAINS
       CALL kpoint_operator_context_release(op_ctx)
       CALL get_qs_env(qs_env, mpools=mpools)
       CALL mpools_get(mpools, ao_ao_fm_pool=ao_ao_fm_pool)
-      DO i = 1, 4
+      DO i = 1, SIZE(fmwork)
          CALL fm_pool_give_back_fm(ao_ao_fm_pool, fmwork(i))
       END DO
       DEALLOCATE (fmwork)
@@ -1522,7 +1589,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Kpoint diagonalization routine
 !>        Transforms matrices to kpoint, distributes kpoint groups, performs
-!>        general diagonalization (no storgae of overlap decomposition), stores
+!>        general diagonalization (no storage of overlap decomposition), stores
 !>        MOs, calculates occupation numbers, calculates density matrices
 !>        in kpoint representation, transforms density matrices to real space
 !> \param matrix_ks    Kohn-sham matrices (RS indices, global)
@@ -2156,19 +2223,19 @@ CONTAINS
       LOGICAL                                            :: store_kinetic, use_real_wfn
       REAL(KIND=dp)                                      :: eps_iter
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues
-      TYPE(cp_cfm_type)                                  :: cmo_work
-      TYPE(cp_fm_type)                                   :: coeff_im_work
+      TYPE(cp_cfm_type), POINTER                         :: cmo, h, s, t
+      TYPE(cp_cfm_type), TARGET                          :: cmo_work, real_h, real_s, real_t
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: fmwork
       TYPE(cp_fm_type), POINTER                          :: coeff_re
       TYPE(dbcsr_type), POINTER                          :: matrix_h_im, matrix_h_re, matrix_s_im, &
-                                                            matrix_s_re, matrix_t_im, matrix_t_re
+                                                            matrix_s_re
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(kpoint_operator_context_type)                 :: op_ctx
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
 
       NULLIFY (coeff_re, eigenvalues, fmwork, kp, matrix_h_im, matrix_h_re, &
-               matrix_s_im, matrix_s_re, matrix_t_im, matrix_t_re, sab_nl)
+               matrix_s_im, matrix_s_re, sab_nl)
       added_mos_auto_grow = .FALSE.
       diis_step = .FALSE.
       eps_iter = scf_control%diagonalization%eps_iter
@@ -2198,79 +2265,55 @@ CONTAINS
       scf_env%iter_delta = 0.0_dp
       DO ikp = 1, SIZE(kpoints%kp_env)
          kp => kpoints%kp_env(ikp)
-         CPASSERT(ASSOCIATED(kp%ot_hmat) .AND. ASSOCIATED(kp%ot_smat))
-         IF (SIZE(kp%ot_smat) >= 2) THEN
-            CALL kpoint_operator_get_local(matrix_s, kpoints, kp, 1, &
-                                           kp%ot_smat(1), kp%ot_smat(2), &
-                                           matrix_s_re, matrix_s_im)
-         ELSE
-            CALL kpoint_operator_get_local(matrix_s, kpoints, kp, 1, &
-                                           kp%ot_smat(1), kp%ot_smat(1), &
-                                           matrix_s_re, matrix_s_im)
-            CALL dbcsr_set(matrix_s_im, 0.0_dp)
-         END IF
-         IF (store_kinetic) THEN
-            CPASSERT(ASSOCIATED(kp%ot_tmat))
-            IF (SIZE(kp%ot_tmat) >= 2) THEN
-               CALL kpoint_operator_get_local(matrix_t, kpoints, kp, 1, &
-                                              kp%ot_tmat(1), kp%ot_tmat(2), &
-                                              matrix_t_re, matrix_t_im)
-            ELSE
-               CALL kpoint_operator_get_local(matrix_t, kpoints, kp, 1, &
-                                              kp%ot_tmat(1), kp%ot_tmat(1), &
-                                              matrix_t_re, matrix_t_im)
-               CALL dbcsr_set(matrix_t_im, 0.0_dp)
+         CPASSERT(ALLOCATED(kp%ot_hmat))
+         CALL kpoint_operator_get_local(kp%ot_smat, matrix_s_re, matrix_s_im)
+         s => kp%ot_smat%cfm
+         t => kp%ot_tmat%cfm
+         IF (use_real_wfn) THEN
+            IF (scf_control%diagonalization%ot_settings%preconditioner_type /= ot_precond_none) THEN
+               CALL cp_cfm_create(real_s, kp%ot_smat%fm%matrix_struct)
+               CALL cp_fm_to_cfm(msourcer=kp%ot_smat%fm, mtarget=real_s)
+               s => real_s
+            END IF
+            IF (store_kinetic) THEN
+               CALL cp_cfm_create(real_t, kp%ot_tmat%fm%matrix_struct)
+               CALL cp_fm_to_cfm(msourcer=kp%ot_tmat%fm, mtarget=real_t)
+               t => real_t
             END IF
          END IF
          DO ispin = 1, nspin
-            ks_spin = MIN(ispin, SIZE(kp%ot_hmat, 2))
-            IF (SIZE(kp%ot_hmat, 1) >= 2) THEN
-               CALL kpoint_operator_get_local(matrix_ks, kpoints, kp, ks_spin, &
-                                              kp%ot_hmat(1, ks_spin), kp%ot_hmat(2, ks_spin), &
-                                              matrix_h_re, matrix_h_im)
-            ELSE
-               CALL kpoint_operator_get_local(matrix_ks, kpoints, kp, ks_spin, &
-                                              kp%ot_hmat(1, ks_spin), kp%ot_hmat(1, ks_spin), &
-                                              matrix_h_re, matrix_h_im)
-               CALL dbcsr_set(matrix_h_im, 0.0_dp)
-            END IF
+            ks_spin = MIN(ispin, SIZE(kp%ot_hmat))
+            CALL kpoint_operator_get_local(kp%ot_hmat(ks_spin), matrix_h_re, matrix_h_im)
             CALL get_mo_set(kp%mos(ispin), eigenvalues=eigenvalues)
             IF (use_real_wfn) THEN
                CALL get_mo_set(kp%mos(ispin), mo_coeff=coeff_re)
-               CALL cp_fm_create(coeff_im_work, coeff_re%matrix_struct, &
-                                 name='real k-point OT imaginary work')
                CALL cp_cfm_create(cmo_work, coeff_re%matrix_struct)
-               CALL cp_cfm_scale_and_add_fm(z_zero, cmo_work, z_one, coeff_re)
-               CALL ot_eigensolver_complex(matrix_h=matrix_h_re, matrix_h_im=matrix_h_im, &
-                                           matrix_s=matrix_s_re, matrix_s_im=matrix_s_im, &
-                                           matrix_c_cfm=cmo_work, &
-                                           eps_gradient=eps_iter, &
-                                           iter_max=scf_control%diagonalization%max_iter, &
-                                           eigenvalues=eigenvalues, silent=.TRUE., &
-                                           ot_settings=scf_control%diagonalization%ot_settings, &
-                                           matrix_t=matrix_t_re, matrix_t_im=matrix_t_im, &
-                                           mo_set=kp%mos(ispin))
-               CALL cp_cfm_to_fm(cmo_work, coeff_re, coeff_im_work)
-               CALL cp_cfm_release(cmo_work)
-               CALL cp_fm_release(coeff_im_work)
+               CALL cp_fm_to_cfm(msourcer=coeff_re, mtarget=cmo_work)
+               CALL cp_cfm_create(real_h, kp%ot_hmat(ks_spin)%fm%matrix_struct)
+               CALL cp_fm_to_cfm(msourcer=kp%ot_hmat(ks_spin)%fm, mtarget=real_h)
+               h => real_h
+               cmo => cmo_work
             ELSE
-               CALL ot_eigensolver_complex(matrix_h=matrix_h_re, matrix_h_im=matrix_h_im, &
-                                           matrix_s=matrix_s_re, matrix_s_im=matrix_s_im, &
-                                           matrix_c_cfm=kp%mos(ispin)%cmo_coeff, &
-                                           eps_gradient=eps_iter, &
-                                           iter_max=scf_control%diagonalization%max_iter, &
-                                           eigenvalues=eigenvalues, silent=.TRUE., &
-                                           ot_settings=scf_control%diagonalization%ot_settings, &
-                                           matrix_t=matrix_t_re, matrix_t_im=matrix_t_im, &
-                                           mo_set=kp%mos(ispin))
+               h => kp%ot_hmat(ks_spin)%cfm
+               cmo => kp%mos(ispin)%cmo_coeff
+            END IF
+            CALL ot_eigensolver_complex(h, s, matrix_h_re, matrix_h_im, matrix_s_re, matrix_s_im, cmo, &
+                                        eps_gradient=eps_iter, iter_max=scf_control%diagonalization%max_iter, &
+                                        eigenvalues=eigenvalues, silent=.TRUE., &
+                                        ot_settings=scf_control%diagonalization%ot_settings, &
+                                        matrix_t=t, mo_set=kp%mos(ispin))
+            IF (use_real_wfn) THEN
+               CALL cp_cfm_to_fm(cmo_work, mtargetr=coeff_re)
+               CALL cp_cfm_release(cmo_work)
+               CALL cp_cfm_release(real_h)
             END IF
             CALL dbcsr_release_p(matrix_h_re)
             CALL dbcsr_release_p(matrix_h_im)
          END DO
          CALL dbcsr_release_p(matrix_s_re)
          CALL dbcsr_release_p(matrix_s_im)
-         IF (ASSOCIATED(matrix_t_re)) CALL dbcsr_release_p(matrix_t_re)
-         IF (ASSOCIATED(matrix_t_im)) CALL dbcsr_release_p(matrix_t_im)
+         IF (ASSOCIATED(real_s%matrix_struct)) CALL cp_cfm_release(real_s)
+         IF (ASSOCIATED(real_t%matrix_struct)) CALL cp_cfm_release(real_t)
       END DO
 
       fmwork => scf_env%scf_work1
@@ -2430,7 +2473,7 @@ CONTAINS
 
       ! Update DIIS buffer and possibly perform DIIS extrapolation step
 
-      IF (scf_env%iter_count > 1) THEN
+      IF (scf_env%iter_count > 1 .AND. .NOT. scf_env%skip_diis) THEN
          IF (orthogonal_basis) THEN
             CALL qs_diis_b_step(diis_buffer=scf_env%scf_diis_buffer, &
                                 mo_array=mos, &
@@ -2456,6 +2499,8 @@ CONTAINS
                                 s_matrix=matrix_s, &
                                 roks=.TRUE.)
          END IF
+      ELSE
+         diis_step = .FALSE.
       END IF
 
       IF (diis_step) THEN
@@ -3061,7 +3106,7 @@ CONTAINS
                          MODULO(scf_env%iter_count, &
                                 scf_env%block_davidson_env(1)%niter_new_prec) == 0)) THEN
          CALL davidson_kp_prepare_preconditioners( &
-            qs_env, scf_env, matrix_ks_kp, matrix_s_kp, kpoints, op_ctx)
+            qs_env, scf_env, matrix_ks_kp, matrix_s_kp, kpoints, op_ctx, cksmat, csmat_base)
       END IF
 
       DO local_kpoint = 1, kpmax
@@ -3506,15 +3551,18 @@ CONTAINS
 !> \param matrix_s_kp ...
 !> \param kpoints ...
 !> \param op_ctx ...
+!> \param matrix_h group-local workspace for H(k) or T(k)
+!> \param matrix_s group-local workspace for S(k)
 ! **************************************************************************************************
    SUBROUTINE davidson_kp_prepare_preconditioners( &
-      qs_env, scf_env, matrix_ks_kp, matrix_s_kp, kpoints, op_ctx)
+      qs_env, scf_env, matrix_ks_kp, matrix_s_kp, kpoints, op_ctx, matrix_h, matrix_s)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp, matrix_s_kp
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(kpoint_operator_context_type)                 :: op_ctx
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_h, matrix_s
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'davidson_kp_prepare_preconditioners'
 
@@ -3528,10 +3576,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: xkp
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_cfm_type)                                  :: matrix_c, matrix_h, matrix_s
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_t_kp
-      TYPE(dbcsr_type), POINTER                          :: matrix_h_im, matrix_h_re, matrix_s_im, &
-                                                            matrix_s_re, matrix_t_im, matrix_t_re
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
@@ -3575,93 +3620,57 @@ CONTAINS
                                   para_env, blacs_env)
       END DO
 
-      NULLIFY (eigenvalues, matrix_h_im, matrix_h_re, matrix_s_im, matrix_s_re, &
-               matrix_t_im, matrix_t_re)
+      NULLIFY (eigenvalues)
       IF (prec_type == ot_precond_full_kinetic) THEN
          CPASSERT(ASSOCIATED(matrix_t_kp))
          CALL kpoint_operator_prepare(op_ctx, matrix_t_kp, kpoint_slot_t, matrix_row=kpoint_spin_free)
       END IF
 
       DO local_kpoint = 1, kpmax
-         ! S(k) is spin independent. Build it with the same global-group
-         ! redistribution protocol as the Davidson operator itself, directly
-         ! as the group-local block-cyclic DBCSR pair of the preconditioner
-         ! makers.
-         CALL dbcsr_init_p(matrix_s_re)
-         CALL dbcsr_init_p(matrix_s_im)
+         ! All groups enter the same rounds, including groups without a local k point.
+         ! S(k) and T(k) are spin independent. FULL_KINETIC can use the H(k) workspace for T(k).
          CALL kpoint_operator_get(op_ctx, local_kpoint, kpoint_spin_free, matrix_s_kp, &
-                                  mat_re=matrix_s_re, mat_im=matrix_s_im, &
-                                  matrix_row=kpoint_spin_free, slot=kpoint_slot_s)
-
+                                  cmat=matrix_s, matrix_row=kpoint_spin_free, slot=kpoint_slot_s)
          IF (prec_type == ot_precond_full_kinetic) THEN
-            CALL dbcsr_init_p(matrix_t_re)
-            CALL dbcsr_init_p(matrix_t_im)
             CALL kpoint_operator_get(op_ctx, local_kpoint, kpoint_spin_free, matrix_t_kp, &
-                                     mat_re=matrix_t_re, mat_im=matrix_t_im, &
-                                     matrix_row=kpoint_spin_free, slot=kpoint_slot_t)
+                                     cmat=matrix_h, matrix_row=kpoint_spin_free, slot=kpoint_slot_t)
          END IF
 
          DO ispin = 1, nspin
             IF (prec_type == ot_precond_full_all .OR. prec_type == ot_precond_full_single_inverse) THEN
-               CALL dbcsr_init_p(matrix_h_re)
-               CALL dbcsr_init_p(matrix_h_im)
                CALL kpoint_operator_get(op_ctx, local_kpoint, ispin, matrix_ks_kp, &
-                                        mat_re=matrix_h_re, mat_im=matrix_h_im, matrix_row=ispin, slot=kpoint_slot_ks)
+                                        cmat=matrix_h, matrix_row=ispin, slot=kpoint_slot_ks)
             END IF
             IF (local_kpoint <= kplocal) THEN
                kp => kpoints%kp_env(local_kpoint)
                channel = (local_kpoint - 1)*nspin + ispin
                IF (prec_type == ot_precond_full_all .OR. prec_type == ot_precond_full_single_inverse) THEN
-                  ! Davidson iterates the full MO set, so its active space is all nmo
-                  ! MOs of the channel: assemble the complex channel matrices on the
-                  ! kpoint-group context and call the complex H-based cores directly
-                  ! (mirrors the complex preconditioners of the K-point OT case; the
-                  ! FULL_SINGLE_INVERSE variant trades the state selectivity of
-                  ! FULL_ALL for one shifted factorization and a gemm application)
+                  ! Davidson iterates the full MO set, so all nmo columns are active.
                   CALL get_mo_set(kp%mos(ispin), eigenvalues=eigenvalues, &
                                   nmo=nmo)
-                  CALL cp_cfm_create(matrix_c, kp%mos(ispin)%cmo_coeff%matrix_struct, name="dav pc C")
-                  CALL cp_cfm_to_cfm(kp%mos(ispin)%cmo_coeff, matrix_c)
-                  CALL dbcsr_pair_to_cfm(matrix_h_re, matrix_h_im, &
-                                         scf_env%ot_preconditioner(channel)%preconditioner, &
-                                         'dav pc H', matrix_h)
-                  CALL dbcsr_pair_to_cfm(matrix_s_re, matrix_s_im, &
-                                         scf_env%ot_preconditioner(channel)%preconditioner, &
-                                         'dav pc S', matrix_s)
                   IF (prec_type == ot_precond_full_all) THEN
                      CALL make_complex_full_all(scf_env%ot_preconditioner(channel)%preconditioner, &
-                                                matrix_c, matrix_h, matrix_s, eigenvalues(1:nmo), &
+                                                kp%mos(ispin)%cmo_coeff, matrix_h, matrix_s, &
+                                                eigenvalues(1:nmo), &
                                                 energy_gap)
                   ELSE
+                     ! FULL_SINGLE_INVERSE trades the state selectivity of FULL_ALL for
+                     ! one shifted factorization followed by a GEMM per application.
                      CALL make_complex_full_single_inverse( &
                         scf_env%ot_preconditioner(channel)%preconditioner, &
-                        matrix_c, matrix_h, matrix_s, energy_gap)
+                        kp%mos(ispin)%cmo_coeff, matrix_h, matrix_s, energy_gap)
                   END IF
-                  CALL cp_cfm_release(matrix_c)
-                  CALL cp_cfm_release(matrix_h)
-                  CALL cp_cfm_release(matrix_s)
                ELSE IF (prec_type == ot_precond_full_kinetic) THEN
                   CALL make_preconditioner_complex_full_kinetic( &
                      scf_env%ot_preconditioner(channel)%preconditioner, &
-                     matrix_t_re, matrix_t_im, matrix_s_re, matrix_s_im, energy_gap, solver_type)
+                     matrix_h, matrix_s, energy_gap, solver_type)
                ELSE IF (prec_type == ot_precond_s_inverse) THEN
                   CALL make_preconditioner_complex_full_s_inverse( &
                      scf_env%ot_preconditioner(channel)%preconditioner, &
-                     matrix_s_re, matrix_s_im, solver_type)
+                     matrix_s, solver_type)
                END IF
             END IF
-            IF (prec_type == ot_precond_full_all .OR. prec_type == ot_precond_full_single_inverse) THEN
-               CALL dbcsr_release_p(matrix_h_re)
-               CALL dbcsr_release_p(matrix_h_im)
-            END IF
          END DO
-
-         CALL dbcsr_release_p(matrix_s_re)
-         CALL dbcsr_release_p(matrix_s_im)
-         IF (prec_type == ot_precond_full_kinetic) THEN
-            CALL dbcsr_release_p(matrix_t_re)
-            CALL dbcsr_release_p(matrix_t_im)
-         END IF
       END DO
 
       CALL timestop(handle)

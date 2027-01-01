@@ -105,6 +105,12 @@ column  = 1
 regex   = true
 first   = true
 
+[Cube_last_value]
+class   = 'GenericMatcher'
+pattern = '(\S+)\s*$'
+column  = 1
+regex   = true
+
 [Shake_colvar_multiplier]
 class   = 'GenericMatcher'
 pattern = 'Shake  Lagrangian Multipliers:'
@@ -124,6 +130,11 @@ column  = 4
 class   = 'GenericMatcher'
 pattern = 'Ideal and single determinant'
 column  = 8
+
+[S2_relaxed]
+class   = 'GenericMatcher'
+pattern = 'Relaxed multiplicity: Single determinant S**2'
+column  = 7
 
 [M005]
 class   = 'GenericMatcher'
@@ -257,7 +268,6 @@ first   = true
 class   = 'GenericMatcher'
 pattern = 'MM_DIPOLE| Derivative [a.u.]'
 column  = 4
-first   = true
 
 [FIST_atom_1_force_x]
 class   = 'GenericMatcher'
@@ -592,6 +602,11 @@ class   = 'GenericMatcher'
 pattern = 'Total electronic charge (R-space):'
 column  = 5
 
+[Total_gapw_source_charge]
+class   = 'GenericMatcher'
+pattern = 'Total charge of the complete source:'
+column  = 7
+
 [M028]
 class   = 'GenericMatcher'
 pattern = 'Total spin density (R-space)           :'
@@ -878,6 +893,19 @@ class   = 'GenericMatcher'
 pattern = '^\s*FORCES\|\s+2\s+'
 column  = 5
 regex   = true
+
+[Atomic_force_5_x]
+class   = 'GenericMatcher'
+pattern = '^\s*FORCES\|\s+5\s+'
+column  = 3
+regex   = true
+
+[Traj_force_1_z]
+class   = 'GenericMatcher'
+pattern = '^\s*[A-Za-z][A-Za-z0-9_]*\s+[-+0-9.EeDd]+\s+[-+0-9.EeDd]+\s+([-+0-9.EeDd]+)\s*$'
+column  = 1
+regex   = true
+first   = true
 
 [M073]
 class   = 'GenericMatcher'
@@ -1189,11 +1217,39 @@ class   = 'GenericMatcher'
 pattern = 'G0W0 indirect band gap'
 column  = 6
 
+# Σˣ of band 2 at k-point 2 in the file bandstructure_SCF_and_G0W0 of periodic GW
+[GW_Sigma_x_band_2_kpoint_2]
+class   = 'GenericMatcher'
+pattern = '^\s*2\s+\(occ\)\s+2\s'
+regex   = true
+column  = 6
+
 # evGW0 bandgap of solid, of the last evGW0 cycle
 [E_evGW0_direct_gap]
 class   = 'GenericMatcher'
 pattern = 'evGW0 direct band gap'
 column  = 6
+
+# DOS without GW of an H2 chain at -0.96 eV, relative to the valence band maximum (file DOS_PDOS_SCF.out)
+[DOS_SCF_H2_chain]
+class   = 'GenericMatcher'
+pattern = '^ +-0\.9[56]\d+ '
+regex   = true
+column  = 2
+
+# LDOS without GW of an H2 chain at -12.28 eV, absolute energy (file LDOS_SCF_at_x_..._A_and_y_..._A)
+[LDOS_SCF_H2_chain]
+class   = 'GenericMatcher'
+pattern = '^ +-12\.2\d\d '
+regex   = true
+column  = 2
+
+# LDOS without GW of an H2 chain at -6.02 eV, absolute energy (file LDOS_SCF_at_x_..._A_and_y_..._A)
+[LDOS_SCF_next_to_H_atom]
+class   = 'GenericMatcher'
+pattern = '^ +-6\.0\d\d '
+regex   = true
+column  = 2
 
 # DFT + perturbative SOC bandgap of solid
 [E_SCF_SOC_gap]
@@ -1206,6 +1262,20 @@ column  = 6
 class   = 'GenericMatcher'
 pattern = 'G0W0+SOC direct band gap'
 column  = 6
+
+# DOS with SOC of IH just below the valence band maximum (file DOS_PDOS_SCF_SOC.out)
+[DOS_SCF_SOC_IH]
+class   = 'GenericMatcher'
+pattern = '^ +-?0\.0[01]\d+ '
+regex   = true
+column  = 2
+
+# LDOS with SOC of IH at about -0.60 eV, close to the valence band maximum (file LDOS_SCF_SOC_at_x_..._A_and_y_..._A)
+[LDOS_SCF_SOC_IH]
+class   = 'GenericMatcher'
+pattern = '^ +-0\.60\d '
+regex   = true
+column  = 2
 
 # evGW0 + perturbative SOC bandgap of solid
 [E_evGW0_SOC_gap]
@@ -1484,6 +1554,12 @@ class   = 'GenericMatcher'
 pattern = ' # Total charge '
 column  = 5
 
+[Hirshfeld_total_charge]
+class   = 'GenericMatcher'
+pattern = '^\s*Total Charge\s+'
+column  = 3
+regex   = true
+
 [M127]
 class   = 'GenericMatcher'
 pattern = 'Checksum (Acoustic Sum Rule):'
@@ -1527,6 +1603,11 @@ abs_value = true
 class   = 'GenericMatcher'
 pattern = '      1   10'
 column  = 5
+
+[ASPC_order]
+class   = 'GenericMatcher'
+pattern = 'ASPC order:'
+column  = 3
 
 # GEXT extrapolation
 [gext]
@@ -1769,6 +1850,12 @@ class   = 'GenericMatcher'
 pattern = 'MD| Pressure [bar]'
 column  = 4
 
+# Sum of the isolated-atom energies that CP2K calculates for Prokyon
+[Prokyon_atomic_energy]
+class   = 'GenericMatcher'
+pattern = 'PROKYON| Total atomic energy [hartree]'
+column  = 6
+
 # REFTRAJ output must retain the frame index read from the trajectory, including
 # in nested print-key filenames.
 [REFTRAJ_first_frame_index]
@@ -1797,7 +1884,7 @@ class   = 'GenericMatcher'
 pattern = 'RTP_CURRENT| CheckSum j_int='
 column  = 4
 
-# Vacuum level (plane-averaged, dipole-corrected Hartree potential) just below/above the
+# Vacuum level (plane-averaged, dipole-corrected Hartree potential) below/above the
 # surface dipole correction reference plane; both values are printed on the same line.
 [Vacuum_level_below]
 class   = 'GenericMatcher'
@@ -1843,6 +1930,16 @@ column  = 5
 [LOCALIZER_GAP]
 class   = 'GenericMatcher'
 pattern = 'SPECTRAL_LOCALIZER| Gap [hartree]:'
+column  = 4
+
+[TB_periodic_dipole_x]
+class   = 'GenericMatcher'
+pattern = 'TB_DIPOLE| Moment [a.u.]'
+column  = 4
+
+[TB_periodic_dipole_derivative_x]
+class   = 'GenericMatcher'
+pattern = 'TB_DIPOLE| Derivative [a.u.]'
 column  = 4
 
 [QUADRATIC_GAP]

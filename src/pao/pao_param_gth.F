@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -103,7 +103,7 @@ CONTAINS
       CALL dbcsr_reserve_diag_blocks(pao%matrix_V_terms)
       CALL dbcsr_set(pao%matrix_V_terms, 0.0_dp)
 
-      ! calculate and store poential terms
+      ! calculate and store potential terms
 !$OMP PARALLEL DEFAULT(NONE) SHARED(pao,qs_env,blk_sizes_pri,natoms,nterms) &
 !$OMP PRIVATE(iter,arow,acol,iatom,jatom,N,idx,vec_V_terms,block_V_term)
       CALL dbcsr_iterator_start(iter, pao%matrix_V_terms)

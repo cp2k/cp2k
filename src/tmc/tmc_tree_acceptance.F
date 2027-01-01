@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -74,7 +74,7 @@ CONTAINS
 !> \param diff_pot_check 2potential check or not?
 !> \param accept result (configuration accepted of rejected)
 !> \param rnd_nr random number for acceptance check
-!> \param approx_ener for NMC the approximated energies schould be used
+!> \param approx_ener for NMC the approximated energies should be used
 !> \author Mandes 12.2012
 ! **************************************************************************************************
    SUBROUTINE acceptance_check(tree_element, parent_element, tmc_params, &
@@ -147,7 +147,7 @@ CONTAINS
          ELSE
             ekin_last_acc = parent_element%ekin
          END IF
-         ! comparing aproximated energies
+         ! comparing approximated energies
          IF (PRESENT(approx_ener)) THEN
             elem_ener = tree_element%e_pot_approx &
                         + tree_element%ekin
@@ -232,7 +232,7 @@ CONTAINS
          elem2_ener = conf2%potential &
                       + conf2%ekin
          ! the swap is done with prob: exp((\beta_i-\beta_j)(U_i-U_j)),
-         ! BUT because they are already swaped we exchange the energies.
+         ! BUT because they are already swapped we exchange the energies.
          IF (tree_elem%rnd_nr < EXP((1.0_dp/(kB*tmc_params%Temp(tree_elem%mv_conf)) - &
                                      1.0_dp/(kB*tmc_params%Temp(tree_elem%mv_conf + 1))) &
                                     *(elem2_ener - elem1_ener))) THEN
@@ -346,7 +346,7 @@ CONTAINS
    ! tree node acceptance
    !============================================================================
 ! **************************************************************************************************
-!> \brief check acceptance of energy calculated element and related childs,
+!> \brief check acceptance of energy calculated element and related children,
 !>        when ready
 !> \param tree_elem actual tree element with calculated energy
 !> \param tmc_env TMC environment parameters
@@ -408,7 +408,7 @@ CONTAINS
                                                          parent_elem=parent_elem, tmc_env=tmc_env)
          END IF
          !------------------------------------------------------
-         ! check all nacc childs
+         ! check all nacc children
          nacc_loop: DO
             IF (.NOT. ASSOCIATED(act_elem%nacc)) EXIT nacc_loop
             act_elem => act_elem%nacc
@@ -467,7 +467,7 @@ CONTAINS
          IF (flag) THEN
             ! probability update
             CALL prob_update(move_types=tmc_env%params%move_types, elem=act_elem, &
-                             acc=result_acc, prob_opt=tmc_env%params%esimate_acc_prob)
+                             acc=result_acc, prob_opt=tmc_env%params%estimate_acc_prob)
 
             ! change status
             ! accepted case: delete (and cancel) not accepted branch
@@ -528,7 +528,7 @@ CONTAINS
       ! start the timing
       CALL timeset(routineN, handle)
 
-      ! don't respect swaped nodes (subtree nodes are already in the list,
+      ! don't respect swapped nodes (subtree nodes are already in the list,
       !   and we dont want them in marked in subtrees)
       IF (.NOT. gt_ptr%swaped) THEN
          ptr => gt_ptr%conf(gt_ptr%mv_conf)%elem
@@ -834,7 +834,7 @@ CONTAINS
          ! probability update
          CALL prob_update(move_types=tmc_env%params%move_types, &
                           pt_el=gt_act_elem, &
-                          prob_opt=tmc_env%params%esimate_acc_prob)
+                          prob_opt=tmc_env%params%estimate_acc_prob)
 
          !writes only different configurations with repetition file if possible
          CALL write_result_list_element(result_list=tmc_env%m_env%result_list, &
@@ -872,7 +872,7 @@ CONTAINS
    ! tree node acceptance probability
    !============================================================================
 ! **************************************************************************************************
-!> \brief checks if element is ready for accaptance probability update
+!> \brief checks if element is ready for acceptance probability update
 !>        checks status and the amount of already received intermediate energies
 !> \param elem sub tree element to update
 !> \return return value
@@ -918,32 +918,32 @@ CONTAINS
 
       act_elem => tree_elem
       !-- nothing to do if option is disabled or element not ready
-      IF (tmc_env%params%esimate_acc_prob .AND. &
+      IF (tmc_env%params%estimate_acc_prob .AND. &
           ready_for_update_acc_prob(act_elem)) THEN
          ! ------------------------------------------------------
          ! check this element
          !   for usual moves and swapping
-         ! get parent subtree elment for case of not swapped configurations
+         ! get parent subtree element for case of not swapped configurations
          parent_elem => search_parent_element(act_elem)
-         ! update the prob of accaptance
+         ! update the prob of acceptance
          CALL update_prob_gt_node_list(reference_list=act_elem%gt_nodes_references, &
                                        act_elem=act_elem, parent_elem=parent_elem, act_parent=.TRUE., &
                                        tmc_env=tmc_env)
 
          !------------------------------------------------------
-         ! check the childs of this element
+         ! check the children of this element
          parent_elem => tree_elem
 
          ! check ACC child (parent element is the entered/updated element)
          IF (ASSOCIATED(tree_elem%acc)) THEN
             act_elem => tree_elem%acc
-            ! update the prob of accaptance
+            ! update the prob of acceptance
             CALL update_prob_gt_node_list(reference_list=act_elem%gt_nodes_references, &
                                           act_elem=act_elem, parent_elem=parent_elem, act_parent=.FALSE., &
                                           tmc_env=tmc_env)
          END IF
 
-         ! check all NACC childs of next accepted one
+         ! check all NACC children of next accepted one
          nacc_loop: DO
             IF (.NOT. ASSOCIATED(act_elem%nacc)) EXIT nacc_loop
             act_elem => act_elem%nacc
@@ -1007,7 +1007,7 @@ CONTAINS
             tmp_prob = -1.0_dp
             IF (tmp_pt_ptr%gt_elem%swaped) THEN
                NULLIFY (tmp_elem, tmp_parent_elem)
-               ! in case of swap use the other swaped configuration as related one
+               ! in case of swap use the other swapped configuration as related one
                CALL get_subtree_elements_to_check(gt_act_elem=tmp_pt_ptr%gt_elem, &
                                                   elem1=tmp_elem, elem2=tmp_parent_elem)
                ! NOT if parent is the updated one, and check for correct elements ready

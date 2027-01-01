@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -632,7 +632,7 @@ CONTAINS
    END SUBROUTINE init_response_deriv
 
 ! **************************************************************************************************
-!> \brief Write the reponse forces to file
+!> \brief Write the response forces to file
 !> \param qs_env ...
 !> \param ec_env ...
 !> \param unit_nr ...
@@ -1838,7 +1838,7 @@ CONTAINS
                                     task_list_external=ec_env%task_list)
          END IF
 
-         ! calclulate Int(vhxc*rho)dr and Int(vtau*tau)dr
+         ! calculate Int(vhxc*rho)dr and Int(vtau*tau)dr
          evhxc = evhxc + pw_integral_ab(rho_r(ispin), v_rspace(ispin))/ &
                  v_rspace(1)%pw_grid%dvol
          IF (ASSOCIATED(v_tau_rspace)) THEN
@@ -1851,7 +1851,7 @@ CONTAINS
       IF (gapw .OR. gapw_xc) THEN
          ! check for basis, we can only do basis=orbital
          IF (ec_env%basis_inconsistent) THEN
-            CPABORT("Energy corrction [GAPW] only with BASIS=ORBITAL possible")
+            CPABORT("Energy correction [GAPW] only with BASIS=ORBITAL possible")
          END IF
 
          NULLIFY (hartree_local, local_rho_set_ec)

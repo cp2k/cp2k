@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -1111,7 +1111,7 @@ CONTAINS
 
       DEALLOCATE (se_kind_list, se_defined, se_natorb)
 
-      ! Sum-up Virial constribution (long-range correction)
+      ! Sum-up Virial contribution (long-range correction)
       IF (use_virial) THEN
          pv_glob(1, 1) = pv_glob(1, 1) + ptens11
          pv_glob(1, 2) = pv_glob(1, 2) + (ptens12 + ptens21)*0.5_dp

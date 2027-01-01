@@ -92,11 +92,12 @@ CP2K contains three RPA implementations:
    \[[](#Stein2024)\], as well as corrections beyond RPA (RSE, AXK, SOSEX).
 1. **[Low-scaling RPA](low-scaling.md).** $\Gamma$-point only, cubic scaling, for large systems
    \[[](#Wilhelm2016b), [](#Bussy2023)\].
-1. **[RPA with *k*-points (RI-RS)](rpa-kpoints.md).** For crystals with a small unit cell and
-   *k*-point sampling. It is based on the real-space resolution of the identity (RI-RS) of Duchemin
-   and Blase \[[](#Duchemin2019)\], see also
-   [Delesma *et al.* 2024](https://doi.org/10.1063/5.0184406). Nuclear gradients and the stress
-   tensor are in preparation.
+1. **[RPA with RI-RS](rpa-kpoints.md).** For crystals with a small unit cell and *k*-point sampling.
+   It is based on the real-space resolution of the identity (RI-RS) of Duchemin and Blase
+   \[[](#Duchemin2019)\], see also [Delesma *et al.* 2024](https://doi.org/10.1063/5.0184406).
+   Without *k*-points, the same input section computes molecules and large cells that are periodic
+   in one, two or three directions at the $\Gamma$-point, with sparse matrices on the real-space
+   grid points \[[](#Tyagi2026b)\]. Nuclear gradients and the stress tensor are in preparation.
 
 Double-hybrid functionals contain a fraction of the RPA correlation energy. This rescaling is set
 with the keyword [SCALE_RPA](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.SCALE_RPA) of the

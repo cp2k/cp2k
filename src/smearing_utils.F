@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -512,7 +512,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: sigma, maxocc
       INTEGER, INTENT(IN)                                :: method
 
-      REAL(KIND=dp), PARAMETER                           :: epsocc = 1.0e-12_dp
+      REAL(KIND=dp), PARAMETER :: epsocc = 1.0e-12_dp, epsroot = 8.0_dp*EPSILON(1.0_dp)
 
       INTEGER                                            :: bisect_method, iback, ik, is, ispin, &
                                                             iter, nkp, nmo, nspin
@@ -520,6 +520,7 @@ CONTAINS
                                                             mu_max, mu_min, N_now, N_trial, &
                                                             res_best, res_now, res_trial, step, &
                                                             step_try, u, x
+      LOGICAL                                            :: integration_points(SIZE(wk))
 
       nmo = SIZE(e, 1)
       nkp = SIZE(e, 2)
@@ -538,29 +539,40 @@ CONTAINS
       ! Initial bracket
       SELECT CASE (bisect_method)
       CASE (smear_fermi_dirac)
-         de = sigma*LOG((1.0_dp - epsocc)/epsocc)
+         de = sigma*LOG((1.0_dp - epsroot)/epsroot)
       CASE DEFAULT
          de = 10.0_dp*sigma
       END SELECT
       de = MAX(de, 0.5_dp)
+      ! Only integration points constrain the chemical potential.
+      integration_points = wk /= 0.0_dp
+      IF (.NOT. ANY(integration_points)) integration_points = .TRUE.
+      mu_min = MINVAL(MINVAL(MINVAL(e, DIM=1), DIM=2), MASK=integration_points) - de
       ! Keep the empty endpoint exact instead of bisecting to the lowest eigenvalue.
       IF (nel == 0.0_dp) THEN
          f = 0.0_dp
          kTS = 0.0_dp
-         mu = MINVAL(e) - de
+         mu = mu_min
          RETURN
       END IF
 
       ! Bisection with bisect_method
-      mu_min = MINVAL(e) - de
-      mu_max = MAXVAL(e) + de
+      mu_max = MAXVAL(MAXVAL(MAXVAL(e, DIM=1), DIM=2), MASK=integration_points) + de
+      mu_best = (mu_max + mu_min)/2.0_dp
+      res_best = HUGE(1.0_dp)
       iter = 0
-      DO WHILE (mu_max - mu_min > EPSILON(mu)*MAX(1.0_dp, ABS(mu_max), ABS(mu_min)))
+      DO
          iter = iter + 1
          mu = (mu_max + mu_min)/2.0_dp
          CALL Smear2(f, N_now, kTS, e, mu, wk, sigma, maxocc, bisect_method)
 
-         IF (ABS(N_now - nel) < nel*epsocc) EXIT
+         res_now = ABS(N_now - nel)
+         IF (res_now < res_best) THEN
+            res_best = res_now
+            mu_best = mu
+         END IF
+         ! Keep number errors below the accuracy needed by the nested orbital minimizer.
+         IF (res_now < nel*epsroot .OR. mu == mu_min .OR. mu == mu_max) EXIT
 
          IF (N_now <= nel) THEN
             mu_min = mu
@@ -573,7 +585,7 @@ CONTAINS
             EXIT
          END IF
       END DO
-      mu = (mu_max + mu_min)/2.0_dp
+      mu = mu_best
 
       ! Damped Newton refinement for non-monotonic methods.  Accept only
       ! residual-reducing steps and limit the displacement from the local
@@ -585,7 +597,7 @@ CONTAINS
          mu_best = mu
          DO iter = 1, NEWTON_MAX_ITER
             res_now = ABS(N_now - nel)
-            IF (res_now < nel*epsocc) EXIT
+            IF (res_now < nel*epsroot) EXIT
 
             ! dN/dmu = sum_{spin, k, i} wk * g_i(k)
             dNdmu = 0.0_dp

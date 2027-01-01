@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -64,6 +64,7 @@ MODULE rt_propagation_velocity_gauge
    USE sap_kind_types,                  ONLY: alist_complex_type,&
                                               clist_complex_type,&
                                               get_alist,&
+                                              ppnl_negligible,&
                                               release_sap_int,&
                                               sap_int_complex_type,&
                                               sap_sort
@@ -351,7 +352,7 @@ CONTAINS
          maxl = MAX(maxlppnl, maxlgto)
          CALL init_orbital_pointers(maxl + 1)
 
-         ! initalize sab_int types to store the integrals
+         ! initialize sab_int types to store the integrals
          NULLIFY (sap_int)
          ALLOCATE (sap_int(nkind*nkind))
 
@@ -435,7 +436,7 @@ CONTAINS
                         IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
                         IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
                            ! screening
-                           IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
+                           IF (ppnl_negligible(alist_ac%clist(kac), alist_bc%clist(kbc), eps_ppnl)) CYCLE
 
                            ! Orient the projector factors to the stored upper atom block.
                            IF (iatom <= jatom) THEN
@@ -568,7 +569,7 @@ CONTAINS
          maxl = MAX(maxlppnl, maxlgto)
          CALL init_orbital_pointers(maxl + 1)
 
-         ! initalize sab_int types to store the integrals
+         ! initialize sab_int types to store the integrals
          NULLIFY (sap_int)
          ALLOCATE (sap_int(nkind*nkind))
 
@@ -648,7 +649,7 @@ CONTAINS
                      IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
                      IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
                         ! screening
-                        IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
+                        IF (ppnl_negligible(alist_ac%clist(kac), alist_bc%clist(kbc), eps_ppnl)) CYCLE
 
                         ! Orient the projector factors to the stored upper atom block.
                         IF (iatom <= jatom) THEN
@@ -1080,7 +1081,7 @@ CONTAINS
          maxl = MAX(maxlppnl, maxlgto)
          CALL init_orbital_pointers(maxl + 1)
 
-         ! initalize sab_int types to store the integrals
+         ! initialize sab_int types to store the integrals
          ALLOCATE (sap_int(nkind*nkind))
 
          ! get basis set
@@ -1178,7 +1179,7 @@ CONTAINS
                         IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
                         IF (ALL(cell_b + alist_bc%clist(kbc)%cell - alist_ac%clist(kac)%cell == 0)) THEN
                            ! screening
-                           IF (alist_ac%clist(kac)%maxac*alist_bc%clist(kbc)%maxach < eps_ppnl) CYCLE
+                           IF (ppnl_negligible(alist_ac%clist(kac), alist_bc%clist(kbc), eps_ppnl)) CYCLE
 
                            acint => alist_ac%clist(kac)%acint
                            bcint => alist_bc%clist(kbc)%acint

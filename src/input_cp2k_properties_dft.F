@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -50,6 +50,7 @@ MODULE input_cp2k_properties_dft
                                               create_lrigpw_section
    USE input_cp2k_resp,                 ONLY: create_resp_section
    USE input_cp2k_ri_rs,                ONLY: add_eps_filter_keyword,&
+                                              add_frozen_core_keywords,&
                                               add_minimax_keywords,&
                                               add_ri_keywords,&
                                               create_ri_rs_section
@@ -948,7 +949,9 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="CHI_PBC", &
-                          description="Calculate the succeptibility correction to the shift with PBC", &
+                          description="Calculate the susceptibility correction to the shift with PBC. If false, "// &
+                          "the correction can depend on the periodic image of the orbital centers and therefore on "// &
+                          "the choice of the lattice vectors. Set it to true for crystals.", &
                           usage="CHI_PBC T", &
                           default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
@@ -1452,7 +1455,9 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="POLAR", &
-                          description="Compute polarizabilities.", &
+                          description="Compute polarizabilities. With xTB and DFTB in a periodic cell the result"// &
+                          " depends on the periodic images chosen for the atoms if a molecule is not given whole or"// &
+                          " if charge is transferred between molecules in different images, see DFT%PERIODIC_EFIELD.", &
                           n_keywords=5, n_subsections=1, repeats=.FALSE., &
                           citations=[Putrino2002, Luber2014])
 
@@ -1552,7 +1557,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief defines input sections for specification of Hilbert space partitioning
-!>        in projection-operator approach of electronic coupling calulation
+!>        in projection-operator approach of electronic coupling calculation
 !> \param section pointer to the section data structure
 !> \param section_name name of the projection section
 !> \author Z. Futera (02.2017)
@@ -1584,7 +1589,7 @@ CONTAINS
 
       ! Subsection #0: Log printing
       CALL cp_print_key_section_create(print_key, __LOCATION__, 'PROGRAM_RUN_INFO', &
-                                       description="Controls printing of data and informations to log file", &
+                                       description="Controls printing of data and information to log file", &
                                        print_level=low_print_level, filename="__STD_OUT__")
       CALL section_add_subsection(section, print_key)
       CALL section_release(print_key)
@@ -1618,7 +1623,7 @@ CONTAINS
 
       ! S#1 - S#1 - Keyword #1: MO coefficient on specific atom
       CALL keyword_create(keyword, __LOCATION__, name='MO_COEFF_ATOM', &
-                          description="Print out MO coeffiecients on given atom", &
+                          description="Print out MO coefficients on given atom", &
                           usage="MO_COEFF_ATOM {integer} {integer} .. {integer}", &
                           type_of_var=integer_t, n_var=-1, repeats=.TRUE.)
       CALL section_add_keyword(section_print, keyword)
@@ -1626,7 +1631,7 @@ CONTAINS
 
       ! S#1 - S#1 - Keyword #1: MO coefficient of specific state
       CALL keyword_create(keyword, __LOCATION__, name='MO_COEFF_ATOM_STATE', &
-                          description="Print out MO coeffiecients of specific state", &
+                          description="Print out MO coefficients of specific state", &
                           usage="MO_COEFF_ATOM_STATE {integer} {integer} .. {integer}", &
                           type_of_var=integer_t, n_var=-1, repeats=.TRUE.)
       CALL section_add_keyword(section_print, keyword)
@@ -1786,7 +1791,7 @@ CONTAINS
                           enum_c_vals=s2a("NONE", "COLLINEAR", "NONCOLLINEAR"), &
                           enum_i_vals=[no_sf_tddfpt, tddfpt_sf_col, tddfpt_sf_noncol], &
                           enum_desc=s2a("Only molecular orbital energy differences are considered", &
-                                        "MO energy diferences and Fock exchange contributions are "// &
+                                        "MO energy differences and Fock exchange contributions are "// &
                                         "considered", &
                                         "MO energy differences, Fock exchange and "// &
                                         "Noncollinear local exchange-correlation "// &
@@ -2538,8 +2543,8 @@ CONTAINS
          "The large-cell Gamma-point GW (periodic cell without k-points in the SCF; "// &
          "PERIODIC X, Y, Z, XY, XZ, YZ or XYZ, a wire with its cell vector along the Cartesian "// &
          "axis, a slab with its two periodic cell vectors perpendicular to the non-periodic "// &
-         "axis) computes W at the single point q = 0 plus the analytic Gamma-point "// &
-         "head-and-wing correction, with the erfc RI metric (RI_CUTOFF_ATTENUATION) and the "// &
+         "axis) computes W at the single point q = 0 plus an analytic Gamma-point "// &
+         "correction, with the erfc RI metric (RI_CUTOFF_ATTENUATION) and the "// &
          "smooth regularized inverse of the RI metric (REGULARIZATION_RI). It requires "// &
          "KPOINTS_W 1 1 1, which is its default; any other mesh is rejected. RI-RS GW with "// &
          "k-points in the SCF uses the SCF k-point mesh.", &
@@ -2606,41 +2611,7 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
-      CALL keyword_create(keyword, __LOCATION__, name="FROZEN_CORE_BELOW_VBM", &
-                          description="Energy that defines the core bands in all-electron GW "// &
-                          "with k-points and RI-RS: every occupied band more than "// &
-                          "this energy below the valence band maximum at every "// &
-                          "k-point is a core band. Use it for calculations "// &
-                          "without pseudopotentials: core bands are left out of "// &
-                          "the polarizability and the correlation self-energy and "// &
-                          "enter only the exchange self-energy. The AO basis is "// &
-                          "split into core and valence functions "// &
-                          "(SEPARATE_CORE_VALENCE_BASIS); the core functions "// &
-                          "never enter the RI-RS grid, and all exchange terms "// &
-                          "with a core function are integrated on atom-centred "// &
-                          "grids. The default -1 switches the frozen core off.", &
-                          usage="FROZEN_CORE_BELOW_VBM [eV] 300", &
-                          default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="eV"), &
-                          type_of_var=real_t, unit_str="eV")
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="SEPARATE_CORE_VALENCE_BASIS", &
-                          description="Gaussian exponent in bohr^-2 that splits the AO basis "// &
-                          "into core functions (all exponents of a contracted "// &
-                          "function above this value) and valence functions (all "// &
-                          "exponents at or below it). All-electron GW with "// &
-                          "FROZEN_CORE_BELOW_VBM needs this split, because the "// &
-                          "real-space grid of RI-RS can only represent the "// &
-                          "valence functions. Give one value for all angular "// &
-                          "momenta or one value per angular momentum l = 0, 1, 2, "// &
-                          "...; the last value holds for all higher l. A "// &
-                          "contracted function with exponents on both sides stops "// &
-                          "the calculation.", &
-                          usage="SEPARATE_CORE_VALENCE_BASIS 30.0", &
-                          n_var=-1, default_r_vals=[10.0_dp], type_of_var=real_t)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
+      CALL add_frozen_core_keywords(section)
 
       NULLIFY (subsection)
       CALL section_create(subsection, __LOCATION__, name="COHSEX", &
@@ -2814,10 +2785,11 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="SOC_WINDOW_OCC", &
-                          description="Apply SOC only for states with eigenvalues below VBM "// &
+                          description="Apply SOC only for occupied states with SCF eigenvalues "// &
                           "in the interval $[\varepsilon_\mathrm{VBM}-E_\mathrm{window\_occ}, \ "// &
                           "\varepsilon_\mathrm{VBM}]$. "// &
-                          "to use for large systems to prevent numerical instabilities.", &
+                          "Useful for large systems to prevent numerical instabilities. "// &
+                          "Default -1: all occupied states.", &
                           usage="SOC_WINDOW_OCC 5.0", &
                           default_r_val=-1.0_dp, &
                           unit_str="eV")
@@ -2825,10 +2797,11 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="SOC_WINDOW_VIRT", &
-                          description="Apply SOC only for states with eigenvalues above CBM "// &
+                          description="Apply SOC only for empty states with SCF eigenvalues "// &
                           "in the interval $[\varepsilon_\mathrm{CBM},\ "// &
-                          "\varepsilon_\mathrm{CBM}+E_\mathrm{window\_virt}]$, "// &
-                          "to use for large systems to prevent numerical instabilities.", &
+                          "\varepsilon_\mathrm{CBM}+E_\mathrm{window\_virt}]$. "// &
+                          "Useful for large systems to prevent numerical instabilities. "// &
+                          "Default -1: all empty states.", &
                           usage="SOC_WINDOW_VIRT 5.0", &
                           default_r_val=-1.0_dp, &
                           unit_str="eV")
@@ -3026,8 +2999,9 @@ CONTAINS
       CALL keyword_create( &
          keyword, __LOCATION__, name="BIN_MESH", &
          description="Mesh of size n x m for binning the space coordinates x and y of "// &
-         "the LDOS $\rho(x,y,E)$. If -1, no binning is performed and the "// &
-         "fine x, y resolution of the electron density from SCF is used.", &
+         "the LDOS $\rho(x,y,E)$. If n or m is -1, no binning is "// &
+         "performed in this direction and the fine resolution of the electron density "// &
+         "from SCF is used.", &
          usage="BIN_MESH  n m", &
          n_var=2, type_of_var=integer_t, default_i_vals=[10, 10])
       CALL section_add_keyword(section, keyword)
@@ -3312,7 +3286,9 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="INVARIANT", type_of_var=enum_t, &
-                          description="CHERN evaluates the 2D class A half-signature. Z2 evaluates the "// &
+                          description="CHERN evaluates the 2D class A half-signature with E*S-H in the upper "// &
+                          "diagonal block and X-iY for the ordered plane. This reverses the sign relative "// &
+                          "to the former H-E*S convention. Z2 evaluates the "// &
                           "class AII Pfaffian sign (2D) or chiral-block determinant sign (3D); "// &
                           "requires SOC and TIME_REVERSAL.", &
                           enum_c_vals=s2a("CHERN", "Z2"), enum_i_vals=[0, 1], default_i_val=0)

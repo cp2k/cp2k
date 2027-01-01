@@ -1,6 +1,6 @@
 #!-------------------------------------------------------------------------------------------------!
 #!   CP2K: A general program to perform molecular dynamics simulations                             !
-#!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                  !
+#!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                  !
 #!                                                                                                 !
 #!   SPDX-License-Identifier: GPL-2.0-or-later                                                     !
 #!-------------------------------------------------------------------------------------------------!
@@ -59,7 +59,7 @@ if(NOT TARGET cp2k::BLAS::Armpl::armpl)
   add_library(cp2k::BLAS::Armpl::blas ALIAS cp2k::BLAS::Armpl::armpl)
 endif()
 
-# we need to iniitialize the targets of each individual libraries only once.
+# we need to initialize the targets of each individual libraries only once.
 foreach(_var armpl_ilp64 armpl_lp64 armpl_ilp64_mp armpl_lp64_mp)
   if(NOT TARGET cp2k::BLAS::Armpl::${_var})
     string(TOUPPER "${_var}" _var_up)

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -14,13 +14,16 @@ MODULE ri_rs_types
    USE cell_types,                      ONLY: cell_type
    USE coulomb_integral_interface,      ONLY: coulomb_integral_context_type
    USE cp_array_utils,                  ONLY: cp_2d_r_p_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_release,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
+                                              dbcsr_release,&
                                               dbcsr_type
    USE input_constants,                 ONLY: do_potential_id
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: default_path_length,&
                                               dp,&
                                               int_8
+   USE mathconstants,                   ONLY: pi
+   USE mathlib,                         ONLY: vector_product
    USE message_passing,                 ONLY: mp_para_env_type
    USE particle_types,                  ONLY: particle_type
 #include "../base/base_uses.f90"
@@ -30,7 +33,8 @@ MODULE ri_rs_types
    PUBLIC :: ri_rs_env, ri_rs_grid_opt_type, ri_rs_atomic_grid_type, ri_rs_release, &
              ri_rs_ao_radius, ri_rs_first_geometry_type, three_centre_context_type, &
              three_centre_workspace_type, rows_of_rank, atom_ao_block_type, &
-             ri_rs_set_basis_and_parallel_environment
+             ri_rs_set_basis_and_parallel_environment, grid_panel_cache_type, &
+             grid_panel_cache_release, periodic_area_2d, erfc_zero_mode
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_types'
 
@@ -71,6 +75,8 @@ MODULE ri_rs_types
    TYPE ri_rs_env
 
       ! Input parameters for RI-RS
+      ! Only the SCF exchange fit uses the augmented USPP/PAW transition densities.
+      LOGICAL                                          :: use_upf_augmentation = .FALSE.
       INTEGER                                          :: grid_select = 1
       INTEGER                                          :: d_lP_computation = 0
       ! d_lP is computed by quadrature (.FALSE.: analytic integrals)
@@ -193,7 +199,26 @@ MODULE ri_rs_types
    TYPE three_centre_workspace_type
       TYPE(coulomb_integral_context_type)                :: integrals = coulomb_integral_context_type()
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: cpp_buffer, ccp_buffer
+      ! images r_j, r_k of the AO atoms j, k near the RI atom i (distances d_ij, d_ik) and the image
+      ! pairs img_rj, img_rk with img_dist = (|r_k − r_j|, |r_j − r_i|, |r_k − r_i|)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: d_ij, d_ik
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: img_dist, img_rj, img_rk, r_j, r_k
    END TYPE three_centre_workspace_type
+
+! **************************************************************************************************
+!> \brief Grid panels B_p = L_B,p M_B L_Bᵀ of contract_grid_block_batches kept between its calls;
+!>        a kept B_p is used only while it holds every block of the current A panels.
+! **************************************************************************************************
+   TYPE grid_panel_cache_type
+      ! kept B_p (unassociated: rebuilt in every call) and their memory, largest rank, bytes
+      TYPE(dbcsr_p_type), ALLOCATABLE, DIMENSION(:)      :: panel
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: panel_bytes
+      ! budget of the kept panels per rank and its use (sum of the per-panel largest ranks), bytes
+      REAL(KIND=dp)                                      :: budget_bytes = 0.0_dp, &
+                                                            kept_bytes = 0.0_dp
+      ! budget per rank (bytes) of the panel plan for keeping all panels; zero: the free-memory rule
+      REAL(KIND=dp)                                      :: planned_budget_bytes = 0.0_dp
+   END TYPE grid_panel_cache_type
 
    ! AO values on the grid points of one atom that are active in the Cholesky selection
    TYPE atom_ao_block_type
@@ -202,6 +227,40 @@ MODULE ri_rs_types
    END TYPE atom_ao_block_type
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Area A = |a_i × a_j| of the two periodic lattice vectors of a 2D cell
+!> \param cell the cell, two periodic directions
+!> \return A (bohr²)
+! **************************************************************************************************
+   PURE FUNCTION periodic_area_2d(cell) RESULT(area)
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      REAL(KIND=dp)                                      :: area
+
+      INTEGER, DIMENSION(2)                              :: dirs
+
+      dirs = PACK([1, 2, 3], cell%perd /= 0)
+      area = NORM2(vector_product(cell%hmat(:, dirs(1)), cell%hmat(:, dirs(2))))
+
+   END FUNCTION periodic_area_2d
+
+! **************************************************************************************************
+!> \brief Constant Fourier component of erfc(ωr)/r in the periodic directions of a slab or bulk cell.
+!> \param cell simulation cell
+!> \param omega range separation parameter
+!> \return 2√π/(A ω) in 2D or π/(Ω ω²) in 3D
+! **************************************************************************************************
+   PURE FUNCTION erfc_zero_mode(cell, omega) RESULT(value)
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      REAL(KIND=dp), INTENT(IN)                          :: omega
+      REAL(KIND=dp)                                      :: value
+
+      IF (ALL(cell%perd == 1)) THEN
+         value = pi/(cell%deth*omega**2)
+      ELSE
+         value = 2.0_dp*SQRT(pi)/(periodic_area_2d(cell)*omega)
+      END IF
+   END FUNCTION erfc_zero_mode
 
 ! **************************************************************************************************
 !> \brief AO cutoff radius of an atom for the values ϕ_μ(r_l):
@@ -267,6 +326,28 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE ri_rs_release
+
+! **************************************************************************************************
+!> \brief Releases the kept grid panels; the cache is empty on return
+!> \param cache the cache
+! **************************************************************************************************
+   SUBROUTINE grid_panel_cache_release(cache)
+      TYPE(grid_panel_cache_type), INTENT(INOUT)         :: cache
+
+      INTEGER                                            :: ipan
+
+      IF (ALLOCATED(cache%panel)) THEN
+         DO ipan = 1, SIZE(cache%panel)
+            IF (ASSOCIATED(cache%panel(ipan)%matrix)) THEN
+               CALL dbcsr_release(cache%panel(ipan)%matrix)
+               DEALLOCATE (cache%panel(ipan)%matrix)
+            END IF
+         END DO
+         DEALLOCATE (cache%panel)
+      END IF
+      IF (ALLOCATED(cache%panel_bytes)) DEALLOCATE (cache%panel_bytes)
+
+   END SUBROUTINE grid_panel_cache_release
 
 ! **************************************************************************************************
 !> \brief Contiguous rows first, ..., last of 1, ..., n owned by one rank of a block distribution;

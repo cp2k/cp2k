@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -312,7 +312,7 @@ CONTAINS
    END SUBROUTINE force_field_pack
 
 ! **************************************************************************************************
-!> \brief Store informations on possible missing ForceFields parameters
+!> \brief Store information on possible missing ForceFields parameters
 !> \param fatal ...
 !> \param ignore_fatal ...
 !> \param array ...
@@ -787,6 +787,8 @@ CONTAINS
                   IF (bad1(ibend) == 0) THEN
                      counter = counter + 1
                      new_bend_kind_set(counter) = bend_kind_set(ibend)
+                     ! The coefficients now belong to the new set and must not be released with the old one
+                     NULLIFY (bend_kind_set(ibend)%legendre%coeffs)
                   END IF
                END DO
                counter = 0

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -904,7 +904,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="OSCILLATING_FRACTION", &
-                          description="A fraction of the field can be set to oscilate over time.", &
+                          description="A fraction of the field can be set to oscillate over time.", &
                           usage="OSCILLATING_FRACTION <real>", default_r_val=0.0_dp, type_of_var=real_t)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -960,7 +960,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="N_PRTN", &
                           description="The number of partitions in the directions of the unit vectors generating the "// &
-                          "corresponding PARALLEL_PLANE (e1, e2 or e3) for tiling the rectangluar region.", &
+                          "corresponding PARALLEL_PLANE (e1, e2 or e3) for tiling the rectangular region.", &
                           usage="N_PRTN <integer> <integer>", &
                           n_var=2, default_i_vals=[1, 1])
       CALL section_add_keyword(section, keyword)
@@ -1014,7 +1014,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="OSCILLATING_FRACTION", &
-                          description="A fraction of the field can be set to oscilate over time.", &
+                          description="A fraction of the field can be set to oscillate over time.", &
                           usage="OSCILLATING_FRACTION <real>", default_r_val=0.0_dp, type_of_var=real_t)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -1101,7 +1101,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="OSCILLATING_FRACTION", &
-                          description="A fraction of the field can be set to oscilate over time.", &
+                          description="A fraction of the field can be set to oscillate over time.", &
                           usage="OSCILLATING_FRACTION <real>", default_r_val=0.0_dp, type_of_var=real_t)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -1221,7 +1221,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="OSCILLATING_FRACTION", &
-                          description="A fraction of the field can be set to oscilate over time.", &
+                          description="A fraction of the field can be set to oscillate over time.", &
                           usage="OSCILLATING_FRACTION <real>", default_r_val=0.0_dp, type_of_var=real_t)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

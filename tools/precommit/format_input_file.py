@@ -151,7 +151,7 @@ def parse_children(lines_iter: Iterator[str]) -> List[Child]:
                 children.append(Epilog(preamble))  # left-over preamble
             return children
 
-        # Found section begining.
+        # Found section beginning.
         elif body.startswith("&"):
             sub_children = parse_children(lines_iter)
             children.append(Section(preamble, line, sub_children))

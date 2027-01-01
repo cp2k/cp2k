@@ -23,6 +23,7 @@ select GPU or host execution.
 ```{contents} Table of Contents
 ---
 depth: 3
+local:
 ---
 ```
 

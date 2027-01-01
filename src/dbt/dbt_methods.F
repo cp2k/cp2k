@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -2422,7 +2422,7 @@ CONTAINS
          ASSOCIATE (batch_ranges => tensor%contraction_storage%batch_ranges)
             nbatches = sizes_of_arrays(tensor%contraction_storage%batch_ranges) - 1
             ! for good load balancing the process grid dimensions should be chosen adapted to the
-            ! tensor dimenions. For batched contraction the tensor dimensions should be divided by
+            ! tensor dimensions. For batched contraction the tensor dimensions should be divided by
             ! the number of batches (number of index ranges).
             DO idim = 1, ndims_tensor(tensor)
                CALL get_ith_array(tensor%contraction_storage%batch_ranges, idim, array)

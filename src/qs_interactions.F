@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -713,7 +713,7 @@ CONTAINS
       IF (bas(1:3) == "ORB") THEN
          bas = "ORBITAL   "
       ELSE IF (bas(1:3) == "AUX") THEN
-         bas = "AUXILLIARY"
+         bas = "AUXILIARY"
       ELSE IF (bas(1:3) == "LRI") THEN
          bas = "LOCAL RI"
       ELSE IF (bas(1:3) == "NUC") THEN

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -581,7 +581,7 @@ CONTAINS
 
          ! !===========================================================================!
          !  MO occupation numbers
-         !  nonesense for roks at the moment
+         !  nonsense for roks at the moment
          ! !===========================================================================!
          WRITE (iwfx, "(A)") "<Molecular Orbital Occupation Numbers>"
          IF (.NOT. dft_control%roks) THEN
@@ -617,7 +617,7 @@ CONTAINS
 
          ! !===========================================================================!
          ! MO Spin types
-         ! nonesense for ROKS
+         ! nonsense for ROKS
          ! !===========================================================================!
          WRITE (iwfx, "(A)") "<Molecular Orbital Spin Types>"
          DO imo = 1, mos(1)%homo

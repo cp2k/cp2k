@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -316,7 +316,7 @@ CONTAINS
          CALL get_atomic_kind_set(atomic_kind_set=atomic_kinds%els, shell_present=shell_present)
          IF (shell_present) THEN
             IF (explicit_shell) THEN
-               ! The thermostat is activated only if explicitely required
+               ! The thermostat is activated only if explicitly required
                ! It can be used to thermalize the shell-core motion when the temperature is not constant (nve, npe)
                IF (apply_thermo_shell) THEN
                   ALLOCATE (thermostats%thermostat_shell)

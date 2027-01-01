@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -34,7 +34,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Callback used to hook into the main MD-loop.
 !>        It recognizes and counts bumps in the potential energy.
-!>        When MD_BUMPS_MAX is reached, the MD simulations is stoped.
+!>        When MD_BUMPS_MAX is reached, the MD simulations is stopped.
 !> \param mdctrl_data ...
 !> \param md_env ...
 !> \param should_stop ...

@@ -1,30 +1,28 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
 !> \brief RPA correlation energy and exact exchange energy with the real-space resolution of the
-!>        identity (RI-RS) and k-point sampling, input section WF_CORRELATION%RI_RS_RPA
+!>        identity (RI-RS), input section WF_CORRELATION%RI_RS_RPA
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE rpa_ri_rs_kp
    USE cp_control_types,                ONLY: dft_control_type
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type
-   USE gw_ri_rs_kp_utils,               ONLY: band_weights_follow_eigenvalues,&
-                                              band_weights_of_greens_function,&
-                                              collect_band_bloch_orbitals,&
-                                              compute_W0,&
-                                              compute_chi,&
-                                              prepare_ri_rs,&
-                                              release_gw_work,&
-                                              sum_of_squared_occupations
+   USE gw_ri_rs_kp_utils,               ONLY: &
+        band_weights_follow_eigenvalues, band_weights_of_greens_function, &
+        collect_band_bloch_orbitals, compute_Sigma_x, compute_W0, compute_chi, prepare_ri_rs, &
+        release_gw_work, sum_of_squared_occupations
    USE gw_utils,                        ONLY: create_and_init_bs_env_for_gw,&
                                               de_init_bs_env
    USE hfx_exx,                         ONLY: remove_exc_energy
-   USE input_constants,                 ONLY: ri_rs_kp
+   USE input_constants,                 ONLY: ri_rs_Gamma,&
+                                              ri_rs_kp,&
+                                              ri_rs_non_periodic
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
@@ -44,6 +42,7 @@ MODULE rpa_ri_rs_kp
                                               compute_exchange_energy_ri_rs,&
                                               grid_and_auto_ri_from_first_geometry,&
                                               store_grid_and_auto_ri_of_first_geometry
+   USE rpa_ri_rs_gamma,                 ONLY: rpa_calc_ri_rs_gamma
    USE rpa_ri_rs_kp_forces_stress,      ONLY: abort_if_rpa_forces_not_implemented,&
                                               add_rpa_ri_rs_forces_and_stress
 #include "../base/base_uses.f90"
@@ -61,7 +60,7 @@ CONTAINS
 !> \brief RPA total energy E = E^DFT - E^xc + E^EXX + E_c^RPA from the converged SCF orbitals:
 !>        replaces E^xc by E^EXX in the energies of qs_env and returns E_c^RPA
 !> \param qs_env Quickstep environment containing the converged SCF state.
-!> \param e_c_rpa RPA correlation energy per unit cell
+!> \param e_c_rpa RPA correlation energy per unit cell (k-points) or of the cell (Γ-point, molecule)
 !> \param calc_forces adds the forces and stress of E^EXX + E_c^RPA - E^xc to qs_env
 ! **************************************************************************************************
    SUBROUTINE run_ri_rs_rpa(qs_env, e_c_rpa, calc_forces)
@@ -95,6 +94,10 @@ CONTAINS
       eps_gvg_rspace_scf = dft_control%qs_control%eps_gvg_rspace
 
       CALL create_and_init_bs_env(qs_env, qs_env%bs_env, bs_sec, rpa_sec)
+      IF (calc_forces .AND. qs_env%bs_env%gw_implementation /= ri_rs_kp) THEN
+         CALL cp_abort(__LOCATION__, "RI_RS_RPA: forces and stress are implemented only with "// &
+                       "DFT%KPOINTS")
+      END IF
       IF (calc_forces) CALL abort_if_rpa_forces_not_implemented(qs_env, qs_env%bs_env)
       ! MD or optimisation: all geometries use the RI-RS grid and the AUTO_RI basis of the first
       ! geometry, so that energies, forces and stress belong to one energy surface. bs_env is
@@ -109,8 +112,12 @@ CONTAINS
       SELECT CASE (qs_env%bs_env%gw_implementation)
       CASE (ri_rs_kp)
          CALL rpa_calc_ri_rs_kp(qs_env, qs_env%bs_env, calc_forces, e_exx, e_c_rpa)
+      CASE (ri_rs_Gamma, ri_rs_non_periodic)
+         ! periodic cell at the Γ-point (one k-point) or molecule
+         CALL rpa_calc_ri_rs_gamma(qs_env, qs_env%bs_env, e_exx, e_c_rpa)
       CASE DEFAULT
-         CPABORT("RI_RS_RPA is implemented only with DFT%KPOINTS")
+         CALL cp_abort(__LOCATION__, "RI_RS_RPA cannot be combined with "// &
+                       "BANDSTRUCTURE%GW%COHSEX")
       END SELECT
 
       CALL remove_exc_energy(energy)
@@ -165,7 +172,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rpa_calc_ri_rs_kp'
 
-      INTEGER                                            :: handle, ispin, nkp
+      INTEGER                                            :: handle, ikp, ispin, nkp
+      REAL(KIND=dp)                                      :: singular_weight
       REAL(KIND=dp), ALLOCATABLE                         :: occupations(:, :, :)
       TYPE(gwkp_type), POINTER                           :: gwkp_env
 
@@ -176,7 +184,6 @@ CONTAINS
               bs_env%nkp_grid_chi_eps_W_orig < 4)) THEN
          CPABORT("RI_RS_RPA: E^EXX needs >= 4 k-points per direction on even meshes")
       END IF
-
       gwkp_env => bs_env%gwkp_env
       gwkp_env%rpa_derivative = calc_forces
 
@@ -197,24 +204,45 @@ CONTAINS
          ! singularity is added
          CALL add_rpa_ri_rs_forces_and_stress(qs_env, bs_env, gwkp_env)
          e_exx = gwkp_env%e_exx_from_exchange_adjoint
-         CALL add_exchange_energy_singular_correction(bs_env%hmat, bs_env%periodic, &
-                                                      bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nkp), &
-                                                      sum_of_squared_occupations(bs_env), &
-                                                      bs_env%unit_nr, e_exx)
+         IF (.NOT. ALLOCATED(bs_env%valence_aos)) THEN
+            singular_weight = sum_of_squared_occupations(bs_env)
+            IF (ALLOCATED(gwkp_env%fitted_grid_charges)) singular_weight = gwkp_env%exchange_singular_weight
+            CALL add_exchange_energy_singular_correction(bs_env%hmat, bs_env%periodic, &
+                                                         bs_env%kpoints_chi_eps_W%xkp(1:3, 1:nkp), &
+                                                         singular_weight, bs_env%unit_nr, e_exx)
+         END IF
       ELSE
-         ! E^EXX = -s/2 Σ_σ Σ_R Σ_ll' V_ll'(R) D^σ_ll'(R)² + correction of the 1/q² singularity,
-         ! D^σ_ll'(k) = Σ_n f_nk ψ_n(k,r_l) ψ_n*(k,r_l')
-         CALL collect_band_bloch_orbitals(bs_env, bs_env%cfm_mo_coeff_kp, gwkp_env%band_orbitals)
+         ! f_nk of all bands, the frozen core bands included, k of this rank
          ALLOCATE (occupations(bs_env%n_ao, (nkp - 1)/bs_env%para_env%num_pe + 1, bs_env%n_spin))
          DO ispin = 1, bs_env%n_spin
             CALL band_weights_of_greens_function(bs_env, bs_env%para_env, ispin, 0.0_dp, .TRUE., &
-                                                 occupations(:, :, ispin))
+                                                 occupations(:, :, ispin), &
+                                                 with_frozen_core_bands=.TRUE.)
          END DO
-         CALL compute_exchange_energy_ri_rs(bs_env%ri_rs_kp, gwkp_env%band_orbitals, occupations, &
-                                            gwkp_env%eigenvalues_G(:, :, 1), &
-                                            band_weights_follow_eigenvalues(bs_env), &
-                                            bs_env%spin_degeneracy, &
-                                            sum_of_squared_occupations(bs_env), e_exx)
+         IF (ALLOCATED(bs_env%valence_aos)) THEN
+            ! E^EXX = s/(2N_k) Σ_σ Σ_nk f_nk Σˣ_nn(k) with Σˣ of all-electron GW: valence functions
+            ! with RI-RS, all terms with a core function on atom-centred grids
+            CALL compute_Sigma_x(bs_env, gwkp_env)
+            e_exx = 0.0_dp
+            DO ispin = 1, bs_env%n_spin
+               DO ikp = bs_env%para_env%mepos + 1, nkp, bs_env%para_env%num_pe
+                  e_exx = e_exx + SUM(occupations(:, (ikp - 1)/bs_env%para_env%num_pe + 1, ispin)* &
+                                      gwkp_env%sigma_x_bands(:, ikp, ispin))
+               END DO
+            END DO
+            CALL bs_env%para_env%sum(e_exx)
+            e_exx = 0.5_dp*bs_env%spin_degeneracy*e_exx/REAL(nkp, dp)
+         ELSE
+            ! E^EXX = -s/2 Σ_σ Σ_R Σ_ll' V_ll'(R) D^σ_ll'(R)² + correction of the 1/q² singularity,
+            ! D^σ_ll'(k) = Σ_n f_nk ψ_n(k,r_l) ψ_n*(k,r_l')
+            CALL collect_band_bloch_orbitals(bs_env, bs_env%cfm_mo_coeff_kp, gwkp_env%band_orbitals)
+            CALL compute_exchange_energy_ri_rs(bs_env%ri_rs_kp, gwkp_env%band_orbitals, occupations, &
+                                               gwkp_env%eigenvalues_G(:, :, 1), &
+                                               band_weights_follow_eigenvalues(bs_env), &
+                                               bs_env%spin_degeneracy, &
+                                               sum_of_squared_occupations(bs_env), &
+                                               e_exx, gwkp_env%fitted_grid_charges)
+         END IF
          DEALLOCATE (occupations)
       END IF
 

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -24,10 +24,11 @@ MODULE gw_ri_rs_setup
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_p_file,&
                                               cp_print_key_should_output
-   USE gw_gamma_q0_corr,                ONLY: q0_corr_build_coulomb_maps,&
+   USE gw_gamma_q0_corr,                ONLY: q0_corr_build_coulomb_maps_and_ao_form_factors,&
                                               q0_corr_init,&
                                               q0_corr_tail_operator
-   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_bulk,&
+                                              q0_corr_slab
    USE gw_ri_rs_Gamma_q0_corr,          ONLY: q0_corr_response
    USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: q0_corr_classify_atoms,&
                                               q0_corr_n_tab_rem,&
@@ -70,11 +71,13 @@ CONTAINS
 !> \param qs_env QS environment
 !> \param bs_env band-structure environment
 !> \param fm_struct_ao AO x AO layout, retained here for gamma_only_restore_work_matrices
+!> \param n_k number of distinct band and DOS k-points in the quasiparticle step
 ! **************************************************************************************************
-   SUBROUTINE gamma_only_setup(qs_env, bs_env, fm_struct_ao)
+   SUBROUTINE gamma_only_setup(qs_env, bs_env, fm_struct_ao, n_k)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_ao
+      INTEGER, INTENT(IN)                                :: n_k
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gamma_only_setup'
 
@@ -86,9 +89,9 @@ CONTAINS
       ! AO and RI work matrices of the generic set-up that the Γ-only drivers do not use
       CALL gamma_only_release_work_matrices(bs_env, fm_struct_ao)
 
-      CALL gamma_only_memory_estimate(qs_env, bs_env, dense_GB)
+      CALL gamma_only_memory_estimate(qs_env, bs_env, n_k, dense_GB)
 
-      ! Γ-point correction: frequency set and wire, slab or bulk geometry (aborts for a cell that
+      ! Γ-point correction: frequency set, axes and cell area or volume (aborts for a cell that
       ! the correction does not support before the grid and the Z_lP fit are computed)
       CALL q0_corr_init(bs_env)
 
@@ -181,12 +184,13 @@ CONTAINS
       ! the single-point mesh, so q0_corr_init has switched the correction on.
       CPASSERT(bs_env%q0_corr%enabled)
       ! V(0), c, Π, V_b^(±1/2) and the maps F_density = M⁺_c Π V_b^(1/2),
-      ! G_extern = V(0) Π V_b^(-1/2) (Π = 1 in 3D), all as distributed n_RI x n_RI matrices.
-      CALL q0_corr_build_coulomb_maps(qs_env, bs_env)
-      ! Head S_αβ(iω) = Y_αβ − [Eᵀ B⁻¹ E]_αβ, RI wing vector T_Pα(iω) = [G_extern B⁻¹ E]_Pα and
-      ! the finite-q pair weights that give the head its |q| dependence.
+      ! G_extern = V(0) Π V_b^(-1/2) (Π = 1 in 3D), all as distributed n_RI x n_RI matrices;
+      ! 2D: E^n_λσ = ⟨ϕ_λ| e^{−nκ|z − z_s|} |ϕ_σ⟩, n = 1, 2
+      CALL q0_corr_build_coulomb_maps_and_ao_form_factors(qs_env, bs_env)
+      ! Head S_αβ(iω) = Y_αβ − [Eᵀ B⁻¹ E]_αβ, RI wing vector T_Pα(iω) = [G_extern B⁻¹ E]_Pα
+      ! (not for a slab) and the finite-q pair weights that give the head its |q| dependence.
       CALL q0_corr_response(bs_env, qs_env, bs_env%mat_chi_Gamma_tau)
-      ! 2D: cell integrals K_h(R,iω), K_w,α(R,iω) on a q0_corr_n_tab_slab² mesh of in-plane
+      ! 2D: cell integrals K_h(R,iω) on a q0_corr_n_tab_slab² mesh of in-plane
       ! minimum-image displacements R; 3D: head constant and the A, B tensors by quadrature;
       ! 1D: kernels K_1 .. K_5 (R,iω) on a table of its own size (n_tab is not used).
       CALL q0_corr_tabulate(bs_env, qs_env=qs_env)
@@ -194,7 +198,7 @@ CONTAINS
       bs_env%q0_corr%ready = .TRUE.
       ! 3D sphere-tail operator K = V^tr − V^E − ξ c cᵀ (built while qc%fm_V_zero exists), used
       ! in get_W_MIC. Not needed for a W read from file: the W restart files are written after
-      ! the tail (and the 1D or 2D ΔW) has been added. Static COHSEX never reads W files.
+      ! the tail (and the 1D ΔW) has been added. Static COHSEX never reads W files.
       IF (bs_env%q0_corr%geometry == q0_corr_bulk .AND. bs_env%q0_corr%tail_3d .AND. &
           .NOT. bs_env%all_W_exist) THEN
          CALL q0_corr_tail_operator(qs_env, bs_env, bs_env%q0_corr%fm_K_tail)
@@ -209,29 +213,33 @@ CONTAINS
 !>        representation is built: peak = max(W step, Σ^c and QP step, Γ-point correction) + replicated
 !>        arrays, with dense matrices in units of R = 8 n_RI²/n_proc and A = 8 n_AO²/n_proc bytes;
 !>        aborts when it cannot fit. Static COHSEX (one frequency ω = 0, no Σ^c(iτ), no W files):
-!>        Σ^c and QP step 2 R + (15 + 2 n_spin) A, X(iτ) and X(0) only, tables at one frequency.
+!>        Σ^c and QP step 2 R + (10 + 2 n_spin) A, X(iτ) and X(0) only, tables at one frequency.
+!>        Slab: Σ^c step + (3 n_spin + 3) A.
 !> \param qs_env QS environment, for the atoms (form-factor classes) and the input
 !> \param bs_env band-structure environment
+!> \param n_k number of distinct band and DOS k-points in the quasiparticle step
 !> \param dense_GB the dense and replicated peak of the governing phase per process (GB)
 ! **************************************************************************************************
-   SUBROUTINE gamma_only_memory_estimate(qs_env, bs_env, dense_GB)
+   SUBROUTINE gamma_only_memory_estimate(qs_env, bs_env, n_k, dense_GB)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: n_k
       REAL(KIND=dp), INTENT(OUT)                         :: dense_GB
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_only_memory_estimate'
       INTEGER, PARAMETER                                 :: n_ao_dos_warn = 10000, &
                                                             n_tab_rem = q0_corr_n_tab_rem, &
                                                             n_w_extra = 9
-      REAL(KIND=dp), PARAMETER :: bytes_dp = 8.0_dp, eps_kp_duplicate = 1.0E-10_dp, &
-         mem_fraction = 0.9_dp, to_GB = 1.0E-9_dp, W_restart_warn_GB = 100.0_dp
+      REAL(KIND=dp), PARAMETER                           :: bytes_dp = 8.0_dp, &
+                                                            mem_fraction = 0.9_dp, &
+                                                            to_GB = 1.0E-9_dp, &
+                                                            W_restart_warn_GB = 100.0_dp
 
       CHARACTER(LEN=1024)                                :: msg
-      INTEGER                                            :: handle, ikp, jkp, n_class, n_k, n_mo, &
-                                                            n_occ, n_proc, n_t, n_t_max, n_vir, n_w
+      INTEGER                                            :: handle, n_class, n_mo, n_occ, n_proc, &
+                                                            n_t, n_t_max, n_vir, n_w
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_class, rep_atom
-      LOGICAL                                            :: bulk, dos_default, duplicate, slab, &
-                                                            static, write_W
+      LOGICAL                                            :: bulk, dos_default, slab, static, write_W
       REAL(KIND=dp) :: A, corr_GB, d_grid, d_occ, d_vir, distributed_GB, mem_avail_GB, peak_GB, &
          qp_GB, qp_work, R, rem_GB, repl_GB, sig_GB, w_GB, W_restart_GB, w_work
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: d_class
@@ -256,27 +264,15 @@ CONTAINS
       d_vir = REAL(n_vir, dp)
       ! the Γ-point correction is always on in this driver: wire (1D), slab (2D) or bulk (3D)
       ! version; the wire tables K_wire (≤ 4097 x 5 x n_t) are negligible
-      slab = COUNT(bs_env%periodic == 1) == 2
-      bulk = ALL(bs_env%periodic == [1, 1, 1])
+      slab = bs_env%q0_corr%geometry == q0_corr_slab
+      bulk = bs_env%q0_corr%geometry == q0_corr_bulk
 
       ! R and A in GB per process
       R = bytes_dp*REAL(bs_env%n_RI, dp)**2/REAL(n_proc, dp)*to_GB
       A = bytes_dp*REAL(bs_env%n_ao, dp)**2/REAL(n_proc, dp)*to_GB
 
-      ! distinct k-points of the quasiparticle step and its work relative to the W step
-      n_k = 0
-      dos_default = .FALSE.
-      IF (ASSOCIATED(bs_env%kpoints_DOS)) THEN
-         DO ikp = 1, bs_env%kpoints_DOS%nkp
-            duplicate = .FALSE.
-            DO jkp = 1, ikp - 1
-               IF (ALL(ABS(bs_env%kpoints_DOS%xkp(:, ikp) - bs_env%kpoints_DOS%xkp(:, jkp)) &
-                       < eps_kp_duplicate)) duplicate = .TRUE.
-            END DO
-            IF (.NOT. duplicate) n_k = n_k + 1
-         END DO
-         dos_default = ANY(bs_env%nkp_grid_DOS_input < 0)
-      END IF
+      dos_default = ANY(bs_env%nkp_grid_DOS_input < 0)
+
       ! distributed dense matrices per phase
       w_GB = REAL(n_t + n_w_extra, dp)*R + REAL(2 + 3*bs_env%n_spin, dp)*A
       IF (static) THEN
@@ -286,6 +282,8 @@ CONTAINS
          qp_GB = REAL(n_t + 4, dp)*R + REAL(8 + 2*bs_env%n_spin + 2*n_k*bs_env%n_spin, dp)*A
       END IF
       IF (bulk) qp_GB = qp_GB + REAL(bs_env%n_spin + 1, dp)*A
+      ! Slab: S^½, X^n per spin and three work matrices of q0_corr_ao_head_sigma
+      IF (slab) qp_GB = qp_GB + REAL(3*bs_env%n_spin + 4, dp)*A
       corr_GB = 11.0_dp*R + bytes_dp*(2.0_dp*d_grid*d_occ + REAL(bs_env%n_ao, dp)*d_occ + &
                                       3.0_dp*d_occ*d_vir)/REAL(n_proc, dp)*to_GB
       distributed_GB = MAX(w_GB, qp_GB, corr_GB)
@@ -301,8 +299,8 @@ CONTAINS
       IF (slab) THEN
          CALL q0_corr_classify_atoms(qs_env, n_class, atom_class, d_class, rep_atom)
          DEALLOCATE (atom_class, d_class, rep_atom)
-         rem_GB = REAL(n_tab_rem**2, dp)*REAL(n_w, dp)* &
-                  (REAL(n_class*(n_class + 1)/2, dp) + 2.0_dp*REAL(n_class, dp))*bytes_dp*to_GB
+         ! one table per class pair
+         rem_GB = REAL(n_tab_rem**2, dp)*REAL(n_w, dp)*REAL(n_class*(n_class + 1)/2, dp)*bytes_dp*to_GB
       END IF
       ! Σ^c_nn(k, ±iτ_j) at the distinct k-points, replicated (not in static COHSEX)
       sig_GB = 0.0_dp
@@ -321,13 +319,14 @@ CONTAINS
       qp_work = REAL(n_k, dp)*REAL(2*n_t + 2, dp)*8.0_dp*REAL(bs_env%n_ao, dp)**3
       w_work = 8.0_dp*REAL(n_t, dp)*REAL(bs_env%n_RI, dp)**3
 
-      ! size of the W(iτ) restart files, if &PRINT%RESTART is active (static COHSEX writes none)
+      ! size of the W(iτ) restart files, if &PRINT%RESTART is active (static COHSEX and AUTO_RI
+      ! write none)
       logger => cp_get_default_logger()
       CALL get_qs_env(qs_env, input=input)
       write_W = BTEST(cp_print_key_should_output(logger%iter_info, input, &
                                                  'PROPERTIES%BANDSTRUCTURE%GW%PRINT%RESTART'), &
                       cp_p_file)
-      IF (static) write_W = .FALSE.
+      IF (static .OR. bs_env%auto_ri%enabled) write_W = .FALSE.
       W_restart_GB = REAL(n_t, dp)*bytes_dp*REAL(bs_env%n_RI, dp)**2*to_GB
 
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, mem_avail_GB)
@@ -452,7 +451,7 @@ CONTAINS
       IF (bs_env%unit_nr > 0) THEN
          WRITE (bs_env%unit_nr, '(T2,A,T69,F9.2,A)') &
             'Estimated peak of the run per MPI process', peak_GB, ' GB'
-         WRITE (bs_env%unit_nr, '(T4,A,T45,3F9.2)') '(dense, in use after Z_lP, panels)', &
+         WRITE (bs_env%unit_nr, '(T4,A,T54,3F9.2)') '(dense, in use after Z_lP, panels)', &
             dense_GB, mem_used_GB, panels_GB
          WRITE (bs_env%unit_nr, '(A)') ' '
       END IF
@@ -483,6 +482,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'print_ri_rs_memory_estimate'
 
+      CHARACTER(LEN=16)                                  :: step_names
       CHARACTER(LEN=max_line_length)                     :: msg
       INTEGER                                            :: handle, ipan, n_grid_total, n_procs, &
                                                             n_RI, n_t, pan_rows, pan_width
@@ -566,13 +566,19 @@ CONTAINS
             'Available memory per process (system)', mem_avail_GB, ' GB'
          WRITE (bs_env%unit_nr, '(T4,A,T69,F9.2,A)') &
             'Required for Z_lP (dense upper bound; actual is sparser)', mem_Z_lP_GB, ' GB'
-         IF (.NOT. PRESENT(panels_GB)) THEN
+         IF (.NOT. PRESENT(panels_GB) .AND. bs_env%do_ri_rs_rpa) THEN
+            ! the RPA has no Σ; its ε(iω) step takes the dense RI matrices of the W step
+            WRITE (bs_env%unit_nr, '(T4,A,F51.2,A)') &
+               'Required for the χ step', mem_chi_Sigma_GB, ' GB'
+            WRITE (bs_env%unit_nr, '(T4,A,F51.2,A)') &
+               'Required for the ε step', mem_W_GB, ' GB'
+         ELSE IF (.NOT. PRESENT(panels_GB)) THEN
             WRITE (bs_env%unit_nr, '(T4,A,F44.2,A)') &
                'Required for the χ and Σ steps', mem_chi_Sigma_GB, ' GB'
             WRITE (bs_env%unit_nr, '(T4,A,F51.2,A)') &
                'Required for the W step', mem_W_GB, ' GB'
          END IF
-         IF (bs_env%ri_rs%Z_lP_exists .AND. .NOT. bs_env%auto_ri%enabled) THEN
+         IF (bs_env%ri_rs%Z_lP_exists) THEN
             WRITE (bs_env%unit_nr, '(T4,A)') 'Z_lP fitting skipped (matrix read from restart)'
          END IF
          WRITE (bs_env%unit_nr, '(A)') ' '
@@ -589,8 +595,11 @@ CONTAINS
 
       IF (.NOT. PRESENT(panels_GB) .AND. mem_avail_GB > 0.0_dp .AND. &
           MAX(mem_chi_Sigma_GB, mem_W_GB) > mem_avail_GB) THEN
+         ! the RPA has the χ and ε steps, the GW the χ, W and Σ steps
+         step_names = "chi, W and Sigma"
+         IF (bs_env%do_ri_rs_rpa) step_names = "chi and epsilon"
          WRITE (msg, '(A,F0.2,A,F0.2,A)') &
-            "The estimated peak memory of the chi, W and Sigma steps, ", &
+            "The estimated peak memory of the "//TRIM(step_names)//" steps, ", &
             MAX(mem_chi_Sigma_GB, mem_W_GB), " GB per process, exceeds the available ", &
             mem_avail_GB, " GB. All matrices of these steps are distributed over all MPI "// &
             "ranks, so only more nodes reduce the memory per node."

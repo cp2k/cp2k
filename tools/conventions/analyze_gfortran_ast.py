@@ -61,7 +61,7 @@ def process_log_file(fhandle: TextIO) -> None:
             cur_proc = line.split("=")[1].strip()
 
         elif line.startswith("symtree: ") or len(line) == 0:
-            # Found new symbole, check default initializers of previous symbole.
+            # Found new symbol, check default initializers of previous symbol.
             if cur_sym and cur_sym.startswith("__def_init_"):
                 assert cur_derived_type
                 ignore = cur_derived_type in ["c_ptr", "c_funptr"]
@@ -72,7 +72,7 @@ def process_log_file(fhandle: TextIO) -> None:
                 if not ignore and (not initializer or num_empty > num_alloc_chars):
                     msg(f"Found type {cur_derived_type} without initializer", 16)
 
-            # Parse new symbole.
+            # Parse new symbol.
             cur_sym = cur_derived_type = cur_value = None
             if len(line) == 0:
                 continue

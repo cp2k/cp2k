@@ -64,7 +64,7 @@ class TestSingleFileFolder(unittest.TestCase):
                 }
             )
 
-        normalizeFortranFile.enforceDeclDependecies(declarations)
+        normalizeFortranFile.enforceDeclDependencies(declarations)
         self.assertEqual(sum(len(d["vars"]) for d in declarations), 500)
 
 

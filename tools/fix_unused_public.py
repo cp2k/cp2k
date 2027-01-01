@@ -29,22 +29,22 @@ def main():
 
             parsed_files[absfn] = parse_file(absfn)
 
-    all_used_symboles = set()
+    all_used_symbols = set()
     for p in parsed_files.values():
         for m, syms in p["use"]:
             for s in syms:
-                all_used_symboles.add(m + "@" + s)
+                all_used_symbols.add(m + "@" + s)
 
     n = 0
     for fn, p in parsed_files.items():
         if len(p["mod"]) != 1:
             continue
         m = p["mod"][0]
-        if m + "@*" in all_used_symboles:
+        if m + "@*" in all_used_symbols:
             continue
         unused = []
         for s in p["pub"]:
-            if m + "@" + s not in all_used_symboles:
+            if m + "@" + s not in all_used_symbols:
                 unused.append(s)
                 n += 1
         if len(unused) > 0:

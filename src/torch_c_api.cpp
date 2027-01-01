@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: GPL-2.0-or-later                                 */
 /*----------------------------------------------------------------------------*/
@@ -1113,7 +1113,7 @@ void torch_c_tensor_clone(const torch_c_tensor_t *tensor,
 
 /*******************************************************************************
  * \brief Returns the data_ptr and sizes of a Torch tensor of int32s.
- *        The returned pointer is only valide during the tensor's live time!
+ *        The returned pointer is only valid during the tensor's live time!
  * \author Ole Schuett
  ******************************************************************************/
 void torch_c_tensor_data_ptr_int32(const torch_c_tensor_t *tensor,
@@ -1126,7 +1126,7 @@ void torch_c_tensor_data_ptr_int32(const torch_c_tensor_t *tensor,
 
 /*******************************************************************************
  * \brief Returns the data_ptr and sizes of a Torch tensor of floats.
- *        The returned pointer is only valide during the tensor's lifetime!
+ *        The returned pointer is only valid during the tensor's lifetime!
  * \author Ole Schuett
  ******************************************************************************/
 void torch_c_tensor_data_ptr_float(const torch_c_tensor_t *tensor,
@@ -1139,7 +1139,7 @@ void torch_c_tensor_data_ptr_float(const torch_c_tensor_t *tensor,
 
 /*******************************************************************************
  * \brief Returns the data_ptr and sizes of a Torch tensor of int64s.
- *        The returned pointer is only valide during the tensor's live time!
+ *        The returned pointer is only valid during the tensor's live time!
  * \author Ole Schuett
  ******************************************************************************/
 void torch_c_tensor_data_ptr_int64(const torch_c_tensor_t *tensor,
@@ -1152,7 +1152,7 @@ void torch_c_tensor_data_ptr_int64(const torch_c_tensor_t *tensor,
 
 /*******************************************************************************
  * \brief Returns the data_ptr and sizes of a Torch tensor of doubles.
- *        The returned pointer is only valide during the tensor's live time!
+ *        The returned pointer is only valid during the tensor's live time!
  * \author Ole Schuett
  ******************************************************************************/
 void torch_c_tensor_data_ptr_double(const torch_c_tensor_t *tensor,
@@ -1408,7 +1408,7 @@ void torch_c_grad_pool_clear() {
 }
 
 /*******************************************************************************
- * \brief Releases a Torch tensor and all its ressources.
+ * \brief Releases a Torch tensor and all its resources.
  * \author Ole Schuett
  ******************************************************************************/
 void torch_c_tensor_release(torch_c_tensor_t *tensor) {
@@ -1490,7 +1490,7 @@ void torch_c_dict_get(const torch_c_dict_t *dict, const char *key,
 }
 
 /*******************************************************************************
- * \brief Releases a Torch dictionary and all its ressources.
+ * \brief Releases a Torch dictionary and all its resources.
  * \author Ole Schuett
  ******************************************************************************/
 void torch_c_dict_release(torch_c_dict_t *dict) { delete (dict); }
@@ -1871,7 +1871,7 @@ double torch_c_tensor_item_double(const torch_c_tensor_t *tensor) {
 }
 
 /*******************************************************************************
- * \brief Releases a Torch model and all its ressources.
+ * \brief Releases a Torch model and all its resources.
  * \author Ole Schuett
  ******************************************************************************/
 void torch_c_model_release(torch_c_model_t *model) { delete (model); }

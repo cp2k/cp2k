@@ -7,8 +7,8 @@
 
 "CO-PBE0-res.inp" = [
   {matcher = "XAS_excit_ener", tol = 1e-07, ref = 519.422017},
-  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.59421403},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.074488966}
+  {matcher = "TDDFPT_Check_Energy", tol = 5.0E-06, ref = 0.44912909},
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.074488951}
 ]
 
 "CH3-PBE-roks.inp" = [

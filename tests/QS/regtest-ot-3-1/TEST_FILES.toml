@@ -3,7 +3,10 @@
 # e.g. 0 means do not compare anything, running is enough
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
-"Al_fermi.inp"                         = [{matcher = "E_total", tol = 5e-14, ref = -8.17296838716712}]
+"Al_fermi.inp"                         = [
+  {matcher = "E_total", tol = 5e-14, ref = -8.17296015382247},
+  {matcher = "Electronic_entropic_energy", tol = 1e-8, ref = -0.03474625436315}
+]
 # OT%ENERGIES without an explicit KPOINTS section uses the complex Gamma-point Mermin path
 "Al-gamma-mermin-smoke.inp"            = [
   {matcher = "E_total", tol = 1e-9, ref = -3.109654464152716},
@@ -17,7 +20,7 @@
   {matcher = "TextAbsent", text = "K-point smearing includes the last band"},
 ]
 "Al-kpoint-otdiag-strict-full-all.inp" = [
-  {matcher = "E_total", tol = 1e-8, ref = -2.171132556807050},
+  {matcher = "E_total", tol = 1e-8, ref = -2.171132152552},
   {matcher = "TextAbsent", text = "Complex STRICT tangent metric is not positive definite"},
   {matcher = "TextAbsent", text = "K-point smearing includes the first band"},
   {matcher = "TextAbsent", text = "K-point smearing includes the last band"},

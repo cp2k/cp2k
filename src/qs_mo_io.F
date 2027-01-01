@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -519,10 +519,11 @@ CONTAINS
 !> \param natom_mismatch ...
 !> \param cdft ...
 !> \param out_unit ...
+!> \param stop_if_occupied_mos_truncated see read_mos_restart_low
 ! **************************************************************************************************
    SUBROUTINE read_mo_set_from_restart(mo_array, qs_kind_set, particle_set, &
                                        para_env, id_nr, multiplicity, dft_section, natom_mismatch, &
-                                       cdft, out_unit)
+                                       cdft, out_unit, stop_if_occupied_mos_truncated)
 
       TYPE(mo_set_type), DIMENSION(:), INTENT(INOUT)     :: mo_array
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
@@ -533,6 +534,7 @@ CONTAINS
       LOGICAL, INTENT(OUT), OPTIONAL                     :: natom_mismatch
       LOGICAL, INTENT(IN), OPTIONAL                      :: cdft
       INTEGER, INTENT(IN), OPTIONAL                      :: out_unit
+      LOGICAL, INTENT(IN), OPTIONAL                      :: stop_if_occupied_mos_truncated
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_mo_set_from_restart'
 
@@ -571,7 +573,9 @@ CONTAINS
 
       CALL read_mos_restart_low(mo_array, para_env=para_env, qs_kind_set=qs_kind_set, &
                                 particle_set=particle_set, natom=natom, &
-                                rst_unit=restart_unit, multiplicity=multiplicity, natom_mismatch=natom_mismatch)
+                                rst_unit=restart_unit, multiplicity=multiplicity, natom_mismatch=natom_mismatch, &
+                                stop_if_occupied_mos_missing=.TRUE., &
+                                stop_if_occupied_mos_truncated=stop_if_occupied_mos_truncated)
 
       IF (PRESENT(natom_mismatch)) THEN
          ! read_mos_restart_low only the io_node returns natom_mismatch, must broadcast it
@@ -663,7 +667,8 @@ CONTAINS
 
       CALL read_mos_restart_low(mo_array, rt_mos=rt_mos, para_env=para_env, &
                                 particle_set=particle_set, qs_kind_set=qs_kind_set, natom=natom, &
-                                rst_unit=restart_unit, multiplicity=multiplicity)
+                                rst_unit=restart_unit, multiplicity=multiplicity, &
+                                stop_if_occupied_mos_missing=.TRUE., stop_if_occupied_mos_truncated=.TRUE.)
 
       ! Close restart file
       IF (para_env%is_source()) CALL close_file(unit_number=restart_unit)
@@ -688,12 +693,17 @@ CONTAINS
 !> \param multiplicity ...
 !> \param rt_mos ...
 !> \param natom_mismatch ...
+!> \param stop_if_occupied_mos_missing for callers that need all occupied MOs of the run:
+!>        stop if the file has fewer MOs than the run occupies
+!> \param stop_if_occupied_mos_truncated for callers that use the MOs and occupation numbers without an
+!>        SCF after reading: stop if the file has more occupied MOs than the run has MOs
 !> \par History
 !>      12.2007 created [MI]
 !> \author MI
 ! **************************************************************************************************
    SUBROUTINE read_mos_restart_low(mos, para_env, qs_kind_set, particle_set, natom, rst_unit, &
-                                   multiplicity, rt_mos, natom_mismatch)
+                                   multiplicity, rt_mos, natom_mismatch, stop_if_occupied_mos_missing, &
+                                   stop_if_occupied_mos_truncated)
 
       TYPE(mo_set_type), DIMENSION(:), INTENT(INOUT)     :: mos
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -703,15 +713,19 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: multiplicity
       TYPE(cp_fm_type), DIMENSION(:), OPTIONAL, POINTER  :: rt_mos
       LOGICAL, INTENT(OUT), OPTIONAL                     :: natom_mismatch
+      LOGICAL, INTENT(IN), OPTIONAL                      :: stop_if_occupied_mos_missing, &
+                                                            stop_if_occupied_mos_truncated
 
-      INTEGER :: homo, homo_read, i, iatom, ikind, imat, irow, iset, iset_read, ishell, &
-         ishell_read, iso, ispin, lfomo_read, lmax, lshell, my_mult, nao, nao_read, natom_read, &
-         nelectron, nelectron_read, nmo, nmo_read, nnshell, nset, nset_max, nshell_max, nspin, &
-         nspin_read, offset_read
+      CHARACTER(LEN=default_path_length)                 :: file_name
+      INTEGER :: homo_read, i, iatom, ikind, imat, irow, iset, iset_read, ishell, ishell_read, &
+         iso, ispin, lfomo_read, lmax, lshell, my_mult, nao, nao_read, natom_read, nelectron_read, &
+         nmo, nmo_occupied, nmo_read, nnshell, nset, nset_max, nshell_max, nspin, nspin_read, &
+         offset_read, read_status
       INTEGER, DIMENSION(:), POINTER                     :: nset_info, nshell
       INTEGER, DIMENSION(:, :), POINTER                  :: l, nshell_info
       INTEGER, DIMENSION(:, :, :), POINTER               :: nso_info, offset_info
-      LOGICAL                                            :: minbas, natom_match, use_this
+      LOGICAL                                            :: minbas, natom_match, &
+                                                            occupied_mos_truncated, use_this
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eig_read, occ_read
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: vecbuffer, vecbuffer_read
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -726,7 +740,14 @@ CONTAINS
       IF (PRESENT(multiplicity)) my_mult = multiplicity
 
       IF (para_env%is_source()) THEN
-         READ (rst_unit) natom_read, nspin_read, nao_read, nset_max, nshell_max
+         READ (rst_unit, IOSTAT=read_status) natom_read, nspin_read, nao_read, nset_max, nshell_max
+         IF (read_status /= 0) THEN
+            INQUIRE (UNIT=rst_unit, NAME=file_name)
+            CALL cp_abort(__LOCATION__, &
+                          "The restart file "//TRIM(file_name)//" does not start with the "// &
+                          "header of a Gamma-point wavefunction file. A file written by a "// &
+                          "k-point run (*.kp) cannot be read by a Gamma-point run.")
+         END IF
          IF (PRESENT(rt_mos)) THEN
             IF (nspin_read /= nspin) THEN
                CPABORT("To change nspin is not possible. ")
@@ -798,10 +819,11 @@ CONTAINS
 
       ALLOCATE (vecbuffer(1, nao))
 
+      occupied_mos_truncated = .FALSE.
+
       DO ispin = 1, nspin
 
          nmo = mos(ispin)%nmo
-         homo = mos(ispin)%homo
          mos(ispin)%eigenvalues(:) = 0.0_dp
          mos(ispin)%occupation_numbers(:) = 0.0_dp
          CALL cp_fm_set_all(mos(ispin)%mo_coeff, 0.0_dp)
@@ -811,6 +833,20 @@ CONTAINS
             ALLOCATE (eig_read(nmo_read), occ_read(nmo_read))
             eig_read = 0.0_dp
             occ_read = 0.0_dp
+
+            IF (PRESENT(stop_if_occupied_mos_missing)) THEN
+               ! number of MOs that the occupation numbers of this run need without smearing
+               nmo_occupied = CEILING(REAL(mos(ispin)%nelectron, KIND=dp)/mos(ispin)%maxocc)
+               ! spin-restricted file, spin-unrestricted run that is no singlet: refused further below
+               IF (stop_if_occupied_mos_missing .AND. nmo_read < nmo_occupied .AND. &
+                   (nspin_read == nspin .OR. my_mult == 1)) THEN
+                  CALL cp_abort(__LOCATION__, &
+                                "The restart file has "//TRIM(ADJUSTL(cp_to_string(nmo_read)))// &
+                                " MOs for spin "//TRIM(ADJUSTL(cp_to_string(ispin)))// &
+                                ", but this run occupies "//TRIM(ADJUSTL(cp_to_string(nmo_occupied)))// &
+                                ". Write the file with more MOs (ADDED_MOS) or do not restart from it.")
+               END IF
+            END IF
 
             nmo = MIN(nmo, nmo_read)
             IF (nmo_read < nmo) THEN
@@ -831,17 +867,18 @@ CONTAINS
 
             mos(ispin)%homo = homo_read
             mos(ispin)%lfomo = lfomo_read
-            IF (MIN(homo_read, homo) > nmo) THEN
-               IF (nelectron_read == mos(ispin)%nelectron) THEN
-                  CALL cp_warn(__LOCATION__, &
-                               "The number of occupied MOs on the restart unit is larger than "// &
-                               "the allocated MOs. The read MO set will be truncated and the occupation numbers recalculated!")
-                  CALL set_mo_occupation(mo_set=mos(ispin))
-               ELSE
-                  ! can not make this a warning i.e. homo must be smaller than nmo
-                  ! otherwise e.g. set_mo_occupation will go out of bounds
-                  CPABORT("Number of occupied MOs on restart unit larger than allocated MOs. ")
+            IF (homo_read > nmo) THEN
+               IF (PRESENT(stop_if_occupied_mos_truncated)) THEN
+                  IF (stop_if_occupied_mos_truncated) THEN
+                     CALL cp_abort(__LOCATION__, &
+                                   "The restart file has more occupied MOs than this run has MOs, "// &
+                                   "and no SCF follows.")
+                  END IF
                END IF
+               CALL cp_warn(__LOCATION__, &
+                            "The number of occupied MOs on the restart unit is larger than "// &
+                            "the allocated MOs. The read MO set will be truncated and the occupation numbers recalculated!")
+               occupied_mos_truncated = .TRUE.
             END IF
          END IF
 
@@ -964,7 +1001,6 @@ CONTAINS
 
                mos(ispin + 1)%homo = mos(ispin)%homo
                mos(ispin + 1)%lfomo = mos(ispin)%lfomo
-               nelectron = mos(ispin)%nelectron
                IF (my_mult /= 1) THEN
                   CALL cp_abort(__LOCATION__, &
                                 "Restarting an LSD calculation from an LDA wfn only works for multiplicity=1 (singlets).")
@@ -980,6 +1016,19 @@ CONTAINS
             END IF
          END IF
       END DO ! ispin
+
+      ! A file written e.g. with smearing or with another multiplicity or charge can have more
+      ! occupied MOs than this run has MOs. Then all spins get the occupation numbers of this run,
+      ! on all MPI ranks, so that no spin keeps the electron number of the file.
+      CALL para_env%bcast(occupied_mos_truncated)
+      IF (occupied_mos_truncated) THEN
+         DO ispin = 1, nspin
+            ! set_mo_occupation does not set homo and lfomo of a spin without electrons
+            mos(ispin)%homo = 0
+            mos(ispin)%lfomo = 1
+            CALL set_mo_occupation(mo_set=mos(ispin))
+         END DO
+      END IF
 
       DEALLOCATE (vecbuffer)
 

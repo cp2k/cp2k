@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -1308,7 +1308,7 @@ CONTAINS
                                    r_vals_ptr=real_msg_gather)
 
          ! NULLIFY, but do not DEALLOCATE! - a new pointer to this array is silently
-         ! assigned in section_vals_val_set - this memeory will be used later on!
+         ! assigned in section_vals_val_set - this memory will be used later on!
          ! "The val becomes the owner of the array" - from section_vals_val_set docu
          NULLIFY (real_msg_gather)
 
@@ -1347,7 +1347,7 @@ CONTAINS
                                       r_vals_ptr=real_msg_gather)
 
             ! NULLIFY, but do not DEALLOCATE! - a new pointer to this array is silently
-            ! assigned in section_vals_val_set - this memeory will be used later on!
+            ! assigned in section_vals_val_set - this memory will be used later on!
             ! "The val becomes the owner of the array" - from section_vals_val_set docu
             NULLIFY (real_msg_gather)
          END IF
@@ -1528,10 +1528,15 @@ CONTAINS
       CHARACTER(LEN=rng_record_length)                   :: rng_record
       INTEGER                                            :: i, my_index
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: dwork
+      LOGICAL                                            :: explicit
       REAL(KIND=dp)                                      :: dum
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: thermo_energy
       REAL(KIND=dp), DIMENSION(:), POINTER               :: work
       TYPE(section_vals_type), POINTER                   :: work_section
+
+      ! section_vals_write skips a section that is not explicit together with its subsections
+      CALL section_vals_get(csvr_section, explicit=explicit)
+      IF (.NOT. explicit) CALL section_vals_add_values(csvr_section)
 
 ! Thermostat Energies
 
@@ -1591,9 +1596,14 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: al_section
 
       INTEGER                                            :: i
+      LOGICAL                                            :: explicit
       REAL(KIND=dp)                                      :: dum
       REAL(KIND=dp), DIMENSION(:), POINTER               :: t_array, work
       TYPE(section_vals_type), POINTER                   :: work_section
+
+      ! section_vals_write skips a section that is not explicit together with its subsections
+      CALL section_vals_get(al_section, explicit=explicit)
+      IF (.NOT. explicit) CALL section_vals_add_values(al_section)
 
 ! chi and mass
 
@@ -2011,9 +2021,13 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: work_section
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: eta, veta, fnhc, mnhc
 
+      LOGICAL                                            :: explicit
       TYPE(section_vals_type), POINTER                   :: coord, force, mass, velocity
 
       NULLIFY (coord, force, velocity, mass)
+      ! section_vals_write skips a section that is not explicit together with its subsections
+      CALL section_vals_get(work_section, explicit=explicit)
+      IF (.NOT. explicit) CALL section_vals_add_values(work_section)
       IF (PRESENT(eta)) THEN
          IF (SIZE(eta) > 0) THEN
             coord => section_vals_get_subs_vals(work_section, "COORD")

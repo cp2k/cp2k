@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -55,7 +55,9 @@ MODULE hfx_types
                                               hfx_screen_coeff_type => eri4_screen_coeff_type
    USE hfx_helpers,                     ONLY: count_cells_perd,&
                                               next_image_cell_perd
-   USE hfx_ri_rs_kp_types,              ONLY: hfx_ri_rs_kp_release,&
+   USE hfx_ri_rs_types,                 ONLY: hfx_ri_rs_gamma_release,&
+                                              hfx_ri_rs_gamma_type,&
+                                              hfx_ri_rs_kp_release,&
                                               hfx_ri_rs_kp_type
    USE input_constants,                 ONLY: &
         do_hfx_auto_shells, do_potential_coulomb, do_potential_gaussian, do_potential_id, &
@@ -100,6 +102,7 @@ MODULE hfx_types
 
    IMPLICIT NONE
    PRIVATE
+   PUBLIC :: ri_rs_exchange_weights
    PUBLIC :: hfx_type, hfx_create, hfx_release, hfx_set_distr_energy, hfx_set_distr_forces, &
              hfx_cell_type, hfx_distribution, hfx_potential_type, hfx_screening_type, &
              hfx_memory_type, hfx_load_balance_type, hfx_general_type, hfx_container_type, &
@@ -122,6 +125,8 @@ MODULE hfx_types
    INTEGER, PARAMETER, PUBLIC                 :: max_images = 27
    REAL(dp), PARAMETER, PUBLIC                :: log_zero = -1000.0_dp
    REAL(dp), PARAMETER, PUBLIC                :: powell_min_log = -20.0_dp
+   ! v(r) = a/r + b erf(ω r)/r with |a + b| below this value is a purely short-range interaction
+   REAL(dp), PARAMETER, PUBLIC                :: eps_long_range_weight = 1.0E-12_dp
    REAL(KIND=dp), DIMENSION(0:10), &
       PARAMETER, PUBLIC                       :: mul_fact = [1.0_dp, &
                                                              1.1781_dp, &
@@ -486,12 +491,12 @@ MODULE hfx_types
 
 ! **************************************************************************************************
 !> \brief stores some data used in construction of Kohn-Sham matrix
-!> \param potential_parameter stores information on the potential (1/r, erfc(wr)/r
+!> \param potential_parameter stores information on the potential 1/r, erfc(wr)/r
 !> \param screening_parameter stores screening infos such as epsilon
 !> \param memory_parameter stores infos on memory used for in-core calculations
 !> \param periodic_parameter stores information on how to apply pbc
 !> \param load_balance_parameter contains infos for Monte Carlo simulated annealing
-!> \param general_paramter at the moment stores the fraction of HF amount to be included
+!> \param general_parameter at the moment stores the fraction of HF amount to be included
 !> \param maxval_container stores the maxvals in compressed form
 !> \param maxval_cache cache for maxvals in decompressed form
 !> \param integral_containers 64 containers for compressed integrals
@@ -585,6 +590,9 @@ MODULE hfx_types
       ! RI-RS grid and AUTO_RI basis of the first geometry, used for all geometries of a run
       TYPE(ri_rs_first_geometry_type)           :: ri_rs_first_geometry = &
                                                    ri_rs_first_geometry_type()
+      ! RI-RS HFX without k-points: molecules and the Γ-point of periodic cells
+      LOGICAL                                   :: do_hfx_ri_rs_gamma = .FALSE.
+      TYPE(hfx_ri_rs_gamma_type), POINTER       :: ri_rs_hfx_gamma => NULL()
 
       ! ACE fields
       LOGICAL  :: use_ace = .FALSE.
@@ -596,6 +604,32 @@ MODULE hfx_types
    END TYPE hfx_type
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Weights of 1/r and erf(ωr)/r in RI-RS exchange. Truncation is handled separately.
+!> \param potential exchange interaction
+!> \param scale_coulomb coefficient of 1/r
+!> \param scale_long_range coefficient of erf(ωr)/r
+! **************************************************************************************************
+   SUBROUTINE ri_rs_exchange_weights(potential, scale_coulomb, scale_long_range)
+      TYPE(coulomb_operator_type), INTENT(IN)            :: potential
+      REAL(dp), INTENT(OUT)                              :: scale_coulomb, scale_long_range
+
+      SELECT CASE (potential%potential_type)
+      CASE (do_potential_coulomb, do_potential_truncated)
+         scale_coulomb = 1.0_dp
+         scale_long_range = 0.0_dp
+      CASE (do_potential_short)
+         scale_coulomb = 1.0_dp
+         scale_long_range = -1.0_dp
+      CASE (do_potential_mix_cl)
+         scale_coulomb = potential%scale_coulomb
+         scale_long_range = potential%scale_longrange
+      CASE DEFAULT
+         CALL cp_abort(__LOCATION__, "RI-RS exchange requires POTENTIAL_TYPE COULOMB, SHORTRANGE "// &
+                       "or MIX_CL. TRUNCATED is also supported without DFT%KPOINTS.")
+      END SELECT
+   END SUBROUTINE ri_rs_exchange_weights
 
 ! **************************************************************************************************
 !> \brief - This routine allocates and initializes all types in hfx_data
@@ -611,6 +645,7 @@ CONTAINS
 !> \param ri_basis ...
 !> \param nelectron_total ...
 !> \param nkp_grid mesh for an explicit k-point calculation, absent for Gamma-only HFX
+!> \param ri_rs_gamma_scf the exchange of the SCF, which may use DFT%XC%HF%RI_RS without k-points
 !> \par History
 !>      09.2007 created [Manuel Guidon]
 !>      01.2024 pushed basis set decision outside of routine, keeps default as
@@ -623,7 +658,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE hfx_create(x_data, para_env, hfx_section, atomic_kind_set, qs_kind_set, &
                          particle_set, dft_control, cell, orb_basis, ri_basis, &
-                         nelectron_total, nkp_grid)
+                         nelectron_total, nkp_grid, ri_rs_gamma_scf)
       TYPE(hfx_type), DIMENSION(:, :), POINTER           :: x_data
       TYPE(mp_para_env_type)                             :: para_env
       TYPE(section_vals_type), POINTER                   :: hfx_section
@@ -635,6 +670,7 @@ CONTAINS
       CHARACTER(LEN=*), OPTIONAL                         :: orb_basis, ri_basis
       INTEGER, OPTIONAL                                  :: nelectron_total
       INTEGER, DIMENSION(3), OPTIONAL                    :: nkp_grid
+      LOGICAL, INTENT(IN), OPTIONAL                      :: ri_rs_gamma_scf
 
       CHARACTER(LEN=*), DIMENSION(4), PARAMETER :: &
          hf_sections_without_effect = ["SCREENING", "MEMORY   ", "PERIODIC ", "ACE      "]
@@ -648,7 +684,8 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind
       LOGICAL                                            :: do_ri, explicit, four_center_kp, &
                                                             logic_val, screen_p
-      REAL(dp)                                           :: real_val
+      REAL(dp)                                           :: half_height, real_val, scale_coulomb, &
+                                                            scale_long_range
       TYPE(hfx_type), POINTER                            :: actual_x_data
       TYPE(section_vals_type), POINTER                   :: hf_sub_section, hfx_ri_section
 
@@ -702,27 +739,24 @@ CONTAINS
             hf_sub_section => section_vals_get_subs_vals(hfx_section, "RI_RS", i_rep_section=irep)
             CALL section_vals_get(hf_sub_section, explicit=explicit)
             actual_x_data%do_hfx_ri_rs = .FALSE.
+            actual_x_data%do_hfx_ri_rs_gamma = .FALSE.
             IF (explicit) CALL section_vals_val_get(hf_sub_section, "_SECTION_PARAMETERS_", &
                                                     l_val=actual_x_data%do_hfx_ri_rs)
-            IF (actual_x_data%do_hfx_ri_rs) THEN
-               IF (.NOT. PRESENT(nkp_grid)) CPABORT("DFT%XC%HF%RI_RS requires DFT%KPOINTS")
-               IF (ANY(nkp_grid < 2)) THEN
-                  CALL cp_abort(__LOCATION__, &
-                                "DFT%XC%HF%RI_RS needs at least 2 k points along every "// &
-                                "direction (e.g. KPOINTS%SCHEME MONKHORST-PACK 2 2 2); the "// &
-                                "Gamma point alone is not implemented")
+            ! without DFT%KPOINTS: RI-RS HFX of a molecule or at the Γ-point (hfx_ri_rs_gamma)
+            IF (actual_x_data%do_hfx_ri_rs .AND. .NOT. PRESENT(nkp_grid)) THEN
+               actual_x_data%do_hfx_ri_rs = .FALSE.
+               IF (PRESENT(ri_rs_gamma_scf)) actual_x_data%do_hfx_ri_rs_gamma = ri_rs_gamma_scf
+               IF (.NOT. actual_x_data%do_hfx_ri_rs_gamma) THEN
+                  CALL cp_abort(__LOCATION__, "HF%RI_RS without k-points is implemented only "// &
+                                "for the Hartree-Fock exchange of the SCF (DFT%XC%HF)")
                END IF
+            END IF
+            IF (actual_x_data%do_hfx_ri_rs .OR. actual_x_data%do_hfx_ri_rs_gamma) THEN
                IF (actual_x_data%do_hfx_ri) CPABORT("DFT%XC%HF: use either RI or RI_RS")
                IF (n_rep_hf > 1) THEN
                   CPABORT("DFT%XC%HF%RI_RS is implemented for a single DFT%XC%HF section")
                END IF
-               IF (ANY(cell%perd /= 1)) CPABORT("DFT%XC%HF%RI_RS requires PERIODIC XYZ")
-               ! the k-point SCF has no ROKS
                IF (dft_control%roks) CPABORT("DFT%XC%HF%RI_RS is not implemented with ROKS")
-               CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS_RI", explicit=explicit)
-               IF (explicit) CALL cp_abort(__LOCATION__, &
-                                           "DFT%XC%HF%RI_RS%CUTOFF_RADIUS_RI has no effect in "// &
-                                           "RI-RS Hartree-Fock exchange; remove it")
                DO i = 1, SIZE(hf_sections_without_effect)
                   CALL section_vals_get(section_vals_get_subs_vals(hfx_section, &
                                                                    hf_sections_without_effect(i), &
@@ -732,6 +766,19 @@ CONTAINS
                                               "DFT%XC%HF%"//TRIM(hf_sections_without_effect(i))// &
                                               " has no effect with DFT%XC%HF%RI_RS; remove it")
                END DO
+            END IF
+            IF (actual_x_data%do_hfx_ri_rs) THEN
+               IF (ANY(nkp_grid < 1)) CPABORT("DFT%XC%HF%RI_RS requires a regular k-point mesh")
+               IF (COUNT(cell%perd == 1) < 2) THEN
+                  CPABORT("DFT%XC%HF%RI_RS with k-points requires two or three periodic directions")
+               END IF
+               IF (ANY(cell%perd == 0 .AND. nkp_grid /= 1)) THEN
+                  CPABORT("DFT%XC%HF%RI_RS requires one k-point along the nonperiodic direction")
+               END IF
+               CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS_RI", explicit=explicit)
+               IF (explicit) CALL cp_abort(__LOCATION__, &
+                                           "DFT%XC%HF%RI_RS%CUTOFF_RADIUS_RI has no effect in "// &
+                                           "RI-RS Hartree-Fock exchange with k-points; remove it")
             END IF
             four_center_kp = PRESENT(nkp_grid) .AND. &
                              .NOT. (actual_x_data%do_hfx_ri .OR. actual_x_data%do_hfx_ri_rs)
@@ -787,23 +834,31 @@ CONTAINS
             actual_x_data%potential_parameter%scale_longrange = real_val
             CALL section_vals_val_get(hf_sub_section, "SCALE_GAUSSIAN", r_val=real_val)
             actual_x_data%potential_parameter%scale_gaussian = real_val
+            IF (actual_x_data%do_hfx_ri_rs .OR. actual_x_data%do_hfx_ri_rs_gamma) THEN
+               CALL ri_rs_exchange_weights(actual_x_data%potential_parameter, scale_coulomb, scale_long_range)
+               IF (actual_x_data%potential_parameter%potential_type == do_potential_truncated) THEN
+                  IF (actual_x_data%do_hfx_ri_rs) THEN
+                     CPABORT("RI-RS exchange with TRUNCATED requires omitting DFT%KPOINTS")
+                  END IF
+               ELSE IF (actual_x_data%do_hfx_ri_rs_gamma .AND. ANY(cell%perd /= 0) .AND. ANY(cell%perd == 0)) THEN
+                  IF (ABS(scale_coulomb + scale_long_range) > eps_long_range_weight) THEN
+                     CALL cp_abort(__LOCATION__, "DFT%XC%HF%RI_RS at the Gamma point of a 1D or "// &
+                                   "2D cell needs an interaction without long-range Coulomb tail: "// &
+                                   "POTENTIAL_TYPE TRUNCATED or SHORTRANGE")
+                  END IF
+               END IF
+            END IF
             ! RI-RS: the images R of K(R) reach CUTOFF_RADIUS beyond the AO overlap, by default half
-            ! the shortest edge of the Born-von Karman supercell of the cell at the start of the
+            ! the shortest periodic edge of the Born-von Karman supercell at the start of the
             ! run, kept in a cell optimisation (the same atom pairs at all cells)
             IF (actual_x_data%do_hfx_ri_rs) THEN
-               IF (actual_x_data%potential_parameter%potential_type /= do_potential_coulomb .AND. &
-                   actual_x_data%potential_parameter%potential_type /= do_potential_short .AND. &
-                   actual_x_data%potential_parameter%potential_type /= do_potential_mix_cl) THEN
-                  CALL cp_abort(__LOCATION__, "DFT%XC%HF%RI_RS is implemented for "// &
-                                "POTENTIAL_TYPE COULOMB, SHORTRANGE and MIX_CL")
-               END IF
                CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS", explicit=explicit)
                IF (explicit) THEN
                   CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS", &
                                             r_val=actual_x_data%potential_parameter%cutoff_radius)
                ELSE
                   actual_x_data%potential_parameter%cutoff_radius = &
-                     0.5_dp*MINVAL(REAL(nkp_grid, dp)*NORM2(cell%hmat, DIM=1))
+                     0.5_dp*MINVAL(REAL(nkp_grid, dp)*NORM2(cell%hmat, DIM=1), MASK=cell%perd == 1)
                END IF
             END IF
             IF (actual_x_data%potential_parameter%potential_type == do_potential_truncated .OR. &
@@ -821,10 +876,28 @@ CONTAINS
                ELSE
                   actual_x_data%potential_parameter%filename = char_val
                END IF
+               ! RI-RS without k-points: R_c against half the smallest height of the periodic cell
+               IF (actual_x_data%do_hfx_ri_rs_gamma .AND. ANY(cell%perd /= 0) .AND. &
+                   i_thread == 1 .AND. irep == 1) THEN
+                  half_height = 0.5_dp*MINVAL([plane_distance(1, 0, 0, cell), plane_distance(0, 1, 0, cell), &
+                                               plane_distance(0, 0, 1, cell)], MASK=cell%perd /= 0)
+                  IF (actual_x_data%potential_parameter%cutoff_radius >= half_height) THEN
+                     WRITE (error_msg, "(A,F6.3,A,F6.3,A)") &
+                        "Gamma-point Hartree-Fock exchange with RI-RS requested with the use of a "// &
+                        "truncated potential. The cutoff radius (", &
+                        actual_x_data%potential_parameter%cutoff_radius*a_bohr*1e+10_dp, &
+                        " A) is larger than half the minimal cell height along a periodic "// &
+                        "direction (", half_height*a_bohr*1e+10_dp, " A). This may lead to "// &
+                        "unphysical total energies. Reduce the cutoff radius or use a larger cell "// &
+                        "in order to avoid possible problems."
+                     CPWARN(error_msg)
+                  END IF
+               END IF
             END IF
-            ! the four-centre integrals screen the short-range potential with EPS_SCHWARZ
+            ! the four-centre integrals screen the short-range potential with EPS_SCHWARZ; RI-RS
+            ! sets the range of its lattice sums itself
             IF (actual_x_data%potential_parameter%potential_type == do_potential_short .AND. &
-                .NOT. actual_x_data%do_hfx_ri_rs) THEN
+                .NOT. (actual_x_data%do_hfx_ri_rs .OR. actual_x_data%do_hfx_ri_rs_gamma)) THEN
                CALL erfc_cutoff(actual_x_data%screening_parameter%eps_schwarz, &
                                 actual_x_data%potential_parameter%omega, &
                                 actual_x_data%potential_parameter%cutoff_radius)
@@ -977,8 +1050,10 @@ CONTAINS
 !! *************************************************************************************************************************
 
             ! Four-center k-point exchange shares the first thread's image list.
+            ! RI-RS HFX without k-points sums the interaction over the lattice itself
             IF (.NOT. four_center_kp .OR. i_thread == 1) THEN
-               IF (actual_x_data%periodic_parameter%do_periodic) THEN
+               IF (actual_x_data%periodic_parameter%do_periodic .AND. &
+                   .NOT. actual_x_data%do_hfx_ri_rs_gamma) THEN
                   pbc_shells = actual_x_data%periodic_parameter%mode
                   CALL hfx_create_neighbor_cells(actual_x_data, pbc_shells, cell, i_thread, nkp_grid=nkp_grid)
                ELSE
@@ -1009,7 +1084,10 @@ CONTAINS
             END IF
 
             ! K-point forces use the current image densities. Only initial-P screening needs a shell table.
-            IF (four_center_kp) THEN
+            ! RI-RS HFX without k-points has no four-centre screening
+            IF (actual_x_data%do_hfx_ri_rs_gamma) THEN
+               screen_p = .FALSE.
+            ELSE IF (four_center_kp) THEN
                screen_p = actual_x_data%screening_parameter%do_initial_p_screening .AND. i_thread == 1
             ELSE
                screen_p = actual_x_data%screening_parameter%do_initial_p_screening .OR. &
@@ -2058,6 +2136,7 @@ CONTAINS
             END IF
 
             CALL hfx_ri_rs_kp_release(actual_x_data%ri_rs_hfx)
+            CALL hfx_ri_rs_gamma_release(actual_x_data%ri_rs_hfx_gamma)
             actual_x_data%ri_rs_first_geometry = ri_rs_first_geometry_type()
 
             ! ACE cleanup — just reset scalars, ace_W is managed elsewhere
@@ -2106,8 +2185,12 @@ CONTAINS
       IF (ASSOCIATED(x_data%neighbor_cells)) DEALLOCATE (x_data%neighbor_cells)
       total_number_of_cells = 0
 
+      ! Explicit k-point lists have no uniform supercell dimensions.
+      ! Use the primitive cell for the cutoff check in that case.
       nkp = 1
-      IF (PRESENT(nkp_grid)) nkp = nkp_grid
+      IF (PRESENT(nkp_grid)) THEN
+         IF (ALL(nkp_grid > 0)) nkp = nkp_grid
+      END IF
       do_kpoints = ANY(nkp > 1)
       perd = x_data%periodic_parameter%perd
       slab_kp = PRESENT(nkp_grid) .AND. .NOT. x_data%do_hfx_ri .AND. COUNT(perd /= 0) == 2
@@ -2487,7 +2570,7 @@ CONTAINS
       DO i = 1, SIZE(x_data%neighbor_cells)
          R_max_stress = MAX(R_max_stress, MAXVAL(ABS(x_data%neighbor_cells(i)%cell_r(:))))
       END DO
-      R_max_stress = R_max_stress + ABS(MAXVAL(cell%hmat(:, :)))
+      R_max_stress = R_max_stress + MAXVAL(ABS(cell%hmat(:, :)))
       x_data%periodic_parameter%R_max_stress = R_max_stress
       x_data%neighbor_cell_hmat = cell%hmat
 
@@ -2871,9 +2954,12 @@ CONTAINS
                "HFX_INFO| Interaction Potential:    ", "SHORTRANGE"
             WRITE (iw, '(T3,A,T61,F20.10)') &
                "HFX_INFO| Omega:     ", x_data%potential_parameter%omega
-            rc_ang = cp_unit_from_cp2k(x_data%potential_parameter%cutoff_radius, "angstrom")
-            WRITE (iw, '(T3,A,T61,F20.10)') &
-               "HFX_INFO| Cutoff Radius [angstrom]:     ", rc_ang
+            ! RI-RS without k-points sets the range of erfc(ω r)/r itself
+            IF (.NOT. x_data%do_hfx_ri_rs_gamma) THEN
+               rc_ang = cp_unit_from_cp2k(x_data%potential_parameter%cutoff_radius, "angstrom")
+               WRITE (iw, '(T3,A,T61,F20.10)') &
+                  "HFX_INFO| Cutoff Radius [angstrom]:     ", rc_ang
+            END IF
          CASE (do_potential_long)
             WRITE (UNIT=iw, FMT="((T3,A,T72,A))") &
                "HFX_INFO| Interaction Potential:     ", "LONGRANGE"
@@ -2929,6 +3015,9 @@ CONTAINS
             WRITE (iw, '(T3,A,T61,F20.10)') &
                "HFX_INFO| Cutoff Radius [angstrom]:     ", rc_ang
          END IF
+      ELSE IF (x_data%do_hfx_ri_rs_gamma) THEN
+         IF (iw > 0) WRITE (iw, '(T3,A,T61,A20)') "HFX_INFO| RI-RS exchange:     ", &
+            "Gamma point/molecule"
       ELSE IF (do_kpoints) THEN
          IF (iw > 0) THEN
             WRITE (iw, '(T3,A,T73,ES8.1)') "HFX_INFO| EPS_SCHWARZ:", x_data%screening_parameter%eps_schwarz

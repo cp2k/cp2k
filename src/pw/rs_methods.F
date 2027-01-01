@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -67,7 +67,8 @@ CONTAINS
 
       INTEGER                                            :: handle, i, j, k
       INTEGER, DIMENSION(3)                              :: lb, ub
-      REAL(KIND=dp), DIMENSION(3)                        :: h
+      REAL(KIND=dp), DIMENSION(3)                        :: df_abc
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: abc_to_xyz
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: drdx, drdy, drdz, r
       TYPE(realspace_grid_desc_type), POINTER            :: rs_desc
       TYPE(realspace_grid_type), DIMENSION(3)            :: drs_grid
@@ -82,24 +83,28 @@ CONTAINS
          CALL rs_grid_zero(drs_grid(i))
       END DO
 
-      lb(1:3) = rs_grid%lb_real(1:3)
-      ub(1:3) = rs_grid%ub_real(1:3)
+      ! on a replicated grid, transfer_rs2pw sums over all ranks: each rank calculates only its part of the pw grid
+      lb(1:3) = MERGE(rs_grid%lb_real, f%pw_grid%bounds_local(1, :), rs_desc%distributed)
+      ub(1:3) = MERGE(rs_grid%ub_real, f%pw_grid%bounds_local(2, :), rs_desc%distributed)
       r => rs_grid%r
       drdx => drs_grid(1)%r
       drdy => drs_grid(2)%r
       drdz => drs_grid(3)%r
 
-      ! 3-point stencil central differences
-      h(1:3) = 2.0_dp*f%pw_grid%dr(1:3)
+      ! 3-point stencil central differences along the cell vectors, converted to derivatives along x, y and z
+      abc_to_xyz(:, :) = f%pw_grid%dh_inv/2.0_dp
 !$OMP     PARALLEL DO DEFAULT(NONE) &
-!$OMP                 PRIVATE(i,j,k) &
-!$OMP                 SHARED(drdx,drdy,drdz,h,lb,r,ub)
+!$OMP                 PRIVATE(i,j,k,df_abc) &
+!$OMP                 SHARED(drdx,drdy,drdz,abc_to_xyz,lb,r,ub)
       DO k = lb(3), ub(3)
          DO j = lb(2), ub(2)
             DO i = lb(1), ub(1)
-               drdx(i, j, k) = (r(i + 1, j, k) - r(i - 1, j, k))/h(1)
-               drdy(i, j, k) = (r(i, j + 1, k) - r(i, j - 1, k))/h(2)
-               drdz(i, j, k) = (r(i, j, k + 1) - r(i, j, k - 1))/h(3)
+               df_abc(1) = r(i + 1, j, k) - r(i - 1, j, k)
+               df_abc(2) = r(i, j + 1, k) - r(i, j - 1, k)
+               df_abc(3) = r(i, j, k + 1) - r(i, j, k - 1)
+               drdx(i, j, k) = DOT_PRODUCT(abc_to_xyz(:, 1), df_abc)
+               drdy(i, j, k) = DOT_PRODUCT(abc_to_xyz(:, 2), df_abc)
+               drdz(i, j, k) = DOT_PRODUCT(abc_to_xyz(:, 3), df_abc)
             END DO
          END DO
       END DO
@@ -136,7 +141,8 @@ CONTAINS
 
       INTEGER                                            :: handle, i, j, k
       INTEGER, DIMENSION(3)                              :: lb, ub
-      REAL(KIND=dp), DIMENSION(3)                        :: h
+      REAL(KIND=dp), DIMENSION(3)                        :: df_abc
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: abc_to_xyz
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: drdx, drdy, drdz, r
       TYPE(realspace_grid_desc_type), POINTER            :: rs_desc
       TYPE(realspace_grid_type), DIMENSION(3)            :: drs_grid
@@ -151,24 +157,28 @@ CONTAINS
          CALL rs_grid_zero(drs_grid(i))
       END DO
 
-      lb(1:3) = rs_grid%lb_real(1:3)
-      ub(1:3) = rs_grid%ub_real(1:3)
+      ! on a replicated grid, transfer_rs2pw sums over all ranks: each rank calculates only its part of the pw grid
+      lb(1:3) = MERGE(rs_grid%lb_real, f%pw_grid%bounds_local(1, :), rs_desc%distributed)
+      ub(1:3) = MERGE(rs_grid%ub_real, f%pw_grid%bounds_local(2, :), rs_desc%distributed)
       r => rs_grid%r
       drdx => drs_grid(1)%r
       drdy => drs_grid(2)%r
       drdz => drs_grid(3)%r
 
-      ! 5-point stencil central differences
-      h(1:3) = 12.0_dp*f%pw_grid%dr(1:3)
+      ! 5-point stencil central differences along the cell vectors, converted to derivatives along x, y and z
+      abc_to_xyz(:, :) = f%pw_grid%dh_inv/12.0_dp
 !$OMP     PARALLEL DO DEFAULT(NONE) &
-!$OMP                 PRIVATE(i,j,k) &
-!$OMP                 SHARED(drdx,drdy,drdz,h,lb,r,ub)
+!$OMP                 PRIVATE(i,j,k,df_abc) &
+!$OMP                 SHARED(drdx,drdy,drdz,abc_to_xyz,lb,r,ub)
       DO k = lb(3), ub(3)
          DO j = lb(2), ub(2)
             DO i = lb(1), ub(1)
-               drdx(i, j, k) = (r(i - 2, j, k) - r(i + 2, j, k) + 8.0_dp*(r(i + 1, j, k) - r(i - 1, j, k)))/h(1)
-               drdy(i, j, k) = (r(i, j - 2, k) - r(i, j + 2, k) + 8.0_dp*(r(i, j + 1, k) - r(i, j - 1, k)))/h(2)
-               drdz(i, j, k) = (r(i, j, k - 2) - r(i, j, k + 2) + 8.0_dp*(r(i, j, k + 1) - r(i, j, k - 1)))/h(3)
+               df_abc(1) = r(i - 2, j, k) - r(i + 2, j, k) + 8.0_dp*(r(i + 1, j, k) - r(i - 1, j, k))
+               df_abc(2) = r(i, j - 2, k) - r(i, j + 2, k) + 8.0_dp*(r(i, j + 1, k) - r(i, j - 1, k))
+               df_abc(3) = r(i, j, k - 2) - r(i, j, k + 2) + 8.0_dp*(r(i, j, k + 1) - r(i, j, k - 1))
+               drdx(i, j, k) = DOT_PRODUCT(abc_to_xyz(:, 1), df_abc)
+               drdy(i, j, k) = DOT_PRODUCT(abc_to_xyz(:, 2), df_abc)
+               drdz(i, j, k) = DOT_PRODUCT(abc_to_xyz(:, 3), df_abc)
             END DO
          END DO
       END DO
@@ -205,7 +215,8 @@ CONTAINS
 
       INTEGER                                            :: handle, i, j, k
       INTEGER, DIMENSION(3)                              :: lb, ub
-      REAL(KIND=dp), DIMENSION(3)                        :: h
+      REAL(KIND=dp), DIMENSION(3)                        :: df_abc
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: abc_to_xyz
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: drdx, drdy, drdz, r
       TYPE(realspace_grid_desc_type), POINTER            :: rs_desc
       TYPE(realspace_grid_type), DIMENSION(3)            :: drs_grid
@@ -220,27 +231,31 @@ CONTAINS
          CALL rs_grid_zero(drs_grid(i))
       END DO
 
-      lb(1:3) = rs_grid%lb_real(1:3)
-      ub(1:3) = rs_grid%ub_real(1:3)
+      ! on a replicated grid, transfer_rs2pw sums over all ranks: each rank calculates only its part of the pw grid
+      lb(1:3) = MERGE(rs_grid%lb_real, f%pw_grid%bounds_local(1, :), rs_desc%distributed)
+      ub(1:3) = MERGE(rs_grid%ub_real, f%pw_grid%bounds_local(2, :), rs_desc%distributed)
       r => rs_grid%r
       drdx => drs_grid(1)%r
       drdy => drs_grid(2)%r
       drdz => drs_grid(3)%r
 
-      ! 7-point stencil central differences
-      h(1:3) = 60.0_dp*f%pw_grid%dr(1:3)
+      ! 7-point stencil central differences along the cell vectors, converted to derivatives along x, y and z
+      abc_to_xyz(:, :) = f%pw_grid%dh_inv/60.0_dp
 !$OMP     PARALLEL DO DEFAULT(NONE) &
-!$OMP                 PRIVATE(i,j,k) &
-!$OMP                 SHARED(drdx,drdy,drdz,h,lb,r,ub)
+!$OMP                 PRIVATE(i,j,k,df_abc) &
+!$OMP                 SHARED(drdx,drdy,drdz,abc_to_xyz,lb,r,ub)
       DO k = lb(3), ub(3)
          DO j = lb(2), ub(2)
             DO i = lb(1), ub(1)
-               drdx(i, j, k) = (r(i + 3, j, k) - r(i - 3, j, k) + 9.0_dp*(r(i - 2, j, k) - r(i + 2, j, k)) + &
-                                45.0_dp*(r(i + 1, j, k) - r(i - 1, j, k)))/h(1)
-               drdy(i, j, k) = (r(i, j + 3, k) - r(i, j - 3, k) + 9.0_dp*(r(i, j - 2, k) - r(i, j + 2, k)) + &
-                                45.0_dp*(r(i, j + 1, k) - r(i, j - 1, k)))/h(2)
-               drdz(i, j, k) = (r(i, j, k + 3) - r(i, j, k - 3) + 9.0_dp*(r(i, j, k - 2) - r(i, j, k + 2)) + &
-                                45.0_dp*(r(i, j, k + 1) - r(i, j, k - 1)))/h(3)
+               df_abc(1) = r(i + 3, j, k) - r(i - 3, j, k) + 9.0_dp*(r(i - 2, j, k) - r(i + 2, j, k)) + &
+                           45.0_dp*(r(i + 1, j, k) - r(i - 1, j, k))
+               df_abc(2) = r(i, j + 3, k) - r(i, j - 3, k) + 9.0_dp*(r(i, j - 2, k) - r(i, j + 2, k)) + &
+                           45.0_dp*(r(i, j + 1, k) - r(i, j - 1, k))
+               df_abc(3) = r(i, j, k + 3) - r(i, j, k - 3) + 9.0_dp*(r(i, j, k - 2) - r(i, j, k + 2)) + &
+                           45.0_dp*(r(i, j, k + 1) - r(i, j, k - 1))
+               drdx(i, j, k) = DOT_PRODUCT(abc_to_xyz(:, 1), df_abc)
+               drdy(i, j, k) = DOT_PRODUCT(abc_to_xyz(:, 2), df_abc)
+               drdz(i, j, k) = DOT_PRODUCT(abc_to_xyz(:, 3), df_abc)
             END DO
          END DO
       END DO
@@ -287,6 +302,12 @@ CONTAINS
       REAL(dp), DIMENSION(3)                             :: dr
 
       CALL timeset(routineN, handle)
+
+      IF (.NOT. pw_grid%orthorhombic) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "The Dirichlet and dielectric regions of the implicit Poisson solver are "// &
+                       "implemented only for cell vectors A, B, C along +x, +y, +z.")
+      END IF
 
       dr = pw_grid%dr
       bounds = pw_grid%bounds

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -89,7 +89,7 @@ MODULE qs_p_env_types
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief relases the given p_env (see doc/ReferenceCounting.html)
+!> \brief releases the given p_env (see doc/ReferenceCounting.html)
 !> \param p_env the environment to release
 !> \par History
 !>      07.2002 created [fawzi]

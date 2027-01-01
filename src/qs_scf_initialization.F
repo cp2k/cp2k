@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -26,7 +26,8 @@ MODULE qs_scf_initialization
                                               copy_fm_to_dbcsr,&
                                               cp_dbcsr_m_by_n_from_row_template,&
                                               cp_dbcsr_sm_fm_multiply,&
-                                              dbcsr_allocate_matrix_set
+                                              dbcsr_allocate_matrix_set,&
+                                              dbcsr_deallocate_matrix_set
    USE cp_dbcsr_output,                 ONLY: write_fm_with_basis_info
    USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
                                               cp_fm_row_scale,&
@@ -58,6 +59,7 @@ MODULE qs_scf_initialization
    USE dft_plus_u,                      ONLY: plus_u_kp_init,&
                                               plus_u_kp_initial_density
    USE hairy_probes,                    ONLY: AO_boundaries
+   USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
         broy_mix, cholesky_dbcsr, cholesky_inverse, cholesky_off, diag_block_davidson, &
         diag_block_krylov, diag_filter_matrix, diag_ot, diag_standard, diag_update_method_adiis, &
@@ -65,11 +67,13 @@ MODULE qs_scf_initialization
         multisec_mix, new_pulay_mix, no_mix, ot2cdft, outer_scf_none, plus_u_lowdin, &
         plus_u_tensorial, pulay_mix, restart_guess, smeagol_runtype_emtransport, &
         wfi_frozen_method_nr, wfi_ps_method_nr, wfi_use_guess_method_nr
+   USE input_cp2k_hfx,                  ONLY: ri_mo
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp
    USE kpoint_io,                       ONLY: read_kpoints_restart
+   USE kpoint_methods,                  ONLY: bvk_supercell_from_images
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_clear_scf_smat,&
                                               kpoint_type
@@ -103,8 +107,11 @@ MODULE qs_scf_initialization
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type,&
                                               set_qs_kind
-   USE qs_kpoint_density_state,         ONLY: kpoint_density_state_restore
-   USE qs_ks_types,                     ONLY: qs_ks_did_change
+   USE qs_kpoint_density_state,         ONLY: kpoint_density_state_accept,&
+                                              kpoint_density_state_capture,&
+                                              kpoint_density_state_restore
+   USE qs_ks_types,                     ONLY: qs_ks_did_change,&
+                                              qs_ks_env_type
    USE qs_matrix_pools,                 ONLY: mpools_get
    USE qs_mixing_utils,                 ONLY: charge_mixing_init,&
                                               mixing_allocate,&
@@ -133,6 +140,7 @@ MODULE qs_scf_initialization
         filter_matrix_diag_method_nr, general_diag_method_nr, krylov_settings_create, &
         ot_diag_method_nr, ot_method_nr, qs_scf_env_type, scf_env_create, smeagol_method_nr, &
         special_diag_method_nr
+   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active
    USE qs_uspp_methods,                 ONLY: qs_uspp_init_ao_matrix
    USE qs_wf_history_methods,           ONLY: reorthogonalize_vectors,&
                                               wfi_extrapolate,&
@@ -234,7 +242,7 @@ CONTAINS
    END SUBROUTINE qs_scf_env_initialize
 
 ! **************************************************************************************************
-!> \brief initializes input parameters if needed for non-scf calclulations using diagonalization
+!> \brief initializes input parameters if needed for non-scf calculations using diagonalization
 !> \param qs_env the qs_environment where to perform the scf procedure
 !> \param scf_env ...
 ! **************************************************************************************************
@@ -294,13 +302,16 @@ CONTAINS
             IF (ASSOCIATED(scf_env%mixing_store)) THEN
                ! The current mixing_store data structure does not allow for an unique
                ! grid comparison, but the probability that the 1d lengths of the old and
-               ! the new grid are accidentily equal is rather low
+               ! the new grid are accidentally equal is rather low
                CALL get_qs_env(qs_env, rho=rho)
                CALL qs_rho_get(rho, rho_g=rho_g)
                IF (ASSOCIATED(scf_env%mixing_store%rhoin)) THEN
-                  IF (SIZE(rho_g(1)%pw_grid%gsq) /= SIZE(scf_env%mixing_store%rhoin(1)%cc)) THEN
-                     CALL mixing_storage_release(scf_env%mixing_store)
-                     DEALLOCATE (scf_env%mixing_store)
+                  ! An SCF restart can converge without populating the PW mixing history.
+                  IF (ASSOCIATED(scf_env%mixing_store%rhoin(1)%cc)) THEN
+                     IF (SIZE(rho_g(1)%pw_grid%gsq) /= SIZE(scf_env%mixing_store%rhoin(1)%cc)) THEN
+                        CALL mixing_storage_release(scf_env%mixing_store)
+                        DEALLOCATE (scf_env%mixing_store)
+                     END IF
                   END IF
                END IF
             END IF
@@ -443,14 +454,24 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nspins
 
       INTEGER                                            :: ic, ispin, nimg
+      LOGICAL                                            :: do_kpoints
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dbcsr_type), POINTER                          :: refmatrix
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb
 
-      NULLIFY (dft_control, matrix_s, refmatrix, sab_orb)
-      CALL get_qs_env(qs_env=qs_env, matrix_s_kp=matrix_s, sab_orb=sab_orb, dft_control=dft_control)
+      NULLIFY (dft_control, kpoints, matrix_s, refmatrix, sab_orb)
+      CALL get_qs_env(qs_env=qs_env, matrix_s_kp=matrix_s, dft_control=dft_control, &
+                      kpoints=kpoints, do_kpoints=do_kpoints)
+      ! The candidate is copied to rho_ao and needs the same blocks (see qs_rho_rebuild).
+      ! With k-points and Hartree-Fock exchange, atom pairs without overlap have blocks, too.
+      IF (do_kpoints) THEN
+         CALL get_kpoint_info(kpoints, sab_nl=sab_orb)
+      ELSE
+         CALL get_qs_env(qs_env, sab_orb=sab_orb)
+      END IF
 
       IF (ASSOCIATED(candidate)) RETURN
 
@@ -513,7 +534,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_ensure_work_matrices'
 
       INTEGER                                            :: handle, is, nao, nrow_block, nw
-      LOGICAL                                            :: do_kpoints
+      LOGICAL                                            :: do_kpoints, need_diag_work
       TYPE(cp_fm_pool_p_type), DIMENSION(:), POINTER     :: ao_mo_fm_pools
       TYPE(cp_fm_struct_type), POINTER                   :: ao_ao_fmstruct, ao_mo_fmstruct
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
@@ -545,18 +566,19 @@ CONTAINS
                                ncol_global=nao, &
                                template_fmstruct=ao_mo_fmstruct)
 
-      IF ((scf_env%method /= ot_method_nr) .AND. &
-          (scf_env%method /= block_davidson_diag_method_nr)) THEN
-         IF (.NOT. ASSOCIATED(scf_env%scf_work1)) THEN
-            nw = dft_control%nspins
-            IF (do_kpoints) nw = 4
-            ALLOCATE (scf_env%scf_work1(nw))
-            DO is = 1, SIZE(scf_env%scf_work1)
-               CALL cp_fm_create(scf_env%scf_work1(is), &
-                                 matrix_struct=ao_ao_fmstruct, &
-                                 name="SCF-WORK_MATRIX-1-"//TRIM(ADJUSTL(cp_to_string(is))))
-            END DO
-         END IF
+      need_diag_work = scf_env%method /= ot_method_nr .AND. scf_env%method /= block_davidson_diag_method_nr
+      IF ((do_kpoints .OR. need_diag_work) .AND. .NOT. ASSOCIATED(scf_env%scf_work1)) THEN
+         ! The k-point density transform needs at most one real and one imaginary image.
+         nw = MERGE(2, dft_control%nspins, do_kpoints)
+         ALLOCATE (scf_env%scf_work1(nw))
+         DO is = 1, nw
+            CALL cp_fm_create(scf_env%scf_work1(is), &
+                              matrix_struct=ao_ao_fmstruct, &
+                              name="SCF-WORK_MATRIX-1-"//TRIM(ADJUSTL(cp_to_string(is))))
+         END DO
+      END IF
+
+      IF (need_diag_work) THEN
          IF ((.NOT. ASSOCIATED(scf_env%ortho)) .AND. &
              ((scf_env%method /= ot_diag_method_nr) .OR. &
               dft_control%qs_control%dftb .OR. dft_control%qs_control%xtb .OR. &
@@ -604,18 +626,6 @@ CONTAINS
                                  matrix_struct=ao_ao_fmstruct, &
                                  name="S**(1/2) MATRIX")
             END IF
-         END IF
-      END IF
-
-      IF (do_kpoints) THEN
-         IF (.NOT. ASSOCIATED(scf_env%scf_work1)) THEN
-            nw = 4
-            ALLOCATE (scf_env%scf_work1(nw))
-            DO is = 1, SIZE(scf_env%scf_work1)
-               CALL cp_fm_create(scf_env%scf_work1(is), &
-                                 matrix_struct=ao_ao_fmstruct, &
-                                 name="SCF-WORK_MATRIX-1-"//TRIM(ADJUSTL(cp_to_string(is))))
-            END DO
          END IF
       END IF
 
@@ -1367,12 +1377,14 @@ CONTAINS
       REAL(KIND=dp), POINTER                             :: auxiliary(:, :)
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(dbcsr_p_type), POINTER                        :: rho_ao_kp(:, :)
+      TYPE(dbcsr_p_type), POINTER                        :: density_matrix(:, :), rho_ao_kp(:, :)
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(harris_type), POINTER                         :: harris_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_nl
       TYPE(particle_type), POINTER                       :: restart_particles(:)
       TYPE(qs_rho_type), POINTER                         :: rho
       TYPE(rho_atom_type), DIMENSION(:), POINTER         :: rho_atom
@@ -1394,12 +1406,25 @@ CONTAINS
          CALL get_qs_env(qs_env, kpoints=kpoints)
          IF (ALLOCATED(kpoints%native_density)) THEN
             CPASSERT(.NOT. qs_env%harris_method)
-            IF (.NOT. kpoints%native_density_seeded .AND. scf_control%density_guess == restart_guess) THEN
+            IF (.NOT. kpoints%native_density_seeded .AND. ASSOCIATED(qs_env%wf_history)) THEN
+               IF (qs_env%wf_history%snapshot_count > 0 .AND. qs_env%wf_history%store_wf_kp) THEN
+                  ! Reorthogonalize saved Bloch orbitals in the newly registered physical metric.
+                  CALL wfi_extrapolate(qs_env%wf_history, qs_env=qs_env, dt=1.0_dp, &
+                                       orthogonal_wf=orthogonal_wf)
+                  CPASSERT(orthogonal_wf)
+                  CALL kpoint_density_state_capture(kpoints)
+                  CALL kpoint_density_state_accept(kpoints, 1.0_dp)
+                  kpoints%native_density_seeded = .TRUE.
+               END IF
+            END IF
+            IF (.NOT. kpoints%native_density_seeded .AND. .NOT. kpoints%native_restart_attempted .AND. &
+                scf_control%density_guess == restart_guess) THEN
                CALL get_qs_env(qs_env, particle_set=restart_particles)
                CALL qs_rho_get(rho, rho_ao_kp=rho_ao_kp)
                CALL read_kpoints_restart(rho_ao_kp, kpoints, scf_env%scf_work1, SIZE(restart_particles), &
                                          para_env, 0, section_vals_get_subs_vals(qs_env%input, "DFT"), &
                                          natom_mismatch, allow_missing=.TRUE.)
+               kpoints%native_restart_attempted = .TRUE.
             END IF
             CALL kpoint_density_state_restore(kpoints)
             CALL qs_rho_update_rho(rho, qs_env=qs_env)
@@ -1481,18 +1506,31 @@ CONTAINS
          END IF
       END IF
       IF (scf_env%mixing_method > 1) THEN
+         ! In SMEAGOL transport calculations, the density matrix is not periodic
+         scf_env%mixing_store%mix_density_matrix = hfx_uses_density_matrix(qs_env) .AND. &
+                                                   scf_env%method /= smeagol_method_nr
+         ! If P is not mixed, density_matrix is not associated and counts as an absent argument
+         NULLIFY (density_matrix)
+         IF (scf_env%mixing_store%mix_density_matrix) THEN
+            CALL get_qs_env(qs_env, kpoints=kpoints, sab_orb=sab_nl)
+            IF (do_kpoints) CALL get_kpoint_info(kpoints, sab_nl=sab_nl)
+            CALL qs_rho_get(rho, rho_ao_kp=rho_ao_kp)
+            CALL bvk_supercell_from_images(rho_ao_kp, sab_nl, kpoints, density_matrix)
+         END IF
          IF (dft_control%qs_control%gapw) THEN
             CALL get_qs_env(qs_env=qs_env, rho_atom_set=rho_atom)
             CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, &
-                             para_env, rho_atom=rho_atom, auxiliary=auxiliary)
+                             para_env, rho_atom=rho_atom, auxiliary=auxiliary, &
+                             density_matrix=density_matrix)
          ELSE IF (dft_control%qs_control%dftb .OR. dft_control%qs_control%xtb) THEN
             CALL charge_mixing_init(scf_env%mixing_store)
          ELSE IF (dft_control%qs_control%semi_empirical) THEN
             CPABORT('SE Code not possible')
          ELSE
             CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, &
-                             para_env, auxiliary=auxiliary)
+                             para_env, auxiliary=auxiliary, density_matrix=density_matrix)
          END IF
+         CALL dbcsr_deallocate_matrix_set(density_matrix)
       END IF
 
       DO ispin = 1, SIZE(mos) !fm->dbcsr
@@ -1505,5 +1543,32 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE scf_env_initial_rho_setup
+
+! **************************************************************************************************
+!> \brief Is the Hartree-Fock exchange computed from the density matrix? ADMM with orbitals and
+!>        RI_FLAVOR MO compute it from the orbitals, the inverse UPF reconstruction from a matrix
+!>        of its own.
+!> \param qs_env ...
+!> \return ...
+! **************************************************************************************************
+   LOGICAL FUNCTION hfx_uses_density_matrix(qs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+
+      INTEGER                                            :: irep
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(hfx_type), DIMENSION(:, :), POINTER           :: x_data
+      TYPE(qs_ks_env_type), POINTER                      :: ks_env
+
+      CALL get_qs_env(qs_env, dft_control=dft_control, ks_env=ks_env, x_data=x_data)
+      hfx_uses_density_matrix = .FALSE.
+      IF (.NOT. ASSOCIATED(x_data)) RETURN
+      IF (dft_control%do_admm_mo .OR. qs_upf_inverse_scf_active(ks_env)) RETURN
+      DO irep = 1, SIZE(x_data, 1)
+         IF (x_data(irep, 1)%do_hfx_ri) THEN
+            IF (x_data(irep, 1)%ri_data%input_flavor == ri_mo) CYCLE
+         END IF
+         hfx_uses_density_matrix = .TRUE.
+      END DO
+   END FUNCTION hfx_uses_density_matrix
 
 END MODULE qs_scf_initialization

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -715,7 +715,7 @@ CONTAINS
             pref(1) = pref(1)/helium%atoms*MAX(helium%atoms - 1, 1)
          END IF
       ELSE
-         ! Non-periodic case has density of 0, use integral for normalzation
+         ! Non-periodic case has density of 0, use integral for normalization
          ! This leads to a unit of 1/volume of the RDF
          pref(:) = 0.5_dp*helium%rdf_inst(:, 1)
          DO bin = 2, helium%rdf_nbin - 1

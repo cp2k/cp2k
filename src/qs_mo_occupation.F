@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -414,6 +414,10 @@ CONTAINS
 
       mo_array(1)%nelectron = mo_array(1)%homo
       mo_array(2)%nelectron = mo_array(2)%homo
+      ! With a fixed magnetic moment, smearing sets the spin populations independently.
+      IF (.NOT. smear%do_smear .OR. smear%fixed_mag_mom == -1.0_dp) THEN
+         mo_array(1:2)%n_el_f = REAL(mo_array(1:2)%nelectron, dp)
+      END IF
       multiplicity_new = mo_array(1)%nelectron - mo_array(2)%nelectron + 1
 
       IF (multiplicity_new /= multiplicity_old) THEN

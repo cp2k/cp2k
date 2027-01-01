@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -196,7 +196,7 @@ CONTAINS
                IF (read_file_name == "EMPTY") THEN
                   CALL cp_abort(__LOCATION__, &
                                 "If ORIG_TYPE is set to EXTERNAL, a file name should be set in ORIG_EXT_FILE_NAME "// &
-                                "so that it can be used as the orginal MO.")
+                                "so that it can be used as the original MO.")
                END IF
 
                ALLOCATE (mos_orig_ext(SIZE(mos)))

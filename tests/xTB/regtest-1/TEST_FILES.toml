@@ -32,4 +32,9 @@
   {matcher = "E_total", tol = 1.0E-11, ref = -5.42913971230339},
   {matcher = "M031", tol = 1.0E-7, ref = -359.582674555}
 ]
+# Berry phase dipole of a TB method and its time derivative
+"nacl_dipole.inp" = [
+  {matcher = "TB_periodic_dipole_x", tol = 1.0E-7, ref = 4.39154176},
+  {matcher = "TB_periodic_dipole_derivative_x", tol = 1.0E-7, ref = 0.00015493}
+]
 #EOF

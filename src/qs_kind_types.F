@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -134,13 +134,20 @@ MODULE qs_kind_types
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_kind_types'
 
 ! **************************************************************************************************
+!> \brief One representative atom and its perturbation grid per selected KIND.
+! **************************************************************************************************
+   TYPE mtlr_target_type
+      INTEGER :: atom = 0
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE :: strength
+   END TYPE mtlr_target_type
+
+! **************************************************************************************************
 !> \brief Input parameters for the DFT+U method
 ! **************************************************************************************************
    TYPE dft_plus_u_type
       INTEGER                                :: l = -1
       INTEGER                                :: n = -1
       INTEGER                                :: max_scf = -1
-      INTEGER                                :: lr_atom = -1
       REAL(KIND=dp)                          :: eps_u_ramping = 0.0_dp
       REAL(KIND=dp)                          :: eps_scf = HUGE(0.0_dp)
       REAL(KIND=dp)                          :: u_minus_j_target = 0.0_dp
@@ -154,14 +161,11 @@ MODULE qs_kind_types
       REAL(KIND=dp)                          :: J0 = 0.0_dp
       REAL(KIND=dp)                          :: occupation = -1.0_dp
       REAL(KIND=dp)                          :: proj_shell_charge(4) = 0.0_dp
-      REAL(KIND=dp), DIMENSION(:), &
-         ALLOCATABLE                         :: perturbation_strength
+      TYPE(mtlr_target_type)                 :: mtlr
       REAL(KIND=dp), DIMENSION(:), POINTER   :: ao_coef => Null()
       INTEGER, DIMENSION(:), POINTER         :: orbitals => Null()
       LOGICAL                                :: init_u_ramping_each_scf = .FALSE.
       LOGICAL                                :: smear = .FALSE.
-      LOGICAL                                :: do_mtlr = .FALSE.
-      LOGICAL                                :: u_j_loop = .FALSE.
       REAL(KIND=dp), DIMENSION(:), POINTER   :: nelec => Null()
    END TYPE dft_plus_u_type
 
@@ -255,7 +259,7 @@ MODULE qs_kind_types
              deallocate_qs_kind_set, &
              get_qs_kind, &
              get_qs_kind_set, &
-             has_nlcc, has_uspp, &
+             has_gaussian_upf, has_nlcc, has_augmented_upf, &
              init_qs_kind_set, &
              init_gapw_basis_set, &
              init_gapw_nlcc, &
@@ -452,9 +456,6 @@ CONTAINS
 !> \param u_minus_j_target ...
 !> \param eps_u_ramping ...
 !> \param proj_shell_charge ...
-!> \param lr_atom ...
-!> \param do_mtlr ...
-!> \param u_j_loop ...
 !> \param ao_coef ...
 !> \param init_u_ramping_each_scf ...
 !> \param reltmat ...
@@ -484,7 +485,7 @@ CONTAINS
                           alpha_of_dft_plus_u, beta_of_dft_plus_u, J0_of_dft_plus_u, occupation_of_dft_plus_u, dispersion, &
                           bs_occupation, magnetization, no_optimize, addel, laddel, naddel, orbitals, &
                           max_scf, eps_scf, smear, u_ramping, u_minus_j_target, eps_u_ramping, proj_shell_charge, &
-                          lr_atom, do_mtlr, u_j_loop, ao_coef, &
+                          ao_coef, &
                           init_u_ramping_each_scf, reltmat, ghost, monovalent, floating, name, element_symbol, &
                           pao_basis_size, pao_model_file, pao_potentials, pao_descriptors, nelec)
 
@@ -533,8 +534,6 @@ CONTAINS
       LOGICAL, OPTIONAL                                  :: smear
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: u_ramping, u_minus_j_target, &
                                                             eps_u_ramping, proj_shell_charge(4)
-      INTEGER, OPTIONAL                                  :: lr_atom
-      LOGICAL, INTENT(OUT), OPTIONAL                     :: do_mtlr, u_j_loop
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: ao_coef
       LOGICAL, OPTIONAL                                  :: init_u_ramping_each_scf
       REAL(KIND=dp), DIMENSION(:, :), OPTIONAL, POINTER  :: reltmat
@@ -734,13 +733,6 @@ CONTAINS
       IF (PRESENT(monovalent)) monovalent = qs_kind%monovalent
       IF (PRESENT(floating)) floating = qs_kind%floating
       IF (PRESENT(dft_plus_u_atom)) dft_plus_u_atom = ASSOCIATED(qs_kind%dft_plus_u)
-      IF (PRESENT(do_mtlr)) THEN
-         IF (ASSOCIATED(qs_kind%dft_plus_u)) THEN
-            do_mtlr = qs_kind%dft_plus_u%do_mtlr
-         ELSE
-            do_mtlr = .FALSE.
-         END IF
-      END IF
       IF (PRESENT(l_of_dft_plus_u)) THEN
          IF (ASSOCIATED(qs_kind%dft_plus_u)) THEN
             l_of_dft_plus_u = qs_kind%dft_plus_u%l
@@ -838,20 +830,6 @@ CONTAINS
             eps_u_ramping = qs_kind%dft_plus_u%eps_u_ramping
          ELSE
             eps_u_ramping = 1.0E-5_dp
-         END IF
-      END IF
-      IF (PRESENT(lr_atom)) THEN
-         IF (ASSOCIATED(qs_kind%dft_plus_u)) THEN
-            lr_atom = qs_kind%dft_plus_u%lr_atom
-         ELSE
-            lr_atom = -1
-         END IF
-      END IF
-      IF (PRESENT(u_j_loop)) THEN
-         IF (ASSOCIATED(qs_kind%dft_plus_u)) THEN
-            u_j_loop = qs_kind%dft_plus_u%u_j_loop
-         ELSE
-            u_j_loop = .FALSE.
          END IF
       END IF
       IF (PRESENT(proj_shell_charge)) THEN
@@ -963,7 +941,6 @@ CONTAINS
 !> \param maxg_iso_not0 ...
 !> \param lmax_rho0 ...
 !> \param basis_rcut ...
-!> \param do_mtlr_present ...
 !> \param basis_type ...
 !> \param total_zeff_corr ... [SGh]
 !> \param npgf_seg total number of primitive GTOs in "segmented contraction format"
@@ -977,7 +954,7 @@ CONTAINS
                               maxcgf, maxsgf, maxco, maxco_proj, maxgtops, maxlgto, maxlprj, maxnset, maxsgf_set, &
                               ncgf, npgf, nset, nsgf, nshell, maxpol, maxlppl, maxlppnl, maxppnl, &
                               nelectron, maxder, max_ngrid_rad, max_sph_harm, maxg_iso_not0, lmax_rho0, &
-                              basis_rcut, do_mtlr_present, &
+                              basis_rcut, &
                               basis_type, total_zeff_corr, npgf_seg, &
                               cneo_potential_present, nkind_q, natom_q)
 
@@ -991,7 +968,6 @@ CONTAINS
       INTEGER, INTENT(OUT), OPTIONAL                     :: max_ngrid_rad, max_sph_harm, &
                                                             maxg_iso_not0, lmax_rho0
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: basis_rcut
-      LOGICAL, INTENT(OUT), OPTIONAL                     :: do_mtlr_present
       CHARACTER(LEN=*), OPTIONAL                         :: basis_type
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: total_zeff_corr
       INTEGER, INTENT(OUT), OPTIONAL                     :: npgf_seg
@@ -1002,7 +978,7 @@ CONTAINS
       INTEGER                                            :: ikind, imax, lmax_rho0_kind, &
                                                             max_iso_not0, max_s_harm, n, &
                                                             ngrid_rad, nkind
-      LOGICAL                                            :: dft_plus_u_atom, do_mtlr, paw_atom
+      LOGICAL                                            :: dft_plus_u_atom, paw_atom
       REAL(KIND=dp)                                      :: brcut, zeff, zeff_correction
       TYPE(all_potential_type), POINTER                  :: all_potential
       TYPE(cneo_potential_type), POINTER                 :: cneo_potential
@@ -1056,7 +1032,6 @@ CONTAINS
          IF (PRESENT(basis_rcut)) basis_rcut = 0.0_dp
          IF (PRESENT(total_zeff_corr)) total_zeff_corr = 0.0_dp
          IF (PRESENT(npgf_seg)) npgf_seg = 0
-         IF (PRESENT(do_mtlr_present)) do_mtlr_present = .FALSE.
 
          nkind = SIZE(qs_kind_set)
          DO ikind = 1, nkind
@@ -1074,7 +1049,6 @@ CONTAINS
                              max_iso_not0=max_iso_not0, &
                              paw_atom=paw_atom, &
                              dft_plus_u_atom=dft_plus_u_atom, &
-                             do_mtlr=do_mtlr, &
                              lmax_rho0=lmax_rho0_kind)
 
             IF (PRESENT(maxlppl) .AND. ASSOCIATED(gth_potential)) THEN
@@ -1346,12 +1320,6 @@ CONTAINS
             IF (PRESENT(dft_plus_u_atom_present)) THEN
                IF (dft_plus_u_atom) THEN
                   dft_plus_u_atom_present = .TRUE.
-               END IF
-            END IF
-
-            IF (PRESENT(do_mtlr_present)) THEN
-               IF (do_mtlr) THEN
-                  do_mtlr_present = .TRUE.
                END IF
             END IF
 
@@ -1778,7 +1746,8 @@ CONTAINS
       INTEGER, PARAMETER                                 :: maxbas = 20
 
       CHARACTER(LEN=2)                                   :: element_symbol
-      CHARACTER(LEN=default_path_length)                 :: kg_potential_fn_kind, potential_fn_kind
+      CHARACTER(LEN=default_path_length)                 :: kg_potential_fn_kind, potential_fn_kind, &
+                                                            upf_file_name
       CHARACTER(LEN=default_path_length), DIMENSION(:), &
          POINTER                                         :: dft_potential_file_names, &
                                                             potential_file_names
@@ -1793,7 +1762,7 @@ CONTAINS
                                                             basis_set_type
       INTEGER :: grpp_core, handle, i, i_rep, iounit, ipaodesc, ipaopot, ipos, j, jj, k_rep, l, m, &
          n_potential_files, n_rep, nb_rep, nexp, ngauss, nlcc, nloc, nnl, norbitals, npaodesc, &
-         npaopot, nppnl, nspin, nu, plus_u_method_id, z
+         npaopot, nppnl, nspin, nu, plus_u_method_id, upf_z, z
       INTEGER, DIMENSION(:), POINTER                     :: add_el, elec_conf, orbitals
       LOGICAL :: check, ecp_semi_local, explicit, explicit_basis, explicit_J, explicit_kgpot, &
          explicit_potential, explicit_U, explicit_u_m_j, l_explicit, n_explicit, nobasis, &
@@ -1802,8 +1771,7 @@ CONTAINS
                                                             zeff_correction
       REAL(KIND=dp), DIMENSION(6)                        :: error
       REAL(KIND=dp), DIMENSION(:), POINTER               :: a_nl, aloc, anlcc, cloc, cnlcc, nelec, &
-                                                            proj_shell_charge, &
-                                                            tmp_perturbation_strength
+                                                            proj_shell_charge
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: h_nl
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: c_nl
       TYPE(atom_ecppot_type)                             :: ecppot
@@ -1813,9 +1781,8 @@ CONTAINS
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set, sup_basis_set, &
                                                             tmp_basis_set
       TYPE(section_vals_type), POINTER :: basis_section, bs_section, dft_plus_u_section, &
-         dft_section, enforce_occupation_section, kgpot_section, &
-         minimum_tracking_linear_response_section, pao_desc_section, pao_pot_section, &
-         potential_section, spin_section, tensorial_projector_section
+         dft_section, enforce_occupation_section, kgpot_section, pao_desc_section, &
+         pao_pot_section, potential_section, spin_section, tensorial_projector_section
       TYPE(sto_basis_set_type), POINTER                  :: sto_basis_set
 
       CALL timeset(routineN, handle)
@@ -1836,6 +1803,7 @@ CONTAINS
       kgpot_type = ""
       kg_potential_fn_kind = "-"
       potential_fn_kind = "-"
+      upf_file_name = ""
       z = -1
       zeff_correction = 0.0_dp
       explicit = .FALSE.
@@ -2041,6 +2009,21 @@ CONTAINS
             END IF
          END IF
          CALL uppercase(potential_type)
+         IF (potential_type == "UPF") THEN
+            IF (potential_fn_kind /= "-") THEN
+               upf_file_name = potential_fn_kind
+            ELSE IF (explicit) THEN
+               upf_file_name = potential_name
+               IF (SIZE(tmpstringlist) == 1) THEN
+                  tmp = potential_name
+                  CALL uppercase(tmp)
+                  IF (tmp == "UPF") upf_file_name = ""
+               END IF
+            END IF
+            IF (upf_file_name == "") THEN
+               CPABORT("UPF needs POTENTIAL_FILE_NAME or POTENTIAL UPF <FILE>")
+            END IF
+         END IF
 
          ! Parse KG POTENTIAL
          CALL section_vals_val_get(kind_section, i_rep_section=k_rep, &
@@ -2397,46 +2380,6 @@ CONTAINS
                                          r_vals=proj_shell_charge)
                qs_kind%dft_plus_u%proj_shell_charge = proj_shell_charge
             END IF
-
-            NULLIFY (minimum_tracking_linear_response_section)
-            minimum_tracking_linear_response_section => section_vals_get_subs_vals(dft_plus_u_section, &
-                                                                                 subsection_name="MINIMUM_TRACKING_LINEAR_RESPONSE")
-            subsection_enabled = .FALSE.
-            CALL section_vals_val_get(minimum_tracking_linear_response_section, &
-                                      keyword_name="_SECTION_PARAMETERS_", &
-                                      l_val=subsection_enabled)
-            IF (subsection_enabled) THEN
-               qs_kind%dft_plus_u%do_mtlr = .TRUE.
-               CALL section_vals_val_get(minimum_tracking_linear_response_section, &
-                                         keyword_name="INDEX_PERTURBED_ATOM", &
-                                         i_val=qs_kind%dft_plus_u%lr_atom)
-               IF (qs_kind%dft_plus_u%lr_atom < 1) THEN
-                  CPABORT("MTLR requires an explicit positive INDEX_PERTURBED_ATOM.")
-               END IF
-               NULLIFY (tmp_perturbation_strength)
-               CALL section_vals_val_get(minimum_tracking_linear_response_section, &
-                                         keyword_name="PERTURBATION_STRENGTH", &
-                                         r_vals=tmp_perturbation_strength)
-               IF (.NOT. ASSOCIATED(tmp_perturbation_strength)) THEN
-                  CPABORT("MTLR perturbation strengths could not be read.")
-               END IF
-               IF (SIZE(tmp_perturbation_strength) < 3 .OR. SIZE(tmp_perturbation_strength) > 9) THEN
-                  CALL cp_abort(__LOCATION__, &
-                                "PERTURBATION_STRENGTH must contain between 3 and 9 values.")
-               END IF
-               IF (MAXVAL(tmp_perturbation_strength) - MINVAL(tmp_perturbation_strength) <= &
-                   100.0_dp*EPSILON(1.0_dp)) THEN
-                  CPABORT("MTLR perturbation strengths must contain distinct values.")
-               END IF
-               IF (ALLOCATED(qs_kind%dft_plus_u%perturbation_strength)) THEN
-                  DEALLOCATE (qs_kind%dft_plus_u%perturbation_strength)
-               END IF
-               ALLOCATE (qs_kind%dft_plus_u%perturbation_strength(SIZE(tmp_perturbation_strength)))
-               qs_kind%dft_plus_u%perturbation_strength(:) = tmp_perturbation_strength(:)
-               ! section_vals_val_get returns a pointer to storage owned by the
-               ! input tree. Only the copied component above is owned here.
-               NULLIFY (tmp_perturbation_strength)
-            END IF
          END IF ! section enabled
 
       END IF
@@ -2445,7 +2388,7 @@ CONTAINS
       CALL init_orbital_pointers(5) ! debug the SUN optimizer
 
       ! BASIS  and POTENTIAL read only when strictly necessary otherwise, even if not used
-      ! we just print misleading informations
+      ! we just print misleading information
       explicit_basis = .FALSE.
       IF (k_rep > 0) THEN
          basis_section => section_vals_get_subs_vals(kind_section, "BASIS", i_rep_section=k_rep, &
@@ -2628,7 +2571,7 @@ CONTAINS
             CASE ("UPF")
                ALLOCATE (qs_kind%upf_potential)
                qs_kind%upf_potential%zion = 0
-               qs_kind%upf_potential%filename = ADJUSTL(TRIM(potential_name))
+               qs_kind%upf_potential%filename = ADJUSTL(TRIM(upf_file_name))
                CALL get_qs_kind(qs_kind, elec_conf=elec_conf)
                IF (.NOT. ASSOCIATED(elec_conf)) THEN
                   CALL set_qs_kind(qs_kind, elec_conf=qs_kind%upf_potential%econf)
@@ -2848,8 +2791,15 @@ CONTAINS
                CASE ("UPF")
                   CALL allocate_potential(qs_kind%sgp_potential)
                   CALL get_potential(qs_kind%sgp_potential, description=description)
-                  description(4) = "UPF "//TRIM(potential_name)
-                  CALL atom_read_upf(upfpot, potential_name, read_paw=.TRUE.)
+                  description(4) = "UPF "//TRIM(upf_file_name)
+                  CALL atom_read_upf(upfpot, upf_file_name, read_paw=.TRUE.)
+                  element_symbol = ADJUSTL(upfpot%symbol)
+                  CALL get_ptable_info(element_symbol, ielement=upf_z)
+                  IF (upf_z /= z) THEN
+                     CALL cp_abort(__LOCATION__, &
+                                   "UPF element <"//TRIM(element_symbol)//"> does not match KIND <"// &
+                                   TRIM(qs_kind%name)//"> with element <"//TRIM(qs_kind%element_symbol)//">")
+                  END IF
                   IF (TRIM(upfpot%pseudo_type) == "NC" .OR. upfpot%is_ultrasoft .OR. upfpot%is_paw) THEN
                      ALLOCATE (qs_kind%sgp_potential%upf_data, SOURCE=upfpot)
                   END IF
@@ -3070,7 +3020,7 @@ CONTAINS
    END SUBROUTINE check_potential_basis_compatibility
 
 ! **************************************************************************************************
-!> \brief Tries to parse valence eletron number using "-QXXX" notation, returns -1 if not found.
+!> \brief Tries to parse valence electron number using "-QXXX" notation, returns -1 if not found.
 !> \param string ...
 !> \return ...
 !> \author Ole Schuett
@@ -3902,23 +3852,25 @@ CONTAINS
          CASE (0)
          CASE (2)
             ncore(0, 1) = 2
-         CASE (10)
+         CASE (10, 12)
             ncore(0, 1) = 2
             ncore(0, 2) = 2
             ncore(1, 1) = 6
+            IF (nc == 12) ncore(0, 3) = 2
          CASE (18)
             ncore(0, 1) = 2
             ncore(0, 2) = 2
             ncore(0, 3) = 2
             ncore(1, 1) = 6
             ncore(1, 2) = 6
-         CASE (28)
+         CASE (28, 30)
             ncore(0, 1) = 2
             ncore(0, 2) = 2
             ncore(0, 3) = 2
             ncore(1, 1) = 6
             ncore(1, 2) = 6
             ncore(2, 1) = 10
+            IF (nc == 30) ncore(0, 4) = 2
          CASE (36)
             ncore(0, 1) = 2
             ncore(0, 2) = 2
@@ -3950,7 +3902,7 @@ CONTAINS
             ncore(1, 4) = 6
             ncore(2, 1) = 10
             ncore(2, 2) = 10
-         CASE (60)
+         CASE (60, 62)
             ncore(0, 1) = 2
             ncore(0, 2) = 2
             ncore(0, 3) = 2
@@ -3961,6 +3913,7 @@ CONTAINS
             ncore(2, 1) = 10
             ncore(2, 2) = 10
             ncore(3, 1) = 14
+            IF (nc == 62) ncore(0, 5) = 2
          CASE (68)
             ncore(0, 1) = 2
             ncore(0, 2) = 2
@@ -4209,9 +4162,9 @@ CONTAINS
             ncore = 0
             ncore(0, 1) = -1
          END IF
-         ! if there is still no core, check for special cases
-         IF (ncore(0, 1) <= 0) THEN
-            IF (z >= 58 .AND. z <= 71) THEN
+         ! A 30-electron lanthanide core includes 4f2 instead of 4s2.
+         IF (z >= 58 .AND. z <= 71) THEN
+            IF (ncore(0, 1) <= 0 .OR. nc == 30) THEN
                ! 4f-in-core PPs for lanthanides
                nc = z - SUM(econf)
                ! setup ncore
@@ -4249,6 +4202,7 @@ CONTAINS
          END IF
          ! if the core is established, finish the setup
          IF (ncore(0, 1) >= 0) THEN
+            nelem = 0
             DO l = 0, lmin
                ll = 2*(2*l + 1)
                nn = SUM(ncore(l, :)) + econfx(l)
@@ -4298,24 +4252,47 @@ CONTAINS
    END SUBROUTINE set_pseudo_state
 
 ! **************************************************************************************************
-!> \brief Whether a non-ghost kind carries ultrasoft augmentation.
+!> \brief Whether a non-ghost kind uses an UPF potential with Gaussian orbitals.
 !> \param qs_kind_set Current Gaussian kinds.
-!> \return True for at least one scalar USPP kind.
+!> \return True when the calculation uses at least one native UPF dataset.
 ! **************************************************************************************************
-   FUNCTION has_uspp(qs_kind_set) RESULT(ultrasoft)
+   LOGICAL FUNCTION has_gaussian_upf(qs_kind_set) RESULT(found)
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind_set(:)
-      LOGICAL                                            :: ultrasoft
 
       INTEGER                                            :: ikind
 
-      ultrasoft = .FALSE.
+      found = .FALSE.
       DO ikind = 1, SIZE(qs_kind_set)
          IF (qs_kind_set(ikind)%ghost) CYCLE
          IF (.NOT. ASSOCIATED(qs_kind_set(ikind)%sgp_potential)) CYCLE
          IF (.NOT. ALLOCATED(qs_kind_set(ikind)%sgp_potential%upf_data)) CYCLE
-         IF (qs_kind_set(ikind)%sgp_potential%upf_data%is_ultrasoft) ultrasoft = .TRUE.
+         found = .TRUE.
+         RETURN
       END DO
-   END FUNCTION has_uspp
+   END FUNCTION has_gaussian_upf
+
+! **************************************************************************************************
+!> \brief Whether a non-ghost kind uses USPP or PAW.
+!> \param qs_kind_set Current Gaussian kinds.
+!> \return True for at least one USPP or PAW kind.
+! **************************************************************************************************
+   FUNCTION has_augmented_upf(qs_kind_set) RESULT(augmented)
+      TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind_set(:)
+      LOGICAL                                            :: augmented
+
+      INTEGER                                            :: ikind
+
+      augmented = .FALSE.
+      DO ikind = 1, SIZE(qs_kind_set)
+         IF (qs_kind_set(ikind)%ghost) CYCLE
+         IF (.NOT. ASSOCIATED(qs_kind_set(ikind)%sgp_potential)) CYCLE
+         IF (.NOT. ALLOCATED(qs_kind_set(ikind)%sgp_potential%upf_data)) CYCLE
+         ASSOCIATE (pot => qs_kind_set(ikind)%sgp_potential%upf_data)
+            augmented = pot%is_ultrasoft .OR. pot%is_paw
+         END ASSOCIATE
+         IF (augmented) RETURN
+      END DO
+   END FUNCTION has_augmented_upf
 
 ! **************************************************************************************************
 !> \brief finds if a given qs run needs to use nlcc

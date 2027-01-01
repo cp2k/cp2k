@@ -35,7 +35,7 @@
 ]
 
 "h2_gpw_ht_roks.inp"   = [
-  {matcher = "E_total", tol = 2e-12, ref = -0.54784702420002},
+  {matcher = "E_total", tol = 2e-12, ref = -0.54784702421246},
   {matcher = "M092", tol = 2e-8, ref = 4.38764261},
   {matcher = "FCIDUMP_MS2", tol = 0.0, ref = 1}
 ]

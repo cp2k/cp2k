@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -26,8 +26,7 @@ MODULE task_list_methods
    USE cp_log_handling,                 ONLY: cp_logger_get_default_unit_nr
    USE cube_utils,                      ONLY: compute_cube_center,&
                                               cube_info_type,&
-                                              return_cube,&
-                                              return_cube_nonortho
+                                              return_cube_cutoff
    USE gaussian_gridlevels,             ONLY: gaussian_gridlevel,&
                                               gridlevel_info_type
    USE grid_api,                        ONLY: grid_create_basis_set,&
@@ -100,6 +99,7 @@ CONTAINS
 !> \param pw_env_external ...
 !> \param sab_orb_external ...
 !> \param ext_kpoints ...
+!> \param eps_rho_rspace Optional primitive-product tail tolerance for this task list.
 !> \par History
 !>      01.2008 factored out of calculate_rho_elec [Joost VandeVondele]
 !>      04.2010 divides tasks into grid levels and atom pairs for integrate/collocate [Iain Bethune]
@@ -113,7 +113,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE generate_qs_task_list(ks_env, task_list, basis_type, &
                                     reorder_rs_grid_ranks, skip_load_balance_distributed, &
-                                    pw_env_external, sab_orb_external, ext_kpoints)
+                                    pw_env_external, sab_orb_external, ext_kpoints, eps_rho_rspace)
 
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(task_list_type), POINTER                      :: task_list
@@ -124,6 +124,7 @@ CONTAINS
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          OPTIONAL, POINTER                               :: sab_orb_external
       TYPE(kpoint_type), OPTIONAL, POINTER               :: ext_kpoints
+      REAL(dp), INTENT(IN), OPTIONAL                     :: eps_rho_rspace
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'generate_qs_task_list'
       INTEGER, PARAMETER                                 :: max_tasks = 2000
@@ -286,7 +287,7 @@ CONTAINS
                                    rs_descs, dft_control, cube_info, gridlevel_info, cindex, &
                                    iatom, jatom, rpgfa, rpgfb, zeta, zetb, kind_radius_b, &
                                    set_radius_a, set_radius_b, ra, rab, &
-                                   la_max, la_min, lb_max, lb_min, npgfa, npgfb, nseta, nsetb)
+                                   la_max, la_min, lb_max, lb_min, npgfa, npgfb, nseta, nsetb, eps_rho_rspace)
 
       END DO
 !!$OMP END PARALLEL
@@ -447,7 +448,7 @@ CONTAINS
          task_list%taskstop(ipair, igrid_level) = task_list%ntasks
       END IF
 
-      ! Debug task destribution
+      ! Debug task distribution
       IF (debug_this_module) THEN
          output_unit = cp_logger_get_default_unit_nr(local=.TRUE.)
          tasks => task_list%tasks
@@ -656,13 +657,14 @@ CONTAINS
 !> \param npgfb ...
 !> \param nseta ...
 !> \param nsetb ...
+!> \param eps_rho_rspace Optional primitive-product tail tolerance, otherwise the QS value.
 !> \par History
 !>      Joost VandeVondele: 10.2008 refactored
 ! **************************************************************************************************
    SUBROUTINE task_list_inner_loop(tasks, ntasks, curr_tasks, rs_descs, dft_control, &
                                    cube_info, gridlevel_info, cindex, &
                                    iatom, jatom, rpgfa, rpgfb, zeta, zetb, kind_radius_b, set_radius_a, set_radius_b, ra, rab, &
-                                   la_max, la_min, lb_max, lb_min, npgfa, npgfb, nseta, nsetb)
+                                   la_max, la_min, lb_max, lb_min, npgfa, npgfb, nseta, nsetb, eps_rho_rspace)
 
       TYPE(task_type), DIMENSION(:), POINTER             :: tasks
       INTEGER                                            :: ntasks, curr_tasks
@@ -679,11 +681,15 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min, npgfa, &
                                                             npgfb
       INTEGER                                            :: nseta, nsetb
+      REAL(dp), INTENT(IN), OPTIONAL                     :: eps_rho_rspace
 
       INTEGER                                            :: cube_center(3), igrid_level, ipgf, iset, &
                                                             jpgf, jset, lb_cube(3), ub_cube(3)
-      REAL(KIND=dp)                                      :: dab, rab2, radius, zetp
+      REAL(KIND=dp)                                      :: dab, rab2, radius, tail_tolerance, zetp
 
+      tail_tolerance = dft_control%qs_control%eps_rho_rspace
+      IF (PRESENT(eps_rho_rspace)) tail_tolerance = eps_rho_rspace
+      CPASSERT(tail_tolerance > 0.0_dp)
       rab2 = rab(1)*rab(1) + rab(2)*rab(2) + rab(3)*rab(3)
       dab = SQRT(rab2)
 
@@ -710,7 +716,7 @@ CONTAINS
                                               rs_descs(igrid_level)%rs_desc, cube_info(igrid_level), &
                                               la_max(iset), zeta(ipgf, iset), la_min(iset), &
                                               lb_max(jset), zetb(jpgf, jset), lb_min(jset), &
-                                              ra, rab, rab2, dft_control%qs_control%eps_rho_rspace)
+                                              ra, rab, rab2, tail_tolerance)
 
                   CALL pgf_to_tasks(tasks, ntasks, curr_tasks, &
                                     rab, cindex, iatom, jatom, iset, jset, ipgf, jpgf, &
@@ -777,7 +783,6 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: ra(3), rab(3), rab2, eps
 
       INTEGER                                            :: extent(3)
-      INTEGER, DIMENSION(:), POINTER                     :: sphere_bounds
       REAL(KIND=dp)                                      :: cutoff, f, prefactor, rb(3), zetp
       REAL(KIND=dp), DIMENSION(3)                        :: rp
 
@@ -797,10 +802,9 @@ CONTAINS
       cube_center(:) = MODULO(cube_center(:), rs_desc%npts(:))
       cube_center(:) = cube_center(:) + rs_desc%lb(:)
 
-      IF (rs_desc%orthorhombic) THEN
-         CALL return_cube(cube_info, radius, lb_cube, ub_cube, sphere_bounds)
-      ELSE
-         CALL return_cube_nonortho(cube_info, radius, lb_cube, ub_cube, rp)
+      ! the cube the grid library visits, which rs_find_node has to fit into a local grid
+      CALL return_cube_cutoff(cube_info, radius, rp, lb_cube, ub_cube)
+      IF (.NOT. rs_desc%orthorhombic) THEN
          !? unclear if extent is computed correctly.
          extent(:) = ub_cube(:) - lb_cube(:)
          lb_cube(:) = -extent(:)/2 - 1
@@ -2567,7 +2571,7 @@ CONTAINS
          ! it might fully fit in the halo of the neighbor
          ! if its radius is smaller than the maximum radius
          ! the list of possible neighbors is stored here as a bit pattern
-         ! to reconstruct what the rank of the neigbor is,
+         ! to reconstruct what the rank of the neighbor is,
          ! we can use (note this requires the correct rs_grid)
          !  IF (BTEST(bit_pattern,0)) rank=rs_grid_locate_rank(rs_desc,tasks(ntasks)%destination,[-1,0,0])
          !  IF (BTEST(bit_pattern,1)) rank=rs_grid_locate_rank(rs_desc,tasks(ntasks)%destination,[+1,0,0])

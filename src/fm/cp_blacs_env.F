@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -83,7 +83,7 @@ MODULE cp_blacs_env
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief   Return informations about the specified BLACS context.
+!> \brief   Return information about the specified BLACS context.
 !> \param blacs_env ...
 !> \param my_process_row ...
 !> \param my_process_column ...

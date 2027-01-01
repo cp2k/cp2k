@@ -1,0 +1,118 @@
+&GLOBAL
+  PRINT_LEVEL MEDIUM
+  PROJECT si-k2-hse06-ri-rs
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    SORT_BASIS EXP
+    &KPOINTS
+      PARALLEL_GROUP_SIZE -1
+      SCHEME MONKHORST-PACK 2 2 2
+    &END KPOINTS
+    &MGRID
+      CUTOFF 120
+      REL_CUTOFF 40
+    &END MGRID
+    &POISSON
+      PERIODIC XYZ
+      POISSON_SOLVER PERIODIC
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.0E-6
+      EPS_PGF_ORB 1.0E-5
+      METHOD GPW
+    &END QS
+    &SCF
+      ADDED_MOS -1
+      EPS_EIGVAL 1.0E-12
+      EPS_SCF 1.0E-6
+      MAX_SCF 100
+      SCF_GUESS ATOMIC
+      &MIXING
+        ALPHA 0.4
+        BETA 0.5
+        METHOD BROYDEN_MIXING
+        NBROYDEN 8
+      &END MIXING
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &HF
+        FRACTION 0.25
+        &INTERACTION_POTENTIAL
+          OMEGA 0.11
+          POTENTIAL_TYPE SHORTRANGE
+        &END INTERACTION_POTENTIAL
+        &RI_RS
+          D_LP_COMPUTATION ANALYTIC
+          EPS_FILTER 1.0E-4
+          &AUTO_RI
+            RI_AO_RATIO 2
+          &END AUTO_RI
+          &GRID_OPTIMIZATION
+            MAX_ITER 5
+            RS_AO_RATIO 6
+          &END GRID_OPTIMIZATION
+        &END RI_RS
+      &END HF
+      &XC_FUNCTIONAL
+        &PBE
+          SCALE_C 1.0
+          SCALE_X 0.0
+        &END PBE
+        &XWPBE
+          OMEGA 0.11
+          SCALE_X -0.25
+          SCALE_X0 1.0
+        &END XWPBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PROPERTIES
+    &BANDSTRUCTURE
+      &BANDSTRUCTURE_PATH
+        SPECIAL_POINT GAMMA 0 0 0
+      &END BANDSTRUCTURE_PATH
+      &GW
+        EPS_FILTER 1.0E-4
+        FREQ_MAX_FIT 27.211
+        NUM_TIME_FREQ_POINTS 6
+        &RI_RS
+          TIKHONOV 1.0E-8
+          &AUTO_RI
+            RI_AO_RATIO 2
+          &END AUTO_RI
+          &GRID_OPTIMIZATION
+            CUTOFF_ATOMIC_CLUSTER [angstrom] 2.5
+            MAX_ITER 5
+            RS_AO_RATIO 6
+          &END GRID_OPTIMIZATION
+        &END RI_RS
+      &END GW
+    &END BANDSTRUCTURE
+  &END PROPERTIES
+  &SUBSYS
+    &CELL
+      A 0.0 2.715 2.715
+      B 2.715 0.0 2.715
+      C 2.715 2.715 0.0
+    &END CELL
+    &COORD
+      SCALED
+      Si 0.0 0.0 0.0
+      Si 0.25 0.25 0.25
+    &END COORD
+    &KIND Si
+      BASIS_SET SZV-MOLOPT-SR-GTH
+      POTENTIAL GTH-PBE-q4
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -32,14 +32,9 @@ MODULE gw_utils_compute_V_and_W
    USE cp_fm_cholesky,                  ONLY: cp_fm_cholesky_decompose
    USE cp_fm_diag,                      ONLY: cp_fm_power
    USE cp_fm_redistribution,            ONLY: cp_fm_to_replicated_array
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_info,&
-                                              cp_fm_read_unformatted,&
-                                              cp_fm_release,&
-                                              cp_fm_set_all,&
-                                              cp_fm_to_fm,&
-                                              cp_fm_type,&
-                                              cp_fm_write_unformatted
+   USE cp_fm_types,                     ONLY: &
+        cp_fm_create, cp_fm_get_diag, cp_fm_get_info, cp_fm_read_unformatted, cp_fm_release, &
+        cp_fm_set_all, cp_fm_to_fm, cp_fm_type, cp_fm_write_unformatted
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_p_file,&
@@ -47,6 +42,7 @@ MODULE gw_utils_compute_V_and_W
                                               cp_print_key_unit_nr
    USE distribution_2d_types,           ONLY: distribution_2d_type
    USE gw_gamma_q0_corr,                ONLY: q0_corr_add_folded_to_W
+   USE gw_gamma_q0_corr_types,          ONLY: q0_corr_slab
    USE gw_utils_dbcsr,                  ONLY: dbcsr_weighted_sum_to_fm
    USE gw_utils_fm,                     ONLY: fm_sqrt
    USE input_constants,                 ONLY: ri_rs_non_periodic,&
@@ -55,6 +51,7 @@ MODULE gw_utils_compute_V_and_W
    USE input_section_types,             ONLY: section_vals_type
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: default_path_length,&
+                                              default_string_length,&
                                               dp
    USE kpoint_coulomb_2c,               ONLY: build_2c_coulomb_matrix_kp
    USE machine,                         ONLY: m_walltime
@@ -62,7 +59,10 @@ MODULE gw_utils_compute_V_and_W
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
-   USE post_scf_bandstructure_types,    ONLY: W_time_name,&
+   USE post_scf_bandstructure_types,    ONLY: Sigma_c_freq_zero_name,&
+                                              Sigma_n_name,&
+                                              Sigma_p_name,&
+                                              W_time_name,&
                                               chi_name,&
                                               post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
@@ -79,11 +79,14 @@ MODULE gw_utils_compute_V_and_W
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_compute_V_and_W'
    PUBLIC :: compute_W, &
              compute_W_freq_zero, &
+             compute_coulomb_factors, &
+             dielectric_matrix_cholesky, &
              get_W_MIC, &
              compute_W_MIC_freq_zero_Gamma, &
              fm_read, &
              fm_write, &
              restart_file_name, &
+             restart_matrix_name, &
              delete_unnecessary_files, &
              get_V_tr_R
 
@@ -179,7 +182,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Screened interaction of the Γ-point GW on the imaginary-time grid, folded with the inverse
 !>        RI metric, W_f(iτ_i) = M⁻¹ W^c(iτ_i) M⁻¹, in real arithmetic:
-!>          periodic cell: the single point k = 0 (compute_W_MIC_Gamma_real) + Γ-point correction,
+!>          periodic cell: the single point k = 0 (compute_W_MIC_Gamma_real) + Γ-point correction (not for slabs),
 !>          molecule:      compute_W_molecule, shared by the tensor and the RI-RS GW.
 !>        Then the W(iτ_i) restart files and W_f(iω = 0) = Σ_i w⁰_i W_f(iτ_i) for RT-BSE (restart
 !>        file W_freq_rtp) and PROPERTIES%BSE (keep_W_freq_zero).
@@ -217,8 +220,8 @@ CONTAINS
          CALL compute_coulomb_factor_Gamma(bs_env, fm_A)
          CALL compute_W_MIC_Gamma_real(bs_env, mat_chi_Gamma_tau, fm_A, fm_W_time)
 
-         ! 2a. The Γ-point correction in the same folded representation,
-         !       wires, slabs: W_f(iτ) += M⁺_c ΔW(iτ) M⁺_c = F K(iτ) Fᵀ,  F = M⁺_c E  (head and wings)
+         ! 2a. The Γ-point correction in the same folded representation (slabs: none, head in Σ^c),
+         !       wires: W_f(iτ) += M⁺_c ΔW(iτ) M⁺_c = F K(iτ) Fᵀ,  F = M⁺_c E  (head and wings)
          !       bulk:  W_f(iτ) += [Σ_k T^(ω→τ)(1/ε_0(iω_k) − 1)] M⁺ K M⁺  (sphere-tail term;
          !              head and wings go to Σ^c, q0_corr_sigma_shifts)
          IF (bs_env%q0_corr%enabled) THEN
@@ -238,10 +241,10 @@ CONTAINS
       END IF
 
       ! 3. Restart files W_f(iτ_i), including the Γ-point correction, when the print key asks for
-      !    them; not for the molecular RI-RS GW, which never reads them back
-      IF (bs_env%gw_implementation /= ri_rs_non_periodic) THEN
+      !    them; not for the molecular RI-RS GW and not with AUTO_RI, which never read them back
+      IF (bs_env%gw_implementation /= ri_rs_non_periodic .AND. .NOT. bs_env%auto_ri%enabled) THEN
          DO i_t = 1, bs_env%num_time_freq_points
-            CALL fm_write(fm_W_time(i_t), i_t, W_time_name, qs_env)
+            CALL fm_write(fm_W_time(i_t), i_t, restart_matrix_name(bs_env, W_time_name), qs_env)
          END DO
       END IF
 
@@ -393,15 +396,10 @@ CONTAINS
 
       n_RI = bs_env%n_RI
 
-      ! ε(iω) = Id + Aᵀ χ(iω) A
-      CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_X, fm_A, &
-                         0.0_dp, bs_env%fm_chi_Gamma_freq)
-      CALL parallel_gemm('T', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_A, bs_env%fm_chi_Gamma_freq, &
-                         0.0_dp, bs_env%fm_W_MIC_freq)
-      CALL cp_fm_add_on_diag(bs_env%fm_W_MIC_freq, 1.0_dp)
-
-      ! ε = Uᵀ U (upper triangle of ε); χ(Γ) is positive semidefinite, so ε ≥ Id
-      CALL cp_fm_cholesky_decompose(bs_env%fm_W_MIC_freq, info_out=info)
+      ! ε(iω) = Id + Aᵀ χ(iω) A = Uᵀ U (upper triangle of ε); χ(Γ) is positive semidefinite,
+      ! so ε ≥ Id
+      CALL dielectric_matrix_cholesky(fm_X, fm_A, bs_env%fm_chi_Gamma_freq, bs_env%fm_W_MIC_freq, &
+                                      info)
       CPASSERT(info == 0)
 
       ! Z = U⁻ᵀ Aᵀ, so that Zᵀ Z = A ε⁻¹ Aᵀ
@@ -424,7 +422,7 @@ CONTAINS
 !>          ε(0) = Id + Aᵀ χ(0) A ,   W_f(0) = M⁺ W(0) M⁺ = A (ε⁻¹(0) − Id) Aᵀ ,
 !>
 !>        plus the Γ-point correction at ω = 0 (q0_corr_add_folded_to_W, static frequency set):
-!>        1D, 2D W_f(0) += M⁺_c ΔW(0) M⁺_c; 3D W_f(0) += (1/ε_0(0) − 1) M⁺ K M⁺.
+!>        1D W_f(0) += M⁺_c ΔW(0) M⁺_c; 3D W_f(0) += (1/ε_0(0) − 1) M⁺ K M⁺.
 !>        Needs the correction prepared with the static frequency set (qc%ready, qc%static).
 !> \param bs_env band-structure environment; time grid, M⁺(0), correction data
 !> \param qs_env QS environment
@@ -471,7 +469,8 @@ CONTAINS
       CALL cp_fm_release(fm_A)
       CALL cp_fm_release(fm_AAt)
 
-      ! 4. Γ-point correction at ω = 0 in the same folded representation
+      ! 4. Γ-point correction at ω = 0 in the same folded representation; slabs: nothing, the
+      !    head enters Σ^c(0) in the AO basis
       CALL q0_corr_add_folded_to_W(bs_env, qs_env, fm_W_MIC_freq_zero)
 
       IF (bs_env%unit_nr > 0) THEN
@@ -598,7 +597,7 @@ CONTAINS
 
          t1 = m_walltime()
 
-         CALL fm_read(fm_W_MIC_time(i_t), bs_env, W_time_name, i_t)
+         CALL fm_read(fm_W_MIC_time(i_t), bs_env, restart_matrix_name(bs_env, W_time_name), i_t)
 
          IF (bs_env%unit_nr > 0) THEN
             WRITE (bs_env%unit_nr, '(T2,A,I5,A,I3,A,F10.1,A)') &
@@ -636,28 +635,28 @@ CONTAINS
 !>        A = M⁻¹ Bᵀ and M⁻¹ V M⁻¹ = A Aᵀ, with M⁻¹ = bs_env%fm_Minv_Gamma.
 !> \param bs_env band-structure environment
 !> \param qs_env QS environment
-!> \param fm_Minv_V_Minv M⁻¹ V M⁻¹ = A Aᵀ (full symmetric); created here
+!> \param fm_Minv_V_Minv M⁻¹ V M⁻¹ = A Aᵀ (full symmetric); created here (optional)
 !> \param fm_Minv_coulomb_factor A = M⁻¹ Bᵀ; created here
 ! **************************************************************************************************
    SUBROUTINE compute_coulomb_factors(bs_env, qs_env, fm_Minv_V_Minv, fm_Minv_coulomb_factor)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), INTENT(OUT)                      :: fm_Minv_V_Minv, fm_Minv_coulomb_factor
+      TYPE(cp_fm_type), INTENT(OUT), OPTIONAL            :: fm_Minv_V_Minv
+      TYPE(cp_fm_type), INTENT(OUT)                      :: fm_Minv_coulomb_factor
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_coulomb_factors'
 
       INTEGER                                            :: handle
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(cp_fm_type)                                   :: fm_coulomb_factor
+      TYPE(cp_fm_type)                                   :: fm_coulomb_factor, fm_V
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_V_kp
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       CALL timeset(routineN, handle)
 
-      ! V is built in fm_Minv_V_Minv, which then receives A Aᵀ
-      CALL cp_fm_create(fm_Minv_V_Minv, bs_env%fm_struct_RI_RI)
+      CALL cp_fm_create(fm_V, bs_env%fm_struct_RI_RI)
       CALL cp_fm_create(fm_coulomb_factor, bs_env%fm_struct_RI_RI)
       CALL cp_fm_create(fm_Minv_coulomb_factor, bs_env%fm_struct_RI_RI)
 
@@ -666,7 +665,7 @@ CONTAINS
          ! 1a. The optimized AB functions span two atoms, so their previously transformed
          !     Coulomb matrix cannot be rebuilt by the atom-local k-point integral routine.
          ! -------------------------------------------------------------------
-         CALL cp_fm_to_fm(bs_env%auto_ri%V_pq, fm_Minv_V_Minv)
+         CALL cp_fm_to_fm(bs_env%auto_ri%V_pq, fm_V)
       ELSE
          ! -------------------------------------------------------------------
          ! 1b. Build Coulomb Matrix V(k=0) using the kp-routine but only for ikp=1.
@@ -690,7 +689,7 @@ CONTAINS
          CALL build_2c_coulomb_matrix_kp(mat_V_kp, bs_env%kpoints_chi_eps_W, "RI_AUX", cell, &
                                          particle_set, qs_kind_set, atomic_kind_set, &
                                          bs_env%size_lattice_sum_V, operator_coulomb, 1, 1)
-         CALL copy_dbcsr_to_fm(mat_V_kp(1, 1)%matrix, fm_Minv_V_Minv)
+         CALL copy_dbcsr_to_fm(mat_V_kp(1, 1)%matrix, fm_V)
 
          CALL dbcsr_deallocate_matrix(mat_V_kp(1, 1)%matrix)
          CALL dbcsr_deallocate_matrix(mat_V_kp(1, 2)%matrix)
@@ -700,7 +699,8 @@ CONTAINS
       ! -----------------------------------------------------------------------
       ! 2. V -> B, with V = B^T B.
       ! -----------------------------------------------------------------------
-      CALL fm_sqrt(fm_Minv_V_Minv, fm_coulomb_factor, bs_env%eps_eigval_mat_RI, bs_env%unit_nr)
+      CALL fm_sqrt(fm_V, fm_coulomb_factor, bs_env%eps_eigval_mat_RI, bs_env%unit_nr)
+      CALL cp_fm_release(fm_V)
 
       ! -----------------------------------------------------------------------
       ! 3. A = M^-1(k=0) B^T.
@@ -711,8 +711,12 @@ CONTAINS
       ! -----------------------------------------------------------------------
       ! 4. M^-1 V M^-1 = A A^T (full).
       ! -----------------------------------------------------------------------
-      CALL cp_fm_syrk('U', 'N', bs_env%n_RI, 1.0_dp, fm_Minv_coulomb_factor, 1, 1, 0.0_dp, fm_Minv_V_Minv)
-      CALL cp_fm_uplo_to_full(fm_Minv_V_Minv, fm_coulomb_factor)
+      IF (PRESENT(fm_Minv_V_Minv)) THEN
+         CALL cp_fm_create(fm_Minv_V_Minv, bs_env%fm_struct_RI_RI)
+         CALL cp_fm_syrk('U', 'N', bs_env%n_RI, 1.0_dp, fm_Minv_coulomb_factor, 1, 1, 0.0_dp, &
+                         fm_Minv_V_Minv)
+         CALL cp_fm_uplo_to_full(fm_Minv_V_Minv, fm_coulomb_factor)
+      END IF
       CALL cp_fm_release(fm_coulomb_factor)
 
       CALL timestop(handle)
@@ -750,29 +754,14 @@ CONTAINS
       CALL cp_fm_create(fm_work, fm_chi_freq_j%matrix_struct)
 
       ! -----------------------------------------------------------------------
-      ! 1. ε(iω_j) = Id + A^T χ(iω_j) A, where A = M^-1 B^T and V = B^T B.
+      ! 1. ε(iω_j) = Id + A^T χ(iω_j) A = U^T U, A = M^-1 B^T, V = B^T B (ε also kept in fm_work)
       ! -----------------------------------------------------------------------
-      ! work = χ(iω_j) A
-      CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, &
-                         fm_chi_freq_j, fm_Minv_coulomb_factor, 0.0_dp, fm_work)
-
-      ! eps_work = A^T work
-      CALL parallel_gemm('T', 'N', n_RI, n_RI, n_RI, 1.0_dp, &
-                         fm_Minv_coulomb_factor, fm_work, 0.0_dp, fm_eps_freq_j)
-
-      ! Add the identity without changing the sign convention of χ.
-      CALL cp_fm_add_on_diag(fm_eps_freq_j, 1.0_dp)
-
-      ! Force perfect symmetry before Cholesky to avoid info != 0 due to GEMM noise
-      CALL cp_fm_uplo_to_full(fm_eps_freq_j, fm_work)
+      CALL dielectric_matrix_cholesky(fm_chi_freq_j, fm_Minv_coulomb_factor, fm_work, &
+                                      fm_eps_freq_j, info, symmetrize=.TRUE., keep_eps_in_work=.TRUE.)
 
       ! -----------------------------------------------------------------------
       ! 2. W(iω_j) = A (ε^-1(iω_j) - Id) A^T = Z Z^T - A A^T.
       ! -----------------------------------------------------------------------
-
-      ! Preserve ε because a failed Cholesky decomposition overwrites it.
-      CALL cp_fm_to_fm(fm_eps_freq_j, fm_work)
-      CALL cp_fm_cholesky_decompose(fm_eps_freq_j, info_out=info)
       IF (info == 0) THEN
          ! Z = A U^-1, so Z Z^T = A ε^-1 A^T. No explicit inverse is needed.
          CALL cp_fm_to_fm(fm_Minv_coulomb_factor, fm_work)
@@ -800,6 +789,60 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_fm_W_freq
+
+! **************************************************************************************************
+!> \brief Dielectric matrix ε = Id + Aᵀ χ A = Uᵀ U (A = M⁻¹ Bᵀ, Bᵀ B = V) at one imaginary frequency,
+!>        its Cholesky factor U and Tr[ln ε − ε + Id] = Σ_P [2 ln U_PP − ε_PP + 1] (rpa_integrand).
+!> \param fm_chi χ_PQ(iω)
+!> \param fm_A A = M⁻¹ Bᵀ
+!> \param fm_work work matrix (χ A); with keep_eps_in_work it holds ε on exit
+!> \param fm_eps on exit U in the upper triangle if info = 0, otherwise overwritten
+!> \param info info of the Cholesky decomposition
+!> \param symmetrize copy the upper triangle of ε to the lower one before the factorization
+!> \param keep_eps_in_work copy ε to fm_work before the factorization
+!> \param rpa_integrand Σ_P [2 ln U_PP − ε_PP + 1]; zero if the factorization fails
+! **************************************************************************************************
+   SUBROUTINE dielectric_matrix_cholesky(fm_chi, fm_A, fm_work, fm_eps, info, symmetrize, &
+                                         keep_eps_in_work, rpa_integrand)
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_chi, fm_A, fm_work, fm_eps
+      INTEGER, INTENT(OUT)                               :: info
+      LOGICAL, INTENT(IN), OPTIONAL                      :: symmetrize, keep_eps_in_work
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: rpa_integrand
+
+      INTEGER                                            :: n_RI
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: diag_eps, diag_U
+
+      CALL cp_fm_get_info(fm_A, nrow_global=n_RI)
+
+      ! ε = Id + Aᵀ (χ A)
+      CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_chi, fm_A, 0.0_dp, fm_work)
+      CALL parallel_gemm('T', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_A, fm_work, 0.0_dp, fm_eps)
+      CALL cp_fm_add_on_diag(fm_eps, 1.0_dp)
+
+      IF (PRESENT(symmetrize)) THEN
+         IF (symmetrize) CALL cp_fm_uplo_to_full(fm_eps, fm_work)
+      END IF
+      IF (PRESENT(keep_eps_in_work)) THEN
+         IF (keep_eps_in_work) CALL cp_fm_to_fm(fm_eps, fm_work)
+      END IF
+      IF (PRESENT(rpa_integrand)) THEN
+         ALLOCATE (diag_eps(n_RI), diag_U(n_RI))
+         CALL cp_fm_get_diag(fm_eps, diag_eps)
+      END IF
+
+      ! ε = Uᵀ U
+      CALL cp_fm_cholesky_decompose(fm_eps, info_out=info)
+
+      IF (PRESENT(rpa_integrand)) THEN
+         rpa_integrand = 0.0_dp
+         IF (info == 0) THEN
+            CALL cp_fm_get_diag(fm_eps, diag_U)
+            rpa_integrand = SUM(2.0_dp*LOG(diag_U) - diag_eps + 1.0_dp)
+         END IF
+         DEALLOCATE (diag_eps, diag_U)
+      END IF
+
+   END SUBROUTINE dielectric_matrix_cholesky
 
 ! **************************************************************************************************
 !> \brief ...
@@ -917,6 +960,34 @@ CONTAINS
    END FUNCTION restart_file_name
 
 ! **************************************************************************************************
+!> \brief Name of a GW restart matrix: for a slab, W(iτ) and Σ^c(±iτ) without the
+!>        2D Γ-point correction get the tag _wo_head, Σ^c(iω = 0) with it the tag _lowdin_head.
+!> \param bs_env band-structure environment
+!> \param mat_name plain matrix name, e.g. W_time_name
+!> \return the matrix name of the restart file
+! **************************************************************************************************
+   FUNCTION restart_matrix_name(bs_env, mat_name) RESULT(name)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      CHARACTER(LEN=*), INTENT(IN)                       :: mat_name
+      CHARACTER(LEN=default_string_length)               :: name
+
+      CHARACTER(LEN=*), PARAMETER                        :: ao_head_tag = "_lowdin_head", &
+                                                            wo_head_tag = "_wo_head"
+
+      ! The tags keep restart files of earlier CP2K versions, whose W contains the 2D head, from being read
+      name = mat_name
+      IF (bs_env%q0_corr%geometry == q0_corr_slab) THEN
+         SELECT CASE (mat_name)
+         CASE (W_time_name, Sigma_p_name, Sigma_n_name)
+            name = TRIM(mat_name)//wo_head_tag
+         CASE (Sigma_c_freq_zero_name)
+            name = TRIM(mat_name)//ao_head_tag
+         END SELECT
+      END IF
+
+   END FUNCTION restart_matrix_name
+
+! **************************************************************************************************
 !> \brief Deletes the χ(iτ) and W(iτ) restart files of all time points, if present.
 !> \param bs_env ...
 ! **************************************************************************************************
@@ -932,7 +1003,8 @@ CONTAINS
       DO i_t = 1, bs_env%num_time_freq_points
 
          CALL safe_delete(restart_file_name(bs_env%prefix, chi_name, i_t, ".matrix"), bs_env)
-         CALL safe_delete(restart_file_name(bs_env%prefix, W_time_name, i_t, ".matrix"), bs_env)
+         CALL safe_delete(restart_file_name(bs_env%prefix, restart_matrix_name(bs_env, W_time_name), i_t, &
+                                            ".matrix"), bs_env)
 
       END DO
 

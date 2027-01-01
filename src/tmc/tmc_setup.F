@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -160,7 +160,7 @@ CONTAINS
          CALL tmc_read_input(root_section, tmc_env)
          !CALL init_move_types(tmc_params=tmc_env%params)
 
-         ! init random number generator: use determistic random numbers
+         ! init random number generator: use deterministic random numbers
          init_rng = .TRUE.
          IF (tmc_env%tmc_comp_set%group_nr == 0) THEN
             IF (tmc_env%m_env%rnd_init > 0) THEN
@@ -207,7 +207,7 @@ CONTAINS
                               unit_number=tmc_env%m_env%io_unit)
                CALL tmc_header(tmc_env%m_env%io_unit)
             END IF
-            ! print the intresting parameters and starting values
+            ! print the interesting parameters and starting values
             CALL tmc_print_params(tmc_env)
             CALL print_move_types(init=.TRUE., file_io=tmc_env%m_env%io_unit, &
                                   tmc_params=tmc_env%params)
@@ -370,7 +370,7 @@ CONTAINS
 
       ! create a TMC environment (also to have a params environment)
       CALL tmc_env_create(tmc_env)
-      ! -- spiltting communicator
+      ! -- splitting communicator
       ALLOCATE (tmc_env%tmc_comp_set%para_env_m_ana)
       CALL tmc_env%tmc_comp_set%para_env_m_ana%from_split(para_env, para_env%mepos, 0)
       IF (para_env%num_pe /= 1) THEN
@@ -417,7 +417,7 @@ CONTAINS
             CALL analysis_restart_read(ana_env=ana_list(temp)%temp, &
                                        elem=elem)
             IF (.NOT. ASSOCIATED(elem) .AND. .NOT. ASSOCIATED(ana_list(temp)%temp%last_elem)) THEN
-               CPABORT("uncorrect initialization of the initial configuration")
+               CPABORT("incorrect initialization of the initial configuration")
             END IF
             ! do for all directories
             DO dir_ind = 1, SIZE(ana_list(temp)%temp%dirs)
@@ -618,7 +618,7 @@ CONTAINS
       IF (tmc_env%tmc_comp_set%ana_on_the_fly > 1) THEN
          CALL cp_abort(__LOCATION__, &
                        "analysing on the fly is up to now not supported for multiple cores. "// &
-                       "Restart file witing for this case and temperature "// &
+                       "Restart file writing for this case and temperature "// &
                        "distribution has to be solved.!.")
       END IF
       CALL section_vals_val_get(tmc_section, "RESULT_LIST_IN_MEMORY", l_val=tmc_env%params%USE_REDUCED_TREE)
@@ -794,7 +794,7 @@ CONTAINS
       CALL read_init_move_types(tmc_params=tmc_env%params, &
                                 tmc_section=tmc_section)
 
-      CALL section_vals_val_get(tmc_section, "ESIMATE_ACC_PROB", l_val=tmc_env%params%esimate_acc_prob)
+      CALL section_vals_val_get(tmc_section, "ESTIMATE_ACC_PROB", l_val=tmc_env%params%estimate_acc_prob)
       CALL section_vals_val_get(tmc_section, "SPECULATIVE_CANCELING", l_val=tmc_env%params%SPECULATIVE_CANCELING)
       CALL section_vals_val_get(tmc_section, "USE_SCF_ENERGY_INFO", l_val=tmc_env%params%use_scf_energy_info)
       ! printing
@@ -860,7 +860,7 @@ CONTAINS
          CPWARN("TMC need at least 2 cores (one for master, one for worker)")
          success = .FALSE.
       ELSE
-         ! check if there are enougth cores available
+         ! check if there are enough cores available
          IF (tmc_comp_set%group_ener_size*tmc_comp_set%group_ener_nr > (para_env%num_pe - 1)) THEN
             CPWARN("The selected energy group size is too huge. ")
          END IF
@@ -882,7 +882,7 @@ CONTAINS
 
             IF (tmc_comp_set%group_cc_nr < 1) THEN
                CALL cp_warn(__LOCATION__, &
-                            "There are not enougth cores left for creating groups for configurational change.")
+                            "There are not enough cores left for creating groups for configurational change.")
             END IF
             IF (flag) success = .FALSE.
          END IF
@@ -1004,7 +1004,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief prints the most important parameters used for TMC
-!> \param tmc_env tructure with parameters for TMC
+!> \param tmc_env structure with parameters for TMC
 !> \author Mandes 11.2012
 ! **************************************************************************************************
    SUBROUTINE tmc_print_params(tmc_env)

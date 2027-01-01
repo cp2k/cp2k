@@ -32,7 +32,7 @@
       &END SE
     &END QS
     &SCF
-      EPS_SCF 1.0E-4
+      EPS_SCF 1.0E-8
       MAX_SCF 20
       SCF_GUESS atomic
       &OT
@@ -41,7 +41,7 @@
         PRECONDITIONER NONE
       &END OT
       &OUTER_SCF
-        EPS_SCF 1.0E-4
+        EPS_SCF 1.0E-8
         MAX_SCF 5
       &END OUTER_SCF
     &END SCF

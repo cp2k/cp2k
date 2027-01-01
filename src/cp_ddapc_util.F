@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -447,7 +447,7 @@ CONTAINS
                !NB dAmj is actually pretty sparse - one block of cols + one block of rows - use this here:
                pmin = (iparticle - 1)*SIZE(radii) + 1
                pmax = iparticle*SIZE(radii)
-               !NB multiply by block of columns that aren't explicitly in dAm, but can be reconstructured
+               !NB multiply by block of columns that aren't explicitly in dAm, but can be reconstructed
                !NB as transpose of relevant block of rows
                IF (pmin > 1) THEN
                   dAmj_qv(:pmin - 1) = MATMUL(TRANSPOSE(dAm(pmin:pmax, :pmin - 1, j)), qv(pmin:pmax))
@@ -456,7 +456,7 @@ CONTAINS
                !NB multiply by block of rows that are explicitly in dAm
                dAmj_qv(pmin:pmax) = MATMUL(dAm(pmin:pmax, :, j), qv(:))
                cvT_AmI_dAmj(pmin:pmax) = MATMUL(dAm(pmin:pmax, :, j), cvT_AmI(:))
-               !NB multiply by block of columns that aren't explicitly in dAm, but can be reconstructured
+               !NB multiply by block of columns that aren't explicitly in dAm, but can be reconstructed
                !NB as transpose of relevant block of rows
                IF (pmax < SIZE(particle_set)*SIZE(radii)) THEN
                   dAmj_qv(pmax + 1:) = MATMUL(TRANSPOSE(dAm(pmin:pmax, pmax + 1:, j)), qv(pmin:pmax))

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -277,7 +277,7 @@ CONTAINS
                !! it could happen, that we are at the end of a file and we try to read
                !! This happens in case a container has fully been filled in the compression step
                !! but no other was needed for the current bit size
-               !! Therefore we can safely igonore an eof error
+               !! Therefore we can safely ignore an eof error
                ! We still need to ask for it to read the data correctly, so we mark it as used
                READ (container%unit, IOSTAT=stat) container%current%data
                MARK_USED(stat)

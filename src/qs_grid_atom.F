@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -371,7 +371,7 @@ CONTAINS
       ! grid for batches, odd number of cells
       ng = NINT((REAL(ntot, dp)/32._dp)**0.33333_dp)
       ng = ng + MOD(ng + 1, 2)
-      ! avarage number of points along radial grid
+      ! average number of points along radial grid
       dco = 0.0_dp
       ag = REAL(igr%np, dp)/ng
       CPASSERT(SIZE(dco) >= (ng + 1)/2)

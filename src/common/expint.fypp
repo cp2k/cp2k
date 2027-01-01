@@ -1,6 +1,6 @@
 #!-------------------------------------------------------------------------------------------------!
 #!   CP2K: A general program to perform molecular dynamics simulations                             !
-#!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                  !
+#!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                  !
 #!                                                                                                 !
 #!   SPDX-License-Identifier: GPL-2.0-or-later                                                     !
 #!-------------------------------------------------------------------------------------------------!
@@ -17,7 +17,7 @@
 !> \return ...
 !> \par History
 !>      05.2007 Created
-!> \author Manuel Guidon (adapted from Numerical recipies)
+!> \author Manuel Guidon (adapted from Numerical recipes)
 ! **************************************************************************************************
       ELEMENTAL ${"IMPURE " if int(impure) else ""}$FUNCTION expint(n, x, exp_mx)
          INTEGER, INTENT(IN)                                :: n

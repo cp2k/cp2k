@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -543,7 +543,7 @@ CONTAINS
          DEALLOCATE (ex_atoms_of_kind)
       END DO ! kind
 
-!  Return to ususal KS matrix
+!  Return to usual KS matrix
       IF (dft_control%do_admm) THEN
          CALL get_qs_env(qs_env, matrix_ks=matrix_ks, admm_env=admm_env)
          DO ispin = 1, dft_control%nspins
@@ -635,7 +635,7 @@ CONTAINS
          CALL xas_tdp_env_create(xas_tdp_env)
       END IF
 
-!  Retrieving the excited atoms indices and correspondig state types
+!  Retrieving the excited atoms indices and corresponding state types
       IF (xas_tdp_control%define_excited == xas_tdp_by_index) THEN
 
 !        simply copy indices from xas_tdp_control
@@ -720,7 +720,7 @@ CONTAINS
 
       END IF
 
-!  Sort the excited atoms indices (for convinience and use of locate function)
+!  Sort the excited atoms indices (for convenience and use of locate function)
       CALL sort_unique(xas_tdp_env%ex_atom_indices, unique)
       IF (.NOT. unique) THEN
          CPABORT("Excited atoms not uniquely defined.")
@@ -776,7 +776,7 @@ CONTAINS
          END DO
       END IF
 
-!  Initializing the qs_loc_env from the LOCALIZE subsection of XAS_TDP (largely inpired by MI's XAS)
+!  Initializing the qs_loc_env from the LOCALIZE subsection of XAS_TDP (largely inspired by MI's XAS)
 !  We create the LOCALIZE subsection here, since it is completely overwritten anyways
       CALL create_localize_section(dummy_section)
       CALL section_vals_create(xas_tdp_control%loc_subsection, dummy_section)
@@ -830,7 +830,7 @@ CONTAINS
          END IF
       END IF
 
-!  Allocating memory for the array of excited atoms MOs. Worst case senario, all searched MOs are
+!  Allocating memory for the array of excited atoms MOs. Worst case scenario, all searched MOs are
 !  associated to the same atom
       ALLOCATE (xas_tdp_env%mos_of_ex_atoms(xas_tdp_control%n_search, nex_atoms, nspins))
 
@@ -1267,7 +1267,7 @@ CONTAINS
    END SUBROUTINE print_info
 
 ! **************************************************************************************************
-!> \brief Assosciate (possibly localized) lowest energy  MOs to each excited atoms. The procedure
+!> \brief Associate (possibly localized) lowest energy  MOs to each excited atoms. The procedure
 !>        looks for MOs "centered" on the excited atoms by comparing distances. It
 !>        then fills the mos_of_ex_atoms arrays of the xas_tdp_env. Only the xas_tdp_control%n_search
 !>        lowest energy MOs are considered. Largely inspired by MI's implementation of XAS
@@ -2613,7 +2613,7 @@ CONTAINS
                DO ispin = 1, 2
                   CALL duplicate_mo_set(restart_mos(ispin), mos(1))
                   ! Set the new occupation number in the case of spin-independent based calculation
-                  ! since the restart is spin-depedent
+                  ! since the restart is spin-dependent
                   IF (SIZE(mos) == 1) THEN
                      restart_mos(ispin)%occupation_numbers = mos(1)%occupation_numbers/2
                   END IF

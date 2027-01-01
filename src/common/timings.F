@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -162,7 +162,7 @@ CONTAINS
          CPABORT("timer_env_retain: not associated")
       END IF
       IF (timer_env%ref_count < 0) THEN
-         CPABORT("timer_env_retain: negativ ref_count")
+         CPABORT("timer_env_retain: negative ref_count")
       END IF
       timer_env%ref_count = timer_env%ref_count + 1
    END SUBROUTINE timer_env_retain
@@ -183,7 +183,7 @@ CONTAINS
          CPABORT("timer_env_release: not associated")
       END IF
       IF (timer_env%ref_count < 0) THEN
-         CPABORT("timer_env_release: negativ ref_count")
+         CPABORT("timer_env_release: negative ref_count")
       END IF
       timer_env%ref_count = timer_env%ref_count - 1
       IF (timer_env%ref_count > 0) RETURN
@@ -237,7 +237,7 @@ CONTAINS
       cs_entry%energy_start = -HUGE(1.0_dp)
       root_cp2k_id = routine_name2id(root_cp2k_name)
       !
-      routine_name_dsl = routineN ! converte to default_string_length
+      routine_name_dsl = routineN ! converts to default_string_length
       routine_id = routine_name2id(routine_name_dsl)
       !
       ! Take timings when the timings_level is appropriated

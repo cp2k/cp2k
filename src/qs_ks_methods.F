@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -62,10 +62,15 @@ MODULE qs_ks_methods
    USE hfx_admm_utils,                  ONLY: hfx_admm_init,&
                                               hfx_ks_matrix,&
                                               hfx_ks_matrix_kp
-   USE input_constants,                 ONLY: do_ppl_grid,&
+   USE hfx_types,                       ONLY: hfx_type
+   USE input_constants,                 ONLY: do_admm_purify_none,&
+                                              do_potential_id,&
+                                              do_potential_short,&
+                                              do_ppl_grid,&
                                               outer_scf_becke_constraint,&
                                               outer_scf_hirshfeld_constraint,&
                                               smeagol_runtype_emtransport
+   USE input_cp2k_hfx,                  ONLY: ri_pmat
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -142,11 +147,15 @@ MODULE qs_ks_methods
    USE qs_sccs,                         ONLY: sccs,&
                                               sccs_core_fill_coefficients
    USE qs_scf_types,                    ONLY: qs_scf_env_type
+   USE qs_upf_inverse_admm_charge,      ONLY: qs_upf_admm_finish,&
+                                              qs_upf_admm_project
    USE qs_upf_inverse_core,             ONLY: qs_upf_inverse_core_force
+   USE qs_upf_inverse_coulomb,          ONLY: qs_upf_inverse_coulomb_update
    USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active,&
                                               qs_upf_inverse_scf_add_paw,&
                                               qs_upf_inverse_scf_paw_evaluate,&
                                               qs_upf_inverse_scf_traces
+   USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_scf_type
    USE qs_vxc,                          ONLY: qs_vxc_create
    USE qs_vxc_atom,                     ONLY: calculate_vxc_atom,&
                                               gapw_cdft_one_center
@@ -222,18 +231,19 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ks_build_kohn_sham_matrix'
 
       CHARACTER(LEN=default_string_length)               :: name
-      INTEGER :: ace_rebuild_frequency, atom_a, gapw_representation, handle, iatom, ikind, img, &
-         ispin, natom, nimages, nspins, output_unit
+      INTEGER :: ace_rebuild_frequency, atom_a, contribution, gapw_representation, handle, iatom, &
+         ikind, img, ispin, natom, nimages, nspins, output_unit
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
       LOGICAL :: ace_active, do_adiabatic_rescaling, do_ddapc, do_hfx, do_kpoints, do_ppl, gapw, &
          gapw_all_all_electron, gapw_all_pseudopotentials, gapw_mixed_core_representations, &
-         gapw_xc, gauxc_model_none, just_energy_xc, lrigpw, my_print, &
+         gapw_xc, gauxc_model_none, inverse_coulomb, just_energy_xc, lrigpw, my_print, &
          native_direct_valence_atom_composite, native_gapw_all_electron_atom_composite, &
          native_gapw_atom_composite_reference, native_gapw_atom_composite_requested, &
          native_gapw_composite_direct_ao, native_gapw_composite_reference, &
          native_gapw_periodic_atom_composite, native_grid_diagnostics, native_grid_use_cuda, &
-         native_skala_evaluator, native_skala_restore_exc
-      LOGICAL :: paw_composite_representation, rigpw, use_gauxc_matrix, use_virial
+         native_skala_evaluator
+      LOGICAL :: native_skala_restore_exc, paw_composite_representation, rigpw, upf_charge_admm, &
+         upf_density_projection, use_gauxc_matrix, use_virial
       LOGICAL, SAVE :: native_grid_cpu_kpoints_warned = .FALSE.
       REAL(KIND=dp) :: ecore_ppl, edisp, ee_ener, ekin_mol, mulliken_order_p, &
          native_skala_composite_contraction, native_skala_composite_rho_contraction, &
@@ -257,6 +267,7 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(ecoul_1center_type), DIMENSION(:), POINTER    :: ecoul_1c
       TYPE(harris_type), POINTER                         :: harris_env
+      TYPE(hfx_type), POINTER                            :: exchange(:, :)
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(local_rho_type), POINTER                      :: local_rho_set
       TYPE(lri_density_type), POINTER                    :: lri_density
@@ -282,6 +293,7 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho, rho1, rho_struct, rho_xc
+      TYPE(qs_upf_inverse_scf_type), POINTER             :: inverse, upf_state
       TYPE(section_vals_type), POINTER                   :: ace_section, &
                                                             adiabatic_rescaling_section, &
                                                             gauxc_section, hfx_sections, input, &
@@ -409,8 +421,26 @@ CONTAINS
       ! Check for GAPW method : additional terms for local densities
       gapw = dft_control%qs_control%gapw
       gapw_xc = dft_control%qs_control%gapw_xc
+      CALL get_ks_env(ks_env, upf_inverse=inverse)
+      inverse_coulomb = .FALSE.
+      IF (ASSOCIATED(inverse)) inverse_coulomb = ASSOCIATED(inverse%coulomb)
+      IF (inverse_coulomb) THEN
+         IF (do_ddapc .OR. dft_control%do_pcc .OR. dft_control%correct_surf_dip .OR. &
+             dft_control%apply_external_potential .OR. qs_env%qmmm) THEN
+            CPABORT("Complete inverse GAPW external density operators are not implemented yet")
+         END IF
+         ! The complete Coulomb functional replaces the native one-center Hartree contributions.
+         gapw = .FALSE.
+      END IF
       ! Inverse GAPW_XC has its own density and atom operators, assembled with the native PW XC.
-      IF (qs_upf_inverse_scf_active(ks_env)) gapw_xc = .FALSE.
+      upf_charge_admm = .FALSE.
+      upf_density_projection = .FALSE.
+      IF (qs_upf_inverse_scf_active(ks_env)) THEN
+         gapw_xc = .FALSE.
+         CALL get_ks_env(ks_env, upf_inverse=upf_state)
+         upf_charge_admm = upf_state%charge_admm
+         IF (upf_charge_admm) upf_density_projection = dft_control%admm_control%purification_method == do_admm_purify_none
+      END IF
       IF (gapw_xc .AND. gapw) THEN
          CPABORT(" GAPW and GAPW_XC are not compatible")
       END IF
@@ -451,7 +481,7 @@ CONTAINS
       IF (BTEST(cp_print_key_should_output(logger%iter_info, scf_section, &
                                            "PRINT%DETAILED_ENERGY"), &
                 cp_p_file) .AND. &
-          (.NOT. gapw) .AND. (.NOT. gapw_xc) .AND. &
+          (.NOT. gapw) .AND. (.NOT. gapw_xc) .AND. (.NOT. inverse_coulomb) .AND. &
           (.NOT. (poisson_env%parameters%solver == pw_poisson_implicit))) THEN
          CALL pw_zero(rho_tot_gspace)
          CALL calc_rho_tot_gspace(rho_tot_gspace, qs_env, rho, skip_nuclear_density=.TRUE.)
@@ -462,7 +492,11 @@ CONTAINS
       END IF
 
       ! Get the total density in g-space [ions + electrons]
-      CALL calc_rho_tot_gspace(rho_tot_gspace, qs_env, rho)
+      IF (inverse_coulomb) THEN
+         CALL pw_zero(rho_tot_gspace)
+      ELSE
+         CALL calc_rho_tot_gspace(rho_tot_gspace, qs_env, rho)
+      END IF
 
       IF (qs_env%scf_control%gce%do_gce .AND. .NOT. dft_control%do_pcc) THEN
          CPABORT("GCE requires DFT%PLANAR_COUNTER_CHARGE to define the countercharge plane.")
@@ -477,7 +511,10 @@ CONTAINS
          CALL print_densities(qs_env, rho)
       END IF
 
-      IF (dft_control%do_sccs) THEN
+      IF (inverse_coulomb) THEN
+         CALL qs_upf_inverse_coulomb_update(qs_env, energy%hartree, electronic_energy=energy%e_hartree)
+         CALL pw_copy(inverse%coulomb%potential_g, v_hartree_gspace)
+      ELSE IF (dft_control%do_sccs) THEN
          ! Self-consistent continuum solvation (SCCS) model
          NULLIFY (v_sccs_rspace)
          ALLOCATE (v_sccs_rspace)
@@ -628,12 +665,15 @@ CONTAINS
             CALL hfx_admm_init(qs_env, calculate_forces)
          END IF
 
-         IF (dft_control%do_admm_mo) THEN
+         IF (upf_density_projection) THEN
+            CALL qs_upf_admm_project(qs_env, upf_state, nspins)
+         ELSE IF (dft_control%do_admm_mo) THEN
             IF (qs_env%run_rtp) THEN
                CALL rtp_admm_calc_rho_aux(qs_env)
             ELSE
                IF (do_kpoints) THEN
-                  CALL admm_mo_calc_rho_aux_kp(qs_env)
+                  ! The UPF exchange path projects the expanded Bloch density directly.
+                  IF (.NOT. qs_upf_inverse_scf_active(ks_env)) CALL admm_mo_calc_rho_aux_kp(qs_env)
                ELSE
                   CALL admm_mo_calc_rho_aux(qs_env)
                END IF
@@ -650,7 +690,12 @@ CONTAINS
       ! *** associates v_rspace_new if the xc potential needs to be computed.
       ! If we do wavefunction fitting, we need the vxc_potential in the auxiliary basis set
       vscale = 1.0_dp
-      IF (dft_control%do_admm) THEN
+      IF (upf_charge_admm) THEN
+         CALL get_qs_env(qs_env, admm_env=admm_env)
+         xc_section => admm_env%xc_section_primary
+         energy%exc_aux_fit = 0.0_dp
+         energy%exc1_aux_fit = 0.0_dp
+      ELSE IF (dft_control%do_admm) THEN
          CALL get_qs_env(qs_env, admm_env=admm_env)
          xc_section => admm_env%xc_section_aux
          CALL get_admm_env(admm_env, rho_aux_fit=rho_struct)
@@ -1048,7 +1093,7 @@ CONTAINS
          DEALLOCATE (cdft_gapw_values)
       END IF
 
-      IF (dft_control%mtlr_dft_with_perturbation .AND. .NOT. just_energy) THEN
+      IF (dft_control%mtlr%ikind > 0 .AND. .NOT. just_energy) THEN
          IF (do_adiabatic_rescaling .OR. use_gauxc_matrix) THEN
             CPABORT("MTLR requires an XC potential on the real-space grid.")
          END IF
@@ -1093,7 +1138,50 @@ CONTAINS
          CALL harris_set_potentials(harris_env, v_hartree_rspace, v_rspace_new)
       END IF
 
-      CALL qs_upf_inverse_scf_paw_evaluate(ks_env, xc_section, paw_energies)
+      hfx_sections => section_vals_get_subs_vals(xc_section, "HF")
+      CALL section_vals_get(hfx_sections, explicit=do_hfx)
+      IF (do_hfx .AND. qs_upf_inverse_scf_active(ks_env)) THEN
+         IF (do_kpoints) THEN
+            ! All HF contributions accumulate in the same Bloch operator for this SCF step.
+            CALL get_ks_env(ks_env, upf_inverse=upf_state)
+            IF (ALLOCATED(upf_state%exchange_k)) upf_state%exchange_k = CMPLX(0.0_dp, 0.0_dp, dp)
+         END IF
+         CALL get_qs_env(qs_env, x_data=exchange)
+         CPASSERT(ASSOCIATED(exchange))
+         DO contribution = 1, SIZE(exchange, 1)
+            IF (exchange(contribution, 1)%do_hfx_ri_rs .OR. exchange(contribution, 1)%do_hfx_ri_rs_gamma) THEN
+               IF (dft_control%do_admm) THEN
+                  CPABORT("USPP and PAW RI-RS exchange with ADMM is not implemented")
+               END IF
+               IF (calculate_forces) THEN
+                  CPABORT("USPP and PAW RI-RS exchange derivatives are not implemented")
+               END IF
+               CYCLE
+            END IF
+            IF (.NOT. exchange(contribution, 1)%do_hfx_ri) THEN
+               CPABORT("USPP and PAW exchange requires RI or RI_RS")
+            END IF
+            ASSOCIATE (ri => exchange(contribution, 1)%ri_data)
+               IF (ri%input_flavor /= ri_pmat .OR. &
+                   ri%orb_basis_type /= MERGE('AUX_FIT', 'ORB    ', dft_control%do_admm)) THEN
+                  CPABORT("USPP and PAW exchange requires RI-RHO with the selected exchange basis")
+               END IF
+               SELECT CASE (ri%ri_metric%potential_type)
+               CASE (do_potential_short)
+                  IF (ri%ri_metric%omega <= 0.0_dp) THEN
+                     CPABORT("RI_METRIC SHORTRANGE requires positive OMEGA")
+                  END IF
+               CASE (do_potential_id)
+                  CONTINUE
+               CASE DEFAULT
+                  CPABORT("USPP and PAW exchange requires RI_METRIC IDENTITY or SHORTRANGE")
+               END SELECT
+            END ASSOCIATE
+         END DO
+         CALL qs_upf_inverse_scf_paw_evaluate(ks_env, xc_section, paw_energies, exchange)
+      ELSE
+         CALL qs_upf_inverse_scf_paw_evaluate(ks_env, xc_section, paw_energies)
+      END IF
       energy%paw_hartree = paw_energies(1)
       energy%paw_xc = paw_energies(2)
       energy%paw_core = paw_energies(3)
@@ -1105,12 +1193,6 @@ CONTAINS
       END IF
 
       ! *** Add Hartree-Fock contribution if required ***
-      hfx_sections => section_vals_get_subs_vals(xc_section, "HF")
-      CALL section_vals_get(hfx_sections, explicit=do_hfx)
-      IF (do_hfx .AND. qs_upf_inverse_scf_active(ks_env)) THEN
-         CPABORT("Inverse USPP exact exchange is not implemented")
-      END IF
-
       ace_active = .FALSE.
       ace_rebuild_frequency = 1
 
@@ -1123,6 +1205,13 @@ CONTAINS
       END IF
 
       IF (do_hfx) THEN
+         IF (ace_active .AND. qs_upf_inverse_scf_active(ks_env)) THEN
+            ! Rebuild on entry and as the density approaches convergence.
+            IF (ASSOCIATED(qs_env%scf_env)) THEN
+               IF (qs_env%scf_env%iter_count <= 1 .OR. &
+                   qs_env%scf_env%iter_delta < SQRT(qs_env%scf_control%eps_scf)) ace_rebuild_frequency = 1
+            END IF
+         END IF
          IF (do_kpoints) THEN
             IF (ace_active) THEN
                CPABORT("ACE-HFX for k-points is not implemented yet")
@@ -1133,12 +1222,28 @@ CONTAINS
          ELSE
             ! ext_xc_section may contain a hfx section
             IF (ace_active) THEN
-               CALL hfx_ace_ks_matrix(qs_env, ks_matrix, rho, energy, calculate_forces, &
-                                      just_energy, v_rspace_new, v_tau_rspace, &
-                                      ace_rebuild_frequency, ext_xc_section=xc_section)
+               BLOCK
+                  LOGICAL :: ace_compressed
+
+                  CALL hfx_ace_ks_matrix(qs_env, ks_matrix, rho, energy, calculate_forces, &
+                                         just_energy, v_rspace_new, v_tau_rspace, &
+                                         ace_rebuild_frequency, ext_xc_section=xc_section, compressed=ace_compressed)
+                  IF (qs_upf_inverse_scf_active(ks_env) .AND. ASSOCIATED(qs_env%scf_env)) THEN
+                     qs_env%scf_env%ace_compressed = ace_compressed
+                  END IF
+               END BLOCK
             ELSE
                CALL hfx_ks_matrix(qs_env, ks_matrix, rho, energy, calculate_forces, &
                                   just_energy, v_rspace_new, v_tau_rspace, ext_xc_section=xc_section)
+            END IF
+         END IF
+         IF (upf_charge_admm) THEN
+            CALL qs_upf_admm_finish(qs_env, upf_state, calculate_forces, energy%exc_aux_fit, energy%exc1_aux_fit)
+            IF (calculate_forces .AND. dft_control%qs_control%gapw_xc) THEN
+               CALL get_qs_env(qs_env, rho=rho_struct)
+               NULLIFY (rho1)
+               CALL accint_weight_force(qs_env, rho_struct, rho1, 0, xc_section, model_info=model_info)
+               NULLIFY (rho_struct)
             END IF
          END IF
       END IF !do_hfx
@@ -1186,7 +1291,7 @@ CONTAINS
 
       ! ***  Single atom contributions ***
       IF (.NOT. just_energy) THEN
-         IF (calculate_forces) THEN
+         IF (calculate_forces .AND. .NOT. inverse_coulomb) THEN
             ! Getting nuclear force contribution from the core charge density
             IF ((poisson_env%parameters%solver == pw_poisson_implicit) .AND. &
                 (poisson_env%parameters%dielectric_params%dielec_core_correction)) THEN
@@ -1455,7 +1560,9 @@ CONTAINS
          IF (qs_env%run_rtp) THEN
             CALL rtp_admm_merge_ks_matrix(qs_env)
          ELSE
-            CALL admm_mo_merge_ks_matrix(qs_env)
+            IF (.NOT. upf_charge_admm .AND. .NOT. (do_kpoints .AND. qs_upf_inverse_scf_active(ks_env))) THEN
+               CALL admm_mo_merge_ks_matrix(qs_env)
+            END IF
          END IF
       ELSE IF (dft_control%do_admm_dm) THEN
          CALL admm_dm_merge_ks_matrix(qs_env)
@@ -1476,7 +1583,7 @@ CONTAINS
       END IF
 
       ! ADMM overlap forces
-      IF (calculate_forces .AND. dft_control%do_admm) THEN
+      IF (calculate_forces .AND. dft_control%do_admm .AND. .NOT. upf_density_projection) THEN
          IF (do_kpoints) THEN
             CALL calc_admm_ovlp_forces_kp(qs_env)
          ELSE

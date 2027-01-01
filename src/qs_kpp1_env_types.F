@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -29,9 +29,9 @@ MODULE qs_kpp1_env_types
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_kpp1_env_types'
 
 ! **************************************************************************************************
-!> \brief environment that keeps the informations and temporary
+!> \brief environment that keeps the information and temporary
 !>      val to build the kpp1 kernel matrix
-!> \param v_ao the potential in the ao basis (used togheter with v_rspace
+!> \param v_ao the potential in the ao basis (used together with v_rspace)
 !>        to update only what changed
 !> \param deriv_xc (ii,ipot): the second derivative of the xc potential at psi0
 !>        (qs_env%c), if grad pot is true it should already be divised

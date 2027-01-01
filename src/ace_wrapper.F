@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -191,7 +191,7 @@ CONTAINS
    END SUBROUTINE ace_model_initialize
 
 !**************************************************************************************************
-!> \brief Releases an ACE model and all its ressources.
+!> \brief Releases an ACE model and all its resources.
 !> \param model Pointer to the ACE model.
 ! **************************************************************************************************
    SUBROUTINE ace_model_release(model)

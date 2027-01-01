@@ -1,0 +1,76 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT HBr_x2c_kp_sym
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+! X2C at the k-points of the SCF, reduced by the point group of HBr in the zinc-blende structure
+! (10 instead of 32 k-points), for the stress tensor on the same mesh without the reduction; energy and
+! stress tensor without SYMMETRY are the same.
+&FORCE_EVAL
+  METHOD Quickstep
+  STRESS_TENSOR ANALYTICAL
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT_UZH
+    POTENTIAL_FILE_NAME POTENTIAL
+    &KPOINTS
+      FULL_GRID OFF
+      SCHEME MONKHORST-PACK 4 4 4
+      SYMMETRY ON
+    &END KPOINTS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 40
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-10
+      METHOD GAPW
+    &END QS
+    &RELATIVISTIC
+      METHOD X2C
+    &END RELATIVISTIC
+    &SCF
+      EPS_SCF 1.0E-6
+      IGNORE_CONVERGENCE_FAILURE T
+      MAX_SCF 2
+      SCF_GUESS ATOMIC
+      &MIXING
+        ALPHA 0.2
+        BETA 0.5
+        GMIX_P T
+        METHOD BROYDEN_MIXING
+      &END MIXING
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PRINT
+    &STRESS_TENSOR
+    &END STRESS_TENSOR
+  &END PRINT
+  &SUBSYS
+    &CELL
+      ABC 5.6 5.6 5.6
+      ALPHA_BETA_GAMMA 60 60 60
+    &END CELL
+    &COORD
+      SCALED
+      Br 0.00 0.00 0.00
+      H 0.25 0.25 0.25
+    &END COORD
+    &KIND Br
+      BASIS_SET SVP-MOLOPT-PBE-ae
+      POTENTIAL ALL
+    &END KIND
+    &KIND H
+      BASIS_SET SVP-MOLOPT-PBE-ae
+      POTENTIAL ALL
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

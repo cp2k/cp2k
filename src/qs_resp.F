@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -556,7 +556,7 @@ CONTAINS
                resp_env%rmin_kind(kind_number) = cp_unit_to_cp2k(resp_env%rmin_kind(kind_number), &
                                                                  "angstrom")
                resp_env%rmin_kind(kind_number) = resp_env%rmin_kind(kind_number)*auto_rmin_scale
-               ! set RMAX_KIND accourding by scaling RMIN_KIND
+               ! set RMAX_KIND according by scaling RMIN_KIND
                resp_env%rmax_kind(kind_number) = &
                   MAX(resp_env%rmin_kind(kind_number), &
                       resp_env%rmin_kind(kind_number)*auto_rmax_scale)
@@ -643,8 +643,8 @@ CONTAINS
          END IF
 
          CALL get_cell(cell=cell, h=hmat)
-         resp_env%box_hi = [hmat(1, 1), hmat(2, 2), hmat(3, 3)]
-         resp_env%box_low = 0.0_dp
+         resp_env%box_hi = MAX(0.0_dp, [hmat(1, 1), hmat(2, 2), hmat(3, 3)])
+         resp_env%box_low = MIN(0.0_dp, [hmat(1, 1), hmat(2, 2), hmat(3, 3)])
          CALL section_vals_val_get(sphere_section, "X_HI", explicit=explicit)
          IF (explicit) CALL section_vals_val_get(sphere_section, "X_HI", &
                                                  r_val=resp_env%box_hi(1))

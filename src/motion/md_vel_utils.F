@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -27,7 +27,8 @@ MODULE md_vel_utils
    USE cp_linked_list_input,            ONLY: cp_sll_val_next,&
                                               cp_sll_val_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_type
+                                              cp_logger_type,&
+                                              cp_to_string
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr
    USE cp_subsys_types,                 ONLY: cp_subsys_get,&
@@ -58,7 +59,8 @@ MODULE md_vel_utils
    USE kinds,                           ONLY: default_string_length,&
                                               dp
    USE mathconstants,                   ONLY: pi
-   USE mathlib,                         ONLY: diamat_all
+   USE mathlib,                         ONLY: diamat_all,&
+                                              vector_product
    USE md_ener_types,                   ONLY: md_ener_type
    USE md_environment_types,            ONLY: get_md_env,&
                                               md_environment_type
@@ -68,7 +70,11 @@ MODULE md_vel_utils
    USE molecule_kind_types,             ONLY: fixd_constraint_type,&
                                               get_molecule_kind,&
                                               get_molecule_kind_set,&
-                                              molecule_kind_type
+                                              molecule_kind_type,&
+                                              vsite_constraint_type
+   USE molecule_list_types,             ONLY: molecule_list_type
+   USE molecule_types,                  ONLY: get_molecule,&
+                                              global_constraint_type
    USE parallel_rng_types,              ONLY: UNIFORM,&
                                               rng_stream_type
    USE particle_list_types,             ONLY: particle_list_type
@@ -135,16 +141,19 @@ CONTAINS
 !> \param part ...
 !> \param is_fixed ...
 !> \param vcom ...
-!> \param ecom ...
+!> \param ecom kinetic energy of the center of mass along the directions with conserved momentum,
+!>             i.e. the directions along which no atom is fixed
+!> \param nfree_rot_transl number of rotations and translations that are not degrees of freedom
 !> \par History
 !>      2007-11-6: created
 !> \author Toon Verstraelen <Toon.Verstraelen@gmail.com>
 ! **************************************************************************************************
-   SUBROUTINE compute_vcom(part, is_fixed, vcom, ecom)
+   SUBROUTINE compute_vcom(part, is_fixed, vcom, ecom, nfree_rot_transl)
       TYPE(particle_type), DIMENSION(:), POINTER         :: part
       INTEGER, DIMENSION(:), INTENT(IN)                  :: is_fixed
       REAL(KIND=dp), DIMENSION(3), INTENT(OUT)           :: vcom
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: ecom
+      INTEGER, INTENT(IN), OPTIONAL                      :: nfree_rot_transl
 
       INTEGER                                            :: i
       REAL(KIND=dp)                                      :: denom, mass
@@ -167,10 +176,32 @@ CONTAINS
       END DO
       vcom = vcom/denom
       IF (PRESENT(ecom)) THEN
-         ecom = 0.5_dp*denom*SUM(vcom*vcom)
+         ecom = 0.5_dp*denom*SUM(vcom*vcom, MASK=momentum_is_conserved(is_fixed))
+         ! Several independent thermostats: the motion of the center of mass is a degree of freedom
+         IF (PRESENT(nfree_rot_transl)) THEN
+            IF (nfree_rot_transl == 0) ecom = 0.0_dp
+         END IF
       END IF
 
    END SUBROUTINE compute_vcom
+
+! **************************************************************************************************
+!> \brief The total momentum along x, y, z is conserved if no atom is fixed along this direction
+!> \param is_fixed ...
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION momentum_is_conserved(is_fixed) RESULT(is_conserved)
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: is_fixed
+      LOGICAL, DIMENSION(3)                              :: is_conserved
+
+      is_conserved(1) = .NOT. ANY(is_fixed == use_perd_x .OR. is_fixed == use_perd_xy .OR. &
+                                  is_fixed == use_perd_xz .OR. is_fixed == use_perd_xyz)
+      is_conserved(2) = .NOT. ANY(is_fixed == use_perd_y .OR. is_fixed == use_perd_xy .OR. &
+                                  is_fixed == use_perd_yz .OR. is_fixed == use_perd_xyz)
+      is_conserved(3) = .NOT. ANY(is_fixed == use_perd_z .OR. is_fixed == use_perd_xz .OR. &
+                                  is_fixed == use_perd_yz .OR. is_fixed == use_perd_xyz)
+
+   END FUNCTION momentum_is_conserved
 
 ! **************************************************************************************************
 !> \brief Copy atom velocities into core and shell velocities
@@ -352,7 +383,7 @@ CONTAINS
    END SUBROUTINE rescale_vel_region
 
 ! **************************************************************************************************
-!> \brief subtract center of mass velocity
+!> \brief subtract center of mass velocity along the directions with conserved momentum
 !>      *** is only used by initialize_velocities below ***
 !> \param part ...
 !> \param is_fixed ...
@@ -367,27 +398,11 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: vcom
 
       INTEGER                                            :: i
+      REAL(KIND=dp), DIMENSION(3)                        :: vcom_conserved
 
+      vcom_conserved = MERGE(vcom, 0.0_dp, momentum_is_conserved(is_fixed))
       DO i = 1, SIZE(part)
-         SELECT CASE (is_fixed(i))
-         CASE (use_perd_x)
-            part(i)%v(2) = part(i)%v(2) - vcom(2)
-            part(i)%v(3) = part(i)%v(3) - vcom(3)
-         CASE (use_perd_y)
-            part(i)%v(1) = part(i)%v(1) - vcom(1)
-            part(i)%v(3) = part(i)%v(3) - vcom(3)
-         CASE (use_perd_z)
-            part(i)%v(1) = part(i)%v(1) - vcom(1)
-            part(i)%v(2) = part(i)%v(2) - vcom(2)
-         CASE (use_perd_xy)
-            part(i)%v(3) = part(i)%v(3) - vcom(3)
-         CASE (use_perd_xz)
-            part(i)%v(2) = part(i)%v(2) - vcom(2)
-         CASE (use_perd_yz)
-            part(i)%v(1) = part(i)%v(1) - vcom(1)
-         CASE (use_perd_none)
-            part(i)%v(:) = part(i)%v(:) - vcom(:)
-         END SELECT
+         part(i)%v(:) = part(i)%v(:) - vcom_conserved(:)
       END DO
    END SUBROUTINE subtract_vcom
 
@@ -457,6 +472,68 @@ CONTAINS
       END DO
 
    END SUBROUTINE compute_vang
+
+! **************************************************************************************************
+!> \brief Rotation of the whole system whose angular momentum is conserved. Without fixed atoms, this
+!>        is the rotation about the center of mass; with one fixed atom, the rotation about this atom;
+!>        with fixed atoms on a line, the rotation about this line; otherwise there is none.
+!>        If all fixed atoms have only some coordinates fixed, this is the rotation about the center
+!>        of mass; if there are also atoms with all coordinates fixed, there is none.
+!> \param part ...
+!> \param is_fixed ...
+!> \param center a point on the rotation axis
+!> \param vang angular velocity
+! **************************************************************************************************
+   SUBROUTINE compute_conserved_rotation(part, is_fixed, center, vang)
+      TYPE(particle_type), DIMENSION(:), POINTER         :: part
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: is_fixed
+      REAL(KIND=dp), DIMENSION(3), INTENT(OUT)           :: center, vang
+
+      REAL(KIND=dp), PARAMETER                           :: eps_line = 1.0E-6_dp
+
+      INTEGER                                            :: first, i
+      REAL(KIND=dp)                                      :: angular_momentum, mass, moment_of_inertia
+      REAL(KIND=dp), DIMENSION(3)                        :: axis, r
+
+      first = FINDLOC(is_fixed, use_perd_xyz, DIM=1)
+      IF (first == 0) THEN
+         CALL compute_rcom(part, is_fixed, center)
+         CALL compute_vang(part, is_fixed, center, vang)
+         RETURN
+      END IF
+
+      center(:) = part(first)%r(:)
+      vang(:) = 0.0_dp
+      ! An additional atom with only some coordinates fixed can prevent the rotation
+      IF (.NOT. ALL(is_fixed == use_perd_none .OR. is_fixed == use_perd_xyz)) RETURN
+
+      axis(:) = 0.0_dp
+      DO i = first + 1, SIZE(part)
+         IF (is_fixed(i) /= use_perd_xyz) CYCLE
+         r(:) = part(i)%r(:) - center(:)
+         IF (ALL(axis == 0.0_dp)) axis(:) = r/NORM2(r)
+         IF (NORM2(vector_product(axis, r)) > eps_line*NORM2(r)) RETURN
+      END DO
+
+      IF (ALL(axis == 0.0_dp)) THEN
+         CALL compute_vang(part, is_fixed, center, vang)
+         RETURN
+      END IF
+
+      angular_momentum = 0.0_dp
+      moment_of_inertia = 0.0_dp
+      DO i = 1, SIZE(part)
+         IF (is_fixed(i) == use_perd_xyz) CYCLE
+         r(:) = vector_product(axis, part(i)%r - center)
+         ! Atoms closer to the line than this fraction of their distance from the center lie on the line
+         IF (NORM2(r) <= eps_line*NORM2(part(i)%r - center)) CYCLE
+         CALL get_atomic_kind(atomic_kind=part(i)%atomic_kind, mass=mass)
+         angular_momentum = angular_momentum + mass*DOT_PRODUCT(r, part(i)%v)
+         moment_of_inertia = moment_of_inertia + mass*DOT_PRODUCT(r, r)
+      END DO
+      IF (moment_of_inertia > 0.0_dp) vang(:) = axis*angular_momentum/moment_of_inertia
+
+   END SUBROUTINE compute_conserved_rotation
 
 ! **************************************************************************************************
 !> \brief subtract the angular velocity
@@ -641,7 +718,7 @@ CONTAINS
          WRITE (iw, '(/,T2,A)') &
             'MD_VEL| '//TRIM(ADJUSTL(label))
          ! Recompute vcom, ecom and ekin for IO
-         CALL compute_vcom(part, is_fixed, vcom, ecom)
+         CALL compute_vcom(part, is_fixed, vcom, ecom, simpar%nfree_rot_transl)
          ekin = compute_ekin(part) - ecom
          IF (simpar%nfree == 0) THEN
             CPASSERT(ekin == 0.0_dp)
@@ -828,7 +905,7 @@ CONTAINS
       END IF
 
       ! compute vcom, ecom and ekin
-      CALL compute_vcom(part, is_fixed, vcom, ecom)
+      CALL compute_vcom(part, is_fixed, vcom, ecom, simpar%nfree_rot_transl)
       ekin = compute_ekin(part) - ecom
 
       IF (simpar%do_thermal_region) THEN
@@ -1345,8 +1422,7 @@ CONTAINS
       ! If requested and the system is not periodic, subtract the angular velocity
       CALL force_env_get(force_env, cell=cell)
       IF (SUM(cell%perd(1:3)) == 0 .AND. simpar%angvel_zero) THEN
-         CALL compute_rcom(part, is_fixed, rcom)
-         CALL compute_vang(part, is_fixed, rcom, vang)
+         CALL compute_conserved_rotation(part, is_fixed, rcom, vang)
          CALL subtract_vang(part, is_fixed, rcom, vang)
       END IF
       ! Rescale the velocities
@@ -2026,8 +2102,7 @@ CONTAINS
             END DO
 
             ! If requested and the system is not periodic, subtract the angular velocity
-            CALL compute_rcom(particles%els, is_fixed, rcom)
-            CALL compute_vang(particles%els, is_fixed, rcom, vang)
+            CALL compute_conserved_rotation(particles%els, is_fixed, rcom, vang)
             ! SQRT(DOT_PRODUCT(vang,vang))>angvel_tol
             IF (DOT_PRODUCT(vang, vang) > (angvel_tol*angvel_tol)) THEN
                CALL subtract_vang(particles%els, is_fixed, rcom, vang)
@@ -2035,7 +2110,7 @@ CONTAINS
                ! Rescale velocities after removal
                temp_old = md_ener%temp_part/kelvin
                CALL scale_velocity(subsys, md_ener, temp_old, 0.0_dp, iw)
-               CALL compute_vang(particles%els, is_fixed, rcom, vang_new)
+               CALL compute_conserved_rotation(particles%els, is_fixed, rcom, vang_new)
                IF (iw > 0) THEN
                   WRITE (UNIT=iw, FMT="(T2,A,T30,3(1X,F16.10))") &
                      'MD_VEL| Old VANG [a.u.]', vang(1:3)
@@ -2140,6 +2215,10 @@ CONTAINS
          core_particle_set => core_particles%els
       END IF
 
+      IF (simpar%ensemble /= reftraj_ensemble) THEN
+         CALL abort_if_atom_without_mass_is_no_virtual_site(subsys)
+      END IF
+
       CALL initialize_velocities(simpar, &
                                  particle_set, &
                                  molecule_kinds=molecule_kinds, &
@@ -2206,6 +2285,60 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE setup_velocities
+
+! **************************************************************************************************
+!> \brief Stops the run when an atom without mass is not the site of an active virtual-site
+!>        constraint: only this constraint gives an atom without mass a position in every MD step
+!> \param subsys ...
+! **************************************************************************************************
+   SUBROUTINE abort_if_atom_without_mass_is_no_virtual_site(subsys)
+
+      TYPE(cp_subsys_type), POINTER                      :: subsys
+
+      CHARACTER(LEN=default_string_length)               :: kind_name
+      INTEGER                                            :: first_atom, iatom, imolecule, ivsite, &
+                                                            nvsite
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: is_virtual_site
+      REAL(KIND=dp)                                      :: mass
+      TYPE(global_constraint_type), POINTER              :: gci
+      TYPE(molecule_list_type), POINTER                  :: molecules
+      TYPE(particle_list_type), POINTER                  :: particles
+      TYPE(vsite_constraint_type), DIMENSION(:), POINTER :: vsite_list
+
+      CALL cp_subsys_get(subsys, gci=gci, molecules=molecules, particles=particles)
+
+      ALLOCATE (is_virtual_site(particles%n_els), SOURCE=.FALSE.)
+      DO imolecule = 1, molecules%n_els
+         CALL get_molecule(molecules%els(imolecule), first_atom=first_atom)
+         CALL get_molecule_kind(molecules%els(imolecule)%molecule_kind, nvsite=nvsite, &
+                                vsite_list=vsite_list)
+         DO ivsite = 1, nvsite
+            IF (.NOT. vsite_list(ivsite)%restraint%active) THEN
+               is_virtual_site(first_atom - 1 + vsite_list(ivsite)%a) = .TRUE.
+            END IF
+         END DO
+      END DO
+      IF (ASSOCIATED(gci)) THEN
+         DO ivsite = 1, gci%nvsite
+            IF (.NOT. gci%vsite_list(ivsite)%restraint%active) THEN
+               is_virtual_site(gci%vsite_list(ivsite)%a) = .TRUE.
+            END IF
+         END DO
+      END IF
+
+      DO iatom = 1, particles%n_els
+         CALL get_atomic_kind(particles%els(iatom)%atomic_kind, mass=mass, name=kind_name)
+         IF (mass == 0.0_dp .AND. .NOT. is_virtual_site(iatom)) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "Atom "//TRIM(ADJUSTL(cp_to_string(iatom)))//" of kind "//TRIM(kind_name)// &
+                          " has MASS 0 and is not placed by a VIRTUAL_SITE constraint. The MD"// &
+                          " integrators cannot compute the position of an atom without mass. To"// &
+                          " keep an atom at its position, give its kind a mass and list the atom"// &
+                          " in MOTION%CONSTRAINT%FIXED_ATOMS.")
+         END IF
+      END DO
+
+   END SUBROUTINE abort_if_atom_without_mass_is_no_virtual_site
 
 ! **************************************************************************************************
 !> \brief   Perform the initialization for a cascade run
@@ -2380,7 +2513,7 @@ CONTAINS
                END IF
             END DO
             ! Compute vcom, ecom and ekin for printout
-            CALL compute_vcom(particle_set, is_fixed, vcom, ecom)
+            CALL compute_vcom(particle_set, is_fixed, vcom, ecom, simpar%nfree_rot_transl)
             ekin = compute_ekin(particle_set) - ecom
             IF (simpar%nfree == 0) THEN
                CPASSERT(ekin == 0.0_dp)

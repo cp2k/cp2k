@@ -30,14 +30,15 @@
       EXTRAPOLATION_ORDER 3
     &END QS
     &SCF
-      EPS_SCF 1.0E-9
+      EPS_SCF 1.0E-10
       MAX_SCF 40
       SCF_GUESS CORE
       &OT
+        MINIMIZER DIIS
         PRECONDITIONER FULL_ALL
       &END OT
       &OUTER_SCF
-        EPS_SCF 1.0E-9
+        EPS_SCF 1.0E-10
         MAX_SCF 3
         OPTIMIZER NONE
         TYPE NONE

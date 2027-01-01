@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -871,7 +871,7 @@ CONTAINS
       ALLOCATE (kernel_scf(-n_range:n_range))
       ALLOCATE (kern_1_scf(-n_range:n_range))
 
-      !Lengthes of the box (use FFT dimension)
+      !Lengths of the box (use FFT dimension)
       a1 = hgrid*REAL(n01, KIND=dp)
       a2 = hgrid*REAL(n02, KIND=dp)
       a3 = hgrid*REAL(n03, KIND=dp)

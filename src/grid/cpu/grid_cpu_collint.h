@@ -1,6 +1,6 @@
 /*----------------------------------------------------------------------------*/
 /*  CP2K: A general program to perform molecular dynamics simulations         */
-/*  Copyright 2000-2026 CP2K developers group <https://cp2k.org>              */
+/*  Copyright 2000-2027 CP2K developers group <https://cp2k.org>              */
 /*                                                                            */
 /*  SPDX-License-Identifier: BSD-3-Clause                                     */
 /*----------------------------------------------------------------------------*/
@@ -274,7 +274,7 @@ static inline void __attribute__((always_inline)) ortho_cxy_to_grid_low(
  * \brief Collocates coefficients C_xy onto the grid for orthorhombic case.
  * \author Ole Schuett
  ******************************************************************************/
-static inline void ortho_cxy_to_grid(
+static inline void __attribute__((always_inline)) ortho_cxy_to_grid(
     const int lp, const int kg1, const int kg2, const int cmax,
     const double pol[3][lp + 1][2 * cmax + 1], const int map[3][2 * cmax + 1],
     const int sections[3][2 * cmax + 1], const int npts_local[3],
@@ -296,21 +296,9 @@ static inline void ortho_cxy_to_grid(
 
     memset(cx, 0, cx_size * sizeof(double));
 
-    // Generate separate branches for low values of lp gives up to 30% speedup.
-    if (lp <= GRID_MAX_LP_OPTIMIZED) {
-      GRID_PRAGMA_UNROLL(GRID_MAX_LP_OPTIMIZED + 1)
-      for (int ilp = 0; ilp <= GRID_MAX_LP_OPTIMIZED; ilp++) {
-        if (lp == ilp) {
-          ortho_cxy_to_grid_low(ilp, j1, j2, kg1, kg2, jg1, jg2, cmax, pol, map,
-                                sections, npts_local, sphere_bounds_iter, cx,
-                                cxy, grid);
-        }
-      }
-    } else {
-      ortho_cxy_to_grid_low(lp, j1, j2, kg1, kg2, jg1, jg2, cmax, pol, map,
-                            sections, npts_local, sphere_bounds_iter, cx, cxy,
-                            grid);
-    }
+    ortho_cxy_to_grid_low(lp, j1, j2, kg1, kg2, jg1, jg2, cmax, pol, map,
+                          sections, npts_local, sphere_bounds_iter, cx, cxy,
+                          grid);
   }
 }
 
@@ -482,12 +470,24 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
 #if (GRID_DO_COLLOCATE)
     // collocate
     ortho_cxyz_to_cxy(lp, k1, k2, cmax, pol, cxyz, cxy);
-    ortho_cxy_to_grid(lp, kg1, kg2, cmax, pol, map, sections, npts_local,
-                      sphere_bounds_iter, cxy, grid);
-#else
+#endif
+
+    // Specialize the entire row loop once per pair of planes.
+    if (lp <= GRID_MAX_LP_OPTIMIZED) {
+      GRID_PRAGMA_UNROLL(GRID_MAX_LP_OPTIMIZED + 1)
+      for (int ilp = 0; ilp <= GRID_MAX_LP_OPTIMIZED; ilp++) {
+        if (lp == ilp) {
+          ortho_cxy_to_grid(ilp, kg1, kg2, cmax, pol, map, sections, npts_local,
+                            sphere_bounds_iter, cxy, grid);
+        }
+      }
+    } else {
+      ortho_cxy_to_grid(lp, kg1, kg2, cmax, pol, map, sections, npts_local,
+                        sphere_bounds_iter, cxy, grid);
+    }
+
+#if (!GRID_DO_COLLOCATE)
     // integrate
-    ortho_cxy_to_grid(lp, kg1, kg2, cmax, pol, map, sections, npts_local,
-                      sphere_bounds_iter, cxy, grid);
     ortho_cxyz_to_cxy(lp, k1, k2, cmax, pol, cxyz, cxy);
 #endif
   }
@@ -532,7 +532,7 @@ static inline void __attribute__((always_inline)) general_ci_to_grid(
   for (int istart = ismin; istart <= ismax; istart++) {
     const int istop = imin(ismax, istart + sections_i[istart - index_min[0]]);
     if (map_i[istart - index_min[0]] < 0) {
-      istart = istop; // skip over out-of-bounds indicies
+      istart = istop; // skip over out-of-bounds indices
       continue;
     }
 
@@ -713,7 +713,7 @@ static inline void __attribute__((always_inline)) general_cij_to_grid(
   for (int j = jsmin; j <= jsmax; j++) {
     const int jg = map_j[j - index_min[1]];
     if (jg < 0) {
-      j += sections_j[j - index_min[1]]; // skip over out-of-bounds indicies
+      j += sections_j[j - index_min[1]]; // skip over out-of-bounds indices
       continue;
     }
 
@@ -800,7 +800,7 @@ general_precompute_mapping(const int index_min, const int index_max,
                            const int shift_local, const int npts_global,
                            const int bounds[2], int map[], int sections[]) {
 
-  // Precompute mapping from continous grid indices to pbc wraped.
+  // Precompute mapping from continuous grid indices to pbc wraped.
   bool has_valid = false;
   for (int k = index_min; k <= index_max; k++) {
     const int kg = modulo(k - shift_local, npts_global);
@@ -938,7 +938,7 @@ static inline void __attribute__((always_inline)) general_cijk_kloop_low(
   for (int k = index_min[2]; k <= index_max[2]; k++) {
     const int kg = map_k[k - index_min[2]];
     if (kg < 0) {
-      k += sections_k[k - index_min[2]]; // skip over out-of-bounds indicies
+      k += sections_k[k - index_min[2]]; // skip over out-of-bounds indices
       continue;
     }
 

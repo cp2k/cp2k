@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -1242,9 +1242,11 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="POTENTIAL_FILE_NAME", &
-                          description="Pseudopotential library for this kind. By default, CP2K searches the files "// &
-                          "specified by [POTENTIAL_FILE_NAME](#CP2K_INPUT.FORCE_EVAL.DFT.POTENTIAL_FILE_NAME) in DFT.", &
-                          usage="POTENTIAL_FILE_NAME <PSEUDO-POTENTIAL-FILE-NAME>", default_c_val="-", n_var=1)
+                          description="Name of the pseudopotential file for this kind, optionally including a path. "// &
+                          "For POTENTIAL UPF, this selects the original UPF file. "// &
+                          "Otherwise it selects a library file, overriding the DFT section.", &
+                          usage="POTENTIAL_FILE_NAME <PSEUDO-POTENTIAL-FILE-NAME>", &
+                          type_of_var=lchar_t, default_lc_val="-", n_var=1)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -1271,7 +1273,8 @@ CONTAINS
                           "and outer-core pseudospinors. "// &
                           "Set [GRPP_CORE_ELECTRONS](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND.GRPP_CORE_ELECTRONS) for each "// &
                           "GRPP kind and enable DFT%SOC for spin-orbit coupling. `POTENTIAL UPF <file>` reads a Unified "// &
-                          "Pseudopotential Format file. Use `POTENTIAL ALL` for all-electron calculations or "// &
+                          "Pseudopotential Format file. With POTENTIAL UPF, specify the file using "// &
+                          "KIND%POTENTIAL_FILE_NAME. Use `POTENTIAL ALL` for all-electron calculations or "// &
                           "`POTENTIAL CNEO` for quantum nuclei.", &
                           usage="POTENTIAL [type] <name-or-file>", type_of_var=char_t, &
                           default_c_vals=[" ", " "], &
@@ -2000,7 +2003,7 @@ CONTAINS
       CPASSERT(.NOT. ASSOCIATED(section))
       NULLIFY (keyword)
       CALL section_create(section, __LOCATION__, TRIM(header), &
-                          description="Speficy bonds (via atom kinds) for fine tuning of 1-2 "// &
+                          description="Specify bonds (via atom kinds) for fine tuning of 1-2 "// &
                           "exclusion lists. If this section is not present the 1-2 exclusion is "// &
                           "applied to all bond kinds. When this section is present the 1-2 exclusion "// &
                           "is applied ONLY to the bonds defined herein. This section allows ONLY fine tuning of 1-2 "// &
@@ -2518,8 +2521,8 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, &
                           name="N", &
-                          description="principal quantum number of the "// &
-                          "orbitals to which the correction is applied. Ignored unless pwdft is used for the calculations", &
+                          description="Principal quantum number of the corrected shell. "// &
+                          "Required for tensorial DFT+U in Quickstep and also used by PWDFT.", &
                           repeats=.FALSE., &
                           n_var=1, &
                           type_of_var=integer_t, &
@@ -2542,7 +2545,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, &
                           name="J", &
-                          description="J parameter in the theory of Dudarev et al. Ignored unless pwdft is used", &
+                          description="Hund's J for Lowdin or tensorial DFT+U in Quickstep, or for PWDFT.", &
                           repeats=.FALSE., &
                           n_var=1, &
                           type_of_var=real_t, &
@@ -2750,70 +2753,6 @@ CONTAINS
                           type_of_var=real_t, &
                           default_r_vals=[0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp], &
                           usage="SHELL_CHARGE 0.0 0.0 1.0 0.0")
-      CALL section_add_keyword(subsection, keyword)
-      CALL keyword_release(keyword)
-
-      CALL section_add_subsection(section, subsection)
-      CALL section_release(subsection)
-
-      NULLIFY (subsection)
-
-      CALL section_create(subsection, __LOCATION__, &
-                          name="MINIMUM_TRACKING_LINEAR_RESPONSE", &
-                          description="Controls the minimum tracking linear response "// &
-                          "procedure used to compute Hubbard U and Hund's J parameters. "// &
-                          "In this approach, a localized perturbation is applied to a "// &
-                          "selected +U +J subspace located on the specific atom "// &
-                          "and the response of the subspace averaged Hartree+XC interactions "// &
-                          "with respect to the perturbation is calculated as the U and J values.", &
-                          n_keywords=3, &
-                          n_subsections=0, &
-                          repeats=.FALSE.)
-
-      CALL keyword_create(keyword, __LOCATION__, &
-                          name="_SECTION_PARAMETERS_", &
-                          description="Enables or disables the MINIMUM_TRACKING_LINEAR_RESPONSE "// &
-                          "section.", &
-                          usage="&MINIMUM_TRACKING_LINEAR_RESPONSE ON", &
-                          default_l_val=.FALSE., &
-                          lone_keyword_l_val=.TRUE.)
-      CALL section_add_keyword(subsection, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, &
-                          name="INDEX_PERTURBED_ATOM", &
-                          description="Index of the atom to which the perturbing potential "// &
-                          "is applied in the minimum-tracking linear-response "// &
-                          "calculation. The index is the order of atoms in "// &
-                          "the full structure.", &
-                          repeats=.FALSE., &
-                          n_var=1, &
-                          type_of_var=integer_t, &
-                          default_i_val=-1, &
-                          usage="INDEX_PERTURBED_ATOM 5")
-      CALL section_add_keyword(subsection, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, &
-                          name="PERTURBATION_STRENGTH", &
-                          description="Specifies the list of perturbation strengths used "// &
-                          "in the minimum tracking linear response calculation of U and J "// &
-                          "parameters. Each value defines the magnitude of an applied "// &
-                          "constraining potential in a separate perturbation calculation. "// &
-                          "If no unit is given, values are interpreted in hartree "// &
-                          "(atomic units). Explicit units such as [eV] may be provided "// &
-                          "in the input. At least 3 and at most 9 values must be given.", &
-                          repeats=.FALSE., &
-                          n_var=-1, &
-                          type_of_var=real_t, &
-                          unit_str="hartree", &
-                          default_r_vals=[ &
-                          cp_unit_to_cp2k(value=-0.2_dp, unit_str="eV"), &
-                          cp_unit_to_cp2k(value=-0.1_dp, unit_str="eV"), &
-                          cp_unit_to_cp2k(value=0.0_dp, unit_str="eV"), &
-                          cp_unit_to_cp2k(value=0.1_dp, unit_str="eV"), &
-                          cp_unit_to_cp2k(value=0.2_dp, unit_str="eV")], &
-                          usage="PERTURBATION_STRENGTH [eV] -0.20 -0.10 0.00 0.10 0.20")
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
 

@@ -80,11 +80,11 @@
 /src/negf_*                  @dryndyk
 
 # Post Hartree-Fock
-/src/mp2_*                   @JWilhelm @fstein93
+/src/mp2_*                   @fstein93
 /src/rpa_*                   @JWilhelm @fstein93
-/src/bandstructure/          @JWilhelm @fstein93
-/src/ri_rs/                  @JWilhelm @fstein93
-/src/auto_ri_*               @JWilhelm @fstein93
+/src/bandstructure/          @JWilhelm
+/src/ri_rs/                  @JWilhelm
+/src/auto_ri_*               @JWilhelm
 
 # Post SCF
 /src/qs_scf_post_*           @marci73

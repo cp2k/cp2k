@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -1641,7 +1641,7 @@ CONTAINS
                IF (.NOT. line_search) THEN
                   ! we just changed the direction and
                   ! we have only E and grad from the current step
-                  ! it is not enouhg to compute step_size - just guess it
+                  ! it is not enough to compute step_size - just guess it
                   e0 = energy_new
                   g0 = 0.0_dp
                   DO ispin = 1, nspins
@@ -2010,7 +2010,7 @@ CONTAINS
 
       END SELECT
 
-      ! penalty amplitude adjusts the strenght of volume conservation
+      ! penalty amplitude adjusts the strength of volume conservation
       penalty_amplitude = optimizer%opt_penalty%penalty_strength
 
       ! preconditioner control
@@ -3997,7 +3997,7 @@ CONTAINS
                                  IF (nmins < 1) THEN
                                     IF (unit_nr > 0) THEN
                                        WRITE (unit_nr, '(T3,A)') &
-                                          "Cubic approximation gives zero soultions! Use quadratic approximation"
+                                          "Cubic approximation gives zero solutions! Use quadratic approximation"
                                     END IF
                                     use_quadratic_approximation = .TRUE.
                                     use_cubic_approximation = .TRUE.
@@ -5092,7 +5092,7 @@ CONTAINS
          my_penalty_local = penalty_occ_local
       END IF
 
-      ! use this otherways unused variables
+      ! use this otherwise unused variables
       CALL dbcsr_get_info(matrix=m_ks, nfullrows_total=nao)
       CALL dbcsr_get_info(matrix=m_s, nfullrows_total=nao)
       CALL dbcsr_get_info(matrix=m_t, nfullrows_total=nao)
@@ -5665,7 +5665,7 @@ CONTAINS
          CALL dbcsr_set(m_temp_oo_3, 0.0_dp)
          CALL dbcsr_set_diag(m_temp_oo_3, z2)
          ! TODO: print this matrix to make sure its block structure is fine
-         ! and there are no unecessary elements
+         ! and there are no unnecessary elements
 
          CALL dbcsr_multiply("N", "N", 4.0_dp, &
                              m_temp_oo_2, &

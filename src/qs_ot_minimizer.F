@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -35,14 +35,17 @@ MODULE qs_ot_minimizer
    USE mathlib,                         ONLY: diamat_all
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
-   USE preconditioner,                  ONLY: apply_preconditioner,&
-                                              apply_preconditioner_complex_batch
+   USE preconditioner,                  ONLY: apply_preconditioner_complex_batch
    USE preconditioner_types,            ONLY: preconditioner_p_type
-   USE qs_ot,                           ONLY: qs_ot_get_derivative,&
-                                              qs_ot_get_derivative_ref
+   USE qs_ot,                           ONLY: qs_ot_apply_preconditioner,&
+                                              qs_ot_get_derivative,&
+                                              qs_ot_get_derivative_ref,&
+                                              qs_ot_project_tangent_complex
    USE qs_ot_kp,                        ONLY: qs_ot_get_derivative_complex,&
                                               qs_ot_get_derivative_local_batch,&
                                               qs_ot_get_derivative_ref_complex,&
+                                              qs_ot_local_channels,&
+                                              qs_ot_local_gradient_type,&
                                               qs_ot_prepare_complex_tangent_metric,&
                                               qs_ot_prepare_complex_tangent_metric_batch,&
                                               qs_ot_project_gradient
@@ -61,6 +64,7 @@ MODULE qs_ot_minimizer
               lbfgs_history_restart_required, &
               lbfgs_response_secant_parameters, &
               lbfgs_step_restart_required, &
+              ot_derivative_search_step, &
               ot_mermin_response_assess, &
               ot_mermin_response_candidate_preferred, &
               ot_mermin_response_compare, &
@@ -70,7 +74,7 @@ MODULE qs_ot_minimizer
               ot_mermin_secant_curvature, &
               ot_mini, &
               ot_mini_prepare, &
-              ot_mini_prepare_gradient
+              ot_two_point_search_step, ot_three_point_interpolate
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_minimizer'
    ! Energy interpolation cannot bound a zero-occupation component of the direction.
@@ -229,7 +233,7 @@ CONTAINS
 ! still things remain basically the same, since there are no constraints between the different qs_ot_env
 ! we only should take care that the various scalar products are taken over the full vectors.
 ! all the information needed and collected can be stored in the fist qs_ot_env only
-! (indicating that the data type for the gradient/position and minization should be separated)
+! (indicating that the data type for the gradient/position and minimization should be separated)
 !
 ! **************************************************************************************************
 !> \brief ...
@@ -240,12 +244,13 @@ CONTAINS
 !> \param matrix_hc_physical_im imaginary component of matrix_hc_physical
 !> \param para_env_inter_kp communicator between distributed k-point groups
 !> \param gradient_only return after evaluating the current OT gradient
-!> \param gradient_prepared reuse a gradient evaluated by ot_mini_prepare_gradient
-!> \param restart_history pending restart from ot_mini_prepare; absent prepares here
+!> \param gradient_prepared reuse a gradient evaluated by a gradient-only call
+!> \param restart_history restart already performed by ot_mini_prepare; absent prepares here
+!> \param local_hc dense products and column weights for single-rank k-point SCF
 ! **************************************************************************************************
    SUBROUTINE ot_mini(qs_ot_env, matrix_hc, matrix_hc_im, &
                       matrix_hc_physical, matrix_hc_physical_im, para_env_inter_kp, &
-                      gradient_only, gradient_prepared, restart_history)
+                      gradient_only, gradient_prepared, restart_history, local_hc)
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_hc
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
@@ -255,6 +260,8 @@ CONTAINS
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_inter_kp
       LOGICAL, INTENT(IN), OPTIONAL                      :: gradient_only, gradient_prepared, &
                                                             restart_history
+      TYPE(qs_ot_local_gradient_type), INTENT(IN), &
+         OPTIONAL                                        :: local_hc(:)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ot_mini'
 
@@ -280,15 +287,10 @@ CONTAINS
       ELSE
          CALL ot_mini_prepare(qs_ot_env, restart, para_env_inter_kp)
       END IF
-      IF (restart) THEN
-         DO ispin = 1, nspin
-            CALL qs_ot_reset_history(qs_ot_env(ispin))
-         END DO
-         reuse_gradient = .FALSE.
-      END IF
+      IF (restart) reuse_gradient = .FALSE.
 
-      IF (qs_ot_env(1)%optimize_virtuals .AND. .NOT. reuse_gradient) THEN
-         CPASSERT(PRESENT(matrix_hc_physical) .OR. qs_ot_env(1)%energy_only)
+      IF (qs_ot_env(1)%optimize_virtuals .AND. .NOT. reuse_gradient .AND. .NOT. qs_ot_env(1)%energy_only) THEN
+         CPASSERT(PRESENT(local_hc) .OR. PRESENT(matrix_hc_physical))
       END IF
       npasses = 1
       IF (PRESENT(matrix_hc_physical)) THEN
@@ -304,13 +306,14 @@ CONTAINS
          qs_ot_env(1)%gradient = 0.0_dp
          local_gradient = .FALSE.
          IF (do_ks .AND. qs_ot_env(1)%has_complex_kpoint_state) THEN
-            IF (.NOT. PRESENT(matrix_hc_im)) THEN
-               CPABORT("Complex k-point OT derivative requires imaginary H(k)*C(k).")
-            END IF
-            local_gradient = qs_ot_env(1)%para_env%num_pe == 1
+            local_gradient = qs_ot_local_channels(qs_ot_env)
             IF (local_gradient) THEN
-               CALL qs_ot_get_derivative_local_batch(qs_ot_env, matrix_hc, matrix_hc_im, &
-                                                     matrix_hc_physical, matrix_hc_physical_im)
+               IF (PRESENT(local_hc)) THEN
+                  CALL qs_ot_get_derivative_local_batch(qs_ot_env, local_hc)
+               ELSE
+                  CPASSERT(ASSOCIATED(matrix_hc) .AND. PRESENT(matrix_hc_im))
+                  CALL qs_ot_get_derivative_local_batch(qs_ot_env, matrix_hc=matrix_hc, matrix_hc_im=matrix_hc_im)
+               END IF
             END IF
          END IF
          DO ispin = 1, nspin
@@ -416,7 +419,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Prepare projection metrics and synchronize pending history restarts before building gradients.
 !> \param qs_ot_env OT channel environments
-!> \param restart_history whether ot_mini must restart and evaluate a gradient, even on an energy-only step
+!> \param restart_history whether history was reset and a fresh gradient is required
 !> \param para_env_inter_kp communicator between distributed k-point groups
 ! **************************************************************************************************
    SUBROUTINE ot_mini_prepare(qs_ot_env, restart_history, para_env_inter_kp)
@@ -439,36 +442,13 @@ CONTAINS
          IF (ASSOCIATED(para_env_inter_kp)) CALL para_env_inter_kp%max(restart)
       END IF
       restart_history = restart /= 0
+      ! The Mermin response schedule must see the same history as the gradient.
+      IF (restart_history) THEN
+         DO ispin = 1, SIZE(qs_ot_env)
+            CALL qs_ot_reset_history(qs_ot_env(ispin))
+         END DO
+      END IF
    END SUBROUTINE ot_mini_prepare
-
-! **************************************************************************************************
-!> \brief Evaluate the current OT derivative without advancing the minimizer.
-!> \param qs_ot_env OT channel environments
-!> \param matrix_hc real H*C products
-!> \param matrix_hc_im imaginary H*C products
-!> \param matrix_hc_physical occupation-weighted real H*C products
-!> \param matrix_hc_physical_im occupation-weighted imaginary H*C products
-!> \param para_env_inter_kp communicator between distributed K-point groups
-!> \param restart_history pending restart from ot_mini_prepare; absent prepares here
-! **************************************************************************************************
-   SUBROUTINE ot_mini_prepare_gradient(qs_ot_env, matrix_hc, matrix_hc_im, &
-                                       matrix_hc_physical, matrix_hc_physical_im, para_env_inter_kp, &
-                                       restart_history)
-      TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_hc
-      TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
-         POINTER                                         :: matrix_hc_im
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN), &
-         OPTIONAL                                        :: matrix_hc_physical, matrix_hc_physical_im
-      TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_inter_kp
-      LOGICAL, INTENT(IN), OPTIONAL                      :: restart_history
-
-      CALL ot_mini(qs_ot_env, matrix_hc, matrix_hc_im=matrix_hc_im, &
-                   matrix_hc_physical=matrix_hc_physical, &
-                   matrix_hc_physical_im=matrix_hc_physical_im, &
-                   para_env_inter_kp=para_env_inter_kp, gradient_only=.TRUE., restart_history=restart_history)
-
-   END SUBROUTINE ot_mini_prepare_gradient
 
 ! **************************************************************************************************
 !> \brief Normalize fixed-occupation search blocks by their k-point weight.
@@ -524,7 +504,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE ot_apply_channel_preconditioner(qs_ot_env, matrix_in, matrix_out, &
                                               matrix_in_im, matrix_out_im, identity_scale)
-      TYPE(qs_ot_type), INTENT(IN)                       :: qs_ot_env
+      TYPE(qs_ot_type)                                   :: qs_ot_env
       TYPE(dbcsr_type), POINTER                          :: matrix_in, matrix_out, matrix_in_im, &
                                                             matrix_out_im
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: identity_scale
@@ -534,11 +514,11 @@ CONTAINS
       scale = 1.0_dp
       IF (ASSOCIATED(qs_ot_env%preconditioner)) THEN
          IF (qs_ot_env%has_complex_kpoint_state) THEN
-            CALL apply_preconditioner(qs_ot_env%preconditioner, matrix_in, matrix_in_im, matrix_out, matrix_out_im)
+            CALL qs_ot_apply_preconditioner(qs_ot_env, matrix_in, matrix_in_im, matrix_out, matrix_out_im)
             CPASSERT(qs_ot_env%kpoint_weight > 0.0_dp)
             scale = qs_ot_kpoint_preconditioner_scale(qs_ot_env%kpoint_weight)
          ELSE
-            CALL apply_preconditioner(qs_ot_env%preconditioner, matrix_in, matrix_out)
+            CALL qs_ot_apply_preconditioner(qs_ot_env, matrix_in, matrix_out)
          END IF
       ELSE
          CALL dbcsr_copy(matrix_out, matrix_in)
@@ -596,7 +576,15 @@ CONTAINS
          CALL apply_preconditioner_complex_batch(preconditioners, matrix_in, matrix_out, handled, &
                                                  qs_ot_env(1)%preconditioner_gemm, scales)
       END IF
-      IF (handled) RETURN
+      IF (handled) THEN
+         DO i = 1, SIZE(qs_ot_env)
+            IF (qs_ot_env(i)%settings%ot_algorithm == 'TOD') THEN
+               CALL qs_ot_project_tangent_complex(qs_ot_env(i), &
+                                                  matrix_out(1, i)%matrix, matrix_out(2, i)%matrix)
+            END IF
+         END DO
+         RETURN
+      END IF
       DO i = 1, SIZE(qs_ot_env)
          CALL ot_apply_channel_preconditioner(qs_ot_env(i), matrix_in(1, i)%matrix, &
                                               matrix_out(1, i)%matrix, matrix_in(2, i)%matrix, &
@@ -1656,22 +1644,75 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'do_line_search_3pnt'
 
       INTEGER                                            :: best_index, count, handle, i
-      REAL(KIND=dp)                                      :: best_energy, denom, ds, fa, fb, fc, nom, &
-                                                            pos, tol, val, xa, xb, xc
+      LOGICAL                                            :: derivative_accepted, real_fixed_search, &
+                                                            trial_gradient_available
+      REAL(KIND=dp)                                      :: best_energy, ds, energy_resolution, pos, &
+                                                            tol, val
 
       CALL timeset(routineN, handle)
 
+      trial_gradient_available = .NOT. qs_ot_env(1)%energy_only
+      real_fixed_search = .NOT. qs_ot_env(1)%settings%do_ener .AND. .NOT. qs_ot_env(1)%has_complex_kpoint_state .AND. &
+         qs_ot_env(1)%settings%ot_method == "LBFG"
       qs_ot_env(1)%line_search_might_be_done = .FALSE.
       qs_ot_env(1)%energy_only = .TRUE.
 
       ! a three point interpolation based on the energy
       qs_ot_env(1)%line_search_count = qs_ot_env(1)%line_search_count + 1
       count = qs_ot_env(1)%line_search_count
+      CPASSERT(count <= SIZE(qs_ot_env(1)%ot_pos))
       qs_ot_env(1)%ot_energy(count) = qs_ot_env(1)%etotal
+      energy_resolution = 16.0_dp*EPSILON(1.0_dp)* &
+                          MAX(1.0_dp, ABS(qs_ot_env(1)%ot_energy(1)), ABS(qs_ot_env(1)%etotal))
+      ! The virtual-orbital search already saved its physical slope for energy interpolation.
+      IF (count == 1 .AND. .NOT. qs_ot_env(1)%optimize_virtuals) THEN
+         qs_ot_env(1)%ot_grad(1) = 0.0_dp
+         IF (use_three_point_mermin_search(qs_ot_env) .OR. real_fixed_search) THEN
+            IF (qs_ot_env(1)%gradient < 0.0_dp .AND. &
+                ABS(qs_ot_env(1)%gradient*qs_ot_env(1)%ds_min*0.8_dp) <= energy_resolution) THEN
+               ! A previous interpolation may have reduced the trial step below numerical resolution.
+               ! Start the derivative search at least at the requested step size.
+               qs_ot_env(1)%ds_min = MAX(qs_ot_env(1)%ds_min, qs_ot_env(1)%settings%ds_min)
+               qs_ot_env(1)%ot_grad(1) = qs_ot_env(1)%gradient
+            END IF
+         END IF
+      END IF
+      IF (count > 1 .AND. .NOT. qs_ot_env(1)%optimize_virtuals .AND. qs_ot_env(1)%ot_grad(1) < 0.0_dp) THEN
+         CPASSERT(trial_gradient_available)
+         CPASSERT(ieee_is_finite(qs_ot_env(1)%gradient))
+         qs_ot_env(1)%ot_grad(count) = qs_ot_env(1)%gradient
+         IF (count < SIZE(qs_ot_env(1)%ot_pos)) THEN
+            CALL ot_derivative_search_step(qs_ot_env(1)%ot_pos(1:count), &
+                                           qs_ot_env(1)%ot_grad(1:count), qs_ot_env(1)%ot_energy(1:count), energy_resolution, &
+                                           qs_ot_env(1)%ot_pos(count + 1), derivative_accepted)
+            pos = qs_ot_env(1)%ot_pos(count + 1)
+         ELSE
+            pos = qs_ot_env(1)%ot_pos(count)
+            derivative_accepted = .FALSE.
+         END IF
+         IF (.NOT. derivative_accepted .AND. ANY(pos == qs_ot_env(1)%ot_pos(1:count))) THEN
+            ! Return an evaluated point within the energy resolution if bracketing stalls.
+            ! The SCF iteration still has to satisfy its physical convergence criterion.
+            best_index = MINLOC(ABS(qs_ot_env(1)%ot_grad(1:count)), DIM=1, &
+                                MASK=qs_ot_env(1)%ot_energy(1:count) <= qs_ot_env(1)%ot_energy(1) + energy_resolution)
+            pos = qs_ot_env(1)%ot_pos(best_index)
+            ! The selected point need not satisfy the curvature test. Restart the CG history.
+            qs_ot_env(1)%ot_grad(1) = 0.0_dp
+            derivative_accepted = .TRUE.
+         END IF
+         qs_ot_env(1)%energy_only = .FALSE.
+         qs_ot_env(1)%line_search_might_be_done = derivative_accepted
+         ds = pos - qs_ot_env(1)%ot_pos(count)
+         IF (pos > 0.0_dp) qs_ot_env(1)%ds_min = pos
+         CALL take_step(ds, qs_ot_env)
+         CALL timestop(handle)
+         RETURN
+      END IF
       SELECT CASE (count)
       CASE (1)
          qs_ot_env(1)%ot_pos(count) = 0.0_dp
          qs_ot_env(1)%ot_pos(count + 1) = qs_ot_env(1)%ds_min*0.8_dp
+         IF (.NOT. qs_ot_env(1)%optimize_virtuals .AND. qs_ot_env(1)%ot_grad(1) < 0.0_dp) qs_ot_env(1)%energy_only = .FALSE.
       CASE (2)
          IF (qs_ot_env(1)%OT_energy(count) > qs_ot_env(1)%OT_energy(count - 1)) THEN
             qs_ot_env(1)%OT_pos(count + 1) = qs_ot_env(1)%ds_min*0.5_dp
@@ -1679,22 +1720,7 @@ CONTAINS
             qs_ot_env(1)%OT_pos(count + 1) = qs_ot_env(1)%ds_min*1.4_dp
          END IF
       CASE (3)
-         xa = qs_ot_env(1)%OT_pos(1)
-         xb = qs_ot_env(1)%OT_pos(2)
-         xc = qs_ot_env(1)%OT_pos(3)
-         fa = qs_ot_env(1)%OT_energy(1)
-         fb = qs_ot_env(1)%OT_energy(2)
-         fc = qs_ot_env(1)%OT_energy(3)
-         nom = (xb - xa)**2*(fb - fc) - (xb - xc)**2*(fb - fa)
-         denom = (xb - xa)*(fb - fc) - (xb - xc)*(fb - fa)
-         IF (ABS(denom) <= 1.0E-18_dp*MAX(ABS(fb - fc), ABS(fb - fa))) THEN
-            pos = xb
-         ELSE
-            pos = xb - 0.5_dp*nom/denom ! position of the stationary point
-         END IF
-         val = (pos - xa)*(pos - xb)*fc/((xc - xa)*(xc - xb)) + &
-               (pos - xb)*(pos - xc)*fa/((xa - xb)*(xa - xc)) + &
-               (pos - xc)*(pos - xa)*fb/((xb - xc)*(xb - xa))
+         CALL ot_three_point_interpolate(qs_ot_env(1)%ot_pos(1:3), qs_ot_env(1)%ot_energy(1:3), pos, val)
          best_index = 1
          DO i = 2, count
             IF (qs_ot_env(1)%OT_energy(i) < qs_ot_env(1)%OT_energy(best_index)) best_index = i
@@ -1702,9 +1728,10 @@ CONTAINS
          best_energy = qs_ot_env(1)%OT_energy(best_index)
          tol = 10.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, ABS(best_energy))
          IF (use_three_point_mermin_search(qs_ot_env) .AND. best_index /= 1 .AND. &
-             val >= best_energy - tol) THEN
+             val >= best_energy - qs_ot_env(1)%ot_energy(1) - tol) THEN
             qs_ot_env(1)%OT_pos(count + 1) = qs_ot_env(1)%OT_pos(best_index)
-         ELSE IF (val < fa .AND. val <= fb .AND. val <= fc) THEN ! OK, we go to a minimum
+         ELSE IF (val < 0.0_dp .AND. val <= qs_ot_env(1)%ot_energy(2) - qs_ot_env(1)%ot_energy(1) .AND. &
+                  val <= qs_ot_env(1)%ot_energy(3) - qs_ot_env(1)%ot_energy(1)) THEN ! Go to the fitted minimum.
             ! we take a guard against too large steps
             qs_ot_env(1)%OT_pos(count + 1) = MAX(MAXVAL(qs_ot_env(1)%OT_pos(1:3))*0.01_dp, &
                                                  MIN(pos, MAXVAL(qs_ot_env(1)%OT_pos(1:3))*4.0_dp))
@@ -1727,8 +1754,132 @@ CONTAINS
    END SUBROUTINE do_line_search_3pnt
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param qs_ot_env ...
+!> \brief Interpolate a quadratic using energy differences from its first sample.
+!> \param positions Three distinct line-search positions.
+!> \param energies Energies at the same positions.
+!> \param position Fitted stationary point, or the middle point for unresolved curvature.
+!> \param energy_change Interpolated energy relative to the first sample.
+! **************************************************************************************************
+   PURE SUBROUTINE ot_three_point_interpolate(positions, energies, position, energy_change)
+      REAL(KIND=dp), INTENT(IN)                          :: positions(3), energies(3)
+      REAL(KIND=dp), INTENT(OUT)                         :: position, energy_change
+
+      REAL(KIND=dp)                                      :: denom, fb, fc, nom, xa, xb, xc
+
+      xa = positions(1)
+      xb = positions(2)
+      xc = positions(3)
+      fb = energies(2) - energies(1)
+      fc = energies(3) - energies(1)
+      nom = (xb - xa)**2*(fb - fc) - (xb - xc)**2*fb
+      denom = (xb - xa)*(fb - fc) - (xb - xc)*fb
+      IF (ABS(denom) <= 1.0E-18_dp*MAX(ABS(fb - fc), ABS(fb))) THEN
+         position = xb
+      ELSE
+         position = xb - 0.5_dp*nom/denom
+      END IF
+      energy_change = (position - xa)*((position - xb)*fc/((xc - xa)*(xc - xb)) + &
+                                       (position - xc)*fb/((xb - xa)*(xb - xc)))
+   END SUBROUTINE ot_three_point_interpolate
+
+! **************************************************************************************************
+!> \brief Bracket a line minimum with derivatives when energy differences are unresolved.
+!> \param positions evaluated nonnegative positions, starting at zero
+!> \param derivatives directional derivatives, with a negative initial slope
+!> \param energies energies at the same evaluated positions
+!> \param energy_resolution absolute energy roundoff allowance
+!> \param next_position next trial, or the current position when accepted
+!> \param accepted current point meets sufficient-decrease and curvature conditions
+! **************************************************************************************************
+   PURE SUBROUTINE ot_derivative_search_step(positions, derivatives, energies, energy_resolution, &
+                                             next_position, accepted)
+      REAL(KIND=dp), INTENT(IN)                          :: positions(:), derivatives(:), &
+                                                            energies(:), energy_resolution
+      REAL(KIND=dp), INTENT(OUT)                         :: next_position
+      LOGICAL, INTENT(OUT)                               :: accepted
+
+      INTEGER                                            :: i, left, n, right
+      REAL(KIND=dp)                                      :: fraction, secant_position, &
+                                                            sufficient_decrease
+
+      n = SIZE(positions)
+      sufficient_decrease = energies(1) + energy_resolution + 1.0E-4_dp*positions(n)*derivatives(1)
+      accepted = ABS(derivatives(n)) <= 0.1_dp*ABS(derivatives(1)) .AND. energies(n) <= sufficient_decrease
+      next_position = positions(n)
+      IF (accepted) RETURN
+      right = 0
+      DO i = 2, n
+         sufficient_decrease = energies(1) + energy_resolution + 1.0E-4_dp*positions(i)*derivatives(1)
+         IF (derivatives(i) >= 0._dp .OR. energies(i) > sufficient_decrease) THEN
+            IF (right == 0) THEN
+               right = i
+            ELSE IF (positions(i) < positions(right)) THEN
+               right = i
+            END IF
+         END IF
+      END DO
+      IF (right == 0) THEN
+         next_position = 2._dp*MAXVAL(positions)
+         ! Positive measured curvature permits a safeguarded secant extrapolation.
+         IF (derivatives(n) > derivatives(n - 1) .AND. positions(n) > positions(n - 1)) THEN
+            secant_position = positions(n) - derivatives(n)* &
+                              (positions(n) - positions(n - 1))/(derivatives(n) - derivatives(n - 1))
+            next_position = MIN(4._dp*MAXVAL(positions), MAX(1.1_dp*MAXVAL(positions), secant_position))
+         END IF
+         RETURN
+      END IF
+      left = 1
+      DO i = 2, n
+         IF (positions(i) > positions(left) .AND. positions(i) < positions(right) .AND. derivatives(i) < 0._dp) THEN
+            sufficient_decrease = energies(1) + energy_resolution + 1.0E-4_dp*positions(i)*derivatives(1)
+            IF (energies(i) <= sufficient_decrease) left = i
+         END IF
+      END DO
+      fraction = 0.5_dp
+      IF (derivatives(right) > derivatives(left)) fraction = -derivatives(left)/(derivatives(right) - derivatives(left))
+      fraction = MAX(0.1_dp, MIN(0.9_dp, fraction))
+      next_position = positions(left) + fraction*(positions(right) - positions(left))
+   END SUBROUTINE ot_derivative_search_step
+
+! **************************************************************************************************
+!> \brief Minimize the two-point quadratic relative to the initial energy.
+!> \param delta_energy trial energy minus the initial energy
+!> \param slope initial directional energy derivative
+!> \param step trial position along the search direction
+!> \param trial_slope optional trial directional derivative for unresolved energies
+!> \return bounded next position, with the existing extrapolation fallback
+! **************************************************************************************************
+   PURE FUNCTION ot_two_point_search_step(delta_energy, slope, step, trial_slope) RESULT(position)
+      REAL(KIND=dp), INTENT(IN)                          :: delta_energy, slope, step
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: trial_slope
+      REAL(KIND=dp)                                      :: position
+
+      REAL(KIND=dp)                                      :: curvature, maximum_step, minimum_energy
+
+      IF (PRESENT(trial_slope)) THEN
+         ! Fit the derivative when the total-energy difference is unresolved.
+         IF (slope < 0.0_dp .AND. trial_slope > slope .AND. step > 0.0_dp) THEN
+            position = -slope*step/(trial_slope - slope)
+            position = MAX(step*0.01_dp, MIN(position, step*4.0_dp))
+            RETURN
+         END IF
+      END IF
+      curvature = (delta_energy - slope*step)/(step**2)
+      IF (curvature <= 0.0_dp) curvature = 1.0E-15_dp
+      position = -slope/(2.0_dp*curvature)
+      minimum_energy = (curvature*position + slope)*position
+      maximum_step = MAX(0.0_dp, step)
+      IF (minimum_energy < 0.0_dp .AND. minimum_energy <= delta_energy) THEN
+         position = MAX(maximum_step*0.01_dp, MIN(position, maximum_step*4.0_dp))
+      ELSE
+         position = maximum_step*2.0_dp
+      END IF
+
+   END FUNCTION ot_two_point_search_step
+
+! **************************************************************************************************
+!> \brief Perform the two-point quadratic line search.
+!> \param qs_ot_env orbital transformation environments
 ! **************************************************************************************************
    SUBROUTINE do_line_search_2pnt(qs_ot_env)
 
@@ -1737,14 +1888,16 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'do_line_search_2pnt'
 
       INTEGER                                            :: count, handle
-      REAL(KIND=dp)                                      :: a, b, c, ds, pos, val, x0, x1
+      LOGICAL                                            :: trial_gradient_available
+      REAL(KIND=dp)                                      :: delta_energy, ds, energy_resolution
 
       CALL timeset(routineN, handle)
 
+      trial_gradient_available = .NOT. qs_ot_env(1)%energy_only
       qs_ot_env(1)%line_search_might_be_done = .FALSE.
       qs_ot_env(1)%energy_only = .TRUE.
 
-      ! a three point interpolation based on the energy
+      ! Two energies and the initial directional derivative define the quadratic.
       qs_ot_env(1)%line_search_count = qs_ot_env(1)%line_search_count + 1
       count = qs_ot_env(1)%line_search_count
       qs_ot_env(1)%ot_energy(count) = qs_ot_env(1)%etotal
@@ -1753,24 +1906,20 @@ CONTAINS
          qs_ot_env(1)%ot_pos(count) = 0.0_dp
          qs_ot_env(1)%ot_grad(count) = qs_ot_env(1)%gradient
          qs_ot_env(1)%ot_pos(count + 1) = qs_ot_env(1)%ds_min*1.0_dp
+         ! Obtain the trial slope if the predicted decrease is below energy resolution.
+         energy_resolution = 16.0_dp*EPSILON(1.0_dp)*MAX(1.0_dp, ABS(qs_ot_env(1)%etotal))
+         qs_ot_env(1)%energy_only = ABS(qs_ot_env(1)%gradient*qs_ot_env(1)%ot_pos(2)) > &
+                                    energy_resolution
       CASE (2)
-         x0 = 0.0_dp
-         c = qs_ot_env(1)%ot_energy(1)
-         b = qs_ot_env(1)%ot_grad(1)
-         x1 = qs_ot_env(1)%ot_pos(2)
-         a = (qs_ot_env(1)%ot_energy(2) - b*x1 - c)/(x1**2)
-         IF (a <= 0.0_dp) a = 1.0E-15_dp
-         pos = -b/(2.0_dp*a)
-         val = a*pos**2 + b*pos + c
+         delta_energy = qs_ot_env(1)%ot_energy(2) - qs_ot_env(1)%ot_energy(1)
          qs_ot_env(1)%energy_only = .FALSE.
          qs_ot_env(1)%line_search_might_be_done = .TRUE.
-         IF (val < qs_ot_env(1)%ot_energy(1) .AND. val <= qs_ot_env(1)%ot_energy(2)) THEN
-            ! we go to a minimum, but ...
-            ! we take a guard against too large steps
-            qs_ot_env(1)%OT_pos(count + 1) = MAX(MAXVAL(qs_ot_env(1)%OT_pos(1:2))*0.01_dp, &
-                                                 MIN(pos, MAXVAL(qs_ot_env(1)%OT_pos(1:2))*4.0_dp))
-         ELSE ! just take an extended step
-            qs_ot_env(1)%OT_pos(count + 1) = MAXVAL(qs_ot_env(1)%OT_pos(1:2))*2.0_dp
+         IF (trial_gradient_available) THEN
+            qs_ot_env(1)%OT_pos(count + 1) = ot_two_point_search_step( &
+                                             delta_energy, qs_ot_env(1)%ot_grad(1), qs_ot_env(1)%ot_pos(2), qs_ot_env(1)%gradient)
+         ELSE
+            qs_ot_env(1)%OT_pos(count + 1) = ot_two_point_search_step( &
+                                             delta_energy, qs_ot_env(1)%ot_grad(1), qs_ot_env(1)%ot_pos(2))
          END IF
       CASE DEFAULT
          CPABORT("NYI")
@@ -2090,7 +2239,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ot_new_cg_direction'
 
       INTEGER                                            :: handle, ispin, nspin
-      LOGICAL                                            :: do_ener, do_ks, &
+      LOGICAL                                            :: derivative_search_done, do_ener, do_ks, &
                                                             preceding_response_candidate, &
                                                             use_response_candidate
       REAL(KIND=dp)                                      :: baseline_delta, beta_pr, gnorm_cross, &
@@ -2255,9 +2404,15 @@ CONTAINS
                                          qs_ot_env(1)%ot_energy(1))) beta_pr = 0.0_dp
       END IF
       IF (preceding_response_candidate) beta_pr = 0.0_dp
+      ! A verified derivative search supplies curvature even when energies round to the same value.
+      derivative_search_done = .FALSE.
+      IF (use_three_point_mermin_search(qs_ot_env) .AND. &
+          qs_ot_env(1)%line_search_count >= 2 .AND. qs_ot_env(1)%line_search_might_be_done) THEN
+         derivative_search_done = qs_ot_env(1)%ot_grad(1) < 0.0_dp
+      END IF
       IF (cg_history_restart_required( &
           ot_use_occupation_response(qs_ot_env(1)), qs_ot_env(1)%etotal, &
-          qs_ot_env(1)%response_reference_energy)) beta_pr = 0.0_dp
+          qs_ot_env(1)%response_reference_energy) .AND. .NOT. derivative_search_done) beta_pr = 0.0_dp
       beta_pr = MAX(beta_pr, 0.0_dp) ! reset to SD
 
       test_down = 0.0_dp

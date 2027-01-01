@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -248,7 +248,7 @@ CONTAINS
 !> \brief Printing of the atomic iterations when ZMP is active.
 !> \param iter  current iteration number
 !> \param deps  convergence
-!> \param atom  intormation about the atomic kind
+!> \param atom  information about the atomic kind
 !> \param iw    output file unit
 !> \author D. Varsano [daniele.varsano@nano.cnr.it]
 ! **************************************************************************************************
@@ -476,7 +476,7 @@ CONTAINS
          CASE DEFAULT
          CASE (GTO_BASIS)
             IF (.NOT. atom_basis%geometrical) THEN
-               WRITE (iw, '(/,T3,A)') "ORBITAL COEFFICENTS (Quickstep normalization)"
+               WRITE (iw, '(/,T3,A)') "ORBITAL COEFFICIENTS (Quickstep normalization)"
                im = MIN(6, SIZE(wfn, 2))
                DO l = 0, lmat
                   IF (atom_basis%nbas(l) > 0) THEN

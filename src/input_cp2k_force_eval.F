@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -31,6 +31,7 @@ MODULE input_cp2k_force_eval
    USE input_cp2k_mixed,                ONLY: create_mix_section
    USE input_cp2k_mm,                   ONLY: create_mm_section
    USE input_cp2k_nnp,                  ONLY: create_nnp_section
+   USE input_cp2k_prokyon,              ONLY: create_otf_mlff_section
    USE input_cp2k_properties_dft,       ONLY: create_properties_section
    USE input_cp2k_pwdft,                ONLY: create_pwdft_section
    USE input_cp2k_qmmm,                 ONLY: create_qmmm_section
@@ -192,6 +193,10 @@ CONTAINS
       CALL section_release(subsection)
 
       CALL create_f_env_print_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+      CALL create_otf_mlff_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 

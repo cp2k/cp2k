@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -846,7 +846,7 @@ CONTAINS
                      " Average time until cancel cc/ener calc ", &
                      worker_timings_aver(3), worker_timings_aver(4)
                END IF
-               IF (tmc_env%params%esimate_acc_prob) THEN
+               IF (tmc_env%params%estimate_acc_prob) THEN
                   WRITE (tmc_env%m_env%io_unit, *) &
                      "Estimate correct (acc/Nacc) | wrong (acc/nacc)", &
                      tmc_env%m_env%estim_corr_wrong(1), &

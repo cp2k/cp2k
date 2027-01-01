@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -51,7 +51,7 @@ MODULE libGint_wrapper
              libGint_update_fock_matrix, libGint_get_fock_matrix
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'libGint_wrapper'
 
-! Comunicates the current density to the libGint engine.
+! Communicates the current density to the libGint engine.
 ! Sets the Fock matrix on the device to zero
    INTERFACE libGint_set_density
       MODULE PROCEDURE libGint_set_density_A
@@ -65,7 +65,7 @@ MODULE libGint_wrapper
 
 CONTAINS
 ! **************************************************************************************************
-!> \brief Sets libGint internal enviroment, must be called at least once before libGint can be used
+!> \brief Sets libGint internal environment, must be called at least once before libGint can be used
 !> \param[in] actual_x_data    pointer to hfx_data
 ! **************************************************************************************************
    SUBROUTINE cp_libGint_init(actual_x_data)
@@ -74,7 +74,7 @@ CONTAINS
 #if(__LIBGINT)
       ! Init the offload library, creates an handle unique to this omp thread
       CALL libgint_init(libGint_handle)
-      ! Comunicate the chosen potential and its parameters to libGint
+      ! Communicate the chosen potential and its parameters to libGint
       IF (actual_x_data%potential_parameter%potential_type == do_potential_truncated) THEN
          ! truncated coulomb needs the C0 coefficients. We do not read or compute them,
          ! they must be already saved in C0 from the t[runcated]_c[oulomb]_g0 module
@@ -139,7 +139,7 @@ CONTAINS
 
       ! Set the multiplicative factor fac (the fraction of exact exchange times the spin factor) for libGint
       CALL libGint_set_hf_fac(libGint_handle, fac)
-      ! Comunicate max gpu mem per mpi
+      ! Communicate max gpu mem per mpi
       CALL libGint_set_max_mem(libGint_handle, memory_parameter%max_memory)
 
       ! Info about periodic cells and neighbouring cells
@@ -157,7 +157,7 @@ CONTAINS
       CALL allocate_bra(bra_p, max_pgf, nneighbors)
       CALL allocate_bra(ket_p, max_pgf, nneighbors)
 
-      ! Comunicate atomset and atom info to the engine
+      ! Communicate atomset and atom info to the engine
       jset = 1
       IF (ALLOCATED(first_set_of_atom)) DEALLOCATE (first_set_of_atom)
       ALLOCATE (first_set_of_atom(natom))
@@ -448,7 +448,7 @@ CONTAINS
 !>        Now we assign the nsgfa(iset)*b*c*d gcc integrals form this set,
 !>        along with the Pac Pad Pbc Pbd density to the Kbd Kbc Kad Kac Fock matrix
 !>
-!> \param[in] symm_fac          simmetry factor from iatom=jatom and the like
+!> \param[in] symm_fac          symmetry factor from iatom=jatom and the like
 !> \param[in] iatom             index of atom A
 !> \param[in] jatom             index of atom B
 !> \param[in] katom             index of atom C
@@ -473,13 +473,13 @@ CONTAINS
 !>                              Used as leading dimension of the AC, BC sublock, depending on transposition
 !> \param[in] nsgfd             total number of (spherical, contracted) integrals for lset.
 !>                              Used as leading dimension of the AD, BD sublock, depending on transposition
-!> \param[in] la_min            minumum angular moment in set iset of atom A
+!> \param[in] la_min            minimum angular moment in set iset of atom A
 !> \param[in] la_max            maximum angular moment in set iset of atom A
-!> \param[in] lb_min            minumum angular moment in set iset of atom B
+!> \param[in] lb_min            minimum angular moment in set iset of atom B
 !> \param[in] lb_max            maximum angular moment in set iset of atom B
-!> \param[in] lc_min            minumum angular moment in set iset of atom C
+!> \param[in] lc_min            minimum angular moment in set iset of atom C
 !> \param[in] lc_max            maximum angular moment in set iset of atom C
-!> \param[in] ld_min            minumum angular moment in set iset of atom D
+!> \param[in] ld_min            minimum angular moment in set iset of atom D
 !> \param[in] ld_max            maximum angular moment in set iset of atom D
 !> \param[in] nsgfl_a           matrix with the number of linear combinations of primitive gaussians
 !>                              for each angular moment for each set in atom A. We only read iset
@@ -539,7 +539,7 @@ CONTAINS
       !
       ! where A_LX_Y means the (Y+1) component of the Xth linear combination of the L angular moment for atom A
       !
-      ! (2) This matrix is dense, rectangular and contigous in memory, in fortran column major order.
+      ! (2) This matrix is dense, rectangular and contiguous in memory, in fortran column major order.
       ! (3) The big matrix with all pairs is block sparse triangular, only the lower part is valid.
 
       LOGICAL(1)                                         :: Tac, Tad, Tbc, Tbd

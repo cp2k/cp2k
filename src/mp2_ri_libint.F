@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -131,7 +131,7 @@ CONTAINS
    END SUBROUTINE libint_ri_mp2
 
 ! **************************************************************************************************
-!> \brief Read the auxiliary basis set for RI approxiamtion
+!> \brief Read the auxiliary basis set for RI approximation
 !> \param qs_env ...
 !> \param RI_basis_parameter ...
 !> \param RI_basis_info ...
@@ -260,7 +260,7 @@ CONTAINS
    END SUBROUTINE read_RI_basis_set
 
 ! **************************************************************************************************
-!> \brief Release the auxiliary basis set for RI approxiamtion (to be used
+!> \brief Release the auxiliary basis set for RI approximation (to be used
 !>        only in the case of basis optimization)
 !> \param RI_basis_parameter ...
 !> \param basis_S0 ...
@@ -962,7 +962,7 @@ CONTAINS
       !!!!!!!! Missing part on the density matrix
 
       !! Initialize schwarz screening matrices for near field estimates and boxing screening matrices
-      !! for far field estimates. The update is only performed if the geomtry of the system changed.
+      !! for far field estimates. The update is only performed if the geometry of the system changed.
       !! If the system is periodic, then the corresponding routines are called and some variables
       !! are initialized
 

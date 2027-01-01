@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -104,7 +104,7 @@ MODULE tmc_types
       REAL(KIND=dp)                                 :: pressure = 0.0_dp
       LOGICAL                                       :: v_isotropic = .FALSE.
       LOGICAL                                       :: mv_cen_of_mass = .FALSE.
-      LOGICAL                                       :: esimate_acc_prob = .FALSE.
+      LOGICAL                                       :: estimate_acc_prob = .FALSE.
       LOGICAL                                       :: SPECULATIVE_CANCELING = .FALSE.
       LOGICAL                                       :: use_scf_energy_info = .FALSE.
       LOGICAL                                       :: USE_REDUCED_TREE = .FALSE.
@@ -394,7 +394,7 @@ CONTAINS
    END SUBROUTINE tmc_worker_env_release
 
 ! **************************************************************************************************
-!> \brief creates a structure for storing the atom informations
+!> \brief creates a structure for storing the atom information
 !> \param atoms pointer to a list of tmc_atoms_type
 !> \param nr_atoms the amount of atoms
 !> \author Mandes 01.2013
@@ -413,7 +413,7 @@ CONTAINS
    END SUBROUTINE allocate_tmc_atom_type
 
 ! **************************************************************************************************
-!> \brief releases the structure for storing the atom informations
+!> \brief releases the structure for storing the atom information
 !> \param atoms pointer to a list of tmc_atoms_type
 !> \author Mandes 01.2013
 ! **************************************************************************************************

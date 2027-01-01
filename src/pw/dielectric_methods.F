@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -141,7 +141,7 @@ CONTAINS
 
          IF (.NOT. dielec_functiontype == rho_dependent .AND. &
              ((derivative_method == derivative_fft_use_deps) .OR. &
-              (derivative_method == derivative_fft_use_deps))) THEN
+              (derivative_method == derivative_fft_use_drho))) THEN
             CALL cp_abort(__LOCATION__, &
                           "The specified derivative method is not compatible with the type of "// &
                           "the dielectric constant function.")
@@ -223,7 +223,7 @@ CONTAINS
 
                lb(1:3) = pw_pool%pw_grid%bounds_local(1, 1:3)
                ub(1:3) = pw_pool%pw_grid%bounds_local(2, 1:3)
-               ! damp oscillations cuased by fft-based derivative in the region
+               ! damp oscillations caused by fft-based derivative in the region
                ! where electron density is zero
                DO idir = 1, 3
                   DO k = lb(3), ub(3)
@@ -330,7 +330,7 @@ CONTAINS
 
          IF (.NOT. dielec_functiontype == rho_dependent .AND. &
              ((derivative_method == derivative_fft_use_deps) .OR. &
-              (derivative_method == derivative_fft_use_deps))) THEN
+              (derivative_method == derivative_fft_use_drho))) THEN
             CALL cp_abort(__LOCATION__, &
                           "The specified derivative method is not compatible with the type of "// &
                           "the dielectric constant function.")
@@ -422,7 +422,7 @@ CONTAINS
 
                lb(1:3) = pw_pool_xpndd%pw_grid%bounds_local(1, 1:3)
                ub(1:3) = pw_pool_xpndd%pw_grid%bounds_local(2, 1:3)
-               ! damp oscillations cuased by fft-based derivative in the region
+               ! damp oscillations caused by fft-based derivative in the region
                ! where electron density is zero
                DO idir = 1, 3
                   DO k = lb(3), ub(3)
@@ -855,7 +855,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief  computes the derivative of a function using FFT
-!> \param f  input funcition
+!> \param f  input function
 !> \param df derivative of f
 !> \param pw_pool pool of plane-wave grid
 ! **************************************************************************************************
