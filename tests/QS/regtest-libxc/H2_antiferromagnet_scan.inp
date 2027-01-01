@@ -1,0 +1,54 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT H2_antiferromagnet_scan
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    UKS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 40
+    &END MGRID
+    &SCF
+      EPS_SCF 1.0E-7
+      MAX_SCF 30
+      SCF_GUESS ATOMIC
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL
+        &MGGA_C_SCAN
+        &END MGGA_C_SCAN
+        &MGGA_X_SCAN
+        &END MGGA_X_SCAN
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    # The gradients of the two spin densities cancel at the midpoint between the atoms, which is a grid point
+    &CELL
+      ABC 4.0 4.0 4.0
+    &END CELL
+    &COORD
+      SCALED
+      H_up 0.0 0.0 0.0
+      H_dn 0.5 0.5 0.5
+    &END COORD
+    &KIND H_up
+      BASIS_SET DZVP-MOLOPT-SR-GTH
+      ELEMENT H
+      MAGNETIZATION 1.0
+      POTENTIAL GTH-PBE-q1
+    &END KIND
+    &KIND H_dn
+      BASIS_SET DZVP-MOLOPT-SR-GTH
+      ELEMENT H
+      MAGNETIZATION -1.0
+      POTENTIAL GTH-PBE-q1
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

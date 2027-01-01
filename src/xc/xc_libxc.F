@@ -2784,6 +2784,10 @@ CHARACTER(LEN=default_string_length), INTENT(IN)   :: func_name
 REAL(KIND=dp), INTENT(IN)                          :: sc
 TYPE(libxc_worker_set_type), INTENT(INOUT), TARGET :: workers
 
+! Smallest allowed ratio of |grad rho|^2 to |grad rho_a|^2 + |grad rho_b|^2. The factor 16 is a
+! margin over the rounding error of the sum sigma(1) + 2*sigma(2) + sigma(3) (about 2*EPSILON).
+REAL(KIND=dp), PARAMETER :: min_ratio_total_to_spin_sigma = 16.0_dp*EPSILON(0.0_dp)
+
 INTEGER                                            :: bsize, family, i, i0, ib, ii, ithread, &
                                                       nb, nblocks, nthreads
 LOGICAL                                            :: has_laplace, is_gga, is_mgga, no_exc
@@ -2840,7 +2844,13 @@ DO ib = 1, nblocks
          w%nd(i) = MAX(norm_drho(ii), EPSILON(0.0_dp)*1.e4_dp)
          w%sigma(1, i) = w%nda(i)**2
          w%sigma(3, i) = w%ndb(i)**2
-         w%sigma(2, i) = 0.5_dp*(w%nd(i)**2 - w%sigma(1, i) - w%sigma(3, i))
+         ! Where the gradients of the two spin densities cancel (antiferromagnets), the sum
+         ! sigma(1) + 2*sigma(2) + sigma(3) = |grad rho|^2 becomes zero, or negative by rounding,
+         ! and LibXC returns NaN for the derivative with respect to sigma(2). Only sigma(2) is
+         ! limited; w%nd is needed unchanged for the chain rule below.
+         w%sigma(2, i) = 0.5_dp*(MAX(w%nd(i)**2, min_ratio_total_to_spin_sigma* &
+                                     (w%sigma(1, i) + w%sigma(3, i))) &
+                                 - w%sigma(1, i) - w%sigma(3, i))
       END DO
    END IF
    IF (is_mgga) THEN
