@@ -97,7 +97,7 @@ MODULE qs_scf
         broyden_type_1_ls, broyden_type_2, broyden_type_2_explicit, broyden_type_2_explicit_ls, &
         broyden_type_2_ls, cdft2ot, cholesky_dbcsr, diag_update_method_adiis, &
         do_admm_basis_projection, do_admm_charge_constrained_projection, do_admm_purify_none, &
-        history_guess, ot2cdft, ot_precond_fermi_low_rank, ot_precond_full_all, &
+        history_guess, ot2cdft, ot_mermin_trust, ot_precond_fermi_low_rank, ot_precond_full_all, &
         ot_precond_full_all_covariant, ot_precond_full_kinetic, ot_precond_full_single, &
         ot_precond_full_single_inverse, ot_precond_none, ot_precond_s_inverse, &
         outer_scf_becke_constraint, outer_scf_hirshfeld_constraint, outer_scf_optimizer_broyden, &
@@ -170,6 +170,7 @@ MODULE qs_scf
                                               kpoint_operator_store
    USE qs_kpoint_state,                 ONLY: qs_kpoint_copy_spin_mos,&
                                               qs_kpoint_mos_initialized,&
+                                              qs_kpoint_refresh_virtuals,&
                                               qs_kpoint_set_fixed_occupations,&
                                               qs_kpoint_state_canonicalize_fixed,&
                                               qs_kpoint_state_commit,&
@@ -231,8 +232,8 @@ MODULE qs_scf
    USE qs_scf_loop_utils,               ONLY: &
         qs_scf_candidate_density_delta, qs_scf_check_inner_exit, qs_scf_check_outer_exit, &
         qs_scf_commit_density_candidate, qs_scf_density_mixing, qs_scf_inner_finalize, &
-        qs_scf_kp_search_endpoint, qs_scf_new_mos, qs_scf_new_mos_kp, qs_scf_rho_update, &
-        qs_scf_set_loop_flags
+        qs_scf_kp_gpw_response, qs_scf_kp_search_endpoint, qs_scf_new_mos, qs_scf_new_mos_kp, &
+        qs_scf_rho_update, qs_scf_set_loop_flags
    USE qs_scf_output,                   ONLY: qs_scf_cdft_info,&
                                               qs_scf_cdft_initial_info,&
                                               qs_scf_gce_info,&
@@ -1136,7 +1137,7 @@ CONTAINS
          ic, ik, ispin, nmo_mat, nspins, old_nmo, target_nmo
       INTEGER, DIMENSION(2)                              :: base_nmo_spin, new_added, new_nmo
       LOGICAL                                            :: diag_step, has_unit_metric, need_resize, &
-                                                            shared_spin_auto
+                                                            shared_spin_auto, use_density_adjoint
       REAL(KIND=dp)                                      :: energy_step, flexible_electron_count, &
                                                             maxocc, n_el_f
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, occupation_numbers, &
@@ -1347,7 +1348,12 @@ CONTAINS
       ! highest band is empty. Do not commit a partially filled band space here.
       IF (.NOT. ALLOCATED(kpoints%native_density) .OR. kpoints%native_density_seeded) THEN
          diag_step = .FALSE.
-         CALL do_general_diag_kp(matrix_ks, matrix_s, kpoints, scf_env, scf_control, .FALSE., diag_step)
+         use_density_adjoint = .FALSE.
+         IF (scf_control%use_ot .AND. ASSOCIATED(scf_env%qs_ot_env)) THEN
+            use_density_adjoint = scf_env%qs_ot_env(1)%settings%mermin_solver == ot_mermin_trust
+         END IF
+         CALL do_general_diag_kp(matrix_ks, matrix_s, kpoints, scf_env, scf_control, .FALSE., diag_step, &
+                                 density_adjoint=use_density_adjoint)
          IF (dft_control%restricted) CALL qs_kpoint_copy_spin_mos(kpoints, nspins)
          CALL qs_kpoint_state_commit( &
             qs_env, update_occupations=.TRUE., &
@@ -1395,12 +1401,13 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_scf_loop'
 
       INTEGER                                            :: entry_reason, handle, ikind, ispin, &
-                                                            nkpoint, nmo, nocc, nspin_ot
+                                                            local, nkpoint, nmo, nocc, nspin_ot, &
+                                                            reject
       INTEGER, DIMENSION(2)                              :: kp_range
       LOGICAL :: added_mos_auto_grow, do_adiis, do_kpoints, do_rotation, do_smear, &
          fixed_density_prepared, full_all_rotation, has_unit_metric, kp_diis_step, &
-         kpoint_mos_initialized, native_restart
-      REAL(KIND=dp)                                      :: u_ramping
+         kpoint_mos_initialized, native_restart, restore, use_density_adjoint
+      REAL(KIND=dp)                                      :: saved_energy, u_ramping
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, matrix_s
@@ -1409,7 +1416,9 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: orthogonality_metric
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(mo_set_type), ALLOCATABLE                     :: snapshot(:, :)
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
+      TYPE(qs_energy_type), POINTER                      :: energy
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_rho_type), POINTER                         :: rho
       TYPE(scf_control_type), POINTER                    :: scf_control
@@ -1424,6 +1433,9 @@ CONTAINS
       entry_reason = kp_ot_entry_initial
       IF (PRESENT(kp_ot_entry_reason)) entry_reason = kp_ot_entry_reason
       fixed_density_prepared = .FALSE.
+      restore = .FALSE.
+      saved_energy = 0.0_dp
+      NULLIFY (energy)
       native_restart = .FALSE.
 
       CALL get_qs_env(qs_env=qs_env, &
@@ -1691,8 +1703,16 @@ CONTAINS
 
                CALL scf_env_release_ot_operators(scf_env)
                ALLOCATE (scf_env%ot_operator_ctx)
+               use_density_adjoint = scf_env%qs_ot_env(1)%settings%mermin_solver == ot_mermin_trust
+               IF (use_density_adjoint) THEN
+                  IF (dft_control%restricted .OR. ALLOCATED(kpoints%hubbard_v) .OR. .NOT. qs_scf_kp_gpw_response(qs_env)) THEN
+                     CALL cp_abort(__LOCATION__, &
+                                   "MERMIN_SOLVER TRUST requires RKS or UKS with GPW, without +U, ADMM or exact exchange")
+                  END IF
+               END IF
                CALL kpoint_operator_context_create(scf_env%ot_operator_ctx, kpoints, &
-                                                   scf_env%scf_work1(1), dft_control%nspins)
+                                                   scf_env%scf_work1(1), dft_control%nspins, &
+                                                   density_adjoint=use_density_adjoint)
 
                ! A previous zero-width filling may have changed the occupied rank at each k point.
                ! Restore the fixed OT ranks before validating or reconstructing the active space.
@@ -1756,9 +1776,21 @@ CONTAINS
                   ! space, so use the physical Hamiltonian replacement for those cases only.
                   IF ((entry_reason == kp_ot_entry_initial .AND. .NOT. kpoint_mos_initialized) .OR. &
                       entry_reason == kp_ot_entry_refresh) THEN
+                     ! A frozen-H minimum is not necessarily lower in self-consistent free energy.
+                     IF (entry_reason == kp_ot_entry_refresh .AND. &
+                         scf_env%qs_ot_env(1)%settings%mermin_solver == ot_mermin_trust) THEN
+                        CALL get_qs_env(qs_env, energy=energy)
+                        saved_energy = energy%total
+                        ALLOCATE (snapshot(nspin_ot, SIZE(kpoints%kp_env)))
+                        DO local = 1, SIZE(kpoints%kp_env)
+                           DO ispin = 1, nspin_ot
+                              CALL duplicate_mo_set(snapshot(ispin, local), kpoints%kp_env(local)%mos(ispin))
+                           END DO
+                        END DO
+                     END IF
                      kp_diis_step = .FALSE.
                      CALL do_general_diag_kp(matrix_ks_kp, matrix_s_kp, kpoints, scf_env, &
-                                             scf_control, .FALSE., kp_diis_step)
+                                             scf_control, .FALSE., kp_diis_step, density_adjoint=use_density_adjoint)
                      IF (SIZE(matrix_ks_kp, 1) < nspin_ot) THEN
                         CPASSERT(SIZE(matrix_ks_kp, 1) == 1)
                         CALL qs_kpoint_copy_spin_mos(kpoints, nspin_ot)
@@ -1780,6 +1812,24 @@ CONTAINS
                      ! the first minimizer call sees one coherent physical electronic state.
                      CALL qs_ks_update_qs_env(qs_env, just_energy=.FALSE., &
                                               calculate_forces=.FALSE.)
+                     IF (ALLOCATED(snapshot)) THEN
+                        reject = MERGE(0, 1, energy%total <= saved_energy + &
+                                       32.0_dp*EPSILON(saved_energy)*MAX(1.0_dp, ABS(saved_energy)))
+                        CALL kpoints%para_env%max(reject)
+                        restore = reject /= 0
+                        DO local = 1, SIZE(kpoints%kp_env)
+                           DO ispin = 1, nspin_ot
+                              IF (restore) CALL reassign_allocated_mos(kpoints%kp_env(local)%mos(ispin), snapshot(ispin, local))
+                              CALL deallocate_mo_set(snapshot(ispin, local))
+                           END DO
+                        END DO
+                        DEALLOCATE (snapshot)
+                        IF (restore) THEN
+                           ! Restore the spin populations, entropy and density before redistributing H[P].
+                           CALL qs_kpoint_state_commit(qs_env, update_occupations=.FALSE.)
+                           CALL qs_ks_update_qs_env(qs_env, just_energy=.FALSE., calculate_forces=.FALSE.)
+                        END IF
+                     END IF
                   END IF
                END IF
 
@@ -1799,6 +1849,7 @@ CONTAINS
                ! Canonicalize that subspace with the matching physical Hamiltonian and populate
                ! the MO energy labels before constructing H-dependent OT preconditioners.
                IF (fixed_density_prepared) CALL qs_kpoint_state_canonicalize_fixed(kpoints)
+               IF (restore) CALL qs_kpoint_refresh_virtuals(kpoints)
 
                CALL allocate_qs_ot_kpoint_state(qs_env, scf_env, dft_control, kpoints, nspin_ot)
             END IF
@@ -1999,6 +2050,14 @@ CONTAINS
       CALL ot_scf_read_input(scf_env%qs_ot_env, scf_section, do_kpoints)
 
       do_smear = dft_control%smear .OR. scf_control%smear%do_smear
+      IF (scf_env%qs_ot_env(1)%settings%mermin_solver == ot_mermin_trust) THEN
+         IF (.NOT. do_kpoints .OR. .NOT. do_smear) THEN
+            CPABORT("MERMIN_SOLVER TRUST requires complex OT with smearing")
+         END IF
+         IF (scf_control%smear%method /= smear_fermi_dirac .OR. scf_control%smear%electronic_temperature <= 0.0_dp) THEN
+            CPABORT("MERMIN_SOLVER TRUST requires positive-temperature Fermi-Dirac smearing")
+         END IF
+      END IF
       IF (.NOT. do_kpoints .AND. do_smear .AND. ANY(scf_control%added_mos > 0)) THEN
          CPABORT("Gamma-point OT with ADDED_MOS requires fixed occupations.")
       END IF

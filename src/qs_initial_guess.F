@@ -51,7 +51,7 @@ MODULE qs_initial_guess
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
         atomic_guess, core_guess, eht_guess, external_density_guess, history_guess, mopac_guess, &
-        no_guess, random_guess, restart_guess, sparse_guess
+        no_guess, ot_mermin_trust, random_guess, restart_guess, sparse_guess
    USE input_cp2k_hfx,                  ONLY: ri_mo
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -141,9 +141,9 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: file_name, filename
       INTEGER :: atom_a, density_guess, handle, homo, i, iatom, ic, icol, id_nr, ikind, irow, &
-         iseed(4), ispin, istart_col, istart_row, j, last_read, n, n_cols, n_rows, nao, natom, &
-         natoms, natoms_tmp, nblocks, nelectron, nmo, nmo_tmp, not_read, nsgf, nspin, nvec, ounit, &
-         safe_density_guess, size_atomic_kind_set, z
+         iseed(4), ispin, istart_col, istart_row, j, last_read, mermin_solver, n, n_cols, n_rows, &
+         nao, natom, natoms, natoms_tmp, nblocks, nelectron, nmo, nmo_tmp, not_read, nsgf, nspin, &
+         nvec, ounit, safe_density_guess, size_atomic_kind_set, z
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_sgf, kind_of, last_sgf
       INTEGER, DIMENSION(2)                              :: nelectron_spin
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, elec_conf, nelec_kind, &
@@ -673,6 +673,13 @@ CONTAINS
          CALL calculate_atomic_block_dm(p_rmpv, s_sparse(1)%matrix, atomic_kind_set, qs_kind_set, &
                                         nspin, nelectron_spin, ounit, para_env, &
                                         qs_env%rel_control)
+
+         ! Thermal OT obtains the complete Bloch subspace from H[P_atomic] in init_scf_loop.
+         ! Projecting random Gamma orbitals here would overwrite P_atomic and break its symmetry.
+         IF (do_kpoints .AND. scf_control%use_ot .AND. .NOT. dft_control%do_admm .AND. .NOT. do_hfx_ri_mo) THEN
+            CALL section_vals_val_get(input, "DFT%SCF%OT%MERMIN_SOLVER", i_val=mermin_solver)
+            IF (mermin_solver == ot_mermin_trust) need_mos = .FALSE.
+         END IF
 
          DO ispin = 1, nspin
 
