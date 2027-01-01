@@ -12,7 +12,6 @@ MODULE qs_tddfpt2_properties
    USE bse_print,                       ONLY: print_exciton_descriptors
    USE bse_properties,                  ONLY: exciton_descr_type,&
                                               get_exciton_descriptors
-   USE bse_util,                        ONLY: get_multipoles_mo
    USE cell_types,                      ONLY: cell_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_solve
@@ -46,7 +45,6 @@ MODULE qs_tddfpt2_properties
                                               cp_fm_release,&
                                               cp_fm_set_all,&
                                               cp_fm_to_fm,&
-                                              cp_fm_to_fm_submat_general,&
                                               cp_fm_type,&
                                               cp_fm_vectorsnorm
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
@@ -1219,7 +1217,8 @@ CONTAINS
    END SUBROUTINE tddfpt_print_nto_analysis
 
 ! **************************************************************************************************
-!> \brief Print exciton descriptors, cf. Mewes et al., JCTC 14, 710-725 (2018)
+!> \brief Print exciton descriptors, cf. Mewes et al., JCTC 14, 710-725 (2018).
+!>        The occupied orbitals i, j and the virtual orbitals a, b run over all spins (first spin 1, then spin 2).
 !> \param log_unit                              output unit
 !> \param evects                                TDDFPT trial vectors (SIZE(evects,1) -- number of spins;
 !>                                              SIZE(evects,2) -- number of excited states to print)
@@ -1245,144 +1244,204 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_print_exciton_descriptors'
 
-      CHARACTER(LEN=4)                                   :: prefix_output
-      INTEGER                                            :: handle, ispin, istate, n_moments_quad, &
-                                                            nactive, nao, nspins, nstates
-      INTEGER, DIMENSION(maxspins)                       :: nmo_occ, nmo_virt
-      LOGICAL                                            :: print_checkvalue
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: ref_point_multipole
-      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_mo_coeff, &
-                                                            fm_struct_S_mos_virt, fm_struct_X_ia_n
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: eigvec_X_ia_n, fm_multipole_ab, &
-                                                            fm_multipole_ai, fm_multipole_ij, &
-                                                            S_mos_virt
-      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: mo_coeff
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_multipole
+      INTEGER                                            :: handle, istate, n_occ, n_virt, nstates
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: reference_point
+      TYPE(cp_fm_type)                                   :: X_ia
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: moments_ab, moments_ai, moments_ij
       TYPE(exciton_descr_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: exc_descr
-      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
       CALL timeset(routineN, handle)
 
-      nspins = SIZE(evects, 1)
+      ! <p|m|q> = sum_µν C_µp <µ|m|ν> C_νq for pq = ij, ab, ai and m = x, y, z, xx, xy, xz, yy, yz, zz
+      CALL dipole_and_quadrupole_moments_of_orbitals(qs_env, gs_mos, n_occ, n_virt, moments_ij, &
+                                                     moments_ab, moments_ai, reference_point)
+
       nstates = SIZE(evects, 2)
-
-      CPASSERT(nspins == 1) ! Other spins are not yet implemented for exciton descriptors
-
-      CALL cp_fm_get_info(gs_mos(1)%mos_occ, context=blacs_env)
-      CALL dbcsr_get_info(matrix_s, nfullrows_total=nao)
-
-      DO ispin = 1, nspins
-         nmo_occ(ispin) = SIZE(gs_mos(ispin)%evals_occ)
-         nmo_virt(ispin) = SIZE(gs_mos(ispin)%evals_virt)
-      END DO
-
-      ! Prepare fm with all MO coefficents, i.e. nao x nao
-      ALLOCATE (mo_coeff(nspins))
-      CALL cp_fm_struct_create(fm_struct_mo_coeff, nrow_global=nao, ncol_global=nao, &
-                               context=blacs_env)
-      DO ispin = 1, nspins
-         CALL cp_fm_create(mo_coeff(ispin), fm_struct_mo_coeff)
-         CALL cp_fm_to_fm_submat_general(gs_mos(ispin)%mos_occ, &
-                                         mo_coeff(ispin), &
-                                         nao, &
-                                         nmo_occ(ispin), &
-                                         1, &
-                                         1, &
-                                         1, &
-                                         1, &
-                                         blacs_env)
-         CALL cp_fm_to_fm_submat_general(gs_mos(ispin)%mos_virt, &
-                                         mo_coeff(ispin), &
-                                         nao, &
-                                         nmo_virt(ispin), &
-                                         1, &
-                                         1, &
-                                         1, &
-                                         nmo_occ(ispin) + 1, &
-                                         blacs_env)
-      END DO
-      CALL cp_fm_struct_release(fm_struct_mo_coeff)
-
-      ! Compute multipole moments
-      ! fm_multipole_XY have structure inherited by libint, i.e. x, y, z, xx, xy, xz, yy, yz, zz
-      n_moments_quad = 9
-      ALLOCATE (ref_point_multipole(3))
-      ALLOCATE (fm_multipole_ij(n_moments_quad))
-      ALLOCATE (fm_multipole_ab(n_moments_quad))
-      ALLOCATE (fm_multipole_ai(n_moments_quad))
-
-      CALL get_multipoles_ao(qs_env, 2, matrix_multipole, ref_point_multipole)
-      CALL get_qs_env(qs_env, mos=mos)
-      CALL get_multipoles_mo(fm_multipole_ai, fm_multipole_ij, fm_multipole_ab, &
-                             matrix_multipole, mos, mo_coeff, &
-                             nmo_occ(1), nmo_virt(1), blacs_env)
-      CALL dbcsr_deallocate_matrix_set(matrix_multipole)
-
-      CALL cp_fm_release(mo_coeff)
-
-      ! Compute eigenvector X of the Casida equation from trial vectors
-      ALLOCATE (S_mos_virt(nspins), eigvec_X_ia_n(nspins))
-      DO ispin = 1, nspins
-         CALL cp_fm_get_info(gs_mos(ispin)%mos_virt, matrix_struct=fm_struct_S_mos_virt)
-         CALL cp_fm_create(S_mos_virt(ispin), fm_struct_S_mos_virt)
-         NULLIFY (fm_struct_S_mos_virt)
-         CALL cp_dbcsr_sm_fm_multiply(matrix_s, &
-                                      gs_mos(ispin)%mos_virt, &
-                                      S_mos_virt(ispin), &
-                                      ncol=nmo_virt(ispin), alpha=1.0_dp, beta=0.0_dp)
-
-         CALL cp_fm_struct_create(fm_struct_X_ia_n, nrow_global=nmo_occ(ispin), ncol_global=nmo_virt(ispin), &
-                                  context=blacs_env)
-         CALL cp_fm_create(eigvec_X_ia_n(ispin), fm_struct_X_ia_n)
-         CALL cp_fm_struct_release(fm_struct_X_ia_n)
-      END DO
       ALLOCATE (exc_descr(nstates))
       DO istate = 1, nstates
-         DO ispin = 1, nspins
-            CALL cp_fm_set_all(eigvec_X_ia_n(ispin), 0.0_dp)
-            ! compute eigenvectors X of the TDA equation
-            ! Reshuffle multiplication from
-            ! X_ai = S_ma ^T * C_mi
-            ! to
-            ! X_ia = C_mi ^T * S_ma
-            ! for compatibility with the structure needed for get_exciton_descriptors of bse_properties.F
-            CALL cp_fm_get_info(evects(ispin, istate), ncol_global=nactive)
-            IF (nactive /= nmo_occ(ispin)) THEN
-               CALL cp_abort(__LOCATION__, &
-                             "Reduced active space excitations not implemented")
-            END IF
-            CALL parallel_gemm('T', 'N', nmo_occ(ispin), nmo_virt(ispin), nao, 1.0_dp, &
-                               evects(ispin, istate), S_mos_virt(ispin), 0.0_dp, eigvec_X_ia_n(ispin))
+         ! X_ia = sum_µν X_µi S_µν C_νa
+         CALL X_ia_from_X_mu_i(evects(:, istate), gs_mos, matrix_s, n_occ, n_virt, X_ia)
 
-            CALL get_exciton_descriptors(exc_descr, eigvec_X_ia_n(ispin), &
-                                         fm_multipole_ij, fm_multipole_ab, &
-                                         fm_multipole_ai, &
-                                         istate, nmo_occ(ispin), nmo_virt(ispin))
-         END DO
+         ! <r_h> = sum_ija X_ia <i|r|j> X_ja / sum_ia X_ia^2, <r_e> and the second moments in the same way
+         CALL get_exciton_descriptors(exc_descr, X_ia, moments_ij, moments_ab, moments_ai, &
+                                      istate, n_occ, n_virt)
+         CALL cp_fm_release(X_ia)
       END DO
-      CALL cp_fm_release(eigvec_X_ia_n)
-      CALL cp_fm_release(S_mos_virt)
-      CALL cp_fm_release(fm_multipole_ai)
-      CALL cp_fm_release(fm_multipole_ij)
-      CALL cp_fm_release(fm_multipole_ab)
 
-      ! Actual printing
-      print_checkvalue = .TRUE.
-      prefix_output = ' '
       CALL get_qs_env(qs_env, particle_set=particle_set)
-      CALL print_exciton_descriptors(exc_descr, ref_point_multipole, log_unit, &
-                                     nstates, print_checkvalue, do_directional_exciton_descriptors, &
-                                     do_directional_exciton_crosscorrelation, prefix_output, particle_set)
+      CALL print_exciton_descriptors(exc_descr, reference_point, log_unit, nstates, &
+                                     print_checkvalue=.TRUE., &
+                                     print_directional_exc_descr=do_directional_exciton_descriptors, &
+                                     print_directional_crosscorrelation=do_directional_exciton_crosscorrelation, &
+                                     prefix_output='    ', particle_set=particle_set)
 
-      DEALLOCATE (ref_point_multipole)
-      DEALLOCATE (exc_descr)
+      CALL cp_fm_release(moments_ij)
+      CALL cp_fm_release(moments_ab)
+      CALL cp_fm_release(moments_ai)
 
       CALL timestop(handle)
 
    END SUBROUTINE tddfpt_print_exciton_descriptors
+
+! **************************************************************************************************
+!> \brief Dipole and quadrupole moments <p|m|q> = sum_µν C_µp <µ|m|ν> C_νq between the orbitals of all
+!>        spins; they are zero between orbitals of different spin.
+!> \param qs_env provides the atomic orbitals and the reference point
+!> \param gs_mos coefficients C of the occupied and virtual orbitals of every spin
+!> \param n_occ number of occupied orbitals i, j of all spins
+!> \param n_virt number of virtual orbitals a, b of all spins
+!> \param moments_ij <i|m|j> for m = x, y, z, xx, xy, xz, yy, yz, zz
+!> \param moments_ab <a|m|b>
+!> \param moments_ai <a|m|i>
+!> \param reference_point the moments are computed with respect to this point
+! **************************************************************************************************
+   SUBROUTINE dipole_and_quadrupole_moments_of_orbitals(qs_env, gs_mos, n_occ, n_virt, moments_ij, &
+                                                        moments_ab, moments_ai, reference_point)
+      TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
+      TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
+         INTENT(IN)                                      :: gs_mos
+      INTEGER, INTENT(OUT)                               :: n_occ, n_virt
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: moments_ij, moments_ab, moments_ai
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: reference_point
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dipole_and_quadrupole_moments_of_orbitals'
+
+      INTEGER                                            :: first_a, first_i, handle, ispin, m, &
+                                                            n_moments, n_occ_spin, n_virt_spin, nao
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
+      TYPE(cp_fm_type)                                   :: moment_times_C_occ, moment_times_C_virt
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: moments_ao
+
+      CALL timeset(routineN, handle)
+
+      ! <µ|m|ν>
+      ALLOCATE (reference_point(3))
+      CALL get_multipoles_ao(qs_env, 2, moments_ao, reference_point)
+
+      n_occ = SUM(gs_mos(:)%nmo_occ)
+      n_virt = SUM([(SIZE(gs_mos(ispin)%evals_virt), ispin=1, SIZE(gs_mos))])
+      n_moments = SIZE(moments_ao)
+      ALLOCATE (moments_ij(n_moments), moments_ab(n_moments), moments_ai(n_moments))
+      CALL cp_fm_get_info(gs_mos(1)%mos_occ, context=blacs_env)
+      DO m = 1, n_moments
+         CALL create_zero_matrix(moments_ij(m), n_occ, n_occ, blacs_env)
+         CALL create_zero_matrix(moments_ab(m), n_virt, n_virt, blacs_env)
+         CALL create_zero_matrix(moments_ai(m), n_virt, n_occ, blacs_env)
+      END DO
+
+      ! the block of every spin starts at occupied orbital first_i and virtual orbital first_a
+      first_i = 1
+      first_a = 1
+      DO ispin = 1, SIZE(gs_mos)
+         CALL cp_fm_get_info(gs_mos(ispin)%mos_occ, nrow_global=nao, ncol_global=n_occ_spin)
+         CALL cp_fm_get_info(gs_mos(ispin)%mos_virt, ncol_global=n_virt_spin)
+         CALL cp_fm_create(moment_times_C_occ, gs_mos(ispin)%mos_occ%matrix_struct)
+         CALL cp_fm_create(moment_times_C_virt, gs_mos(ispin)%mos_virt%matrix_struct)
+
+         DO m = 1, n_moments
+            ! sum_ν <µ|m|ν> C_νj and sum_ν <µ|m|ν> C_νb
+            CALL cp_dbcsr_sm_fm_multiply(moments_ao(m)%matrix, gs_mos(ispin)%mos_occ, moment_times_C_occ, n_occ_spin)
+            CALL cp_dbcsr_sm_fm_multiply(moments_ao(m)%matrix, gs_mos(ispin)%mos_virt, moment_times_C_virt, n_virt_spin)
+
+            ! <i|m|j>
+            CALL parallel_gemm('T', 'N', n_occ_spin, n_occ_spin, nao, 1.0_dp, gs_mos(ispin)%mos_occ, moment_times_C_occ, &
+                               0.0_dp, moments_ij(m), c_first_row=first_i, c_first_col=first_i)
+            ! <a|m|b>
+            CALL parallel_gemm('T', 'N', n_virt_spin, n_virt_spin, nao, 1.0_dp, gs_mos(ispin)%mos_virt, moment_times_C_virt, &
+                               0.0_dp, moments_ab(m), c_first_row=first_a, c_first_col=first_a)
+            ! <a|m|i>
+            CALL parallel_gemm('T', 'N', n_virt_spin, n_occ_spin, nao, 1.0_dp, gs_mos(ispin)%mos_virt, moment_times_C_occ, &
+                               0.0_dp, moments_ai(m), c_first_row=first_a, c_first_col=first_i)
+         END DO
+
+         CALL cp_fm_release(moment_times_C_occ)
+         CALL cp_fm_release(moment_times_C_virt)
+         first_i = first_i + n_occ_spin
+         first_a = first_a + n_virt_spin
+      END DO
+      CALL dbcsr_deallocate_matrix_set(moments_ao)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE dipole_and_quadrupole_moments_of_orbitals
+
+! **************************************************************************************************
+!> \brief Coefficients X_ia = sum_µν X_µi S_µν C_νa of one excited state for the orbitals i and a of
+!>        all spins; they are zero if i and a have different spin.
+!> \param X_mu_i trial vectors X_µi of the excited state for every spin
+!> \param gs_mos coefficients C of the virtual orbitals of every spin
+!> \param matrix_s overlap matrix S
+!> \param n_occ number of occupied orbitals i of all spins
+!> \param n_virt number of virtual orbitals a of all spins
+!> \param X_ia the coefficients, created here
+! **************************************************************************************************
+   SUBROUTINE X_ia_from_X_mu_i(X_mu_i, gs_mos, matrix_s, n_occ, n_virt, X_ia)
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: X_mu_i
+      TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
+         INTENT(IN)                                      :: gs_mos
+      TYPE(dbcsr_type), INTENT(IN)                       :: matrix_s
+      INTEGER, INTENT(IN)                                :: n_occ, n_virt
+      TYPE(cp_fm_type), INTENT(OUT)                      :: X_ia
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'X_ia_from_X_mu_i'
+
+      INTEGER                                            :: first_a, first_i, handle, ispin, &
+                                                            n_occ_spin, n_virt_spin, nao
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
+      TYPE(cp_fm_type)                                   :: S_X
+
+      CALL timeset(routineN, handle)
+
+      CALL cp_fm_get_info(gs_mos(1)%mos_occ, context=blacs_env)
+      CALL create_zero_matrix(X_ia, n_occ, n_virt, blacs_env)
+
+      ! the block of every spin starts at occupied orbital first_i and virtual orbital first_a
+      first_i = 1
+      first_a = 1
+      DO ispin = 1, SIZE(gs_mos)
+         CALL cp_fm_get_info(X_mu_i(ispin), nrow_global=nao, ncol_global=n_occ_spin)
+         CALL cp_fm_get_info(gs_mos(ispin)%mos_virt, ncol_global=n_virt_spin)
+
+         ! (SX)_νi = sum_µ S_νµ X_µi
+         CALL cp_fm_create(S_X, X_mu_i(ispin)%matrix_struct)
+         CALL cp_dbcsr_sm_fm_multiply(matrix_s, X_mu_i(ispin), S_X, n_occ_spin)
+
+         ! X_ia = sum_ν (SX)_νi C_νa
+         CALL parallel_gemm('T', 'N', n_occ_spin, n_virt_spin, nao, 1.0_dp, S_X, gs_mos(ispin)%mos_virt, &
+                            0.0_dp, X_ia, c_first_row=first_i, c_first_col=first_a)
+         CALL cp_fm_release(S_X)
+         first_i = first_i + n_occ_spin
+         first_a = first_a + n_virt_spin
+      END DO
+
+      CALL timestop(handle)
+
+   END SUBROUTINE X_ia_from_X_mu_i
+
+! **************************************************************************************************
+!> \brief Creates a matrix of zeros with the default block sizes, which get_exciton_descriptors also uses:
+!>        cp_fm_trace needs the same distribution of both matrices over the MPI processes.
+!> \param matrix the matrix, created here
+!> \param nrow number of rows
+!> \param ncol number of columns
+!> \param blacs_env process grid
+! **************************************************************************************************
+   SUBROUTINE create_zero_matrix(matrix, nrow, ncol, blacs_env)
+      TYPE(cp_fm_type), INTENT(OUT)                      :: matrix
+      INTEGER, INTENT(IN)                                :: nrow, ncol
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
+
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
+
+      CALL cp_fm_struct_create(fm_struct, context=blacs_env, nrow_global=nrow, ncol_global=ncol)
+      CALL cp_fm_create(matrix, fm_struct, set_zero=.TRUE.)
+      CALL cp_fm_struct_release(fm_struct)
+
+   END SUBROUTINE create_zero_matrix
 
 ! **************************************************************************************************
 !> \brief ...
