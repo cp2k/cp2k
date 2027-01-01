@@ -1403,36 +1403,35 @@ CONTAINS
 !> \brief Evaluate the GPW Hartree-XC and DFT+U curvature of a complex K-point density mode.
 !> \param qs_env ground-state QS environment defining the current density and XC kernel
 !> \param kpoints K-point environment and group distribution
-!> \param first_channel global index of the first local channel
-!> \param nspin_ot number of physical spin channels
+!> \param nspin_ot number of independent orbital channels per k-point
 !> \param wkp irreducible K-point weights
 !> \param sab_nl real-space neighbor lists used by the K-point density transform
 !> \param fmwork full-matrix workspaces on the global communicator
 !> \param rho_ao_kp template AO density matrices for the real-space images
-!> \param channel_density_modes weighted current-orbital density modes per local channel
+!> \param channel_density_modes weighted current-orbital density modes per physical spin and local k-point
 !> \param projected_hxc projected Hartree-XC Hessian in the supplied density-mode basis
 !> \param valid whether the projected block is finite and Hermitian within tolerance
 ! **************************************************************************************************
    SUBROUTINE qs_scf_kp_exact_hxc_projected( &
-      qs_env, kpoints, first_channel, nspin_ot, wkp, &
+      qs_env, kpoints, nspin_ot, wkp, &
       sab_nl, fmwork, rho_ao_kp, channel_density_modes, &
       projected_hxc, valid)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
-      INTEGER, INTENT(IN)                                :: first_channel, nspin_ot
+      INTEGER, INTENT(IN)                                :: nspin_ot
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: fmwork
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rho_ao_kp
-      COMPLEX(KIND=dp), DIMENSION(:, :, :, :), &
+      COMPLEX(KIND=dp), DIMENSION(:, :, :, :, :), &
          INTENT(IN)                                      :: channel_density_modes
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: projected_hxc
       LOGICAL, INTENT(OUT)                               :: valid
 
-      INTEGER :: ikpoint, img, ispin, local_channel, local_kpoint, nao, nimages, nlocal_kpoints, &
-         nmo, nmode, response_mode, test_mode, unit_nr
+      INTEGER :: ikpoint, img, ispin, local_kpoint, nao, nimages, nlocal_kpoints, nmo, nmode, &
+         nspin, orbital_spin, response_mode, test_mode, unit_nr
       LOGICAL                                            :: do_hfx
       REAL(KIND=dp)                                      :: symmetry_error, symmetry_scale
       TYPE(cp_cfm_type)                                  :: action, density_mo
@@ -1461,24 +1460,25 @@ CONTAINS
       nlocal_kpoints = SIZE(kpoints%kp_env)
       nmo = SIZE(channel_density_modes, 1)
       nmode = SIZE(channel_density_modes, 3)
+      nspin = SIZE(channel_density_modes, 4)
       nimages = SIZE(rho_ao_kp, 2)
       CPASSERT(nmo > 0)
       CPASSERT(nmode > 0 .AND. nmode <= 2)
       CPASSERT(SIZE(channel_density_modes, 2) == nmo)
-      CPASSERT(SIZE(channel_density_modes, 4) == nlocal_kpoints*nspin_ot)
+      CPASSERT(SIZE(channel_density_modes, 5) == nlocal_kpoints)
       IF (.NOT. (SIZE(projected_hxc, 1) >= nmode .AND. SIZE(projected_hxc, 2) >= nmode)) THEN
          CALL cp_abort(__LOCATION__, "Projected HXC matrix is too small")
       END IF
-      CPASSERT(SIZE(rho_ao_kp, 1) == nspin_ot)
+      CPASSERT(SIZE(rho_ao_kp, 1) == nspin)
       CPASSERT(ASSOCIATED(fmwork))
 
       template => rho_ao_kp(1, 1)%matrix
       nao = kpoints%kp_env(1)%density_struct%nrow_global
-      ALLOCATE (density_kp(nlocal_kpoints, nspin_ot))
+      ALLOCATE (density_kp(nlocal_kpoints, nspin))
       CALL cp_cfm_create(density_mo, kpoints%kp_env(1)%density_struct, nrow=nmo, ncol=nmo)
       CALL cp_cfm_create(action, kpoints%kp_env(1)%mos(1)%cmo_coeff%matrix_struct)
       DO local_kpoint = 1, nlocal_kpoints
-         DO ispin = 1, nspin_ot
+         DO ispin = 1, nspin
             CALL cp_cfm_create(density_kp(local_kpoint, ispin), kpoints%kp_env(local_kpoint)%density_struct)
          END DO
       END DO
@@ -1489,19 +1489,20 @@ CONTAINS
          DO local_kpoint = 1, nlocal_kpoints
             kp => kpoints%kp_env(local_kpoint)
             ikpoint = kp%nkpoint
-            DO ispin = 1, nspin_ot
-               local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
-               CALL cp_cfm_set_submatrix(density_mo, channel_density_modes(:, :, test_mode, local_channel))
+            DO ispin = 1, nspin
+               ! Both ROKS spin densities use the same orbital coefficients.
+               orbital_spin = MIN(ispin, nspin_ot)
+               CALL cp_cfm_set_submatrix(density_mo, channel_density_modes(:, :, test_mode, ispin, local_kpoint))
                CALL parallel_gemm('N', 'N', nao, nmo, nmo, z_one/wkp(ikpoint), &
-                                  kp%mos(ispin)%cmo_coeff, density_mo, z_zero, action)
-               CALL parallel_gemm('N', 'C', nao, nao, nmo, z_one, action, kp%mos(ispin)%cmo_coeff, &
+                                  kp%mos(orbital_spin)%cmo_coeff, density_mo, z_zero, action)
+               CALL parallel_gemm('N', 'C', nao, nao, nmo, z_one, action, kp%mos(orbital_spin)%cmo_coeff, &
                                   z_zero, density_kp(local_kpoint, ispin))
             END DO
          END DO
 
          ASSOCIATE (mode => modes(test_mode))
-            CALL dbcsr_allocate_matrix_set(mode%images, nspin_ot, nimages)
-            DO ispin = 1, nspin_ot
+            CALL dbcsr_allocate_matrix_set(mode%images, nspin, nimages)
+            DO ispin = 1, nspin
                DO img = 1, nimages
                   ALLOCATE (mode%images(ispin, img)%matrix)
                   CALL dbcsr_copy(mode%images(ispin, img)%matrix, rho_ao_kp(ispin, img)%matrix, name="Hxc density response")
@@ -1526,7 +1527,7 @@ CONTAINS
          CALL apply_hxc_kernel_kp(qs_env, kernel_env, modes(response_mode)%images, potential_rs)
          DO test_mode = 1, nmode
             CALL calculate_ptrace(potential_rs, modes(test_mode)%images, projected_hxc(test_mode, response_mode), &
-                                  nspin_ot, spinmat=.TRUE.)
+                                  nspin, spinmat=.TRUE.)
             IF (ALLOCATED(kpoints%hubbard_v)) THEN
                projected_hxc(test_mode, response_mode) = projected_hxc(test_mode, response_mode) + &
                                                          SUM(modes(test_mode)%occupations*modes(response_mode)%hubbard_response)
@@ -1958,7 +1959,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: dense
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: channel_generator
       COMPLEX(KIND=dp), ALLOCATABLE, &
-         DIMENSION(:, :, :, :)                           :: channel_density_modes
+         DIMENSION(:, :, :, :, :)                        :: channel_density_modes
       INTEGER :: energy_spin, energy_start, energy_stop, failure, gradient_secant_failure, group, &
          i, ikpoint, ispin, j, local_channel, local_kpoint, nenergy, ngroups, nlocal_channels, &
          nmo, nmode, nrotation, nrotation_groups, nspin_energy, physical_spin, r, rotation_group
@@ -2480,79 +2481,75 @@ CONTAINS
          local_ot_env(1)%response_shadow_curvature = shadow_curvature_total
       END IF
 
-      ! The frozen-H finite response above omits the self-consistent Hxc density response. Project
-      ! the most recent accepted physical density/Hamiltonian secant onto both the candidate and
-      ! conventional accepted directions. All spin/K-point overlaps are accumulated before the
-      ! minimum-Frobenius secant is formed: this is the direct-sum spin response, including the Hxc
-      ! cross-spin coupling, and not a sum of independently fitted spin Hessians. The resulting
-      ! sign-aware rank-two response is calibrated against accepted Mermin drops before it can replace
-      ! the conventional search direction.
-      hxc_density_norm_sq = 0.0_dp
-      hxc_response_work = 0.0_dp
-      hxc_density_overlap(:) = 0.0_dp
-      hxc_response_overlap(:) = 0.0_dp
-      failure = 0
+      ! Build all physical spin densities before applying the coupled Hxc kernel.
+      ! In ROKS they share one rotation but have separate fixed-N energy steps.
       nmode = MERGE(2, 1, shadow_pending)
-      ALLOCATE (channel_density_modes(nmo, nmo, nmode, nlocal_channels))
-      hxc_valid = .FALSE.
-      hxc_correction(:, :) = 0.0_dp
-      ! ROKS has one orbital generator but two physical spin-density and fixed-N energy blocks.
-      ! Keep those blocks separate until their response metrics have been accumulated.
-      DO energy_spin = 1, MERGE(nspin_energy, 1, restricted_roks)
-         DO local_kpoint = 1, SIZE(kpoints%kp_env)
-            kp => kpoints%kp_env(local_kpoint)
-            ikpoint = kp%nkpoint
-            DO ispin = 1, nspin_ot
-               local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
-               physical_spin = MERGE(energy_spin, ispin, restricted_roks)
-               energy_start = MERGE((energy_spin - 1)*nmo + 1, 1, restricted_roks)
-               energy_stop = energy_start + nmo - 1
-               group = channel_response_group(energy_start, local_channel)
+      ALLOCATE (channel_density_modes(nmo, nmo, nmode, nspin_energy, SIZE(kpoints%kp_env)))
+      DO local_kpoint = 1, SIZE(kpoints%kp_env)
+         kp => kpoints%kp_env(local_kpoint)
+         ikpoint = kp%nkpoint
+         DO physical_spin = 1, nspin_energy
+            ispin = MIN(physical_spin, nspin_ot)
+            local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
+            energy_start = MERGE((physical_spin - 1)*nmo + 1, 1, restricted_roks)
+            energy_stop = energy_start + nmo - 1
+            group = channel_response_group(energy_start, local_channel)
+            energy_metric_step(energy_start:energy_stop) = &
+               -channel_response_weight(energy_start:energy_stop, local_channel)* &
+               (local_ot_env(local_channel)%ener_response_gx(energy_start:energy_stop) - &
+                energy_mean(group))
+            CALL qs_ot_density_tangent( &
+               channel_generator(:, :, local_channel), &
+               trial_occupation(:, ikpoint, physical_spin), wkp(ikpoint), &
+               rotation_step(:, local_channel), &
+               energy_metric_step(energy_start:energy_stop), &
+               channel_density_modes(:, :, 1, physical_spin, local_kpoint))
+            IF (shadow_pending) THEN
                energy_metric_step(energy_start:energy_stop) = &
                   -channel_response_weight(energy_start:energy_stop, local_channel)* &
-                  (local_ot_env(local_channel)%ener_response_gx(energy_start:energy_stop) - &
-                   energy_mean(group))
+                  (local_ot_env(local_channel)%ener_dx(energy_start:energy_stop) - &
+                   shadow_energy_mean(group))
                CALL qs_ot_density_tangent( &
                   channel_generator(:, :, local_channel), &
                   trial_occupation(:, ikpoint, physical_spin), wkp(ikpoint), &
-                  rotation_step(:, local_channel), &
+                  previous_rotation_step(:, local_channel), &
                   energy_metric_step(energy_start:energy_stop), &
-                  channel_density_modes(:, :, 1, local_channel))
-               IF (shadow_pending) THEN
-                  energy_metric_step(energy_start:energy_stop) = &
-                     -channel_response_weight(energy_start:energy_stop, local_channel)* &
-                     (local_ot_env(local_channel)%ener_dx(energy_start:energy_stop) - &
-                      shadow_energy_mean(group))
-                  CALL qs_ot_density_tangent( &
-                     channel_generator(:, :, local_channel), &
-                     trial_occupation(:, ikpoint, physical_spin), wkp(ikpoint), &
-                     previous_rotation_step(:, local_channel), &
-                     energy_metric_step(energy_start:energy_stop), &
-                     channel_density_modes(:, :, 2, local_channel))
-               END IF
-            END DO
+                  channel_density_modes(:, :, 2, physical_spin, local_kpoint))
+            END IF
          END DO
+      END DO
 
-         ! A valid exact response supersedes the secant for all channels.
-         IF (local_ot_env(1)%settings%ot_method == "CG" .AND. .NOT. restricted_roks) THEN
-            CALL qs_scf_kp_exact_hxc_projected( &
-               qs_env, kpoints, first_channel, nspin_ot, wkp, &
-               sab_nl, fmwork, rho_ao_kp, channel_density_modes, hxc_correction, hxc_valid)
-            IF (hxc_valid) EXIT
-            hxc_correction(:, :) = 0.0_dp
-         END IF
+      hxc_valid = .FALSE.
+      hxc_correction(:, :) = 0.0_dp
+      ! CG can select a response direction only when the previous accepted
+      ! direction is available for the two-mode projection.
+      IF (local_ot_env(1)%settings%ot_method == "CG" .AND. shadow_pending) THEN
+         CALL qs_scf_kp_exact_hxc_projected( &
+            qs_env, kpoints, nspin_ot, wkp, &
+            sab_nl, fmwork, rho_ao_kp, channel_density_modes, hxc_correction, hxc_valid)
+      END IF
 
+      ! Otherwise fit one secant over all physical spins and k-points, including
+      ! their cross-spin response, rather than a separate Hessian for each spin.
+      IF (.NOT. hxc_valid) THEN
+         hxc_correction(:, :) = 0.0_dp
+         hxc_density_norm_sq = 0.0_dp
+         hxc_response_work = 0.0_dp
+         hxc_density_overlap(:) = 0.0_dp
+         hxc_response_overlap(:) = 0.0_dp
+         failure = 0
          DO local_kpoint = 1, SIZE(kpoints%kp_env)
             kp => kpoints%kp_env(local_kpoint)
             ikpoint = kp%nkpoint
-            DO ispin = 1, nspin_ot
+            DO physical_spin = 1, nspin_energy
+               ispin = MIN(physical_spin, nspin_ot)
                local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
-               physical_spin = MERGE(energy_spin, ispin, restricted_roks)
+               energy_spin = MERGE(physical_spin, 1, restricted_roks)
                CALL qs_scf_kp_physical_secant_overlaps( &
                   local_ot_env(local_channel)%mermin_physical(energy_spin), &
                   kp%mos(ispin)%cmo_coeff, kpoints, kp, physical_spin, &
-                  trial_occupation(:, ikpoint, physical_spin), channel_density_modes(:, :, :, local_channel), &
-                  wkp(ikpoint), &
+                  trial_occupation(:, ikpoint, physical_spin), &
+                  channel_density_modes(:, :, :, physical_spin, local_kpoint), wkp(ikpoint), &
                   hxc_density_norm_sq_channel, hxc_response_work_channel, &
                   hxc_density_overlap_channel(:nmode), hxc_response_overlap_channel(:nmode), hxc_channel_valid)
                IF (hxc_channel_valid) THEN
@@ -2565,9 +2562,6 @@ CONTAINS
                END IF
             END DO
          END DO
-      END DO
-      DEALLOCATE (channel_density_modes)
-      IF (.NOT. hxc_valid) THEN
          CALL para_env_inter_kp%sum(failure)
          CALL para_env_inter_kp%sum(hxc_density_norm_sq)
          CALL para_env_inter_kp%sum(hxc_response_work)
@@ -2587,6 +2581,7 @@ CONTAINS
             END IF
          END IF
       END IF
+      DEALLOCATE (channel_density_modes)
       IF (hxc_valid) THEN
          local_ot_env(1)%response_model_curvature = &
             local_ot_env(1)%response_model_curvature + hxc_correction(1, 1)
