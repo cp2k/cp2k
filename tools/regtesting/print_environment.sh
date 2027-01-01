@@ -42,7 +42,7 @@ fi
 echo "CommitSHA: ${git_sha}"
 
 for submodule in "${submodule_sha[@]}"; do
-  echo "Commmit SHA of submodule in ${submodule%%:*}: ${submodule##*:}"
+  echo "Commit SHA of submodule in ${submodule%%:*}: ${submodule##*:}"
 done
 
 # add some more information about that last commit if `git` is available

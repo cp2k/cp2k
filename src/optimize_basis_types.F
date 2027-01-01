@@ -76,7 +76,7 @@ MODULE optimize_basis_types
    END TYPE derived_basis_info
 
    ! some usual stuff for basis information and an info type containing the
-   ! the translated input on how to genrate the derived basis sets
+   ! the translated input on how to generate the derived basis sets
    ! a flexible basis type for every derived basis
    ! ATTENTION: both vectors go from 0:nbasis_deriv. entry 0 is the one specified
    !            in the template basis file

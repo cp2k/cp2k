@@ -57,7 +57,7 @@ CONTAINS
 !>         using this a one possibility
 !> \param global_tree_elem starting point for search
 !> \param prob return value, the probability of reaching the tree node
-!> \param n_acc drection of branch the next tree node should extend
+!> \param n_acc direction of branch the next tree node should extend
 !> \param search_energy_node ...
 !> \parma search_energy_node flag if configuration for calculating exact
 !>        energy should be searched
@@ -95,7 +95,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       !-- follow trajectory until end
-      !-- evaluate following elements using status, and probabilites
+      !-- evaluate following elements using status, and probabilities
       SELECT CASE (global_tree_elem%stat)
       CASE (status_accepted, status_accepted_result)
          check_accepted = .TRUE.
@@ -446,7 +446,7 @@ CONTAINS
       CASE DEFAULT
          CALL cp_abort(__LOCATION__, &
                        "the global tree element "//cp_to_string(tree_ptr%nr)// &
-                       " stat "//cp_to_string(tree_ptr%stat)//" is UNknown")
+                       " stat "//cp_to_string(tree_ptr%stat)//" is unknown")
       END SELECT
       ! end the timing
       CALL timestop(handle)

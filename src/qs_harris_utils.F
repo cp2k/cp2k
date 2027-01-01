@@ -69,7 +69,7 @@ MODULE qs_harris_utils
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Allocates and intitializes harris_env
+!> \brief Allocates and initializes harris_env
 !> \param qs_env The QS environment
 !> \param harris_env The Harris method environment (the object to create)
 !> \param harris_section The Harris method input section

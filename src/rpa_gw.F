@@ -2604,7 +2604,7 @@ CONTAINS
 
       CALL setup_neighbor_list(sab_orb_mic, orb_basis_set_list, qs_env=qs_env, mic=.FALSE.)
 
-      ! create dbcsr matrix of mo_coeff for multiplcation
+      ! create dbcsr matrix of mo_coeff for multiplication
       NULLIFY (mat_mo_coeff_re)
       CALL dbcsr_init_p(mat_mo_coeff_re)
       CALL dbcsr_create(matrix=mat_mo_coeff_re, &

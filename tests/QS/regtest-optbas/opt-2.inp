@@ -26,9 +26,9 @@
   RESIDUUM_WEIGHT 1.0  ! 2 2
   ! include LOG(condition_number) in the fit
   USE_CONDITION_NUMBER
-  ! output frquency for new basis file anjd opt info
+  ! output frequency for new basis file and opt info
   WRITE_FREQUENCY 20
-  ! informations for the basis sets to be fitted. If nothing is specified basis from
+  ! information for the basis sets to be fitted. If nothing is specified basis from
   ! training input will be used
   &FIT_KIND H
     BASIS_SET TZVP-MOLOPT-GTH  ! will be reference set 0

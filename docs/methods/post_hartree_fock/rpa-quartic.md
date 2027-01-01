@@ -82,6 +82,6 @@ exchange energy. The costs of AXK and SOSEX depend on the implementation in use.
 implementation is cheaper for larger systems. Its performance depends on the available memory per
 process group (see [GROUP_SIZE](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.GROUP_SIZE) and
 [MAX_MEMORY](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RPA.HF.MEMORY.MAX_MEMORY)). The costs
-becomes neglegible for large systems. Without the HF implementation, CP2K relies on SpLA-accelerated
+becomes negligible for large systems. Without the HF implementation, CP2K relies on SpLA-accelerated
 local matrix-matrix multiplications. These become the bottleneck for larger systems but introduce
 less numerical noise than the HF-based implementation.

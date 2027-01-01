@@ -540,7 +540,7 @@ sub processSubroutineDefinition {
                     print_debug("Got return parameter $p");
                     if ($returns eq $EMPTY) {
                         # If the previous element was RESULT outside of
-                        # parantheses then this element must be whatever
+                        # parentheses then this element must be whatever
                         # gets returned by the procedure.
                         # if no return data is available print out the ...
                         # to header

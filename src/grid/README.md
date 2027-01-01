@@ -16,7 +16,7 @@ following backends exist:
 
 - [ref](./ref/): A reference implementations for documentation and validation purposes.
 - [cpu](./cpu/): A performance optimized implementation for x86 CPUs.
-- [gpu](./gpu/): A GPU implemenation optimized for CUDA that also supports HIP.
+- [gpu](./gpu/): A GPU implementation optimized for CUDA that also supports HIP.
 - [hip](./hip/): An implementation optimized for HIP.
 
 ## The .task files

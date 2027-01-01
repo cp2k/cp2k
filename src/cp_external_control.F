@@ -123,7 +123,7 @@ CONTAINS
       exit_fname = TRIM(logger%iter_info%project_name)//"."//TRIM(exit_gname)
       exit_fname_level = TRIM(logger%iter_info%project_name)//"."//TRIM(exit_gname_level)
 
-      ! check for incomming messages and if it is tagged with the exit tag
+      ! check for incoming messages and if it is tagged with the exit tag
       IF (exit_tag /= -1) THEN
          i = external_master_id
          CALL external_comm%probe(source=i, tag=tag)

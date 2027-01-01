@@ -71,7 +71,7 @@ MODULE cp2k_info
    CHARACTER(LEN=*), PARAMETER :: compile_host = "unknown: -D__COMPILE_HOST=?"
 #endif
 
-   ! Local runtime informations
+   ! Local runtime information
    CHARACTER(LEN=default_path_length), PUBLIC       :: r_cwd
    CHARACTER(LEN=default_string_length), PUBLIC     :: r_host_name, r_user_name
    CHARACTER(LEN=timestamp_length), PUBLIC          :: r_timestamp

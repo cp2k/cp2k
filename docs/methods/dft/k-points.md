@@ -86,7 +86,7 @@ possible that the underlying theories and algorithms do not have an updated k-po
 (compared with an isolated, non-periodic formalism) to begin with. In the latter case it is not a
 far stretch to think that a novel k-point generalization to existing methods is worthy of academic
 publications and takes serious collaboration and devoted efforts to investigate. It is therefore
-strongly suggested that reference implementation of k-point formalism in other softwares be provided
+strongly suggested that reference implementation of k-point formalism in other software be provided
 whenever making a feature request of this kind.
 
 Note that a successful calculation does not by itself establish that a feature--k-point combination

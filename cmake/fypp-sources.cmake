@@ -67,7 +67,7 @@ function(ADD_FYPP_SOURCES OUTVAR)
     endif()
   endforeach()
 
-  # build a custom target to fypp seperately (required for example by the doc
+  # build a custom target to fypp separately (required for example by the doc
   # target) cmake 3.27.5 seems to have issues with these two next commands. I do
   # not use the fypp target anyway
 

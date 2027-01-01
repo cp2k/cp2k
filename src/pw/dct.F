@@ -241,7 +241,7 @@ CONTAINS
    END SUBROUTINE setup_dct_pw_grids
 
 ! **************************************************************************************************
-!> \brief Finds the process ids for mpi_isend destiations and mpi_irecv sources
+!> \brief Finds the process ids for mpi_isend destinations and mpi_irecv sources
 !>   for expanding and shrinking a pw_r3d_rs_type data
 !> \param pw_grid the original plane wave grid
 !> \param neumann_directions directions in which dct should be performed

@@ -1183,7 +1183,7 @@ CONTAINS
    END SUBROUTINE calculate_rho_single_gaussian
 
 ! **************************************************************************************************
-!> \brief computes the image charge density on the grid (including coeffcients)
+!> \brief computes the image charge density on the grid (including coefficients)
 !> \param rho_metal image charge density
 !> \param coeff expansion coefficients of the image charge density, i.e.
 !>        rho_metal=sum_a c_a*g_a

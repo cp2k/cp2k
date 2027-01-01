@@ -233,7 +233,7 @@ CONTAINS
 ! still things remain basically the same, since there are no constraints between the different qs_ot_env
 ! we only should take care that the various scalar products are taken over the full vectors.
 ! all the information needed and collected can be stored in the fist qs_ot_env only
-! (indicating that the data type for the gradient/position and minization should be separated)
+! (indicating that the data type for the gradient/position and minimization should be separated)
 !
 ! **************************************************************************************************
 !> \brief ...

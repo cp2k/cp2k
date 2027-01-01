@@ -598,7 +598,7 @@ CONTAINS
                CALL auxbas_pw_pool%give_back_pw(v_coulomb_rtemp)
             ELSE
 
-               ! Attic of the atomic parallellisation
+               ! Attic of the atomic parallelisation
                !
                ! bo(2)
                ! bo = get_limit(natom, para_env%num_pe, para_env%mepos)

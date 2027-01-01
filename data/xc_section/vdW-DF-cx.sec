@@ -1,6 +1,6 @@
     # CP2K_SECTION_PATH: FORCE_EVAL/DFT
     # vdW-DF-cx: K. Berland and P. Hyldgaard, Exchange functional that tests
-    # the robustness of the plasmon descripion of the van der Waals density
+    # the robustness of the plasmon description of the van der Waals density
     # functional, Physical Review B 89, 035412 (2014).
     #
     # CUTOFF should be optimised for accuracy and efficiency

@@ -291,7 +291,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief creates a multigrid structure
 !> \param pools the multigrid pool (i.e. an array of pw_pool)
-!> \param pws the multigrid of coefficent you want to initialize
+!> \param pws the multigrid of coefficient you want to initialize
 !> \par History
 !>      07.2004 created [fawzi]
 !> \author Fawzi Mohamed

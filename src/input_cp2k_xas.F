@@ -492,7 +492,7 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="QUADRUPOLE", &
                           variants=s2a("DO_QUADRUPOLE", "DO_QUAD", "QUAD"), &
                           description="Compute the electric quadrupole contribution to the "// &
-                          "oscillator strenghts (in the length representation with "// &
+                          "oscillator strengths (in the length representation with "// &
                           "the origin set on the relevant excited atom)", &
                           usage="QUADRUPOLE {logical}", &
                           default_l_val=.FALSE., &
@@ -676,7 +676,7 @@ CONTAINS
 ! The OT solver subsection
       CALL section_create(subsection, __LOCATION__, name="OT_SOLVER", &
                           description="Specifications for the iterative OT solver. Note: only "// &
-                          "available within the Tamm-Dancoff approximation. Recommanded if excitations "// &
+                          "available within the Tamm-Dancoff approximation. Recommended if excitations "// &
                           "from multiple donor states take place.", &
                           n_keywords=4, &
                           n_subsections=0, &

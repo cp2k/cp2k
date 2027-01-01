@@ -47,7 +47,7 @@ MODULE cp_result_types
              cp_result_value_init
 
 ! **************************************************************************************************
-!> \brief low level type for storing real informations
+!> \brief low level type for storing real information
 !> \author Teodoro Laino [tlaino] - University of Zurich 10.2008
 ! **************************************************************************************************
    TYPE cp_result_value_type
@@ -85,7 +85,7 @@ MODULE cp_result_types
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Allocates and intitializes the cp_result
+!> \brief Allocates and initializes the cp_result
 !> \param results ...
 !> \par History
 !>      12.2007 created
@@ -187,7 +187,7 @@ CONTAINS
    END SUBROUTINE cp_result_retain
 
 ! **************************************************************************************************
-!> \brief Allocates and intitializes the cp_result_value type
+!> \brief Allocates and initializes the cp_result_value type
 !> \param value ...
 !> \author Teodoro Laino [tlaino] - University of Zurich 10.2008
 ! **************************************************************************************************

@@ -223,7 +223,7 @@ CONTAINS
 
                lb(1:3) = pw_pool%pw_grid%bounds_local(1, 1:3)
                ub(1:3) = pw_pool%pw_grid%bounds_local(2, 1:3)
-               ! damp oscillations cuased by fft-based derivative in the region
+               ! damp oscillations caused by fft-based derivative in the region
                ! where electron density is zero
                DO idir = 1, 3
                   DO k = lb(3), ub(3)
@@ -422,7 +422,7 @@ CONTAINS
 
                lb(1:3) = pw_pool_xpndd%pw_grid%bounds_local(1, 1:3)
                ub(1:3) = pw_pool_xpndd%pw_grid%bounds_local(2, 1:3)
-               ! damp oscillations cuased by fft-based derivative in the region
+               ! damp oscillations caused by fft-based derivative in the region
                ! where electron density is zero
                DO idir = 1, 3
                   DO k = lb(3), ub(3)
@@ -855,7 +855,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief  computes the derivative of a function using FFT
-!> \param f  input funcition
+!> \param f  input function
 !> \param df derivative of f
 !> \param pw_pool pool of plane-wave grid
 ! **************************************************************************************************

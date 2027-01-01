@@ -1402,7 +1402,7 @@ CONTAINS
    END SUBROUTINE perform_2c_ops
 
 ! **************************************************************************************************
-!> \brief This subroutines performs the 3c tensor operations that are common accros low-scaling RPA
+!> \brief This subroutines performs the 3c tensor operations that are common across low-scaling RPA
 !>        and SOS-MP2, including forces and virial
 !> \param force ...
 !> \param t_R_occ ...
@@ -2297,7 +2297,7 @@ CONTAINS
          !one subgroup per proc
          CALL para_env_ext%from_split(para_env, para_env%mepos)
       ELSE
-         !Split the communicator accross the columns of the matrix
+         !Split the communicator across the columns of the matrix
          ncoms = MIN(pdims(2), para_env%num_pe/mp2_env%mp2_num_proc)
          color = MODULO(cart_comm%mepos_cart(2) + 1, ncoms)
          CALL para_env_ext%from_split(para_env, color)
@@ -2721,7 +2721,7 @@ CONTAINS
                                  sab_orb=sab_orb, calculate_forces=.TRUE.)
       CALL dbcsr_deallocate_matrix_set(scrm)
 
-      !The pseudo-potential terms (only reponse density)
+      !The pseudo-potential terms (only response density)
       CALL dbcsr_allocate_matrix_set(scrm, nspins)
       DO ispin = 1, nspins
          ALLOCATE (scrm(ispin)%matrix)
@@ -2966,7 +2966,7 @@ CONTAINS
             END IF
          END DO
 
-         !The core-denstiy derivative
+         !The core-density derivative
          ALLOCATE (rhoz_r(nspins), rhoz_g(nspins))
          DO ispin = 1, nspins
             CALL auxbas_pw_pool%create_pw(rhoz_r(ispin))

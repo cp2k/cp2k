@@ -489,7 +489,7 @@ CONTAINS
             nnp_env%actfnct(i) = nnp_actfnct_quad
          CASE DEFAULT
             CALL cp_abort(__LOCATION__, TRIM(printtag)// &
-                          "| Activation function unkown")
+                          "| Activation function unknown")
          END SELECT
       END DO
 

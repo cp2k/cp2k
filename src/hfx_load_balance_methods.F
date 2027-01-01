@@ -102,7 +102,7 @@ CONTAINS
 !> \par History
 !>      06.2007 created [Manuel Guidon]
 !>      08.2007 new parallel scheme [Manuel Guidon]
-!>      09.2007 new 'modulo' parellel scheme and Monte Carlo step [Manuel Guidon]
+!>      09.2007 new 'modulo' parallel scheme and Monte Carlo step [Manuel Guidon]
 !>      11.2007 parallelize load balance on box_idx1 [Manuel Guidon]
 !>      02.2009 completely refactored [Manuel Guidon]
 !> \author Manuel Guidon
@@ -1502,7 +1502,7 @@ CONTAINS
 !> \brief Cheap way of redistributing the eri's
 !> \param x_data Object that stores the indices array
 !> \param para_env para_env
-!> \param load_balance_parameter contains parmameter for Monte-Carlo routines
+!> \param load_balance_parameter contains parameter for Monte-Carlo routines
 !> \param i_thread current thread ID
 !> \param n_threads Total Number of threads
 !> \param eval_type ...

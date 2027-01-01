@@ -196,7 +196,7 @@ CONTAINS
                IF (read_file_name == "EMPTY") THEN
                   CALL cp_abort(__LOCATION__, &
                                 "If ORIG_TYPE is set to EXTERNAL, a file name should be set in ORIG_EXT_FILE_NAME "// &
-                                "so that it can be used as the orginal MO.")
+                                "so that it can be used as the original MO.")
                END IF
 
                ALLOCATE (mos_orig_ext(SIZE(mos)))

@@ -281,7 +281,7 @@ CONTAINS
                         row_sizes_new, col_sizes_new, reuse_arrays=.TRUE.)
       CALL dbcsr_distribution_release(dist_new)
 
-      ! fill out reqired blocks with 1.0_dp to tell the dbcsr library
+      ! fill out required blocks with 1.0_dp to tell the dbcsr library
       ! which blocks to keep
       IF (init_domains) THEN
 

@@ -436,7 +436,7 @@ CONTAINS
                CASE (ls_scf_submatrix_sign_direct_muadj_lowmem)
                   WRITE (unit_nr, '(T2,A,T61,A20)') "Submatrix sign method:", ADJUSTR("direct mu-adj lowmem")
                CASE DEFAULT
-                  CPABORT("Unkown submatrix sign method.")
+                  CPABORT("Unknown submatrix sign method.")
                END SELECT
             CASE DEFAULT
                CPABORT("Unknown sign method.")

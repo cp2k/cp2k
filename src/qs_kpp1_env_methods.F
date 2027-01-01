@@ -264,7 +264,7 @@ CONTAINS
          CALL dbcsr_set(kpp1_env%v_ao(ispin)%matrix, 0.0_dp)
 
          IF (gapw_xc) THEN
-            ! XC and Hartree are integrated separatedly
+            ! XC and Hartree are integrated separately
             ! XC uses the soft basis set only
             CALL integrate_v_rspace(v_rspace=v_rspace_new(ispin), &
                                     pmat=rho_ao(ispin), &
@@ -371,7 +371,7 @@ CONTAINS
    END SUBROUTINE calc_kpp1
 
 ! **************************************************************************************************
-!> \brief checks that the intenal storage is allocated, and allocs it if needed
+!> \brief checks that the internal storage is allocated, and allocs it if needed
 !> \param kpp1_env the environment to check
 !> \param qs_env the qs environment this kpp1_env lives in
 !> \param xc_section ...

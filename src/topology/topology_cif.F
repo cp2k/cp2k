@@ -263,7 +263,7 @@ CONTAINS
          natom_orig = natom
          DO WHILE ((INDEX(parser%input_line, "loop_") == 0) .AND. (parser%input_line(1:1) /= "_"))
             isym = isym + 1
-            ! find seprator ' or "
+            ! find separator ' or "
             sep = "'"
             IF (INDEX(parser%input_line(1:), '"') > 0) sep = '"'
             iln0 = INDEX(parser%input_line(1:), sep)
@@ -330,7 +330,7 @@ CONTAINS
       IF (iw > 0) WRITE (iw, '(A,I0)') " CIF_INFO| Number of total atoms :: ", natom
       IF (iw > 0) WRITE (iw, '(A10,1X,3F12.6)') (TRIM(id2str(atom_info%id_atmname(ii))), atom_info%r(1:3, ii), ii=1, natom)
 
-      ! Releasse local cell type and parser
+      ! Release local cell type and parser
       CALL cell_release(cell)
       CALL parser_release(parser)
 

@@ -184,7 +184,7 @@ CONTAINS
    END SUBROUTINE deepmd_model_compute
 
 ! **************************************************************************************************
-!> \brief Releases a deepmd model and all its ressources.
+!> \brief Releases a deepmd model and all its resources.
 !> \param model Pointer to the DP model.
 ! **************************************************************************************************
    SUBROUTINE deepmd_model_release(model)

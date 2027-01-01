@@ -271,7 +271,7 @@ CONTAINS
                                        subsys_section=subsys_section, gci=gci)
       END IF
 
-      !12. Dump the topology informations
+      !12. Dump the topology information
       iw2 = cp_print_key_unit_nr(logger, subsys_section, "TOPOLOGY%DUMP_PDB", &
                                  file_status="REPLACE", extension=".pdb")
       IF (iw2 > 0) THEN

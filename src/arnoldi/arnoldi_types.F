@@ -48,7 +48,7 @@ MODULE arnoldi_types
       COMPLEX(dp), POINTER, DIMENSION(:)           :: evals => NULL() ! the real part of the eigenvalues (if complex both)
       COMPLEX(dp), POINTER, DIMENSION(:, :)        :: revec => NULL() ! the right eigenvectors
       REAL(KIND=dp)                                :: rho_scale = 0.0_dp ! scling factor for general eig arnoldi
-      REAL(KIND=dp), POINTER, DIMENSION(:)         :: x_vec => NULL() ! eigenvector for genreal eig arnoldi
+      REAL(KIND=dp), POINTER, DIMENSION(:)         :: x_vec => NULL() ! eigenvector for general eig arnoldi
    END TYPE arnoldi_data_type
 
    TYPE arnoldi_env_type

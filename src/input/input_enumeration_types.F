@@ -29,7 +29,7 @@ MODULE input_enumeration_types
    PUBLIC :: enum_create, enum_retain, enum_release, enum_i2c, enum_c2i
 
 ! **************************************************************************************************
-!> \brief represents an enumaration, i.e. a mapping between strings and numbers
+!> \brief represents an enumeration, i.e. a mapping between strings and numbers
 !> \param ref_count reference count
 !> \param c_vals string values
 !> \param i_vals integer values

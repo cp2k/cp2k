@@ -438,7 +438,7 @@ CONTAINS
          IF (work%S_eigenvalues(i) > 0._dp) THEN
             slam(i, 1) = SQRT(work%S_eigenvalues(i))
          ELSE
-            CPABORT("S matrix not positive definit")
+            CPABORT("S matrix not positive definite")
          END IF
       END DO
       DO i = 1, nsgf

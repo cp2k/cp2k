@@ -289,7 +289,7 @@ CONTAINS
             nsgf_cnt = nsgf_cnt + 1
             sgf_list(nsgf_cnt) = jc
          END DO
-         ! this asumes that the first sets are the same for basis_1c/orb_basis!
+         ! this assumes that the first sets are the same for basis_1c/orb_basis!
          n = maxso1a*(iset - 1)
          prjloc_h(n + 1:n + maxso1a, isgfa:lsgfa) = local_oce_h(1:maxso1a, isgfa:lsgfa)
          prjloc_s(n + 1:n + maxso1a, isgfa:lsgfa) = local_oce_s(1:maxso1a, isgfa:lsgfa)

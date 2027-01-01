@@ -216,7 +216,7 @@ CONTAINS
       END IF
 
       ! replica_env modifies the global input structure - which is wrong - one
-      ! of the side effects is the inifite adding of the -r-N string to the
+      ! of the side effects is the infinite adding of the -r-N string to the
       ! project name and the output file name, which corrupts restart files.
       ! For now: save the project name and output file name and restore them
       ! after the rep_env_create has executed - the initialization of the
@@ -1046,7 +1046,7 @@ CONTAINS
    END SUBROUTINE pint_init
 
 ! ***************************************************************************
-!> \brief  Assign initial postions to the beads.
+!> \brief  Assign initial positions to the beads.
 !> \param pint_env ...
 !> \date   2010-12-15
 !> \author Lukasz Walewski
@@ -1599,7 +1599,7 @@ CONTAINS
    END SUBROUTINE pint_init_v
 
 ! ***************************************************************************
-!> \brief  Assign initial postions and velocities to the thermostats.
+!> \brief  Assign initial positions and velocities to the thermostats.
 !> \param pint_env ...
 !> \param kT ...
 !> \date   2010-12-15

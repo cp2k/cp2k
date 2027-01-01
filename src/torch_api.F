@@ -160,7 +160,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Copies data from a Torch tensor to an array.
-!>        The returned pointer is only valide during the tensor's lifetime!
+!>        The returned pointer is only valid during the tensor's lifetime!
 !> \author Ole Schuett
 ! **************************************************************************************************
          SUBROUTINE torch_tensor_data_ptr_${typename}$_${ndims}$d(tensor, data_ptr)
@@ -1078,7 +1078,7 @@ CONTAINS
    END FUNCTION torch_tensor_item_double
 
 ! **************************************************************************************************
-!> \brief Releases a Torch tensor and all its ressources.
+!> \brief Releases a Torch tensor and all its resources.
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE torch_tensor_release(tensor)
@@ -1250,7 +1250,7 @@ CONTAINS
    END SUBROUTINE torch_dict_get
 
 ! **************************************************************************************************
-!> \brief Releases a Torch dictionary and all its ressources.
+!> \brief Releases a Torch dictionary and all its resources.
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE torch_dict_release(dict)
@@ -1528,7 +1528,7 @@ CONTAINS
    END SUBROUTINE torch_model_forward_mol_tensor
 
 ! **************************************************************************************************
-!> \brief Releases a Torch model and all its ressources.
+!> \brief Releases a Torch model and all its resources.
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE torch_model_release(model)

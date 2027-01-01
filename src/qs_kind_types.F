@@ -2388,7 +2388,7 @@ CONTAINS
       CALL init_orbital_pointers(5) ! debug the SUN optimizer
 
       ! BASIS  and POTENTIAL read only when strictly necessary otherwise, even if not used
-      ! we just print misleading informations
+      ! we just print misleading information
       explicit_basis = .FALSE.
       IF (k_rep > 0) THEN
          basis_section => section_vals_get_subs_vals(kind_section, "BASIS", i_rep_section=k_rep, &
@@ -3020,7 +3020,7 @@ CONTAINS
    END SUBROUTINE check_potential_basis_compatibility
 
 ! **************************************************************************************************
-!> \brief Tries to parse valence eletron number using "-QXXX" notation, returns -1 if not found.
+!> \brief Tries to parse valence electron number using "-QXXX" notation, returns -1 if not found.
 !> \param string ...
 !> \return ...
 !> \author Ole Schuett

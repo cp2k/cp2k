@@ -218,7 +218,7 @@ CONTAINS
    END SUBROUTINE apply_qmmm_translation
 
 ! **************************************************************************************************
-!> \brief evaluete the potential energy and its gradients using an array
+!> \brief evaluate the potential energy and its gradients using an array
 !>      with same dimension as the particle_set
 !> \param gopt_env the geometry optimization environment
 !> \param x the position where the function should be evaluated

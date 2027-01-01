@@ -356,7 +356,7 @@ CONTAINS
          diag_col_dist(iatom) = MOD((iatom - 1)/pgrid_rows, pgrid_cols)
       END DO
 
-      ! instanciate distribution object
+      ! instantiate distribution object
       CALL dbcsr_distribution_new(pao%diag_distribution, template=main_dist, &
                                   row_dist=diag_row_dist, col_dist=diag_col_dist)
 
@@ -508,7 +508,7 @@ CONTAINS
       ! calculate matrix U, which determines the pao basis
       CALL pao_calc_AB(pao, qs_env, ls_scf_env, gradient=.FALSE., penalty=penalty)
 
-      ! calculat S, S_inv, S_sqrt, and S_sqrt_inv in the new pao basis
+      ! calculate S, S_inv, S_sqrt, and S_sqrt_inv in the new pao basis
       CALL pao_rebuild_S(qs_env, ls_scf_env)
 
       ! calculate the density matrix P in the pao basis
@@ -849,7 +849,7 @@ CONTAINS
 
       ! We are storing the density matrix in the non-orthonormal primary basis.
       ! While the orthonormal basis would yield better extrapolations,
-      ! we simply can not afford to calculat S_sqrt in the primary basis.
+      ! we simply can not afford to calculate S_sqrt in the primary basis.
       DO ispin = 1, dft_control%nspins
          ! transform into primary basis
          CALL matrix_ls_to_qs(ls_scf_env%scf_history%matrix(ispin, istore), ls_scf_env%matrix_p(ispin), &

@@ -73,7 +73,7 @@ MODULE qs_eht_guess
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief EHT MO guess calclulation
+!> \brief EHT MO guess calculation
 !> \param qs_env ...
 !> \param mo_array ...
 ! **************************************************************************************************
@@ -172,7 +172,7 @@ CONTAINS
       CALL dbcsr_desymmetrize(smat(1)%matrix, tempmat)
       CALL copy_dbcsr_to_fm(tempmat, fmsmat)
 
-      !SINV of origianl basis
+      !SINV of original basis
       CALL get_qs_env(qs_env, para_env=para_env, blacs_env=blacs_env)
       CALL get_qs_env(qs_env, matrix_s=matrix_s)
       CALL dbcsr_get_info(matrix_s(1)%matrix, nfullrows_total=nbas)

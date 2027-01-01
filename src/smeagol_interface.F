@@ -863,7 +863,7 @@ CONTAINS
          StructureChanged=structure_changed, &
          ! electronic temperature in Ry
          temp=smeagol_control%aux%temperature*H_to_Ry, &
-         ! number of unit cell replicas along i-, and j- cell verctors
+         ! number of unit cell replicas along i-, and j- cell vectors
          nsc=n_cell_images, &
          ! name of SMEAGOL project (partial file name for files created by SMEAGOL)
          slabel=smeagol_control%project_name, &

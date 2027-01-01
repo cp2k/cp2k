@@ -131,7 +131,7 @@ CONTAINS
       NULLIFY (halos, atomic_kind, ntfns, dummy_halo_atoms, row_blk_size, col_blk_size)
       CALL fb_atomic_halo_nullify(dummy_atomic_halo)
 
-      ! filter_mat must be of a dissassociated status (i.e. brand new)
+      ! filter_mat must be of a disassociated status (i.e. brand new)
       CPASSERT(.NOT. ASSOCIATED(filter_mat))
 
       ! get trial function information
@@ -229,7 +229,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Build the filter matrix, with MPI communications grouped together.
-!>        More effcient on communication, less efficient on memory (compared
+!>        More efficient on communication, less efficient on memory (compared
 !>        to fb_fltrmat_build)
 !> \param H_mat : DBCSR system KS matrix
 !> \param S_mat : DBCSR system overlap matrix
@@ -292,7 +292,7 @@ CONTAINS
 
       NULLIFY (halos, atomic_kind, row_blk_size, col_blk_size, ntfns)
 
-      ! filter_mat must be of a dissassociated status (i.e. brand new)
+      ! filter_mat must be of a disassociated status (i.e. brand new)
       check_ok = .NOT. ASSOCIATED(filter_mat)
       CPASSERT(check_ok)
 

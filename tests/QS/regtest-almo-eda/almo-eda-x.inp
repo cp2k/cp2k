@@ -50,7 +50,7 @@
     &END QS
     ! The SCF section controls calculations
     ! on single molecules.
-    ! IMPORTANT: converge simgle-molecule calculations
+    ! IMPORTANT: converge single-molecule calculations
     ! tightly to get correct energy decomposition terms
     &SCF
       EPS_SCF 1.0E-2

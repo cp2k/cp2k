@@ -318,9 +318,9 @@ CONTAINS
                   CPABORT("ADMM with k-points needs a MONKHORST-PACK, MACDONALD or GAMMA k-point mesh")
                END IF
 
-               !Test combinations of input values. So far, only ADMM2 is availavle
+               !Test combinations of input values. So far, only ADMM2 is available
                IF (.NOT. admm_env%purification_method == do_admm_purify_none) THEN
-                  CPABORT("Only ADMM_PURIFICATION_METHOD NONE implemeted for ADMM K-points")
+                  CPABORT("Only ADMM_PURIFICATION_METHOD NONE implemented for ADMM K-points")
                END IF
                IF (.NOT. (dft_control%admm_control%method == do_admm_basis_projection &
                           .OR. dft_control%admm_control%method == do_admm_charge_constrained_projection)) THEN
@@ -1046,7 +1046,7 @@ CONTAINS
          END IF
          CALL qs_rho_get(rho_struct=rho_orb, rho_ao_kp=rho_ao_orb)
 
-         ! Finally the real hfx calulation
+         ! Finally the real hfx calculation
          ehfx = 0.0_dp
 
          IF (x_data(irep, 1)%do_hfx_ri) THEN
@@ -1235,7 +1235,7 @@ CONTAINS
       eold = 0.0_dp
 
       DO irep = 1, n_rep_hf
-         ! Remember: Vhfx is added, energy is calclulated from total Vhfx,
+         ! Remember: Vhfx is added, energy is calculated from total Vhfx,
          ! so energy of last iteration is correct
 
          IF (do_adiabatic_rescaling .AND. hfx_treat_lsd_in_core) THEN
@@ -1256,7 +1256,7 @@ CONTAINS
             CALL get_qs_env(qs_env=qs_env, matrix_ks_kp=matrix_ks_orb, rho=rho_orb)
          END IF
          CALL qs_rho_get(rho_struct=rho_orb, rho_ao_kp=rho_ao_orb)
-         ! Finally the real hfx calulation
+         ! Finally the real hfx calculation
          ehfx = 0.0_dp
 
          IF (x_data(irep, 1)%do_hfx_ri) THEN
@@ -1483,7 +1483,7 @@ CONTAINS
 !>          XWPBEX0:        PBE exchange hole for standard coulomb potential
 !>          PBE_HOLE_TC_LR: PBE exchange hole for longrange truncated coulomb potential
 !>
-!>        Above explanation is correct for the deafult case. If a specific functional is requested
+!>        Above explanation is correct for the default case. If a specific functional is requested
 !>        for the correction term (cfun), we get
 !>        Ex,hf = Ex,hf' + (cfun-cfun')
 !>        for all cases of operators.
@@ -2579,7 +2579,7 @@ CONTAINS
       rho_ao_kp(1:nspins, 1:1) => rho_ao(1:nspins)
 
       DO irep = 1, n_rep_hf
-         ! the real hfx calulation
+         ! the real hfx calculation
          ehfx = 0.0_dp
 
          IF (x_data(irep, 1)%do_hfx_ri) THEN

@@ -444,7 +444,7 @@ CONTAINS
                         dWaux_mat(2, j + 1, ima, imb) = -dAa_p*Wamp(j, 2) - dAa_m*Wamm(j, 2) &
                                                         + dAb_p*Wbmp(j, 3) + dAb_m*Wbmm(j, 3)
                      END IF
-                     !**** z compnent
+                     !**** z component
                      dWaux_mat(3, j + 1, ipa, ipb) = dAa*Wam(j, 1) - dAb*Wbm(j, 1)
                      IF (mb > 0) THEN
                         dWaux_mat(3, j + 1, ipa, imb) = dAa*Wam(j, 2) - dAb*Wbm(j, 2)

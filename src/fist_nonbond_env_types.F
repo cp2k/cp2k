@@ -323,7 +323,7 @@ CONTAINS
    END SUBROUTINE fist_nonbond_env_set
 
 ! **************************************************************************************************
-!> \brief allocates and intitializes a fist_nonbond_env
+!> \brief allocates and initializes a fist_nonbond_env
 !> \param fist_nonbond_env the object to create
 !> \param atomic_kind_set ...
 !> \param potparm14 ...

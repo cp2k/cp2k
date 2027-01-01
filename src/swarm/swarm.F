@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Swarm-framwork, provides a convenient master/worker architecture.
+!> \brief Swarm-framework, provides a convenient master/worker architecture.
 !> \author Ole Schuett
 ! **************************************************************************************************
 MODULE swarm

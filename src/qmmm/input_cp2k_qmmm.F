@@ -335,7 +335,7 @@ CONTAINS
                           " including molecules hysteretically based on their instantaneous distance from the core region."// &
                           " Information on core/QM/buffer labels can be written in PDB file using"// &
                           " MOTION&PRINT&FORCE_MIXING_LABELS.  Will fail if calculation requires a"// &
-                          " meaningfull stress, or an energy that is consistent with the forces."// &
+                          " meaningful stress, or an energy that is consistent with the forces."// &
                           " For GEO_OPT this means"// &
                           " only MOTION&GEO_OPT&TYPE CG, MOTION&GEO_OPT&CG&LINE_SEARCH&TYPE 2PNT, and"// &
                           " MOTION&GEO_OPT&CG&LINE_SEARCH&2PNT&LINMIN_GRAD_ONLY T", &
@@ -438,7 +438,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="EXTENDED_DELTA_CHARGE", &
                           description="Additional net charge in extended region relative to core (core charge is"// &
-                          " specified in DFT section, as usual for a convetional QM/MM calculation)", &
+                          " specified in DFT section, as usual for a conventional QM/MM calculation)", &
                           usage="EXTENDED_DELTA_CHARGE q", default_i_val=0, &
                           n_var=1, type_of_var=integer_t, repeats=.FALSE.)
       CALL section_add_keyword(section, keyword)

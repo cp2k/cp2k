@@ -196,7 +196,7 @@ CONTAINS
    END SUBROUTINE exstate_potential_release
 
 ! **************************************************************************************************
-!> \brief Allocates and intitializes exstate_env
+!> \brief Allocates and initializes exstate_env
 !> \param ex_env the object to create
 !> \param excited_state ...
 !> \param dft_section ...

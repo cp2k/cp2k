@@ -628,11 +628,11 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_element_from_file'
 
       INTEGER                                            :: conf_nr_old, handle, i_tmp
-      LOGICAL                                            :: files_conf_missmatch
+      LOGICAL                                            :: files_conf_mismatch
 
       stat = TMC_STATUS_OK
       conf_nr_old = conf_nr
-      files_conf_missmatch = .FALSE.
+      files_conf_mismatch = .FALSE.
 
       CPASSERT(ASSOCIATED(elem))
       CPASSERT(ASSOCIATED(tmc_ana))
@@ -676,12 +676,12 @@ CONTAINS
             ! check consitence with pos file
             IF (tmc_ana%id_traj > 0) THEN
                IF (i_tmp == conf_nr) THEN
-                  files_conf_missmatch = .FALSE.
+                  files_conf_mismatch = .FALSE.
                   EXIT search_conf_dip
                ELSE
                   ! the configuration numbering differ from the position file,
                   !  but we keep on searching for the correct configuration
-                  files_conf_missmatch = .TRUE.
+                  files_conf_mismatch = .TRUE.
                END IF
                ! if no pos file, just take the next conf
             ELSE IF (i_tmp > conf_nr_old) THEN
@@ -706,12 +706,12 @@ CONTAINS
             ! check consitence with pos file
             IF (tmc_ana%id_traj > 0) THEN
                IF (i_tmp == conf_nr) THEN
-                  files_conf_missmatch = .FALSE.
+                  files_conf_mismatch = .FALSE.
                   EXIT search_conf_cell
                ELSE
                   ! the configuration numbering differ from the position file,
                   !  but we keep on searching for the correct configuration
-                  files_conf_missmatch = .TRUE.
+                  files_conf_mismatch = .TRUE.
                END IF
                ! if no pos file, just take the next conf
             ELSE IF (i_tmp > conf_nr_old) THEN
@@ -726,9 +726,9 @@ CONTAINS
       ! write the different energies
       ! TODO if necessary
 
-      IF (files_conf_missmatch) THEN
+      IF (files_conf_mismatch) THEN
          CALL cp_warn(__LOCATION__, &
-                      'there is a missmatch in the configuration numbering. '// &
+                      'there is a mismatch in the configuration numbering. '// &
                       "Read number of lines (pos|cell|dip)"// &
                       cp_to_string(tmc_ana%lc_traj)//"|"// &
                       cp_to_string(tmc_ana%lc_cell)//"|"// &

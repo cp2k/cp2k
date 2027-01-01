@@ -441,7 +441,7 @@ ______________________________________________________________________
 
 - Fix missing (zero) orbital eigenvalues in the MOLDEN output
   ([#4364](https://github.com/cp2k/cp2k/pull/4364))
-- Fix gradient for peridic systems with tblite([#4397](https://github.com/cp2k/cp2k/pull/4397))
+- Fix gradient for periodic systems with tblite([#4397](https://github.com/cp2k/cp2k/pull/4397))
 - Fix stress tensor in tblite ([#4406](https://github.com/cp2k/cp2k/pull/4406))
 - Fix force constant in vibrational analysis ([#4427](https://github.com/cp2k/cp2k/pull/4427))
 - Fix molecule indexing when using MULTIPLE_UNIT_CELL
@@ -967,7 +967,7 @@ ______________________________________________________________________
 - Speedup for LRIGPW method
 - Support for the [ASE](https://wiki.fysik.dtu.dk/ase/) Python toolkit.
 - Updated [toolchain](https://github.com/cp2k/cp2k/tree/master/tools/toolchain)
-- Saveguard against known issue with CUDA cufft 7.0
+- Safeguard against known issue with CUDA cufft 7.0
 - Polarized atomic orbitals
 - REPEAT variant of the RESP atomic charge fitting method
 - Streamlined error handling
@@ -996,7 +996,7 @@ ______________________________________________________________________
 - New build-system, replaced makedepf90 with novel makedep.py
 - Started splitting code into sub-directories (packages) with well defined dependencies among each
   other
-- Auto-tunning framework for DBCSR cuda-kernels and many readily optimized kernel-parameters
+- Auto-tuning framework for DBCSR cuda-kernels and many readily optimized kernel-parameters
 - QM/MM for DFTB
 - LRIGPW
 - Hirshfeld population analysis

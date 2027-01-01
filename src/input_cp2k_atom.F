@@ -877,7 +877,7 @@ CONTAINS
       NULLIFY (keyword)
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="EXTERNAL_VXC", &
-                          description="Section used to specify exernal VXC Potentials.", &
+                          description="Section used to specify external VXC Potentials.", &
                           n_keywords=1, n_subsections=0, repeats=.FALSE.)
 
       CALL keyword_create(keyword, __LOCATION__, name="FILE_VXC", &

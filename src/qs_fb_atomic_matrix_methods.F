@@ -110,7 +110,7 @@ CONTAINS
 !>        communications at every step, for each atomic matrix.
 !> \param dbcsr_mat : the DBCSR matrix the atomic matrix is to be
 !>                    constructed from
-!> \param atomic_halo : the atomic halo conrresponding to this atomic
+!> \param atomic_halo : the atomic halo corresponding to this atomic
 !>                      matrix
 !> \param para_env : cp2k parallel environment
 !> \param atomic_matrix : the atomic matrix to be constructed, it should
@@ -168,7 +168,7 @@ CONTAINS
                                           atom_pairs_send, &
                                           atom_pairs_recv)
 
-      ! get com pair informations
+      ! get com pair information
       CALL fb_com_atom_pairs_get(atom_pairs=atom_pairs_send, &
                                  pairs=pairs_send, &
                                  npairs=npairs_send, &
@@ -322,7 +322,7 @@ CONTAINS
 !>        communications collectively in one go at the beginning.
 !> \param matrix_storage : data storing the relevant DBCSR matrix blocks
 !>                         needed for constructing the atomic matrix
-!> \param atomic_halo : the atomic halo conrresponding to this atomic
+!> \param atomic_halo : the atomic halo corresponding to this atomic
 !>                      matrix
 !> \param atomic_matrix : the atomic matrix to be constructed, it should
 !>                        have already been allocated prior entering
@@ -535,7 +535,7 @@ CONTAINS
                             nencode=nblkrows_total, &
                             tasks=tasks_recv)
 
-      ! genearte the send task list (tasks_send) from the recv task list
+      ! generate the send task list (tasks_send) from the recv task list
       CALL fb_com_tasks_transpose_dest_src(com_tasks_recv, ">", com_tasks_send, &
                                            para_env)
 
@@ -561,7 +561,7 @@ CONTAINS
                                 found=found)
          IF (found) THEN
             counter = counter + 1
-            ! we can do this here, because essencially we are inspecting
+            ! we can do this here, because essentially we are inspecting
             ! the send tasks one by one, and then omit ones which the
             ! block is not found in the DBCSR matrix. itask is always
             ! >= counter
@@ -732,7 +732,7 @@ CONTAINS
                             nencode=nblkrows_total, &
                             tasks=tasks_recv)
 
-      ! genearte the send task list (tasks_send) from the recv task list
+      ! generate the send task list (tasks_send) from the recv task list
       CALL fb_com_tasks_transpose_dest_src(com_tasks_recv, ">", com_tasks_send, &
                                            para_env)
 
@@ -758,7 +758,7 @@ CONTAINS
                                 found=found)
          IF (found) THEN
             counter = counter + 1
-            ! we can do this here, because essencially we are inspecting
+            ! we can do this here, because essentially we are inspecting
             ! the send tasks one by one, and then omit ones which the
             ! block is not found in the DBCSR matrix. itask is always
             ! >= counter

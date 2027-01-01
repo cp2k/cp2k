@@ -342,7 +342,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="AUTO_RMAX_SCALE", &
                           description="IF RMAX or RMAX_KIND keywords are not present, defines the "// &
-                          "maximumn distance a fit point is away from an atom based on "// &
+                          "maximum distance a fit point is away from an atom based on "// &
                           "the formula: rmax(kind) = AUTO_RMAX_SCALE * vdW_radius(kind). "// &
                           "The van der Waals radiii of the elements are based on data from "// &
                           "table chosen by AUTO_VDW_RADII_TABLE.", &

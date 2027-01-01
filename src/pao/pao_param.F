@@ -94,7 +94,7 @@ CONTAINS
       CASE (pao_equi_param)
          CALL pao_calc_AB_equi(pao, qs_env, ls_scf_env, gradient, penalty)
       CASE DEFAULT
-         CPABORT("PAO: unkown parametrization")
+         CPABORT("PAO: unknown parametrization")
       END SELECT
 
       CALL timestop(handle)

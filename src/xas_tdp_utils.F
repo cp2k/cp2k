@@ -733,7 +733,7 @@ CONTAINS
 !> \param evecs the corresponding eigenvectors (fm)
 !> \param evals the corresponding eigenvalues
 !> \param neig the number of wanted eigenvalues
-!> \param do_sf whther spin-flip TDDFT is on
+!> \param do_sf whether spin-flip TDDFT is on
 !> \param donor_state ...
 !> \param xas_tdp_env ...
 !> \param xas_tdp_control ...
@@ -784,7 +784,7 @@ CONTAINS
       nocc = nelec_spin(1)/2*ndo_mo
       IF (do_os) nocc = SUM(nelec_spin)*ndo_mo
 
-!  Initialize relevent matrices
+!  Initialize relevant matrices
       ALLOCATE (ot_prec)
       CALL dbcsr_create(ot_prec, template=matrix_tdp)
       CALL cp_fm_struct_create(ortho_struct, context=blacs_env, para_env=para_env, &
@@ -880,7 +880,7 @@ CONTAINS
          nlumo(1) = neig/ndo_mo
       END IF
 
-      !Building the guess vectors based on the LUMOs. Copy LUMOs into approriate spin/do_mo
+      !Building the guess vectors based on the LUMOs. Copy LUMOs into appropriate spin/do_mo
       !quadrant/block. Order within a block does not matter
       !Note: in spin-flip, the upper left quadrant is for beta-alpha transition, so guess are alpha LUMOs
       start_row = 0
@@ -1369,7 +1369,7 @@ CONTAINS
    END SUBROUTINE build_metric
 
 ! **************************************************************************************************
-!> \brief Builds the auxiliary matrix (A-D+E)^+0.5 needed for the transofrmation of the
+!> \brief Builds the auxiliary matrix (A-D+E)^+0.5 needed for the transformation of the
 !>        full-TDDFT problem into an Hermitian one
 !> \param threshold a threshold for allowed negative eigenvalues
 !> \param sx the amount of exact exchange
@@ -1836,7 +1836,7 @@ CONTAINS
 !>       energies and corresponding linear combinations of lr_coeffs.
 !>       The AMEWs are normalized
 !>       Only for spin-restricted calculations
-!>       The ms=-1,+1 triplets are not explicitely computed in the first place. Assume they have
+!>       The ms=-1,+1 triplets are not explicitly computed in the first place. Assume they have
 !>       the same energy as the ms=0 triplets and apply the spin raising and lowering operators
 !>       on the latter to get their AMEWs => this is the qusi-degenerate perturbation theory
 !>       approach by Neese (QDPT)
@@ -2580,7 +2580,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Computes the os SOC matrix elements between excited states AMEWs based on the LR orbitals
-!> \param amew_soc output dbcsr matrix with the SOC in the AMEW basis (needs to be fully resereved)
+!> \param amew_soc output dbcsr matrix with the SOC in the AMEW basis (needs to be fully reserved)
 !> \param lr_soc dbcsr matrix with the SOC wrt the LR orbitals
 !> \param lr_overlap dbcsr matrix with the excited states LR orbital overlap
 !> \param domo_soc the SOC in the basis of the donor MOs
@@ -2677,7 +2677,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Computes the rcs SOC matrix elements between excited states AMEWs based on the LR orbitals
-!> \param amew_soc output dbcsr matrix with the SOC in the AMEW basis (needs to be fully resereved)
+!> \param amew_soc output dbcsr matrix with the SOC in the AMEW basis (needs to be fully reserved)
 !> \param lr_soc dbcsr matrix with the SOC wrt the LR orbitals
 !> \param lr_overlap dbcsr matrix with the excited states LR orbital overlap
 !> \param domo_soc the SOC in the basis of the donor MOs
@@ -2755,7 +2755,7 @@ CONTAINS
 !> \param xas_tdp_control ...
 !> \param qs_env ...
 !> \param gs_coeffs the ground state coefficients, given for open-shell because in ROKS, the gs_coeffs
-!>                  are stored slightly differently within SOC for efficiency and code uniquness
+!>                  are stored slightly differently within SOC for efficiency and code uniqueness
 ! **************************************************************************************************
    SUBROUTINE compute_soc_dipole_fosc(soc_evecs_cfm, dbcsr_soc_package, donor_state, xas_tdp_env, &
                                       xas_tdp_control, qs_env, gs_coeffs)
@@ -2870,7 +2870,7 @@ CONTAINS
 !> \param xas_tdp_control ...
 !> \param qs_env ...
 !> \param gs_coeffs the ground state coefficients, given for open-shell because in ROKS, the gs_coeffs
-!>                  are stored slightly differently within SOC for efficiency and code uniquness
+!>                  are stored slightly differently within SOC for efficiency and code uniqueness
 ! **************************************************************************************************
    SUBROUTINE compute_soc_quadrupole_fosc(soc_evecs_cfm, dbcsr_soc_package, donor_state, &
                                           xas_tdp_env, xas_tdp_control, qs_env, gs_coeffs)

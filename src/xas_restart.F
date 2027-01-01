@@ -9,7 +9,7 @@
 !> \brief Initialize the XAS orbitals for specific core excitations
 !>       Either the GS orbitals are used as initial guess, or the
 !>       xas mos are read from a previous calculation.
-!>       In the latter case, the core-hole potetial should be the same.
+!>       In the latter case, the core-hole potential should be the same.
 !> \note
 !>       The restart with the same core-hole potential should be checked
 !>       and a wrong restart should stop the program
@@ -379,7 +379,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Once the mos and the occupation numbers are initialized
-!>      the electronic density of the excited state can be calclated
+!>      the electronic density of the excited state can be calculated
 !> \param qs_env ...
 !> \param scf_env ...
 !> \param scf_control ...

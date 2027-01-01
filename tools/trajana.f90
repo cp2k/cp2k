@@ -664,7 +664,7 @@ END PROGRAM trajana
 ! purpose: test whether two strings are equal, neglecting end-blanks
 !          and initial blanks. neglect lower/uppercase.
 !
-! input  : strng1, strngs - two strings
+! input  : strng1, strng2 - two strings
 !
 ! *=====================================================================
 !

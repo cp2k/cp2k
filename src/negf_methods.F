@@ -514,7 +514,7 @@ CONTAINS
             rscale = 1.0_dp
          END IF
 
-         ! compute the refence number of electrons using the electron density
+         ! compute the reference number of electrons using the electron density
          nelectrons_qs_cell0 = 0.0_dp
          nelectrons_qs_cell1 = 0.0_dp
          IF (negf_control%contacts(contact_id)%force_env_index > 0) THEN
@@ -2371,7 +2371,7 @@ CONTAINS
 !> \param negf_env      NEGF environment
 !> \param negf_control  NEGF control
 !> \param sub_env       NEGF parallel (sub)group environment
-!> \param ispin         spin conponent to proceed
+!> \param ispin         spin component to proceed
 !> \param base_contact  index of the reference contact
 !> \param just_contact  ...
 !> \author Sergey Chulkov
@@ -2502,7 +2502,7 @@ CONTAINS
 !> \param negf_env        NEGF environment
 !> \param negf_control    NEGF control
 !> \param sub_env         NEGF parallel (sub)group environment
-!> \param ispin           spin conponent to proceed
+!> \param ispin           spin component to proceed
 !> \param base_contact    index of the reference contact
 !> \param integr_lbound   integration lower bound
 !> \param integr_ubound   integration upper bound
@@ -2696,7 +2696,7 @@ CONTAINS
             END DO
          END DO
 
-         ! the obtained integral will be scaled by -1/pi, so scale the error extimate as well
+         ! the obtained integral will be scaled by -1/pi, so scale the error estimate as well
          stats%error = stats%error + cc_env%error/pi
 
          DO ipoint = SIZE(zdata_tmp), 1, -1
@@ -2805,7 +2805,7 @@ CONTAINS
             CALL simpsonrule_get_next_nodes(sr_env, xnodes, npoints)
          END DO
 
-         ! the obtained integral will be scaled by -1/pi, so scale the error extimate as well
+         ! the obtained integral will be scaled by -1/pi, so scale the error estimate as well
          stats%error = stats%error + sr_env%error/pi
 
          CALL cp_cfm_to_fm(sr_env%integral, mtargeti=integral_imag)
@@ -2838,7 +2838,7 @@ CONTAINS
 !> \param negf_env        NEGF environment
 !> \param negf_control    NEGF control
 !> \param sub_env         NEGF parallel (sub)group environment
-!> \param ispin           spin conponent to proceed
+!> \param ispin           spin component to proceed
 !> \param base_contact    index of the reference contact
 !> \param matrix_s_global globally distributed overlap matrix
 !> \param g_surf_cache    set of precomputed surface Green's functions (updated on exit)
@@ -2981,7 +2981,7 @@ CONTAINS
 
                IF (sr_env%error <= conv_integr) EXIT
 
-               ! not enought cached points to achieve target accuracy
+               ! not enough cached points to achieve target accuracy
                do_surface_green = .TRUE.
 
                npoints = max_points - npoints_total
@@ -3066,7 +3066,7 @@ CONTAINS
 !> \param negf_env          NEFG environment
 !> \param negf_control      NEGF control
 !> \param sub_env           NEGF parallel (sub)group environment
-!> \param ispin             spin conponent to proceed
+!> \param ispin             spin component to proceed
 !> \param blacs_env_global  global BLACS environment
 !> \return electric current in Amper
 !> \author Sergey Chulkov
@@ -3574,7 +3574,7 @@ CONTAINS
             WRITE (log_unit, "(16I5)") negf_env%contacts(icontact)%atomlist_cell0
             WRITE (log_unit, "(' Direction of an electrode: ',I16)") negf_env%contacts(icontact)%direction_axis
          END IF
-         ! print the electrode Hamiltonians for check and debuging
+         ! print the electrode Hamiltonians for check and debugging
          IF (debug_output) THEN
             CALL cp_fm_get_info(negf_env%contacts(icontact)%s_00, nrow_global=nrow)
             ALLOCATE (target_m(nrow, nrow))
@@ -3622,7 +3622,7 @@ CONTAINS
          IF (verbose_output) WRITE (log_unit, "(' Atoms belonging to a full scattering region:')")
          IF (verbose_output) WRITE (log_unit, "(16I5)") negf_control%atomlist_S_screening
       END IF
-      ! print the full scattering region Hamiltonians for check and debuging
+      ! print the full scattering region Hamiltonians for check and debugging
       IF (debug_output) THEN
          CALL cp_fm_get_info(negf_env%s_s, nrow_global=n)
          ALLOCATE (target_m(n, n))

@@ -994,7 +994,7 @@ CONTAINS
       pdims = 0
       CALL dbt_pgrid_create(para_env, pdims, t_pgrid, tensor_dims=[natom, natom, 1])
 
-      !cyclic distribution accross all directions.
+      !cyclic distribution across all directions.
       ALLOCATE (proc_dist_3(nblk_ri))
       CALL dbt_default_distvec(natom, pdims(1), orb_blk_size, proc_dist_1)
       CALL dbt_default_distvec(natom, pdims(2), orb_blk_size, proc_dist_2)
@@ -1188,7 +1188,7 @@ CONTAINS
       END DO !ispin
 
       !create a empty tensor template for the fully contracted (ja|Io) MO integrals, for all spin
-      !configureations: alpha-alpha|alpha-alpha, alpha-alpha|beta-beta, etc.
+      !configurations: alpha-alpha|alpha-alpha, alpha-alpha|beta-beta, etc.
       ALLOCATE (ja_Io_template(nspins, nspins))
       DO ispin = 1, nspins
          DO jspin = 1, nspins
@@ -1293,7 +1293,7 @@ CONTAINS
          proc_id = ri_col_dist(donor_state%at_index)
          DEALLOCATE (ri_col_dist)
 
-         !preapre (oI_Y) tensor and (pI|Y) tensor in proper dist and blk sizes
+         !prepare (oI_Y) tensor and (pI|Y) tensor in proper dist and blk sizes
          pdims_2d(1) = nprows; pdims_2d(2) = npcols
          CALL dbt_pgrid_create(para_env, pdims_2d, t_pgrid)
 
@@ -1518,7 +1518,7 @@ CONTAINS
                      !the opposite spin contribution
                      tmp = c_os*ja_Ik_blk(idx1, idx2, idx3)**2
 
-                     !take factor 2 into acocunt (2 x 0.5 = 1)
+                     !take factor 2 into account (2 x 0.5 = 1)
                      contrib = contrib + tmp/denom
                      dev = dev - tmp/denom**2
 
@@ -1541,7 +1541,7 @@ CONTAINS
 !>        -0.5 * sum_abj |<Ij||ab>|^2/(omega + eps_j - eps_a - eps_b)**2
 !> \param contrib ...
 !> \param dev the first derivative
-!> \param aj_Ib_diff contatins the (aj|Ib) - (bj|Ia) tensor
+!> \param aj_Ib_diff contains the (aj|Ib) - (bj|Ia) tensor
 !> \param occ_evals ...
 !> \param virt_evals ...
 !> \param omega ...
@@ -1698,7 +1698,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief We try to compute the spin-orbit splitting via perturbation theory. We keep it
-!>\        cheap by only inculding the degenerate states (2p, 3d, 3p, etc.).
+!>\        cheap by only including the degenerate states (2p, 3d, 3p, etc.).
 !> \param soc_shifts the SOC corrected orbital shifts to apply to original energies, for both spins
 !> \param donor_state ...
 !> \param xas_tdp_env ...
@@ -1827,7 +1827,7 @@ CONTAINS
       CALL parallel_gemm('T', 'N', ndo_mo, ndo_mo, nao, 1.0_dp, beta_gs_coeffs, ao_domo_work, 0.0_dp, &
                          domo_domo_work)
       CALL cp_cfm_add_fm_block(domo_domo_work, hami_cfm, ndo_mo + 1, 1, gaussi)
-      ! Hy term, purely real, substraction
+      ! Hy term, purely real, subtraction
       CALL cp_dbcsr_sm_fm_multiply(orb_soc_y, alpha_gs_coeffs, ao_domo_work, ncol=ndo_mo)
       CALL parallel_gemm('T', 'N', ndo_mo, ndo_mo, nao, -1.0_dp, beta_gs_coeffs, ao_domo_work, 0.0_dp, &
                          domo_domo_work)
@@ -1843,7 +1843,7 @@ CONTAINS
 
       ialpha = 1; ibeta = 1
       DO ido_mo = 1, ndo_so
-         !need to find out whether the eigenvalue corresponds to an alpha or beta spin-orbtial
+         !need to find out whether the eigenvalue corresponds to an alpha or beta spin-orbital
          alpha_tot_contrib = REAL(DOT_PRODUCT(evecs(1:ndo_mo, ido_mo), evecs(1:ndo_mo, ido_mo)))
          beta_tot_contrib = REAL(DOT_PRODUCT(evecs(ndo_mo + 1:ndo_so, ido_mo), evecs(ndo_mo + 1:ndo_so, ido_mo)))
 

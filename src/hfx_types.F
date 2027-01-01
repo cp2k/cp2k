@@ -491,12 +491,12 @@ MODULE hfx_types
 
 ! **************************************************************************************************
 !> \brief stores some data used in construction of Kohn-Sham matrix
-!> \param potential_parameter stores information on the potential (1/r, erfc(wr)/r
+!> \param potential_parameter stores information on the potential 1/r, erfc(wr)/r
 !> \param screening_parameter stores screening infos such as epsilon
 !> \param memory_parameter stores infos on memory used for in-core calculations
 !> \param periodic_parameter stores information on how to apply pbc
 !> \param load_balance_parameter contains infos for Monte Carlo simulated annealing
-!> \param general_paramter at the moment stores the fraction of HF amount to be included
+!> \param general_parameter at the moment stores the fraction of HF amount to be included
 !> \param maxval_container stores the maxvals in compressed form
 !> \param maxval_cache cache for maxvals in decompressed form
 !> \param integral_containers 64 containers for compressed integrals

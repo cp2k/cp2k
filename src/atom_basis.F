@@ -92,7 +92,7 @@ CONTAINS
       END DO
       IF (zz /= 1) zval = zz
 
-      ! read and set up inofrmation on the basis sets
+      ! read and set up information on the basis sets
       ALLOCATE (ae_basis, pp_basis)
       basis_section => section_vals_get_subs_vals(atom_section, "AE_BASIS")
       NULLIFY (ae_basis%grid)

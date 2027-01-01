@@ -388,7 +388,7 @@ CONTAINS
          "using the density matrix. Will be disabled for the "// &
          "response part of forces in MP2/RPA/TDDFT. "// &
          "This results in a significant speedup for large systems, "// &
-         "but might require a somewhat tigher EPS_SCHWARZ_FORCES.", &
+         "but might require a somewhat tighter EPS_SCHWARZ_FORCES.", &
          usage="SCREEN_P_FORCES TRUE", &
          default_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
@@ -487,7 +487,7 @@ CONTAINS
       CALL keyword_create( &
          keyword, __LOCATION__, &
          name="STORAGE_LOCATION", &
-         description="Loaction where ERI's are stored if MAX_DISK_SPACE /=0 "// &
+         description="Location where ERI's are stored if MAX_DISK_SPACE /=0 "// &
          "Expects a path to a directory. ", &
          usage="STORAGE_LOCATION /data/scratch", &
          default_c_val=".")
@@ -616,8 +616,8 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="KP_USE_DELTA_P", &
-                          description="This kweyword controls whether the KS matrix at each SCF cycle "// &
-                          "is built by adding the contribution of the denisty difference (wrt to previous step) "// &
+                          description="This keyword controls whether the KS matrix at each SCF cycle "// &
+                          "is built by adding the contribution of the density difference (wrt to previous step) "// &
                           "to the KS matrix of the previous step. As the SCF converges, the density fluctuations "// &
                           "get smaller and sparsity increases, leading to faster SCF steps. Not always "// &
                           "numerically stable => turn off if SCF struggles to converge.", &
@@ -771,7 +771,7 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="FLAVOR_SWITCH_MEMORY_CUT", &
                           description="Memory reduction factor to be applied upon RI_FLAVOR switching "// &
                           "from MO to RHO. The RHO flavor typically requires more memory, "// &
-                          "and depending on the ressources available, a higher MEMORY_CUT.", &
+                          "and depending on the resources available, a higher MEMORY_CUT.", &
                           default_i_val=3)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

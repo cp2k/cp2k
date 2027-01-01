@@ -65,7 +65,7 @@ MODULE xas_tdp_types
 !> \param n_search # of lowest energy MOs to search for donor orbitals
 !> \param check_only whether a check run for donor MOs is conducted
 !> \param do_hfx whether exact exchange is included
-!> \param do_xc wheter xc functional(s) is(are) included (libxc)
+!> \param do_xc whether xc functional(s) is(are) included (libxc)
 !> \param do_coulomb whether the coulomb kernel is computed, .FALSE. if no xc nor hfx => normal dft
 !> \param sx the scaling applied to exact exchange
 !> \param x_potential the potential used for exact exchange (incl. cutoff, t_c_file, omega)
@@ -155,7 +155,7 @@ MODULE xas_tdp_types
    END TYPE xas_tdp_control_type
 
 !> *************************************************************************************************
-!> \brief Type containing informations such as inputs and results for TDP XAS calculations
+!> \brief Type containing information such as inputs and results for TDP XAS calculations
 !> \param state_type_char an array containing the general donor state types as char (1s, 2s, 2p, ...)
 !> \param nex_atoms number of excited atoms
 !> \param nex_kinds number of excited kinds
@@ -184,7 +184,7 @@ MODULE xas_tdp_types
 !> \param opt_dist2d_coul an optimized distribution_2d for localized Coulomb 3-center integrals
 !> \param opt_dist2d_ex an optimized distribution_2d for localized exchange 3-center integrals
 !> \param ri_fxc the array of xc integrals of type (P|fxc|Q), for alpha-alpha, alpha-beta and beta-beta
-!> \param fxc_avail a boolean telling whwther fxc is availavle on all procs
+!> \param fxc_avail a boolean telling whwther fxc is available on all procs
 !> \param orb_soc the matrix where the SOC is evaluated wrt the orbital basis set, for x,y,z
 !> \param matrix_shalf the SQRT of the orbital overlap matrix, stored for PDOS use
 !> \param ot_prec roeconditioner for the OT solver
@@ -236,7 +236,7 @@ MODULE xas_tdp_types
    END TYPE xas_tdp_env_type
 
 !> *************************************************************************************************
-!> \brief Type containing informations about a single donor state
+!> \brief Type containing information about a single donor state
 !> \param at_index the index of the atom to which the state belongs
 !> \param kind_index the index of the atomic kind to which the state belongs
 !> \param ndo_mo the number of donor MOs per spin
@@ -1279,7 +1279,7 @@ CONTAINS
       END IF
 
       ! Note that excited_atoms and excited_kinds are not deallocated because they point to other
-      ! ressources, namely xas_tdp_env.
+      ! resources, namely xas_tdp_env.
 
       IF (ASSOCIATED(xas_atom_env%ri_dcoeff)) THEN
          DO i = 1, SIZE(xas_atom_env%ri_dcoeff, 1)
@@ -1474,7 +1474,7 @@ CONTAINS
       ELSE
 
          !If nex_atom < nprocs, simply devide processors in nex_atom batches
-         !At most 128 ranks per atom, experiments have shown that if nprocs >>> nex_atom, crahes occur.
+         !At most 128 ranks per atom, experiments have shown that if nprocs >>> nex_atom, crashes occur.
          !The 128 upper limit is based on trial and error
          nbatch = nex_atom
          batch_size = MIN(nprocs/nbatch, 128)

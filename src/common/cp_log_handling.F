@@ -177,7 +177,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief adds a default logger.
-!>      MUST be called before logging occours
+!>      MUST be called before logging occurs
 !> \param logger ...
 !> \author Fawzi Mohamed
 !> \note
@@ -257,10 +257,10 @@ CONTAINS
 !>        (if not given, and no file is given defaults to the standard output)
 !> \param default_local_unit_nr the default unit number for local (i.e. task)
 !>        output. If not given defaults to a out.taskid file created upon
-!> \param global_filename a new file to open (can be given instread of the
+!> \param global_filename a new file to open (can be given instead of the
 !>        global_unit_nr)
 !> \param local_filename a new file to open (with suffix and para_env%mepos
-!>        appended). Can be given instread of the default_local_unit_nr).
+!>        appended). Can be given instead of the default_local_unit_nr).
 !>        the file is created only upon the first local logging request
 !> \param close_global_unit_on_dealloc if the unit should be closed when the
 !>        logger is deallocated (defaults to true if a local_filename is given,

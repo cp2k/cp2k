@@ -13,7 +13,7 @@
 !>
 !> <b>Modification history:</b>
 !> - Created 2009-05-12
-!> - Generalized sm_fm_mulitply for matrices w/ different row/col block size (A. Bussy, 11.2018)
+!> - Generalized sm_fm_multiply for matrices w/ different row/col block size (A. Bussy, 11.2018)
 ! **************************************************************************************************
 MODULE cp_dbcsr_operations
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
@@ -1701,7 +1701,7 @@ CONTAINS
 !   ---------------------------------------------------------------------------
 
       IF (MOD(nbins*nimages, multiplicity) /= 0) THEN
-         CPWARN("mulitplicity is not divisor of new process grid coordinate")
+         CPWARN("multiplicity is not divisor of new process grid coordinate")
       END IF
       old_nbins = (nbins*nimages)/multiplicity
       ALLOCATE (bin_multiplier(0:old_nbins - 1))

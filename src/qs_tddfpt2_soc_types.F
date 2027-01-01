@@ -39,9 +39,9 @@ MODULE qs_tddfpt2_soc_types
 ! \param dbcsr_soc: the ZORA-operator within the ao-basis
 ! \param dipmat: the dipole-operator within the ao-basis
 ! \paramn evals_a: spin-conservin/singlet excitation energies
-! \param evals_b: spin-filp/triplet exciation energies
+! \param evals_b: spin-filp/triplet excitation energies
 ! \param a_coeff: spin-conservin/singlet excitation vector
-! \param b_coeff: spin-filp/triplet exciation vectors
+! \param b_coeff: spin-filp/triplet excitation vectors
 ! \param soc_evals: SOC-Corrected eigenvalues
 ! \param soc_osc: ozillatorstrength of soc-corrected excitations
 !*************************************************************************************************
@@ -62,7 +62,7 @@ MODULE qs_tddfpt2_soc_types
 
 ! ************************************************************************************************
 ! \bief: an environment type analog to the xas_atom_env in xas_tdp_types:343
-!        All unused parameters have been droped
+!        All unused parameters have been dropped
 ! \param nspins: number of spins
 ! \param grid_atom_set:
 ! \param harmonics_atom_set:

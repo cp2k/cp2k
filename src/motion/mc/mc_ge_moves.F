@@ -361,7 +361,7 @@ CONTAINS
 
          IF (.NOT. ionode) r_old(:, :, :) = 0.0E0_dp
 
-! coodinates changed, so we need to broadcast those, even for the lbias
+! coordinates changed, so we need to broadcast those, even for the lbias
 ! case since bias_env needs to have the same coords as force_env
          CALL group%bcast(r_old, source)
 

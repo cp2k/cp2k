@@ -181,7 +181,7 @@ CONTAINS
    END SUBROUTINE cp_subsys_release
 
 ! **************************************************************************************************
-!> \brief sets various propreties of the subsys
+!> \brief sets various properties of the subsys
 !> \param subsys the subsys you want to modify
 !> \param atomic_kinds ...
 !> \param particles ...

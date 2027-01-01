@@ -460,7 +460,7 @@ CONTAINS
                                 do_stress=.FALSE., do_efield=.TRUE., iw2=iw2, do_debug=.FALSE., &
                                 atomic_kind_set=atomic_kind_set, mm_section=mm_section, &
                                 efield1=efield1)
-            ! inapropriate use of denom to check the error on the residual
+            ! inappropriate use of denom to check the error on the residual
             denom = 0.0_dp
          END IF
          rmsd = 0.0_dp
@@ -587,7 +587,7 @@ CONTAINS
                              forces_local=fg_coulomb, forces_glob=f_nonbond, &
                              pv_local=pv_g, pv_glob=pv_nonbond, efield1=efield1)
 
-         ! Do a final check on the convergence: compute the residual explicitely
+         ! Do a final check on the convergence: compute the residual explicitly
          rmsd = 0.0_dp
          DO ikind = 1, nkind
             atomic_kind => atomic_kind_set(ikind)

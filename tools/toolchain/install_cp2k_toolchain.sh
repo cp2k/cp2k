@@ -324,7 +324,7 @@ Specific options of --with-PKG:
                           Default = no
   --with-libvdwxc         Enable libvdwxc library for support of Van der Waals
                           interactions in SIRIUS.
-                          This library is optinal to SIRIUS.
+                          This library is optional to SIRIUS.
                           Default = no
   --with-libvori          Enable libvori for the Voronoi integration and the
                           BQB compressed trajectory format.

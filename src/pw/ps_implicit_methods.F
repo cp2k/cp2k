@@ -1091,7 +1091,7 @@ CONTAINS
 !> \param pw_pool_orig original pw grid
 !> \param dct_pw_grid DCT (extended) grid
 !> \param green green functions for FFT based inverse Laplacian
-!> \param poisson_params paramaters of the poisson_env
+!> \param poisson_params parameters of the poisson_env
 !> \param ps_implicit_env the implicit_env that stores the blocks
 !> \par History
 !>       10.2014 created [Hossein Bani-Hashemian]

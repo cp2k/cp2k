@@ -63,7 +63,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Split tensor blocks into smaller blocks
 !> \param tensor_in Input tensor
-!> \param tensor_out Output tensor (splitted blocks)
+!> \param tensor_out Output tensor (split blocks)
 !> \param blk_size_i block sizes for each of the tensor dimensions
 !> \param nodata don't copy data from tensor_in to tensor_out
 !> \author Patrick Seewald

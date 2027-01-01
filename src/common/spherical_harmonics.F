@@ -949,7 +949,7 @@ CONTAINS
       CASE DEFAULT
          mm = ABS(m)
          IF (mm > l) CPABORT("m out of bounds")
-! use recurence from numerical recipies
+! use recurrence from numerical recipes
          pmm = 1.0_dp
          IF (mm > 0) THEN
             somx2 = SQRT((1.0_dp - x)*(1.0_dp + x))

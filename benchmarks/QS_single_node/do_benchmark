@@ -14,7 +14,7 @@ command="mpirun -np $ranks ../../../install/bin/cp2k.popt"
 maxiter=3
 
 # benchmark files
-benchs="bench_dftb dbcsr H2O-gga H2O-hyb"
+benches="bench_dftb dbcsr H2O-gga H2O-hyb"
 
 # run benchmark iteration loop
 for iter in $(seq 1 $maxiter)
@@ -22,7 +22,7 @@ do
   echo "========= iter = $iter ========"
  
   best=""
-  for bench in $benchs
+  for bench in $benches
   do
     # run benchmark
     outfile=${bench}.out${postfix}

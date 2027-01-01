@@ -741,7 +741,7 @@ CONTAINS
 
       IF (output_unit > 0) THEN
          WRITE (output_unit, "(/,T20,A,/)") "*** Start indirect spin-spin coupling Calculation ***"
-         WRITE (output_unit, "(T10,A,/)") "Inizialization of the ISSC environment"
+         WRITE (output_unit, "(T10,A,/)") "Initialization of the ISSC environment"
       END IF
 
       issc_section => section_vals_get_subs_vals(qs_env%input, &

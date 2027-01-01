@@ -8,7 +8,7 @@
 #
 # testing global tree creation using single exact potential, the deterministic random number generator
 #   with the standard move types, check i
-# fully test non colinear magnetism with spin orbit coupling
+# fully test non collinear magnetism with spin orbit coupling
 "Au.inp"                = [{matcher = "M085", tol = 5.0E-8, ref = -147.22561661461222}]
 "Fe.inp"                = [{matcher = "M085", tol = 5.0E-8, ref = -253.637351928254105}]
 "Fe_dos.inp"            = [{matcher = "M085", tol = 5.0E-8, ref = -253.637351928254105}]

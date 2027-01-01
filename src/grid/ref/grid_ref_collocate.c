@@ -12,7 +12,7 @@
 #include "grid_ref_prepare_pab.h"
 
 /*******************************************************************************
- * \brief Collocates a single product of primitiv Gaussians.
+ * \brief Collocates a single product of primitive Gaussians.
  *        See grid_ref_collocate.h for details.
  * \author Ole Schuett
  ******************************************************************************/

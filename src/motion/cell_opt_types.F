@@ -57,7 +57,7 @@ MODULE cell_opt_types
              cell_opt_fold_symmetry_rows
 
 ! **************************************************************************************************
-!> \brief Type containing all informations abour the simulation cell optimization
+!> \brief Type containing all information abour the simulation cell optimization
 !> \par History
 !>      none
 !> \author Teodoro Laino - created [tlaino] - 03.2008 - Zurich University

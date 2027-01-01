@@ -263,7 +263,7 @@ CONTAINS
    END SUBROUTINE spgr_create
 
 ! **************************************************************************************************
-!> \brief routine indentifies the space group and finds rotation matrices.
+!> \brief routine identifies the space group and finds rotation matrices.
 !> \param subsys ...
 !> \param geo_section ...
 !> \param gopt_env ...
@@ -382,7 +382,7 @@ CONTAINS
    END SUBROUTINE identify_space_group
 
 ! **************************************************************************************************
-!> \brief routine indentifies the equivalent atoms for each rotation matrix.
+!> \brief routine identifies the equivalent atoms for each rotation matrix.
 !> \param spgr ...
 !> \param scoord ...
 !> \par History
@@ -918,7 +918,7 @@ CONTAINS
                END DO
             END IF
          ELSE
-            WRITE (spgr%iunit, "(T2,A)") "SPGLIB for Crystal Symmetry Information determination is not availale"
+            WRITE (spgr%iunit, "(T2,A)") "SPGLIB for Crystal Symmetry Information determination is not available"
          END IF
       END IF
 

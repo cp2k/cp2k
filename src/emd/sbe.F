@@ -238,7 +238,7 @@ CONTAINS
 
       END DO
 
-      ! Stop iteratons
+      ! Stop iterations
       CALL cp_rm_iter_level(logger, "MD")
       ! Deallocations
       CALL release_sbe_env(sbe_env)

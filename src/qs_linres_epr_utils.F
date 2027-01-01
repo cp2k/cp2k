@@ -139,7 +139,7 @@ CONTAINS
                       pw_env=pw_env, &
                       scf_control=scf_control)
       !
-      ! Check if restat also psi0 should be restarted
+      ! Check if restart also psi0 should be restarted
       !IF(epr_env%restart_epr .AND. scf_control%density_guess/=restart_guess)THEN
       !   CPABORT("restart_epr requires density_guess=restart")
       !ENDIF

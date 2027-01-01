@@ -180,7 +180,7 @@ CONTAINS
 
       CALL dbcsr_get_default_config(num_layers_3D=idefault)
       CALL keyword_create(keyword, __LOCATION__, name="num_layers_3D", &
-                          description="Number of layers for the 3D multplication algorithm.", &
+                          description="Number of layers for the 3D multiplication algorithm.", &
                           usage="num_layers_3D 1", &
                           default_i_val=idefault)
       CALL section_add_keyword(section, keyword)
@@ -274,7 +274,7 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="avoid_after_busy", &
                           description="If enabled, stacks are not processed by the acc-driver " &
                           //"after it has signaled congestion during a round of flushing. " &
-                          //"For the next round of flusing the driver is used again.", &
+                          //"For the next round of flushing the driver is used again.", &
                           default_l_val=ldefault)
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)

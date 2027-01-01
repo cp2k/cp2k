@@ -367,7 +367,7 @@ CONTAINS
             ELSE
                CALL metadyn_forces(force_env, vel)
             END IF
-            !    *** Write down COVAR informations
+            !    *** Write down COVAR information
             CALL metadyn_write_colvar(force_env)
          END IF
       END IF
@@ -378,7 +378,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief add forces to the subsys due to the metadynamics run
-!>      possibly modifies the velocites (if reflective walls are applied)
+!>      possibly modifies the velocities (if reflective walls are applied)
 !> \param force_env ...
 !> \param vel ...
 !> \par History

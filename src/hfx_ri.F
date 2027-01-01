@@ -1242,7 +1242,7 @@ CONTAINS
          fac = 1.0_dp*hf_fraction
       END IF
 
-      !If incoming assymetric matrices, need to convert to normal
+      !If incoming asymmetric matrices, need to convert to normal
       NULLIFY (my_ks_matrix, my_rho_ao)
       CALL dbcsr_get_info(ks_matrix(1, 1)%matrix, matrix_type=mtype)
       is_antisymmetric = mtype == dbcsr_type_antisymmetric
@@ -2133,7 +2133,7 @@ CONTAINS
       END IF
 
       !3 loops in MO force evaluations. To be consistent with input MEMORY_CUT, need to take the cubic root
-      !No need to cut memory further because SCF tensors alrady dense
+      !No need to cut memory further because SCF tensors already dense
       n_mem_input = FLOOR((ri_data%n_mem_input - 0.1_dp)**(1._dp/3._dp)) + 1
       n_mem_input_RI = FLOOR((ri_data%n_mem_input - 0.1_dp)/n_mem_input**2) + 1
 
@@ -2909,7 +2909,7 @@ CONTAINS
             CALL dbt_create(rho_ao_resp(i_spin)%matrix, t_2c_tmp)
             CALL dbt_copy_matrix_to_tensor(rho_ao_resp(i_spin)%matrix, t_2c_tmp)
             CALL dbt_copy(t_2c_tmp, rho_ao_2)
-            !symmetry allows to take 2*P_resp rasther than explicitely take all cross products
+            !symmetry allows to take 2*P_resp rasther than explicitly take all cross products
             CALL dbt_copy(t_2c_tmp, rho_ao_2, summation=.TRUE., move_data=.TRUE.)
             CALL dbt_destroy(t_2c_tmp)
          ELSE
@@ -3040,7 +3040,7 @@ CONTAINS
                END IF
             END DO
 
-            !The 3c virial contribution. Note: only fraction of integrals correspondig to i_mem calculated
+            !The 3c virial contribution. Note: only fraction of integrals corresponding to i_mem calculated
             IF (use_virial) THEN
                pref = -0.5_dp*2.0_dp*hf_fraction*spin_fac
                CALL dbt_copy(t_3c_help_1, t_3c_virial, move_data=.TRUE.)
@@ -3516,7 +3516,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief This routines calculates the force contribution from a trace over 3D tensors, i.e.
-!>        force = sum_ijk A_ijk B_ijk. An iteration over the blocks is made, which index determin
+!>        force = sum_ijk A_ijk B_ijk. An iteration over the blocks is made, which index determine
 !>        the atom on which the force acts
 !> \param force ...
 !> \param t_3c_contr ...

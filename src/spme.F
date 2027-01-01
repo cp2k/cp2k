@@ -515,7 +515,7 @@ CONTAINS
       CALL pw_poisson_solve(poisson_env, density=rhob_g, vhartree=phi_g)
       !---------- END OF ELECTROSTATIC CALCULATION --------
 
-      !-------------- POTENTAIL AT ATOMIC POSITIONS -------
+      !-------------- POTENTIAL AT ATOMIC POSITIONS -------
       ALLOCATE (center(3, npart_b), delta(3, npart_b))
       CALL get_center(particle_set_b, box, center, delta, npts, n)
       rpot => rden
@@ -550,7 +550,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Calculate the forces on particles B for the electrostatic interaction
-!>        betrween particles A and B
+!>        between particles A and B
 !> \param ewald_env ...
 !> \param ewald_pw ...
 !> \param box ...

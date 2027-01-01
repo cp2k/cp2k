@@ -101,7 +101,7 @@ CONTAINS
          WRITE (iw, '(A,47X,I8)') " SWARM| Number of workers", n_workers
       END IF
 
-      ! the last task becomes the master. Preseves node-alignment of other tasks.
+      ! the last task becomes the master. Preserves node-alignment of other tasks.
       im_the_master = (swarm_mpi%world%mepos == swarm_mpi%world%num_pe - 1)
 
       ! First split split para_env into a master- and a workers-groups...

@@ -1344,7 +1344,7 @@ CONTAINS
                   "[", ppx, "%]", rho_1c
             END IF
             !
-            WRITE (iunit, FMT="(T4,A,T63,F9.0,A)") "Max. memory/task for expansion coeficients", coef_mem, " Mbytes"
+            WRITE (iunit, FMT="(T4,A,T63,F9.0,A)") "Max. memory/task for expansion coefficients", coef_mem, " Mbytes"
             WRITE (iunit, FMT="(T4,A,T63,F9.0,A)") "Max. memory/task for overlap matrices", oint_mem, " Mbytes"
             WRITE (iunit, FMT="(T4,A,T63,F9.0,A)") "Max. memory/task for density expansions", rhos_mem, " Mbytes"
             WRITE (iunit, FMT="(T4,A,T63,F9.0,A)") "Max. memory/task for aba/abb integrals", abai_mem, " Mbytes"

@@ -355,8 +355,8 @@ CONTAINS
 !>               the Newton point.
 !> \param r      working array
 !> \param d      working array
-!> \param t      workign array
-!> \param xp     xp is a workng array used to safeguard the projected Newton direction
+!> \param t      working array
+!> \param xp     xp is a working array used to safeguard the projected Newton direction
 !> \param wa     working array
 !> \param index  In subroutine freev, index is used to store the free and fixed
 !>               variables at the Generalized Cauchy Point (GCP).
@@ -1229,7 +1229,7 @@ CONTAINS
 !>               iorder(nleft+1),...,iorder(nbreak) are indices of
 !>                                     encountered breakpoints; and
 !>               iorder(nfree),...,iorder(n) are indices of variables which
-!>               have no bound constraits along the search direction.
+!>               have no bound constraints along the search direction.
 !> \param iwhere On entry iwhere indicates only the permanently fixed (iwhere=3)
 !>               or free (iwhere= -1) components of x.
 !>               On exit iwhere records the status of the current x variables.

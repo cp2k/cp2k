@@ -130,7 +130,7 @@
       END SUBROUTINE list_${valuetype}$_destroy
 
 ! **************************************************************************************************
-!> \brief Assings the given value to the given position in the list.
+!> \brief Assigns the given value to the given position in the list.
 !>        Thereby, the former value at that position gets overwritten.
 !>        If the position is out of bounds, the program stops.
 !> \param list ...

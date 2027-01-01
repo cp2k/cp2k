@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Split and build its own idependent core_core SE interaction module
+!> \brief Split and build its own independent core_core SE interaction module
 !> \author Teodoro Laino [tlaino] - 05.2009
 !> \par History
 !>      Teodoro Laino (05.2009) [tlaino] - create

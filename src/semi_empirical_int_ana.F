@@ -708,7 +708,7 @@ CONTAINS
 !> \param int2el ...
 !> \par History
 !>      04.2007 created [tlaino]
-!>      05.2008 New driver for integral invertion (supports d-orbitals)
+!>      05.2008 New driver for integral inversion (supports d-orbitals)
 !> \author Teodoro Laino - Zurich University
 ! **************************************************************************************************
    SUBROUTINE invert_integral(sepi, sepj, int1el, int2el)

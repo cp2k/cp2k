@@ -274,7 +274,7 @@ CONTAINS
    END SUBROUTINE set_mixed_env
 
 ! **************************************************************************************************
-!> \brief allocates and intitializes a mixed_env
+!> \brief allocates and initializes a mixed_env
 !> \param mixed_env the object to create
 !> \param para_env the parallel environment for the qs_env
 !> \author fschiff 11.06

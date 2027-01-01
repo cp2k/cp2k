@@ -964,7 +964,7 @@ CONTAINS
 !> \param pmat0       reference density matrix
 !> \param basis1      ADMM basis set
 !> \param pmat1       ADMM density matrix
-!> \param maxl        maxumum angular momentum
+!> \param maxl        maximum angular momentum
 !> \param functional  name of the model exchange functional:
 !>                    "LINX" -- linear extrapolation of the Slater exchange potential [?]
 !> \param dfexc       exchange-correlation energy difference
@@ -1135,7 +1135,7 @@ CONTAINS
             rho_set%owns%rho_1_3 = .TRUE.
             rho_set%has%rho_1_3 = .TRUE.
          END IF
-         ! Give the norm of the gradient of rhoa and of rhob separatedly
+         ! Give the norm of the gradient of rhoa and of rhob separately
          IF (needs%norm_drho_spin) THEN
             DO ia = 1, na
                rho_set%norm_drhoa(ia, 1, 1) = drho(ia, 1)

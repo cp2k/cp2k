@@ -687,7 +687,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Kpoint diagonalization routine
 !>        Transforms matrices to kpoint, distributes kpoint groups, performs
-!>        general diagonalization (no storgae of overlap decomposition), stores
+!>        general diagonalization (no storage of overlap decomposition), stores
 !>        MOs, calculates occupation numbers, calculates density matrices
 !>        in kpoint representation, transforms density matrices to real space
 !> \param matrix_ks    Kohn-sham matrices (RS indices, global)
@@ -1589,7 +1589,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Kpoint diagonalization routine
 !>        Transforms matrices to kpoint, distributes kpoint groups, performs
-!>        general diagonalization (no storgae of overlap decomposition), stores
+!>        general diagonalization (no storage of overlap decomposition), stores
 !>        MOs, calculates occupation numbers, calculates density matrices
 !>        in kpoint representation, transforms density matrices to real space
 !> \param matrix_ks    Kohn-sham matrices (RS indices, global)

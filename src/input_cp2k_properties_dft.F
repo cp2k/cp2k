@@ -1557,7 +1557,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief defines input sections for specification of Hilbert space partitioning
-!>        in projection-operator approach of electronic coupling calulation
+!>        in projection-operator approach of electronic coupling calculation
 !> \param section pointer to the section data structure
 !> \param section_name name of the projection section
 !> \author Z. Futera (02.2017)
@@ -1589,7 +1589,7 @@ CONTAINS
 
       ! Subsection #0: Log printing
       CALL cp_print_key_section_create(print_key, __LOCATION__, 'PROGRAM_RUN_INFO', &
-                                       description="Controls printing of data and informations to log file", &
+                                       description="Controls printing of data and information to log file", &
                                        print_level=low_print_level, filename="__STD_OUT__")
       CALL section_add_subsection(section, print_key)
       CALL section_release(print_key)
@@ -1623,7 +1623,7 @@ CONTAINS
 
       ! S#1 - S#1 - Keyword #1: MO coefficient on specific atom
       CALL keyword_create(keyword, __LOCATION__, name='MO_COEFF_ATOM', &
-                          description="Print out MO coeffiecients on given atom", &
+                          description="Print out MO coefficients on given atom", &
                           usage="MO_COEFF_ATOM {integer} {integer} .. {integer}", &
                           type_of_var=integer_t, n_var=-1, repeats=.TRUE.)
       CALL section_add_keyword(section_print, keyword)
@@ -1631,7 +1631,7 @@ CONTAINS
 
       ! S#1 - S#1 - Keyword #1: MO coefficient of specific state
       CALL keyword_create(keyword, __LOCATION__, name='MO_COEFF_ATOM_STATE', &
-                          description="Print out MO coeffiecients of specific state", &
+                          description="Print out MO coefficients of specific state", &
                           usage="MO_COEFF_ATOM_STATE {integer} {integer} .. {integer}", &
                           type_of_var=integer_t, n_var=-1, repeats=.TRUE.)
       CALL section_add_keyword(section_print, keyword)
@@ -1791,7 +1791,7 @@ CONTAINS
                           enum_c_vals=s2a("NONE", "COLLINEAR", "NONCOLLINEAR"), &
                           enum_i_vals=[no_sf_tddfpt, tddfpt_sf_col, tddfpt_sf_noncol], &
                           enum_desc=s2a("Only molecular orbital energy differences are considered", &
-                                        "MO energy diferences and Fock exchange contributions are "// &
+                                        "MO energy differences and Fock exchange contributions are "// &
                                         "considered", &
                                         "MO energy differences, Fock exchange and "// &
                                         "Noncollinear local exchange-correlation "// &

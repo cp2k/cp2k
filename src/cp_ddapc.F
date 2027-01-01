@@ -206,7 +206,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Routine to couple/decouple periodic images with the Bloechl scheme
 !>
-!>      The coupling/decoupling is obtaines evaluating terms E2 and E3 in
+!>      The coupling/decoupling is obtained by evaluating terms E2 and E3 in
 !>      J. Chem. Phys. Vol. 103 pp. 7422-7428.. The E2 terms is just a
 !>      Ewald summation, and for performance reason I'm writing a specific
 !>      driver instead of using and setting-up the environment of the already

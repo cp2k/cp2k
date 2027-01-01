@@ -112,7 +112,7 @@ MODULE input_section_types
    END TYPE section_type
 
 ! **************************************************************************************************
-!> \brief repesents a pointer to a parsed section (to make arrays of pointers)
+!> \brief represents a pointer to a parsed section (to make arrays of pointers)
 !> \param section_vals the pointer to the parsed section
 !> \author fawzi
 ! **************************************************************************************************
@@ -1039,7 +1039,7 @@ CONTAINS
 !> \param r_val ...
 !> \param c_val ...
 !> \param l_vals ,i_vals,r_vals,c_vals: returns the logical,integer,real or
-!>        character arrays. The val reamins the owner of the array
+!>        character arrays. The val remains the owner of the array
 !> \param i_vals ...
 !> \param r_vals ...
 !> \param c_vals ...

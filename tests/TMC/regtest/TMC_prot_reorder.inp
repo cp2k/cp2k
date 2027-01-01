@@ -1,4 +1,4 @@
-# H2O ice structure with 2 potential (exact and approimate)
+# H2O ice structure with 2 potential (exact and approximate)
 # using moves: atom/molecule displacement, molecule rotation and proton reorder
 # on one temperature
 &GLOBAL

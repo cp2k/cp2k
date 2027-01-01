@@ -22,7 +22,7 @@ implied for most of the documentation.
      other virtual machine platforms can provide a Linux environment on Windows.
 1. Does the user have root privilege or sudo power on the machine?
    - **Yes**: proceed with caution, especially if the privilege means that actions may disrupt the
-     environment for other users and softwares.
+     environment for other users and software.
    - **No** (assumed): it is totally fine to install as a normal user in a convenient directory with
      read and write permission as well as sufficient disk space.
 1. Does the machine have internet connection?

@@ -1519,7 +1519,7 @@ CONTAINS
          WRITE (stmp, *) helium_env(1)%helium%num_env
          err_str = TRIM(ADJUSTL(err_str))//TRIM(ADJUSTL(stmp))//"'."
          CALL helium_write_line(err_str)
-         err_str = "Missmatch between number of bead coord. in input file and helium environments."
+         err_str = "Mismatch between number of bead coord. in input file and helium environments."
          CPABORT(err_str)
       ELSE
          CALL helium_write_line("Bead coordinates read from the input file.")
@@ -1710,7 +1710,7 @@ CONTAINS
          WRITE (stmp, *) helium_env(1)%helium%num_env
          err_str = TRIM(ADJUSTL(err_str))//TRIM(ADJUSTL(stmp))//"'."
          CALL helium_write_line(err_str)
-         err_str = "Missmatch between number of perm. states in input file and helium environments."
+         err_str = "Mismatch between number of perm. states in input file and helium environments."
          CPABORT(err_str)
       ELSE
          CALL helium_write_line("Permutation state read from the input file.")
@@ -1983,7 +1983,7 @@ CONTAINS
 !> \par    History
 !>         2010-07-22 Create new rng streams if more cpus available in the
 !>         runtime than in the restart [lwalewski]
-!>         2016-04-18 Modified for independet number of helium_env [cschran]
+!>         2016-04-18 Modified for independent number of helium_env [cschran]
 !> \author Lukasz Walewski
 ! **************************************************************************************************
    SUBROUTINE helium_rng_restore(helium_env)
@@ -2027,7 +2027,7 @@ CONTAINS
          WRITE (stmp, *) helium_env(1)%helium%num_env
          err_str = TRIM(ADJUSTL(err_str))//TRIM(ADJUSTL(stmp))//"'."
          CALL helium_write_line(err_str)
-         err_str = "Missmatch between number of RNG states in input file and helium environments."
+         err_str = "Mismatch between number of RNG states in input file and helium environments."
          CPABORT(err_str)
       ELSE
          CALL helium_write_line("RNG state read from the input file.")

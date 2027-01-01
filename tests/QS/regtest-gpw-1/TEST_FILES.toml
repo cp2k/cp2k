@@ -20,7 +20,7 @@
 "Ar-9.inp"                     = [{matcher = "E_total", tol = 2e-13, ref = -63.29915444324068}]
 "Ar-10.inp"                    = [{matcher = "E_total", tol = 2e-13, ref = -63.29916456606805}]
 "Ar-11.inp"                    = [{matcher = "E_total", tol = 2e-13, ref = -63.29916456606804}]
-# b97grimme and electronic kineitc energy
+# b97grimme and electronic kinetic energy
 "Ar-13.inp"                    = [{matcher = "E_total", tol = 8e-13, ref = -21.19887771070547}]
 # different pseudo style
 "K2.inp"                       = [{matcher = "E_total", tol = 8e-12, ref = -0.37652979299582}]

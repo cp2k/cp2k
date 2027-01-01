@@ -1,5 +1,5 @@
 <LJ_params n_types="3" label="default">
-<!-- dummy paramters for testing purposes, no physical meaning -->
+<!-- dummy parameters for testing purposes, no physical meaning -->
 <per_type_data type="1" atomic_num="29" />
 <per_type_data type="2" atomic_num="79" />
 <per_type_data type="3" atomic_num="47" />

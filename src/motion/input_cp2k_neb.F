@@ -269,7 +269,7 @@ CONTAINS
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="SMOOTHING", &
-                          description="Smoothing parameter for the reparametrization of the frames.", &
+                          description="Smoothing parameter for the reparameterization of the frames.", &
                           default_r_val=0.2_dp)
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)

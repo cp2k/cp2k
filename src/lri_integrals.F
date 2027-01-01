@@ -60,7 +60,7 @@ MODULE lri_integrals
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief calcuates the lri integrals using solid harmonic Gaussians
+!> \brief calculates the lri integrals using solid harmonic Gaussians
 !> \param lri_env ...
 !> \param lrii ...
 !> \param rab distance vector
@@ -95,7 +95,7 @@ CONTAINS
    END SUBROUTINE lri_int
 
 ! **************************************************************************************************
-!> \brief calcuates the lri integrals using solid harmonic Gaussians
+!> \brief calculates the lri integrals using solid harmonic Gaussians
 !> \param lri_env ...
 !> \param lrii ...
 !> \param lriint ...
@@ -376,7 +376,7 @@ CONTAINS
    END SUBROUTINE lri_dint2
 
 ! **************************************************************************************************
-!> \brief calculates the lri intergrals according to the Obara-Saika (OS)
+!> \brief calculates the lri integrals according to the Obara-Saika (OS)
 !>        scheme
 !> \param lri_env ...
 !> \param lrii ...
@@ -454,7 +454,7 @@ CONTAINS
    END SUBROUTINE lri_int_os
 
 ! **************************************************************************************************
-!> \brief calcuates the lri integrals using solid harmonic Gaussians
+!> \brief calculates the lri integrals using solid harmonic Gaussians
 !> \param lri_env ...
 !> \param lrii ...
 !> \param rab distance vector

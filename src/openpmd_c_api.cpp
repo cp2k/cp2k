@@ -550,7 +550,7 @@ auto resolveFileContent(char const *maybeStringMaybeFilename,
     std::stringstream stream;
     stream << handle.rdbuf();
     if (!handle.good()) {
-      throw std::runtime_error("Failed acessing file '" + *filename + "'.");
+      throw std::runtime_error("Failed accessing file '" + *filename + "'.");
     }
     handle.close();
     return stream.str();

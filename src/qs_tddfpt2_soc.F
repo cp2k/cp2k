@@ -198,7 +198,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Will perform the soc-calculation for restricted-closed-shell systems
-!> \param qs_env Quickstep Enviroment
+!> \param qs_env Quickstep Environment
 !> \param evals_sing eigenvalues singlet states
 !> \param evals_trip eigenvalues triplet states
 !> \param evects_sing eigenvector singlet states
@@ -273,8 +273,8 @@ CONTAINS
       ntot = 1 + nsg + 3*ntp ! Number of (GS + S + T^-1 + T^0 + T^1)
 
       ! Initzialize Working environment
-      CALL inititialize_soc(qs_env, soc_atom_env, soc_env, &
-                            evects_sing, evects_trip, dipole_form, gs_mos)
+      CALL initialize_soc(qs_env, soc_atom_env, soc_env, &
+                          evects_sing, evects_trip, dipole_form, gs_mos)
 
       CALL get_qs_env(qs_env, para_env=para_env, blacs_env=blacs_env)
       nactive = gs_mos(1)%nmo_active
@@ -284,7 +284,7 @@ CONTAINS
       CALL integrate_soc_atoms(soc_env%orb_soc, qs_env=qs_env, soc_atom_env=soc_atom_env)
       CALL soc_atom_release(soc_atom_env)
 
-      !! Point at H^SOC and MOs for better readablity
+      !! Point at H^SOC and MOs for better readability
       NULLIFY (tp_coeffs, orb_soc_x, orb_soc_y, orb_soc_z)
       tp_coeffs => soc_env%b_coeff
       soc_env%evals_a => evals_sing
@@ -330,7 +330,7 @@ CONTAINS
       CALL get_qs_env(qs_env, matrix_s=matrix_s)
       CALL dbcsr_get_info(matrix_s(1)%matrix, row_blk_size=row_blk_size)
 
-      !! The Eigenvectors for Sg und Tp will be dived into their diffrent components again
+      !! The Eigenvectors for Sg und Tp will be dived into their different components again
       ALLOCATE (dbcsr_sg, dbcsr_tp, dbcsr_work, dbcsr_ovlp, dbcsr_tmp, dbcsr_prod)
       CALL dbcsr_create(matrix=dbcsr_sg, name="SINGLETS", matrix_type=dbcsr_type_no_symmetry, &
                         dist=coeffs_dist, row_blk_size=row_blk_size, col_blk_size=col_blk_size)
@@ -442,7 +442,7 @@ CONTAINS
                          tp_coeffs, vec_soc_x, &
                          0.0_dp, gstp_fm)
 
-      !! Seperate them into the different states again (nactive x nactive)
+      !! Separate them into the different states again (nactive x nactive)
       ALLOCATE (gs_soc_x(ntp))
       DO itp = 1, ntp
          CALL cp_fm_get_submatrix(fm=gstp_fm, target_m=gstp_block, &
@@ -781,7 +781,7 @@ CONTAINS
       DEALLOCATE (diag, mo_soc_x, mo_soc_y, mo_soc_z)
 
       IF (log_unit > 0) THEN
-         WRITE (log_unit, '(A)') "Diagonlzing SOC-Matrix"
+         WRITE (log_unit, '(A)') "Diagonalizing SOC-Matrix"
       END IF
 
       ! Optional output of the SOC matrix
@@ -803,7 +803,7 @@ CONTAINS
       CALL section_vals_val_get(soc_print_section, "SPLITTING", l_val=print_splitting)
       CALL section_vals_val_get(soc_print_section, "SOME", l_val=print_some)
 
-      !! save convertion unit into different varible for cleaner code
+      !! save conversion unit into different variable for cleaner code
       IF (print_wn) THEN
          print_ev = .FALSE.
          unit_scale = wavenumbers
@@ -877,7 +877,7 @@ CONTAINS
                      evects_sing, evects_trip)
 
       !Create final output
-      !! Output unit is choosen by the keyword "UNIT_eV" and "UNIT_wn" in "SOC_PRINT" section
+      !! Output unit is chosen by the keyword "UNIT_eV" and "UNIT_wn" in "SOC_PRINT" section
       IF (logger%para_env%is_source()) THEN
          log_unit = cp_logger_get_default_unit_nr(logger, local=.TRUE.)
       ELSE
@@ -982,18 +982,18 @@ CONTAINS
    END SUBROUTINE tddfpt_soc_rcs
 
 ! **************************************************************************************************
-!> \brief Some additional initalizations
+!> \brief Some additional initializations
 !> \param qs_env Quickstep environment
 !> \param soc_atom_env contains information to build the ZORA-Hamiltionian
-!> \param soc_env contails details and outputs for SOC Correction
+!> \param soc_env contains details and outputs for SOC Correction
 !> \param evects_a singlet Eigenvectors
 !> \param evects_b triplet eigenvectors
-!> \param dipole_form choosen dipole-form from TDDFPT-Section
+!> \param dipole_form chosen dipole-form from TDDFPT-Section
 !> \param gs_mos ...
 ! **************************************************************************************************
-   SUBROUTINE inititialize_soc(qs_env, soc_atom_env, soc_env, &
-                               evects_a, evects_b, &
-                               dipole_form, gs_mos)
+   SUBROUTINE initialize_soc(qs_env, soc_atom_env, soc_env, &
+                             evects_a, evects_b, &
+                             dipole_form, gs_mos)
       !! Different Types
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
       TYPE(soc_atom_env_type), INTENT(OUT), POINTER      :: soc_atom_env
@@ -1003,7 +1003,7 @@ CONTAINS
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
          INTENT(IN)                                      :: gs_mos
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'inititialize_soc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'initialize_soc'
 
       CHARACTER(LEN=default_string_length), &
          ALLOCATABLE, DIMENSION(:, :)                    :: grid_info
@@ -1065,7 +1065,7 @@ CONTAINS
          CALL cp_fm_get_info(evects_a(ispin, 1), nrow_global=nao, ncol_global=nactive)
       END DO
 
-      !! We need to change and create structures for the exitation vectors.
+      !! We need to change and create structures for the excitation vectors.
       !! All excited states shall be written in one matrix, oneafter the other
       nstates = SIZE(evects_a, 2)
 
@@ -1119,7 +1119,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE inititialize_soc
+   END SUBROUTINE initialize_soc
 
 ! **************************************************************************************************
 !> \brief Initializes the atomic grids and harmonics for the atomic calculations
@@ -1412,7 +1412,7 @@ CONTAINS
       NULLIFY (dbcsr_tp, dbcsr_sg, dbcsr_ovlp, dbcsr_work, dbcsr_tmp, dbcsr_prod)
 
       ! Initialization
-      !! Fist case for length, secound for velocity-representation
+      !! Fist case for length, second for velocity-representation
       IF (ASSOCIATED(soc_env%dipmat)) THEN
          ao_op => soc_env%dipmat
          vel_rep = .FALSE.

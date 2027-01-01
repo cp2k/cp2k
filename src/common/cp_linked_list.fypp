@@ -10,7 +10,7 @@
 !> \brief describes a generic linked list template.
 !>      Linked list are supposed to always use pointers to the nodes for
 !>      basically everything: a pointer to the node is a list, an element of
-!>      the list, an iterator between the elment of the list.
+!>      the list, an iterator between the element of the list.
 !>      An empty list is represented by an unassociated pointer.
 !> \par History
 !>      1.2002 created
@@ -132,7 +132,7 @@
             MODULE PROCEDURE cp_sll_${nametype}$_rm_all_el
          #:endfor
       END INTERFACE
-! transorms the list in array
+! transforms the list in array
       INTERFACE cp_to_array
          #:for nametype in nametype1
             MODULE PROCEDURE cp_sll_${nametype}$_to_array

@@ -155,7 +155,7 @@ CONTAINS
          CALL qs_rho_get(rho_aux_fit, rho_ao=rho_ao_aux_fit)
 
          IF (qs_env%admm_env%do_gapw) THEN
-            CPABORT("ADMM EXX only implmented with GPW")
+            CPABORT("ADMM EXX only implemented with GPW")
          END IF
       END IF
 
@@ -581,7 +581,7 @@ CONTAINS
          CALL get_qs_env(qs_env, admm_env=qs_admm_env, natom=natom, para_env=para_env, dft_control=dft_control)
          CPASSERT(ASSOCIATED(qs_admm_env))
 
-         !create XC section with XC_FUNCITONAL NONE (aka empty XC_FUNCTIONAL section)
+         !create XC section with XC_FUNCTIONAL NONE (aka empty XC_FUNCTIONAL section)
          xc_section => section_vals_get_subs_vals(qs_env%input, "DFT%XC")
          xc_fun => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
          CALL section_vals_duplicate(xc_section, xc_section_empty)

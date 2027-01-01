@@ -87,7 +87,7 @@ MODULE scf_control_types
 !> \param level_shift amount of level shift
 !> \param p_mix how to mix the new and old densities in non diss iterations
 !> \param eps_lumos error on the lumos calculated at the end of the scf
-!> \param max_iter_lumus maxumum number of iterations used to calculate
+!> \param max_iter_lumos maximum number of iterations used to calculate
 !>        the lumos at the end of the scf
 !> \param max_scf max scf iterations
 !> \param added_mos additional number of MOs that might be used in the SCF
@@ -354,7 +354,7 @@ CONTAINS
 !> \param inp_section ...
 !> \par History
 !>      05.2001 created [Matthias]
-!>      09.2002 creaded separated scf_control type [fawzi]
+!>      09.2002 created separated scf_control type [fawzi]
 !> \author Matthias Krack
 ! **************************************************************************************************
    SUBROUTINE scf_c_read_parameters(scf_control, inp_section)

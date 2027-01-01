@@ -277,7 +277,7 @@ compute_cube_properties(const T radius, const T *const __restrict__ dh_,
   cubecenter.y = std::floor(rp1.y);
   cubecenter.z = std::floor(rp1.z);
 
-  /* seting up the cube parameters */
+  /* setting up the cube parameters */
 
   if (orthorhombic_) {
 

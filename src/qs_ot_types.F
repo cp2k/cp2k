@@ -1733,7 +1733,7 @@ CONTAINS
 
       CALL section_vals_val_get(ot_section, "MAX_SCF_DIIS", i_val=settings%max_scf_diis)
 
-      !If these values are negative we will set them "optimal" for a given precondtioner below
+      !If these values are negative we will set them "optimal" for a given preconditioner below
       CALL section_vals_val_get(ot_section, "STEPSIZE", r_val=settings%ds_min)
       CALL section_vals_val_get(ot_section, "ENERGY_GAP", r_val=settings%energy_gap, &
                                 explicit=energy_gap_explicit)

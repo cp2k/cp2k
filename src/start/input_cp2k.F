@@ -558,7 +558,7 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="RESTART_WALKERS", &
-                          description="Restarts walkers informations from a previous metadynamics run "// &
+                          description="Restarts walkers information from a previous metadynamics run "// &
                           "from the EXTERNAL file", &
                           type_of_var=logical_t, lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
@@ -766,7 +766,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="JOB_ID", &
-                          description="An ID used to indentify a job in DEPENDENCIES. "// &
+                          description="An ID used to identify a job in DEPENDENCIES. "// &
                           "JOB_IDs do not need to be unique, dependencies will be on all jobs with a given ID. "// &
                           "If no JOB_ID is given, the index of the &JOB section in the input file will be used.", &
                           usage="JOB_ID 13", type_of_var=integer_t)
@@ -910,7 +910,7 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="PW_GRID_LAYOUT_ALL", &
-                          description="loop overal all PW_GRID_LAYOUTs that are compatible with a given number of CPUs ", &
+                          description="loop overall all PW_GRID_LAYOUTs that are compatible with a given number of CPUs ", &
                           usage="PW_GRID_LAYOUT_ALL", default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

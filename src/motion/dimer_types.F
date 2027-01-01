@@ -66,7 +66,7 @@ MODULE dimer_types
              vib_get_index_weight
 
 ! **************************************************************************************************
-!> \brief Type containing all informations abour the rotation of the Dimer
+!> \brief Type containing all information abour the rotation of the Dimer
 !> \par History
 !>      none
 !> \author Luca Bellucci and Teodoro Laino - created [tlaino] - 01.2008
@@ -81,7 +81,7 @@ MODULE dimer_types
    END TYPE dimer_rotational_type
 
 ! **************************************************************************************************
-!> \brief Type containing all informations abour the translation of the Dimer
+!> \brief Type containing all information abour the translation of the Dimer
 !> \par History
 !>      none
 !> \author Luca Bellucci and Teodoro Laino - created [tlaino] - 01.2008
@@ -624,7 +624,7 @@ CONTAINS
 
       IF (vib_id_size /= vib_wt_size) THEN
          CALL cp_abort(__LOCATION__, &
-                       "Inconsistent count of values speficied in input between "// &
+                       "Inconsistent count of values specified in input between "// &
                        "VIB_INDEX ("//TRIM(ADJUSTL(cp_to_string(vib_id_size)))//") "// &
                        "and VIB_WEIGHT ("//TRIM(ADJUSTL(cp_to_string(vib_wt_size)))//")")
       ELSE

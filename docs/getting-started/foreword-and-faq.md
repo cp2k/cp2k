@@ -35,7 +35,7 @@ Historically there were two formulations developed for _ab initio_ molecular dyn
 the Car-Parrinello Molecular Dynamics ({term}`CPMD`), and the Born-Oppenheimer Molecular Dynamics
 ({term}`BOMD`). A program named simply also as `CPMD` began its development back in the 1990s
 featuring the Car-Parrinello Molecular Dynamics; the sister project, named as CP2K, would become its
-spiritual successor in the wake of the New Millenium.
+spiritual successor in the wake of the New Millennium.
 
 Due to the fact that the original CPMD formulation has not actually been implemented yet, the name
 CP2K may sound slightly non-indicative. The BOMD formulation is the major one employed by CP2K and
@@ -153,8 +153,8 @@ match its crystal structure; this is because the ordered packing pattern in the 
 creates an environment capable of driving conformational changes. Oftentimes literatures convert a
 periodic structure to an isolated model of finite size and apply modifications on the edge in the
 form of terminal capping atoms/groups or point charges; these treatments are usually intended to
-adapt the structure to quantum chemical softwares with no PBC support, but in CP2K they may not
-offer extra advantages over an appropriate PBC for translational symmetry.
+adapt the structure to quantum chemical software with no PBC support, but in CP2K they may not offer
+extra advantages over an appropriate PBC for translational symmetry.
 
 In certain cases, the same process can be simulated both with and without PBC. For example, the
 reaction between hydroxyl and hydrogen may be modelled as a single $\mathrm{H_2}$ molecule colliding

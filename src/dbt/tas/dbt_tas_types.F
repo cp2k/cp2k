@@ -91,7 +91,7 @@ MODULE dbt_tas_types
 !> \var matrix              matrix on subgroup
 !> \var nblkrows            total number of rows
 !> \var nblkcols            total number of columns
-!> \var nblkrowscols_split  nblkrows or nblkcols depending on which is splitted
+!> \var nblkrowscols_split  nblkrows or nblkcols depending on which is split
 !> \var nfullrows           total number of full (not blocked) rows
 !> \var nfullcols           total number of full (not blocked) columns
 !> \var valid               has been created?

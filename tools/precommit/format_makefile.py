@@ -27,7 +27,7 @@ def main() -> None:
         if prev_continuation:
             lines_out.append(" " * 8 + line.strip())
 
-        # Tabbed lines are indented with excatly one tab.
+        # Tabbed lines are indented with exactly one tab.
         elif line.startswith("\t"):
             lines_out.append("\t" + line.strip())
 

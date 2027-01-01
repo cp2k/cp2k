@@ -398,8 +398,8 @@ def make_plot_data(fn: Path, plot: AggregatedPlot, max_age: int, log: GitLog) ->
                 value = "?"
             values.append(value.rjust(len(header)))
         if any([v.strip() != "?" for v in values]):
-            index_colums = [f"{-age:5d}", log.commits[age].sha[:6]]
-            output += "\t".join(index_colums + values) + "\n"
+            index_columns = [f"{-age:5d}", log.commits[age].sha[:6]]
+            output += "\t".join(index_columns + values) + "\n"
 
     write_file(fn, output)
 
@@ -439,19 +439,19 @@ def make_plot_image(
     ax.legend(bbox_to_anchor=(1.01, 1), loc="upper left", **legend_style)
 
     # Determine y-range such that all curves are visible while ignoring outlayers.
-    visibles = []
+    visible = []
     for curve in plot.curves:
         ys = [y for x, y in zip(curve.x, curve.y) if x >= -max_age]  # visible y-values
-        visibles += [ys] if ys else []  # ignore completely invisible curves
-    if not visibles:
+        visible += [ys] if ys else []  # ignore completely invisible curves
+    if not visible:
         print("Warning: Found no visible plot curve.")
     else:
-        ymin = min([min(ys) for ys in visibles])  # lowest point from lowest curve
-        ymax = max([max(ys) for ys in visibles])  # highest point from highest curve
+        ymin = min([min(ys) for ys in visible])  # lowest point from lowest curve
+        ymax = max([max(ys) for ys in visible])  # highest point from highest curve
         if full_archive:
             ax.set_ylim(0.98 * ymin, 1.02 * ymax)
         else:
-            ymax2 = max([min(ys) for ys in visibles])  # lowest point from highest curve
+            ymax2 = max([min(ys) for ys in visible])  # lowest point from highest curve
             ax.set_ylim(0.98 * ymin, min(1.02 * ymax, 1.3 * ymax2))  # ignore outlayers
 
     # Save figure to file.

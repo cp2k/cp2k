@@ -219,7 +219,7 @@ MODULE qs_environment_types
 !> \param task_list the list of tasks used in collocate and integrate
 !> \param task_list_soft the list of tasks used in collocate and integrate in case of soft basis functions
 !> \param mo_loc_history if a history of localized wfn is kept, they are stored here.
-!> \param molecular_scf_guess_env contains inforamation about and results of claculations
+!> \param molecular_scf_guess_env contains information about and results of calculations
 !>          on separate molecules
 !> \par History
 !>      11.2002 added doc and attribute description [fawzi]
@@ -1472,7 +1472,7 @@ CONTAINS
    END SUBROUTINE set_qs_env
 
 ! **************************************************************************************************
-!> \brief allocates and intitializes a qs_env
+!> \brief allocates and initializes a qs_env
 !> \param qs_env the object to create
 !> \param globenv ...
 !> \par History

@@ -1628,11 +1628,11 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
-      CALL keyword_create( &
-         keyword, __LOCATION__, name="TRUST_RADIUS", &
-         description="Trust radius used in LBFGS. Not completely in depth tested. Negativ values means no trust radius is used.", &
-         usage="TRUST_RADIUS {real}", unit_str='angstrom', &
-         default_r_val=-1.0_dp)
+      CALL keyword_create(keyword, __LOCATION__, name="TRUST_RADIUS", &
+                          description="Trust radius used in LBFGS. Not completely in depth "// &
+                          "tested. Negative values means no trust radius is used.", &
+                          usage="TRUST_RADIUS {real}", unit_str='angstrom', &
+                          default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -1853,12 +1853,12 @@ CONTAINS
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="T_tol", variants=["temp_to"], &
                           description="threshold for the oscillations of the temperature "// &
-                          "excedeed which the temperature is rescaled. 0 means no rescaling.", &
+                          "exceeded which the temperature is rescaled. 0 means no rescaling.", &
                           default_r_val=0._dp, unit_str="K")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="dt", &
-                          description="timestep (might be subdivised in nrespa subtimesteps", &
+                          description="timestep (might be subdivided in nrespa subtimesteps)", &
                           repeats=.FALSE., &
                           default_r_val=cp_unit_to_cp2k(1.0_dp, "fs"), &
                           usage="dt 1.0", unit_str="fs")
@@ -2046,7 +2046,7 @@ CONTAINS
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="MATRICES_FILE_NAME", &
-                          description="Filename containig the raw matrices from "// &
+                          description="Filename containing the raw matrices from "// &
                           "<https://gle4md.org/index.html?page=matrix>.", &
                           repeats=.FALSE., default_lc_val="PIGLET.MAT")
       CALL section_add_keyword(subsection, keyword)
@@ -2460,7 +2460,7 @@ CONTAINS
       CALL section_create(subsubsection, __LOCATION__, name="SR_CUTOFF", &
                           description="Section for failsafe short range cutoffs for the NNPs, "// &
                           "if the distance between solvent and specified solute element becomes "// &
-                          "smaller than the given cutoff, an artifical repulsive potential is "// &
+                          "smaller than the given cutoff, an artificial repulsive potential is "// &
                           "introduced. Note this is only meant to prevent such configurations, "// &
                           "not to physically sample them.", &
                           n_keywords=2, n_subsections=0, repeats=.TRUE.)

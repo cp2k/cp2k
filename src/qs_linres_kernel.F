@@ -763,7 +763,7 @@ CONTAINS
          CALL dbcsr_set(kpp1_env%v_ao(ispin)%matrix, 0.0_dp)
 
          IF (gapw_xc) THEN
-            ! XC and Hartree are integrated separatedly
+            ! XC and Hartree are integrated separately
             ! XC uses the soft basis set only
 
             IF (nspins == 1) THEN

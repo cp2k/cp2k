@@ -357,7 +357,7 @@ CONTAINS
 
       END DO
 
-      ! back to seriel for a bunch of I/O stuff
+      ! back to serial for a bunch of I/O stuff
       IF (ionode) THEN
 
          ! record the combined energies,coordinates, and cell lengths

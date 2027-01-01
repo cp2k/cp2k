@@ -141,7 +141,7 @@ static void write_task_file(
 }
 
 /*******************************************************************************
- * \brief Collocates a single product of primitiv Gaussians.
+ * \brief Collocates a single product of primitive Gaussians.
  *        See grid_cpu_collocate.h for details.
  * \author Ole Schuett
  ******************************************************************************/

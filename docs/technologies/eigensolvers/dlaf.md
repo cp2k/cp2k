@@ -39,7 +39,7 @@ The [DLAF_NEIGVEC_MIN](#CP2K_INPUT.GLOBAL.DLAF_NEIGVEC_MIN) indicates the minimu
 which DLA-Future is used instead of ScaLAPACK. DLA-Future is optimized for large matrices on GPUs,
 and might be slower than ScaLAPACK for small matrices or CPU matrices.
 
-[DLA-Future] can be also selected to perform Cholesky decompositon using the
+[DLA-Future] can be also selected to perform Cholesky decomposition using the
 [PREFERRED_CHOLESKY_LIBRARY](#CP2K_INPUT.GLOBAL.PREFERRED_CHOLESKY_LIBRARY) keyword:
 
 ```

@@ -37,7 +37,7 @@ energy is significantly wrong.
 
 Running with DeePMD-kit requires compiling CP2K with the libdeepmd_c library. For the CP2K binaries,
 please install the toolchain using the flag `--with-deepmd`, which would download libdeepmd_c from
-DeePMD-kit Github release and compile. GPU support is enabled when CUDA envrionment exists.
+DeePMD-kit Github release and compile. GPU support is enabled when CUDA environment exists.
 
 ## Further Resources
 

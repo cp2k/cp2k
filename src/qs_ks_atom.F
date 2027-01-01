@@ -114,7 +114,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief The correction to the KS matrix due to the GAPW local terms to the hartree and
-!>      XC contributions is here added. The correspondig forces contribution are also calculated
+!>      XC contributions is here added. The corresponding forces contribution are also calculated
 !>      if required. Each sparse-matrix block A-B is corrected by all the atomic contributions
 !>      centered on atoms C for which the triplet A-C-B exists (they are close enough)
 !>      To this end special lists are used

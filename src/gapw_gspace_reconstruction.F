@@ -77,7 +77,7 @@ CONTAINS
 !> \param compute_tau reconstruct the kinetic-energy density instead of rho
 !> \param rho_source density structure providing the smooth rho or tau field
 !> \param allow_nonorthorhombic permit a general cell for non-XRD reconstruction
-!> \date   14.03.2008 (splitted from the routine xray_diffraction_spectrum)
+!> \date   14.03.2008 (split from the routine xray_diffraction_spectrum)
 !> \author Matthias Krack
 !> \note   This code assumes that the g-vectors are ordered (in gsq and %cc)
 ! **************************************************************************************************

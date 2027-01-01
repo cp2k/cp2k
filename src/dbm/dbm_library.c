@@ -113,7 +113,7 @@ void dbm_library_phases_add(const double seconds[DBM_NUM_PHASES],
 }
 
 /*******************************************************************************
- * \brief Comperator passed to qsort to compare two counters.
+ * \brief Comparator passed to qsort to compare two counters.
  * \author Ole Schuett
  ******************************************************************************/
 static int compare_counters(const void *a, const void *b) {

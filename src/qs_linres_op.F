@@ -369,7 +369,7 @@ CONTAINS
          DO ispin = 1, nspins
             !   Allocate full matrices as working storage in the calculation
             !   of the rxp operator matrix. 3 matrices for the 3 Cartesian direction
-            !   plus one to apply the momentum oprator to the modified mos fm
+            !   plus one to apply the momentum operator to the modified mos fm
             mo_coeff => psi0_order(ispin)
             nmo = nstates(ispin)
             NULLIFY (tmp_fm_struct)

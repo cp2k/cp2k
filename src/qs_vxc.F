@@ -787,7 +787,7 @@ CONTAINS
             NULLIFY (diagnostics_pw_pool)
          END IF
 
-         ! calclulate non-local vdW functional
+         ! calculate non-local vdW functional
          ! only if this XC_SECTION has it
          ! if yes, we use the dispersion_env from ks_env
          ! this is dangerous, as it assumes a special connection xc_section -> qs_env
@@ -1429,7 +1429,7 @@ CONTAINS
          IF (ASSOCIATED(tau_r) .AND. .NOT. qs_upf_inverse_scf_active(ks_env)) THEN
             CALL qs_upf_inverse_core_kinetic(ks_env, tau_r, -1.0_dp)
          END IF
-         ! calclulate non-local vdW functional
+         ! calculate non-local vdW functional
          ! only if this XC_SECTION has it
          ! if yes, we use the dispersion_env from ks_env
          ! this is dangerous, as it assumes a special connection xc_section -> qs_env

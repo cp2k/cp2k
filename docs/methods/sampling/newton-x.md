@@ -88,7 +88,7 @@ file named `coord.cp2k` has to be provided in a subdirectory called `JOB_AD`. Fu
 vibrational analysis computation has to be performed to provide cartesian normal modes, with the
 input file including the corresponding `NAMD print` section.
 
-Examplary input files for computing the absorption spectrum as well as for performing a vibrational
+Exemplary input files for computing the absorption spectrum as well as for performing a vibrational
 analysis for a single water molecule with CP2K are given below:
 
 ```none

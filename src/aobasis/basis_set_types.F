@@ -643,7 +643,7 @@ CONTAINS
                                 last_cgf, last_sgf, n, gcc, maxco, maxl, maxpgf, maxsgf_set, maxshell, maxso, nco_sum, &
                                 npgf_sum, nshell_sum, maxder, short_kind_radius, npgf_seg_sum, ccon)
 
-      ! Get informations about a Gaussian-type orbital (GTO) basis set.
+      ! Get information about a Gaussian-type orbital (GTO) basis set.
 
       ! - Creation (10.01.2002,MK)
 

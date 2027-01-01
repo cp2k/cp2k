@@ -16,7 +16,7 @@
 !>            potential
 !>        - Algorithm:
 !>          - group master receive messages and decide what to do,
-!>          - (if nessesary) broadcast of working task
+!>          - (if necessary) broadcast of working task
 !>            to all other group members (needed for parallel CP2K)
 !>          - process task, calculations of energy or configurational change
 !>          - result, exist on group master, sent to master core
@@ -336,7 +336,7 @@ CONTAINS
                   SELECT CASE (work_stat)
                   CASE (TMC_STAT_ENERGY_REQUEST)
                      work_stat = TMC_STAT_ENERGY_RESULT
-                     !-- if nessesary get the exact dipoles (for e.g. quantum potential)
+                     !-- if necessary get the exact dipoles (for e.g. quantum potential)
                      IF (tmc_env%params%print_dipole) THEN
                         c_tmp = "[DIPOLE]"
                         CALL get_result_r1(env_id=tmc_env%w_env%env_id_ener, &
@@ -346,7 +346,7 @@ CONTAINS
                         ! TODO maybe let run with the changed option, but inform user properly
                         IF (.NOT. flag) THEN
                            CALL cp_abort(__LOCATION__, &
-                                         "TMC: The requested dipoles are not porvided by the "// &
+                                         "TMC: The requested dipoles are not provided by the "// &
                                          "force environment.")
                         END IF
                      END IF
@@ -385,7 +385,7 @@ CONTAINS
 
                num_dim = SIZE(conf%pos)
                DO itmp = 1, tmc_env%params%nr_temp
-                  ! do not forget to nullify the pointer at the end, deallcoated at tmc_env%params
+                  ! do not forget to nullify the pointer at the end, deallocated at tmc_env%params
                   ana_list(itmp)%temp%temperature = tmc_env%params%Temp(itmp)
                   ana_list(itmp)%temp%atoms => tmc_env%params%atoms
                   ana_list(itmp)%temp%cell => tmc_env%params%cell
@@ -455,7 +455,7 @@ CONTAINS
                CALL deallocate_sub_tree_node(tree_elem=conf)
             END IF
          END DO master_work_time
-         !-- every other group paricipants----------------------------------------
+         !-- every other group participants----------------------------------------
       ELSE
          worker_work_time: DO
             work_stat = TMC_STATUS_WAIT_FOR_NEW_TASK
@@ -736,7 +736,7 @@ CONTAINS
          ELSE
             accept = .FALSE.
          END IF
-         ! update the NMC accpetance per move
+         ! update the NMC acceptance per move
          CALL prob_update(move_types=tmc_env%params%nmc_move_types, elem=conf, &
                           acc=accept, prob_opt=tmc_env%params%estimate_acc_prob)
 
@@ -771,7 +771,7 @@ CONTAINS
    END SUBROUTINE nested_markov_chain_MC
 
 ! **************************************************************************************************
-!> \brief get the initial confuguration (pos,...)
+!> \brief get the initial configuration (pos,...)
 !> \param tmc_params ...
 !> \param init_conf the structure the data should be stored
 !> force_env

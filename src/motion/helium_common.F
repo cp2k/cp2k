@@ -715,7 +715,7 @@ CONTAINS
             pref(1) = pref(1)/helium%atoms*MAX(helium%atoms - 1, 1)
          END IF
       ELSE
-         ! Non-periodic case has density of 0, use integral for normalzation
+         ! Non-periodic case has density of 0, use integral for normalization
          ! This leads to a unit of 1/volume of the RDF
          pref(:) = 0.5_dp*helium%rdf_inst(:, 1)
          DO bin = 2, helium%rdf_nbin - 1

@@ -980,7 +980,7 @@ CONTAINS
                CALL qs_scf_check_outer_exit(qs_env, scf_env, scf_control, should_stop, &
                                             outer_loop_converged, exit_outer_loop)
 
-               ! Let's tag the last SCF cycle so we can print informations only of the last step
+               ! Let's tag the last SCF cycle so we can print information only of the last step
                IF (exit_outer_loop) CALL cp_iterate(logger%iter_info, last=.TRUE., iter_nr=iter_count)
 
             END IF

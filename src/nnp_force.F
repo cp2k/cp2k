@@ -138,7 +138,7 @@ CONTAINS
          END DO
       END DO
 
-      ! parallization:
+      ! parallelization:
       mecalc = nnp%num_atoms/logger%para_env%num_pe + &
                MIN(MOD(nnp%num_atoms, logger%para_env%num_pe)/ &
                    (logger%para_env%mepos + 1), 1)

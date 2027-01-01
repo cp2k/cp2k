@@ -854,7 +854,7 @@ CONTAINS
          END DO
       END IF
       !
-      ! Dellocate grids for the calculation of jrho and the shift
+      ! Deallocate grids for the calculation of jrho and the shift
       CALL auxbas_pw_pool%give_back_pw(pw_gspace_work)
       DO ispin = 1, dft_control%nspins
          DO idir = 1, 3

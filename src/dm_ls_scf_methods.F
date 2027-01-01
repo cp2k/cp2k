@@ -536,7 +536,7 @@ CONTAINS
          CASE (ls_scf_sign_submatrix)
             CALL matrix_sign_submatrix(matrix_sign, matrix_ssqrtinv_ks_ssqrtinv, threshold, sign_order, submatrix_sign_method)
          CASE DEFAULT
-            CPABORT("Unkown sign method.")
+            CPABORT("Unknown sign method.")
          END SELECT
          CALL dbcsr_release(matrix_ssqrtinv_ks_ssqrtinv)
          CALL dbcsr_release(matrix_ssqrtinv_ks_ssqrtinv2)
@@ -557,7 +557,7 @@ CONTAINS
          CASE (ls_scf_sign_submatrix)
             CALL matrix_sign_submatrix(matrix_sign, matrix_sinv_ks, threshold, sign_order, submatrix_sign_method)
          CASE DEFAULT
-            CPABORT("Unkown sign method.")
+            CPABORT("Unknown sign method.")
          END SELECT
          CALL dbcsr_release(matrix_sinv_ks)
       END IF
@@ -1128,7 +1128,7 @@ CONTAINS
          beta = 0.0_dp
          betaB = 1.0_dp
       END IF
-! initial SCF cycle has no reliable estimate of homo/lumo, force monotinic bounds.
+! initial SCF cycle has no reliable estimate of homo/lumo, force monotonic bounds.
       IF (e_homo == 0.0_dp) THEN
          beta = 0.0_dp
          BetaB = 1.0_dp
@@ -1197,7 +1197,7 @@ CONTAINS
 ! calculate control terms
          CALL dbcsr_trace(matrix_xsq, trace_fx)
 
-! intermediate use matrix_xsq compute X- X*X , temorarily use trace_gx
+! intermediate use matrix_xsq compute X- X*X , temporarily use trace_gx
          CALL dbcsr_add(matrix_xsq, matrix_tmp, -1.0_dp, 1.0_dp)
          CALL dbcsr_trace(matrix_xsq, trace_gx)
          nu(i) = dbcsr_frobenius_norm(matrix_xsq)

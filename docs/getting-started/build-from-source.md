@@ -606,7 +606,7 @@ Here are some other important general options you may want to know:
   the build directory. For GPU-accelerated builds, it is strongly advised to use `Ninja` as
   generator, which is also used by `make_cp2k.sh`; in this case, please ensure that Ninja is
   installed on your host system.
-- `-DCMAKE_BUILD_TYPE` Valid vaules are `Release` (default) and `Debug` (enables debug settings and
+- `-DCMAKE_BUILD_TYPE` Valid values are `Release` (default) and `Debug` (enables debug settings and
   generates `pdbg` or `sdbg` instead of `psmp` or `ssmp`; recommended for development).
 - `-DCMAKE_INSTALL_PREFIX` Specifies the installation path.
 - `-DCMAKE_INSTALL_LIBDIR` Specifies the library path under the installation path. The default is

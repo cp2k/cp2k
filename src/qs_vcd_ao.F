@@ -1582,7 +1582,7 @@ CONTAINS
 
       ! We put zero as a reference point, because actually in the integrals we need two different ones:
       !  < a | (r - R^\lambda_\beta) * [V, r_\alpha - R^\eta_\alpha] | b >
-      !  The first reference point can be added in a seperate step as the term will be
+      !  The first reference point can be added in a separate step as the term will be
       !        - R^\lambda_\beta * < a | [V, r_\alpha] | b >
       !      = + R^\lambda_\beta * < a | [r_\alpha, V] | b >
       !  The second reference point is not important, because it disappears in the commutator
@@ -1669,7 +1669,7 @@ CONTAINS
                DO kbc = 1, alist_bc%nclist
                   IF (alist_ac%clist(kac)%catom /= alist_bc%clist(kbc)%catom) CYCLE
 
-                  ! Some documention, considering the C1 O1 O2 molecule
+                  ! Some documentation, considering the C1 O1 O2 molecule
                   ! The integrals are <a|p>
                   ! sap_int(1:2, 1:2) -> [(a=C, p=C), (a=C, p=O), (a=O, p=C), (a=O, p=0)]
                   ! the (a=O, p=C) entry has an alist

@@ -1455,7 +1455,7 @@ CONTAINS
          ! Fxc from kernel definition
          do_exck = tddfpt_control%do_exck
          kernel_env%full_kernel%do_exck = do_exck
-         ! initilize xc kernel
+         ! initialize xc kernel
          IF (do_exck) THEN
             CALL create_fxc_kernel(work_matrices%rho_orb_struct_sub, work_matrices%fxc_rspace_sub, &
                                    xc_section, tddfpt_control%rks_triplets, sub_env, qs_env)
