@@ -34,7 +34,7 @@
       STATE 1
     &END EXCITED_STATES
     &MGRID
-      CUTOFF 100
+      CUTOFF 200
       REL_CUTOFF 60
     &END MGRID
     &POISSON
@@ -73,7 +73,7 @@
       CONVERGENCE [eV] 1.0e-7
       KERNEL FULL
       MAX_ITER 50
-      NSTATES 2
+      NSTATES 1
       RKS_TRIPLETS F
     &END TDDFPT
   &END PROPERTIES
