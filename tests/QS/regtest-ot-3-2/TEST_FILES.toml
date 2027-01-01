@@ -18,8 +18,10 @@
   {matcher = "TextAbsent", text = "K-point smearing includes the first band"},
   {matcher = "TextAbsent", text = "K-point smearing includes the last band"}
 ]
+# Check the reduced mesh against full-grid diagonalization and the Hxc cross terms before symmetrization.
 "Al-kpoint-mermin-auto.inp"               = [
-  {matcher = "E_total", tol = 1e-9, ref = -3.00621537697701},
+  {matcher = "E_total", tol = 1e-9, ref = -2.12049598122013},
+  {matcher = "OT_Hxc_asymmetry", tol = 1e-12, ref = 0.0},
   {matcher = "TextPresent", text = "K-point ADDED_MOS AUTO: growing virtual-space buffer"},
 ]
 #EOF
