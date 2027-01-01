@@ -465,8 +465,8 @@ CONTAINS
          CALL timestop(handle)
          RETURN
       END IF
-      ! Group-local targets are routed through group leaders and broadcast
-      ! within each group; world targets are routed directly to world ranks.
+      ! Group-local targets: every k-point group receives a nearly equal part of the values, then
+      ! the groups exchange their parts. World targets are routed directly to world ranks.
       world_target = ASSOCIATED(fms%para_env, para_env)
       compatible = MERGE(1, 0, world_target .OR. &
                          ASSOCIATED(fms%para_env, ctx%kpoints%para_env_kp))
