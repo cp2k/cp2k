@@ -676,6 +676,9 @@ MODULE message_passing
       PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: lock_all => mp_win_lock_all
       PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: unlock_all => mp_win_unlock_all
       PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: flush_all => mp_win_flush_all
+      PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: allocate_counter => mp_win_allocate_counter
+      PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: set_counter => mp_win_set_counter
+      PROCEDURE, PUBLIC, PASS(win), NON_OVERRIDABLE :: fetch_add => mp_win_fetch_add
    END TYPE
 
    TYPE mp_file_type
@@ -4933,6 +4936,121 @@ CONTAINS
 #endif
          CALL mp_timestop(handle)
       END SUBROUTINE mp_win_flush_all
+
+! **************************************************************************************************
+!> \brief Collectively allocate a single 64-bit counter on the specified rank.
+!> \param win window to be locked, initialized and freed by the caller
+!> \param comm communicator containing the workers
+!> \param rank owner of the counter
+! **************************************************************************************************
+      SUBROUTINE mp_win_allocate_counter(win, comm, rank)
+         CLASS(mp_win_type), INTENT(INOUT)                  :: win
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         INTEGER, INTENT(IN)                                :: rank
+
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_win_allocate_counter'
+
+         INTEGER                                            :: handle
+#if defined(__parallel)
+         INTEGER                                            :: ierr
+         INTEGER(MPI_ADDRESS_KIND)                          :: bytes
+         MPI_INFO_TYPE                                      :: info
+#if defined(__MPI_F08)
+         TYPE(C_PTR)                                        :: address
+#else
+         INTEGER(MPI_ADDRESS_KIND)                          :: address
+#endif
+#endif
+
+         CALL mp_assert_outside_parallel(routineN)
+         CALL mp_timeset(routineN, handle)
+#if defined(__parallel)
+         CPASSERT(rank >= 0 .AND. rank < comm%num_pe)
+         bytes = MERGE(int_8_size, 0, comm%mepos == rank)
+         ! Single-element updates allow Open MPI with UCX to use hardware atomics.
+         CALL mpi_info_create(info, ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_info_create @ "//routineN)
+         CALL mpi_info_set(info, "acc_single_intrinsic", "true", ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_info_set @ "//routineN)
+         CALL mpi_win_allocate(bytes, int_8_size, info, comm%handle, address, win%handle, ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_win_allocate @ "//routineN)
+         CALL mpi_info_free(info, ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_info_free @ "//routineN)
+         CALL add_perf(perf_id=20, count=1)
+#else
+         MARK_USED(win)
+         MARK_USED(comm)
+         MARK_USED(rank)
+         CPABORT("mp_win_allocate_counter requires MPI")
+#endif
+         CALL mp_timestop(handle)
+      END SUBROUTINE mp_win_allocate_counter
+
+! **************************************************************************************************
+!> \brief Initialize the counter through RMA in either MPI window memory model.
+!>        The caller must exclude concurrent accesses.
+!> \param win counter window in a passive-target access epoch
+!> \param value new counter value
+!> \param rank owner of the counter
+! **************************************************************************************************
+      SUBROUTINE mp_win_set_counter(win, value, rank)
+         CLASS(mp_win_type), INTENT(IN)                     :: win
+         INTEGER(int_8), INTENT(IN)                         :: value
+         INTEGER, INTENT(IN)                                :: rank
+
+#if defined(__parallel)
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_win_set_counter'
+
+         INTEGER                                            :: ierr
+
+         CALL mp_assert_outside_parallel(routineN)
+         CALL mpi_put(value, 1, MPI_INTEGER8, rank, 0_MPI_ADDRESS_KIND, 1, MPI_INTEGER8, win%handle, ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_put @ "//routineN)
+         CALL mpi_win_flush(rank, win%handle, ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_win_flush @ "//routineN)
+         CALL add_perf(perf_id=16, count=1, msg_size=int_8_size)
+#else
+         MARK_USED(win)
+         MARK_USED(value)
+         MARK_USED(rank)
+         CPABORT("mp_win_set_counter requires MPI")
+#endif
+      END SUBROUTINE mp_win_set_counter
+
+! **************************************************************************************************
+!> \brief Atomically increment a 64-bit counter and return its previous value.
+!> \param win counter window in a passive-target access epoch
+!> \param increment value to add
+!> \param previous value before the increment
+!> \param rank owner of the counter
+! **************************************************************************************************
+      SUBROUTINE mp_win_fetch_add(win, increment, previous, rank)
+         CLASS(mp_win_type), INTENT(IN)                     :: win
+         INTEGER(int_8), INTENT(IN)                         :: increment
+         INTEGER(int_8), INTENT(OUT)                        :: previous
+         INTEGER, INTENT(IN)                                :: rank
+
+#if defined(__parallel)
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_win_fetch_add'
+
+         INTEGER                                            :: handle, ierr
+
+         CALL mp_timeset(routineN, handle)
+         CALL mpi_fetch_and_op(increment, previous, MPI_INTEGER8, rank, 0_MPI_ADDRESS_KIND, &
+                               MPI_SUM, win%handle, ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_fetch_and_op @ "//routineN)
+         CALL mpi_win_flush(rank, win%handle, ierr)
+         IF (ierr /= 0) CALL mp_stop(ierr, "mpi_win_flush @ "//routineN)
+         CALL add_perf(perf_id=29, count=1, msg_size=int_8_size)
+         CALL mp_timestop(handle)
+#else
+         MARK_USED(win)
+         MARK_USED(increment)
+         MARK_USED(rank)
+         previous = 0_int_8
+         CPABORT("mp_win_fetch_add requires MPI")
+#endif
+      END SUBROUTINE mp_win_fetch_add
 
 ! **************************************************************************************************
 !> \brief Window lock

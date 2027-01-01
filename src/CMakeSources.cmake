@@ -1014,6 +1014,7 @@ list(
   mpiwrap/message_passing.F
   mpiwrap/mp_perf_env.F
   mpiwrap/mp_perf_test.F
+  mpiwrap/mp_work_queue.F
   base/base_hooks.F
   base/machine.F
   base/kinds.F)

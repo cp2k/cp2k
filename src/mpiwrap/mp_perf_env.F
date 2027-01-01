@@ -34,7 +34,7 @@ MODULE mp_perf_env
       REAL(KIND=dp) :: msg_size = 0.0_dp
    END TYPE mp_perf_type
 
-   INTEGER, PARAMETER :: MAX_PERF = 28
+   INTEGER, PARAMETER :: MAX_PERF = 29
 
 ! **************************************************************************************************
    TYPE mp_perf_env_type
@@ -65,7 +65,7 @@ MODULE mp_perf_env
                                     "MP_Win_Lock         ", "MP_Win_Create       ", "MP_Win_Free         ", &
                                     "MP_IBcast           ", "MP_IAllreduce       ", "MP_IScatter         ", &
                                     "MP_RGet             ", "MP_Isync            ", "MP_Read_All         ", &
-                                    "MP_Write_All        "]
+                                    "MP_Write_All        ", "MP_Win_Fetch_Add    "]
 
 CONTAINS
 
