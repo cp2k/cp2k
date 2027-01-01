@@ -226,55 +226,15 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: m
 
       INTEGER                                            :: ip
-      REAL(KIND=dp)                                      :: rhoab, x
 
-! number of points
-! order of derivatives
-!   *** Parameters ***
+      IF (m < 0 .OR. m > 3) CPABORT("Invalid spin interpolation order")
+      IF (SIZE(fx, 1) < n .OR. SIZE(fx, 2) < m + 1) THEN
+         CPABORT("Spin interpolation array too small")
+      END IF
 
-      IF (m > 3) CPABORT("Order too high.")
-!!    IF (.NOT.ASSOCIATED(fx)) THEN
-!!       ALLOCATE(fx(n,m+1), STAT=ierr)
-!!       IF (ierr /= 0) CALL stop_memory(routineP, "fx", n*m)
-!!    ELSE
-      IF (SIZE(fx, 1) < n) CPABORT("SIZE(fx,1) too small")
-      IF (SIZE(fx, 2) < m) CPABORT("SIZE(fx,2) too small")
-!!    END IF
-
-!$OMP PARALLEL DO PRIVATE(ip,x,rhoab) DEFAULT(NONE) SHARED(fx,m,eps_rho,n)
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(fx,m,n,rhoa,rhob)
       DO ip = 1, n
-         rhoab = rhoa(ip) + rhob(ip)
-         IF (rhoab < eps_rho) THEN
-            fx(ip, 1:m) = 0.0_dp
-         ELSE
-            x = (rhoa(ip) - rhob(ip))/rhoab
-            IF (x < -1.0_dp) THEN
-               IF (m >= 0) fx(ip, 1) = 1.0_dp
-               IF (m >= 1) fx(ip, 2) = -f43*fxfac*2.0_dp**f13
-               IF (m >= 2) fx(ip, 3) = f13*f43*fxfac/2.0_dp**f23
-               IF (m >= 3) fx(ip, 4) = f23*f13*f43*fxfac/2.0_dp**f53
-            ELSE IF (x > 1.0_dp) THEN
-               IF (m >= 0) fx(ip, 1) = 1.0_dp
-               IF (m >= 1) fx(ip, 2) = f43*fxfac*2.0_dp**f13
-               IF (m >= 2) fx(ip, 3) = f13*f43*fxfac/2.0_dp**f23
-               IF (m >= 3) fx(ip, 4) = -f23*f13*f43*fxfac/2.0_dp**f53
-            ELSE
-               IF (m >= 0) THEN
-                  fx(ip, 1) = ((1.0_dp + x)**f43 + (1.0_dp - x)**f43 - 2.0_dp)*fxfac
-               END IF
-               IF (m >= 1) THEN
-                  fx(ip, 2) = ((1.0_dp + x)**f13 - (1.0_dp - x)**f13)*fxfac*f43
-               END IF
-               IF (m >= 2) THEN
-                  fx(ip, 3) = ((1.0_dp + x)**(-f23) + (1.0_dp - x)**(-f23))* &
-                              fxfac*f43*f13
-               END IF
-               IF (m >= 3) THEN
-                  fx(ip, 4) = ((1.0_dp + x)**(-f53) - (1.0_dp - x)**(-f53))* &
-                              fxfac*f43*f13*(-f23)
-               END IF
-            END IF
-         END IF
+         CALL calc_fx_single(rhoa(ip), rhob(ip), fx(ip, :), m)
       END DO
 
    END SUBROUTINE calc_fx_array
@@ -300,39 +260,27 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: fx
       INTEGER, INTENT(IN)                                :: m
 
-      REAL(KIND=dp)                                      :: rhoab, x
+      REAL(KIND=dp)                                      :: minus, plus, rhoab, spin
 
       rhoab = rhoa + rhob
-      IF (rhoab < eps_rho) THEN
-         fx(1:m) = 0.0_dp
+      IF (rhoab < eps_rho .OR. rhoab <= 0.0_dp) THEN
+         fx(1:m + 1) = 0.0_dp
+      ELSE IF (MIN(rhoa, rhob) <= 0.0_dp) THEN
+         ! Use the saturated-spin continuation also at the exact endpoint.
+         spin = SIGN(1.0_dp, rhoa - rhob)
+         fx(1) = 1.0_dp
+         IF (m >= 1) fx(2) = spin*f43*fxfac*2.0_dp**f13
+         IF (m >= 2) fx(3) = f13*f43*fxfac/2.0_dp**f23
+         IF (m >= 3) fx(4) = -spin*f23*f13*f43*fxfac/2.0_dp**f53
       ELSE
-         x = (rhoa - rhob)/rhoab
-         IF (x < -1.0_dp) THEN
-            IF (m >= 0) fx(1) = 1.0_dp
-            IF (m >= 1) fx(2) = -f43*fxfac*2.0_dp**f13
-            IF (m >= 2) fx(3) = f13*f43*fxfac/2.0_dp**f23
-            IF (m >= 3) fx(4) = f23*f13*f43*fxfac/2.0_dp**f53
-         ELSE IF (x > 1.0_dp) THEN
-            IF (m >= 0) fx(1) = 1.0_dp
-            IF (m >= 1) fx(2) = f43*fxfac*2.0_dp**f13
-            IF (m >= 2) fx(3) = f13*f43*fxfac/2.0_dp**f23
-            IF (m >= 3) fx(4) = -f23*f13*f43*fxfac/2.0_dp**f53
-         ELSE
-            IF (m >= 0) THEN
-               fx(1) = ((1.0_dp + x)**f43 + (1.0_dp - x)**f43 - 2.0_dp)*fxfac
-            END IF
-            IF (m >= 1) THEN
-               fx(2) = ((1.0_dp + x)**f13 - (1.0_dp - x)**f13)*fxfac*f43
-            END IF
-            IF (m >= 2) THEN
-               fx(3) = ((1.0_dp + x)**(-f23) + (1.0_dp - x)**(-f23))* &
-                       fxfac*f43*f13
-            END IF
-            IF (m >= 3) THEN
-               fx(4) = ((1.0_dp + x)**(-f53) - (1.0_dp - x)**(-f53))* &
-                       fxfac*f43*f13*(-f23)
-            END IF
-         END IF
+         ! Form 1 +/- zeta directly. Subtraction rounds a positive minority
+         ! density to zero near full polarization, making the kernel singular.
+         plus = 2.0_dp*rhoa/rhoab
+         minus = 2.0_dp*rhob/rhoab
+         fx(1) = (plus**f43 + minus**f43 - 2.0_dp)*fxfac
+         IF (m >= 1) fx(2) = (plus**f13 - minus**f13)*fxfac*f43
+         IF (m >= 2) fx(3) = (plus**(-f23) + minus**(-f23))*fxfac*f43*f13
+         IF (m >= 3) fx(4) = (plus**(-f53) - minus**(-f53))*fxfac*f43*f13*(-f23)
       END IF
 
    END SUBROUTINE calc_fx_single
