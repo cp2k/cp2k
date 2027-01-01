@@ -34,6 +34,8 @@ MODULE qs_kpoint_operators
                                               cp_fm_type
    USE kinds,                           ONLY: dp,&
                                               int_8
+   USE kpoint_methods,                  ONLY: calibrate_symmetry_phases,&
+                                              kpoint_density_adjoint
    USE kpoint_transform,                ONLY: &
         cell_to_k_backend_evaluate_batch, cell_to_k_backend_prepare, cell_to_k_sparse_fft, &
         kp_matrix_view_type, rskp_backend_fft, rskp_batch_size, rskp_capture, rskp_compatible, &
@@ -100,6 +102,7 @@ MODULE qs_kpoint_operators
       PRIVATE
       INTEGER :: nspin = 0
       LOGICAL :: overlap_stored = .FALSE.
+      LOGICAL :: density_adjoint = .FALSE.
       TYPE(kpoint_type), POINTER :: kpoints => NULL()
       TYPE(rskp_values_type), ALLOCATABLE :: rs(:, :)
       TYPE(kpoint_native_operator_type) :: native(kpoint_num_slots)
@@ -288,17 +291,19 @@ CONTAINS
 !> \param nspin instance spin space of the owning driver call: the bound of
 !>        the spin loop its start and finish calls iterate. Fixed for the
 !>        lifetime of the context
+!> \param density_adjoint return KS potentials in the dual of the symmetry-expanded density map
 ! **************************************************************************************************
-   SUBROUTINE kpoint_operator_context_create(ctx, kpoints, ao_ao_fm, nspin)
+   SUBROUTINE kpoint_operator_context_create(ctx, kpoints, ao_ao_fm, nspin, density_adjoint)
 
       TYPE(kpoint_operator_context_type), INTENT(OUT)    :: ctx
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: ao_ao_fm
       INTEGER, INTENT(IN)                                :: nspin
+      LOGICAL, INTENT(IN), OPTIONAL                      :: density_adjoint
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_operator_context_create'
 
-      INTEGER                                            :: handle
+      INTEGER                                            :: handle, ik
 
       CALL timeset(routineN, handle)
 
@@ -306,6 +311,13 @@ CONTAINS
       ctx%nspin = nspin
       CPASSERT(ASSOCIATED(kpoints))
       ctx%kpoints => kpoints
+      IF (PRESENT(density_adjoint)) THEN
+         IF (density_adjoint .AND. .NOT. kpoints%use_real_wfn) THEN
+            DO ik = 1, kpoints%nkp
+               IF (kpoints%kp_sym(ik)%kpoint_sym%apply_symmetry) ctx%density_adjoint = .TRUE.
+            END DO
+         END IF
+      END IF
       IF (PRESENT(ao_ao_fm)) THEN
          IF (.NOT. ASSOCIATED(ao_ao_fm%matrix_struct%para_env, kpoints%blacs_env_all%para_env)) THEN
             CPABORT("R-to-K template must use the k-point host communicator")
@@ -396,6 +408,7 @@ CONTAINS
       INTEGER(KIND=int_8)                                :: workspace_bytes
       LOGICAL                                            :: ready, world_target
       TYPE(cp_fm_struct_type), POINTER                   :: fms
+      TYPE(kp_matrix_view_type), ALLOCATABLE             :: views(:, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: source_sab
@@ -462,6 +475,27 @@ CONTAINS
                IF (PRESENT(matrix_row)) ctx%native(slot)%matrix_row = matrix_row
             END IF
          END ASSOCIATE
+         CALL timestop(handle)
+         RETURN
+      END IF
+      IF (ctx%density_adjoint .AND. slot == kpoint_slot_ks) THEN
+         CPASSERT(SIZE(rsmat, 1) == nrow)
+         IF (PRESENT(output)) THEN
+            CALL kpoint_density_adjoint(ctx%kpoints, rsmat, output)
+         ELSE
+            ! The response kernel needs a snapshot until all local k groups have consumed it.
+            nk = SIZE(ctx%kpoints%kp_env)
+            ALLOCATE (views(nk, nrow), ctx%native(slot)%matrices(nk, nrow))
+            ctx%native(slot)%source => rsmat
+            DO ispin = 1, nrow
+               DO ikp = 1, nk
+                  CALL cp_cfm_create(ctx%native(slot)%matrices(ikp, ispin), fms)
+                  views(ikp, ispin)%matrix_struct => fms
+                  views(ikp, ispin)%z => ctx%native(slot)%matrices(ikp, ispin)%local_data
+               END DO
+            END DO
+            CALL kpoint_density_adjoint(ctx%kpoints, rsmat, views)
+         END IF
          CALL timestop(handle)
          RETURN
       END IF
@@ -1067,6 +1101,9 @@ CONTAINS
          END IF
          IF (.NOT. ALLOCATED(kp%ot_hmat)) ALLOCATE (kp%ot_hmat(nspin))
       END DO
+      IF (ctx%density_adjoint .AND. .NOT. ctx%overlap_stored) THEN
+         CALL calibrate_symmetry_phases(kpoints, matrix_s, matrix_s(1, 1)%matrix, kpoints%sab_nl, kpoints%cell_to_index)
+      END IF
       CALL store_slot(matrix_ks, kpoint_slot_ks, nspin)
       IF (.NOT. ctx%overlap_stored) THEN
          CALL store_slot(matrix_s, kpoint_slot_s, 1)

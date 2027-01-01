@@ -80,7 +80,7 @@ MODULE kpoint_methods
                                               regular_kpoint_grid
    USE kpoint_mo_symmetry_methods,      ONLY: kpoint_same_periodic
    USE kpoint_transform,                ONLY: &
-        ensure_work_matrix => rskp_work_matrix, k_grid_to_cell_block_type, &
+        cell_to_k_transform, ensure_work_matrix => rskp_work_matrix, k_grid_to_cell_block_type, &
         k_grid_to_cell_contract, k_grid_to_cell_contract_fft, k_grid_to_cell_phase_prepare, &
         k_grid_to_cell_phase_type, kp_matrix_view_type, &
         kp_symmetry_phase_factors => rskp_phase_factors, kp_transform_plan_create, &
@@ -172,6 +172,7 @@ MODULE kpoint_methods
              kpoint_star_symmetrize_guess
    PUBLIC :: kpoint_smearing_edge_status
    PUBLIC :: kpoint_density_matrices, kpoint_density_transform, calibrate_symmetry_phases
+   PUBLIC :: kpoint_density_adjoint
    PUBLIC :: kpoint_ot_energy_weighted_density
    PUBLIC :: rskp_transform, lowdin_kp_trans, lowdin_kp_mo_coeff
    PUBLIC :: bvk_wigner_seitz_weights, bvk_wigner_seitz_weights_scale_images
@@ -2299,28 +2300,62 @@ CONTAINS
    END SUBROUTINE kpoint_density_transform
 
 ! **************************************************************************************************
+!> \brief Pull a real-space potential back through the symmetry-expanded density map.
+!>        The dual pairing on the irreducible mesh already contains the quadrature weight.
+!> \param kpoint k-point distribution and calibrated symmetry operations
+!> \param potential real-space spin potentials
+!> \param output complex matrices by local k point and spin
+! **************************************************************************************************
+   SUBROUTINE kpoint_density_adjoint(kpoint, potential, output)
+      TYPE(kpoint_type), POINTER                         :: kpoint
+      TYPE(dbcsr_p_type), INTENT(IN)                     :: potential(:, :)
+      TYPE(kp_matrix_view_type), INTENT(IN)              :: output(:, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_density_adjoint'
+
+      INTEGER                                            :: handle
+      TYPE(dbcsr_type), POINTER                          :: template
+      TYPE(kp_transform_plan_type)                       :: plan
+
+      CALL timeset(routineN, handle)
+      CPASSERT(SIZE(output, 1) == SIZE(kpoint%kp_env))
+      CPASSERT(SIZE(output, 2) == SIZE(potential, 1))
+      CALL kp_transform_plan_create(plan, kpoint%sab_nl, kpoint%cell_to_index, SIZE(potential, 2), &
+                                    group_entries=.TRUE.)
+      ALLOCATE (template)
+      CALL dbcsr_create(template, template=potential(1, 1)%matrix, &
+                        matrix_type=MERGE(dbcsr_type_symmetric, dbcsr_type_no_symmetry, plan%symmetric))
+      CALL cp_dbcsr_alloc_block_from_nbl(template, kpoint%sab_nl)
+      CALL kpoint_density_transform_batched(kpoint, output, potential, template, plan, adjoint=.TRUE.)
+      CALL dbcsr_deallocate_matrix(template)
+      CALL timestop(handle)
+   END SUBROUTINE kpoint_density_adjoint
+
+! **************************************************************************************************
 !> \brief Contract complete image sets of owner-local AO pairs over parallel k-point batches.
 !>        Both backends rotate local star members while packing their k columns. MPI
 !>        returns the contracted blocks to their DBCSR owner after image expansion.
 !>        Batch complete pairs for one owner while bounding the packed output per spin.
 !> \param kpoint k-point distribution, symmetry operations and lattice image map
-!> \param source borrowed P, W or external density matrices
-!> \param denmat real-space output matrices
+!> \param source borrowed P, W or external density matrices, or output of the adjoint
+!> \param denmat real-space output matrices, or input potentials in the adjoint
 !> \param template union of the source AO sparsities
 !> \param plan neighbor-list traversal and storage conventions
 !> \param for_aux_fit use auxiliary basis rotations for the density
 !> \param mixed_aux_orb use different auxiliary and orbital basis rotations
+!> \param adjoint reverse the density contraction and its MPI communication
 ! **************************************************************************************************
    SUBROUTINE kpoint_density_transform_batched(kpoint, source, denmat, template, plan, for_aux_fit, &
-                                               mixed_aux_orb)
+                                               mixed_aux_orb, adjoint)
       TYPE(kpoint_type), POINTER                         :: kpoint
       TYPE(kp_matrix_view_type), INTENT(IN)              :: source(:, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :)                :: denmat
       TYPE(dbcsr_type), POINTER                          :: template
       TYPE(kp_transform_plan_type), INTENT(IN)           :: plan
-      LOGICAL, INTENT(IN), OPTIONAL                      :: for_aux_fit, mixed_aux_orb
+      LOGICAL, INTENT(IN), OPTIONAL                      :: for_aux_fit, mixed_aux_orb, adjoint
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_density_transform_batched'
+      INTEGER(KIND=int_8), PARAMETER :: phase_bytes = 64_int_8*1024*1024
       INTEGER, PARAMETER                                 :: max_pairs = 32, max_values = 32768
 
       INTEGER :: boundaries(0:max_pairs), first, handle, i, igroup, ikp, image, ispin, j, last, &
@@ -2332,7 +2367,9 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: slice_counts, slice_displs
       INTEGER, DIMENSION(:), POINTER                     :: col_offset, col_size, row_offset, &
                                                             row_size
-      LOGICAL                                            :: found, trans
+      LOGICAL                                            :: found, reverse, trans
+      REAL(dp)                                           :: angle
+      REAL(dp), ALLOCATABLE                              :: phase_cache(:, :, :)
       REAL(KIND=dp), ALLOCATABLE                         :: local_weight(:), slice(:), values(:, :)
       REAL(KIND=dp), POINTER                             :: block(:, :)
       TYPE(kp_density_group_type), ALLOCATABLE           :: groups(:)
@@ -2343,18 +2380,29 @@ CONTAINS
       CALL timeset(routineN, handle)
       world => kpoint%blacs_env_all%para_env
       CALL timeset('kp_density_plan', stage_handle)
+      reverse = .FALSE.
+      IF (PRESENT(adjoint)) reverse = adjoint
       CALL dbcsr_get_info(template, row_blk_size=row_size, col_blk_size=col_size, &
                           row_blk_offset=row_offset, col_blk_offset=col_offset)
       CALL kp_density_groups_create(kpoint, SIZE(row_size), groups, points, for_aux_fit=for_aux_fit, &
                                     mixed_aux_orb=mixed_aux_orb)
+      IF (reverse) THEN
+         DO i = 1, SIZE(points%ikp)
+            ikp = kpoint%kp_range(1) + points%ikp(i) - 1
+            ASSOCIATE (sym => kpoint%kp_sym(ikp)%kpoint_sym)
+               points%weight(i) = 1.0_dp/REAL(MERGE(sym%nwght, 1, sym%apply_symmetry), dp)
+            END ASSOCIATE
+         END DO
+      END IF
       CPASSERT(SIZE(row_size) == SIZE(col_size))
       ALLOCATE (tiles(4, SIZE(row_size), SIZE(source, 1), SIZE(source, 2)))
       DO ispin = 1, SIZE(source, 2)
          DO ikp = 1, SIZE(source, 1)
             CALL kp_density_layout_create(source(ikp, ispin)%matrix_struct, row_size, col_size, &
                                           row_offset, col_offset, tiles(:, :, ikp, ispin))
+            IF (reverse) source(ikp, ispin)%z(:, :) = z_zero
          END DO
-         IF (.NOT. ALLOCATED(plan%add_weight)) THEN
+         IF (.NOT. reverse .AND. .NOT. ALLOCATED(plan%add_weight)) THEN
             DO image = 1, SIZE(denmat, 2)
                CALL dbcsr_set(denmat(ispin, image)%matrix, 0.0_dp)
             END DO
@@ -2373,8 +2421,11 @@ CONTAINS
          END IF
          first = plan%group_start(igroup)
          last = plan%group_start(igroup + 1) - 1
-         CALL dbcsr_get_readonly_block_p(denmat(1, plan%image(first))%matrix, &
-                                         plan%row(first), plan%col(first), block, found=found)
+         DO ispin = 1, MERGE(SIZE(denmat, 1), 1, reverse)
+            CALL dbcsr_get_readonly_block_p(denmat(ispin, plan%image(first))%matrix, &
+                                            plan%row(first), plan%col(first), block, found=found)
+            IF (found) EXIT
+         END DO
          IF (.NOT. found) CYCLE
          nlocal = nlocal + 1
          IF (ALLOCATED(local_weight)) local_weight(nlocal) = plan%add_weight(igroup)
@@ -2390,6 +2441,7 @@ CONTAINS
       END IF
       nthreads = 1
 !$    nthreads = MIN(omp_get_max_threads(), MAX(1, SIZE(points%ikp)))
+      IF (reverse) nthreads = 0
       ALLOCATE (gemm_ctx(nthreads))
       DO thread = 1, nthreads
          gemm_ctx(thread) = local_gemm_ctxt_type()
@@ -2399,8 +2451,21 @@ CONTAINS
       CPASSERT(ASSOCIATED(kpoint%index_to_cell))
       CPASSERT(SIZE(kpoint%index_to_cell, 1) == 3)
       CPASSERT(SIZE(denmat, 2) <= SIZE(kpoint%index_to_cell, 2))
-      CALL k_grid_to_cell_phase_prepare(points%phases, kpoint%index_to_cell(:, 1:SIZE(denmat, 2)), &
-                                        points%xkp, nthreads)
+      ! All owners use the same image map. Cache only the direct transform, with
+      ! bounded storage per rank. Large tables retain the per-pair transform.
+      IF (reverse .AND. points%nfft == 0 .AND. &
+          SIZE(points%ikp, KIND=int_8)*SIZE(denmat, 2, KIND=int_8) <= phase_bytes/16_int_8) THEN
+         ALLOCATE (phase_cache(2, SIZE(points%ikp), SIZE(denmat, 2)))
+         DO image = 1, SIZE(denmat, 2)
+            DO i = 1, SIZE(points%ikp)
+               angle = twopi*DOT_PRODUCT(REAL(kpoint%index_to_cell(:, image), dp), points%xkp(:, i))
+               phase_cache(1, i, image) = COS(angle)
+               phase_cache(2, i, image) = SIN(angle)
+            END DO
+         END DO
+      END IF
+      IF (.NOT. reverse) CALL k_grid_to_cell_phase_prepare(points%phases, kpoint%index_to_cell(:, 1:SIZE(denmat, 2)), &
+                                                           points%xkp, nthreads)
 
       DO owner = 0, world%num_pe - 1
          first = 1
@@ -2447,14 +2512,6 @@ CONTAINS
             END DO
             ALLOCATE (available(0:UBOUND(groups, 1), npair))
             ALLOCATE (values(nvalue, SIZE(source, 2)), source=0.0_dp)
-            ! equal slices of the values for the reduce-scatter, the last ones shorter or empty
-            ALLOCATE (slice_counts(0:world%num_pe - 1), slice_displs(0:world%num_pe - 1))
-            i = (nvalue + world%num_pe - 1)/world%num_pe
-            DO j = 0, world%num_pe - 1
-               slice_displs(j) = MIN(j*i, nvalue)
-               slice_counts(j) = MIN((j + 1)*i, nvalue) - slice_displs(j)
-            END DO
-            ALLOCATE (slice(MAX(1, slice_counts(world%mepos))))
             available = 0
             DO pair = 1, npair
                i = boundaries(pair - 1) + 1
@@ -2468,6 +2525,42 @@ CONTAINS
             END DO
             ! Source sparsity is distributed independently of the FM layout.
             IF (world%num_pe > 1) CALL world%sum(available)
+            IF (reverse) THEN
+               IF (world%mepos == owner) THEN
+                  DO ispin = 1, SIZE(source, 2)
+                     offset = 0
+                     DO j = 1, njob
+                        nblock = row_size(jobs(1, j))*col_size(jobs(2, j))
+                        CALL dbcsr_get_readonly_block_p(denmat(ispin, jobs(3, j))%matrix, jobs(1, j), jobs(2, j), &
+                                                        block, found=found)
+                        IF (found) values(offset + 1:offset + nblock, ispin) = RESHAPE(block, [nblock])
+                        offset = offset + nblock
+                     END DO
+                  END DO
+               END IF
+               IF (world%num_pe > 1) CALL world%bcast(values, owner)
+               offset = 0
+               DO pair = 1, npair
+                  i = boundaries(pair - 1) + 1
+                  j = boundaries(pair)
+                  nblock = row_size(jobs(1, i))*col_size(jobs(2, i))*(j - i + 1)
+                  CALL kp_density_adjoint_tile(source, tiles, groups, points, jobs(:, i:j), available(:, pair), &
+                                               plan%symmetric, row_size, col_size, row_offset, col_offset, &
+                                               values(offset + 1:offset + nblock, :), kpoint%nkp_grid, phase_cache)
+                  offset = offset + nblock
+               END DO
+               DEALLOCATE (available, jobs, values)
+               first = first + njob
+               CYCLE
+            END IF
+            ! equal slices of the values for the reduce-scatter, the last ones shorter or empty
+            ALLOCATE (slice_counts(0:world%num_pe - 1), slice_displs(0:world%num_pe - 1))
+            i = (nvalue + world%num_pe - 1)/world%num_pe
+            DO j = 0, world%num_pe - 1
+               slice_displs(j) = MIN(j*i, nvalue)
+               slice_counts(j) = MIN((j + 1)*i, nvalue) - slice_displs(j)
+            END DO
+            ALLOCATE (slice(MAX(1, slice_counts(world%mepos))))
             CALL timeset('kp_density_contract', stage_handle)
             offset = 0
             DO pair = 1, npair
@@ -2518,6 +2611,172 @@ CONTAINS
       END DO
       CALL timestop(handle)
    END SUBROUTINE kpoint_density_transform_batched
+
+! **************************************************************************************************
+!> \brief Reverse one AO pair. Keep the star expansion local to this pair, not the whole AO matrix.
+!> \param output local Bloch operators
+!> \param tiles local row and column intervals per atom and matrix
+!> \param groups atom maps and calibrated symmetry operations
+!> \param points local star members and their inverse multiplicities
+!> \param jobs stored pair, image, cell, multiplicity and signed multiplicity
+!> \param available nonzero source pattern by operation
+!> \param symmetric complete the Hermitian partner for triangular storage
+!> \param row_size row block sizes
+!> \param col_size column block sizes
+!> \param row_offset global first row of each atom
+!> \param col_offset global first column of each atom
+!> \param values real-space operator blocks in image order by spin
+!> \param nkp_grid lattice dimensions for FFT
+!> \param phase_cache optional table of cosine and sine by local star member and image
+! **************************************************************************************************
+   SUBROUTINE kp_density_adjoint_tile(output, tiles, groups, points, jobs, available, symmetric, &
+                                      row_size, col_size, row_offset, col_offset, values, nkp_grid, phase_cache)
+      TYPE(kp_matrix_view_type), INTENT(IN)              :: output(:, :)
+      INTEGER, INTENT(IN)                                :: tiles(:, :, :, :)
+      TYPE(kp_density_group_type), INTENT(IN)            :: groups(0:)
+      TYPE(kp_density_points_type), INTENT(IN)           :: points
+      INTEGER, INTENT(IN)                                :: jobs(:, :), available(0:)
+      LOGICAL, INTENT(IN)                                :: symmetric
+      INTEGER, INTENT(IN)                                :: row_size(:), col_size(:), row_offset(:), &
+                                                            col_offset(:)
+      REAL(dp), INTENT(IN), TARGET                       :: values(:, :)
+      INTEGER, INTENT(IN)                                :: nkp_grid(3)
+      REAL(dp), ALLOCATABLE, INTENT(IN)                  :: phase_cache(:, :, :)
+
+      COMPLEX(dp), ALLOCATABLE                           :: block(:, :), transformed(:, :, :)
+      INTEGER                                            :: a, b, backend, c, column, first, i, ikp, &
+                                                            image, j, k, last, nc, nelem, nk, nr, &
+                                                            ns, pos, r, repetition, s, shift(3), &
+                                                            slot
+      INTEGER, ALLOCATABLE                               :: cells(:, :)
+      REAL(dp)                                           :: phase(2, 2)
+      REAL(dp), ALLOCATABLE                              :: factors(:, :, :), images(:, :, :), &
+                                                            panel(:, :, :, :, :), work(:, :)
+      REAL(dp), POINTER                                  :: blocks(:, :), left(:, :), right(:, :)
+
+      nr = row_size(jobs(1, 1))
+      nc = col_size(jobs(2, 1))
+      nk = SIZE(points%ikp)
+      ns = SIZE(output, 2)
+      IF (nr == 0 .OR. nc == 0 .OR. nk == 0) RETURN
+      nelem = nr*nc
+      ALLOCATE (block(nr, nc), work(nr, 2*nc))
+      IF (ALLOCATED(phase_cache)) THEN
+         ALLOCATE (factors(2, nk, SIZE(jobs, 2)), panel(nr, nc, 2, nk, ns))
+         ! Images R and -R have equal cosines and opposite sines. Their
+         ! multiplicity and signed multiplicity are already in the traversal.
+         DO image = 1, SIZE(jobs, 2)
+            DO k = 1, nk
+               factors(1, k, image) = REAL(jobs(7, image), dp)*phase_cache(1, k, jobs(3, image))
+               factors(2, k, image) = REAL(jobs(8, image), dp)*phase_cache(2, k, jobs(3, image))
+            END DO
+         END DO
+         DO s = 1, ns
+            blocks(1:nelem, 1:SIZE(jobs, 2)) => values(:, s)
+            CALL dgemm('N', 'T', nelem, 2*nk, SIZE(jobs, 2), 1.0_dp, blocks, nelem, factors, 2*nk, &
+                       0.0_dp, panel(:, :, :, :, s), nelem)
+         END DO
+      ELSE
+         ALLOCATE (cells(3, SUM(jobs(7, :))), images(nr, nc*ns, SUM(jobs(7, :))))
+         pos = 0
+         DO image = 1, SIZE(jobs, 2)
+            DO repetition = 1, jobs(7, image)
+               pos = pos + 1
+               cells(:, pos) = MERGE(1, -1, 2*repetition <= jobs(7, image) + jobs(8, image))*jobs(4:6, image)
+               DO s = 1, ns
+                  images(:, (s - 1)*nc + 1:s*nc, pos) = RESHAPE(values((image - 1)*nelem + 1:image*nelem, s), [nr, nc])
+               END DO
+            END DO
+         END DO
+         ALLOCATE (transformed(nr, nc*ns, nk), panel(nr, nc, 2, 1, ns))
+         ! Use the same regular subsets as the forward transform, including incomplete k groups.
+         slot = 0
+         DO WHILE (slot <= UBOUND(groups, 1))
+            last = UBOUND(groups, 1)
+            backend = rskp_backend_gemm
+            DO k = 1, points%nfft
+               IF (points%fft_groups(1, k) < slot) CYCLE
+               IF (points%fft_groups(1, k) == slot) THEN
+                  backend = rskp_backend_fft
+                  last = points%fft_groups(2, k)
+               ELSE
+                  last = points%fft_groups(1, k) - 1
+               END IF
+               EXIT
+            END DO
+            first = groups(slot)%first
+            slot = last + 1
+            last = groups(last)%last
+            IF (first > last) CYCLE
+            CALL cell_to_k_transform(images, cells, points%xkp(:, first:last), nkp_grid, transformed(:, :, first:last), backend)
+         END DO
+      END IF
+
+      DO k = 1, nk
+         slot = points%slot(k)
+         IF (available(slot) == 0) CYCLE
+         a = groups(slot)%inverse(jobs(1, 1))
+         b = groups(slot)%inverse(jobs(2, 1))
+         ikp = points%ikp(k)
+         column = MERGE(k, 1, ALLOCATED(phase_cache))
+         ASSOCIATE (op => groups(slot)%op)
+            IF (.NOT. op%identity) THEN
+               left => op%kind_rot(op%atom_kind(a))%rmat
+               right => op%kind_rot_right(op%atom_kind(b))%rmat
+               shift = op%cell_shift(:, b) - op%cell_shift(:, a)
+               IF (groups(slot)%reverse_phase) shift = -shift
+               CALL kp_symmetry_phase_factors(shift, points%xkp(:, k), op%time_reversal, .FALSE., phase)
+            END IF
+            DO s = 1, ns
+               ASSOCIATE (tile => tiles(:, :, ikp, s), fms => output(ikp, s)%matrix_struct, &
+                          z => output(ikp, s)%z, parts => panel(:, :, :, column, s))
+                  IF (tile(1, a) > tile(2, a) .OR. tile(3, b) > tile(4, b)) THEN
+                     IF (.NOT. symmetric .OR. a == b .OR. tile(1, b) > tile(2, b) .OR. tile(3, a) > tile(4, a)) CYCLE
+                  END IF
+                  IF (.NOT. ALLOCATED(phase_cache)) THEN
+                     parts(:, :, 1) = REAL(transformed(:, (s - 1)*nc + 1:s*nc, k), dp)
+                     parts(:, :, 2) = AIMAG(transformed(:, (s - 1)*nc + 1:s*nc, k))
+                  END IF
+                  IF (op%identity) THEN
+                     block(:, :) = points%weight(k)*CMPLX(parts(:, :, 1), parts(:, :, 2), dp)
+                  ELSE
+                     ! Transpose the real-linear phase map, including antiunitary operations.
+                     CALL dgemm('T', 'N', nr, 2*nc, nr, 1.0_dp, left, nr, parts, nr, 0.0_dp, work, nr)
+                     DO i = 1, 2
+                        CALL dgemm('N', 'N', nr, nc, nc, points%weight(k), work(:, (i - 1)*nc + 1:i*nc), nr, &
+                                   right, nc, 0.0_dp, parts(:, :, i), nr)
+                     END DO
+                     block(:, :) = CMPLX(phase(1, 1)*parts(:, :, 1) + phase(2, 1)*parts(:, :, 2), &
+                                         phase(1, 2)*parts(:, :, 1) + phase(2, 2)*parts(:, :, 2), dp)
+                  END IF
+                  IF (tile(2, a) - tile(1, a) + 1 == nr .AND. tile(4, b) - tile(3, b) + 1 == nc) THEN
+                     DO j = 1, nc
+                        i = tile(3, b) + j - 1
+                        z(tile(1, a):tile(2, a), i) = z(tile(1, a):tile(2, a), i) + block(:, j)
+                     END DO
+                  ELSE
+                     DO j = tile(3, b), tile(4, b)
+                        c = fms%col_indices(j) - col_offset(b) + 1
+                        DO i = tile(1, a), tile(2, a)
+                           r = fms%row_indices(i) - row_offset(a) + 1
+                           z(i, j) = z(i, j) + block(r, c)
+                        END DO
+                     END DO
+                  END IF
+                  IF (symmetric .AND. a /= b) THEN
+                     DO j = tile(3, a), tile(4, a)
+                        c = fms%col_indices(j) - col_offset(a) + 1
+                        DO i = tile(1, b), tile(2, b)
+                           r = fms%row_indices(i) - row_offset(b) + 1
+                           z(i, j) = z(i, j) + CONJG(block(c, r))
+                        END DO
+                     END DO
+                  END IF
+               END ASSOCIATE
+            END DO
+         END ASSOCIATE
+      END DO
+   END SUBROUTINE kp_density_adjoint_tile
 
 ! **************************************************************************************************
 !> \brief Group the existing density contributions by operation and phase direction.

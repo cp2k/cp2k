@@ -92,7 +92,8 @@ MODULE qs_scf_diagonalization
                                               section_vals_type
    USE kinds,                           ONLY: dp,&
                                               int_8
-   USE kpoint_methods,                  ONLY: kpoint_density_matrices,&
+   USE kpoint_methods,                  ONLY: calibrate_symmetry_phases,&
+                                              kpoint_density_matrices,&
                                               kpoint_density_transform,&
                                               kpoint_set_mo_occupation
    USE kpoint_types,                    ONLY: get_kpoint_info,&
@@ -704,12 +705,13 @@ CONTAINS
 !> \param potential Fixed on-site Hubbard potential for non-self-consistent k points.
 !> \param hfx_matrix HFX matrix K(k) of DFT%XC%HF%RI_RS added to H(k) of a band
 !>        structure, indexed (local k point, spin)
+!> \param density_adjoint use the thermal OT density dual for a band-space reconstruction
 !> \par History
 !>      08.2014 created [JGH]
 ! **************************************************************************************************
    SUBROUTINE do_general_diag_kp(matrix_ks, matrix_s, kpoints, scf_env, scf_control, update_p, &
                                  diis_step, diis_error, qs_env, probe, added_mos_auto_grow, &
-                                 potential, hfx_matrix)
+                                 potential, hfx_matrix, density_adjoint)
 
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_s
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -725,6 +727,7 @@ CONTAINS
       REAL(dp), INTENT(IN), OPTIONAL, TARGET             :: potential(:, :)
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: hfx_matrix
+      LOGICAL, INTENT(IN), OPTIONAL                      :: density_adjoint
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'do_general_diag_kp'
 
@@ -824,7 +827,14 @@ CONTAINS
 
       fmwork => scf_env%scf_work1
       ! Both real and complex operators share the same prepared context.
-      CALL kpoint_operator_context_create(op_ctx, kpoints, fmwork(1), nspin)
+      ! Select the band space with the same operator as the subsequent OT gradient.
+      IF (PRESENT(density_adjoint)) THEN
+         IF (density_adjoint .AND. .NOT. use_real_wfn) THEN
+            CPASSERT(.NOT. update_p)
+            CALL calibrate_symmetry_phases(kpoints, matrix_s, matrix_s(1, 1)%matrix, sab_nl, kpoints%cell_to_index)
+         END IF
+      END IF
+      CALL kpoint_operator_context_create(op_ctx, kpoints, fmwork(1), nspin, density_adjoint=density_adjoint)
 
       ! fm pools to be used within a kpoint group
       CALL get_kpoint_info(kpoints, mpools=mpools)
