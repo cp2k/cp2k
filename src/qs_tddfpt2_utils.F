@@ -41,7 +41,7 @@ MODULE qs_tddfpt2_utils
    USE exstates_types,                  ONLY: excited_energy_type
    USE input_constants,                 ONLY: &
         cholesky_dbcsr, cholesky_inverse, cholesky_off, cholesky_restore, no_sf_tddfpt, oe_gllb, &
-        oe_lb, oe_none, oe_saop, oe_shift
+        oe_lb, oe_none, oe_saop, oe_shift, tddfpt_kernel_stda
    USE input_section_types,             ONLY: section_vals_create,&
                                               section_vals_get,&
                                               section_vals_get_subs_vals,&
@@ -135,9 +135,24 @@ CONTAINS
                       matrix_ks=matrix_ks, matrix_s=matrix_s, mos=mos, scf_env=scf_env)
       tddfpt_control => dft_control%tddfpt2_control
       IF ((tddfpt_control%do_bse) .OR. (tddfpt_control%do_bse_w_only) .OR. &
-          (tddfpt_control%do_bse_gw_only)) THEN
+          (tddfpt_control%do_bse_gw_only) .OR. (tddfpt_control%bse_control%do_explicit)) THEN
          NULLIFY (ks_env, ex_env)
          CALL get_qs_env(qs_env, exstate_env=ex_env, ks_env=ks_env)
+         IF (.NOT. ALLOCATED(ex_env%gw_eigen) .OR. .NOT. ASSOCIATED(ex_env%matrix_ks)) THEN
+            CALL cp_abort(__LOCATION__, "BSE in TDDFPT needs GW quasiparticle energies: "// &
+                          "add DFT%XC%WF_CORRELATION%RI_RPA%GW")
+         END IF
+         ! all routes but sBSE and AO Sternheimer read MO integrals from the BSE step
+         IF ((tddfpt_control%do_bse .OR. tddfpt_control%do_bse_w_only) .AND. &
+             (.NOT. tddfpt_control%bse_control%do_ao) .AND. &
+             (.NOT. (tddfpt_control%kernel == tddfpt_kernel_stda))) THEN
+            IF (.NOT. ASSOCIATED(ex_env%bse_w_matrix_MO)) THEN
+               CALL cp_abort(__LOCATION__, "This BSE route needs the &BSE section in "// &
+                             "DFT%XC%WF_CORRELATION%RI_RPA%GW; KERNEL sTDA and &BSE DO_AO do not")
+            END IF
+         END IF
+         ! the AO screened potentials belong to the present geometry
+         IF (ALLOCATED(ex_env%bse_w_ao)) DEALLOCATE (ex_env%bse_w_ao)
          CALL dbcsr_copy(matrix_ks(1)%matrix, ex_env%matrix_ks(1)%matrix)
          CALL set_ks_env(ks_env, matrix_ks=matrix_ks)
       END IF

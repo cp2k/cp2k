@@ -626,6 +626,16 @@ MODULE input_constants
                                                sic_eo = 4
    INTEGER, PARAMETER, PUBLIC               :: sic_list_all = 1, &
                                                sic_list_unpaired = 2
+   ! energies entering the screening denominators of the sBSE/BSE kernels in TDDFPT
+   INTEGER, PARAMETER, PUBLIC               :: bse_denominator_default = 0, &
+                                               bse_denominator_ks = 1, &
+                                               bse_denominator_gw = 2
+
+   ! construction of the screened exchange in BSE%DO_AO
+   INTEGER, PARAMETER, PUBLIC               :: bse_ao_ri = 1, &
+                                               bse_ao_cg = 2, &
+                                               bse_ao_cholesky = 3, &
+                                               bse_ao_ri_cholesky = 4
    INTEGER, PARAMETER, PUBLIC               :: tddfpt_singlet = 0, &
                                                tddfpt_triplet = 1, &
                                                tddfpt_spin_cons = 2, &

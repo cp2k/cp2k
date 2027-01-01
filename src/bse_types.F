@@ -42,6 +42,8 @@ MODULE bse_types
 !>        PROPERTIES%BANDSTRUCTURE%GW
 ! **************************************************************************************************
    TYPE bse_env_type
+      ! TDDFPT BSE with DO_AO and AO_METHOD RI: no B^P_ab is computed and nothing is solved in bse_solve
+      LOGICAL                                            :: ao_ri = .FALSE.
       ! --- settings, one field per keyword of the &BSE section; the reader sets them ---
       INTEGER                                            :: bse_spin_config = 0, &
                                                             bse_diag_method = 0, &

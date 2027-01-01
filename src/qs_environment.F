@@ -1338,12 +1338,13 @@ CONTAINS
       CALL read_mgrid_section(dft_control%qs_control, dft_section)
 
       ! Reimplemented TDDFPT
-      CALL read_tddfpt2_control(dft_control%tddfpt2_control, tddfpt_section, dft_control%qs_control)
+      CALL read_tddfpt2_control(dft_control%tddfpt2_control, tddfpt_section, dft_control%qs_control, &
+                                dft_control)
 
       ! RIXS
       CALL section_vals_get(rixs_section, explicit=qs_env%do_rixs)
       IF (qs_env%do_rixs) THEN
-         CALL read_rixs_control(dft_control%rixs_control, rixs_section, dft_control%qs_control)
+         CALL read_rixs_control(dft_control%rixs_control, rixs_section, dft_control%qs_control, dft_control)
       END IF
 
       ! Create relativistic control section

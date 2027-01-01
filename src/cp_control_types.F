@@ -639,6 +639,27 @@ MODULE cp_control_types
    END TYPE stda_control_type
 
 ! **************************************************************************************************
+! \brief Control parameters for simplified Bethe-Salpeter equation (sBSE)
+! \par  ATTRIBUTES
+! \par  NOTES
+! **************************************************************************************************
+   TYPE bse_control_type
+      LOGICAL                                :: do_explicit = .FALSE.
+      LOGICAL                                :: do_ao = .FALSE.
+      ! sBSE reference: screen in the MO basis instead of with the atomic W_AB
+      LOGICAL                                :: debug_mo_screening = .FALSE.
+      ! build the polarizability of W_AB by a Laplace transform without virtual orbitals
+      LOGICAL                                :: sbse_laplace = .FALSE.
+      ! solve for the polarizability of W_AB by Cholesky factorizations without virtual orbitals
+      LOGICAL                                :: sbse_cholesky = .FALSE.
+      LOGICAL                                :: sbse_cholesky_ao = .FALSE.
+      ! energies in the screening denominators, one of bse_denominator_*; 0 is the default choice
+      INTEGER                                :: denominator = 0
+      ! construction of W in the AO version of exact BSE, one of bse_ao_*
+      INTEGER                                :: ao_method = 1
+   END TYPE bse_control_type
+
+! **************************************************************************************************
 ! \brief Control parameters for smeared occupation
 ! \par  ATTRIBUTES
 ! \par  NOTES
@@ -698,6 +719,8 @@ MODULE cp_control_types
       LOGICAL                              :: do_exck = .FALSE.
       !> options used in sTDA calculation (Kernel)
       TYPE(stda_control_type)              :: stda_control = stda_control_type()
+      !> options used in sBSE or BSE calculation (Kernel)
+      TYPE(bse_control_type)              :: bse_control = bse_control_type()
       !> algorithm to correct orbital energies
       INTEGER                              :: oe_corr = 0
       !> eigenvalue shifts
@@ -911,6 +934,7 @@ MODULE cp_control_types
              rtp_control_type, &
              sccs_control_type, &
              stda_control_type, &
+             bse_control_type, &
              smeared_type, &
              hairy_probes_type, &
              paep_control_type, &

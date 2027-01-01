@@ -67,8 +67,8 @@ MODULE cp_control_utils
         tblite_cli_solvation_gb, tblite_cli_solvation_gbe, tblite_cli_solvation_gbsa, &
         tblite_guess_ceh, tblite_mixer_memory_inherit, tblite_scc_mixer_auto, &
         tblite_scc_mixer_cp2k, tblite_scc_mixer_none, tblite_scc_mixer_tblite, tblite_solver_gvd, &
-        tblite_solver_gvr, tddfpt_dipole_length, tddfpt_kernel_stda, use_mom_ref_user, &
-        xtb_vdw_type_d3, xtb_vdw_type_d4, xtb_vdw_type_none
+        tblite_solver_gvr, tddfpt_dipole_length, tddfpt_kernel_none, tddfpt_kernel_stda, &
+        use_mom_ref_user, xtb_vdw_type_d3, xtb_vdw_type_d4, xtb_vdw_type_none
    USE input_cp2k_check,                ONLY: rtbse_kernel_defaults,&
                                               xc_functionals_expand
    USE input_cp2k_dft,                  ONLY: create_dft_section
@@ -940,11 +940,13 @@ CONTAINS
 !> \param rixs_control ...
 !> \param rixs_section ...
 !> \param qs_control ...
+!> \param dft_control ...
 ! **************************************************************************************************
-   SUBROUTINE read_rixs_control(rixs_control, rixs_section, qs_control)
+   SUBROUTINE read_rixs_control(rixs_control, rixs_section, qs_control, dft_control)
       TYPE(rixs_control_type), POINTER                   :: rixs_control
       TYPE(section_vals_type), POINTER                   :: rixs_section
       TYPE(qs_control_type), POINTER                     :: qs_control
+      TYPE(dft_control_type), POINTER                    :: dft_control
 
       TYPE(section_vals_type), POINTER                   :: td_section, xas_section
 
@@ -954,7 +956,7 @@ CONTAINS
       CALL section_vals_val_get(rixs_section, "VALENCE_STATES", i_val=rixs_control%valence_states)
 
       td_section => section_vals_get_subs_vals(rixs_section, "TDDFPT")
-      CALL read_tddfpt2_control(rixs_control%tddfpt2_control, td_section, qs_control)
+      CALL read_tddfpt2_control(rixs_control%tddfpt2_control, td_section, qs_control, dft_control)
 
       xas_section => section_vals_get_subs_vals(rixs_section, "XAS_TDP")
       CALL read_xas_tdp_control(rixs_control%xas_tdp_control, xas_section)
@@ -2261,11 +2263,13 @@ CONTAINS
 !> \param t_control  TDDFPT control parameters
 !> \param t_section  TDDFPT input section
 !> \param qs_control Quickstep control parameters
+!> \param dft_control ...
 ! **************************************************************************************************
-   SUBROUTINE read_tddfpt2_control(t_control, t_section, qs_control)
+   SUBROUTINE read_tddfpt2_control(t_control, t_section, qs_control, dft_control)
       TYPE(tddfpt2_control_type), POINTER                :: t_control
       TYPE(section_vals_type), POINTER                   :: t_section
       TYPE(qs_control_type), POINTER                     :: qs_control
+      TYPE(dft_control_type), POINTER                    :: dft_control
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_tddfpt2_control'
 
@@ -2273,12 +2277,13 @@ CONTAINS
          DIMENSION(:), POINTER                           :: tmpstringlist
       INTEGER                                            :: handle, irep, isize, nrep
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: inds
-      LOGICAL                                            :: do_ewald, do_exchange, expl, explicit, &
+      LOGICAL                                            :: do_bse_ao, do_bse_explicit, do_ewald, &
+                                                            do_exchange, expl, explicit, &
                                                             multigrid_set
       REAL(KIND=dp)                                      :: filter, fval, hfx
-      TYPE(section_vals_type), POINTER                   :: dipole_section, mgrid_section, &
-                                                            soc_section, stda_section, xc_func, &
-                                                            xc_section
+      TYPE(section_vals_type), POINTER                   :: bse_section, dipole_section, &
+                                                            mgrid_section, soc_section, &
+                                                            stda_section, xc_func, xc_section
 
       CALL timeset(routineN, handle)
 
@@ -2306,6 +2311,20 @@ CONTAINS
       CALL section_vals_val_get(t_section, "DO_BSE", l_val=t_control%do_bse)
       CALL section_vals_val_get(t_section, "DO_BSE_W_ONLY", l_val=t_control%do_bse_w_only)
       CALL section_vals_val_get(t_section, "DO_BSE_GW_ONLY", l_val=t_control%do_bse_gw_only)
+      CALL section_vals_val_get(t_section, "BSE%DEBUG_MO_SCREENING", &
+                                l_val=t_control%bse_control%debug_mo_screening)
+      CALL section_vals_val_get(t_section, "BSE%SBSE_LAPLACE", &
+                                l_val=t_control%bse_control%sbse_laplace)
+      CALL section_vals_val_get(t_section, "BSE%SBSE_CHOLESKY", &
+                                l_val=t_control%bse_control%sbse_cholesky)
+      CALL section_vals_val_get(t_section, "BSE%SBSE_CHOLESKY_AO", &
+                                l_val=t_control%bse_control%sbse_cholesky_ao)
+      IF (t_control%bse_control%sbse_cholesky_ao .AND. &
+          (t_control%bse_control%sbse_laplace .OR. t_control%bse_control%sbse_cholesky)) THEN
+         CPABORT("BSE: choose only one of SBSE_LAPLACE, SBSE_CHOLESKY and SBSE_CHOLESKY_AO")
+      END IF
+      CALL section_vals_val_get(t_section, "BSE%DENOMINATOR", &
+                                i_val=t_control%bse_control%denominator)
       CALL section_vals_val_get(t_section, "ADMM_KERNEL_CORRECTION_SYMMETRIC", l_val=t_control%admm_symm)
       CALL section_vals_val_get(t_section, "ADMM_KERNEL_XC_CORRECTION", l_val=t_control%admm_xc_correction)
       CALL section_vals_val_get(t_section, "EXCITON_DESCRIPTORS", l_val=t_control%do_exciton_descriptors)
@@ -2465,6 +2484,41 @@ CONTAINS
          CALL xc_functionals_expand(xc_func, xc_section)
       END IF
 
+      ! (s)BSE subsection
+      do_bse_explicit = .FALSE.
+      do_bse_ao = .FALSE.
+      bse_section => section_vals_get_subs_vals(t_section, "BSE")
+      CALL section_vals_get(bse_section, explicit=explicit)
+      IF (explicit) THEN
+         CALL section_vals_val_get(bse_section, "DO_EXPLICIT", l_val=do_bse_explicit)
+         CALL section_vals_val_get(bse_section, "DO_AO", l_val=do_bse_ao)
+         CALL section_vals_val_get(bse_section, "AO_METHOD", i_val=t_control%bse_control%ao_method)
+      END IF
+      t_control%bse_control%do_explicit = do_bse_explicit
+      t_control%bse_control%do_ao = do_bse_ao
+      IF (do_bse_ao) do_bse_explicit = .TRUE.
+      IF (do_bse_explicit) t_control%do_bse = .TRUE.
+      IF (do_bse_explicit .AND. t_control%do_bse_gw_only) CPABORT("Not implemented.")
+
+      IF (t_control%do_bse) THEN
+         IF (dft_control%nspins > 1) CPABORT("BSE not implemented for open-shell systems.")
+         IF (t_control%nlumo /= -1) CPABORT("BSE only with full number of virtuals.")
+         CALL section_vals_val_get(t_section, "REDUCED_EXCITATION_SPACE%_SECTION_PARAMETERS_", &
+                                   l_val=explicit)
+         IF (explicit) CPABORT("BSE and REDUCED_EXCITATION_SPACE not implemented.")
+         IF (t_control%kernel == tddfpt_kernel_stda) THEN
+            ! sBSE: apply the explicit-BSE restrictions below as well
+            do_bse_explicit = .TRUE.
+            IF (t_control%do_soc) CPABORT("BSE and SOC not implemented.")
+         END IF
+      END IF
+
+      IF (do_bse_explicit) THEN
+         IF (t_control%do_bse_w_only) CPABORT("W debug flag only within BSE module")
+         IF (t_control%rks_triplets) CPABORT("BSE triplets not yet implemented")
+         IF (t_control%do_soc) CPABORT("BSE and SOC not implemented.")
+         IF (t_control%kernel == tddfpt_kernel_none) CPABORT("BSE with KERNEL NONE not implemented.")
+      END IF
       ! sTDA subsection
       stda_section => section_vals_get_subs_vals(t_section, "STDA")
       IF (t_control%kernel == tddfpt_kernel_stda) THEN

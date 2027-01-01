@@ -163,7 +163,7 @@ CONTAINS
                       para_env=para_env, &
                       blacs_env=blacs_env)
       CALL rixs_control_create(rixs_control)
-      CALL read_rixs_control(rixs_control, rixs_section, dft_control%qs_control)
+      CALL read_rixs_control(rixs_control, rixs_section, dft_control%qs_control, dft_control)
 
       ! create rixs_env
       CALL rixs_env_create(rixs_env)

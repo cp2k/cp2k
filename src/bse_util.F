@@ -732,7 +732,9 @@ CONTAINS
 
       CALL cp_fm_create(bse_env%fm_S_ia(ispin), fm_struct_ia, name="fm_S_trunc", set_zero=.TRUE.)
       CALL cp_fm_create(bse_env%fm_S_ij(ispin), fm_struct_ij, name="fm_S_ij_trunc", set_zero=.TRUE.)
-      CALL cp_fm_create(bse_env%fm_S_ab(ispin), fm_struct_ab, name="fm_S_ab_trunc", set_zero=.TRUE.)
+      IF (.NOT. bse_env%ao_ri) THEN
+         CALL cp_fm_create(bse_env%fm_S_ab(ispin), fm_struct_ab, name="fm_S_ab_trunc", set_zero=.TRUE.)
+      END IF
 
       !Copy parts of original matrices to truncated ones
       IF (bse_env%bse_cutoff_occ > 0 .OR. bse_env%bse_cutoff_empty > 0) THEN
@@ -747,9 +749,11 @@ CONTAINS
          CALL cp_fm_permute(bse_env%fm_S_ij(ispin), fm_S_ij_full, 1.0_dp, 1, homo, 1, homo_red, [1, 2, 3, 4], &
                             first_index=[1, 1, homo_incl, homo_incl], &
                             last_index=[dimen_RI, 1, (homo_incl) + homo_red - 1, (homo_incl) + homo_red - 1])
-         CALL cp_fm_permute(bse_env%fm_S_ab(ispin), fm_S_ab_full, 1.0_dp, 1, bse_env%gw_corr_lev_virt(ispin), 1, &
-                            virt_red, [1, 2, 3, 4], first_index=[1, 1, 1, 1], &
-                            last_index=[dimen_RI, 1, virt_red, virt_red])
+         IF (.NOT. bse_env%ao_ri) THEN
+            CALL cp_fm_permute(bse_env%fm_S_ab(ispin), fm_S_ab_full, 1.0_dp, 1, bse_env%gw_corr_lev_virt(ispin), 1, &
+                               virt_red, [1, 2, 3, 4], first_index=[1, 1, 1, 1], &
+                               last_index=[dimen_RI, 1, virt_red, virt_red])
+         END IF
 
       ELSE
          IF (unit_nr > 0) THEN
@@ -763,8 +767,10 @@ CONTAINS
                                          1, 1, 1, 1, context)
          CALL cp_fm_to_fm_submat_general(fm_S_ij_full, bse_env%fm_S_ij(ispin), dimen_RI, homo_red*homo_red, &
                                          1, 1, 1, 1, context)
-         CALL cp_fm_to_fm_submat_general(fm_S_ab_full, bse_env%fm_S_ab(ispin), dimen_RI, virt_red*virt_red, &
-                                         1, 1, 1, 1, context)
+         IF (.NOT. bse_env%ao_ri) THEN
+            CALL cp_fm_to_fm_submat_general(fm_S_ab_full, bse_env%fm_S_ab(ispin), dimen_RI, virt_red*virt_red, &
+                                            1, 1, 1, 1, context)
+         END IF
       END IF
 
       bse_env%homo_red(ispin) = homo_red

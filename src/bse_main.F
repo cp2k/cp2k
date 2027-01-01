@@ -445,6 +445,26 @@ CONTAINS
       END IF
       CALL cp_fm_release(bse_env%fm_eps_inv)
 
+      ! TDDFPT BSE with DO_AO and AO_METHOD RI keeps (1+Q)^-1 B_ij and the MOs; nothing is solved here
+      IF (bse_env%ao_ri) THEN
+         IF (nspins /= 1) CPABORT("BSE AO_METHOD RI: closed shell only")
+         IF (bse_env%screening_method /= bse_screening_w0) CPABORT("BSE AO_METHOD RI: W0 screening only")
+         IF (ALLOCATED(bse_env%exstate_env%bse_ri_fm)) THEN
+            CALL cp_fm_release(bse_env%exstate_env%bse_ri_fm(1))
+            CALL cp_fm_release(bse_env%exstate_env%bse_ri_fm(2))
+            DEALLOCATE (bse_env%exstate_env%bse_ri_fm)
+         END IF
+         ! new factors (new geometry): the screening of RI_CHOLESKY has to be rebuilt
+         IF (ALLOCATED(bse_env%exstate_env%bse_ri_wbar)) DEALLOCATE (bse_env%exstate_env%bse_ri_wbar)
+         ALLOCATE (bse_env%exstate_env%bse_ri_fm(2))
+         CALL cp_fm_create(bse_env%exstate_env%bse_ri_fm(1), bse_env%fm_S_bar_ij(1)%matrix_struct)
+         CALL cp_fm_to_fm(bse_env%fm_S_bar_ij(1), bse_env%exstate_env%bse_ri_fm(1))
+         CALL cp_fm_create(bse_env%exstate_env%bse_ri_fm(2), mo_coeff(1)%matrix_struct)
+         CALL cp_fm_to_fm(mo_coeff(1), bse_env%exstate_env%bse_ri_fm(2))
+         bse_env%do_iterdiag = .FALSE.
+         bse_env%do_fulldiag = .FALSE.
+      END IF
+
       IF (bse_env%do_iterdiag) THEN
          CALL solve_bse_iteratively(eigenval_joint, &
                                     bse_env%homo_red, bse_env%virt_red, bse_env%homo_full, &
@@ -458,7 +478,7 @@ CONTAINS
          CALL create_A_and_B(bse_env%fm_S_ia, bse_env%fm_S_ij, bse_env%fm_S_ab, &
                              bse_env%fm_S_bar_ia, bse_env%fm_S_bar_ij, fm_A_BSE, fm_B_BSE, &
                              bse_env%do_abba, eigenval_joint, unit_nr, bse_env%homo_red, &
-                             bse_env%virt_red, bse_env%dimen_RI, bse_env)
+                             bse_env%virt_red, bse_env%dimen_RI, bse_env, mo_coeff)
          IF (bse_env%do_abba) THEN
             CALL create_hermitian_form_of_ABBA(fm_A_BSE, fm_B_BSE, fm_C_BSE, fm_chol_A_minus_B, &
                                                fm_A_plus_B, unit_nr, bse_env)
