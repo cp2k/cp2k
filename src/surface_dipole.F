@@ -67,7 +67,8 @@ CONTAINS
       INTEGER, DIMENSION(3)                              :: ngrid
       INTEGER, DIMENSION(:, :), POINTER                  :: bo
       REAL(dp)                                           :: dh(3, 3), dip_hh, height_min, rhoav_min, &
-                                                            vac_above, vac_below, vdip, vdip_fac
+                                                            vac_above, vac_below, vac_fac, vdip, &
+                                                            vdip_fac
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: rhoavsurf, smoothed_height
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(pw_c1d_gs_type), POINTER                      :: rho0_s_gs, rho_core, rhoz_cneo_s_gs
@@ -237,14 +238,14 @@ CONTAINS
 !    Add the dipole potential to the hartree potential on the realspace grid
       CALL pw_axpy(vdip_r, v_hartree_rspace)
 
-!    Vacuum level (plane-averaged, corrected Hartree potential) immediately below and above the
-!    dipole correction reference plane. Note: v_hartree_rspace does not carry the GAPW one-center
-!    (hard/soft) corrections, but those are localized on the atoms and vanish at these sampling
-!    points, which by construction lie in the vacuum.
+!    Vacuum level (plane-averaged, corrected Hartree potential) below and above the dipole correction
+!    reference plane, at the nearest grid points where the dipole potential is not smoothed.
+!    Note: v_hartree_rspace does not carry the GAPW one-center (hard/soft) corrections, but those are
+!    localized on the atoms and vanish at these sampling points if the vacuum is wide enough.
       ! the grid index decreases with height if the cell vector points along the negative axis
       index_step_up = NINT(SIGN(1.0_dp, dh(idir_surfdip, idir_surfdip)))
-      i_below = ilow + MODULO(ilayer_min - index_step_up - ilow, ngrid(idir_surfdip))
-      i_above = ilow + MODULO(ilayer_min + index_step_up - ilow, ngrid(idir_surfdip))
+      i_below = ilow + MODULO(ilayer_min - width*index_step_up - ilow, ngrid(idir_surfdip))
+      i_above = ilow + MODULO(ilayer_min + width*index_step_up - ilow, ngrid(idir_surfdip))
 
       vac_below = 0.0_dp
       vac_above = 0.0_dp
@@ -276,8 +277,10 @@ CONTAINS
          CALL wf_r%pw_grid%para%group%sum(vac_above)
       END IF
 
-      qs_env%vacuum_level_below = vac_below/REAL(ngrid(isurf)*ngrid(jsurf), dp)*evolt
-      qs_env%vacuum_level_above = vac_above/REAL(ngrid(isurf)*ngrid(jsurf), dp)*evolt
+      ! v_hartree_rspace is the Hartree potential times dvol
+      vac_fac = evolt/(REAL(ngrid(isurf)*ngrid(jsurf), dp)*v_hartree_rspace%pw_grid%dvol)
+      qs_env%vacuum_level_below = vac_below*vac_fac
+      qs_env%vacuum_level_above = vac_above*vac_fac
 
       CALL auxbas_pw_pool%give_back_pw(wf_r)
       CALL auxbas_pw_pool%give_back_pw(vdip_r)
