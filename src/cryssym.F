@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -1703,12 +1703,10 @@ CONTAINS
                IF (isign == 2) rr(1:3) = -rr(1:3)
 
                j = regular_kpoint_index(rr, xkp(1:3, 1), csym%mesh, eps)
-               IF (j == 0 .OR. j == i) CYCLE
-               IF (csym%kplink(1, j) /= 0) THEN
-                  CPASSERT(csym%kplink(1, j) == i)
-                  CYCLE
-               END IF
+               IF (j == 0) CYCLE
+               IF (csym%kplink(1, j) == i) CYCLE
 
+               ! Only a map supported by K290 can overlap an already assigned star.
                CALL find_k290_kpoint_operation(csym, xkp(1:3, i), xkp(1:3, j), &
                                                a1, a2, a3, b1, b2, b3, alat, &
                                                k290_op, valid)
@@ -1716,6 +1714,7 @@ CONTAINS
                   nskipped = nskipped + 1
                   CYCLE
                END IF
+               CPASSERT(csym%kplink(1, j) == 0)
                csym%kplink(1, j) = i
                wkp(i) = wkp(i) + 1.0_dp
                kpop(j) = k290_op

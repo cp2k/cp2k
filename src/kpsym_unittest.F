@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2027 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -116,6 +116,12 @@ PROGRAM kpsym_unittest
       CALL check_mesh(RESHAPE([0.0_dp, 0.0_dp, 0.0_dp], [3, 1]), cell, 1.e-8_dp, 8, .FALSE., .TRUE., &
                       half_turns=.TRUE., operations=4, backend=i)
    END DO
+   IF (spg_get_major_version() > 0) THEN
+      ! In this orientation of primitive fcc, K290 represents only a subgroup of the Spglib rotations.
+      cell(:, 2) = 7.0_dp*[0.5_dp, SQRT(0.75_dp), 0.0_dp]
+      cell(:, 3) = 7.0_dp*[0.5_dp, SQRT(1.0_dp/12.0_dp), SQRT(2.0_dp/3.0_dp)]
+      CALL check_mesh(RESHAPE([0.0_dp, 0.0_dp, 0.0_dp], [3, 1]), cell, 1.e-8_dp, 6, .FALSE., .TRUE., backend=1)
+   END IF
    CALL cp2k_finalize()
 
 CONTAINS
