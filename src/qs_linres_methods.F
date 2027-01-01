@@ -232,7 +232,9 @@ CONTAINS
       REAL(dp), DIMENSION(:), POINTER                    :: tr_pAp, tr_rz0, tr_rz00, tr_rz1
       TYPE(cp_fm_struct_type), POINTER                   :: tmp_fm_struct
       TYPE(cp_fm_type)                                   :: buf
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: Ap, chc, mo_coeff_array, p, r, z
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: Ap, chc, p, r, z
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:), &
+         TARGET                                          :: mo_coeff_array
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: Sc
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, matrix_s, matrix_t
@@ -339,21 +341,21 @@ CONTAINS
       IF (linres_control%preconditioner_type /= ot_precond_none) THEN
          IF (p_env%new_preconditioner) THEN
             DO ispin = 1, nspins
-               ! With OT, make_preconditioner would replace mo_coeff by mo_coeff_b, the orbitals before
-               ! they were localized or rotated for the output
                mo_set = mos(ispin)
-               mo_set%use_mo_coeff_b = .FALSE.
+               ! Localized or rotated orbitals are not eigenfunctions of H: full_all_rotation=.TRUE. gives each orbital i
+               ! its own energy <i|H|i> instead of the i-th eigenvalue of H. It needs the occupied orbitals only.
+               mo_set%mo_coeff => mo_coeff_array(ispin)
                IF (ASSOCIATED(matrix_t)) THEN
                   CALL make_preconditioner(p_env%preconditioner(ispin), &
                                            linres_control%preconditioner_type, ot_precond_solver_default, &
                                            matrix_ks(ispin)%matrix, matrix_s(1)%matrix, matrix_t(1)%matrix, &
-                                           mo_set, linres_control%energy_gap)
+                                           mo_set, linres_control%energy_gap, full_all_rotation=.TRUE.)
                ELSE
                   NULLIFY (matrix_x)
                   CALL make_preconditioner(p_env%preconditioner(ispin), &
                                            linres_control%preconditioner_type, ot_precond_solver_default, &
                                            matrix_ks(ispin)%matrix, matrix_s(1)%matrix, matrix_x, &
-                                           mo_set, linres_control%energy_gap)
+                                           mo_set, linres_control%energy_gap, full_all_rotation=.TRUE.)
                END IF
             END DO
             p_env%new_preconditioner = .FALSE.
