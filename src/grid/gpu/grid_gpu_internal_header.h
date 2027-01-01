@@ -288,9 +288,8 @@ compute_cube_properties(const T radius, const T *const __restrict__ dh_,
     // things with a c++ compiler on the host side, we need to use fmin instead
     // of std::min since std::min is not allowed on the device side
 
-    // We assume no specific form for the orthogonal matrix. (can be diaognal or
-    // completely full, the only constraint is that the tree vectors are
-    // orthogonal)
+    // Only for lattice vectors along +x, +y and +z (see
+    // grid_info::set_lattice_vectors).
 
     T norm1, norm2, norm3;
     norm1 = dh_[0] * dh_[0] + dh_[1] * dh_[1] + dh_[2] * dh_[2];

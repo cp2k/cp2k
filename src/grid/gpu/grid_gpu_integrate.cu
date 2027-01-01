@@ -561,7 +561,7 @@ __global__ __launch_bounds__(64) void compute_hab_forces_two_steps(
  *   x^a y^b z^c exp(-zetp r^2) = [x^a e^{-zetp x^2}] [y^b e^{-zetp y^2}]
  *                                [z^c e^{-zetp z^2}]
  *
- * Non orthogonal cell (axis_aligned_ = false): the moments are accumulated in
+ * Other cells (axis_aligned_ = false): the moments are accumulated in
  * lattice monomials u^i v^j w^k (u, v, w are the lattice coordinates of the
  * point relative to the gaussian center) with the full gaussian evaluated per
  * point, and transformed to cartesian monomials at the end with the matrix
@@ -970,8 +970,7 @@ void context_info::integrate_one_grid_level(const int level, int *lp_diff) {
   kernel_params params = set_kernel_parameters(level, smem_params);
 
   // cartesian factorization for an axis aligned cell, lattice coordinates +
-  // transformation otherwise (rotated orthogonal cells included, see
-  // grid_info::check_orthogonality).
+  // transformation otherwise (see grid_info::set_lattice_vectors).
   auto &grid = grid_[level];
   const int lp_max = smem_params.lp_max();
   const int max_cube_size = std::max(grid.max_cube_size(), 1);

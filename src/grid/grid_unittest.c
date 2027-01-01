@@ -198,6 +198,8 @@ int main(int argc, char *argv[]) {
   errors += run_test(argv[1], "general_subpatch16.task");
   errors += run_test(argv[1], "general_overflow.task");
   errors += run_test(argv[1], "general_skewed.task");
+  // general routines for cell vectors along -x, -y and +z
+  errors += run_test(argv[1], "general_negative_xy.task");
   // Cell vectors 24.7 degrees apart (Bi2Se3) with a large sphere.
   errors += run_test(argv[1], "general_acute_cell.task");
   // Exercise shared-memory limits in GPU collocation and integration.

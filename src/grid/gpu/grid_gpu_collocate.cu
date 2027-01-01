@@ -261,7 +261,7 @@ __global__ __launch_bounds__(64) void collocate_separable_kernel(
     const kernel_params dev_, const int mc, const int lp_max, const int erows,
     const double *__restrict__ M) {
   // the orthogonal code paths are only used for an axis aligned cell (see
-  // grid_info::check_orthogonality)
+  // grid_info::set_lattice_vectors)
   constexpr bool orthogonal_ = axis_aligned_;
   constexpr bool tables_ = axis_aligned_ && !chunked_;
 

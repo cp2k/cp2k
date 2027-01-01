@@ -254,8 +254,7 @@ private:
   int3 border_width_;
   std::array<T, 9> dh_;
   std::array<T, 9> dh_inv_;
-  bool orthogonal_{false};
-  // lattice vectors along x, y and z
+  // lattice vectors along +x, +y and +z (see set_lattice_vectors)
   bool axis_aligned_{false};
   bool is_distributed_{false};
   // largest cube size (in grid points, all directions) of the tasks of this
@@ -310,13 +309,17 @@ public:
 
   inline void zero(offloadStream_t &stream) { grid_.zero(stream); }
 
-  inline void set_lattice_vectors(const T *dh__, const T *dh_inv__) {
+  // orthorhombic is pw_grid%orthorhombic on the fortran side, as for the CPU
+  // backend. The code paths it selects (cube setup, x / y trimming, separable
+  // kernels) need lattice vectors along +x, +y and +z. A cell with a vector
+  // along -x has no off-diagonal elements but needs the general code paths.
+  inline void set_lattice_vectors(const T *dh__, const T *dh_inv__,
+                                  const bool orthorhombic__) {
     for (int i = 0; i < 9; ++i) {
       dh_[i] = dh__[i];
       dh_inv_[i] = dh_inv__[i];
     }
-    axis_aligned_ = (dh_[1] == 0.0) && (dh_[2] == 0.0) && (dh_[3] == 0.0) &&
-                    (dh_[5] == 0.0) && (dh_[6] == 0.0) && (dh_[7] == 0.0);
+    axis_aligned_ = orthorhombic__;
     lattice_to_cartesian_lmax_ = -1;
   }
 
@@ -335,17 +338,6 @@ public:
 
   inline void is_distributed(const bool distributed__) {
     is_distributed_ = distributed__;
-  }
-
-  /// Check if the lattice vectors form a orthogonal basis
-  // The orthogonal code paths (cube setup, x / y trimming, separable kernels)
-  // assume lattice vectors along x, y and z. A rotated orthogonal cell is
-  // therefore handled as non orthogonal. ortho (cell%orthorhombic on the
-  // fortran side) is only true for a diagonal hmat, up to 1e-14.
-  void check_orthogonality(const bool ortho) {
-    if (ortho)
-      axis_aligned_ = true;
-    orthogonal_ = axis_aligned_;
   }
 
   inline void copy_to_host(T *data__, offloadStream_t &stream) {
@@ -385,7 +377,6 @@ public:
   inline T *dh_inv() { return dh_inv_.data(); }
   inline const T *dh_inv() const { return dh_inv_.data(); }
 
-  inline bool is_orthogonal() const { return orthogonal_; }
   inline bool is_distributed() const { return is_distributed_; }
 
 private:

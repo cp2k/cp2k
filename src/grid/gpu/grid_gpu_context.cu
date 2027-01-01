@@ -200,8 +200,8 @@ extern "C" void grid_gpu_create_task_list(
     ctx->grid_[level].resize(npts_global + 3 * level, npts_local + 3 * level,
                              shift_local + 3 * level, border_width + 3 * level);
     ctx->grid_[level].is_distributed(false);
-    ctx->grid_[level].set_lattice_vectors(&dh[9 * level], &dh_inv[9 * level]);
-    ctx->grid_[level].check_orthogonality(ortho);
+    ctx->grid_[level].set_lattice_vectors(&dh[9 * level], &dh_inv[9 * level],
+                                          ortho);
     ctx->grid_[level].max_cube_size(0);
     for (int i = 0; i < 9; i++)
       dh_max[level] = std::max(dh_max[level], std::abs(dh[9 * level + i]));
@@ -345,7 +345,7 @@ extern "C" void grid_gpu_create_task_list(
 
     tasks_host[i].apply_border_mask = (tasks_host[i].border_mask != 0);
 
-    if (grid.is_orthogonal() && (tasks_host[i].border_mask == 0)) {
+    if (grid.is_axis_aligned() && (tasks_host[i].border_mask == 0)) {
       tasks_host[i].discrete_radius =
           grid_gpu_backend::compute_cube_properties<double, double3, true>(
               tasks_host[i].radius, grid.dh(), grid.dh_inv(),
@@ -561,7 +561,7 @@ extern "C" void grid_gpu_collocate_task_list(const grid_gpu_task_list *ptr,
     for (int has_border_mask = 0; has_border_mask <= 1; has_border_mask++) {
       for (int lp = 0; lp < 20; lp++) {
         const int count = ctx->stats[has_border_mask][lp];
-        if (ctx->grid_[0].is_orthogonal() && !has_border_mask) {
+        if (ctx->grid_[0].is_axis_aligned() && !has_border_mask) {
           grid_library_counter_add(lp + lp_diff, GRID_BACKEND_GPU,
                                    GRID_COLLOCATE_ORTHO, count);
         } else {
@@ -647,7 +647,7 @@ extern "C" void grid_gpu_integrate_task_list(
     for (int has_border_mask = 0; has_border_mask <= 1; has_border_mask++) {
       for (int lp = 0; lp < 20; lp++) {
         const int count = ctx->stats[has_border_mask][lp];
-        if (ctx->grid_[0].is_orthogonal() && !has_border_mask) {
+        if (ctx->grid_[0].is_axis_aligned() && !has_border_mask) {
           grid_library_counter_add(lp + lp_diff, GRID_BACKEND_GPU,
                                    GRID_INTEGRATE_ORTHO, count);
         } else {
