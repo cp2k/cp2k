@@ -21,7 +21,8 @@ MODULE auto_ri_density_matrices
                                               cp_fm_get_info,&
                                               cp_fm_release,&
                                               cp_fm_type
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: dp,&
+                                              int_8
    USE kpoint_types,                    ONLY: kpoint_type
    USE mathconstants,                   ONLY: gaussi,&
                                               twopi,&
@@ -259,7 +260,7 @@ CONTAINS
             END DO
          END ASSOCIATE
          DEALLOCATE (aos, phase)
-         CALL sum_on_rank_of_atom(iatom, ri_rs%para_env, D_cluster(iatom)%array)
+         CALL sum_on_rank_of_atom(iatom, ri_rs%n_atom, ri_rs%para_env, D_cluster(iatom)%array)
       END DO
 
       CALL timestop(handle)
@@ -315,7 +316,7 @@ CONTAINS
             END DO
          END DO
          DEALLOCATE (aos)
-         CALL sum_on_rank_of_atom(iatom, ri_rs%para_env, D_cluster(iatom)%array)
+         CALL sum_on_rank_of_atom(iatom, ri_rs%n_atom, ri_rs%para_env, D_cluster(iatom)%array)
       END DO
 
       CALL timestop(handle)
@@ -325,31 +326,39 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Sums the parts of all ranks on the rank that owns the atom and deallocates them on the others
 !> \param iatom ...
+!> \param n_atom ...
 !> \param para_env ...
 !> \param D density matrix of the cluster of the atom
 ! **************************************************************************************************
-   SUBROUTINE sum_on_rank_of_atom(iatom, para_env, D)
-      INTEGER, INTENT(IN)                                :: iatom
+   SUBROUTINE sum_on_rank_of_atom(iatom, n_atom, para_env, D)
+      INTEGER, INTENT(IN)                                :: iatom, n_atom
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: D
 
-      CALL para_env%sum(D, rank_of_atom(iatom, para_env))
-      IF (rank_of_atom(iatom, para_env) /= para_env%mepos) DEALLOCATE (D)
+      CALL para_env%sum(D, rank_of_atom(iatom, n_atom, para_env))
+      IF (rank_of_atom(iatom, n_atom, para_env) /= para_env%mepos) DEALLOCATE (D)
 
    END SUBROUTINE sum_on_rank_of_atom
 
 ! **************************************************************************************************
-!> \brief Rank that owns atom iatom: it solves the eigenvalue problem of the atom, Eq. (8)
+!> \brief Rank that owns atom iatom: it solves the eigenvalue problem of the atom, Eq. (8). With more ranks than
+!>        atoms, every atom has a block of consecutive ranks (ranks_that_share_an_atom), and this is the first one.
 !> \param iatom ...
+!> \param n_atom ...
 !> \param para_env ...
 !> \return ...
 ! **************************************************************************************************
-   PURE FUNCTION rank_of_atom(iatom, para_env) RESULT(rank)
-      INTEGER, INTENT(IN)                                :: iatom
+   PURE FUNCTION rank_of_atom(iatom, n_atom, para_env) RESULT(rank)
+      INTEGER, INTENT(IN)                                :: iatom, n_atom
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       INTEGER                                            :: rank
 
-      rank = MODULO(iatom - 1, para_env%num_pe)
+      IF (para_env%num_pe > n_atom) THEN
+         ! the smallest rank with rank*n_atom/num_pe = iatom - 1 (integer division)
+         rank = INT((INT(iatom - 1, int_8)*para_env%num_pe + n_atom - 1)/n_atom)
+      ELSE
+         rank = MODULO(iatom - 1, para_env%num_pe)
+      END IF
 
    END FUNCTION rank_of_atom
 

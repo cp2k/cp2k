@@ -42,7 +42,8 @@ MODULE auto_ri_basis_optimization
                                               cp_3d_r_p_type
    USE input_constants,                 ONLY: do_potential_coulomb
    USE input_section_types,             ONLY: section_vals_val_get
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: dp,&
+                                              int_8
    USE libint_wrapper,                  ONLY: libint_max_am
    USE machine,                         ONLY: m_walltime
    USE mathlib,                         ONLY: diamat_all,&
@@ -691,23 +692,28 @@ CONTAINS
    END SUBROUTINE compute_optimized_RI_functions
 
 ! **************************************************************************************************
-!> \brief Ranks that compute the same atoms. With more ranks than atoms, atom 1 is computed by the ranks 0, n_atom,
-!>        2 n_atom, ..., atom 2 by the ranks 1, n_atom + 1, ...; the first one is rank_of_atom. The ranks above
-!>        largest_number_of_ranks_per_atom*n_atom have no atom.
+!> \brief Ranks that compute the same atom. With more ranks than atoms, every atom has a block of consecutive ranks.
+!>        They add up large arrays, which is fast only within a node. The first one is rank_of_atom. The
+!>        ranks above largest_number_of_ranks_per_atom of a block have no atom.
 !> \param para_env all ranks
 !> \param n_atom ...
-!> \param atom_env the ranks that compute the same atoms as this rank
+!> \param atom_env the ranks that compute the same atom as this rank; if there are not more ranks than atoms, only this rank
 ! **************************************************************************************************
    SUBROUTINE ranks_that_share_an_atom(para_env, n_atom, atom_env)
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       INTEGER, INTENT(IN)                                :: n_atom
       TYPE(mp_para_env_type), POINTER                    :: atom_env
 
+      INTEGER                                            :: group
+
       ALLOCATE (atom_env)
-      IF (para_env%mepos < largest_number_of_ranks_per_atom*n_atom) THEN
-         CALL atom_env%from_split(para_env, MODULO(para_env%mepos, n_atom))
+      IF (para_env%num_pe > n_atom) THEN
+         ! group = atom (integer division), n_atom + 1: the ranks without an atom
+         group = INT(INT(para_env%mepos, int_8)*n_atom/para_env%num_pe) + 1
+         IF (para_env%mepos - rank_of_atom(group, n_atom, para_env) >= largest_number_of_ranks_per_atom) group = n_atom + 1
+         CALL atom_env%from_split(para_env, group)
       ELSE
-         CALL atom_env%from_split(para_env, n_atom)
+         CALL atom_env%from_split(para_env, para_env%mepos)
       END IF
 
    END SUBROUTINE ranks_that_share_an_atom
@@ -740,7 +746,9 @@ CONTAINS
       ! rank_of_atom is the first rank of atom_env
       first_rank = ri_rs%para_env%mepos
       CALL atom_env%bcast(first_rank, atom_env%source)
-      ALLOCATE (owned_atoms, SOURCE=[(iatom, iatom=first_rank + 1, ri_rs%n_atom, ri_rs%para_env%num_pe)])
+      ALLOCATE (owned_atoms, SOURCE=PACK([(iatom, iatom=1, ri_rs%n_atom)], &
+                                         [(rank_of_atom(iatom, ri_rs%n_atom, ri_rs%para_env) == first_rank, &
+                                           iatom=1, ri_rs%n_atom)]))
       ALLOCATE (clusters(SIZE(owned_atoms)))
       DO iowned = 1, SIZE(owned_atoms)
          iatom = owned_atoms(iowned)
@@ -906,11 +914,11 @@ CONTAINS
             n_c = n_c + 1
          END DO
          ALLOCATE (R_Pc(iatom)%array(auto_ri%sizes_ref_RI(iatom), n_c))
-         IF (rank_of_atom(iatom, para_env) == para_env%mepos) THEN
+         IF (rank_of_atom(iatom, SIZE(lambda, 2), para_env) == para_env%mepos) THEN
             iowned = iowned + 1
             R_Pc(iatom)%array(:, :) = U_Pp(iowned)%array(:, :n_c)
          END IF
-         CALL para_env%bcast(R_Pc(iatom)%array, rank_of_atom(iatom, para_env))
+         CALL para_env%bcast(R_Pc(iatom)%array, rank_of_atom(iatom, SIZE(lambda, 2), para_env))
          ALLOCATE (u_cp(iatom)%array(n_c, auto_ri%sizes_opt_RI(iatom)), SOURCE=0.0_dp)
          DO p = 1, auto_ri%sizes_opt_RI(iatom)
             u_cp(iatom)%array(p, p) = 1.0_dp
@@ -971,7 +979,7 @@ CONTAINS
       END DO
       CALL replace_functions_of_all_atoms(para_env, clusters, u_new, u_cp)
       DO iatom = 1, SIZE(n_functions)
-         CALL para_env%bcast(lambda(:n_functions(iatom), iatom), rank_of_atom(iatom, para_env))
+         CALL para_env%bcast(lambda(:n_functions(iatom), iatom), rank_of_atom(iatom, SIZE(n_functions), para_env))
       END DO
 
       CALL timestop(handle)
@@ -998,7 +1006,7 @@ CONTAINS
          DEALLOCATE (u_new(iowned)%array)
       END DO
       DO iatom = 1, SIZE(u_cp)
-         CALL para_env%bcast(u_cp(iatom)%array, rank_of_atom(iatom, para_env))
+         CALL para_env%bcast(u_cp(iatom)%array, rank_of_atom(iatom, SIZE(u_cp), para_env))
       END DO
 
    END SUBROUTINE replace_functions_of_all_atoms
