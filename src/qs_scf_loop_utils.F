@@ -10,8 +10,7 @@
 MODULE qs_scf_loop_utils
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
                                               cp_cfm_contract_AB_diag,&
-                                              cp_cfm_scale_and_add,&
-                                              cp_cfm_trace
+                                              cp_cfm_scale_and_add
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_submatrix,&
                                               cp_cfm_p_type,&
@@ -42,7 +41,8 @@ MODULE qs_scf_loop_utils
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_type
-   USE cp_log_handling,                 ONLY: cp_to_string
+   USE cp_log_handling,                 ONLY: cp_logger_get_default_unit_nr,&
+                                              cp_to_string
    USE dft_plus_u,                      ONLY: plus_u_kp_apply,&
                                               plus_u_kp_apply_mo,&
                                               plus_u_kp_kernel,&
@@ -72,6 +72,7 @@ MODULE qs_scf_loop_utils
    USE parallel_gemm_api,               ONLY: contract_ABA_diag,&
                                               parallel_gemm
    USE physcon,                         ONLY: evolt
+   USE qs_core_energies,                ONLY: calculate_ptrace
    USE qs_density_matrices,             ONLY: calculate_density_matrix
    USE qs_density_mixing_types,         ONLY: broyden_mixing_nr,&
                                               direct_mixing_nr,&
@@ -96,14 +97,8 @@ MODULE qs_scf_loop_utils
                                               kpoint_density_state_broyden,&
                                               kpoint_density_state_capture,&
                                               kpoint_density_state_delta
-   USE qs_kpoint_operators,             ONLY: kpoint_operator_context_create,&
-                                              kpoint_operator_context_release,&
-                                              kpoint_operator_context_type,&
-                                              kpoint_operator_get,&
-                                              kpoint_operator_get_local,&
-                                              kpoint_operator_prepare,&
-                                              kpoint_operator_store,&
-                                              kpoint_slot_ks
+   USE qs_kpoint_operators,             ONLY: kpoint_operator_get_local,&
+                                              kpoint_operator_store
    USE qs_kpp1_env_types,               ONLY: kpp1_release,&
                                               qs_kpp1_env_type
    USE qs_ks_methods,                   ONLY: qs_ks_update_qs_env
@@ -166,6 +161,11 @@ MODULE qs_scf_loop_utils
    PRIVATE
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_loop_utils'
+
+   TYPE :: hxc_density_mode_type
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: images => NULL()
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :) :: occupations, hubbard_response
+   END TYPE hxc_density_mode_type
 
    PUBLIC :: qs_scf_set_loop_flags, &
              qs_scf_new_mos, qs_scf_new_mos_kp, &
@@ -1406,7 +1406,6 @@ CONTAINS
 !> \param first_channel global index of the first local channel
 !> \param nspin_ot number of physical spin channels
 !> \param wkp irreducible K-point weights
-!> \param para_env_inter_kp communicator between distributed K-point groups
 !> \param sab_nl real-space neighbor lists used by the K-point density transform
 !> \param fmwork full-matrix workspaces on the global communicator
 !> \param rho_ao_kp template AO density matrices for the real-space images
@@ -1415,7 +1414,7 @@ CONTAINS
 !> \param valid whether the projected block is finite and Hermitian within tolerance
 ! **************************************************************************************************
    SUBROUTINE qs_scf_kp_exact_hxc_projected( &
-      qs_env, kpoints, first_channel, nspin_ot, wkp, para_env_inter_kp, &
+      qs_env, kpoints, first_channel, nspin_ot, wkp, &
       sab_nl, fmwork, rho_ao_kp, channel_density_modes, &
       projected_hxc, valid)
 
@@ -1423,7 +1422,6 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints
       INTEGER, INTENT(IN)                                :: first_channel, nspin_ot
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
-      TYPE(mp_para_env_type), POINTER                    :: para_env_inter_kp
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: fmwork
@@ -1433,28 +1431,24 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: projected_hxc
       LOGICAL, INTENT(OUT)                               :: valid
 
-      COMPLEX(KIND=dp)                                   :: projection
-      INTEGER                                            :: ikpoint, ispin, local_channel, &
-                                                            local_kpoint, nao, nimages, &
-                                                            nlocal_kpoints, nmo, nmode, &
-                                                            response_mode, test_mode
+      INTEGER :: ikpoint, img, ispin, local_channel, local_kpoint, nao, nimages, nlocal_kpoints, &
+         nmo, nmode, response_mode, test_mode, unit_nr
       LOGICAL                                            :: do_hfx
       REAL(KIND=dp)                                      :: symmetry_error, symmetry_scale
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: hubbard_response
-      TYPE(cp_cfm_type)                                  :: action, density_mo, potential
-      TYPE(cp_cfm_type), ALLOCATABLE                     :: density_kp(:, :, :)
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_rs, potential_rs
+      TYPE(cp_cfm_type)                                  :: action, density_mo
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: density_kp(:, :)
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: potential_rs
       TYPE(dbcsr_type), POINTER                          :: template
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(hxc_density_mode_type) :: modes(SIZE(channel_density_modes, 3))
       TYPE(kpoint_env_type), POINTER                     :: kp
-      TYPE(kpoint_operator_context_type)                 :: hxc_op_ctx
       TYPE(qs_kpp1_env_type)                             :: kernel_env
       TYPE(section_vals_type), POINTER                   :: hfx_section, input
 
       projected_hxc(:, :) = 0.0_dp
       symmetry_error = 0.0_dp
       valid = .FALSE.
-      NULLIFY (density_rs, dft_control, hfx_section, input, potential_rs, template)
+      NULLIFY (dft_control, hfx_section, input, potential_rs, template)
       CALL get_qs_env(qs_env, dft_control=dft_control, input=input)
       IF (dft_control%qs_control%semi_empirical .OR. dft_control%qs_control%dftb .OR. &
           dft_control%qs_control%xtb .OR. dft_control%qs_control%gapw .OR. &
@@ -1480,100 +1474,86 @@ CONTAINS
 
       template => rho_ao_kp(1, 1)%matrix
       nao = kpoints%kp_env(1)%density_struct%nrow_global
-      ALLOCATE (density_kp(nlocal_kpoints, nspin_ot, nmode))
+      ALLOCATE (density_kp(nlocal_kpoints, nspin_ot))
       CALL cp_cfm_create(density_mo, kpoints%kp_env(1)%density_struct, nrow=nmo, ncol=nmo)
       CALL cp_cfm_create(action, kpoints%kp_env(1)%mos(1)%cmo_coeff%matrix_struct)
-      ! The orbital tangents already include the k-point weight. The density transform
-      ! applies it again, so store the unweighted AO matrices P_i = C D_i C^H / w_k.
       DO local_kpoint = 1, nlocal_kpoints
-         kp => kpoints%kp_env(local_kpoint)
-         ikpoint = kp%nkpoint
          DO ispin = 1, nspin_ot
-            local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
-            DO test_mode = 1, nmode
+            CALL cp_cfm_create(density_kp(local_kpoint, ispin), kpoints%kp_env(local_kpoint)%density_struct)
+         END DO
+      END DO
+
+      DO test_mode = 1, nmode
+         ! The tangents already include the k-point weight. Undo it before the
+         ! density transform and Hubbard projection apply their own weights.
+         DO local_kpoint = 1, nlocal_kpoints
+            kp => kpoints%kp_env(local_kpoint)
+            ikpoint = kp%nkpoint
+            DO ispin = 1, nspin_ot
+               local_channel = qs_ot_channel_index(ispin, ikpoint, nspin_ot) - first_channel + 1
                CALL cp_cfm_set_submatrix(density_mo, channel_density_modes(:, :, test_mode, local_channel))
                CALL parallel_gemm('N', 'N', nao, nmo, nmo, z_one/wkp(ikpoint), &
                                   kp%mos(ispin)%cmo_coeff, density_mo, z_zero, action)
-               CALL cp_cfm_create(density_kp(local_kpoint, ispin, test_mode), kp%density_struct)
                CALL parallel_gemm('N', 'C', nao, nao, nmo, z_one, action, kp%mos(ispin)%cmo_coeff, &
-                                  z_zero, density_kp(local_kpoint, ispin, test_mode))
+                                  z_zero, density_kp(local_kpoint, ispin))
             END DO
          END DO
+
+         ASSOCIATE (mode => modes(test_mode))
+            CALL dbcsr_allocate_matrix_set(mode%images, nspin_ot, nimages)
+            DO ispin = 1, nspin_ot
+               DO img = 1, nimages
+                  ALLOCATE (mode%images(ispin, img)%matrix)
+                  CALL dbcsr_copy(mode%images(ispin, img)%matrix, rho_ao_kp(ispin, img)%matrix, name="Hxc density response")
+                  CALL dbcsr_set(mode%images(ispin, img)%matrix, 0.0_dp)
+               END DO
+            END DO
+            CALL kpoint_density_transform(kpoints, mode%images, .FALSE., template, sab_nl, fmwork, cpmat_ext=density_kp)
+            IF (ALLOCATED(kpoints%hubbard_v)) THEN
+               ALLOCATE (mode%occupations, MOLD=kpoints%hubbard_q)
+               CALL plus_u_kp_kernel(qs_env, cdensity=density_kp, response=mode%hubbard_response, occupations=mode%occupations)
+            END IF
+         END ASSOCIATE
       END DO
       CALL cp_cfm_release(action)
       CALL cp_cfm_release(density_mo)
+      CALL cp_cfm_release(density_kp)
 
-      ! Reuse the AO density layout for all modes. It can differ from the default
-      ! AO pool layout and must match both the local trace and the Hubbard response.
-      CALL kpoint_operator_context_create(hxc_op_ctx, kpoints, fmwork(1), nspin_ot)
-      CALL cp_cfm_create(potential, kpoints%kp_env(1)%density_struct)
+      ! Contract both modes after the same weighted star expansion A. This gives
+      ! <A P_i, K A P_j> without a back-transform to the star representatives.
+      ! The image trace and the separate Hubbard occupations are already global.
       DO response_mode = 1, nmode
-         CALL dbcsr_allocate_matrix_set(density_rs, nspin_ot, nimages)
-         DO ispin = 1, nspin_ot
-            DO local_kpoint = 1, nimages
-               ALLOCATE (density_rs(ispin, local_kpoint)%matrix)
-               CALL dbcsr_copy(density_rs(ispin, local_kpoint)%matrix, &
-                               rho_ao_kp(ispin, local_kpoint)%matrix, name="Hxc density response")
-               CALL dbcsr_set(density_rs(ispin, local_kpoint)%matrix, 0.0_dp)
-            END DO
+         CALL apply_hxc_kernel_kp(qs_env, kernel_env, modes(response_mode)%images, potential_rs)
+         DO test_mode = 1, nmode
+            CALL calculate_ptrace(potential_rs, modes(test_mode)%images, projected_hxc(test_mode, response_mode), &
+                                  nspin_ot, spinmat=.TRUE.)
+            IF (ALLOCATED(kpoints%hubbard_v)) THEN
+               projected_hxc(test_mode, response_mode) = projected_hxc(test_mode, response_mode) + &
+                                                         SUM(modes(test_mode)%occupations*modes(response_mode)%hubbard_response)
+            END IF
          END DO
-         CALL kpoint_density_transform(kpoints, density_rs, .FALSE., template, sab_nl, fmwork, &
-                                       cpmat_ext=density_kp(:, :, response_mode))
-         IF (ALLOCATED(kpoints%hubbard_v)) THEN
-            CALL plus_u_kp_kernel(qs_env, cdensity=density_kp(:, :, response_mode), response=hubbard_response)
-         END IF
-
-         CALL apply_hxc_kernel_kp(qs_env, kernel_env, density_rs, potential_rs)
-         CALL kpoint_operator_prepare(hxc_op_ctx, potential_rs, kpoint_slot_ks, target_struct=potential%matrix_struct)
-         DO local_kpoint = 1, MAXVAL(kpoints%kp_dist(2, :) - kpoints%kp_dist(1, :) + 1)
-            DO ispin = 1, nspin_ot
-               ! All groups participate, including those without a local output in this round.
-               CALL kpoint_operator_get(hxc_op_ctx, local_kpoint, ispin, potential_rs, cmat=potential, &
-                                        matrix_row=ispin, slot=kpoint_slot_ks)
-               IF (local_kpoint > nlocal_kpoints) CYCLE
-               kp => kpoints%kp_env(local_kpoint)
-               IF (ALLOCATED(hubbard_response)) CALL plus_u_kp_apply(kp, hubbard_response(:, ispin), cmat=potential)
-               ! Tr(D_i^H C^H V_j C) = w_k Tr(P_i^H V_j). Reuse the AO density
-               ! instead of forming and gathering the full orbital projection.
-               DO test_mode = 1, nmode
-                  CALL cp_cfm_trace(density_kp(local_kpoint, ispin, test_mode), potential, projection, &
-                                    conjugate_a=.TRUE., local=.TRUE.)
-                  projected_hxc(test_mode, response_mode) = projected_hxc(test_mode, response_mode) + &
-                                                            wkp(kp%nkpoint)*REAL(projection, KIND=dp)
-               END DO
-            END DO
-         END DO
-         CALL dbcsr_deallocate_matrix_set(density_rs)
-         CALL dbcsr_deallocate_matrix_set(potential_rs)
-         NULLIFY (density_rs, potential_rs)
       END DO
-      CALL kpoint_operator_context_release(hxc_op_ctx)
+      CALL dbcsr_deallocate_matrix_set(potential_rs)
+      DO test_mode = 1, nmode
+         CALL dbcsr_deallocate_matrix_set(modes(test_mode)%images)
+      END DO
+      CALL kpp1_release(kernel_env)
 
-      CALL kpoints%para_env_kp%sum(projected_hxc)
-      CALL para_env_inter_kp%sum(projected_hxc)
       symmetry_error = MAXVAL(ABS( &
                               projected_hxc(1:nmode, 1:nmode) - &
                               TRANSPOSE(projected_hxc(1:nmode, 1:nmode))))
       symmetry_scale = MAX(SQRT(EPSILON(1.0_dp)), &
                            MAXVAL(ABS(projected_hxc(1:nmode, 1:nmode))))
+      IF (kpoints%verbose .AND. nmode == 2) THEN
+         unit_nr = cp_logger_get_default_unit_nr(local=.FALSE., skip_not_ionode=.TRUE.)
+         IF (unit_nr > 0) WRITE (unit_nr, '(A,ES14.6)') " OT Hxc| Cross-term asymmetry [Ha]: ", symmetry_error
+      END IF
       projected_hxc(1:nmode, 1:nmode) = 0.5_dp*( &
                                         projected_hxc(1:nmode, 1:nmode) + &
                                         TRANSPOSE(projected_hxc(1:nmode, 1:nmode)))
       valid = ALL(ieee_is_finite(projected_hxc(1:nmode, 1:nmode))) .AND. &
               ieee_is_finite(symmetry_error) .AND. &
               symmetry_error <= 1.0E-10_dp*symmetry_scale
-
-      CALL cp_cfm_release(potential)
-      DO test_mode = 1, nmode
-         DO ispin = 1, nspin_ot
-            DO local_kpoint = 1, nlocal_kpoints
-               CALL cp_cfm_release(density_kp(local_kpoint, ispin, test_mode))
-            END DO
-         END DO
-      END DO
-      DEALLOCATE (density_kp)
-      CALL kpp1_release(kernel_env)
-
    END SUBROUTINE qs_scf_kp_exact_hxc_projected
 
 ! **************************************************************************************************
@@ -2556,7 +2536,7 @@ CONTAINS
          ! A valid exact response supersedes the secant for all channels.
          IF (local_ot_env(1)%settings%ot_method == "CG" .AND. .NOT. restricted_roks) THEN
             CALL qs_scf_kp_exact_hxc_projected( &
-               qs_env, kpoints, first_channel, nspin_ot, wkp, para_env_inter_kp, &
+               qs_env, kpoints, first_channel, nspin_ot, wkp, &
                sab_nl, fmwork, rho_ao_kp, channel_density_modes, hxc_correction, hxc_valid)
             IF (hxc_valid) EXIT
             hxc_correction(:, :) = 0.0_dp
