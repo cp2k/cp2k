@@ -3,23 +3,23 @@
 "01_G0W0_periodic_H2O.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 13.156}]
 
 "02_G0W0_IH_SOC_LDOS.inp" = [
-  {matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 16.482},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 16.496},
   {matcher = "E_SCF_SOC_gap", tol = 1e-03, ref = 11.248},
-  {matcher = "DOS_SCF_SOC_IH", file = "DOS_PDOS_SCF_SOC.out", tol = 2e-02, ref = 7.95238},
+  {matcher = "DOS_SCF_SOC_IH", file = "DOS_PDOS_SCF_SOC.out", tol = 2e-02, ref = 7.79553},
   {matcher = "LDOS_SCF_SOC_IH", file = "LDOS_SCF_SOC_at_x_0.75_A_and_y_1.25_A", tol = 2e-02, ref = 1.029}
 ]
 
 "03_G0W0_bandstructure_IH_chain.inp" = [
-  {matcher = "E_G0W0_direct_gap", tol = 5e-04, ref = 21.924},
-  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 21.584}
+  {matcher = "E_G0W0_direct_gap", tol = 5e-04, ref = 16.358},
+  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 16.018}
 ]
 
-"04_G0W0_SOC_TeH_chain_open_shell_write_restart.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 7.952}]
+"04_G0W0_SOC_TeH_chain_open_shell_write_restart.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 8.037}]
 
 "05_G0W0_SOC_TeH_chain_open_shell.inp" = [
-  {matcher = "E_G0W0_direct_gap", tol = 5e-04, ref = 7.952},
+  {matcher = "E_G0W0_direct_gap", tol = 5e-04, ref = 8.037},
   {matcher = "E_SCF_SOC_gap", tol = 5e-04, ref = 0.197},
-  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 7.908}
+  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 7.993}
 ]
 
 "06_G0W0_periodic_H2O_Hedin_shift.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 14.351}]
@@ -30,12 +30,12 @@
 # alpha and beta levels together.
 "10_G0W0_SOC_window_LDOS_TeH_chain_UKS.inp" = [
   {matcher = "E_SCF_SOC_gap", tol = 7e-03, ref = 0.164},
-  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 7.905}
+  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 7.99}
 ]
 
 "11_G0W0_Gamma_W_3D_CH4.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 34.045}]
 
-"12_G0W0_Gamma_W_1D_H2.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 23.837}]
+"12_G0W0_Gamma_W_1D_H2.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 22.493}]
 
 # DOS and LDOS without GW on an odd k-point mesh whose valence band maximum is not at Gamma
 "13_SCF_DOS_LDOS_1D_H2.inp" = [

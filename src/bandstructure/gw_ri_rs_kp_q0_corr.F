@@ -46,8 +46,6 @@ MODULE gw_ri_rs_kp_q0_corr
    USE gw_ri_rs_kp_types,               ONLY: gamma_atom_projection_type,&
                                               gamma_correction_type,&
                                               gwkp_type
-   USE input_constants,                 ONLY: do_potential_short,&
-                                              do_potential_truncated
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp,&
                                               int_8
@@ -3141,25 +3139,15 @@ CONTAINS
    END SUBROUTINE gw_gamma_cell_index_union
 
 ! **************************************************************************************************
-!> \brief Zero-wave-vector Fourier value of the selected RI metric kernel.
-!> \param ri_metric ...
-!> \return ...
+!> \brief Fourier transform of the RI metric erfc(ω r)/r at k = 0: π/ω².
+!> \param ri_metric RI metric
+!> \return π/ω²
 ! **************************************************************************************************
    FUNCTION ri_metric_head_zero(ri_metric) RESULT(head)
       TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
       REAL(KIND=dp)                                      :: head
 
-      IF (ri_metric%potential_type == do_potential_short) THEN
-         IF (ri_metric%omega <= 0.0_dp) THEN
-            CPABORT('RI attenuation must be positive')
-         END IF
-         head = pi/ri_metric%omega**2
-      ELSE
-         IF (ri_metric%potential_type /= do_potential_truncated) THEN
-            CPABORT('Unsupported RI metric')
-         END IF
-         head = twopi*ri_metric%cutoff_radius**2
-      END IF
+      head = pi/ri_metric%omega**2
    END FUNCTION ri_metric_head_zero
 
 END MODULE gw_ri_rs_kp_q0_corr

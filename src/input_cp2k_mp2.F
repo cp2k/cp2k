@@ -1442,7 +1442,7 @@ CONTAINS
          where_from = "This section runs the BSE on the quasiparticle energies, the static screened "// &
                       "interaction and the RI integrals of the low-scaling GW of PROPERTIES%BANDSTRUCTURE%GW "// &
                       "(three-center RI integrals in the atomic-orbital basis; \[Wilhelm2021\]), which must be "// &
-                      "present in the same input and must not use RI_RS; its CUTOFF_RADIUS_RI and RI basis set "// &
+                      "present in the same input and must not use RI_RS; its RI_CUTOFF_ATTENUATION and RI basis set "// &
                       "are convergence parameters of PROPERTIES%BSE as well. "// &
                       "The same section under XC%WF_CORRELATION%RI_RPA%GW "// &
                       "runs the BSE on the $O(N^4)$-scaling GW of RI_RPA%GW (molecular-orbital basis; "// &

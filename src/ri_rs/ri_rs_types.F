@@ -17,7 +17,6 @@ MODULE ri_rs_types
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
                                               dbcsr_release,&
                                               dbcsr_type
-   USE input_constants,                 ONLY: do_potential_id
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: default_path_length,&
                                               dp,&
@@ -168,14 +167,11 @@ MODULE ri_rs_types
 
 ! **************************************************************************************************
 !> \brief Shared read-only context for repeated 3-center integral block builds: screening
-!>        parameters, basis maxima, contracted sphi tables, and the one-time Γ-function /
-!>        truncated-Coulomb table initializations. Create and release OUTSIDE any OMP parallel
-!>        region; creation is MPI-collective when the potential is truncated.
+!>        parameters, basis maxima, contracted sphi tables, and the one-time Γ-function table
+!>        initialization. Create and release OUTSIDE any OMP parallel region.
 ! **************************************************************************************************
    TYPE three_centre_context_type
       TYPE(coulomb_operator_type)                        :: potential_parameter = coulomb_operator_type()
-      INTEGER                                            :: op_ij = do_potential_id, &
-                                                            op_jk = do_potential_id
       REAL(KIND=dp)                                      :: dr_ij = 0.0_dp, dr_jk = 0.0_dp, &
                                                             dr_ik = 0.0_dp
       INTEGER                                            :: maxli = 0, maxlj = 0, maxlk = 0, &

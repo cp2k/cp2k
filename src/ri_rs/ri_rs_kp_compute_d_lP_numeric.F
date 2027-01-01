@@ -15,7 +15,6 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
-   USE input_constants,                 ONLY: do_potential_short
    USE kinds,                           ONLY: dp,&
                                               int_8,&
                                               int_size
@@ -581,11 +580,6 @@ CONTAINS
 
       settings%accuracy = d_lP_integration_accuracy(ri_rs_kp)
       CALL d_lP_quadrature_resolution(ri_rs_kp, settings%spacing, settings%padding)
-      ! The full-k RI-RS path always uses the erfc(ω r)/r RI metric with ω > 0.
-      IF (ri_rs_kp%ri_rs%ri_metric%potential_type /= do_potential_short .OR. &
-          .NOT. (ri_rs_kp%ri_rs%ri_metric%omega > 0.0_dp)) THEN
-         CPABORT('d_lP quadrature needs the erfc RI metric with positive omega')
-      END IF
       IF (ALL(ri_rs_kp%ri_rs%cell%perd == 0)) THEN
          CPABORT('d_lP quadrature requires a periodic cell')
       END IF

@@ -221,27 +221,22 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="CUTOFF_RADIUS_RI", &
-                          description="The cutoff radius (in Angstrom) for the truncated  "// &
-                          "Coulomb operator. The larger the cutoff radius, the faster "// &
-                          "converges the resolution of the identity (RI) with respect to the "// &
-                          "RI basis set size. Larger cutoff radius means higher computational "// &
-                          "cost. Not used in periodic RI-RS RPA, GW and DFT%XC%HF%RI_RS, with "// &
-                          "k-points or Gamma-only, where RI_CUTOFF_ATTENUATION sets the RI "// &
-                          "metric; DFT%XC%HF%RI_RS aborts there if CUTOFF_RADIUS_RI is set.", &
+                          description="Radius of the truncated Coulomb operator as RI metric.", &
                           usage="CUTOFF_RADIUS_RI 3.0", &
                           default_r_val=cp_unit_to_cp2k(value=3.0_dp, unit_str="angstrom"), &
-                          type_of_var=real_t, unit_str="angstrom")
+                          type_of_var=real_t, unit_str="angstrom", &
+                          deprecation_notice="The truncated Coulomb operator is no longer available as "// &
+                          "RI metric: its Fourier transform has zeros, so that the RI metric matrix can "// &
+                          "become nearly singular in large systems. The RI metric is now erfc(omega*r)/r. "// &
+                          "Remove CUTOFF_RADIUS_RI; omega is set by RI_CUTOFF_ATTENUATION.", &
+                          removed=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="RI_CUTOFF_ATTENUATION", &
-                          description="Positive attenuation omega (in inverse bohr) of the "// &
-                          "erfc(omega*r)/r RI metric used by periodic RI-RS RPA and GW, with "// &
-                          "k-points or Gamma-only, and by DFT%XC%HF%RI_RS. A negative value "// &
-                          "selects the default: 0.3 bohr^-1 with k-points and 0.8 bohr^-1 for "// &
-                          "Gamma-only RI-RS GW, RPA and DFT%XC%HF%RI_RS. "// &
-                          "Other GW implementations use the truncated Coulomb metric set by "// &
-                          "CUTOFF_RADIUS_RI.", &
+                          description="Attenuation omega (in inverse bohr) of the RI metric "// &
+                          "erfc(omega*r)/r of RPA, GW and RI-RS Hartree-Fock exchange "// &
+                          "(DFT%XC%HF%RI_RS). Zero or a negative value selects the default 0.3 bohr^-1.", &
                           usage="RI_CUTOFF_ATTENUATION 0.3", default_r_val=-1.0_dp, &
                           type_of_var=real_t, unit_str="bohr^-1")
       CALL section_add_keyword(section, keyword)

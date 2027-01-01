@@ -312,11 +312,13 @@ The implementation follows the RI-RS *GW* algorithm for large systems \[[](#Tyag
   geometry, an SCF step needs only multiplications of sparse matrices and no integrals. The batches
   of $V^\text{x}_{\ell\ell'}$ do not depend on the density matrix and are kept between the SCF steps
   if the memory allows it.
-- **RI metric.** Molecules use the truncated Coulomb interaction
-  ([CUTOFF_RADIUS_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.CUTOFF_RADIUS_RI)), periodic cells
-  $\text{erfc}(\omega r)/r$ with the default $\omega = 0.8$ bohr$^{-1}$ (0.3 bohr$^{-1}$ with
-  k-points). The shorter range keeps the fit of $Z_{\ell P}$ local, which is what makes large cells
-  affordable; with a small RI basis, a smaller value is more accurate and more expensive.
+- **RI metric.** The RI metric is $\text{erfc}(\omega r)/r$. The default $\omega$ is 0.3
+  bohr$^{-1}$; convergence with the RI basis is checked with a larger `RI_AO_RATIO`. The Fourier
+  transform of this metric, $4\pi(1-e^{-k^2/(4\omega^2)})/k^2$ with the limit $\pi/\omega^2$ at
+  $k=0$, is positive for every $k$. The truncated Coulomb interaction with radius $R$ is not
+  supported as RI metric: its Fourier transform $4\pi(1-\cos(kR))/k^2$ is zero at
+  $k=2\pi/R, 4\pi/R, \ldots$, and in large systems the metric matrix, which is inverted, can get
+  eigenvalues very close to zero.
 - **Interaction.** Molecules and three-dimensional cells take `COULOMB`, `TRUNCATED`, `SHORTRANGE`
   and `MIX_CL`. Cells that are periodic in one or two directions take `TRUNCATED` and `SHORTRANGE`;
   the full Coulomb interaction (`COULOMB`, `MIX_CL`) stops with an error message there. The
@@ -401,12 +403,12 @@ The advice on the SCF guess, on `RI_AO_RATIO` and on `RS_AO_RATIO` of the
   total energy (HF, PBE0 and HSE06, `RI_AO_RATIO 3`). Such a comparison needs the same
   [TIKHONOV](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.TIKHONOV),
   [REGULARIZATION_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.REGULARIZATION_RI) and
-  `RI_CUTOFF_ATTENUATION` in both inputs (the defaults differ), `D_LP_COMPUTATION ANALYTIC`, the
-  same `AUTO_RI` settings and a plane-wave cutoff that gives commensurate grids in the unit cell and
-  in the supercell. Against the four-center exchange of the same cell, the total energy of a
-  $4 \times 4$ supercell of a hexagonal boron nitride monolayer (32 atoms) differs by 1.4 mHa
-  (truncated interaction, 4 Å) and 0.9 mHa (short-range interaction, $\omega_\text{x} = 0.3$) with
-  `RI_AO_RATIO 3`, and by less than 1 mHa with `RI_AO_RATIO 4` and 5.
+  `RI_CUTOFF_ATTENUATION` in both inputs, `D_LP_COMPUTATION ANALYTIC`, the same `AUTO_RI` settings
+  and a plane-wave cutoff that gives commensurate grids in the unit cell and in the supercell; only
+  the default of `TIKHONOV` differs between the two. Against the four-center exchange of the same
+  cell, the total energy of a $4 \times 4$ supercell of a hexagonal boron nitride monolayer (32
+  atoms) differs by 1.4 mHa (truncated interaction, 4 Å) and 0.9 mHa (short-range interaction,
+  $\omega_\text{x} = 0.3$) with `RI_AO_RATIO 3`, and by less than 1 mHa with `RI_AO_RATIO 4` and 5.
 - **Computation time**: most of the time goes into the set-up of a geometry (grid optimization,
   $Z_{\ell P}$, inverse of the RI metric); the exchange builds after the first one only multiply
   sparse matrices. The matrices of the RI basis are dense and need $O(N_\text{RI}^3)$ operations,

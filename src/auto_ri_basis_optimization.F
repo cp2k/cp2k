@@ -49,7 +49,6 @@ MODULE auto_ri_basis_optimization
    USE mathconstants,                   ONLY: pi,&
                                               z_zero
    USE mathlib,                         ONLY: diamat_all
-   USE message_passing,                 ONLY: mp_para_env_type
    USE orbital_pointers,                ONLY: init_orbital_pointers
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -85,9 +84,9 @@ CONTAINS
 !                                                                                                  !
 ! The equations below define the notation used throughout this automatic RI basis optimizer.       !
 !                                                                                                  !
-! The RI scalar product uses the truncated Coulomb operator:                                       !
+! The RI scalar product uses the attenuated Coulomb operator v(r) = erfc(ω r)/r:                   !
 !                                                                                                  !
-! (f|g) = ∫dr∫dr' f(r) V_rc(r-r') g(r').                                                     (1)   !
+! (f|g) = ∫dr∫dr' f(r) v(|r-r'|) g(r').                                                      (1)   !
 !                                                                                                  !
 ! For the RI basis-set optimization, we consider orbital-product densities formed by               !
 ! AOs on the same atom A:                                                                           !
@@ -148,18 +147,16 @@ CONTAINS
 !> \param ao_basis_type basis whose products the RI basis fits: "ORB", or "AUX_FIT" for ADMM
 !> \param auto_ri AUTO_RI settings
 !> \param ri_metric RI metric
-!> \param para_env ranks
 !> \param unit_nr output unit
 !> \param ao_basis_set basis sets whose products the RI basis fits, instead of ao_basis_type of the
 !>        kinds (the valence basis of all-electron GW)
 ! **************************************************************************************************
-   SUBROUTINE create_auto_ri_reference_pool(qs_env, ao_basis_type, auto_ri, ri_metric, para_env, &
+   SUBROUTINE create_auto_ri_reference_pool(qs_env, ao_basis_type, auto_ri, ri_metric, &
                                             unit_nr, ao_basis_set)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: ao_basis_type
       TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
-      TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER, INTENT(IN)                                :: unit_nr
       TYPE(gto_basis_set_p_type), DIMENSION(:), &
          INTENT(IN), OPTIONAL                            :: ao_basis_set
@@ -242,7 +239,7 @@ CONTAINS
                pool_basis(ikind)%gto_basis_set%norm_type = 2
                CALL init_orb_basis_set(pool_basis(ikind)%gto_basis_set)
                kind_pool_unusable = reference_RI_metric_is_indefinite( &
-                                    auto_ri, ri_metric, para_env, orb_basis, pool_basis(ikind)%gto_basis_set)
+                                    auto_ri, ri_metric, orb_basis, pool_basis(ikind)%gto_basis_set)
                pool_unusable = pool_unusable .OR. kind_pool_unusable
                IF (kind_pool_unusable) CYCLE
             END IF

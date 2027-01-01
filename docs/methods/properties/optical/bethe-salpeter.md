@@ -662,9 +662,9 @@ beyond their effect on the quasiparticle energies:
 
 - [NUM_TIME_FREQ_POINTS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.NUM_TIME_FREQ_POINTS)
   sets the imaginary-time grid from which $W(i\omega = 0)$ is summed.
-- [CUTOFF_RADIUS_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.CUTOFF_RADIUS_RI) is the
-  radius of the truncated Coulomb metric of the RI. `PROPERTIES%BSE` builds its kernel in the same
-  metric.
+- [RI_CUTOFF_ATTENUATION](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_CUTOFF_ATTENUATION)
+  is $\omega$ of the RI metric $\text{erfc}(\omega r)/r$. `PROPERTIES%BSE` builds its kernel in the
+  same metric.
 - [EPS_FILTER](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.EPS_FILTER) filters the
   three-center integrals, which enter the screening and the kernel of `PROPERTIES%BSE`.
 
@@ -675,7 +675,6 @@ A minimal input:
   &BANDSTRUCTURE
     &GW
       NUM_TIME_FREQ_POINTS 30
-      CUTOFF_RADIUS_RI 20.0
       MEMORY_PER_PROC 2
     &END GW
   &END BANDSTRUCTURE
@@ -688,12 +687,10 @@ A minimal input:
 &END PROPERTIES
 ```
 
-A `CUTOFF_RADIUS_RI` beyond the extent of the molecule turns the truncated Coulomb metric of
-`PROPERTIES%BANDSTRUCTURE%GW` into the Coulomb metric of `RI_RPA%GW`. With such a radius and enough
-time and frequency points, the two *GW* implementations, and with them `PROPERTIES%BSE` and
-`RI_RPA%GW%BSE`, can be converged to each other. With looser settings, a residual deviation between
-the excitation energies of `PROPERTIES%BSE` and of `RI_RPA%GW%BSE` remains, which stems from the
-*GW* step.
+`PROPERTIES%BANDSTRUCTURE%GW` uses a short-ranged RI metric and `RI_RPA%GW` the Coulomb metric. The
+excitation energies of `PROPERTIES%BSE` and of `RI_RPA%GW%BSE` therefore differ slightly with a
+finite RI basis set. Converge the RI basis set and the number of time and frequency points before
+comparing them.
 
 `PROPERTIES%BSE` transforms the three-center integrals to molecular orbitals in batches of RI atoms
 that fit the memory [MEMORY_PER_PROC](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE.MEMORY_PER_PROC) leaves

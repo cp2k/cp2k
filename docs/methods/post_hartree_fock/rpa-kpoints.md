@@ -338,13 +338,9 @@ after the SCF, and no [ADDED_MOS](#CP2K_INPUT.FORCE_EVAL.DFT.SCF.ADDED_MOS) are 
   as for a *k*-point mesh that contains the $\Gamma$-point (see above), which causes an error that
   decreases with the inverse volume of the supercell. For a crystal with a small unit cell, the
   *k*-point calculation is much faster than a supercell.
-- **RI metric:** A molecule uses the truncated Coulomb interaction as RI metric
-  ([CUTOFF_RADIUS_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.CUTOFF_RADIUS_RI)), a
-  periodic cell $\text{erfc}(\omega r)/r$. The default of
+- **RI metric:** The RI metric is $\text{erfc}(\omega r)/r$. The default of
   [RI_CUTOFF_ATTENUATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_CUTOFF_ATTENUATION)
-  $\omega$ is 0.8 bohr$^{-1}$ without *k*-points and 0.3 bohr$^{-1}$ with *k*-points. The shorter
-  range keeps the fit of $Z_{\ell P}$ local, which is what makes large cells affordable; with a
-  small RI basis, a smaller value is more accurate and more expensive.
+  $\omega$ is 0.3 bohr$^{-1}$; convergence with the RI basis is checked with a larger `RI_AO_RATIO`.
 - **Comparison with a *k*-point calculation:** For silicon, diamond and LiF, the
   $3 \times 3 \times 3$ supercell and the *k*-point calculation on the $3 \times 3 \times 3$ mesh
   give the same $E^\text{EXX}$ within $4\cdot10^{-7}$ Ha per unit cell. $E_\text{c}^\text{RPA}$
@@ -355,9 +351,9 @@ after the SCF, and no [ADDED_MOS](#CP2K_INPUT.FORCE_EVAL.DFT.SCF.ADDED_MOS) are 
   comparison needs the same
   [TIKHONOV](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.RI_RS.TIKHONOV),
   [REGULARIZATION_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.REGULARIZATION_RI) and
-  `RI_CUTOFF_ATTENUATION` in both inputs (the defaults differ), `D_LP_COMPUTATION ANALYTIC`, the
-  same `AUTO_RI` settings and a plane-wave cutoff that gives commensurate grids in the unit cell and
-  in the supercell.
+  `RI_CUTOFF_ATTENUATION` in both inputs, `D_LP_COMPUTATION ANALYTIC`, the same `AUTO_RI` settings
+  and a plane-wave cutoff that gives commensurate grids in the unit cell and in the supercell; only
+  the default of `TIKHONOV` differs between the two.
 - **Molecules:** For the water molecule, $E_\text{c}^\text{RPA}$ agrees within 0.15 mHa with the
   [RPA implementation for molecules](rpa-quartic.md) (`RI_RPA`) with the same basis sets.
 - **Occupations:** Without *k*-points, the occupations have to be integer; Fermi-Dirac smearing

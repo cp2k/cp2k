@@ -11,7 +11,6 @@
 ! **************************************************************************************************
 MODULE ri_rs_input
    USE input_constants,                 ONLY: do_potential_short,&
-                                              do_potential_truncated,&
                                               ri_rs_d_lP_analytic,&
                                               ri_rs_d_lP_numeric
    USE input_section_types,             ONLY: section_vals_get,&
@@ -31,42 +30,33 @@ MODULE ri_rs_input
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_input'
 
-   PUBLIC :: read_ri_rs_input, set_ri_rs_gamma_ri_metric, set_ri_rs_kp_defaults
+   PUBLIC :: read_ri_rs_input, set_erfc_ri_metric, set_ri_rs_kp_defaults
 
    ! Value of erfc(ω r)/r at the range of the erfc RI metric
    REAL(KIND=dp), PARAMETER, PRIVATE :: eps_ri_metric_range = 1.0E-10_dp
-   ! Default ω (bohr⁻¹) of the erfc RI metric without k-points
-   REAL(KIND=dp), PARAMETER, PRIVATE :: default_omega_ri_metric = 0.8_dp
+   ! Default ω (bohr⁻¹) of the erfc RI metric
+   REAL(KIND=dp), PARAMETER, PRIVATE :: default_omega_ri_metric = 0.3_dp
 
 CONTAINS
 
 ! **************************************************************************************************
 !> \brief Defaults of the periodic RI-RS with k-points for the input values that are negative:
-!>        RI metric erfc(ω r)/r, v(k) = 4 π (1 - exp(-k²/4ω²))/k², with ω = 0.3 bohr^-1 and the
-!>        range where it drops below 1.0E-10 (screening); TIKHONOV and REGULARIZATION_RI (ε of the
-!>        smooth inverse λ/(λ²+μ²), μ = ε Tr(M)/n, of the RI metric M(q)) 1.0E-6 for energies,
+!>        TIKHONOV and REGULARIZATION_RI (ε of the smooth inverse
+!>        λ/(λ²+μ²), μ = ε Tr(M)/n, of the RI metric M(q)) 1.0E-6 for energies,
 !>        forces and stress, 1.0E-4 for GW, whose analytic continuation needs the larger value.
 !>        Energies, forces and stress cut the AO values at the radius of 0.01*EPS_FILTER: with the
 !>        radius of EPS_FILTER, grid points that cross it when the cell changes give steps of
 !>        1E-7 Ha in E_c (Si cc-pVTZ: stress 100 bar off the finite difference, 5 bar with
 !>        0.01*EPS_FILTER).
 !> \param ri_rs RI-RS parameters, TIKHONOV read from the input
-!> \param ri_metric RI metric, RI_CUTOFF_ATTENUATION read into omega
 !> \param regularization_RI REGULARIZATION_RI of the input, the default if negative
 !> \param do_gw GW instead of energies, forces and stress (RPA, Hartree-Fock exchange)
 ! **************************************************************************************************
-   SUBROUTINE set_ri_rs_kp_defaults(ri_rs, ri_metric, regularization_RI, do_gw)
+   SUBROUTINE set_ri_rs_kp_defaults(ri_rs, regularization_RI, do_gw)
       TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
-      TYPE(coulomb_operator_type), INTENT(INOUT)         :: ri_metric
       REAL(KIND=dp), INTENT(INOUT)                       :: regularization_RI
       LOGICAL, INTENT(IN)                                :: do_gw
 
-      REAL(KIND=dp), PARAMETER                           :: omega_ri_metric = 0.3_dp
-
-      IF (.NOT. (ri_metric%omega > 0.0_dp)) ri_metric%omega = omega_ri_metric
-      ri_metric%potential_type = do_potential_short
-      CALL erfc_cutoff(eps_ri_metric_range, ri_metric%omega, ri_metric%cutoff_radius)
-      ri_metric%filename = ""
       IF (ri_rs%tikhonov < 0.0_dp) ri_rs%tikhonov = MERGE(1.0E-4_dp, 1.0E-6_dp, do_gw)
       IF (regularization_RI < 0.0_dp) regularization_RI = MERGE(1.0E-4_dp, 1.0E-6_dp, do_gw)
       IF (.NOT. do_gw) ri_rs%ao_radius_factor = 1.0E-2_dp
@@ -74,27 +64,20 @@ CONTAINS
    END SUBROUTINE set_ri_rs_kp_defaults
 
 ! **************************************************************************************************
-!> \brief RI metric without k-points: erfc(ω r)/r for a periodic cell (default ω if none is given),
-!>        θ(R_c − r)/r for a molecule.
-!> \param ri_metric RI metric with omega (periodic) or cutoff_radius (molecule) read
-!> \param periodic erfc RI metric of a periodic cell, else the truncated Coulomb RI metric
+!> \brief RI metric erfc(ω r)/r of molecules and periodic cells, with and without k-points: default ω
+!>        if RI_CUTOFF_ATTENUATION is not positive, and the range where the metric drops below
+!>        eps_ri_metric_range (screening).
+!> \param ri_metric RI metric, RI_CUTOFF_ATTENUATION read into omega (zero or negative: default ω)
 ! **************************************************************************************************
-   SUBROUTINE set_ri_rs_gamma_ri_metric(ri_metric, periodic)
+   SUBROUTINE set_erfc_ri_metric(ri_metric)
       TYPE(coulomb_operator_type), INTENT(INOUT)         :: ri_metric
-      LOGICAL, INTENT(IN)                                :: periodic
 
-      IF (periodic) THEN
-         IF (.NOT. (ri_metric%omega > 0.0_dp)) ri_metric%omega = default_omega_ri_metric
-         ri_metric%potential_type = do_potential_short
-         CALL erfc_cutoff(eps_ri_metric_range, ri_metric%omega, ri_metric%cutoff_radius)
-         ri_metric%filename = ""
-      ELSE
-         ri_metric%potential_type = do_potential_truncated
-         ri_metric%filename = "t_c_g.dat"
-         ri_metric%omega = 0.0_dp
-      END IF
+      IF (.NOT. (ri_metric%omega > 0.0_dp)) ri_metric%omega = default_omega_ri_metric
+      ri_metric%potential_type = do_potential_short
+      CALL erfc_cutoff(eps_ri_metric_range, ri_metric%omega, ri_metric%cutoff_radius)
+      ri_metric%filename = ""
 
-   END SUBROUTINE set_ri_rs_gamma_ri_metric
+   END SUBROUTINE set_erfc_ri_metric
 
 ! **************************************************************************************************
 !> \brief Reads the input section RI_RS and its subsection GRID_OPTIMIZATION.

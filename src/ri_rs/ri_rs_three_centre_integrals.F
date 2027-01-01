@@ -23,10 +23,7 @@ MODULE ri_rs_three_centre_integrals
                                               compute_coulomb_3c_derivs,&
                                               coulomb_integral_cleanup,&
                                               coulomb_integral_init
-   USE input_constants,                 ONLY: do_potential_coulomb,&
-                                              do_potential_id,&
-                                              do_potential_short,&
-                                              do_potential_truncated
+   USE input_constants,                 ONLY: do_potential_short
    USE integral_library_types,          ONLY: coulomb_operator_type,&
                                               cutoff_screen_factor,&
                                               library_libint
@@ -102,16 +99,10 @@ CONTAINS
       CPASSERT(ASSOCIATED(particle_set))
 
       ctx%potential_parameter = potential_parameter
-      ctx%op_ij = potential_parameter%potential_type
-      ctx%op_jk = do_potential_id
-
-      IF (ctx%op_ij == do_potential_truncated .OR. ctx%op_ij == do_potential_short) THEN
-         ctx%dr_ij = potential_parameter%cutoff_radius*cutoff_screen_factor
-         ctx%dr_ik = potential_parameter%cutoff_radius*cutoff_screen_factor
-      ELSE IF (ctx%op_ij == do_potential_coulomb) THEN
-         ctx%dr_ij = 1000000.0_dp
-         ctx%dr_ik = 1000000.0_dp
-      END IF
+      ! the operator is always the RI metric erfc(ω r)/r
+      CPASSERT(potential_parameter%potential_type == do_potential_short)
+      ctx%dr_ij = potential_parameter%cutoff_radius*cutoff_screen_factor
+      ctx%dr_ik = potential_parameter%cutoff_radius*cutoff_screen_factor
 
       ctx%cell => cell
       ctx%natom = natom
@@ -194,7 +185,6 @@ CONTAINS
          END DO
       END DO
 
-      ! MPI-collective table preparation stays outside the per-thread workspace lifecycle.
       CALL r12_fundamentals_init(ctx%m_max, potential_parameter, para_env)
 
       CALL timestop(handle)
@@ -381,10 +371,6 @@ CONTAINS
                                                             kind_radius_k, radius_jk
       REAL(KIND=dp), DIMENSION(3)                        :: ri
 
-      IF (ctx%op_ij == do_potential_coulomb) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "Image sums of three-centre integrals need an operator of finite range")
-      END IF
       kind_radius_i = ctx%basis_i(ctx%kind_of(atom_i))%gto_basis_set%kind_radius
       kind_radius_j = ctx%basis_j(ctx%kind_of(atom_j))%gto_basis_set%kind_radius
       kind_radius_k = ctx%basis_k(ctx%kind_of(atom_k))%gto_basis_set%kind_radius

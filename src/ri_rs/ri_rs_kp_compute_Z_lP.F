@@ -10,8 +10,7 @@
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
 MODULE ri_rs_kp_compute_Z_lP
-   USE input_constants,                 ONLY: do_potential_short,&
-                                              rskp_backend_gemm
+   USE input_constants,                 ONLY: rskp_backend_gemm
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE kpoint_transform,                ONLY: cell_to_k_transform
@@ -200,12 +199,7 @@ CONTAINS
       n_grid = ri_rs_kp%ri_rs%n_grid_points
       n_RI = ri_rs_kp%n_RI
       n_RI_solve = n_RI
-      IF (PRESENT(charge_lq)) THEN
-         IF (ri_rs_kp%ri_rs%ri_metric%potential_type /= do_potential_short) THEN
-            CPABORT('Unsupported RI metric')
-         END IF
-         n_RI_solve = n_RI + 1
-      END IF
+      IF (PRESENT(charge_lq)) n_RI_solve = n_RI + 1
       IF (PRESENT(rhs_q)) n_RI_solve = SIZE(rhs_q, 2)
       n_q = SIZE(qpoints, 2)
       n_rank = ri_rs_kp%ri_rs%para_env%num_pe

@@ -45,15 +45,14 @@ MODULE hfx_ri_rs_gamma
    USE machine,                         ONLY: m_walltime
    USE message_passing,                 ONLY: mp_para_env_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE physcon,                         ONLY: angstrom
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE ri_rs_api,                       ONLY: &
         add_madelung_exchange_term, auto_ri_basis_from_first_geometry, &
         build_ri_rs_grid_and_Z_lP_gamma, bytes_per_GB, choose_grid_block_batches, &
         create_ao_matrix_in_phi_layout, exchange_interaction_in_ri_basis, exchange_matrix_gamma, &
-        read_ri_rs_input, ri_2c_matrix_gamma, ri_rs_first_geometry_type, &
-        set_ri_rs_gamma_ri_metric, store_auto_ri_basis_of_first_geometry
+        read_ri_rs_input, ri_2c_matrix_gamma, ri_rs_first_geometry_type, set_erfc_ri_metric, &
+        store_auto_ri_basis_of_first_geometry
    USE ri_rs_types,                     ONLY: grid_panel_cache_release
 #include "./base/base_uses.f90"
 
@@ -274,9 +273,8 @@ CONTAINS
       CALL get_qs_env(qs_env, para_env=para_env, blacs_env=blacs_env, cell=cell)
       periodic = ANY(cell%perd /= 0)
 
-      ! 1. Input section DFT%XC%HF%RI_RS and the RI metric m: erfc(ω_RI r)/r for periodic cells,
-      !    θ(R_c − r)/r for molecules
-      CALL read_hfx_ri_rs_gamma_section(ri_rs_section, periodic, ri_rs_hfx, ri_metric)
+      ! 1. Input section DFT%XC%HF%RI_RS and the RI metric m(r) = erfc(ω_RI r)/r
+      CALL read_hfx_ri_rs_gamma_section(ri_rs_section, ri_rs_hfx, ri_metric)
 
       ! 2. AO basis ϕ_µ (AUX_FIT with ADMM) and RI basis φ_P (RI_AUX; with AUTO_RI the reference
       !    basis, created here if not given), the ranks and the geometry
@@ -326,14 +324,8 @@ CONTAINS
       time_setup = m_walltime() - t_start
       IF (unit_nr > 0) THEN
          CALL dbcsr_get_info(ri_rs_hfx%ri_rs%mat_phi_mu_l, nfullrows_total=n_grid)
-         IF (periodic) THEN
-            WRITE (unit_nr, '(T2,A,T75,F10.3)') &
-               'RI-RS HFX: attenuation ω_RI of the erfc RI metric (bohr⁻¹)', ri_metric%omega
-         ELSE
-            WRITE (unit_nr, '(T2,A,T72,F10.3)') &
-               'RI-RS HFX: radius of the truncated Coulomb RI metric (Å)', &
-               ri_metric%cutoff_radius*angstrom
-         END IF
+         WRITE (unit_nr, '(T2,A,T75,F10.3)') &
+            'RI-RS HFX: attenuation ω_RI of the erfc RI metric (bohr⁻¹)', ri_metric%omega
          WRITE (unit_nr, '(T2,A,T71,I10)') 'RI-RS HFX: RI-RS grid points', n_grid
          WRITE (unit_nr, '(T2,A,T71,I10)') 'RI-RS HFX: RI basis functions', n_RI
          WRITE (unit_nr, '(T2,A,T71,I10)') 'RI-RS HFX: grid panels', SIZE(ri_rs_hfx%ri_rs%pan_first)
@@ -418,16 +410,13 @@ CONTAINS
    END SUBROUTINE auto_ri_basis_from_natural_orbitals
 
 ! **************************************************************************************************
-!> \brief Reads DFT%XC%HF%RI_RS and sets the RI metric m: erfc(ω_RI r)/r for periodic cells,
-!>        θ(R_c − r)/r for molecules.
+!> \brief Reads DFT%XC%HF%RI_RS and sets the RI metric m(r) = erfc(ω_RI r)/r.
 !> \param ri_rs_section DFT%XC%HF%RI_RS input section
-!> \param periodic the cell has a periodic direction
 !> \param ri_rs_hfx RI-RS HFX data; input values on exit
 !> \param ri_metric RI metric m
 ! **************************************************************************************************
-   SUBROUTINE read_hfx_ri_rs_gamma_section(ri_rs_section, periodic, ri_rs_hfx, ri_metric)
+   SUBROUTINE read_hfx_ri_rs_gamma_section(ri_rs_section, ri_rs_hfx, ri_metric)
       TYPE(section_vals_type), POINTER                   :: ri_rs_section
-      LOGICAL, INTENT(IN)                                :: periodic
       TYPE(hfx_ri_rs_gamma_type), POINTER                :: ri_rs_hfx
       TYPE(coulomb_operator_type), INTENT(OUT)           :: ri_metric
 
@@ -443,23 +432,8 @@ CONTAINS
       CALL read_ri_rs_input(ri_rs_hfx%ri_rs, ri_rs_section)
       IF (ri_rs_hfx%ri_rs%tikhonov < 0.0_dp) ri_rs_hfx%ri_rs%tikhonov = default_tikhonov
 
-      IF (periodic) THEN
-         CALL section_vals_val_get(ri_rs_section, "CUTOFF_RADIUS_RI", explicit=explicit)
-         IF (explicit) CALL cp_abort(__LOCATION__, &
-                                     "DFT%XC%HF%RI_RS%CUTOFF_RADIUS_RI has no effect in a "// &
-                                     "periodic cell, whose RI metric is set by "// &
-                                     "RI_CUTOFF_ATTENUATION; remove it")
-         CALL section_vals_val_get(ri_rs_section, "RI_CUTOFF_ATTENUATION", r_val=ri_metric%omega)
-      ELSE
-         CALL section_vals_val_get(ri_rs_section, "RI_CUTOFF_ATTENUATION", explicit=explicit)
-         IF (explicit) CALL cp_abort(__LOCATION__, &
-                                     "DFT%XC%HF%RI_RS%RI_CUTOFF_ATTENUATION has no effect for a "// &
-                                     "molecule, whose RI metric is set by CUTOFF_RADIUS_RI; "// &
-                                     "remove it")
-         CALL section_vals_val_get(ri_rs_section, "CUTOFF_RADIUS_RI", r_val=ri_metric%cutoff_radius)
-      END IF
-      ! m(r) = erfc(ω_RI r)/r (periodic), θ(R_c − r)/r (molecule)
-      CALL set_ri_rs_gamma_ri_metric(ri_metric, periodic)
+      CALL section_vals_val_get(ri_rs_section, "RI_CUTOFF_ATTENUATION", r_val=ri_metric%omega)
+      CALL set_erfc_ri_metric(ri_metric)
 
    END SUBROUTINE read_hfx_ri_rs_gamma_section
 
