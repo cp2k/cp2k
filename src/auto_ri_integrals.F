@@ -187,12 +187,13 @@ CONTAINS
       nu = 0
       DO jatom = 1, SIZE(atoms)
          IF (ASSOCIATED(Int_3c(jatom)%array)) THEN
-            P_AB = ri_functions_of_two_atoms(ri_rs, atoms, jatom)
+            ALLOCATE (P_AB, SOURCE=ri_functions_of_two_atoms(ri_rs, atoms, jatom))
             CALL fit_products_of_two_atoms(M_PQ, P_AB, Int_3c(jatom)%array, C_fit)
             CALL dgemm_with_threads('T', 'N', n_c, SIZE(C_fit, 2), SIZE(C_fit, 1), M_Pc(P_AB, :), SIZE(C_fit, 1), &
                                     C_fit, SIZE(C_fit, 1), Int_cmunu(1, 1, nu + 1), n_c)
             CALL dgemm_with_threads('T', 'N', n_c, SIZE(C_fit, 2), SIZE(C_fit, 1), V_minus_M_Pc(P_AB, :), SIZE(C_fit, 1), &
                                     C_fit, SIZE(C_fit, 1), Int_v_minus_m(1, 1, nu + 1), n_c)
+            DEALLOCATE (P_AB)
          END IF
          nu = nu + n_ao_of_atom(integral_context, atoms(jatom))
       END DO
@@ -433,12 +434,15 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: atoms(:), jatom
       INTEGER, ALLOCATABLE                               :: P_AB(:)
 
-      INTEGER                                            :: first, iatom, P
+      INTEGER                                            :: first, iatom, n_A, n_B, P
 
-      P_AB = [(P, P=1, n_ri_of_atom(ri_rs, atoms(1)))]
-      IF (jatom == 1) RETURN
+      n_A = n_ri_of_atom(ri_rs, atoms(1))
+      n_B = 0
+      IF (jatom > 1) n_B = n_ri_of_atom(ri_rs, atoms(jatom))
       first = SUM([(n_ri_of_atom(ri_rs, atoms(iatom)), iatom=1, jatom - 1)])
-      P_AB = [P_AB, (first + P, P=1, n_ri_of_atom(ri_rs, atoms(jatom)))]
+      ALLOCATE (P_AB(n_A + n_B))
+      P_AB(:n_A) = [(P, P=1, n_A)]
+      P_AB(n_A + 1:) = [(first + P, P=1, n_B)]
 
    END FUNCTION ri_functions_of_two_atoms
 
