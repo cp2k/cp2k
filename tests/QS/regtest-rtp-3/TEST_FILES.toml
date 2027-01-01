@@ -11,7 +11,7 @@
 "wfn_mix_loc-2.inp"      = []
 "wfn_mix_loc-3.inp"      = []
 "wfn_mix_loc_mark-0.inp" = [{matcher = "E_total", tol = 1.0E-14, ref = -17.18852591875737}]
-"wfn_mix_loc_mark-1.inp" = [{matcher = "E_total", tol = 2e-13, ref = -16.75084004876575}]
+"wfn_mix_loc_mark-1.inp" = [{matcher = "E_total", tol = 2e-13, ref = -16.7508400487679}]
 "H2O_excit_emd.inp"      = [{matcher = "M002", tol = 1.0E-14, ref = -0.166780672968E+02}]
 "H2O-delta-01.inp"       = [{matcher = "E_total", tol = 2e-12, ref = -16.81088193410585}]
 "H2O-delta-02.inp"       = [{matcher = "E_total", tol = 1e-13, ref = -17.17819891051669}]

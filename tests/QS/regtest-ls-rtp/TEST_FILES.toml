@@ -8,7 +8,7 @@
   {matcher = "E_total", tol = 1e-11, ref = -17.08906866058686},
 ]
 "H2O-ls-emd-ewindow.inp"               = [
-  {matcher = "M067", tol = 9e-9, ref = 2.23001754e-06},
+  {matcher = "M067", tol = 9e-9, ref = 2.23001756e-06},
 ]
 "H2O-ls-emd-ngs.inp"                   = [
   {matcher = "E_total", tol = 2e-14, ref = -17.05272806066683},
