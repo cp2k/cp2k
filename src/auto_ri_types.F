@@ -76,19 +76,18 @@ MODULE auto_ri_types
    END TYPE auto_ri_type
 
    ! Orbitals of one spin in the cluster of an atom A and its nearest neighbours, Eqs. (2), (3) of
-   ! auto_ri_basis_optimization: C_μi and kinetic energies T_i, first the n_occ occupied orbitals, then the empty ones
+   ! auto_ri_basis_optimization: C_μi for the AOs μ of ri_rs%basis_set_AO and kinetic energies T_i, first the n_occ
+   ! occupied orbitals, then the empty ones
    TYPE orbitals_of_cluster_type
       REAL(KIND=dp), ALLOCATABLE      :: C_mui(:, :), T_i(:)
       INTEGER                         :: n_occ = 0
    END TYPE orbitals_of_cluster_type
 
-   ! Cluster of an atom A: its atoms (A first), their cells and positions, is_valence = .FALSE. for the core functions
-   ! among its AOs, the orbitals of every spin, η of Eq. (14),
-   ! and G_cd, M_cd of Eq. (16) of auto_ri_basis_optimization for the candidates χ_c of all atoms of the cluster
+   ! Cluster of an atom A: its atoms (A first), their cells and positions, the orbitals of every spin, η of Eq. (12),
+   ! and G_cd, M_cd of Eq. (14) of auto_ri_basis_optimization for the candidates χ_c of all atoms of the cluster
    TYPE orbitals_and_products_of_cluster_type
       INTEGER, ALLOCATABLE            :: atoms(:), cells(:, :)
       REAL(KIND=dp), ALLOCATABLE      :: centers(:, :)
-      LOGICAL, ALLOCATABLE            :: is_valence(:)
       TYPE(orbitals_of_cluster_type), ALLOCATABLE :: orbitals(:)
       REAL(KIND=dp)                   :: eta = 0.0_dp
       REAL(KIND=dp), ALLOCATABLE      :: G_cd(:, :), M_cd(:, :)

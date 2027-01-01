@@ -2674,6 +2674,10 @@ CONTAINS
          orb_basis => bs_env%basis_set_AO(ibasis)%gto_basis_set
          CALL init_interaction_radii_orb_basis(orb_basis, bs_env%eps_filter)
 
+         ! all-electron: a basis set of its own with only the valence functions
+         orb_basis => bs_env%ri_rs%basis_set_AO(ibasis)%gto_basis_set
+         CALL init_interaction_radii_orb_basis(orb_basis, bs_env%eps_filter)
+
          ri_basis => bs_env%basis_set_RI(ibasis)%gto_basis_set
          CALL init_interaction_radii_orb_basis(ri_basis, bs_env%eps_filter)
 

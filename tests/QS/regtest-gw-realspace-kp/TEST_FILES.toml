@@ -93,9 +93,9 @@
 # function (GW%SEPARATE_CORE_VALENCE_BASIS); its exchange terms are integrated on the atom, not on the RI-RS grid;
 # Γ-centred 2x2x1 mesh; Σˣ of the valence band is also checked at (1/4, 0, 0), which is not a point of this mesh
 "25_RIRS_G0W0_PBE_LiH_all_electron_frozen_core.inp"   = [
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 13.955},
-  {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 13.963},
-  {matcher = "GW_Sigma_x_band_2_kpoint_2", file = "bandstructure_SCF_and_G0W0", tol = 2e-4, ref = -14.07}
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 13.954},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 13.961},
+  {matcher = "GW_Sigma_x_band_2_kpoint_2", file = "bandstructure_SCF_and_G0W0", tol = 2e-4, ref = -14.069}
 ]
 
 # Closed-shell H2Se on a shifted 2x2x2 mesh. The four pairs of opposite k-points share

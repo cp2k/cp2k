@@ -81,10 +81,10 @@
 # off the RI-RS grid, its exchange terms come from the one-centre expansion and the compensation Gaussians;
 # even 4x1x1 mesh (q → 0 constant of the shifted q mesh); 4e-7 Ha/bohr and 1 bar.
 "11_RIRS_RPA_PBE_LiH_all_electron_GAPW_frozen_core_off_grid_forces_stress.inp" = [
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0637747179},
-  {matcher = "M011", tol = 1e-6, ref = -7.39889346},
-  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.00520795323},
-  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.00209902599},
-  {matcher = "M031", tol = 1e-5, ref = -102982.3429}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.063772358},
+  {matcher = "M011", tol = 1e-6, ref = -7.398893599},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.00518793246},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.00208784352},
+  {matcher = "M031", tol = 1e-5, ref = -103033.973}
 ]
 #EOF

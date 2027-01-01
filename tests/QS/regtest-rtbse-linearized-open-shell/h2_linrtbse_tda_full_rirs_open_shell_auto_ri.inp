@@ -93,7 +93,7 @@
           &END AUTO_RI
           &GRID_OPTIMIZATION
             MAX_ITER 20
-            RS_AO_RATIO 8
+            RS_AO_RATIO 15
           &END GRID_OPTIMIZATION
         &END RI_RS
       &END GW
