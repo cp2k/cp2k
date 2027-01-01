@@ -28,6 +28,7 @@ MODULE cryssym
                                               spg_get_schoenflies,&
                                               spg_get_symmetry
    USE string_utilities,                ONLY: strip_control_codes
+   USE util,                            ONLY: sort
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -934,8 +935,9 @@ CONTAINS
          CALL MOVE_ALLOC(selected_ibrot, csym%ibrot)
          nc = SIZE(retained)
          csym%nrtot = nc
-         ib(:nc) = csym%ibrot
       END IF
+      CALL order_kpoint_operations(csym)
+      ib(:nc) = csym%ibrot
 
       DEALLOCATE (xkapa, rx, tvec, ty, isc, f0)
 
@@ -990,11 +992,10 @@ CONTAINS
       INTEGER, DIMENSION(:, :, :), INTENT(OUT)           :: srot
       INTEGER, INTENT(OUT)                               :: nrot
 
-      INTEGER                                            :: iop, jop, pass
+      INTEGER                                            :: iop, jop, ninteger, pass
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: perm
       INTEGER, DIMENSION(3, 3)                           :: eye, frot, irot
-      LOGICAL                                            :: duplicate, identity, valid, &
-                                                            zero_translation
+      LOGICAL                                            :: identity, valid, zero_translation
       REAL(dp)                                           :: translation(3)
       REAL(KIND=dp)                                      :: eps
       REAL(KIND=dp), DIMENSION(3, 3)                     :: h_inv, rfrac
@@ -1024,6 +1025,7 @@ CONTAINS
       eye(3, 3) = 1
 
       nrot = 0
+      ninteger = 0
       ! Operation 1 is used as the untransformed representative k-point.
       ! Prefer integer translations before fractional alternatives with the same rotation.
       DO pass = 1, 4
@@ -1051,16 +1053,20 @@ CONTAINS
             IF (pass == 3 .AND. (.NOT. identity .OR. zero_translation)) CYCLE
             IF (pass == 4 .AND. (identity .OR. zero_translation)) CYCLE
 
-            duplicate = .FALSE.
             DO jop = 1, nrot
-               IF (ALL(frot == srot(:, :, jop))) THEN
-                  duplicate = .TRUE.
-                  EXIT
-               END IF
+               IF (ALL(frot == srot(:, :, jop))) EXIT
             END DO
-            IF (duplicate) CYCLE
+            IF (jop <= nrot) THEN
+               ! As in K290, prefer an integer translation, then the first possible image of atom 1.
+               IF (jop > ninteger .AND. perm(1) < csym%f0(1, jop)) THEN
+                  csym%vt(:, jop) = translation
+                  csym%f0(:, jop) = perm
+               END IF
+               CYCLE
+            END IF
 
             nrot = nrot + 1
+            IF (zero_translation) ninteger = nrot
 
             srot(1:3, 1:3, nrot) = frot(1:3, 1:3)
             rfrac(1:3, 1:3) = REAL(frot(1:3, 1:3), KIND=dp)
@@ -1074,6 +1080,7 @@ CONTAINS
       DEALLOCATE (perm)
       csym%nrtot = nrot
       IF (nrot == 0) CALL cp_abort(__LOCATION__, "SPGLIB did not return usable symmetry operations")
+      CALL order_kpoint_operations(csym)
 
    END SUBROUTINE setup_spglib_operations
 
@@ -1218,25 +1225,22 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nrot
 
       INTEGER                                            :: i, iop, isign, j, kr, nkpts
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kscore, op_score
       INTEGER, ALLOCATABLE, DIMENSION(:, :, :)           :: krot
       REAL(KIND=dp)                                      :: eps
       REAL(KIND=dp), DIMENSION(3)                        :: rr
 
       nkpts = SIZE(wkp)
       eps = MAX(1.e-12_dp, 10.0_dp*csym%delta)
-      ALLOCATE (kscore(nkpts), op_score(nrot), krot(3, 3, nrot))
+      ALLOCATE (krot(3, 3, nrot))
 
       DO iop = 1, nrot
          kr = csym%ibrot(iop)
          krot(1:3, 1:3, iop) = reciprocal_rotation(srot(1:3, 1:3, kr))
-         op_score(iop) = spglib_operation_score(csym, iop, srot(1:3, 1:3, kr))
       END DO
 
       wkp = 0.0_dp
       kpop = 0
       csym%kplink(1, :) = 0
-      kscore = HUGE(0)
 
       DO i = 1, nkpts
          IF (csym%kplink(1, i) /= 0) CYCLE
@@ -1244,7 +1248,6 @@ CONTAINS
          csym%kplink(1, i) = i
          wkp(i) = 1.0_dp
          kpop(i) = 1
-         kscore(i) = 0
 
          DO iop = 1, nrot
             DO isign = 1, 2
@@ -1261,13 +1264,8 @@ CONTAINS
                   csym%kplink(1, j) = i
                   wkp(i) = wkp(i) + 1.0_dp
                   kpop(j) = kr
-                  kscore(j) = op_score(iop)
                ELSE
                   CPASSERT(csym%kplink(1, j) == i)
-                  IF (op_score(iop) < kscore(j)) THEN
-                     kpop(j) = kr
-                     kscore(j) = op_score(iop)
-                  END IF
                END IF
             END DO
          END DO
@@ -1277,7 +1275,7 @@ CONTAINS
          CPASSERT(csym%kplink(1, i) /= 0)
          CPASSERT(kpop(i) /= 0)
       END DO
-      DEALLOCATE (kscore, op_score, krot)
+      DEALLOCATE (krot)
 
    END SUBROUTINE reduce_spglib_kpoint_mesh
 
@@ -1794,38 +1792,46 @@ CONTAINS
    END SUBROUTINE find_k290_kpoint_operation
 
 ! **************************************************************************************************
-!> \brief Score SPGLIB operations to choose stable atom transformations
-!> \param csym ...
-!> \param iop operation index
-!> \param srot integer rotation in fractional coordinates
-!> \return score, lower values are preferred
+!> \brief Order equivalent star maps independently of the backend's operation numbers.
+!>        In a truncated band space, different maps to the same point need not act
+!>        identically. Prefer fewer permuted atoms and integer translations.
+!>        Break ties by largest trace (closest to the identity), then by the
+!>        lexicographically largest direct-lattice matrix in column order.
+!>        Each reduction tries a rotation before its time-reversed counterpart.
+!> \param csym accepted atomic operations, including their original identifiers
 ! **************************************************************************************************
-   FUNCTION spglib_operation_score(csym, iop, srot) RESULT(score)
-      TYPE(csym_type), INTENT(IN)                        :: csym
-      INTEGER, INTENT(IN)                                :: iop
-      INTEGER, DIMENSION(3, 3), INTENT(IN)               :: srot
-      INTEGER                                            :: score
+   SUBROUTINE order_kpoint_operations(csym)
+      TYPE(csym_type), INTENT(INOUT)                     :: csym
 
-      INTEGER                                            :: i, nat
-      INTEGER, DIMENSION(3, 3)                           :: eye, r2
-      REAL(KIND=dp)                                      :: eps
+      INTEGER                                            :: i, j, n, rot(3, 3)
+      INTEGER, ALLOCATABLE                               :: keys(:, :), order(:)
+      REAL(dp)                                           :: cart(3, 3), eps, h_inv(3, 3)
 
+      n = csym%nrtot
+      IF (n <= 1 .OR. csym%istriz /= 1) RETURN
+      h_inv = inv_3x3(csym%hmat)
       eps = MAX(1.e-12_dp, 10.0_dp*csym%delta)
-      nat = SIZE(csym%f0, 1)
-      score = 0
-      DO i = 1, nat
-         IF (csym%f0(i, iop) /= i) score = score + 100
+      ALLOCATE (keys(12, n), order(n))
+      DO i = 1, n
+         ! Restore signed permutations only if the entire Cartesian matrix is integral at roundoff.
+         cart = ANINT(csym%rt(:, :, i))
+         IF (MAXVAL(ABS(csym%rt(:, :, i) - cart)) < 16*EPSILON(1.0_dp)) csym%rt(:, :, i) = cart
+         rot = NINT(MATMUL(h_inv, MATMUL(csym%rt(:, :, i), csym%hmat)))
+         keys(1, i) = 0
+         DO j = 1, csym%nat
+            IF (csym%f0(j, i) /= j) keys(1, i) = keys(1, i) + 1
+         END DO
+         keys(2, i) = MERGE(1, 0, ANY(ABS(csym%vt(:, i) - ANINT(csym%vt(:, i))) > eps))
+         keys(3:, i) = [-rot(1, 1) - rot(2, 2) - rot(3, 3), -RESHAPE(rot, [9])]
       END DO
-      IF (ANY(ABS(csym%vt(1:3, iop) - ANINT(csym%vt(1:3, iop))) > eps)) score = score + 10
-
-      eye = 0
-      eye(1, 1) = 1
-      eye(2, 2) = 1
-      eye(3, 3) = 1
-      r2(1:3, 1:3) = MATMUL(srot(1:3, 1:3), srot(1:3, 1:3))
-      IF (ANY(r2(1:3, 1:3) /= eye(1:3, 1:3))) score = score + 1
-
-   END FUNCTION spglib_operation_score
+      CALL sort(keys, 1, n, 1, SIZE(keys, 1), order)
+      csym%ibrot(:n) = csym%ibrot(order)
+      csym%rt(:, :, :n) = csym%rt(:, :, order)
+      csym%vt(:, :n) = csym%vt(:, order)
+      DO j = 1, csym%nat
+         csym%f0(j, :n) = csym%f0(j, order)
+      END DO
+   END SUBROUTINE order_kpoint_operations
 
 ! **************************************************************************************************
 !> \brief Reciprocal-space rotation corresponding to a fractional direct-space rotation

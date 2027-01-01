@@ -110,8 +110,11 @@ PROGRAM kpsym_unittest
    DO i = 1, 3
       cell(i, i) = 7.0_dp
    END DO
+   ! A shifted body-centred cell admits two translations for each rotation.
+   coords(:, 1) = 0.125_dp
+   coords(:, 2) = 0.625_dp
    DO i = 0, MERGE(2, 0, spg_get_major_version() > 0)
-      CALL check_mesh(RESHAPE([0.0_dp, 0.0_dp, 0.0_dp], [3, 1]), cell, 1.e-8_dp, 4, .FALSE., .TRUE., &
+      CALL check_mesh(coords(:, :2), cell, 1.e-8_dp, 4, .FALSE., .TRUE., &
                       proper=.TRUE., operations=24, backend=i)
       CALL check_mesh(RESHAPE([0.0_dp, 0.0_dp, 0.0_dp], [3, 1]), cell, 1.e-8_dp, 8, .FALSE., .TRUE., &
                       half_turns=.TRUE., operations=4, backend=i)
@@ -399,6 +402,11 @@ CONTAINS
       method = 0
       IF (PRESENT(backend)) method = backend
       CALL crys_sym_gen(csym, x, types(:SIZE(x, 2)), h, delta=delta, use_spglib=method > 0)
+      IF (method == 2 .AND. csym%symlib) THEN
+         ! The same physical map must be selected even with reversed Spglib enumeration.
+         csym%rotations(:, :, :) = csym%rotations(:, :, csym%n_operations:1:-1)
+         csym%translations(:, :) = csym%translations(:, csym%n_operations:1:-1)
+      END IF
       CALL kpoint_gen(csym, [3, 3, 3], symm=.TRUE., shift=[0.0_dp, 0.0_dp, 0.0_dp], &
                       proper_rotations_only=proper, cartesian_half_turns=half_turns, &
                       use_spglib_reduction=method > 0, use_spglib_backend=method == 2)
@@ -407,6 +415,16 @@ CONTAINS
          DO k = 1, csym%nrtot
             IF (det_3x3(csym%rt(:, :, k)) <= 0.0_dp) ERROR STOP "Improper rotation retained"
          END DO
+         IF (operations == 24) THEN
+            ! (-1,-1,-1)/3 -> (-1,-1,1)/3 admits two quarter turns with the same trace.
+            ! The lattice tie-break selects (x,y,z) -> (x,z,-y) without time reversal.
+            k = FINDLOC(csym%ibrot, csym%kpop(3), DIM=1)
+            IF (k == 0) ERROR STOP "Unexpected time reversal for cubic star arm"
+            IF (ANY(NINT(csym%rt(:, :, k)) /= RESHAPE([1, 0, 0, 0, 0, -1, 0, 1, 0], [3, 3]))) THEN
+               ERROR STOP "Inconsistent rotation for cubic star arm"
+            END IF
+            IF (csym%f0(1, k) /= 1) ERROR STOP "Inconsistent translation for cubic star arm"
+         END IF
       END IF
       IF (csym%nkpoint /= expected) ERROR STOP "Incorrect irreducible mesh size"
       IF (csym%inversion_only .NEQV. fallback) ERROR STOP "Incorrect orbit-guard decision"
