@@ -25,10 +25,9 @@ MODULE dbt_reshape_ops
                         ndims_tensor, &
                         dbt_get_stored_coordinates, &
                         dbt_clear
-   USE kinds, ONLY: dp
-   USE matrix_communication, ONLY: exchange_matrix_buffers, matrix_buffer_type
+   USE kinds, ONLY: dp, int_8
+   USE matrix_communication, ONLY: exchange_matrix_buffers, matrix_buffer_type, matrix_offsets_type, set_matrix_offsets
    USE message_passing, ONLY: mp_comm_type
-   USE util, ONLY: get_limit
 
 #include "../base/base_uses.f90"
 
@@ -51,6 +50,7 @@ MODULE dbt_reshape_ops
    ! Communication buffers persist across calls such that pages are faulted in once rather than per
    ! call; per block, the index holds the data offset (relative to the peer's data) and nd-index.
    TYPE(matrix_buffer_type), SAVE :: buffer_send, buffer_recv
+   TYPE(matrix_offsets_type), SAVE :: layout
 
 CONTAINS
 
@@ -141,14 +141,15 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reshape_sources'
 
       CHARACTER(LEN=32)                                  :: name_pack, name_unpack
-      INTEGER                                            :: d, first_offset, group_size, handle, &
-                                                            handle2, iblk, igroup, iproc, isource, &
-                                                            ndata, ngroups, nindex, numnodes, &
-                                                            offset, peer
+      INTEGER                                            :: d, group_size, handle, &
+                                                            handle2, igroup, iproc, isource, &
+                                                            ndata, ngroups, nindex, numnodes, peer
+      INTEGER(KIND=int_8)                                :: first_offset, iblk, offset
       INTEGER, ALLOCATABLE                               :: counts_recv(:, :), counts_send(:, :), &
                                                             nblks_send_mythread(:), &
                                                             ndata_send_mythread(:)
-      INTEGER, DIMENSION(2)                              :: block_range
+      INTEGER(KIND=int_8), DIMENSION(2)                  :: block_range
+      REAL(KIND=dp)                                      :: part
       LOGICAL                                            :: do_bounds, found, inside, move_prv, &
                                                             overlap, summation_prv
       TYPE(dbt_iterator_type)                            :: iter
@@ -226,10 +227,10 @@ CONTAINS
 !$OMP SHARED(sources,tensor_out,summation,comm,numnodes,nindex,name_pack,name_unpack) &
 !$OMP SHARED(index_map,stack_dim,group_mask,group_dim,group_size,ngroups) &
 !$OMP SHARED(do_bounds,bounds_prv,buffer_send,buffer_recv) &
-!$OMP SHARED(counts_send,counts_recv) &
+!$OMP SHARED(counts_send,counts_recv,layout) &
 !$OMP PRIVATE(nblks_send_mythread,ndata_send_mythread) &
 !$OMP PRIVATE(iter,ind_nd,blk_size,blk_offset,found,overlap,inside,iproc,handle2) &
-!$OMP PRIVATE(block_range,offset,ndata,iblk,tensor_in,isource,d,dest,dest_size,igroup,peer,first_offset)
+!$OMP PRIVATE(part,block_range,offset,ndata,iblk,tensor_in,isource,d,dest,dest_size,igroup,peer,first_offset)
          CALL timeset(routineN//"_count", handle2)
          ALLOCATE (nblks_send_mythread(0:numnodes - 1), ndata_send_mythread(0:numnodes - 1), source=0)
 
@@ -283,8 +284,10 @@ CONTAINS
 
          CALL timeset(TRIM(name_pack), handle2)
 !$OMP MASTER
-         CALL grow_buffer(buffer_send, counts_send(1, :), counts_send(2, :), nindex)
-         CALL grow_buffer(buffer_recv, counts_recv(1, :), counts_recv(2, :), nindex)
+         CALL set_matrix_offsets(layout, counts_recv(1, :), counts_recv(2, :))
+         CALL grow_buffer(buffer_recv, layout%msg(numnodes), layout%indx(numnodes), nindex)
+         CALL set_matrix_offsets(layout, counts_send(1, :), counts_send(2, :))
+         CALL grow_buffer(buffer_send, layout%msg(numnodes), layout%indx(numnodes), nindex)
 !$OMP END MASTER
 !$OMP BARRIER
 
@@ -317,7 +320,7 @@ CONTAINS
                   ! Insert block data, reading the source only once for all replicas.
                   ndata = PRODUCT(blk_size)
                   ndata_send_mythread(peer) = ndata_send_mythread(peer) - ndata
-                  offset = buffer_send%msg_offset(peer) + ndata_send_mythread(peer)
+                  offset = layout%msg(peer) + ndata_send_mythread(peer)
                   IF (first_offset < 0) THEN
                      CALL dbt_get_block_data(tensor_in, ind_nd, blk_size, buffer_send%msg(offset + 1:offset + ndata), found)
                      CPASSERT(found)
@@ -330,7 +333,7 @@ CONTAINS
                   END IF
                   ! Payload offsets in the metadata are relative to the peer's segment.
                   nblks_send_mythread(peer) = nblks_send_mythread(peer) - 1
-                  iblk = buffer_send%indx_offset(peer) + nblks_send_mythread(peer) + 1
+                  iblk = layout%indx(peer) + nblks_send_mythread(peer) + 1
                   buffer_send%indx(2:, iblk) = dest(:)
                   buffer_send%indx(1, iblk) = ndata_send_mythread(peer)
                END DO
@@ -342,12 +345,16 @@ CONTAINS
          CALL timestop(handle2)
 
 !$OMP MASTER
-         CALL exchange_matrix_buffers(comm, buffer_recv, buffer_send)
+         CALL exchange_matrix_buffers(comm, buffer_recv, buffer_send, layout, counts_recv(1, :), counts_recv(2, :))
 !$OMP END MASTER
 !$OMP BARRIER
 
          CALL timeset(routineN//"_reserve", handle2)
-         block_range = get_limit(buffer_recv%indx_offset(numnodes), omp_get_num_threads(), omp_get_thread_num())
+         ! Same partition as get_limit, with 64-bit bounds into the flat buffer.
+         part = REAL(layout%indx(numnodes), dp)/omp_get_num_threads()
+         block_range(1) = NINT(omp_get_thread_num()*part, KIND=int_8) + 1
+         block_range(2) = NINT((omp_get_thread_num() + 1)*part, KIND=int_8)
+         CPASSERT(block_range(2) - block_range(1) + 1 < HUGE(0))
          CALL dbt_reserve_blocks(tensor_out, TRANSPOSE(buffer_recv%indx(2:, block_range(1):block_range(2))))
 !$OMP BARRIER
          CALL timestop(handle2)
@@ -355,10 +362,10 @@ CONTAINS
          CALL timeset(TRIM(name_unpack), handle2)
          DO iproc = 0, numnodes - 1
 !$OMP DO
-            DO iblk = buffer_recv%indx_offset(iproc) + 1, buffer_recv%indx_offset(iproc + 1)
+            DO iblk = layout%indx(iproc) + 1, layout%indx(iproc + 1)
                ind_nd(:) = buffer_recv%indx(2:, iblk)
                CALL dbt_blk_sizes(tensor_out, ind_nd, blk_size)
-               offset = buffer_recv%msg_offset(iproc) + buffer_recv%indx(1, iblk)
+               offset = layout%msg(iproc) + buffer_recv%indx(1, iblk)
                ndata = PRODUCT(blk_size)
                CALL dbt_put_block_data(tensor_out, ind_nd, blk_size, buffer_recv%msg(offset + 1:offset + ndata), &
                                        summation=summation)
@@ -470,6 +477,7 @@ CONTAINS
    SUBROUTINE dbt_reshape_release()
       CALL release_buffer(buffer_send)
       CALL release_buffer(buffer_recv)
+      IF (ALLOCATED(layout%msg)) DEALLOCATE (layout%msg, layout%indx)
    END SUBROUTINE dbt_reshape_release
 
 ! **************************************************************************************************
@@ -527,43 +535,28 @@ CONTAINS
    END SUBROUTINE block_crop
 
 ! **************************************************************************************************
-!> \brief Lay out a persistent buffer for the given per-peer counts (as allocate_matrix_buffers),
-!>        growing its arrays only when they are too small.
+!> \brief Grow persistent storage only when the current capacity is insufficient.
 !> \author Hans Pabst
 ! **************************************************************************************************
    SUBROUTINE grow_buffer(buffer, ndata, nblks, nindex)
       TYPE(matrix_buffer_type), INTENT(INOUT)            :: buffer
-      INTEGER, DIMENSION(0:), INTENT(IN)                 :: ndata, nblks
+      INTEGER(KIND=int_8), INTENT(IN)                    :: ndata, nblks
       INTEGER, INTENT(IN)                                :: nindex
 
-      INTEGER                                            :: iproc, nprocs
-
-      nprocs = SIZE(ndata)
-      IF (ALLOCATED(buffer%msg_offset)) THEN
-         IF (SIZE(buffer%msg_offset) /= nprocs + 1) DEALLOCATE (buffer%msg_offset, buffer%indx_offset)
-      END IF
-      IF (.NOT. ALLOCATED(buffer%msg_offset)) ALLOCATE (buffer%msg_offset(0:nprocs), buffer%indx_offset(0:nprocs))
-      buffer%msg_offset(0) = 0
-      buffer%indx_offset(0) = 0
-      DO iproc = 0, nprocs - 1
-         buffer%msg_offset(iproc + 1) = buffer%msg_offset(iproc) + ndata(iproc)
-         buffer%indx_offset(iproc + 1) = buffer%indx_offset(iproc) + nblks(iproc)
-      END DO
-
       IF (ALLOCATED(buffer%msg)) THEN
-         IF (SIZE(buffer%msg) < buffer%msg_offset(nprocs)) DEALLOCATE (buffer%msg)
+         IF (SIZE(buffer%msg, KIND=int_8) < ndata) DEALLOCATE (buffer%msg)
       END IF
       IF (.NOT. ALLOCATED(buffer%msg)) THEN
-         ALLOCATE (buffer%msg(MAX(buffer%msg_offset(nprocs) + buffer%msg_offset(nprocs)/4, 1)))
+         ALLOCATE (buffer%msg(MAX(ndata + ndata/4, 1_int_8)))
       END IF
       ! records are exchanged as whole columns: the leading dimension must match
       IF (ALLOCATED(buffer%indx)) THEN
-         IF (SIZE(buffer%indx, 1) /= nindex .OR. SIZE(buffer%indx, 2) < buffer%indx_offset(nprocs)) THEN
+         IF (SIZE(buffer%indx, 1) /= nindex .OR. SIZE(buffer%indx, 2, KIND=int_8) < nblks) THEN
             DEALLOCATE (buffer%indx)
          END IF
       END IF
       IF (.NOT. ALLOCATED(buffer%indx)) THEN
-         ALLOCATE (buffer%indx(nindex, MAX(buffer%indx_offset(nprocs) + buffer%indx_offset(nprocs)/4, 1)))
+         ALLOCATE (buffer%indx(nindex, MAX(nblks + nblks/4, 1_int_8)))
       END IF
    END SUBROUTINE grow_buffer
 
@@ -576,8 +569,6 @@ CONTAINS
 
       IF (ALLOCATED(buffer%msg)) DEALLOCATE (buffer%msg)
       IF (ALLOCATED(buffer%indx)) DEALLOCATE (buffer%indx)
-      IF (ALLOCATED(buffer%msg_offset)) DEALLOCATE (buffer%msg_offset)
-      IF (ALLOCATED(buffer%indx_offset)) DEALLOCATE (buffer%indx_offset)
    END SUBROUTINE release_buffer
 
 END MODULE dbt_reshape_ops

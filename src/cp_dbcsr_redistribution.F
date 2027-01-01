@@ -21,7 +21,8 @@ MODULE cp_dbcsr_redistribution
                                               int_8
    USE matrix_communication,            ONLY: allocate_matrix_buffers,&
                                               exchange_matrix_buffers,&
-                                              matrix_buffer_type
+                                              matrix_buffer_type,&
+                                              matrix_offsets_type
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
    USE util,                            ONLY: sort
@@ -51,15 +52,17 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_dbcsr_to_subgroups'
 
-      INTEGER :: block_offset, block_size, col, col_size, handle, handle2, i_block, igroup, imep, &
-         imep_sub, msg_offset, ngroup, offset, row, row_size
+      INTEGER                                            :: block_size, col, col_size, handle, &
+                                                            handle2, igroup, imep, imep_sub, &
+                                                            ngroup, rel_blk, rel_msg, row, row_size
+      INTEGER(KIND=int_8)                                :: block_offset, i_block, msg_offset, offset
       INTEGER, ALLOCATABLE                               :: counts_priv(:, :), counts_rec(:, :), &
                                                             counts_send(:, :)
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: blk_counter, entry_counter
       LOGICAL                                            :: found
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: data_block
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(matrix_buffer_type)                           :: buffer_rec, buffer_send
+      TYPE(matrix_offsets_type)                          :: offsets
 
       CALL timeset(routineN, handle)
 
@@ -119,20 +122,16 @@ CONTAINS
 
       CALL timeset(routineN//"_pack", handle2)
 
-      CALL allocate_matrix_buffers(counts_send(1, :), counts_rec(1, :), 3, buffer_send, buffer_rec, &
+      CALL allocate_matrix_buffers(counts_send(1, :), counts_rec(1, :), 3, buffer_send, buffer_rec, offsets, &
                                    counts_send(2, :), counts_rec(2, :))
 
-      ALLOCATE (entry_counter(0:para_env%num_pe - 1))
-      entry_counter(:) = buffer_send%msg_offset(:para_env%num_pe - 1)
-
-      ALLOCATE (blk_counter(0:para_env%num_pe - 1))
-      blk_counter(:) = buffer_send%indx_offset(:para_env%num_pe - 1)
+      ! Reuse the send counts as peer-relative packing cursors.
+      counts_send = 0
 
 !$OMP PARALLEL DEFAULT(NONE) &
-!$OMP SHARED(mat_global, mat_local, ngroup, num_pe_sub, block_row_ranges, entry_counter, &
-!$OMP        blk_counter, buffer_send) &
+!$OMP SHARED(mat_global, mat_local, ngroup, num_pe_sub, block_row_ranges, counts_send, offsets, buffer_send) &
 !$OMP PRIVATE(iter, row, col, data_block, row_size, col_size, imep_sub, igroup, imep, &
-!$OMP         msg_offset, block_size, block_offset)
+!$OMP         msg_offset, block_size, block_offset, rel_msg, rel_blk)
       NULLIFY (data_block)
       CALL dbcsr_iterator_start(iter, mat_global)
       DO WHILE (dbcsr_iterator_blocks_left(iter))
@@ -152,20 +151,22 @@ CONTAINS
             block_size = row_size*col_size
 
 !$OMP ATOMIC CAPTURE
-            msg_offset = entry_counter(imep)
-            entry_counter(imep) = entry_counter(imep) + block_size
+            rel_msg = counts_send(1, imep)
+            counts_send(1, imep) = counts_send(1, imep) + block_size
 !$OMP END ATOMIC
 
 !$OMP ATOMIC CAPTURE
-            blk_counter(imep) = blk_counter(imep) + 1
-            block_offset = blk_counter(imep)
+            counts_send(2, imep) = counts_send(2, imep) + 1
+            rel_blk = counts_send(2, imep)
 !$OMP END ATOMIC
 
+            msg_offset = offsets%msg(imep) + rel_msg
+            block_offset = offsets%indx(imep) + rel_blk
             buffer_send%msg(msg_offset + 1:msg_offset + block_size) = &
                RESHAPE(data_block(1:row_size, 1:col_size), [block_size])
 
             ! The payload offset in each record is relative to its peer's segment.
-            buffer_send%indx(:, block_offset) = [row, col, msg_offset - buffer_send%msg_offset(imep)]
+            buffer_send%indx(:, block_offset) = [row, col, rel_msg]
 
          END DO
 
@@ -178,7 +179,7 @@ CONTAINS
 
       CALL timeset(routineN//"_exchange_data", handle2)
 
-      CALL exchange_matrix_buffers(para_env, buffer_rec, buffer_send)
+      CALL exchange_matrix_buffers(para_env, buffer_rec, buffer_send, offsets, counts_rec(1, :), counts_rec(2, :))
 
       CALL timestop(handle2)
 
@@ -195,10 +196,10 @@ CONTAINS
       CALL timeset(routineN//"_unpack", handle2)
 
       DO imep = 0, para_env%num_pe - 1
-         DO i_block = buffer_rec%indx_offset(imep) + 1, buffer_rec%indx_offset(imep + 1)
+         DO i_block = offsets%indx(imep) + 1, offsets%indx(imep + 1)
             row = buffer_rec%indx(1, i_block)
             col = buffer_rec%indx(2, i_block)
-            offset = buffer_rec%msg_offset(imep) + buffer_rec%indx(3, i_block)
+            offset = offsets%msg(imep) + buffer_rec%indx(3, i_block)
             CALL dbcsr_get_block_p(mat_local, row, col, data_block, found=found, &
                                    row_size=row_size, col_size=col_size)
             CPASSERT(found)
@@ -231,15 +232,16 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_dbcsr_from_subgroups'
 
       INTEGER                                            :: block_size, col, col_size, handle, &
-                                                            handle2, i_block, imep, mapped_row, &
-                                                            offset, row, row_size
+                                                            handle2, imep, mapped_row, rel_blk, &
+                                                            rel_msg, row, row_size
+      INTEGER(KIND=int_8)                                :: i_block, offset
       INTEGER, ALLOCATABLE                               :: counts_priv(:, :), counts_rec(:, :), &
                                                             counts_send(:, :)
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: block_counter, entry_counter
       LOGICAL                                            :: found, my_copy_only
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: data_block
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(matrix_buffer_type)                           :: buffer_rec, buffer_send
+      TYPE(matrix_offsets_type)                          :: offsets
 
       CALL timeset(routineN, handle)
       my_copy_only = .FALSE.
@@ -297,20 +299,17 @@ CONTAINS
 
       CALL timeset(routineN//"_pack", handle2)
 
-      CALL allocate_matrix_buffers(counts_send(1, :), counts_rec(1, :), 3, buffer_send, buffer_rec, &
+      CALL allocate_matrix_buffers(counts_send(1, :), counts_rec(1, :), 3, buffer_send, buffer_rec, offsets, &
                                    counts_send(2, :), counts_rec(2, :))
 
-      ALLOCATE (block_counter(0:para_env%num_pe - 1))
-      block_counter(:) = buffer_send%indx_offset(:para_env%num_pe - 1)
-
-      ALLOCATE (entry_counter(0:para_env%num_pe - 1))
-      entry_counter(:) = buffer_send%msg_offset(:para_env%num_pe - 1)
+      ! Reuse the send counts as peer-relative packing cursors.
+      counts_send = 0
 
       ! fill buffer_send
 !$OMP PARALLEL DEFAULT(NONE) &
-!$OMP SHARED(mat_local, mat_global, row_mapping, entry_counter, block_counter, buffer_send) &
+!$OMP SHARED(mat_local, mat_global, row_mapping, counts_send, offsets, buffer_send) &
 !$OMP PRIVATE(iter, row, col, data_block, row_size, col_size, mapped_row, imep, block_size, &
-!$OMP         offset, i_block)
+!$OMP         offset, i_block, rel_msg, rel_blk)
       NULLIFY (data_block)
       CALL dbcsr_iterator_readonly_start(iter, mat_local)
       DO WHILE (dbcsr_iterator_blocks_left(iter))
@@ -325,20 +324,22 @@ CONTAINS
          block_size = row_size*col_size
 
 !$OMP ATOMIC CAPTURE
-         offset = entry_counter(imep)
-         entry_counter(imep) = entry_counter(imep) + block_size
+         rel_msg = counts_send(1, imep)
+         counts_send(1, imep) = counts_send(1, imep) + block_size
 !$OMP END ATOMIC
 
 !$OMP ATOMIC CAPTURE
-         block_counter(imep) = block_counter(imep) + 1
-         i_block = block_counter(imep)
+         counts_send(2, imep) = counts_send(2, imep) + 1
+         rel_blk = counts_send(2, imep)
 !$OMP END ATOMIC
 
+         offset = offsets%msg(imep) + rel_msg
+         i_block = offsets%indx(imep) + rel_blk
          buffer_send%msg(offset + 1:offset + block_size) = &
             RESHAPE(data_block(1:row_size, 1:col_size), [block_size])
 
          ! The receiver adds its own segment start to this peer-relative offset.
-         buffer_send%indx(:, i_block) = [mapped_row, col, offset - buffer_send%msg_offset(imep)]
+         buffer_send%indx(:, i_block) = [mapped_row, col, rel_msg]
 
       END DO
 
@@ -349,7 +350,7 @@ CONTAINS
 
       CALL timeset(routineN//"_exchange_data", handle2)
 
-      CALL exchange_matrix_buffers(para_env, buffer_rec, buffer_send)
+      CALL exchange_matrix_buffers(para_env, buffer_rec, buffer_send, offsets, counts_rec(1, :), counts_rec(2, :))
 
       CALL timestop(handle2)
 
@@ -357,10 +358,10 @@ CONTAINS
 
       ! Keep the rank and receive-buffer order of the block-wise accumulation.
       DO imep = 0, para_env%num_pe - 1
-         DO i_block = buffer_rec%indx_offset(imep) + 1, buffer_rec%indx_offset(imep + 1)
+         DO i_block = offsets%indx(imep) + 1, offsets%indx(imep + 1)
             row = buffer_rec%indx(1, i_block)
             col = buffer_rec%indx(2, i_block)
-            offset = buffer_rec%msg_offset(imep) + buffer_rec%indx(3, i_block)
+            offset = offsets%msg(imep) + buffer_rec%indx(3, i_block)
             CALL dbcsr_get_block_p(mat_global, row, col, data_block, found=found, &
                                    row_size=row_size, col_size=col_size)
             CPASSERT(found)
@@ -491,8 +492,8 @@ CONTAINS
       INTEGER(KIND=int_8), PARAMETER                     :: max_bytes = 64_int_8*1024**2
 
       INTEGER :: a, b, col, component, element, first, handle, i, image, last, length, lo, lower, &
-         middle, nc, nfast, nprocs, pass, peer, pos, rank, record, row, upper, width
-      INTEGER(KIND=int_8)                                :: fixed_bytes, nel
+         middle, nc, nfast, nprocs, pass, peer, rank, row, upper, width
+      INTEGER(KIND=int_8)                                :: fixed_bytes, nel, pos, record
       INTEGER, ALLOCATABLE                               :: counter(:), counts_rec(:, :), &
                                                             counts_send(:, :), ends(:), order(:), &
                                                             ranges(:, :), targets(:, :)
@@ -501,6 +502,7 @@ CONTAINS
       LOGICAL                                            :: found, row_order
       REAL(KIND=dp), POINTER                             :: block(:, :), segment(:)
       TYPE(matrix_buffer_type)                           :: requests_rec, requests_send
+      TYPE(matrix_offsets_type)                          :: offsets
 
       CALL timeset(routineN, handle)
       IF (SIZE(matrices) == 0) THEN
@@ -560,10 +562,10 @@ CONTAINS
          DO pass = 1, 2
             IF (pass == 2) THEN
                CALL comm%alltoall(counts_send, counts_rec, 2)
-               CALL allocate_matrix_buffers(counts_send(1, :), counts_rec(1, :), 3 + nc, requests_send, requests_rec, &
+               CALL allocate_matrix_buffers(counts_send(1, :), counts_rec(1, :), 3 + nc, requests_send, requests_rec, offsets, &
                                             send_blocks=counts_send(2, :), recv_blocks=counts_rec(2, :))
-               ALLOCATE (targets(3, SIZE(requests_send%indx, 2)))
-               counter(:) = requests_send%indx_offset(:nprocs - 1)
+               ALLOCATE (targets(3, SIZE(requests_send%indx, 2, KIND=int_8)))
+               counter = 0
             END IF
             DO i = 1, SIZE(blocks, 2)
                IF (PRESENT(add_weight)) THEN
@@ -600,7 +602,7 @@ CONTAINS
                         counts_send(:, peer) = counts_send(:, peer) + [length, 1]
                      ELSE
                         counter(peer) = counter(peer) + 1
-                        record = counter(peer)
+                        record = offsets%indx(peer) + counter(peer)
                         requests_send%indx(1:3, record) = [element, length, image]
                         requests_send%indx(4:, record) = 1
                         IF (PRESENT(factors)) requests_send%indx(4:, record) = factors(:, i)
@@ -611,10 +613,11 @@ CONTAINS
                END DO
             END DO
          END DO
-         CALL exchange_matrix_buffers(comm, requests_rec, requests_send, do_msg=.FALSE.)
+         CALL exchange_matrix_buffers(comm, requests_rec, requests_send, offsets, counts_rec(1, :), counts_rec(2, :), &
+                                      do_msg=.FALSE.)
          DO peer = 0, nprocs - 1
-            pos = requests_rec%msg_offset(peer)
-            DO record = requests_rec%indx_offset(peer) + 1, requests_rec%indx_offset(peer + 1)
+            pos = offsets%msg(peer)
+            DO record = offsets%indx(peer) + 1, offsets%indx(peer + 1)
                lo = requests_rec%indx(1, record) - first_entry + 1
                length = requests_rec%indx(2, record)
                image = requests_rec%indx(3, record)
@@ -628,10 +631,11 @@ CONTAINS
                pos = pos + length
             END DO
          END DO
-         CALL exchange_matrix_buffers(comm, requests_send, requests_rec, do_indx=.FALSE.)
+         CALL exchange_matrix_buffers(comm, requests_send, requests_rec, offsets, counts_send(1, :), counts_send(2, :), &
+                                      do_indx=.FALSE.)
          DO peer = 0, nprocs - 1
-            pos = requests_send%msg_offset(peer)
-            DO record = requests_send%indx_offset(peer) + 1, requests_send%indx_offset(peer + 1)
+            pos = offsets%msg(peer)
+            DO record = offsets%indx(peer) + 1, offsets%indx(peer + 1)
                i = targets(1, record)
                row = targets(2, record)
                col = targets(3, record)

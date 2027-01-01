@@ -14,10 +14,12 @@ MODULE cp_fm_redistribution
                                               cp_fm_get_info,&
                                               cp_fm_release,&
                                               cp_fm_type
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: dp,&
+                                              int_8
    USE matrix_communication,            ONLY: allocate_matrix_buffers,&
                                               exchange_matrix_buffers,&
-                                              matrix_buffer_type
+                                              matrix_buffer_type,&
+                                              matrix_offsets_type
    USE message_passing,                 ONLY: mp_para_env_type
 #include "../base/base_uses.f90"
 
@@ -59,15 +61,15 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_permute'
 
-      INTEGER                                            :: handle, i, idx_col, idx_row, ientry, ii, &
-                                                            iproc, j, jj, my_col_offset, &
-                                                            my_row_offset, ncol_local, nprocs, &
-                                                            nrow_local, pass
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: entry_counter, num_entries_rec, &
-                                                            num_entries_send
+      INTEGER                                            :: handle, i, idx_col, idx_row, ii, iproc, &
+                                                            j, jj, my_col_offset, my_row_offset, &
+                                                            ncol_local, nprocs, nrow_local, pass
+      INTEGER(KIND=int_8)                                :: ientry
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: num_entries_rec, num_entries_send
       INTEGER, DIMENSION(4)                              :: first, indices, last, mapped
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       TYPE(matrix_buffer_type)                           :: buffer_rec, buffer_send
+      TYPE(matrix_offsets_type)                          :: offsets
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
@@ -85,16 +87,15 @@ CONTAINS
 
       CALL cp_fm_get_info(fm_in, nrow_local=nrow_local, ncol_local=ncol_local, &
                           row_indices=row_indices, col_indices=col_indices)
-      ALLOCATE (num_entries_send(0:nprocs - 1), num_entries_rec(0:nprocs - 1), &
-                entry_counter(0:nprocs - 1))
+      ALLOCATE (num_entries_send(0:nprocs - 1), num_entries_rec(0:nprocs - 1))
       num_entries_send = 0
 
       ! Count and then pack using the same coordinate map.
       DO pass = 1, 2
          IF (pass == 2) THEN
             CALL para_env%alltoall(num_entries_send, num_entries_rec, 1)
-            CALL allocate_matrix_buffers(num_entries_send, num_entries_rec, 2, buffer_send, buffer_rec)
-            entry_counter(:) = buffer_send%msg_offset(:nprocs - 1)
+            CALL allocate_matrix_buffers(num_entries_send, num_entries_rec, 2, buffer_send, buffer_rec, offsets)
+            num_entries_send = 0
          END IF
 
          DO i = 1, nrow_local
@@ -111,11 +112,9 @@ CONTAINS
                          (mapped(reordering(3)) - 1)*ncol_secidx_out
                iproc = fm_out%matrix_struct%context%blacs2mpi( &
                        fm_out%matrix_struct%g2p_row(idx_row), fm_out%matrix_struct%g2p_col(idx_col))
-               IF (pass == 1) THEN
-                  num_entries_send(iproc) = num_entries_send(iproc) + 1
-               ELSE
-                  entry_counter(iproc) = entry_counter(iproc) + 1
-                  ientry = entry_counter(iproc)
+               num_entries_send(iproc) = num_entries_send(iproc) + 1
+               IF (pass == 2) THEN
+                  ientry = offsets%msg(iproc) + num_entries_send(iproc)
                   buffer_send%msg(ientry) = fm_in%local_data(i, j)
                   buffer_send%indx(:, ientry) = [idx_row, idx_col]
                END IF
@@ -123,12 +122,12 @@ CONTAINS
          END DO
       END DO
 
-      CALL exchange_matrix_buffers(para_env, buffer_rec, buffer_send)
+      CALL exchange_matrix_buffers(para_env, buffer_rec, buffer_send, offsets, num_entries_rec)
 
 !$OMP PARALLEL DO DEFAULT(NONE) &
 !$OMP SHARED(fm_out, buffer_rec, beta) &
 !$OMP PRIVATE(ientry, ii, jj)
-      DO ientry = 1, SIZE(buffer_rec%msg)
+      DO ientry = 1, SIZE(buffer_rec%msg, KIND=int_8)
          ii = fm_out%matrix_struct%g2l_row(buffer_rec%indx(1, ientry))
          jj = fm_out%matrix_struct%g2l_col(buffer_rec%indx(2, ientry))
          fm_out%local_data(ii, jj) = fm_out%local_data(ii, jj) + beta*buffer_rec%msg(ientry)
@@ -160,10 +159,12 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_array_to_fm'
 
-      INTEGER                                            :: handle, i, ientry, j, pass, peer
-      INTEGER, ALLOCATABLE                               :: cursor(:), recv_count(:), send_count(:)
+      INTEGER                                            :: handle, i, j, pass, peer
+      INTEGER(KIND=int_8)                                :: ientry
+      INTEGER, ALLOCATABLE                               :: recv_count(:), send_count(:)
       LOGICAL                                            :: release_mat
       TYPE(matrix_buffer_type)                           :: buffer_rec, buffer_send
+      TYPE(matrix_offsets_type)                          :: offsets
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
@@ -171,24 +172,21 @@ CONTAINS
       release_mat = .TRUE.
       IF (PRESENT(do_release_mat)) release_mat = do_release_mat
       CALL cp_fm_create(fm_mat, fm_struct, name="fm_mat", set_zero=.TRUE.)
-      ALLOCATE (send_count(0:para_env%num_pe - 1), recv_count(0:para_env%num_pe - 1), &
-                cursor(0:para_env%num_pe - 1))
+      ALLOCATE (send_count(0:para_env%num_pe - 1), recv_count(0:para_env%num_pe - 1))
       send_count = 0
 
       DO pass = 1, 2
          IF (pass == 2) THEN
             CALL para_env%alltoall(send_count, recv_count, 1)
-            CALL allocate_matrix_buffers(send_count, recv_count, 2, buffer_send, buffer_rec)
-            cursor(:) = buffer_send%msg_offset(:para_env%num_pe - 1)
+            CALL allocate_matrix_buffers(send_count, recv_count, 2, buffer_send, buffer_rec, offsets)
+            send_count = 0
          END IF
          DO j = my_start_col, my_end_col
             DO i = my_start_row, my_end_row
                peer = fm_struct%context%blacs2mpi(fm_struct%g2p_row(i), fm_struct%g2p_col(j))
-               IF (pass == 1) THEN
-                  send_count(peer) = send_count(peer) + 1
-               ELSE
-                  cursor(peer) = cursor(peer) + 1
-                  ientry = cursor(peer)
+               send_count(peer) = send_count(peer) + 1
+               IF (pass == 2) THEN
+                  ientry = offsets%msg(peer) + send_count(peer)
                   buffer_send%indx(:, ientry) = [i, j]
                   buffer_send%msg(ientry) = mat2D(i - my_start_row + 1, j - my_start_col + 1)
                END IF
@@ -196,8 +194,8 @@ CONTAINS
          END DO
       END DO
       IF (release_mat) DEALLOCATE (mat2D)
-      CALL exchange_matrix_buffers(para_env, buffer_rec, buffer_send)
-      DO ientry = 1, SIZE(buffer_rec%msg)
+      CALL exchange_matrix_buffers(para_env, buffer_rec, buffer_send, offsets, recv_count)
+      DO ientry = 1, SIZE(buffer_rec%msg, KIND=int_8)
          i = fm_struct%g2l_row(buffer_rec%indx(1, ientry))
          j = fm_struct%g2l_col(buffer_rec%indx(2, ientry))
          fm_mat%local_data(i, j) = buffer_rec%msg(ientry)
@@ -223,11 +221,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_to_array'
 
-      INTEGER                                            :: handle, i, ientry, j, ncols, nrows, peer
+      INTEGER                                            :: handle, i, j, ncols, nrows, peer
+      INTEGER(KIND=int_8)                                :: ientry
       INTEGER, ALLOCATABLE                               :: bounds(:, :), recv_count(:), &
                                                             send_count(:)
       INTEGER, POINTER                                   :: col_indices(:), row_indices(:)
       TYPE(matrix_buffer_type)                           :: buffer_rec, buffer_send
+      TYPE(matrix_offsets_type)                          :: offsets
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
@@ -249,10 +249,10 @@ CONTAINS
                             MAX(0, bounds(4, peer) - bounds(3, peer) + 1)
       END DO
       CALL para_env%alltoall(send_count, recv_count, 1)
-      CALL allocate_matrix_buffers(send_count, recv_count, 2, buffer_send, buffer_rec)
+      CALL allocate_matrix_buffers(send_count, recv_count, 2, buffer_send, buffer_rec, offsets)
       DO peer = 0, para_env%num_pe - 1
          IF (send_count(peer) == 0) CYCLE
-         ientry = buffer_send%msg_offset(peer)
+         ientry = offsets%msg(peer)
          DO j = bounds(3, peer), bounds(4, peer)
             DO i = bounds(1, peer), bounds(2, peer)
                ientry = ientry + 1
@@ -261,8 +261,8 @@ CONTAINS
             END DO
          END DO
       END DO
-      CALL exchange_matrix_buffers(para_env, buffer_rec, buffer_send)
-      DO ientry = 1, SIZE(buffer_rec%msg)
+      CALL exchange_matrix_buffers(para_env, buffer_rec, buffer_send, offsets, recv_count)
+      DO ientry = 1, SIZE(buffer_rec%msg, KIND=int_8)
          i = buffer_rec%indx(1, ientry) - my_start_row + 1
          j = buffer_rec%indx(2, ientry) - my_start_col + 1
          mat2D(i, j) = buffer_rec%msg(ientry)
@@ -359,29 +359,29 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_array_columns_to_fm'
 
-      INTEGER                                            :: handle, i, ientry, j, nprocs, pass, peer
-      INTEGER, ALLOCATABLE                               :: counter(:), recv_count(:), send_count(:)
+      INTEGER                                            :: handle, i, j, nprocs, pass, peer
+      INTEGER(KIND=int_8)                                :: ientry
+      INTEGER, ALLOCATABLE                               :: recv_count(:), send_count(:)
       TYPE(matrix_buffer_type)                           :: buffer_rec, buffer_send
+      TYPE(matrix_offsets_type)                          :: offsets
 
       CALL timeset(routineN, handle)
       nprocs = para_env%num_pe
-      ALLOCATE (send_count(0:nprocs - 1), recv_count(0:nprocs - 1), counter(0:nprocs - 1))
+      ALLOCATE (send_count(0:nprocs - 1), recv_count(0:nprocs - 1))
       send_count = 0
       DO pass = 1, 2
          IF (pass == 2) THEN
             CALL para_env%alltoall(send_count, recv_count, 1)
-            CALL allocate_matrix_buffers(send_count, recv_count, 2, buffer_send, buffer_rec)
-            counter(:) = buffer_send%msg_offset(:nprocs - 1)
+            CALL allocate_matrix_buffers(send_count, recv_count, 2, buffer_send, buffer_rec, offsets)
+            send_count = 0
          END IF
          DO j = first_col, last_col
             DO i = 1, nrows
                peer = matrix%matrix_struct%context%blacs2mpi( &
                       matrix%matrix_struct%g2p_row(i), matrix%matrix_struct%g2p_col(j))
-               IF (pass == 1) THEN
-                  send_count(peer) = send_count(peer) + 1
-               ELSE
-                  counter(peer) = counter(peer) + 1
-                  ientry = counter(peer)
+               send_count(peer) = send_count(peer) + 1
+               IF (pass == 2) THEN
+                  ientry = offsets%msg(peer) + send_count(peer)
                   buffer_send%msg(ientry) = array(i, j - first_col + 1)
                   buffer_send%indx(:, ientry) = [i, j]
                END IF
@@ -389,9 +389,9 @@ CONTAINS
          END DO
       END DO
 
-      CALL exchange_matrix_buffers(para_env, buffer_rec, buffer_send)
+      CALL exchange_matrix_buffers(para_env, buffer_rec, buffer_send, offsets, recv_count)
       matrix%local_data = 0.0_dp
-      DO ientry = 1, SIZE(buffer_rec%msg)
+      DO ientry = 1, SIZE(buffer_rec%msg, KIND=int_8)
          i = matrix%matrix_struct%g2l_row(buffer_rec%indx(1, ientry))
          j = matrix%matrix_struct%g2l_col(buffer_rec%indx(2, ientry))
          matrix%local_data(i, j) = buffer_rec%msg(ientry)
