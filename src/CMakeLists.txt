@@ -476,6 +476,7 @@ if(CP2K_INSTALL_UNITTESTS)
     __CP2K_APPS
     "orbital_transformation_matrices_unittest"
     "gemm_square_unittest"
+    "local_gemm_api_unittest"
     "memory_utilities_unittest"
     "cell_opt_utils_unittest"
     "parallel_rng_types_unittest"
@@ -517,6 +518,7 @@ if(CP2K_INSTALL_UNITTESTS)
   add_executable(orbital_transformation_matrices_unittest
                  aobasis/orbital_transformation_matrices_unittest.F)
   add_executable(gemm_square_unittest common/gemm_square_unittest.F)
+  add_executable(local_gemm_api_unittest local_gemm_api_unittest.F)
   add_executable(memory_utilities_unittest common/memory_utilities_unittest.F)
   add_executable(parallel_rng_types_unittest
                  common/parallel_rng_types_unittest.F)

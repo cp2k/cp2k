@@ -1714,6 +1714,7 @@ set(CP2K_PROGS_F
     dbt/tas/dbt_tas_unittest.F
     start/cp2k.F
     common/gemm_square_unittest.F
+    local_gemm_api_unittest.F
     common/memory_utilities_unittest.F
     common/parallel_rng_types_unittest.F
     pseudopotentials/upf_inverse_unittest.F
