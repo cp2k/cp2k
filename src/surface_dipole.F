@@ -59,11 +59,10 @@ CONTAINS
       TYPE(qs_energy_type), POINTER                      :: energy
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_dipsurf_potential'
+      REAL(dp), PARAMETER                                :: rhoav_vacuum = 1.E-5_dp
 
-      INTEGER                                            :: handle, i, i_above, i_below, &
-                                                            idir_surfdip, ilayer_min, ilow, &
-                                                            index_step_up, ispin, isurf, iup, j, &
-                                                            jsurf, width
+      INTEGER :: handle, i, i_above, i_below, idir_surfdip, ilayer_min, ilow, index_step_up, &
+         ispin, isurf, iup, j, j_top, jsurf, nvac, nvac_max, width
       INTEGER, DIMENSION(3)                              :: ngrid
       INTEGER, DIMENSION(:, :), POINTER                  :: bo
       REAL(dp)                                           :: dh(3, 3), dip_hh, height_min, rhoav_min, &
@@ -186,14 +185,30 @@ CONTAINS
 
       ! locate where the vacuum is, and set the reference point for the calculation of the dipole
       ! Note: rhosurf has the same dimension as rho
+      ! the grid index decreases with height if the cell vector points along the negative axis
+      index_step_up = NINT(SIGN(1.0_dp, dh(idir_surfdip, idir_surfdip)))
       IF (dft_control%pos_dir_surf_dip < 0.0_dp) THEN
-         ilayer_min = ilow - 1 + MINLOC(ABS(rhoavsurf(ilow:iup)), 1)
+         ! Center of the widest region with negligible density, also across the cell boundary.
+         ! The position of the minimum is numerical noise there. If it moves between the last SCF step
+         ! and the forces, the zero of the potential changes and the forces are wrong.
+         j_top = 0
+         nvac = 0
+         nvac_max = 0
+         DO j = 0, 2*ngrid(idir_surfdip) - 1
+            i = ilow + MODULO(j*index_step_up, ngrid(idir_surfdip))
+            nvac = MERGE(nvac + 1, 0, ABS(rhoavsurf(i)) < rhoav_vacuum)
+            IF (nvac > nvac_max) THEN
+               nvac_max = nvac
+               j_top = j
+            END IF
+         END DO
+         ilayer_min = ilow + MODULO((j_top - nvac_max/2)*index_step_up, ngrid(idir_surfdip))
       ELSE
          ilayer_min = ilow + MODULO(NINT(dft_control%pos_dir_surf_dip*bohr/dh(idir_surfdip, idir_surfdip)), &
                                     ngrid(idir_surfdip))
       END IF
       rhoav_min = ABS(rhoavsurf(ilayer_min))
-      IF (rhoav_min >= 1.E-5_dp) THEN
+      IF (rhoav_min >= rhoav_vacuum) THEN
          CPABORT(" Dipole correction needs more vacuum space above the surface ")
       END IF
 
@@ -242,8 +257,6 @@ CONTAINS
 !    reference plane, at the nearest grid points where the dipole potential is not smoothed.
 !    Note: v_hartree_rspace does not carry the GAPW one-center (hard/soft) corrections, but those are
 !    localized on the atoms and vanish at these sampling points if the vacuum is wide enough.
-      ! the grid index decreases with height if the cell vector points along the negative axis
-      index_step_up = NINT(SIGN(1.0_dp, dh(idir_surfdip, idir_surfdip)))
       i_below = ilow + MODULO(ilayer_min - width*index_step_up - ilow, ngrid(idir_surfdip))
       i_above = ilow + MODULO(ilayer_min + width*index_step_up - ilow, ngrid(idir_surfdip))
 

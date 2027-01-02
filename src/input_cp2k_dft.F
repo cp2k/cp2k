@@ -309,8 +309,8 @@ CONTAINS
                           name="SURF_DIP_POS", &
                           description="This keyword assigns an user defined position in Angstroms "// &
                           "in the direction normal to the surface (given by SURF_DIP_DIR). "// &
-                          "The default value is -1.0_dp which applies the correction at a position "// &
-                          "that has minimum electron density on the grid.", &
+                          "With a negative value (default), the correction is applied at the center of the "// &
+                          "widest region where the plane-averaged density is below 1.0E-5 a.u.", &
                           usage="SURF_DIP_POS -1.0_dp", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
