@@ -68,6 +68,7 @@ MODULE cell_methods
              canonicalize_cell_matrix, &
              cell_finalize_canonical_input, &
              init_cell, &
+             lattice_vectors_within_radius, &
              read_cell, &
              read_cell_cif, &
              read_cell_cp2k, &
@@ -1479,5 +1480,54 @@ CONTAINS
       END IF
 
    END SUBROUTINE write_cell_low
+
+! **************************************************************************************************
+!> \brief All lattice vectors v = Σ_i (n_i + o_i) basis_i (i = 1, ..., n_dim) with |v| <= radius.
+!> |n_i + o_i| <= radius (g⁻¹)_ii^(1/2) with the metric g_ij = basis_i·basis_j, also in a skewed cell.
+!> \param basis lattice vectors (columns)
+!> \param n_dim number of lattice vectors used, 2 or 3
+!> \param radius largest |v|
+!> \param vectors Cartesian lattice vectors, without offset the zero vector included
+!> \param offset o_i, e.g. q for all vectors q + G, default 0
+! **************************************************************************************************
+   SUBROUTINE lattice_vectors_within_radius(basis, n_dim, radius, vectors, offset)
+      REAL(KIND=dp), INTENT(IN)                          :: basis(3, 3)
+      INTEGER, INTENT(IN)                                :: n_dim
+      REAL(KIND=dp), INTENT(IN)                          :: radius
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: vectors(:, :)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: offset(3)
+
+      INTEGER                                            :: i_pass, n1, n2, n3, n_max(3), n_vectors
+      REAL(KIND=dp)                                      :: metric(3, 3), metric_inverse(3, 3), &
+                                                            my_offset(3), v(3)
+
+      my_offset(:) = 0.0_dp
+      IF (PRESENT(offset)) my_offset(1:n_dim) = offset(1:n_dim)
+      metric(:, :) = MATMUL(TRANSPOSE(basis), basis)
+      IF (n_dim == 2) THEN
+         metric(:, 3) = [0.0_dp, 0.0_dp, 1.0_dp]
+         metric(3, :) = [0.0_dp, 0.0_dp, 1.0_dp]
+      END IF
+      metric_inverse(:, :) = inv_3x3(metric)
+      DO n1 = 1, 3
+         n_max(n1) = FLOOR(radius*SQRT(metric_inverse(n1, n1)) + ABS(my_offset(n1)) + 1.0E-8_dp)
+      END DO
+      IF (n_dim == 2) n_max(3) = 0
+      n_vectors = 0
+      DO i_pass = 1, 2
+         n_vectors = 0
+         DO n1 = -n_max(1), n_max(1)
+            DO n2 = -n_max(2), n_max(2)
+               DO n3 = -n_max(3), n_max(3)
+                  v(:) = MATMUL(basis, REAL([n1, n2, n3], dp) + my_offset)
+                  IF (NORM2(v) > radius*(1.0_dp + 1.0E-8_dp)) CYCLE
+                  n_vectors = n_vectors + 1
+                  IF (i_pass == 2) vectors(:, n_vectors) = v
+               END DO
+            END DO
+         END DO
+         IF (i_pass == 1) ALLOCATE (vectors(3, n_vectors))
+      END DO
+   END SUBROUTINE lattice_vectors_within_radius
 
 END MODULE cell_methods

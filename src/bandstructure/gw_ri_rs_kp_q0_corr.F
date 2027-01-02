@@ -13,6 +13,7 @@ MODULE gw_ri_rs_kp_q0_corr
    USE auto_ri_types,                   ONLY: auto_ri_contraction_of_all_atoms,&
                                               auto_ri_contraction_of_atom,&
                                               auto_ri_type
+   USE cell_methods,                    ONLY: lattice_vectors_within_radius
    USE cell_types,                      ONLY: cell_type,&
                                               get_cell
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
@@ -595,50 +596,6 @@ CONTAINS
       alpha = MIN(1.0_dp/g_min**2, l_min**2/(4.0_dp*gaussian_cutoff))
       DEALLOCATE (supercell_vectors, lengths)
    END SUBROUTINE reciprocal_lattice_and_gaussian_exponent
-
-! **************************************************************************************************
-!> \brief All lattice vectors v = Σ_i n_i basis_i (i = 1, ..., n_dim) with |v| <= radius.
-!> |n_i| <= radius (g⁻¹)_ii^(1/2) with the metric g_ij = basis_i·basis_j, also in a skewed cell.
-!> \param basis lattice vectors (columns)
-!> \param n_dim number of lattice vectors used, 2 or 3
-!> \param radius ...
-!> \param vectors Cartesian lattice vectors, the zero vector included
-! **************************************************************************************************
-   SUBROUTINE lattice_vectors_within_radius(basis, n_dim, radius, vectors)
-      REAL(KIND=dp), INTENT(IN)                          :: basis(3, 3)
-      INTEGER, INTENT(IN)                                :: n_dim
-      REAL(KIND=dp), INTENT(IN)                          :: radius
-      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: vectors(:, :)
-
-      INTEGER                                            :: i_pass, n1, n2, n3, n_max(3), n_vectors
-      REAL(KIND=dp)                                      :: metric(3, 3), metric_inverse(3, 3), v(3)
-
-      metric(:, :) = MATMUL(TRANSPOSE(basis), basis)
-      IF (n_dim == 2) THEN
-         metric(:, 3) = [0.0_dp, 0.0_dp, 1.0_dp]
-         metric(3, :) = [0.0_dp, 0.0_dp, 1.0_dp]
-      END IF
-      metric_inverse(:, :) = inv_3x3(metric)
-      DO n1 = 1, 3
-         n_max(n1) = FLOOR(radius*SQRT(metric_inverse(n1, n1)) + 1.0E-8_dp)
-      END DO
-      IF (n_dim == 2) n_max(3) = 0
-      n_vectors = 0
-      DO i_pass = 1, 2
-         n_vectors = 0
-         DO n1 = -n_max(1), n_max(1)
-            DO n2 = -n_max(2), n_max(2)
-               DO n3 = -n_max(3), n_max(3)
-                  v(:) = MATMUL(basis, REAL([n1, n2, n3], dp))
-                  IF (NORM2(v) > radius*(1.0_dp + 1.0E-8_dp)) CYCLE
-                  n_vectors = n_vectors + 1
-                  IF (i_pass == 2) vectors(:, n_vectors) = v
-               END DO
-            END DO
-         END DO
-         IF (i_pass == 1) ALLOCATE (vectors(3, n_vectors))
-      END DO
-   END SUBROUTINE lattice_vectors_within_radius
 
 ! **************************************************************************************************
 !> \brief Shortest images q + G of the χ/W mesh points. A mesh point on the boundary of the

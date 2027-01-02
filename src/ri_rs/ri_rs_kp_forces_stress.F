@@ -58,6 +58,7 @@ MODULE ri_rs_kp_forces_stress
                                                    write_ri_rs_progress
    USE ri_rs_kp_exchange_energy,             ONLY: exchange_singular_correction_virial
    USE ri_rs_kp_metric_and_coulomb_matrices, ONLY: atom_contractions
+   USE ri_rs_kp_nearest_image_exchange,      ONLY: forces_stress_of_nearest_image_correction
    USE ri_rs_kp_orbitals_on_grid,            ONLY: ao_image_values_on_grid
    USE ri_rs_kp_types,                       ONLY: analytic_pair_type,&
                                                    d_lP_quadrature_grid_type,&
@@ -353,7 +354,8 @@ CONTAINS
 !> \param dE_dR dE/dR_A, indexed (Cartesian direction, atom), summed over all ranks on return
 !> \param virial adds -dE/dε (CP2K convention of pv_virial)
 !> \param scale_coulomb a of the interaction v(r) = a/r + b erf(ω r)/r (default 1, Coulomb):
-!>        V(q) = a (M(q) + V_rec(q)) + b V_rec^erf(q), so Γ^M gets a Γ^V instead of Γ^V
+!>        V(q) = a (M(q) + V_rec(q)) + b V_rec^erf(q), so Γ^M gets a Γ^V instead of Γ^V. Hartree-Fock
+!>        exchange in 3D: V(q) also has (a + b) ΔV(q) of ri_rs_kp_nearest_image_exchange
 !> \param scale_long_range b (default 0)
 !> \param omega_long_range ω
 !> \param hfx_stress include the explicit strain derivative of the HFX slab correction
@@ -442,6 +444,17 @@ CONTAINS
                                              b_long_range*q_weights/REAL(nkp, dp), &
                                              dE_dR_local, virial_local, &
                                              without_q_plus_G_zero=.TRUE., contraction=contraction)
+      END IF
+      ! Hartree-Fock in a crystal: 1/r of the nearest periodic image
+      IF (ri_rs_kp%nearest_image_correction%is_used) THEN
+         DO iq = 1, SIZE(owned_q)
+            ! N_q of ΔV(q) and 1/N_q of the average over q cancel
+            CALL forces_stress_of_nearest_image_correction( &
+               ri_rs_kp%nearest_image_correction, ri_rs_kp%ri_rs%cell%h_inv, qs_env, &
+               ri_rs_kp%qpoints%xkp(:, owned_q(iq)), contraction, &
+               (a_coulomb + b_long_range)*q_weights(iq), gamma_V(:, :, iq), &
+               ri_rs_kp%i_RI_start_from_atom, ri_rs_kp%i_RI_end_from_atom, dE_dR_local, virial_local)
+         END DO
       END IF
       ! V(0) already accounts for changes of the fitted densities. Only the explicit
       ! strain derivative of the slab correction remains, weighted by -2 cᴴ Γ^V(0) c.

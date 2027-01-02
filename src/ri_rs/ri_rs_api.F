@@ -58,6 +58,7 @@ MODULE ri_rs_api
                                                    neutralise_fitted_ll_charge,&
                                                    ri_2c_integrals_cells_to_q,&
                                                    ri_2c_integrals_of_all_cells
+   USE ri_rs_kp_nearest_image_exchange,      ONLY: create_nearest_image_correction
    USE ri_rs_kp_orbitals_on_grid,            ONLY: ao_bloch_sums_on_grid,&
                                                    ao_image_values_on_grid,&
                                                    bloch_orbitals_on_grid,&
@@ -166,6 +167,9 @@ MODULE ri_rs_api
              exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
              exchange_singular_correction_virial, exchange_singular_mesh_sum, &
              finish_exchange_derivatives
+
+   ! exchange in crystals with 1/r of the nearest periodic image
+   PUBLIC :: create_nearest_image_correction
 
    ! forces and stress from the derivatives of an energy
    PUBLIC :: forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &

@@ -22,7 +22,7 @@
       REL_CUTOFF 30
     &END MGRID
     &QS
-      EPS_DEFAULT 1.0E-8
+      EPS_DEFAULT ${EPS_QS-1.0E-8}
       METHOD GPW
     &END QS
     &SCF
@@ -74,6 +74,7 @@
   &SUBSYS
     &CELL
       ABC [bohr] 8.21 9.28 10.15
+      ALPHA_BETA_GAMMA ${CELL_ANGLES-90.0 90.0 90.0}
       PERIODIC XYZ
     &END CELL
     &COORD

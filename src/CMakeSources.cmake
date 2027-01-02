@@ -1432,6 +1432,7 @@ list(
   ri_rs/ri_rs_kp_exchange_energy.F
   ri_rs/ri_rs_kp_forces_stress.F
   ri_rs/ri_rs_kp_metric_and_coulomb_matrices.F
+  ri_rs/ri_rs_kp_nearest_image_exchange.F
   ri_rs/ri_rs_kp_orbitals_on_grid.F
   ri_rs/ri_rs_kp_setup.F
   ri_rs/ri_rs_kp_types.F

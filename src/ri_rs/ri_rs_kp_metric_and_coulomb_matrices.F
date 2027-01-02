@@ -68,6 +68,7 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    USE qs_tensors,                      ONLY: build_2c_integrals,&
                                               build_2c_neighbor_lists
    USE ri_rs_kp_X_ll_fft,               ONLY: add_hermitian_columns_to_real
+   USE ri_rs_kp_nearest_image_exchange, ONLY: add_nearest_image_correction
    USE ri_rs_kp_types,                  ONLY: ri_matrix_of_q_type,&
                                               ri_rs_kp_type
    USE ri_rs_memory_budget,             ONLY: budget_after_reserve,&
@@ -317,6 +318,17 @@ CONTAINS
                                       contraction=contraction)
             V_q(:, :, :) = V_q + b_long_range*V_long_range
             DEALLOCATE (V_long_range)
+         END IF
+         ! Hartree-Fock in a crystal: 1/r of the nearest periodic image
+         IF (ri_rs_kp%nearest_image_correction%is_used) THEN
+            DO i_batch_q = 1, n_batch_local
+               CALL add_nearest_image_correction(ri_rs_kp%nearest_image_correction, &
+                                                 ri_rs_kp%ri_rs%cell%h_inv, qs_env, &
+                                                 local_q(:, first_local + i_batch_q - 1), &
+                                                 contraction, &
+                                                 (a_coulomb + b_long_range)*REAL(ri_rs_kp%nkp, dp), &
+                                                 V_q(:, :, i_batch_q))
+            END DO
          END IF
          !$OMP PARALLEL DO DEFAULT(NONE) IF(n_batch_local > 1 .AND. n_workers > 1) NUM_THREADS(n_workers) SCHEDULE(STATIC) &
          !$OMP SHARED(n_batch_local, first_local, M_q, V_q) PRIVATE(i_batch_q)
