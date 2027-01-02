@@ -65,8 +65,7 @@ MODULE cp_fm_diag
                               cp_logger_type
    USE kinds, ONLY: default_string_length, &
                     dp
-   USE machine, ONLY: default_output_unit, &
-                      m_memory
+   USE machine, ONLY: default_output_unit
    USE parallel_gemm_api, ONLY: parallel_gemm
 #if defined (__parallel)
    USE message_passing, ONLY: mp_comm_type
@@ -451,9 +450,6 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'choose_eigv_solver'
 
       LOGICAL                                            :: fallback
-
-      ! Sample peak memory
-      CALL m_memory()
 
       IF (PRESENT(info)) info = 0 ! Default for solvers that do not return an info.
 

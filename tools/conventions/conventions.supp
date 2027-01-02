@@ -66,7 +66,6 @@ machine.F: Found CALL m_abort in procedure "m_mov" https://cp2k.org/conv#c102
 machine.F: Found CLOSE statement in procedure "m_memory_details" https://cp2k.org/conv#c204
 machine.F: Found OPEN statement in procedure "m_cpuinfo" https://cp2k.org/conv#c203
 machine.F: Found OPEN statement in procedure "m_memory_details" https://cp2k.org/conv#c203
-machine.F: Found OPEN statement in procedure "m_memory" https://cp2k.org/conv#c203
 machine.F: Found WRITE statement with hardcoded unit in "m_getcwd" https://cp2k.org/conv#c012
 machine.F: Found WRITE statement with hardcoded unit in "m_hostnm" https://cp2k.org/conv#c012
 machine.F: Found WRITE statement with hardcoded unit in "m_mov" https://cp2k.org/conv#c012
