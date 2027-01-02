@@ -60,7 +60,9 @@ MODULE local_gemm_api
       PROCEDURE, PASS(ctx), PRIVATE :: matrix_z => local_zgemm_matrix
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE, PRIVATE :: gemm_d_ptr => local_dgemm_ptr
       PROCEDURE, PASS(ctx), NON_OVERRIDABLE, PRIVATE :: gemm_z_ptr => local_zgemm_ptr
-      GENERIC :: gemm => gemm_d, gemm_z, matrix_d, matrix_z, gemm_d_ptr, gemm_z_ptr
+      PROCEDURE, PASS(ctx), PRIVATE :: panel_d => local_dgemm_panel
+      PROCEDURE, PASS(ctx), PRIVATE :: panel_z => local_zgemm_panel
+      GENERIC :: gemm => gemm_d, gemm_z, matrix_d, matrix_z, panel_d, panel_z, gemm_d_ptr, gemm_z_ptr
    END TYPE
 
    ! One independent context per concurrent caller on this rank's chosen device.
@@ -71,6 +73,7 @@ MODULE local_gemm_api
    CONTAINS
       PROCEDURE :: prepare => local_gemm_pool_prepare
       PROCEDURE :: prepare_matrices
+      PROCEDURE :: prepare_host
       PROCEDURE :: is_resident => local_gemm_pool_is_resident
       PROCEDURE :: release => local_gemm_pool_release
    END TYPE
@@ -88,77 +91,7 @@ MODULE local_gemm_api
       END TYPE
    #:endfor
 
-   TYPE, PUBLIC :: local_zfactor
-      PRIVATE
-      TYPE(local_gemm_pool_type) :: pool
-      TYPE(local_zmatrix) :: matrix
-   CONTAINS
-      PROCEDURE :: upload => upload_zfactor
-      PROCEDURE :: multiply => multiply_zfactor
-      PROCEDURE :: release => release_zfactor
-   END TYPE
-
 CONTAINS
-
-! **************************************************************************************************
-!> \brief Cache a fixed left operand if the per-rank device budget allows it.
-!> \param factor cached matrix and context
-!> \param a host operand
-!> \param ranks upper bound on the ranks sharing a device
-! **************************************************************************************************
-   SUBROUTINE upload_zfactor(factor, a, ranks)
-      CLASS(local_zfactor), INTENT(INOUT) :: factor
-      COMPLEX(dp), INTENT(IN), TARGET :: a(:, :)
-      INTEGER, INTENT(IN) :: ranks
-
-      CALL factor%release()
-      IF (SIZE(a, KIND=int_8) == 0 .OR. .NOT. IS_CONTIGUOUS(a)) RETURN
-      CPASSERT(ranks > 0)
-      CALL factor%pool%prepare_matrices(1, ranks, [2*SIZE(a, KIND=int_8)], [1])
-      IF (.NOT. factor%pool%is_resident()) RETURN
-      CALL factor%matrix%create(factor%pool, a)
-      CALL factor%matrix%upload(a)
-   END SUBROUTINE upload_zfactor
-
-! **************************************************************************************************
-!> \brief Multiply a host panel by a fixed left operand using its device copy when available.
-!> \param factor cache for this operand
-!> \param a original, unchanged host operand
-!> \param b input panel
-!> \param c output panel
-! **************************************************************************************************
-   SUBROUTINE multiply_zfactor(factor, a, b, c)
-      CLASS(local_zfactor), INTENT(INOUT) :: factor
-      COMPLEX(dp), INTENT(IN) :: a(:, :), b(:, :)
-      COMPLEX(dp), INTENT(OUT) :: c(:, :)
-      COMPLEX(dp), PARAMETER :: one = (1.0_dp, 0.0_dp), zero = (0.0_dp, 0.0_dp)
-      INTEGER :: m, n, k
-
-      m = SIZE(a, 1)
-      k = SIZE(a, 2)
-      n = SIZE(b, 2)
-      CPASSERT(SIZE(b, 1) == k .AND. SIZE(c, 1) == m .AND. SIZE(c, 2) == n)
-      IF (m == 0 .OR. n == 0) RETURN
-      IF (k == 0) THEN
-         c(:, :) = zero
-      ELSE IF (ASSOCIATED(factor%matrix%values)) THEN
-         CPASSERT(ALL(SHAPE(factor%matrix%values) == SHAPE(a)))
-         CALL factor%pool%worker(1)%gemm_z('N', 'N', m, n, k, one, factor%matrix%values, m, b, k, zero, c, m)
-      ELSE
-         CALL zgemm('N', 'N', m, n, k, one, a, m, b, k, zero, c, m)
-      END IF
-   END SUBROUTINE multiply_zfactor
-
-! **************************************************************************************************
-!> \brief Drop the device copy and its context.
-!> \param factor cache to release
-! **************************************************************************************************
-   SUBROUTINE release_zfactor(factor)
-      CLASS(local_zfactor), INTENT(INOUT) :: factor
-
-      CALL factor%matrix%free()
-      CALL factor%pool%release()
-   END SUBROUTINE release_zfactor
 
 ! **************************************************************************************************
 !> \brief Budget all live matrices before creating any buffer. Assume all ranks share the device.
@@ -175,7 +108,6 @@ CONTAINS
       INTEGER(int_8), INTENT(IN)                         :: lengths(:)
       INTEGER, OPTIONAL, INTENT(IN)                      :: resident_workers
 
-      CALL pool%release()
       CPASSERT(ranks > 0 .AND. SIZE(lengths) == SIZE(copies))
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM) && !defined(__OFFLOAD_UNIFIED_MEMORY)
       device: BLOCK
@@ -193,6 +125,7 @@ CONTAINS
          END DO
          nworkers = workers
          IF (PRESENT(resident_workers)) nworkers = resident_workers
+         CALL pool%release()
          CALL pool%prepare(nworkers)
          pool%resident = .TRUE.
          RETURN
@@ -200,8 +133,21 @@ CONTAINS
 #else
       MARK_USED(resident_workers)
 #endif
-      ALLOCATE (pool%worker(workers))
+      CALL pool%prepare_host(workers)
    END SUBROUTINE prepare_matrices
+
+! **************************************************************************************************
+!> \brief Bind matrices to host storage and use BLAS without creating SPLA handles.
+!> \param pool execution contexts
+!> \param workers number of concurrent callers
+! **************************************************************************************************
+   SUBROUTINE prepare_host(pool, workers)
+      CLASS(local_gemm_pool_type), INTENT(INOUT) :: pool
+      INTEGER, INTENT(IN) :: workers
+
+      CALL pool%release()
+      ALLOCATE (pool%worker(workers))
+   END SUBROUTINE prepare_host
 
    #:for scalar, prefix in [('REAL', 'd'), ('COMPLEX', 'z')]
       #:set words = 2 if prefix == 'z' else 1
@@ -275,8 +221,9 @@ CONTAINS
          NULLIFY (matrix%values, matrix%staging)
       END SUBROUTINE free_${prefix}$matrix
 
+      #:for form in ['matrix', 'panel']
 ! **************************************************************************************************
-!> \brief Multiply submatrices using one context per worker or direct BLAS.
+!> \brief Multiply a bound left operand by a matrix or a dense panel.
 !> \param ctx execution context
 !> \param opA first operation
 !> \param opB second operation
@@ -293,49 +240,58 @@ CONTAINS
 !> \param factor_col starting column of first operand
 !> \param multiplier_row starting row of second operand
 ! **************************************************************************************************
-      SUBROUTINE local_${prefix}$gemm_matrix(opA, opB, m, n, k, alpha, factor, multiplier, beta, accumulator, &
-                                             ctx, factor_row, multiplier_col, factor_col, multiplier_row)
-         CHARACTER, INTENT(IN) :: opA, opB
-         INTEGER, INTENT(IN) :: m, n, k
-         ${scalar}$ (dp), INTENT(IN) :: alpha, beta
-         TYPE(local_${prefix}$matrix), INTENT(IN) :: factor, multiplier
-         TYPE(local_${prefix}$matrix), INTENT(INOUT) :: accumulator
-         CLASS(local_gemm_ctxt_type), INTENT(INOUT) :: ctx
-         INTEGER, OPTIONAL, INTENT(IN) :: factor_row, multiplier_col, factor_col, multiplier_row
+         SUBROUTINE local_${prefix}$gemm_${form}$ (opA, opB, m, n, k, alpha, factor, multiplier, beta, accumulator, &
+                                                   ctx, factor_row, multiplier_col, factor_col, multiplier_row)
+            CHARACTER, INTENT(IN) :: opA, opB
+            INTEGER, INTENT(IN) :: m, n, k
+            ${scalar}$ (dp), INTENT(IN) :: alpha, beta
+            CLASS(local_gemm_ctxt_type), INTENT(INOUT) :: ctx
+            INTEGER, OPTIONAL, INTENT(IN) :: factor_row, multiplier_col, factor_col, multiplier_row
+            #:if form == 'matrix'
+               TYPE(local_${prefix}$matrix), INTENT(IN) :: factor, multiplier
+               TYPE(local_${prefix}$matrix), INTENT(INOUT) :: accumulator
+               CPASSERT(ASSOCIATED(factor%staging) .EQV. ASSOCIATED(accumulator%staging))
+               CPASSERT(ASSOCIATED(multiplier%staging) .EQV. ASSOCIATED(accumulator%staging))
+               CALL local_${prefix}$gemm_panel(opA, opB, m, n, k, alpha, factor, multiplier%values, beta, &
+                                               accumulator%values, ctx, factor_row, multiplier_col, factor_col, multiplier_row)
+            #:else
+               TYPE(local_${prefix}$matrix), INTENT(IN) :: factor
+               ${scalar}$ (dp), CONTIGUOUS, INTENT(IN) :: multiplier(:, :)
+               ${scalar}$ (dp), CONTIGUOUS, INTENT(INOUT) :: accumulator(:, :)
+               INTEGER :: ia, ja, ib, jb
 
-         INTEGER :: ia, ja, ib, jb
-
-         ia = 1
-         ja = 1
-         ib = 1
-         jb = 1
-         IF (PRESENT(factor_row)) ia = factor_row
-         IF (PRESENT(factor_col)) ja = factor_col
-         IF (PRESENT(multiplier_row)) ib = multiplier_row
-         IF (PRESENT(multiplier_col)) jb = multiplier_col
-         CPASSERT(ASSOCIATED(factor%staging) .EQV. ASSOCIATED(accumulator%staging))
-         CPASSERT(ASSOCIATED(multiplier%staging) .EQV. ASSOCIATED(accumulator%staging))
-         CALL multiply(factor%values, multiplier%values, accumulator%values)
-      CONTAINS
+               IF (m == 0 .OR. n == 0) RETURN
+               ia = 1
+               ja = 1
+               ib = 1
+               jb = 1
+               IF (PRESENT(factor_row)) ia = factor_row
+               IF (PRESENT(factor_col)) ja = factor_col
+               IF (PRESENT(multiplier_row)) ib = multiplier_row
+               IF (PRESENT(multiplier_col)) jb = multiplier_col
+               CALL multiply(factor%values, multiplier, accumulator)
+               CONTAINS
 ! **************************************************************************************************
 !> \brief Use explicit leading dimensions to pass offsets without packing.
 !> \param operand first matrix
 !> \param weights second matrix
 !> \param product accumulated output
 ! **************************************************************************************************
-         SUBROUTINE multiply(operand, weights, product)
-            ${scalar}$ (dp), INTENT(IN) :: operand(SIZE(factor%values, 1), *), weights(SIZE(multiplier%values, 1), *)
-            ${scalar}$ (dp), INTENT(INOUT) :: product(SIZE(accumulator%values, 1), *)
+               SUBROUTINE multiply(operand, weights, product)
+                  ${scalar}$ (dp), INTENT(IN) :: operand(SIZE(factor%values, 1), *), weights(SIZE(multiplier, 1), *)
+                  ${scalar}$ (dp), INTENT(INOUT) :: product(SIZE(accumulator, 1), *)
 
-            IF (ASSOCIATED(accumulator%staging)) THEN
-               CALL local_${prefix}$gemm(opA, opB, m, n, k, alpha, operand(ia, ja), SIZE(operand, 1), &
-                                         weights(ib, jb), SIZE(weights, 1), beta, product, SIZE(product, 1), ctx)
-            ELSE
-               CALL ${prefix}$gemm(opA, opB, m, n, k, alpha, operand(ia, ja), SIZE(operand, 1), &
-                                   weights(ib, jb), SIZE(weights, 1), beta, product, SIZE(product, 1))
-            END IF
-         END SUBROUTINE multiply
-      END SUBROUTINE local_${prefix}$gemm_matrix
+                  IF (ASSOCIATED(factor%staging)) THEN
+                     CALL local_${prefix}$gemm(opA, opB, m, n, k, alpha, operand(ia, ja), SIZE(operand, 1), &
+                                               weights(ib, jb), SIZE(weights, 1), beta, product, SIZE(product, 1), ctx)
+                  ELSE
+                     CALL ${prefix}$gemm(opA, opB, m, n, k, alpha, operand(ia, ja), SIZE(operand, 1), &
+                                         weights(ib, jb), SIZE(weights, 1), beta, product, SIZE(product, 1))
+                  END IF
+               END SUBROUTINE multiply
+            #:endif
+         END SUBROUTINE local_${prefix}$gemm_${form}$
+      #:endfor
    #:endfor
 
 ! **************************************************************************************************
