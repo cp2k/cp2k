@@ -115,6 +115,7 @@ PROGRAM kpsym_unittest
                       proper=.TRUE., operations=24, backend=i)
       CALL check_mesh(RESHAPE([0.0_dp, 0.0_dp, 0.0_dp], [3, 1]), cell, 1.e-8_dp, 8, .FALSE., .TRUE., &
                       half_turns=.TRUE., operations=4, backend=i)
+      CALL check_shifted_mesh(cell, i)
    END DO
    CALL cp2k_finalize()
 
@@ -428,4 +429,34 @@ CONTAINS
       END IF
       CALL release_csym_type(csym)
    END SUBROUTINE check_mesh
+
+! **************************************************************************************************
+!> \brief Swapping x and y maps (1/3,0,z) to (0,1/3,z), but fails at (0,1/9,z).
+!> \param h cubic cell
+!> \param backend K290, mixed or Spglib
+! **************************************************************************************************
+   SUBROUTINE check_shifted_mesh(h, backend)
+      REAL(dp), INTENT(IN)                               :: h(3, 3)
+      INTEGER, INTENT(IN)                                :: backend
+
+      INTEGER                                            :: i
+      TYPE(csym_type)                                    :: csym
+
+      CALL crys_sym_gen(csym, RESHAPE([0.0_dp, 0.0_dp, 0.0_dp], [3, 1]), [1], h, delta=1.e-8_dp, &
+                        use_spglib=backend > 0)
+      CALL kpoint_gen(csym, [3, 9, 1], symm=.TRUE., shift=[0.0_dp, 0.0_dp, 0.125_dp], &
+                      use_spglib_reduction=backend > 0, use_spglib_backend=backend == 2)
+      IF (csym%nkpoint /= 10 .OR. SUM(csym%wkpoint) /= 27.0_dp) ERROR STOP "Incorrect shifted mesh reduction"
+      ! Only diagonal sign changes survive. The z shift fixes the time-reversal sign.
+      DO i = 1, csym%nrtot
+         IF (ABS(csym%rt(1, 1, i)) < 0.5_dp .OR. ABS(csym%rt(2, 2, i)) < 0.5_dp) THEN
+            IF (ANY(csym%mesh_op(:, i))) ERROR STOP "Axis exchange on anisotropic mesh"
+         ELSE
+            IF (ANY(csym%mesh_op(:, i) .NEQV. [csym%rt(3, 3, i) > 0, csym%rt(3, 3, i) < 0])) THEN
+               ERROR STOP "Incorrect time reversal on shifted mesh"
+            END IF
+         END IF
+      END DO
+      CALL release_csym_type(csym)
+   END SUBROUTINE check_shifted_mesh
 END PROGRAM kpsym_unittest
