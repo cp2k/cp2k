@@ -38,7 +38,7 @@ MODULE local_gemm_api
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'local_gemm_api'
 
    PUBLIC :: local_gemm_ctxt_type, local_gemm_pool_type, &
-             local_gemm_set_library, local_gemm_ewald_available
+             local_gemm_set_library, local_gemm_gpu_available
 
    INTEGER, PARAMETER, PUBLIC :: &
       LOCAL_GEMM_PU_HOST = 0, &
@@ -112,7 +112,6 @@ CONTAINS
       INTEGER, INTENT(IN) :: ranks
 
       CALL factor%release()
-      IF (.NOT. local_gemm_ewald_available()) RETURN
       IF (SIZE(a, KIND=int_8) == 0 .OR. .NOT. IS_CONTIGUOUS(a)) RETURN
       CPASSERT(ranks > 0)
       CALL factor%pool%prepare_matrices(1, ranks, [2*SIZE(a, KIND=int_8)], [1])
@@ -340,15 +339,15 @@ CONTAINS
    #:endfor
 
 ! **************************************************************************************************
-!> \brief Can a reciprocal Ewald sum keep its GEMM output on the selected device?
-!> \return True for a GPU SPLA backend with Ewald offloading enabled.
+!> \brief Check whether the selected GEMM backend supports GPU offloading.
+!> \return True for a GPU SPLA backend with a visible device.
 ! **************************************************************************************************
-   LOGICAL FUNCTION local_gemm_ewald_available() RESULT(enabled)
+   LOGICAL FUNCTION local_gemm_gpu_available() RESULT(enabled)
       enabled = .FALSE.
-#if defined(__SPLA) && defined(__OFFLOAD_GEMM) && !defined(__NO_OFFLOAD_EWALD)
+#if defined(__SPLA) && defined(__OFFLOAD_GEMM)
       IF (do_dgemm == do_dgemm_spla) enabled = offload_get_device_count() > 0
 #endif
-   END FUNCTION local_gemm_ewald_available
+   END FUNCTION local_gemm_gpu_available
 
 ! **************************************************************************************************
 !> \brief Whether matrices created with this pool use device storage.

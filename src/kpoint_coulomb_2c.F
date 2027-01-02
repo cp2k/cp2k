@@ -42,7 +42,7 @@ MODULE kpoint_coulomb_2c
                                               kpoint_type
    USE local_gemm_api,                  ONLY: LOCAL_GEMM_PU_GPU,&
                                               local_gemm_ctxt_type,&
-                                              local_gemm_ewald_available,&
+                                              local_gemm_gpu_available,&
                                               local_zfactor
    USE mathconstants,                   ONLY: euler,&
                                               fourpi,&
@@ -102,6 +102,12 @@ MODULE kpoint_coulomb_2c
       INTEGER, ALLOCATABLE :: first(:)
       REAL(KIND=dp), ALLOCATABLE :: centre(:, :)
    END TYPE fourier_kind_type
+
+#if defined(__NO_OFFLOAD_EWALD)
+   LOGICAL, PARAMETER :: ewald_offload = .FALSE.
+#else
+   LOGICAL, PARAMETER :: ewald_offload = .TRUE.
+#endif
 
    INTEGER, PARAMETER :: ewald_batch_size = 128
    ! Batch sizes of the 1D and 2D sums (dense and distributed Γ(q)); the slab quadrature has
@@ -1360,7 +1366,7 @@ CONTAINS
       IF (ndim == 3 .AND. ALLOCATED(transforms)) paired_q = ALL(2*local_q == ANINT(2*local_q), DIM=1)
       IF (ndim == 3 .AND. ALLOCATED(transforms) .AND. PRESENT(V_k) .AND. nr >= 512 .AND. &
           SIZE(local_q, 2) > 0 .AND. .NOT. omp_in_parallel()) THEN
-         IF (local_gemm_ewald_available() .AND. IS_CONTIGUOUS(V_k)) THEN
+         IF (ewald_offload .AND. local_gemm_gpu_available() .AND. IS_CONTIGUOUS(V_k)) THEN
             ! The shared buffer counts real elements and allocates both host and device storage.
             elements = INT(nr, int_8)*nr
             IF (.NOT. ALL(paired_q)) elements = 2*elements
@@ -2205,7 +2211,7 @@ CONTAINS
          IF (weights(ikp_local) == 0.0_dp) CYCLE
          IF (ndim == 3) THEN
             ! Small cells have too few waves per k point to amortize the upload.
-            IF (n_opt >= 1024) CALL factor%upload(gamma_k(:, :, ikp_local), para_env%num_pe)
+            IF (ewald_offload .AND. n_opt >= 1024) CALL factor%upload(gamma_k(:, :, ikp_local), para_env%num_pe)
             g = 0
             DO
                CALL next_ewald_batch(cell, kpoints%xkp(:, ikp), omega, cutoff, without_q_plus_G_zero, &
