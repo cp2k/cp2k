@@ -693,7 +693,7 @@ CONTAINS
                                                             zero = (0.0_dp, 0.0_dp)
 
       COMPLEX(DP)                                        :: zdet, zdeta
-      INTEGER                                            :: handle, i, idim, ispin, nao, nmo, &
+      INTEGER                                            :: handle, i, idim, ispin, nao, nocc, &
                                                             nspins, tmp_dim, z
       LOGICAL                                            :: do_raman
       REAL(dp)                                           :: kvec(3), maxocc
@@ -747,14 +747,14 @@ CONTAINS
          ALLOCATE (inv_mat(3, dft_control%nspins))
          ALLOCATE (inv_work(2, 3, dft_control%nspins))
 
-         ! A bit to allocate for the wavefunction
+         ! Form and invert the Berry overlap in the occupied subspace only.
          DO ispin = 1, dft_control%nspins
             NULLIFY (tmp_fm_struct, mo_coeff)
-            CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, nao=nao, nmo=nmo)
-            CALL cp_fm_struct_create(tmp_fm_struct, nrow_global=nmo, &
-                                     ncol_global=nmo, para_env=para_env, context=mo_coeff%matrix_struct%context)
+            CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, nao=nao, homo=nocc)
+            CALL cp_fm_struct_create(tmp_fm_struct, nrow_global=nocc, &
+                                     ncol_global=nocc, para_env=para_env, context=mo_coeff%matrix_struct%context)
             DO i = 1, SIZE(op_fm_set, 1)
-               CALL cp_fm_create(opvec(i, ispin), mo_coeff%matrix_struct)
+               CALL cp_fm_create(opvec(i, ispin), dBerry_psi0(1, ispin)%matrix_struct)
                CALL cp_fm_create(op_fm_set(i, ispin), tmp_fm_struct)
             END DO
             CALL cp_cfm_create(eigrmat(ispin), op_fm_set(1, ispin)%matrix_struct)
@@ -776,13 +776,13 @@ CONTAINS
             CALL build_berry_moment_matrix(qs_env, cosmat, sinmat, kvec)
 
             DO ispin = 1, dft_control%nspins ! spin
-               CALL get_mo_set(mo_set=mos(ispin), nao=nao, mo_coeff=mo_coeff, nmo=nmo)
+               CALL get_mo_set(mo_set=mos(ispin), nao=nao, mo_coeff=mo_coeff, homo=nocc)
 
-               CALL cp_dbcsr_sm_fm_multiply(cosmat, mo_coeff, opvec(1, ispin), ncol=nmo)
-               CALL parallel_gemm("T", "N", nmo, nmo, nao, 1.0_dp, mo_coeff, opvec(1, ispin), 0.0_dp, &
+               CALL cp_dbcsr_sm_fm_multiply(cosmat, mo_coeff, opvec(1, ispin), ncol=nocc)
+               CALL parallel_gemm("T", "N", nocc, nocc, nao, 1.0_dp, mo_coeff, opvec(1, ispin), 0.0_dp, &
                                   op_fm_set(1, ispin))
-               CALL cp_dbcsr_sm_fm_multiply(sinmat, mo_coeff, opvec(2, ispin), ncol=nmo)
-               CALL parallel_gemm("T", "N", nmo, nmo, nao, 1.0_dp, mo_coeff, opvec(2, ispin), 0.0_dp, &
+               CALL cp_dbcsr_sm_fm_multiply(sinmat, mo_coeff, opvec(2, ispin), ncol=nocc)
+               CALL parallel_gemm("T", "N", nocc, nocc, nao, 1.0_dp, mo_coeff, opvec(2, ispin), 0.0_dp, &
                                   op_fm_set(2, ispin))
 
             END DO
@@ -803,14 +803,14 @@ CONTAINS
             ! Compute the derivative and add the result to mo_derivatives
             DO ispin = 1, dft_control%nspins
                CALL cp_cfm_get_info(eigrmat(ispin), ncol_local=tmp_dim)
-               CALL get_mo_set(mo_set=mos(ispin), nao=nao, nmo=nmo, maxocc=maxocc)
+               CALL get_mo_set(mo_set=mos(ispin), nao=nao, homo=nocc, maxocc=maxocc)
                DO z = 1, tmp_dim
                   inv_work(1, i, ispin)%local_data(:, z) = REAL(inv_mat(i, ispin)%local_data(:, z), dp)
                   inv_work(2, i, ispin)%local_data(:, z) = AIMAG(inv_mat(i, ispin)%local_data(:, z))
                END DO
-               CALL parallel_gemm("N", "N", nao, nmo, nmo, -1.0_dp, opvec(1, ispin), inv_work(2, i, ispin), &
+               CALL parallel_gemm("N", "N", nao, nocc, nocc, -1.0_dp, opvec(1, ispin), inv_work(2, i, ispin), &
                                   0.0_dp, dBerry_psi0(i, ispin))
-               CALL parallel_gemm("N", "N", nao, nmo, nmo, 1.0_dp, opvec(2, ispin), inv_work(1, i, ispin), &
+               CALL parallel_gemm("N", "N", nao, nocc, nocc, 1.0_dp, opvec(2, ispin), inv_work(1, i, ispin), &
                                   1.0_dp, dBerry_psi0(i, ispin))
             END DO
          END DO !x/y/z-direction
@@ -858,8 +858,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'polar_tb_operators_berry'
 
-      INTEGER                                            :: handle, i, icol, idir, irow, ispin, nmo, &
-                                                            nspins
+      INTEGER                                            :: handle, i, icol, idir, irow, ispin, &
+                                                            nocc, nspins
       LOGICAL                                            :: do_raman, found
       REAL(dp)                                           :: fdir
       REAL(dp), DIMENSION(3)                             :: kvec, ria, rib
@@ -915,10 +915,10 @@ CONTAINS
 
          ! Compute the derivative and add the result to mo_derivatives
          DO ispin = 1, dft_control%nspins ! spin
-            CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, nmo=nmo)
+            CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, homo=nocc)
             DO i = 1, 3
                CALL cp_dbcsr_sm_fm_multiply(dipmat(i)%matrix, mo_coeff, &
-                                            dBerry_psi0(i, ispin), ncol=nmo)
+                                            dBerry_psi0(i, ispin), ncol=nocc)
             END DO !x/y/z-direction
          END DO
 
@@ -950,7 +950,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'polar_operators_local'
 
-      INTEGER                                            :: handle, i, ispin, nmo, nspins
+      INTEGER                                            :: handle, i, ispin, nocc, nspins
       LOGICAL                                            :: do_raman
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER         :: dBerry_psi0
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
@@ -986,10 +986,10 @@ CONTAINS
 
          ! Compute the derivative and add the result to mo_derivatives
          DO ispin = 1, dft_control%nspins ! spin
-            CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, nmo=nmo)
+            CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, homo=nocc)
             DO i = 1, 3
                CALL cp_dbcsr_sm_fm_multiply(dipmat(i)%matrix, mo_coeff, &
-                                            dBerry_psi0(i, ispin), ncol=nmo)
+                                            dBerry_psi0(i, ispin), ncol=nocc)
             END DO !x/y/z-direction
          END DO
 
@@ -1176,7 +1176,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'polar_tb_operators_local'
 
-      INTEGER                                            :: handle, i, icol, irow, ispin, nmo, nspins
+      INTEGER                                            :: handle, i, icol, irow, ispin, nocc, &
+                                                            nspins
       LOGICAL                                            :: do_raman, found
       REAL(dp)                                           :: fdir
       REAL(dp), DIMENSION(3)                             :: ria, rib
@@ -1229,10 +1230,10 @@ CONTAINS
 
          ! Compute the derivative and add the result to mo_derivatives
          DO ispin = 1, dft_control%nspins ! spin
-            CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, nmo=nmo)
+            CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, homo=nocc)
             DO i = 1, 3
                CALL cp_dbcsr_sm_fm_multiply(dipmat(i)%matrix, mo_coeff, &
-                                            dBerry_psi0(i, ispin), ncol=nmo)
+                                            dBerry_psi0(i, ispin), ncol=nocc)
             END DO !x/y/z-direction
          END DO
 
