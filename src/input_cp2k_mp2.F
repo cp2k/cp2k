@@ -1595,6 +1595,17 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      CALL keyword_create(keyword, __LOCATION__, name="PRINT_SIGNED_VECTORS", &
+                          description="Write complete signed BSE_VECTOR records for NUM_PRINT_EXC states, "// &
+                          "including zeros, independently of EPS_X. Each line contains the approximation, "// &
+                          "direction (=> for X, <= for Y), state, spin, occupied and virtual MO indices "// &
+                          "(one-based), vector length and real amplitude. TDA has only X. The overall "// &
+                          "sign of each state is arbitrary. Output grows with the full transition space.", &
+                          usage="PRINT_SIGNED_VECTORS T", &
+                          default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
       CALL keyword_create(keyword, __LOCATION__, name="EPS_X", &
                           description="Threshold for printing contributions of singleparticle "// &
                           "transitions, i.e. elements of the eigenvectors $X_{ia}^{(n)}$ and $Y_{ia}^{(n)}$.", &

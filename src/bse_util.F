@@ -458,12 +458,14 @@ CONTAINS
                           row_indices=row_indices, &
                           col_indices=col_indices)
 
-      ! the local entries of column i_exc above EPS_X: count, then collect with their (i, a, sigma)
+      ! The optional signed vector and the filtered table share a single gather.
       num_entries_local = 0
       DO jj = 1, ncol_local
          IF (col_indices(jj) /= i_exc) CYCLE
          DO ii = 1, nrow_local
-            IF (ABS(fm_eigvec%local_data(ii, jj)) > bse_env%eps_x) num_entries_local = num_entries_local + 1
+            IF (bse_env%print_signed_vectors .OR. ABS(fm_eigvec%local_data(ii, jj)) > bse_env%eps_x) THEN
+               num_entries_local = num_entries_local + 1
+            END IF
          END DO
       END DO
       ALLOCATE (entries_local(num_entries_local), indx_local(3*num_entries_local))
@@ -473,7 +475,7 @@ CONTAINS
          DO ii = 1, nrow_local
             eigvec_idx = row_indices(ii)
             eigvec_entry = fm_eigvec%local_data(ii, jj)
-            IF (ABS(eigvec_entry) > bse_env%eps_x) THEN
+            IF (bse_env%print_signed_vectors .OR. ABS(eigvec_entry) > bse_env%eps_x) THEN
                ! Decode spin block from the joint row index (blocks are contiguous; sigma is the
                ! largest offset strictly below eigvec_idx). offsets absent -> closed shell, sigma=1.
                isp = 1

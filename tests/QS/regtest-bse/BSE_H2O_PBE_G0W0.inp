@@ -48,6 +48,7 @@
               ENERGY_CUTOFF_EMPTY 50.0
               ENERGY_CUTOFF_OCC 60.0
               EPS_X 0.01
+              PRINT_SIGNED_VECTORS T
               TDA OFF
             &END BSE
           &END GW

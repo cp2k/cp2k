@@ -68,6 +68,7 @@ MODULE bse_types
                                                             bse_cutoff_empty = 0.0_dp
       LOGICAL                                            :: do_bse = .FALSE., &
                                                             bse_debug_print = .FALSE., &
+                                                            print_signed_vectors = .FALSE., &
                                                             print_directional_exc_descr = .FALSE., &
                                                             print_directional_crosscorrelation = .FALSE., &
                                                             use_ks_energies = .FALSE.

@@ -1295,6 +1295,12 @@ class   = 'GenericMatcher'
 pattern = 'BSE|                1       Singlet         -ABBA-'
 column  = 5
 
+# Full de-excitation vector, independent of the arbitrary eigenvector sign.
+[BSE_vector_size]
+class   = 'GenericMatcher'
+pattern = 'BSE_VECTOR| -ABBA- <= 1 1 '
+column  = 8
+
 # evGW0 HOMO-LUMO gap of molecule
 [E_evGW0_gap]
 class   = 'GenericMatcher'
