@@ -26,10 +26,14 @@
 #define GRID_NKERNELS 4
 #define GRID_MAX_LP 20
 
+// number of slots for grid_library_get_cache
+#define GRID_NCACHES 2
+
 typedef struct {
   grid_sphere_cache sphere_cache;
   void *scratch; // thread local scratch, grown on demand
   size_t scratch_size;
+  void *cache[GRID_NCACHES]; // thread local storage that persists
   long counters[GRID_NBACKENDS * GRID_NKERNELS * GRID_MAX_LP];
 } grid_library_globals;
 
@@ -92,6 +96,9 @@ void grid_library_finalize(void) {
   for (int i = 0; i < max_threads; i++) {
     grid_sphere_cache_free(&per_thread_globals[i]->sphere_cache);
     free(per_thread_globals[i]->scratch);
+    for (int j = 0; j < GRID_NCACHES; j++) {
+      free(per_thread_globals[i]->cache[j]);
+    }
     free(per_thread_globals[i]);
   }
   free(per_thread_globals);
@@ -124,6 +131,23 @@ void *grid_library_get_scratch(const size_t bytes) {
     globals->scratch_size = bytes;
   }
   return globals->scratch;
+}
+
+/*******************************************************************************
+ * \brief Returns thread local storage that persists between calls. It is filled
+ *        with zeros on the first call and each slot has to be used with always
+ *        the same size.
+ ******************************************************************************/
+void *grid_library_get_cache(const int slot, const size_t bytes) {
+  const int ithread = omp_get_thread_num();
+  cp_assert(ithread < max_threads);
+  cp_assert(0 <= slot && slot < GRID_NCACHES);
+  grid_library_globals *globals = per_thread_globals[ithread];
+  if (globals->cache[slot] == NULL) {
+    globals->cache[slot] = calloc(1, bytes);
+    cp_assert(globals->cache[slot] != NULL);
+  }
+  return globals->cache[slot];
 }
 
 /*******************************************************************************

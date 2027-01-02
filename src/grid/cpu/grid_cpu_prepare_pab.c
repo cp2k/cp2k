@@ -46,6 +46,53 @@ void grid_cpu_prepare_get_ldiffs(const enum grid_func func, int *la_min_diff,
 }
 
 /*******************************************************************************
+ * \brief Faster version of prepare_pab_DADB, which treats a whole sub-block.
+ *        For each direction it first differentiates the orbitals on atom a and
+ *        then those on atom b.
+ ******************************************************************************/
+static void prepare_pab_DADB_block(const int o1, const int o2, const int la_max,
+                                   const int la_min, const int lb_max,
+                                   const int lb_min, const double zeta,
+                                   const double zetb, const int n1,
+                                   const int n2, const double pab[n2][n1],
+                                   const int n1_prep, const int n2_prep,
+                                   double pab_prep[n2_prep][n1_prep]) {
+
+  const int lmax = imax(la_max, lb_max);
+  orbital_neighbors neighbors[ncoset(lmax)];
+  get_orbital_neighbors(lmax, neighbors);
+
+  for (int idir = 0; idir < 3; idir++) {
+    for (int b = ncoset(lb_min - 1); b < ncoset(lb_max); b++) {
+      double dpab[n1_prep];
+      for (int a = 0; a < n1_prep; a++) {
+        dpab[a] = 0.0;
+      }
+      for (int a = ncoset(la_min - 1); a < ncoset(la_max); a++) {
+        const orbital_neighbors *na = &neighbors[a];
+        const double pab_val = pab[o2 + b][o1 + a];
+        dpab[na->down[idir]] += na->power[idir] * pab_val;
+        dpab[na->up[idir]] -= 2.0 * zeta * pab_val;
+      }
+      const orbital_neighbors *nb = &neighbors[b];
+      if (nb->power[idir] > 0) {
+        const double prefactor = 0.5 * nb->power[idir];
+        double *restrict pab_down = pab_prep[nb->down[idir]];
+        GRID_PRAGMA_SIMD_LOOP
+        for (int a = 0; a < n1_prep; a++) {
+          pab_down[a] += prefactor * dpab[a];
+        }
+      }
+      double *restrict pab_up = pab_prep[nb->up[idir]];
+      GRID_PRAGMA_SIMD_LOOP
+      for (int a = 0; a < n1_prep; a++) {
+        pab_up[a] -= zetb * dpab[a];
+      }
+    }
+  }
+}
+
+/*******************************************************************************
  * \brief Selects and transforms a sub-block of the given density matrix block.
  *        See grid_cpu_prepare_pab.h for details.
  * \author Ole Schuett
@@ -57,6 +104,12 @@ void grid_cpu_prepare_pab(const enum grid_func func, const int o1, const int o2,
                           const double pab[n2][n1], const int n1_prep,
                           const int n2_prep,
                           double pab_prep[n2_prep][n1_prep]) {
+
+  if (func == GRID_FUNC_DADB) {
+    prepare_pab_DADB_block(o1, o2, la_max, la_min, lb_max, lb_min, zeta, zetb,
+                           n1, n2, pab, n1_prep, n2_prep, pab_prep);
+    return;
+  }
 
   cab_store cab = {.data = (double *)pab_prep, .n1 = n1_prep};
 
