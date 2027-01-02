@@ -28,7 +28,8 @@ MODULE qs_energy
    USE kinds,                           ONLY: dp
    USE lri_environment_methods,         ONLY: lri_print_stat
    USE mp2,                             ONLY: mp2_main
-   USE qs_active_space_methods,         ONLY: active_space_main
+   USE qs_active_space_methods,         ONLY: active_space_main,&
+                                              ao_response
    USE qs_energy_init,                  ONLY: qs_energies_init
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_energy_utils,                 ONLY: qs_energies_properties
@@ -37,7 +38,8 @@ MODULE qs_energy
                                               qs_environment_type
    USE qs_harris_methods,               ONLY: harris_energy_correction
    USE qs_harris_types,                 ONLY: harris_type
-   USE qs_ks_methods,                   ONLY: qs_ks_update_qs_env
+   USE qs_ks_methods,                   ONLY: init_projected_response,&
+                                              qs_ks_update_qs_env
    USE qs_matrix_w,                     ONLY: compute_matrix_w
    USE qs_nonscf,                       ONLY: nonscf
    USE qs_scf,                          ONLY: scf
@@ -107,6 +109,7 @@ CONTAINS
 
          NULLIFY (dft_control, energy, harris_env)
          CALL qs_energies_init(qs_env, my_calc_forces)
+         CALL init_projected_response(qs_env)
          CALL get_qs_env(qs_env=qs_env, dft_control=dft_control, scf_control=scf_control, energy=energy, &
                          harris_env=harris_env)
          ! no spin-orbit coupling energy (DFT%SOC) of the previous geometry in the SCF
@@ -177,6 +180,7 @@ CONTAINS
          END IF
 
          ! Do active space calculation
+         CALL ao_response(qs_env, my_calc_forces)
          CALL active_space_main(qs_env)
 
          ! frozen-density embedding driver (spawns a subsystem solver)

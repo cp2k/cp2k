@@ -50,7 +50,9 @@ MODULE input_cp2k_as
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_as'
 
-   PUBLIC :: create_active_space_section
+   INTEGER, PARAMETER, PUBLIC :: ao_export = 1, ao_fock = 2, ao_force = 3
+
+   PUBLIC :: create_active_space_section, create_ao_response_section
 
 CONTAINS
 
@@ -582,5 +584,60 @@ CONTAINS
       CALL keyword_release(keyword)
 
    END SUBROUTINE create_eri_gpw
+
+! **************************************************************************************************
+!> \brief Define the interface for fixed-density molecular response calculations.
+!> \param section Input section to create.
+! **************************************************************************************************
+   SUBROUTINE create_ao_response_section(section)
+      TYPE(section_type), POINTER :: section
+      TYPE(keyword_type), POINTER :: keyword
+
+      NULLIFY (keyword)
+      CALL section_create(section, __LOCATION__, name="AO_RESPONSE", &
+                          description="Export molecular GPW or GAPW reference data or evaluate fixed-density "// &
+                          "response terms for an external driver. FOCK and FORCE replace the SCF density. "// &
+                          "The resulting energies and forces are not stationary observables.", &
+                          n_keywords=5, n_subsections=0, repeats=.FALSE.)
+
+      CALL keyword_create(keyword, __LOCATION__, name="TASK", &
+                          description="Use ENERGY for EXPORT or FOCK and ENERGY_FORCE for FORCE.", &
+                          usage="TASK EXPORT", default_i_val=ao_export, &
+                          enum_c_vals=s2a("EXPORT", "FOCK", "FORCE"), &
+                          enum_desc=s2a("Write overlap, Fock and density matrices", &
+                                        "Rebuild Fock matrices at supplied densities", &
+                                        "Use a supplied density and energy-weighted density for forces"), &
+                          enum_i_vals=[ao_export, ao_fock, ao_force])
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="INPUT_FILE_NAME", &
+                          description="Formatted CP2K_DENSITY_V1 file required by FOCK and FORCE.", &
+                          usage="INPUT_FILE_NAME density.dat", default_c_val="")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="OUTPUT_FILE_NAME", &
+                          description="New file for CP2K_AO_V1 (EXPORT) or CP2K_FOCK_V1 matrices.", &
+                          usage="OUTPUT_FILE_NAME matrices.dat", default_c_val="")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="GRID_FILE_NAME", &
+                          description="Also export active MO coefficients, AO values and derivatives, and "// &
+                          "Coulomb pair potentials on the FULL_GPW grid. Requires EXPORT, manual orbital "// &
+                          "selection and one MPI rank. This file can be large.", &
+                          usage="GRID_FILE_NAME grid.dat", default_c_val="")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="FIELD_FILE_NAME", &
+                          description="Fourier modes and field coefficients for projected embedding response. "// &
+                          "Requires spin-paired GPW with semilocal XC and EXTERNAL_POTENTIAL FUNCTION 0*X. "// &
+                          "For FOCK and FORCE the first supplied density defines the XC linearization point.", &
+                          usage="FIELD_FILE_NAME field.dat", default_c_val="")
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+   END SUBROUTINE create_ao_response_section
 
 END MODULE input_cp2k_as
