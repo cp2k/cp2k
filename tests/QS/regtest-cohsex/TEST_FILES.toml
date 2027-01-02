@@ -62,8 +62,8 @@
 
 # RI-RS twin of the test 01 (molecule, static COHSEX in the RI-RS representation)
 "11_static_COHSEX_PBE_RIRS_H2O.inp" = [
-  {matcher = "E_molecule_static_COHSEX_HOMO", tol = 1e-03, ref = -7.554},
-  {matcher = "E_molecule_static_COHSEX_LUMO", tol = 1e-03, ref = 17.913},
+  {matcher = "E_molecule_static_COHSEX_HOMO", tol = 1e-03, ref = -7.598},
+  {matcher = "E_molecule_static_COHSEX_LUMO", tol = 1e-03, ref = 17.862},
   {matcher = "E_molecule_static_COHSEX_gap", tol = 1e-03, ref = 25.468}
 ]
 #EOF

@@ -34,7 +34,7 @@
         &END INTERACTION_POTENTIAL
         &RI
           CALC_COND_NUM T
-          CUTOFF_RADIUS 1.5
+          CUTOFF_RADIUS 2.5  ! the energy is not bounded from below with an RI metric of 1.5 Angstrom
           EPS_PGF_ORB 1.0E-04
           2C_MATRIX_FUNCTIONS DIAG
         &END RI

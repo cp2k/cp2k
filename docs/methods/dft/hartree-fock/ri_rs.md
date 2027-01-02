@@ -54,8 +54,9 @@ inverse is regularized
 $V^\text{x}_{PQ}(\mathbf{q})$ is the matrix of the exchange interaction between $P$ and $Q$: the
 Coulomb interaction $1/r$ (`COULOMB`), the short-range interaction
 $\text{erfc}(\omega_\text{x} r)/r$ (`SHORTRANGE`) or the mixture
-$a/r + b\,\text{erf}(\omega_\text{x} r)/r$ (`MIX_CL`). All three quantities are computed once for
-every geometry. They do not depend on the density matrix.
+$a/r + b\,\text{erf}(\omega_\text{x} r)/r$ (`MIX_CL`). The three quantities do not change during the
+SCF, unless `AUTO_RI` optimizes the RI basis once more because the orbitals of the first geometry
+change strongly.
 
 **k-points and cells.** Matrices at k-points and in the cells $\mathbf{R}$ are related by the
 Fourier transform
@@ -220,14 +221,17 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
   ([SCF_GUESS RESTART](#CP2K_INPUT.FORCE_EVAL.DFT.SCF.SCF_GUESS)). The RI basis of
   [AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI) is fitted to the orbitals of the SCF
   guess. The PBE orbitals are already close to the hybrid ones, so the RI basis fits well and the
-  SCF needs few steps. Without such a restart file,
-  [REBUILD_INTERVAL](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI.REBUILD_INTERVAL) builds the RI
-  basis again during the SCF.
+  SCF needs few steps. Only if the orbitals change strongly during the first SCF, for example after
+  `SCF_GUESS ATOMIC`, the RI basis is optimized once more
+  ([MAX_CHANGE_DENSITY_MATRIX](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI.MAX_CHANGE_DENSITY_MATRIX)),
+  which takes additional time.
 - **Size of the RI basis**:
   [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI.RI_AO_RATIO) is the number of RI
   functions per AO basis function (default 3). Larger values are more accurate and need more time
   and memory. Compare values such as 2, 3 and 4 until the band gap or the lattice constant is
-  converged.
+  converged. Up to 3.1, the RI functions of an atom are optimized for this atom alone, which is
+  fast; for larger values also for its nearest neighbors, which is more accurate
+  ([MAX_ATOMS_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.AUTO_RI.MAX_ATOMS_OPTIMIZATION)).
 - **Size of the RI-RS grid**:
   [RS_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.GRID_OPTIMIZATION.RS_AO_RATIO) is the number
   of grid points per AO basis function. The default depends on the basis set (7 to 14) and is 16 for
@@ -312,11 +316,11 @@ The implementation follows the RI-RS *GW* algorithm for large systems \[[](#Tyag
   geometry, an SCF step needs only multiplications of sparse matrices and no integrals. The batches
   of $V^\text{x}_{\ell\ell'}$ do not depend on the density matrix and are kept between the SCF steps
   if the memory allows it.
-- **RI metric.** Molecules use the truncated Coulomb interaction
-  ([CUTOFF_RADIUS_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.CUTOFF_RADIUS_RI)), periodic cells
-  $\text{erfc}(\omega r)/r$ with the default $\omega = 0.8$ bohr$^{-1}$ (0.3 bohr$^{-1}$ with
-  k-points). The shorter range keeps the fit of $Z_{\ell P}$ local, which is what makes large cells
-  affordable; with a small RI basis, a smaller value is more accurate and more expensive.
+- **RI metric.** The RI metric is $\text{erfc}(\omega r)/r$ with the default $\omega = 0.2$
+  bohr$^{-1}$ for molecules, 0.8 bohr$^{-1}$ for periodic cells and 0.3 bohr$^{-1}$ with k-points
+  ([RI_CUTOFF_ATTENUATION](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.RI_CUTOFF_ATTENUATION)). The
+  shorter range in periodic cells keeps the fit of $Z_{\ell P}$ local, which is what makes large
+  cells affordable; a smaller value is more accurate and more expensive.
 - **Interaction.** Molecules and three-dimensional cells take `COULOMB`, `TRUNCATED`, `SHORTRANGE`
   and `MIX_CL`. Cells that are periodic in one or two directions take `TRUNCATED` and `SHORTRANGE`;
   the full Coulomb interaction (`COULOMB`, `MIX_CL`) stops with an error message there. The
@@ -334,9 +338,10 @@ The implementation follows the RI-RS *GW* algorithm for large systems \[[](#Tyag
 ### Example (HSE06 for a silicon supercell)
 
 The input of the [silicon example](#simple-example-hse06-for-silicon) becomes a $\Gamma$-point
-calculation of a cubic supercell with 64 atoms by removing the section `&KPOINTS`, reading the
-restart file of a PBE calculation of the supercell (`WFN_RESTART_FILE_NAME Si64_PBE-RESTART.wfn`)
-and replacing the section `&SUBSYS`; the sections `&XC`, `&HF` and `&RI_RS` stay the same.
+calculation of a cubic supercell with 64 atoms by removing the section `&KPOINTS`, setting
+`BASIS_SET_FILE_NAME BASIS_MOLOPT`, reading the restart file of a PBE calculation of the supercell
+(`WFN_RESTART_FILE_NAME Si64_PBE-RESTART.wfn`) and replacing the section `&SUBSYS`; the sections
+`&XC`, `&HF` and `&RI_RS` stay the same.
 
 ```none
 &SUBSYS
@@ -369,13 +374,13 @@ The output lists the size and the computation time of the exchange:
 ```none
 RI-RS HFX: RI-RS grid points                                               5824
 RI-RS HFX: RI basis functions                                              2496
-RI-RS HFX: set-up of the geometry,                       Execution time   11.4 s
-RI-RS HFX: first exchange build,                         Execution time    0.9 s
+RI-RS HFX: set-up of the geometry,                       Execution time   10.5 s
+RI-RS HFX: first exchange build,                         Execution time    0.7 s
 ```
 
 The set-up (RI basis, RI-RS grid and fit coefficients $Z_{\ell P}$) is done once for a geometry. The
-SCF converges in 11 steps to the total energy -251.75273 Ha, and the whole calculation takes about
-20 s on 32 cores. For a molecule, set `PERIODIC NONE` in the sections
+SCF converges in 8 steps to the total energy -251.74478 Ha, and the whole calculation takes about 20
+s on 32 cores. For a molecule, set `PERIODIC NONE` in the sections
 [CELL](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL) and [POISSON](#CP2K_INPUT.FORCE_EVAL.DFT.POISSON) (with a
 Poisson solver for non-periodic systems). More inputs (molecules, wires, slabs and three-dimensional
 cells with all four interactions, UKS, ADMM, RI basis sets from `&KIND`) are in the directory

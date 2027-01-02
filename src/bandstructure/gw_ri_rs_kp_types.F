@@ -24,8 +24,7 @@ MODULE gw_ri_rs_kp_types
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_kp_types'
 
    PUBLIC :: rpa_forces_stress_type
-   PUBLIC :: gamma_atom_projection_type, gamma_correction_type, gwkp_type, &
-             sigma_projection_type
+   PUBLIC :: gamma_correction_type, gwkp_type, sigma_projection_type
 
    ! Γ-point correction of W per real-space cell R, kept factored from the grid vectors:
    ! head_cell_tau(R,τ) multiplies Z_l0 Z_l'0*, and the wing of R at τ is
@@ -34,12 +33,6 @@ MODULE gw_ri_rs_kp_types
       COMPLEX(KIND=dp), ALLOCATABLE :: head_cell_tau(:, :), wing_cartesian(:, :, :), &
                                        wing_cell_frequency(:, :, :)
    END TYPE gamma_correction_type
-
-   TYPE gamma_atom_projection_type
-      INTEGER                    :: first = 0
-      INTEGER, ALLOCATABLE       :: positions(:)
-      REAL(KIND=dp), ALLOCATABLE :: values(:, :)
-   END TYPE gamma_atom_projection_type
 
    ! One matrix job per native inversion pair; every target keeps its own orbital.
    TYPE sigma_projection_type

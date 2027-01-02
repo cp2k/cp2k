@@ -950,12 +950,13 @@ CONTAINS
 !> \param matrix_ks ...
 !> \param energy ...
 !> \param calculate_forces ...
+!> \param just_energy ...
 ! **************************************************************************************************
-   SUBROUTINE hfx_ks_matrix_kp(qs_env, matrix_ks, energy, calculate_forces)
+   SUBROUTINE hfx_ks_matrix_kp(qs_env, matrix_ks, energy, calculate_forces, just_energy)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(IN)                                :: calculate_forces
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'hfx_ks_matrix_kp'
 
@@ -1060,7 +1061,8 @@ CONTAINS
                                         x_data(irep, 1)%ri_rs_first_geometry, matrix_ks_orb, &
                                         rho_ao_orb, ehfx, s_mstruct_changed, &
                                         x_data(irep, 1)%general_parameter%fraction, &
-                                        x_data(irep, 1)%potential_parameter, calculate_forces, use_virial)
+                                        x_data(irep, 1)%potential_parameter, calculate_forces, use_virial, &
+                                        .NOT. (calculate_forces .OR. just_energy))
          ELSE
             correction_factor = 0.0_dp
             IF (x_data(irep, 1)%screening_parameter%do_initial_p_screening) THEN
@@ -1284,7 +1286,8 @@ CONTAINS
                                            x_data(irep, 1)%ri_rs_first_geometry, &
                                            matrix_ks_orb, rho_ao_orb, ehfx, s_mstruct_changed, &
                                            x_data(irep, 1)%general_parameter%fraction, &
-                                           x_data(irep, 1)%potential_parameter)
+                                           x_data(irep, 1)%potential_parameter, &
+                                           .NOT. (calculate_forces .OR. just_energy))
 
          ELSE
 
@@ -1383,7 +1386,7 @@ CONTAINS
                                               x_data(irep, 1)%ri_rs_first_geometry, &
                                               matrix_ks_orb, rho_ao_orb, ehfxrt, .FALSE., &
                                               x_data(irep, 1)%general_parameter%fraction, &
-                                              x_data(irep, 1)%potential_parameter)
+                                              x_data(irep, 1)%potential_parameter, .FALSE.)
 
             ELSE
                DO ispin = 1, mspin

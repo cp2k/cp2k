@@ -1177,16 +1177,18 @@ CONTAINS
 !> \param qs_env QS environment
 !> \param basis_type basis of the matrix
 !> \param omega Ewald parameter
+!> \param contraction Atom-local reference-to-optimized basis transformations.
 ! **************************************************************************************************
-   SUBROUTINE add_ewald_reciprocal_fm(fm_V, qs_env, basis_type, omega)
+   SUBROUTINE add_ewald_reciprocal_fm(fm_V, qs_env, basis_type, omega, contraction)
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_V
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       REAL(KIND=dp), INTENT(IN)                          :: omega
+      TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
 
       REAL(KIND=dp), PARAMETER                           :: gamma_q(3, 1) = 0.0_dp
 
-      CALL sum_ewald_reciprocal(qs_env, basis_type, omega, gamma_q, fm_V=fm_V)
+      CALL sum_ewald_reciprocal(qs_env, basis_type, omega, gamma_q, fm_V=fm_V, contraction=contraction)
    END SUBROUTINE add_ewald_reciprocal_fm
 
 ! **************************************************************************************************
@@ -1289,7 +1291,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'sum_ewald_reciprocal'
       TYPE(atom_transform), ALLOCATABLE :: transforms(:)
       TYPE(fourier_kind_type), ALLOCATABLE :: kinds(:)
-      INTEGER :: axis(3), handle, i, iq, lmax, max_prim, natom, nb, nc, ndim, nr, nangle, nrad, batch_size
+      INTEGER :: axis(3), first, handle, i, iq, last, lmax, max_prim, n_opt, natom, nb, nc, ndim, nr, nangle, nrad, batch_size
       INTEGER, ALLOCATABLE :: bf_start(:), bf_end(:)
       INTEGER, DIMENSION(:), POINTER :: row_indices, col_indices
       LOGICAL, ALLOCATABLE :: atom_needed(:)
@@ -1319,22 +1321,34 @@ CONTAINS
       IF (PRESENT(without_q_plus_G_zero)) THEN
          CPASSERT(.NOT. without_q_plus_G_zero .OR. ndim >= 2)
       END IF
-      nr = nb
-      nc = nb
       IF (distributed) THEN
          CALL cp_fm_get_info(fm_V, nrow_local=nr, ncol_local=nc, row_indices=row_indices, col_indices=col_indices)
          IF (nr == 0 .OR. nc == 0) THEN
             CALL timestop(handle)
             RETURN
          END IF
-         ALLOCATE (atom_needed(SIZE(particles)))
+      END IF
+      n_opt = nb
+      IF (PRESENT(contraction)) CALL init_atom_transforms(contraction, bf_start, bf_end, transforms, n_opt)
+      IF (distributed) THEN
+         CPASSERT(fm_V%matrix_struct%nrow_global == n_opt)
+         CPASSERT(fm_V%matrix_struct%ncol_global == n_opt)
+         ! atoms with a row or column first..last of the matrix on this rank
+         ALLOCATE (atom_needed(natom))
+         last = 0
          DO i = 1, natom
-            atom_needed(i) = ANY(row_indices(1:nr) >= bf_start(i) .AND. row_indices(1:nr) <= bf_end(i)) .OR. &
-                             ANY(col_indices(1:nc) >= bf_start(i) .AND. col_indices(1:nc) <= bf_end(i))
+            first = last + 1
+            IF (PRESENT(contraction)) THEN
+               last = last + SIZE(contraction(i)%array, 2)
+            ELSE
+               last = bf_end(i)
+            END IF
+            atom_needed(i) = ANY(row_indices(1:nr) >= first .AND. row_indices(1:nr) <= last) .OR. &
+                             ANY(col_indices(1:nc) >= first .AND. col_indices(1:nc) <= last)
          END DO
-      ELSE IF (PRESENT(contraction)) THEN
-         CALL init_atom_transforms(contraction, bf_start, bf_end, transforms, nr)
-         nc = nr
+      ELSE
+         nr = n_opt
+         nc = n_opt
          CPASSERT(SIZE(V_k, 1) == nr .AND. SIZE(V_k, 2) == nc)
       END IF
       CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim, atom_needed)
@@ -1428,6 +1442,10 @@ CONTAINS
          nt = MERGE(batch_size, 4*batch_size + 1, ndim == 3)
          IF (distributed) THEN
             ALLOCATE (pairs%rows(nr, 2*nt), pairs%cols(nc, 2*nt))
+            IF (ALLOCATED(transforms)) THEN
+               ALLOCATE (pairs%right(n_opt, nt))
+               IF (ndim < 3) ALLOCATE (pairs%left(n_opt, nt))
+            END IF
          ELSE
             ALLOCATE (pairs%right(nr, nt))
             IF (paired) THEN
@@ -1436,10 +1454,10 @@ CONTAINS
             ELSE
                ALLOCATE (pairs%left(nr, nt))
             END IF
-            IF (ALLOCATED(transforms)) THEN
-               ALLOCATE (pairs%ref_right(nb, nt))
-               IF (ndim < 3) ALLOCATE (pairs%ref_left(nb, nt))
-            END IF
+         END IF
+         IF (ALLOCATED(transforms)) THEN
+            ALLOCATE (pairs%ref_right(nb, nt))
+            IF (ndim < 3) ALLOCATE (pairs%ref_left(nb, nt))
          END IF
          ALLOCATE (plus(nb), moments(0:lmax + 1, 3), primitive(max_prim, 0:0))
          IF (ndim == 3) THEN
@@ -1552,19 +1570,36 @@ CONTAINS
          REAL(KIND=dp), INTENT(IN)                          :: weight
          COMPLEX(KIND=dp), INTENT(IN)                       :: x(:), y(:)
 
-         IF (distributed) THEN
-            pairs%rows(:, 2*j - 1) = weight*REAL(x(row_indices(1:nr)), dp)
-            pairs%rows(:, 2*j) = weight*AIMAG(x(row_indices(1:nr)))
-            pairs%cols(:, 2*j - 1) = REAL(y(col_indices(1:nc)), dp)
-            pairs%cols(:, 2*j) = AIMAG(y(col_indices(1:nc)))
-         ELSE IF (ALLOCATED(pairs%ref_right)) THEN
+         IF (ALLOCATED(pairs%ref_right)) THEN
             pairs%ref_right(:, j) = y
             IF (ALLOCATED(pairs%ref_left)) pairs%ref_left(:, j) = weight*x
+         ELSE IF (distributed) THEN
+            CALL store_rows_and_columns(pairs, j, weight, x, y)
          ELSE
             pairs%left(:, j) = CMPLX(weight*REAL(x, dp), weight*AIMAG(x), KIND=dp)
             pairs%right(:, j) = y
          END IF
       END SUBROUTINE add_term
+
+! **************************************************************************************************
+!> \brief Real and imaginary part of one weighted outer product for the local rows and columns.
+!> \param pairs batch of column pairs
+!> \param j term index
+!> \param weight factor multiplying the product
+!> \param x left vector
+!> \param y conjugate right vector
+! **************************************************************************************************
+      PURE SUBROUTINE store_rows_and_columns(pairs, j, weight, x, y)
+         TYPE(column_pairs), INTENT(INOUT)                  :: pairs
+         INTEGER, INTENT(IN)                                :: j
+         REAL(KIND=dp), INTENT(IN)                          :: weight
+         COMPLEX(KIND=dp), INTENT(IN)                       :: x(:), y(:)
+
+         pairs%rows(:, 2*j - 1) = weight*REAL(x(row_indices(1:nr)), dp)
+         pairs%rows(:, 2*j) = weight*AIMAG(x(row_indices(1:nr)))
+         pairs%cols(:, 2*j - 1) = REAL(y(col_indices(1:nc)), dp)
+         pairs%cols(:, 2*j) = AIMAG(y(col_indices(1:nc)))
+      END SUBROUTINE store_rows_and_columns
 
 ! **************************************************************************************************
 !> \brief Apply the n assembled rank-one terms to the selected matrix.
@@ -1580,12 +1615,26 @@ CONTAINS
 
          INTEGER                                            :: first, j, last, width
 
+         IF (ALLOCATED(transforms)) THEN
+            CALL transform_panel(transforms, nt, pairs%ref_right, pairs%right, expand=.FALSE., atom_needed=atom_needed)
+         END IF
          IF (distributed) THEN
+            IF (ALLOCATED(transforms)) THEN
+               IF (PRESENT(factors)) THEN
+                  DO j = 1, nt
+                     CALL store_rows_and_columns(pairs, j, factors(j), pairs%right(:, j), pairs%right(:, j))
+                  END DO
+               ELSE
+                  CALL transform_panel(transforms, nt, pairs%ref_left, pairs%left, expand=.FALSE., atom_needed=atom_needed)
+                  DO j = 1, nt
+                     CALL store_rows_and_columns(pairs, j, 1.0_dp, pairs%left(:, j), pairs%right(:, j))
+                  END DO
+               END IF
+            END IF
             CALL dgemm('N', 'T', nr, nc, 2*nt, 1.0_dp, pairs%rows, nr, pairs%cols, nc, &
                        1.0_dp, fm_V%local_data, SIZE(fm_V%local_data, 1))
          ELSE
             IF (ALLOCATED(transforms)) THEN
-               CALL transform_panel(transforms, nt, pairs%ref_right, pairs%right, expand=.FALSE.)
                IF (paired_q(iq)) THEN
                   ! Re(F F^H) = Re(F) Re(F)^T + Im(F) Im(F)^T. Leave Im(V) untouched.
                   DO j = 1, nt
@@ -1904,29 +1953,36 @@ CONTAINS
 !> \param input Input vectors
 !> \param output Transformed vectors
 !> \param expand Apply U instead of Uᵀ
+!> \param atom_needed output is only computed for these atoms, undefined for the others; all if not present
 ! **************************************************************************************************
-   SUBROUTINE transform_panel(transforms, nt, input, output, expand)
+   SUBROUTINE transform_panel(transforms, nt, input, output, expand, atom_needed)
       TYPE(atom_transform), INTENT(IN)                   :: transforms(:)
       INTEGER, INTENT(IN)                                :: nt
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(IN)          :: input(:, :)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(INOUT)       :: output(:, :)
       LOGICAL, INTENT(IN)                                :: expand
+      LOGICAL, INTENT(IN), OPTIONAL                      :: atom_needed(:)
 
       INTEGER                                            :: i, iopt, iref, nopt, nref
+      LOGICAL                                            :: needed
 
       iref = 1
       iopt = 1
+      needed = .TRUE.
       DO i = 1, SIZE(transforms)
          nref = SIZE(transforms(i)%U, 1)
          nopt = SIZE(transforms(i)%U, 2)
-         IF (nopt == 0) THEN
-            IF (expand) output(iref:iref + nref - 1, 1:nt) = z_zero
-         ELSE IF (expand) THEN
-            CALL zgemm('N', 'N', nref, nt, nopt, z_one, transforms(i)%U, nref, &
-                       input(iopt, 1), SIZE(input, 1), z_zero, output(iref, 1), SIZE(output, 1))
-         ELSE
-            CALL zgemm('T', 'N', nopt, nt, nref, z_one, transforms(i)%U, nref, &
-                       input(iref, 1), SIZE(input, 1), z_zero, output(iopt, 1), SIZE(output, 1))
+         IF (PRESENT(atom_needed)) needed = atom_needed(i)
+         IF (needed) THEN
+            IF (nopt == 0) THEN
+               IF (expand) output(iref:iref + nref - 1, 1:nt) = z_zero
+            ELSE IF (expand) THEN
+               CALL zgemm('N', 'N', nref, nt, nopt, z_one, transforms(i)%U, nref, &
+                          input(iopt, 1), SIZE(input, 1), z_zero, output(iref, 1), SIZE(output, 1))
+            ELSE
+               CALL zgemm('T', 'N', nopt, nt, nref, z_one, transforms(i)%U, nref, &
+                          input(iref, 1), SIZE(input, 1), z_zero, output(iopt, 1), SIZE(output, 1))
+            END IF
          END IF
          iref = iref + nref
          iopt = iopt + nopt

@@ -15,18 +15,15 @@
 !>        and the transform of MO-diagonal Σ^c shifts to the AO basis. Physics and notation: gw_ri_rs_Gamma_q0_corr.
 ! **************************************************************************************************
 MODULE gw_gamma_q0_corr
-   USE atomic_kind_types,               ONLY: atomic_kind_type
-   USE auto_ri_types,                   ONLY: auto_ri_contract_ri_matrix,&
+   USE auto_ri_types,                   ONLY: atom_contractions,&
                                               auto_ri_contract_ri_vector
-   USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type
    USE commutator_rpnl,                 ONLY: build_com_mom_nl
-   USE constants_operator,              ONLY: operator_verfc
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_create, dbcsr_desymmetrize, dbcsr_get_info, dbcsr_p_type, dbcsr_release, &
-        dbcsr_scale, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_reserve_all_blocks
+        dbcsr_create, dbcsr_desymmetrize, dbcsr_p_type, dbcsr_release, dbcsr_scale, dbcsr_set, &
+        dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               cp_dbcsr_sm_fm_multiply,&
@@ -41,7 +38,6 @@ MODULE gw_gamma_q0_corr
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_get_info,&
-                                              cp_fm_maxabsval,&
                                               cp_fm_release,&
                                               cp_fm_set_all,&
                                               cp_fm_to_fm,&
@@ -59,11 +55,7 @@ MODULE gw_gamma_q0_corr
    USE input_constants,                 ONLY: ri_rs_Gamma_static_cohsex,&
                                               tensor_Gamma_static_cohsex
    USE kinds,                           ONLY: dp
-   USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal,&
-                                              build_2c_coulomb_matrix_kp
-   USE kpoint_types,                    ONLY: kpoint_create,&
-                                              kpoint_release,&
-                                              kpoint_type
+   USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: pi,&
                                               twopi
@@ -75,12 +67,12 @@ MODULE gw_gamma_q0_corr
    USE post_scf_bandstructure_utils,    ONLY: G_occ_vir_column_factors
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
-   USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              qs_kind_type
+   USE qs_kind_types,                   ONLY: qs_kind_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_operators_ao,                 ONLY: build_exp_abs_z_matrix,&
                                               build_lin_mom_matrix
-   USE ri_rs_api,                       ONLY: charges_of_ri_functions,&
+   USE ri_rs_api,                       ONLY: contracted_ri_charges,&
+                                              erfc_operator,&
                                               madelung_constant_3d,&
                                               ri_2c_matrix_gamma
    USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
@@ -300,14 +292,14 @@ CONTAINS
 !>        -2 log(2 |sin(qL/2)|)/L times the RI charge product.
 !>        2D slab:
 !>
-!>          V_PQ(0) = Σ_{L∈box} (P0|erfc(ω_s r)/r|QL)
+!>          V_PQ(0) = Σ_L (P0|erfc(ω_s r)/r|QL)
 !>                  + Re Σ_p [F_p ρ_P(p) ρ_Q(p)* + Σ_i w_i(p) R_PQ(p, k_i)] ,
 !>
 !>        p the in-plane reciprocal vectors, F_p = 2π erfc(p/2ω_s)/(A p), F_0 = −2√π/(A ω_s),
 !>        Σ_i the Gauss-Legendre quadrature of the k_z integral, ρ_P(k) = ∫ dr φ_P(r) e^(−ik·r).
 !>        3D bulk:
 !>
-!>          V_PQ(0) = Σ_{L∈box} (P0|erfc(ωr)/r|QL)
+!>          V_PQ(0) = Σ_L (P0|erfc(ωr)/r|QL)
 !>                  + (4π/Ω) Σ_{G≠0} exp(−G²/4ω²)/G² ρ_P(G) ρ_Q(G)* − π/(Ωω²) c_P c_Q .
 !>        AUTO_RI: V_pq(0) = Σ_PQ U_Pp V_PQ(0) U_Qq.
 !> \param qs_env QS environment, for cell, particles and the RI_AUX basis
@@ -318,102 +310,29 @@ CONTAINS
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'q0_corr_coulomb_at_zero'
-      REAL(KIND=dp), PARAMETER                           :: eps_imag_V0 = 1.0E-10_dp, &
-                                                            omega_height = 5.0_dp, &
+      REAL(KIND=dp), PARAMETER                           :: omega_height = 5.0_dp, &
                                                             omega_rc_3d = 8.0_dp
 
-      INTEGER                                            :: handle, ikind, ipgf, iset, n_images, &
-                                                            n_V, ndim, re_im, size_box
-      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: sizes_V
-      REAL(KIND=dp)                                      :: alpha_min, ewald_omega, height_min, &
-                                                            max_imag, max_real, mu_min, omega_eff, &
-                                                            r_c
-      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
+      INTEGER                                            :: handle, n_images
+      REAL(KIND=dp)                                      :: ewald_omega, height_min, r_c
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(cp_fm_struct_type), POINTER                   :: struct_V
-      TYPE(cp_fm_type)                                   :: fm_V, fm_work
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_V
-      TYPE(gto_basis_set_type), POINTER                  :: basis
-      TYPE(kpoint_type), POINTER                         :: kpoints_zero
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_V
       TYPE(q0_corr_type), POINTER                        :: qc
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       CALL timeset(routineN, handle)
 
-      CALL get_qs_env(qs_env=qs_env, particle_set=particle_set, cell=cell, &
-                      qs_kind_set=qs_kind_set, atomic_kind_set=atomic_kind_set)
-
-      ! Private one-point k-point set at q = 0, leaving kpoints_chi_eps_W untouched.
-      NULLIFY (kpoints_zero)
-      CALL kpoint_create(kpoints_zero)
-      ALLOCATE (kpoints_zero%xkp(3, 1))
-      kpoints_zero%xkp(:, 1) = 0.0_dp
-      kpoints_zero%nkp = 1
-      kpoints_zero%kp_scheme = "GENERAL"
-      ! The box of the lattice sum comes from nkp_grid, so keep the production mesh here.
-      kpoints_zero%nkp_grid = bs_env%nkp_grid_chi_eps_W_orig
-
-      ! mat_V(1, 1) = Re V(0), mat_V(1, 2) = Im V(0), all blocks reserved and zeroed, in the layout
-      ! of mat_RI_RI; with AUTO_RI of the reference functions (blocks of the atoms as mat_RI_RI)
-      NULLIFY (mat_V, struct_V)
-      ALLOCATE (mat_V(1:1, 2))
-      IF (bs_env%auto_ri%enabled) THEN
-         n_V = SUM(bs_env%auto_ri%sizes_ref_RI)
-         ALLOCATE (sizes_V(SIZE(bs_env%auto_ri%sizes_ref_RI)))
-         sizes_V(:) = bs_env%auto_ri%sizes_ref_RI
-      ELSE
-         n_V = bs_env%n_RI
-         CALL dbcsr_get_info(bs_env%mat_RI_RI%matrix, row_blk_size=sizes_V)
-      END IF
-      DO re_im = 1, 2
-         NULLIFY (mat_V(1, re_im)%matrix)
-         ALLOCATE (mat_V(1, re_im)%matrix)
-         CALL dbcsr_create(mat_V(1, re_im)%matrix, template=bs_env%mat_RI_RI%matrix, &
-                           row_blk_size=sizes_V, col_blk_size=sizes_V)
-         CALL dbcsr_reserve_all_blocks(mat_V(1, re_im)%matrix)
-         CALL dbcsr_set(mat_V(1, re_im)%matrix, 0.0_dp)
-      END DO
-      IF (bs_env%auto_ri%enabled) DEALLOCATE (sizes_V)
-      CALL cp_fm_struct_create(struct_V, template_fmstruct=bs_env%fm_struct_RI_RI, &
-                               nrow_global=n_V, ncol_global=n_V)
-
+      CALL get_qs_env(qs_env=qs_env, cell=cell)
       qc => bs_env%q0_corr
-      ndim = COUNT(cell%perd /= 0)
-      IF (ndim < 3) THEN
-         ! Use the chain repeat or the shortest slab height to scale the Ewald parameter.
-         IF (ndim == 1) THEN
-            height_min = NORM2(cell%hmat(:, FINDLOC(cell%perd, 1, DIM=1)))
-         ELSE
-            height_min = twopi/MAXVAL(NORM2(qc%b_recip(:, 1:2), DIM=1))
-         END IF
+      SELECT CASE (qc%geometry)
+      CASE (q0_corr_wire)
+         ewald_omega = omega_height/NORM2(cell%hmat(:, FINDLOC(cell%perd, 1, DIM=1)))
+      CASE (q0_corr_slab)
+         ! ω from the shortest height of the layer cell
+         height_min = twopi/MAXVAL(NORM2(qc%b_recip(:, 1:2), DIM=1))
          ewald_omega = omega_height/height_min
-         ! Most diffuse pair of RI_AUX primitives: μ_min = α_min/2 (a = b = α_min).
-         alpha_min = HUGE(1.0_dp)
-         DO ikind = 1, SIZE(qs_kind_set)
-            NULLIFY (basis)
-            CALL get_qs_kind(qs_kind_set(ikind), basis_set=basis, basis_type="RI_AUX")
-            IF (.NOT. ASSOCIATED(basis)) CYCLE
-            DO iset = 1, basis%nset
-               DO ipgf = 1, basis%npgf(iset)
-                  alpha_min = MIN(alpha_min, basis%zet(ipgf, iset))
-               END DO
-            END DO
-         END DO
-         mu_min = 0.5_dp*alpha_min
-         ! Effective erfc decay rate of that pair, ω_eff² = μ ω_s²/(μ + ω_s²).
-         omega_eff = SQRT(mu_min*ewald_omega**2/(mu_min + ewald_omega**2))
-         ! Cover the requested erfc tail for diffuse functions and short chain repeats.
-         IF (ndim == 1) THEN
-            size_box = 1 + CEILING(LOG(1.0_dp + 2.0_dp*CEILING(8.0_dp/(omega_eff*height_min)))/LOG(3.0_dp))
-         ELSE IF (omega_eff*height_min >= 4.0_dp) THEN
-            size_box = 2
-         ELSE
-            size_box = 3
-         END IF
-         kpoints_zero%nkp_grid = [1, 1, 1]
-      ELSE
-         ! Ewald parameter ω = 8/r_c, r_c = ((N−1)/2) h_min the image-box radius, N = 3^(S−1) images
+      CASE DEFAULT
+         ! Ewald parameter ω = 8/r_c, r_c = ((N−1)/2) h_min the range of erfc(ωr)/r, N = 3^(S−1) images
          ! per direction (S = size_lattice_sum_V), h_min = min_α 2π/|b_α|.
          n_images = 3**(bs_env%size_lattice_sum_V - 1)
          IF (n_images < 3) THEN
@@ -423,44 +342,17 @@ CONTAINS
          height_min = twopi/MAXVAL(NORM2(qc%b_recip, DIM=1))
          r_c = 0.5_dp*REAL(n_images - 1, dp)*height_min
          ewald_omega = omega_rc_3d/r_c
-         size_box = bs_env%size_lattice_sum_V
-      END IF
-      CALL build_2c_coulomb_matrix_kp(mat_V, kpoints_zero, basis_type="RI_AUX", cell=cell, &
-                                      particle_set=particle_set, qs_kind_set=qs_kind_set, &
-                                      atomic_kind_set=atomic_kind_set, size_lattice_sum=size_box, &
-                                      operator_type=operator_verfc, ikp_start=1, ikp_end=1, omega=ewald_omega)
+      END SELECT
 
-      ! Re V(0) is kept in qc%fm_V_zero, which the regular W path reuses; AUTO_RI:
-      ! V_pq(0) = Σ_PQ U_Pp V_PQ(0) U_Qq
-      CALL cp_fm_create(fm_V, struct_V)
-      CALL cp_fm_set_all(fm_V, 0.0_dp)
-      CALL copy_dbcsr_to_fm(mat_V(1, 1)%matrix, fm_V)
-      CALL add_ewald_reciprocal(fm_V, qs_env, "RI_AUX", ewald_omega)
-      CALL cp_fm_maxabsval(fm_V, max_real)
-      CALL cp_fm_create(qc%fm_V_zero, bs_env%fm_struct_RI_RI)
-      IF (bs_env%auto_ri%enabled) THEN
-         CALL auto_ri_contract_ri_matrix(bs_env%auto_ri, fm_V, qc%fm_V_zero)
-      ELSE
-         CALL cp_fm_to_fm(fm_V, qc%fm_V_zero)
-      END IF
-      CALL cp_fm_release(fm_V)
+      ! V(0) = Σ_L (P0|erfc(ωr)/r|QL) + reciprocal Ewald sum, kept in qc%fm_V_zero, which the regular
+      ! W path reuses; the contraction is not allocated without AUTO_RI
+      CALL ri_2c_matrix_gamma(qs_env, fm_V, bs_env%fm_struct_RI_RI, erfc_operator(ewald_omega), bs_env%auto_ri)
+      CALL atom_contractions(bs_env%auto_ri, contraction)
+      CALL add_ewald_reciprocal(fm_V(1, 1), qs_env, "RI_AUX", ewald_omega, contraction)
+      ! hands over the matrix without a copy
+      qc%fm_V_zero = fm_V(1, 1)
+      DEALLOCATE (fm_V)
       qc%V_zero_cached = .TRUE.
-
-      ! Im V(0), checked on the distributed matrix.
-      CALL cp_fm_create(fm_work, struct_V)
-      CALL cp_fm_set_all(fm_work, 0.0_dp)
-      CALL copy_dbcsr_to_fm(mat_V(1, 2)%matrix, fm_work)
-      CALL cp_fm_maxabsval(fm_work, max_imag)
-      CALL cp_fm_release(fm_work)
-      CALL cp_fm_struct_release(struct_V)
-      CALL dbcsr_deallocate_matrix_set(mat_V)
-      DEALLOCATE (kpoints_zero%xkp)
-      CALL kpoint_release(kpoints_zero)
-
-      ! Im V(0) = 0 for a centrosymmetric image box.
-      IF (max_imag > eps_imag_V0*MAX(1.0_dp, max_real)) THEN
-         CPABORT('Gamma-point correction: V(q=0) came back complex')
-      END IF
 
       CALL timestop(handle)
 
@@ -881,11 +773,9 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: charge_cplx
       REAL(KIND=dp)                                      :: norm_c
 
-      ! charges_of_ri_functions returns c_P as complex numbers; they are real.
-      ALLOCATE (charge_cplx(n_ri_aux(bs_env)))
-      CALL charges_of_ri_functions(qs_env, charge_cplx)
-      CALL ri_aux_vector_to_fit_basis(bs_env, REAL(charge_cplx, dp), c_hat)
-      DEALLOCATE (charge_cplx)
+      ! the real charges c_P are returned as complex numbers
+      CALL contracted_ri_charges(bs_env%auto_ri, SIZE(c_hat), qs_env, charge_cplx)
+      c_hat(:) = REAL(charge_cplx, dp)
       norm_c = NORM2(c_hat)
       IF (norm_c <= 0.0_dp) THEN
          CPABORT('RI-RS: the RI_AUX basis carries no charge at all (c_P = 0 for all P)')

@@ -16,6 +16,7 @@ MODULE aux_basis_set
    USE kinds,                           ONLY: default_string_length,&
                                               dp
    USE orbital_pointers,                ONLY: indco,&
+                                              init_orbital_pointers,&
                                               nco,&
                                               ncoset,&
                                               nso
@@ -66,6 +67,8 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: so
 
       CPASSERT(.NOT. ASSOCIATED(aux_basis))
+      ! the functions of aux_basis can have a larger l than all orbital basis functions
+      CALL init_orbital_pointers(MAXVAL(lmax(1:nsets)))
       ALLOCATE (aux_basis)
       !
       aux_basis%name = bsname

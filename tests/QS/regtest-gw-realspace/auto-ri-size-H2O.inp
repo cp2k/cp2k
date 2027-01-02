@@ -50,7 +50,6 @@
         NUM_TIME_FREQ_POINTS 10
         &RI_RS
           &AUTO_RI
-            OCC_EMPTY_FRONTIER_ORBITAL_WINDOW [eV] 5
             ! Request 14 of the 16 retained modes so the size does not depend on their cutoff.
             RI_AO_RATIO 2.0
           &END AUTO_RI

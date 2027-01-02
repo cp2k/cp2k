@@ -11,7 +11,8 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE ri_rs_kp_metric_and_coulomb_matrices
-   USE auto_ri_types,                   ONLY: auto_ri_contract_ri_vector,&
+   USE auto_ri_types,                   ONLY: atom_contractions,&
+                                              auto_ri_contract_ri_vector,&
                                               auto_ri_type
    USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
                                               gto_basis_set_type
@@ -19,7 +20,6 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
                                               pbc,&
                                               real_to_scaled
    USE cp_array_utils,                  ONLY: cp_2d_r_p_type
-   USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_cfm_diag,                     ONLY: cp_cfm_heevd_array
    USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
                                               dbcsr_distribution_release,&
@@ -30,9 +30,7 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_dbcsr_to_local,&
                                               cp_dbcsr_dist2d_to_dist
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release,&
-                                              cp_fm_struct_type
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_get_info,&
                                               cp_fm_release,&
@@ -90,8 +88,8 @@ MODULE ri_rs_kp_metric_and_coulomb_matrices
    END TYPE metric_block_type
 
    PUBLIC :: compute_ri_interaction_q, compute_metric_inverse_at_q_zero, &
-             coulomb_matrix_from_K_q, atom_contractions, &
-             ri_2c_integrals_of_all_cells, charges_of_ri_functions, ri_2c_integrals_cells_to_q, &
+             coulomb_matrix_from_K_q, contracted_ri_charges, &
+             ri_2c_integrals_of_all_cells, ri_2c_integrals_cells_to_q, &
              neutralise_fitted_ll_charge
 
 CONTAINS
@@ -130,7 +128,7 @@ CONTAINS
                                         ri_rs_kp%ri_matrix_struct, ri_rs_kp%auto_ri)
       CALL ri_2c_integrals_cells_to_q(ri_rs_kp%metric_lattice, ri_rs_kp%metric_lattice_cells, &
                                       [0.0_dp, 0.0_dp, 0.0_dp], M_metric)
-      CALL contracted_ri_charges(ri_rs_kp, qs_env, charge_direction)
+      CALL contracted_ri_charges(ri_rs_kp%auto_ri, ri_rs_kp%n_RI, qs_env, charge_direction)
       charge_norm = SQRT(REAL(DOT_PRODUCT(charge_direction, charge_direction), dp))
       charge_direction(:) = charge_direction/charge_norm
       IF (ri_rs_kp%keep_derivative_intermediates) THEN
@@ -355,7 +353,7 @@ CONTAINS
          ! Include the slab correction before both the fit and the transformation for its adjoint.
          IF (PRESENT(slab_shift) .AND. q_by_rank(iq, para_env%mepos) == ri_rs_kp%iq_zero) THEN
             IF (slab_shift /= 0.0_dp) THEN
-               CALL contracted_ri_charges(ri_rs_kp, qs_env, direction)
+               CALL contracted_ri_charges(ri_rs_kp%auto_ri, ri_rs_kp%n_RI, qs_env, direction)
                CALL zgerc(n_RI, n_RI, slab_shift*z_one, direction, 1, direction, 1, coulomb, n_RI)
                IF (ri_rs_kp%keep_derivative_intermediates) CALL MOVE_ALLOC(direction, ri_rs_kp%slab_charge)
             END IF
@@ -639,31 +637,6 @@ CONTAINS
    END SUBROUTINE coulomb_matrix_from_K_q
 
 ! **************************************************************************************************
-!> \brief View the stored atom blocks without assembling a dense block-diagonal matrix.
-!> \param auto_ri Optimized RI basis
-!> \param contraction Left unallocated for an explicit RI basis
-! **************************************************************************************************
-   SUBROUTINE atom_contractions(auto_ri, contraction)
-      TYPE(auto_ri_type), INTENT(IN), TARGET             :: auto_ri
-      TYPE(cp_2d_r_p_type), ALLOCATABLE, INTENT(OUT)     :: contraction(:)
-
-      INTEGER                                            :: first, i, nopt, nref
-
-      IF (.NOT. auto_ri%enabled) RETURN
-      CPASSERT(auto_ri%ready .AND. ALLOCATED(auto_ri%sizes_ref_RI))
-      ALLOCATE (contraction(SIZE(auto_ri%sizes_opt_RI)))
-      DO i = 1, SIZE(contraction)
-         first = auto_ri%U_Pp_atom_offset(i)
-         nref = auto_ri%sizes_ref_RI(i)
-         nopt = auto_ri%sizes_opt_RI(i)
-         contraction(i)%array(1:nref, 1:nopt) => auto_ri%U_Pp_atom(first:first + nref*nopt - 1)
-         IF (ANY(SUM(contraction(i)%array**2, DIM=1) <= TINY(1.0_dp))) THEN
-            CPABORT('Empty AUTO_RI contraction column')
-         END IF
-      END DO
-   END SUBROUTINE atom_contractions
-
-! **************************************************************************************************
 !> \brief Form distributed I_PQ(R) = (φ_P,0 | v | φ_Q,R) over every screened neighbor cell.
 !>
 !> The finite-range potential v and the Gaussian screening radii determine the cell set.
@@ -676,8 +649,8 @@ CONTAINS
 !> \param regularization ...
 !> \param qs_env ...
 !> \param basis_set_RI RI basis per kind (with AUTO_RI the reference pool)
-!> \param ri_matrix_struct Layout of the working RI basis, created from the basis sizes if absent
-!> \param auto_ri Contract the metric before storing each lattice image. Omit for the GW reference metric.
+!> \param ri_matrix_struct Layout of the working RI basis
+!> \param auto_ri contracts each matrix before it is stored, if AUTO_RI is used
 ! **************************************************************************************************
    SUBROUTINE ri_2c_integrals_of_all_cells(fm_R, cells, potential, regularization, qs_env, basis_set_RI, &
                                            ri_matrix_struct, auto_ri)
@@ -688,8 +661,8 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(gto_basis_set_p_type), DIMENSION(:), &
          INTENT(IN)                                      :: basis_set_RI
-      TYPE(cp_fm_struct_type), OPTIONAL, POINTER         :: ri_matrix_struct
-      TYPE(auto_ri_type), INTENT(IN), OPTIONAL, TARGET   :: auto_ri
+      TYPE(cp_fm_struct_type), POINTER                   :: ri_matrix_struct
+      TYPE(auto_ri_type), INTENT(IN), TARGET             :: auto_ri
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ri_2c_integrals_of_all_cells'
 
@@ -698,8 +671,6 @@ CONTAINS
       INTEGER, ALLOCATABLE, TARGET                       :: cell_map(:, :, :)
       INTEGER, CONTIGUOUS, POINTER                       :: col_sizes(:), occupied(:), sizes(:)
       TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
-      TYPE(cp_blacs_env_type), POINTER                   :: blacs
-      TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
       TYPE(dbcsr_distribution_type)                      :: distribution
       TYPE(dbcsr_type), ALLOCATABLE                      :: matrices(:)
       TYPE(distribution_2d_type), POINTER                :: dist_2d
@@ -713,12 +684,12 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (blacs, para, matrix_struct)
+      NULLIFY (para)
       CALL get_qs_env(qs_env, distribution_2d=dist_2d, particle_set=particles, qs_kind_set=qs_kinds, &
-                      blacs_env=blacs, para_env=para)
+                      para_env=para)
       ALLOCATE (sizes(SIZE(particles)))
       CALL get_particle_set(particles, qs_kinds, nsgf=sizes, basis=basis_set_RI)
-      IF (PRESENT(auto_ri)) CALL atom_contractions(auto_ri, contraction)
+      CALL atom_contractions(auto_ri, contraction)
       IF (ALLOCATED(contraction)) THEN
          CPASSERT(ALL(sizes == auto_ri%sizes_ref_RI))
          sizes(:) = auto_ri%sizes_opt_RI
@@ -772,15 +743,8 @@ CONTAINS
                               basis_set_RI, potential, do_kpoints=.TRUE., &
                               ext_kpoints=kpoints_ptr, regularization_RI=regularization, &
                               contraction=contraction)
-      IF (PRESENT(ri_matrix_struct)) THEN
-         matrix_struct => ri_matrix_struct
-      ELSE
-         ! The separate GW Gamma correction needs the uncontracted metric.
-         CALL cp_fm_struct_create(matrix_struct, context=blacs, nrow_global=SUM(sizes), &
-                                  ncol_global=SUM(sizes), para_env=para)
-      END IF
       DO icell = 1, ncells
-         CALL cp_fm_create(fm_R(icell), matrix_struct)
+         CALL cp_fm_create(fm_R(icell), ri_matrix_struct)
          IF (para%num_pe == 1) THEN
             CALL copy_dbcsr_to_local(matrices(icell), fm_R(icell)%local_data)
          ELSE
@@ -790,7 +754,6 @@ CONTAINS
       END DO
       CALL dbcsr_distribution_release(distribution)
       CALL release_neighbor_list_sets(neighbors)
-      IF (.NOT. PRESENT(ri_matrix_struct)) CALL cp_fm_struct_release(matrix_struct)
       DEALLOCATE (matrices, sizes)
 
       CALL timestop(handle)
@@ -896,23 +859,25 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Charges of the working RI functions without forming a dense block-diagonal contraction.
-!> \param ri_rs_kp RI basis and AUTO_RI contractions
+!> \param auto_ri AUTO_RI basis, if enabled
+!> \param n_RI number of RI functions of the fit
 !> \param qs_env reference basis
 !> \param charge unnormalised integrals of the RI functions
 ! **************************************************************************************************
-   SUBROUTINE contracted_ri_charges(ri_rs_kp, qs_env, charge)
-      TYPE(ri_rs_kp_type), INTENT(IN)                    :: ri_rs_kp
+   SUBROUTINE contracted_ri_charges(auto_ri, n_RI, qs_env, charge)
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
+      INTEGER, INTENT(IN)                                :: n_RI
       TYPE(qs_environment_type), POINTER                 :: qs_env
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: charge(:)
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: reference(:)
       REAL(KIND=dp), ALLOCATABLE                         :: contracted(:)
 
-      ALLOCATE (charge(ri_rs_kp%n_RI))
-      IF (ri_rs_kp%auto_ri%enabled) THEN
-         ALLOCATE (reference(SUM(ri_rs_kp%auto_ri%sizes_ref_RI)), contracted(ri_rs_kp%n_RI))
+      ALLOCATE (charge(n_RI))
+      IF (auto_ri%enabled) THEN
+         ALLOCATE (reference(SUM(auto_ri%sizes_ref_RI)), contracted(n_RI))
          CALL charges_of_ri_functions(qs_env, reference)
-         CALL auto_ri_contract_ri_vector(ri_rs_kp%auto_ri, REAL(reference, dp), contracted)
+         CALL auto_ri_contract_ri_vector(auto_ri, REAL(reference, dp), contracted)
          charge(:) = CMPLX(contracted, 0.0_dp, dp)
       ELSE
          CALL charges_of_ri_functions(qs_env, charge)

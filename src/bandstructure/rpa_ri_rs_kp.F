@@ -11,6 +11,7 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE rpa_ri_rs_kp
+   USE auto_ri_types,                   ONLY: read_auto_ri_input
    USE cp_control_types,                ONLY: dft_control_type
    USE gw_ri_rs_kp_types,               ONLY: gwkp_type
    USE gw_ri_rs_kp_utils,               ONLY: &
@@ -103,6 +104,8 @@ CONTAINS
       ! geometry, so that energies, forces and stress belong to one energy surface. bs_env is
       ! rebuilt at every geometry; the data of the first geometry are kept in mp2_env
       CALL section_vals_val_get(rpa_sec, "RESTART_FILE_NAME", c_val=restart_file_name)
+      ! RI_AO_RATIO is compared with that of the restart file
+      CALL read_auto_ri_input(qs_env%bs_env%auto_ri, section_vals_get_subs_vals(rpa_sec, "RI_RS%AUTO_RI"))
       CALL grid_and_auto_ri_from_first_geometry(qs_env%mp2_env%ri_rs_first_geometry, &
                                                 qs_env%bs_env%ri_rs, qs_env%bs_env%auto_ri, &
                                                 restart_file_name, calc_forces, particle_set, &
@@ -134,7 +137,8 @@ CONTAINS
          WRITE (u, '(T2,A)') ''
       END IF
 
-      ! the first geometry keeps its RI-RS grid and AUTO_RI basis for all later geometries
+      ! the first geometry keeps its RI-RS grid and AUTO_RI basis, optimized for the orbitals of the converged SCF,
+      ! for all later geometries
       CALL store_grid_and_auto_ri_of_first_geometry(qs_env%mp2_env%ri_rs_first_geometry, &
                                                     qs_env%bs_env%ri_rs, &
                                                     qs_env%bs_env%auto_ri, particle_set, para_env, &

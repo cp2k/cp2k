@@ -775,10 +775,6 @@ CONTAINS
                IF (ANY(cell%perd == 0 .AND. nkp_grid /= 1)) THEN
                   CPABORT("DFT%XC%HF%RI_RS requires one k-point along the nonperiodic direction")
                END IF
-               CALL section_vals_val_get(hf_sub_section, "CUTOFF_RADIUS_RI", explicit=explicit)
-               IF (explicit) CALL cp_abort(__LOCATION__, &
-                                           "DFT%XC%HF%RI_RS%CUTOFF_RADIUS_RI has no effect in "// &
-                                           "RI-RS Hartree-Fock exchange with k-points; remove it")
             END IF
             four_center_kp = PRESENT(nkp_grid) .AND. &
                              .NOT. (actual_x_data%do_hfx_ri .OR. actual_x_data%do_hfx_ri_rs)

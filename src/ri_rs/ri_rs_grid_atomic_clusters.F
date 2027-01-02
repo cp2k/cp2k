@@ -113,7 +113,8 @@ CONTAINS
 !> The automatic cluster (negative radius) takes the centre atom, its whole first shell of nearest
 !> neighbors, and further whole shells within 1.4 times the nearest-neighbor distance (for atoms
 !> other than H measured to the nearest atom other than H) in order of distance as long as the
-!> cluster has at most max_atoms_automatic_cluster atoms.
+!> cluster has at most max_atoms_automatic_cluster atoms. With max_atoms > 0, all shells, also the first
+!> one, enter only as long as the cluster has at most max_atoms atoms; max_atoms = 1: the centre atom alone.
 !> A shell of equidistant images is never split.
 !> \param particle_set Atoms in the reference cell.
 !> \param cell Simulation cell and periodicity.
@@ -123,9 +124,10 @@ CONTAINS
 !> \param cell_indices Integer cell translation for every image.
 !> \param centers Cartesian image centres.
 !> \param effective_radius Resolved nonnegative radius, in internal length units.
+!> \param max_atoms Largest number of atoms of the automatic cluster; negative: the default limit.
 ! **************************************************************************************************
    SUBROUTINE atoms_of_ri_rs_cluster(particle_set, cell, icenter_atom, radius, atom_indices, &
-                                     cell_indices, centers, effective_radius)
+                                     cell_indices, centers, effective_radius, max_atoms)
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
       INTEGER, INTENT(IN)                                :: icenter_atom
@@ -134,9 +136,10 @@ CONTAINS
       INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL        :: cell_indices(:, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT), OPTIONAL  :: centers(:, :)
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: effective_radius
+      INTEGER, INTENT(IN), OPTIONAL                      :: max_atoms
 
       INTEGER :: iatom, idim, iimage, image(3), image_max(3), image_min(3), image_shift(3), &
-         ishell_first, ishell_last, ix, iy, iz, max_images, nimages
+         ishell_first, ishell_last, ix, iy, iz, max_atoms_all_shells, max_images, nimages
       INTEGER, ALLOCATABLE                               :: atom_work(:), cell_work(:, :), order(:)
       LOGICAL, ALLOCATABLE                               :: in_cluster(:)
       REAL(KIND=dp)                                      :: center(3), center_atom(3), &
@@ -185,8 +188,10 @@ CONTAINS
       END DO
       IF (radius < 0.0_dp) THEN
          ! Sorted distances d_1 = 0 (centre) <= d_2 <= ...; a shell is a run of distances within
-         ! the tolerance of its first one. The first shell always enters; further shells are added
-         ! while the cluster has at most max_atoms_automatic_cluster atoms.
+         ! the tolerance of its first one. Without max_atoms, the first shell always enters; further shells are
+         ! added while the cluster has at most max_atoms_automatic_cluster atoms.
+         max_atoms_all_shells = 0
+         IF (PRESENT(max_atoms)) max_atoms_all_shells = max_atoms
          ALLOCATE (distance(nimages), order(nimages), in_cluster(nimages))
          DO iimage = 1, nimages
             distance(iimage) = NORM2(center_work(:, iimage) - center_atom)
@@ -203,7 +208,11 @@ CONTAINS
                    shell_distance_tolerance*distance(ishell_first)) EXIT
                ishell_last = ishell_last + 1
             END DO
-            IF (ishell_first > 2 .AND. ishell_last > max_atoms_automatic_cluster) EXIT
+            IF (max_atoms_all_shells > 0) THEN
+               IF (ishell_last > max_atoms_all_shells) EXIT
+            ELSE
+               IF (ishell_first > 2 .AND. ishell_last > max_atoms_automatic_cluster) EXIT
+            END IF
             in_cluster(order(ishell_first:ishell_last)) = .TRUE.
             cluster_radius = distance(ishell_last)
             ishell_first = ishell_last + 1

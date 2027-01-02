@@ -1,9 +1,13 @@
-# Displace the two atoms along all three directions to exercise the slab normal.
+# Displace one atom along all three directions to exercise the slab normal.
 &GLOBAL
   PRINT_LEVEL LOW
   PROJECT ${PROJECT}
   RUN_TYPE DEBUG
 &END GLOBAL
+
+&DEBUG
+  CHECK_ATOM_FORCE 1 XYZ
+&END DEBUG
 
 &FORCE_EVAL
   METHOD Quickstep
@@ -41,7 +45,7 @@
       &HF
         FRACTION 1.0
         &INTERACTION_POTENTIAL
-          OMEGA 0.33
+          OMEGA ${OMEGA}
           POTENTIAL_TYPE ${POTENTIAL}
           @IF ${POTENTIAL} == MIX_CL
           SCALE_COULOMB 0.75
@@ -49,8 +53,9 @@
           @ENDIF
         &END INTERACTION_POTENTIAL
         &RI_RS
-          EPS_FILTER 1.0E-9
+          EPS_FILTER 1.0E-10
           &AUTO_RI
+            LMAX ${LMAX}
             RI_AO_RATIO 3
           &END AUTO_RI
           &GRID_OPTIMIZATION
@@ -70,7 +75,7 @@
   &END PRINT
   &SUBSYS
     &CELL
-      ABC [bohr] 8.21 9.28 10.15
+      ABC [bohr] ${CELL_LENGTHS}
       PERIODIC ${PLANE}
     &END CELL
     &COORD

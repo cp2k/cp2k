@@ -15,7 +15,7 @@
 ! **************************************************************************************************
 MODULE ri_rs_kp_compute_d_lP_analytic
    USE ai_overlap,                      ONLY: overlap_ab
-   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_atom
+   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_needed_functions
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
                                               pbc,&
@@ -496,7 +496,7 @@ CONTAINS
          CALL omp_init_lock(locks(i_slot))
       END DO
       CALL three_centre_context_create(ctx, ri_rs_kp%ri_rs%ri_metric, ri_rs_kp%ri_rs%basis_set_AO, &
-                                       ri_rs_kp%ri_rs%basis_set_AO, ri_rs_kp%ri_rs%basis_set_RI, &
+                                       ri_rs_kp%ri_rs%basis_set_AO, ri_rs_kp%ri_rs%basis_set_RI_3c, &
                                        ri_rs_kp%ri_rs%atomic_kind_set, ri_rs_kp%ri_rs%cell, &
                                        ri_rs_kp%ri_rs%n_atom, ri_rs_kp%ri_rs%para_env, &
                                        ri_rs_kp%ri_rs%particle_set)
@@ -992,8 +992,8 @@ CONTAINS
                                              kind_number)%gto_basis_set
       basis_b => ri_rs_kp%ri_rs%basis_set_AO(ri_rs_kp%ri_rs%particle_set(unique(2))%atomic_kind% &
                                              kind_number)%gto_basis_set
-      basis_c => ri_rs_kp%ri_rs%basis_set_RI(ri_rs_kp%ri_rs%particle_set(unique(6))%atomic_kind% &
-                                             kind_number)%gto_basis_set
+      basis_c => ri_rs_kp%ri_rs%basis_set_RI_3c(ri_rs_kp%ri_rs%particle_set(unique(6))%atomic_kind% &
+                                                kind_number)%gto_basis_set
       ALLOCATE (integrals_unique_block(basis_a%nsgf, basis_b%nsgf, basis_c%nsgf))
       integrals_unique_block = 0.0_dp
       CALL three_centre_integrals_of_atom_triple(integrals_unique_block, ctx, ws, unique(1), &
@@ -1472,7 +1472,7 @@ CONTAINS
       lmax = 0
       DO ikind = 1, SIZE(ri_rs_kp%ri_rs%basis_set_AO)
          lmax = MAX(lmax, MAXVAL(ri_rs_kp%ri_rs%basis_set_AO(ikind)%gto_basis_set%lmax), &
-                    MAXVAL(ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set%lmax))
+                    MAXVAL(ri_rs_kp%ri_rs%basis_set_RI_3c(ikind)%gto_basis_set%lmax))
       END DO
       group%n_atom = n_atom
       group%n_op = n_rot*n_trans
@@ -1906,9 +1906,8 @@ CONTAINS
          nref = nsgf_ri(ri_rs_kp, iatom)
          np = ri_rs_kp%i_RI_end_from_atom(iatom) - ri_rs_kp%i_RI_start_from_atom(iatom) + 1
          IF (ri_rs_kp%auto_ri%enabled) THEN
-            CPASSERT(ri_rs_kp%auto_ri%sizes_ref_RI(iatom) == nref)
             CPASSERT(ri_rs_kp%auto_ri%sizes_opt_RI(iatom) == np)
-            CALL auto_ri_contraction_of_atom(ri_rs_kp%auto_ri, iatom, U_Pp)
+            CALL auto_ri_contraction_of_needed_functions(ri_rs_kp%auto_ri, iatom, U_Pp)
             U_atom(1:nref, 1:np, iatom) = U_Pp
          ELSE
             CPASSERT(nref == np)
@@ -2023,7 +2022,7 @@ CONTAINS
                basis => ri_rs_kp%ri_rs%basis_set_AO(ikind)%gto_basis_set
                ao_first(iatom) = n_prim + 1
             ELSE
-               basis => ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set
+               basis => ri_rs_kp%ri_rs%basis_set_RI_3c(ikind)%gto_basis_set
                ri_first(iatom) = n_prim + 1
             END IF
             CALL grow_envelopes(work, n_prim + SUM(basis%npgf(1:basis%nset)))
@@ -2330,7 +2329,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iatom
       INTEGER                                            :: n
 
-      n = ri_rs_kp%ri_rs%basis_set_RI(ri_rs_kp%ri_rs%particle_set(iatom)%atomic_kind%kind_number)% &
+      n = ri_rs_kp%ri_rs%basis_set_RI_3c(ri_rs_kp%ri_rs%particle_set(iatom)%atomic_kind%kind_number)% &
           gto_basis_set%nsgf
 
    END FUNCTION nsgf_ri
@@ -2528,7 +2527,7 @@ CONTAINS
       n_all = SUM(block_count)
       ALLOCATE (flops_of_all_blocks(n_all), kind_of_all_blocks(n_all), minus_flops(n_all), &
                 all_largest_first(n_all), group_of_all_blocks(n_all), &
-                flops_of_group(0:n_rank_groups - 1, SIZE(ri_rs_kp%ri_rs%basis_set_RI)))
+                flops_of_group(0:n_rank_groups - 1, SIZE(ri_rs_kp%ri_rs%basis_set_RI_3c)))
       CALL ri_rs_kp%ri_rs%para_env%allgatherv(flops, flops_of_all_blocks, block_count, block_offset)
       CALL ri_rs_kp%ri_rs%para_env%allgatherv(kind_of_block, kind_of_all_blocks, block_count, &
                                               block_offset)
@@ -2555,8 +2554,8 @@ CONTAINS
       ALLOCATE (code_order(n_of_rank_group), minus_flops(n_of_rank_group), largest_first(n_of_rank_group))
       IF (n_of_rank_group > 0) CALL sort(codes_of_rank_group, n_of_rank_group, code_order)
       ALLOCATE (position_in_rank_group(n_of_rank_group), kind_of_received_block(n_of_rank_group), &
-                flops_of_kind(SIZE(ri_rs_kp%ri_rs%basis_set_RI)), &
-                flops_of_kind_before_block(SIZE(ri_rs_kp%ri_rs%basis_set_RI)))
+                flops_of_kind(SIZE(ri_rs_kp%ri_rs%basis_set_RI_3c)), &
+                flops_of_kind_before_block(SIZE(ri_rs_kp%ri_rs%basis_set_RI_3c)))
       flops_of_kind(:) = 0.0_dp
       DO i = 1, n_of_rank_group
          block = decode_integral_block(group, codes_of_rank_group(i))
@@ -3556,7 +3555,7 @@ CONTAINS
       length = 0.0_dp
       DO ikind = 1, SIZE(kind_flops)
          kind_start(ikind) = length
-         ASSOCIATE (basis => ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set)
+         ASSOCIATE (basis => ri_rs_kp%ri_rs%basis_set_RI_3c(ikind)%gto_basis_set)
             length = length + &
                      kind_flops(ikind)*SUM(REAL(basis%nsgf_set(1:basis%nset), dp) + &
                                            set_cost_offset + &
@@ -3572,7 +3571,7 @@ CONTAINS
       col_offset(1) = 0
       DO c = 1, ri_rs_kp%ri_rs%n_atom
          ikind = ri_rs_kp%ri_rs%particle_set(c)%atomic_kind%kind_number
-         ASSOCIATE (basis => ri_rs_kp%ri_rs%basis_set_RI(ikind)%gto_basis_set)
+         ASSOCIATE (basis => ri_rs_kp%ri_rs%basis_set_RI_3c(ikind)%gto_basis_set)
             sets(:, c) = [basis%nset + 1, basis%nset]
             set_share(:, c) = [0.0_dp, 1.0_dp]
             ALLOCATE (set_length(basis%nset))
@@ -3686,7 +3685,7 @@ CONTAINS
       REAL(dp), ALLOCATABLE                              :: set_share(:, :)
       TYPE(mp_comm_type)                                 :: node_comm
 
-      ALLOCATE (kind_flops(SIZE(ri_rs_kp%ri_rs%basis_set_RI)))
+      ALLOCATE (kind_flops(SIZE(ri_rs_kp%ri_rs%basis_set_RI_3c)))
       kind_flops(:) = 0.0_dp
       DO i = 1, SIZE(codes)
          block = decode_integral_block(group, codes(i))

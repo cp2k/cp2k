@@ -20,6 +20,7 @@ MODULE mp2_ri_2c
                                               get_cell,&
                                               plane_distance
    USE constants_operator,              ONLY: operator_coulomb
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
@@ -217,6 +218,9 @@ CONTAINS
                                 gd_array, calc_PQ_cond_num, cond_num, &
                                 num_small_eigen, potential, sab_orb_sub, do_im_time=do_im_time)
 
+      ! With DO_SVD, small eigenvalues of V_PQ are removed instead. The low-scaling code is unchanged.
+      IF (.NOT. (do_im_time .OR. do_svd)) CALL regularize_ri_matrix(fm_matrix_L_work)
+
       IF (do_im_time .AND. calc_forces) THEN
          !need a copy of the (P|Q) integrals
          CALL cp_fm_create(fm_matrix_PQ, fm_matrix_L_work%matrix_struct)
@@ -268,6 +272,8 @@ CONTAINS
                                       gd_array, calc_PQ_cond_num, cond_num, &
                                       num_small_eigen, ri_metric, sab_orb_sub, &
                                       fm_matrix_L_struct=fm_matrix_L_work%matrix_struct)
+            ! The RI metric always gets a Cholesky decomposition, also with DO_SVD.
+            CALL regularize_ri_matrix(fm_matrix_Minv_L_gamma(1, 1))
 
          END IF
 
@@ -379,6 +385,37 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE get_2c_integrals
+
+! **************************************************************************************************
+!> \brief V_PQ -> V_PQ + mu*V_PP*delta_PQ before the Cholesky decomposition: if RI functions of
+!>        neighboring atoms are nearly linearly dependent, numerical errors of the integrals make the
+!>        lowest eigenvalues of V_PQ slightly negative. Unlike a cutoff for eigenvalues, the fixed mu
+!>        keeps the energy a smooth function of the atomic positions. The derivative of mu*V_PP is
+!>        neglected in the forces and the stress.
+!>        mu is ten times the size of the most negative eigenvalue (-1E-10 for V_PP = 1) of four
+!>        stacked anthracene molecules with 19232 RI functions (AUTO_BASIS RI_AUX HUGE).
+!> \param fm_matrix Coulomb matrix V_PQ or RI metric M_PQ
+! **************************************************************************************************
+   SUBROUTINE regularize_ri_matrix(fm_matrix)
+
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_matrix
+
+      REAL(KIND=dp), PARAMETER                           :: mu = 1.0E-9_dp
+
+      INTEGER                                            :: i_col, i_row, nrow_local, P
+      INTEGER, DIMENSION(:), POINTER                     :: row_indices
+
+      CALL cp_fm_get_info(fm_matrix, nrow_local=nrow_local, row_indices=row_indices)
+      ASSOCIATE (matrix_struct => fm_matrix%matrix_struct)
+         DO i_row = 1, nrow_local
+            P = row_indices(i_row)
+            IF (matrix_struct%g2p_col(P) /= matrix_struct%context%mepos(2)) CYCLE
+            i_col = matrix_struct%g2l_col(P)
+            fm_matrix%local_data(i_row, i_col) = (1.0_dp + mu)*fm_matrix%local_data(i_row, i_col)
+         END DO
+      END ASSOCIATE
+
+   END SUBROUTINE regularize_ri_matrix
 
 ! **************************************************************************************************
 !> \brief ...
@@ -566,9 +603,10 @@ CONTAINS
 !> \param ri_metric ...
 !> \param put_mat_KS_env ...
 !> \param regularization_RI ...
+!> \param contraction U_Pp of every atom, (p|v|q) = Σ_PQ U_Pp (P|v|Q) U_Qq; RI functions φ_P if not present
 ! **************************************************************************************************
    SUBROUTINE RI_2c_integral_mat(qs_env, fm_matrix_Minv_L_gamma, fm_matrix_L_struct, dimen_RI, ri_metric, &
-                                 put_mat_KS_env, regularization_RI)
+                                 put_mat_KS_env, regularization_RI, contraction)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_matrix_Minv_L_gamma
@@ -577,11 +615,12 @@ CONTAINS
       TYPE(coulomb_operator_type)                        :: ri_metric
       LOGICAL, OPTIONAL                                  :: put_mat_KS_env
       REAL(KIND=dp), OPTIONAL                            :: regularization_RI
+      TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
 
       CALL RI_2c_integral_mat_core(qs_env, fm_matrix_Minv_L_gamma=fm_matrix_Minv_L_gamma, &
                                    fm_matrix_L_struct=fm_matrix_L_struct, dimen_RI=dimen_RI, ri_metric=ri_metric, &
                                    do_kpoints=.FALSE., put_mat_KS_env=put_mat_KS_env, &
-                                   regularization_RI=regularization_RI)
+                                   regularization_RI=regularization_RI, contraction=contraction)
 
    END SUBROUTINE RI_2c_integral_mat
 
@@ -634,10 +673,12 @@ CONTAINS
 !> \param regularization_RI ...
 !> \param ikp_ext ...
 !> \param do_build_cell_index ...
+!> \param contraction U_Pp of every atom (RI_2c_integral_mat)
 ! **************************************************************************************************
    SUBROUTINE RI_2c_integral_mat_core(qs_env, fm_matrix_Minv_L_gamma, cfm_matrix_M_kpoints, &
                                       fm_matrix_L_struct, dimen_RI, ri_metric, do_kpoints, kpoints, &
-                                      put_mat_KS_env, regularization_RI, ikp_ext, do_build_cell_index)
+                                      put_mat_KS_env, regularization_RI, ikp_ext, do_build_cell_index, &
+                                      contraction)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :), &
@@ -653,11 +694,12 @@ CONTAINS
       REAL(KIND=dp), OPTIONAL                            :: regularization_RI
       INTEGER, OPTIONAL                                  :: ikp_ext
       LOGICAL, OPTIONAL                                  :: do_build_cell_index
+      TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'RI_2c_integral_mat_core'
 
-      INTEGER                                            :: handle, ikp, ikp_for_xkp, img, natom, &
-                                                            nimg, nkind, nkp
+      INTEGER                                            :: handle, iatom, ikp, ikp_for_xkp, img, &
+                                                            natom, nimg, nkind, nkp
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: sizes_RI
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_bsize, row_bsize
       LOGICAL                                            :: my_do_build_cell_index, my_put_mat_KS_env
@@ -724,6 +766,7 @@ CONTAINS
 
       CALL basis_set_list_setup(basis_set_RI, 'RI_AUX', qs_kind_set)
       CALL get_particle_set(particle_set, qs_kind_set, nsgf=sizes_RI, basis=basis_set_RI)
+      IF (PRESENT(contraction)) sizes_RI(:) = [(SIZE(contraction(iatom)%array, 2), iatom=1, natom)]
 
       CALL build_2c_neighbor_lists(sab_RI, basis_set_RI, basis_set_RI, ri_metric, "RPA_2c_nl_RI", qs_env, &
                                    sym_ij=.TRUE., dist_2d=dist_2d)
@@ -757,7 +800,7 @@ CONTAINS
 
       CALL build_2c_integrals(mat_2c, 0.0_dp, qs_env, sab_RI, basis_set_RI, basis_set_RI, &
                               ri_metric, do_kpoints=do_kpoints, ext_kpoints=kpoints, &
-                              regularization_RI=my_regularization_RI)
+                              regularization_RI=my_regularization_RI, contraction=contraction)
 
       CALL dbcsr_distribution_release(dbcsr_dist)
       DEALLOCATE (basis_set_RI)
@@ -1294,7 +1337,12 @@ CONTAINS
 
       ! do cholesky decomposition
       CALL cp_fm_cholesky_decompose(matrix=fm_matrix_L, n=dimen_RI, info_out=info_chol)
-      CPASSERT(info_chol == 0)
+      IF (info_chol /= 0) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "The Cholesky decomposition of an RI matrix failed, probably because the functions of "// &
+                       "the RI_AUX basis set are nearly linearly dependent. Use a smaller RI_AUX basis set "// &
+                       "(for automatic basis sets: AUTO_BASIS RI_AUX SMALL).")
+      END IF
 
       IF (.NOT. do_inversion) THEN
          ! clean the lower part of the L^{-1} matrix (just to not have surprises afterwards)

@@ -1,0 +1,61 @@
+# RI-RS Hartree-Fock of a molecule with a large AUTO_RI basis: nearly linearly dependent reference RI functions
+&GLOBAL
+  PROJECT 13_RIRS_HF_H2_0D_LARGE_AUTO_RI
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_ccGTH
+    POTENTIAL_FILE_NAME HF_POTENTIALS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 30
+    &END MGRID
+    &POISSON
+      PERIODIC NONE
+      POISSON_SOLVER MT
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.0E-10
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-6
+      SCF_GUESS ATOMIC
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &HF
+        &RI_RS
+          &AUTO_RI
+            RI_AO_RATIO 25
+          &END AUTO_RI
+        &END RI_RS
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 6.0 6.0 6.0
+      PERIODIC NONE
+    &END CELL
+    &COORD
+      H 0.0 0.0 0.0
+      H 0.0 0.0 0.74
+    &END COORD
+    &KIND H
+      BASIS_SET cc-pVDZ-GTH-HF-q1
+      POTENTIAL GTH-HF-q1
+    &END KIND
+    &TOPOLOGY
+      &CENTER_COORDINATES
+      &END CENTER_COORDINATES
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL

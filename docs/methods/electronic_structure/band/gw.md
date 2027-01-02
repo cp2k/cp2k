@@ -229,9 +229,11 @@ automatically for the material:
 
 - **Automatic RI basis**
   ([RI_RS/AUTO_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.AUTO_RI)): CP2K starts
-  from a large RI basis and compresses it for every atom to the
-  [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.AUTO_RI.RI_AO_RATIO)-fold
-  number of the atom's basis functions. We recommend `RI_AO_RATIO 3` (this is also the default).
+  from a large RI basis and compresses it for every atom. On average, the system gets
+  [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.AUTO_RI.RI_AO_RATIO) RI
+  functions per basis function. We recommend `RI_AO_RATIO 3` (this is also the default). By default,
+  the RI functions of an atom are optimized for this atom alone up to 3.1, and for larger values
+  also for its nearest neighbors.
 - **Automatic RI-RS grid**
   ([RI_RS/GRID_OPTIMIZATION](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.GRID_OPTIMIZATION)):
   CP2K optimizes the positions of the grid points around every atom such that the RI-RS formula
@@ -620,11 +622,12 @@ For a molecule (`PERIODIC NONE`), the *GW* section reads
 together with an RI basis set in `&KIND` (`BASIS_SET RI_AUX ...`), for example the RIFIT basis sets
 of Sec. 3. All parameters have well-tested default values: the tabulated RI-RS grids of Duchemin and
 Blase \[[](#Duchemin2021)\], which are available for the elements up to Kr, 30 time and frequency
-points, and the truncated Coulomb interaction with a radius of 3 Å as RI metric. With the tabulated
-grids, the *G*<sub>0</sub>*W*<sub>0</sub>@PBE0 HOMO and LUMO energies of the *GW*100 test set
-(def2-TZVP basis set, 93 molecules with elements up to Kr) agree within 1 meV with the tensor-based
-low-scaling *GW* algorithm of CP2K \[[](#Wilhelm2021), [](#Graml2024)\], and the mean absolute
-deviation from FHI-aims is 9 meV for the HOMO and 7 meV for the LUMO \[[](#Tyagi2026b)\].
+points, and the RI metric erfc(*ωr*)/*r* with *ω* = 0.2 bohr<sup>-1</sup>. With the tabulated grids
+(and, in this test, the truncated Coulomb interaction with a radius of 3 Å as RI metric), the
+*G*<sub>0</sub>*W*<sub>0</sub>@PBE0 HOMO and LUMO energies of the *GW*100 test set (def2-TZVP basis
+set, 93 molecules with elements up to Kr) agree within 1 meV with the tensor-based low-scaling *GW*
+algorithm of CP2K \[[](#Wilhelm2021), [](#Graml2024)\], and the mean absolute deviation from
+FHI-aims is 9 meV for the HOMO and 7 meV for the LUMO \[[](#Tyagi2026b)\].
 
 For large molecules, real-space cutoffs and a grid that is optimized for the molecule reduce the
 computation time:
@@ -715,11 +718,8 @@ molecule are:
 - **RI basis:** Either an RI basis set in `&KIND` (`BASIS_SET RI_AUX ...`) or the automatic RI basis
   [&AUTO_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS.AUTO_RI) of Sec. 4.1, which is
   available for *G*<sub>0</sub>*W*<sub>0</sub>, ev*GW*<sub>0</sub> and static COHSEX. We recommend
-  `RI_AO_RATIO 3` (the default): for a 6×6 supercell of monolayer h-BN (basis set
-  `DZVP-MOLOPT-SR-GTH`, 39 automatic RI functions per atom), the valence band maximum and the
-  conduction band minimum agree within 5 meV with an RI basis set of 66 (B) and 73 (N) functions per
-  atom, and within 20 meV with `RI_AO_RATIO 4`. With `AUTO_RI`, the restart files of $W$ and
-  $Z_{\ell P}$ are neither written nor read.
+  `RI_AO_RATIO 3` (the default). With `AUTO_RI`, the restart files of $W$ and $Z_{\ell P}$ are
+  neither written nor read.
 - **Band edges:** The valence band maximum, the conduction band minimum and the band gaps at the
   $\Gamma$-point of the supercell are listed in the CP2K output file, and the *GW* energies of all
   levels in the file `bandstructure_SCF_and_G0W0`. A *k*-point of the unit cell is folded onto the

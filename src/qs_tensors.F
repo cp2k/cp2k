@@ -22,6 +22,7 @@ MODULE qs_tensors
    USE block_p_types,                   ONLY: block_p_type
    USE cell_types,                      ONLY: cell_type,&
                                               real_to_scaled
+   USE constants_operator,              ONLY: operator_verfc
    USE coulomb_integral_interface,      ONLY: compute_coulomb_2c,&
                                               compute_coulomb_2c_derivs,&
                                               compute_coulomb_3c,&
@@ -29,7 +30,8 @@ MODULE qs_tensors
                                               coulomb_integral_cleanup,&
                                               coulomb_integral_context_type,&
                                               coulomb_integral_init
-   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type,&
+                                              cp_3d_r_p_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_filter,&
                                               dbcsr_finalize,&
@@ -48,6 +50,8 @@ MODULE qs_tensors
         dbt_ndims, dbt_put_block, dbt_reserve_blocks, dbt_type
    USE distribution_1d_types,           ONLY: distribution_1d_type
    USE distribution_2d_types,           ONLY: distribution_2d_type
+   USE generic_shg_integrals,           ONLY: int_operators_r12_ab_shg
+   USE generic_shg_integrals_init,      ONLY: contraction_matrix_shg
    USE hfx_compression_methods,         ONLY: hfx_add_mult_real_elements,&
                                               hfx_decompress_first_real_cache,&
                                               hfx_flush_last_real_cache,&
@@ -93,7 +97,8 @@ MODULE qs_tensors
         neighbor_list_3c_type, symmetric_ij, symmetric_ijk, symmetric_jk, symmetric_none, &
         symmetrik_ik
    USE r12_fundamentals,                ONLY: r12_fundamentals_init
-   USE util,                            ONLY: get_limit
+   USE util,                            ONLY: get_limit,&
+                                              sort
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, omp_get_thread_num
 #include "./base/base_uses.f90"
@@ -117,6 +122,10 @@ MODULE qs_tensors
 
    ! cache size for integral compression
    INTEGER, PARAMETER, PRIVATE :: cache_size = 1024
+   ! -ln of the size below which integrals of erfc(ωr)/r between two atoms are zero, EXP(-42) = 6E-19
+   REAL(KIND=dp), PARAMETER, PRIVATE :: exponent_of_vanishing_integrals = 42.0_dp
+   ! smallest exponent of an RI function for its regularization 1/exponent (Bohr^-2)
+   REAL(KIND=dp), PARAMETER, PRIVATE :: smallest_exponent = 1.0E-10_dp
 
 CONTAINS
 
@@ -148,7 +157,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: pot_to_rad
       REAL(dp), INTENT(IN), OPTIONAL                     :: max_distance
 
-      INTEGER                                            :: ikind, nkind, pot_to_rad_prv
+      INTEGER                                            :: ikind, jkind, nkind, pot_to_rad_prv
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: i_present, j_present
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: pair_radius
       REAL(KIND=dp)                                      :: subcells
@@ -241,6 +250,19 @@ CONTAINS
 
       ALLOCATE (pair_radius(nkind, nkind), SOURCE=0.0_dp)
       CALL pair_radius_setup(i_present, j_present, i_radius, j_radius, pair_radius)
+      IF (potential_parameter%potential_type == do_potential_short) THEN
+         ! far below the sum of the radii if the basis sets contain diffuse functions
+         DO jkind = 1, nkind
+            DO ikind = 1, nkind
+               IF (i_present(ikind) .AND. j_present(jkind)) THEN
+                  pair_radius(ikind, jkind) = MIN(pair_radius(ikind, jkind), &
+                                                  range_of_erfc_integrals(basis_i(ikind)%gto_basis_set, &
+                                                                          basis_j(jkind)%gto_basis_set, &
+                                                                          potential_parameter%omega))
+               END IF
+            END DO
+         END DO
+      END IF
       IF (PRESENT(max_distance)) THEN
          ! The pair test is strict, whereas the RI fitting domain includes the boundary.
          CPASSERT(max_distance >= 0.0_dp)
@@ -257,6 +279,31 @@ CONTAINS
       CALL atom2d_cleanup(atom2d)
 
    END SUBROUTINE build_2c_neighbor_lists
+
+! **************************************************************************************************
+!> \brief Distance beyond which the integrals of erfc(ωr)/r between two basis sets vanish. The interaction
+!>        of two Gaussians with the exponents a and b at the distance R decays like exp(-Ω²R²) with
+!>        1/Ω² = 1/ω² + 1/a + 1/b, i.e. most slowly for the smallest exponents.
+!> \param basis_a ...
+!> \param basis_b ...
+!> \param omega ω
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION range_of_erfc_integrals(basis_a, basis_b, omega) RESULT(largest_distance)
+      TYPE(gto_basis_set_type), INTENT(IN)               :: basis_a, basis_b
+      REAL(KIND=dp), INTENT(IN)                          :: omega
+      REAL(KIND=dp)                                      :: largest_distance
+
+      REAL(KIND=dp)                                      :: x
+
+      ! the integral of normalized functions with l_a and l_b decreases like x^((l_a + l_b)/2) EXP(-x),
+      ! x = R²/(1/ω² + 1/a + 1/b)
+      x = exponent_of_vanishing_integrals + 0.5_dp*REAL(MAXVAL(basis_a%lmax) + MAXVAL(basis_b%lmax), dp)* &
+          LOG(2.0_dp*exponent_of_vanishing_integrals)
+      largest_distance = SQRT(x*(1.0_dp/omega**2 + 1.0_dp/MINVAL(basis_a%zet, MASK=basis_a%zet > 0.0_dp) + &
+                                 1.0_dp/MINVAL(basis_b%zet, MASK=basis_b%zet > 0.0_dp)))
+
+   END FUNCTION range_of_erfc_integrals
 
 ! **************************************************************************************************
 !> \brief Build a 3-center neighbor list
@@ -3131,8 +3178,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_2c_integrals'
 
-      INTEGER :: handle, i_diag, iatom, ibasis, icol, ikind, imax, img, irow, iset, jatom, jkind, &
-         jset, maxli, maxlj, ncoi, ncoj, nimg, nseti, nsetj, sgfi, sgfj, slot
+      INTEGER :: handle, i_diag, iatom, ibasis, iblock, icol, ikind, imax, img, irow, iset, islot, &
+         jatom, jkind, jset, maxli, maxlj, n_blocks, natom, ncoi, ncoj, nimg, nseti, nsetj, nslot, &
+         sgfi, sgfj, slot
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: block_of_slot
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_slot, image_of_slot, sorted_slots
       INTEGER, DIMENSION(3)                              :: cell_j, kp_index_lbounds, &
                                                             kp_index_ubounds
       INTEGER, DIMENSION(:), POINTER                     :: lmax_i, lmax_j, lmin_i, lmin_j, npgfi, &
@@ -3140,14 +3190,16 @@ CONTAINS
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_i, first_sgf_j
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: do_hfx_kpoints_prv, do_kpoints_prv, &
-                                                            do_symmetric, found, trans
+                                                            do_symmetric, found, &
+                                                            solid_harmonic_scheme, trans
       REAL(KIND=dp)                                      :: dab, min_zet
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: sij, sij_contr, sij_rs
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: integrals_of_atoms, sij, sij_contr
       REAL(KIND=dp), DIMENSION(3)                        :: ri, rij, rj
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgf_i, rpgf_j, sphi_i, sphi_j, zeti, &
                                                             zetj
       REAL(KIND=dp), POINTER                             :: block(:, :), target_block(:, :)
       TYPE(coulomb_integral_context_type)                :: integral_context
+      TYPE(cp_3d_r_p_type), ALLOCATABLE, DIMENSION(:)    :: scon_i, scon_j
       TYPE(dbcsr_nbl_pattern_type)                       :: pattern
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -3161,7 +3213,7 @@ CONTAINS
       CPASSERT(.NOT. do_hfx_kpoints_prv .OR. do_kpoints_prv)
 
       NULLIFY (cell_to_index)
-      CALL get_qs_env(qs_env, para_env=para_env, kpoints=kpoints)
+      CALL get_qs_env(qs_env, para_env=para_env, kpoints=kpoints, natom=natom)
       IF (PRESENT(ext_kpoints)) kpoints => ext_kpoints
 
       IF (do_kpoints_prv) THEN
@@ -3195,49 +3247,77 @@ CONTAINS
 
       CALL r12_fundamentals_init(maxli + maxlj, potential_parameter, para_env)
 
-      ! With explicit images and no symmetry each (cell, iatom, jatom) owns a distinct block.
-!$OMP PARALLEL DEFAULT(NONE) IF(nimg > 1 .AND. .NOT. do_symmetric) &
-!$OMP SHARED(nl_2c,basis_i,basis_j,do_kpoints_prv,do_symmetric,do_hfx_kpoints_prv,nimg, &
-!$OMP        kp_index_lbounds,kp_index_ubounds,cell_to_index,t2c,maxli,maxlj,ncoset, &
-!$OMP        contraction,regularization_RI,potential_parameter) &
-!$OMP PRIVATE(integral_context,slot,ikind,jkind,iatom,jatom,rij,cell_j,img, &
+      ! erfc(ωr)/r: the solid harmonic Gaussian scheme is much faster than libint for the many
+      ! uncontracted sets of an RI basis
+      solid_harmonic_scheme = potential_parameter%potential_type == do_potential_short
+      IF (solid_harmonic_scheme) THEN
+         ALLOCATE (scon_i(SIZE(basis_i)), scon_j(SIZE(basis_j)))
+         DO ibasis = 1, SIZE(basis_i)
+            CALL contraction_matrix_shg(basis_i(ibasis)%gto_basis_set, scon_i(ibasis)%array)
+         END DO
+         DO ibasis = 1, SIZE(basis_j)
+            CALL contraction_matrix_shg(basis_j(ibasis)%gto_basis_set, scon_j(ibasis)%array)
+         END DO
+      END IF
+
+      ! Several cells of an atom pair can contribute to the same block, e.g. at the Γ-point. The cells are
+      ! sorted by blocks: one thread computes a whole block and contracts it once.
+      nslot = nl_2c(1)%nl_size
+      ALLOCATE (block_of_slot(nslot), image_of_slot(nslot), sorted_slots(nslot))
+      DO slot = 1, nslot
+         iatom = nl_2c(1)%nlist_task(slot)%iatom
+         jatom = nl_2c(1)%nlist_task(slot)%jatom
+         cell_j = nl_2c(1)%nlist_task(slot)%cell
+         img = 1
+         IF (do_kpoints_prv) THEN
+            img = 0
+            IF (ALL(cell_j >= kp_index_lbounds) .AND. ALL(cell_j <= kp_index_ubounds)) THEN
+               img = cell_to_index(cell_j(1), cell_j(2), cell_j(3))
+            END IF
+            IF (img > nimg) img = 0
+         END IF
+         image_of_slot(slot) = img
+         IF (do_symmetric .AND. iatom > jatom) THEN
+            block_of_slot(slot) = jatom + natom*(iatom - 1 + INT(natom, KIND=int_8)*img)
+         ELSE
+            block_of_slot(slot) = iatom + natom*(jatom - 1 + INT(natom, KIND=int_8)*img)
+         END IF
+      END DO
+      CALL sort(block_of_slot, nslot, sorted_slots)
+      ALLOCATE (first_slot(nslot + 1))
+      n_blocks = 0
+      DO islot = 1, nslot
+         IF (islot > 1) THEN
+            IF (block_of_slot(islot) == block_of_slot(islot - 1)) CYCLE
+         END IF
+         n_blocks = n_blocks + 1
+         first_slot(n_blocks) = islot
+      END DO
+      first_slot(n_blocks + 1) = nslot + 1
+
+!$OMP PARALLEL DEFAULT(NONE) &
+!$OMP SHARED(nl_2c,basis_i,basis_j,do_symmetric,do_hfx_kpoints_prv,t2c,maxli,maxlj,ncoset, &
+!$OMP        n_blocks,first_slot,sorted_slots,image_of_slot, &
+!$OMP        contraction,regularization_RI,potential_parameter,solid_harmonic_scheme,scon_i,scon_j) &
+!$OMP PRIVATE(integral_context,iblock,islot,slot,ikind,jkind,iatom,jatom,rij,cell_j,img, &
 !$OMP         first_sgf_i,lmax_i,lmin_i,npgfi,nseti,nsgfi,rpgf_i,sphi_i,zeti, &
 !$OMP         first_sgf_j,lmax_j,lmin_j,npgfj,nsetj,nsgfj,rpgf_j,sphi_j,zetj, &
 !$OMP         irow,icol,dab,target_block,found,trans,block,iset,ncoi,sgfi,jset,ncoj,sgfj, &
-!$OMP         sij_contr,sij,ri,rj,sij_rs,i_diag,min_zet)
+!$OMP         sij_contr,sij,ri,rj,i_diag,min_zet,integrals_of_atoms)
       integral_context = coulomb_integral_context_type()
       CALL coulomb_integral_init(integral_context, max_am_2c=MAX(maxli, maxlj), &
                                  derivative_order=0, library=library_libint)
       NULLIFY (target_block)
 !$OMP DO SCHEDULE(DYNAMIC)
-      DO slot = 1, nl_2c(1)%nl_size
-         ikind = nl_2c(1)%nlist_task(slot)%ikind
-         jkind = nl_2c(1)%nlist_task(slot)%jkind
+      DO iblock = 1, n_blocks
+         slot = sorted_slots(first_slot(iblock))
+         img = image_of_slot(slot)
+         IF (img < 1) CYCLE
          iatom = nl_2c(1)%nlist_task(slot)%iatom
          jatom = nl_2c(1)%nlist_task(slot)%jatom
-         rij = nl_2c(1)%nlist_task(slot)%r
-         cell_j = nl_2c(1)%nlist_task(slot)%cell
-         IF (do_kpoints_prv) THEN
-            IF (ANY(cell_j < kp_index_lbounds) .OR. &
-                ANY(cell_j > kp_index_ubounds)) CYCLE
-            img = cell_to_index(cell_j(1), cell_j(2), cell_j(3))
-            IF (img > nimg .OR. img < 1) CYCLE
-         ELSE
-            img = 1
-         END IF
-
-         CALL get_gto_basis_set(basis_i(ikind)%gto_basis_set, first_sgf=first_sgf_i, lmax=lmax_i, lmin=lmin_i, &
-                                npgf=npgfi, nset=nseti, nsgf_set=nsgfi, pgf_radius=rpgf_i, &
-                                sphi=sphi_i, zet=zeti)
-
-         CALL get_gto_basis_set(basis_j(jkind)%gto_basis_set, first_sgf=first_sgf_j, lmax=lmax_j, lmin=lmin_j, &
-                                npgf=npgfj, nset=nsetj, nsgf_set=nsgfj, pgf_radius=rpgf_j, &
-                                sphi=sphi_j, zet=zetj)
-
          trans = do_symmetric .AND. (iatom > jatom)
          irow = MERGE(jatom, iatom, trans)
          icol = MERGE(iatom, jatom, trans)
-         dab = NORM2(rij)
          CALL dbcsr_get_block_p(matrix=t2c(img), row=irow, col=icol, BLOCK=target_block, found=found)
          CPASSERT(found)
          IF (PRESENT(contraction)) THEN
@@ -3246,59 +3326,82 @@ CONTAINS
             block => target_block
          END IF
 
-         DO iset = 1, nseti
+         DO islot = first_slot(iblock), first_slot(iblock + 1) - 1
+            slot = sorted_slots(islot)
+            ikind = nl_2c(1)%nlist_task(slot)%ikind
+            jkind = nl_2c(1)%nlist_task(slot)%jkind
+            iatom = nl_2c(1)%nlist_task(slot)%iatom
+            jatom = nl_2c(1)%nlist_task(slot)%jatom
+            rij = nl_2c(1)%nlist_task(slot)%r
+            cell_j = nl_2c(1)%nlist_task(slot)%cell
+            trans = do_symmetric .AND. (iatom > jatom)
+            dab = NORM2(rij)
 
-            ncoi = npgfi(iset)*ncoset(lmax_i(iset))
-            sgfi = first_sgf_i(1, iset)
+            CALL get_gto_basis_set(basis_i(ikind)%gto_basis_set, first_sgf=first_sgf_i, lmax=lmax_i, lmin=lmin_i, &
+                                   npgf=npgfi, nset=nseti, nsgf_set=nsgfi, pgf_radius=rpgf_i, &
+                                   sphi=sphi_i, zet=zeti)
 
-            DO jset = 1, nsetj
+            CALL get_gto_basis_set(basis_j(jkind)%gto_basis_set, first_sgf=first_sgf_j, lmax=lmax_j, lmin=lmin_j, &
+                                   npgf=npgfj, nset=nsetj, nsgf_set=nsgfj, pgf_radius=rpgf_j, &
+                                   sphi=sphi_j, zet=zetj)
 
-               ncoj = npgfj(jset)*ncoset(lmax_j(jset))
-               sgfj = first_sgf_j(1, jset)
+            ALLOCATE (integrals_of_atoms(SUM(nsgfi(:nseti)), SUM(nsgfj(:nsetj))), SOURCE=0.0_dp)
+            IF (solid_harmonic_scheme) THEN
+               CALL int_operators_r12_ab_shg(operator_verfc, integrals_of_atoms, rab=rij, &
+                                             fba=basis_i(ikind)%gto_basis_set, fbb=basis_j(jkind)%gto_basis_set, &
+                                             scona_shg=scon_i(ikind)%array, sconb_shg=scon_j(jkind)%array, &
+                                             omega=potential_parameter%omega, calculate_forces=.FALSE.)
+            ELSE
+               ri = 0.0_dp
+               rj = rij
+               DO iset = 1, nseti
+                  ncoi = npgfi(iset)*ncoset(lmax_i(iset))
+                  sgfi = first_sgf_i(1, iset)
+                  DO jset = 1, nsetj
+                     ncoj = npgfj(jset)*ncoset(lmax_j(jset))
+                     sgfj = first_sgf_j(1, jset)
+                     IF (ncoi*ncoj == 0) CYCLE
+                     ALLOCATE (sij_contr(nsgfi(iset), nsgfj(jset)), SOURCE=0.0_dp)
+                     ALLOCATE (sij(ncoi, ncoj), SOURCE=0.0_dp)
 
-               IF (ncoi*ncoj > 0) THEN
-                  ALLOCATE (sij_contr(nsgfi(iset), nsgfj(jset)), SOURCE=0.0_dp)
-                  ALLOCATE (sij(ncoi, ncoj), SOURCE=0.0_dp)
+                     CALL compute_coulomb_2c(integral_context, lmin_i(iset), lmax_i(iset), lmin_j(jset), lmax_j(jset), &
+                                             npgfi(iset), npgfj(jset), zeti(:, iset), zetj(:, jset), &
+                                             rpgf_i(:, iset), rpgf_j(:, jset), ri, rj, sij, potential_parameter, dab=dab)
 
-                  ri = 0.0_dp
-                  rj = rij
+                     CALL ab_contract(sij_contr, sij, &
+                                      sphi_i(:, sgfi:), sphi_j(:, sgfj:), &
+                                      ncoi, ncoj, nsgfi(iset), nsgfj(jset))
 
-                  CALL compute_coulomb_2c(integral_context, lmin_i(iset), lmax_i(iset), lmin_j(jset), lmax_j(jset), &
-                                         npgfi(iset), npgfj(jset), zeti(:, iset), zetj(:, jset), rpgf_i(:, iset), rpgf_j(:, jset), &
-                                          ri, rj, sij, potential_parameter, dab=dab)
+                     integrals_of_atoms(sgfi:sgfi + nsgfi(iset) - 1, sgfj:sgfj + nsgfj(jset) - 1) = sij_contr
+                     DEALLOCATE (sij, sij_contr)
+                  END DO
+               END DO
+            END IF
 
-                  CALL ab_contract(sij_contr, sij, &
-                                   sphi_i(:, sgfi:), sphi_j(:, sgfj:), &
-                                   ncoi, ncoj, nsgfi(iset), nsgfj(jset))
+            ! RI regularization
+            IF (.NOT. do_hfx_kpoints_prv .AND. PRESENT(regularization_RI) .AND. &
+                iatom == jatom .AND. ALL(cell_j == 0)) THEN
+               DO iset = 1, nseti
+                  min_zet = MINVAL(zeti(1:npgfi(iset), iset))
+                  CPASSERT(min_zet > smallest_exponent)
+                  sgfi = first_sgf_i(1, iset)
+                  DO i_diag = sgfi, sgfi + nsgfi(iset) - 1
+                     integrals_of_atoms(i_diag, i_diag) = integrals_of_atoms(i_diag, i_diag) + &
+                                                          regularization_RI*MAX(1.0_dp, 1.0_dp/min_zet)
+                  END DO
+               END DO
+            END IF
 
-                  DEALLOCATE (sij)
-                  IF (trans) THEN
-                     ALLOCATE (sij_rs, SOURCE=TRANSPOSE(sij_contr))
-                     CALL MOVE_ALLOC(sij_rs, sij_contr)
-                  END IF
-
-                  ! RI regularization
-                  IF (.NOT. do_hfx_kpoints_prv .AND. PRESENT(regularization_RI) .AND. &
-                      iatom == jatom .AND. iset == jset .AND. &
-                      cell_j(1) == 0 .AND. cell_j(2) == 0 .AND. cell_j(3) == 0) THEN
-                     DO i_diag = 1, nsgfi(iset)
-                        min_zet = MINVAL(zeti(1:npgfi(iset), iset))
-                        CPASSERT(min_zet > 1.0E-10_dp)
-                        sij_contr(i_diag, i_diag) = sij_contr(i_diag, i_diag) + &
-                                                    regularization_RI*MAX(1.0_dp, 1.0_dp/min_zet)
-                     END DO
-                  END IF
-
-                  CALL block_add("IN", sij_contr, &
-                                 nsgfi(iset), nsgfj(jset), block, &
-                                 sgfi, sgfj, trans=trans)
-                  DEALLOCATE (sij_contr)
-
-               END IF
-            END DO
+            IF (trans) THEN
+               block(:, :) = block + TRANSPOSE(integrals_of_atoms)
+            ELSE
+               block(:, :) = block + integrals_of_atoms
+            END IF
+            DEALLOCATE (integrals_of_atoms)
          END DO
+
          IF (PRESENT(contraction)) THEN
-            ! Accumulate U_i^T M_ij(R) U_j only after collecting all shell pairs.
+            ! U_i^T M_ij U_j with the sum over all cells of the block
             ALLOCATE (sij_contr(SIZE(target_block, 1), SIZE(target_block, 2)))
             CALL ab_contract(sij_contr, block, contraction(irow)%array, contraction(icol)%array, &
                              SIZE(block, 1), SIZE(block, 2), SIZE(sij_contr, 1), SIZE(sij_contr, 2))
@@ -3309,6 +3412,15 @@ CONTAINS
 !$OMP END DO NOWAIT
       CALL coulomb_integral_cleanup(integral_context)
 !$OMP END PARALLEL
+
+      IF (solid_harmonic_scheme) THEN
+         DO ibasis = 1, SIZE(basis_i)
+            DEALLOCATE (scon_i(ibasis)%array)
+         END DO
+         DO ibasis = 1, SIZE(basis_j)
+            DEALLOCATE (scon_j(ibasis)%array)
+         END DO
+      END IF
 
       DO img = 1, nimg
          CALL dbcsr_finalize(t2c(img))

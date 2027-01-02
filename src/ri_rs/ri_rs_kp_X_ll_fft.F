@@ -796,7 +796,7 @@ CONTAINS
       END DO
       ALLOCATE (fractional_grid(3, ngrid))
       fractional_grid(:, :) = MATMUL(ri_rs%cell%h_inv, ri_rs%grid_points)
-      IF (ri_rs%use_grid_and_ri_of_first_geometry) THEN
+      IF (ri_rs%use_grid_of_first_geometry) THEN
          ! RI_RS_RPA, later geometries of an MD or optimisation: the cells of every (r_l, r_l') are
          ! those
          ! of the first geometry, moved by the lattice vector by which a grid point was folded back

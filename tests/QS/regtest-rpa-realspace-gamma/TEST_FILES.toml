@@ -1,8 +1,8 @@
 # RI-RS RPA total energy without k-points: molecules and periodic cells at the Γ-point
 "01_RIRS_RPA_PBE_H2O_molecule.inp"              = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.9438060826},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.3015871436},
-  {matcher = "M011", tol = 1e-7, ref = -17.199602915410}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.943682422},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.3016995662},
+  {matcher = "M011", tol = 1e-7, ref = -17.19959168}
 ]
 # Wire and slab
 "02_RIRS_RPA_PBE_H2_wire_Gamma.inp"             = [
@@ -19,23 +19,23 @@
 ]
 # Open-shell UKS molecule (OH radical, doublet)
 "05_RIRS_RPA_PBE_OH_UKS_molecule.inp"           = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.5478007163},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.2447924297}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.546854216},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.2449709031}
 ]
 # H2 crystal at the Γ-point with AUTO_RI
 "06_RIRS_RPA_PBE_H2_crystal_Gamma_AUTO_RI.inp"  = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -1.6700993697},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.10028019}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -1.67010693},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1002787217}
 ]
 # OH chain (wire) at the Γ-point, UKS doublet, with AUTO_RI
 "07_RIRS_RPA_PBE_OH_UKS_wire_Gamma_AUTO_RI.inp" = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.4698492765},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.2449902632}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.471091795},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.243826806}
 ]
 # Molecule after a GAPW SCF
 "08_RIRS_RPA_PBE_H2O_molecule_GAPW.inp"         = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.9437683053},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.3015863583},
-  {matcher = "M011", tol = 1e-7, ref = -17.199592257248}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -3.943645117},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.3016987266},
+  {matcher = "M011", tol = 1e-7, ref = -17.19958144}
 ]
 #EOF

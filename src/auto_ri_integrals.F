@@ -6,49 +6,37 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Two- and three-centre integrals of AUTO_RI: reference RI metric M_PQ, and M_pq, V_pq
-!>        of the optimised RI basis.
+!> \brief Two- and three-centre integrals of AUTO_RI: coefficients C_Pμν of the RI fit of the AO
+!>        products, overlap S_μν and kinetic energy T_μν of a cluster, reference RI metric M_PQ, and
+!>        M_pq, V_pq of the optimized RI basis
 ! **************************************************************************************************
 MODULE auto_ri_integrals
-   USE ai_contraction,                  ONLY: ab_contract,&
-                                              abc_contract
-   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_atom,&
-                                              auto_ri_type
-   USE basis_set_types,                 ONLY: get_gto_basis_set,&
+   USE ai_contraction,                  ONLY: ab_contract
+   USE ai_kinetic,                      ONLY: kinetic
+   USE ai_overlap,                      ONLY: overlap_ab
+   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_needed_functions,&
+                                              auto_ri_type,&
+                                              create_fm_in_context
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
                                               gto_basis_set_type
    USE constants_operator,              ONLY: operator_coulomb,&
-                                              operator_truncated,&
                                               operator_verfc
-   USE coulomb_integral_interface,      ONLY: compute_coulomb_2c,&
-                                              compute_coulomb_3c,&
-                                              coulomb_integral_cleanup,&
-                                              coulomb_integral_context_type,&
-                                              coulomb_integral_init
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type,&
+                                              cp_3d_r_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, dbcsr_distribution_release, &
         dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_stored_coordinates, dbcsr_put_block, &
         dbcsr_release, dbcsr_type, dbcsr_type_symmetric
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
-                                              cp_fm_syrk,&
-                                              cp_fm_uplo_to_full
-   USE cp_fm_diag,                      ONLY: cp_fm_geeig
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release,&
-                                              cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_info,&
-                                              cp_fm_release,&
-                                              cp_fm_type
-   USE generic_os_integrals,            ONLY: int_operators_r12_ab_os
-   USE ieee_arithmetic,                 ONLY: ieee_is_finite
+   USE cp_fm_types,                     ONLY: cp_fm_type
+   USE gamma,                           ONLY: init_md_ftable
+   USE generic_shg_integrals,           ONLY: int_operators_r12_ab_shg
+   USE generic_shg_integrals_init,      ONLY: contraction_matrix_shg
+   USE gw_utils_fm,                     ONLY: fm_regularized_metric_inverse
    USE input_constants,                 ONLY: do_potential_coulomb,&
-                                              do_potential_short,&
-                                              do_potential_truncated
-   USE integral_library_types,          ONLY: active_integral_library,&
-                                              coulomb_operator_type,&
-                                              library_libint
+                                              do_potential_short
+   USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: dp
    USE mathlib,                         ONLY: diamat_all
    USE message_passing,                 ONLY: mp_para_env_type
@@ -57,9 +45,14 @@ MODULE auto_ri_integrals
    USE orbital_transformation_matrices, ONLY: init_spherical_harmonics
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
-   USE r12_fundamentals,                ONLY: r12_fundamentals_init
-   USE ri_rs_api,                       ONLY: regularized_inverse_eigenvalues,&
-                                              ri_rs_env
+   USE ri_rs_api,                       ONLY: ri_rs_env,&
+                                              three_centre_context_type,&
+                                              three_centre_integrals_of_atom_triple,&
+                                              three_centre_workspace_create,&
+                                              three_centre_workspace_release,&
+                                              three_centre_workspace_type
+
+!$ USE OMP_LIB, ONLY: omp_get_max_threads
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -68,270 +61,618 @@ MODULE auto_ri_integrals
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'auto_ri_integrals'
 
-   ! Numerical cutoff for the reference M_PQ eigenspace and ε of the smooth inverse of the final M_pq.
-   REAL(KIND=dp), PARAMETER :: reference_M_eigenval_threshold = 1.0E-10_dp
-   REAL(KIND=dp), PARAMETER :: optimized_M_regularization = 1.0E-6_dp
-   ! Reject non-positive-semidefinite M_PQ spectra.
+   ! Eigenvalues of the RI metric of one atom and of the overlap matrix of a cluster below this fraction of the
+   ! largest one are left out. This cut makes no jumps in the energy of an MD or a geometry optimisation: the RI
+   ! metric of one atom does not depend on the geometry, and the clusters are used only for the RI basis of the
+   ! first geometry.
+   REAL(KIND=dp), PARAMETER :: smallest_eigenval_of_metric = 1.0E-10_dp
+   ! These matrices are indefinite with an eigenvalue below minus this fraction of the largest one
    REAL(KIND=dp), PARAMETER :: negative_eigenval_tolerance = 1.0E-10_dp
+   ! Relative shift of the diagonal of N_PQ in the fit of the AO products: far above the rounding errors of the
+   ! nearly linearly dependent reference RI functions, far below the accuracy of the optimized RI basis
+   REAL(KIND=dp), PARAMETER :: metric_shift_of_ao_product_fit = 1.0E-6_dp
 
-   PUBLIC :: compute_int_3c, initialize_auto_ri_integrals, add_RI_metric_regularization, &
-             reference_RI_metric_is_indefinite, compute_reference_M_PQ_inv_factor, &
-             compute_M_pq_inv_and_V_pq_molecular, reference_M_eigenval_threshold
+   ! RI sets that one thread computes together
+   INTEGER, PARAMETER :: sets_per_batch = 4
+   ! columns of a matrix product that a thread computes at a time, less for matrices with few columns
+   INTEGER, PARAMETER :: largest_column_block = 128
+
+   PUBLIC :: fit_coefficients_of_ao_products, interaction_of_candidates_with_ao_products, &
+             overlap_and_kinetic_energy_of_cluster, &
+             initialize_auto_ri_integrals, &
+             orthonormal_combinations_of_functions, solve_with_cholesky_factor, &
+             compute_M_pq_inv_and_V_pq_molecular, compute_M_PQ, dgemm_with_threads, &
+             matrix_product
 
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Computes the atom-local two-center RI metric (P|Q) and the
-!>        three-center integrals (μν|P) used in Eqs. (3) and (4).
-!> \param ao_basis ...
-!> \param ri_basis ...
-!> \param potential fitting operator used for both integral types
-!> \param M_PQ two-center metric of the large reference RI basis
-!> \param Int_3c three-center integrals (μν|P)
+!> \brief Fit of the products of two AOs, μ of the central atom A and ν of an atom B of the cluster, in the
+!>        RI metric,
+!>
+!>          ϕ_μ(r) ϕ_ν(r) ≈ Σ_{P∈A} C_Pμν φ_P(r) + Σ_{Q∈B} C_Qμν φ_Q(r),   μ ∈ A, ν ∈ B,
+!>
+!>        with the reference RI functions φ_P of the two atoms of the product. Only the coefficients of
+!>        P ∈ A are kept; those of Q ∈ B follow when B is the central atom.
+!> \param ri_rs atoms, basis sets and RI metric (ri_rs_set_basis_and_parallel_environment)
+!> \param atom_env ranks that compute the same atom A, every rank computes a part of the atoms B
+!> \param integral_context three-centre integrals of the AOs
+!> \param atoms atoms of the cluster, atom A first
+!> \param cells cells of the atoms of the cluster
+!> \param centers positions of the atoms of the cluster
+!> \param C_Pmunu C_Pμν, indexed (P, μ, ν)
 ! **************************************************************************************************
-   SUBROUTINE compute_int_3c(ao_basis, ri_basis, potential, M_PQ, Int_3c)
-      TYPE(gto_basis_set_type), INTENT(IN)               :: ao_basis, ri_basis
-      TYPE(coulomb_operator_type), INTENT(IN)            :: potential
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: M_PQ
-      REAL(KIND=dp), INTENT(OUT)                         :: Int_3c(:, :, :)
+   SUBROUTINE fit_coefficients_of_ao_products(ri_rs, atom_env, integral_context, atoms, cells, centers, C_Pmunu)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
+      TYPE(three_centre_context_type), INTENT(IN)        :: integral_context
+      INTEGER, INTENT(IN)                                :: atoms(:), cells(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: centers(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: C_Pmunu(:, :, :)
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_int_3c'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fit_coefficients_of_ao_products'
 
-      INTEGER                                            :: handle, iset, jset, kset, max_ao_l, &
-                                                            max_l, max_ri_l, nAO, ncoa, ncob, &
-                                                            ncoc, nRI, nsgfa, nsgfb, nsgfc, sgfa, &
-                                                            sgfb, sgfc
-      INTEGER, DIMENSION(:), POINTER                     :: lmax_a, lmax_c, lmin_a, lmin_c, npgf_a, &
-                                                            npgf_c, nsgf_set_a, nsgf_set_c
-      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf_a, first_sgf_c
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: Int_2c_cart, Int_2c_spherical
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Int_3c_cart, Int_3c_spherical_all, &
-                                                            Int_3c_spherical_block
-      REAL(KIND=dp), DIMENSION(3)                        :: center
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: radius_a, radius_b, radius_c
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: pgf_radius_a, pgf_radius_c, sphi_a, &
-                                                            sphi_c, zeta_a, zeta_c
-      TYPE(coulomb_integral_context_type)                :: context
+      INTEGER                                            :: handle, jatom, n_ao_A, n_ao_B, n_ri_A, nu
+      REAL(KIND=dp), ALLOCATABLE                         :: C_fit(:, :), M_PQ(:, :)
+      TYPE(cp_3d_r_p_type), DIMENSION(SIZE(atoms))       :: Int_3c
 
       CALL timeset(routineN, handle)
 
-      CALL get_gto_basis_set(ao_basis, nsgf=nAO, lmax=lmax_a, lmin=lmin_a, &
-                             npgf=npgf_a, nsgf_set=nsgf_set_a, first_sgf=first_sgf_a, &
-                             pgf_radius=pgf_radius_a, sphi=sphi_a, zet=zeta_a)
-      CALL get_gto_basis_set(ri_basis, nsgf=nRI, lmax=lmax_c, lmin=lmin_c, &
-                             npgf=npgf_c, nsgf_set=nsgf_set_c, first_sgf=first_sgf_c, &
-                             pgf_radius=pgf_radius_c, sphi=sphi_c, zet=zeta_c)
-      CPASSERT(nAO > 0 .AND. nRI > 0)
-      max_ao_l = MAXVAL(lmax_a)
-      max_ri_l = MAXVAL(lmax_c)
-      max_l = MAX(max_ao_l, max_ri_l)
-      CALL init_orbital_pointers(MAX(max_l, 2*max_ao_l))
-      CALL init_spherical_harmonics(max_l, -1)
-      IF (potential%potential_type == do_potential_truncated .OR. &
-          potential%potential_type == do_potential_short) THEN
-         IF (active_integral_library%coulomb2_library /= library_libint .OR. &
-             active_integral_library%coulomb3_library /= library_libint) THEN
-            CALL cp_abort(__LOCATION__, &
-                          "AUTO_RI range-separated fitting requires LIBINT for "// &
-                          "COULOMB_2C and COULOMB_3C")
+      CALL compute_M_PQ_of_cluster(ri_rs, atoms, centers, ri_rs%ri_metric, M_PQ)
+      n_ri_A = n_ri_of_atom(ri_rs, atoms(1))
+      n_ao_A = n_ao_of_atom(integral_context, atoms(1))
+      CALL compute_int_3c_of_cluster(ri_rs, atom_env, integral_context, atoms, cells, Int_3c)
+      ALLOCATE (C_Pmunu(n_ri_A, n_ao_A, SUM(n_ao_of_atom(integral_context, atoms))), SOURCE=0.0_dp)
+      nu = 0
+      DO jatom = 1, SIZE(atoms)
+         n_ao_B = n_ao_of_atom(integral_context, atoms(jatom))
+         IF (ASSOCIATED(Int_3c(jatom)%array)) THEN
+            CALL fit_products_of_two_atoms(M_PQ, ri_functions_of_two_atoms(ri_rs, atoms, jatom), Int_3c(jatom)%array, C_fit)
+            C_Pmunu(:, :, nu + 1:nu + n_ao_B) = RESHAPE(C_fit(:n_ri_A, :), [n_ri_A, n_ao_A, n_ao_B])
          END IF
-      END IF
-      ! Libint initialization takes the maximum angular momentum of one shell,
-      ! not the sum of angular momenta entering an integral.
-      CALL coulomb_integral_init(context, max_am_2c=max_ri_l, max_am_3c=max_l)
-      center = 0.0_dp
-
-      ALLOCATE (M_PQ(nRI, nRI), Int_3c_spherical_all(nAO, nAO, nRI))
-      M_PQ = 0.0_dp
-      Int_3c_spherical_all = 0.0_dp
-
-      DO iset = 1, ri_basis%nset
-         ncoa = npgf_c(iset)*ncoset(lmax_c(iset))
-         sgfa = first_sgf_c(1, iset)
-         nsgfa = nsgf_set_c(iset)
-         radius_a => pgf_radius_c(1:npgf_c(iset), iset)
-         DO jset = 1, ri_basis%nset
-            ncob = npgf_c(jset)*ncoset(lmax_c(jset))
-            sgfb = first_sgf_c(1, jset)
-            nsgfb = nsgf_set_c(jset)
-            radius_b => pgf_radius_c(1:npgf_c(jset), jset)
-            ALLOCATE (Int_2c_cart(ncoa, ncob), Int_2c_spherical(nsgfa, nsgfb))
-            Int_2c_cart = 0.0_dp
-            CALL compute_coulomb_2c(context, lmin_c(iset), lmax_c(iset), &
-                                    lmin_c(jset), lmax_c(jset), &
-                                    npgf_c(iset), npgf_c(jset), zeta_c(1:npgf_c(iset), iset), &
-                                    zeta_c(1:npgf_c(jset), jset), &
-                                    radius_a, radius_b, center, center, Int_2c_cart, potential)
-            CALL ab_contract(Int_2c_spherical, Int_2c_cart, sphi_c(:, sgfa:), sphi_c(:, sgfb:), &
-                             ncoa, ncob, nsgfa, nsgfb)
-            M_PQ(sgfa:sgfa + nsgfa - 1, sgfb:sgfb + nsgfb - 1) = Int_2c_spherical
-            DEALLOCATE (Int_2c_spherical, Int_2c_cart)
-         END DO
+         nu = nu + n_ao_B
       END DO
-
-      DO iset = 1, ao_basis%nset
-         ncoa = npgf_a(iset)*ncoset(lmax_a(iset))
-         sgfa = first_sgf_a(1, iset)
-         nsgfa = nsgf_set_a(iset)
-         radius_a => pgf_radius_a(1:npgf_a(iset), iset)
-         DO jset = 1, ao_basis%nset
-            ncob = npgf_a(jset)*ncoset(lmax_a(jset))
-            sgfb = first_sgf_a(1, jset)
-            nsgfb = nsgf_set_a(jset)
-            radius_b => pgf_radius_a(1:npgf_a(jset), jset)
-            DO kset = 1, ri_basis%nset
-               ncoc = npgf_c(kset)*ncoset(lmax_c(kset))
-               sgfc = first_sgf_c(1, kset)
-               nsgfc = nsgf_set_c(kset)
-               radius_c => pgf_radius_c(1:npgf_c(kset), kset)
-               ALLOCATE (Int_3c_cart(ncoa, ncob, ncoc), &
-                         Int_3c_spherical_block(nsgfa, nsgfb, nsgfc))
-               Int_3c_cart = 0.0_dp
-               CALL compute_coulomb_3c(context, lmin_a(iset), lmax_a(iset), &
-                                       lmin_a(jset), lmax_a(jset), &
-                                       lmin_c(kset), lmax_c(kset), npgf_a(iset), npgf_a(jset), &
-                                       npgf_c(kset), zeta_a(1:npgf_a(iset), iset), &
-                                       zeta_a(1:npgf_a(jset), jset), zeta_c(1:npgf_c(kset), kset), &
-                                       radius_a, radius_b, radius_c, center, center, center, &
-                                       Int_3c_cart, potential)
-               CALL abc_contract(Int_3c_spherical_block, Int_3c_cart, &
-                                 sphi_a(:, sgfa:), sphi_a(:, sgfb:), &
-                                 sphi_c(:, sgfc:), ncoa, ncob, ncoc, nsgfa, nsgfb, nsgfc)
-               Int_3c_spherical_all(sgfa:sgfa + nsgfa - 1, sgfb:sgfb + nsgfb - 1, &
-                                    sgfc:sgfc + nsgfc - 1) = Int_3c_spherical_block
-               DEALLOCATE (Int_3c_spherical_block, Int_3c_cart)
-            END DO
-         END DO
-      END DO
-
-      Int_3c(:, :, :) = Int_3c_spherical_all
-      CALL coulomb_integral_cleanup(context)
-      IF (.NOT. ALL(ieee_is_finite(M_PQ))) THEN
-         CPABORT("AUTO_RI metric contains invalid values")
-      END IF
-      IF (.NOT. ALL(ieee_is_finite(Int_3c))) THEN
-         CPABORT("AUTO_RI three-center integrals contain invalid values")
-      END IF
+      CALL atom_env%sum(C_Pmunu)
 
       CALL timestop(handle)
 
-   END SUBROUTINE compute_int_3c
+   END SUBROUTINE fit_coefficients_of_ao_products
+
+! **************************************************************************************************
+!> \brief Interaction of the candidates χ_c of all atoms of a cluster with the products of two AOs, μ of the
+!>        central atom A and ν of an atom B of the cluster, in the RI metric m and in v - m,
+!>
+!>          (χ_c|μν) = Σ_{P∈A,B} M_Pc C_Pμν,   M_Pc = (φ_P|χ_c),
+!>
+!>        with the fit coefficients C_Pμν of fit_products_of_two_atoms
+!> \param ri_rs atoms, basis sets and RI metric (ri_rs_set_basis_and_parallel_environment)
+!> \param atom_env ranks that compute the same atom A, every rank computes a part of the atoms B
+!> \param integral_context three-centre integrals of the AOs
+!> \param atoms atoms of the cluster, atom A first
+!> \param cells cells of the atoms of the cluster
+!> \param centers positions of the atoms of the cluster
+!> \param R_Pc χ_c = Σ_P R_Pc φ_P of every atom of the system
+!> \param Int_cmunu (χ_c|μν), indexed (c, μ, ν)
+!> \param Int_v_minus_m the same with v - m instead of m
+!> \param M_cd (χ_c|χ_d)
+! **************************************************************************************************
+   SUBROUTINE interaction_of_candidates_with_ao_products(ri_rs, atom_env, integral_context, atoms, cells, centers, &
+                                                         R_Pc, Int_cmunu, Int_v_minus_m, M_cd)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
+      TYPE(three_centre_context_type), INTENT(IN)        :: integral_context
+      INTEGER, INTENT(IN)                                :: atoms(:), cells(:, :)
+      REAL(KIND=dp), INTENT(IN)                          :: centers(:, :)
+      TYPE(cp_2d_r_p_type), INTENT(IN)                   :: R_Pc(:)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: Int_cmunu(:, :, :), &
+                                                            Int_v_minus_m(:, :, :), M_cd(:, :)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'interaction_of_candidates_with_ao_products'
+
+      INTEGER                                            :: handle, jatom, n_ao, n_ao_A, n_c, nu
+      INTEGER, ALLOCATABLE                               :: P_AB(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: C_fit(:, :), M_Pc(:, :), M_PQ(:, :), &
+                                                            V_minus_M_Pc(:, :)
+      TYPE(cp_3d_r_p_type), DIMENSION(SIZE(atoms))       :: Int_3c
+
+      CALL timeset(routineN, handle)
+
+      CALL compute_M_PQ_of_cluster(ri_rs, atoms, centers, ri_rs%ri_metric, M_PQ)
+      CALL compute_metrics_of_candidates(ri_rs, atoms, centers, M_PQ, R_Pc, M_Pc, V_minus_M_Pc, M_cd)
+      n_c = SIZE(M_cd, 1)
+      n_ao_A = n_ao_of_atom(integral_context, atoms(1))
+      n_ao = SUM(n_ao_of_atom(integral_context, atoms))
+      CALL compute_int_3c_of_cluster(ri_rs, atom_env, integral_context, atoms, cells, Int_3c)
+      ALLOCATE (Int_cmunu(n_c, n_ao_A, n_ao), Int_v_minus_m(n_c, n_ao_A, n_ao), SOURCE=0.0_dp)
+      nu = 0
+      DO jatom = 1, SIZE(atoms)
+         IF (ASSOCIATED(Int_3c(jatom)%array)) THEN
+            ALLOCATE (P_AB, SOURCE=ri_functions_of_two_atoms(ri_rs, atoms, jatom))
+            CALL fit_products_of_two_atoms(M_PQ, P_AB, Int_3c(jatom)%array, C_fit)
+            CALL dgemm_with_threads('T', 'N', n_c, SIZE(C_fit, 2), SIZE(C_fit, 1), M_Pc(P_AB, :), SIZE(C_fit, 1), &
+                                    C_fit, SIZE(C_fit, 1), Int_cmunu(1, 1, nu + 1), n_c)
+            CALL dgemm_with_threads('T', 'N', n_c, SIZE(C_fit, 2), SIZE(C_fit, 1), V_minus_M_Pc(P_AB, :), SIZE(C_fit, 1), &
+                                    C_fit, SIZE(C_fit, 1), Int_v_minus_m(1, 1, nu + 1), n_c)
+            DEALLOCATE (P_AB)
+         END IF
+         nu = nu + n_ao_of_atom(integral_context, atoms(jatom))
+      END DO
+      CALL atom_env%sum(Int_cmunu)
+      CALL atom_env%sum(Int_v_minus_m)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE interaction_of_candidates_with_ao_products
+
+! **************************************************************************************************
+!> \brief C = A B, C = A^T B or C = A B^T as dgemm, with one block of columns of C per thread at a time, also if the threads
+!>        of the BLAS library are switched off
+!> \param trans_A 'N': A, 'T': A^T
+!> \param trans_B 'N': B, 'T': B^T
+!> \param m number of rows of C
+!> \param n number of columns of C
+!> \param k number of terms of the sum
+!> \param A ...
+!> \param lda ...
+!> \param B ...
+!> \param ldb ...
+!> \param C ...
+!> \param ldc ...
+! **************************************************************************************************
+   SUBROUTINE dgemm_with_threads(trans_A, trans_B, m, n, k, A, lda, B, ldb, C, ldc)
+      CHARACTER(LEN=1), INTENT(IN)                       :: trans_A, trans_B
+      INTEGER, INTENT(IN)                                :: m, n, k, lda
+      REAL(KIND=dp), INTENT(IN)                          :: A(lda, *)
+      INTEGER, INTENT(IN)                                :: ldb
+      REAL(KIND=dp), INTENT(IN)                          :: B(ldb, *)
+      INTEGER, INTENT(IN)                                :: ldc
+      REAL(KIND=dp), INTENT(INOUT)                       :: C(ldc, *)
+
+      INTEGER                                            :: first, n_block, n_threads
+
+      n_threads = 1
+!$    n_threads = omp_get_max_threads()
+      n_block = MAX(1, MIN(largest_column_block, (n + n_threads - 1)/n_threads))
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) PRIVATE(first) &
+      !$OMP SHARED(A, B, C, k, lda, ldb, ldc, m, n, n_block, trans_A, trans_B)
+      DO first = 1, n, n_block
+         CALL dgemm(trans_A, trans_B, m, MIN(n_block, n - first + 1), k, 1.0_dp, A, lda, &
+                    B(MERGE(first, 1, trans_B == 'T'), MERGE(1, first, trans_B == 'T')), ldb, 0.0_dp, C(1, first), ldc)
+      END DO
+      !$OMP END PARALLEL DO
+
+   END SUBROUTINE dgemm_with_threads
+
+! **************************************************************************************************
+!> \brief A B, A^T B or A B^T of complete matrices with dgemm_with_threads
+!> \param trans_A 'N': A, 'T': A^T
+!> \param trans_B 'N': B, 'T': B^T
+!> \param A ...
+!> \param B ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION matrix_product(trans_A, trans_B, A, B) RESULT(C)
+      CHARACTER(LEN=1), INTENT(IN)                       :: trans_A, trans_B
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: A(:, :), B(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: C(:, :)
+
+      INTEGER                                            :: k, m, n
+
+      m = SIZE(A, MERGE(2, 1, trans_A == 'T'))
+      k = SIZE(A, MERGE(1, 2, trans_A == 'T'))
+      n = SIZE(B, MERGE(1, 2, trans_B == 'T'))
+      ALLOCATE (C(m, n))
+      CALL dgemm_with_threads(trans_A, trans_B, m, n, k, A, SIZE(A, 1), B, SIZE(B, 1), C, m)
+
+   END FUNCTION matrix_product
+
+! **************************************************************************************************
+!> \brief X = N⁻¹ X with the Cholesky factor of N, with one block of columns of X per thread at a time
+!> \param N_factor upper triangle of the factor (dpotrf)
+!> \param X ...
+! **************************************************************************************************
+   SUBROUTINE solve_with_cholesky_factor(N_factor, X)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: N_factor(:, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(INOUT)           :: X(:, :)
+
+      INTEGER                                            :: first, info, last, n, n_block, &
+                                                            n_columns, n_threads
+
+      n = SIZE(X, 1)
+      n_columns = SIZE(X, 2)
+      n_threads = 1
+!$    n_threads = omp_get_max_threads()
+      n_block = MAX(1, MIN(largest_column_block, (n_columns + n_threads - 1)/n_threads))
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) PRIVATE(first, info, last) SHARED(n, n_block, n_columns, N_factor, X)
+      DO first = 1, n_columns, n_block
+         last = MIN(first + n_block - 1, n_columns)
+         CALL dpotrs('U', n, last - first + 1, N_factor, n, X(:, first:last), n, info)
+         CPASSERT(info == 0)
+      END DO
+      !$OMP END PARALLEL DO
+
+   END SUBROUTINE solve_with_cholesky_factor
+
+! **************************************************************************************************
+!> \brief RI metric of the reference RI functions φ_P of a cluster and the candidates χ_c = Σ_Q R_Qc φ_Q of its
+!>        atoms,
+!>
+!>          M_Pc = Σ_Q M_PQ R_Qc,   M_cd = Σ_P R_Pc M_Pd,   and Σ_Q (V_PQ - M_PQ) R_Qc
+!> \param ri_rs atoms, basis sets and RI metric (ri_rs_set_basis_and_parallel_environment)
+!> \param atoms atoms of the cluster
+!> \param centers their positions
+!> \param M_PQ ...
+!> \param R_Pc R_Pc of every atom
+!> \param M_Pc atom after atom
+!> \param V_minus_M_Pc ...
+!> \param M_cd ...
+! **************************************************************************************************
+   SUBROUTINE compute_metrics_of_candidates(ri_rs, atoms, centers, M_PQ, R_Pc, M_Pc, V_minus_M_Pc, M_cd)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      INTEGER, INTENT(IN)                                :: atoms(:)
+      REAL(KIND=dp), INTENT(IN)                          :: centers(:, :)
+      REAL(KIND=dp), CONTIGUOUS, INTENT(IN)              :: M_PQ(:, :)
+      TYPE(cp_2d_r_p_type), INTENT(IN)                   :: R_Pc(:)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: M_Pc(:, :), V_minus_M_Pc(:, :), &
+                                                            M_cd(:, :)
+
+      INTEGER                                            :: j, n_c, n_P
+      INTEGER, DIMENSION(0:SIZE(atoms))                  :: last_c, last_P
+      REAL(KIND=dp), ALLOCATABLE                         :: V_PQ(:, :)
+      TYPE(coulomb_operator_type)                        :: coulomb
+
+      last_P(0) = 0
+      last_c(0) = 0
+      DO j = 1, SIZE(atoms)
+         last_P(j) = last_P(j - 1) + SIZE(R_Pc(atoms(j))%array, 1)
+         last_c(j) = last_c(j - 1) + SIZE(R_Pc(atoms(j))%array, 2)
+      END DO
+      n_P = last_P(SIZE(atoms))
+      n_c = last_c(SIZE(atoms))
+      coulomb%potential_type = do_potential_coulomb
+      CALL compute_M_PQ_of_cluster(ri_rs, atoms, centers, coulomb, V_PQ)
+      V_PQ(:, :) = V_PQ - M_PQ
+      ALLOCATE (M_Pc(n_P, n_c), V_minus_M_Pc(n_P, n_c), M_cd(n_c, n_c))
+      DO j = 1, SIZE(atoms)
+         ASSOCIATE (R => R_Pc(atoms(j))%array)
+            CALL dgemm_with_threads('N', 'N', n_P, SIZE(R, 2), SIZE(R, 1), M_PQ(:, last_P(j - 1) + 1:), n_P, &
+                                    R, SIZE(R, 1), M_Pc(1, last_c(j - 1) + 1), n_P)
+            CALL dgemm_with_threads('N', 'N', n_P, SIZE(R, 2), SIZE(R, 1), V_PQ(:, last_P(j - 1) + 1:), n_P, &
+                                    R, SIZE(R, 1), V_minus_M_Pc(1, last_c(j - 1) + 1), n_P)
+         END ASSOCIATE
+      END DO
+      DO j = 1, SIZE(atoms)
+         ASSOCIATE (R => R_Pc(atoms(j))%array)
+            CALL dgemm_with_threads('T', 'N', SIZE(R, 2), n_c, SIZE(R, 1), R, SIZE(R, 1), M_Pc(last_P(j - 1) + 1, 1), n_P, &
+                                    M_cd(last_c(j - 1) + 1, 1), n_c)
+         END ASSOCIATE
+      END DO
+
+   END SUBROUTINE compute_metrics_of_candidates
+
+! **************************************************************************************************
+!> \brief Fit coefficients of the products of the AOs μ of atom A and ν of one atom B of the cluster,
+!>
+!>          C_Pμν = Σ_Q N⁻¹_PQ (Q|μν),   N_PQ = (P|Q) + δ_PQ metric_shift_of_ao_product_fit (P|P),   P, Q ∈ A, B
+!> \param M_PQ RI metric (P|Q) of the cluster
+!> \param P_AB numbers of the RI functions of A and B in the cluster
+!> \param Int_3c (μν|P), indexed (μ, ν, P); deallocated here
+!> \param C_fit indexed (P, μν)
+! **************************************************************************************************
+   SUBROUTINE fit_products_of_two_atoms(M_PQ, P_AB, Int_3c, C_fit)
+      REAL(KIND=dp), INTENT(IN)                          :: M_PQ(:, :)
+      INTEGER, INTENT(IN)                                :: P_AB(:)
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: Int_3c
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: C_fit(:, :)
+
+      INTEGER                                            :: info, mu, n_ao_A, n_fit, nu, P
+      REAL(KIND=dp), ALLOCATABLE                         :: N_PQ(:, :)
+
+      n_fit = SIZE(P_AB)
+      n_ao_A = SIZE(Int_3c, 1)
+      ! ALLOCATE with SOURCE=M_PQ(P_AB, P_AB) gives the lower bounds 0 with gfortran 14
+      ALLOCATE (N_PQ(n_fit, n_fit))
+      N_PQ(:, :) = M_PQ(P_AB, P_AB)
+      DO P = 1, n_fit
+         N_PQ(P, P) = (1.0_dp + metric_shift_of_ao_product_fit)*N_PQ(P, P)
+      END DO
+      ALLOCATE (C_fit(n_fit, n_ao_A*SIZE(Int_3c, 2)))
+      !$OMP PARALLEL DO DEFAULT(NONE) PRIVATE(mu, nu) SHARED(C_fit, Int_3c, n_ao_A)
+      DO nu = 1, SIZE(Int_3c, 2)
+         DO mu = 1, n_ao_A
+            C_fit(:, mu + (nu - 1)*n_ao_A) = Int_3c(mu, nu, :)
+         END DO
+      END DO
+      !$OMP END PARALLEL DO
+      DEALLOCATE (Int_3c)
+      CALL dpotrf('U', n_fit, N_PQ, n_fit, info)
+      IF (info /= 0) CPABORT("AUTO_RI: the RI metric of two atoms is not positive definite")
+      CALL solve_with_cholesky_factor(N_PQ, C_fit)
+
+   END SUBROUTINE fit_products_of_two_atoms
+
+! **************************************************************************************************
+!> \brief Number of AOs of an atom
+!> \param integral_context three-centre integrals with the AO basis sets
+!> \param iatom ...
+!> \return ...
+! **************************************************************************************************
+   ELEMENTAL FUNCTION n_ao_of_atom(integral_context, iatom) RESULT(n_ao)
+      TYPE(three_centre_context_type), INTENT(IN)        :: integral_context
+      INTEGER, INTENT(IN)                                :: iatom
+      INTEGER                                            :: n_ao
+
+      n_ao = integral_context%basis_j(integral_context%kind_of(iatom))%gto_basis_set%nsgf
+
+   END FUNCTION n_ao_of_atom
+
+! **************************************************************************************************
+!> \brief Number of reference RI functions φ_P of an atom
+!> \param ri_rs atoms and basis sets (ri_rs_set_basis_and_parallel_environment)
+!> \param iatom ...
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION n_ri_of_atom(ri_rs, iatom) RESULT(n_ri)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      INTEGER, INTENT(IN)                                :: iatom
+      INTEGER                                            :: n_ri
+
+      n_ri = ri_rs%basis_set_RI(ri_rs%particle_set(iatom)%atomic_kind%kind_number)%gto_basis_set%nsgf
+
+   END FUNCTION n_ri_of_atom
+
+! **************************************************************************************************
+!> \brief Numbers of the reference RI functions of atom A and of one atom B in a cluster, first those of A, which is the
+!>        first atom of the cluster; only those of A if B is the same atom in the same cell
+!> \param ri_rs atoms and basis sets (ri_rs_set_basis_and_parallel_environment)
+!> \param atoms atoms of the cluster
+!> \param jatom number of atom B in the cluster
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION ri_functions_of_two_atoms(ri_rs, atoms, jatom) RESULT(P_AB)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      INTEGER, INTENT(IN)                                :: atoms(:), jatom
+      INTEGER, ALLOCATABLE                               :: P_AB(:)
+
+      INTEGER                                            :: first, iatom, n_A, n_B, P
+
+      n_A = n_ri_of_atom(ri_rs, atoms(1))
+      n_B = 0
+      IF (jatom > 1) n_B = n_ri_of_atom(ri_rs, atoms(jatom))
+      first = SUM([(n_ri_of_atom(ri_rs, atoms(iatom)), iatom=1, jatom - 1)])
+      ALLOCATE (P_AB(n_A + n_B))
+      P_AB(:n_A) = [(P, P=1, n_A)]
+      P_AB(n_A + 1:) = [(first + P, P=1, n_B)]
+
+   END FUNCTION ri_functions_of_two_atoms
+
+! **************************************************************************************************
+!> \brief Two-centre integrals (P|v|Q) of the reference RI functions of all atoms of a cluster
+!> \param ri_rs atoms and basis sets (ri_rs_set_basis_and_parallel_environment)
+!> \param atoms atoms of the cluster
+!> \param centers their positions
+!> \param potential v, the RI metric or the Coulomb interaction
+!> \param M_PQ atom after atom
+! **************************************************************************************************
+   SUBROUTINE compute_M_PQ_of_cluster(ri_rs, atoms, centers, potential, M_PQ)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      INTEGER, INTENT(IN)                                :: atoms(:)
+      REAL(KIND=dp), INTENT(IN)                          :: centers(:, :)
+      TYPE(coulomb_operator_type), INTENT(IN)            :: potential
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: M_PQ(:, :)
+
+      INTEGER                                            :: i, ikind, ipair, j, jkind, n_atoms
+      INTEGER, &
+         DIMENSION(2, SIZE(atoms)*(SIZE(atoms)+1)/2)     :: pairs
+      INTEGER, DIMENSION(0:SIZE(atoms))                  :: last_P
+      REAL(KIND=dp), ALLOCATABLE                         :: M_ij(:, :)
+
+      n_atoms = SIZE(atoms)
+      last_P(0) = 0
+      DO j = 1, n_atoms
+         last_P(j) = last_P(j - 1) + n_ri_of_atom(ri_rs, atoms(j))
+         pairs(:, j*(j - 1)/2 + 1:j*(j + 1)/2) = RESHAPE([(i, j, i=1, j)], [2, j])
+      END DO
+      ALLOCATE (M_PQ(last_P(n_atoms), last_P(n_atoms)))
+      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) PRIVATE(i, ikind, ipair, j, jkind, M_ij) &
+      !$OMP SHARED(atoms, centers, last_P, M_PQ, pairs, potential, ri_rs)
+      DO ipair = 1, SIZE(pairs, 2)
+         i = pairs(1, ipair)
+         j = pairs(2, ipair)
+         ikind = ri_rs%particle_set(atoms(i))%atomic_kind%kind_number
+         jkind = ri_rs%particle_set(atoms(j))%atomic_kind%kind_number
+         CALL compute_M_PQ(ri_rs%basis_set_RI(ikind)%gto_basis_set, ri_rs%basis_set_RI(jkind)%gto_basis_set, &
+                           centers(:, i), centers(:, j), potential, M_ij)
+         M_PQ(last_P(i - 1) + 1:last_P(i), last_P(j - 1) + 1:last_P(j)) = M_ij
+         M_PQ(last_P(j - 1) + 1:last_P(j), last_P(i - 1) + 1:last_P(i)) = TRANSPOSE(M_ij)
+      END DO
+      !$OMP END PARALLEL DO
+
+   END SUBROUTINE compute_M_PQ_of_cluster
+
+! **************************************************************************************************
+!> \brief Integrals (μν|P) of the AOs μ of atom A and ν of every atom B of a cluster and the reference RI functions P of
+!>        both atoms, or of atom A alone if both are the same atom in the same cell
+!> \param ri_rs atoms and basis sets (ri_rs_set_basis_and_parallel_environment)
+!> \param atom_env ranks that compute the same atom A, every rank computes a part of the atoms B
+!> \param integral_context three-centre integrals of ri_rs
+!> \param atoms atoms of the cluster, atom A first
+!> \param cells their cells
+!> \param Int_3c (μν|P) for every atom B of this rank, indexed (μ, ν, P), functions P of A first
+! **************************************************************************************************
+   SUBROUTINE compute_int_3c_of_cluster(ri_rs, atom_env, integral_context, atoms, cells, Int_3c)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(mp_para_env_type), INTENT(IN)                 :: atom_env
+      TYPE(three_centre_context_type), INTENT(IN)        :: integral_context
+      INTEGER, INTENT(IN)                                :: atoms(:), cells(:, :)
+      TYPE(cp_3d_r_p_type), INTENT(OUT)                  :: Int_3c(:)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_int_3c_of_cluster'
+
+      INTEGER                                            :: first_set, handle, ibatch, icentre, &
+                                                            jatom, n_batches, offset
+      INTEGER, ALLOCATABLE                               :: batches(:, :), n_sets(:)
+      TYPE(three_centre_workspace_type)                  :: workspace
+
+      CALL timeset(routineN, handle)
+
+      ALLOCATE (n_sets, SOURCE=[(ri_rs%basis_set_RI(ri_rs%particle_set(atoms(jatom))%atomic_kind%kind_number) &
+                                 %gto_basis_set%nset, jatom=1, SIZE(atoms))])
+      ! atom B, 1 for P ∈ A and otherwise B, first set of functions P
+      ALLOCATE (batches(3, SUM(n_sets(1) + n_sets)))
+      n_batches = 0
+      DO jatom = atom_env%mepos + 1, SIZE(atoms), atom_env%num_pe
+         ALLOCATE (Int_3c(jatom)%array(n_ao_of_atom(integral_context, atoms(1)), n_ao_of_atom(integral_context, atoms(jatom)), &
+                                       SIZE(ri_functions_of_two_atoms(ri_rs, atoms, jatom))))
+         DO icentre = 1, jatom, MAX(1, jatom - 1)
+            DO first_set = 1, n_sets(icentre), sets_per_batch
+               n_batches = n_batches + 1
+               batches(:, n_batches) = [jatom, icentre, first_set]
+            END DO
+         END DO
+      END DO
+      !$OMP PARALLEL DEFAULT(NONE) PRIVATE(workspace, first_set, ibatch, icentre, jatom, offset) &
+      !$OMP SHARED(atom_env, atoms, batches, cells, Int_3c, integral_context, n_batches, n_sets, ri_rs)
+      CALL three_centre_workspace_create(workspace, integral_context)
+      !$OMP DO
+      DO jatom = atom_env%mepos + 1, SIZE(atoms), atom_env%num_pe
+         Int_3c(jatom)%array(:, :, :) = 0.0_dp
+      END DO
+      !$OMP END DO
+      !$OMP DO SCHEDULE(DYNAMIC)
+      DO ibatch = 1, n_batches
+         jatom = batches(1, ibatch)
+         icentre = batches(2, ibatch)
+         first_set = batches(3, ibatch)
+         offset = MERGE(0, n_ri_of_atom(ri_rs, atoms(1)), icentre == 1)
+         CALL three_centre_integrals_of_atom_triple( &
+            Int_3c(jatom)%array(:, :, offset + 1:offset + n_ri_of_atom(ri_rs, atoms(icentre))), integral_context, workspace, &
+            atom_j=atoms(1), atom_k=atoms(jatom), atom_i=atoms(icentre), &
+            cell_j=cells(:, 1), cell_k=cells(:, jatom), cell_i=cells(:, icentre), &
+            i_sets=[first_set, MIN(first_set + sets_per_batch - 1, n_sets(icentre))])
+      END DO
+      !$OMP END DO
+      CALL three_centre_workspace_release(workspace)
+      !$OMP END PARALLEL
+
+      CALL timestop(handle)
+
+   END SUBROUTINE compute_int_3c_of_cluster
+
+! **************************************************************************************************
+!> \brief Overlap S_μν and kinetic energy T_μν of the AOs of a cluster of atoms
+!> \param ri_rs atoms and basis sets (ri_rs_set_basis_and_parallel_environment)
+!> \param basis_set_AO AO basis set of every element
+!> \param atoms atoms of the cluster
+!> \param centers positions of the atoms of the cluster
+!> \param S_munu ...
+!> \param T_munu ...
+! **************************************************************************************************
+   SUBROUTINE overlap_and_kinetic_energy_of_cluster(ri_rs, basis_set_AO, atoms, centers, S_munu, T_munu)
+      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
+      INTEGER, INTENT(IN)                                :: atoms(:)
+      REAL(KIND=dp), INTENT(IN)                          :: centers(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: S_munu(:, :), T_munu(:, :)
+
+      INTEGER                                            :: iatom, iset, jatom, jset, mu, n_ao, &
+                                                            n_cart_i, n_cart_j, nu
+      INTEGER, DIMENSION(SIZE(atoms)+1)                  :: offset
+      REAL(KIND=dp)                                      :: rab(3)
+      REAL(KIND=dp), ALLOCATABLE                         :: S_cart(:, :), T_cart(:, :)
+
+      offset(1) = 0
+      DO iatom = 1, SIZE(atoms)
+         offset(iatom + 1) = offset(iatom) + &
+                             basis_set_AO(ri_rs%particle_set(atoms(iatom))%atomic_kind%kind_number)%gto_basis_set%nsgf
+      END DO
+      n_ao = offset(SIZE(atoms) + 1)
+      ALLOCATE (S_munu(n_ao, n_ao), T_munu(n_ao, n_ao))
+      DO jatom = 1, SIZE(atoms)
+         DO iatom = 1, SIZE(atoms)
+            rab(:) = centers(:, jatom) - centers(:, iatom)
+            ASSOCIATE (basis_i => basis_set_AO(ri_rs%particle_set(atoms(iatom))%atomic_kind%kind_number) &
+                       %gto_basis_set, &
+                       basis_j => basis_set_AO(ri_rs%particle_set(atoms(jatom))%atomic_kind%kind_number) &
+                       %gto_basis_set)
+               DO jset = 1, basis_j%nset
+                  n_cart_j = basis_j%npgf(jset)*(ncoset(basis_j%lmax(jset)) - ncoset(basis_j%lmin(jset) - 1))
+                  nu = basis_j%first_sgf(1, jset)
+                  DO iset = 1, basis_i%nset
+                     n_cart_i = basis_i%npgf(iset)*(ncoset(basis_i%lmax(iset)) - ncoset(basis_i%lmin(iset) - 1))
+                     mu = basis_i%first_sgf(1, iset)
+                     ALLOCATE (S_cart(n_cart_i, n_cart_j), T_cart(n_cart_i, n_cart_j), SOURCE=0.0_dp)
+                     CALL overlap_ab(basis_i%lmax(iset), basis_i%lmin(iset), basis_i%npgf(iset), &
+                                     basis_i%pgf_radius(:, iset), basis_i%zet(:, iset), &
+                                     basis_j%lmax(jset), basis_j%lmin(jset), basis_j%npgf(jset), &
+                                     basis_j%pgf_radius(:, jset), basis_j%zet(:, jset), rab, S_cart)
+                     CALL kinetic(basis_i%lmax(iset), basis_i%lmin(iset), basis_i%npgf(iset), &
+                                  basis_i%pgf_radius(:, iset), basis_i%zet(:, iset), &
+                                  basis_j%lmax(jset), basis_j%lmin(jset), basis_j%npgf(jset), &
+                                  basis_j%pgf_radius(:, jset), basis_j%zet(:, jset), rab, T_cart)
+                     ASSOCIATE (S_block => S_munu(offset(iatom) + mu:offset(iatom) + mu + basis_i%nsgf_set(iset) - 1, &
+                                                  offset(jatom) + nu:offset(jatom) + nu + basis_j%nsgf_set(jset) - 1), &
+                                T_block => T_munu(offset(iatom) + mu:offset(iatom) + mu + basis_i%nsgf_set(iset) - 1, &
+                                                  offset(jatom) + nu:offset(jatom) + nu + basis_j%nsgf_set(jset) - 1))
+                        CALL ab_contract(S_block, S_cart, basis_i%scon(:, mu:), basis_j%scon(:, nu:), &
+                                         n_cart_i, n_cart_j, basis_i%nsgf_set(iset), basis_j%nsgf_set(jset))
+                        CALL ab_contract(T_block, T_cart, basis_i%scon(:, mu:), basis_j%scon(:, nu:), &
+                                         n_cart_i, n_cart_j, basis_i%nsgf_set(iset), basis_j%nsgf_set(jset))
+                     END ASSOCIATE
+                     DEALLOCATE (S_cart, T_cart)
+                  END DO
+               END DO
+            END ASSOCIATE
+         END DO
+      END DO
+
+   END SUBROUTINE overlap_and_kinetic_energy_of_cluster
 
 ! **************************************************************************************************
 !> \brief Initializes the integral kernels used by the AUTO_RI optimization.
 !> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
 !>        (ri_rs_set_basis_and_parallel_environment)
+!> \param basis_set_AO AO basis sets of the integrals
 ! **************************************************************************************************
-   SUBROUTINE initialize_auto_ri_integrals(ri_rs)
+   SUBROUTINE initialize_auto_ri_integrals(ri_rs, basis_set_AO)
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_auto_ri_integrals'
 
-      INTEGER                                            :: handle, ikind, max_ao_l, max_l, &
-                                                            max_ri_l, table_lmax
+      INTEGER                                            :: handle, ikind, max_l
 
       CALL timeset(routineN, handle)
 
-      CPASSERT(ASSOCIATED(ri_rs%basis_set_AO))
       CPASSERT(ASSOCIATED(ri_rs%basis_set_RI))
-      CPASSERT(SIZE(ri_rs%basis_set_AO) == SIZE(ri_rs%basis_set_RI))
+      CPASSERT(SIZE(basis_set_AO) == SIZE(ri_rs%basis_set_RI))
       CPASSERT(SIZE(ri_rs%basis_set_RI) > 0)
-      max_ao_l = 0
-      max_ri_l = 0
+      max_l = 0
       DO ikind = 1, SIZE(ri_rs%basis_set_RI)
-         CPASSERT(ASSOCIATED(ri_rs%basis_set_AO(ikind)%gto_basis_set))
+         CPASSERT(ASSOCIATED(basis_set_AO(ikind)%gto_basis_set))
          CPASSERT(ASSOCIATED(ri_rs%basis_set_RI(ikind)%gto_basis_set))
-         max_ao_l = MAX(max_ao_l, MAXVAL(ri_rs%basis_set_AO(ikind)%gto_basis_set%lmax))
-         max_ri_l = MAX(max_ri_l, MAXVAL(ri_rs%basis_set_RI(ikind)%gto_basis_set%lmax))
+         max_l = MAX(max_l, MAXVAL(basis_set_AO(ikind)%gto_basis_set%lmax), &
+                     MAXVAL(ri_rs%basis_set_RI(ikind)%gto_basis_set%lmax))
       END DO
-      max_l = MAX(max_ao_l, max_ri_l)
-      ! The OS two-center kernel accesses l+1 even without force evaluation.
+      ! the integrals of the kinetic energy need l + 1
       CALL init_orbital_pointers(max_l + 1)
       CALL init_spherical_harmonics(max_l, -1)
-
-      IF (ri_rs%ri_metric%potential_type == do_potential_truncated) THEN
-         ! Cover both the RI-RI two-center and AO-AO-RI three-center kernels.
-         table_lmax = MAX(2*max_ri_l + 1, 2*max_ao_l + max_ri_l)
-         CALL r12_fundamentals_init(table_lmax, ri_rs%ri_metric, ri_rs%para_env)
-      END IF
+      ! table of the integrals (P|v|Q), which cannot be enlarged while several threads read it
+      CALL init_md_ftable(2*max_l)
 
       CALL timestop(handle)
 
    END SUBROUTINE initialize_auto_ri_integrals
 
 ! **************************************************************************************************
-!> \brief Computes the coupling metric between atom-local RI blocks.
-!> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
-!>        (ri_rs_set_basis_and_parallel_environment)
-!> \param atom_A ...
-!> \param atom_B ...
-!> \param M_PQ metric block in the large reference RI basis
-!> \param ri_potential ...
-! **************************************************************************************************
-   SUBROUTINE compute_M_PQ_atom_pair(ri_rs, atom_A, atom_B, M_PQ, ri_potential)
-      TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
-      INTEGER, INTENT(IN)                                :: atom_A, atom_B
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: M_PQ
-      TYPE(coulomb_operator_type), INTENT(IN), OPTIONAL  :: ri_potential
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_M_PQ_atom_pair'
-
-      INTEGER                                            :: atom_1, atom_2, handle, kind_1, kind_2
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: M_PQ_canonical
-      TYPE(coulomb_operator_type)                        :: potential
-
-      CALL timeset(routineN, handle)
-
-      CPASSERT(ASSOCIATED(ri_rs%particle_set))
-      CPASSERT(atom_A >= 1 .AND. atom_A <= ri_rs%n_atom)
-      CPASSERT(atom_B >= 1 .AND. atom_B <= ri_rs%n_atom)
-      IF (atom_A >= atom_B) THEN
-         atom_1 = atom_A
-         atom_2 = atom_B
-      ELSE
-         atom_1 = atom_B
-         atom_2 = atom_A
-      END IF
-      kind_1 = ri_rs%particle_set(atom_1)%atomic_kind%kind_number
-      kind_2 = ri_rs%particle_set(atom_2)%atomic_kind%kind_number
-
-      IF (PRESENT(ri_potential)) THEN
-         IF (ri_potential%potential_type /= do_potential_truncated) THEN
-            CPASSERT(ri_potential%potential_type == do_potential_short)
-         END IF
-         potential = ri_potential
-      ELSE
-         potential%potential_type = do_potential_coulomb
-      END IF
-      CALL compute_M_PQ( &
-         basis_a=ri_rs%basis_set_RI(kind_1)%gto_basis_set, &
-         basis_b=ri_rs%basis_set_RI(kind_2)%gto_basis_set, &
-         center_a=ri_rs%particle_set(atom_1)%r, &
-         center_b=ri_rs%particle_set(atom_2)%r, &
-         potential=potential, M_PQ=M_PQ_canonical)
-
-      IF (atom_A >= atom_B) THEN
-         CALL MOVE_ALLOC(M_PQ_canonical, M_PQ)
-      ELSE
-         ALLOCATE (M_PQ(SIZE(M_PQ_canonical, 2), SIZE(M_PQ_canonical, 1)))
-         M_PQ(:, :) = TRANSPOSE(M_PQ_canonical)
-         DEALLOCATE (M_PQ_canonical)
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_M_PQ_atom_pair
-
-! **************************************************************************************************
-!> \brief Computes one contracted two-center RI metric block (P_A|Q_B).
+!> \brief Two-center integrals (P|v|Q) of the RI functions P of atom A and Q of atom B, for the RI metric or
+!>        the Coulomb interaction v
 !> \param basis_a ...
 !> \param basis_b ...
 !> \param center_a ...
 !> \param center_b ...
-!> \param potential ...
-!> \param M_PQ metric block in the large reference RI basis
+!> \param potential v
+!> \param M_PQ (P|v|Q)
 ! **************************************************************************************************
    SUBROUTINE compute_M_PQ(basis_a, basis_b, center_a, center_b, potential, M_PQ)
       TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b
@@ -343,188 +684,118 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_M_PQ'
 
       INTEGER                                            :: handle
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: scon_a, scon_b
 
       CALL timeset(routineN, handle)
 
       ALLOCATE (M_PQ(basis_a%nsgf, basis_b%nsgf), source=0.0_dp)
+      CALL contraction_matrix_shg(basis_a, scon_a)
+      CALL contraction_matrix_shg(basis_b, scon_b)
       SELECT CASE (potential%potential_type)
-      CASE (do_potential_truncated)
-         CALL int_operators_r12_ab_os(operator_truncated, M_PQ, rab=center_b - center_a, &
-                                      fba=basis_a, fbb=basis_b, &
-                                      r_cutoff=potential%cutoff_radius, calculate_forces=.FALSE.)
       CASE (do_potential_coulomb)
-         CALL int_operators_r12_ab_os(operator_coulomb, M_PQ, rab=center_b - center_a, &
-                                      fba=basis_a, fbb=basis_b, calculate_forces=.FALSE.)
+         CALL int_operators_r12_ab_shg(operator_coulomb, M_PQ, rab=center_b - center_a, &
+                                       fba=basis_a, fbb=basis_b, scona_shg=scon_a, sconb_shg=scon_b, &
+                                       calculate_forces=.FALSE.)
       CASE (do_potential_short)
-         CALL int_operators_r12_ab_os(operator_verfc, M_PQ, rab=center_b - center_a, &
-                                      fba=basis_a, fbb=basis_b, &
-                                      omega=potential%omega, calculate_forces=.FALSE.)
+         CALL int_operators_r12_ab_shg(operator_verfc, M_PQ, rab=center_b - center_a, &
+                                       fba=basis_a, fbb=basis_b, scona_shg=scon_a, sconb_shg=scon_b, &
+                                       omega=potential%omega, calculate_forces=.FALSE.)
       CASE DEFAULT
-         CPABORT("AUTO_RI two-center metric requires COULOMB, TRUNCATED or SHORT")
+         CPABORT("AUTO_RI two-center metric requires COULOMB or SHORT")
       END SELECT
+      DEALLOCATE (scon_a, scon_b)
 
       CALL timestop(handle)
 
    END SUBROUTINE compute_M_PQ
 
 ! **************************************************************************************************
-!> \brief Adds REGULARIZATION_RI to a two-center RI metric matrix (P|Q).
-!> \param basis ...
-!> \param regularization ...
-!> \param M_PQ reference RI metric M_PQ
-!> \param offset ...
-! **************************************************************************************************
-   SUBROUTINE add_RI_metric_regularization(basis, regularization, M_PQ, offset)
-      USE basis_set_types, ONLY: gto_basis_set_type
-      TYPE(gto_basis_set_type), INTENT(IN)               :: basis
-      REAL(KIND=dp), INTENT(IN)                          :: regularization
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: M_PQ
-      INTEGER, INTENT(IN), OPTIONAL                      :: offset
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'add_RI_metric_regularization'
-
-      INTEGER                                            :: first, handle, i, iset, nset, start
-      INTEGER, DIMENSION(:), POINTER                     :: npgf, nsgf_set
-      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf
-      REAL(KIND=dp)                                      :: shift
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: zet
-
-      CALL timeset(routineN, handle)
-
-      start = 0
-      IF (PRESENT(offset)) start = offset
-      CALL get_gto_basis_set(basis, first_sgf=first_sgf, npgf=npgf, nset=nset, &
-                             nsgf_set=nsgf_set, zet=zet)
-      CPASSERT(start >= 0 .AND. start + basis%nsgf <= SIZE(M_PQ, 1))
-      CPASSERT(start + basis%nsgf <= SIZE(M_PQ, 2))
-      DO iset = 1, nset
-         shift = regularization*MAX(1.0_dp, 1.0_dp/MINVAL(zet(1:npgf(iset), iset)))
-         first = start + first_sgf(1, iset)
-         DO i = first, first + nsgf_set(iset) - 1
-            M_PQ(i, i) = M_PQ(i, i) + shift
-         END DO
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE add_RI_metric_regularization
-
-! **************************************************************************************************
-!> \brief Atom-local metric (P|Q) of a reference RI pool, computed as in the AUTO_RI contraction: is it
-!>        numerically indefinite (eigenvalue below -negative_eigenval_tolerance times the largest one)?
-!>        Dense automatic pools are nearly linearly dependent, and the rounding error of their
-!>        orthonormalized primitives then exceeds the eigenvalue cutoff of the reference metric.
-!> \param auto_ri AUTO_RI settings
-!> \param ri_metric RI metric
-!> \param para_env ranks
-!> \param ao_basis ...
-!> \param ri_basis reference RI pool of one atomic kind
-!> \return ...
-! **************************************************************************************************
-   FUNCTION reference_RI_metric_is_indefinite(auto_ri, ri_metric, para_env, ao_basis, ri_basis) &
-      RESULT(indefinite)
-      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
-      TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(gto_basis_set_type), INTENT(IN)               :: ao_basis, ri_basis
-      LOGICAL                                            :: indefinite
-
-      INTEGER                                            :: max_ao_l, max_ri_l, rank
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: M_PQ, X_Pi
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Int_3c
-
-      ! The pool can reach higher angular momenta than the final RI basis: the truncated-Coulomb
-      ! table must cover the RI-RI two-center and AO-AO-RI three-center kernels of the pool.
-      IF (ri_metric%potential_type == do_potential_truncated) THEN
-         max_ao_l = MAXVAL(ao_basis%lmax)
-         max_ri_l = MAXVAL(ri_basis%lmax)
-         CALL r12_fundamentals_init(MAX(2*max_ri_l + 1, 2*max_ao_l + max_ri_l), ri_metric, &
-                                    para_env)
-      END IF
-      ALLOCATE (Int_3c(ao_basis%nsgf, ao_basis%nsgf, ri_basis%nsgf))
-      CALL compute_int_3c(ao_basis, ri_basis, ri_metric, M_PQ, Int_3c)
-      CALL add_RI_metric_regularization(ri_basis, auto_ri%regularization_reference_metric, M_PQ)
-      CALL compute_reference_M_PQ_inv_factor(M_PQ, X_Pi, rank, indefinite)
-
-   END FUNCTION reference_RI_metric_is_indefinite
-
-! **************************************************************************************************
-!> \brief Computes X=U diag(1/sqrt(λ)) with X^T M X=I.
-!>
-!>        The columns of X span the non-null eigenspace of the symmetric
-!>        two-center RI metric matrix M=U diag(λ) U^T.
+!> \brief Matrix X_Pi = v_Pi/SQRT(M_PP λ_i) with Xᵀ M X = 1 from the eigenvectors v and eigenvalues λ of
+!>        M_PQ/SQRT(M_PP M_QQ), without the eigenvalues that are numerically zero or negative. M is the RI metric or
+!>        the overlap matrix of the functions of an atom or a cluster. The norms SQRT(M_PP) of steep and
+!>        diffuse RI functions differ by many orders of magnitude. Blocks of functions between which all M_PQ are
+!>        exactly zero, such as the RI functions of one atom with different l or m, are diagonalized one after the
+!>        other. Otherwise rounding errors can mix eigenvectors with different l, and the amount of mixing depends on
+!>        the LAPACK library.
 !> \param M_PQ ...
 !> \param X_Pi ...
-!> \param rank ...
-!> \param indefinite if present: returns .TRUE. (and no X_Pi) when M has an eigenvalue below
-!>        -negative_eigenval_tolerance times the largest one, instead of aborting
+!> \param indefinite M has an eigenvalue below -negative_eigenval_tolerance times the largest one. For the RI metric
+!>        of dense automatic pools, the rounding errors can exceed the smallest eigenvalues. The overlap matrix of a
+!>        cluster can have such eigenvalues because of EPS_DEFAULT; they are left out.
 ! **************************************************************************************************
-   SUBROUTINE compute_reference_M_PQ_inv_factor(M_PQ, X_Pi, rank, indefinite)
+   SUBROUTINE orthonormal_combinations_of_functions(M_PQ, X_Pi, indefinite)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: M_PQ
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
          INTENT(OUT)                                     :: X_Pi
-      INTEGER, INTENT(OUT)                               :: rank
       LOGICAL, INTENT(OUT), OPTIONAL                     :: indefinite
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_reference_M_PQ_inv_factor'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'orthonormal_combinations_of_functions'
 
-      INTEGER                                            :: column, handle, i, n
+      INTEGER                                            :: handle, i, n, n_block, n_checked
+      INTEGER, ALLOCATABLE                               :: kept(:), P(:)
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: done, is_new
       REAL(KIND=dp)                                      :: largest
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eigenvec
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval, eigenval_of_block, inverse_norm
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eigenvec, eigenvec_of_block
 
       CALL timeset(routineN, handle)
 
       n = SIZE(M_PQ, 1)
       CPASSERT(n > 0 .AND. SIZE(M_PQ, 2) == n)
-      ALLOCATE (eigenvec, source=0.5_dp*(M_PQ + TRANSPOSE(M_PQ)))
-      ALLOCATE (eigenval(n))
-      CALL diamat_all(eigenvec, eigenval, dac=.TRUE.)
+      ALLOCATE (inverse_norm, SOURCE=[(1.0_dp/SQRT(M_PQ(i, i)), i=1, n)])
+      ALLOCATE (eigenvec(n, n), SOURCE=0.0_dp)
+      ALLOCATE (eigenval(n), P(n), is_new(n))
+      ALLOCATE (done(n), SOURCE=.FALSE.)
+      DO WHILE (.NOT. ALL(done))
+         ! P(1:n_block): the first function that is left and all functions connected with it by M_PQ /= 0
+         P(1) = FINDLOC(done, .FALSE., DIM=1)
+         done(P(1)) = .TRUE.
+         n_block = 1
+         n_checked = 0
+         DO WHILE (n_checked < n_block)
+            n_checked = n_checked + 1
+            is_new(:) = .NOT. done .AND. (M_PQ(:, P(n_checked)) /= 0.0_dp .OR. M_PQ(P(n_checked), :) /= 0.0_dp)
+            P(n_block + 1:n_block + COUNT(is_new)) = PACK([(i, i=1, n)], is_new)
+            n_block = n_block + COUNT(is_new)
+            done(:) = done .OR. is_new
+         END DO
+         ALLOCATE (eigenvec_of_block(n_block, n_block), eigenval_of_block(n_block))
+         DO i = 1, n_block
+            eigenvec_of_block(:, i) = 0.5_dp*inverse_norm(P(1:n_block))*inverse_norm(P(i))* &
+                                      (M_PQ(P(1:n_block), P(i)) + M_PQ(P(i), P(1:n_block)))
+         END DO
+         CALL diamat_all(eigenvec_of_block, eigenval_of_block, dac=.TRUE.)
+         eigenvec(P(1:n_block), P(1:n_block)) = eigenvec_of_block
+         eigenval(P(1:n_block)) = eigenval_of_block
+         DEALLOCATE (eigenvec_of_block, eigenval_of_block)
+      END DO
       largest = MAXVAL(eigenval)
-      IF (PRESENT(indefinite)) THEN
-         indefinite = largest <= 0.0_dp .OR. MINVAL(eigenval) < -negative_eigenval_tolerance*largest
-         IF (indefinite) THEN
-            rank = 0
-            CALL timestop(handle)
-            RETURN
-         END IF
-      END IF
-      IF (largest <= 0.0_dp) CPABORT("AUTO_RI metric has no positive non-null range")
-      IF (MINVAL(eigenval) < -negative_eigenval_tolerance*largest) THEN
-         CPABORT("AUTO_RI metric has no positive non-null range")
-      END IF
-      rank = COUNT(eigenval > reference_M_eigenval_threshold*largest)
-      IF (rank == 0) CPABORT("AUTO_RI metric has no positive non-null range")
-      ALLOCATE (X_Pi(n, rank))
-      column = 0
-      DO i = 1, n
-         IF (eigenval(i) <= reference_M_eigenval_threshold*largest) CYCLE
-         column = column + 1
-         X_Pi(:, column) = eigenvec(:, i)/SQRT(eigenval(i))
+      IF (PRESENT(indefinite)) indefinite = largest <= 0.0_dp .OR. MINVAL(eigenval) < -negative_eigenval_tolerance*largest
+      ALLOCATE (kept, SOURCE=PACK([(i, i=1, n)], eigenval > smallest_eigenval_of_metric*largest))
+      ALLOCATE (X_Pi(n, SIZE(kept)))
+      DO i = 1, SIZE(kept)
+         X_Pi(:, i) = inverse_norm*eigenvec(:, kept(i))/SQRT(eigenval(kept(i)))
       END DO
 
       CALL timestop(handle)
 
-   END SUBROUTINE compute_reference_M_PQ_inv_factor
+   END SUBROUTINE orthonormal_combinations_of_functions
 
 ! **************************************************************************************************
-!> \brief Contracts a physical two-center metric block with AA coefficients.
-!>
-!>        M_pq^{IJ} = (U^I)^T M_IJ U^J. Each reference block is discarded after contraction.
+!> \brief Block M_pq = Σ_PQ U_Pp M_PQ U_Qq of the RI metric or of the Coulomb matrix for p on atom A, q on atom B
 !> \param auto_ri AUTO_RI settings and data
 !> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
 !>        (ri_rs_set_basis_and_parallel_environment)
-!> \param atom_a First atom
-!> \param atom_b Second atom
-!> \param coulomb true for Coulomb; false for the GW fitting operator
-!> \param matrix_optimized contracted M_pq or V_pq block in the optimized RI basis
+!> \param atom_a A
+!> \param atom_b B
+!> \param potential operator: RI metric or Coulomb
+!> \param matrix_optimized M_pq or V_pq of the atom pair
 ! **************************************************************************************************
-   SUBROUTINE compute_optimized_RI_matrix_block( &
-      auto_ri, ri_rs, atom_a, atom_b, coulomb, matrix_optimized)
-      TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
+   SUBROUTINE compute_optimized_RI_matrix_block(auto_ri, ri_rs, atom_a, atom_b, potential, matrix_optimized)
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
       INTEGER, INTENT(IN)                                :: atom_a, atom_b
-      LOGICAL, INTENT(IN)                                :: coulomb
+      TYPE(coulomb_operator_type), INTENT(IN)            :: potential
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: matrix_optimized(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_optimized_RI_matrix_block'
@@ -532,49 +803,37 @@ CONTAINS
       INTEGER                                            :: handle
       REAL(KIND=dp), ALLOCATABLE                         :: matrix_reference(:, :), U_a(:, :), &
                                                             U_b(:, :)
+      TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b
 
       CALL timeset(routineN, handle)
-      CALL auto_ri_contraction_of_atom(auto_ri, atom_a, U_a)
-      IF (atom_a == atom_b) THEN
-         ALLOCATE (U_b, source=U_a)
-      ELSE
-         CALL auto_ri_contraction_of_atom(auto_ri, atom_b, U_b)
-      END IF
-      IF (coulomb) THEN
-         CALL compute_M_PQ_atom_pair(ri_rs, atom_a, atom_b, matrix_reference)
-      ELSE
-         CALL compute_M_PQ_atom_pair(ri_rs, atom_a, atom_b, matrix_reference, ri_rs%ri_metric)
-         IF (atom_a == atom_b) THEN
-            CALL add_RI_metric_regularization( &
-               ri_rs%basis_set_RI(ri_rs%particle_set(atom_a)%atomic_kind%kind_number)%gto_basis_set, &
-               auto_ri%regularization_reference_metric, matrix_reference)
-         END IF
-      END IF
-      ALLOCATE (matrix_optimized(SIZE(U_a, 2), SIZE(U_b, 2)))
-      matrix_optimized(:, :) = MATMUL(TRANSPOSE(U_a), MATMUL(matrix_reference, U_b))
-      IF (.NOT. ALL(ieee_is_finite(matrix_optimized))) THEN
-         CPABORT("AUTO_RI optimized metric block contains invalid values")
-      END IF
-      DEALLOCATE (matrix_reference, U_a, U_b)
+
+      basis_a => ri_rs%basis_set_RI_3c(ri_rs%particle_set(atom_a)%atomic_kind%kind_number)%gto_basis_set
+      basis_b => ri_rs%basis_set_RI_3c(ri_rs%particle_set(atom_b)%atomic_kind%kind_number)%gto_basis_set
+      CALL compute_M_PQ(basis_a, basis_b, ri_rs%particle_set(atom_a)%r, ri_rs%particle_set(atom_b)%r, &
+                        potential, matrix_reference)
+      CALL auto_ri_contraction_of_needed_functions(auto_ri, atom_a, U_a)
+      CALL auto_ri_contraction_of_needed_functions(auto_ri, atom_b, U_b)
+      ALLOCATE (matrix_optimized, SOURCE=MATMUL(TRANSPOSE(U_a), MATMUL(matrix_reference, U_b)))
+
       CALL timestop(handle)
 
    END SUBROUTINE compute_optimized_RI_matrix_block
 
 ! **************************************************************************************************
-!> \brief Builds M_opt or V_opt directly from contracted atom-pair blocks.
+!> \brief M_pq or V_pq of the AUTO_RI functions of all atoms, computed atom pair by atom pair
 !> \param qs_env ...
 !> \param auto_ri AUTO_RI settings and data
 !> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
 !>        (ri_rs_set_basis_and_parallel_environment)
-!> \param matrix_pq contracted M_pq or V_pq in the optimized RI basis
-!> \param coulomb true for Coulomb; false for the GW fitting operator
+!> \param potential operator: RI metric or Coulomb
+!> \param matrix_pq M_pq or V_pq
 ! **************************************************************************************************
-   SUBROUTINE compute_contracted_RI_matrix(qs_env, auto_ri, ri_rs, matrix_pq, coulomb)
+   SUBROUTINE compute_contracted_RI_matrix(qs_env, auto_ri, ri_rs, potential, matrix_pq)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
+      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
+      TYPE(coulomb_operator_type), INTENT(IN)            :: potential
       TYPE(cp_fm_type), INTENT(OUT)                      :: matrix_pq
-      LOGICAL, INTENT(IN)                                :: coulomb
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_contracted_RI_matrix'
 
@@ -582,6 +841,7 @@ CONTAINS
                                                             nprow, owner, RI_size_opt
       INTEGER, CONTIGUOUS, POINTER                       :: col_dist(:), row_dist(:), sizes_opt_RI(:)
       REAL(KIND=dp), ALLOCATABLE                         :: matrix_pq_block(:, :)
+      TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(dbcsr_distribution_type)                      :: dist
       TYPE(dbcsr_distribution_type), POINTER             :: template
       TYPE(dbcsr_type)                                   :: blocks
@@ -590,14 +850,14 @@ CONTAINS
 
       ALLOCATE (sizes_opt_RI(ri_rs%n_atom), row_dist(ri_rs%n_atom), col_dist(ri_rs%n_atom))
       sizes_opt_RI(:) = auto_ri%sizes_opt_RI
-      CALL get_qs_env(qs_env, dbcsr_dist=template)
+      CALL get_qs_env(qs_env, dbcsr_dist=template, blacs_env=blacs_env)
       CALL dbcsr_distribution_get(template, nprows=nprow, npcols=npcol, mynode=mynode)
       DO iatom = 1, SIZE(sizes_opt_RI)
          row_dist(iatom) = MOD(iatom - 1, nprow)
          col_dist(iatom) = MOD(iatom - 1, npcol)
       END DO
       RI_size_opt = SUM(sizes_opt_RI)
-      CALL create_distributed_matrix(qs_env, matrix_pq, RI_size_opt, RI_size_opt)
+      CALL create_fm_in_context(matrix_pq, blacs_env, RI_size_opt, RI_size_opt)
       CALL dbcsr_distribution_new(dist, template=template, row_dist=row_dist, col_dist=col_dist)
       CALL dbcsr_create(blocks, name='AUTO_RI contracted metric', dist=dist, &
                         matrix_type=dbcsr_type_symmetric, &
@@ -608,7 +868,7 @@ CONTAINS
             CALL dbcsr_get_stored_coordinates(blocks, iatom, jatom, owner)
             IF (owner /= mynode) CYCLE
             CALL compute_optimized_RI_matrix_block( &
-               auto_ri, ri_rs, iatom, jatom, coulomb, matrix_pq_block)
+               auto_ri, ri_rs, iatom, jatom, potential, matrix_pq_block)
             IF (iatom == jatom) THEN
                matrix_pq_block(:, :) = 0.5_dp*(matrix_pq_block + TRANSPOSE(matrix_pq_block))
             END IF
@@ -627,66 +887,9 @@ CONTAINS
    END SUBROUTINE compute_contracted_RI_matrix
 
 ! **************************************************************************************************
-!> \brief Computes the smooth regularized inverse of the optimized fitting metric M_opt.
-!>
-!>        The generalized problem M_opt X=M_AA X λ separates linearly dependent directions.
-!>        The result is M_opt^+ = X diag(λ/(λ² + μ²)) X^T, μ = ε mean(λ), ε = optimized_M_regularization.
-!> \param qs_env ...
-!> \param auto_ri AUTO_RI settings and data
-!> \param M_pq optimized RI fitting metric
-! **************************************************************************************************
-   SUBROUTINE compute_M_pq_inv(qs_env, auto_ri, M_pq)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
-      TYPE(cp_fm_type), INTENT(INOUT)                    :: M_pq
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_M_pq_inv'
-
-      INTEGER                                            :: handle, ncol_local, nrow_local, &
-                                                            RI_size_opt
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(KIND=dp), ALLOCATABLE                         :: eigenval(:), factors(:)
-      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
-         POINTER                                         :: M_pq_AA_local, M_pq_local
-      TYPE(cp_fm_type)                                   :: M_pq_AA, work, X_pq
-
-      CALL timeset(routineN, handle)
-
-      RI_size_opt = SUM(auto_ri%sizes_opt_RI)
-      CALL create_distributed_matrix(qs_env, auto_ri%M_pq_inv, &
-                                     RI_size_opt, RI_size_opt)
-      CALL create_distributed_matrix(qs_env, X_pq, RI_size_opt, RI_size_opt)
-      CALL create_distributed_matrix(qs_env, M_pq_AA, RI_size_opt, RI_size_opt)
-      CALL create_distributed_matrix(qs_env, work, RI_size_opt, RI_size_opt)
-      CALL cp_fm_get_info(M_pq, nrow_local=nrow_local, ncol_local=ncol_local, &
-                          row_indices=row_indices, col_indices=col_indices, &
-                          local_data=M_pq_local)
-      CALL cp_fm_get_info(M_pq_AA, local_data=M_pq_AA_local)
-      M_pq_AA_local = 0.0_dp
-      CALL copy_M_pq_AA_blocks(M_pq_local(:nrow_local, :ncol_local), &
-                               M_pq_AA_local(:nrow_local, :ncol_local), &
-                               row_indices(:nrow_local), col_indices(:ncol_local), &
-                               auto_ri%sizes_opt_RI)
-
-      ALLOCATE (eigenval(RI_size_opt))
-      CALL cp_fm_geeig(M_pq, M_pq_AA, X_pq, eigenval, work)
-      CALL compute_optimized_M_pq_inv_factors(eigenval, factors)
-      CALL cp_fm_column_scale(X_pq, factors)
-      CALL cp_fm_syrk("U", "N", RI_size_opt, 1.0_dp, X_pq, 1, 1, 0.0_dp, &
-                      auto_ri%M_pq_inv)
-      CALL cp_fm_uplo_to_full(auto_ri%M_pq_inv, work)
-
-      DEALLOCATE (eigenval, factors)
-      CALL cp_fm_release(X_pq)
-      CALL cp_fm_release(M_pq_AA)
-      CALL cp_fm_release(work)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_M_pq_inv
-
-! **************************************************************************************************
-!> \brief Computes molecular M_opt and V_opt without constructing M_ref or V_ref.
+!> \brief RI metric and Coulomb matrix V_pq of the AUTO_RI functions of a molecule: auto_ri%M_pq_inv is the
+!>        smooth regularized inverse M⁺ = Σ_i u_i λ_i/(λ_i² + μ²) u_iᵀ of M_pq = Σ_i u_i λ_i u_iᵀ,
+!>        μ = auto_ri%regularization_RI Tr(M)/n.
 !> \param qs_env ...
 !> \param auto_ri AUTO_RI settings and data
 !> \param ri_rs ranks, output unit, atoms, basis sets and RI metric
@@ -700,159 +903,19 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_M_pq_inv_and_V_pq_molecular'
 
       INTEGER                                            :: handle
-      TYPE(cp_fm_type)                                   :: M_pq
+      TYPE(coulomb_operator_type)                        :: coulomb
 
       CALL timeset(routineN, handle)
 
-      CALL initialize_auto_ri_integrals(ri_rs)
-      CALL compute_contracted_RI_matrix(qs_env, auto_ri, ri_rs, M_pq, .FALSE.)
-      CALL compute_M_pq_inv(qs_env, auto_ri, M_pq)
-      CALL cp_fm_release(M_pq)
-      CALL compute_contracted_RI_matrix(qs_env, auto_ri, ri_rs, auto_ri%V_pq, .TRUE.)
-      auto_ri%ready = .TRUE.
+      ! M_pq, replaced by its inverse
+      CALL compute_contracted_RI_matrix(qs_env, auto_ri, ri_rs, ri_rs%ri_metric, auto_ri%M_pq_inv)
+      CALL fm_regularized_metric_inverse(auto_ri%M_pq_inv, auto_ri%regularization_RI)
+      ! V_pq
+      coulomb%potential_type = do_potential_coulomb
+      CALL compute_contracted_RI_matrix(qs_env, auto_ri, ri_rs, coulomb, auto_ri%V_pq)
 
       CALL timestop(handle)
 
    END SUBROUTINE compute_M_pq_inv_and_V_pq_molecular
-
-! **************************************************************************************************
-!> \brief Forms f_i = sqrt(λ_i/(λ_i² + μ²)), μ = ε mean(λ), for the eigenvalues of the RI metric matrix M_PQ:
-!>        the square root of the smooth regularized inverse (regularized_inverse_eigenvalues).
-!> \param eigenval generalized metric eigenvalues
-!> \param factors square roots of the regularized inverse eigenvalues
-! **************************************************************************************************
-   SUBROUTINE compute_optimized_M_pq_inv_factors(eigenval, factors)
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenval
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
-         INTENT(OUT)                                     :: factors
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_optimized_M_pq_inv_factors'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      CPASSERT(MAXVAL(eigenval) > 0.0_dp)
-      ! the generalized eigenvalues of two positive definite matrices are positive; MAX removes round-off
-      ALLOCATE (factors(SIZE(eigenval)))
-      factors(:) = SQRT(MAX(regularized_inverse_eigenvalues(eigenval, optimized_M_regularization), 0.0_dp))
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_optimized_M_pq_inv_factors
-
-! **************************************************************************************************
-!> \brief Copies atom-local diagonal blocks M^AA from a distributed metric M.
-!> \param M_pq_local locally stored entries of the optimized RI metric M_pq
-!> \param M_pq_AA_local locally stored entries of the atom-block-diagonal metric
-!> \param row_indices global indices of the locally owned rows
-!> \param col_indices global indices of the locally owned columns
-!> \param sizes_RI optimized RI functions in each atomic matrix block
-! **************************************************************************************************
-   SUBROUTINE copy_M_pq_AA_blocks(M_pq_local, M_pq_AA_local, row_indices, &
-                                  col_indices, sizes_RI)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: M_pq_local
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: M_pq_AA_local
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: row_indices, col_indices, sizes_RI
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'copy_M_pq_AA_blocks'
-
-      INTEGER                                            :: handle, i, j, last_index
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: block_ends, col_atom, row_atom
-
-      CALL timeset(routineN, handle)
-
-      CPASSERT(SIZE(M_pq_local, 1) == SIZE(row_indices))
-      CPASSERT(SIZE(M_pq_local, 2) == SIZE(col_indices))
-      CPASSERT(ALL(SHAPE(M_pq_AA_local) == SHAPE(M_pq_local)))
-      CPASSERT(SIZE(sizes_RI) > 0 .AND. ALL(sizes_RI > 0))
-
-      ALLOCATE (block_ends(SIZE(sizes_RI)))
-      block_ends(1) = sizes_RI(1)
-      DO i = 2, SIZE(sizes_RI)
-         block_ends(i) = block_ends(i - 1) + sizes_RI(i)
-      END DO
-      last_index = block_ends(SIZE(block_ends))
-      CPASSERT(ALL(row_indices >= 1 .AND. row_indices <= last_index))
-      CPASSERT(ALL(col_indices >= 1 .AND. col_indices <= last_index))
-
-      ALLOCATE (row_atom(SIZE(row_indices)), col_atom(SIZE(col_indices)))
-      DO i = 1, SIZE(row_indices)
-         row_atom(i) = M_pq_index_atom(row_indices(i), block_ends)
-      END DO
-      DO j = 1, SIZE(col_indices)
-         col_atom(j) = M_pq_index_atom(col_indices(j), block_ends)
-      END DO
-
-      M_pq_AA_local = 0.0_dp
-      DO j = 1, SIZE(col_indices)
-         DO i = 1, SIZE(row_indices)
-            IF (row_atom(i) == col_atom(j)) THEN
-               M_pq_AA_local(i, j) = M_pq_local(i, j)
-            END IF
-         END DO
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE copy_M_pq_AA_blocks
-
-! **************************************************************************************************
-!> \brief Finds the atom owning a global RI metric index.
-!> \param global_index global metric index
-!> \param block_ends inclusive end index of each consecutive atom block
-!> \return atom index
-! **************************************************************************************************
-   PURE FUNCTION M_pq_index_atom(global_index, block_ends) RESULT(atom_index)
-      INTEGER, INTENT(IN)                                :: global_index
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: block_ends
-      INTEGER                                            :: atom_index
-
-      INTEGER                                            :: high, low, middle
-
-      low = 1
-      high = SIZE(block_ends)
-      DO WHILE (low < high)
-         middle = (low + high)/2
-         IF (global_index <= block_ends(middle)) THEN
-            high = middle
-         ELSE
-            low = middle + 1
-         END IF
-      END DO
-      atom_index = low
-
-   END FUNCTION M_pq_index_atom
-
-! **************************************************************************************************
-!> \brief Creates a matrix in the existing molecular BLACS context.
-!> \param qs_env ...
-!> \param matrix ...
-!> \param nr ...
-!> \param nc ...
-! **************************************************************************************************
-   SUBROUTINE create_distributed_matrix(qs_env, matrix, nr, nc)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), INTENT(OUT)                      :: matrix
-      INTEGER, INTENT(IN)                                :: nr, nc
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'create_distributed_matrix'
-
-      INTEGER                                            :: handle
-      TYPE(cp_blacs_env_type), POINTER                   :: blacs
-      TYPE(cp_fm_struct_type), POINTER                   :: layout
-      TYPE(mp_para_env_type), POINTER                    :: para
-
-      CALL timeset(routineN, handle)
-
-      NULLIFY (blacs, para, layout)
-      CALL get_qs_env(qs_env, blacs_env=blacs, para_env=para)
-      CALL cp_fm_struct_create(layout, context=blacs, nrow_global=nr, ncol_global=nc, para_env=para)
-      CALL cp_fm_create(matrix, layout, set_zero=.TRUE.)
-      CALL cp_fm_struct_release(layout)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE create_distributed_matrix
 
 END MODULE auto_ri_integrals

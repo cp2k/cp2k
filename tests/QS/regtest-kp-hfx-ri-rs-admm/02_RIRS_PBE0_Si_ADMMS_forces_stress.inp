@@ -52,6 +52,7 @@
           D_LP_COMPUTATION ANALYTIC
           EPS_FILTER 1.0E-2
           &AUTO_RI
+            MAX_CHANGE_DENSITY_MATRIX 10.0
             RI_AO_RATIO 2
           &END AUTO_RI
           &GRID_OPTIMIZATION
@@ -75,9 +76,9 @@
   &END PRINT
   &SUBSYS
     &CELL
-      A 0.0 2.715 2.715
-      B 2.715 0.0 2.715
-      C 2.715 2.715 0.0
+      A 0.0 2.9 2.9
+      B 2.9 0.0 2.9
+      C 2.9 2.9 0.0
     &END CELL
     &COORD
       SCALED

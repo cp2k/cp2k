@@ -18,15 +18,15 @@
 # AUTO_RI with a requested RI size that cuts the threefold degenerate p multiplet of He on a
 # cubic site: the whole multiplet is kept (4 instead of 3 RI functions), which changes E_c.
 "04_RIRS_RPA_PBE_He_AUTO_RI_multiplet.inp"            = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -1.0634037595},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0374838280}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -1.110011865},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0510994239}
 ]
 # Metallic hydrogen (one atom per simple-cubic cell): RPA grand potential at the electronic temperature
 # of the Fermi-Dirac smearing (1000 K). On a 4x4x4 mesh G is kept on only 3x3x3 cells; for this short cell
 # the metallic G is not yet small at the omitted cells and the energies depend on RI_RS/TIKHONOV.
 "05_RIRS_RPA_PBE_H_finite_temperature.inp"            = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2727046783},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1050201657}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2729493235},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1049960858}
 ]
 # 06: two geometries (H-H distance 0.74 and 1.00 A); the gap of the second geometry is smaller, so E_GAP of
 # the minimax grids is decreased and written to the restart file. 07 runs this restart file: E_GAP printed
@@ -42,8 +42,8 @@
 # Metallic hydrogen at 1000 K on an odd k mesh, where q = 0 is a mesh point: the charge neutralisation of χ removes only
 # the fit error of the charge of the pairs i = a of the partially occupied bands (intraband response), whose exact charge is 1.
 "08_RIRS_RPA_PBE_H_finite_temperature_odd_k.inp"      = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2690932127},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0957063679}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2691953451},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0957089491}
 ]
 # RI-RS grid and AUTO_RI contraction read from the restart file of 01 (which runs first) in a cell 3.3 % larger than
 # in 01; the grid points keep their distance vectors to the atoms
@@ -54,14 +54,14 @@
 # Slab (PERIODIC XY, hexagonal cell) on an even mesh, where q = 0 is not a mesh point; odd meshes and the wire are in
 # regtest-rpa-realspace-kp-forces.
 "10_RIRS_RPA_PBE_slab_H2_even_k.inp"                  = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.831965872},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0476195091},
-  {matcher = "M011", tol = 1e-5, ref = -0.9374742157}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8319476849},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0476258265},
+  {matcher = "M011", tol = 1e-5, ref = -0.9374623461}
 ]
 # all-electron LiH with Li 1s frozen: E^EXX with the core functions off the RI-RS grid
 "11_RIRS_RPA_PBE_LiH_frozen_core.inp"                 = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.3712711116},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0556768071}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.377914078},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0557537353}
 ]
 # RPA after an HSE06 SCF with HF%RI_RS and ADMM. The auxiliary basis is the orbital basis, so the energies are those
 # without ADMM; HF%RI without ADMM gives E^EXX = -0.83321 and E_c = -0.04305 Ha

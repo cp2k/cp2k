@@ -11,7 +11,6 @@
 ! **************************************************************************************************
 MODULE ri_rs_input
    USE input_constants,                 ONLY: do_potential_short,&
-                                              do_potential_truncated,&
                                               ri_rs_d_lP_analytic,&
                                               ri_rs_d_lP_numeric
    USE input_section_types,             ONLY: section_vals_get,&
@@ -35,16 +34,24 @@ MODULE ri_rs_input
 
    ! Value of erfc(ω r)/r at the range of the erfc RI metric
    REAL(KIND=dp), PARAMETER, PRIVATE :: eps_ri_metric_range = 1.0E-10_dp
-   ! Default ω (bohr⁻¹) of the erfc RI metric without k-points
-   REAL(KIND=dp), PARAMETER, PRIVATE :: default_omega_ri_metric = 0.8_dp
+   ! Default ω (bohr⁻¹) of the erfc RI metric without k-points: a smaller ω reduces the RI error of a
+   ! molecule, a larger one makes the metric short-ranged
+   REAL(KIND=dp), PARAMETER, PRIVATE :: omega_ri_metric_molecule = 0.2_dp, &
+                                        omega_ri_metric_periodic = 0.8_dp
+   ! Defaults with k-points: ω (bohr⁻¹), TIKHONOV and REGULARIZATION_RI
+   REAL(KIND=dp), PARAMETER, PRIVATE :: omega_ri_metric_kpoints = 0.3_dp, tikhonov_kpoints = 1.0E-6_dp, &
+                                        regularization_energies_forces = 1.0E-6_dp, &
+                                        regularization_gw = 1.0E-4_dp
+   ! Energies, forces and stress with k-points cut the AO values at the radius of this factor times EPS_FILTER
+   REAL(KIND=dp), PARAMETER, PRIVATE :: ao_radius_factor_forces = 1.0E-2_dp
 
 CONTAINS
 
 ! **************************************************************************************************
 !> \brief Defaults of the periodic RI-RS with k-points for the input values that are negative:
 !>        RI metric erfc(ω r)/r, v(k) = 4 π (1 - exp(-k²/4ω²))/k², with ω = 0.3 bohr^-1 and the
-!>        range where it drops below 1.0E-10 (screening); TIKHONOV and REGULARIZATION_RI (ε of the
-!>        smooth inverse λ/(λ²+μ²), μ = ε Tr(M)/n, of the RI metric M(q)) 1.0E-6 for energies,
+!>        range where it drops below 1.0E-10 (screening); TIKHONOV 1.0E-6; REGULARIZATION_RI (ε of
+!>        the smooth inverse λ/(λ²+μ²), μ = ε Tr(M)/n, of the RI metric M(q)) 1.0E-6 for energies,
 !>        forces and stress, 1.0E-4 for GW, whose analytic continuation needs the larger value.
 !>        Energies, forces and stress cut the AO values at the radius of 0.01*EPS_FILTER: with the
 !>        radius of EPS_FILTER, grid points that cross it when the cell changes give steps of
@@ -61,38 +68,33 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT)                       :: regularization_RI
       LOGICAL, INTENT(IN)                                :: do_gw
 
-      REAL(KIND=dp), PARAMETER                           :: omega_ri_metric = 0.3_dp
-
-      IF (.NOT. (ri_metric%omega > 0.0_dp)) ri_metric%omega = omega_ri_metric
+      IF (.NOT. (ri_metric%omega > 0.0_dp)) ri_metric%omega = omega_ri_metric_kpoints
       ri_metric%potential_type = do_potential_short
       CALL erfc_cutoff(eps_ri_metric_range, ri_metric%omega, ri_metric%cutoff_radius)
       ri_metric%filename = ""
-      IF (ri_rs%tikhonov < 0.0_dp) ri_rs%tikhonov = MERGE(1.0E-4_dp, 1.0E-6_dp, do_gw)
-      IF (regularization_RI < 0.0_dp) regularization_RI = MERGE(1.0E-4_dp, 1.0E-6_dp, do_gw)
-      IF (.NOT. do_gw) ri_rs%ao_radius_factor = 1.0E-2_dp
+      IF (ri_rs%tikhonov < 0.0_dp) ri_rs%tikhonov = tikhonov_kpoints
+      IF (regularization_RI < 0.0_dp) THEN
+         regularization_RI = MERGE(regularization_gw, regularization_energies_forces, do_gw)
+      END IF
+      IF (.NOT. do_gw) ri_rs%ao_radius_factor = ao_radius_factor_forces
 
    END SUBROUTINE set_ri_rs_kp_defaults
 
 ! **************************************************************************************************
-!> \brief RI metric without k-points: erfc(ω r)/r for a periodic cell (default ω if none is given),
-!>        θ(R_c − r)/r for a molecule.
-!> \param ri_metric RI metric with omega (periodic) or cutoff_radius (molecule) read
-!> \param periodic erfc RI metric of a periodic cell, else the truncated Coulomb RI metric
+!> \brief RI metric without k-points: erfc(ω r)/r with the default ω if none is given
+!> \param ri_metric RI metric, RI_CUTOFF_ATTENUATION read into omega
+!> \param periodic periodic cell, else a molecule
 ! **************************************************************************************************
    SUBROUTINE set_ri_rs_gamma_ri_metric(ri_metric, periodic)
       TYPE(coulomb_operator_type), INTENT(INOUT)         :: ri_metric
       LOGICAL, INTENT(IN)                                :: periodic
 
-      IF (periodic) THEN
-         IF (.NOT. (ri_metric%omega > 0.0_dp)) ri_metric%omega = default_omega_ri_metric
-         ri_metric%potential_type = do_potential_short
-         CALL erfc_cutoff(eps_ri_metric_range, ri_metric%omega, ri_metric%cutoff_radius)
-         ri_metric%filename = ""
-      ELSE
-         ri_metric%potential_type = do_potential_truncated
-         ri_metric%filename = "t_c_g.dat"
-         ri_metric%omega = 0.0_dp
+      IF (.NOT. (ri_metric%omega > 0.0_dp)) THEN
+         ri_metric%omega = MERGE(omega_ri_metric_periodic, omega_ri_metric_molecule, periodic)
       END IF
+      ri_metric%potential_type = do_potential_short
+      CALL erfc_cutoff(eps_ri_metric_range, ri_metric%omega, ri_metric%cutoff_radius)
+      ri_metric%filename = ""
 
    END SUBROUTINE set_ri_rs_gamma_ri_metric
 
@@ -120,7 +122,7 @@ CONTAINS
       CALL section_vals_val_get(ri_rs_sec, "GRID_SELECT", i_val=ri_rs%grid_select)
       CALL section_vals_val_get(ri_rs_sec, "D_LP_COMPUTATION", i_val=ri_rs%d_lP_computation)
       ! later geometries of an MD or optimisation compute d_lP as the first geometry
-      IF (ri_rs%use_grid_and_ri_of_first_geometry) THEN
+      IF (ri_rs%use_grid_of_first_geometry) THEN
          ri_rs%d_lP_computation = MERGE(ri_rs_d_lP_numeric, ri_rs_d_lP_analytic, &
                                         ri_rs%d_lP_by_quadrature)
       END IF

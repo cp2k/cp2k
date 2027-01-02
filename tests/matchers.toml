@@ -1623,8 +1623,8 @@ column  = 9
 
 [Auto_RI_Size]
 class   = 'GenericMatcher'
-pattern = 'Number of automatic RI functions'
-column  = 11
+pattern = 'Number of automatic RI functions:'
+column  = 7
 
 [Auto_RI_Pool_Size]
 class   = 'GenericMatcher'

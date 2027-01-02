@@ -152,9 +152,9 @@ CONTAINS
          IF (ALL(ABS(ri_rs_kp%qpoints%xkp(:, ikp)) < eps_kpoint)) ri_rs_kp%iq_zero = ikp
       END DO
 
-      CALL compute_ao_and_ri_support_radii(ri_rs, ri_rs%basis_set_AO, ri_rs%basis_set_RI, &
+      CALL compute_ao_and_ri_support_radii(ri_rs, ri_rs%basis_set_AO, ri_rs%basis_set_RI_3c, &
                                            ri_rs%ao_radius_factor*eps_filter, ri_rs%unit_nr)
-      CALL setup_ri_rs_grid(ri_rs)
+      CALL setup_ri_rs_grid(ri_rs, auto_ri)
       CALL indices_of_minus_q(ri_rs_kp%qpoints%xkp(:, :nkp), ri_rs_kp%index_of_minus_q)
       CALL local_index_of_q_points_of_rank(ri_rs_kp%index_of_minus_q, ri_rs%para_env%num_pe, &
                                            ri_rs_kp%local_index_of_q)

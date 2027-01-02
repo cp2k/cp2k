@@ -9,12 +9,13 @@
 !> \brief DBCSR collocation, layouts and batch contractions for real-space resolution of the identity.
 ! **************************************************************************************************
 MODULE ri_rs_gamma_dbcsr_matrices
-   USE auto_ri_types,                   ONLY: auto_ri_contract_ri_matrix,&
+   USE auto_ri_types,                   ONLY: atom_contractions,&
                                               auto_ri_type
    USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
                                               gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, &
         dbcsr_distribution_release, dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_data_size, &
@@ -25,9 +26,7 @@ MODULE ri_rs_gamma_dbcsr_matrices
    USE cp_dbcsr_contrib,                ONLY: dbcsr_hadamard_product_inplace
    USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
                                               max_elements_per_block
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release,&
-                                              cp_fm_struct_type
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_to_fm,&
@@ -1703,36 +1702,21 @@ CONTAINS
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_matrix
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(coulomb_operator_type), INTENT(IN)            :: v_operator
-      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
+      TYPE(auto_ri_type), INTENT(IN), TARGET             :: auto_ri
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ri_2c_matrix_gamma'
 
-      INTEGER                                            :: handle, n_ref
+      INTEGER                                            :: handle
       TYPE(coulomb_operator_type)                        :: my_operator
-      TYPE(cp_fm_struct_type), POINTER                   :: struct_ref
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_ref
+      TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
 
       CALL timeset(routineN, handle)
 
       my_operator = v_operator
-      IF (auto_ri%enabled) THEN
-         ! A_PQ of the reference functions, A_pq = Σ_PQ U_Pp A_PQ U_Qq
-         CPASSERT(auto_ri%ready)
-         n_ref = SUM(auto_ri%sizes_ref_RI)
-         NULLIFY (struct_ref)
-         CALL cp_fm_struct_create(struct_ref, context=fm_struct%context, nrow_global=n_ref, &
-                                  ncol_global=n_ref)
-         CALL RI_2c_integral_mat(qs_env, fm_ref, struct_ref, n_ref, my_operator, &
-                                 regularization_RI=0.0_dp)
-         ALLOCATE (fm_matrix(1, 1))
-         CALL cp_fm_create(fm_matrix(1, 1), fm_struct)
-         CALL auto_ri_contract_ri_matrix(auto_ri, fm_ref(1, 1), fm_matrix(1, 1))
-         CALL cp_fm_release(fm_ref)
-         CALL cp_fm_struct_release(struct_ref)
-      ELSE
-         CALL RI_2c_integral_mat(qs_env, fm_matrix, fm_struct, fm_struct%nrow_global, my_operator, &
-                                 regularization_RI=0.0_dp)
-      END IF
+      ! not allocated without AUTO_RI
+      CALL atom_contractions(auto_ri, contraction)
+      CALL RI_2c_integral_mat(qs_env, fm_matrix, fm_struct, fm_struct%nrow_global, my_operator, &
+                              regularization_RI=0.0_dp, contraction=contraction)
 
       CALL timestop(handle)
 

@@ -10,11 +10,11 @@
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
 MODULE gw_ri_rs_kp_q0_corr
-   USE auto_ri_types,                   ONLY: auto_ri_contraction_of_all_atoms,&
-                                              auto_ri_contraction_of_atom,&
-                                              auto_ri_type
+   USE auto_ri_types,                   ONLY: atom_contractions,&
+                                              auto_ri_contraction_of_all_atoms
    USE cell_types,                      ONLY: cell_type,&
                                               get_cell
+   USE cp_array_utils,                  ONLY: cp_2d_r_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
@@ -39,12 +39,10 @@ MODULE gw_ri_rs_kp_q0_corr
    USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
                                               cp_fm_struct_release,&
                                               cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_get_info,&
-                                              cp_fm_release,&
+   USE cp_fm_types,                     ONLY: cp_fm_release,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_to_string
-   USE gw_ri_rs_kp_types,               ONLY: gamma_atom_projection_type,&
-                                              gamma_correction_type,&
+   USE gw_ri_rs_kp_types,               ONLY: gamma_correction_type,&
                                               gwkp_type
    USE input_constants,                 ONLY: do_potential_short,&
                                               do_potential_truncated
@@ -91,7 +89,7 @@ MODULE gw_ri_rs_kp_q0_corr
    USE qs_moments,                      ONLY: build_local_moment_matrix_rs_img
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE ri_rs_api,                       ONLY: &
-        X_ll_fft_type, charges_of_ri_functions, complex_bytes, ll_indices, local_complex_power, &
+        X_ll_fft_type, complex_bytes, contracted_ri_charges, ll_indices, local_complex_power, &
         mo_coefficients_of_rank, regularized_inverse_eigenvalues, regularized_metric_inverse, &
         ri_2c_integrals_cells_to_q, ri_2c_integrals_of_all_cells, rows_of_rank
    USE util,                            ONLY: sort
@@ -278,8 +276,8 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE :: dense_head(:, :, :), dipole(:, :, :, :, :), &
          eps_P_cartesian(:, :), F_external(:, :), F_response_cartesian(:, :), F_zero(:, :), &
-         intraband_head(:, :, :), metric_ref_zero(:, :), metric_rows(:, :), metric_zero(:, :), &
-         pi_cartesian(:, :), response_cartesian(:, :), schur_cartesian(:, :), time_head(:, :, :), &
+         intraband_head(:, :, :), metric_rows(:, :), metric_zero(:, :), pi_cartesian(:, :), &
+         response_cartesian(:, :), schur_cartesian(:, :), time_head(:, :, :), &
          time_head_gw_k_mesh(:, :, :), time_response(:, :, :), V_sqrt_zero(:, :)
       INTEGER                                            :: first_row, handle, i, ikp, ispin, j_w, &
                                                             n_grid, t
@@ -303,25 +301,16 @@ CONTAINS
       ! The finite RI metric at q=0 retains its complete Gaussian channel.
       ! The singular full-Coulomb Γ-correction head is integrated separately.
       ALLOCATE (metric_zero(bs_env%n_RI, bs_env%n_RI), F_zero(bs_env%n_RI, bs_env%n_RI))
-      CALL ri_2c_integrals_of_all_cells(fm_metric, metric_cells, bs_env%ri_metric, &
-                                        0.0_dp, qs_env, bs_env%basis_set_RI)
-      IF (bs_env%auto_ri%enabled) THEN
-         CALL gamma_metric_contract_atoms(fm_metric, bs_env%auto_ri, metric_zero)
-         IF (.NOT. is_slab) THEN
-            ALLOCATE (metric_ref_zero(SUM(bs_env%auto_ri%sizes_ref_RI), SUM(bs_env%auto_ri%sizes_ref_RI)))
-            CALL ri_2c_integrals_cells_to_q(fm_metric, metric_cells, [0.0_dp, 0.0_dp, 0.0_dp], metric_ref_zero)
-         END IF
-      ELSE
-         CALL ri_2c_integrals_cells_to_q(fm_metric, metric_cells, [0.0_dp, 0.0_dp, 0.0_dp], metric_zero)
-         IF (.NOT. is_slab) ALLOCATE (metric_ref_zero, SOURCE=metric_zero)
-      END IF
+      CALL ri_2c_integrals_of_all_cells(fm_metric, metric_cells, bs_env%ri_metric, 0.0_dp, qs_env, &
+                                        bs_env%basis_set_RI, bs_env%ri_rs_kp%ri_matrix_struct, &
+                                        bs_env%auto_ri)
+      CALL ri_2c_integrals_cells_to_q(fm_metric, metric_cells, [0.0_dp, 0.0_dp, 0.0_dp], metric_zero)
       CALL cp_fm_release(fm_metric)
       DEALLOCATE (metric_cells)
       IF (is_slab) THEN
          CALL slab_gamma_F_density_and_F_external(qs_env, bs_env, metric_zero, F_zero, F_external)
       ELSE
-         CALL coulomb_matrix_gamma(qs_env, bs_env, V_sqrt_zero, metric_ref_zero)
-         DEALLOCATE (metric_ref_zero)
+         CALL coulomb_matrix_gamma(qs_env, bs_env, V_sqrt_zero, metric_zero)
          CALL F_from_metric_and_coulomb_distributed(bs_env%para_env, bs_env%regularization_RI, &
                                                     metric_zero, V_sqrt_zero, F_zero)
          DEALLOCATE (V_sqrt_zero)
@@ -485,53 +474,61 @@ CONTAINS
 !> \param qs_env ...
 !> \param bs_env ...
 !> \param V_zero ...
-!> \param metric_ref_zero M(0) in the reference RI basis, required in 3D
+!> \param metric_zero M(0), required in 3D
 ! **************************************************************************************************
-   SUBROUTINE coulomb_matrix_gamma(qs_env, bs_env, V_zero, metric_ref_zero)
+   SUBROUTINE coulomb_matrix_gamma(qs_env, bs_env, V_zero, metric_zero)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: V_zero(:, :)
-      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: metric_ref_zero(:, :)
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: metric_zero(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'coulomb_matrix_gamma'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: U(:, :), V_contracted(:, :), &
                                                             V_owned(:, :, :)
-      INTEGER                                            :: handle, n_local, n_ref
+      INTEGER                                            :: handle, n, n_local
+      LOGICAL                                            :: is_slab
+      TYPE(cp_2d_r_p_type), ALLOCATABLE                  :: contraction(:)
       TYPE(kpoint_type), POINTER                         :: gamma_kp
 
       CALL timeset(routineN, handle)
 
-      n_ref = bs_env%n_RI
-      IF (bs_env%auto_ri%enabled) n_ref = SUM(bs_env%auto_ri%sizes_ref_RI)
+      is_slab = ALL(bs_env%periodic == [1, 1, 0])
       n_local = 0
       IF (MODULO(1, bs_env%para_env%num_pe) == bs_env%para_env%mepos) n_local = 1
-      ALLOCATE (gamma_kp, V_owned(n_ref, n_ref, n_local), V_zero(n_ref, n_ref))
+      ALLOCATE (gamma_kp)
       ALLOCATE (gamma_kp%xkp(3, 1))
       gamma_kp%xkp = 0.0_dp
       gamma_kp%nkp = 1
       gamma_kp%nkp_grid = bs_env%nkp_grid_chi_eps_W_orig
+      ! the direct sum gives V of the reference functions of AUTO_RI, the Ewald sum V of the RI functions
+      n = bs_env%n_RI
+      IF (is_slab .AND. bs_env%auto_ri%enabled) n = SUM(bs_env%auto_ri%sizes_ref_RI)
+      ALLOCATE (V_owned(n, n, n_local), V_zero(n, n))
       V_owned = z_zero
-      IF (ALL(bs_env%periodic == [1, 1, 0])) THEN
+      IF (is_slab) THEN
          CALL build_2c_coulomb_matrix_kp_dense(V_owned, qs_env, gamma_kp, &
                                                bs_env%size_lattice_sum_V, 'RI_AUX', 1, 1)
       ELSE
-         CPASSERT(PRESENT(metric_ref_zero))
-         IF (n_local == 1) V_owned(:, :, 1) = metric_ref_zero
-         CALL add_ewald_reciprocal(V_owned, qs_env, gamma_kp%xkp(:, :n_local), 'RI_AUX', bs_env%ri_metric%omega)
+         CPASSERT(PRESENT(metric_zero))
+         ! not allocated without AUTO_RI
+         CALL atom_contractions(bs_env%auto_ri, contraction)
+         CALL add_ewald_reciprocal(V_owned, qs_env, gamma_kp%xkp(:, :n_local), 'RI_AUX', &
+                                   bs_env%ri_metric%omega, contraction=contraction)
       END IF
       V_zero(:, :) = z_zero
       IF (n_local == 1) V_zero(:, :) = V_owned(:, :, 1)
       CALL bs_env%para_env%sum(V_zero)
       DEALLOCATE (gamma_kp%xkp)
       DEALLOCATE (gamma_kp, V_owned)
-      IF (bs_env%auto_ri%enabled) THEN
+      IF (is_slab .AND. bs_env%auto_ri%enabled) THEN
          CALL auto_ri_contraction_of_all_atoms(bs_env%auto_ri, U)
          ALLOCATE (V_contracted(bs_env%n_RI, bs_env%n_RI))
          V_contracted(:, :) = MATMUL(CONJG(TRANSPOSE(U)), MATMUL(V_zero, U))
          CALL MOVE_ALLOC(V_contracted, V_zero)
          DEALLOCATE (U)
       END IF
+      IF (PRESENT(metric_zero)) V_zero(:, :) = V_zero + metric_zero
 
       CALL timestop(handle)
 
@@ -1100,25 +1097,16 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'slab_gamma_F_density_and_F_external'
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: body_inverse(:, :), body_sqrt(:, :), charge(:), &
-         charge_contracted(:), metric_inverse(:, :), projector(:, :), U(:, :), V_regular(:, :)
-      INTEGER                                            :: handle, i_col, i_row, n_ref, n_ri
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: body_inverse(:, :), body_sqrt(:, :), &
+                                                            charge(:), metric_inverse(:, :), &
+                                                            projector(:, :), V_regular(:, :)
+      INTEGER                                            :: handle, i_col, i_row, n_ri
 
       CALL timeset(routineN, handle)
 
       n_ri = bs_env%n_RI
-      n_ref = n_ri
-      IF (bs_env%auto_ri%enabled) n_ref = SUM(bs_env%auto_ri%sizes_ref_RI)
       CALL coulomb_matrix_gamma(qs_env, bs_env, V_regular)
-      ALLOCATE (charge(n_ref))
-      CALL charges_of_ri_functions(qs_env, charge)
-      IF (bs_env%auto_ri%enabled) THEN
-         CALL auto_ri_contraction_of_all_atoms(bs_env%auto_ri, U)
-         ALLOCATE (charge_contracted(n_ri))
-         charge_contracted(:) = MATMUL(CONJG(TRANSPOSE(U)), charge)
-         CALL MOVE_ALLOC(charge_contracted, charge)
-         DEALLOCATE (U)
-      END IF
+      CALL contracted_ri_charges(bs_env%auto_ri, n_ri, qs_env, charge)
       CPASSERT(REAL(DOT_PRODUCT(charge, charge), dp) > 0.0_dp)
       charge(:) = charge/SQRT(REAL(DOT_PRODUCT(charge, charge), dp))
       ALLOCATE (projector(n_ri, n_ri), body_sqrt(n_ri, n_ri), body_inverse(n_ri, n_ri), metric_inverse(n_ri, n_ri))
@@ -1960,162 +1948,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE solve_gamma_corr_body
-
-! **************************************************************************************************
-!> \brief Contract M_pq=Σ_ABPQ U^A_Pp [Σ_R S_AB,PQ(R)] U^B_Qq using atom-local U (1).
-!> P,Q enumerate reference functions on atoms A,B; p,q enumerate their optimized
-!> functions. Each distributed S element contributes once. No atom pair, image,
-!> or coefficient is screened. Sum the resulting optimized columns over MPI (2).
-!> Only atom-local transformation rows and one atom-pair intermediate are stored;
-!> the final optimized M remains replicated. This is exactly the real q=0 metric.
-!> \param images ...
-!> \param auto_ri ...
-!> \param metric ...
-! **************************************************************************************************
-   SUBROUTINE gamma_metric_contract_atoms(images, auto_ri, metric)
-      TYPE(cp_fm_type), INTENT(IN)                       :: images(:)
-      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: metric(:, :)
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_metric_contract_atoms'
-
-      INTEGER                                            :: handle
-      TYPE(gamma_atom_projection_type), ALLOCATABLE      :: left(:), right(:)
-
-      CALL timeset(routineN, handle)
-
-      CALL prepare_gamma_atom_projections(images, auto_ri, left, right)
-      CALL accumulate_gamma_atom_metric(images, left, right, metric)
-      DEALLOCATE (left, right)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE gamma_metric_contract_atoms
-
-! **************************************************************************************************
-!> \brief Extract the distributed reference rows of each atom-local U in equation (1).
-!> \param images ...
-!> \param auto_ri ...
-!> \param left ...
-!> \param right ...
-! **************************************************************************************************
-   SUBROUTINE prepare_gamma_atom_projections(images, auto_ri, left, right)
-      TYPE(cp_fm_type), INTENT(IN)                       :: images(:)
-      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
-      TYPE(gamma_atom_projection_type), ALLOCATABLE, &
-         INTENT(OUT)                                     :: left(:), right(:)
-
-      INTEGER                                            :: nc, ngc, ngr, nr
-      INTEGER, POINTER                                   :: cols(:), rows(:)
-      LOGICAL                                            :: valid_layout
-
-      CPASSERT(SIZE(images) > 0)
-      CPASSERT(auto_ri%ready)
-      CPASSERT(ALLOCATED(auto_ri%sizes_ref_RI))
-      CPASSERT(ALLOCATED(auto_ri%sizes_opt_RI))
-      CPASSERT(ALLOCATED(auto_ri%U_Pp_atom))
-      CPASSERT(ALLOCATED(auto_ri%U_Pp_atom_offset))
-      CPASSERT(SIZE(auto_ri%sizes_ref_RI) > 0)
-      CPASSERT(SIZE(auto_ri%sizes_ref_RI) == SIZE(auto_ri%sizes_opt_RI))
-      valid_layout = ALL(auto_ri%sizes_ref_RI > 0) .AND. ALL(auto_ri%sizes_opt_RI > 0) .AND. &
-                     SIZE(auto_ri%U_Pp_atom_offset) == SIZE(auto_ri%sizes_ref_RI)
-      CPASSERT(valid_layout)
-      CALL cp_fm_get_info(images(1), nrow_local=nr, ncol_local=nc, &
-                          nrow_global=ngr, ncol_global=ngc, row_indices=rows, col_indices=cols)
-      CPASSERT(ngr == SUM(auto_ri%sizes_ref_RI) .AND. ngc == ngr)
-      CALL extract_gamma_atom_rows(auto_ri, rows(1:nr), left)
-      CALL extract_gamma_atom_rows(auto_ri, cols(1:nc), right)
-   END SUBROUTINE prepare_gamma_atom_projections
-
-! **************************************************************************************************
-!> \brief Map local reference indices onto their atom blocks in equation (1).
-!> \param auto_ri ...
-!> \param indices ...
-!> \param blocks ...
-! **************************************************************************************************
-   SUBROUTINE extract_gamma_atom_rows(auto_ri, indices, blocks)
-      TYPE(auto_ri_type), INTENT(IN)                     :: auto_ri
-      INTEGER, INTENT(IN)                                :: indices(:)
-      TYPE(gamma_atom_projection_type), ALLOCATABLE, &
-         INTENT(OUT)                                     :: blocks(:)
-
-      INTEGER                                            :: first_opt, first_ref, iatom, ilocal, &
-                                                            ipos, irow, nopt, nref
-      REAL(KIND=dp), ALLOCATABLE                         :: U_Pp(:, :)
-
-      ALLOCATE (blocks(SIZE(auto_ri%sizes_ref_RI)))
-      first_ref = 1
-      first_opt = 1
-      DO iatom = 1, SIZE(blocks)
-         nref = auto_ri%sizes_ref_RI(iatom)
-         nopt = auto_ri%sizes_opt_RI(iatom)
-         CALL auto_ri_contraction_of_atom(auto_ri, iatom, U_Pp)
-         ALLOCATE (blocks(iatom)%positions(COUNT(indices >= first_ref .AND. indices < first_ref + nref)))
-         ALLOCATE (blocks(iatom)%values(SIZE(blocks(iatom)%positions), nopt))
-         blocks(iatom)%first = first_opt
-         ipos = 0
-         DO ilocal = 1, SIZE(indices)
-            irow = indices(ilocal) - first_ref + 1
-            IF (irow < 1 .OR. irow > nref) CYCLE
-            ipos = ipos + 1
-            blocks(iatom)%positions(ipos) = ilocal
-            blocks(iatom)%values(ipos, :) = U_Pp(irow, :)
-         END DO
-         first_ref = first_ref + nref
-         first_opt = first_opt + nopt
-      END DO
-   END SUBROUTINE extract_gamma_atom_rows
-
-! **************************************************************************************************
-!> \brief Evaluate atom-pair products (1) locally and reduce optimized columns (2).
-!> \param images ...
-!> \param left ...
-!> \param right ...
-!> \param metric ...
-! **************************************************************************************************
-   SUBROUTINE accumulate_gamma_atom_metric(images, left, right, metric)
-      TYPE(cp_fm_type), INTENT(IN)                       :: images(:)
-      TYPE(gamma_atom_projection_type), INTENT(IN)       :: left(:), right(:)
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: metric(:, :)
-
-      INTEGER                                            :: ia, ib, icell, n_opt_total, nc, noleft, &
-                                                            nopt, noright, nr, nref, pfirst, qfirst
-      REAL(KIND=dp), ALLOCATABLE                         :: block(:, :), block_right(:, :), &
-                                                            value(:, :)
-
-      nopt = MAXVAL([(SIZE(left(ia)%values, 2), ia=1, SIZE(left))])
-      nref = MAX(1, MAXVAL([(SIZE(left(ia)%positions), ia=1, SIZE(left))]), &
-                 MAXVAL([(SIZE(right(ib)%positions), ib=1, SIZE(right))]))
-      n_opt_total = SUM([(SIZE(left(ia)%values, 2), ia=1, SIZE(left))])
-      CPASSERT(ALL(SHAPE(metric) == n_opt_total))
-      ALLOCATE (block(nref, nref), block_right(nref, nopt), value(nopt, nopt))
-      metric = z_zero
-      DO ib = 1, SIZE(right)
-         nc = SIZE(right(ib)%positions)
-         noright = SIZE(right(ib)%values, 2)
-         qfirst = right(ib)%first
-         DO ia = 1, SIZE(left)
-            nr = SIZE(left(ia)%positions)
-            IF (nr == 0 .OR. nc == 0) CYCLE
-            noleft = SIZE(left(ia)%values, 2)
-            pfirst = left(ia)%first
-            block(1:nr, 1:nc) = 0.0_dp
-            DO icell = 1, SIZE(images)
-               block(1:nr, 1:nc) = block(1:nr, 1:nc) + &
-                                   images(icell)%local_data(left(ia)%positions, right(ib)%positions)
-            END DO
-            CALL dgemm('N', 'N', nr, noright, nc, 1.0_dp, block, nref, &
-                       right(ib)%values, nc, 0.0_dp, block_right, nref)
-            CALL dgemm('T', 'N', noleft, noright, nr, 1.0_dp, left(ia)%values, nr, &
-                       block_right, nref, 0.0_dp, value, nopt)
-            metric(pfirst:pfirst + noleft - 1, qfirst:qfirst + noright - 1) = &
-               CMPLX(value(1:noleft, 1:noright), 0.0_dp, dp)
-         END DO
-         CPASSERT(noright <= HUGE(0)/SIZE(metric, 1))
-         CALL images(1)%matrix_struct%para_env%sum(metric(:, qfirst:qfirst + noright - 1))
-      END DO
-      DEALLOCATE (block, block_right, value)
-   END SUBROUTINE accumulate_gamma_atom_metric
 
 ! **************************************************************************************************
 !> \brief Construct F=M^-1 V^1/2 with distributed Hermitian eigensystems.

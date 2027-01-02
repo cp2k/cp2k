@@ -18,6 +18,9 @@ MODULE gw_utils
                                               get_atomic_kind_set
    USE auto_ri_basis_optimization,      ONLY: create_auto_ri_reference_pool,&
                                               generate_auto_ri_basis
+   USE auto_ri_density_matrices,        ONLY: density_matrices_of_clusters,&
+                                              density_matrix_of_bloch_orbitals,&
+                                              density_matrix_of_real_orbitals
    USE auto_ri_types,                   ONLY: print_auto_ri_input,&
                                               read_auto_ri_input
    USE basis_set_types,                 ONLY: allocate_gto_basis_set,&
@@ -30,6 +33,7 @@ MODULE gw_utils
                                               get_cell,&
                                               pbc,&
                                               scaled_to_real
+   USE cp_array_utils,                  ONLY: cp_3d_r_p_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_type
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm,&
@@ -246,12 +250,7 @@ CONTAINS
       CALL setup_AO_and_RI_basis_set(qs_env, bs_env)
 
       IF (bs_env%auto_ri%enabled) THEN
-         ! of the Γ-point and the k-point arrays, only those of this calculation are allocated
-         CALL generate_auto_ri_basis( &
-            qs_env, bs_env%auto_ri, bs_env%ri_rs, bs_env%do_periodic, bs_env%n_occ(:bs_env%n_spin), &
-            bs_env%n_mo_retained, bs_env%fm_mo_coeff_Gamma(:bs_env%n_spin), bs_env%eigenval_scf_Gamma, &
-            bs_env%cfm_mo_coeff_kp, bs_env%eigenval_scf, bs_env%kpoints_scf_desymm, &
-            bs_env%temperature, bs_env%e_fermi(:bs_env%n_spin), bs_env%valence_aos)
+         CALL auto_ri_basis_from_scf_orbitals(qs_env, bs_env)
          bs_env%sizes_RI(:) = bs_env%auto_ri%sizes_opt_RI
       END IF
 
@@ -360,6 +359,47 @@ CONTAINS
    END SUBROUTINE create_and_init_bs_env_for_gw
 
 ! **************************************************************************************************
+!> \brief AUTO_RI basis from the density matrix of the SCF orbitals
+!> \param qs_env ...
+!> \param bs_env SCF orbitals of the k mesh, of the Γ-point or of a molecule; the AUTO_RI basis on exit
+! **************************************************************************************************
+   SUBROUTINE auto_ri_basis_from_scf_orbitals(qs_env, bs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: D_kp(:, :, :, :)
+      TYPE(cp_3d_r_p_type), ALLOCATABLE                  :: D_cluster(:)
+      TYPE(cp_fm_type), ALLOCATABLE                      :: D_Gamma(:)
+
+      ! radii of the AOs and of the reference RI pool for the screening of the integrals
+      CALL init_interaction_radii(bs_env)
+      ASSOCIATE (n_spin => bs_env%n_spin, ri_rs => bs_env%ri_rs)
+         IF (.NOT. ri_rs%use_auto_ri_of_first_geometry) THEN
+            SELECT CASE (bs_env%gw_implementation)
+            CASE (ri_rs_kp)
+               CALL density_matrix_of_bloch_orbitals( &
+                  bs_env%para_env, bs_env%cfm_mo_coeff_kp(:bs_env%kpoints_scf_desymm%nkp, :n_spin), &
+                  bs_env%eigenval_scf(:bs_env%n_mo_retained, :, :), bs_env%n_occ(:n_spin), &
+                  bs_env%temperature, bs_env%e_fermi(:n_spin), D_kp)
+               CALL density_matrices_of_clusters(ri_rs, bs_env%basis_set_AO, bs_env%auto_ri%max_atoms_optimization, &
+                                                 D_kp, bs_env%kpoints_scf_desymm, D_cluster)
+               DEALLOCATE (D_kp)
+            CASE DEFAULT ! orbitals of the Γ-point or of a molecule
+               CALL density_matrix_of_real_orbitals( &
+                  bs_env%fm_mo_coeff_Gamma(:n_spin), bs_env%eigenval_scf_Gamma(:, :n_spin), &
+                  bs_env%n_occ(:n_spin), bs_env%temperature, bs_env%e_fermi(:n_spin), D_Gamma)
+               CALL density_matrices_of_clusters(ri_rs, bs_env%basis_set_AO, bs_env%auto_ri%max_atoms_optimization, &
+                                                 D_Gamma, D_cluster)
+               CALL cp_fm_release(D_Gamma)
+            END SELECT
+         END IF
+         CALL generate_auto_ri_basis(qs_env, bs_env%auto_ri, ri_rs, bs_env%basis_set_AO, D_cluster, &
+                                     bs_env%do_periodic, bs_env%valence_aos)
+      END ASSOCIATE
+
+   END SUBROUTINE auto_ri_basis_from_scf_orbitals
+
+! **************************************************************************************************
 !> \brief Number of frozen core bands of FROZEN_CORE_BELOW_VBM: the bands whose highest ε_nk lies
 !>        more than the keyword below the valence band maximum (the Fermi level with SCF%SMEAR)
 !> \param bs_env eigenvalues and Fermi level; n_frozen_core_bands is set
@@ -451,7 +491,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_gw_input_parameters'
 
       INTEGER                                            :: handle, n_l
-      LOGICAL                                            :: cutoff_ri_explicit, do_evgw0
+      LOGICAL                                            :: do_evgw0, explicit
       REAL(KIND=dp), DIMENSION(:), POINTER               :: threshold_per_l
       TYPE(section_vals_type), POINTER                   :: auto_ri_sec, chi_sec, cohsex_sec, &
                                                             evgw0_sec, gw_sec, input, ri_rs_sec, &
@@ -498,15 +538,15 @@ CONTAINS
       CALL section_vals_val_get(chi_sec, "EPS_FILTER", r_val=bs_env%eps_filter)
       CALL section_vals_val_get(chi_sec, "REGULARIZATION_RI", r_val=bs_env%input_regularization_RI)
       CALL section_vals_val_get(chi_sec, "REGULARIZATION_MINIMAX", r_val=bs_env%input_regularization_minimax)
-      CALL section_vals_val_get(chi_sec, "CUTOFF_RADIUS_RI", r_val=bs_env%ri_metric%cutoff_radius, &
-                                explicit=cutoff_ri_explicit)
-      ! Γ-point W uses the erfc metric, whose range follows from RI_CUTOFF_ATTENUATION
-      IF (cutoff_ri_explicit .AND. bs_env%gamma_point_W) THEN
-         CALL cp_warn(__LOCATION__, "CUTOFF_RADIUS_RI is ignored with the Gamma-point W of "// &
-                      "the large-cell Gamma-point GW: its RI metric is "// &
-                      "erfc(omega r)/r with omega = RI_CUTOFF_ATTENUATION")
-      END IF
       CALL section_vals_val_get(chi_sec, "RI_CUTOFF_ATTENUATION", r_val=bs_env%ri_metric%omega)
+      CALL section_vals_val_get(gw_sec, "CUTOFF_RADIUS_RI", r_val=bs_env%ri_metric%cutoff_radius, &
+                                explicit=explicit)
+      IF (explicit .AND. (bs_env%gamma_point_W .OR. .NOT. ANY(bs_env%gw_implementation == &
+                                                              [tensor_Gamma, tensor_Gamma_static_cohsex, tensor_kp]))) THEN
+         CALL cp_abort(__LOCATION__, "PROPERTIES%BANDSTRUCTURE%GW%CUTOFF_RADIUS_RI is only used by "// &
+                       "tensor-based GW (no RI_RS) of molecules and with k-points. Remove it: here, "// &
+                       "RI_CUTOFF_ATTENUATION sets the RI metric.")
+      END IF
       CALL section_vals_val_get(gw_sec, "MEMORY_PER_PROC", r_val=bs_env%input_memory_per_proc_GB)
       CALL section_vals_val_get(gw_sec, "SIZE_LATTICE_SUM", i_val=bs_env%size_lattice_sum_V)
       CALL section_vals_val_get(gw_sec, "KPOINTS_W", i_vals=bs_env%nkp_grid_chi_eps_W_input)
@@ -527,11 +567,10 @@ CONTAINS
          bs_env%ri_rs%tikhonov = 1.0E-8_dp
       END IF
       CALL read_evgw0_input(bs_env, evgw0_sec, do_evgw0)
-      CALL read_auto_ri_input(bs_env%auto_ri, auto_ri_sec, PRESENT(rpa_sec))
-      ! AUTO_RI depends on a subsequent RT-BSE (checked in check_gw_input)
+      CALL read_auto_ri_input(bs_env%auto_ri, auto_ri_sec)
       CALL get_qs_env(qs_env, input=input)
       rtbse_sec => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION%RTBSE")
-      CALL check_gw_input(bs_env, do_evgw0, gw_sec, rtbse_sec, auto_ri_sec, rpa_sec)
+      CALL check_gw_input(bs_env, do_evgw0, gw_sec, rtbse_sec, rpa_sec)
 
       CALL timestop(handle)
 
@@ -568,13 +607,12 @@ CONTAINS
 !> \param do_evgw0 whether eigenvalue self-consistency is requested
 !> \param gw_sec GW section
 !> \param rtbse_sec REAL_TIME_PROPAGATION%RTBSE section, read when AUTO_RI precedes an RT-BSE
-!> \param auto_ri_sec RI_RS%AUTO_RI section
 !> \param rpa_sec WF_CORRELATION%RI_RS_RPA section, present for RI-RS RPA
 ! **************************************************************************************************
-   SUBROUTINE check_gw_input(bs_env, do_evgw0, gw_sec, rtbse_sec, auto_ri_sec, rpa_sec)
+   SUBROUTINE check_gw_input(bs_env, do_evgw0, gw_sec, rtbse_sec, rpa_sec)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       LOGICAL, INTENT(IN)                                :: do_evgw0
-      TYPE(section_vals_type), POINTER                   :: gw_sec, rtbse_sec, auto_ri_sec
+      TYPE(section_vals_type), POINTER                   :: gw_sec, rtbse_sec
       TYPE(section_vals_type), OPTIONAL, POINTER         :: rpa_sec
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_gw_input'
@@ -585,7 +623,6 @@ CONTAINS
       INTEGER                                            :: handle, i_keyword, i_normal, k, kernel_ri
       INTEGER, DIMENSION(2)                              :: i_par
       LOGICAL                                            :: explicit, linearized
-      REAL(KIND=dp)                                      :: energy_cutoff_empty, energy_cutoff_occ
 
       CALL timeset(routineN, handle)
 
@@ -679,10 +716,7 @@ CONTAINS
       END IF
       IF (bs_env%auto_ri%enabled) THEN
          IF (.NOT. bs_env%do_gw_ri_rs) CPABORT("AUTO_RI is available only with RI-RS GW")
-         ! RT-BSE: the RI basis must also represent the empty-empty products of the BSE kernel.
-         bs_env%auto_ri%include_empty_empty_products = (bs_env%rtp_method == rtp_method_bse .OR. &
-                                                        bs_env%rtp_method == rtp_method_bse_linearized)
-         IF (bs_env%auto_ri%include_empty_empty_products) THEN
+         IF (bs_env%rtp_method == rtp_method_bse .OR. bs_env%rtp_method == rtp_method_bse_linearized) THEN
             IF (bs_env%do_periodic) CPABORT("AUTO_RI with RT-BSE requires PERIODIC NONE")
             ! bs_env%rtp_method is rtp_method_bse also for the linearized RT-BSE, so read the keyword.
             CALL section_vals_val_get(rtbse_sec, "LINEARIZED_BSE_PROPAGATION", l_val=linearized)
@@ -695,40 +729,11 @@ CONTAINS
             IF (kernel_ri == rtp_bse_kernel_ri_ao) THEN
                CPABORT("AUTO_RI with RT-BSE requires RTBSE%KERNEL_RI RS or DEFAULT")
             END IF
-            ! The RT-BSE propagates the orbitals within ENERGY_CUTOFF_OCC below the HOMO and
-            ! ENERGY_CUTOFF_EMPTY above the LUMO, all orbitals for a non-positive cutoff. The RI
-            ! basis is optimized for the larger of the cutoff and OCC_EMPTY_FRONTIER_ORBITAL_WINDOW.
-            CALL section_vals_val_get(rtbse_sec, "ENERGY_CUTOFF_OCC", r_val=energy_cutoff_occ)
-            CALL section_vals_val_get(rtbse_sec, "ENERGY_CUTOFF_EMPTY", r_val=energy_cutoff_empty)
-            IF (energy_cutoff_occ > 0.0_dp) THEN
-               bs_env%auto_ri%energy_window_below_homo = MAX(bs_env%auto_ri%energy_window_below_homo, &
-                                                             energy_cutoff_occ)
-            ELSE
-               bs_env%auto_ri%energy_window_below_homo = HUGE(1.0_dp)
-            END IF
-            IF (energy_cutoff_empty > 0.0_dp) THEN
-               bs_env%auto_ri%energy_window_above_lumo = MAX(bs_env%auto_ri%energy_window_above_lumo, &
-                                                             energy_cutoff_empty)
-            ELSE
-               bs_env%auto_ri%energy_window_above_lumo = HUGE(1.0_dp)
-            END IF
          END IF
       END IF
 
       ! Keywords of the sections shared with GW that RI-RS RPA does not use
       IF (PRESENT(rpa_sec)) THEN
-         ! molecules: truncated Coulomb RI metric of radius CUTOFF_RADIUS_RI
-         CALL section_vals_val_get(rpa_sec, "CUTOFF_RADIUS_RI", explicit=explicit)
-         IF (explicit .AND. bs_env%do_periodic) THEN
-            CALL cp_abort(__LOCATION__, "RI_RS_RPA: CUTOFF_RADIUS_RI is not used in periodic "// &
-                          "cells, the RI metric is set by RI_CUTOFF_ATTENUATION")
-         END IF
-         CALL section_vals_val_get(auto_ri_sec, "OCC_EMPTY_FRONTIER_ORBITAL_WINDOW", explicit=explicit)
-         IF (explicit) THEN
-            CALL cp_abort(__LOCATION__, &
-                          "RI_RS_RPA: RI_RS%AUTO_RI%OCC_EMPTY_FRONTIER_ORBITAL_WINDOW "// &
-                          "is a GW keyword and cannot be set")
-         END IF
          IF (bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp) THEN
             CALL cp_abort(__LOCATION__, "RI_RS_RPA: RI_RS%CUTOFF_RADIUS_RL_W is a GW keyword "// &
                           "and must stay -1")
@@ -1019,10 +1024,10 @@ CONTAINS
       IF (bs_env%auto_ri%enabled) THEN
          ! molecules; a periodic cell, also at the Γ-point only, as with k-points
          IF (bs_env%gw_implementation /= ri_rs_kp .AND. .NOT. bs_env%do_periodic) THEN
-            bs_env%auto_ri%regularization_reference_metric = bs_env%regularization_RI
+            bs_env%auto_ri%regularization_RI = bs_env%regularization_RI
          END IF
-         CALL create_auto_ri_reference_pool(qs_env, "ORB", bs_env%auto_ri, bs_env%ri_metric, &
-                                            bs_env%para_env, bs_env%unit_nr, ri_rs_basis_set_AO)
+         CALL create_auto_ri_reference_pool(qs_env, ri_rs_basis_set_AO, bs_env%auto_ri, bs_env%ri_metric, &
+                                            bs_env%unit_nr)
       END IF
 
       CALL basis_set_list_setup(bs_env%basis_set_RI, "RI_AUX", qs_kind_set)
@@ -1402,17 +1407,25 @@ CONTAINS
       END SELECT
 
       ! Operator v of the RI metric M_PQ = (P|v|Q) and of the 3-center integrals (μ ν|v|P):
-      ! erfc(ω r)/r for full-k RI-RS GW and for the Γ-point W, truncated Coulomb
-      ! otherwise (the truncated-Coulomb v(k) vanishes on |k| = 2 π j/R, where the fit is unconstrained).
-      IF (bs_env%gw_implementation == ri_rs_kp) THEN
+      ! erfc(ω r)/r; tensor-based GW without the Γ-point W: θ(R − r)/r, which leaves fewer integrals
+      SELECT CASE (bs_env%gw_implementation)
+      CASE (ri_rs_kp)
          ! RI metric, TIKHONOV, REGULARIZATION_RI and AO radius of the periodic RI-RS with k-points
          bs_env%regularization_RI = bs_env%input_regularization_RI
          CALL set_ri_rs_kp_defaults(bs_env%ri_rs, bs_env%ri_metric, bs_env%regularization_RI, &
                                     bs_env%do_gw)
-      ELSE
-         ! Γ-point W: v(r) = erfc(ω r)/r; otherwise v(r) = θ(R - r)/r
-         CALL set_ri_rs_gamma_ri_metric(bs_env%ri_metric, bs_env%gamma_point_W)
-      END IF
+      CASE (ri_rs_Gamma, ri_rs_Gamma_static_cohsex, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex)
+         CALL set_ri_rs_gamma_ri_metric(bs_env%ri_metric, bs_env%do_periodic)
+      CASE (tensor_Gamma, tensor_Gamma_static_cohsex, tensor_kp)
+         IF (bs_env%gamma_point_W) THEN
+            CALL set_ri_rs_gamma_ri_metric(bs_env%ri_metric, bs_env%do_periodic)
+         ELSE
+            bs_env%ri_metric%potential_type = do_potential_truncated
+            bs_env%ri_metric%filename = "t_c_g.dat"
+         END IF
+      CASE DEFAULT
+         CPABORT("Unknown GW implementation")
+      END SELECT
 
       bs_env%eps_eigval_mat_RI = 0.0_dp
 
@@ -1420,11 +1433,9 @@ CONTAINS
       IF (bs_env%gw_implementation /= ri_rs_kp) THEN
          IF (bs_env%input_regularization_RI >= 0.0_dp) THEN
             bs_env%regularization_RI = bs_env%input_regularization_RI
-         ELSE IF ((bs_env%gamma_point_W .OR. bs_env%gw_implementation == ri_rs_non_periodic .OR. &
-                   bs_env%gw_implementation == ri_rs_non_periodic_static_cohsex) .AND. &
-                  .NOT. (bs_env%auto_ri%enabled .AND. .NOT. bs_env%do_periodic)) THEN
-            ! Γ-point W (also with AUTO_RI) and molecular RI-RS: ε of the smooth regularized
-            ! inverse of the metric (compute_Minv_Gamma)
+         ELSE IF (bs_env%gamma_point_W .OR. bs_env%gw_implementation == ri_rs_non_periodic .OR. &
+                  bs_env%gw_implementation == ri_rs_non_periodic_static_cohsex) THEN
+            ! Γ-point W and molecular RI-RS: ε of the smooth regularized inverse of the metric
             bs_env%regularization_RI = regularization_ri_non_periodic_and_gamma
          ELSE
             ! default case:
@@ -2661,6 +2672,10 @@ CONTAINS
       DO ibasis = 1, SIZE(bs_env%basis_set_AO)
 
          orb_basis => bs_env%basis_set_AO(ibasis)%gto_basis_set
+         CALL init_interaction_radii_orb_basis(orb_basis, bs_env%eps_filter)
+
+         ! all-electron: a basis set of its own with only the valence functions
+         orb_basis => bs_env%ri_rs%basis_set_AO(ibasis)%gto_basis_set
          CALL init_interaction_radii_orb_basis(orb_basis, bs_env%eps_filter)
 
          ri_basis => bs_env%basis_set_RI(ibasis)%gto_basis_set

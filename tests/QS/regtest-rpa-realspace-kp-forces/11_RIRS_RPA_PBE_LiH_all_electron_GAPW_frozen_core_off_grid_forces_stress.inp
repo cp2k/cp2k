@@ -52,6 +52,7 @@
           &RI_RS
             TIKHONOV 1.0E-8
             &AUTO_RI
+              LMAX 2
             &END AUTO_RI
           &END RI_RS
         &END RI_RS_RPA
