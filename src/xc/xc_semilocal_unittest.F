@@ -34,6 +34,7 @@ PROGRAM xc_semilocal_unittest
                                   xc_derivative_type
    USE xc_derivatives, ONLY: xc_functionals_eval, &
                              xc_functionals_get_needs
+   USE xc_functionals_utilities, ONLY: calc_fx, set_util
    USE xc_input_constants, ONLY: xc_pbe_orig, &
                                  xc_pbe_rev, &
                                  xc_pbe_sol
@@ -59,6 +60,7 @@ PROGRAM xc_semilocal_unittest
                step, trial(5), x(5), energy_error, hessian_error
 
    CALL cp2k_init()
+   CALL check_spin_interpolation()
    NULLIFY (specification, functional)
    CALL create_xc_fun_section(specification)
    CALL section_vals_create(functional, specification)
@@ -112,6 +114,22 @@ PROGRAM xc_semilocal_unittest
    CALL cp2k_finalize()
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Resolve a positive minority density even when the spin polarization rounds to one.
+! **************************************************************************************************
+   SUBROUTINE check_spin_interpolation()
+      REAL(dp), PARAMETER                                :: small = 1.e-22_dp
+
+      REAL(dp)                                           :: expected, f(4, 4)
+
+      CALL set_util(1.e-12_dp)
+      CALL calc_fx(4, [1.0_dp, small, 1.0_dp, 0.0_dp], [small, 1.0_dp, 0.0_dp, 1.0_dp], f, 3)
+      IF (.NOT. ALL(ieee_is_finite(f))) ERROR STOP 'Nonfinite saturated spin interpolation'
+      expected = (4.0_dp/9.0_dp)*(2.0_dp**(-2.0_dp/3.0_dp) + (2.0_dp*small)**(-2.0_dp/3.0_dp)) &
+                 /(2.0_dp**(4.0_dp/3.0_dp) - 2.0_dp)
+      IF (MAXVAL(ABS(f(1:2, 3)/expected - 1.0_dp)) > 1.e-12_dp) ERROR STOP 'Lost minority spin curvature'
+   END SUBROUTINE check_spin_interpolation
 
 #if defined (__LIBXC)
 ! **************************************************************************************************
