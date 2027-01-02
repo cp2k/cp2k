@@ -59,6 +59,13 @@ MODULE kpoint_transform
    INTEGER(KIND=int_8), PARAMETER :: rskp_panel_bytes = 64_int_8*1024_int_8**2
    INTEGER(KIND=int_8), PARAMETER, PRIVATE :: rskp_gemm_bytes = 1000_int_8*1024_int_8**2, &
                                               dbcsr_batch_bytes = 1000_int_8*1024_int_8**2
+   ! Exchange of the real-space values in rskp_capture:
+   ! tiles:  all values of a tile to the first group, which sends them to the others
+   ! pieces: equally long pieces to all ranks, then all pieces to every rank (GEMM with groups of
+   !         one rank, which all need the whole matrix)
+   ! slices: to every rank only the values that it transforms (FFT with several groups)
+   INTEGER, PARAMETER, PRIVATE :: rskp_exchange_tiles = 1, rskp_exchange_pieces = 2, &
+                                  rskp_exchange_slices = 3
    PUBLIC :: k_grid_to_cell_phase_type
    PUBLIC :: kp_transform_plan_type, kp_transform_plan_create, rskp_route_type, rskp_values_type
    PUBLIC :: rskp_route_create, rskp_route_release, rskp_capture, rskp_compatible, &
@@ -67,7 +74,7 @@ MODULE kpoint_transform
    PUBLIC :: rskp_batch_size, cell_to_k_backend_evaluate_batch
    PUBLIC :: rskp_dbcsr_transform_batch
    PUBLIC :: rskp_prepared_transform_type, rskp_transform_prepare
-   PUBLIC :: rskp_transform_evaluate, rskp_transform_release
+   PUBLIC :: rskp_transform_evaluate, rskp_transform_next_kpoints, rskp_transform_release
    PUBLIC :: rskp_transform
    PUBLIC :: cell_to_k_sparse_fft, k_grid_to_cell_contract, rskp_phase_factors, rskp_work_matrix
    PUBLIC :: k_grid_to_cell_phase_prepare, k_grid_to_cell_contract_fft
@@ -122,21 +129,29 @@ MODULE kpoint_transform
       TYPE(rskp_backend_plan_type) :: transform = rskp_backend_plan_type()
       INTEGER :: nrow = 0, ncol = 0, nimage = 0, nvalue = 0
       LOGICAL :: world_target = .FALSE.
+      INTEGER :: exchange = rskp_exchange_tiles
       INTEGER(KIND=int_8) :: storage = 0_int_8
       INTEGER, ALLOCATABLE :: entry(:, :), block_first(:), block_order(:), element_first(:)
       INTEGER(KIND=int_8), ALLOCATABLE :: element_offset(:, :)
       INTEGER, ALLOCATABLE :: row_size(:), col_size(:), first(:)
       INTEGER, ALLOCATABLE :: send_entry(:), send_first(:), scount(:, :), rcount(:, :), &
                               sdisp(:, :), rdisp(:, :), send_element(:)
-      ! Single-rank groups: the values of all ranks cut into nearly equally long pieces, one per rank
+      ! GEMM with single-rank groups: the values of all ranks cut into nearly equally long pieces,
+      ! one per rank
       INTEGER, ALLOCATABLE :: piece_size(:), piece_first(:)
+      ! Canonical elements: the matrix elements of all atom pairs that a tile needs, directly or as
+      ! transposed ones, each counted once. FFT with several groups: they are cut into one slice for
+      ! every group; a group gets and transforms the real-space values of its slice only
+      INTEGER :: slice(2) = [1, 0]
+      ! Each column: start in the values packed by block, length, start in the values packed by rank
+      INTEGER, ALLOCATABLE :: send_slice(:, :)
    END TYPE rskp_route_type
 
    ! One source row: backend payload plus the source identity used by adapters.
    TYPE rskp_values_type
       REAL(KIND=dp), ALLOCATABLE :: packed(:)
       LOGICAL, ALLOCATABLE :: active(:, :)
-      ! Canonical elements by local k; mirrors and FM padding are not stored.
+      ! Canonical elements x local k; mirrors and FM padding are not stored.
       COMPLEX(KIND=dp), ALLOCATABLE :: fft_values(:, :)
       TYPE(dbcsr_p_type), POINTER :: source(:, :) => NULL()
       INTEGER :: matrix_row = 0, mirror_sign = 1
@@ -148,6 +163,8 @@ MODULE kpoint_transform
       TYPE(rskp_route_type) :: route = rskp_route_type()
       TYPE(rskp_values_type), ALLOCATABLE :: values(:)
       INTEGER, ALLOCATABLE :: kp_dist(:, :)
+      ! FFT: k points per group whose values are in memory at the same time, and those before them
+      INTEGER :: nkp_in_memory = 0, nkp_finished = 0
       REAL(KIND=dp), ALLOCATABLE :: work(:)
    END TYPE rskp_prepared_transform_type
 
@@ -412,9 +429,12 @@ CONTAINS
 !> \param nkp_grid regular-grid dimensions
 !> \param kp_dist optional global k ranges by inter-group rank; omit for a world target
 !> \param mirror_sign transpose parity (+1 Hermitian, -1 anti-Hermitian)
+!> \param nkp_in_memory FFT for groups: number of k points per group whose values are in memory at
+!>        the same time, the next ones with rskp_transform_next_kpoints; default all k points
 ! **************************************************************************************************
    SUBROUTINE rskp_transform_prepare(prepared, source, source_rows, source_sab, cell_to_index, target_struct, &
-                                     world, group, inter, backend, xkp, nkp_grid, kp_dist, mirror_sign)
+                                     world, group, inter, backend, xkp, nkp_grid, kp_dist, mirror_sign, &
+                                     nkp_in_memory)
 
       TYPE(rskp_prepared_transform_type), INTENT(INOUT)  :: prepared
       TYPE(dbcsr_p_type), POINTER                        :: source(:, :)
@@ -428,11 +448,11 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: backend
       REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
       INTEGER, INTENT(IN)                                :: nkp_grid(3)
-      INTEGER, INTENT(IN), OPTIONAL                      :: kp_dist(:, :), mirror_sign
+      INTEGER, INTENT(IN), OPTIONAL                      :: kp_dist(:, :), mirror_sign, nkp_in_memory
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'rskp_transform_prepare'
 
-      INTEGER                                            :: first, handle, irow, nk_local
+      INTEGER                                            :: first, handle, irow
       INTEGER(KIND=int_8)                                :: max_backend_bytes
       INTEGER, ALLOCATABLE                               :: eval_kp_dist(:, :)
       LOGICAL                                            :: ready
@@ -470,11 +490,20 @@ CONTAINS
       max_backend_bytes = rskp_gemm_bytes
       IF (backend == rskp_backend_fft) max_backend_bytes = rskp_panel_bytes
       ALLOCATE (prepared%kp_dist, source=eval_kp_dist)
+      prepared%nkp_finished = 0
+      prepared%nkp_in_memory = SIZE(xkp, 2)
+      IF (PRESENT(nkp_in_memory)) THEN
+         CPASSERT(PRESENT(kp_dist) .AND. nkp_in_memory > 0)
+         prepared%nkp_in_memory = nkp_in_memory
+      END IF
       ALLOCATE (prepared%values(SIZE(source_rows)))
       CALL rskp_route_create(source, source_sab, cell_to_index, target_struct, world, eval_group, eval_inter, backend, &
                              prepared%route, ready)
       IF (.NOT. ready) THEN
          CPABORT("R-to-K route has an incompatible source or target layout")
+      END IF
+      IF (PRESENT(nkp_in_memory)) THEN
+         CPASSERT(.NOT. prepared%route%world_target .OR. SIZE(eval_kp_dist, 2) == 1)
       END IF
 
       IF (backend == rskp_backend_fft .OR. prepared%route%world_target) THEN
@@ -484,23 +513,14 @@ CONTAINS
          ALLOCATE (phase_xkp, source=xkp(:, first:eval_kp_dist(2, eval_inter%mepos + 1)))
          CALL cell_to_k_backend_prepare(prepared%route, phase_xkp, nkp_grid, max_backend_bytes)
       END IF
+      ! FFT: the real-space values of a row are released as soon as all k points are transformed
       DO irow = 1, SIZE(source_rows)
          CALL rskp_capture(source, source_rows(irow), prepared%route, prepared%values(irow), mirror_sign)
+         IF (backend == rskp_backend_fft) THEN
+            CALL fft_of_kpoints_in_memory(prepared, irow, xkp, nkp_grid)
+         END IF
       END DO
       IF (backend == rskp_backend_fft) THEN
-         nk_local = SIZE(xkp, 2)
-         IF (.NOT. prepared%route%world_target) THEN
-            nk_local = eval_kp_dist(2, eval_inter%mepos + 1) - &
-                       eval_kp_dist(1, eval_inter%mepos + 1) + 1
-         END IF
-         DO irow = 1, SIZE(source_rows)
-            ALLOCATE (prepared%values(irow)%fft_values( &
-                      prepared%route%element_first(SIZE(prepared%route%element_first)) - 1, nk_local))
-            CALL cell_to_k_sparse_fft(prepared%values(irow), prepared%route, xkp, nkp_grid, &
-                                      eval_kp_dist, eval_inter, &
-                                      max_backend_bytes, cache=prepared%values(irow)%fft_values)
-            DEALLOCATE (prepared%values(irow)%packed)
-         END DO
          ALLOCATE (prepared%work(0))
       ELSE
          ALLOCATE (prepared%work(2_int_8*prepared%route%transform%max_per_k))
@@ -535,12 +555,9 @@ CONTAINS
       CPASSERT(PRESENT(fm_re) .NEQV. PRESENT(cfm))
       CPASSERT(ALLOCATED(prepared%work))
       CPASSERT(k >= 1 .AND. k <= SIZE(xkp, 2))
-      first_local = k
-      IF (.NOT. prepared%route%world_target) THEN
-         IF (k < prepared%kp_dist(1, prepared%route%inter%mepos + 1) .OR. &
-             k > prepared%kp_dist(2, prepared%route%inter%mepos + 1)) RETURN
-         first_local = k - prepared%kp_dist(1, prepared%route%inter%mepos + 1) + 1
-      END IF
+      first_local = local_kpoint_index(prepared, k)
+      IF (first_local == 0) RETURN
+      CPASSERT(first_local >= 1)
       IF (PRESENT(cfm)) THEN
          output(1)%matrix_struct => cfm%matrix_struct
          output(1)%z => cfm%local_data
@@ -551,6 +568,91 @@ CONTAINS
       CALL cell_to_k_backend_evaluate_batch(prepared%values(source_index), prepared%route, &
                                             xkp(:, k:k), first_local, prepared%work, output)
    END SUBROUTINE rskp_transform_evaluate
+
+! **************************************************************************************************
+!> \brief FFT: replace the values of the k points in memory by those of the next ones of each group.
+!>        Nothing to do for GEMM. Not to be called after the last k points.
+!>        Collective: all groups call it equally often, also groups without further k points.
+!> \param prepared transform handle prepared with nkp_in_memory
+!> \param xkp full global k-point coordinates
+!> \param nkp_grid regular-grid dimensions
+! **************************************************************************************************
+   SUBROUTINE rskp_transform_next_kpoints(prepared, xkp, nkp_grid)
+      TYPE(rskp_prepared_transform_type), INTENT(INOUT)  :: prepared
+      REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
+      INTEGER, INTENT(IN)                                :: nkp_grid(3)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rskp_transform_next_kpoints'
+
+      INTEGER                                            :: handle, irow
+
+      CALL timeset(routineN, handle)
+      SELECT CASE (prepared%route%transform%backend)
+      CASE (rskp_backend_gemm)
+         ! keeps the real-space values, no values by k point
+      CASE (rskp_backend_fft)
+         prepared%nkp_finished = prepared%nkp_finished + prepared%nkp_in_memory
+         DO irow = 1, SIZE(prepared%values)
+            DEALLOCATE (prepared%values(irow)%fft_values)
+            CALL fft_of_kpoints_in_memory(prepared, irow, xkp, nkp_grid)
+         END DO
+      CASE DEFAULT
+         CPABORT("Unknown R-to-K backend")
+      END SELECT
+      CALL timestop(handle)
+   END SUBROUTINE rskp_transform_next_kpoints
+
+! **************************************************************************************************
+!> \brief FFT of one source row for the k points of each group that are in memory at the same time.
+!>        The real-space values are released after the last k points.
+!> \param prepared transform handle
+!> \param irow source row
+!> \param xkp full global k-point coordinates
+!> \param nkp_grid regular-grid dimensions
+! **************************************************************************************************
+   SUBROUTINE fft_of_kpoints_in_memory(prepared, irow, xkp, nkp_grid)
+      TYPE(rskp_prepared_transform_type), INTENT(INOUT)  :: prepared
+      INTEGER, INTENT(IN)                                :: irow
+      REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
+      INTEGER, INTENT(IN)                                :: nkp_grid(3)
+
+      INTEGER :: kp_range(2, SIZE(prepared%kp_dist, 2))
+
+      ! An empty range is [last k point + 1, last k point]
+      kp_range(1, :) = MIN(prepared%kp_dist(1, :) + prepared%nkp_finished, prepared%kp_dist(2, :) + 1)
+      kp_range(2, :) = MIN(kp_range(1, :) + prepared%nkp_in_memory - 1, prepared%kp_dist(2, :))
+      CALL cell_to_k_sparse_fft(prepared%values(irow), prepared%route, xkp, nkp_grid, kp_range, &
+                                prepared%route%inter, rskp_panel_bytes)
+      IF (ALL(kp_range(2, :) == prepared%kp_dist(2, :))) DEALLOCATE (prepared%values(irow)%packed)
+   END SUBROUTINE fft_of_kpoints_in_memory
+
+! **************************************************************************************************
+!> \brief Index of a global k point among the k points of this group, for FFT among those in memory.
+!> \param prepared transform handle
+!> \param k global k-point index
+!> \return local index, 0 if the group does not own the k point, -1 if its values were replaced by
+!>         those of the next k points (an error of the caller)
+! **************************************************************************************************
+   PURE FUNCTION local_kpoint_index(prepared, k) RESULT(local_k)
+      TYPE(rskp_prepared_transform_type), INTENT(IN)     :: prepared
+      INTEGER, INTENT(IN)                                :: k
+      INTEGER                                            :: local_k
+
+      INTEGER                                            :: first_k
+
+      first_k = 1
+      IF (.NOT. prepared%route%world_target) THEN
+         ASSOCIATE (kp_range => prepared%kp_dist(:, prepared%route%inter%mepos + 1))
+            first_k = kp_range(1)
+            IF (k < kp_range(1) .OR. k > kp_range(2)) THEN
+               local_k = 0
+               RETURN
+            END IF
+         END ASSOCIATE
+      END IF
+      local_k = k - first_k + 1 - prepared%nkp_finished
+      IF (local_k < 1) local_k = -1
+   END FUNCTION local_kpoint_index
 
 ! **************************************************************************************************
 !> \brief Release the route, snapshot and cached backend state of a prepared transform.
@@ -965,8 +1067,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Cache routing to the FM tiles of one representative group.
-!>        Equivalent ranks in the other groups receive only their tile's blocks.
-!>        Both backends receive the union of locally owned direct/mirrored AO elements.
+!>        Equivalent ranks in the other groups get the same list of blocks.
+!>        GEMM receives the union of locally owned direct/mirrored AO elements; FFT receives the
+!>        slice of them that this group transforms.
 !>        Missing source blocks are packed as zero on a fixed geometry.
 !> \param source operator layout template
 !> \param source_sab neighbor lists belonging to source
@@ -1087,7 +1190,7 @@ CONTAINS
          END DO
       END DO
       CALL world%alltoall(send_size, recv_size, 2)
-      ! Only inter-rank zero receives from the world. The other groups hold
+      ! Only inter-rank zero receives the list of blocks from the world. The other groups hold
       ! equivalent FM tiles, as required by kpoint_env_initialize.
       ns = SUM(send_size, DIM=2)
       nr = SUM(recv_size, DIM=2)
@@ -1164,11 +1267,13 @@ CONTAINS
                              route%entry, 8*route%rcount(1, :), 8*route%rdisp(1, :))
          IF (.NOT. route%world_target) CALL inter%bcast(route%entry, 0)
       END IF
-      IF (world%num_pe > 1 .AND. .NOT. route%world_target .AND. SIZE(owner) == 1) THEN
+      IF (world%num_pe > 1 .AND. .NOT. route%world_target .AND. SIZE(owner) == 1 .AND. &
+          backend == rskp_backend_gemm) THEN
          ! Every rank needs the values of all ranks. A rank owns whole blocks of atom pairs, so
          ! in a cell with few atoms a few ranks own all values. rskp_capture therefore first gives
          ! every rank a nearly equally long piece of all values and then lets all ranks exchange
          ! their pieces. The value counts and offsets of the route become the ones of the first step.
+         route%exchange = rskp_exchange_pieces
          ALLOCATE (route%piece_size(0:world%num_pe - 1), route%piece_first(0:world%num_pe), &
                    rank_first(0:world%num_pe))
          ! These three arrays and the buffer for one piece in rskp_capture
@@ -1198,6 +1303,14 @@ CONTAINS
       route%matrix_struct => matrix_struct
       CALL cp_fm_struct_retain(route%matrix_struct)
       CALL rskp_tile_map(route)
+      IF (backend == rskp_backend_fft) THEN
+         route%slice = [1, SIZE(route%element_offset, 2)]
+         IF (.NOT. route%world_target .AND. inter%num_pe > 1) THEN
+            route%exchange = rskp_exchange_slices
+            CALL rskp_slice_create(route, owner, identities)
+         END IF
+         CALL rskp_fft_positions(route)
+      END IF
       ready = .TRUE.
       CALL timestop(handle)
 
@@ -1317,20 +1430,151 @@ CONTAINS
          END DO
          CPASSERT(element == route%element_first(g + 1))
       END DO
-      IF (route%transform%backend == rskp_backend_fft) THEN
-         ALLOCATE (route%transform%packed_first(ngroup + 1), route%transform%fold_map(2, SIZE(route%entry, 2)), source=0)
-         pos = 1
-         DO g = 1, ngroup
-            route%transform%packed_first(g) = pos
-            m = route%element_first(g + 1) - route%element_first(g)
-            DO i = route%block_first(g), route%block_first(g + 1) - 1
-               route%transform%fold_map(1, route%block_order(i)) = pos
-               pos = pos + m
+   END SUBROUTINE rskp_tile_map
+
+! **************************************************************************************************
+!> \brief Cut the canonical elements of every tile into one slice per group and set up the exchange
+!>        in which every rank gets the real-space values of its slice only.
+!> \param route fixed routing; its value counts, offsets and block starts become those of the slices
+!> \param owner world rank that holds the tile of each group rank in the first group
+!> \param identities rank within the group and index of the group, for each world rank
+! **************************************************************************************************
+   SUBROUTINE rskp_slice_create(route, owner, identities)
+      TYPE(rskp_route_type), INTENT(INOUT)               :: route
+      INTEGER, INTENT(IN)                                :: owner(0:), identities(:, 0:)
+
+      INTEGER                                            :: dest, element, first_value, g, iblock, &
+                                                            igroup, islice, nblock, nvalue, p, &
+                                                            pass, rank, slice(2)
+      INTEGER, ALLOCATABLE                               :: element_of_block(:), element_sent(:), &
+                                                            nelement(:), nvalue_of_block(:), &
+                                                            position(:), world_rank(:, :)
+
+      ASSOCIATE (world => route%world, inter => route%inter)
+         ALLOCATE (world_rank(0:SIZE(owner) - 1, 0:inter%num_pe - 1))
+         DO rank = 0, world%num_pe - 1
+            world_rank(identities(1, rank), identities(2, rank)) = rank
+         END DO
+         ALLOCATE (nelement(0:world%num_pe - 1), position(0:world%num_pe - 1))
+         CALL world%allgather(SIZE(route%element_offset, 2), nelement)
+         route%slice = slice_of_elements(nelement(world%mepos), inter%num_pe, inter%mepos)
+         ! The first group got the blocks and tells the senders the first canonical element of each
+         nblock = SIZE(route%entry, 2)
+         ALLOCATE (element_of_block(nblock), element_sent(SIZE(route%send_entry)))
+         DO g = 1, SIZE(route%block_first) - 1
+            DO iblock = route%block_first(g), route%block_first(g + 1) - 1
+               element_of_block(route%block_order(iblock)) = route%element_first(g)
             END DO
          END DO
-         route%transform%packed_first(ngroup + 1) = pos
-      END IF
-   END SUBROUTINE rskp_tile_map
+         IF (inter%mepos /= 0) THEN
+            route%rcount = 0
+            route%rdisp = 0
+         END IF
+         CALL world%alltoall(element_of_block, route%rcount(1, :), route%rdisp(1, :), &
+                             element_sent, route%scount(1, :), route%sdisp(1, :))
+         CALL inter%bcast(route%rcount, 0)
+         CALL inter%bcast(route%rdisp, 0)
+         ! Sent values: first count, then store the slices of each block
+         DO pass = 1, 2
+            IF (pass == 2) THEN
+               ALLOCATE (route%send_slice(3, islice))
+               route%sdisp(2, 0) = 0
+               DO rank = 1, world%num_pe - 1
+                  route%sdisp(2, rank) = route%sdisp(2, rank - 1) + route%scount(2, rank - 1)
+               END DO
+               position(:) = route%sdisp(2, :)
+            ELSE
+               route%scount(2, :) = 0
+            END IF
+            islice = 0
+            DO p = 0, SIZE(owner) - 1
+               rank = owner(p)
+               DO iblock = route%sdisp(1, rank) + 1, route%sdisp(1, rank) + route%scount(1, rank)
+                  first_value = route%send_first(iblock)
+                  element = element_sent(iblock)
+                  DO WHILE (first_value < route%send_first(iblock + 1))
+                     ! The group whose slice contains the element, see slice_of_elements
+                     igroup = INT((INT(element, int_8)*inter%num_pe - 1)/nelement(rank))
+                     slice = slice_of_elements(nelement(rank), inter%num_pe, igroup)
+                     nvalue = MIN(route%send_first(iblock + 1) - first_value, &
+                                  slice(2) - element + 1)
+                     dest = world_rank(p, igroup)
+                     islice = islice + 1
+                     IF (pass == 1) THEN
+                        route%scount(2, dest) = route%scount(2, dest) + nvalue
+                     ELSE
+                        route%send_slice(:, islice) = [first_value, nvalue, position(dest) + 1]
+                        position(dest) = position(dest) + nvalue
+                     END IF
+                     element = element + nvalue
+                     first_value = first_value + nvalue
+                  END DO
+               END DO
+            END DO
+         END DO
+         ! Received values: for each block its part in the slice of this rank
+         ALLOCATE (nvalue_of_block(nblock))
+         DO rank = 0, world%num_pe - 1
+            route%rcount(2, rank) = 0
+            DO iblock = route%rdisp(1, rank) + 1, route%rdisp(1, rank) + route%rcount(1, rank)
+               element = element_of_block(iblock)
+               nvalue = route%first(iblock + 1) - route%first(iblock)
+               nvalue_of_block(iblock) = MAX(0, MIN(element + nvalue - 1, route%slice(2)) - &
+                                             MAX(element, route%slice(1)) + 1)
+               route%rcount(2, rank) = route%rcount(2, rank) + nvalue_of_block(iblock)
+            END DO
+         END DO
+         route%rdisp(2, 0) = 0
+         DO rank = 1, world%num_pe - 1
+            route%rdisp(2, rank) = route%rdisp(2, rank - 1) + route%rcount(2, rank - 1)
+         END DO
+         DO iblock = 1, nblock
+            route%first(iblock + 1) = route%first(iblock) + nvalue_of_block(iblock)
+         END DO
+         route%nvalue = route%first(nblock + 1) - 1
+      END ASSOCIATE
+   END SUBROUTINE rskp_slice_create
+
+! **************************************************************************************************
+!> \brief Canonical elements of a tile that one of the groups transforms.
+!>        rskp_slice_create inverts this integer formula to find the group of an element.
+!> \param nelement number of canonical elements of the tile
+!> \param ngroup number of groups
+!> \param igroup index of the group, starting at 0
+!> \return first and last element; the last one is smaller than the first one if there are none
+! **************************************************************************************************
+   PURE FUNCTION slice_of_elements(nelement, ngroup, igroup) RESULT(slice)
+      INTEGER, INTENT(IN)                                :: nelement, ngroup, igroup
+      INTEGER                                            :: slice(2)
+
+      slice(1) = INT(INT(nelement, int_8)*igroup/ngroup) + 1
+      slice(2) = INT(INT(nelement, int_8)*(igroup + 1)/ngroup)
+   END FUNCTION slice_of_elements
+
+! **************************************************************************************************
+!> \brief Positions of the real-space values for the FFT: for each atom pair the elements in the
+!>        slice of this rank times the images.
+!> \param route routing with its slice; sets the positions of its backend plan
+! **************************************************************************************************
+   SUBROUTINE rskp_fft_positions(route)
+      TYPE(rskp_route_type), INTENT(INOUT)               :: route
+
+      INTEGER                                            :: g, i, iblock, ngroup, pos
+
+      ngroup = SIZE(route%block_first) - 1
+      ALLOCATE (route%transform%packed_first(ngroup + 1))
+      ALLOCATE (route%transform%fold_map(2, SIZE(route%entry, 2)), source=0)
+      pos = 1
+      DO g = 1, ngroup
+         route%transform%packed_first(g) = pos
+         DO i = route%block_first(g), route%block_first(g + 1) - 1
+            iblock = route%block_order(i)
+            route%transform%fold_map(1, iblock) = pos
+            pos = pos + (route%first(iblock + 1) - route%first(iblock))
+         END DO
+      END DO
+      route%transform%packed_first(ngroup + 1) = pos
+   END SUBROUTINE rskp_fft_positions
 
 ! **************************************************************************************************
 !> \brief Find group-local FM owners and optionally pack their cropped source indices.
@@ -1429,12 +1673,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Capture current values using cached routing, with no per-k communication.
-!>        GEMM/FFT snapshots own packed local AO-element/image matrices. A shared
-!>        cropped receive buffer is reused across slots and operator refreshes.
+!>        GEMM/FFT snapshots own packed local AO-element/image matrices.
 !> \param source current real-space operator images
 !> \param matrix_row row to snapshot
 !> \param route context-owned metadata, counts and reusable packing buffer
-!> \param snapshot immutable tile-local values
+!> \param snapshot tile-local values
 !> \param mirror_sign transpose parity of the operator (+1 or -1)
 ! **************************************************************************************************
    SUBROUTINE rskp_capture(source, matrix_row, route, snapshot, mirror_sign)
@@ -1447,11 +1690,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rskp_capture'
 
-      INTEGER                                            :: col, element, g, handle, i, iblock, m, &
-                                                            ncol, nrow, odd, panels(4), pos, row
+      INTEGER                                            :: col, element, first_sent, g, handle, i, &
+                                                            iblock, m, ncol, nrow, odd, panels(4), &
+                                                            pos, row
       LOGICAL                                            :: found
       REAL(KIND=dp)                                      :: sense
-      REAL(KIND=dp), ALLOCATABLE                         :: piece(:), received(:), send_values(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: piece(:), received(:), send_values(:), &
+                                                            values_by_rank(:)
       REAL(KIND=dp), POINTER                             :: block(:, :)
       TYPE(mp_para_env_type), POINTER                    :: inter, world
 
@@ -1487,7 +1732,8 @@ CONTAINS
             END DO
          END DO
       ELSE
-         ALLOCATE (send_values(SUM(route%scount(2, :))), received(route%nvalue))
+         ALLOCATE (send_values(route%send_first(SIZE(route%send_first)) - 1))
+         ALLOCATE (received(route%nvalue))
          send_values(:) = 0.0_dp
 !$OMP PARALLEL DO DEFAULT(NONE) SHARED(source, matrix_row, route, send_values) &
 !$OMP PRIVATE(iblock, i, block, found, nrow, ncol, pos, row, col, element) SCHEDULE(STATIC)
@@ -1516,7 +1762,12 @@ CONTAINS
             END DO
          END DO
 !$OMP END PARALLEL DO
-         IF (ALLOCATED(route%piece_size)) THEN
+         SELECT CASE (route%exchange)
+         CASE (rskp_exchange_tiles)
+            CALL world%alltoall(send_values, route%scount(2, :), route%sdisp(2, :), &
+                                received, route%rcount(2, :), route%rdisp(2, :))
+            IF (.NOT. route%world_target) CALL inter%bcast(received, 0)
+         CASE (rskp_exchange_pieces)
             ! Every rank gets its piece of all values, then all ranks exchange their pieces
             ! (see rskp_route_create).
             ALLOCATE (piece(route%piece_size(world%mepos)))
@@ -1524,11 +1775,21 @@ CONTAINS
                                 piece, route%rcount(2, :), route%rdisp(2, :))
             CALL world%allgatherv(piece, received, route%piece_size, &
                                   route%piece_first(:world%num_pe - 1))
-         ELSE
-            CALL world%alltoall(send_values, route%scount(2, :), route%sdisp(2, :), &
+         CASE (rskp_exchange_slices)
+            ! Every rank gets the values of the elements that it transforms.
+            ALLOCATE (values_by_rank(SIZE(send_values)))
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(route, send_values, values_by_rank) &
+!$OMP PRIVATE(i, pos, first_sent, m) SCHEDULE(STATIC)
+            DO i = 1, SIZE(route%send_slice, 2)
+               pos = route%send_slice(1, i)
+               m = route%send_slice(2, i)
+               first_sent = route%send_slice(3, i)
+               values_by_rank(first_sent:first_sent + m - 1) = send_values(pos:pos + m - 1)
+            END DO
+!$OMP END PARALLEL DO
+            CALL world%alltoall(values_by_rank, route%scount(2, :), route%sdisp(2, :), &
                                 received, route%rcount(2, :), route%rdisp(2, :))
-            IF (.NOT. route%world_target) CALL inter%bcast(received, 0)
-         END IF
+         END SELECT
          BLOCK
             DO iblock = 1, SIZE(route%entry, 2)
                pos = route%transform%fold_map(1, iblock)
@@ -1591,58 +1852,38 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief FFT captured raw-element panels and retain the destination group's k points.
 !>        Reuse the sparse route and the dense layout consumed by the batched solvers.
-!> \param snapshot immutable packed raw-image panels
+!> \param snapshot packed raw-image panels; without output, its fft_values are allocated and set
 !> \param route fixed element/image layout and equivalent target tiles across groups
 !> \param xkp full reciprocal grid
 !> \param nkp_grid reciprocal-grid dimensions
-!> \param kp_dist global k-point range of each group
+!> \param kp_dist range of the k points of each group that are computed in this call
 !> \param inter communicator joining equivalent FM ranks across groups
 !> \param max_bytes soft workspace target, excluding retained inputs and destinations
-!> \param cache optional canonical elements by local k point
-!> \param output optional final matrix destinations, instead of cache
+!> \param output optional final matrix destinations, instead of fft_values of the snapshot
 ! **************************************************************************************************
-   SUBROUTINE cell_to_k_sparse_fft(snapshot, route, xkp, nkp_grid, kp_dist, inter, max_bytes, cache, output)
-      TYPE(rskp_values_type), INTENT(IN), TARGET         :: snapshot
+   SUBROUTINE cell_to_k_sparse_fft(snapshot, route, xkp, nkp_grid, kp_dist, inter, max_bytes, output)
+      TYPE(rskp_values_type), INTENT(INOUT), TARGET      :: snapshot
       TYPE(rskp_route_type), INTENT(INOUT)               :: route
       REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
       INTEGER, INTENT(IN)                                :: nkp_grid(3), kp_dist(:, :)
       TYPE(mp_para_env_type), INTENT(IN)                 :: inter
       INTEGER(KIND=int_8), INTENT(IN)                    :: max_bytes
-      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT), &
-         OPTIONAL                                        :: cache(:, :)
       TYPE(kp_matrix_view_type), INTENT(IN), OPTIONAL    :: output(:)
 
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: received(:), transformed(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: canonical(:, :), send(:)
-      INTEGER                                            :: element, first, group, igroup, ik, last, &
-                                                            my_peer, nelem, nimages, nk, nlocal, &
-                                                            npeers, ntile, nwave, offset, start, &
-                                                            width
+      INTEGER :: element, first, first_group, group, igroup, ik, last, max_nk, max_slice, my_peer, &
+         nelem, nk, nlocal, npeers, ntile, offset, slice_first, start, tile_first, tile_last, width
       INTEGER(KIND=int_8)                                :: available, fixed_bytes, ngrid, &
                                                             per_element, workspace_bytes
       INTEGER, ALLOCATABLE                               :: ranges(:, :), rcount(:), rdisp(:), &
-                                                            scount(:), sdisp(:)
+                                                            scount(:), sdisp(:), slices(:, :)
       REAL(KIND=dp), CONTIGUOUS, POINTER                 :: values(:, :, :)
 
       CPASSERT(route%transform%backend == rskp_backend_fft)
-      CPASSERT(PRESENT(cache) .NEQV. PRESENT(output))
       CPASSERT(route%transform%fft_work%regular)
       ngrid = PRODUCT(INT(route%transform%fft_work%nfft, int_8))
       nk = SIZE(xkp, 2)
-      IF (PRESENT(cache)) THEN
-         CPASSERT(SIZE(cache, 1) == route%element_first(SIZE(route%element_first)) - 1)
-         nlocal = SIZE(cache, 2)
-         cache = z_zero
-      ELSE
-         nlocal = SIZE(output, 1)
-         DO ik = 1, nlocal
-            IF (ASSOCIATED(output(ik)%z)) THEN
-               output(ik)%z(:, :) = z_zero
-            ELSE
-               output(ik)%re(:, :) = 0.0_dp
-            END IF
-         END DO
-      END IF
       npeers = 1
       my_peer = 0
       IF (.NOT. route%world_target) THEN
@@ -1651,120 +1892,151 @@ CONTAINS
       END IF
       ALLOCATE (ranges(2, npeers))
       ranges(:, 1) = [1, nk]
-      IF (.NOT. route%world_target) ranges(:, :) = kp_dist
-      CPASSERT(nlocal == ranges(2, my_peer + 1) - ranges(1, my_peer + 1) + 1)
+      IF (.NOT. route%world_target .OR. SIZE(kp_dist, 2) == 1) ranges(:, :) = kp_dist
+      nlocal = ranges(2, my_peer + 1) - ranges(1, my_peer + 1) + 1
+      IF (PRESENT(output)) THEN
+         CPASSERT(SIZE(output) == nlocal)
+         DO ik = 1, nlocal
+            IF (ASSOCIATED(output(ik)%z)) THEN
+               output(ik)%z(:, :) = z_zero
+            ELSE
+               output(ik)%re(:, :) = 0.0_dp
+            END IF
+         END DO
+      ELSE
+         ALLOCATE (snapshot%fft_values(SIZE(route%element_offset, 2), nlocal), source=z_zero)
+      END IF
       available = max_bytes
       IF (.NOT. route%world_target) CALL inter%min(available)
-      ALLOCATE (scount(npeers), sdisp(npeers), rcount(npeers), rdisp(npeers))
-      DO igroup = 1, SIZE(route%block_first) - 1
-         first = route%block_first(igroup)
-         last = route%block_first(igroup + 1) - 1
-         nelem = route%element_first(igroup + 1) - route%element_first(igroup)
-         nimages = last - first + 1
-         values(1:nelem, 1:1, 1:nimages) => &
-            snapshot%packed(route%transform%packed_first(igroup):route%transform%packed_first(igroup + 1) - 1)
-         IF (.NOT. ANY(values /= 0.0_dp)) CYCLE
-         ! Each group transforms different AO elements; exchange only the owned k ranges.
-         fixed_bytes = 16_int_8*nk + 28_int_8*SIZE(route%entry, 2) + 16_int_8*npeers
-         per_element = 16_int_8*nk + 48_int_8*ngrid + &
-                       16_int_8*npeers*MAXVAL(ranges(2, :) - ranges(1, :) + 1)
-         width = INT(MAX(0_int_8, MIN((INT(nelem, int_8) + INT(npeers, int_8) - 1_int_8)/INT(npeers, int_8), &
-                                      MAX(1_int_8, fft_batch_bytes/(48_int_8*ngrid)), &
-                                      MAX(1_int_8, (available - fixed_bytes)/per_element), INT(HUGE(0), int_8)/nk, &
-                                      INT(HUGE(0), int_8)/(INT(npeers, int_8)* &
-                                                           MAXVAL(ranges(2, :) - ranges(1, :) + 1)))))
-         IF (width == 0) THEN
-            CPABORT("Lattice FFT tile exceeds the integer MPI count range")
-         END IF
-         DO element = 1, nelem, width*npeers
-            start = element + my_peer*width
-            ntile = MAX(0, MIN(width, nelem - start + 1))
-            nwave = MIN(width*npeers, nelem - element + 1)
-            ALLOCATE (transformed(ntile, 1, nk), received(nwave*nlocal))
-            IF (ntile > 0) THEN
-               workspace_bytes = available - fixed_bytes - 16_int_8*(SIZE(transformed, KIND=int_8) + &
-                                                                     SIZE(received, KIND=int_8))
-               CALL cell_to_k_grid_fft(values(start:start + ntile - 1, :, :), &
-                                       route%entry(5:7, route%block_order(first:last)), &
-                                       xkp, nkp_grid, transformed, &
-                                       require_fft=.TRUE., work=route%transform%fft_work, cell_first=first, &
-                                       max_workspace_bytes=workspace_bytes)
+      ALLOCATE (scount(npeers), sdisp(npeers), rcount(npeers), rdisp(npeers), slices(2, npeers))
+      DO group = 1, npeers
+         slices(:, group) = slice_of_elements(SIZE(route%element_offset, 2), npeers, group - 1)
+      END DO
+      max_slice = MAXVAL(slices(2, :) - slices(1, :) + 1)
+      max_nk = MAXVAL(ranges(2, :) - ranges(1, :) + 1)
+      ! Each group transforms its slice of the AO elements; one exchange for all atom pairs gives
+      ! every group its k range. Several exchanges only if the workspace is too small for one.
+      fixed_bytes = 16_int_8*nk + 16_int_8*npeers
+      per_element = 16_int_8*nk + 48_int_8*ngrid + 16_int_8*npeers*max_nk
+      width = INT(MIN(INT(max_slice, int_8), MAX(1_int_8, (available - fixed_bytes)/per_element), &
+                      INT(HUGE(0), int_8)/nk, INT(HUGE(0), int_8)/(INT(npeers, int_8)*max_nk)))
+      IF (width == 0 .AND. max_slice > 0) THEN
+         CPABORT("Lattice FFT slice exceeds the integer MPI count range")
+      END IF
+      first_group = 1
+      DO element = 0, max_slice - 1, MAX(1, width)
+         start = route%slice(1) + element
+         ntile = MAX(0, MIN(width, route%slice(2) - start + 1))
+         offset = 0
+         DO group = 1, npeers
+            rcount(group) = nlocal*MAX(0, MIN(width, &
+                                              slices(2, group) - slices(1, group) + 1 - element))
+            rdisp(group) = offset
+            offset = offset + rcount(group)
+         END DO
+         ALLOCATE (transformed(ntile, 1, nk), source=z_zero)
+         ALLOCATE (received(offset))
+         workspace_bytes = MIN(fft_batch_bytes, &
+                               available - fixed_bytes - 16_int_8*(SIZE(transformed, KIND=int_8) + &
+                                                                   SIZE(received, KIND=int_8)))
+         ! The atom pairs are ordered by their elements: skip the finished ones, stop after the
+         ! last one
+         DO igroup = first_group, SIZE(route%block_first) - 1
+            IF (route%element_first(igroup) >= start + ntile) EXIT
+            IF (route%element_first(igroup + 1) <= start) THEN
+               first_group = igroup + 1
+               CYCLE
             END IF
-            send(1:SIZE(transformed)) => transformed
+            slice_first = MAX(route%element_first(igroup), route%slice(1))
+            nelem = MIN(route%element_first(igroup + 1) - 1, route%slice(2)) - slice_first + 1
+            tile_first = MAX(slice_first, start)
+            tile_last = MIN(slice_first + nelem - 1, start + ntile - 1)
+            IF (tile_last < tile_first) CYCLE
+            first = route%block_first(igroup)
+            last = route%block_first(igroup + 1) - 1
+            values(1:nelem, 1:1, 1:last - first + 1) => &
+               snapshot%packed(route%transform%packed_first(igroup): &
+                               route%transform%packed_first(igroup + 1) - 1)
+            ASSOCIATE (rs => values(tile_first - slice_first + 1:tile_last - slice_first + 1, :, :), &
+                       kp => transformed(tile_first - start + 1:tile_last - start + 1, :, :))
+               IF (ANY(rs /= 0.0_dp)) THEN
+                  CALL cell_to_k_grid_fft(rs, route%entry(5:7, route%block_order(first:last)), &
+                                          xkp, nkp_grid, kp, require_fft=.TRUE., &
+                                          work=route%transform%fft_work, cell_first=first, &
+                                          max_workspace_bytes=workspace_bytes)
+               END IF
+            END ASSOCIATE
+         END DO
+         send(1:SIZE(transformed)) => transformed
+         IF (npeers > 1) THEN
             scount(:) = ntile*(ranges(2, :) - ranges(1, :) + 1)
             sdisp(:) = ntile*(ranges(1, :) - 1)
-            offset = 0
-            DO group = 1, npeers
-               rcount(group) = MAX(0, MIN(width, nelem - element - (group - 1)*width + 1))*nlocal
-               rdisp(group) = offset
-               offset = offset + rcount(group)
-            END DO
-            IF (npeers > 1) THEN
-               CALL inter%alltoall(send, scount, sdisp, received, rcount, rdisp)
-            ELSE
-               received(:) = send
-            END IF
-            DO group = 1, npeers
-               ntile = rcount(group)/MAX(1, nlocal)
-               IF (ntile == 0) CYCLE
-               start = route%element_first(igroup) + element + (group - 1)*width - 1
-               canonical(1:ntile, 1:nlocal) => received(rdisp(group) + 1:rdisp(group) + rcount(group))
-               IF (PRESENT(cache)) THEN
-                  cache(start:start + ntile - 1, :) = canonical
+            CALL inter%alltoall(send, scount, sdisp, received, rcount, rdisp)
+         ELSE
+            ! the k points of this call, out of all k points
+            first = ntile*(ranges(1, 1) - 1)
+            received(:) = send(first + 1:first + offset)
+         END IF
+         DO group = 1, npeers
+            ntile = rcount(group)/MAX(1, nlocal)
+            IF (ntile == 0) CYCLE
+            start = slices(1, group) + element
+            canonical(1:ntile, 1:nlocal) => received(rdisp(group) + 1:rdisp(group) + rcount(group))
+            DO ik = 1, nlocal
+               IF (PRESENT(output)) THEN
+                  CALL cell_to_k_scatter(canonical(:, ik), start, route, snapshot%mirror_sign, &
+                                         output(ik))
                ELSE
-                  CALL cell_to_k_scatter(canonical, start, route, snapshot%mirror_sign, output)
+                  snapshot%fft_values(start:start + ntile - 1, ik) = canonical(:, ik)
                END IF
             END DO
-            DEALLOCATE (transformed, received)
          END DO
+         DEALLOCATE (transformed, received)
       END DO
    END SUBROUTINE cell_to_k_sparse_fft
 
 ! **************************************************************************************************
 !> \brief Scatter canonical element tiles into caller-owned dense destinations.
 !>        The caller clears the destinations once.
-!> \param values canonical elements by local k point
+!> \param values canonical elements of one k point
 !> \param first_element first canonical element in the route
 !> \param route immutable destination offsets
 !> \param mirror_sign transpose parity
-!> \param output destination views for this k-point tile
+!> \param output destination view of this k point
 ! **************************************************************************************************
    SUBROUTINE cell_to_k_scatter(values, first_element, route, mirror_sign, output)
-      COMPLEX(KIND=dp), INTENT(IN)                       :: values(:, :)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: values(:)
       INTEGER, INTENT(IN)                                :: first_element
       TYPE(rskp_route_type), INTENT(IN)                  :: route
       INTEGER, INTENT(IN)                                :: mirror_sign
-      TYPE(kp_matrix_view_type), INTENT(IN)              :: output(:)
+      TYPE(kp_matrix_view_type), INTENT(IN)              :: output
 
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: dense(:)
-      INTEGER                                            :: element, i, k
+      INTEGER                                            :: element, i
       INTEGER(KIND=int_8)                                :: dest
       REAL(KIND=dp), CONTIGUOUS, POINTER                 :: re(:)
 
-      CPASSERT(SIZE(output) == SIZE(values, 2))
-      DO k = 1, SIZE(values, 2)
-         IF (ASSOCIATED(output(k)%z)) THEN
-            dense(1:SIZE(output(k)%z, KIND=int_8)) => output(k)%z
+      IF (ASSOCIATED(output%z)) THEN
+         dense(1:SIZE(output%z, KIND=int_8)) => output%z
 !$OMP SIMD PRIVATE(element,dest)
-            DO i = 1, SIZE(values, 1)
-               element = first_element + i - 1
-               dest = route%element_offset(1, element)
-               IF (dest > 0) dense(dest) = values(i, k)
-               dest = route%element_offset(2, element)
-               IF (dest > 0) dense(dest) = REAL(mirror_sign, dp)*CONJG(values(i, k))
-            END DO
-         ELSE
-            re(1:SIZE(output(k)%re, KIND=int_8)) => output(k)%re
+         DO i = 1, SIZE(values)
+            element = first_element + i - 1
+            dest = route%element_offset(1, element)
+            IF (dest > 0) dense(dest) = values(i)
+            dest = route%element_offset(2, element)
+            IF (dest > 0) dense(dest) = REAL(mirror_sign, dp)*CONJG(values(i))
+         END DO
+      ELSE
+         re(1:SIZE(output%re, KIND=int_8)) => output%re
 !$OMP SIMD PRIVATE(element,dest)
-            DO i = 1, SIZE(values, 1)
-               element = first_element + i - 1
-               dest = route%element_offset(1, element)
-               IF (dest > 0) re(dest) = REAL(values(i, k), dp)
-               dest = route%element_offset(2, element)
-               IF (dest > 0) re(dest) = REAL(mirror_sign, dp)*REAL(values(i, k), dp)
-            END DO
-         END IF
-      END DO
+         DO i = 1, SIZE(values)
+            element = first_element + i - 1
+            dest = route%element_offset(1, element)
+            IF (dest > 0) re(dest) = REAL(values(i), dp)
+            dest = route%element_offset(2, element)
+            IF (dest > 0) re(dest) = REAL(mirror_sign, dp)*REAL(values(i), dp)
+         END DO
+      END IF
    END SUBROUTINE cell_to_k_scatter
 
 ! **************************************************************************************************
@@ -2149,8 +2421,10 @@ CONTAINS
          CPASSERT(ALLOCATED(snapshot%fft_values))
          CPASSERT(first_local >= 1)
          CPASSERT(first_local + width - 1 <= SIZE(snapshot%fft_values, 2))
-         CALL cell_to_k_scatter(snapshot%fft_values(:, first_local:first_local + width - 1), 1, route, &
-                                snapshot%mirror_sign, output)
+         DO j = 1, width
+            CALL cell_to_k_scatter(snapshot%fft_values(:, first_local + j - 1), 1, route, &
+                                   snapshot%mirror_sign, output(j))
+         END DO
       CASE DEFAULT
          CPABORT("Unknown R-to-K backend")
       END SELECT

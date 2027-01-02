@@ -30,6 +30,12 @@ MODULE cp_dbcsr_redistribution
    IMPLICIT NONE
    PRIVATE
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_redistribution'
+   ! cp_array_to_dbcsr_blocks: bytes of the array, its descriptors and one exchange together
+   INTEGER(KIND=int_8), PARAMETER, PRIVATE :: max_bytes = 64_int_8*1024_int_8**2
+   ! For a larger array, one exchange may use one byte for so many bytes of the array, and at most
+   ! max_exchange_bytes
+   INTEGER(KIND=int_8), PARAMETER, PRIVATE :: array_bytes_per_exchange_byte = 8_int_8, &
+                                              max_exchange_bytes = 256_int_8*1024_int_8**2
    PUBLIC :: cp_dbcsr_to_subgroups, cp_dbcsr_from_subgroups, cp_array_to_dbcsr_slices, &
              cp_array_to_dbcsr_blocks
 
@@ -475,7 +481,8 @@ CONTAINS
 !> \param add_weight if present, add the weighted result to each requested block
 !> \note Source ranges must partition the whole flattened matrix. Requested blocks must be unique.
 !>       Without add_weight, unrequested entries are zeroed. The 64 MiB target includes the borrowed
-!>       array and descriptors; an irreducible single-slice exchange may exceed this target.
+!>       array and descriptors; an irreducible single-slice exchange may exceed this target, and
+!>       for a larger array one exchange may use an eighth of its size, at most 256 MiB.
 ! **************************************************************************************************
    SUBROUTINE cp_array_to_dbcsr_blocks(array, first_entry, last_entry, comm, matrices, blocks, factors, row_major, add_weight)
       REAL(KIND=dp), INTENT(IN)                          :: array(:, :, :)
@@ -488,11 +495,11 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: add_weight(:)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_array_to_dbcsr_blocks'
-      INTEGER(KIND=int_8), PARAMETER                     :: max_bytes = 64_int_8*1024**2
 
       INTEGER :: a, b, col, component, element, first, handle, i, image, last, length, lo, lower, &
          middle, nc, nfast, nprocs, pass, peer, pos, rank, record, row, upper, width
-      INTEGER(KIND=int_8)                                :: fixed_bytes, nel
+      INTEGER(KIND=int_8)                                :: fixed_bytes, nel, nentry, workspace_bytes
+      INTEGER(KIND=int_8), ALLOCATABLE                   :: requested(:)
       INTEGER, ALLOCATABLE                               :: counter(:), counts_rec(:, :), &
                                                             counts_send(:, :), ends(:), order(:), &
                                                             ranges(:, :), targets(:, :)
@@ -544,12 +551,29 @@ CONTAINS
       CPASSERT(INT(element, int_8) == nel)
       fixed_bytes = 8_int_8*SIZE(array, KIND=int_8) + 4_int_8*SIZE(blocks, KIND=int_8) + 64_int_8*nprocs
       IF (PRESENT(factors)) fixed_bytes = fixed_bytes + 4_int_8*SIZE(factors, KIND=int_8)
-      width = INT(MIN(INT(SIZE(matrices), int_8), &
-                      MAX(1_int_8, (max_bytes - fixed_bytes)/((80_int_8 + 8*nc)*nel))))
-      CALL comm%min(width)
+      ! Largest number of entries of one slice that this rank requests or holds
+      ALLOCATE (requested(SIZE(matrices)))
+      requested(:) = 0_int_8
       IF (PRESENT(add_weight)) THEN
          CPASSERT(SIZE(add_weight) == SIZE(blocks, 2))
-      ELSE
+      END IF
+      DO i = 1, SIZE(blocks, 2)
+         IF (PRESENT(add_weight)) THEN
+            IF (add_weight(i) == 0.0_dp) CYCLE
+         END IF
+         image = blocks(3, i)
+         CALL dbcsr_get_readonly_block_p(matrices(image)%matrix, blocks(1, i), blocks(2, i), &
+                                         block, found=found)
+         IF (found) requested(image) = requested(image) + SIZE(block, KIND=int_8)
+      END DO
+      nentry = MAX(1_int_8, SIZE(array, 1, KIND=int_8), MAXVAL(requested))
+      workspace_bytes = MAX(max_bytes - fixed_bytes, &
+                            MIN(8_int_8*SIZE(array, KIND=int_8)/array_bytes_per_exchange_byte, &
+                                max_exchange_bytes))
+      width = INT(MIN(INT(SIZE(matrices), int_8), &
+                      MAX(1_int_8, workspace_bytes/((80_int_8 + 8*nc)*nentry))))
+      CALL comm%min(width)
+      IF (.NOT. PRESENT(add_weight)) THEN
          DO image = 1, SIZE(matrices)
             CALL dbcsr_set(matrices(image)%matrix, 0.0_dp)
          END DO

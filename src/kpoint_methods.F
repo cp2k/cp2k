@@ -2799,7 +2799,7 @@ CONTAINS
 !> \param source borrowed density matrices for all local k-points and spins
 !> \param denmat ...
 !> \param components real/imaginary DBCSR work matrices
-!> \param fmwork global FM work matrices, unused on one rank
+!> \param fmwork global FM work matrices, unused if every rank holds whole columns
 !> \param plan neighbor-list traversal and storage conventions
 ! **************************************************************************************************
    SUBROUTINE kpoint_density_transform_regular_grid(kpoint, source, denmat, components, fmwork, plan)
@@ -2819,7 +2819,7 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: blocks(:, :), factors(:, :)
       INTEGER, DIMENSION(14)                             :: layout, layout_max, layout_min
       INTEGER, DIMENSION(2)                              :: fft_range
-      LOGICAL                                            :: local, same_layout
+      LOGICAL                                            :: local, same_layout, whole_columns
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: fft_density
       TYPE(copy_info_type), DIMENSION(2)                 :: info
       TYPE(cp_fm_struct_type), POINTER                   :: fms
@@ -2858,10 +2858,16 @@ CONTAINS
       END IF
 
       CALL timeset(routineN, handle)
+      ! With whole, neighboring columns on every rank many images are exchanged at once, as long as
+      ! the elements of the matrix can be counted with default integers.
+      whole_columns = fms%context%num_pe(1) == 1 .AND. &
+                      (fms%context%num_pe(2) == 1 .OR. &
+                       INT(fms%context%num_pe(2), int_8)*fms%ncol_block >= fms%ncol_global) .AND. &
+                      INT(fms%nrow_global, int_8)*fms%ncol_global < HUGE(0)
       DO ispin = 1, SIZE(source, 2)
          CALL kp_density_fft(kpoint, source(:, ispin), nrow, ncol, SIZE(denmat, 2), &
                              fft_range, fft_density)
-         IF (kpoint%para_env_kp%num_pe == 1) THEN
+         IF (whole_columns) THEN
             IF (.NOT. ALLOCATED(blocks)) THEN
                ! Count how often each orientation of the image occurs in the neighbor list.
                ALLOCATE (blocks(3, plan%ngroup), factors(nc, plan%ngroup))
@@ -2876,8 +2882,11 @@ CONTAINS
                   END IF
                END DO
             END IF
-            CALL cp_array_to_dbcsr_blocks(fft_density, fft_range(1), fft_range(2), para_env, &
-                                          denmat(ispin, :), blocks, factors, add_weight=plan%add_weight)
+            first = 0
+            IF (ncol > 0) first = (fms%col_indices(1) - 1)*nrow
+            CALL cp_array_to_dbcsr_blocks(fft_density, first + fft_range(1), first + fft_range(2), &
+                                          para_env, denmat(ispin, :), blocks, factors, &
+                                          add_weight=plan%add_weight)
             DEALLOCATE (fft_density)
             CYCLE
          END IF

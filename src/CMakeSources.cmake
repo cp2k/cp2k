@@ -942,6 +942,7 @@ list(
   aobasis/ai_overlap_debug.F
   aobasis/ai_overlap.F
   aobasis/ai_overlap_ppl.F
+  aobasis/ai_screened_nuclei.F
   aobasis/ai_spin_orbit.F
   aobasis/ai_verfc.F
   aobasis/ao_util.F
