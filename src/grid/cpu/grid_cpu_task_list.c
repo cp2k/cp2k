@@ -6,9 +6,7 @@
 /*----------------------------------------------------------------------------*/
 
 #include "../../base/cp_assert.h"
-#include <math.h>
 #include <omp.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -69,7 +67,6 @@ void grid_cpu_create_task_list(
   task_list->nlevels = nlevels;
   task_list->natoms = natoms;
   task_list->nkinds = nkinds;
-  task_list->nblocks = nblocks;
 
   size_t size = nblocks * sizeof(int);
   task_list->block_offsets = malloc(size);
@@ -139,28 +136,28 @@ void grid_cpu_create_task_list(
   // Sort tasks by level, block_num, iset, and jset.
   qsort(task_list->tasks, ntasks, sizeof(grid_cpu_task), &compare_tasks);
 
-  // Find first and last task for each level and block.
-  size = nlevels * nblocks * sizeof(int);
-  task_list->first_level_block_task = malloc(size);
-  cp_assert(task_list->first_level_block_task != NULL || size == 0);
-  task_list->last_level_block_task = malloc(size);
-  cp_assert(task_list->last_level_block_task != NULL || size == 0);
-  const int nlevel_blocks = nlevels * nblocks;
-#pragma omp parallel for schedule(static) if (nlevel_blocks >                  \
-                                                  GRID_OMP_MIN_ITERATIONS)
-  for (int i = 0; i < nlevel_blocks; i++) {
-    task_list->first_level_block_task[i] = 0;
-    task_list->last_level_block_task[i] = -1; // last < first means no tasks
+  // A block belongs to a single worker. Store only nonempty ranges per level.
+  size_t max_ranges = (size_t)nlevels * nblocks;
+  if (max_ranges > (size_t)ntasks) {
+    max_ranges = ntasks;
   }
-  for (int itask = 0; itask < ntasks; itask++) {
-    const int level = task_list->tasks[itask].level - 1;
-    const int block_num = task_list->tasks[itask].block_num - 1;
-    if (itask == 0 || task_list->tasks[itask - 1].level - 1 != level ||
-        task_list->tasks[itask - 1].block_num - 1 != block_num) {
-      task_list->first_level_block_task[level * nblocks + block_num] = itask;
+  task_list->block_starts = malloc((max_ranges + 1) * sizeof(int));
+  cp_assert(task_list->block_starts != NULL);
+  int itask = 0, nranges = 0;
+  for (int level = 0; level < nlevels; level++) {
+    grid_cpu_layout *layout = &task_list->layouts[level];
+    layout->first_block = nranges;
+    while (itask < ntasks && task_list->tasks[itask].level == level + 1) {
+      const int block = task_list->tasks[itask].block_num;
+      task_list->block_starts[nranges++] = itask++;
+      while (itask < ntasks && task_list->tasks[itask].level == level + 1 &&
+             task_list->tasks[itask].block_num == block) {
+        itask++;
+      }
     }
-    task_list->last_level_block_task[level * nblocks + block_num] = itask;
+    layout->nblocks = nranges - layout->first_block;
   }
+  task_list->block_starts[nranges] = ntasks;
 
   // Find largest Cartesian subblock size.
   task_list->maxco = 0;
@@ -197,8 +194,7 @@ void grid_cpu_free_task_list(grid_cpu_task_list *ptr) {
   free(task_list->basis_sets);
   free(task_list->tasks);
   free(task_list->layouts);
-  free(task_list->first_level_block_task);
-  free(task_list->last_level_block_task);
+  free(task_list->block_starts);
   for (int i = 0; i < omp_get_max_threads(); i++) {
     if (task_list->threadlocals[i] != NULL) {
       free(task_list->threadlocals[i]);
@@ -274,17 +270,28 @@ static void load_pab(const grid_basis_set *ibasis, const grid_basis_set *jbasis,
  * \brief Collocate a range of tasks which are destined for the same grid level.
  * \author Ole Schuett
  ******************************************************************************/
-static void collocate_one_grid_level(
-    const grid_cpu_task_list *ptr, const int *first_block_task,
-    const int *last_block_task, const enum grid_func func,
-    const int npts_global[3], const int npts_local[3], const int shift_local[3],
-    const int border_width[3], const double dh[3][3], const double dh_inv[3][3],
-    const double *pab_blocks, offload_buffer *grid) {
+static void
+collocate_one_grid_level(const grid_cpu_task_list *ptr, const int nblocks,
+                         const int *block_starts, const enum grid_func func,
+                         const int npts_global[3], const int npts_local[3],
+                         const int shift_local[3], const int border_width[3],
+                         const double dh[3][3], const double dh_inv[3][3],
+                         const double *pab_blocks, offload_buffer *grid) {
 
   if (ptr == NULL)
     return;
 
   grid_cpu_task_list_internal *task_list = (grid_cpu_task_list_internal *)ptr;
+
+  const size_t npts_local_total =
+      (size_t)npts_local[0] * npts_local[1] * npts_local[2];
+  const size_t grid_size = npts_local_total * sizeof(double);
+  if (grid_size == 0)
+    return;
+  if (nblocks == 0) {
+    memset(grid->host_buffer, 0, grid_size);
+    return;
+  }
 
 // Using default(shared) because with GCC 9 the behavior around const changed:
 // https://www.gnu.org/software/gcc/gcc-9/porting_to.html
@@ -299,10 +306,8 @@ static void collocate_one_grid_level(
     // Matrix pab is re-used across tasks.
     double pab[imax(task_list->maxco * task_list->maxco, 1)];
 
-    const int npts_local_total = npts_local[0] * npts_local[1] * npts_local[2];
-    const size_t grid_size = npts_local_total * sizeof(double);
-    // Multiple threads need private grids; a single thread uses the output.
-    if (nthreads > 1 && task_list->threadlocal_sizes[ithread] < grid_size) {
+    // Thread zero accumulates directly into the output grid.
+    if (ithread != 0 && task_list->threadlocal_sizes[ithread] < grid_size) {
       if (task_list->threadlocals[ithread] != NULL) {
         free(task_list->threadlocals[ithread]);
       }
@@ -311,15 +316,15 @@ static void collocate_one_grid_level(
       task_list->threadlocal_sizes[ithread] = grid_size;
     }
     double *const my_grid =
-        nthreads == 1 ? grid->host_buffer : task_list->threadlocals[ithread];
+        ithread == 0 ? grid->host_buffer : task_list->threadlocals[ithread];
     memset(my_grid, 0, grid_size);
 
     // Parallelize over blocks to avoid unnecessary calls to load_pab.
-    const int chunk_size = imax(1, task_list->nblocks / (nthreads * 50));
+    const int chunk_size = imax(1, nblocks / (nthreads * 50));
 #pragma omp for schedule(dynamic, chunk_size)
-    for (int block_num = 0; block_num < task_list->nblocks; block_num++) {
-      const int first_task = first_block_task[block_num];
-      const int last_task = last_block_task[block_num];
+    for (int range = 0; range < nblocks; range++) {
+      const int first_task = block_starts[range];
+      const int last_task = block_starts[range + 1] - 1;
 
       for (int itask = first_task; itask <= last_task; itask++) {
         // Define some convenient aliases.
@@ -389,42 +394,24 @@ static void collocate_one_grid_level(
 // explicit barrier eliminates occasional seg faults with icc compiled binaries.
 #pragma omp barrier
 
-    // Merge thread-local grids via an efficient tree reduction.
-    const int nreduction_cycles = ceil(log(nthreads) / log(2)); // tree depth
-    for (int icycle = 1; icycle <= nreduction_cycles; icycle++) {
-      // Threads are divided into groups, whose size doubles with each cycle.
-      // After a cycle the reduced data is stored at first thread of each group.
-      const int group_size = 1 << icycle; // 2**icycle
-      const int igroup = ithread / group_size;
-      const int dest_thread = igroup * group_size;
-      const int src_thread = dest_thread + group_size / 2;
-      // The last group might actually be a bit smaller.
-      const int actual_group_size = imin(group_size, nthreads - dest_thread);
-      // Parallelize summation by dividing grid points across group members.
-      const int rank = modulo(ithread, group_size); // position within the group
-      const int64_t lb = ((int64_t)npts_local_total * rank) / actual_group_size;
-      const int64_t ub =
-          ((int64_t)npts_local_total * (rank + 1)) / actual_group_size;
-      if (src_thread < nthreads) {
-        GRID_PRAGMA_SIMD_LOOP
-        for (int i = (int)lb; i < (int)ub; i++) {
-          task_list->threadlocals[dest_thread][i] +=
-              task_list->threadlocals[src_thread][i];
+    // Each thread reduces independent tiles. Keep the output hot in cache
+    // while streaming the other threads' contributions just once.
+    if (nthreads > 1) {
+      const size_t tile = 1024;
+      double *const dest = grid->host_buffer;
+#pragma omp for schedule(static)
+      for (size_t start = 0; start < npts_local_total; start += tile) {
+        const size_t end =
+            start + tile < npts_local_total ? start + tile : npts_local_total;
+        for (int t = 1; t < nthreads; t++) {
+          const double *const src = task_list->threadlocals[t];
+          GRID_PRAGMA_SIMD_LOOP
+          for (size_t i = start; i < end; i++) {
+            dest[i] += src[i];
+          }
         }
       }
-#pragma omp barrier
     }
-
-    if (nthreads > 1) {
-      // Copy final result from first thread into shared grid.
-      const int64_t lb = ((int64_t)npts_local_total * ithread) / nthreads;
-      const int64_t ub = ((int64_t)npts_local_total * (ithread + 1)) / nthreads;
-      GRID_PRAGMA_SIMD_LOOP
-      for (int i = (int)lb; i < (int)ub; i++) {
-        grid->host_buffer[i] = task_list->threadlocals[0][i];
-      }
-    }
-
   } // end of omp parallel region
 }
 
@@ -444,12 +431,10 @@ void grid_cpu_collocate_task_list(const grid_cpu_task_list *ptr,
   cp_assert(task_list->nlevels == nlevels);
 
   for (int level = 0; level < task_list->nlevels; level++) {
-    const int idx = level * task_list->nblocks;
-    const int *first_block_task = &task_list->first_level_block_task[idx];
-    const int *last_block_task = &task_list->last_level_block_task[idx];
     const grid_cpu_layout *layout = &task_list->layouts[level];
+    const int *block_starts = &task_list->block_starts[layout->first_block];
     collocate_one_grid_level(
-        task_list, first_block_task, last_block_task, func, layout->npts_global,
+        task_list, layout->nblocks, block_starts, func, layout->npts_global,
         layout->npts_local, layout->shift_local, layout->border_width,
         layout->dh, layout->dh_inv, pab_blocks->host_buffer, grids[level]);
   }
@@ -503,9 +488,9 @@ static inline void store_hab(const grid_basis_set *ibasis,
  * \author Ole Schuett
  ******************************************************************************/
 static void integrate_one_grid_level(
-    const grid_cpu_task_list *ptr, const int *first_block_task,
-    const int *last_block_task, const bool compute_tau, const int natoms,
-    const int npts_global[3], const int npts_local[3], const int shift_local[3],
+    const grid_cpu_task_list *ptr, const int nblocks, const int *block_starts,
+    const bool compute_tau, const int natoms, const int npts_global[3],
+    const int npts_local[3], const int shift_local[3],
     const int border_width[3], const double dh[3][3], const double dh_inv[3][3],
     const offload_buffer *pab_blocks, const offload_buffer *grid,
     offload_buffer *hab_blocks, double forces[natoms][3], double virial[3][3]) {
@@ -528,17 +513,19 @@ static void integrate_one_grid_level(
     double pab[imax(task_list->maxco * task_list->maxco, 1)];
     double hab[imax(task_list->maxco * task_list->maxco, 1)];
 
-    // Parallelize over blocks to avoid concurred access to hab_blocks.
+    double local_virial[3][3] = {0};
+    // Parallelize over blocks to avoid concurrent access to hab_blocks.
     const int nthreads = omp_get_num_threads();
-    const int chunk_size = imax(1, task_list->nblocks / (nthreads * 50));
+    const int chunk_size = imax(1, nblocks / (nthreads * 50));
 #pragma omp for schedule(dynamic, chunk_size)
-    for (int block_num = 0; block_num < task_list->nblocks; block_num++) {
-      const int first_task = first_block_task[block_num];
-      const int last_task = last_block_task[block_num];
+    for (int range = 0; range < nblocks; range++) {
+      const int first_task = block_starts[range];
+      const int last_task = block_starts[range + 1] - 1;
       if (last_task < first_task) {
         continue;
       }
 
+      const int block_num = task_list->tasks[first_task].block_num - 1;
       // Accumulate forces per block as it corresponds to a pair of atoms.
       const int iatom = task_list->tasks[first_task].iatom - 1;
       const int jatom = task_list->tasks[first_task].jatom - 1;
@@ -624,7 +611,6 @@ static void integrate_one_grid_level(
       } // end of task loop
 
       // Merge thread-local forces and virial into shared ones.
-      // It does not seem worth the trouble to accumulate them thread-locally.
       const double scalef = (iatom == jatom) ? 1.0 : 2.0;
       if (forces != NULL) {
 #pragma omp critical(forces)
@@ -634,16 +620,24 @@ static void integrate_one_grid_level(
         }
       }
       if (virial != NULL) {
-#pragma omp critical(virial)
         for (int i = 0; i < 3; i++) {
           for (int j = 0; j < 3; j++) {
-            virial[i][j] += scalef * my_virials[0][i][j];
-            virial[i][j] += scalef * my_virials[1][i][j];
+            local_virial[i][j] += scalef * my_virials[0][i][j];
+            local_virial[i][j] += scalef * my_virials[1][i][j];
           }
         }
       }
 
     } // end of block loop
+
+    if (virial != NULL) {
+#pragma omp critical(virial)
+      for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+          virial[i][j] += local_virial[i][j];
+        }
+      }
+    }
 
     // store final hab
     if (old_offset >= 0) {
@@ -686,12 +680,13 @@ void grid_cpu_integrate_task_list(
   }
 
   for (int level = 0; level < task_list->nlevels; level++) {
-    const int idx = level * task_list->nblocks;
-    const int *first_block_task = &task_list->first_level_block_task[idx];
-    const int *last_block_task = &task_list->last_level_block_task[idx];
     const grid_cpu_layout *layout = &task_list->layouts[level];
+    const int *block_starts = &task_list->block_starts[layout->first_block];
+    if (layout->nblocks == 0) {
+      continue;
+    }
     integrate_one_grid_level(
-        task_list, first_block_task, last_block_task, compute_tau, natoms,
+        task_list, layout->nblocks, block_starts, compute_tau, natoms,
         layout->npts_global, layout->npts_local, layout->shift_local,
         layout->border_width, layout->dh, layout->dh_inv, pab_blocks,
         grids[level], hab_blocks, forces, virial);
