@@ -308,3 +308,42 @@ alpha-alpha, alpha-beta, beta-beta. Local spin analysis requires a common restri
 For the embedding framework and earlier FCI and variational examples see
 [Battaglia et al.](https://doi.org/10.1038/s41524-024-01477-2) and the associated
 [Materials Cloud data](https://doi.org/10.24435/materialscloud:47-6g).
+
+## Molecular response at fixed AO densities
+
+An external driver can request individual terms of a nuclear derivative. Use the same geometry,
+basis, atom order, grid, spin convention and Hamiltonian for every single point. For example, add
+this section under `DFT` in an `ENERGY` calculation with nonperiodic GPW or GAPW and no `KPOINTS`
+section.
+
+```text
+&AO_RESPONSE
+  TASK EXPORT
+  OUTPUT_FILE_NAME reference.dat
+&END AO_RESPONSE
+```
+
+All files use whitespace-separated text, atomic units, one-based indices and Fortran array order.
+Each matrix starts on a new line. With n basis functions and s spin channels, an AO matrix has n by
+n real entries. Output files must be new. Use only complete files from successful runs.
+
+- `EXPORT` writes `CP2K_AO_V1 n s natoms`, the AO count per atom, the overlap S and then Fock F and
+  density P for each spin. This is the SCF reference before the active-space calculation.
+- For `FOCK`, omit `ACTIVE_SPACE` and set `INPUT_FILE_NAME` to a file starting with
+  `CP2K_DENSITY_V1 n s m`. Supply m sets of s full symmetric P matrices. The output starts with
+  `CP2K_FOCK_V1 n s m` followed by the corresponding F matrices in the same order. For Hartree–Fock,
+  F[P + Z] − F[P] gives the action of the two-electron kernel on a density direction Z.
+- For `FORCE`, use `ENERGY_FORCE`, m = 1 and append s energy-weighted density matrices W for the
+  overlap term. Read the force contribution with the usual `FORCE_EVAL / PRINT / FORCES` key. The
+  supplied densities replace the SCF solution. These probes are nonstationary. The driver must solve
+  the response equations and combine the terms with the active-space derivative before interpreting
+  a gradient.
+
+For a manual active space with Coulomb `FULL_GPW` integrals on one MPI rank, `GRID_FILE_NAME` adds a
+second file during `EXPORT`. Its header is `CP2K_GRID_V1 ng s nactive n dvol` with ng grid points
+and volume element dvol. Read n coefficients per active orbital for each spin, then four arrays of
+length ng per AO (value and Cartesian derivatives in x, y, z order). Each retained pair starts with
+its spin and two active indices, followed by ng Coulomb potential values before volume scaling. The
+last line is `END`. Check integral screening and grid convergence before differentiating. The dense
+matrices are replicated per rank. Grid output scales with ng times the number of AOs and retained
+pairs.

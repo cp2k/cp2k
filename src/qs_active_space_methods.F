@@ -20,7 +20,8 @@ MODULE qs_active_space_methods
    USE cell_methods, ONLY: init_cell, set_cell_param, write_cell_low
    USE cp_blacs_env, ONLY: cp_blacs_env_type, cp_blacs_env_create, cp_blacs_env_release, BLACS_GRID_SQUARE
    USE cp_control_types, ONLY: dft_control_type, qs_control_type
-   USE cp_dbcsr_operations, ONLY: cp_dbcsr_plus_fm_fm_t, &
+   USE cp_dbcsr_operations, ONLY: copy_dbcsr_to_local, &
+                                  cp_dbcsr_plus_fm_fm_t, &
                                   cp_dbcsr_sm_fm_multiply, &
                                   dbcsr_allocate_matrix_set, &
                                   cp_dbcsr_m_by_n_from_template, copy_dbcsr_to_fm
@@ -59,6 +60,7 @@ MODULE qs_active_space_methods
       eri_poisson_analytic, eri_poisson_periodic, eri_poisson_mt, high_spin_roks, &
       ot_precond_full_single_inverse, ot_precond_solver_default
    USE kpoint_types, ONLY: get_kpoint_info, kpoint_type
+   USE input_cp2k_as, ONLY: ao_export, ao_fock, ao_force
    USE input_section_types, ONLY: section_vals_get, section_vals_get_subs_vals, &
                                   section_vals_set_subs_vals, section_vals_type, &
                                   section_vals_val_get, &
@@ -130,7 +132,7 @@ MODULE qs_active_space_methods
    USE qs_active_space_utils, ONLY: eri_to_array, &
                                     find_degenerate_splits, &
                                     subspace_matrix_to_array
-   USE qs_collocate_density, ONLY: calculate_wavefunction
+   USE qs_collocate_density, ONLY: calculate_wavefunction, collocate_function
    USE qs_density_matrices, ONLY: calculate_density_matrix
    USE qs_energy_types, ONLY: qs_energy_type
    USE qs_environment_types, ONLY: get_qs_env, &
@@ -181,7 +183,8 @@ MODULE qs_active_space_methods
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_active_space_methods'
 
-   PUBLIC :: active_space_main
+   PUBLIC :: active_space_main, ao_response
+   CHARACTER(LEN=*), PARAMETER :: ao_fmt = "(4(ES26.17E3,1X))"
 
    TYPE, EXTENDS(eri_type_eri_element_func) :: eri_fcidump_print
       INTEGER :: unit_nr = -1, bra_start = -1, ket_start = -1
@@ -1219,6 +1222,210 @@ CONTAINS
    END SUBROUTINE active_space_main
 
 ! **************************************************************************************************
+!> \brief Export the reference or evaluate nonstationary AO response terms after SCF.
+!> \param qs_env Quickstep environment
+!> \param calc_forces Whether the caller will evaluate forces
+! **************************************************************************************************
+   SUBROUTINE ao_response(qs_env, calc_forces)
+      USE, INTRINSIC :: ieee_arithmetic, ONLY: ieee_is_finite, ieee_quiet_nan, ieee_value
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      LOGICAL, INTENT(IN)                                :: calc_forces
+
+      CHARACTER(LEN=default_path_length)                 :: input_file, output_file
+      CHARACTER(LEN=default_string_length)               :: tag
+      INTEGER                                            :: i, ios, iu, iw, k, m, n, ns, ou, task, &
+                                                            method, op, selection, dims(2)
+      INTEGER, DIMENSION(:), POINTER                     :: sizes
+      LOGICAL                                            :: active, enabled, grid, has_input, &
+                                                            has_output, ionode, kpoints
+      REAL(dp)                                           :: electrons
+      REAL(dp), ALLOCATABLE                              :: a(:, :), overlap(:, :)
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: f, p, s, w
+      TYPE(dft_control_type), POINTER                    :: control
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(qs_rho_type), POINTER                         :: rho
+      TYPE(section_vals_type), POINTER                   :: section, as_input
+
+      section => section_vals_get_subs_vals(qs_env%input, "DFT%AO_RESPONSE")
+      CALL section_vals_get(section, explicit=enabled)
+      IF (.NOT. enabled) RETURN
+      CALL get_qs_env(qs_env, para_env=para_env, rho=rho, matrix_s=s, matrix_ks=f, &
+                      dft_control=control, do_kpoints=kpoints, cell=cell)
+      CALL section_vals_val_get(section, "TASK", i_val=task)
+      CALL section_vals_val_get(section, "INPUT_FILE_NAME", c_val=input_file, explicit=has_input)
+      CALL section_vals_val_get(section, "OUTPUT_FILE_NAME", c_val=output_file, explicit=has_output)
+      CALL section_vals_val_get(section, "GRID_FILE_NAME", explicit=grid)
+      as_input => section_vals_get_subs_vals(qs_env%input, "DFT%ACTIVE_SPACE")
+      CALL section_vals_get(as_input, explicit=active)
+      IF (.NOT. qs_env%single_point_run .OR. (calc_forces .NEQV. (task == ao_force))) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "AO_RESPONSE needs ENERGY for EXPORT or FOCK and ENERGY_FORCE for FORCE")
+      END IF
+      IF (kpoints .OR. ANY(cell%perd /= 0) .OR. .NOT. (control%qs_control%gpw .OR. control%qs_control%gapw)) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "AO_RESPONSE requires a nonperiodic GPW or GAPW reference without KPOINTS")
+      END IF
+      IF (.NOT. has_output .OR. (has_input .NEQV. (task /= ao_export))) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Specify OUTPUT_FILE_NAME for all tasks and INPUT_FILE_NAME only for FOCK or FORCE")
+      END IF
+      IF (task /= ao_export .AND. active) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Remove ACTIVE_SPACE for fixed-density probes")
+      END IF
+      IF (grid) THEN
+         IF (.NOT. active .OR. para_env%num_pe /= 1) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "Grid export requires ACTIVE_SPACE and one MPI rank")
+         END IF
+         CALL section_vals_val_get(as_input, "ERI%METHOD", i_val=method)
+         CALL section_vals_val_get(as_input, "ERI%OPERATOR", i_val=op)
+         CALL section_vals_val_get(as_input, "ORBITAL_SELECTION", i_val=selection)
+         IF (method /= eri_method_full_gpw .OR. op /= eri_operator_coulomb .OR. selection /= manual_selection) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "Grid export requires FULL_GPW, COULOMB and ORBITAL_SELECTION MANUAL")
+         END IF
+      END IF
+
+      ionode = para_env%is_source()
+      logger => cp_get_default_logger()
+      iw = cp_logger_get_default_io_unit(logger)
+      CALL qs_rho_get(rho, rho_ao=p)
+      CALL dbcsr_get_info(s(1)%matrix, row_blk_size=sizes)
+      n = SUM(sizes)
+      ns = SIZE(p)
+      ALLOCATE (a(n, n))
+      IF (ionode) CALL open_file(output_file, unit_number=ou, file_status="NEW", file_action="WRITE")
+      IF (task == ao_export) THEN
+         IF (ionode) THEN
+            WRITE (ou, '(A,3(1X,I0))') "CP2K_AO_V1", n, ns, SIZE(sizes)
+            WRITE (ou, *) sizes
+         END IF
+         CALL write_matrix(s(1)%matrix)
+         ALLOCATE (overlap(n, n), source=a)
+         electrons = 0.0_dp
+         DO i = 1, ns
+            CALL write_matrix(f(i)%matrix)
+            CALL write_matrix(p(i)%matrix)
+            electrons = electrons + SUM(a*overlap)
+         END DO
+         IF (iw > 0) WRITE (iw, '(T2,A,ES24.15)') "AO_RESPONSE| Tr(P S) ", electrons
+      ELSE
+         IF (iw > 0) WRITE (iw, '(T2,A)') "AO_RESPONSE| Nonstationary probe. Do not use total energies or forces as observables."
+         IF (ionode) THEN
+            CALL open_file(input_file, unit_number=iu, file_status="OLD", file_action="READ")
+            tag = ""
+            dims = 0
+            m = 0
+            READ (iu, *, IOSTAT=ios) tag, dims, m
+            IF (ios /= 0 .OR. tag /= "CP2K_DENSITY_V1" .OR. ANY(dims /= [n, ns]) .OR. m < 1) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "Expected CP2K_DENSITY_V1 with matching AO and spin dimensions and a positive batch size")
+            END IF
+            WRITE (ou, '(A,3(1X,I0))') "CP2K_FOCK_V1", n, ns, m
+         END IF
+         CALL para_env%bcast(m, para_env%source)
+         IF (task == ao_force .AND. m /= 1) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "FORCE requires exactly one density")
+         END IF
+         DO k = 1, m
+            DO i = 1, ns
+               CALL read_matrix(p(i)%matrix)
+            END DO
+            CALL qs_rho_update_rho(rho, qs_env=qs_env)
+            CALL qs_ks_did_change(qs_env%ks_env, rho_changed=.TRUE.)
+            CALL evaluate_core_matrix_traces(qs_env)
+            CALL qs_ks_build_kohn_sham_matrix(qs_env, calculate_forces=.FALSE., just_energy=.FALSE.)
+            CALL get_qs_env(qs_env, matrix_ks=f)
+            DO i = 1, ns
+               CALL write_matrix(f(i)%matrix)
+            END DO
+         END DO
+         IF (task == ao_force) THEN
+            CALL get_qs_env(qs_env, matrix_w=w)
+            DO i = 1, ns
+               CALL read_matrix(w(i)%matrix)
+            END DO
+         END IF
+         IF (ionode) THEN
+            READ (iu, *, IOSTAT=ios) tag
+            IF (.NOT. IS_IOSTAT_END(ios)) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "Unexpected data following density matrices")
+            END IF
+            CALL close_file(iu)
+         END IF
+      END IF
+      IF (ionode) CALL close_file(ou)
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief Collect one distributed matrix, including its symmetric counterpart.
+!> \param matrix Matrix to export
+! **************************************************************************************************
+      SUBROUTINE write_matrix(matrix)
+         TYPE(dbcsr_type), INTENT(IN)                       :: matrix
+
+         CALL copy_dbcsr_to_local(matrix, a)
+         CALL para_env%sum(a)
+         IF (ionode) WRITE (ou, ao_fmt) a
+      END SUBROUTINE write_matrix
+
+! **************************************************************************************************
+!> \brief Populate existing density blocks and reject data lost to sparsity.
+!> \param matrix Distributed AO density or energy-weighted density
+! **************************************************************************************************
+      SUBROUTINE read_matrix(matrix)
+         TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
+
+         INTEGER                                            :: col, nc, nr, row
+         LOGICAL                                            :: transposed
+         REAL(dp), ALLOCATABLE                              :: check(:, :)
+         REAL(dp), POINTER                                  :: block(:, :)
+         TYPE(dbcsr_iterator_type)                          :: iter
+
+         IF (ionode) THEN
+            a = ieee_value(0.0_dp, ieee_quiet_nan)
+            READ (iu, *, IOSTAT=ios) a
+            IF (ios /= 0 .OR. .NOT. ALL(ieee_is_finite(a))) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "Incomplete or nonfinite AO density")
+            END IF
+            IF (MAXVAL(ABS(a - TRANSPOSE(a))) > 1.0E-10_dp) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "AO density must be symmetric")
+            END IF
+         END IF
+         CALL para_env%bcast(a, para_env%source)
+         CALL dbcsr_iterator_start(iter, matrix)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, block=block, transposed=transposed, &
+                                           row_size=nr, col_size=nc, row_offset=row, col_offset=col)
+            ASSOCIATE (tile => a(row:row + nr - 1, col:col + nc - 1))
+               IF (transposed) THEN
+                  block = TRANSPOSE(tile)
+               ELSE
+                  block = tile
+               END IF
+            END ASSOCIATE
+         END DO
+         CALL dbcsr_iterator_stop(iter)
+         ALLOCATE (check(n, n))
+         CALL copy_dbcsr_to_local(matrix, check)
+         CALL para_env%sum(check)
+         IF (MAXVAL(ABS(check - a)) > 1.0E-10_dp) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "Density outside the available AO block pattern")
+         END IF
+      END SUBROUTINE read_matrix
+
+   END SUBROUTINE ao_response
+
+! **************************************************************************************************
 !> \brief Makes sure that the SCF orbitals used for the orbital selection are canonical. Orbitals
 !>        of a diagonalization SCF are left unchanged; non-canonical orbitals (OT) are rotated in
 !>        place once, separately within the occupied and the virtual orbitals (determinant
@@ -1625,16 +1832,18 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calculate_eri_gpw'
 
-      INTEGER :: col_local, color, handle, i1, i2, i3, i4, i_multigrid, icount2, intcount, isp, &
-         isp1, isp2, ispin, iwa1, iwa12, iwa2, iwb1, iwb12, iwb2, iwbs, iwbt, iwfn, n_multigrid, &
-         ncol_global, ncol_local, nmm, nmo, nmo1, nmo2, nrow_global, nrow_local, nspins, &
-         number_of_subgroups, nx, row_local, stored_integrals
+      CHARACTER(LEN=default_path_length)                 :: grid_file
+      INTEGER :: axis, col_local, color, grid_unit, handle, i1, i2, i3, i4, i_multigrid, icount2, &
+         intcount, isp, isp1, isp2, ispin, iwa1, iwa12, iwa2, iwb1, iwb12, iwb2, iwbs, iwbt, iwfn, &
+         mu, n_multigrid, nao, ncol_global, ncol_local, nmm, nmo, nmo1, nmo2, nrow_global, &
+         nrow_local, nspins, number_of_subgroups, nx, row_local, stored_integrals
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: eri_index
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      LOGICAL                                            :: print1, print2, &
+      LOGICAL                                            :: export_grid, print1, print2, &
                                                             skip_load_balance_distributed
       REAL(KIND=dp)                                      :: dvol, erint, pair_int, &
                                                             progression_factor, rsize, t1, t2
+      REAL(KIND=dp), ALLOCATABLE                         :: ao(:)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eri
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
@@ -1921,6 +2130,33 @@ CONTAINS
       CALL pw_zero(rho_r)
       CALL pw_transfer(rho_r, rho_g)
       dvol = rho_r%pw_grid%dvol
+      CALL section_vals_val_get(qs_env%input, "DFT%AO_RESPONSE%GRID_FILE_NAME", c_val=grid_file, explicit=export_grid)
+      IF (export_grid) THEN
+         CALL get_mo_set(mo_set=mos(1), mo_coeff=mo_coeff)
+         CALL cp_fm_get_info(mo_coeff, nrow_global=nao)
+         ALLOCATE (ao(nao))
+         CALL open_file(grid_file, unit_number=grid_unit, file_status="NEW", file_action="WRITE")
+         WRITE (grid_unit, '(A,4(1X,I0),1X,ES26.17E3)') "CP2K_GRID_V1", SIZE(rho_r%array), nspins, SIZE(orbitals, 1), nao, dvol
+         DO ispin = 1, nspins
+            CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff)
+            DO i1 = 1, SIZE(orbitals, 1)
+               DO mu = 1, nao
+                  CALL cp_fm_get_element(mo_coeff, mu, orbitals(i1, ispin), ao(mu))
+               END DO
+               WRITE (grid_unit, ao_fmt) ao
+            END DO
+         END DO
+         DO mu = 1, nao
+            ao = 0.0_dp
+            ao(mu) = 1.0_dp
+            DO axis = 0, 3
+               CALL collocate_function(ao, rho_r, rho_g, atomic_kind_set, qs_kind_set, cell, &
+                                       particle_set, pw_env_sub, dft_control%qs_control%eps_rho_rspace, axis=axis)
+               WRITE (grid_unit, ao_fmt) rho_r%array
+            END DO
+         END DO
+         DEALLOCATE (ao)
+      END IF
 
       IF (iw > 0) THEN
          CALL m_flush(iw)
@@ -1959,6 +2195,10 @@ CONTAINS
                ! screening using pair_int
                IF (pair_int < eri_env%eps_integral) CYCLE
                CALL pw_transfer(pot_g, rho_r)
+               IF (export_grid) THEN
+                  WRITE (grid_unit, '(3(I0,1X))') isp1, i1, i2
+                  WRITE (grid_unit, ao_fmt) rho_r%array
+               END IF
                !
                IF (eri_env%method == eri_method_gpw_ht) THEN
                   CALL pw_scale(rho_r, dvol)
@@ -2147,6 +2387,10 @@ CONTAINS
 
       CALL timestop(handle)
 
+      IF (export_grid) THEN
+         WRITE (grid_unit, '(A)') "END"
+         CALL close_file(grid_unit)
+      END IF
    END SUBROUTINE calculate_eri_gpw
 
 ! **************************************************************************************************

@@ -1105,6 +1105,11 @@ class   = 'GenericMatcher'
 pattern = 'Ionization potentials for XPS'
 column  = 8
 
+[AO_response_electrons]
+class   = 'GenericMatcher'
+pattern = 'AO_RESPONSE| Tr(P S)'
+column  = 4
+
 [M092]
 class   = 'GenericMatcher'
 pattern = 'FCIDUMP| Checksum:'
