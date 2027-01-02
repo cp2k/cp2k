@@ -67,7 +67,8 @@ MODULE realspace_grid_types
              rs_grid_locate_rank, &
              rs_grid_max_ngpts, &
              rs_grid_mult_and_add, &
-             map_gaussian_here
+             map_gaussian_here, &
+             cube_center_index
 
    INTEGER, PARAMETER, PUBLIC               :: rsgrid_distributed = 0, &
                                                rsgrid_replicated = 1, &
@@ -2114,16 +2115,14 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief ...
 !> \param rs_grid ...
-!> \param h_inv ...
 !> \param ra ...
 !> \param offset ...
 !> \param group_size ...
 !> \param my_pos ...
 !> \return ...
 ! **************************************************************************************************
-   PURE LOGICAL FUNCTION map_gaussian_here(rs_grid, h_inv, ra, offset, group_size, my_pos) RESULT(res)
+   PURE LOGICAL FUNCTION map_gaussian_here(rs_grid, ra, offset, group_size, my_pos) RESULT(res)
       TYPE(realspace_grid_type), INTENT(IN)              :: rs_grid
-      REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN)         :: h_inv
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: ra
       INTEGER, INTENT(IN), OPTIONAL                      :: offset, group_size, my_pos
 
@@ -2132,9 +2131,9 @@ CONTAINS
       res = .FALSE.
 
       IF (.NOT. ALL(rs_grid%desc%perd == 1)) THEN
+         tp(:) = cube_center_index(rs_grid%desc, ra)
          DO dir = 1, 3
             ! bounds of local grid (i.e. removing the 'wings'), if periodic
-            tp(dir) = FLOOR(DOT_PRODUCT(h_inv(dir, :), ra)*rs_grid%desc%npts(dir))
             tp(dir) = MODULO(tp(dir), rs_grid%desc%npts(dir))
             IF (rs_grid%desc%perd(dir) /= 1) THEN
                lb(dir) = rs_grid%lb_local(dir) + rs_grid%desc%border
@@ -2157,5 +2156,33 @@ CONTAINS
       END IF
 
    END FUNCTION map_gaussian_here
+
+! **************************************************************************************************
+!> \brief Grid point i such that the center of a Gaussian lies between i and i + 1. On a grid point,
+!>        i is the point itself for a cell vector along +x, +y or +z and the point before for -x, -y
+!>        or -z. It has to be the same i as from grid_cube_center in grid/common/grid_sphere_cache.h,
+!>        otherwise the Gaussian may not fit into the local part of a distributed grid.
+!> \param desc ...
+!> \param rp center of the Gaussian in Cartesian coordinates
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION cube_center_index(desc, rp) RESULT(res)
+      TYPE(realspace_grid_desc_type), INTENT(IN)         :: desc
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: rp
+      INTEGER, DIMENSION(3)                              :: res
+
+      INTEGER                                            :: dir
+      REAL(KIND=dp), DIMENSION(3)                        :: center
+
+      ! in units of the grid vectors
+      center(:) = MATMUL(desc%dh_inv, rp)
+      res(:) = FLOOR(center)
+      IF (desc%orthorhombic) THEN
+         DO dir = 1, 3
+            IF (desc%dh(dir, dir) < 0.0_dp) res(dir) = CEILING(center(dir)) - 1
+         END DO
+      END IF
+
+   END FUNCTION cube_center_index
 
 END MODULE realspace_grid_types

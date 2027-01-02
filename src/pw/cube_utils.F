@@ -18,7 +18,8 @@
 MODULE cube_utils
 
    USE kinds,                           ONLY: dp
-   USE realspace_grid_types,            ONLY: realspace_grid_desc_type
+   USE realspace_grid_types,            ONLY: cube_center_index,&
+                                              realspace_grid_desc_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -75,7 +76,7 @@ CONTAINS
 
       zetp = zeta + zetb
       rp(:) = ra(:) + zetb/zetp*rab(:)
-      cube_center(:) = FLOOR(MATMUL(rs_desc%dh_inv, rp))
+      cube_center(:) = cube_center_index(rs_desc, rp)
 
    END SUBROUTINE compute_cube_center
 

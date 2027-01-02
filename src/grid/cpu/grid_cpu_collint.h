@@ -355,14 +355,14 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
   // hence (0.0,0.0,0.0) in real space is rsgrid%lb on the rsgrid in Fortran
   // and (1,1,1) on grid here in C.
 
-  // cubecenter(:) = FLOOR(MATMUL(dh_inv, rp))
+  // cubecenter(:) = MATMUL(dh_inv, rp), rounded as in grid_cube_center
   int cubecenter[3];
   for (int i = 0; i < 3; i++) {
     double dh_inv_rp = 0.0;
     for (int j = 0; j < 3; j++) {
       dh_inv_rp += dh_inv[j][i] * rp[j];
     }
-    cubecenter[i] = (int)floor(dh_inv_rp);
+    cubecenter[i] = grid_cube_center(dh_inv_rp, dh[i][i]);
   }
 
   double roffset[3];
@@ -379,7 +379,7 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
   // Cube bounds.
   int lb_cube[3], ub_cube[3];
   for (int i = 0; i < 3; i++) {
-    lb_cube[i] = (int)ceil(-1e-8 - disr_radius * dh_inv[i][i]);
+    lb_cube[i] = (int)ceil(-1e-8 - disr_radius * fabs(dh_inv[i][i]));
     ub_cube[i] = 1 - lb_cube[i];
     // If grid is not period check that cube fits without wrapping.
     if (npts_global[i] != npts_local[i]) {

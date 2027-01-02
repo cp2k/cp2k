@@ -645,9 +645,7 @@ CONTAINS
       pw_grid%dh_inv(2, :) = cell_h_inv(2, :)*REAL(pw_grid%npts(2), KIND=dp)
       pw_grid%dh_inv(3, :) = cell_h_inv(3, :)*REAL(pw_grid%npts(3), KIND=dp)
 
-      ! The grid routines for orthorhombic cells assume that the cell vectors point along +x, +y and +z.
-      IF ((cell_hmat(1, 1) > 0.0_dp) .AND. (cell_hmat(2, 2) > 0.0_dp) .AND. (cell_hmat(3, 3) > 0.0_dp) .AND. &
-          (cell_hmat(1, 2) == 0.0_dp) .AND. (cell_hmat(1, 3) == 0.0_dp) .AND. &
+      IF ((cell_hmat(1, 2) == 0.0_dp) .AND. (cell_hmat(1, 3) == 0.0_dp) .AND. &
           (cell_hmat(2, 1) == 0.0_dp) .AND. (cell_hmat(2, 3) == 0.0_dp) .AND. &
           (cell_hmat(3, 1) == 0.0_dp) .AND. (cell_hmat(3, 2) == 0.0_dp)) THEN
          pw_grid%orthorhombic = .TRUE.

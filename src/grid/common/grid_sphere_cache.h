@@ -41,6 +41,21 @@ grid_sphere_radius(const int index, const double drmin) {
 }
 
 /*******************************************************************************
+ * \brief Grid point i such that the center of the Gaussian lies between i and
+ *        i + 1. The routines for orthorhombic cells build the cube around it.
+ *        On a grid point, i is this point for dh > 0 and the point before for
+ *        dh < 0. Cells with a vector along +x and along -x then use the same
+ *        points in space. cube_center_index in realspace_grid_types.F has to
+ *        give the same i.
+ * \param center position of the Gaussian in units of dh
+ * \param dh     signed grid spacing
+ ******************************************************************************/
+GRID_SPHERE_HOST_DEVICE static inline int grid_cube_center(const double center,
+                                                           const double dh) {
+  return (dh < 0.0) ? (int)ceil(center) - 1 : (int)floor(center);
+}
+
+/*******************************************************************************
  * \brief Struct holding the sphere cache for one grid as specified by dr[3].
  * \author Ole Schuett
  ******************************************************************************/

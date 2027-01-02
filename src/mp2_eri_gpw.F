@@ -290,7 +290,7 @@ CONTAINS
                igrid_level = gaussian_gridlevel(pw_env_sub%gridlevel_info, MINVAL(zeta(:, iset)))
                use_subpatch = .NOT. ALL(rs_v(igrid_level)%desc%perd == 1)
 
-               IF (map_gaussian_here(rs_v(igrid_level), cell%h_inv, ra, &
+               IF (map_gaussian_here(rs_v(igrid_level), ra, &
                                      offset, para_env_sub%num_pe, para_env_sub%mepos)) THEN
                   DO ipgf = 1, npgfa(iset)
                      sgfa = first_sgfa(1, iset)
@@ -653,7 +653,7 @@ CONTAINS
             map_it_here = .FALSE.
             use_subpatch = .NOT. ALL(rs_v(igrid_level)%desc%perd == 1)
 
-            IF (map_gaussian_here(rs_v(igrid_level), cell%h_inv, ra, offset, para_env_sub%num_pe, para_env_sub%mepos)) THEN
+            IF (map_gaussian_here(rs_v(igrid_level), ra, offset, para_env_sub%num_pe, para_env_sub%mepos)) THEN
                DO ipgf = 1, npgfa(iset)
                   na1 = (ipgf - 1)*ncoset(la_max(iset)) + 1
                   na2 = ipgf*ncoset(la_max(iset))
@@ -886,7 +886,7 @@ CONTAINS
             igrid_level = gaussian_gridlevel(pw_env_sub%gridlevel_info, MINVAL(zeta(:, iset)))
             use_subpatch = .NOT. ALL(rs_v(igrid_level)%desc%perd == 1)
 
-            IF (map_gaussian_here(rs_v(igrid_level), cell%h_inv, ra, offset, para_env_sub%num_pe, para_env_sub%mepos)) THEN
+            IF (map_gaussian_here(rs_v(igrid_level), ra, offset, para_env_sub%num_pe, para_env_sub%mepos)) THEN
                DO ipgf = 1, npgfa(iset)
                   na1 = (ipgf - 1)*ncoset(la_max(iset)) + 1
                   na2 = ipgf*ncoset(la_max(iset))
