@@ -127,6 +127,7 @@ MODULE cp_fm_diag
 
    ! Public subroutines
    PUBLIC :: choose_eigv_solver, &
+             elpa_single_column_tail, &
              cusolver_selected, generalized_backend, generalized_backend_name, &
              aligned_columns, local_kpoint_workers_allowed, &
              cp_fm_block_jacobi, &
@@ -473,7 +474,8 @@ CONTAINS
          CALL cp_fm_syevd(matrix, eigenvectors, eigenvalues, info)
 
       ELSE IF (diag_type == FM_DIAG_TYPE_ELPA) THEN
-         IF (matrix%matrix_struct%nrow_global < elpa_neigvec_min) THEN
+         IF (matrix%matrix_struct%nrow_global < elpa_neigvec_min .OR. &
+             elpa_single_column_tail(matrix%matrix_struct, 64)) THEN
             ! We don't trust ELPA with very small matrices.
             CALL cp_fm_syevd(matrix, eigenvectors, eigenvalues, info)
          ELSE
@@ -504,6 +506,28 @@ CONTAINS
       CALL check_diag(matrix, eigenvectors, nvec=SIZE(eigenvalues))
 
    END SUBROUTINE choose_eigv_solver
+
+! **************************************************************************************************
+!> \brief Check whether the last band block of the two-stage solver of ELPA would have a single column.
+!>        ELPA up to 2026.02 then leaves a message behind that spoils or blocks the next eigenproblem,
+!>        see https://github.com/cp2k/cp2k/issues/4484
+!> \param matrix_struct layout of the matrix
+!> \param min_bandwidth smallest bandwidth of ELPA, 64 for real and 32 for complex matrices
+!> \return ...
+! **************************************************************************************************
+   PURE LOGICAL FUNCTION elpa_single_column_tail(matrix_struct, min_bandwidth) RESULT(single_column)
+      TYPE(cp_fm_struct_type), INTENT(IN)                :: matrix_struct
+      INTEGER, INTENT(IN)                                :: min_bandwidth
+
+      INTEGER                                            :: bandwidth
+
+      ! ELPA gets a block size that is a power of two.
+      bandwidth = min_bandwidth
+      DO WHILE (2*bandwidth <= MIN(matrix_struct%nrow_block, matrix_struct%ncol_block))
+         bandwidth = 2*bandwidth
+      END DO
+      single_column = MOD(matrix_struct%nrow_global - 1, bandwidth) == 0
+   END FUNCTION elpa_single_column_tail
 
 ! **************************************************************************************************
 !> \brief Return whether diagonalization checks should be performed.

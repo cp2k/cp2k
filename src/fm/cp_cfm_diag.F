@@ -32,7 +32,7 @@ MODULE cp_cfm_diag
                          diag_type, direct_generalized_diagonalization, &
                          aligned_columns, cusolver_selected, generalized_backend, generalized_backend_name, &
                          FM_DIAG_LOCAL, FM_DIAG_REDUCED, &
-                         elpa_neigvec_min, &
+                         elpa_neigvec_min, elpa_single_column_tail, &
                          FM_DIAG_TYPE_CUSOLVER, &
                          FM_DIAG_TYPE_ELPA, &
                          FM_DIAG_TYPE_SCALAPACK, &
@@ -135,7 +135,8 @@ CONTAINS
          ! A runtime correctness check may have disabled ELPA for mis-compiled BLOCK2 kernels.
          IF (diag_type == FM_DIAG_TYPE_ELPA .AND. diag_lib_explicit .AND. &
              .NOT. is_elpa_c_broken() .AND. &
-             matrix%matrix_struct%nrow_global >= elpa_neigvec_min) THEN
+             matrix%matrix_struct%nrow_global >= elpa_neigvec_min .AND. &
+             .NOT. elpa_single_column_tail(matrix%matrix_struct, 32)) THEN
             CALL cp_cfm_diag_elpa(matrix, eigenvectors, eigenvalues)
          ELSE
             CALL cp_cfm_heevd_base(matrix, eigenvectors, eigenvalues)
