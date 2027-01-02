@@ -73,14 +73,10 @@ MODULE qs_scf_loop_utils
                                               parallel_gemm
    USE physcon,                         ONLY: evolt
    USE qs_density_matrices,             ONLY: calculate_density_matrix
-   USE qs_density_mixing_types,         ONLY: broyden_mixing_nr,&
-                                              direct_mixing_nr,&
-                                              gspace_mixing_nr,&
-                                              modified_broyden_mixing_nr,&
-                                              multisecant_mixing_nr,&
-                                              new_pulay_mixing_nr,&
-                                              no_mixing_nr,&
-                                              pulay_mixing_nr
+   USE qs_density_mixing_types,         ONLY: &
+        broyden_mixing_nr, direct_mixing_nr, gspace_mixing_nr, mixing_storage_restart, &
+        modified_broyden_mixing_nr, multisecant_mixing_nr, new_pulay_mixing_nr, no_mixing_nr, &
+        pulay_mixing_nr
    USE qs_diis,                         ONLY: qs_diis_b_clear_kp
    USE qs_energy_types,                 ONLY: qs_energy_type,&
                                               sum_kTS_and_efermi_over_spins
@@ -3067,7 +3063,8 @@ CONTAINS
       LOGICAL, INTENT(OUT)                               :: u_changed
 
       INTEGER                                            :: ikind
-      LOGICAL                                            :: davidson_tightening, u_pending, &
+      LOGICAL                                            :: davidson_tightening, gce_fixed_charge, &
+                                                            gce_wf_open, u_pending, &
                                                             update_validated
       REAL(KIND=dp)                                      :: eps_u, ramp, target_u, u
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -3107,7 +3104,33 @@ CONTAINS
          END IF
       END IF
       IF (u_changed) RETURN
-      IF (scf_env%iter_delta < scf_control%eps_scf .AND. update_validated .AND. .NOT. u_pending) THEN
+      ! GCE: a density that converged during the canonical warm-up has never responded to
+      ! the target work function. Do not accept it: end the warm-up here, so that the next
+      ! iteration is grand-canonical. Stop requests and MAX_SCF are handled below as usual
+      gce_fixed_charge = .FALSE.
+      IF (scf_control%gce%do_gce) gce_fixed_charge = scf_control%gce%in_warmup
+      IF (gce_fixed_charge .AND. scf_env%iter_delta < scf_control%eps_scf) THEN
+         scf_control%gce%in_warmup = .FALSE.
+         IF (scf_control%gce%scf_iter > 1) THEN
+            ! as at the regular end of a warm-up of more than one iteration: the density-mixing
+            ! history belongs to the canonical occupation rule, restart the mixing
+            IF (ASSOCIATED(scf_env%mixing_store)) THEN
+               CALL mixing_storage_restart(scf_env%mixing_store, scf_env%mixing_method)
+            END IF
+         END IF
+         IF (output_unit > 0) WRITE (UNIT=output_unit, FMT="(T8,A,I0,A,ES10.2)") &
+            "GCE| SCF converged at fixed charge, warm-up finished after ", &
+            scf_control%gce%scf_iter, " iterations, SCF error ", scf_env%iter_delta
+      END IF
+      ! GCE: the SCF error says nothing about the distance to the target work function, which
+      ! decays with (1 - MIXING_COEF) per iteration. Accept convergence only within EPS_WORKFUNCTION
+      gce_wf_open = .FALSE.
+      IF (scf_control%gce%do_gce .AND. .NOT. gce_fixed_charge) THEN
+         gce_wf_open = ABS(scf_control%gce%prev_workfunction - scf_control%gce%target_workfunction) > &
+                       scf_control%gce%eps_workfunction
+      END IF
+      IF (scf_env%iter_delta < scf_control%eps_scf .AND. update_validated .AND. .NOT. u_pending &
+          .AND. .NOT. gce_fixed_charge .AND. .NOT. gce_wf_open) THEN
          ! nested IFs on purpose: a .AND. chain leaves the evaluation order
          ! unspecified. On non-Davidson runs the env array has size zero
          ! while the tightening test below indexes its first channel

@@ -1819,6 +1819,9 @@ CONTAINS
          IF (.NOT. scf_control%smear%do_smear) THEN
             CPABORT("Grand canonical SCF requires smearing.")
          END IF
+         IF (do_kpoints) THEN
+            CPABORT("Grand canonical SCF is not implemented with k-points.")
+         END IF
          IF (scf_control%smear%method == smear_energy_window .OR. &
              scf_control%smear%method == smear_list) THEN
             CALL cp_abort(__LOCATION__, &

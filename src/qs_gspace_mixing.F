@@ -459,7 +459,7 @@ CONTAINS
       INTEGER                                            :: handle, i, iatom, ib, ibb, ig, ispin, &
                                                             jb, n1, n2, natom, nb, nb1, nbuffer, &
                                                             ng, nspin
-      LOGICAL                                            :: gapw
+      LOGICAL                                            :: gapw, pulay_singular
       REAL(dp)                                           :: alpha_eff, alpha_kerker, alpha_pulay, &
                                                             beta, f_mix, inv_err, norm, &
                                                             norm_c_inv, res_norm
@@ -560,6 +560,36 @@ CONTAINS
             mixing_store%pulay_matrix(ib, jb, ispin) = mixing_store%pulay_matrix(jb, ib, ispin)
          END DO
 
+         ! The Pulay matrix is numerically singular if the residuals of the history are linearly
+         ! dependent, e.g. when a converged state is perturbed (end of a GCE warm-up) and the
+         ! residual grows along one direction. invert_matrix would abort: restart the history
+         ! from the present step, which is then a plain Kerker mixing step
+         IF (nb > 1 .AND. res_norm >= 1.E-14_dp) THEN
+            c(1:nb, 1:nb) = mixing_store%pulay_matrix(1:nb, 1:nb, ispin)
+            CALL invert_matrix(c, c_inv, inv_err, improve=.TRUE., singular=pulay_singular)
+            IF (pulay_singular) THEN
+               IF (ib /= 1) THEN
+                  mixing_store%rhoin_buffer(1, ispin)%cc = mixing_store%rhoin_buffer(ib, ispin)%cc
+                  mixing_store%res_buffer(1, ispin)%cc = mixing_store%res_buffer(ib, ispin)%cc
+                  mixing_store%pulay_matrix(1, 1, ispin) = mixing_store%pulay_matrix(ib, ib, ispin)
+               END IF
+               IF (mixing_store%gmix_p .AND. gapw) THEN
+                  DO iatom = 1, natom
+                     IF (mixing_store%paw(iatom)) THEN
+                        mixing_store%cpc_h_in(iatom, ispin)%r_coef = &
+                           mixing_store%cpc_h_in_buffer(ib, iatom, ispin)%r_coef
+                        mixing_store%cpc_s_in(iatom, ispin)%r_coef = &
+                           mixing_store%cpc_s_in_buffer(ib, iatom, ispin)%r_coef
+                     END IF
+                  END DO
+               END IF
+               mixing_store%ncall_p(ispin) = 1
+               ib = 1
+               nb = 1
+               ibb = MODULO(1, nbuffer) + 1
+            END IF
+         END IF
+
          IF (nb == 1 .OR. res_norm < 1.E-14_dp) THEN
             DO ig = 1, ng
                f_mix = alpha_kerker*kerker_eff(ig)
@@ -600,7 +630,7 @@ CONTAINS
             b(1:nb, nb1) = -1.0_dp
             b(nb1, nb1) = 0.0_dp
 
-            CALL invert_matrix(c, c_inv, inv_err, improve=.TRUE.)
+            ! c_inv: inverse of the Pulay matrix, computed above together with the singularity test
             alpha_c = 0.0_dp
             DO i = 1, nb
                DO jb = 1, nb
