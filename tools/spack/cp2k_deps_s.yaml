@@ -192,6 +192,7 @@ spack:
     - "prokyon@0.1.3"
     - "py-torch@2.16.0"
     - "spglib@2.8.0"
+    - "taco@0.5.0"
     - "tblite@0.8.0"
     - "trexio@2.6.1"
 
