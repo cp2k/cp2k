@@ -299,7 +299,7 @@ CONTAINS
       chord = occupation_switch .AND. density > 0.0_dp .AND. &
               0.5_dp*norm(2) < cg_tol_sq*gap
       IF (chord) THEN
-         CALL occupation_chord()
+         CALL occupation_chord(kernel)
          reuse = .FALSE.
       ELSE
          CALL truncated_newton(qs_env, kp, ot, comm, kernel, c, sc, r, h, e, f, sigma, maxocc, SUM(ne), w, groups, &
@@ -346,8 +346,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief A finite, fixed-N fallback when a saturated Fermi derivative misses a band crossing.
+!> \param apply_kernel Hxc action on the occupation change
 ! **************************************************************************************************
-      SUBROUTINE occupation_chord()
+      SUBROUTINE occupation_chord(apply_kernel)
+         PROCEDURE(kernel_action) :: apply_kernel
+
          COMPLEX(dp), ALLOCATABLE                           :: vc(:, :, :)
          INTEGER                                            :: channel
          LOGICAL                                            :: valid
@@ -359,7 +362,7 @@ CONTAINS
          ! self-consistent density curvature, not a second entropy term.
          dx = z_zero
          ALLOCATE (vc(a, m, n))
-         CALL kernel(qs_env, kernel_env, p, dx, vc, valid)
+         CALL apply_kernel(qs_env, kernel_env, p, dx, vc, valid)
          CALL kpp1_release(kernel_env)
          curvature = 0.0_dp
          IF (valid) THEN
