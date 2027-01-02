@@ -244,6 +244,11 @@ MODULE qs_environment
    ! *** Global parameters ***
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_environment'
 
+   ! RI basis of RI-MP2, RPA, GW and RI Hartree-Fock: the smallest exponents are raised towards this value (bohr^-2),
+   ! because very diffuse RI functions of neighboring atoms can become nearly linearly dependent, and the Cholesky
+   ! decomposition of V_PQ then fails
+   REAL(KIND=dp), PARAMETER, PRIVATE :: ri_smallest_exponent_target = 0.2_dp
+
    ! *** Public subroutines ***
    PUBLIC :: qs_init
 
@@ -1583,10 +1588,12 @@ CONTAINS
                CALL get_qs_kind_set(qs_kind_set, maxlgto=maxlgto)
                IF (dft_control%do_admm) THEN
                   CALL create_ri_aux_basis_set(ri_hfx_basis, qs_kind, dft_control%auto_basis_ri_hfx, &
-                                               basis_type="AUX_FIT", basis_sort=sort_basis)
+                                               basis_type="AUX_FIT", basis_sort=sort_basis, &
+                                               smallest_exponent_target=ri_smallest_exponent_target)
                ELSE
                   CALL create_ri_aux_basis_set(ri_hfx_basis, qs_kind, dft_control%auto_basis_ri_hfx, &
-                                               basis_sort=sort_basis)
+                                               basis_sort=sort_basis, &
+                                               smallest_exponent_target=ri_smallest_exponent_target)
                END IF
                CALL add_basis_set_to_container(qs_kind%basis_sets, ri_hfx_basis, "RI_HFX")
             END IF
@@ -1662,7 +1669,9 @@ CONTAINS
                IF (.NOT. (ASSOCIATED(ri_aux_basis_set))) THEN
                   ! RI_AUX basis set is not yet loaded
                   ! Generate a default basis
-                  CALL create_ri_aux_basis_set(ri_aux_basis_set, qs_kind, dft_control%auto_basis_ri_aux, basis_sort=sort_basis)
+                  CALL create_ri_aux_basis_set(ri_aux_basis_set, qs_kind, dft_control%auto_basis_ri_aux, &
+                                               basis_sort=sort_basis, &
+                                               smallest_exponent_target=ri_smallest_exponent_target)
                   CALL add_basis_set_to_container(qs_kind%basis_sets, ri_aux_basis_set, "RI_AUX")
                   ! Add a flag, which allows to check if the basis was generated
                   !  when applying ERI_METHOD OS to mp2, ri-rpa, gw etc

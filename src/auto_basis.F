@@ -26,7 +26,6 @@ MODULE auto_basis
                                               gamma1,&
                                               pi,&
                                               rootpi
-   USE orbital_pointers,                ONLY: init_orbital_pointers
    USE periodic_table,                  ONLY: get_ptable_info
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
@@ -37,6 +36,12 @@ MODULE auto_basis
    PRIVATE
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'auto_basis'
+
+   ! ratio of neighboring exponents of the RI_AUX basis for the products of occupied orbitals (Stoychev2016)
+   REAL(KIND=dp), PARAMETER, PRIVATE :: ri_aux_exponent_ratio = 1.8_dp
+   ! The smallest exponent is raised by at most ratio**2, i.e. at most two exponents of each l are left out, so that
+   ! atoms with only diffuse orbitals keep RI functions for them
+   REAL(KIND=dp), PARAMETER, PRIVATE :: max_increase_of_smallest_exponent = ri_aux_exponent_ratio**2
 
    PUBLIC :: create_ri_aux_basis_set, create_lri_aux_basis_set, &
              create_oce_basis
@@ -54,12 +59,14 @@ CONTAINS
 !>        qs_kind
 !> \param lmax_ri_aux largest angular momentum of the RI_AUX basis; the exponents stay those of the
 !>        basis without this limit
+!> \param smallest_exponent_target the smallest exponent of each l is raised towards this value (bohr^-2), at most by
+!>        the factor max_increase_of_smallest_exponent and not above the effective exponent
 !> \date    01.11.2017
 !> \author  JGH
 ! **************************************************************************************************
    SUBROUTINE create_ri_aux_basis_set(ri_aux_basis_set, qs_kind, basis_cntrl, basis_type, &
                                       basis_sort, &
-                                      orb_basis, lmax_ri_aux)
+                                      orb_basis, lmax_ri_aux, smallest_exponent_target)
       TYPE(gto_basis_set_type), POINTER                  :: ri_aux_basis_set
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
       INTEGER, INTENT(IN)                                :: basis_cntrl
@@ -67,13 +74,14 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: basis_sort
       TYPE(gto_basis_set_type), OPTIONAL, POINTER        :: orb_basis
       INTEGER, INTENT(IN), OPTIONAL                      :: lmax_ri_aux
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: smallest_exponent_target
 
       CHARACTER(LEN=2)                                   :: element_symbol
       CHARACTER(LEN=default_string_length)               :: bsname, kname
       INTEGER                                            :: i, j, jj, l, laux, linc, lmax, lval, lx, &
                                                             nsets, nx, z
       INTEGER, DIMENSION(0:18)                           :: nval
-      INTEGER, DIMENSION(0:9, 1:20)                      :: nl
+      INTEGER, DIMENSION(0:18, 1:20)                     :: nl
       INTEGER, DIMENSION(1:3)                            :: ls1, ls2, npgf
       INTEGER, DIMENSION(:), POINTER                     :: econf
       REAL(KIND=dp)                                      :: xv, zval
@@ -86,9 +94,11 @@ CONTAINS
       !
       CALL cite_reference(Stoychev2016)
       !
-      bv(0:18) = [1.8_dp, 2.0_dp, 2.2_dp, 2.2_dp, 2.3_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, &
+      ! Table I of Stoychev2016: ratio bv(l) of neighboring exponents and factor fv(l) for the largest exponent.
+      ! The factor 7.0 for l = 1 is missing in the publication.
+      bv(0:18) = [1.8_dp, 2.0_dp, 2.2_dp, 2.2_dp, 2.2_dp, 2.3_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, &
                   3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp, 3.0_dp]
-      fv(0:18) = [20.0_dp, 4.0_dp, 4.0_dp, 3.5_dp, 2.5_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, &
+      fv(0:18) = [20.0_dp, 7.0_dp, 4.0_dp, 4.0_dp, 3.5_dp, 2.5_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, &
                   2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp, 2.0_dp]
       !
       CPASSERT(.NOT. ASSOCIATED(ri_aux_basis_set))
@@ -111,10 +121,10 @@ CONTAINS
                           "you should state BASIS_SET RI_AUX NONE explicitly in the input.")
          END IF
          CALL get_basis_keyfigures(orb_basis_set, lmax, zmin, zmax, zeff)
-         !Note: RI basis coud require lmax up to 2*orb_lmax. This ensures that all orbital pointers
-         !      are properly initialized before building the basis
-         CALL init_orbital_pointers(2*lmax)
          CALL get_basis_products(lmax, zmin, zmax, zeff, pmin, pmax, peff)
+         IF (PRESENT(smallest_exponent_target)) THEN
+            pmin(:) = MAX(pmin, MIN(smallest_exponent_target, peff, max_increase_of_smallest_exponent*MIN(pmin, peff)))
+         END IF
          CALL get_qs_kind(qs_kind, zeff=zval, elec_conf=econf, element_symbol=element_symbol)
          IF (.NOT. ASSOCIATED(econf)) THEN
             CALL get_qs_kind(qs_kind, name=kname)
@@ -160,13 +170,12 @@ CONTAINS
          DO l = 0, laux
             IF (l <= 2*lval) THEN
                pend(l) = MIN(fv(l)*peff(l), pmax(l))
-               bval(l) = 1.8_dp
+               bval(l) = ri_aux_exponent_ratio
             ELSE
                pend(l) = peff(l)
                bval(l) = bv(l)
             END IF
-            xv = LOG(pend(l)/pmin(l))/LOG(bval(l)) + 1.e-10_dp
-            nval(l) = MAX(CEILING(xv), 0)
+            nval(l) = number_of_exponents(pmin(l), pend(l), bval(l))
          END DO
          ! first set include valence only
          nsets = 1
@@ -208,8 +217,7 @@ CONTAINS
                amin(i) = MIN(amin(i), pmin(j))
                bmin(i) = MIN(bmin(i), bval(j))
             END DO
-            xv = LOG(amax(i)/amin(i))/LOG(bmin(i)) + 1.e-10_dp
-            npgf(i) = MAX(CEILING(xv), 0)
+            npgf(i) = number_of_exponents(amin(i), amax(i), bmin(i))
          END DO
          ! sets above lmax_ri_aux are left out (ls1 is ascending), the exponents of the other sets stay the same
          IF (PRESENT(lmax_ri_aux)) THEN
@@ -242,6 +250,24 @@ CONTAINS
       END IF
 
    END SUBROUTINE create_ri_aux_basis_set
+
+! **************************************************************************************************
+!> \brief Number of exponents smallest*ratio**(j-1), j = 1, 2, ..., until the last one reaches largest
+!> \param smallest first exponent
+!> \param largest exponent that the last one has to reach
+!> \param ratio ratio of neighboring exponents, larger than one
+!> \return ...
+! **************************************************************************************************
+   PURE FUNCTION number_of_exponents(smallest, largest, ratio)
+      REAL(KIND=dp), INTENT(IN)                          :: smallest, largest, ratio
+      INTEGER                                            :: number_of_exponents
+
+      REAL(KIND=dp), PARAMETER :: rounding_tolerance = 1.0E-10_dp
+
+      ! without the tolerance, rounding errors could add an exponent if largest/smallest is a power of ratio
+      number_of_exponents = 1 + MAX(CEILING(LOG(largest/smallest)/LOG(ratio) - rounding_tolerance), 0)
+
+   END FUNCTION number_of_exponents
 ! **************************************************************************************************
 !> \brief Create a LRI_AUX basis set using some heuristics
 !> \param lri_aux_basis_set ...
@@ -509,15 +535,17 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: lmax
       REAL(KIND=dp), DIMENSION(0:9), INTENT(OUT)         :: zmin, zmax, zeff
 
-      INTEGER                                            :: i, ipgf, iset, ishell, j, l, nset
+      INTEGER                                            :: i, ipgf, iset, ishell, j, l, norm_type, &
+                                                            nset
       INTEGER, DIMENSION(:), POINTER                     :: lm, npgf, nshell
       INTEGER, DIMENSION(:, :), POINTER                  :: lshell
-      REAL(KIND=dp)                                      :: aeff, gcca, gccb, kval, rexp, rint, rno, &
-                                                            zeta
+      REAL(KIND=dp)                                      :: aeff, expzet, gcca, gccb, kval, rexp, &
+                                                            rint, rno, zeta
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: zet
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: gcc
 
       CALL get_gto_basis_set(gto_basis_set=basis_set, &
+                             norm_type=norm_type, &
                              nset=nset, &
                              nshell=nshell, &
                              npgf=npgf, &
@@ -547,13 +575,17 @@ CONTAINS
          DO ishell = 1, nshell(iset)
             l = lshell(ishell, iset)
             kval = fac(l + 1)**2*2._dp**(2*l + 1)/fac(2*l + 2)
+            ! norm_type < 0: init_orb_basis_set has not been called yet, gcc does not contain the norm of the
+            ! primitive Gaussians, which is proportional to zet**((2*l+3)/4), see normalise_gcc_orb
+            expzet = 0.0_dp
+            IF (norm_type < 0) expzet = 0.25_dp*REAL(2*l + 3, KIND=dp)
             rexp = 0.0_dp
             rno = 0.0_dp
             DO i = 1, npgf(iset)
-               gcca = gcc(i, ishell, iset)
+               gcca = gcc(i, ishell, iset)*zet(i, iset)**expzet
                DO j = 1, npgf(iset)
                   zeta = zet(i, iset) + zet(j, iset)
-                  gccb = gcc(j, ishell, iset)
+                  gccb = gcc(j, ishell, iset)*zet(j, iset)**expzet
                   rint = 0.5_dp*fac(l + 1)/zeta**(l + 2)
                   rexp = rexp + gcca*gccb*rint
                   rint = rootpi*0.5_dp**(l + 2)*dfac(2*l + 1)/zeta**(l + 1.5_dp)
