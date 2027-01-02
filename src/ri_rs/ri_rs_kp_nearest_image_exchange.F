@@ -25,10 +25,10 @@
 !>        up to a smoothing at the faces between two images, where 1/|x - T| has a kink. Its length
 !>        1/η is at most 1/8 of the distance of the images. The energy is then a smooth function of
 !>        the cell (create_nearest_image_correction). The same Δv is added for erf(ω|x|)/|x|, whose
-!>        images differ from those of 1/|x| only by the short-ranged erfc(ω|x|)/|x|. In an insulator,
-!>        the error from the periodic images then decreases exponentially with the size of the
-!>        supercell, like the density matrix, down to the accuracy of the fitted charges of the RI
-!>        functions. Without the smoothing, this is the interaction of Sundararaman and Arias
+!>        images differ from those of 1/|x| only by the short-ranged erfc(ω|x|)/|x|. In an
+!>        insulator, the error from the periodic images then decreases exponentially with the size
+!>        of the supercell, like the density matrix, down to the accuracy of the fitted charges of
+!>        the RI functions. Without the smoothing, this is the interaction of Sundararaman and Arias
 !>        (Sundararaman2013). The Coulomb matrix of the RI functions becomes V_PQ(q) + ΔV_PQ(q),
 !>
 !>          ΔV_PQ(q) = N_q Σ_(G, q+G≠0) Δv(q+G) f_P(q+G) f_Q(q+G)*,   f_P(p) = ∫ e^{ip·r} φ_P(r) dr.
@@ -275,7 +275,7 @@ CONTAINS
 !> \brief Fourier coefficients U(p) of create_nearest_image_correction for η = 1 and their strain
 !>        derivatives at fixed n, p = Σ_i n_i b_i, as sums over a mesh in the supercell.
 !>        u(x) = u(-x), so that the planes i and N - i of the mesh give complex conjugates: only
-!>        i = 0, ..., N/2 are computed. Every rank integrates over some of the planes.
+!>        i = 0, ..., N/2 are computed. The planes are distributed over the ranks.
 !> \param para_env ranks that share the planes
 !> \param supercell lattice vectors as columns
 !> \param n_max largest |n_i|
@@ -290,20 +290,22 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: u_and_strain_p(:, :)
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: phase_1(:, :), phase_2(:, :), &
-                                                            phase_3(:, :), plane(:, :)
-      INTEGER                                            :: i, i_n3, i_plane, i_x, n_grid(3), &
-                                                            n_image, n_in_plane, n_plane
-      REAL(KIND=dp)                                      :: largest_x, plane_weight, x(3), x_frac(3)
-      REAL(KIND=dp), ALLOCATABLE                         :: image(:, :), u_and_strain_x(:, :)
+                                                            phase_3(:, :), plane(:, :), &
+                                                            sum_1(:, :), sum_12(:, :)
+      INTEGER                                            :: i, i_1, i_2, i_n3, i_plane, n_12, &
+                                                            n_coeff(3), n_grid(3), n_image
+      REAL(KIND=dp)                                      :: largest_x, plane_weight, &
+                                                            u_and_strain(0:9), x(3), x_frac(3)
+      REAL(KIND=dp), ALLOCATABLE                         :: image(:, :), u_and_strain_x(:, :, :)
 
-      ! 2 n_max + 1 coefficients, rounded up to an even number for the plane N/2
-      n_grid(:) = mesh_points_per_coefficient*(2*n_max + 2)
-      n_plane = n_grid(1)*n_grid(2)
-      n_in_plane = (2*n_max(1) + 1)*(2*n_max(2) + 1)
+      ! number of coefficients n_i = -n_max, ..., n_max
+      n_coeff(:) = 2*n_max + 1
+      n_12 = n_coeff(1)*n_coeff(2)
+      ! number of mesh points, a multiple of the even number n_coeff + 1 for the plane N/2
+      n_grid(:) = mesh_points_per_coefficient*(n_coeff + 1)
       ALLOCATE (phase_1, SOURCE=fourier_phases(n_max(1), n_grid(1)))
       ALLOCATE (phase_2, SOURCE=fourier_phases(n_max(2), n_grid(2)))
       ALLOCATE (phase_3, SOURCE=fourier_phases(n_max(3), n_grid(3)))
-      ALLOCATE (plane(2*n_max(1) + 1, 2*n_max(2) + 1))
       ! x is at most largest_x away from T = 0, so that the nearest image is not farther. An image T
       ! counts if β (|x-T|² - largest_x²) < image_cutoff, and |T| <= |x| + |x-T|
       largest_x = 0.5_dp*MAXVAL(NORM2(MATMUL(supercell, REAL(integer_vectors([1, 1, 1]), dp)), &
@@ -320,28 +322,36 @@ CONTAINS
          n_image = n_image + 1
          image(:, n_image) = image(:, i)
       END DO
-      ALLOCATE (u_and_strain_x(0:9, n_plane), &
-                u_and_strain_p(PRODUCT(2*n_max + 1), 0:n_strain))
+      ALLOCATE (u_and_strain_x(n_grid(1), n_grid(2), 0:n_strain), plane(n_grid(1), n_grid(2)), &
+                sum_1(n_coeff(1), n_grid(2)), sum_12(n_coeff(1), n_coeff(2)), &
+                u_and_strain_p(PRODUCT(n_coeff), 0:n_strain))
       u_and_strain_p(:, :) = 0.0_dp
       DO i_plane = para_env%mepos, n_grid(3)/2, para_env%num_pe
          plane_weight = MERGE(1.0_dp, 2.0_dp, i_plane == 0 .OR. i_plane == n_grid(3)/2)
-         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) PRIVATE(i_x, x, x_frac) &
-         !$OMP SHARED(i_plane, image, n_grid, n_image, n_plane, supercell, u_and_strain_x)
-         DO i_x = 1, n_plane
-            x_frac(:) = REAL([MODULO(i_x - 1, n_grid(1)), (i_x - 1)/n_grid(1), i_plane], dp)/ &
-                        REAL(n_grid, dp)
-            x(:) = MATMUL(supercell, x_frac - ANINT(x_frac))
-            u_and_strain_x(:, i_x) = smoothed_nearest_image_interaction(x, image(:, 1:n_image))
+         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) COLLAPSE(2) &
+         !$OMP PRIVATE(i_1, i_2, u_and_strain, x, x_frac) &
+         !$OMP SHARED(i_plane, image, n_grid, n_image, n_strain, supercell, u_and_strain_x)
+         DO i_2 = 1, n_grid(2)
+            DO i_1 = 1, n_grid(1)
+               x_frac(:) = REAL([i_1 - 1, i_2 - 1, i_plane], dp)/REAL(n_grid, dp)
+               x(:) = MATMUL(supercell, x_frac - ANINT(x_frac))
+               u_and_strain(:) = smoothed_nearest_image_interaction(x, image(:, 1:n_image))
+               u_and_strain_x(i_1, i_2, :) = u_and_strain(0:n_strain)
+            END DO
          END DO
          !$OMP END PARALLEL DO
          DO i = 0, n_strain
-            plane(:, :) = MATMUL(MATMUL(phase_1, RESHAPE(u_and_strain_x(i, :), n_grid(1:2))), &
-                                 TRANSPOSE(phase_2))
-            DO i_n3 = 0, 2*n_max(3)
-               u_and_strain_p(i_n3*n_in_plane + 1:(i_n3 + 1)*n_in_plane, i) = &
-                  u_and_strain_p(i_n3*n_in_plane + 1:(i_n3 + 1)*n_in_plane, i) + &
-                  plane_weight*REAL(phase_3(i_n3 + 1, i_plane + 1)* &
-                                    RESHAPE(plane, [n_in_plane]), dp)
+            plane(:, :) = CMPLX(u_and_strain_x(:, :, i), KIND=dp)
+            ! Fourier sum over direction 1 of the mesh, then over direction 2
+            CALL zgemm('N', 'N', n_coeff(1), n_grid(2), n_grid(1), z_one, phase_1, n_coeff(1), &
+                       plane, n_grid(1), z_zero, sum_1, n_coeff(1))
+            CALL zgemm('N', 'T', n_coeff(1), n_coeff(2), n_grid(2), z_one, sum_1, n_coeff(1), &
+                       phase_2, n_coeff(2), z_zero, sum_12, n_coeff(1))
+            ! the term of this plane in the sum over direction 3
+            DO i_n3 = 1, n_coeff(3)
+               u_and_strain_p((i_n3 - 1)*n_12 + 1:i_n3*n_12, i) = &
+                  u_and_strain_p((i_n3 - 1)*n_12 + 1:i_n3*n_12, i) + plane_weight* &
+                  REAL(phase_3(i_n3, i_plane + 1)*RESHAPE(sum_12, [n_12]), dp)
             END DO
          END DO
       END DO
@@ -388,18 +398,22 @@ CONTAINS
       REAL(KIND=dp)                                      :: u_and_strain(0:9)
 
       INTEGER                                            :: i
-      REAL(KIND=dp) :: dd(9), image_weight, r2_min, sum_of_strain(9), sum_of_weights, v, &
-         v_strain(9), r2(SIZE(image, 2)), d(3, SIZE(image, 2))
+      REAL(KIND=dp)                                      :: d(3), dd(9), image_weight, r2_min, &
+                                                            sum_of_strain(9), sum_of_weights, v, &
+                                                            v_strain(9), r2(SIZE(image, 2))
 
-      d(:, :) = SPREAD(x, 2, SIZE(image, 2)) - image
-      r2(:) = SUM(d**2, DIM=1)
+      DO i = 1, SIZE(image, 2)
+         d(:) = x - image(:, i)
+         r2(i) = DOT_PRODUCT(d, d)
+      END DO
       r2_min = MINVAL(r2)
       u_and_strain(:) = 0.0_dp
       sum_of_weights = 0.0_dp
       sum_of_strain(:) = 0.0_dp
       DO i = 1, SIZE(image, 2)
          IF (image_exponent*(r2(i) - r2_min) > image_cutoff) CYCLE
-         dd(:) = d(c_of_strain, i)*d(d_of_strain, i)
+         d(:) = x - image(:, i)
+         dd(:) = d(c_of_strain)*d(d_of_strain)
          IF (r2(i) < r2_taylor) THEN
             v = 2.0_dp/rootpi*(1.0_dp - r2(i)/3.0_dp)
             v_strain(:) = -4.0_dp/(3.0_dp*rootpi)*dd
@@ -529,7 +543,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE                      :: gamma_f(:, :), gradient(:, :, :), &
                                                             transform(:, :)
       INTEGER                                            :: d, first, handle, i, i_delta_v, i_p, &
-                                                            iatom, n_p, n_RI
+                                                            iatom, n_p, n_RI, P_1, P_2
       REAL(KIND=dp)                                      :: delta_v, delta_v_strain(3, 3)
       REAL(KIND=dp), ALLOCATABLE                         :: p(:, :)
 
@@ -546,7 +560,7 @@ CONTAINS
          CALL zgemm('N', 'N', n_RI, n_p, n_RI, z_one, gamma_V, n_RI, transform, n_RI, z_zero, &
                     gamma_f, n_RI)
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-         !$OMP PRIVATE(d, delta_v, delta_v_strain, i, i_delta_v, i_p, iatom) &
+         !$OMP PRIVATE(d, delta_v, delta_v_strain, i, i_delta_v, i_p, iatom, P_1, P_2) &
          !$OMP SHARED(bf_end, bf_start, correction, factor, first, gamma_f, gradient, n_p, p) &
          !$OMP SHARED(transform) &
          !$OMP REDUCTION(+:dE_dR, virial)
@@ -556,10 +570,10 @@ CONTAINS
             delta_v = correction%delta_v(i_delta_v, 0)
             delta_v_strain(:, :) = RESHAPE(correction%delta_v(i_delta_v, 1:9), [3, 3])
             DO iatom = 1, SIZE(bf_start)
-               ASSOCIATE (P_1 => bf_start(iatom), P_2 => bf_end(iatom))
-                  dE_dR(:, iatom) = dE_dR(:, iatom) - 2.0_dp*factor*delta_v*p(:, i_p)* &
-                                    AIMAG(DOT_PRODUCT(gamma_f(P_1:P_2, i), transform(P_1:P_2, i)))
-               END ASSOCIATE
+               P_1 = bf_start(iatom)
+               P_2 = bf_end(iatom)
+               dE_dR(:, iatom) = dE_dR(:, iatom) - 2.0_dp*factor*delta_v*p(:, i_p)* &
+                                 AIMAG(DOT_PRODUCT(gamma_f(P_1:P_2, i), transform(P_1:P_2, i)))
             END DO
             virial(:, :) = virial - factor*delta_v_strain* &
                            REAL(DOT_PRODUCT(transform(:, i), gamma_f(:, i)), dp)
