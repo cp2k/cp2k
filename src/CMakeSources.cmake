@@ -1413,6 +1413,7 @@ list(
   APPEND
   CP2K_SRCS_F
   ri_rs/ri_rs_ao_on_grid.F
+  ri_rs/ri_rs_dlp_gpu.F
   ri_rs/ri_rs_api.F
   ri_rs/ri_rs_first_geometry_restart.F
   ri_rs/ri_rs_gamma_dbcsr_matrices.F
@@ -1700,6 +1701,8 @@ set(CP2K_ECP_SRCS_GPU pseudopotentials/semilocal_ecp_gpu.cu)
 
 set(CP2K_FFT_SRCS_GPU fft/gpu/fft_gpu_kernels.cu)
 
+set(CP2K_RI_RS_SRCS_GPU ri_rs/ri_rs_dlp_gpu.cu)
+
 set(CP2K_NNP_SRCS_GPU nnp/gpu/nnp_gpu_acsf.cu nnp/gpu/nnp_gpu_scatter.cu
                       nnp/gpu/nnp_gpu_walk.cu nnp/gpu/nnp_gpu_nn.cu)
 set(CP2K_NNP_SRCS_GPU_C nnp/gpu/nnp_gpu_state.c)
@@ -1725,6 +1728,7 @@ set(CP2K_PROGS_F
     pseudopotentials/upf_local_integrals_unittest.F
     gapw_unittest.F
     kpoint_lattice_fft_unittest.F
+    ri_rs/ri_rs_dlp_gpu_unittest.F
     fft/fft_api_unittest.F
     kpoint_smearing_unittest.F
     motion/cell_opt_utils_unittest.F

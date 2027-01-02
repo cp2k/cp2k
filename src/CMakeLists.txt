@@ -41,6 +41,10 @@ if(CP2K_USE_CUDA
     list(APPEND CP2K_SRCS_GPU "fft/gpu/fft_gpu_kernels.cu")
   endif()
 
+  if(CP2K_USE_SPLA_GEMM_OFFLOADING AND (CP2K_USE_CUDA OR CP2K_USE_HIP))
+    list(APPEND CP2K_SRCS_GPU ${CP2K_RI_RS_SRCS_GPU})
+  endif()
+
   if(CP2K_ENABLE_DBM_GPU)
     list(APPEND CP2K_DBM_SRCS_C dbm/dbm_multiply_gpu.c)
     if(CP2K_USE_OPENCL)
@@ -93,7 +97,7 @@ if(CP2K_ENABLE_CONSISTENCY_CHECKS)
     "${CP2K_SRCS_F};${CP2K_OFFLOAD_SRCS_F};${CP2K_PROGS_F}" "*.F"
     "${CP2K_EXCLUDED_SRCS_F}")
   cp2k_compare_src_with_list(
-    "${CP2K_GRID_SRCS_GPU};${CP2K_GRID_SRCS_HIP};${CP2K_DBM_SRCS_GPU};${CP2K_FFT_SRCS_GPU};${CP2K_NNP_SRCS_GPU};${CP2K_ECP_SRCS_GPU}"
+    "${CP2K_GRID_SRCS_GPU};${CP2K_GRID_SRCS_HIP};${CP2K_DBM_SRCS_GPU};${CP2K_FFT_SRCS_GPU};${CP2K_NNP_SRCS_GPU};${CP2K_ECP_SRCS_GPU};${CP2K_RI_RS_SRCS_GPU}"
     "*.cu"
     "")
   cp2k_compare_src_with_list("${CP2K_SRCS_CPP}" "*.cpp" "")
@@ -489,6 +493,7 @@ if(CP2K_INSTALL_UNITTESTS)
     "upf_local_integrals_unittest"
     "gapw_unittest"
     "kpoint_lattice_fft_unittest"
+    "ri_rs_dlp_gpu_unittest"
     "fft_api_unittest"
     "kpoint_smearing_unittest"
     "qs_wf_topology_unittest"
@@ -534,6 +539,7 @@ if(CP2K_INSTALL_UNITTESTS)
                  pseudopotentials/upf_local_integrals_unittest.F)
   add_executable(gapw_unittest gapw_unittest.F)
   add_executable(kpoint_lattice_fft_unittest kpoint_lattice_fft_unittest.F)
+  add_executable(ri_rs_dlp_gpu_unittest ri_rs/ri_rs_dlp_gpu_unittest.F)
   add_executable(fft_api_unittest fft/fft_api_unittest.F)
   add_executable(kpoint_smearing_unittest kpoint_smearing_unittest.F)
   add_executable(qs_wf_topology_unittest qs_wf_topology_unittest.F)
