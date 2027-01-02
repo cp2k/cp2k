@@ -71,9 +71,9 @@ CONTAINS
 !> \brief Prepare geometry shared by the points of an atom block.
 !> \param atom_coords Base-atom coordinates.
 !> \param cell Simulation cell.
-!> \param target_atom Reference-cell atom whose weight will be evaluated.
+!> \param target_atom Optional reference-cell atom whose weight will be evaluated.
 !> \param layout Periodized compact Becke geometry.
-!> \param target_image Reference-atom index in the layout.
+!> \param target_image Optional reference-atom index. Layout indices follow the order of atom_coords.
 !> \param cutoff_radius Optional Cartesian support radius in bohr. Held fixed under strain unless
 !>        radius_scales is set.
 !> \param radius_scales Optional: treat cutoff_radius as a volume-derived radius that scales with
@@ -86,9 +86,9 @@ CONTAINS
                                                cutoff_radius, radius_scales, auxiliary_index_periodic)
       REAL(dp), INTENT(IN)                               :: atom_coords(:, :)
       TYPE(cell_type), POINTER                           :: cell
-      INTEGER, INTENT(IN)                                :: target_atom
+      INTEGER, INTENT(IN), OPTIONAL                      :: target_atom
       TYPE(skala_periodic_partition_type), INTENT(OUT)   :: layout
-      INTEGER, INTENT(OUT)                               :: target_image
+      INTEGER, INTENT(OUT), OPTIONAL                     :: target_image
       REAL(dp), INTENT(IN), OPTIONAL                     :: cutoff_radius
       LOGICAL, INTENT(IN), OPTIONAL                      :: radius_scales, auxiliary_index_periodic
 
@@ -103,7 +103,11 @@ CONTAINS
       CPASSERT(ASSOCIATED(cell))
       layout%natom = SIZE(atom_coords, 2)
       CPASSERT(SIZE(atom_coords, 1) == 3 .AND. layout%natom > 0)
-      CPASSERT(target_atom >= 1 .AND. target_atom <= layout%natom)
+      CPASSERT(PRESENT(target_atom) .EQV. PRESENT(target_image))
+      IF (PRESENT(target_atom)) THEN
+         CPASSERT(target_atom >= 1 .AND. target_atom <= layout%natom)
+         target_image = target_atom
+      END IF
       IF (PRESENT(radius_scales)) THEN
          CPASSERT(PRESENT(cutoff_radius))
       END IF
@@ -260,7 +264,6 @@ CONTAINS
 !$OMP END DO
       DEALLOCATE (order)
 !$OMP END PARALLEL
-      target_image = target_atom
       IF (layout%screened) CALL build_box_lists(layout)
    END SUBROUTINE build_periodic_atom_image_layout
 
