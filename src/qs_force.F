@@ -146,8 +146,8 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of, natom_of_kind
       LOGICAL :: do_admm, do_exx, do_gw, do_im_time, do_kpoints, has_unit_metric, &
          kp_hubbard_forces, omit_headers, perform_ec, reuse_hfx
-      REAL(dp)                                           :: dummy_real, dummy_real2(2), &
-                                                            hartree_measure
+      REAL(dp)                                           :: dipole_measure, dummy_real, &
+                                                            dummy_real2(2), hartree_measure
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -497,6 +497,15 @@ CONTAINS
                ! The sign in pw_poisson_solve is correct for FIST, but not for QS.
                ! There should be a more elegant solution to that ...
             END DO
+            IF (dft_control%surf_dip_correct_switch .AND. .NOT. perform_ec) THEN
+               ! The dipole correction energy 2*pi*D**2/V gives -3*E along the surface normal and -E in
+               ! the plane, because D changes with the volume and with the height. -2*E is included above.
+               DO i = 1, 3
+                  dipole_measure = MERGE(-energy%surf_dipole, energy%surf_dipole, i == dft_control%dir_surf_dip)
+                  virial%pv_ehartree(i, i) = virial%pv_ehartree(i, i) + dipole_measure
+                  virial%pv_virial(i, i) = virial%pv_virial(i, i) + dipole_measure
+               END DO
+            END IF
          END IF
          IF ((.NOT. virial%pv_numer) .AND. COUNT(cell%perd /= 0) == 2) THEN
             SELECT CASE (dft_control%qs_control%method_id)

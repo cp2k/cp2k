@@ -22,7 +22,10 @@
   {matcher = "Vacuum_level_below", tol = 1e-04, ref = -1.0218636555},
   {matcher = "Vacuum_level_above", tol = 1e-04, ref = 2.0998326328}
 ]
-"H2O_dipcor_auto_plane.inp"          = [{matcher = "DEBUG_force_sum", tol = 5e-5, ref = 0.0}]
+"H2O_dipcor_auto_plane.inp"          = [
+  {matcher = "DEBUG_force_sum", tol = 5e-5, ref = 0.0},
+  {matcher = "DEBUG_stress_sum", tol = 5e-5, ref = 0.0}
+]
 "hbn3_1h2o_dipcor_ff_pyz.inp"        = [
   {matcher = "M017", tol = 1e-04, ref = 5.6364796},
   {matcher = "Vacuum_level_below", tol = 1e-04, ref = 4.4397776960},
