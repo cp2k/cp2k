@@ -105,10 +105,8 @@ MODULE energy_corrections
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
                                               dp
-   USE kpoint_io,                       ONLY: get_cell,&
-                                              write_kpoints_file_header
+   USE kpoint_io,                       ONLY: write_kpoints_file_header
    USE kpoint_methods,                  ONLY: kpoint_init_cell_index
-   USE kpoint_types,                    ONLY: get_kpoint_info
    USE mao_basis,                       ONLY: mao_generate_basis
    USE mathlib,                         ONLY: det_3x3,&
                                               invmat_symm
@@ -3624,7 +3622,6 @@ CONTAINS
       INTEGER                                            :: handle, ic, ires, ispin, nimages, nsize, &
                                                             nspin
       INTEGER, DIMENSION(3)                              :: cell
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(cp_fm_type)                                   :: fmat
@@ -3654,10 +3651,6 @@ CONTAINS
          denmat => ec_env%matrix_p
          nspin = SIZE(denmat, 1)
          nimages = SIZE(denmat, 2)
-         NULLIFY (cell_to_index)
-         IF (nimages > 1) THEN
-            CALL get_kpoint_info(kpoint=ec_env%kpoints, cell_to_index=cell_to_index)
-         END IF
          CALL dbcsr_get_info(denmat(1, 1)%matrix, nfullrows_total=nsize)
          NULLIFY (blacs_env, para_env)
          CALL get_qs_env(qs_env=qs_env, blacs_env=blacs_env, para_env=para_env)
@@ -3671,7 +3664,7 @@ CONTAINS
             IF (ires > 0) WRITE (ires) ispin, nspin, nimages
             DO ic = 1, nimages
                IF (nimages > 1) THEN
-                  cell = get_cell(ic, cell_to_index)
+                  cell = ec_env%kpoints%index_to_cell(:, ic)
                ELSE
                   cell = 0
                END IF

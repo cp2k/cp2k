@@ -61,6 +61,7 @@ MODULE post_scf_bandstructure_utils
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit,&
                                               cp_to_string
    USE cp_parser_methods,               ONLY: read_float_object
+   USE cryssym,                         ONLY: full_grid_gen
    USE dft_plus_u,                      ONLY: plus_u_kp_apply,&
                                               plus_u_kp_prepare
    USE hfx_ri_rs_kp,                    ONLY: hfx_matrices_at_band_kpoints
@@ -142,7 +143,6 @@ MODULE post_scf_bandstructure_utils
 
    PUBLIC :: create_and_init_bs_env, &
              eval_bandstructure_properties, cfm_ikp_from_fm_Gamma, &
-             compute_xkp, &
              prepare_bandstructure_transform, soc, get_VBM_CBM_bandgaps, &
              hfx_matrix_minus_fourier_sum, &
              get_all_VBM_CBM_bandgaps, gw_flavour_label, write_band_edges, &
@@ -485,6 +485,7 @@ CONTAINS
                                                             nkp_only_bs, nkp_only_DOS, u
       INTEGER, DIMENSION(3)                              :: nkp_grid, periodic
       LOGICAL                                            :: gamma_only, static_cohsex
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: xkp_mesh
 
       CALL timeset(routineN, handle)
 
@@ -567,7 +568,9 @@ CONTAINS
          kpoints%wkp(nkp_only_DOS) = 1.0_dp/REAL(nkp_full_mesh, KIND=dp)
       END IF
 
-      CALL compute_xkp(kpoints%xkp, 1, nkp_only_DOS, nkp_grid)
+      ALLOCATE (xkp_mesh(3, PRODUCT(nkp_grid)))
+      CALL full_grid_gen(nkp_grid, xkp_mesh, shift=[0.0_dp, 0.0_dp, 0.0_dp])
+      kpoints%xkp(:, 1:nkp_only_DOS) = xkp_mesh(:, 1:nkp_only_DOS)
 
       IF (n_special_kp > 0) CALL add_bandstructure_path_kpoints(kpoints, bs_env, nkp_only_DOS)
 
@@ -677,7 +680,7 @@ CONTAINS
          kpoints%nkp_grid(1:3) = nkp_grid(1:3)
          kpoints%nkp = nkp
          ALLOCATE (kpoints%xkp(1:3, nkp))
-         CALL compute_xkp(kpoints%xkp, 1, nkp, nkp_grid)
+         CALL full_grid_gen(nkp_grid, kpoints%xkp, shift=[0.0_dp, 0.0_dp, 0.0_dp])
          ALLOCATE (kpoints%wkp(nkp))
          kpoints%wkp(:) = 1.0_dp/REAL(nkp, KIND=dp)
       END IF
@@ -3185,45 +3188,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE cfm_ikp_from_fm_Gamma
-
-! **************************************************************************************************
-!> \brief ...
-!> \param xkp ...
-!> \param ikp_start ...
-!> \param ikp_end ...
-!> \param grid ...
-! **************************************************************************************************
-   SUBROUTINE compute_xkp(xkp, ikp_start, ikp_end, grid)
-
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: xkp
-      INTEGER                                            :: ikp_start, ikp_end
-      INTEGER, DIMENSION(3)                              :: grid
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_xkp'
-
-      INTEGER                                            :: handle, i, ix, iy, iz
-
-      CALL timeset(routineN, handle)
-
-      i = ikp_start
-      DO ix = 1, grid(1)
-         DO iy = 1, grid(2)
-            DO iz = 1, grid(3)
-
-               IF (i > ikp_end) CYCLE
-
-               xkp(1, i) = REAL(2*ix - grid(1) - 1, KIND=dp)/(2._dp*REAL(grid(1), KIND=dp))
-               xkp(2, i) = REAL(2*iy - grid(2) - 1, KIND=dp)/(2._dp*REAL(grid(2), KIND=dp))
-               xkp(3, i) = REAL(2*iz - grid(3) - 1, KIND=dp)/(2._dp*REAL(grid(3), KIND=dp))
-               i = i + 1
-
-            END DO
-         END DO
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_xkp
 
 ! **************************************************************************************************
 !> \brief ...

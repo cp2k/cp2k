@@ -21,6 +21,8 @@ MODULE qs_localizer_torus
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE kinds,                           ONLY: dp
+   USE kpoint_lattice_fft,              ONLY: cell_of_supercell_index,&
+                                              supercell_index_of_cell
    USE kpoint_methods,                  ONLY: kpoint_init_cell_index,&
                                               rskp_transform
    USE kpoint_types,                    ONLY: kpoint_create,&
@@ -154,7 +156,7 @@ CONTAINS
          CALL create_torus(primitive_s(1, 1)%matrix, PRODUCT(grid), translations(it)%matrix)
       END DO
       DO ir = 1, PRODUCT(grid)
-         r = cell_coordinates(ir, grid)
+         r = cell_of_supercell_index(ir, grid)
          DO it = 1, SIZE(translations)
             displaced(:, it) = shifts(:, it) - MATMUL(cell%hmat, REAL(r, dp))
          END DO
@@ -282,7 +284,7 @@ CONTAINS
          CALL dbcsr_finalize(residues(ir)%matrix)
       END DO
       DO ik = 1, n
-         k = REAL(cell_coordinates(ik, grid), dp)/REAL(grid, dp)
+         k = REAL(cell_of_supercell_index(ik, grid), dp)/REAL(grid, dp)
          CALL dbcsr_set(re, 0.0_dp)
          CALL dbcsr_set(im, 0.0_dp)
          IF (antisymmetric) THEN
@@ -297,14 +299,14 @@ CONTAINS
             CALL dbcsr_desymmetrize(im, full_im)
          END IF
          DO ir = 1, n
-            r = cell_coordinates(ir, grid)
+            r = cell_of_supercell_index(ir, grid)
             phase = twopi*DOT_PRODUCT(k, REAL(r, dp))
             CALL dbcsr_add(residues(ir)%matrix, full_re, 1.0_dp, COS(phase)/REAL(n, dp))
             CALL dbcsr_add(residues(ir)%matrix, full_im, 1.0_dp, SIN(phase)/REAL(n, dp))
          END DO
       END DO
       DO ir = 1, n
-         r = cell_coordinates(ir, grid)
+         r = cell_of_supercell_index(ir, grid)
          CALL lift_blocks(residues(ir)%matrix, grid, r, 0, .FALSE., matrix)
       END DO
       CALL dbcsr_finalize(matrix)
@@ -357,7 +359,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: sine
       TYPE(dbcsr_type), INTENT(INOUT)                    :: destination
 
-      INTEGER                                            :: blocks, col, it, iu, row, t(3), u(3)
+      INTEGER                                            :: blocks, col, it, iu, row, t(3)
       LOGICAL                                            :: transposed
       REAL(dp)                                           :: factor, phase
       REAL(dp), POINTER                                  :: block(:, :)
@@ -370,9 +372,8 @@ CONTAINS
          CPASSERT(.NOT. transposed)
          IF (ALL(block == 0.0_dp)) CYCLE
          DO it = 1, PRODUCT(grid)
-            t = cell_coordinates(it, grid)
-            u = MODULO(t + displacement, grid)
-            iu = 1 + u(1) + grid(1)*(u(2) + grid(2)*u(3))
+            t = cell_of_supercell_index(it, grid)
+            iu = supercell_index_of_cell(t + displacement, grid)
             factor = 1.0_dp
             IF (axis /= 0) THEN
                phase = twopi*REAL(t(ABS(axis)), dp)/REAL(grid(ABS(axis)), dp)
@@ -392,18 +393,4 @@ CONTAINS
       CALL dbcsr_finalize(destination)
    END SUBROUTINE lift_blocks
 
-! **************************************************************************************************
-!> \brief Zero-based cell coordinates with the first axis varying fastest.
-!> \param index One-based cell index
-!> \param grid Torus dimensions
-!> \return Integer lattice coordinates
-! **************************************************************************************************
-   PURE FUNCTION cell_coordinates(index, grid) RESULT(r)
-      INTEGER, INTENT(IN)                                :: index, grid(3)
-      INTEGER                                            :: r(3)
-
-      r(1) = MODULO(index - 1, grid(1))
-      r(2) = MODULO((index - 1)/grid(1), grid(2))
-      r(3) = (index - 1)/(grid(1)*grid(2))
-   END FUNCTION cell_coordinates
 END MODULE qs_localizer_torus

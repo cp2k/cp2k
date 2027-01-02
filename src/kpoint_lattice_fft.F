@@ -44,6 +44,7 @@ MODULE kpoint_lattice_fft
    PUBLIC :: k_grid_to_cell_work_type, lattice_fft_shape, regular_kpoint_grid
    PUBLIC :: k_grid_to_cell_panel_width, k_grid_to_cell_pair_major_batch
    PUBLIC :: lattice_fft_prepare_geometry, lattice_fft_real_sink_type
+   PUBLIC :: cell_of_supercell_index, supercell_index_of_cell
 
    ! Largest deviation of N*k from an integer for a k-point of a regular mesh with N points
    REAL(KIND=dp), PARAMETER :: map_tolerance = 2.0E-10_dp
@@ -1135,5 +1136,38 @@ CONTAINS
       END DO
 
    END SUBROUTINE direct_cell_to_k
+
+! **************************************************************************************************
+!> \brief Cell (R1, R2, R3), 0 <= Ri < mesh_i, of the supercell that belongs to the k mesh, with
+!>        i_cell = 1 + R1 + mesh_1 (R2 + mesh_2 R3).
+!> \param i_cell index of the cell in the supercell
+!> \param mesh k mesh
+!> \return cell (R1, R2, R3)
+! **************************************************************************************************
+   PURE FUNCTION cell_of_supercell_index(i_cell, mesh) RESULT(R)
+      INTEGER, INTENT(IN)                                :: i_cell, mesh(3)
+      INTEGER                                            :: R(3)
+
+      R(1) = MODULO(i_cell - 1, mesh(1))
+      R(2) = MODULO((i_cell - 1)/mesh(1), mesh(2))
+      R(3) = (i_cell - 1)/(mesh(1)*mesh(2))
+   END FUNCTION cell_of_supercell_index
+
+! **************************************************************************************************
+!> \brief Index in the supercell, see cell_of_supercell_index, of the cell equal to R modulo the
+!>        k mesh.
+!> \param R any cell
+!> \param mesh k mesh
+!> \return index of the cell in the supercell
+! **************************************************************************************************
+   PURE FUNCTION supercell_index_of_cell(R, mesh) RESULT(i_cell)
+      INTEGER, INTENT(IN)                                :: R(3), mesh(3)
+      INTEGER                                            :: i_cell
+
+      INTEGER                                            :: R_mod(3)
+
+      R_mod = MODULO(R, mesh)
+      i_cell = 1 + R_mod(1) + mesh(1)*(R_mod(2) + mesh(2)*R_mod(3))
+   END FUNCTION supercell_index_of_cell
 
 END MODULE kpoint_lattice_fft

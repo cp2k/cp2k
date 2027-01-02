@@ -30,6 +30,8 @@ MODULE gw_ri_rs_kp_sigma_x_steep_terms
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE kpoint_coulomb_2c,               ONLY: basis_fourier_transforms
+   USE kpoint_lattice_fft,              ONLY: cell_of_supercell_index,&
+                                              supercell_index_of_cell
    USE lebedev,                         ONLY: get_number_of_lebedev_grid,&
                                               lebedev_grid
    USE mathconstants,                   ONLY: fourpi,&
@@ -223,7 +225,8 @@ CONTAINS
       coulomb_mesh = z_zero
       DO c = 1, n_kp_scf
          IF (MODULO(c, env%num_pe) /= env%mepos) CYCLE
-         CALL compensation_coulomb_matrix(bs_env, atom_positions, REAL(cell_of_class(c, mesh), dp)/REAL(mesh, dp), &
+         CALL compensation_coulomb_matrix(bs_env, atom_positions, &
+                                          REAL(cell_of_supercell_index(c, mesh), dp)/REAL(mesh, dp), &
                                           compensation_exponent, coulomb_mesh(:, :, c))
       END DO
       CALL env%sum(coulomb_mesh)
@@ -870,7 +873,7 @@ CONTAINS
          END IF
          DO j_kp = 1, n_kp_scf
             q_frac(:) = bs_env%kpoints_DOS%xkp(:, i_kp) - bs_env%kpoints_DOS%xkp(:, j_kp)
-            i_cls = class_of_cell(NINT(q_frac*mesh), mesh)
+            i_cls = supercell_index_of_cell(NINT(q_frac*mesh), mesh)
             DO alpha_p = 1, n_alpha
                DO alpha = 1, n_alpha
                   t(alpha, alpha_p) = t(alpha, alpha_p) + coulomb_mesh(comp_of_alpha(alpha), comp_of_alpha(alpha_p), i_cls)* &
@@ -1011,9 +1014,9 @@ CONTAINS
       ALLOCATE (cells(3, n_kp_scf), phase_q_R(n_kp_scf, n_kp_scf), phase_k_R(n_kp_scf, n_kp_scf), &
                 coulomb_R(n_comp, n_comp, n_kp_scf))
       DO i_cell = 1, n_kp_scf
-         cells(:, i_cell) = cell_of_class(i_cell, mesh)
+         cells(:, i_cell) = cell_of_supercell_index(i_cell, mesh)
          DO j_kp = 1, n_kp_scf
-            phase_q_R(j_kp, i_cell) = EXP(-gaussi*twopi*SUM(REAL(cell_of_class(j_kp, mesh)*cells(:, i_cell), dp)/ &
+            phase_q_R(j_kp, i_cell) = EXP(-gaussi*twopi*SUM(REAL(cell_of_supercell_index(j_kp, mesh)*cells(:, i_cell), dp)/ &
                                                             REAL(mesh, dp)))/REAL(n_kp_scf, dp)
             phase_k_R(j_kp, i_cell) = EXP(-gaussi*twopi*SUM(bs_env%kpoints_DOS%xkp(:, j_kp)*cells(:, i_cell)))
          END DO
@@ -1169,7 +1172,7 @@ CONTAINS
       n_cells_bvk = PRODUCT(mesh)
       ALLOCATE (bvk_cells(3, n_cells_bvk))
       DO i_cell = 1, n_cells_bvk
-         bvk_cells(:, i_cell) = cell_of_class(i_cell, mesh)
+         bvk_cells(:, i_cell) = cell_of_supercell_index(i_cell, mesh)
       END DO
       ! A mesh shifted by half a spacing (even Monkhorst-Pack) makes W_lc(R) e^{ik·R} t(R) change
       ! sign under R → R + N_i a_i: each grid point takes the image nearest to it, R_a + R + N m.
@@ -2671,7 +2674,8 @@ CONTAINS
                 g_conjugate_y(SIZE(coulomb_adjoint, 1)), g_gradient(SIZE(coulomb_adjoint, 1), 3))
       DO cls = 1, SIZE(coulomb_adjoint, 3)
          IF (MODULO(cls, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
-         CALL reciprocal_vectors_q_plus_G(bs_env, REAL(cell_of_class(cls, mesh), dp)/REAL(mesh, dp), &
+         CALL reciprocal_vectors_q_plus_G(bs_env, &
+                                          REAL(cell_of_supercell_index(cls, mesh), dp)/REAL(mesh, dp), &
                                           SQRT(K2_max_per_exponent_two_gaussians*compensation_exponent), K_vectors)
          DO i_G = 1, SIZE(K_vectors, 2)
             K = NORM2(K_vectors(:, i_G))
@@ -3053,22 +3057,6 @@ CONTAINS
    END FUNCTION gamma_index_of_kpoints_DOS
 
 ! **************************************************************************************************
-!> \brief Cell of class cls of the k mesh: (i1, i2, i3) with 0 <= i < mesh, cls = 1 + i1 + mesh1 (i2
-!>        + mesh2 i3).
-!> \param cls ...
-!> \param mesh ...
-!> \return ...
-! **************************************************************************************************
-   PURE FUNCTION cell_of_class(cls, mesh) RESULT(cell_index)
-      INTEGER, INTENT(IN)                                :: cls, mesh(3)
-      INTEGER                                            :: cell_index(3)
-
-      cell_index(1) = MODULO(cls - 1, mesh(1))
-      cell_index(2) = MODULO((cls - 1)/mesh(1), mesh(2))
-      cell_index(3) = (cls - 1)/(mesh(1)*mesh(2))
-   END FUNCTION cell_of_class
-
-! **************************************************************************************************
 !> \brief Phases e^{ik·R} of the cells R of a k mesh for the Bloch sum of a function f of two centres
 !>        with the distance vector d,
 !>
@@ -3082,7 +3070,7 @@ CONTAINS
 !> \param d distance vector in Cartesian coordinates
 !> \param shift_parity p
 !> \param k_frac k in fractional coordinates
-!> \param phase phase(R, k), R in the order of class_of_cell
+!> \param phase phase(R, k), R in the order of supercell_index_of_cell
 ! **************************************************************************************************
    PURE SUBROUTINE phases_of_nearest_cells(search, cell, d, shift_parity, k_frac, phase)
       TYPE(nearest_cell_search_type), INTENT(IN)         :: search
@@ -3103,8 +3091,8 @@ CONTAINS
       CALL nearest_cells(search, d, s, n_nearest, i_c, i_mesh_cell, weight)
       DO i = 1, n_nearest
          nearest_cell(:) = s + search%cells(:, i_c(i))
-         i_cell = class_of_cell(nearest_cell, search%nmesh)
-         L(:) = (nearest_cell - cell_of_class(i_cell, search%nmesh))/search%nmesh
+         i_cell = supercell_index_of_cell(nearest_cell, search%nmesh)
+         L(:) = (nearest_cell - cell_of_supercell_index(i_cell, search%nmesh))/search%nmesh
          sign_L = REAL(1 - 2*MODULO(SUM(shift_parity*L), 2), dp)
          DO i_kp = 1, SIZE(k_frac, 2)
             phase(i_cell, i_kp) = phase(i_cell, i_kp) + &
@@ -3134,19 +3122,5 @@ CONTAINS
       p(:) = MODULO(NINT(twice_shift), 2)
 
    END FUNCTION shift_parity_of_q_mesh
-
-! **************************************************************************************************
-!> \brief Class of cell R modulo the k mesh.
-!> \param R ...
-!> \param mesh ...
-!> \return ...
-! **************************************************************************************************
-   PURE FUNCTION class_of_cell(R, mesh) RESULT(cls)
-      INTEGER, INTENT(IN)                                :: R(3), mesh(3)
-      INTEGER                                            :: cls
-
-      cls = 1 + MODULO(R(1), mesh(1)) + mesh(1)*(MODULO(R(2), mesh(2)) + mesh(2)*MODULO(R(3), &
-                                                                                        mesh(3)))
-   END FUNCTION class_of_cell
 
 END MODULE gw_ri_rs_kp_sigma_x_steep_terms

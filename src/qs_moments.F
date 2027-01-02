@@ -63,7 +63,6 @@ MODULE qs_moments
                                               cp_fm_get_info,&
                                               cp_fm_release,&
                                               cp_fm_type
-   USE cp_parser_methods,               ONLY: read_float_object
    USE cp_result_methods,               ONLY: cp_results_erase,&
                                               put_results
    USE cp_result_types,                 ONLY: cp_result_type
@@ -78,17 +77,18 @@ MODULE qs_moments
                                               section_vals_val_get
    USE kinds,                           ONLY: default_string_length,&
                                               dp,&
-                                              int_8,&
-                                              max_line_length
+                                              int_8
    USE kpoint_k_r_trafo_simple,         ONLY: replicate_rs_matrices,&
                                               rs_to_kp
-   USE kpoint_methods,                  ONLY: kpoint_init_cell_index,&
+   USE kpoint_methods,                  ONLY: cells_and_mirror_cells_of_kpoints,&
+                                              kpoint_init_cell_index,&
                                               kpoint_initialize
    USE kpoint_transform,                ONLY: rskp_prepared_transform_type,&
                                               rskp_transform_evaluate,&
                                               rskp_transform_prepare,&
                                               rskp_transform_release
-   USE kpoint_types,                    ONLY: get_kpoint_info,&
+   USE kpoint_types,                    ONLY: bs_build_kpath,&
+                                              get_kpoint_info,&
                                               kpoint_create,&
                                               kpoint_env_type,&
                                               kpoint_release,&
@@ -110,7 +110,6 @@ MODULE qs_moments
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
-   USE physcon,                         ONLY: angstrom
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
@@ -134,7 +133,6 @@ MODULE qs_moments
    USE rt_propagation_types,            ONLY: get_rtp,&
                                               rt_prop_type
    USE soc_pseudopotential_methods,     ONLY: V_SOC_xyz_from_pseudopotential
-   USE string_utilities,                ONLY: uppercase
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -2772,8 +2770,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Get list of kpoints from input to compute dipole moment elements
 !> \param qs_env ...
-!> \param xkp ...
-!> \param special_pnts ...
+!> \param xkp band path, k-points of the input, or the k-points of the SCF
+!> \param special_pnts names of the special points of the band path, empty for all other points
 !> \author Shridhar Shanbhag
 ! **************************************************************************************************
    SUBROUTINE get_xkp_for_dipole_calc(qs_env, xkp, special_pnts)
@@ -2784,15 +2782,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'get_xkp_for_dipole_calc'
 
-      CHARACTER(LEN=default_string_length)               :: ustr
       CHARACTER(LEN=default_string_length), &
-         DIMENSION(:), POINTER                           :: spname, strptr
-      CHARACTER(LEN=max_line_length)                     :: error_message
-      INTEGER                                            :: handle, i, ik, ikk, ip, n_ptr, nkp, &
-                                                            npline
+         ALLOCATABLE, DIMENSION(:)                       :: spname
+      INTEGER                                            :: handle, ip, nkp, npline
       LOGICAL                                            :: explicit_kpnts, explicit_kpset
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: kspecial
-      REAL(KIND=dp), DIMENSION(3)                        :: kpptr
       REAL(KIND=dp), DIMENSION(3, 3)                     :: cart_hmat, hmat
       TYPE(cell_type), POINTER                           :: cell
       TYPE(kpoint_type), POINTER                         :: kpoint_work
@@ -2813,63 +2807,12 @@ CONTAINS
          CALL get_cell(cell, h=hmat)
          cart_hmat(:, :) = hmat(:, :)
          IF (cell%input_cell_canonicalized) cart_hmat(:, :) = cell%input_hmat(:, :)
+         CALL bs_build_kpath(kpset, 1, cart_hmat, -1, kspecial, spname, xkp)
          CALL section_vals_val_get(kpset, "NPOINTS", i_val=npline)
-         CALL section_vals_val_get(kpset, "UNITS", c_val=ustr)
-         CALL uppercase(ustr)
-         CALL section_vals_val_get(kpset, "SPECIAL_POINT", n_rep_val=n_ptr)
-         CPASSERT(n_ptr > 0)
-         ALLOCATE (kspecial(3, n_ptr))
-         ALLOCATE (spname(n_ptr))
-         DO ip = 1, n_ptr
-            CALL section_vals_val_get(kpset, "SPECIAL_POINT", i_rep_val=ip, c_vals=strptr)
-            IF (SIZE(strptr(:), 1) == 4) THEN
-               spname(ip) = strptr(1)
-               DO i = 1, 3
-                  CALL read_float_object(strptr(i + 1), kpptr(i), error_message)
-                  IF (LEN_TRIM(error_message) > 0) CPABORT(TRIM(error_message))
-               END DO
-            ELSE IF (SIZE(strptr(:), 1) == 3) THEN
-               spname(ip) = "not specified"
-               DO i = 1, 3
-                  CALL read_float_object(strptr(i), kpptr(i), error_message)
-                  IF (LEN_TRIM(error_message) > 0) CPABORT(TRIM(error_message))
-               END DO
-            ELSE
-               CPABORT("Input SPECIAL_POINT invalid")
-            END IF
-            SELECT CASE (ustr)
-            CASE ("B_VECTOR")
-               kspecial(1:3, ip) = kpptr(1:3)
-            CASE ("CART_ANGSTROM")
-               kspecial(1:3, ip) = (kpptr(1)*cart_hmat(1, 1:3) + &
-                                    kpptr(2)*cart_hmat(2, 1:3) + &
-                                    kpptr(3)*cart_hmat(3, 1:3))/twopi*angstrom
-            CASE ("CART_BOHR")
-               kspecial(1:3, ip) = (kpptr(1)*cart_hmat(1, 1:3) + &
-                                    kpptr(2)*cart_hmat(2, 1:3) + &
-                                    kpptr(3)*cart_hmat(3, 1:3))/twopi
-            CASE DEFAULT
-               CPABORT("Unknown unit <"//TRIM(ustr)//"> specified for k-point definition")
-            END SELECT
-         END DO
-         nkp = (n_ptr - 1)*npline + 1
-         CPASSERT(nkp >= 1)
-
-         ! Initialize environment and calculate MOs
-         ALLOCATE (xkp(3, nkp))
-         ALLOCATE (special_pnts(nkp))
+         ALLOCATE (special_pnts(SIZE(xkp, 2)))
          special_pnts(:) = ""
-         xkp(1:3, 1) = kspecial(1:3, 1)
-         ikk = 1
-         special_pnts(ikk) = spname(1)
-         DO ik = 2, n_ptr
-            DO ip = 1, npline
-               ikk = ikk + 1
-               xkp(1:3, ikk) = kspecial(1:3, ik - 1) + &
-                               REAL(ip, KIND=dp)/REAL(npline, KIND=dp)* &
-                               (kspecial(1:3, ik) - kspecial(1:3, ik - 1))
-            END DO
-            special_pnts(ikk) = spname(ik)
+         DO ip = 1, SIZE(spname)
+            special_pnts((ip - 1)*npline + 1) = spname(ip)
          END DO
          DEALLOCATE (spname, kspecial)
       ELSE IF (explicit_kpnts) THEN
@@ -3076,67 +3019,6 @@ CONTAINS
    END SUBROUTINE build_local_moment_matrix_rs_img
 
 ! **************************************************************************************************
-!> \brief Image-cell index covering the images of two kpoint environments and their mirrors -R.
-!>        Needed when the SCF neighbor list reaches further than sab_all (e.g. with HFX), so
-!>        that real-space matrices of both kinds can be replicated into one set of arrays.
-!> \param kp_a first kpoint environment (cell index initialised)
-!> \param kp_b second kpoint environment (cell index initialised)
-!> \param index_to_cell union image list, dim (3, n_images); allocated here, caller deallocates
-!> \param cell_to_index mapping of cell coordinates to the union image index (0 = not present);
-!>        allocated here, caller deallocates
-!> \author Shridhar Shanbhag
-! **************************************************************************************************
-   SUBROUTINE get_cell_index_union(kp_a, kp_b, index_to_cell, cell_to_index)
-      TYPE(kpoint_type), POINTER                         :: kp_a, kp_b
-      INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-
-      INTEGER                                            :: i, ic, isgn, n
-      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: list
-      INTEGER, DIMENSION(3)                              :: cell, itm
-      INTEGER, DIMENSION(:, :), POINTER                  :: itc_a, itc_b
-
-      NULLIFY (itc_a, itc_b)
-      CALL get_kpoint_info(kp_a, index_to_cell=itc_a)
-      CALL get_kpoint_info(kp_b, index_to_cell=itc_b)
-      CPASSERT(ASSOCIATED(itc_a))
-      CPASSERT(ASSOCIATED(itc_b))
-
-      DO i = 1, 3
-         itm(i) = MAX(MAXVAL(ABS(itc_a(i, :))), MAXVAL(ABS(itc_b(i, :))))
-      END DO
-      ALLOCATE (cell_to_index(-itm(1):itm(1), -itm(2):itm(2), -itm(3):itm(3)))
-      cell_to_index(:, :, :) = 0
-      ALLOCATE (list(3, 2*(SIZE(itc_a, 2) + SIZE(itc_b, 2))))
-
-      ! the images of kp_a keep their order, so index i of kp_a is index i of the union
-      n = 0
-      DO isgn = 1, -1, -2
-         DO ic = 1, SIZE(itc_a, 2)
-            cell(:) = isgn*itc_a(:, ic)
-            IF (cell_to_index(cell(1), cell(2), cell(3)) /= 0) CYCLE
-            n = n + 1
-            cell_to_index(cell(1), cell(2), cell(3)) = n
-            list(:, n) = cell(:)
-         END DO
-      END DO
-      DO isgn = 1, -1, -2
-         DO ic = 1, SIZE(itc_b, 2)
-            cell(:) = isgn*itc_b(:, ic)
-            IF (cell_to_index(cell(1), cell(2), cell(3)) /= 0) CYCLE
-            n = n + 1
-            cell_to_index(cell(1), cell(2), cell(3)) = n
-            list(:, n) = cell(:)
-         END DO
-      END DO
-
-      ALLOCATE (index_to_cell(3, n))
-      index_to_cell(:, :) = list(:, 1:n)
-      DEALLOCATE (list)
-
-   END SUBROUTINE get_cell_index_union
-
-! **************************************************************************************************
 !> \brief Calculate interband k-point dipole moments d_nm(k) = i<u_n|∇_k|u_m>, Berry curvature,
 !>        momentum and band energies for a periodic system for k-points
 !> \param qs_env ...
@@ -3236,7 +3118,8 @@ CONTAINS
 
       ! The SCF neighbor list (e.g. extended for HFX) can contain images not in sab_all, so the
       ! arrays S_rs, H_rs, D_rs are indexed by the union of both image sets (incl. mirrors -R)
-      CALL get_cell_index_union(kpoints_all, kpoints_scf, index_to_cell_all, cell_to_index_all)
+      CALL cells_and_mirror_cells_of_kpoints(kpoints_all, index_to_cell_all, cell_to_index_all, &
+                                             kp_b=kpoints_scf)
       n_img_all = SIZE(index_to_cell_all, 2)
 
       NULLIFY (moments_rs_img)
@@ -3550,7 +3433,8 @@ CONTAINS
 
       ! The SCF neighbor list (e.g. extended for HFX) can contain images not in sab_all, so the
       ! arrays S_rs, H_rs, D_rs, VSOC_rs are indexed by the union of both image sets (incl. -R)
-      CALL get_cell_index_union(kpoints_all, kpoints_scf, index_to_cell_all, cell_to_index_all)
+      CALL cells_and_mirror_cells_of_kpoints(kpoints_all, index_to_cell_all, cell_to_index_all, &
+                                             kp_b=kpoints_scf)
       n_img_all = SIZE(index_to_cell_all, 2)
 
       NULLIFY (moments_rs_img)

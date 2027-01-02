@@ -59,8 +59,7 @@ MODULE negf_methods
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
                                               dp
-   USE kpoint_types,                    ONLY: get_kpoint_info,&
-                                              kpoint_type
+   USE kpoint_types,                    ONLY: kpoint_type
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: pi,&
                                               twopi,&
@@ -98,8 +97,7 @@ MODULE negf_methods
                                               sr_shape_linear
    USE negf_io,                         ONLY: negf_read_matrix_from_file,&
                                               negf_restart_file_name
-   USE negf_matrix_utils,               ONLY: invert_cell_to_index,&
-                                              negf_copy_fm_submat_to_dbcsr,&
+   USE negf_matrix_utils,               ONLY: negf_copy_fm_submat_to_dbcsr,&
                                               negf_copy_sym_dbcsr_to_fm_submat
    USE negf_subgroup_types,             ONLY: negf_sub_env_create,&
                                               negf_sub_env_release,&
@@ -425,10 +423,9 @@ CONTAINS
 
       CHARACTER(LEN=default_string_length)               :: temperature_str
       COMPLEX(KIND=dp)                                   :: lbound_cpath, lbound_lpath, ubound_lpath
-      INTEGER                                            :: direction_axis_abs, handle, image, &
-                                                            ispin, nao, nimages, nspins, step
-      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: index_to_cell
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
+      INTEGER                                            :: cell_along_axis, direction_axis_abs, &
+                                                            handle, image, ispin, nao, nimages, &
+                                                            nspins, step
       LOGICAL                                            :: do_kpoints
       REAL(KIND=dp) :: delta_au, delta_Ef, energy_ubound_minus_fermi, fermi_level_guess, &
          fermi_level_max, fermi_level_min, nelectrons_guess, nelectrons_max, nelectrons_min, &
@@ -496,17 +493,6 @@ CONTAINS
             CALL cp_fm_create(rho_ao_fm, fm_struct)
          END IF
 
-         IF (do_kpoints) THEN
-            CALL get_kpoint_info(kpoints, cell_to_index=cell_to_index)
-         ELSE
-            ALLOCATE (cell_to_index(0:0, 0:0, 0:0))
-            cell_to_index(0, 0, 0) = 1
-         END IF
-
-         ALLOCATE (index_to_cell(3, nimages))
-         CALL invert_cell_to_index(cell_to_index, nimages, index_to_cell)
-         IF (.NOT. do_kpoints) DEALLOCATE (cell_to_index)
-
          IF (nspins == 1) THEN
             ! spin-restricted calculation: number of electrons must be doubled
             rscale = 2.0_dp
@@ -519,12 +505,14 @@ CONTAINS
          nelectrons_qs_cell1 = 0.0_dp
          IF (negf_control%contacts(contact_id)%force_env_index > 0) THEN
             DO image = 1, nimages
-               IF (index_to_cell(direction_axis_abs, image) == 0) THEN
+               cell_along_axis = 0
+               IF (do_kpoints) cell_along_axis = kpoints%index_to_cell(direction_axis_abs, image)
+               IF (cell_along_axis == 0) THEN
                   DO ispin = 1, nspins
                      CALL dbcsr_dot(rho_ao_qs_kp(ispin, image)%matrix, matrix_s_kp(1, image)%matrix, trace)
                      nelectrons_qs_cell0 = nelectrons_qs_cell0 + trace
                   END DO
-               ELSE IF (ABS(index_to_cell(direction_axis_abs, image)) == 1) THEN
+               ELSE IF (ABS(cell_along_axis) == 1) THEN
                   DO ispin = 1, nspins
                      CALL dbcsr_dot(rho_ao_qs_kp(ispin, image)%matrix, matrix_s_kp(1, image)%matrix, trace)
                      nelectrons_qs_cell1 = nelectrons_qs_cell1 + trace
@@ -545,8 +533,6 @@ CONTAINS
             negf_env%contacts(contact_id)%nelectrons_qs_cell0 = nelectrons_qs_cell0
             negf_env%contacts(contact_id)%nelectrons_qs_cell1 = nelectrons_qs_cell1
          END IF
-
-         DEALLOCATE (index_to_cell)
 
          IF (sub_env%ngroups > 1) THEN
             CALL cp_fm_release(matrix_s_fm)

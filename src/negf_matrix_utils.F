@@ -9,21 +9,23 @@
 !> \brief Helper routines to manipulate with matrices.
 ! **************************************************************************************************
 MODULE negf_matrix_utils
-   USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_finalize, &
-        dbcsr_get_block_p, dbcsr_init_p, dbcsr_p_type, dbcsr_put_block, dbcsr_release, dbcsr_set, &
-        dbcsr_transposed, dbcsr_type, dbcsr_type_no_symmetry
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
-   USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
-                                              dbcsr_deallocate_matrix_set
+   USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
+                                              dbcsr_copy,&
+                                              dbcsr_deallocate_matrix,&
+                                              dbcsr_get_block_p,&
+                                              dbcsr_init_p,&
+                                              dbcsr_p_type,&
+                                              dbcsr_set,&
+                                              dbcsr_type
+   USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE cp_fm_basic_linalg,              ONLY: cp_fm_scale_and_add
    USE cp_fm_types,                     ONLY: cp_fm_get_info,&
                                               cp_fm_get_submatrix,&
                                               cp_fm_set_submatrix,&
                                               cp_fm_type
    USE kinds,                           ONLY: dp
-   USE kpoint_types,                    ONLY: get_kpoint_info,&
-                                              kpoint_type
+   USE kpoint_methods,                  ONLY: desymmetrize_rs_matrix
+   USE kpoint_types,                    ONLY: kpoint_type
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type,&
                                               mp_request_type
@@ -32,12 +34,6 @@ MODULE negf_matrix_utils
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
    USE qs_kind_types,                   ONLY: qs_kind_type
-   USE qs_neighbor_list_types,          ONLY: get_iterator_info,&
-                                              neighbor_list_iterate,&
-                                              neighbor_list_iterator_create,&
-                                              neighbor_list_iterator_p_type,&
-                                              neighbor_list_iterator_release,&
-                                              neighbor_list_set_p_type
    USE qs_subsys_types,                 ONLY: qs_subsys_get,&
                                               qs_subsys_type
 #include "./base/base_uses.f90"
@@ -51,7 +47,6 @@ MODULE negf_matrix_utils
    PUBLIC :: number_of_atomic_orbitals, negf_copy_fm_submat_to_dbcsr, &
              negf_copy_sym_dbcsr_to_fm_submat
    PUBLIC :: negf_copy_contact_matrix, negf_reference_contact_matrix
-   PUBLIC :: invert_cell_to_index, get_index_by_cell
 
 CONTAINS
 
@@ -290,7 +285,7 @@ CONTAINS
 !> \param fm_cell0        extracted diagonal matrix block
 !> \param fm_cell1        extracted off-diagonal matrix block
 !> \param direction_axis  axis towards the secondary unit cell
-!> \param matrix_kp       set of DBCSR matrices
+!> \param matrix_kp       DBCSR matrices of one spin channel for all image cells, matrix_kp(1, :)
 !> \param atom_list0      list of atoms which belong to the primary contact unit cell
 !> \param atom_list1      list of atoms which belong to the secondary contact unit cell
 !> \param subsys          QuickStep subsystem
@@ -304,7 +299,7 @@ CONTAINS
                                        atom_list0, atom_list1, subsys, mpi_comm_global, kpoints)
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_cell0, fm_cell1
       INTEGER, INTENT(IN)                                :: direction_axis
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN), &
+      TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(IN), &
          POINTER                                         :: matrix_kp
       INTEGER, DIMENSION(:), INTENT(IN)                  :: atom_list0, atom_list1
       TYPE(qs_subsys_type), POINTER                      :: subsys
@@ -315,10 +310,9 @@ CONTAINS
 
       INTEGER                                            :: direction_axis_abs, handle, ic, ncell, &
                                                             rep
-      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: i_to_c
-      INTEGER, ALLOCATABLE, DIMENSION(:, :, :)           :: c_to_i
+      INTEGER, DIMENSION(:, :), POINTER                  :: i_to_c
       TYPE(dbcsr_p_type), ALLOCATABLE, DIMENSION(:)      :: matrix_cells_raw
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_nosym
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_nosym
 
       CALL timeset(routineN, handle)
 
@@ -326,7 +320,7 @@ CONTAINS
 
       direction_axis_abs = ABS(direction_axis)
 
-      CALL desymmetrize_matrix(matrix_kp, mat_nosym, c_to_i, i_to_c, kpoints)
+      CALL desymmetrize_rs_matrix(matrix_kp, mat_nosym, i_to_c, kpoints)
       ncell = SIZE(i_to_c, 2) ! update the number of cells
 
       ! 0 -- primary unit cell;
@@ -336,14 +330,14 @@ CONTAINS
       DO rep = -2, 2
          NULLIFY (matrix_cells_raw(rep)%matrix)
          CALL dbcsr_init_p(matrix_cells_raw(rep)%matrix)
-         CALL dbcsr_copy(matrix_cells_raw(rep)%matrix, mat_nosym(1)%matrix)
+         CALL dbcsr_copy(matrix_cells_raw(rep)%matrix, mat_nosym(1, 1)%matrix)
          CALL dbcsr_set(matrix_cells_raw(rep)%matrix, 0.0_dp)
       END DO
 
       DO ic = 1, ncell
          rep = i_to_c(direction_axis_abs, ic)
          IF (ABS(rep) <= 2) THEN
-            CALL dbcsr_add(matrix_cells_raw(rep)%matrix, mat_nosym(ic)%matrix, 1.0_dp, 1.0_dp)
+            CALL dbcsr_add(matrix_cells_raw(rep)%matrix, mat_nosym(1, ic)%matrix, 1.0_dp, 1.0_dp)
          END IF
       END DO
 
@@ -369,10 +363,7 @@ CONTAINS
                                             subsys, mpi_comm_global, do_upper_diag=.TRUE., do_lower=.TRUE.)
 
       ! clean up
-      DEALLOCATE (c_to_i, i_to_c)
-      DO ic = 1, ncell
-         CALL dbcsr_release(mat_nosym(ic)%matrix)
-      END DO
+      DEALLOCATE (i_to_c)
       CALL dbcsr_deallocate_matrix_set(mat_nosym)
       DO rep = -2, 2
          CALL dbcsr_deallocate_matrix(matrix_cells_raw(rep)%matrix)
@@ -633,229 +624,5 @@ CONTAINS
       DEALLOCATE (rank_contact, rank_device)
       CALL timestop(handle)
    END SUBROUTINE negf_reference_contact_matrix
-
-! **************************************************************************************************
-!> \brief Invert cell_to_index mapping between unit cells and DBCSR matrix images.
-!> \param cell_to_index  mapping: unit_cell -> image_index
-!> \param nimages        number of images
-!> \param index_to_cell  inverted mapping: image_index -> unit_cell
-!> \par History
-!>   * 10.2017 created [Sergey Chulkov]
-! **************************************************************************************************
-   SUBROUTINE invert_cell_to_index(cell_to_index, nimages, index_to_cell)
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      INTEGER, INTENT(IN)                                :: nimages
-      INTEGER, DIMENSION(3, nimages), INTENT(OUT)        :: index_to_cell
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'invert_cell_to_index'
-
-      INTEGER                                            :: handle, i1, i2, i3, image
-      INTEGER, DIMENSION(3)                              :: lbounds, ubounds
-
-      CALL timeset(routineN, handle)
-
-      index_to_cell(:, :) = 0
-      lbounds = LBOUND(cell_to_index)
-      ubounds = UBOUND(cell_to_index)
-
-      DO i3 = lbounds(3), ubounds(3) ! z
-         DO i2 = lbounds(2), ubounds(2) ! y
-            DO i1 = lbounds(1), ubounds(1) ! x
-               image = cell_to_index(i1, i2, i3)
-               IF (image > 0 .AND. image <= nimages) THEN
-                  index_to_cell(1, image) = i1
-                  index_to_cell(2, image) = i2
-                  index_to_cell(3, image) = i3
-               END IF
-            END DO
-         END DO
-      END DO
-
-      CALL timestop(handle)
-   END SUBROUTINE invert_cell_to_index
-
-! **************************************************************************************************
-!> \brief Helper routine to obtain index of a DBCSR matrix image by its unit cell replica.
-!>        Can be used with any usin cell.
-!> \param cell           indices of the unit cell
-!> \param cell_to_index  mapping: unit_cell -> image_index
-!> \return DBCSR matrix images
-!>                       (0 means there are no non-zero matrix elements in the image)
-!> \par History
-!>   * 10.2017 created [Sergey Chulkov]
-! **************************************************************************************************
-   PURE FUNCTION get_index_by_cell(cell, cell_to_index) RESULT(image)
-      INTEGER, DIMENSION(3), INTENT(IN)                  :: cell
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      INTEGER                                            :: image
-
-      IF (LBOUND(cell_to_index, 1) <= cell(1) .AND. UBOUND(cell_to_index, 1) >= cell(1) .AND. &
-          LBOUND(cell_to_index, 2) <= cell(2) .AND. UBOUND(cell_to_index, 2) >= cell(2) .AND. &
-          LBOUND(cell_to_index, 3) <= cell(3) .AND. UBOUND(cell_to_index, 3) >= cell(3)) THEN
-
-         image = cell_to_index(cell(1), cell(2), cell(3))
-      ELSE
-         image = 0
-      END IF
-   END FUNCTION get_index_by_cell
-
-! **************************************************************************************************
-!> \brief Desymmetrizes the KS or S matrices for one of spin components
-!> \param mat Hamiltonian or overlap matrices
-!> \param mat_nosym Desymmetrized Hamiltonian or overlap matrices
-!> \param cell_to_index Mapping of cell indices to linear RS indices
-!> \param index_to_cell Mapping of linear RS indices to cell indices
-!> \param kpoints Kpoint environment
-!> \par History
-!>   * 05.2020 created [Fabian Ducry]
-!>   * 11.2025 Modified for one spin component. [Dmitry Ryndyk]
-!> \author Fabian Ducry
-! **************************************************************************************************
-   SUBROUTINE desymmetrize_matrix(mat, mat_nosym, cell_to_index, index_to_cell, kpoints)
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN), &
-         POINTER                                         :: mat
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT), &
-         POINTER                                         :: mat_nosym
-      INTEGER, ALLOCATABLE, DIMENSION(:, :, :), &
-         INTENT(OUT)                                     :: cell_to_index
-      INTEGER, ALLOCATABLE, DIMENSION(:, :), INTENT(OUT) :: index_to_cell
-      TYPE(kpoint_type), INTENT(IN), POINTER             :: kpoints
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'desymmetrize_matrix'
-
-      INTEGER                                            :: handle, iatom, ic, icn, icol, irow, &
-                                                            jatom, ncell, nomirror, nx, ny, nz
-      INTEGER, DIMENSION(3)                              :: cell
-      INTEGER, DIMENSION(:, :), POINTER                  :: i2c
-      INTEGER, DIMENSION(:, :, :), POINTER               :: c2i
-      LOGICAL                                            :: found, lwtr
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_offdiag
-      TYPE(dbcsr_type)                                   :: mat_tr
-      TYPE(neighbor_list_iterator_p_type), &
-         DIMENSION(:), POINTER                           :: nl_iterator
-      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_nl
-
-      CALL timeset(routineN, handle)
-
-      i2c => kpoints%index_to_cell
-      c2i => kpoints%cell_to_index
-
-      ncell = SIZE(i2c, 2)
-
-      nx = MAX(ABS(LBOUND(c2i, 1)), ABS(UBOUND(c2i, 1)))
-      ny = MAX(ABS(LBOUND(c2i, 2)), ABS(UBOUND(c2i, 3)))
-      nz = MAX(ABS(LBOUND(c2i, 3)), ABS(UBOUND(c2i, 3)))
-      ALLOCATE (cell_to_index(-nx:nx, -ny:ny, -nz:nz))
-      cell_to_index(LBOUND(c2i, 1):UBOUND(c2i, 1), &
-                    LBOUND(c2i, 2):UBOUND(c2i, 2), &
-                    LBOUND(c2i, 3):UBOUND(c2i, 3)) = c2i
-
-      ! identify cells with no mirror img
-      nomirror = 0
-      DO ic = 1, ncell
-         cell = i2c(:, ic)
-         IF (cell_to_index(-cell(1), -cell(2), -cell(3)) == 0) THEN
-            nomirror = nomirror + 1
-         END IF
-      END DO
-
-      ! create the mirror imgs
-      ALLOCATE (index_to_cell(3, ncell + nomirror))
-      index_to_cell(:, 1:ncell) = i2c
-
-      nomirror = 0 ! count the imgs without mirror
-      DO ic = 1, ncell
-         cell = index_to_cell(:, ic)
-         IF (cell_to_index(-cell(1), -cell(2), -cell(3)) == 0) THEN
-            nomirror = nomirror + 1
-            index_to_cell(:, ncell + nomirror) = -cell
-            cell_to_index(-cell(1), -cell(2), -cell(3)) = ncell + nomirror
-         END IF
-      END DO
-      ncell = ncell + nomirror
-
-      CALL get_kpoint_info(kpoints, sab_nl=sab_nl)
-      ! allocate the nonsymmetric matrices and temporary off-diagonal transpose buffers
-      NULLIFY (mat_nosym, mat_offdiag)
-      CALL dbcsr_allocate_matrix_set(mat_nosym, ncell)
-      CALL dbcsr_allocate_matrix_set(mat_offdiag, ncell)
-      DO ic = 1, ncell
-         ALLOCATE (mat_nosym(ic)%matrix, mat_offdiag(ic)%matrix)
-         CALL dbcsr_create(matrix=mat_nosym(ic)%matrix, &
-                           template=mat(1)%matrix, &
-                           matrix_type=dbcsr_type_no_symmetry)
-         CALL cp_dbcsr_alloc_block_from_nbl(mat_nosym(ic)%matrix, sab_nl)
-         CALL dbcsr_set(mat_nosym(ic)%matrix, 0.0_dp)
-         CALL dbcsr_create(matrix=mat_offdiag(ic)%matrix, &
-                           template=mat(1)%matrix, &
-                           matrix_type=dbcsr_type_no_symmetry)
-      END DO
-
-      ! desymmetrize the matrix for real space printing
-      CALL neighbor_list_iterator_create(nl_iterator, sab_nl)
-      DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
-         CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, cell=cell)
-
-         ic = cell_to_index(cell(1), cell(2), cell(3))
-         icn = cell_to_index(-cell(1), -cell(2), -cell(3))
-         CPASSERT(icn > 0)
-
-         irow = iatom
-         icol = jatom
-         lwtr = .FALSE.
-         ! always copy from the top
-         IF (iatom > jatom) THEN
-            irow = jatom
-            icol = iatom
-            lwtr = .TRUE.
-         END IF
-
-         CALL dbcsr_get_block_p(matrix=mat(ic)%matrix, &
-                                row=irow, col=icol, block=block, found=found)
-         CPASSERT(found)
-
-         ! copy to M(R) at owned (iatom,jatom); collect off-diagonal blocks for M(-R) at (jatom,iatom)
-         IF (lwtr) THEN
-            CALL dbcsr_put_block(matrix=mat_nosym(ic)%matrix, &
-                                 row=iatom, col=jatom, block=TRANSPOSE(block))
-            CALL dbcsr_put_block(matrix=mat_offdiag(ic)%matrix, &
-                                 row=iatom, col=jatom, block=TRANSPOSE(block))
-         ELSE
-            CALL dbcsr_put_block(matrix=mat_nosym(ic)%matrix, &
-                                 row=iatom, col=jatom, block=block)
-            IF (iatom == jatom) THEN
-               CALL dbcsr_put_block(matrix=mat_nosym(icn)%matrix, &
-                                    row=iatom, col=jatom, block=TRANSPOSE(block))
-            ELSE
-               CALL dbcsr_put_block(matrix=mat_offdiag(ic)%matrix, &
-                                    row=iatom, col=jatom, block=block)
-            END IF
-         END IF
-      END DO
-      CALL neighbor_list_iterator_release(nl_iterator)
-
-      DO ic = 1, ncell
-         CALL dbcsr_finalize(mat_nosym(ic)%matrix)
-         CALL dbcsr_finalize(mat_offdiag(ic)%matrix)
-      END DO
-
-      DO ic = 1, ncell
-         cell = index_to_cell(:, ic)
-         icn = cell_to_index(-cell(1), -cell(2), -cell(3))
-         CPASSERT(icn > 0)
-         CALL dbcsr_create(matrix=mat_tr, template=mat(1)%matrix, &
-                           matrix_type=dbcsr_type_no_symmetry)
-         CALL dbcsr_transposed(mat_tr, mat_offdiag(ic)%matrix)
-         CALL dbcsr_add(mat_nosym(icn)%matrix, mat_tr, 1.0_dp, 1.0_dp)
-         CALL dbcsr_release(mat_tr)
-      END DO
-
-      CALL dbcsr_deallocate_matrix_set(mat_offdiag)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE desymmetrize_matrix
 
 END MODULE negf_matrix_utils

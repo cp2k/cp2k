@@ -45,6 +45,9 @@ MODULE casino_utils
                                               section_vals_val_get
    USE kinds,                           ONLY: default_path_length,&
                                               dp
+   USE kpoint_full_mesh_orbitals,       ONLY: diagonalization_gives_scf_orbitals,&
+                                              full_kpoint_mesh_with_orbitals,&
+                                              scf_has_all_kpoints
    USE kpoint_mo_symmetry_methods,      ONLY: orbital_atom_cell_shifts
    USE kpoint_types,                    ONLY: get_kpoint_env,&
                                               get_kpoint_info,&
@@ -63,9 +66,6 @@ MODULE casino_utils
                                               qs_kind_type
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
-   USE qs_wannier90,                    ONLY: diagonalization_gives_scf_orbitals,&
-                                              full_kpoint_mesh_with_orbitals,&
-                                              scf_has_all_kpoints
    USE string_utilities,                ONLY: lowercase
 #include "./base/base_uses.f90"
 

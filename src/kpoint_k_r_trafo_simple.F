@@ -554,37 +554,4 @@ CONTAINS
       array_rs(:, :) = array_rs(:, :) + (REAL(array_kp(:, :))*COS(phase) + &
                                          AIMAG(array_kp(:, :))*SIN(phase))*kpoints%wkp(ikp)
    END SUBROUTINE add_kp_to_rs
-! **************************************************************************************************
-!> \brief Calculates the inverse transform, assuming all kpoints are present on the given rank
-!> \param array_kp The input complex fm matrix, containing the k-space matrix elements
-!> \param array_rs The output real space matrix array
-!> \param cell The image cell of the target RS matrix
-!> \param kpoints Structure containing information about number, positions, weights etc. of kpoints
-!> \par History
-!>    05.2024 Created [Jan Wilhelm]
-!>    11.2025 Moved to general file [Stepan Marek]
-!> \note Part of transform in parallelism over k-points
-! **************************************************************************************************
-   SUBROUTINE kp_to_rs(array_kp, array_rs, cell, kpoints)
-      COMPLEX(KIND=dp), DIMENSION(:, :, :)               :: array_kp
-      REAL(KIND=dp), DIMENSION(:, :)                     :: array_rs
-      INTEGER, DIMENSION(3)                              :: cell
-      TYPE(kpoint_type), POINTER                         :: kpoints
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kp_to_rs'
-
-      INTEGER                                            :: handle, ikp
-
-      IF (kpoints%nkp /= SIZE(array_kp, 3)) CALL cp_abort(__LOCATION__, &
-                                                          "Provided kpoints and array_kp are inconsistent.")
-
-      CALL timeset(routineN, handle)
-
-      array_rs(:, :) = 0.0_dp
-      DO ikp = 1, kpoints%nkp
-         CALL add_kp_to_rs(array_kp(:, :, ikp), array_rs, cell, kpoints, ikp)
-      END DO
-
-      CALL timestop(handle)
-   END SUBROUTINE kp_to_rs
 END MODULE kpoint_k_r_trafo_simple

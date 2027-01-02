@@ -54,7 +54,8 @@ MODULE gw_ri_rs_kp_q0_corr
    USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal,&
                                               build_2c_coulomb_matrix_kp_dense
    USE kpoint_lattice_fft,              ONLY: k_grid_to_cell_fft
-   USE kpoint_methods,                  ONLY: kpoint_init_cell_index
+   USE kpoint_methods,                  ONLY: cells_and_mirror_cells_of_kpoints,&
+                                              kpoint_init_cell_index
    USE kpoint_transform,                ONLY: kp_transform_plan_create,&
                                               kp_transform_plan_type
    USE kpoint_types,                    ONLY: get_kpoint_info,&
@@ -164,8 +165,8 @@ CONTAINS
       END IF
       CALL kpoint_create(kpoints_all)
       CALL kpoint_init_cell_index(kpoints_all, sab_all, bs_env%para_env, n_img)
-      CALL gw_gamma_cell_index_union(kpoints_all, kpoints_scf, &
-                                     gwkp_env%gamma_corr_index_to_cell, gwkp_env%gamma_corr_cell_to_index)
+      CALL cells_and_mirror_cells_of_kpoints(kpoints_all, gwkp_env%gamma_corr_index_to_cell, &
+                                             gwkp_env%gamma_corr_cell_to_index, kp_b=kpoints_scf)
       CALL dbcsr_allocate_matrix_set(gwkp_env%gamma_corr_d, 3, SIZE(kpoints_all%index_to_cell, 2))
       CALL build_local_moment_matrix_rs_img(qs_env, gwkp_env%gamma_corr_d)
       CALL kp_transform_plan_create(gwkp_env%gamma_corr_plan, kpoints_all%sab_nl, &
@@ -3088,57 +3089,6 @@ CONTAINS
                  work, n_ao, z_zero, projected, n_virt)
       DEALLOCATE (work)
    END SUBROUTINE project_virtual_occupied
-
-! **************************************************************************************************
-!> \brief Collect SCF and position-operator image cells, including mirrored images.
-!> \param kp_a ...
-!> \param kp_b ...
-!> \param index_to_cell ...
-!> \param cell_to_index ...
-! **************************************************************************************************
-   SUBROUTINE gw_gamma_cell_index_union(kp_a, kp_b, index_to_cell, cell_to_index)
-      TYPE(kpoint_type), POINTER                         :: kp_a, kp_b
-      INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-
-      INTEGER                                            :: i, ic, isgn, n
-      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: list
-      INTEGER, DIMENSION(3)                              :: image, max_image
-      INTEGER, DIMENSION(:, :), POINTER                  :: itc_a, itc_b
-
-      NULLIFY (itc_a, itc_b)
-      CALL get_kpoint_info(kp_a, index_to_cell=itc_a)
-      CALL get_kpoint_info(kp_b, index_to_cell=itc_b)
-      CPASSERT(ASSOCIATED(itc_a) .AND. ASSOCIATED(itc_b))
-      DO i = 1, 3
-         max_image(i) = MAX(MAXVAL(ABS(itc_a(i, :))), MAXVAL(ABS(itc_b(i, :))))
-      END DO
-      ALLOCATE (cell_to_index(-max_image(1):max_image(1), -max_image(2):max_image(2), &
-                              -max_image(3):max_image(3)), source=0)
-      ALLOCATE (list(3, 2*(SIZE(itc_a, 2) + SIZE(itc_b, 2))))
-      n = 0
-      DO isgn = 1, -1, -2
-         DO ic = 1, SIZE(itc_a, 2)
-            image = isgn*itc_a(:, ic)
-            IF (cell_to_index(image(1), image(2), image(3)) /= 0) CYCLE
-            n = n + 1
-            cell_to_index(image(1), image(2), image(3)) = n
-            list(:, n) = image
-         END DO
-      END DO
-      DO isgn = 1, -1, -2
-         DO ic = 1, SIZE(itc_b, 2)
-            image = isgn*itc_b(:, ic)
-            IF (cell_to_index(image(1), image(2), image(3)) /= 0) CYCLE
-            n = n + 1
-            cell_to_index(image(1), image(2), image(3)) = n
-            list(:, n) = image
-         END DO
-      END DO
-      ALLOCATE (index_to_cell(3, n))
-      index_to_cell = list(:, 1:n)
-      DEALLOCATE (list)
-   END SUBROUTINE gw_gamma_cell_index_union
 
 ! **************************************************************************************************
 !> \brief Zero-wave-vector Fourier value of the selected RI metric kernel.

@@ -64,8 +64,8 @@ MODULE trexio_utils
    USE kinds, ONLY: default_string_length
    USE kpoint_types, ONLY: kpoint_env_type, &
                            get_kpoint_info, get_kpoint_env, kpoint_release
-   USE qs_wannier90, ONLY: diagonalization_gives_scf_orbitals, full_kpoint_mesh_with_orbitals, &
-                           scf_has_all_kpoints
+   USE kpoint_full_mesh_orbitals, ONLY: diagonalization_gives_scf_orbitals, &
+                                        full_kpoint_mesh_with_orbitals, scf_has_all_kpoints
    USE trexio, ONLY: trexio_open, trexio_close, &
                      TREXIO_HDF5, TREXIO_SUCCESS, &
                      trexio_string_of_error, trexio_t, trexio_exit_code, &
