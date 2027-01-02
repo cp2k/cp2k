@@ -309,7 +309,8 @@ CONTAINS
 !>        is added at q = 0: S leaves out only k = 0, and V(0) of a slab is finite and kept as it
 !>        is. In 1D, ⟨F⟩_BZ = 0, and the Ewald sum of V(0) subtracts the same -(2/L) F(q) from its
 !>        charge term (sum_ewald_reciprocal).
-!>        Not included: the direction-dependent q⁰ term at q = 0 of Γ-centred 3D meshes.
+!>        Not included: the direction-dependent q⁰ term at q = 0 of Γ-centred 3D meshes; the
+!>        Hartree-Fock exchange adds Δv of ri_rs_kp_nearest_image_exchange.
 !>        Prints E^EXX without the correction and the correction.
 !> \param hmat cell vectors a_i as columns
 !> \param periodic periodic directions of the cell

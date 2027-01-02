@@ -63,7 +63,7 @@ MODULE ri_rs_kp_X_ll_fft
              X_ll_fft_batch_bytes, ll_indices, ll_images_at_k_points, max_number_of_nearest_cells, &
              nearest_cells, prepare_nearest_cell_search, &
              fill_conjugate_ll, mpi_batches_of_ll, pack_ll_columns, send_receive_ll_batch, &
-             schedule_ll_columns
+             schedule_ll_columns, integer_vectors
 
    ! RI columns per column_batch of the projection of (r_l, r_l') onto the RI basis
    INTEGER, PARAMETER :: ri_columns_per_batch = 64

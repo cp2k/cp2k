@@ -100,7 +100,7 @@ MODULE bibliography
                             Hanasaki2025, Graml2026, Graml2026b, Tan2025, Broyden1965, Johnson1988, Kerker1981, &
                             FuHo1983, MethfesselPaxton1989, Marzari1999, dosSantos2023, Mermin1965, &
                             KuhneHeskeProdan2020, Schreder2021, Schreder2024_1, &
-                            Shiga2022, Lindh1995, Chai2024a, Rullan2026, Sundararaman2017, Andreussi2019, &
+                            Shiga2022, Lindh1995, Chai2024a, Rullan2026, Sundararaman2013, Sundararaman2017, Andreussi2019, &
                             Chai2025a, Neugebauer2023, Chai2024b, Moynihan2017, Cococcioni2005, &
                             Cances2000, Herbst2022, Zhang2025, Zhang2026, Gresch2017, Soluyanov2011, Dixon2023, Doll2025, &
                             Wong2026, Loring2015, EsteveParedes2023, Cerjan2023, Bairnsfather2026, Davidson1975, &
@@ -2454,6 +2454,14 @@ CONTAINS
                          title=" Revisiting the mechanism of long-lived luminescence in host/guest organic crystals ", &
                          source="J. Mater. Chem. C", volume="", pages="", &
                          year=2026, doi="10.1039/D6TC00367B")
+
+      CALL add_reference(key=Sundararaman2013, &
+                         authors=s2a("R. Sundararaman", "T. A. Arias"), &
+                         title="Regularization of the Coulomb singularity in exact exchange by "// &
+                         "Wigner-Seitz truncated interactions: Towards chemical accuracy in "// &
+                         "nontrivial systems", &
+                         source="Phys. Rev. B", volume="87", pages="165122", &
+                         year=2013, doi="10.1103/PhysRevB.87.165122")
 
       CALL add_reference(key=Sundararaman2017, &
                          authors=s2a("R. Sundararaman", "W. A. Goddard III", "T. A. Arias"), &

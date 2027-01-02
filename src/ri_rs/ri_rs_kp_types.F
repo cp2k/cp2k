@@ -35,9 +35,26 @@ MODULE ri_rs_kp_types
 
    PUBLIC :: analytic_pair_type, pair_slot_type, ao_image_type, quadrature_block_values_type, &
              X_ll_fft_batch_type, X_ll_fft_type, ll_segment_type, grid_blocks_type, &
-             radial_interpolation_type, nearest_cell_search_type, ri_matrix_of_q_type, &
+             radial_interpolation_type, nearest_cell_search_type, nearest_image_correction_type, &
+             ri_matrix_of_q_type, &
              ri_rs_kp_type, space_group_type, d_lP_quadrature_grid_type, ri_rs_kp_release, &
              ri_rs_translation_map_type, X_ll_fft_release
+
+   ! Fourier coefficients Δv(p) of 1/r of the nearest periodic image minus the interaction of all
+   ! images, for all p = Σ_i n_i b_i with the reciprocal lattice vectors b_i of the supercell
+   ! (create_nearest_image_correction)
+   TYPE nearest_image_correction_type
+      ! .TRUE. for the exchange of a crystal periodic in x, y and z with 1/r or erf(ω r)/r
+      LOGICAL                                   :: is_used = .FALSE.
+      ! Supercell of the q mesh; Δv(p) = 0 for |p| > p_max; largest |n_i|
+      REAL(KIND=dp)                             :: supercell(3, 3) = 0.0_dp, p_max = -1.0_dp
+      INTEGER                                   :: n_max(3) = 0
+      ! Δv(p) (second index 0), zero for p = 0, and for runs with forces ∂Δv(p)/∂ε_cd (second index
+      ! c + 3 (d - 1)); first index: index_of_p
+      REAL(KIND=dp), ALLOCATABLE                :: delta_v(:, :)
+      ! Δv(0) and ∂Δv(0)/∂ε_cd
+      REAL(KIND=dp)                             :: delta_v_zero = 0.0_dp, delta_v_zero_strain(3, 3) = 0.0_dp
+   END TYPE nearest_image_correction_type
 
    ! Fit coefficients Z_lP(q) and RI matrices of RI-RS with k-points
    TYPE ri_rs_kp_type
@@ -78,6 +95,8 @@ MODULE ri_rs_kp_types
       REAL(dp)                                  :: coulomb_zero_weight = 0.0_dp
       ! HFX slab correction, only on the rank that owns q = 0 and only for derivatives.
       COMPLEX(dp), ALLOCATABLE                  :: slab_charge(:)
+      ! Hartree-Fock in a crystal: 1/r of the nearest periodic image
+      TYPE(nearest_image_correction_type)       :: nearest_image_correction = nearest_image_correction_type()
       ! Derivatives: M(q) = U λ Uᴴ of the owned q, Uᴴ V(q) U, M(0) = U λ Uᴴ
       COMPLEX(dp), ALLOCATABLE                  :: metric_vectors(:, :, :), &
                                                    coulomb_in_metric_eigenbasis_q(:, :, :), &

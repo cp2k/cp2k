@@ -117,14 +117,24 @@ proportional to $a+b$, so it vanishes for `SHORTRANGE`. In three dimensions the 
 uses the AO overlap. In a slab the $1/|\mathbf{q}|$ correction uses the charges of the fitted pair
 densities, as in RI-RS RPA. It enters $\mathbf{V}^\text{x}(\mathbf{0})$ before the RI fit.
 
+In three dimensions with k-points, the long-range part of the interaction, $(a+b)/r$ at large
+distances, acts only between nearest periodic images of the Born-von Karman supercell. Where several
+images are almost equally far away, CP2K takes a smooth average over them. In insulators, the error
+of the exchange energy then decreases exponentially with the number of k-points per direction, down
+to the accuracy of the RI fit, and not only as $1/N_k$. The energy of a coarse mesh that contains
+the $\Gamma$-point can be farther from the converged value than with the interaction of all images,
+because the two errors of the k mesh no longer cancel in part. Short-range exchange (`SHORTRANGE`)
+does not need this step.
+
 The $b\,\text{erf}(\omega_\text{x} r)/r$ part also has a finite charge term at
 $\mathbf{q}+\mathbf{G}=\mathbf{0}$. It is $-\pi b/(\Omega\,\omega_\text{x}^2)$ for a bulk cell of
 volume $\Omega$ and $-2\sqrt{\pi} b/(A\,\omega_\text{x})$ for a slab of area $A$. CP2K evaluates
 this term with the AO overlap and retains the integral along the slab normal in the Ewald sum.
 
 The formula for $V^\text{x}_{\ell\ell'}(\mathbf{q})$ is the one of the exchange energy of RI-RS RPA
-in CP2K. The formulas for $D^\sigma_{\ell\ell'}(\mathbf{k})$, $K^\sigma_{\mu\nu}(\mathbf{k})$ and
-$E_\text{x}$ were derived for this implementation.
+in CP2K, which keeps the interaction with all periodic images. The formulas for
+$D^\sigma_{\ell\ell'}(\mathbf{k})$, $K^\sigma_{\mu\nu}(\mathbf{k})$ and $E_\text{x}$ were derived
+for this implementation.
 
 ## Simple example (HSE06 for silicon)
 
@@ -326,9 +336,12 @@ The implementation follows the RI-RS *GW* algorithm for large systems \[[](#Tyag
   a warning otherwise.
 - **$\mathbf{G}=\mathbf{0}$ term.** In a three-dimensional cell, the $\mathbf{G}=\mathbf{0}$ term of
   the lattice sum of the exchange interaction is added analytically to $K^\sigma_{\mu\nu}$ and
-  $E_\text{x}$ through the overlap matrix, as with k-points. A supercell of $N \times N \times N$
-  unit cells then gives the energy of the k-point calculation on an $N \times N \times N$ mesh that
-  contains the $\Gamma$-point. In a two-dimensional cell, the constant part of the
+  $E_\text{x}$ through the overlap matrix, as with k-points. With short-range exchange (HSE06), a
+  supercell of $N \times N \times N$ unit cells then gives the energy of the k-point calculation on
+  an $N \times N \times N$ mesh that contains the $\Gamma$-point. With long-range exchange
+  (Hartree-Fock, PBE0, `MIX_CL`), the two energies differ, because only the calculation with
+  k-points restricts the interaction to the nearest periodic image; the difference vanishes for
+  large supercells. In a two-dimensional cell, the constant part of the
   $\mathbf{G}_\parallel=\mathbf{0}$ term is added in the same way.
 
 ### Example (HSE06 for a silicon supercell)
@@ -398,7 +411,7 @@ The advice on the SCF guess, on `RI_AO_RATIO` and on `RS_AO_RATIO` of the
 - **Size of the cell**: the supercell replaces the k-point mesh and is a convergence parameter.
 - **Accuracy**: for silicon, diamond and LiF, the $3 \times 3 \times 3$ supercell and the k-point
   calculation on the $3 \times 3 \times 3$ mesh agree within $5\cdot10^{-7}$ Ha per unit cell in the
-  total energy (HF, PBE0 and HSE06, `RI_AO_RATIO 3`). Such a comparison needs the same
+  total energy (HSE06, `RI_AO_RATIO 3`). Such a comparison needs the same
   [TIKHONOV](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.TIKHONOV),
   [REGULARIZATION_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.REGULARIZATION_RI) and
   `RI_CUTOFF_ATTENUATION` in both inputs (the defaults differ), `D_LP_COMPUTATION ANALYTIC`, the

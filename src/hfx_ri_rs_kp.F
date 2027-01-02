@@ -20,12 +20,14 @@
 !>
 !>        α the fraction of HFX, s = 1/2 (RKS, D and P of both spins) or 1 (UKS, D^σ and
 !>        P^σ of each spin), V_ll'(R) the RI-RS Coulomb interaction of the grid
-!>        points (coulomb_interaction_of_ll). The overlap term contains the finite charge term
-!>        of erf(ω r)/r and, in 3D, the 1/q² singularity. In a slab the 1/|q| singularity is
-!>        weighted by the fitted pair charges, so its correction belongs in V(0). This gives the
-!>        exact-exchange energy E^EXX of RI-RS RPA with k-points
-!>        (compute_exchange_energy_ri_rs) for a general density matrix instead of occupied orbitals,
-!>        derived here.
+!>        points (coulomb_interaction_of_ll). The overlap term contains the part with q + G = 0 of
+!>        the interaction: the finite term of erf(ω r)/r and, in 3D, the correction of the 1/q²
+!>        singularity and Δv(0) of the correction for the nearest image
+!>        (ri_rs_kp_nearest_image_exchange). In a slab the 1/|q| singularity is weighted by the
+!>        fitted pair charges, so its correction belongs in V(0). For a slab, E_x is the
+!>        exact-exchange energy E^EXX of RI-RS RPA with k-points (compute_exchange_energy_ri_rs),
+!>        written for a general density matrix. In 3D they differ: E^EXX of RI-RS RPA has the
+!>        interaction of all images.
 !>        The HFX matrix K(k) = N_k ∂E_x/∂P(k)ᵀ and its images K(R) are the exact derivative
 !>        of E_x with respect to the images P(R) of the SCF, so that E_x = 1/2 Σ_R Tr[K(R) P(R)].
 !>        The response forces of a linear-response kernel evaluate the forces twice, for P + D and
@@ -120,16 +122,17 @@ MODULE hfx_ri_rs_kp
         X_ll_k_to_cells, Z_lP_charge_column_prefactor, accumulate_exchange_phi_z, &
         add_exchange_energy_singular_correction, add_ll_matrices_times_vectors, &
         ao_bloch_sums_on_grid, budget_after_reserve, columns_per_mpi_batch, complex_bytes, &
-        compute_G_ll_k_from_MOs, compute_ri_interaction_q, eps_kpoint, erfc_zero_mode, &
-        exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
-        exchange_singular_correction_virial, finish_exchange_derivatives, &
-        forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &
-        forces_stress_from_metric_and_coulomb, full_k_mesh_of_scf, &
-        grid_and_auto_ri_from_first_geometry, library_bytes, ll_fft_and_coulomb_matrices, &
-        ll_images_at_k_points, ll_indices, mesh_points_in_exchange_order, &
-        metric_and_coulomb_adjoints, min_screening_exponent, read_ri_rs_input, real_bytes, &
-        ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
-        ri_rs_kp_create, set_ri_rs_kp_defaults, store_grid_and_auto_ri_of_first_geometry
+        compute_G_ll_k_from_MOs, compute_ri_interaction_q, create_nearest_image_correction, &
+        eps_kpoint, erfc_zero_mode, exchange_energy_and_derivative_from_Phi_PQ, &
+        exchange_operator_times_orbitals, exchange_singular_correction_virial, &
+        finish_exchange_derivatives, forces_stress_from_ao_values, &
+        forces_stress_from_fit_coefficients, forces_stress_from_metric_and_coulomb, &
+        full_k_mesh_of_scf, grid_and_auto_ri_from_first_geometry, library_bytes, &
+        ll_fft_and_coulomb_matrices, ll_images_at_k_points, ll_indices, &
+        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, min_screening_exponent, &
+        read_ri_rs_input, real_bytes, ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, &
+        ri_rs_first_geometry_type, ri_rs_kp_create, set_ri_rs_kp_defaults, &
+        store_grid_and_auto_ri_of_first_geometry
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
 
@@ -596,8 +599,8 @@ CONTAINS
 !>        not the one after the last diagonalisation) and the cells R nearest to r_l - r_l'
 !>        (ll_images_at_k_points). a (overlap_coefficient) is the part of the q = 0 interaction that
 !>        V_ll'(R) does not contain: the finite charge term of erf(ω r)/r and, in 3D, the correction
-!>        of the 1/|q|² singularity. The charges Q_l of the grid points are fitted to the
-!>        overlap matrix (charges_fitted_to_overlap),
+!>        of the 1/|q|² singularity and Δv(0) of the nearest image. The charges Q_l of the grid points
+!>        are fitted to the overlap matrix (charges_fitted_to_overlap),
 !>
 !>          Σ_l Q_l ϕ_μ(k,r_l)* ϕ_ν(k,r_l) ≈ S_μν(k).
 !>
@@ -1128,7 +1131,8 @@ CONTAINS
          POINTER                                         :: sab_ao
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
 
-      IF (ri_rs_hfx%overlap_coefficient == 0.0_dp) RETURN
+      IF (ri_rs_hfx%overlap_coefficient == 0.0_dp .AND. &
+          .NOT. ri_rs_hfx%ri_rs_kp%nearest_image_correction%is_used) RETURN
 
       CALL get_qs_env(qs_env, natom=natom, ks_env=ks_env, dft_control=dft_control)
       CALL ao_basis_overlap(qs_env, matrix_s, ao_basis_type, sab_ao)
@@ -1155,13 +1159,16 @@ CONTAINS
       END DO
       CALL para_env%sum(squared_occupation_sum)
 
-      ! Only the 3D singularity uses the exact overlap. E_0 scales as 1/Ω or 1/A.
+      ! -∂a/∂ε (s/N_k) Σ f² with a of overlap_coefficient_and_slab_shift: in 3D, the Madelung constant
+      ! and -Δv(0)/2, both with the factor b_C + b_LR. The erf term scales as 1/Ω or 1/A.
       scale_a_b = ri_rs_hfx%scale_coulomb + ri_rs_hfx%scale_long_range
-      IF (scale_a_b /= 0.0_dp .AND. ALL(ri_rs_hfx%ri_rs%cell%perd == 1)) THEN
+      IF (ri_rs_hfx%ri_rs_kp%nearest_image_correction%is_used) THEN
          CALL exchange_singular_correction_virial(ri_rs_hfx%ri_rs%cell%hmat, &
                                                   ri_rs_hfx%ri_rs%cell%perd, &
                                                   ri_rs_hfx%qpoints%xkp(1:3, 1:nkp), &
                                                   scale_a_b*squared_occupation_sum, virial)
+         virial(:, :) = virial + 0.5_dp*scale_a_b*squared_occupation_sum* &
+                        ri_rs_hfx%ri_rs_kp%nearest_image_correction%delta_v_zero_strain
       END IF
       energy_at_q_zero = squared_occupation_sum*ri_rs_hfx%erf_coefficient
       DO i = 1, 3
@@ -1433,6 +1440,56 @@ CONTAINS
    END FUNCTION hfx_ll_batches
 
 ! **************************************************************************************************
+!> \brief Coefficient a of the overlap term of E_x, the part with q + G = 0 of the interaction
+!>        b_C/r + b_LR erf(ω r)/r. In 3D,
+!>
+!>          a = b_LR v_0/(2 N_q) + (b_C + b_LR) [C - Δv(0)]/2
+!>
+!>        with v_0 of erfc_zero_mode, the Madelung constant C of the supercell of the q mesh and Δv(0)
+!>        of the correction for the nearest periodic image, which is set up here. In a slab, the
+!>        correction of the 1/|q| singularity is not in a, but a shift of V(q = 0) for the charges
+!>        of the RI functions.
+!> \param ri_rs_hfx cell, q mesh and interaction; a is set
+!> \param slab_shift factor of the charges c cᴴ in V(q = 0), zero in 3D
+! **************************************************************************************************
+   SUBROUTINE overlap_coefficient_and_slab_shift(ri_rs_hfx, slab_shift)
+      TYPE(hfx_ri_rs_kp_type), INTENT(INOUT)             :: ri_rs_hfx
+      REAL(KIND=dp), INTENT(OUT)                         :: slab_shift
+
+      REAL(KIND=dp)                                      :: scale, singular_coefficient
+
+      slab_shift = 0.0_dp
+      ASSOCIATE (cell => ri_rs_hfx%ri_rs%cell, q => ri_rs_hfx%qpoints, &
+                 nearest_image => ri_rs_hfx%ri_rs_kp%nearest_image_correction)
+         IF (ri_rs_hfx%scale_long_range /= 0.0_dp) THEN
+            ri_rs_hfx%erf_coefficient = ri_rs_hfx%scale_long_range* &
+                                        erfc_zero_mode(cell, ri_rs_hfx%omega_long_range)/ &
+                                        (2.0_dp*REAL(q%nkp, dp))
+         END IF
+         ri_rs_hfx%overlap_coefficient = ri_rs_hfx%erf_coefficient
+         scale = ri_rs_hfx%scale_coulomb + ri_rs_hfx%scale_long_range
+         IF (scale == 0.0_dp) RETURN
+         ! (b_C + b_LR) C/2
+         singular_coefficient = 0.0_dp
+         CALL add_exchange_energy_singular_correction(cell%hmat, cell%perd, q%xkp, scale, -1, &
+                                                      singular_coefficient)
+         IF (ALL(cell%perd == 1)) THEN
+            CALL create_nearest_image_correction( &
+               nearest_image, MERGE(9, 0, ri_rs_hfx%ri_rs%forces_in_run), &
+               ri_rs_hfx%ri_rs%para_env, cell%hmat, q%nkp_grid)
+            ri_rs_hfx%overlap_coefficient = ri_rs_hfx%overlap_coefficient + &
+                                            singular_coefficient - 0.5_dp*scale*nearest_image%delta_v_zero
+            IF (ri_rs_hfx%ri_rs%unit_nr > 0) WRITE (ri_rs_hfx%ri_rs%unit_nr, '(T2,A,T68,A)') &
+               "RI_RS| Coulomb interaction 1/r in the exchange", "NEAREST IMAGE"
+         ELSE
+            CPASSERT(ri_rs_hfx%ri_rs_kp%iq_zero > 0)
+            slab_shift = -2.0_dp*REAL(q%nkp, dp)*singular_coefficient
+         END IF
+      END ASSOCIATE
+
+   END SUBROUTINE overlap_coefficient_and_slab_shift
+
+! **************************************************************************************************
 !> \brief RI-RS HFX data of a geometry: input, RI-RS grid points r_l, AUTO_RI basis φ_P, fit
 !>        coefficients Z_lP(q), Coulomb interaction V_ll'(R) of the grid points, AOs ϕ_μ(k,r_l)
 !>        on the grid, the overlap S_μν(k) at the k points and its coefficient a.
@@ -1457,7 +1514,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_hfx_ri_rs_kp'
 
       INTEGER                                            :: handle, i, n_batches
-      REAL(KIND=dp)                                      :: correction, scale, slab_shift
+      REAL(KIND=dp)                                      :: slab_shift
       TYPE(coulomb_operator_type)                        :: ri_metric
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_local
       TYPE(cp_fm_struct_type), POINTER                   :: layout, ri_local
@@ -1512,28 +1569,11 @@ CONTAINS
       ALLOCATE (ri_rs_hfx%charges_fitted_to_overlap, SOURCE=REAL(ri_rs_hfx%ri_rs_kp%Z_lP_zero(:, 1, 1), dp)/ &
                 Z_lP_charge_column_prefactor(ri_rs_hfx%ri_rs_kp))
 
-      ! 6. The constant erf term contributes -v_0/(2 N_q) per unit of (s/N_k) Σ f².
-      !    The 3D singularity uses the same AO overlap. In 2D the fitted charges c
-      !    enter V(0) through -2 N_q C c cᴴ before fitting W(q) = M⁻¹(q) V(q) M⁻¹(q).
-      ASSOCIATE (cell => ri_rs_hfx%ri_rs%cell, q => ri_rs_hfx%qpoints)
-         IF (ri_rs_hfx%scale_long_range /= 0.0_dp) THEN
-            ri_rs_hfx%erf_coefficient = ri_rs_hfx%scale_long_range*erfc_zero_mode(cell, ri_rs_hfx%omega_long_range)/ &
-                                        (2.0_dp*REAL(q%nkp, dp))
-         END IF
-         ri_rs_hfx%overlap_coefficient = ri_rs_hfx%erf_coefficient
-         slab_shift = 0.0_dp
-         scale = ri_rs_hfx%scale_coulomb + ri_rs_hfx%scale_long_range
-         IF (scale /= 0.0_dp) THEN
-            correction = 0.0_dp
-            CALL add_exchange_energy_singular_correction(cell%hmat, cell%perd, q%xkp, scale, -1, correction)
-            IF (ALL(cell%perd == 1)) THEN
-               ri_rs_hfx%overlap_coefficient = ri_rs_hfx%overlap_coefficient + correction
-            ELSE
-               CPASSERT(ri_rs_hfx%ri_rs_kp%iq_zero > 0)
-               slab_shift = -2.0_dp*REAL(q%nkp, dp)*correction
-            END IF
-         END IF
-      END ASSOCIATE
+      ! 6. Coefficient a of the overlap term and Coulomb interaction of the RI functions,
+      !
+      !      W(q) = M⁻¹(q) V(q) M⁻¹(q)
+      !
+      CALL overlap_coefficient_and_slab_shift(ri_rs_hfx, slab_shift)
       CALL cp_fm_struct_create(ri_local, context=blacs_local, nrow_global=ri_rs_hfx%ri_rs_kp%n_RI, &
                                ncol_global=ri_rs_hfx%ri_rs_kp%n_RI)
       layout => cp_cfm_local_diag_layout(ri_local)
