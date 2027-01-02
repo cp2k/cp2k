@@ -40,6 +40,7 @@ MODULE cp_cfm_basic_linalg
              cp_cfm_column_scale, &
              cp_cfm_gemm, &
              cp_cfm_get_diag, &
+             cp_cfm_gram, &
              cp_cfm_hermitian_part, &
              cp_cfm_lu_decompose, &
              cp_cfm_lu_invert, &
@@ -62,6 +63,10 @@ MODULE cp_cfm_basic_linalg
              cp_cfm_vectorsnorm
 
    REAL(KIND=dp), EXTERNAL :: zlange, pzlange
+
+   INTERFACE cp_cfm_column_scale
+      MODULE PROCEDURE cp_cfm_dcolumn_scale, cp_cfm_zcolumn_scale
+   END INTERFACE cp_cfm_column_scale
 
    INTERFACE cp_cfm_scale
       MODULE PROCEDURE cp_cfm_dscale, cp_cfm_zscale
@@ -625,6 +630,38 @@ CONTAINS
    END SUBROUTINE cp_cfm_gemm
 
 ! **************************************************************************************************
+!> \brief Compute the full Hermitian product C = A A^H using HERK for square matrices.
+!> \param matrix_a input matrix, reused as transpose workspace on distributed grids
+!> \param matrix_c output matrix with the same distribution, distinct from matrix_a
+! **************************************************************************************************
+   SUBROUTINE cp_cfm_gram(matrix_a, matrix_c)
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_a, matrix_c
+
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         POINTER                                         :: a, c
+      INTEGER                                            :: i, j, n
+
+      n = matrix_a%matrix_struct%nrow_global
+      a => matrix_a%local_data
+      c => matrix_c%local_data
+
+#if defined(__parallel)
+      IF (matrix_a%matrix_struct%para_env%num_pe > 1) THEN
+         CALL pzherk("U", "N", n, n, 1.0_dp, a(1, 1), 1, 1, matrix_a%matrix_struct%descriptor, &
+                     0.0_dp, c(1, 1), 1, 1, matrix_c%matrix_struct%descriptor)
+         CALL cp_cfm_uplo_to_full(matrix_c, matrix_a)
+         RETURN
+      END IF
+#endif
+      CALL zherk("U", "N", n, n, 1.0_dp, a(1, 1), SIZE(a, 1), 0.0_dp, c(1, 1), SIZE(c, 1))
+      DO j = 1, n
+         DO i = j + 1, n
+            c(i, j) = CONJG(c(j, i))
+         END DO
+      END DO
+   END SUBROUTINE cp_cfm_gram
+
+! **************************************************************************************************
 !> \brief Scales columns of the full matrix by corresponding factors.
 !> \param matrix_a target matrix; columns outside the selected window are unchanged
 !> \param scaling factors for consecutive columns starting at first_col;
@@ -634,13 +671,48 @@ CONTAINS
 !>        if omitted, matrix_a is scaled in place
 !> \author Joost VandeVondele
 ! **************************************************************************************************
-   SUBROUTINE cp_cfm_column_scale(matrix_a, scaling, first_col, source)
+   SUBROUTINE cp_cfm_zcolumn_scale(matrix_a, scaling, first_col, source)
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_a
       COMPLEX(KIND=dp), DIMENSION(:), INTENT(IN)         :: scaling
       INTEGER, INTENT(IN), OPTIONAL                      :: first_col
       TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: source
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_column_scale'
+      CALL cp_cfm_column_scale_impl(matrix_a, first_col, source, complex_factors=scaling)
+   END SUBROUTINE cp_cfm_zcolumn_scale
+
+! **************************************************************************************************
+!> \brief Scale complex columns by real factors without converting the scaling vector.
+!> \param matrix_a target matrix
+!> \param scaling real factors for consecutive columns
+!> \param first_col first global column to scale (defaults to 1)
+!> \param source optional input matrix for out-of-place scaling
+! **************************************************************************************************
+   SUBROUTINE cp_cfm_dcolumn_scale(matrix_a, scaling, first_col, source)
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_a
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: scaling
+      INTEGER, INTENT(IN), OPTIONAL                      :: first_col
+      TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: source
+
+      CALL cp_cfm_column_scale_impl(matrix_a, first_col, source, real_factors=scaling)
+   END SUBROUTINE cp_cfm_dcolumn_scale
+
+! **************************************************************************************************
+!> \brief Apply the real or complex factors supplied by the generic interface.
+!> \param matrix_a target matrix
+!> \param first_col first global column to scale
+!> \param source optional input matrix for out-of-place scaling
+!> \param real_factors real scaling vector
+!> \param complex_factors complex scaling vector
+! **************************************************************************************************
+   SUBROUTINE cp_cfm_column_scale_impl(matrix_a, first_col, source, real_factors, complex_factors)
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_a
+      INTEGER, INTENT(IN), OPTIONAL                      :: first_col
+      TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: source
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: real_factors
+      COMPLEX(KIND=dp), DIMENSION(:), INTENT(IN), &
+         OPTIONAL                                        :: complex_factors
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_column_scale_impl'
 
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: a, b
       INTEGER                                            :: first, handle, i_factor, icol_local, &
@@ -664,12 +736,18 @@ CONTAINS
 
       DO icol_local = 1, ncol_local
          i_factor = col_indices(icol_local) - first + 1
-         IF (i_factor < 1 .OR. i_factor > SIZE(scaling)) CYCLE
-         a(1:nrow_local, icol_local) = scaling(i_factor)*b(1:nrow_local, icol_local)
+         IF (i_factor < 1) CYCLE
+         IF (PRESENT(real_factors)) THEN
+            IF (i_factor > SIZE(real_factors)) CYCLE
+            a(1:nrow_local, icol_local) = real_factors(i_factor)*b(1:nrow_local, icol_local)
+         ELSE
+            IF (i_factor > SIZE(complex_factors)) CYCLE
+            a(1:nrow_local, icol_local) = complex_factors(i_factor)*b(1:nrow_local, icol_local)
+         END IF
       END DO
 
       CALL timestop(handle)
-   END SUBROUTINE cp_cfm_column_scale
+   END SUBROUTINE cp_cfm_column_scale_impl
 
 ! **************************************************************************************************
 !> \brief Scales a complex matrix by a real number.

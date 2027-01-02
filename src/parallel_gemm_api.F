@@ -18,13 +18,16 @@ MODULE parallel_gemm_api
                                               C_LOC,&
                                               C_PTR
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_contract_AB_diag,&
-                                              cp_cfm_gemm
+                                              cp_cfm_gemm,&
+                                              cp_cfm_gram
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
                                               cp_cfm_release,&
                                               cp_cfm_type
    USE cp_fm_basic_linalg,              ONLY: cp_fm_contract_AB_diag,&
-                                              cp_fm_gemm
+                                              cp_fm_gemm,&
+                                              cp_fm_syrk,&
+                                              cp_fm_uplo_to_full
    USE cp_fm_struct,                    ONLY: cp_fm_struct_equivalent
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_get_info,&
@@ -45,12 +48,18 @@ MODULE parallel_gemm_api
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'parallel_gemm_api'
 
-   PUBLIC :: cfm_contract_ABA, contract_ABA_diag, fm_contract_ABA, parallel_gemm
+   PUBLIC :: cfm_contract_ABA, contract_ABA_diag, fm_contract_ABA, parallel_gemm, parallel_gram
 
    INTERFACE parallel_gemm
       MODULE PROCEDURE parallel_gemm_fm
       MODULE PROCEDURE parallel_gemm_cfm
    END INTERFACE parallel_gemm
+
+   ! Eigenvalue filtering preserves K=N in matrix power reconstruction.
+   ! For small K, triangular completion may outweigh the savings of SYRK/HERK.
+   INTERFACE parallel_gram
+      MODULE PROCEDURE fm_gram, cfm_gram
+   END INTERFACE parallel_gram
 
    INTERFACE contract_ABA_diag
       MODULE PROCEDURE fm_contract_ABA_diag, cfm_contract_ABA_diag
@@ -212,6 +221,56 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE parallel_gemm_cfm
+
+! **************************************************************************************************
+!> \brief Form the full symmetric product C = A A^T for square matrices.
+!> \param matrix_a input matrix, reused as scratch after the rank-k update
+!> \param matrix_c output matrix with the same distribution, distinct from matrix_a
+! **************************************************************************************************
+   SUBROUTINE fm_gram(matrix_a, matrix_c)
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a, matrix_c
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fm_gram'
+
+      INTEGER                                            :: handle, n
+
+      CALL timeset(routineN, handle)
+      n = matrix_a%matrix_struct%nrow_global
+      CPASSERT(matrix_a%matrix_struct%ncol_global == n)
+      CPASSERT(matrix_c%matrix_struct%nrow_global == n)
+      CPASSERT(matrix_c%matrix_struct%ncol_global == n)
+
+      CALL cp_fm_syrk("U", "N", n, 1.0_dp, matrix_a, 1, 1, 0.0_dp, matrix_c)
+      CALL cp_fm_uplo_to_full(matrix_c, matrix_a)
+      CALL timestop(handle)
+   END SUBROUTINE fm_gram
+
+! **************************************************************************************************
+!> \brief Form the full Hermitian product C = A A^H for square matrices.
+!> \param matrix_a input matrix, reused as scratch after the rank-k update
+!> \param matrix_c output matrix with the same distribution, distinct from matrix_a
+! **************************************************************************************************
+   SUBROUTINE cfm_gram(matrix_a, matrix_c)
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_a, matrix_c
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cfm_gram'
+
+      INTEGER                                            :: handle, n
+
+      CALL timeset(routineN, handle)
+      n = matrix_a%matrix_struct%nrow_global
+      CPASSERT(matrix_a%matrix_struct%ncol_global == n)
+      CPASSERT(matrix_c%matrix_struct%nrow_global == n)
+      CPASSERT(matrix_c%matrix_struct%ncol_global == n)
+
+      IF (cp_fm_get_mm_type() == do_scalapack) THEN
+         CALL cp_cfm_gram(matrix_a, matrix_c)
+      ELSE
+         ! Keep the selected GEMM backend (e.g. COSMA).
+         CALL parallel_gemm("N", "C", n, n, n, z_one, matrix_a, matrix_a, z_zero, matrix_c)
+      END IF
+      CALL timestop(handle)
+   END SUBROUTINE cfm_gram
 
 ! **************************************************************************************************
 !> \brief Computes A^T B A for square matrices: A, B and C are n x n matrices with the same

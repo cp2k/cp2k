@@ -7,12 +7,16 @@
 PROGRAM cp_cfm_diag_unittest
    USE ISO_C_BINDING, ONLY: C_ASSOCIATED
    USE cp_blacs_env, ONLY: cp_blacs_env_create, cp_blacs_env_release, cp_blacs_env_type
-   USE cp_cfm_diag, ONLY: cp_cfm_geeig, cp_cfm_heevd
+   USE cp_cfm_basic_linalg, ONLY: cp_cfm_column_scale
+   USE cp_cfm_diag, ONLY: cp_cfm_geeig, cp_cfm_heevd, cp_cfm_power
    USE cp_cfm_types, ONLY: cp_cfm_create, cp_cfm_get_submatrix, cp_cfm_release, &
                            cp_cfm_set_submatrix, cp_cfm_type
    USE cp_fm_diag, ONLY: FM_DIAG_LOCAL, FM_DIAG_TYPE_CUSOLVER, FM_DIAG_TYPE_DEFAULT, FM_DIAG_TYPE_SCALAPACK, cusolver_n_min, &
-                         diag_type, direct_generalized_diagonalization
+                         cp_fm_power, diag_type, direct_generalized_diagonalization
    USE cp_fm_struct, ONLY: cp_fm_struct_create, cp_fm_struct_release, cp_fm_struct_type
+   USE cp_fm_types, ONLY: cp_fm_create, cp_fm_get_submatrix, cp_fm_release, cp_fm_set_submatrix, cp_fm_type
+   USE cp_log_handling, ONLY: cp_add_default_logger, cp_logger_create, cp_logger_release, cp_logger_type, cp_rm_default_logger
+   USE ISO_FORTRAN_ENV, ONLY: output_unit
    USE kinds, ONLY: dp
    USE message_passing, ONLY: cp2k_is_parallel, mp_para_env_type, mp_world_finalize, mp_world_init
 #if defined(__CUSOLVER) || defined(__CUSOLVERMP)
@@ -43,10 +47,102 @@ PROGRAM cp_cfm_diag_unittest
    CALL check_solve(cusolver_n_min, .TRUE.)
    ! A solver already selected by the SCF driver must also be used on a GPU build.
    IF (para_env%num_pe == 1) CALL check_solve(cusolver_n_min, .TRUE., selected_backend=FM_DIAG_LOCAL)
+   ! The standalone test does not initialize ELPA, which can be the default real eigensolver.
+   diag_type = FM_DIAG_TYPE_SCALAPACK
+   CALL check_power()
    CALL mp_world_finalize()
    DEALLOCATE (para_env)
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Check both power routines on a known spectrum and on non-diagonal blocks.
+! **************************************************************************************************
+   SUBROUTINE check_power()
+      INTEGER, PARAMETER                                 :: n = 8, discarded(4) = [2, 3, 2, n]
+      REAL(KIND=dp), PARAMETER :: cutoff(4) = [0.0_dp, 1.0_dp, 0.25_dp, 32.0_dp], &
+         power(4) = [-1.0_dp, 0.0_dp, 0.5_dp, -0.5_dp], &
+         spectrum(n) = [-2.0_dp, 0.0_dp, 0.25_dp, 1.0_dp, 2.0_dp, 4.0_dp, 9.0_dp, 16.0_dp], &
+         tol = 1.0E-11_dp
+
+      COMPLEX(KIND=dp)                                   :: h(n, n), z(n, n)
+      INTEGER                                            :: i, k, ndep
+      REAL(KIND=dp)                                      :: actual(n, n), bounds(2), diagonal(n, n), &
+                                                            expected(n, n)
+      TYPE(cp_blacs_env_type), POINTER                   :: grid
+      TYPE(cp_cfm_type)                                  :: b, scratch
+      TYPE(cp_fm_struct_type), POINTER                   :: layout
+      TYPE(cp_fm_type)                                   :: a, work
+      TYPE(cp_logger_type), POINTER                      :: logger
+
+      NULLIFY (grid, layout)
+      CALL cp_logger_create(logger, para_env, default_global_unit_nr=output_unit, close_global_unit_on_dealloc=.FALSE.)
+      CALL cp_add_default_logger(logger)
+      CALL cp_blacs_env_create(grid, para_env)
+      CALL cp_fm_struct_create(layout, nrow_global=n, ncol_global=n, context=grid, &
+                               nrow_block=2, ncol_block=2, force_block=.TRUE.)
+      CALL cp_fm_create(a, layout)
+      CALL cp_fm_create(work, layout)
+      CALL cp_cfm_create(b, layout)
+      CALL cp_cfm_create(scratch, layout)
+
+      diagonal = 0.0_dp
+      DO i = 1, n
+         diagonal(i, i) = spectrum(i)
+      END DO
+      DO k = 1, SIZE(cutoff)
+         expected = 0.0_dp
+         DO i = discarded(k) + 1, n
+            expected(i, i) = spectrum(i)**power(k)
+         END DO
+         CALL cp_fm_set_submatrix(a, diagonal)
+         CALL cp_fm_power(a, work, power(k), cutoff(k), ndep, eigvals=bounds)
+         CALL cp_fm_get_submatrix(a, actual)
+         IF (ndep /= discarded(k)) ERROR STOP "Wrong FM mode count"
+         IF (.NOT. ALL(ABS(bounds - spectrum([1, n])) < tol)) ERROR STOP "Wrong FM spectral bounds"
+         IF (.NOT. ALL(ABS(actual - expected) < tol)) ERROR STOP "Wrong FM power"
+
+         CALL cp_cfm_set_submatrix(b, CMPLX(diagonal, KIND=dp))
+         CALL cp_cfm_power(b, scratch, power(k), cutoff(k), ndep, eigvals=bounds)
+         CALL cp_cfm_get_submatrix(b, z)
+         IF (ndep /= discarded(k)) ERROR STOP "Wrong CFM mode count"
+         IF (.NOT. ALL(ABS(bounds - spectrum([1, n])) < tol)) ERROR STOP "Wrong CFM spectral bounds"
+         IF (.NOT. ALL(ABS(z - expected) < tol)) ERROR STOP "Wrong CFM power"
+      END DO
+
+      h = ABS(diagonal)
+      h(2, 2) = 2.0_dp
+      h(2, 5) = (0.0_dp, 1.0_dp)
+      h(5, 2) = CONJG(h(2, 5))
+
+      CALL cp_fm_set_submatrix(a, ABS(h))
+      CALL cp_fm_power(a, work, 2.0_dp, 0.0_dp, ndep)
+      CALL cp_fm_get_submatrix(a, actual)
+      expected = MATMUL(ABS(h), ABS(h))
+      IF (.NOT. ALL(ABS(actual - expected) < tol)) ERROR STOP "Wrong symmetric reconstruction"
+
+      CALL cp_cfm_set_submatrix(b, h)
+      CALL cp_cfm_power(b, exponent=1.0_dp, threshold=0.0_dp)
+      CALL cp_cfm_get_submatrix(b, z)
+      IF (.NOT. ALL(ABS(z - h) < tol)) ERROR STOP "Wrong Hermitian reconstruction"
+
+      CALL cp_cfm_set_submatrix(scratch, 2.0_dp*h)
+      CALL cp_cfm_column_scale(b, [2.0_dp, -1.0_dp], first_col=4, source=scratch)
+      CALL cp_cfm_column_scale(b, [(0.0_dp, 1.0_dp)], first_col=5)
+      h(:, 4) = 4.0_dp*h(:, 4)
+      h(:, 5) = (0.0_dp, -2.0_dp)*h(:, 5)
+      CALL cp_cfm_get_submatrix(b, z)
+      IF (.NOT. ALL(ABS(z - h) < tol)) ERROR STOP "Wrong CFM column scaling"
+
+      CALL cp_cfm_release(scratch)
+      CALL cp_cfm_release(b)
+      CALL cp_fm_release(work)
+      CALL cp_fm_release(a)
+      CALL cp_fm_struct_release(layout)
+      CALL cp_blacs_env_release(grid)
+      CALL cp_rm_default_logger()
+      CALL cp_logger_release(logger)
+   END SUBROUTINE check_power
 
 ! **************************************************************************************************
 !> \brief Check the selected backend and the returned eigenpairs on a fresh BLACS grid.

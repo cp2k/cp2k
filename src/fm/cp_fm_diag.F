@@ -20,12 +20,12 @@ MODULE cp_fm_diag
    USE cp_fm_basic_linalg, ONLY: cp_fm_column_scale, &
                                  cp_fm_gemm, &
                                  cp_fm_scale, &
-                                 cp_fm_syrk, &
                                  cp_fm_triangular_invert, &
                                  cp_fm_triangular_multiply, &
                                  cp_fm_uplo_to_full
    USE cp_fm_cholesky, ONLY: cp_fm_cholesky_decompose
-   USE cp_fm_diag_utils, ONLY: cp_fm_redistribute_end, &
+   USE cp_fm_diag_utils, ONLY: cp_fm_power_factors, cp_fm_power_report, &
+                               cp_fm_redistribute_end, &
                                cp_fm_redistribute_start
    USE cp_fm_elpa, ONLY: cp_fm_diag_elpa, &
                          finalize_elpa_library, &
@@ -54,20 +54,18 @@ MODULE cp_fm_diag
                            cp_fm_struct_create, &
                            cp_fm_struct_release, &
                            cp_fm_struct_type
-   USE cp_log_handling, ONLY: cp_logger_get_default_unit_nr, &
-                              cp_get_default_logger, &
+   USE cp_log_handling, ONLY: cp_get_default_logger, &
                               cp_logger_get_default_io_unit, &
                               cp_logger_type, &
                               cp_to_string
    USE cp_log_handling, ONLY: cp_get_default_logger, &
-                              cp_logger_get_default_unit_nr, &
                               cp_logger_get_unit_nr, &
                               cp_logger_type
    USE kinds, ONLY: default_string_length, &
                     dp
    USE machine, ONLY: default_output_unit, &
                       m_memory
-   USE parallel_gemm_api, ONLY: parallel_gemm
+   USE parallel_gemm_api, ONLY: parallel_gemm, parallel_gram
 #if defined (__parallel)
    USE message_passing, ONLY: mp_comm_type
 #endif
@@ -1319,20 +1317,17 @@ CONTAINS
    END SUBROUTINE cp_fm_svd
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param matrix ...
-!> \param work ...
-!> \param exponent ...
-!> \param threshold ...
-!> \param n_dependent ...
-!> \param verbose ...
-!> \param eigvals ...
+!> \brief Raise the positive spectral part of a real symmetric matrix to a real power.
+!>        Discard all non-positive eigenvalues and those below the threshold.
+!> \param matrix input matrix, overwritten with the filtered matrix power
+!> \param work scratch matrix with the same shape and distribution
+!> \param exponent matrix exponent
+!> \param threshold nonnegative lower bound for retained eigenvalues
+!> \param n_dependent number of discarded eigenvalues
+!> \param verbose optional flag to print spectral diagnostics (default false)
+!> \param eigvals optional smallest and largest eigenvalues before filtering
 ! **************************************************************************************************
    SUBROUTINE cp_fm_power(matrix, work, exponent, threshold, n_dependent, verbose, eigvals)
-
-      ! Raise the real symmetric n by n matrix to the power given by
-      ! the exponent. All eigenvectors with a corresponding eigenvalue lower
-      ! than threshold are quenched. result in matrix
 
       ! - Creation (29.03.1999, Matthias Krack)
       ! - Parallelised using BLACS and ScaLAPACK (06.06.2001,MK)
@@ -1341,142 +1336,29 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: exponent, threshold
       INTEGER, INTENT(OUT)                               :: n_dependent
       LOGICAL, INTENT(IN), OPTIONAL                      :: verbose
-      REAL(KIND=dp), DIMENSION(2), INTENT(OUT), &
-         OPTIONAL                                :: eigvals
+      REAL(KIND=dp), DIMENSION(2), INTENT(OUT), OPTIONAL :: eigvals
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_power'
 
-      INTEGER                                    :: handle, icol_global, &
-                                                    mypcol, myprow, &
-                                                    ncol_global, nrow_global
-      LOGICAL                                            :: my_verbose
-      REAL(KIND=dp)                                      :: condition_number, f, p
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: eigenvalues
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: eigenvectors
-      TYPE(cp_blacs_env_type), POINTER                   :: context
-
-#if defined(__parallel)
-      INTEGER                                            :: icol_local, ipcol, iprow, irow_global, &
-                                                            irow_local
-#endif
+      INTEGER                                            :: handle, n
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
 
       CALL timeset(routineN, handle)
 
-      my_verbose = .FALSE.
-      IF (PRESENT(verbose)) my_verbose = verbose
-
-      context => matrix%matrix_struct%context
-      myprow = context%mepos(1)
-      mypcol = context%mepos(2)
-      n_dependent = 0
-      p = 0.5_dp*exponent
-
-      nrow_global = matrix%matrix_struct%nrow_global
-      ncol_global = matrix%matrix_struct%ncol_global
-
-      ALLOCATE (eigenvalues(ncol_global))
-      eigenvalues(:) = 0.0_dp
-
-      ! Compute the eigenvectors and eigenvalues
-
+      n = matrix%matrix_struct%nrow_global
+      CPASSERT(n == matrix%matrix_struct%ncol_global)
+      CPASSERT(threshold >= 0.0_dp)
+      ALLOCATE (eigenvalues(n))
       CALL choose_eigv_solver(matrix, work, eigenvalues)
-
-      IF (PRESENT(eigvals)) THEN
-         eigvals(1) = eigenvalues(1)
-         eigvals(2) = eigenvalues(ncol_global)
+      IF (PRESENT(verbose)) THEN
+         IF (verbose .AND. matrix%matrix_struct%para_env%is_source()) CALL cp_fm_power_report("CP_FM_POWER", eigenvalues)
       END IF
 
-#if defined(__parallel)
-      eigenvectors => work%local_data
-
-      ! Build matrix**exponent with eigenvector quenching
-
-      DO icol_global = 1, ncol_global
-
-         IF (eigenvalues(icol_global) < threshold) THEN
-
-            n_dependent = n_dependent + 1
-
-            ipcol = work%matrix_struct%g2p_col(icol_global)
-
-            IF (mypcol == ipcol) THEN
-               icol_local = work%matrix_struct%g2l_col(icol_global)
-               DO irow_global = 1, nrow_global
-                  iprow = work%matrix_struct%g2p_row(irow_global)
-                  IF (myprow == iprow) THEN
-                     irow_local = work%matrix_struct%g2l_row(irow_global)
-                     eigenvectors(irow_local, icol_local) = 0.0_dp
-                  END IF
-               END DO
-            END IF
-
-         ELSE
-
-            f = eigenvalues(icol_global)**p
-
-            ipcol = work%matrix_struct%g2p_col(icol_global)
-
-            IF (mypcol == ipcol) THEN
-               icol_local = work%matrix_struct%g2l_col(icol_global)
-               DO irow_global = 1, nrow_global
-                  iprow = work%matrix_struct%g2p_row(irow_global)
-                  IF (myprow == iprow) THEN
-                     irow_local = work%matrix_struct%g2l_row(irow_global)
-                     eigenvectors(irow_local, icol_local) = &
-                        f*eigenvectors(irow_local, icol_local)
-                  END IF
-               END DO
-            END IF
-
-         END IF
-
-      END DO
-
-#else
-
-      eigenvectors => work%local_data
-
-      ! Build matrix**exponent with eigenvector quenching
-
-      DO icol_global = 1, ncol_global
-
-         IF (eigenvalues(icol_global) < threshold) THEN
-
-            n_dependent = n_dependent + 1
-            eigenvectors(1:nrow_global, icol_global) = 0.0_dp
-
-         ELSE
-
-            f = eigenvalues(icol_global)**p
-            eigenvectors(1:nrow_global, icol_global) = &
-               f*eigenvectors(1:nrow_global, icol_global)
-
-         END IF
-
-      END DO
-
-#endif
-      CALL cp_fm_syrk("U", "N", ncol_global, 1.0_dp, work, 1, 1, 0.0_dp, matrix)
-      CALL cp_fm_uplo_to_full(matrix, work)
-
-      ! Print some warnings/notes
-      IF (matrix%matrix_struct%para_env%is_source() .AND. my_verbose) THEN
-         condition_number = ABS(eigenvalues(ncol_global)/eigenvalues(1))
-         WRITE (UNIT=cp_logger_get_default_unit_nr(), FMT="(/,(T2,A,ES15.6))") &
-            "CP_FM_POWER: smallest eigenvalue:", eigenvalues(1), &
-            "CP_FM_POWER: largest eigenvalue: ", eigenvalues(ncol_global), &
-            "CP_FM_POWER: condition number:   ", condition_number
-         IF (eigenvalues(1) <= 0.0_dp) THEN
-            WRITE (UNIT=cp_logger_get_default_unit_nr(), FMT="(/,T2,A)") &
-               "WARNING: matrix has a negative eigenvalue, tighten EPS_DEFAULT"
-         END IF
-         IF (condition_number > 1.0E12_dp) THEN
-            WRITE (UNIT=cp_logger_get_default_unit_nr(), FMT="(/,T2,A)") &
-               "WARNING: high condition number => possibly ill-conditioned matrix"
-         END IF
-      END IF
-
+      CALL cp_fm_power_factors(eigenvalues, exponent, threshold, n_dependent, eigvals)
+      CALL cp_fm_column_scale(work, eigenvalues)
       DEALLOCATE (eigenvalues)
+
+      CALL parallel_gram(work, matrix)
 
       CALL timestop(handle)
 

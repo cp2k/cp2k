@@ -6,9 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Auxiliary tools to redistribute cp_fm_type and cp_cfm_type matrices before and after
-!>        diagonalization. Heuristics are used to determine the optimal number of CPUs for
-!>        diagonalization and the input matrices are redistributed if necessary
+!> \brief Shared spectral operations and matrix redistribution for real and complex diagonalization.
 !> \par History
 !>      - [01.2018] moved redistribution related code from cp_fm_syevd here
 !>      - [08.2026] added complex matrix (cp_cfm_type) counterparts
@@ -31,6 +29,7 @@ MODULE cp_fm_diag_utils
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
+                                              cp_logger_get_default_unit_nr,&
                                               cp_logger_type
    USE kinds,                           ONLY: dp
    USE mathlib,                         ONLY: gcd
@@ -74,6 +73,7 @@ MODULE cp_fm_diag_utils
 
    ! Public subroutines
 
+   PUBLIC :: cp_fm_power_factors, cp_fm_power_report
    PUBLIC :: cp_fm_redistribute_start, &
              cp_fm_redistribute_end, &
              cp_fm_redistribute_init, &
@@ -84,6 +84,69 @@ MODULE cp_fm_diag_utils
 #endif
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Replace sorted eigenvalues by column factors for the reconstruction X X^H.
+!>        Only strictly positive modes at or above the threshold contribute, including
+!>        for zero and negative powers. Save the original spectral bounds before scaling.
+!> \param eigenvalues sorted eigenvalues on entry, factors on exit
+!> \param exponent power of the matrix
+!> \param threshold nonnegative lower bound for retained eigenvalues
+!> \param n_dependent number of discarded modes
+!> \param eigvals optional extremal eigenvalues before filtering
+! **************************************************************************************************
+   SUBROUTINE cp_fm_power_factors(eigenvalues, exponent, threshold, n_dependent, eigvals)
+      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: eigenvalues
+      REAL(KIND=dp), INTENT(IN)                          :: exponent, threshold
+      INTEGER, INTENT(OUT), OPTIONAL                     :: n_dependent
+      REAL(KIND=dp), DIMENSION(2), INTENT(OUT), OPTIONAL :: eigvals
+
+      INTEGER                                            :: i, ndep
+
+      IF (PRESENT(eigvals)) eigvals = [eigenvalues(1), eigenvalues(SIZE(eigenvalues))]
+      ndep = 0
+      DO i = 1, SIZE(eigenvalues)
+         IF (eigenvalues(i) < threshold .OR. eigenvalues(i) <= 0.0_dp) THEN
+            eigenvalues(i) = 0.0_dp
+            ndep = ndep + 1
+         ELSE
+            eigenvalues(i) = eigenvalues(i)**(0.5_dp*exponent)
+         END IF
+      END DO
+      IF (PRESENT(n_dependent)) n_dependent = ndep
+   END SUBROUTINE cp_fm_power_factors
+
+! **************************************************************************************************
+!> \brief Report the spectrum of the input before applying the power or cutoff.
+!> \param label name of the calling routine
+!> \param eigenvalues sorted eigenvalues
+! **************************************************************************************************
+   SUBROUTINE cp_fm_power_report(label, eigenvalues)
+      CHARACTER(LEN=*), INTENT(IN)                       :: label
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenvalues
+
+      INTEGER                                            :: unit_nr
+      REAL(KIND=dp)                                      :: condition_number, largest, smallest
+
+      unit_nr = cp_logger_get_default_unit_nr()
+      smallest = MINVAL(ABS(eigenvalues))
+      largest = MAX(ABS(eigenvalues(1)), ABS(eigenvalues(SIZE(eigenvalues))))
+      condition_number = HUGE(0.0_dp)
+      ! Guard singular spectra and ratios outside the representable range.
+      IF (smallest > largest/HUGE(0.0_dp)) condition_number = largest/smallest
+      WRITE (UNIT=unit_nr, FMT="(/,(T2,A,ES15.6))") &
+         label//": smallest eigenvalue:", eigenvalues(1), &
+         label//": largest eigenvalue: ", eigenvalues(SIZE(eigenvalues)), &
+         label//": condition number:   ", condition_number
+      IF (eigenvalues(1) <= 0.0_dp) THEN
+         WRITE (UNIT=unit_nr, FMT="(/,T2,A)") &
+            "WARNING: matrix has a non-positive eigenvalue, tighten EPS_DEFAULT"
+      END IF
+      IF (condition_number > 1.0E12_dp) THEN
+         WRITE (UNIT=unit_nr, FMT="(/,T2,A)") &
+            "WARNING: high condition number => possibly ill-conditioned matrix"
+      END IF
+   END SUBROUTINE cp_fm_power_report
 
 ! **************************************************************************************************
 !> \brief Write the redistribute info nicely formatted to the given I/O unit

@@ -790,7 +790,9 @@ CONTAINS
                           "the environment variable COSMA_CPU_MAX_MEMORY caps them per MPI rank "// &
                           "(in MB), at some cost in runtime. "// &
                           "The performance of Scalapack's pxgemm on GPU's depends "// &
-                          "crucially on the BLOCK_SIZES. Make sure optimized kernels are available.", &
+                          "crucially on the BLOCK_SIZES. Make sure optimized kernels are available. "// &
+                          "For matrix powers, real matrices always use SYRK, while complex matrices "// &
+                          "use HERK with SCALAPACK and GEMM with COSMA.", &
                           default_i_val=default_matmul, &
                           enum_i_vals=[do_scalapack, do_scalapack, do_cosma], &
                           enum_c_vals=s2a("SCALAPACK", "PDGEMM", "COSMA"), &
