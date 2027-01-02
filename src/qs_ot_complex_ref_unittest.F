@@ -13,11 +13,18 @@ PROGRAM qs_ot_complex_ref_unittest
    USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
                                               cp_blacs_env_release,&
                                               cp_blacs_env_type
+   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+                                              cp_cfm_get_submatrix,&
+                                              cp_cfm_release,&
+                                              cp_cfm_set_submatrix
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_create, dbcsr_distribution_new, dbcsr_distribution_release, dbcsr_distribution_type, &
         dbcsr_finalize, dbcsr_finalize_lib, dbcsr_get_block_p, dbcsr_init_lib, dbcsr_p_type, &
         dbcsr_put_block, dbcsr_release, dbcsr_reserve_blocks, dbcsr_type, dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
+                                              cp_fm_struct_release,&
+                                              cp_fm_struct_type
    USE cp_log_handling,                 ONLY: cp_add_default_logger,&
                                               cp_logger_create,&
                                               cp_logger_release,&
@@ -26,6 +33,7 @@ PROGRAM qs_ot_complex_ref_unittest
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE input_constants,                 ONLY: do_dgemm_blas
    USE kinds,                           ONLY: dp
+   USE kpoint_types,                    ONLY: kpoint_env_type
    USE local_gemm_api,                  ONLY: local_gemm_set_library
    USE machine,                         ONLY: default_output_unit
    USE mathlib,                         ONLY: diag_complex
@@ -36,6 +44,8 @@ PROGRAM qs_ot_complex_ref_unittest
                                               mp_para_env_type,&
                                               mp_world_finalize,&
                                               mp_world_init
+   USE qs_kpoint_state,                 ONLY: qs_kpoint_refresh_roks_virtuals
+   USE qs_mo_types,                     ONLY: deallocate_mo_set
    USE qs_ot,                           ONLY: qs_ot_ref_update
    USE qs_ot_kp,                        ONLY: qs_ot_apply_complex_frechet_dbcsr,&
                                               qs_ot_complex_exp_frechet_kernel,&
@@ -77,6 +87,7 @@ PROGRAM qs_ot_complex_ref_unittest
    CALL cp_add_default_logger(logger)
    CALL add_all_references()
    CALL dbcsr_init_lib(mp_comm%get_handle(), io_unit)
+   CALL test_roks_virtuals()
    ! Sparse matrix rotations and derivative pullbacks.
    CALL test_sparse_frechet_patterns(para_env, nfail)
 
@@ -107,6 +118,74 @@ PROGRAM qs_ot_complex_ref_unittest
    IF (nfail > 0) ERROR STOP "qs_ot_complex_ref_unittest failed"
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Replace a shared empty MO while retaining two different spin populations.
+! **************************************************************************************************
+   SUBROUTINE test_roks_virtuals()
+      COMPLEX(dp)                                        :: c(4, 3), h(4, 4), s(4, 4), shared(4), &
+                                                            trial(4, 3)
+      INTEGER                                            :: i
+      TYPE(cp_blacs_env_type), POINTER                   :: grid
+      TYPE(cp_fm_struct_type), POINTER                   :: layout
+      TYPE(kpoint_env_type)                              :: kp
+
+      NULLIFY (grid, layout)
+      CALL cp_blacs_env_create(grid, para_env)
+      CALL cp_fm_struct_create(layout, nrow_global=4, ncol_global=4, context=grid)
+      s = 0.0_dp
+      h = 0.0_dp
+      c = 0.0_dp
+      DO i = 1, 4
+         s(i, i) = 1.0_dp
+      END DO
+      s(1, 4) = (0.0_dp, 0.5_dp)
+      s(4, 1) = CONJG(s(1, 4))
+      c(1, 1) = 1.0_dp
+      c(2, 2) = 1.0_dp
+      c(3, 3) = 1.0_dp
+      h(1, 1) = -2.0_dp
+      h(3, 3) = -2.0_dp
+      CALL cp_cfm_create(kp%ot_smat%cfm, layout)
+      CALL cp_cfm_set_submatrix(kp%ot_smat%cfm, s)
+      ALLOCATE (kp%mos(2), kp%ot_hmat(2))
+      DO i = 1, 2
+         ! Only the spin average cancels the coupling between the two virtual directions.
+         h(2, 4) = MERGE(1.0_dp, -1.0_dp, i == 1)
+         h(4, 2) = h(2, 4)
+         CALL cp_cfm_create(kp%ot_hmat(i)%cfm, layout)
+         CALL cp_cfm_set_submatrix(kp%ot_hmat(i)%cfm, h)
+         ASSOCIATE (mo => kp%mos(i))
+            mo%nao = 4
+            mo%nmo = 3
+            ALLOCATE (mo%cmo_coeff, mo%occupation_numbers(3), mo%eigenvalues(3))
+            mo%occupation_numbers(:) = 0.0_dp
+            mo%occupation_numbers(2*i - 1) = 0.5_dp
+            mo%eigenvalues(:) = REAL(i, dp)
+            CALL cp_cfm_create(mo%cmo_coeff, layout, ncol=3)
+            CALL cp_cfm_set_submatrix(mo%cmo_coeff, c)
+         END ASSOCIATE
+      END DO
+
+      CALL qs_kpoint_refresh_roks_virtuals(kp)
+      DO i = 1, 2
+         CALL cp_cfm_get_submatrix(kp%mos(i)%cmo_coeff, trial)
+         CALL check_error("ROKS retained MOs", MAXVAL(ABS(trial(:, 1:3:2) - c(:, 1:3:2))), 0.0_dp, nfail)
+         CALL check_error("ROKS occupations", ABS(kp%mos(i)%occupation_numbers(2*i - 1) - 0.5_dp), 0.0_dp, nfail)
+         CALL check_error("ROKS energy labels", MAXVAL(ABS(kp%mos(i)%eigenvalues - i)), 0.0_dp, nfail)
+         IF (i == 1) shared = trial(:, 2)
+         CALL check_error("ROKS shared virtual", MAXVAL(ABS(trial(:, 2) - shared)), 0.0_dp, nfail)
+         CALL deallocate_mo_set(kp%mos(i))
+         CALL cp_cfm_release(kp%ot_hmat(i)%cfm)
+      END DO
+      ! The normalized lowest complement vector is proportional to e4 - S14 e1, up to phase.
+      CALL check_error("ROKS S-complement", MAXVAL(ABS(MATMUL(s(:3, :), shared))), 1.0E-12_dp, nfail)
+      CALL check_error("ROKS S-norm", ABS(DOT_PRODUCT(shared, MATMUL(s, shared)) - 1.0_dp), 1.0E-12_dp, nfail)
+      DEALLOCATE (kp%mos, kp%ot_hmat)
+      CALL cp_cfm_release(kp%ot_smat%cfm)
+      CALL cp_fm_struct_release(layout)
+      CALL cp_blacs_env_release(grid)
+   END SUBROUTINE test_roks_virtuals
 
 ! **************************************************************************************************
 !> \brief Check the coupled finite-chart density tangent against a central finite difference.
