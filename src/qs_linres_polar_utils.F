@@ -21,6 +21,9 @@ MODULE qs_linres_polar_utils
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
    USE cp_fm_basic_linalg,              ONLY: cp_fm_trace
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
+                                              cp_fm_struct_release,&
+                                              cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_set_all,&
@@ -85,7 +88,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'polar_env_init'
 
-      INTEGER                                            :: handle, idir, iounit, ispin, nspins
+      INTEGER                                            :: handle, idir, iounit, ispin, nocc, nspins
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -163,11 +167,14 @@ CONTAINS
          END DO
       END IF
       DO ispin = 1, nspins
-         CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff)
+         CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, homo=nocc)
+         NULLIFY (fm_struct)
+         CALL cp_fm_struct_create(fm_struct, ncol_global=nocc, template_fmstruct=mo_coeff%matrix_struct)
          DO idir = 1, 3
-            CALL cp_fm_create(polar_env%dBerry_psi0(idir, ispin), mo_coeff%matrix_struct)
-            CALL cp_fm_create(polar_env%psi1_dBerry(idir, ispin), mo_coeff%matrix_struct)
+            CALL cp_fm_create(polar_env%dBerry_psi0(idir, ispin), fm_struct)
+            CALL cp_fm_create(polar_env%psi1_dBerry(idir, ispin), fm_struct)
          END DO
+         CALL cp_fm_struct_release(fm_struct)
       END DO
 
       CALL cp_print_key_finished_output(iounit, logger, lr_section, &
@@ -372,9 +379,9 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'polar_response'
 
-      INTEGER                                            :: handle, idir, iounit, ispin, nspins
+      INTEGER                                            :: handle, idir, iounit, ispin, nocc, nspins
       LOGICAL                                            :: do_periodic, do_raman, should_stop
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: h1_psi0, psi0_order, psi1
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: psi0_order
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER         :: dBerry_psi0, psi1_dBerry
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -416,20 +423,19 @@ CONTAINS
 
       CALL get_polar_env(polar_env=polar_env, do_raman=do_raman, do_periodic=do_periodic)
 
-      ! Allocate the vectors
-      ALLOCATE (psi0_order(nspins))
-      ALLOCATE (psi1(nspins), h1_psi0(nspins))
-      DO ispin = 1, nspins
-         CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff)
-         psi0_order(ispin) = mo_coeff
-         CALL cp_fm_create(psi1(ispin), mo_coeff%matrix_struct)
-         CALL cp_fm_create(h1_psi0(ispin), mo_coeff%matrix_struct)
-      END DO
-
+      should_stop = .FALSE.
       IF (do_raman) THEN
          CALL get_polar_env(polar_env=polar_env, &
                             psi1_dBerry=psi1_dBerry, &
                             dBerry_psi0=dBerry_psi0)
+
+         ! The response has one column per occupied orbital, also with ADDED_MOS.
+         ALLOCATE (psi0_order(nspins))
+         DO ispin = 1, nspins
+            CALL get_mo_set(mo_set=mos(ispin), mo_coeff=mo_coeff, homo=nocc)
+            CALL cp_fm_create(psi0_order(ispin), dBerry_psi0(1, ispin)%matrix_struct)
+            CALL cp_fm_to_fm(mo_coeff, psi0_order(ispin), nocc)
+         END DO
          DO idir = 1, 3
             DO ispin = 1, nspins
                CALL cp_fm_set_all(psi1_dBerry(idir, ispin), 0.0_dp)
@@ -451,36 +457,21 @@ CONTAINS
                      "POLAR| Response to the perturbation operator R_"//ACHAR(idir + 119)
                END IF
             END IF
-            ! Do scf cycle to optimize psi1
-            DO ispin = 1, nspins
-               CALL cp_fm_to_fm(psi1_dBerry(idir, ispin), psi1(ispin))
-               CALL cp_fm_to_fm(dBerry_psi0(idir, ispin), h1_psi0(ispin))
-            END DO
-            !
             linres_control%lr_triplet = .FALSE. ! we do singlet response
             linres_control%do_kernel = .TRUE. ! we do coupled response
             linres_control%converged = .FALSE.
-            CALL linres_solver(p_env, qs_env, psi1, h1_psi0, psi0_order, iounit, should_stop)
+            CALL linres_solver(p_env, qs_env, psi1_dBerry(idir, :), dBerry_psi0(idir, :), &
+                               psi0_order, iounit, should_stop)
 
-            ! Copy the response
-            DO ispin = 1, nspins
-               CALL cp_fm_to_fm(psi1(ispin), psi1_dBerry(idir, ispin))
-            END DO
-            !
             ! Write the new result to the restart file
             IF (linres_control%linres_restart) THEN
                CALL linres_write_restart(qs_env, lr_section, psi1_dBerry(idir, :), idir, "psi1_dBerry")
             END IF
          END DO loop_idir
+         CALL cp_fm_release(psi0_order)
       END IF ! do_raman
 
       CALL set_polar_env(polar_env, run_stopped=should_stop)
-
-      ! Clean up
-      CALL cp_fm_release(psi1)
-      CALL cp_fm_release(h1_psi0)
-
-      DEALLOCATE (psi0_order)
 
       CALL cp_print_key_finished_output(iounit, logger, lr_section, &
                                         "PRINT%PROGRAM_RUN_INFO")
