@@ -205,7 +205,8 @@ CONTAINS
       MARK_USED(eps_p)
       MARK_USED(density_a)
       MARK_USED(density_b)
-      CPABORT("FCI_ENSEMBLE requires LibFCI built with LIBFCI_ENABLE_ENSEMBLE=ON.")
+      CALL cp_abort(__LOCATION__, "AS_SOLVER FCI with FCI_ENSEMBLE requires LIBFCI_ENABLE_ENSEMBLE=ON. "// &
+                    "Alternatively use AS_SOLVER SOCKET with an ensemble client.")
 #endif
    END SUBROUTINE solve_fci_ensemble
 
