@@ -44,6 +44,7 @@ MODULE input_cp2k_ri_rs
              add_minimax_keywords, &
              add_restart_file_name_keyword, &
              add_ri_keywords, &
+             add_separate_core_valence_basis_keyword, &
              create_ri_rs_rpa_section, &
              create_ri_rs_section
 
@@ -65,12 +66,12 @@ CONTAINS
                           "this energy below the valence band maximum (the Fermi level with "// &
                           "SCF%SMEAR) at every k-point is a core band. Core bands are left out "// &
                           "of the polarizability and the correlation self-energy and enter "// &
-                          "only the exchange self-energy and the exact-exchange energy. The AO "// &
-                          "basis is split into core and valence functions "// &
-                          "(SEPARATE_CORE_VALENCE_BASIS); the core functions never enter the "// &
-                          "RI-RS grid, and the exchange terms with a core function are "// &
+                          "only the exchange self-energy and the exact-exchange energy. Every "// &
+                          "AO function is split into a steep and a diffuse part "// &
+                          "(SEPARATE_CORE_VALENCE_BASIS); the steep parts never enter the "// &
+                          "RI-RS grid, and the exchange terms with a steep part are "// &
                           "computed with compensation Gaussians and atom-centred grids. Without "// &
-                          "core functions every AO function stays on the RI-RS grid. The default "// &
+                          "steep parts every AO function stays on the RI-RS grid. The default "// &
                           "-1 switches the frozen core off.", &
                           usage="FROZEN_CORE_BELOW_VBM [eV] 300", &
                           default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="eV"), &
@@ -78,25 +79,53 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      CALL add_separate_core_valence_basis_keyword(section, default_exponent=10.0_dp)
+
+   END SUBROUTINE add_frozen_core_keywords
+
+! **************************************************************************************************
+!> \brief Adds the keyword that splits the AO functions of all-electron basis sets into a diffuse
+!>        and a steep part
+!> \param section GW, RI_RS_RPA or HF%RI_RS input section
+!> \param default_exponent separating exponent without this keyword in the input (bohr^-2)
+! **************************************************************************************************
+   SUBROUTINE add_separate_core_valence_basis_keyword(section, default_exponent)
+      TYPE(section_type), POINTER                        :: section
+      REAL(KIND=dp), INTENT(IN)                          :: default_exponent
+
+      TYPE(keyword_type), POINTER                        :: keyword
+
+      NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="SEPARATE_CORE_VALENCE_BASIS", &
-                          description="Gaussian exponent in bohr^-2 that splits the AO basis "// &
-                          "into core functions (all exponents of a contracted "// &
-                          "function above this value) and valence functions (all "// &
-                          "exponents at or below it). All-electron GW and RPA with "// &
-                          "FROZEN_CORE_BELOW_VBM need this split, because the "// &
-                          "real-space grid of RI-RS can only represent the "// &
-                          "valence functions. Give one value for all angular "// &
-                          "momenta or one value per angular momentum l = 0, 1, 2, "// &
-                          "...; the last value holds for all higher l. A "// &
-                          "contracted function with exponents on both sides stops "// &
-                          "the calculation. A value above the largest AO exponent keeps every "// &
-                          "function on the RI-RS grid.", &
-                          usage="SEPARATE_CORE_VALENCE_BASIS 30.0", &
-                          n_var=-1, default_r_vals=[10.0_dp], type_of_var=real_t)
+                          description="Gaussian exponent in bohr^-2 that splits every AO "// &
+                          "function exactly into a diffuse part and a steep part. "// &
+                          "The diffuse part is a weighted least-squares fit of the "// &
+                          "function by all primitive Gaussians of its set with the "// &
+                          "same angular momentum and exponents at or below this "// &
+                          "value (at least 0.5); the steep part is the rest. The weight keeps the "// &
+                          "steep part close to its atom. "// &
+                          "All-electron GW and RPA with FROZEN_CORE_BELOW_VBM need "// &
+                          "this split, because the real-space grid of RI-RS can only "// &
+                          "represent the diffuse parts; the SCF and its basis set are "// &
+                          "not changed. Give one value for all angular momenta or one "// &
+                          "value per angular momentum l = 0, 1, 2, ...; the last value "// &
+                          "holds for all higher l; a set with several l uses the "// &
+                          "smallest of its values. A value above the "// &
+                          "largest AO exponent keeps every function on the RI-RS grid. "// &
+                          "Hartree-Fock exchange with k-points splits the basis sets of all elements, "// &
+                          "also of those with pseudopotentials, as soon as one element "// &
+                          "is all-electron or this keyword is given. "// &
+                          "There, the value changes the run time, but hardly the result; "// &
+                          "small values such as the default are fast. "// &
+                          "In GW and RPA, no value is best for all basis sets. For ZnO, start with 20 for "// &
+                          "small sets such as def2-SVP or cc-pVDZ and with 5 for "// &
+                          "quadruple-zeta sets, and check the band gap with a second value.", &
+                          usage="SEPARATE_CORE_VALENCE_BASIS 20.0", &
+                          n_var=-1, default_r_vals=[default_exponent], type_of_var=real_t)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
-   END SUBROUTINE add_frozen_core_keywords
+   END SUBROUTINE add_separate_core_valence_basis_keyword
 
 ! **************************************************************************************************
 !> \brief Adds the keywords of the minimax imaginary-time and imaginary-frequency grids
@@ -414,8 +443,8 @@ CONTAINS
                                         "operation are computed once.", &
                                         "Numerical integration on a uniform real-space grid. "// &
                                         "Its forces and stress approach those of ANALYTIC "// &
-                                        "when EPS_FILTER is lowered. "// &
-                                        "Not feasible for all-electron basis sets."), &
+                                        "when EPS_FILTER is lowered. Without "// &
+                                        "SEPARATE_CORE_VALENCE_BASIS not feasible for all-electron basis sets."), &
                           default_i_val=ri_rs_d_lP_auto)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

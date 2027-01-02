@@ -12,6 +12,10 @@
 MODULE ri_rs_api
    USE ri_rs_ao_on_grid,                     ONLY: evaluate_ao_basis_on_grid,&
                                                    min_screening_exponent
+   USE ri_rs_diffuse_and_steep_basis_sets,   ONLY: eps_pseudo_inverse,&
+                                                   has_steep_primitives,&
+                                                   read_separating_exponents,&
+                                                   split_ao_functions_into_diffuse_and_steep_parts
    USE ri_rs_first_geometry_restart,         ONLY: auto_ri_basis_from_first_geometry,&
                                                    discard_auto_ri_basis_of_first_geometry,&
                                                    grid_and_auto_ri_from_first_geometry,&
@@ -65,11 +69,18 @@ MODULE ri_rs_api
    USE ri_rs_kp_setup,                       ONLY: eps_kpoint,&
                                                    full_k_mesh_of_scf,&
                                                    ri_rs_kp_create
+   USE ri_rs_kp_steep_exchange,              ONLY: add_sigma_x_of_steep_functions,&
+                                                   compensation_potential_adjoint,&
+                                                   coulomb_of_ri_functions_and_compensation_gaussians,&
+                                                   coulomb_potential_at_grid_points,&
+                                                   exchange_grid_blocks_and_columns,&
+                                                   zero_K_factor_of_second_moment
    USE ri_rs_kp_types,                       ONLY: X_ll_fft_release,&
                                                    X_ll_fft_type,&
                                                    nearest_cell_search_type,&
                                                    ri_matrix_of_q_type,&
-                                                   ri_rs_kp_release
+                                                   ri_rs_kp_release,&
+                                                   steep_exchange_type
    USE ri_rs_memory_budget,                  ONLY: budget_after_reserve,&
                                                    bytes_per_GB,&
                                                    complex_bytes,&
@@ -106,6 +117,10 @@ MODULE ri_rs_api
 
    ! AO values on the RI-RS grid
    PUBLIC :: evaluate_ao_basis_on_grid, min_screening_exponent
+
+   ! diffuse and steep parts of the AO functions of all-electron basis sets
+   PUBLIC :: eps_pseudo_inverse, has_steep_primitives, read_separating_exponents, &
+             split_ao_functions_into_diffuse_and_steep_parts
 
    ! RI-RS grid
    PUBLIC :: rs_ao_ratio_of_kind
@@ -166,6 +181,12 @@ MODULE ri_rs_api
              exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
              exchange_singular_correction_virial, exchange_singular_mesh_sum, &
              finish_exchange_derivatives
+
+   ! exchange of the pair densities with a steep AO function (all-electron basis sets)
+   PUBLIC :: add_sigma_x_of_steep_functions, compensation_potential_adjoint, &
+             coulomb_of_ri_functions_and_compensation_gaussians, &
+             coulomb_potential_at_grid_points, exchange_grid_blocks_and_columns, &
+             steep_exchange_type, zero_K_factor_of_second_moment
 
    ! forces and stress from the derivatives of an energy
    PUBLIC :: forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &

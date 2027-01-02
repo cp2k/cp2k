@@ -609,7 +609,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Spacing h = C/[α_max log(1/ε)]^(1/2) of the uniform d_lP quadrature and the
 !> padding 1.1 [log(1/ε)/α_min]^(1/2) of its box (α_max, α_min: largest and smallest AO
-!> exponent, ε: accuracy of the d_lP integration).
+!> exponent, ε: accuracy of the d_lP integration). C is calibrated with pseudopotential basis sets.
+!> The diffuse parts of all-electron functions have large coefficients at their largest exponents:
+!> the spacing follows from the error of the sum over points (spacing_for_ao_products).
 !> \param ri_rs_kp ...
 !> \param spacing ...
 !> \param padding ...
@@ -623,9 +625,51 @@ CONTAINS
       accuracy = d_lP_integration_accuracy(ri_rs_kp)
       CALL ao_exponent_range(ri_rs_kp, exponent_min, exponent_max)
       spacing = spacing_prefactor/SQRT(exponent_max*LOG(1.0_dp/accuracy))
+      IF (ri_rs_kp%ri_rs%basis_set_AO_is_diffuse_part) spacing = spacing_for_ao_products(ri_rs_kp, accuracy)
       padding = padding_safety*SQRT(LOG(1.0_dp/accuracy)/exponent_min)
 
    END SUBROUTINE d_lP_quadrature_resolution
+
+! **************************************************************************************************
+!> \brief Largest spacing h for which a sum over points integrates the product of two AO primitives
+!>        r^l Y_lm exp(-α r²) with a relative error of about ε. The error is the Fourier transform of
+!>        r^(2l) exp(-2α r²) at the wave number 2π/h relative to that at zero, estimated by the
+!>        largest term for a p_x, d_xx, ... function along its axis:
+!>
+!>           (2x)^l e^(-x) = ε,     x = (2π/h)²/(8α),     h = π/(2αx)^(1/2)
+!>
+!> \param ri_rs_kp basis_set_AO
+!> \param accuracy ε
+!> \return h, the smallest of all primitives
+! **************************************************************************************************
+   FUNCTION spacing_for_ao_products(ri_rs_kp, accuracy) RESULT(spacing)
+      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
+      REAL(dp), INTENT(IN)                               :: accuracy
+      REAL(dp)                                           :: spacing
+
+      INTEGER, PARAMETER                                 :: n_iterations = 20
+
+      INTEGER                                            :: ikind, iset, iteration
+      REAL(dp)                                           :: exponent_max, log_accuracy, x
+
+      log_accuracy = MAX(1.0_dp, LOG(1.0_dp/accuracy))
+      spacing = HUGE(1.0_dp)
+      DO ikind = 1, SIZE(ri_rs_kp%ri_rs%basis_set_AO)
+         ASSOCIATE (basis => ri_rs_kp%ri_rs%basis_set_AO(ikind)%gto_basis_set)
+            DO iset = 1, basis%nset
+               exponent_max = MAXVAL(basis%zet(1:basis%npgf(iset), iset))
+               IF (exponent_max <= 0.0_dp) CYCLE
+               ! fixed point of x = log(1/ε) + l log(2x)
+               x = log_accuracy
+               DO iteration = 1, n_iterations
+                  x = log_accuracy + REAL(basis%lmax(iset), dp)*LOG(2.0_dp*x)
+               END DO
+               spacing = MIN(spacing, pi/SQRT(2.0_dp*exponent_max*x))
+            END DO
+         END ASSOCIATE
+      END DO
+
+   END FUNCTION spacing_for_ao_products
 
 ! **************************************************************************************************
 !> \brief Build Eq. (3) on a cell-commensurate lattice without coarsening its largest spacing.
@@ -826,7 +870,8 @@ CONTAINS
 !> All-to-all sums give each integration rank the l rows of its memory group; an all-to-all within
 !> the memory group moves them to the caller's l rows of all T.
 !> No global AO-pair matrix is formed.
-!> EPS_FILTER controls the grid, finite box and screening threshold together.
+!> EPS_FILTER controls the grid, finite box and screening threshold together. The thresholds act on
+!> d_lP / Σ_μR ϕ_μ,R(r_l)²: the fit divides by this sum, which is tiny far away from the atoms.
 !> \param ri_rs_kp ...
 !> \param grid_points ...
 !> \param cells_R_d_lP Retained integer cell vectors R, indexed (3,R).
@@ -869,9 +914,9 @@ CONTAINS
       REAL(dp) :: available_GB, bound, elapsed, field_bound(quadrature_block_size), lower(3), &
          mesh_index(3), points(3, quadrature_block_size), prep_start, RI_center_R(3), threshold, &
          weight
-      REAL(dp), ALLOCATABLE :: cutoffs_lP(:), envelopes(:, :), field(:, :), group_points(:, :), &
-         local_d_lP_R(:, :, :), q_cart(:, :), receive_fields(:), send_fields(:), &
-         summed_rows(:, :, :)
+      REAL(dp), ALLOCATABLE :: ao_norm_squared(:), cutoffs_lP(:), envelopes(:, :), field(:, :), &
+         group_points(:, :), local_d_lP_R(:, :, :), q_cart(:, :), receive_fields(:), &
+         send_fields(:), summed_rows(:, :, :)
       TYPE(ao_image_type), ALLOCATABLE                   :: images(:)
       TYPE(cell_type), POINTER                           :: cell
       TYPE(grid_blocks_type)                             :: blocks
@@ -898,6 +943,7 @@ CONTAINS
          FLUSH (ri_rs_kp%ri_rs%unit_nr)
       END IF
       CALL prepare_ao_images(ri_rs_kp, group_points, images)
+      CALL normalize_ao_images(images, nl, ao_norm_squared)
       IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T67,F12.1,A)') &
             'd_lP AO image values, rank 0 time:', m_walltime() - prep_start, ' s'
@@ -1078,6 +1124,13 @@ CONTAINS
       DEALLOCATE (local_d_lP_R, local_cells, group_points)
       CALL distribute_d_lP_R_by_l(field_comm, summed_rows, first_l - first_group_l + 1, d_lP_R, map)
       DEALLOCATE (summed_rows)
+      ! back from the normalized ϕ_μ,R(r_l)
+      DO il = 1, SIZE(d_lP_R, 1)
+         d_lP_R(il, :, :) = ao_norm_squared(first_l - first_group_l + il)*d_lP_R(il, :, :)
+      END DO
+      DO il = 1, nl
+         charge_lq(first_group_l + il - 1, :) = ao_norm_squared(il)*charge_lq(first_group_l + il - 1, :)
+      END DO
       CALL integration_comm%free()
       CALL field_comm%free()
       CALL ri_rs_kp%ri_rs%para_env%sum(charge_lq)
@@ -1474,6 +1527,46 @@ CONTAINS
       END DO
 
    END SUBROUTINE prepare_ao_images
+
+! **************************************************************************************************
+!> \brief Divide ϕ_μ,R(r_l) by (Σ_μR ϕ_μ,R(r_l)²)^(1/2), so that all r_l have the same relative accuracy.
+!> \param images values ϕ_μ,R(r_l) and their bounds
+!> \param n_l number of points r_l
+!> \param ao_norm_squared Σ_μR ϕ_μ,R(r_l)², or 1 if all values are zero
+! **************************************************************************************************
+   SUBROUTINE normalize_ao_images(images, n_l, ao_norm_squared)
+      TYPE(ao_image_type), INTENT(INOUT)                 :: images(:)
+      INTEGER, INTENT(IN)                                :: n_l
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: ao_norm_squared(:)
+
+      INTEGER                                            :: iimage, il, irow
+
+      ALLOCATE (ao_norm_squared(n_l), SOURCE=0.0_dp)
+      DO iimage = 1, SIZE(images)
+         ASSOCIATE (image => images(iimage))
+            IF (.NOT. ALLOCATED(image%primary)) CYCLE
+            DO irow = 1, SIZE(image%primary, 1)
+               il = irow
+               IF (ALLOCATED(image%primary_l)) il = image%primary_l(irow)
+               ao_norm_squared(il) = ao_norm_squared(il) + SUM(image%primary(irow, :)**2)
+            END DO
+         END ASSOCIATE
+      END DO
+      WHERE (ao_norm_squared == 0.0_dp) ao_norm_squared = 1.0_dp
+      DO iimage = 1, SIZE(images)
+         ASSOCIATE (image => images(iimage))
+            IF (.NOT. ALLOCATED(image%primary)) CYCLE
+            DO irow = 1, SIZE(image%primary, 1)
+               il = irow
+               IF (ALLOCATED(image%primary_l)) il = image%primary_l(irow)
+               image%primary(irow, :) = image%primary(irow, :)/SQRT(ao_norm_squared(il))
+            END DO
+            DEALLOCATE (image%envelope_exponents, image%radial_envelope)
+            CALL bound_ao_image(image)
+         END ASSOCIATE
+      END DO
+
+   END SUBROUTINE normalize_ao_images
 
 ! **************************************************************************************************
 !> \brief Store only exactly nonzero l rows of Eq. (1) when at least half the rows are zero.
@@ -3320,7 +3413,7 @@ CONTAINS
 !> functions P of cells T lie within the d_lP cutoff; the quadrature forms n_PT(l) products at each
 !> of the (4π/3) padding³/h³ integration points around r_l (spacing h from the largest, padding
 !> from the smallest AO exponent). time_per_product and time_per_product_derivative are core
-!> times per product, fitted to the measured times of 11 (d_lP) and 6 (derivative) HSE06 runs.
+!> times per product, fitted to the measured times of 40 (d_lP) and 6 (derivative) HSE06 runs.
 !> \param ri_rs_kp RI-RS k-point data
 !> \param grid_points RI-RS points r_l, indexed (Cartesian direction, l)
 !> \param cells_R_d_lP Cells T of d_lP.
@@ -3334,7 +3427,7 @@ CONTAINS
       REAL(dp)                                           :: time_quadrature
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'estimated_d_lP_quadrature_time'
-      REAL(dp), PARAMETER :: time_per_product = 4.6E-11_dp, &
+      REAL(dp), PARAMETER :: time_per_product = 6.0E-11_dp, &
          time_per_product_derivative = 6.1E-10_dp
 
       INTEGER                                            :: first_l, handle, iatom, il, it, last_l, &

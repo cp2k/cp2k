@@ -318,12 +318,19 @@ CONTAINS
             V_q(:, :, :) = V_q + b_long_range*V_long_range
             DEALLOCATE (V_long_range)
          END IF
-         !$OMP PARALLEL DO DEFAULT(NONE) IF(n_batch_local > 1 .AND. n_workers > 1) NUM_THREADS(n_workers) SCHEDULE(STATIC) &
-         !$OMP SHARED(n_batch_local, first_local, M_q, V_q) PRIVATE(i_batch_q)
-         DO i_batch_q = 1, n_batch_local
-            CALL compute_interaction(M_q(:, :, i_batch_q), V_q(:, :, i_batch_q), first_local + i_batch_q - 1)
-         END DO
-         !$OMP END PARALLEL DO
+         IF (n_batch_local > 1 .AND. n_workers > 1) THEN
+            !$OMP PARALLEL DO DEFAULT(NONE) NUM_THREADS(n_workers) SCHEDULE(STATIC) &
+            !$OMP SHARED(n_batch_local, first_local, M_q, V_q) PRIVATE(i_batch_q)
+            DO i_batch_q = 1, n_batch_local
+               CALL compute_interaction(M_q(:, :, i_batch_q), V_q(:, :, i_batch_q), first_local + i_batch_q - 1)
+            END DO
+            !$OMP END PARALLEL DO
+         ELSE
+            ! the threads work inside the matrix operations; in an OpenMP region of one thread they would be much slower
+            DO i_batch_q = 1, n_batch_local
+               CALL compute_interaction(M_q(:, :, i_batch_q), V_q(:, :, i_batch_q), first_local + i_batch_q - 1)
+            END DO
+         END IF
          DEALLOCATE (M_q, V_q)
       END DO
       ! Derivatives use the same lattice cells, but do not need the two-centre integrals.

@@ -101,6 +101,12 @@ MODULE kpoint_coulomb_2c
       TYPE(gto_basis_set_type), POINTER :: basis => NULL()
       INTEGER, ALLOCATABLE :: first(:)
       REAL(KIND=dp), ALLOCATABLE :: centre(:, :)
+      ! shells of the basis set: l, first function, exponents α_i, c_i (π/α_i)^(3/2) (2α_i)^(-l)
+      INTEGER :: lmax = 0
+      INTEGER, ALLOCATABLE :: shell_l(:), shell_first(:), shell_npgf(:)
+      REAL(KIND=dp), ALLOCATABLE :: shell_exponent(:, :), shell_coefficient(:, :)
+      ! solid harmonics, indexed (Cartesian function of l, m, l)
+      REAL(KIND=dp), ALLOCATABLE :: harmonics(:, :, :)
    END TYPE fourier_kind_type
 
    INTEGER, PARAMETER :: ewald_batch_size = 128
@@ -1198,8 +1204,11 @@ CONTAINS
 !> \param values f_μ(K), indexed (μ, K)
 !> \param contraction atom-local reference-to-optimized basis transformations
 !> \param gradient_K df_μ(K)/dK at fixed phase exp(i K·R_A), indexed (μ, Cartesian direction, K)
+!> \param exponent_of_factor β if the caller multiplies f_μ(K) with exp(-K²/(4β)): Gaussians of f_μ whose
+!>        product with this factor is negligible are left out
 ! **************************************************************************************************
-   SUBROUTINE basis_fourier_transforms(qs_env, basis_type, K_vectors, values, contraction, gradient_K)
+   SUBROUTINE basis_fourier_transforms(qs_env, basis_type, K_vectors, values, contraction, gradient_K, &
+                                       exponent_of_factor)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       REAL(KIND=dp), INTENT(IN)                          :: K_vectors(:, :)
@@ -1207,36 +1216,37 @@ CONTAINS
       TYPE(cp_2d_r_p_type), INTENT(IN), OPTIONAL         :: contraction(:)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT), &
          OPTIONAL                                        :: gradient_K(:, :, :)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: exponent_of_factor
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: gradient_opt(:, :), gradient_ref(:, :), &
-                                                            moments(:, :), primitive(:, :), &
                                                             values_ref(:, :)
-      INTEGER                                            :: i_K, lmax, max_prim, n_atom, n_bf, n_K, &
-                                                            n_opt
+      INTEGER                                            :: i_K, lmax, n_atom, n_bf, n_K, n_opt
       INTEGER, ALLOCATABLE                               :: bf_end(:), bf_start(:)
       TYPE(atom_transform), ALLOCATABLE                  :: transforms(:)
       TYPE(fourier_kind_type), ALLOCATABLE               :: kinds(:)
 
       CALL get_basis_sizes(qs_env, n_atom, basis_type, bf_start, bf_end, n_bf)
-      CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim)
+      CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax)
       n_K = SIZE(K_vectors, 2)
       ALLOCATE (values_ref(n_bf, n_K))
-      ALLOCATE (moments(0:lmax + 1, 3), primitive(max_prim, 0:3))
       IF (PRESENT(gradient_K)) THEN
          ! columns (Cartesian direction, K), so that the contraction acts on one block of wave vectors
          ALLOCATE (gradient_ref(n_bf, 3*n_K))
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) SHARED(K_vectors, kinds, values_ref, gradient_ref, n_K) &
-!$OMP    PRIVATE(i_K, moments, primitive)
+!$OMP    SHARED(exponent_of_factor) &
+!$OMP    PRIVATE(i_K)
          DO i_K = 1, n_K
-            CALL gaussian_basis_fourier(K_vectors(:, i_K), kinds, moments, primitive, values_ref(:, i_K), &
-                                        gradient_ref(:, 3*i_K - 2:3*i_K))
+            CALL gaussian_basis_fourier(K_vectors(:, i_K), kinds, values_ref(:, i_K), &
+                                        gradient_ref(:, 3*i_K - 2:3*i_K), exponent_of_factor)
          END DO
 !$OMP END PARALLEL DO
       ELSE
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) SHARED(K_vectors, kinds, values_ref, n_K) &
-!$OMP    PRIVATE(i_K, moments, primitive)
+!$OMP    SHARED(exponent_of_factor) &
+!$OMP    PRIVATE(i_K)
          DO i_K = 1, n_K
-            CALL gaussian_basis_fourier(K_vectors(:, i_K), kinds, moments, primitive, values_ref(:, i_K))
+            CALL gaussian_basis_fourier(K_vectors(:, i_K), kinds, values_ref(:, i_K), &
+                                        exponent_of_factor=exponent_of_factor)
          END DO
 !$OMP END PARALLEL DO
       END IF
@@ -1289,7 +1299,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'sum_ewald_reciprocal'
       TYPE(atom_transform), ALLOCATABLE :: transforms(:)
       TYPE(fourier_kind_type), ALLOCATABLE :: kinds(:)
-      INTEGER :: axis(3), handle, i, iq, lmax, max_prim, natom, nb, nc, ndim, nr, nangle, nrad, batch_size
+      INTEGER :: axis(3), first, handle, i, iq, last, lmax, n_opt, natom, nb, nc, ndim, nr, nangle, nrad, batch_size
       INTEGER, ALLOCATABLE :: bf_start(:), bf_end(:)
       INTEGER, DIMENSION(:), POINTER :: row_indices, col_indices
       LOGICAL, ALLOCATABLE :: atom_needed(:)
@@ -1337,7 +1347,7 @@ CONTAINS
          nc = nr
          CPASSERT(SIZE(V_k, 1) == nr .AND. SIZE(V_k, 2) == nc)
       END IF
-      CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim, atom_needed)
+      CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, atom_needed)
       cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + ewald_lmax_margin*REAL(lmax, dp))
       batch_size = MERGE(ewald_batch_fm, ewald_batch_dense, distributed)
       IF (ndim == 3) THEN
@@ -1407,8 +1417,7 @@ CONTAINS
       RECURSIVE SUBROUTINE accumulate_q(iq)
          INTEGER, INTENT(IN)                                :: iq
 
-         COMPLEX(KIND=dp), ALLOCATABLE                      :: f0(:), minus(:), moments(:, :), &
-                                                               plus(:), primitive(:, :)
+         COMPLEX(KIND=dp), ALLOCATABLE                      :: f0(:), minus(:), plus(:)
          INTEGER                                            :: count_nodes, first, g(3), ix, iy, j, &
                                                                n(3), nt, slot
          LOGICAL                                            :: paired
@@ -1441,7 +1450,7 @@ CONTAINS
                IF (ndim < 3) ALLOCATE (pairs%ref_left(nb, nt))
             END IF
          END IF
-         ALLOCATE (plus(nb), moments(0:lmax + 1, 3), primitive(max_prim, 0:0))
+         ALLOCATE (plus(nb))
          IF (ndim == 3) THEN
             g = 0
             DO
@@ -1466,9 +1475,9 @@ CONTAINS
                   IF (nt == 0) CYCLE
                END IF
 !$OMP PARALLEL DO IF(parallel_terms) DEFAULT(NONE) SHARED(nt, waves, factors, kinds, pairs) &
-!$OMP    PRIVATE(j, plus, moments, primitive)
+!$OMP    PRIVATE(j, plus)
                DO j = 1, nt
-                  CALL gaussian_basis_fourier(waves(:, j), kinds, moments, primitive, plus)
+                  CALL gaussian_basis_fourier(waves(:, j), kinds, plus)
                   CALL add_term(pairs, j, factors(j), plus, plus)
                END DO
 !$OMP END PARALLEL DO
@@ -1505,7 +1514,7 @@ CONTAINS
                CALL low_dimensional_ewald_terms(ndim, p, measure, omega, cutoff, nodes, weights, &
                                                 directions, head, offsets, node_weights, &
                                                 without_q_plus_G_zero=without_q_plus_G_zero)
-               CALL gaussian_basis_fourier(p, kinds, moments, primitive, f0)
+               CALL gaussian_basis_fourier(p, kinds, f0)
                DO first = 1, nangle*nrad, batch_size
                   count_nodes = MIN(batch_size, nangle*nrad - first + 1)
                   nt = 4*count_nodes
@@ -1515,11 +1524,11 @@ CONTAINS
                   END IF
 !$OMP PARALLEL DO IF(distributed) DEFAULT(NONE) SCHEDULE(STATIC) &
 !$OMP    SHARED(count_nodes, first, offsets, node_weights, p, sym, kinds, f0, pairs) &
-!$OMP    PRIVATE(j, w, slot, plus, minus, moments, primitive)
+!$OMP    PRIVATE(j, w, slot, plus, minus)
                   DO j = 1, count_nodes
                      w = sym*node_weights(first + j - 1)
-                     CALL gaussian_basis_fourier(p + offsets(:, first + j - 1), kinds, moments, primitive, plus)
-                     CALL gaussian_basis_fourier(p - offsets(:, first + j - 1), kinds, moments, primitive, minus)
+                     CALL gaussian_basis_fourier(p + offsets(:, first + j - 1), kinds, plus)
+                     CALL gaussian_basis_fourier(p - offsets(:, first + j - 1), kinds, minus)
                      ! Expand the paired residual about f0 before forming outer products.
                      plus(:) = plus - f0
                      minus(:) = minus - f0
@@ -1962,15 +1971,14 @@ CONTAINS
 !> \param bf_end last basis function of each atom
 !> \param kinds basis, output offsets and centres of the selected atoms
 !> \param lmax largest angular momentum over all kinds, including masked ones
-!> \param max_prim largest primitive workspace for one set
 !> \param atom_mask atoms contributing to the local matrix rows or columns
 ! **************************************************************************************************
-   SUBROUTINE init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim, atom_mask)
+   SUBROUTINE init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, atom_mask)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       INTEGER, INTENT(IN)                                :: bf_start(:), bf_end(:)
       TYPE(fourier_kind_type), ALLOCATABLE, INTENT(OUT)  :: kinds(:)
-      INTEGER, INTENT(OUT)                               :: lmax, max_prim
+      INTEGER, INTENT(OUT)                               :: lmax
       LOGICAL, INTENT(IN), OPTIONAL                      :: atom_mask(:)
 
       INTEGER                                            :: i, iatom, ikind, n
@@ -1984,7 +1992,6 @@ CONTAINS
                       atomic_kind_set=atomic_kinds)
       ALLOCATE (kinds(SIZE(qs_kinds)))
       lmax = 0
-      max_prim = 0
       DO ikind = 1, SIZE(kinds)
          CALL get_qs_kind(qs_kinds(ikind), basis_set=basis, basis_type=basis_type)
          lmax = MAX(lmax, MAXVAL(basis%lmax))
@@ -1993,7 +2000,7 @@ CONTAINS
             IF (n > 0 .AND. PRESENT(atom_mask)) n = COUNT(atom_mask(atoms%atom_list))
             IF (n == 0 .OR. basis%nsgf == 0) CYCLE
             kind%basis => basis
-            max_prim = MAX(max_prim, SIZE(basis%sphi, 1))
+            CALL solid_harmonics_and_radial_parts(KIND)
             ALLOCATE (kind%first(n), kind%centre(3, n))
             n = 0
             DO i = 1, atoms%natom
@@ -2011,93 +2018,206 @@ CONTAINS
    END SUBROUTINE init_fourier_kinds
 
 ! **************************************************************************************************
-!> \brief Fourier transforms f_μ(p) = ∫ exp(i p·r) ϕ_μ(r - R_A) dr for all selected atoms.
+!> \brief Fourier transforms f_μ(p) = ∫ exp(i p·r) ϕ_μ(r - R_A) dr for all selected atoms. With the
+!>        solid harmonics S_lm and ϕ_μ(r) = S_lm(r) Σ_i c_i exp(-α_i r²),
+!>
+!>          f_μ(p) = exp(i p·R_A) i^l S_lm(p) F(p²),
+!>          F(p²)  = Σ_i c_i (π/α_i)^(3/2) (2α_i)^(-l) exp(-p²/(4α_i)).
 !> \param p wave vector p (Cartesian)
 !> \param kinds atom blocks grouped by basis
-!> \param moments thread-local Cartesian moments
-!> \param primitive thread-local values (column 0) and optional derivatives (columns 1 to 3)
 !> \param values f_μ(p), zero for masked atoms
 !> \param gradient_p df_μ(p)/dp at fixed phase exp(i p·R_A), indexed (μ, Cartesian direction)
+!> \param exponent_of_factor β of a factor exp(-p²/(4β)) of the caller
 ! **************************************************************************************************
-   SUBROUTINE gaussian_basis_fourier(p, kinds, moments, primitive, values, gradient_p)
+   SUBROUTINE gaussian_basis_fourier(p, kinds, values, gradient_p, exponent_of_factor)
       REAL(KIND=dp), INTENT(IN)                          :: p(3)
       TYPE(fourier_kind_type), INTENT(IN)                :: kinds(:)
-      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: moments(0:, :), primitive(:, 0:), &
-                                                            values(:)
+      COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT)          :: values(:)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(OUT), &
          OPTIONAL                                        :: gradient_p(:, :)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: exponent_of_factor
+
+      COMPLEX(KIND=dp), PARAMETER :: i_power_l(0:3) = [z_one, gaussi, -z_one, -gaussi]
+      REAL(KIND=dp), PARAMETER                           :: p2_max_per_exponent = 200.0_dp
 
       COMPLEX(KIND=dp)                                   :: phase
-      INTEGER                                            :: first, iatom, ico, idim, ikind, il, &
-                                                            ipgf, iprim, iset, isgf, lmax, lx, ly, &
-                                                            lz, ncart, nprim, offset
-      REAL(KIND=dp)                                      :: alpha
-      TYPE(gto_basis_set_type), POINTER                  :: basis
+      INTEGER                                            :: first, iatom, idim, ikind, ipgf, isgf, &
+                                                            ishell, l, m, offset
+      REAL(KIND=dp)                                      :: p2, p2_factor, radial, &
+                                                            radial_derivative, term
 
+      ! exp(-p²/4α) < 2E-22 for p² > 200 α, with the factor of the caller exp(-p²/4α - p²/4β)
+      p2 = SUM(p**2)
+      p2_factor = 0.0_dp
+      IF (PRESENT(exponent_of_factor)) p2_factor = p2/exponent_of_factor
       values(:) = z_zero
       IF (PRESENT(gradient_p)) gradient_p(:, :) = z_zero
       DO ikind = 1, SIZE(kinds)
-         basis => kinds(ikind)%basis
-         IF (.NOT. ASSOCIATED(basis)) CYCLE
-         ! Use the first selected atom's block for the transform at the origin.
-         first = kinds(ikind)%first(1) - 1
-         DO iset = 1, basis%nset
-            lmax = basis%lmax(iset)
-            ncart = ncoset(lmax)
-            nprim = ncart*basis%npgf(iset)
-            ! The Cartesian loop skips the rows below lmin.
-            IF (basis%lmin(iset) > 0) primitive(:nprim, :) = z_zero
-            DO ipgf = 1, basis%npgf(iset)
-               alpha = basis%zet(ipgf, iset)
-               DO idim = 1, 3
-                  moments(0, idim) = SQRT(pi/alpha)*EXP(-p(idim)**2/(4.0_dp*alpha))
-                  moments(1, idim) = gaussi*p(idim)*moments(0, idim)/(2.0_dp*alpha)
-                  DO il = 2, lmax + 1
-                     moments(il, idim) = (gaussi*p(idim)*moments(il - 1, idim) + &
-                                          REAL(il - 1, dp)*moments(il - 2, idim))/(2.0_dp*alpha)
+         ASSOCIATE (KIND => kinds(ikind))
+            IF (.NOT. ASSOCIATED(kind%basis)) CYCLE
+            ! the functions of the first selected atom, without its phase
+            first = kind%first(1) - 1
+            BLOCK
+               REAL(KIND=dp) :: harmonics(2*kind%lmax + 1, 0:kind%lmax), &
+                                harmonics_gradient(2*kind%lmax + 1, 3, 0:kind%lmax)
+               IF (PRESENT(gradient_p)) THEN
+                  CALL solid_harmonics_at_p(p, kind%lmax, kind%harmonics, harmonics, harmonics_gradient)
+               ELSE
+                  CALL solid_harmonics_at_p(p, kind%lmax, kind%harmonics, harmonics)
+               END IF
+               DO ishell = 1, SIZE(kind%shell_l)
+                  l = kind%shell_l(ishell)
+                  radial = 0.0_dp
+                  radial_derivative = 0.0_dp
+                  DO ipgf = 1, kind%shell_npgf(ishell)
+                     ASSOCIATE (alpha => kind%shell_exponent(ipgf, ishell))
+                        IF (p2 > (p2_max_per_exponent - p2_factor)*alpha) CYCLE
+                        term = kind%shell_coefficient(ipgf, ishell)*EXP(-p2/(4.0_dp*alpha))
+                        radial = radial + term
+                        ! ∂F/∂p_j = p_j Σ_i (-1/(2α_i)) (...)
+                        radial_derivative = radial_derivative - term/(2.0_dp*alpha)
+                     END ASSOCIATE
                   END DO
-               END DO
-               DO ico = ncoset(basis%lmin(iset) - 1) + 1, ncart
-                  iprim = (ipgf - 1)*ncart + ico
-                  lx = indco(1, ico)
-                  ly = indco(2, ico)
-                  lz = indco(3, ico)
-                  primitive(iprim, 0) = moments(lx, 1)*moments(ly, 2)*moments(lz, 3)
+                  IF (radial == 0.0_dp .AND. radial_derivative == 0.0_dp) CYCLE
+                  offset = first + kind%shell_first(ishell) - 1
+                  phase = i_power_l(MODULO(l, 4))
+                  DO m = 1, 2*l + 1
+                     values(offset + m) = phase*radial*harmonics(m, l)
+                  END DO
                   IF (PRESENT(gradient_p)) THEN
-                     ! d m_l(p)/dp = i m_(l+1)(p), at fixed phase exp(i p·R)
-                     primitive(iprim, 1) = gaussi*moments(lx + 1, 1)*moments(ly, 2)*moments(lz, 3)
-                     primitive(iprim, 2) = gaussi*moments(lx, 1)*moments(ly + 1, 2)*moments(lz, 3)
-                     primitive(iprim, 3) = gaussi*moments(lx, 1)*moments(ly, 2)*moments(lz + 1, 3)
+                     DO idim = 1, 3
+                        DO m = 1, 2*l + 1
+                           gradient_p(offset + m, idim) = phase*(radial*harmonics_gradient(m, idim, l) + &
+                                                                 radial_derivative*p(idim)*harmonics(m, l))
+                        END DO
+                     END DO
                   END IF
                END DO
-            END DO
-            offset = basis%first_sgf(1, iset)
-            DO isgf = offset, offset + basis%nsgf_set(iset) - 1
-               values(first + isgf) = SUM(basis%sphi(:nprim, isgf)*primitive(:nprim, 0))
+            END BLOCK
+            ! Apply the phase to the source block last. Strain derivatives hold p·R fixed.
+            DO iatom = SIZE(kind%first), 1, -1
+               offset = kind%first(iatom) - 1
+               phase = EXP(gaussi*SUM(p*kind%centre(:, iatom)))
+               DO isgf = 1, kind%basis%nsgf
+                  values(offset + isgf) = phase*values(first + isgf)
+               END DO
                IF (PRESENT(gradient_p)) THEN
                   DO idim = 1, 3
-                     gradient_p(first + isgf, idim) = SUM(basis%sphi(:nprim, isgf)*primitive(:nprim, idim))
+                     DO isgf = 1, kind%basis%nsgf
+                        gradient_p(offset + isgf, idim) = phase*gradient_p(first + isgf, idim)
+                     END DO
                   END DO
                END IF
             END DO
-         END DO
-         ! Apply the phase to the source block last. Strain derivatives hold p·R fixed.
-         DO iatom = SIZE(kinds(ikind)%first), 1, -1
-            offset = kinds(ikind)%first(iatom) - 1
-            phase = EXP(gaussi*SUM(p*kinds(ikind)%centre(:, iatom)))
-            DO isgf = 1, basis%nsgf
-               values(offset + isgf) = phase*values(first + isgf)
+         END ASSOCIATE
+      END DO
+
+   END SUBROUTINE gaussian_basis_fourier
+
+! **************************************************************************************************
+!> \brief Solid harmonics S_lm(p) = Σ_c C_cm^l p_x^(c_x) p_y^(c_y) p_z^(c_z) and dS_lm(p)/dp.
+!> \param p wave vector p (Cartesian)
+!> \param lmax largest l
+!> \param coefficients C_cm^l, indexed (Cartesian function c of l, m, l)
+!> \param harmonics S_lm(p), indexed (m, l)
+!> \param harmonics_gradient dS_lm(p)/dp, indexed (m, Cartesian direction, l)
+! **************************************************************************************************
+   PURE SUBROUTINE solid_harmonics_at_p(p, lmax, coefficients, harmonics, harmonics_gradient)
+      REAL(KIND=dp), INTENT(IN)                          :: p(3)
+      INTEGER, INTENT(IN)                                :: lmax
+      REAL(KIND=dp), INTENT(IN)                          :: coefficients(:, :, 0:)
+      REAL(KIND=dp), INTENT(OUT)                         :: harmonics(:, 0:)
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: harmonics_gradient(:, :, 0:)
+
+      INTEGER                                            :: c(3), ico, idim, l, m
+      REAL(KIND=dp)                                      :: monomial, monomial_gradient(3), &
+                                                            power(-1:lmax, 3)
+
+      ! power(-1) is multiplied by zero
+      power(-1, :) = 0.0_dp
+      power(0, :) = 1.0_dp
+      DO l = 1, lmax
+         power(l, :) = p*power(l - 1, :)
+      END DO
+      harmonics(:, :) = 0.0_dp
+      IF (PRESENT(harmonics_gradient)) harmonics_gradient(:, :, :) = 0.0_dp
+      DO l = 0, lmax
+         DO ico = 1, ncoset(l) - ncoset(l - 1)
+            c(:) = indco(:, ncoset(l - 1) + ico)
+            monomial = power(c(1), 1)*power(c(2), 2)*power(c(3), 3)
+            DO m = 1, 2*l + 1
+               harmonics(m, l) = harmonics(m, l) + coefficients(ico, m, l)*monomial
             END DO
-            IF (PRESENT(gradient_p)) THEN
-               DO idim = 1, 3
-                  DO isgf = 1, basis%nsgf
-                     gradient_p(offset + isgf, idim) = phase*gradient_p(first + isgf, idim)
-                  END DO
+            IF (.NOT. PRESENT(harmonics_gradient)) CYCLE
+            monomial_gradient(1) = c(1)*power(c(1) - 1, 1)*power(c(2), 2)*power(c(3), 3)
+            monomial_gradient(2) = c(2)*power(c(1), 1)*power(c(2) - 1, 2)*power(c(3), 3)
+            monomial_gradient(3) = c(3)*power(c(1), 1)*power(c(2), 2)*power(c(3) - 1, 3)
+            DO idim = 1, 3
+               DO m = 1, 2*l + 1
+                  harmonics_gradient(m, idim, l) = harmonics_gradient(m, idim, l) + &
+                                                   coefficients(ico, m, l)*monomial_gradient(idim)
                END DO
-            END IF
+            END DO
          END DO
       END DO
-   END SUBROUTINE gaussian_basis_fourier
+
+   END SUBROUTINE solid_harmonics_at_p
+
+! **************************************************************************************************
+!> \brief Solid harmonics S_lm and radial parts of all shells of one basis set from the coefficients
+!>        sphi of its Cartesian functions: sphi = C_cm^l c_i for the primitive i of a shell.
+!> \param kind basis set, its shells and solid harmonics
+! **************************************************************************************************
+   SUBROUTINE solid_harmonics_and_radial_parts(kind)
+      TYPE(fourier_kind_type), INTENT(INOUT)             :: kind
+
+      INTEGER                                            :: first_co, ipgf, iset, isgf, ishell, l, &
+                                                            last_co, maxpgf, n_co, n_shell, shell
+      REAL(KIND=dp)                                      :: alpha
+      LOGICAL :: harmonics_known(0:MAXVAL(kind%basis%lmax))
+
+      ASSOCIATE (basis => kind%basis)
+         kind%lmax = MAXVAL(basis%lmax)
+         n_shell = SUM(basis%nshell(1:basis%nset))
+         maxpgf = MAXVAL(basis%npgf(1:basis%nset))
+         ALLOCATE (kind%shell_l(n_shell), kind%shell_first(n_shell), kind%shell_npgf(n_shell), &
+                   kind%shell_exponent(maxpgf, n_shell))
+         ALLOCATE (kind%shell_coefficient(maxpgf, n_shell), SOURCE=0.0_dp)
+         ALLOCATE (kind%harmonics(ncoset(kind%lmax) - ncoset(kind%lmax - 1), 2*kind%lmax + 1, 0:kind%lmax), &
+                   SOURCE=0.0_dp)
+         harmonics_known(:) = .FALSE.
+         ishell = 0
+         DO iset = 1, basis%nset
+            DO shell = 1, basis%nshell(iset)
+               ishell = ishell + 1
+               l = basis%l(shell, iset)
+               isgf = basis%first_sgf(shell, iset)
+               n_co = ncoset(l) - ncoset(l - 1)
+               kind%shell_l(ishell) = l
+               kind%shell_first(ishell) = isgf
+               kind%shell_npgf(ishell) = basis%npgf(iset)
+               DO ipgf = 1, basis%npgf(iset)
+                  alpha = basis%zet(ipgf, iset)
+                  first_co = (ipgf - 1)*ncoset(basis%lmax(iset)) + ncoset(l - 1) + 1
+                  last_co = first_co + n_co - 1
+                  kind%shell_exponent(ipgf, ishell) = alpha
+                  ASSOCIATE (sphi => basis%sphi(first_co:last_co, isgf:isgf + 2*l))
+                     IF (.NOT. harmonics_known(l) .AND. ANY(sphi /= 0.0_dp)) THEN
+                        kind%harmonics(1:n_co, 1:2*l + 1, l) = sphi
+                        harmonics_known(l) = .TRUE.
+                     END IF
+                     IF (.NOT. harmonics_known(l)) CYCLE
+                     kind%shell_coefficient(ipgf, ishell) = &
+                        SUM(sphi*kind%harmonics(1:n_co, 1:2*l + 1, l))/ &
+                        SUM(kind%harmonics(1:n_co, 1:2*l + 1, l)**2)* &
+                        (pi/alpha)**1.5_dp/(2.0_dp*alpha)**l
+                  END ASSOCIATE
+               END DO
+            END DO
+         END DO
+      END ASSOCIATE
+
+   END SUBROUTINE solid_harmonics_and_radial_parts
 
 ! **************************************************************************************************
 !> \brief Adds the derivative with respect to the atomic positions R_A of
@@ -2150,9 +2270,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_reciprocal_forces_stress'
 
       INTEGER                                            :: axis(3), first, g(3), handle, ikp, &
-                                                            ikp_local, ix, iy, j, lmax, max_prim, &
-                                                            n(3), n_atom, n_batch, n_bf, n_nodes, &
-                                                            n_opt, ndim
+                                                            ikp_local, ix, iy, j, lmax, n(3), &
+                                                            n_atom, n_batch, n_bf, n_nodes, n_opt, &
+                                                            ndim
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bf_end, bf_start
       LOGICAL                                            :: strained(3)
       REAL(KIND=dp) :: a(3, 3), b(3, 3), cutoff, factor_derivatives(2, ewald_batch_size), &
@@ -2175,7 +2295,7 @@ CONTAINS
       CALL get_basis_sizes(qs_env, n_atom, basis_type, bf_start, bf_end, n_bf)
       ndim = COUNT(cell%perd /= 0)
       strained(:) = cell%perd /= 0
-      CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax, max_prim)
+      CALL init_fourier_kinds(qs_env, basis_type, bf_start, bf_end, kinds, lmax)
       cutoff = 2.0_dp*omega*SQRT(ewald_tail_exponent + ewald_lmax_margin*lmax)
       n_opt = n_bf
       IF (PRESENT(contraction)) THEN
@@ -2220,8 +2340,8 @@ CONTAINS
                END DO
                CALL add_ewald_batch_forces_stress(gamma_k(:, :, ikp_local), weights(ikp_local), &
                                                   waves(:, 1:n_batch), factors(1:n_batch), &
-                                                  kinds, transforms, bf_start, bf_end, max_prim, &
-                                                  lmax, dE_dR_sum, strained, &
+                                                  kinds, transforms, bf_start, bf_end, &
+                                                  dE_dR_sum, strained, &
                                                   factor_derivatives(:, 1:n_batch), virial_sum, factor)
             END DO
             CALL factor%release()
@@ -2255,7 +2375,7 @@ CONTAINS
                                                         term_waves(:, first:first + n_batch - 1), &
                                                         term_factors(first:first + n_batch - 1), &
                                                         kinds, transforms, bf_start, bf_end, &
-                                                        max_prim, lmax, dE_dR_sum, strained, &
+                                                        dE_dR_sum, strained, &
                                                         term_derivatives(:, first:first + n_batch - 1), &
                                                         virial_sum, factor)
                   END DO
@@ -2281,8 +2401,6 @@ CONTAINS
 !> \param transforms atom-local contraction, unallocated without one
 !> \param bf_start first basis function of each atom
 !> \param bf_end last basis function of each atom
-!> \param max_prim largest number of Cartesian primitives of a set
-!> \param lmax largest angular momentum of the basis
 !> \param dE_dR_sum dE/dR_A, indexed (Cartesian direction, atom), added to
 !> \param strained periodic directions, the components ij of virial_sum with both strained
 !> \param factor_derivatives dc/d|p_per|² and dc/d ln Ω of each term, with the component p_per of
@@ -2291,21 +2409,22 @@ CONTAINS
 !> \param factor optional device copy of gamma for all batches of this k point
 ! **************************************************************************************************
    SUBROUTINE add_ewald_batch_forces_stress(gamma, weight, waves, factors, kinds, transforms, &
-                                            bf_start, bf_end, max_prim, lmax, dE_dR_sum, strained, &
+                                            bf_start, bf_end, dE_dR_sum, strained, &
                                             factor_derivatives, virial_sum, factor)
       COMPLEX(KIND=dp), INTENT(IN)                       :: gamma(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: weight, waves(:, :), factors(:)
       TYPE(fourier_kind_type), INTENT(IN)                :: kinds(:)
       TYPE(atom_transform), ALLOCATABLE, INTENT(IN)      :: transforms(:)
-      INTEGER, INTENT(IN)                                :: bf_start(:), bf_end(:), max_prim, lmax
+      INTEGER, INTENT(IN)                                :: bf_start(:), bf_end(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR_sum(:, :)
       LOGICAL, INTENT(IN)                                :: strained(3)
       REAL(KIND=dp), INTENT(IN)                          :: factor_derivatives(:, :)
       REAL(KIND=dp), INTENT(INOUT)                       :: virial_sum(3, 3)
       TYPE(local_zfactor), INTENT(INOUT)                 :: factor
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: f_opt(:, :), fourier_basis(:, :), fourier_p(:, :, :), &
-         gamma_f(:, :), gamma_f_opt(:, :), moments(:, :), primitive(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: f_opt(:, :), fourier_basis(:, :), &
+                                                            fourier_p(:, :, :), gamma_f(:, :), &
+                                                            gamma_f_opt(:, :)
       INTEGER                                            :: iatom, idim, j, n_batch, n_bf, n_opt
       REAL(KIND=dp) :: batch_virial(3, 3), energy_p, p(3), p_per(3), prefactor, &
          batch_dE_dR(3, SIZE(dE_dR_sum, 2))
@@ -2313,14 +2432,13 @@ CONTAINS
       n_batch = SIZE(waves, 2)
       n_bf = bf_end(SIZE(bf_end))
       n_opt = SIZE(gamma, 1)
-      ALLOCATE (moments(0:lmax + 1, 3), primitive(max_prim, 0:3))
       ALLOCATE (fourier_basis(n_bf, n_batch), fourier_p(n_bf, 3, n_batch), gamma_f(n_bf, n_batch))
       batch_dE_dR(:, :) = 0.0_dp
       batch_virial(:, :) = 0.0_dp
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
-!$OMP    SHARED(n_batch, waves, kinds, fourier_basis, fourier_p) PRIVATE(j, moments, primitive)
+!$OMP    SHARED(n_batch, waves, kinds, fourier_basis, fourier_p) PRIVATE(j)
       DO j = 1, n_batch
-         CALL gaussian_basis_fourier(waves(:, j), kinds, moments, primitive, fourier_basis(:, j), &
+         CALL gaussian_basis_fourier(waves(:, j), kinds, fourier_basis(:, j), &
                                      gradient_p=fourier_p(:, :, j))
       END DO
 !$OMP END PARALLEL DO

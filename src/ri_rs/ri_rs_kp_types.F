@@ -13,7 +13,9 @@
 ! **************************************************************************************************
 MODULE ri_rs_kp_types
    USE auto_ri_types,                   ONLY: auto_ri_type
-   USE basis_set_types,                 ONLY: gto_basis_set_type
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
+                                              gto_basis_set_type
+   USE cp_cfm_types,                    ONLY: cp_cfm_type
    USE cp_fm_struct,                    ONLY: cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_release,&
                                               cp_fm_type
@@ -25,6 +27,7 @@ MODULE ri_rs_kp_types
                                               k_grid_to_cell_work_type
    USE kpoint_types,                    ONLY: kpoint_type
    USE local_gemm_api,                  ONLY: local_gemm_pool_type
+   USE message_passing,                 ONLY: mp_para_env_type
    USE ri_rs_types,                     ONLY: ri_rs_env
 #include "../base/base_uses.f90"
 
@@ -36,7 +39,9 @@ MODULE ri_rs_kp_types
    PUBLIC :: analytic_pair_type, pair_slot_type, ao_image_type, quadrature_block_values_type, &
              X_ll_fft_batch_type, X_ll_fft_type, ll_segment_type, grid_blocks_type, &
              radial_interpolation_type, nearest_cell_search_type, ri_matrix_of_q_type, &
-             ri_rs_kp_type, space_group_type, d_lP_quadrature_grid_type, ri_rs_kp_release, &
+             one_centre_expansion_type, &
+             compensation_coulomb_type, steep_exchange_type, ri_rs_kp_type, space_group_type, &
+             d_lP_quadrature_grid_type, ri_rs_kp_release, &
              ri_rs_translation_map_type, X_ll_fft_release
 
    ! Fit coefficients Z_lP(q) and RI matrices of RI-RS with k-points
@@ -260,6 +265,92 @@ MODULE ri_rs_kp_types
       INTEGER              :: n_stored = 0
       LOGICAL              :: separate_gamma = .FALSE.
    END TYPE ri_rs_translation_map_type
+
+   ! Expansion of the AO functions in local functions u_lp(r) Y_lm around one atom
+   ! (one_centre_expansion_of_ao_functions)
+   TYPE one_centre_expansion_type
+      ! radial grid r_i, K_L(r_i, r_j), ∫ Y_a Y_b Y_LM dΩ, and the radial functions with their number
+      ! for every l; last index: basis u_lp(r_i) of the expanded functions (1), steep functions of the
+      ! atom (2). The expanded functions are the diffuse functions of the atom and v_ν + ½ h_ν of all
+      ! other atoms (values_of_functions_around_atom)
+      REAL(KIND=dp), ALLOCATABLE                :: radius(:), coulomb_kernel(:, :, :), &
+                                                   gaunt(:, :, :), radial_basis(:, :, :, :)
+      INTEGER, ALLOCATABLE                      :: n_rad(:, :)
+      ! steep functions of the atom in the order of the local functions, and the coefficients (local
+      ! function, expanded function, cell R) of the expanded functions: rows of this rank for all
+      ! cells (cells)
+      INTEGER, ALLOCATABLE                      :: steep_functions(:), used_cells(:), cells(:, :)
+      REAL(KIND=dp), ALLOCATABLE                :: expanded_cells(:, :, :)
+      ! Bloch sums F(k) of the coefficients of the expanded functions at the SCF k points of this
+      ! rank, kept for the next SCF steps
+      COMPLEX(KIND=dp), ALLOCATABLE             :: expanded_k(:, :, :)
+      ! multipoles Q^c_hλ(k) of the expanded functions and of the steep functions of the atom at the same
+      ! k points, kept with them
+      COMPLEX(KIND=dp), ALLOCATABLE             :: multipole_k(:, :, :)
+      ! points r_i r̂_a + R_A of the atom grid, index (i-1) n_angular + a, 4π w_a Y_lm(r̂_a), and
+      ! the first radial shell needed per cell of ao_image_cells, zero for unused cells
+      REAL(KIND=dp), ALLOCATABLE                :: grid_points(:, :), y_lm_weighted(:, :)
+      INTEGER, ALLOCATABLE                      :: first_shell(:)
+   END TYPE one_centre_expansion_type
+
+   ! Coulomb interaction of the compensation Gaussians of the steep functions with k-points
+   ! (coulomb_matrices_of_compensation_gaussians)
+   TYPE compensation_coulomb_type
+      ! Coulomb matrix W_cd(R), indexed (c, d, cell R of the k mesh)
+      REAL(KIND=dp), ALLOCATABLE                :: matrix_of_cells(:, :, :)
+      ! Madelung constant of the Born-von Kármán supercell and its strain derivative for the
+      ! Γ-centred q mesh and for the q mesh of the RI-RS terms
+      REAL(KIND=dp)                             :: madelung = 0.0_dp, madelung_shifted = 0.0_dp, &
+                                                   madelung_strain(3, 3) = 0.0_dp, &
+                                                   madelung_shifted_strain(3, 3) = 0.0_dp
+      ! Diffuse functions ϕ_μ(k, r_l) at all RI-RS grid points for the SCF k points of this rank,
+      ! indexed (l, μ, k of this rank)
+      COMPLEX(KIND=dp), ALLOCATABLE             :: valence_functions_at_grid(:, :, :)
+   END TYPE compensation_coulomb_type
+
+   ! All-electron exchange with k-points (ri_rs_kp_steep_exchange.F): every AO function is split
+   ! exactly, ϕ_μ = v_μ + h_μ, into a diffuse part v_μ (basis_set_AO of ri_rs, on the RI-RS grid)
+   ! and a steep part h_μ (basis_set_AO_steep). References to data of the caller, never released
+   ! here.
+   TYPE steep_exchange_type
+      ! Fit coefficients Z_lP(q), q mesh, AO images, and the RI-RS grid, atoms and cell
+      TYPE(ri_rs_kp_type), POINTER              :: ri_rs_kp => NULL()
+      TYPE(ri_rs_env), POINTER                  :: ri_rs => NULL()
+      TYPE(mp_para_env_type), POINTER           :: para_env => NULL()
+      ! h_μ and v_μ + ½ h_μ
+      TYPE(gto_basis_set_p_type), POINTER       :: basis_set_AO_steep(:) => NULL(), &
+                                                   basis_set_AO_mean(:) => NULL()
+      ! AO functions μ of the i-th diffuse and of the i-th steep part; first and last AO function μ
+      ! of each atom
+      INTEGER, POINTER                          :: valence_aos(:) => NULL(), steep_aos(:) => NULL(), &
+                                                   i_ao_start_from_atom(:) => NULL(), &
+                                                   i_ao_end_from_atom(:) => NULL()
+      ! Orbital coefficients C_μn(k), indexed (k, spin), and number of occupied bands of each spin
+      TYPE(cp_cfm_type), POINTER                :: cfm_mo_coeff_kp(:, :) => NULL()
+      INTEGER, POINTER                          :: n_occ(:) => NULL()
+      ! k in units of the reciprocal lattice vectors: the k of the density matrix (of the mesh
+      ! N₁ x N₂ x N₃) first, then the k points of a band structure
+      REAL(KIND=dp), POINTER                    :: xkp(:, :) => NULL()
+      INTEGER                                   :: mesh(3) = 0, nkp = 0
+      ! number of k of the density matrix: all k of the mesh, or one of every pair (k, -k), whose
+      ! density matrix is P(k) + P(-k)* = 2 P(k)
+      INTEGER                                   :: n_density_kpoints = 0
+      INTEGER                                   :: n_ao = 0, n_ao_images = 0, n_spin = 0, &
+                                                   unit_nr = -1
+      ! s of the energy E = s/2 Σ_kn Σˣ_nn(k)/N_k: the spin degeneracy; for Hartree-Fock forces also
+      ! the fraction of exact exchange, the ADMM scaling and the weight (2 or -1) of the part of a
+      ! density matrix with negative eigenvalues
+      REAL(KIND=dp)                             :: exchange_prefactor = 0.0_dp, temperature = 0.0_dp
+      ! interaction a/r + b erf(ω r)/r: a, b and ω
+      REAL(KIND=dp)                             :: scale_coulomb = 1.0_dp, &
+                                                   scale_long_range = 0.0_dp, &
+                                                   omega_long_range = 0.0_dp
+      ! Expansion around every atom, computed in the first step and kept for the next SCF steps of
+      ! the geometry; not associated: computed in every call
+      TYPE(one_centre_expansion_type), POINTER  :: one_centre_expansions(:) => NULL()
+      ! the same for the Coulomb interaction of the compensation Gaussians
+      TYPE(compensation_coulomb_type), POINTER  :: compensation_coulomb => NULL()
+   END TYPE steep_exchange_type
 
 CONTAINS
 

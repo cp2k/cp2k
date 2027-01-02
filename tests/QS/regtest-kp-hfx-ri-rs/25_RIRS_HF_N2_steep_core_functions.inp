@@ -1,0 +1,87 @@
+&GLOBAL
+  PRINT_LEVEL MEDIUM
+  PROJECT 25_RIRS_HF_N2_steep_core_functions
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    &KPOINTS
+      GAMMA_CENTERED T
+      PARALLEL_GROUP_SIZE -1
+      SCHEME MONKHORST-PACK 1 1 1
+    &END KPOINTS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 40
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-10
+      METHOD GAPW
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-5
+      MAX_SCF 100
+      SCF_GUESS ATOMIC
+      &MIXING
+        ALPHA 0.4
+        METHOD BROYDEN_MIXING
+      &END MIXING
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &HF
+        &RI_RS
+          D_LP_COMPUTATION NUMERIC
+          EPS_FILTER 1.0E-9
+          SEPARATE_CORE_VALENCE_BASIS 3.0
+          &AUTO_RI
+            LMAX 4
+            RI_AO_RATIO 6
+          &END AUTO_RI
+          &GRID_OPTIMIZATION
+            MAX_ITER 6
+            RS_AO_RATIO 20
+          &END GRID_OPTIMIZATION
+        &END RI_RS
+      &END HF
+      &XC_FUNCTIONAL NONE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 4.0 4.0 4.0
+    &END CELL
+    &COORD
+      N 0.0 0.0 0.0
+      N 0.0 0.0 1.098
+    &END COORD
+    &KIND N
+      LEBEDEV_GRID 26
+      POTENTIAL ALL
+      RADIAL_GRID 40
+      &BASIS ORB
+        5
+        1 0 0 5 1
+        4173.511 0.00183477
+        627.4579 0.0139946
+        142.9021 0.0685866
+        40.23433 0.232241
+        12.82021 0.46907
+        1 0 0 1 1
+        0.9 1
+        1 0 0 1 1
+        0.25 1
+        2 1 1 1 1
+        3.5 1
+        2 1 1 1 1
+        0.6 1
+      &END BASIS
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

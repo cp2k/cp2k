@@ -51,7 +51,8 @@ MODULE post_scf_bandstructure_types
                                               pw_env_type
    USE qs_tensors_types,                ONLY: neighbor_list_3c_type
    USE ri_rs_kp_types,                  ONLY: ri_rs_kp_release,&
-                                              ri_rs_kp_type
+                                              ri_rs_kp_type,&
+                                              steep_exchange_type
    USE ri_rs_types,                     ONLY: ri_rs_env,&
                                               ri_rs_release
    USE task_list_types,                 ONLY: deallocate_task_list,&
@@ -166,6 +167,9 @@ MODULE post_scf_bandstructure_types
 
       ! Fit coefficients and RI matrices of RI-RS with k-points
       TYPE(ri_rs_kp_type), POINTER                    :: ri_rs_kp => NULL()
+
+      ! All-electron GW and RPA with k-points: references for the exchange of the steep functions
+      TYPE(steep_exchange_type)                       :: steep_exchange
 
       ! Eigenvalue self-consistency settings
       INTEGER                                         :: evgw0_n_iter = 1
@@ -361,11 +365,21 @@ MODULE post_scf_bandstructure_types
                                                       basis_set_RI
       INTEGER, DIMENSION(:), ALLOCATABLE           :: sizes_AO, &
                                                       sizes_RI
-      ! frozen core with core functions: valence basis sets (exponents <= SEPARATE_CORE_VALENCE_BASIS)
-      ! of the RI-RS grid, χ, W, Σᶜ; valence_aos(i) = index μ of the i-th valence function
+      ! all-electron GW and RPA with frozen core: every contracted function is split exactly,
+      ! ϕ_μ = v_μ + h_μ, into its diffuse part v_μ (weighted least-squares fit of ϕ_μ by all diffuse
+      ! primitives, exponents <= GW%SEPARATE_CORE_VALENCE_BASIS, of its set and l) and its steep
+      ! part h_μ = ϕ_μ - v_μ.
+      ! basis_set_AO_valence holds the v_μ
+      ! (RI-RS grid, χ, W, Σᶜ and the RI-RS part of Σˣ and E^EXX), basis_set_AO_steep the h_μ (exchange
+      ! terms on atom-centred grids), basis_set_AO_mean v_μ + ½ h_μ (products h_μ h_ν of two atoms);
+      ! valence_aos(i) and steep_aos(i) are the indices μ in
+      ! basis_set_AO of the i-th diffuse and steep part
       TYPE(gto_basis_set_p_type), &
-         DIMENSION(:), ALLOCATABLE                 :: basis_set_AO_valence
-      INTEGER, DIMENSION(:), ALLOCATABLE           :: valence_aos
+         DIMENSION(:), ALLOCATABLE                 :: basis_set_AO_valence, &
+                                                      basis_set_AO_steep, &
+                                                      basis_set_AO_mean
+      INTEGER, DIMENSION(:), ALLOCATABLE           :: valence_aos, &
+                                                      steep_aos
       TYPE(neighbor_list_3c_type)                  :: nl_3c = neighbor_list_3c_type()
       TYPE(coulomb_operator_type)                  :: ri_metric = coulomb_operator_type(), &
                                                       trunc_coulomb = coulomb_operator_type()
@@ -446,6 +460,10 @@ MODULE post_scf_bandstructure_types
       ! by
       ! least squares (zero rows for the core functions), used by χ, W and Σᶜ
       TYPE(cp_cfm_type), DIMENSION(:, :), ALLOCATABLE   :: cfm_mo_coeff_kp_valence
+      ! forces of RPA with steep AO functions, k mesh of the SCF: overlap Sᵛᵛ_μν(k) of the diffuse
+      ! parts v_μ and Sᵛᵠ(k) C(k), the overlap ⟨v_μ|ψ_n(k)⟩ with the orbitals (k, spin)
+      TYPE(cp_cfm_type), DIMENSION(:), ALLOCATABLE      :: cfm_s_valence_kp
+      TYPE(cp_cfm_type), DIMENSION(:, :), ALLOCATABLE   :: cfm_mo_overlap_valence_kp
       TYPE(cp_fm_type), DIMENSION(:), ALLOCATABLE       :: fm_G_S, &
                                                            fm_Sigma_x_R
       TYPE(cp_fm_type), DIMENSION(:, :), ALLOCATABLE    :: fm_chi_R_t, &
@@ -579,6 +597,8 @@ CONTAINS
       CALL safe_cfm_destroy_2d(bs_env%cfm_ks_kp)
       CALL safe_cfm_destroy_2d(bs_env%cfm_mo_coeff_kp)
       CALL safe_cfm_destroy_2d(bs_env%cfm_mo_coeff_kp_valence)
+      CALL safe_cfm_destroy_1d(bs_env%cfm_s_valence_kp)
+      CALL safe_cfm_destroy_2d(bs_env%cfm_mo_overlap_valence_kp)
 
       CALL ri_rs_release(bs_env%ri_rs)
       CALL ri_rs_kp_release(bs_env%ri_rs_kp)
@@ -602,6 +622,18 @@ CONTAINS
             CALL deallocate_gto_basis_set(bs_env%basis_set_AO_valence(ikind)%gto_basis_set)
          END DO
          DEALLOCATE (bs_env%basis_set_AO_valence)
+      END IF
+      IF (ALLOCATED(bs_env%basis_set_AO_steep)) THEN
+         DO ikind = 1, SIZE(bs_env%basis_set_AO_steep)
+            CALL deallocate_gto_basis_set(bs_env%basis_set_AO_steep(ikind)%gto_basis_set)
+         END DO
+         DEALLOCATE (bs_env%basis_set_AO_steep)
+      END IF
+      IF (ALLOCATED(bs_env%basis_set_AO_mean)) THEN
+         DO ikind = 1, SIZE(bs_env%basis_set_AO_mean)
+            CALL deallocate_gto_basis_set(bs_env%basis_set_AO_mean(ikind)%gto_basis_set)
+         END DO
+         DEALLOCATE (bs_env%basis_set_AO_mean)
       END IF
       IF (ALLOCATED(bs_env%basis_set_RI)) DEALLOCATE (bs_env%basis_set_RI)
 

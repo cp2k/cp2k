@@ -1,0 +1,4 @@
+@SET PROJECT 26_RIRS_MIX_CL_He2_all_electron_force_debug
+@SET RUN DEBUG
+@SET EPS_SCF 1.0E-6
+@INCLUDE He2_all_electron.inc

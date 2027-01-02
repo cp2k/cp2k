@@ -93,7 +93,7 @@
 # function (GW%SEPARATE_CORE_VALENCE_BASIS); its exchange terms are integrated on the atom, not on the RI-RS grid;
 # Γ-centred 2x2x1 mesh; Σˣ of the valence band is also checked at (1/4, 0, 0), which is not a point of this mesh
 "25_RIRS_G0W0_PBE_LiH_all_electron_frozen_core.inp"   = [
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 13.963},
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 13.961},
   {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 13.970},
   {matcher = "GW_Sigma_x_band_2_kpoint_2", file = "bandstructure_SCF_and_G0W0", tol = 2e-4, ref = -14.065}
 ]
@@ -126,4 +126,9 @@
 # The band structure needs the exchange at Γ, which is not on the k mesh of the SCF. The Fourier sum of the exchange
 # matrices K(R) gives an SCF gap of 0.010 eV and a G0W0 gap of -6.745 eV here.
 "30_RIRS_G0W0_HSE06_RI_RS_Si_Gamma_off_mesh.inp"     = [{matcher = "E_G0W0_direct_gap", tol = 1e-3, ref = 3.568}]
+# As 25, with a k mesh shifted by half a step: Σˣ of the valence band at Γ and (1/4, 0, 0), which are not on the mesh;
+# it is the same for SEPARATE_CORE_VALENCE_BASIS 2, 5 and 20 bohr^-2
+"31_RIRS_G0W0_PBE_LiH_all_electron_shifted_mesh.inp" = [
+  {matcher = "GW_Sigma_x_band_2_kpoint_2", file = "bandstructure_SCF_and_G0W0", tol = 2e-4, ref = -13.973}
+]
 #EOF
