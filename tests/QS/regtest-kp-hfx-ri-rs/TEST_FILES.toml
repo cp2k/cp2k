@@ -52,23 +52,23 @@
 # elements must not get lost in the SCF (13 Broyden mixing, 14 ADIIS)
 "13_RIRS_HF_H_chain_distant_atoms.inp"               = [{matcher = "M011", tol = 1e-8, ref = -4.924307224}]
 "14_RIRS_HF_H_chain_distant_atoms_ADIIS.inp"         = [{matcher = "M011", tol = 1e-8, ref = -4.924307934}]
-# The same Gamma point via two explicit KPOINTS schemes. RUN_TYPE DEBUG stops if the analytic stress or the
-# analytic force on atom 1 (15 and 17: x, 16: y and z) deviates from finite differences of the energy by more
-# than the tolerance; the forces on atom 2 in 15 and 16 are compared with reference values.
-# M011 is the energy at the last displaced geometry and therefore differs between 15 and 16.
+# The Gamma point with SCHEME GAMMA (15, 17) and with MONKHORST-PACK 1 1 1 (16). RUN_TYPE DEBUG compares
+# analytic derivatives with finite differences of the energy: 15 all components of the force on atom 1, 16 the
+# stress tensor in a triclinic cell, 17 the stress tensor and the x component of the force on atom 1.
+# In 15 and 17, M011 is the energy at the last displaced geometry.
 "15_RIRS_HF_H2_Gamma.inp"                            = [
-  {matcher = "M011", tol = 1e-8, ref = -1.112347824},
-  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = 0.0508652852},
-  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = -0.0171372612},
-  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.0660497515},
-  {matcher = "M031", tol = 1e-4, ref = -2.945057561e-05}
+  {matcher = "M011", tol = 1e-8, ref = -1.112388832},
+  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = 0.0508652857},
+  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = -0.0171372613},
+  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.0660497519},
+  {matcher = "DEBUG_force_sum", tol = 5e-5, ref = 0.0}
 ]
 "16_RIRS_HF_H2_1x1x1.inp"                            = [
-  {matcher = "M011", tol = 1e-8, ref = -1.110140679},
-  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = -0.000214923491},
-  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = 0.00264904681},
-  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = 0.0504442889},
-  {matcher = "M031", tol = 1e-4, ref = -5.62278111e-05}
+  {matcher = "M011", tol = 1e-8, ref = -1.108147372},
+  {matcher = "Atomic_force_2_x", tol = 1e-5, ref = -0.0134151855},
+  {matcher = "Atomic_force_2_y", tol = 1e-5, ref = 0.00624601348},
+  {matcher = "Atomic_force_2_z", tol = 1e-5, ref = -0.00766942348},
+  {matcher = "DEBUG_stress_sum", tol = 1e-6, ref = 0.0}
 ]
 # Negative short-range exchange via MIX_CL. Reference from SHORTRANGE with FRACTION -1.
 "17_RIRS_H2_Gamma_signed_MIX_CL.inp"                 = [
