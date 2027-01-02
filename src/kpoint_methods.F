@@ -33,9 +33,9 @@ MODULE kpoint_methods
         dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_distribution_get, &
         dbcsr_distribution_type, dbcsr_get_block_p, dbcsr_get_info, dbcsr_get_readonly_block_p, &
         dbcsr_get_stored_coordinates, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
-        dbcsr_iterator_readonly_start, dbcsr_iterator_start, dbcsr_iterator_stop, &
-        dbcsr_iterator_type, dbcsr_p_type, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, &
-        dbcsr_type_no_symmetry, dbcsr_type_symmetric
+        dbcsr_iterator_readonly_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, &
+        dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, &
+        dbcsr_type_symmetric
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot_batch
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl,&
                                               cp_dbcsr_create_set_from_nbl
@@ -2263,7 +2263,11 @@ CONTAINS
             CPABORT("Inverse FFT needs a lattice image map")
          END IF
          CPASSERT(nimg <= SIZE(kpoint%index_to_cell, 2))
-         regular_fft = .TRUE.
+         ! Several groups of several ranks also use the batched routine: it handles a few pairs of
+         ! atoms at a time, each group transforms its own k-points by FFT, and the contributions of
+         ! all ranks are summed. This avoids a sum of complete matrices P(R) over all groups. A single
+         ! group needs no such sum; there the regular-grid routine is faster and needs less memory.
+         regular_fft = kpoint%para_env_kp%num_pe == 1 .OR. kpoint%para_env_inter_kp%num_pe == 1
          DO ik = 1, nkp
             IF (kpoint%kp_sym(ik)%kpoint_sym%apply_symmetry) regular_fft = .FALSE.
          END DO
@@ -2787,12 +2791,14 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief FFT compatible regular-grid density matrices before returning images to DBCSR.
+!>        Only for groups of one rank or for a single group: the contributions of several groups of
+!>        several ranks are not summed here.
 !>        Incompatible layouts or unavailable FFT workspaces abort.
 !> \param kpoint ...
 !> \param source borrowed density matrices for all local k-points and spins
 !> \param denmat ...
 !> \param components real/imaginary DBCSR work matrices
-!> \param fmwork global FM work matrices, unused on one rank
+!> \param fmwork global FM work matrices, only used for a single group of several ranks
 !> \param plan neighbor-list traversal and storage conventions
 ! **************************************************************************************************
    SUBROUTINE kpoint_density_transform_regular_grid(kpoint, source, denmat, components, fmwork, plan)
@@ -2801,7 +2807,7 @@ CONTAINS
       TYPE(kp_matrix_view_type), INTENT(IN)              :: source(:, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :)                :: denmat
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: components
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN), TARGET :: fmwork
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: fmwork
       TYPE(kp_transform_plan_type), INTENT(IN)           :: plan
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_density_transform_regular_grid'
@@ -2812,18 +2818,16 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: blocks(:, :), factors(:, :)
       INTEGER, DIMENSION(14)                             :: layout, layout_max, layout_min
       INTEGER, DIMENSION(2)                              :: fft_range
-      LOGICAL                                            :: local, same_layout
+      LOGICAL                                            :: same_layout
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: fft_density
       TYPE(copy_info_type), DIMENSION(2)                 :: info
       TYPE(cp_fm_struct_type), POINTER                   :: fms
-      TYPE(cp_fm_type)                                   :: dummy
-      TYPE(cp_fm_type), DIMENSION(2), TARGET             :: partial
-      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: image_source
+      TYPE(cp_fm_type), DIMENSION(2)                     :: partial
       TYPE(mp_para_env_type), POINTER                    :: inter, para_env
 
       para_env => kpoint%blacs_env_all%para_env
       inter => kpoint%para_env_inter_kp
-      local = para_env%num_pe == 1
+      CPASSERT(kpoint%para_env_kp%num_pe == 1 .OR. inter%num_pe == 1)
       kplocal = SIZE(source, 1)
       nc = MERGE(2, 1, ASSOCIATED(source(1, 1)%z))
       fms => source(1, 1)%matrix_struct
@@ -2845,7 +2849,7 @@ CONTAINS
          CALL inter%max(layout_max)
       END IF
       compatible = MERGE(1, 0, same_layout .AND. ALL(layout_min == layout_max))
-      IF (.NOT. local) CALL para_env%min(compatible)
+      CALL para_env%min(compatible)
       IF (compatible == 0) THEN
          CPABORT("Inverse FFT needs compatible k-point matrix layouts")
       END IF
@@ -2878,16 +2882,9 @@ CONTAINS
             DO ic = 1, nc
                CALL cp_fm_create(partial(ic), fms)
             END DO
-            image_source => partial
-            IF (.NOT. local) THEN
-               CPASSERT(SIZE(fmwork) >= nc)
-               image_source => fmwork
-            END IF
+            CPASSERT(SIZE(fmwork) >= nc)
          END IF
          DO image = 1, SIZE(denmat, 2)
-            DO ic = 1, nc
-               partial(ic)%local_data(:, :) = 0.0_dp
-            END DO
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
 !$OMP SHARED(partial, fft_density, fft_range, image, nc, nrow) PRIVATE(element, i, j, ipencil)
             DO element = fft_range(1), fft_range(2)
@@ -2904,22 +2901,13 @@ CONTAINS
             END DO
 !$OMP END PARALLEL DO
 
-            IF (.NOT. local) THEN
-               DO ic = 1, nc
-                  IF (inter%num_pe > 1) CALL inter%sum(partial(ic)%local_data)
-                  IF (kpoint%iogrp) THEN
-                     CALL cp_fm_start_copy_general(partial(ic), fmwork(ic), para_env, info(ic))
-                  ELSE
-                     CALL cp_fm_start_copy_general(dummy, fmwork(ic), para_env, info(ic))
-                  END IF
-               END DO
-               DO ic = 1, nc
-                  CALL cp_fm_finish_copy_general(fmwork(ic), info(ic))
-                  IF (kpoint%iogrp) CALL cp_fm_cleanup_copy_general(info(ic))
-               END DO
-            END IF
             DO ic = 1, nc
-               CALL kp_copy_fm_to_dbcsr(image_source(ic), components(ic)%matrix, local)
+               CALL cp_fm_start_copy_general(partial(ic), fmwork(ic), para_env, info(ic))
+            END DO
+            DO ic = 1, nc
+               CALL cp_fm_finish_copy_general(fmwork(ic), info(ic))
+               CALL cp_fm_cleanup_copy_general(info(ic))
+               CALL copy_fm_to_dbcsr(fmwork(ic), components(ic)%matrix, keep_sparsity=.TRUE.)
             END DO
             CALL kp_accumulate_density_image(denmat(ispin, image)%matrix, components(1)%matrix, &
                                              components(2)%matrix, image, nc == 1, plan)
@@ -3157,40 +3145,6 @@ CONTAINS
 !$OMP END PARALLEL DO
 
    END SUBROUTINE kp_accumulate_density_image
-
-! **************************************************************************************************
-!> \brief Copy density FM data to existing DBCSR blocks, with no redistribution on one rank.
-!> \param fm ...
-!> \param matrix ...
-!> \param local all matrix data and DBCSR blocks belong to this rank
-! **************************************************************************************************
-   SUBROUTINE kp_copy_fm_to_dbcsr(fm, matrix, local)
-
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm
-      TYPE(dbcsr_type), POINTER                          :: matrix
-      LOGICAL, INTENT(IN)                                :: local
-
-      INTEGER                                            :: col_offset, row_offset
-      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
-         POINTER                                         :: full
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
-      TYPE(dbcsr_iterator_type)                          :: iterator
-
-      IF (.NOT. local) THEN
-         CALL copy_fm_to_dbcsr(fm, matrix, keep_sparsity=.TRUE.)
-         RETURN
-      END IF
-      CALL cp_fm_get_info(fm, local_data=full)
-      CALL dbcsr_iterator_start(iterator, matrix)
-      DO WHILE (dbcsr_iterator_blocks_left(iterator))
-         CALL dbcsr_iterator_next_block(iterator, block=block, row_offset=row_offset, &
-                                        col_offset=col_offset)
-         block(:, :) = full(row_offset:row_offset + SIZE(block, 1) - 1, &
-                            col_offset:col_offset + SIZE(block, 2) - 1)
-      END DO
-      CALL dbcsr_iterator_stop(iterator)
-
-   END SUBROUTINE kp_copy_fm_to_dbcsr
 
 ! **************************************************************************************************
 !> \brief Select the Bloch-phase convention that preserves overlap covariance.
