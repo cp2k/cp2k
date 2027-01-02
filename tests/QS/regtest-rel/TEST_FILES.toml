@@ -15,6 +15,12 @@
   {matcher = "E_total", tol = 1e-10, ref = -2598.79173255983051},
   {matcher = "M031", tol = 1e-7, ref = -8621.67001207}
 ]
+# crystal of hydrogen fluoride with nearly linearly dependent Gaussians: smallest eigenvalue of the
+# overlap matrix 7e-8, where the smooth transition of the X2C Hamiltonian enters energy and stress
+"HF-x2c-kp-stress.inp"  = [
+  {matcher = "E_total", tol = 1e-10, ref = -93.48098961896551},
+  {matcher = "M031", tol = 1e-7, ref = 85080.6154126}
+]
 # k-points of X2C: those of the SCF reduced by the point group of the crystal, for the stress tensor
 # without the reduction; own mesh for a coarse mesh (HBr-x2c-kp-stress) or a shifted mesh without -k
 # for every k

@@ -529,11 +529,9 @@ CONTAINS
                                          ctx%kpoints%nkp_grid, ctx%kpoints%kp_dist, ctx%kpoints%para_env_inter_kp, &
                                          workspace_bytes, output=output(:, ispin))
             ELSE
-               ALLOCATE (ctx%rs(ispin, slot)%fft_values( &
-                         ctx%rs_route%element_first(SIZE(ctx%rs_route%element_first)) - 1, nk))
                CALL cell_to_k_sparse_fft(ctx%rs(ispin, slot), ctx%rs_route, ctx%kpoints%xkp, &
                                          ctx%kpoints%nkp_grid, ctx%kpoints%kp_dist, ctx%kpoints%para_env_inter_kp, &
-                                         workspace_bytes, cache=ctx%rs(ispin, slot)%fft_values)
+                                         workspace_bytes)
             END IF
             DEALLOCATE (ctx%rs(ispin, slot)%packed)
          END IF

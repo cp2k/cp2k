@@ -1,0 +1,96 @@
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT HF_x2c_kp_stress
+  RUN_TYPE ENERGY_FORCE
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  STRESS_TENSOR ANALYTICAL
+  &DFT
+    POTENTIAL_FILE_NAME POTENTIAL
+    &KPOINTS
+      FULL_GRID ON
+      SCHEME MONKHORST-PACK 2 1 1
+    &END KPOINTS
+    &MGRID
+      CUTOFF 150
+      REL_CUTOFF 40
+    &END MGRID
+    &QS
+      METHOD GAPW
+    &END QS
+    &RELATIVISTIC
+      METHOD X2C
+    &END RELATIVISTIC
+    &SCF
+      EPS_SCF 1.0E-7
+      MAX_SCF 100
+      &MIXING
+        ALPHA 0.2
+        BETA 0.5
+        GMIX_P T
+        METHOD BROYDEN_MIXING
+      &END MIXING
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PRINT
+    &STRESS_TENSOR
+    &END STRESS_TENSOR
+  &END PRINT
+  &SUBSYS
+    &CELL
+      ABC 4.0 4.2 4.4
+    &END CELL
+    &COORD
+      F   0.10  -0.05  0.08
+      H   0.50   0.55  0.63
+    &END COORD
+    &KIND F
+      POTENTIAL ALL
+      &BASIS ORB
+        2
+        1 0 0 6 1
+        7001.71309 0.00181962
+        1051.36609 0.01391608
+        239.28569 0.06840532
+        67.3974453 0.23318576
+        21.5199573 0.47126744
+        7.4031013 0.35661855
+        1 0 1 14 1 1
+        24.38685 0.0 0.0
+        16.20389 0.0 0.0
+        10.7667 0.0 0.0
+        7.15396 -0.0003 0.0
+        4.75346 -0.0025 0.0001
+        3.15844 -0.0142 0.0009
+        2.09863 -0.0495 0.0082
+        1.39444 -0.1042 0.0474
+        0.92654 -0.1268 0.1655
+        0.61564 -0.0577 0.3505
+        0.40906 0.1159 0.45
+        0.2718 0.3363 0.3505
+        0.1806 0.4475 0.1655
+        0.12 0.3502 0.0474
+      &END BASIS
+    &END KIND
+    &KIND H
+      POTENTIAL ALL
+      &BASIS ORB
+        1
+        1 0 0 3 1
+        4.5 0.1
+        0.9 0.4
+        0.25 0.5
+      &END BASIS
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
