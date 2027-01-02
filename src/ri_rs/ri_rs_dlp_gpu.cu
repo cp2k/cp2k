@@ -7,6 +7,7 @@
 
 #include "../offload/offload_blas.h"
 #include "../offload/offload_library.h"
+#include "ri_rs_dlp_common.h"
 #include <algorithm>
 #include <atomic>
 #include <climits>
@@ -58,6 +59,7 @@ struct Workspace {
     }
   }
   ~Workspace() {
+    offloadStreamSynchronize(stream);
     for (void *p : buffers)
       offloadFree(p);
     if (blas)
@@ -67,6 +69,9 @@ struct Workspace {
   template <typename T> bool allocate(T *&p, size_t n) {
     if (!n || n > left / sizeof(T))
       return false;
+    // Grow the ownership list before acquiring a device allocation.
+    if (buffers.size() == buffers.capacity())
+      buffers.reserve(std::max(size_t(16), 2 * buffers.size()));
     void *ptr = nullptr;
     auto status = offloadTryMallocOnStream(&ptr, n * sizeof(T), stream, false);
     if (status == offloadErrorMemoryAllocation) {
@@ -507,66 +512,13 @@ extern "C" void ri_rs_dlp_finish(Batch *s, double *output) {
 }
 
 namespace {
-// The derivative path keeps coefficients, basis tables and row maps read-only
-// across all workers. C descriptors mirror ri_rs_dlp_gpu.F.
-struct DerivativeConfig {
-  int workers = 0, nl = 0, ng = 0, nimages = 0;
-  size_t budget = 0, na = 0, nb = 0;
-  double factor = 0, threshold = 0;
-  const double *ao = nullptr, *grad = nullptr, *ri = nullptr;
-};
 
-// Nonzero Cartesian monomials of an AO, or a primitive row of the RI
-// transformation. table is an offset in the Fortran radial moment array.
-struct Term {
-  int power[3] = {}, table = 0;
-  double alpha = 0, weight = 0;
-};
-
-struct Basis {
-  int nao = 0, np = 0, nraw = 0, nterms = 0, nodes = 0, stride = 0;
-  size_t nmoments = 0;
-  double cutoff = 0, bound = 0, decay = 0, omega = 0;
-  int *first = nullptr;
-  Term *ao = nullptr, *ri = nullptr;
-  double *nodes_x = nullptr, *moments = nullptr, *transform = nullptr;
-};
-
-// One column of offsets per image. A negative offset denotes an absent row.
-struct ImageSet {
-  int count = 0, first = 0;
-  const double *centers = nullptr;
-  const int *offsets = nullptr;
-};
-
-struct Image {
-  double center[3] = {};
-  int force = 0;
-  const int *rows = nullptr;
-};
-
-struct Cube {
-  int npoints = 0;
-  double center[3] = {}, radius = 0;
-  const double *points = nullptr;
-};
-
-// Each atom has one basis, a contiguous list of AO images and another of
-// RI images. Device image indices are compact even for sparse lattice rows.
-struct Atom {
-  Basis basis;
-  int first_ao = 0, first_ri = 0, end = 0;
-};
-
-struct Coefficients : Workspace {
+struct GpuCoefficients final : Workspace {
   using Workspace::Workspace;
-  DerivativeConfig config;
-  std::vector<Atom> atoms;
-  std::vector<Image> images;
-  Image *device_images = nullptr;
-  Basis *device_basis = nullptr;
+  Image *images = nullptr;
+  Basis *basis = nullptr;
   double *ao = nullptr, *grad = nullptr, *ri = nullptr;
-  int nao = 0, np = 0, nraw = 0;
+  std::vector<double *> transforms;
 
   template <typename T> bool upload(T *&dst, const T *src, size_t n) {
     if (!allocate(dst, n))
@@ -574,162 +526,42 @@ struct Coefficients : Workspace {
     offloadMemcpyAsyncHtoD(dst, src, n * sizeof(T), stream);
     return true;
   }
-
-  bool append(const ImageSet &set) {
-    if (!set.count)
-      return true;
-    int *rows = nullptr;
-    if (!upload(rows, set.offsets, size_t(set.count) * config.nl))
-      return false;
-    for (int i = 0; i < set.count; ++i) {
-      Image image;
-      std::copy_n(set.centers + 3 * i, 3, image.center);
-      image.force = set.first + i;
-      image.rows = rows + size_t(i) * config.nl;
-      images.push_back(image);
-    }
-    return true;
-  }
 };
 
-// Each OpenMP worker owns one stream. The force array contains the AO and
-// RI image terms followed by the contributions at the interpolation points.
-struct DerivativeDeviceView {
-  int nl = 0, ng = 0, count = 0, first = 0;
-  double factor = 0, threshold = 0;
-  const double *ao = nullptr, *grad_ao = nullptr, *ri = nullptr;
-  const Image *images = nullptr;
-  const Basis *basis = nullptr;
-  Cube cube;
-  int *selected = nullptr;
-  double *points = nullptr, *a = nullptr, *b = nullptr, *products = nullptr;
-  double *f = nullptr, *grad = nullptr, *u = nullptr, *terms = nullptr;
-  double *forces = nullptr, *grid = nullptr, *row_max = nullptr;
-  double *peak = nullptr, *scale = nullptr;
-};
-
-__device__ double relative_position(const double *point, const double *center,
-                                    double *r) {
-  double r2 = 0;
-  for (int d = 0; d < 3; ++d) {
-    r[d] = point[d] - center[d];
-    r2 += r[d] * r[d];
-  }
-  return r2;
-}
-
-__device__ double power(double x, int n) {
-  double value = 1;
-  for (int i = 0; i < n; ++i)
-    value *= x;
-  return value;
-}
-
-__device__ double monomial(const Term &t, const double *r, int deriv = -1) {
-  double p = 1;
-  for (int d = 0; d < 3; ++d)
-    p *= power(r[d], t.power[d] - (d == deriv));
-  return p;
-}
-
-// Explicit lattice images use the same Cartesian contraction and cutoff as
-// evaluate_ao_basis_on_grid. Stack phi and its gradients for one GEMM.
-__global__ void evaluate_ao(DerivativeDeviceView v) {
+__global__ void ao_values(View v) {
   const int j = blockIdx.y, id = v.selected[j];
   const auto &basis = v.basis[id];
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= v.ng * basis.nao)
+  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i >= size_t(v.ng) * basis.nao)
     return;
   const int g = i % v.ng, mu = i / v.ng;
-  double r[3], value = 0, grad[3] = {};
-  const double r2 =
-      g < v.cube.npoints
-          ? relative_position(v.points + 3 * g, v.images[id].center, r)
-          : 0;
-  if (g < v.cube.npoints && r2 <= basis.cutoff) {
-    for (int k = basis.first[mu]; k < basis.first[mu + 1]; ++k) {
-      const Term &t = basis.ao[k];
-      const double p = monomial(t, r), e = exp(-t.alpha * r2);
-      value += t.weight * p * e;
-      for (int d = 0; d < 3; ++d) {
-        const double dp = t.power[d] ? t.power[d] * monomial(t, r, d) : 0;
-        grad[d] += t.weight * e * (dp - 2 * t.alpha * r[d] * p);
-      }
-    }
-  }
-  double *column = v.a + 4 * size_t(v.ng) * (j * basis.nao + mu);
-  column[g] = value;
-  for (int d = 0; d < 3; ++d)
-    column[v.ng + 3 * g + d] = grad[d];
-}
-
-// Same nearest-node, sixth-order moment expansion as
-// evaluate_short_radial_table. Beyond the table the upward recurrence is stable
-// (verified at setup).
-__device__ double radial(const Basis &b, const Term &t, double r2) {
-  const double x = t.alpha * r2;
-  const int l = t.power[0] + t.power[1] + t.power[2];
-  int lo = 0, hi = b.nodes - 1;
-  if (x <= b.nodes_x[hi]) {
-    while (hi - lo > 1) {
-      const int mid = (lo + hi) / 2;
-      if (x < b.nodes_x[mid])
-        hi = mid;
-      else
-        lo = mid;
-    }
-    const int ix = b.nodes_x[hi] - x < x - b.nodes_x[lo] ? hi : lo;
-    const double dx = b.nodes_x[ix] - x;
-    const double *table = b.moments + t.table + size_t(b.stride) * ix + l;
-    double value = table[6];
-    for (int k = 5; k >= 0; --k)
-      value = table[k] + dx * value * (1.0 / (k + 1));
-    return value;
-  }
-  constexpr double pi = 3.14159265358979323846;
-  const double ratio = b.omega * b.omega / (t.alpha + b.omega * b.omega);
-  const double root = sqrt(x), scale = 2 * pi / t.alpha;
-  double p = sqrt(ratio);
-  double value = scale * sqrt(pi) / (2 * root) * (erfc(p * root) - erfc(root));
-  const double upper = exp(-x), lower = exp(-ratio * x);
-  for (int k = 1; k <= l; ++k) {
-    value = ((2 * k - 1) * value + scale * (p * lower - upper)) / (2 * x);
-    p *= ratio;
-  }
-  return value;
+  evaluate_ao(&v, &basis, j, mu, g, nullptr);
 }
 
 // The host has already combined the spherical coefficients and selection
 // into the primitive-to-RI transformation. Screen before interpolation.
-__global__ void evaluate_ri(DerivativeDeviceView v) {
+__global__ void ri_values(View v) {
   const int j = blockIdx.y, id = v.selected[j];
   const auto &b = v.basis[id];
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= v.ng * b.nraw)
+  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i >= size_t(v.ng) * b.nraw)
     return;
   const int g = i % v.ng;
-  double r[3], value = 0;
-  const double r2 =
-      g < v.cube.npoints
-          ? relative_position(v.points + 3 * g, v.images[id].center, r)
-          : 0;
-  if (g < v.cube.npoints && v.peak[id] * exp(-b.decay * r2) > v.threshold) {
-    const Term &t = b.ri[i / v.ng];
-    value = radial(b, t, r2) * monomial(t, r);
+  double r[3], r2, value = 0;
+  if (ri_point(&v, &b, id, g, r, &r2)) {
+    const auto &t = b.ri[i / v.ng];
+    value = evaluate_ri(&t, r, radial(&b, &t, r2));
   }
   v.products[size_t(j) * v.ng * b.nraw + i] = value;
 }
 
-template <bool ao> __global__ void gather_rows(DerivativeDeviceView v) {
+template <bool ao> __global__ void gather_rows(View v) {
   const int j = blockIdx.y, id = v.selected[j];
   const int k = ao ? v.basis[id].nao : v.basis[id].np;
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= k * v.nl)
+  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i >= size_t(k) * v.nl)
     return;
-  const int l = i % v.nl, offset = v.images[id].rows[l];
-  const bool active = ao || v.row_max[l] * v.scale[id] > v.threshold;
-  v.b[size_t(j) * k * v.nl + i] =
-      offset >= 0 && active ? (ao ? v.ao : v.ri)[size_t(offset) + i / v.nl] : 0;
+  gather_row(&v, j, k, i, ao);
 }
 
 __device__ double block_max(double x) {
@@ -745,100 +577,68 @@ __device__ double block_max(double x) {
 }
 
 // Weight the gradient once, retaining the unweighted row maxima for screening.
-__global__ void weight_gradient(DerivativeDeviceView v) {
+__global__ void gradient_max(View v) {
   const int l = blockIdx.x;
-  const double *column = v.products + 4 * size_t(l) * v.ng;
   double peak = 0;
-  for (int g = threadIdx.x; g < v.ng; g += threads) {
-    const int i = l * v.ng + g;
-    peak = fmax(peak, column[g] * column[g]);
-    v.f[i] = v.factor * column[g];
-    v.u[i] = 0;
-    for (int d = 0; d < 3; ++d)
-      v.grad[3 * size_t(i) + d] = v.f[i] * column[v.ng + 3 * g + d];
-  }
+  for (int g = threadIdx.x; g < v.ng; g += threads)
+    peak = fmax(peak, weight_gradient(&v, l, g));
   peak = block_max(peak);
   if (!threadIdx.x)
     v.row_max[l] = peak;
 }
 
 // One block per RI centre finds the largest field among its lattice rows.
-__global__ void screen_ri(DerivativeDeviceView v) {
+__global__ void screen_images(View v) {
   const int id = v.first + blockIdx.x;
   const auto &b = v.basis[id];
   const auto &image = v.images[id];
-  double r[3], peak = 0;
-  const double r2 = relative_position(v.cube.center, image.center, r);
-  const double d = fmax(0.0, sqrt(r2) - v.cube.radius);
-  const double scale = b.bound * exp(-b.decay * d * d);
-  for (int l = threadIdx.x; l < v.nl; l += threads)
+  double peak = 0;
+  for (size_t l = threadIdx.x; l < size_t(v.nl); l += threads)
     if (image.rows[l] >= 0)
       peak = fmax(peak, v.row_max[l]);
   peak = block_max(peak);
-  if (!threadIdx.x) {
-    v.scale[id] = scale;
-    v.peak[id] = peak * scale > v.threshold ? peak * b.bound : 0;
-  }
+  if (!threadIdx.x)
+    v.peak[id] = screen_ri(&v, &b, id, peak);
 }
 
 // Sum U in lattice order. An image occurs at most once in a cube.
-__global__ void accumulate(DerivativeDeviceView v) {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  const int size = v.nl * v.ng;
+__global__ void accumulate(View v) {
+  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  const size_t size = size_t(v.nl) * v.ng;
   if (i < size) {
     double x = v.u[i];
     for (int j = 0; j < v.count; ++j)
       x += v.products[size_t(j) * size + i];
     v.u[i] = x;
   }
-  if (i < 3 * v.count) {
+  if (i < 3 * size_t(v.count)) {
     const int image = v.images[v.selected[i / 3]].force;
     v.forces[3 * size_t(image) + i % 3] += v.terms[i];
   }
 }
 
-__global__ void weight_potential(DerivativeDeviceView v) {
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < v.nl * v.ng)
+__global__ void weight_potential(View v) {
+  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < size_t(v.nl) * v.ng)
     v.u[i] *= v.f[i];
 }
 
 // X(l,mu) is contracted with the gradients at the interpolation points.
 // Each grid row has a single writer, independent of the image batch width.
-__global__ void grid_terms(DerivativeDeviceView v) {
-  const int l = blockIdx.x * blockDim.x + threadIdx.x;
-  if (l >= v.nl)
+__global__ void grid_forces(View v) {
+  const size_t l = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (l >= size_t(v.nl))
     return;
   for (int j = 0; j < v.count; ++j) {
-    const int id = v.selected[j], k = v.basis[id].nao;
-    const int offset = v.images[id].rows[l];
-    double term[3] = {};
-    if (offset >= 0) {
-      for (int mu = 0; mu < k; ++mu) {
-        const double x = v.b[size_t(j * k + mu) * v.nl + l];
-        for (int d = 0; d < 3; ++d)
-          term[d] += x * v.grad_ao[3 * size_t(offset + mu) + d];
-      }
-    }
-    for (int d = 0; d < 3; ++d) {
-      v.grid[3 * l + d] += term[d];
-      v.terms[3 * (size_t(j) * v.nl + l) + d] = term[d];
-    }
+    grid_terms(&v, j, v.basis[v.selected[j]].nao, l, l);
   }
 }
 
-// The image centre receives both the opposite grid term and -grad(phi).Y.
-__global__ void centre_terms(DerivativeDeviceView v) {
-  const int j = blockIdx.x, id = v.selected[j], n = v.ng * v.basis[id].nao;
+__global__ void centre_forces(View v) {
+  const int j = blockIdx.x, id = v.selected[j];
+  const size_t n = size_t(v.ng) * v.basis[id].nao;
   const int d = blockIdx.y;
-  double sum = 0;
-  for (int i = threadIdx.x; i < n; i += threads) {
-    const int g = i % v.ng;
-    const size_t q = size_t(j) * n + i;
-    sum += v.products[q] * v.a[4 * (q - g) + v.ng + 3 * g + d];
-  }
-  for (int l = threadIdx.x; l < v.nl; l += threads)
-    sum += v.terms[3 * (size_t(j) * v.nl + l) + d];
+  const double sum = centre_terms(&v, j, n, d, threadIdx.x, threads);
   __shared__ double partial[threads];
   partial[threadIdx.x] = sum;
   __syncthreads();
@@ -848,19 +648,40 @@ __global__ void centre_terms(DerivativeDeviceView v) {
     __syncthreads();
   }
   if (!threadIdx.x)
-    v.forces[3 * v.images[id].force + d] -= partial[0];
+    v.forces[3 * size_t(v.images[id].force) + d] -= partial[0];
 }
 
-enum class Stage { field, potential, adjoint };
+void gpu_gemm(void *handle, char ta, char tb, int m, int n, int k,
+              const double *a, int lda, const double *b, int ldb, double *c,
+              int ldc, bool add) {
+  offload_blasDgemm(static_cast<offload_blasHandle>(handle),
+                    ta == 'N' ? OFFLOAD_BLAS_OP_N : OFFLOAD_BLAS_OP_T,
+                    tb == 'N' ? OFFLOAD_BLAS_OP_N : OFFLOAD_BLAS_OP_T, m, n, k,
+                    &one, a, lda, b, ldb, add ? &one : &zero, c, ldc);
+}
 
-struct Derivative : Workspace {
-  using Workspace::Workspace;
-  const Coefficients *coeff = nullptr;
-  DerivativeDeviceView v;
-  int width = 0;
-  std::vector<int> selected;
-  std::vector<double> peak;
-
+struct GpuWorker final : Worker, Workspace {
+  GpuWorker(const Coefficients *s, const GpuCoefficients &gpu)
+      : Worker{}, Workspace(gpu.left / s->config.workers), gpu(gpu),
+        peaks(s->count) {
+    coeff = s;
+    peak = peaks.data();
+    v.nl = s->config.nl;
+    v.ng = s->config.ng;
+    contract = [](Worker *w, Stage stage, const Atom *atom, bool add) {
+      static_cast<GpuWorker *>(w)->panel(stage, *atom, add);
+    };
+    screen = [](Worker *w) { static_cast<GpuWorker *>(w)->screen_rows(); };
+    weight = [](Worker *w) { static_cast<GpuWorker *>(w)->weight_rows(); };
+    finish = [](Worker *w, double *terms) {
+      auto *s = static_cast<GpuWorker *>(w);
+      s->copy_forces(terms);
+      delete s;
+    };
+  }
+  const GpuCoefficients &gpu;
+  std::vector<double> peaks;
+  double *points = nullptr;
   // The largest panel determines the width. Reuse the product buffer for
   // the field, primitive RI values, screened products and adjoint Y.
   bool layout(Layout &plan, size_t n) {
@@ -872,183 +693,103 @@ struct Derivative : Workspace {
     if (std::max({a, b, raw, size}) > INT_MAX / n || size > INT_MAX / 4)
       return false;
     const size_t product = std::max({4 * size, n * size, n * raw, n * a / 4});
-    return plan.add(v.selected, n) && plan.add(v.points, 3 * size_t(v.ng)) &&
-           plan.add(v.a, n * a) && plan.add(v.b, n * b) &&
-           plan.add(v.products, product) && plan.add(v.f, size) &&
-           plan.add(v.grad, 3 * size) && plan.add(v.u, size) &&
-           plan.add(v.row_max, v.nl) && plan.add(v.peak, peak.size()) &&
-           plan.add(v.scale, peak.size()) && plan.add(v.terms, 3 * n * v.nl) &&
+    return plan.add(points, 3 * size_t(v.ng)) && plan.add(v.a, n * a) &&
+           plan.add(v.b, n * b) && plan.add(v.products, product) &&
+           plan.add(v.f, size) && plan.add(v.grad, 3 * size) &&
+           plan.add(v.u, size) && plan.add(v.row_max, v.nl) &&
+           plan.add(v.peak, peaks.size()) && plan.add(v.scale, peaks.size()) &&
+           plan.add(v.terms, 3 * n * v.nl) &&
            plan.add(v.forces, 3 * (size_t(c.nimages) + v.nl));
   }
 
-  void contract(Stage stage, const Basis &basis, bool add) {
+  void panel(Stage stage, const Atom &atom, bool add) {
+    const auto &basis = atom.basis;
     const int nl = v.nl, ng = v.ng, size = nl * ng;
     const int count = v.count;
-    const bool ri = stage == Stage::potential;
+    const bool ri = stage == DLP_POTENTIAL;
     const int k = ri ? basis.np : basis.nao;
-    const auto grid = [count](int n) {
+    const auto grid = [count](size_t n) {
       return dim3((size_t(n) + threads - 1) / threads, count);
     };
-    offloadMemcpyAsyncHtoD(v.selected, selected.data(), count * sizeof(int),
-                           stream);
+    // Only a non-empty field needs coordinates. The screening barrier
+    // completes this transfer before the caller can reuse the cube.
+    if (stage == DLP_FIELD && !add) {
+      offloadMemcpyAsyncHtoD(points, v.cube.points,
+                             3 * size_t(v.cube.npoints) * sizeof(double),
+                             stream);
+      v.cube.points = nullptr;
+    }
     if (ri) {
       const int raw = basis.nraw;
-      evaluate_ri<<<grid(ng * raw), threads, 0, stream>>>(v);
+      ri_values<<<grid(size_t(ng) * raw), threads, 0, stream>>>(v);
       // All images in a panel use the same atomic selection matrix.
-      offload_blasDgemmStridedBatched(blas, OFFLOAD_BLAS_OP_N,
-                                      OFFLOAD_BLAS_OP_N, ng, k, raw, &one,
-                                      v.products, ng, ng * raw, basis.transform,
-                                      raw, 0, &zero, v.a, ng, ng * k, count);
-      gather_rows<false><<<grid(nl * k), threads, 0, stream>>>(v);
+      offload_blasDgemmStridedBatched(
+          blas, OFFLOAD_BLAS_OP_N, OFFLOAD_BLAS_OP_N, ng, k, raw, &one,
+          v.products, ng, size_t(ng) * raw, gpu.transforms[v.selected[0]], raw,
+          0, &zero, v.a, ng, size_t(ng) * k, count);
+      gather_rows<false><<<grid(size_t(nl) * k), threads, 0, stream>>>(v);
       offload_blasDgemmStridedBatched(
           blas, OFFLOAD_BLAS_OP_N, OFFLOAD_BLAS_OP_T, ng, nl, k, &one, v.a, ng,
-          ng * k, v.b, nl, nl * k, &zero, v.products, ng, size, count);
+          size_t(ng) * k, v.b, nl, size_t(nl) * k, &zero, v.products, ng, size,
+          count);
       offload_blasDgemm(blas, OFFLOAD_BLAS_OP_N, OFFLOAD_BLAS_OP_N, 3, count,
                         size, &one, v.grad, 3, v.products, size, &zero, v.terms,
                         3);
-      const int n = std::max(size, 3 * count);
+      const size_t n = std::max(size, 3 * count);
       accumulate<<<(n + threads - 1) / threads, threads, 0, stream>>>(v);
     } else {
-      evaluate_ao<<<grid(ng * k), threads, 0, stream>>>(v);
-      gather_rows<true><<<grid(nl * k), threads, 0, stream>>>(v);
-      if (stage == Stage::field) {
-        offload_blasDgemm(blas, OFFLOAD_BLAS_OP_N, OFFLOAD_BLAS_OP_T, 4 * ng,
-                          nl, count * k, &one, v.a, 4 * ng, v.b, nl,
-                          add ? &one : &zero, v.products, 4 * ng);
-      } else {
-        // Y = K phi(l), then overwrite the gathered coefficients by X = K^T
-        // phi(g).
-        offload_blasDgemm(blas, OFFLOAD_BLAS_OP_N, OFFLOAD_BLAS_OP_N, ng,
-                          count * k, nl, &one, v.u, ng, v.b, nl, &zero,
-                          v.products, ng);
-        offload_blasDgemm(blas, OFFLOAD_BLAS_OP_T, OFFLOAD_BLAS_OP_N, nl,
-                          count * k, ng, &one, v.u, ng, v.a, 4 * ng, &zero, v.b,
-                          nl);
-        grid_terms<<<(nl + threads - 1) / threads, threads, 0, stream>>>(v);
-        centre_terms<<<dim3(count, 3), threads, 0, stream>>>(v);
+      ao_values<<<grid(size_t(ng) * k), threads, 0, stream>>>(v);
+      gather_rows<true><<<grid(size_t(nl) * k), threads, 0, stream>>>(v);
+
+      contract_ao(&v, stage, count * k, add, gpu_gemm, blas);
+      if (stage == DLP_ADJOINT) {
+        grid_forces<<<(size_t(nl) + threads - 1) / threads, threads, 0,
+                      stream>>>(v);
+        centre_forces<<<dim3(count, 3), threads, 0, stream>>>(v);
       }
     }
     OFFLOAD_CHECK(offloadGetLastError());
   }
 
-  // The small pageable list is staged by the runtime before it is reused.
-  // Only active centres enter the dense products, in their original order.
-  bool visit(Stage stage) {
-    bool any = false;
-    const bool ri = stage == Stage::potential;
-    for (const auto &atom : coeff->atoms) {
-      const int begin = ri ? atom.first_ri : atom.first_ao;
-      const int end = ri ? atom.end : atom.first_ri;
-      v.count = 0;
-      for (int i = begin; i < end; ++i) {
-        if (ri) {
-          if (!peak[i])
-            continue;
-        } else {
-          double r2 = 0;
-          for (int d = 0; d < 3; ++d) {
-            const double x = coeff->images[i].center[d] - v.cube.center[d];
-            r2 += x * x;
-          }
-          if (sqrt(r2) > sqrt(atom.basis.cutoff) + v.cube.radius)
-            continue;
-        }
-        selected[v.count++] = i;
-        if (v.count == width) {
-          contract(stage, atom.basis, any);
-          v.count = 0;
-          any = true;
-        }
-      }
-      if (v.count) {
-        contract(stage, atom.basis, any);
-        any = true;
-      }
+  void screen_rows() {
+    gradient_max<<<v.nl, threads, 0, stream>>>(v);
+    for (const Atom *atom = coeff->atoms; atom; atom = atom->next) {
+      v.first = atom->first_ri;
+      if (atom->end > v.first)
+        screen_images<<<atom->end - v.first, threads, 0, stream>>>(v);
     }
-    return any;
+    OFFLOAD_CHECK(offloadGetLastError());
+    offloadMemcpyAsyncDtoH(peaks.data(), v.peak, peaks.size() * sizeof(double),
+                           stream);
+    offloadStreamSynchronize(stream);
+  }
+
+  void weight_rows() {
+    const size_t size = size_t(v.ng) * v.nl;
+    weight_potential<<<(size + threads - 1) / threads, threads, 0, stream>>>(v);
+  }
+
+  void copy_forces(double *terms) {
+    offloadMemcpyAsyncDtoH(
+        terms, v.forces,
+        3 * (size_t(coeff->config.nimages) + v.nl) * sizeof(double), stream);
+    offloadStreamSynchronize(stream);
   }
 };
+
 } // namespace
 
-// Shared, immutable coefficients are uploaded before entering OpenMP.
-extern "C" Coefficients *
-ri_rs_dlp_coefficients(const DerivativeConfig *config) {
-  const auto &c = *config;
-  if (!c.na || !c.nb || c.na > INT_MAX || c.nb > INT_MAX || !c.budget ||
-      c.nl <= 0 || c.ng <= 0 || c.workers <= 0 || c.nimages <= 0 ||
-      c.nl > INT_MAX / 3 - c.nimages ||
-      c.na * 4 + c.nb > c.budget / sizeof(double))
-    return nullptr;
-  std::unique_ptr<Coefficients> s(new Coefficients(c.budget, false));
-  s->config = c;
-  if (!s->upload(s->ao, c.ao, c.na) || !s->upload(s->grad, c.grad, 3 * c.na) ||
-      !s->upload(s->ri, c.ri, c.nb))
-    return nullptr;
-  offloadStreamSynchronize(s->stream);
-  return s.release();
-}
-
-// Copy the atom's compact basis and image maps while Fortran still owns them.
-extern "C" bool ri_rs_dlp_basis(Coefficients *s, const Basis *host,
-                                const ImageSet *ao, const ImageSet *ri) {
-  Atom atom;
-  Basis &b = atom.basis;
-  b = *host;
-  if (b.nao <= 0 || b.np <= 0 || b.nraw <= 0 || b.nodes < 2 ||
-      !s->upload(b.first, host->first, b.nao + 1) ||
-      !s->upload(b.ao, host->ao, b.nterms) ||
-      !s->upload(b.ri, host->ri, b.nraw) ||
-      !s->upload(b.nodes_x, host->nodes_x, b.nodes) ||
-      !s->upload(b.moments, host->moments, b.nmoments) ||
-      !s->upload(b.transform, host->transform, size_t(b.nraw) * b.np))
-    return false;
-  atom.first_ao = s->images.size();
-  if (!s->append(*ao))
-    return false;
-  atom.first_ri = s->images.size();
-  if (!s->append(*ri))
-    return false;
-  atom.end = s->images.size();
-  s->atoms.push_back(atom);
-  s->nao = std::max(s->nao, b.nao);
-  s->np = std::max(s->np, b.np);
-  s->nraw = std::max(s->nraw, b.nraw);
-  offloadStreamSynchronize(s->stream);
-  return true;
-}
-
-// All workers use the same packed image list and atom descriptors.
-extern "C" bool ri_rs_dlp_ready(Coefficients *s) {
-  std::vector<Basis> basis;
-  for (const auto &atom : s->atoms)
-    basis.insert(basis.end(), atom.end - atom.first_ao, atom.basis);
-  if (basis.empty() || basis.size() > INT_MAX ||
-      !s->upload(s->device_images, s->images.data(), s->images.size()) ||
-      !s->upload(s->device_basis, basis.data(), basis.size()))
-    return false;
-  offloadStreamSynchronize(s->stream);
-  return true;
-}
-
-// Each worker can independently fall back if one image does not fit.
-extern "C" Derivative *ri_rs_dlp_derivative(const Coefficients *coeff) {
-  if (!coeff)
-    return nullptr;
+extern "C" Worker *ri_rs_dlp_gpu_worker(const Coefficients *coeff) try {
+  const auto &gpu = *static_cast<const GpuCoefficients *>(coeff->device);
   const auto &c = coeff->config;
-  std::unique_ptr<Derivative> s(new Derivative(coeff->left / c.workers));
-  s->coeff = coeff;
+  std::unique_ptr<GpuWorker> s(new GpuWorker(coeff, gpu));
   auto &v = s->v;
-  v.nl = c.nl;
-  v.ng = c.ng;
-  v.factor = c.factor;
-  v.threshold = c.threshold;
-  v.ao = coeff->ao;
-  v.grad_ao = coeff->grad;
-  v.ri = coeff->ri;
-  v.images = coeff->device_images;
-  v.basis = coeff->device_basis;
-  s->peak.resize(coeff->images.size());
-  for (s->width = 16; s->width; --s->width) {
+  v.ao = gpu.ao;
+  v.grad_ao = gpu.grad;
+  v.ri = gpu.ri;
+  v.images = gpu.images;
+  v.basis = gpu.basis;
+  for (s->width = DLP_BATCH; s->width; --s->width) {
     Layout plan;
     if (s->layout(plan, s->width) && plan.bytes <= s->left)
       break;
@@ -1056,51 +797,57 @@ extern "C" Derivative *ri_rs_dlp_derivative(const Coefficients *coeff) {
   Layout device{s.get()};
   if (!s->width || !s->layout(device, s->width))
     return nullptr;
-  s->selected.resize(s->width);
+  v.points = s->points;
   v.grid = v.forces + 3 * size_t(c.nimages);
-  offloadMemsetAsync(v.forces, 0, 3 * size_t(c.nimages + c.nl) * sizeof(double),
-                     s->stream);
+  offloadMemsetAsync(
+      v.forces, 0, 3 * (size_t(c.nimages) + c.nl) * sizeof(double), s->stream);
   return s.release();
+} catch (const std::bad_alloc &) {
+  return nullptr;
 }
 
-// Transfer only the cube coordinates and a list of surviving RI images.
-// Neither the field nor the adjoint K leaves the device.
-extern "C" bool ri_rs_dlp_cube(Derivative *s, const Cube *cube) {
-  auto &v = s->v;
-  v.cube = *cube;
-  v.cube.points = nullptr;
-  const auto stream = s->stream;
-  offloadMemcpyAsyncHtoD(v.points, cube->points,
-                         3 * size_t(cube->npoints) * sizeof(double), stream);
-  if (!s->visit(Stage::field))
-    return false;
-  weight_gradient<<<v.nl, threads, 0, stream>>>(v);
-  for (const auto &atom : s->coeff->atoms) {
-    v.first = atom.first_ri;
-    if (atom.end > v.first)
-      screen_ri<<<atom.end - v.first, threads, 0, stream>>>(v);
+extern "C" void *ri_rs_dlp_upload(const Coefficients *coeff) try {
+  const auto &c = coeff->config;
+  const size_t available = c.budget / sizeof(double);
+  if (c.nb > available || c.na > (available - c.nb) / 4)
+    return nullptr;
+  // Keep both staging lists alive until the workspace has drained its
+  // stream, including a failed allocation halfway through the upload.
+  std::vector<Basis> basis(coeff->count);
+  std::vector<Image> images(coeff->images, coeff->images + coeff->count);
+  std::unique_ptr<GpuCoefficients> s(new GpuCoefficients(c.budget, false));
+  s->transforms.resize(coeff->count);
+  if (!s->upload(s->ao, c.ao, c.na) || !s->upload(s->grad, c.grad, 3 * c.na) ||
+      !s->upload(s->ri, c.ri, c.nb))
+    return nullptr;
+  for (const Atom *atom = coeff->atoms; atom; atom = atom->next) {
+    const Basis &host = atom->basis;
+    Basis b = host;
+    int *rows = nullptr;
+    const size_t n = atom->end - atom->first_ao;
+    if (!b.nodes || !s->upload(b.first, host.first, size_t(b.nao) + 1) ||
+        !s->upload(b.ao, host.ao, b.nterms) ||
+        !s->upload(b.ri, host.ri, b.nraw) ||
+        !s->upload(b.nodes_x, host.nodes_x, b.nodes) ||
+        !s->upload(b.moments, host.moments, b.nmoments) ||
+        !s->upload(b.transform, host.transform, size_t(b.nraw) * b.np) ||
+        !s->upload(rows, atom->rows, n * c.nl))
+      return nullptr;
+    for (int i = atom->first_ao; i < atom->end; ++i) {
+      images[i].rows = rows + size_t(i - atom->first_ao) * c.nl;
+      basis[i] = b;
+      s->transforms[i] = b.transform;
+    }
   }
-  OFFLOAD_CHECK(offloadGetLastError());
-  offloadMemcpyAsyncDtoH(s->peak.data(), v.peak,
-                         s->peak.size() * sizeof(double), stream);
-  offloadStreamSynchronize(stream);
-  if (!s->visit(Stage::potential))
-    return true;
-  const int size = v.ng * v.nl;
-  weight_potential<<<(size + threads - 1) / threads, threads, 0, stream>>>(v);
-  s->visit(Stage::adjoint);
-  return true;
-}
-
-// Return only the reduced centre and grid terms for the host virial.
-extern "C" void ri_rs_dlp_derivative_finish(Derivative *s, double *terms) {
-  const auto &c = s->coeff->config;
-  offloadMemcpyAsyncDtoH(terms, s->v.forces,
-                         3 * size_t(c.nimages + c.nl) * sizeof(double),
-                         s->stream);
+  if (!s->upload(s->images, images.data(), images.size()) ||
+      !s->upload(s->basis, basis.data(), basis.size()))
+    return nullptr;
   offloadStreamSynchronize(s->stream);
-  delete s;
+  return s.release();
+} catch (const std::bad_alloc &) {
+  return nullptr;
 }
 
-// Called after all worker streams have joined, or when setup failed.
-extern "C" void ri_rs_dlp_free_coefficients(Coefficients *s) { delete s; }
+extern "C" void ri_rs_dlp_release(void *device) {
+  delete static_cast<GpuCoefficients *>(device);
+}

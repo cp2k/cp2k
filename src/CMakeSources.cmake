@@ -1647,7 +1647,8 @@ list(
   base/machine_cpuid.c
   base/machine_memory.c
   base/openmp_trace.c
-  common/cp_data_dir.c)
+  common/cp_data_dir.c
+  ri_rs/ri_rs_dlp.c)
 
 set(CP2K_SRCS_CPP torch_c_api.cpp ace_c_api.cpp)
 
