@@ -82,9 +82,17 @@
 # even 4x1x1 mesh (q → 0 constant of the shifted q mesh); 4e-7 Ha/bohr and 1 bar.
 "11_RIRS_RPA_PBE_LiH_all_electron_GAPW_frozen_core_off_grid_forces_stress.inp" = [
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0637534632},
-  {matcher = "M011", tol = 1e-6, ref = -7.399803942},
+  {matcher = "M011", tol = 1e-6, ref = -7.399814533503671},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0043955906},
   {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.00169262769},
   {matcher = "M031", tol = 1e-5, ref = -99314.66513}
+]
+# 12: as 11 with contracted Li functions that have exponents above and below SEPARATE_CORE_VALENCE_BASIS
+"12_RIRS_RPA_PBE_LiH_all_electron_GAPW_mixed_contractions_forces_stress.inp"   = [
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0566477866},
+  {matcher = "M011", tol = 1e-6, ref = -7.33337815856979},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = 0.0924638743},
+  {matcher = "QS_atom_2_force_y", tol = 1e-5, ref = -0.0854676004},
+  {matcher = "M031", tol = 1e-5, ref = -188801.30344}
 ]
 #EOF

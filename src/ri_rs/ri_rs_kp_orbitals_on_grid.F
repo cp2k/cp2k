@@ -48,7 +48,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Bloch sums ϕ_μ(k, r_l) = Σ_R exp(i k.R) ϕ_μ(r_l - R) for the k-points owned by this rank
-!>        (k-point ikp on rank MODULO(ikp - 1, num_pe)), or at given k points.
+!>        (k-point ikp on rank MODULO(ikp - 1, num_pe)), or at given k points. The rank needs only
+!>        its own k: matrix products with their phases, no Fourier transform to all k of the mesh.
 !> \param ri_rs_kp k mesh, RI-RS grid, AO images and para_env
 !> \param phi_lmu_k ϕ_μ(k, r_l), indexed (l, μ, local k)
 !> \param xkp k points of this rank in units of the reciprocal lattice vectors instead of the mesh
@@ -60,20 +61,18 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ao_bloch_sums_on_grid'
 
-      INTEGER                                            :: backend, first, handle, i_R, ikp, &
-                                                            image_width, last, n_k_local
+      INTEGER                                            :: first, handle, i_R, ikp, image_width, &
+                                                            last, n_k_local
       REAL(dp), ALLOCATABLE                              :: k_points(:, :), phi_R(:, :, :)
 
       CALL timeset(routineN, handle)
 
       IF (PRESENT(xkp)) THEN
          ALLOCATE (k_points, SOURCE=xkp)
-         backend = rskp_backend_gemm
       ELSE
          ALLOCATE (k_points, &
                    SOURCE=ri_rs_kp%kpoints%xkp(:, [(ikp, ikp=ri_rs_kp%ri_rs%para_env%mepos + 1, &
                                                     ri_rs_kp%nkp, ri_rs_kp%ri_rs%para_env%num_pe)]))
-         backend = ri_rs_kp%kpoints%rskp_transform
       END IF
       n_k_local = SIZE(k_points, 2)
       ALLOCATE (phi_lmu_k(ri_rs_kp%ri_rs%n_grid_points, ri_rs_kp%n_ao, n_k_local))
@@ -91,8 +90,8 @@ CONTAINS
             END DO
             CALL cell_to_k_transform(phi_R(:, :, 1:last - first + 1), &
                                      ri_rs_kp%ao_image_cells(:, first:last), &
-                                     k_points, ri_rs_kp%kpoints%nkp_grid, phi_lmu_k, backend, &
-                                     accumulate=.TRUE.)
+                                     k_points, ri_rs_kp%kpoints%nkp_grid, phi_lmu_k, &
+                                     rskp_backend_gemm, accumulate=.TRUE.)
          END DO
       END IF
 

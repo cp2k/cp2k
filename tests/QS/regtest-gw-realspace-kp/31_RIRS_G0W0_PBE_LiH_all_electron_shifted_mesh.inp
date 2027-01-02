@@ -1,0 +1,4 @@
+@SET PROJECT 31_RIRS_G0W0_PBE_LiH_all_electron_shifted_mesh
+@SET GAMMA_CENTERED_MESH F
+@SET N_TIME_FREQ 6
+@INCLUDE LiH_all_electron_frozen_core.inc

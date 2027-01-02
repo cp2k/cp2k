@@ -26,6 +26,9 @@
 !>        exact-exchange energy E^EXX of RI-RS RPA with k-points
 !>        (compute_exchange_energy_ri_rs) for a general density matrix instead of occupied orbitals,
 !>        derived here.
+!>        All-electron basis sets: the RI-RS grid takes only the diffuse parts v_μ of the AOs
+!>        ϕ_μ = v_μ + h_μ (HF%RI_RS%SEPARATE_CORE_VALENCE_BASIS); the terms of K_μν(k) with a steep
+!>        part h_μ are added by add_exchange_of_steep_functions.
 !>        The HFX matrix K(k) = N_k ∂E_x/∂P(k)ᵀ and its images K(R) are the exact derivative
 !>        of E_x with respect to the images P(R) of the SCF, so that E_x = 1/2 Σ_R Tr[K(R) P(R)].
 !>        The response forces of a linear-response kernel evaluate the forces twice, for P + D and
@@ -67,7 +70,10 @@ MODULE hfx_ri_rs_kp
                                               cp_fm_struct_type
    USE cp_fm_types,                     ONLY: cp_fm_get_info,&
                                               cp_fm_type
-   USE cp_log_handling,                 ONLY: cp_to_string
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_get_default_io_unit,&
+                                              cp_to_string
+   USE external_potential_types,        ONLY: all_potential_type
    USE hfx_ri,                          ONLY: hfx_ri_upf_state
    USE hfx_ri_rs_common,                ONLY: ao_basis_overlap,&
                                               check_auto_ri_rebuild,&
@@ -98,9 +104,14 @@ MODULE hfx_ri_rs_kp
                                               mp_para_env_type,&
                                               mp_request_type,&
                                               mp_waitall
+   USE particle_methods,                ONLY: get_particle_set
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_force_types,                  ONLY: qs_force_type
+   USE qs_integral_utils,               ONLY: basis_set_list_setup
+   USE qs_interactions,                 ONLY: init_interaction_radii_orb_basis
+   USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              qs_kind_type
    USE qs_ks_types,                     ONLY: qs_ks_env_type
    USE qs_matrix_pools,                 ONLY: mpools_get,&
                                               qs_matrix_pools_type
@@ -112,6 +123,7 @@ MODULE hfx_ri_rs_kp
                                               neighbor_list_set_p_type
    USE qs_overlap,                      ONLY: build_overlap_force
    USE qs_upf_inverse_kpoints,          ONLY: qs_upf_inverse_kpoints_density
+   USE qs_upf_inverse_scf,              ONLY: qs_upf_inverse_scf_active
    USE qs_upf_inverse_types,            ONLY: qs_upf_inverse_kpoints_type,&
                                               qs_upf_inverse_scf_type,&
                                               qs_upf_inverse_type
@@ -119,17 +131,22 @@ MODULE hfx_ri_rs_kp
         X_ll_fft_batch_bytes, X_ll_fft_create, X_ll_fft_execute, X_ll_fft_release, X_ll_fft_type, &
         X_ll_k_to_cells, Z_lP_charge_column_prefactor, accumulate_exchange_phi_z, &
         add_exchange_energy_singular_correction, add_ll_matrices_times_vectors, &
-        ao_bloch_sums_on_grid, budget_after_reserve, columns_per_mpi_batch, complex_bytes, &
-        compute_G_ll_k_from_MOs, compute_ri_interaction_q, eps_kpoint, erfc_zero_mode, &
-        exchange_energy_and_derivative_from_Phi_PQ, exchange_operator_times_orbitals, &
+        add_sigma_x_of_steep_functions, ao_bloch_sums_on_grid, budget_after_reserve, &
+        columns_per_mpi_batch, compensation_potential_adjoint, complex_bytes, &
+        compute_G_ll_k_from_MOs, compute_ri_interaction_q, &
+        coulomb_of_ri_functions_and_compensation_gaussians, coulomb_potential_at_grid_points, &
+        eps_kpoint, erfc_zero_mode, exchange_energy_and_derivative_from_Phi_PQ, &
+        exchange_grid_blocks_and_columns, exchange_operator_times_orbitals, &
         exchange_singular_correction_virial, finish_exchange_derivatives, &
         forces_stress_from_ao_values, forces_stress_from_fit_coefficients, &
         forces_stress_from_metric_and_coulomb, full_k_mesh_of_scf, &
-        grid_and_auto_ri_from_first_geometry, library_bytes, ll_fft_and_coulomb_matrices, &
-        ll_images_at_k_points, ll_indices, mesh_points_in_exchange_order, &
-        metric_and_coulomb_adjoints, min_screening_exponent, read_ri_rs_input, real_bytes, &
-        ri_2c_integrals_of_all_cells, ri_matrix_of_q_type, ri_rs_first_geometry_type, &
-        ri_rs_kp_create, set_ri_rs_kp_defaults, store_grid_and_auto_ri_of_first_geometry
+        grid_and_auto_ri_from_first_geometry, has_steep_primitives, library_bytes, &
+        ll_fft_and_coulomb_matrices, ll_images_at_k_points, ll_indices, &
+        mesh_points_in_exchange_order, metric_and_coulomb_adjoints, min_screening_exponent, &
+        read_ri_rs_input, read_separating_exponents, real_bytes, ri_2c_integrals_of_all_cells, &
+        ri_matrix_of_q_type, ri_rs_first_geometry_type, ri_rs_kp_create, set_ri_rs_kp_defaults, &
+        split_ao_functions_into_diffuse_and_steep_parts, steep_exchange_type, &
+        store_grid_and_auto_ri_of_first_geometry, zero_K_factor_of_second_moment
    USE util,                            ONLY: sort
    USE virial_types,                    ONLY: virial_type
 
@@ -143,6 +160,11 @@ MODULE hfx_ri_rs_kp
 
    ! Natural orbitals: eigenvectors of S(k) with a smaller eigenvalue are left out (normalised AOs)
    REAL(KIND=dp), PARAMETER, PRIVATE :: min_overlap_eigenvalue = 1.0E-10_dp
+   ! two k points, in units of the reciprocal lattice vectors, are equal within this limit
+   REAL(KIND=dp), PARAMETER, PRIVATE :: equal_kpoint_tolerance = 1.0E-8_dp
+
+   ! largest l with a separating exponent of its own (SEPARATE_CORE_VALENCE_BASIS)
+   INTEGER, PARAMETER, PRIVATE :: l_max_separating_exponent = 19
 
    PUBLIC :: add_hfx_response_forces_stress, add_hfx_response_matrix, &
              hfx_matrices_at_band_kpoints, hfx_ri_rs_kp_update_ks
@@ -344,7 +366,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief HFX matrix K_μν(k) = N_k ∂E_x/∂P_νμ(k) of the owned k points for the density matrix
-!>        P_μν(k) of every spin
+!>        P_μν(k) of every spin; with an all-electron basis set the grid gives the exchange of the
+!>        diffuse parts of the AOs only
 !> \param ri_rs_hfx RI-RS HFX data of the current geometry
 !> \param P_k P_μν(k) of the owned k points, indexed (μ, ν, local k, spin)
 !> \param hf_fraction fraction α of the HFX
@@ -358,14 +381,28 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_matrix_at_k_points'
 
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: exchange_diffuse(:, :, :)
       INTEGER                                            :: handle, ispin
 
       CALL timeset(routineN, handle)
       ALLOCATE (K_k, MOLD=P_k)
       DO ispin = 1, ri_rs_hfx%nspins
-         CALL exchange_on_grid(ri_rs_hfx, P_k(:, :, :, ispin), K_k(:, :, :, ispin))
+         IF (ALLOCATED(ri_rs_hfx%valence_aos)) THEN
+            ASSOCIATE (valence_aos => ri_rs_hfx%valence_aos)
+               ALLOCATE (exchange_diffuse(SIZE(valence_aos), SIZE(valence_aos), SIZE(P_k, 3)))
+               CALL exchange_on_grid(ri_rs_hfx, P_k(:, :, :, ispin), exchange_diffuse)
+               K_k(:, :, :, ispin) = z_zero
+               K_k(valence_aos, valence_aos, :, ispin) = exchange_diffuse
+               DEALLOCATE (exchange_diffuse)
+            END ASSOCIATE
+         ELSE
+            CALL exchange_on_grid(ri_rs_hfx, P_k(:, :, :, ispin), K_k(:, :, :, ispin))
+         END IF
          CALL complete_hfx_matrix(ri_rs_hfx, P_k(:, :, :, ispin), hf_fraction, K_k(:, :, :, ispin))
       END DO
+      IF (ALLOCATED(ri_rs_hfx%valence_aos)) THEN
+         CALL add_exchange_of_steep_functions(ri_rs_hfx, P_k, hf_fraction, K_k)
+      END IF
       CALL timestop(handle)
 
    END SUBROUTINE hfx_matrix_at_k_points
@@ -387,22 +424,34 @@ CONTAINS
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(INOUT)        :: K_k(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, INTENT(IN), OPTIONAL :: exchange_times_ao(:, :, :)
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: work(:, :)
-      INTEGER                                            :: ik, n, n_grid
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: exchange_diffuse(:, :), work(:, :)
+      INTEGER                                            :: ik, n, n_ao_on_grid, n_grid
       REAL(KIND=dp)                                      :: alpha_s, overlap_factor
 
       n = ri_rs_hfx%n_ao
+      n_ao_on_grid = SIZE(ri_rs_hfx%ao_on_grid, 2)
       n_grid = ri_rs_hfx%ri_rs%n_grid_points
       alpha_s = hf_fraction*ri_rs_hfx%spin_factor
       overlap_factor = 2.0_dp*alpha_s*ri_rs_hfx%overlap_coefficient
       !$OMP PARALLEL DEFAULT(NONE) IF(SIZE(K_k, 3) > 1) &
-      !$OMP SHARED(ri_rs_hfx, K_k, P_k, exchange_times_ao, n, n_grid, alpha_s, overlap_factor) PRIVATE(work)
+      !$OMP SHARED(ri_rs_hfx, K_k, P_k, exchange_times_ao, n, n_ao_on_grid, n_grid, alpha_s) &
+      !$OMP SHARED(overlap_factor) &
+      !$OMP PRIVATE(exchange_diffuse, work)
       IF (overlap_factor /= 0.0_dp) ALLOCATE (work(n, n))
       !$OMP DO SCHEDULE(STATIC)
       DO ik = 1, SIZE(K_k, 3)
          IF (PRESENT(exchange_times_ao)) THEN
-            CALL zgemm('C', 'N', n, n, n_grid, 0.5_dp*z_one, ri_rs_hfx%ao_on_grid(:, :, ik), n_grid, &
-                       exchange_times_ao(:, :, ik), n_grid, z_zero, K_k(:, :, ik), n)
+            ALLOCATE (exchange_diffuse(n_ao_on_grid, n_ao_on_grid))
+            CALL zgemm('C', 'N', n_ao_on_grid, n_ao_on_grid, n_grid, 0.5_dp*z_one, &
+                       ri_rs_hfx%ao_on_grid(:, :, ik), n_grid, exchange_times_ao(:, :, ik), &
+                       n_grid, z_zero, exchange_diffuse, n_ao_on_grid)
+            IF (ALLOCATED(ri_rs_hfx%valence_aos)) THEN
+               K_k(:, :, ik) = z_zero
+               K_k(ri_rs_hfx%valence_aos, ri_rs_hfx%valence_aos, ik) = exchange_diffuse
+            ELSE
+               K_k(:, :, ik) = exchange_diffuse
+            END IF
+            DEALLOCATE (exchange_diffuse)
          END IF
          K_k(:, :, ik) = alpha_s*(K_k(:, :, ik) + CONJG(TRANSPOSE(K_k(:, :, ik))))
          IF (overlap_factor /= 0.0_dp) THEN
@@ -605,6 +654,8 @@ CONTAINS
 !>        to the error of this fit. Between the mesh points, S(k′) P(k′) S(k′) cannot be used: P(k′)
 !>        would be the Fourier sum of P(R), which decays slowly in a diffuse AO basis. D_ll'(R), the
 !>        density matrix between two points in real space, decays faster.
+!>        In all-electron basis sets, the Q_l are the charges of the diffuse parts of the AOs, and
+!>        add_exchange_of_steep_functions adds the terms with a steep part and their charges.
 !>        With ADMM, K(k′) is that of the AUX_FIT basis, and admm_ks_matrices_at_band_kpoints
 !>        brings K(k′) together with the rest of the auxiliary Kohn-Sham matrix into the orbital
 !>        basis. Nothing without DFT%XC%HF%RI_RS.
@@ -625,12 +676,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_matrices_at_band_kpoints'
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: D_k(:, :, :), exchange_times_ao(:, :, :), &
-         hfx_matrix_one_k(:, :), orbitals(:, :, :), P_mesh(:, :, :), phi_band(:, :, :), &
-         Y_band(:, :, :)
-      INTEGER :: first_band, handle, i_batch, i_img, ik, ik_band, ik_local, ispin, n_ao, n_band, &
-         n_band_kpoints_per_batch, n_ll_max, nimages, nspins, owner
-      INTEGER, ALLOCATABLE                               :: band_counts(:), band_order(:)
+      COMPLEX(KIND=dp), ALLOCATABLE :: D_k(:, :, :), exchange_steep(:, :, :, :), &
+         exchange_times_ao(:, :, :), hfx_matrix_one_k(:, :), hfx_matrix_own_k(:, :, :), &
+         orbitals(:, :, :), P_mesh(:, :, :, :), phi_band(:, :, :), Y_band(:, :, :)
+      INTEGER :: first_band, handle, i, i_batch, i_img, ik, ik_band, ik_local, ispin, n_ao, &
+         n_band, n_band_kpoints_per_batch, n_ll_max, n_own, nimages, nspins, owner
+      INTEGER, ALLOCATABLE                               :: aos_on_grid(:), band_counts(:), &
+                                                            band_order(:)
       LOGICAL                                            :: antiperiodic(3)
       REAL(KIND=dp)                                      :: alpha_s
       REAL(KIND=dp), ALLOCATABLE                         :: weights(:, :), Y_R(:, :, :)
@@ -638,6 +690,7 @@ CONTAINS
       TYPE(cp_fm_pool_type), POINTER                     :: ao_ao_fm_pool
       TYPE(cp_fm_struct_type), POINTER                   :: ao_struct, matrix_struct
       TYPE(cp_fm_type)                                   :: fm_template
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       TYPE(hfx_type), DIMENSION(:, :), POINTER           :: x_data
@@ -657,7 +710,13 @@ CONTAINS
       para_env => ri_rs_hfx%ri_rs%para_env
       nspins = dft_control%nspins
       nimages = dft_control%nimages
-      n_ao = ri_rs_hfx%ri_rs_kp%n_ao
+      n_ao = ri_rs_hfx%n_ao
+      ! AOs with a (diffuse) part on the grid
+      IF (ALLOCATED(ri_rs_hfx%valence_aos)) THEN
+         ALLOCATE (aos_on_grid, SOURCE=ri_rs_hfx%valence_aos)
+      ELSE
+         ALLOCATE (aos_on_grid, SOURCE=[(i, i=1, n_ao)])
+      END IF
       alpha_s = x_data(1, 1)%general_parameter%fraction*ri_rs_hfx%spin_factor
 
       ! K(k′) in the AO basis of the HFX: the orbital basis of H(k′), with ADMM the AUX_FIT basis
@@ -686,11 +745,10 @@ CONTAINS
                                     (ri_rs_hfx%kpoints%xkp(:, 1) - &
                                      ri_rs_hfx%qpoints%xkp(:, 1))), 2) == 1
 
-      ALLOCATE (P_mesh(n_ao, n_ao, ri_rs_hfx%k_counts(para_env%mepos)), hfx_matrix_one_k(n_ao, n_ao))
+      CALL density_matrix_at_k_points(ri_rs_hfx, ri_rs_hfx%density_matrix_images, P_mesh)
+      ALLOCATE (hfx_matrix_one_k(n_ao, n_ao))
       DO ispin = 1, nspins
-         CALL transform_bloch_images(ri_rs_hfx, ri_rs_hfx%density_matrix_images(ispin, :), &
-                                     .TRUE., to_k=P_mesh)
-         CALL density_orbitals_on_grid(ri_rs_hfx, P_mesh, orbitals, weights)
+         CALL density_orbitals_on_grid(ri_rs_hfx, P_mesh(:, :, :, ispin), orbitals, weights)
          DO i_batch = 1, SIZE(ri_rs_hfx%ll)
             ! Y_ll'(R) of the pairs (r_l, r_l') of this batch
             plan => ri_rs_hfx%ll(i_batch)%plan
@@ -720,12 +778,21 @@ CONTAINS
                   ALLOCATE (exchange_times_ao, MOLD=phi_band)
                   exchange_times_ao(:, :, :) = z_zero
                   CALL add_ll_matrices_times_vectors(Y_band, para_env, plan, band_counts, phi_band, exchange_times_ao)
+                  ! K_μν(k′) = α s Σ_l ϕ_μ(k′,r_l)* [Yϕ]_lν(k′) of the k′ of this rank
+                  ASSOCIATE (n_l => SIZE(phi_band, 1), n_mu => SIZE(aos_on_grid))
+                     ALLOCATE (hfx_matrix_own_k(n_mu, n_mu, SIZE(phi_band, 3)))
+                     DO ik_local = 1, SIZE(phi_band, 3)
+                        CALL zgemm('C', 'N', n_mu, n_mu, n_l, CMPLX(alpha_s, KIND=dp), &
+                                   phi_band(1, 1, ik_local), n_l, exchange_times_ao(1, 1, ik_local), &
+                                   n_l, z_zero, hfx_matrix_own_k(1, 1, ik_local), n_mu)
+                     END DO
+                  END ASSOCIATE
                   DO ik = 1, n_band
                      owner = MODULO(ik - 1, para_env%num_pe)
                      IF (para_env%mepos == owner) THEN
-                        ik_local = (ik - 1)/para_env%num_pe + 1
-                        hfx_matrix_one_k(:, :) = alpha_s*MATMUL(CONJG(TRANSPOSE(phi_band(:, :, ik_local))), &
-                                                                exchange_times_ao(:, :, ik_local))
+                        hfx_matrix_one_k(:, :) = z_zero
+                        hfx_matrix_one_k(aos_on_grid, aos_on_grid) = &
+                           hfx_matrix_own_k(:, :, (ik - 1)/para_env%num_pe + 1)
                      END IF
                      CALL para_env%bcast(hfx_matrix_one_k, owner)
                      ik_band = first_band + ik - 1
@@ -735,13 +802,41 @@ CONTAINS
                      END IF
                   END DO
                END ASSOCIATE
-               DEALLOCATE (exchange_times_ao, Y_band, phi_band, band_order, band_counts)
+               DEALLOCATE (exchange_times_ao, hfx_matrix_own_k, Y_band, phi_band, band_order, band_counts)
             END DO
             DEALLOCATE (Y_R)
          END DO
       END DO
 
-      DEALLOCATE (hfx_matrix_one_k, P_mesh, orbitals, weights)
+      ! terms with a steep part of an AO; exchange_steep holds the mesh points, then the band
+      ! k points
+      IF (ALLOCATED(ri_rs_hfx%valence_aos)) THEN
+         ASSOCIATE (nkp_mesh => ri_rs_hfx%kpoints%nkp)
+            ! number of these k points on this rank
+            n_own = (nkp_mesh + kpoint%nkp - para_env%mepos + para_env%num_pe - 1)/para_env%num_pe
+            ALLOCATE (exchange_steep(n_ao, n_ao, n_own, nspins), SOURCE=z_zero)
+            CALL ao_basis_overlap(qs_env, matrix_s)
+            CALL add_exchange_of_steep_functions(ri_rs_hfx, P_mesh, &
+                                                 x_data(1, 1)%general_parameter%fraction, &
+                                                 exchange_steep, kpoint%xkp(:, 1:kpoint%nkp), &
+                                                 matrix_s(1, :))
+            DO ispin = 1, nspins
+               DO ik_band = 1, kpoint%nkp
+                  owner = MODULO(nkp_mesh + ik_band - 1, para_env%num_pe)
+                  IF (para_env%mepos == owner) hfx_matrix_one_k(:, :) = &
+                     exchange_steep(:, :, (nkp_mesh + ik_band - 1)/para_env%num_pe + 1, ispin)
+                  CALL para_env%bcast(hfx_matrix_one_k, owner)
+                  IF (ik_band >= kpoint%kp_range(1) .AND. ik_band <= kpoint%kp_range(2)) THEN
+                     CALL cp_cfm_set_submatrix( &
+                        hfx_matrix_ao(ik_band - kpoint%kp_range(1) + 1, ispin), &
+                        hfx_matrix_one_k, beta=z_one)
+                  END IF
+               END DO
+            END DO
+         END ASSOCIATE
+         DEALLOCATE (exchange_steep)
+      END IF
+      DEALLOCATE (aos_on_grid, hfx_matrix_one_k, P_mesh, orbitals, weights)
 
       NULLIFY (matrix_ks_bands)
       IF (dft_control%do_admm) THEN
@@ -850,11 +945,12 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_ri_rs_kp_forces_stress'
 
       COMPLEX(KIND=dp), ALLOCATABLE :: dE_dZ(:, :, :), dE_dZ_zero(:, :), gamma_M(:, :, :), &
-         gamma_V(:, :, :), K_k(:, :, :, :), P_k(:, :, :, :), xi(:, :, :, :)
+         gamma_V(:, :, :), K_k(:, :, :, :), overlap_adjoint(:, :, :), P_k(:, :, :, :), &
+         xi(:, :, :, :)
       INTEGER                                            :: handle
       LOGICAL                                            :: build_ks
-      REAL(KIND=dp)                                      :: virial(3, 3)
-      REAL(KIND=dp), ALLOCATABLE                         :: dE_dR(:, :)
+      REAL(KIND=dp)                                      :: virial(3, 3), virial_steep(3, 3)
+      REAL(KIND=dp), ALLOCATABLE                         :: dE_dR(:, :), dE_dR_steep(:, :)
       TYPE(dft_control_type), POINTER                    :: dft_control
       REAL(KIND=dp) :: derivative_weight(ri_rs_hfx%nspins)
       TYPE(ri_matrix_of_q_type), ALLOCATABLE             :: Phi_PQ(:)
@@ -912,6 +1008,22 @@ CONTAINS
       CALL hfx_energy_derivative_metric_and_coulomb(ri_rs_hfx, Phi_PQ, gamma_M, gamma_V)
       DEALLOCATE (Phi_PQ)
 
+      ! 4b. All-electron basis sets: derivatives of the exchange energy of the pair densities with a
+      !     steep part of an AO,
+      !
+      !       E_steep = (α s/2N_k) Σ_σ Σ_k Σ_μν P_μν(k) Σˣ_νμ(k)[P],
+      !
+      !     through Ξ, R, Γ^M, the overlap S_μν(k), and through atom positions and cell
+      !
+      ALLOCATE (dE_dR_steep(3, ri_rs_hfx%ri_rs%n_atom), SOURCE=0.0_dp)
+      virial_steep(:, :) = 0.0_dp
+      IF (ALLOCATED(ri_rs_hfx%valence_aos)) THEN
+         CALL derivatives_of_steep_exchange_energy(qs_env, ri_rs_hfx, P_k, &
+                                                   hf_fraction*derivative_weight, xi, dE_dZ, &
+                                                   gamma_M, overlap_adjoint, dE_dR_steep, &
+                                                   virial_steep)
+      END IF
+
       ! 5. Forces and stress from the AOs on the grid,
       !
       !      dE_x/dR_A = 2 Re Σ_k Σ_lμ Ξ_lμ(k) ∂ϕ_μ(k,r_l)/∂R_A
@@ -939,10 +1051,13 @@ CONTAINS
       !
       !      dE_x/dR_A += 2 α s a Σ_σ (1/N_k) Σ_k Σ_μν [P(k) S(k) P(k)]_μν ∂S_νμ(k)/∂R_A
       !
-      CALL add_forces_stress_of_overlap_term(qs_env, ri_rs_hfx, P_k, hf_fraction*derivative_weight, dE_dR, virial)
+      CALL add_forces_stress_of_overlap_term(qs_env, ri_rs_hfx, P_k, &
+                                             hf_fraction*derivative_weight, dE_dR, virial, &
+                                             overlap_adjoint)
 
       ! 9. dE_x/dR_A and the virial are added to the forces and the virial of the Fock matrix
-      CALL add_hfx_forces_and_virial_to_fock_4c(qs_env, dE_dR, virial, use_virial)
+      CALL add_hfx_forces_and_virial_to_fock_4c(qs_env, dE_dR + dE_dR_steep, &
+                                                virial + virial_steep, use_virial)
 
       CALL timestop(handle)
 
@@ -961,7 +1076,7 @@ CONTAINS
 !> \param P_k P_μν(k) of the owned k points, indexed (μ, ν, local k, spin)
 !> \param hf_fraction fraction α of the HFX
 !> \param derivative_weight spin factor s including g² for ADMMP explicit derivatives
-!> \param xi Ξ_lμ(k), allocated here, indexed (l, μ, local k, 1)
+!> \param xi Ξ_lμ(k), allocated here, indexed (l, μ, local k, 1), μ the AOs on the grid
 !> \param dE_dZ R_lP(q), allocated here, indexed (l, P, owned q)
 !> \param dE_dZ_zero R_lP(q=0) when q = 0 is not a point of the q mesh but the
 !>        q point N_k + 1 of forces_stress_from_fit_coefficients; allocated here, zero because E_x
@@ -986,11 +1101,13 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: D_k(:, :, :), &
                                                             exchange_times_ao(:, :, :, :), &
-                                                            orbitals(:, :, :), work(:, :)
-      INTEGER                                            :: handle, i, ikp_local, ispin, n_ao, &
-                                                            n_batches, n_grid, n_q_solved, n_RI, &
-                                                            nkp_local, q_batch
-      INTEGER, ALLOCATABLE                               :: q_counts(:), q_in_send_order(:)
+                                                            orbitals(:, :, :), P_on_grid(:, :), &
+                                                            work(:, :)
+      INTEGER                                            :: handle, i, ikp_local, ispin, &
+                                                            n_ao_on_grid, n_batches, n_grid, &
+                                                            n_q_solved, n_RI, nkp_local, q_batch
+      INTEGER, ALLOCATABLE                               :: aos_on_grid(:), q_counts(:), &
+                                                            q_in_send_order(:)
       REAL(KIND=dp)                                      :: alpha_s_per_k
       REAL(KIND=dp), ALLOCATABLE                         :: weights(:, :)
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -1000,7 +1117,12 @@ CONTAINS
 
       para_env => ri_rs_hfx%ri_rs%para_env
       n_grid = ri_rs_hfx%ri_rs%n_grid_points
-      n_ao = ri_rs_hfx%n_ao
+      n_ao_on_grid = SIZE(ri_rs_hfx%ao_on_grid, 2)
+      IF (ALLOCATED(ri_rs_hfx%valence_aos)) THEN
+         ALLOCATE (aos_on_grid, SOURCE=ri_rs_hfx%valence_aos)
+      ELSE
+         ALLOCATE (aos_on_grid, SOURCE=[(i, i=1, n_ao_on_grid)])
+      END IF
       n_RI = ri_rs_hfx%ri_rs_kp%n_RI
       n_q_solved = SIZE(ri_rs_hfx%ri_rs_kp%Z_lP_q, 3)
 
@@ -1022,7 +1144,8 @@ CONTAINS
                CALL compute_G_ll_k_from_MOs(batch%plan, para_env, orbitals, weights, D_k)
                ! For a single batch the orbitals and Yϕ need never coexist.
                IF (i == n_batches) DEALLOCATE (orbitals, weights)
-               IF (i == 1) ALLOCATE (exchange_times_ao(n_grid, ri_rs_hfx%n_ao, nkp_local, 1), SOURCE=z_zero)
+               IF (i == 1) ALLOCATE (exchange_times_ao(n_grid, n_ao_on_grid, nkp_local, 1), &
+                                     SOURCE=z_zero)
                ! Both forward FFT inputs are live at once, even on an unshifted mesh.
                CALL X_ll_fft_create(ri_rs_hfx%ri_rs_kp, i, n_batches, para_env, plan_q, .FALSE., &
                                     q_in_send_order, forward_on_q_mesh=.TRUE., use_nearest_cells=.FALSE.)
@@ -1043,16 +1166,21 @@ CONTAINS
                                      K_k(:, :, :, ispin), exchange_times_ao(:, :, :, 1))
          END IF
          ! Reuse Yϕ for Ξ. Finish each k point before overwriting it.
-         ALLOCATE (work(n_grid, n_ao))
+         ALLOCATE (work(n_grid, n_ao_on_grid), P_on_grid(n_ao_on_grid, n_ao_on_grid))
          DO ikp_local = 1, nkp_local
-            CALL zgemm('N', 'N', n_grid, n_ao, n_ao, alpha_s_per_k*z_one, exchange_times_ao(:, :, ikp_local, 1), &
-                       n_grid, P_k(:, :, ikp_local, ispin), n_ao, z_zero, work, n_grid)
+            P_on_grid(:, :) = P_k(aos_on_grid, aos_on_grid, ikp_local, ispin)
+            CALL zgemm('N', 'N', n_grid, n_ao_on_grid, n_ao_on_grid, alpha_s_per_k*z_one, &
+                       exchange_times_ao(:, :, ikp_local, 1), n_grid, P_on_grid, n_ao_on_grid, &
+                       z_zero, work, n_grid)
             IF (ispin > 1) work(:, :) = work + CONJG(xi(:, :, ikp_local, 1))
             exchange_times_ao(:, :, ikp_local, 1) = CONJG(work)
          END DO
-         DEALLOCATE (work)
+         DEALLOCATE (work, P_on_grid)
          CALL MOVE_ALLOC(exchange_times_ao, xi)
       END DO
+      IF (build_ks .AND. ALLOCATED(ri_rs_hfx%valence_aos)) THEN
+         CALL add_exchange_of_steep_functions(ri_rs_hfx, P_k, hf_fraction, K_k)
+      END IF
 
       CALL finish_exchange_derivatives(ri_rs_hfx%ri_rs_kp, ri_rs_hfx%coulomb_q, hf_fraction, dE_dZ, Phi_PQ)
       IF (ri_rs_hfx%ri_rs_kp%iq_zero == 0) ALLOCATE (dE_dZ_zero(n_grid, n_RI), SOURCE=z_zero)
@@ -1105,13 +1233,17 @@ CONTAINS
 !> \param alpha_s α s per spin including g² for ADMMP explicit derivatives
 !> \param dE_dR dE_x/dR_A, indexed (Cartesian direction, atom); dE_overlap/dR_A is added
 !> \param virial -dE_x/dε (CP2K convention of pv_virial)
+!> \param overlap_adjoint terms of the steep functions: dE/dS_νμ(k), added to α s a [P(k) S(k) P(k)]_μν; not
+!>        allocated without steep functions
 ! **************************************************************************************************
-   SUBROUTINE add_forces_stress_of_overlap_term(qs_env, ri_rs_hfx, P_k, alpha_s, dE_dR, virial)
+   SUBROUTINE add_forces_stress_of_overlap_term(qs_env, ri_rs_hfx, P_k, alpha_s, dE_dR, &
+                                                virial, overlap_adjoint)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :, :)
       REAL(KIND=dp), INTENT(IN)                          :: alpha_s(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: dE_dR(:, :), virial(3, 3)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(IN)          :: overlap_adjoint(:, :, :)
 
       CHARACTER(LEN=7)                                   :: ao_basis_type
       COMPLEX(KIND=dp), ALLOCATABLE                      :: minus_X_k(:, :, :), PSP(:, :)
@@ -1128,7 +1260,7 @@ CONTAINS
          POINTER                                         :: sab_ao
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
 
-      IF (ri_rs_hfx%overlap_coefficient == 0.0_dp) RETURN
+      IF (ri_rs_hfx%overlap_coefficient == 0.0_dp .AND. .NOT. ALLOCATED(overlap_adjoint)) RETURN
 
       CALL get_qs_env(qs_env, natom=natom, ks_env=ks_env, dft_control=dft_control)
       CALL ao_basis_overlap(qs_env, matrix_s, ao_basis_type, sab_ao)
@@ -1167,6 +1299,8 @@ CONTAINS
       DO i = 1, 3
          IF (ri_rs_hfx%ri_rs%cell%perd(i) == 1) virial(i, i) = virial(i, i) + energy_at_q_zero
       END DO
+
+      IF (ALLOCATED(overlap_adjoint)) minus_X_k(:, :, :) = minus_X_k - overlap_adjoint
 
       ! overlap: build_overlap_force adds -Σ_R Σ_μν W_μν(R) dS_νμ(R) for W = -X
       ALLOCATE (minus_X_images(nimages))
@@ -1332,57 +1466,116 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'density_orbitals_on_grid'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: vectors(:, :, :)
-      INTEGER                                            :: handle, i, ik, n, n_ao, n_grid, &
-                                                            n_threads, nkp_local, t
-      REAL(KIND=dp), ALLOCATABLE                         :: eigenvalues(:, :)
-      TYPE(cp_fm_struct_type), POINTER                   :: layout
+      INTEGER                                            :: handle, ik, n, n_ao, n_ao_on_grid, &
+                                                            n_grid, n_threads, nkp_local, t
 
       CALL timeset(routineN, handle)
       n_ao = ri_rs_hfx%n_ao
+      n_ao_on_grid = SIZE(ri_rs_hfx%ao_on_grid, 2)
       n_grid = ri_rs_hfx%ri_rs%n_grid_points
       nkp_local = SIZE(P_k, 3)
-      ALLOCATE (vectors(n_ao, n_ao, nkp_local), eigenvalues(n_ao, nkp_local))
-      layout => cp_cfm_local_diag_layout(ri_rs_hfx%ao_local)
-      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1 .AND. .NOT. ASSOCIATED(layout)) SCHEDULE(STATIC, 1) &
-      !$OMP SHARED(nkp_local, P_k, vectors, eigenvalues, layout, needed)
-      DO ik = 1, nkp_local
-         IF (PRESENT(needed)) THEN
-            IF (.NOT. needed(ik)) THEN
-               eigenvalues(:, ik) = 0.0_dp
-               CYCLE
-            END IF
-         END IF
-         CALL cp_cfm_heevd_array(P_k(:, :, ik), vectors(:, :, ik), eigenvalues(:, ik), layout)
-         WHERE (ABS(eigenvalues(:, ik)) < eps_density_matrix_eigenvalue*MAXVAL(ABS(eigenvalues(:, ik)))) &
-            eigenvalues(:, ik) = 0.0_dp
-      END DO
-      !$OMP END PARALLEL DO
-      n = MAX(0, MAXVAL(COUNT(eigenvalues /= 0.0_dp, DIM=1)))
-      ALLOCATE (orbitals(n_grid, n, nkp_local), weights(n, nkp_local))
+      CALL density_matrix_eigenvectors(ri_rs_hfx, P_k, vectors, weights, needed)
+      ALLOCATE (orbitals(n_grid, SIZE(weights, 1), nkp_local))
       n_threads = 1
 !$    n_threads = omp_get_max_threads()
       CALL ri_rs_hfx%ri_rs_kp%gemm%prepare(n_threads)
-      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1) SCHEDULE(STATIC, 1) PRIVATE(i, n, t) &
-      !$OMP SHARED(nkp_local, n_ao, n_grid, eigenvalues, weights, vectors, ri_rs_hfx, orbitals)
+      !$OMP PARALLEL DO DEFAULT(NONE) IF(nkp_local > 1) SCHEDULE(STATIC, 1) PRIVATE(n, t) &
+      !$OMP SHARED(nkp_local, n_ao, n_ao_on_grid, n_grid, weights, vectors, ri_rs_hfx, orbitals)
       DO ik = 1, nkp_local
-         ! Compact both signs in eigenvalue order. No column is overwritten before it is read.
-         weights(:, ik) = 0.0_dp
-         n = 0
-         DO i = 1, n_ao
-            IF (eigenvalues(i, ik) == 0.0_dp) CYCLE
-            n = n + 1
-            weights(n, ik) = eigenvalues(i, ik)
-            IF (n /= i) vectors(:, n, ik) = vectors(:, i, ik)
-         END DO
+         n = COUNT(weights(:, ik) /= 0.0_dp)
          t = 1
 !$       t = omp_get_thread_num() + 1
-         IF (n > 0) CALL ri_rs_hfx%ri_rs_kp%gemm%worker(t)%gemm('N', 'N', n_grid, n, n_ao, z_one, &
-                                ri_rs_hfx%ao_on_grid(:, :, ik), n_grid, vectors(:, :, ik), n_ao, z_zero, orbitals(:, :, ik), n_grid)
+         IF (n > 0) THEN
+            ! the grid has only the diffuse parts of the AOs: move their rows to the top
+            IF (ALLOCATED(ri_rs_hfx%valence_aos)) THEN
+               vectors(1:n_ao_on_grid, 1:n, ik) = vectors(ri_rs_hfx%valence_aos, 1:n, ik)
+            END IF
+            CALL ri_rs_hfx%ri_rs_kp%gemm%worker(t)%gemm( &
+               'N', 'N', n_grid, n, n_ao_on_grid, z_one, ri_rs_hfx%ao_on_grid(:, :, ik), n_grid, &
+               vectors(:, :, ik), n_ao, z_zero, orbitals(:, :, ik), n_grid)
+         END IF
       END DO
       !$OMP END PARALLEL DO
       CALL timestop(handle)
 
    END SUBROUTINE density_orbitals_on_grid
+
+! **************************************************************************************************
+!> \brief Eigenvectors U_μn(k) of the density matrix P(k) = U λ U† with a nonzero eigenvalue λ_n
+!> \param ri_rs_hfx layout of the eigensolver
+!> \param P_k P(k) of the owned k points, indexed (μ, ν, local k)
+!> \param vectors U_μn(k), in the first columns those with λ_n ≠ 0, indexed (μ, n, local k)
+!> \param weights signed λ_n, zero after the last one of a k point, indexed (n, local k)
+!> \param needed local k points that are diagonalised (default: all), λ_n = 0 at the others
+! **************************************************************************************************
+   SUBROUTINE density_matrix_eigenvectors(ri_rs_hfx, P_k, vectors, weights, needed)
+      TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
+      COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: vectors(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: weights(:, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: needed(:)
+
+      INTEGER                                            :: ik, n, n_ao, nkp_local
+      LOGICAL, ALLOCATABLE                               :: is_needed(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: eigenvalues(:, :)
+      TYPE(cp_fm_struct_type), POINTER                   :: layout
+
+      n_ao = ri_rs_hfx%n_ao
+      nkp_local = SIZE(P_k, 3)
+      ALLOCATE (vectors(n_ao, n_ao, nkp_local), eigenvalues(n_ao, nkp_local))
+      layout => cp_cfm_local_diag_layout(ri_rs_hfx%ao_local)
+      ALLOCATE (is_needed(nkp_local), SOURCE=.TRUE.)
+      IF (PRESENT(needed)) is_needed(:) = needed
+      eigenvalues(:, :) = 0.0_dp
+      IF (nkp_local > 1 .AND. .NOT. ASSOCIATED(layout)) THEN
+         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC, 1) &
+         !$OMP SHARED(nkp_local, is_needed, P_k, vectors, eigenvalues, layout)
+         DO ik = 1, nkp_local
+            IF (is_needed(ik)) CALL nonzero_eigenvalues_and_vectors(P_k(:, :, ik), layout, vectors(:, :, ik), &
+                                                                    eigenvalues(:, ik))
+         END DO
+         !$OMP END PARALLEL DO
+      ELSE
+         ! the threads work inside the diagonalisation; in an OpenMP region of one thread it would be much slower
+         DO ik = 1, nkp_local
+            IF (is_needed(ik)) CALL nonzero_eigenvalues_and_vectors(P_k(:, :, ik), layout, vectors(:, :, ik), &
+                                                                    eigenvalues(:, ik))
+         END DO
+      END IF
+      n = MAX(0, MAXVAL(COUNT(eigenvalues /= 0.0_dp, DIM=1)))
+      ALLOCATE (weights, SOURCE=eigenvalues(1:n, :))
+
+   END SUBROUTINE density_matrix_eigenvectors
+
+! **************************************************************************************************
+!> \brief Eigenvalues λ_n of P = U λ U† that are not negligible, in ascending order, and their eigenvectors
+!> \param P Hermitian matrix
+!> \param layout layout of the eigensolver of a GPU, not associated for LAPACK
+!> \param vectors U_μn in the first columns
+!> \param eigenvalues λ_n, then zeros
+! **************************************************************************************************
+   SUBROUTINE nonzero_eigenvalues_and_vectors(P, layout, vectors, eigenvalues)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: P(:, :)
+      TYPE(cp_fm_struct_type), POINTER                   :: layout
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: vectors(:, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: eigenvalues(:)
+
+      INTEGER                                            :: i, n
+
+      CALL cp_cfm_heevd_array(P, vectors, eigenvalues, layout)
+      WHERE (ABS(eigenvalues) < eps_density_matrix_eigenvalue*MAXVAL(ABS(eigenvalues))) eigenvalues = 0.0_dp
+      ! Compact both signs in eigenvalue order. No column is overwritten before it is read.
+      n = 0
+      DO i = 1, SIZE(eigenvalues)
+         IF (eigenvalues(i) == 0.0_dp) CYCLE
+         n = n + 1
+         IF (n == i) CYCLE
+         eigenvalues(n) = eigenvalues(i)
+         vectors(:, n) = vectors(:, i)
+      END DO
+      eigenvalues(n + 1:) = 0.0_dp
+
+   END SUBROUTINE nonzero_eigenvalues_and_vectors
 
 ! **************************************************************************************************
 !> \brief Choose a common batch count for the packed grid columns from the memory per rank.
@@ -1456,6 +1649,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_hfx_ri_rs_kp'
 
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: compensation_coulomb(:, :, :)
       INTEGER                                            :: handle, i, n_batches
       REAL(KIND=dp)                                      :: correction, scale, slab_shift
       TYPE(coulomb_operator_type)                        :: ri_metric
@@ -1475,8 +1669,9 @@ CONTAINS
       CALL read_hfx_ri_rs_section_and_first_geometry(qs_env, ri_rs_section, potential_parameter, &
                                                      first_geometry, ri_rs_hfx, ri_metric)
 
-      ! 2. AO and RI bases, full k and q meshes and overlap S(k) of the AO basis.
-      CALL setup_basis_and_k_mesh(qs_env, ri_metric, rho_ao, ri_rs_hfx)
+      ! 2. AO basis ϕ_μ (all-electron basis sets: its diffuse and steep parts), RI basis, full k and
+      !    q meshes and overlap S(k) of the AO basis.
+      CALL setup_basis_and_k_mesh(qs_env, ri_rs_section, ri_metric, rho_ao, ri_rs_hfx)
 
       ! 3. SCF k-point groups have equal size. Reuse their solver context if already local,
       !    otherwise split collectively, including ranks without local points and restarts.
@@ -1534,6 +1729,16 @@ CONTAINS
             END IF
          END IF
       END ASSOCIATE
+      !    All-electron basis sets: potential of the compensation Gaussians g_c of the steep parts
+      !    at the grid points, (φ_P|v|g_c)(q) being overwritten with M⁻¹(q) (φ|v|g_c)(q),
+      !
+      !      W_lc(q) = Σ_PQ Z_lP(q) M⁻¹_PQ(q) (φ_Q|v|g_c)(q)
+      !
+      IF (ALLOCATED(ri_rs_hfx%valence_aos)) THEN
+         CALL steep_exchange_environment(ri_rs_hfx)
+         CALL coulomb_of_ri_functions_and_compensation_gaussians(ri_rs_hfx%steep_exchange, qs_env, &
+                                                                 compensation_coulomb)
+      END IF
       CALL cp_fm_struct_create(ri_local, context=blacs_local, nrow_global=ri_rs_hfx%ri_rs_kp%n_RI, &
                                ncol_global=ri_rs_hfx%ri_rs_kp%n_RI)
       layout => cp_cfm_local_diag_layout(ri_local)
@@ -1541,7 +1746,16 @@ CONTAINS
                                     scale_coulomb=ri_rs_hfx%scale_coulomb, &
                                     scale_long_range=ri_rs_hfx%scale_long_range, &
                                     omega_long_range=ri_rs_hfx%omega_long_range, &
+                                    coulomb_of_functions=compensation_coulomb, &
                                     coulomb_q=ri_rs_hfx%coulomb_q, slab_shift=slab_shift)
+      IF (ALLOCATED(ri_rs_hfx%valence_aos)) THEN
+         CALL coulomb_potential_at_grid_points(ri_rs_hfx%steep_exchange, compensation_coulomb, &
+                                               ri_rs_hfx%first_own_point, &
+                                               ri_rs_hfx%potential_of_compensation)
+         IF (ri_rs_hfx%ri_rs%forces_in_run) THEN
+            CALL MOVE_ALLOC(compensation_coulomb, ri_rs_hfx%compensation_potential_fit)
+         END IF
+      END IF
       CALL cp_fm_struct_release(ri_local)
       CALL cp_blacs_env_release(blacs_local)
 
@@ -1669,28 +1883,38 @@ CONTAINS
 !>          S_μν(k) = Σ_R e^{ik·R} S_μν(R)
 !>
 !> \param qs_env k points of the SCF, overlap matrix S_μν(R) and neighbour lists
+!> \param ri_rs_section DFT%XC%HF%RI_RS input section
 !> \param ri_metric RI metric of the reference basis
 !> \param rho_ao density matrix P_μν(R), indexed (spin, image), for the blocks of X_μν(R)
-!> \param ri_rs_hfx RI-RS HFX data; kpoints, qpoints, k_counts, n_ao, the blocks and overlap_k on
-!>        exit
+!> \param ri_rs_hfx RI-RS HFX data; kpoints, qpoints, k_counts, n_ao, the AOs of every atom, the
+!>        blocks and overlap_k on exit
 ! **************************************************************************************************
-   SUBROUTINE setup_basis_and_k_mesh(qs_env, ri_metric, rho_ao, ri_rs_hfx)
+   SUBROUTINE setup_basis_and_k_mesh(qs_env, ri_rs_section, ri_metric, rho_ao, ri_rs_hfx)
       TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(section_vals_type), POINTER                   :: ri_rs_section
       TYPE(coulomb_operator_type), INTENT(IN)            :: ri_metric
       TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(IN)    :: rho_ao
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
 
-      INTEGER                                            :: i_rank, ikp, n_ao
+      CHARACTER(LEN=7)                                   :: ao_basis_type
+      INTEGER                                            :: i_rank, ikp, n_atom
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints_scf
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_ao, sab_images
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_upf_inverse_scf_type), POINTER             :: state
 
-      CALL get_qs_env(qs_env, kpoints=kpoints_scf, dft_control=dft_control)
-      CALL setup_hfx_ri_rs_basis(qs_env, ri_rs_hfx, ri_metric, .TRUE., matrix_s, sab_ao)
+      CALL get_qs_env(qs_env, kpoints=kpoints_scf, dft_control=dft_control, &
+                      qs_kind_set=qs_kind_set)
+      ! an all-electron basis set: ri_rs and the RI basis take the diffuse parts of the AOs. Without
+      ! one, basis_set_AO_valence is not allocated and therefore an absent argument
+      CALL ao_basis_overlap(qs_env, matrix_s, ao_basis_type)
+      CALL split_ao_basis_of_hfx(qs_env, ri_rs_section, TRIM(ao_basis_type), ri_rs_hfx)
+      CALL setup_hfx_ri_rs_basis(qs_env, ri_rs_hfx, ri_metric, .TRUE., matrix_s, sab_ao, &
+                                 ri_rs_hfx%basis_set_AO_valence)
       para_env => ri_rs_hfx%ri_rs%para_env
       CALL full_k_mesh_of_scf(kpoints_scf, ri_rs_hfx%kpoints)
       CALL check_slab_kpoints(ri_rs_hfx%ri_rs%cell, ri_rs_hfx%kpoints)
@@ -1704,8 +1928,13 @@ CONTAINS
          i_rank = MODULO(ikp - 1, para_env%num_pe)
          ri_rs_hfx%k_counts(i_rank) = ri_rs_hfx%k_counts(i_rank) + 1
       END DO
-      n_ao = SUM(ri_rs_hfx%ri_rs%sizes_AO)
-      ri_rs_hfx%n_ao = n_ao
+      ! all AOs ϕ_μ; the sizes of ri_rs count only those with a diffuse part
+      n_atom = ri_rs_hfx%ri_rs%n_atom
+      ALLOCATE (ri_rs_hfx%i_ao_start_from_atom(n_atom), ri_rs_hfx%i_ao_end_from_atom(n_atom))
+      CALL get_particle_set(ri_rs_hfx%ri_rs%particle_set, qs_kind_set, &
+                            first_sgf=ri_rs_hfx%i_ao_start_from_atom, &
+                            last_sgf=ri_rs_hfx%i_ao_end_from_atom, basis=ri_rs_hfx%basis_set_AO)
+      ri_rs_hfx%n_ao = ri_rs_hfx%i_ao_end_from_atom(n_atom)
       ! P_μν(R) and K_μν(R) have the blocks of the neighbour list of the k-point images, which
       ! reaches INTERACTION_POTENTIAL%CUTOFF_RADIUS beyond the AO overlap; with ADMM sab_aux_fit
       ! does
@@ -1715,7 +1944,8 @@ CONTAINS
          CALL get_kpoint_info(kpoints_scf, sab_nl=sab_images)
       END IF
       CALL image_blocks_and_supercell_weights(kpoints_scf, sab_images, ri_rs_hfx, rho_ao(1, :))
-      ALLOCATE (ri_rs_hfx%overlap_k(n_ao, n_ao, ri_rs_hfx%k_counts(para_env%mepos)))
+      ALLOCATE (ri_rs_hfx%overlap_k(ri_rs_hfx%n_ao, ri_rs_hfx%n_ao, &
+                                    ri_rs_hfx%k_counts(para_env%mepos)))
       IF (hfx_ri_upf_state(qs_env, state)) THEN
          CALL upf_mesh(ri_rs_hfx, state%bloch, ri_rs_hfx%overlap_k, full=state%metric_k)
       ELSE
@@ -1757,7 +1987,8 @@ CONTAINS
       CALL generate_auto_ri_basis(qs_env, ri_rs_hfx%auto_ri, ri_rs_hfx%ri_rs, .TRUE., n_occ, n_ao, &
                                   mo_coeff_kp=mo_coeff_kp, eigenval_kp=eigenval_kp, &
                                   kpoints=ri_rs_hfx%kpoints, kT=0.0_dp, &
-                                  chemical_potential=chemical_potential)
+                                  chemical_potential=chemical_potential, &
+                                  ao_rows=ri_rs_hfx%valence_aos)
       CALL cp_cfm_release(mo_coeff_kp)
 
    END SUBROUTINE auto_ri_basis_from_natural_orbitals_or_first_geometry
@@ -1784,7 +2015,7 @@ CONTAINS
       n_RI = SUM(ri_rs_hfx%auto_ri%sizes_opt_RI)
       CALL cp_fm_struct_create(ri_rs_hfx%ri_matrix_struct, context=blacs_env, nrow_global=n_RI, &
                                ncol_global=n_RI, para_env=ri_rs_hfx%ri_rs%para_env)
-      CALL cells_of_ao_images(ri_rs_hfx%basis_set_AO, ri_rs_hfx%ri_rs%cell, &
+      CALL cells_of_ao_images(ri_rs_hfx%ri_rs%basis_set_AO, ri_rs_hfx%ri_rs%cell, &
                               ri_rs_hfx%ri_rs%ao_radius_factor*ri_rs_hfx%ri_rs%eps_filter, &
                               ao_image_cells)
       CALL ri_rs_kp_create(ri_rs_hfx%ri_rs_kp, ri_rs_hfx%ri_rs, ri_rs_hfx%kpoints, &
@@ -1977,16 +2208,19 @@ CONTAINS
 !>        round of k points at a time, in the same order in both directions.
 !> \param ri_rs_hfx AO sizes, image cells and supercell weights
 !> \param images distributed matrices on the SCF neighbour list
-!> \param periodic_images use Born-von Karman weights for density and HFX, unit weights for overlap
+!> \param periodic_images use Born-von Karman weights for the density matrix and HFX, unit
+!>        weights for the overlap
 !> \param to_k receive the Bloch matrices at the owned k points
 !> \param from_k add these Bloch matrices to the images by inverse transformation
+!> \param xkp k points of to_k instead of the SCF k mesh
 ! **************************************************************************************************
-   SUBROUTINE transform_bloch_images(ri_rs_hfx, images, periodic_images, to_k, from_k)
+   SUBROUTINE transform_bloch_images(ri_rs_hfx, images, periodic_images, to_k, from_k, xkp)
       TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
       TYPE(dbcsr_p_type), INTENT(IN)                     :: images(:)
       LOGICAL, INTENT(IN)                                :: periodic_images
       COMPLEX(KIND=dp), OPTIONAL, INTENT(OUT)            :: to_k(:, :, :)
       COMPLEX(KIND=dp), OPTIONAL, INTENT(IN)             :: from_k(:, :, :)
+      REAL(KIND=dp), OPTIONAL, TARGET, INTENT(IN)        :: xkp(:, :)
 
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: local(:), by_rank(:, :)
       COMPLEX(KIND=dp), POINTER                          :: local_k(:, :, :), all_k(:, :, :)
@@ -2009,6 +2243,7 @@ CONTAINS
       n_rank = para_env%num_pe
       n_ao = ri_rs_hfx%n_ao
       k_points => ri_rs_hfx%kpoints%xkp(:, 1:ri_rs_hfx%kpoints%nkp)
+      IF (PRESENT(xkp)) k_points => xkp
       nk = SIZE(k_points, 2)
       n_local_max = (nk + n_rank - 1)/n_rank
       n_owned = (nk + n_rank - 1 - para_env%mepos)/n_rank
@@ -2020,9 +2255,7 @@ CONTAINS
 
       ALLOCATE (offset(0:ri_rs_hfx%ri_rs%n_atom))
       offset(0) = 0
-      DO i = 1, ri_rs_hfx%ri_rs%n_atom
-         offset(i) = offset(i - 1) + ri_rs_hfx%ri_rs%sizes_AO(i)
-      END DO
+      offset(1:) = ri_rs_hfx%i_ao_end_from_atom
       CALL image_blocks_by_atom_pair(ri_rs_hfx, periodic_images, blocks, first)
       width = MAX(1, INT(bloch_batch_bytes/(complex_bytes*REAL(n_ao, dp)**2*n_rank)))
       DO first_local = 1, n_local_max, width
@@ -2200,7 +2433,9 @@ CONTAINS
 
       n_pairs = SIZE(first) - 1
       n_images = MAX(1, MAXVAL(first(2:) - first(:n_pairs)))
-      bytes = real_bytes*n_images*(REAL(MAXVAL(ri_rs_hfx%ri_rs%sizes_AO), dp)**2 + 3.0_dp*nk)
+      bytes = real_bytes*n_images* &
+              (REAL(MAXVAL(ri_rs_hfx%i_ao_end_from_atom - ri_rs_hfx%i_ao_start_from_atom + 1), &
+                    dp)**2 + 3.0_dp*nk)
       n_threads = MAX(1, MIN(n_pairs, INT(bloch_batch_bytes/bytes)))
 !$    n_threads = MIN(n_threads, omp_get_max_threads())
    END FUNCTION image_transform_threads
@@ -2384,5 +2619,537 @@ CONTAINS
       DEALLOCATE (sort_key, order, pair_distance, supercell_cell, shortest_distance, image_count)
 
    END SUBROUTINE image_blocks_and_supercell_weights
+
+! **************************************************************************************************
+!> \brief All-electron basis sets: splits the AOs with exponents above
+!>        HF%RI_RS%SEPARATE_CORE_VALENCE_BASIS into diffuse and steep parts, ϕ_μ = v_μ + h_μ.
+!>        Without such an exponent nothing is allocated and all AOs stay on the RI-RS grid.
+!> \param qs_env basis sets of the elements, atoms and cell
+!> \param ri_rs_section DFT%XC%HF%RI_RS input section
+!> \param ao_basis_type "ORB", or "AUX_FIT" with ADMM
+!> \param ri_rs_hfx RI-RS HFX data; basis_set_AO_valence, basis_set_AO_steep, basis_set_AO_mean,
+!>        valence_aos and steep_aos on exit
+! **************************************************************************************************
+   SUBROUTINE split_ao_basis_of_hfx(qs_env, ri_rs_section, ao_basis_type, ri_rs_hfx)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(section_vals_type), POINTER                   :: ri_rs_section
+      CHARACTER(LEN=*), INTENT(IN)                       :: ao_basis_type
+      TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
+
+      INTEGER                                            :: ikind, nkind
+      LOGICAL                                            :: periodic_in_xyz, split_basis
+      REAL(KIND=dp) :: separating_exponent(0:l_max_separating_exponent)
+      TYPE(all_potential_type), POINTER                  :: all_potential
+      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_AO
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+
+      CALL get_qs_env(qs_env, qs_kind_set=qs_kind_set, nkind=nkind)
+      ! with pseudopotentials on all atoms (largest exponent 11 for H, 15 for F in BASIS_MOLOPT) and for
+      ! slabs and wires the basis sets stay on the RI-RS grid unless the input gives the separating
+      ! exponent; as soon as one atom has all electrons, the basis sets of all atoms are split
+      CALL section_vals_val_get(ri_rs_section, "SEPARATE_CORE_VALENCE_BASIS", explicit=split_basis)
+      periodic_in_xyz = ALL(ri_rs_hfx%ri_rs%cell%perd == 1)
+      DO ikind = 1, nkind
+         CALL get_qs_kind(qs_kind_set(ikind), all_potential=all_potential)
+         split_basis = split_basis .OR. (ASSOCIATED(all_potential) .AND. periodic_in_xyz)
+      END DO
+      IF (.NOT. split_basis) RETURN
+
+      CALL read_separating_exponents(ri_rs_section, separating_exponent)
+      ALLOCATE (basis_set_AO(nkind))
+      CALL basis_set_list_setup(basis_set_AO, ao_basis_type, qs_kind_set)
+      IF (has_steep_primitives(basis_set_AO, separating_exponent)) THEN
+         IF (.NOT. periodic_in_xyz) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "DFT%XC%HF%RI_RS%SEPARATE_CORE_VALENCE_BASIS needs CELL%PERIODIC XYZ. "// &
+                          "Without this keyword all basis functions stay on the RI-RS grid.")
+         END IF
+         IF (qs_upf_inverse_scf_active(qs_env%ks_env)) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "DFT%XC%HF%RI_RS%SEPARATE_CORE_VALENCE_BASIS is not implemented for USPP and PAW.")
+         END IF
+         CALL split_ao_functions_into_diffuse_and_steep_parts( &
+            basis_set_AO, ri_rs_hfx%ri_rs%particle_set, separating_exponent, &
+            cp_logger_get_default_io_unit(cp_get_default_logger()), &
+            ri_rs_hfx%basis_set_AO_valence, ri_rs_hfx%basis_set_AO_steep, &
+            ri_rs_hfx%valence_aos, ri_rs_hfx%steep_aos, ri_rs_hfx%basis_set_AO_mean)
+         DO ikind = 1, nkind
+            CALL init_interaction_radii_orb_basis( &
+               ri_rs_hfx%basis_set_AO_valence(ikind)%gto_basis_set, ri_rs_hfx%ri_rs%eps_filter)
+            CALL init_interaction_radii_orb_basis( &
+               ri_rs_hfx%basis_set_AO_mean(ikind)%gto_basis_set, ri_rs_hfx%ri_rs%eps_filter)
+            IF (.NOT. ASSOCIATED(ri_rs_hfx%basis_set_AO_steep(ikind)%gto_basis_set)) CYCLE
+            CALL init_interaction_radii_orb_basis( &
+               ri_rs_hfx%basis_set_AO_steep(ikind)%gto_basis_set, ri_rs_hfx%ri_rs%eps_filter)
+         END DO
+      END IF
+      DEALLOCATE (basis_set_AO)
+
+   END SUBROUTINE split_ao_basis_of_hfx
+
+! **************************************************************************************************
+!> \brief Fills steep_exchange, the data of add_sigma_x_of_steep_functions for the terms of the
+!>        exchange matrix with a steep part of an AO: k mesh, AOs, RI-RS data and interaction
+!> \param ri_rs_hfx RI-RS HFX data; steep_exchange on exit
+! **************************************************************************************************
+   SUBROUTINE steep_exchange_environment(ri_rs_hfx)
+      TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
+
+      ASSOCIATE (steep => ri_rs_hfx%steep_exchange)
+         steep%ri_rs_kp => ri_rs_hfx%ri_rs_kp
+         steep%ri_rs => ri_rs_hfx%ri_rs
+         steep%para_env => ri_rs_hfx%ri_rs%para_env
+         steep%basis_set_AO_steep => ri_rs_hfx%basis_set_AO_steep
+         steep%basis_set_AO_mean => ri_rs_hfx%basis_set_AO_mean
+         steep%valence_aos => ri_rs_hfx%valence_aos
+         steep%steep_aos => ri_rs_hfx%steep_aos
+         steep%i_ao_start_from_atom => ri_rs_hfx%i_ao_start_from_atom
+         steep%i_ao_end_from_atom => ri_rs_hfx%i_ao_end_from_atom
+         steep%xkp => ri_rs_hfx%kpoints%xkp
+         steep%mesh(:) = ri_rs_hfx%kpoints%nkp_grid
+         steep%nkp = ri_rs_hfx%kpoints%nkp
+         steep%n_density_kpoints = ri_rs_hfx%kpoints%nkp
+         steep%n_ao = ri_rs_hfx%n_ao
+         steep%n_ao_images = SIZE(ri_rs_hfx%ri_rs_kp%ao_image_cells, 2)
+         steep%n_spin = ri_rs_hfx%nspins
+         steep%exchange_prefactor = 1.0_dp/ri_rs_hfx%spin_factor
+         steep%scale_coulomb = ri_rs_hfx%scale_coulomb
+         steep%scale_long_range = ri_rs_hfx%scale_long_range
+         steep%omega_long_range = ri_rs_hfx%omega_long_range
+         ALLOCATE (steep%one_centre_expansions(ri_rs_hfx%ri_rs%n_atom), steep%compensation_coulomb)
+      END ASSOCIATE
+
+   END SUBROUTINE steep_exchange_environment
+
+! **************************************************************************************************
+!> \brief Adds to the HFX matrix the terms of all pair densities with a steep part of an AO,
+!>
+!>          K_μν(k) += α s Σˣ_μν(k)[P],   P(k') = Σ_m D_m(k') s_m(k') D_m(k')†,   D_μm = U_μm |λ_m|^½,
+!>
+!>        with the eigenvectors U and eigenvalues λ of P(k') and Σˣ of
+!>        add_sigma_x_of_steep_functions. Eigenvalues λ < 0 (mixed density matrix in the SCF, change of
+!>        the density matrix in linear response) have the sign s_m(k') = -1, the others 1.
+!>        The term 2 α s a S(k) P(k) S(k) of the 1/q² singularity is that of all AOs in
+!>        complete_hfx_matrix. With band k points, this term is instead -2 a times the product of the
+!>        two charges in every cell R, with the charges q_l of the grid points and Q_c of the
+!>        compensation Gaussians (as in hfx_matrices_at_band_kpoints, which adds q_l q_l'):
+!>
+!>          W_lc(R) - 2 a q_l Q_c,   W_cc'(R) - 2 a Q_c Q_c'.
+!>
+!>        The K = q + G = 0 component of the one-centre terms is subtracted,
+!>
+!>          K(k) -= α s 2π (a + b)/(3 Ω N_k) [S(k) P(k) M(k) + M(k) P(k) S(k)],
+!>
+!>        with the second moments M_μν(k) of add_sigma_x_of_steep_functions. At band k points, P(k)
+!>        is here the Fourier sum of P(R): its error is multiplied by M/N_k, which is small.
+!> \param ri_rs_hfx RI-RS HFX data of the current geometry
+!> \param P_k P_μν(k) of the owned k points of the mesh, indexed (μ, ν, local k, spin)
+!> \param hf_fraction fraction α of the HFX
+!> \param K_k K_μν(k) of the owned k points, indexed (μ, ν, local k, spin)
+!> \param xkp_band further k points (band structure), numbered after those of the mesh in K_k
+!> \param overlap_images S_μν(R), with xkp_band
+! **************************************************************************************************
+   SUBROUTINE add_exchange_of_steep_functions(ri_rs_hfx, P_k, hf_fraction, K_k, xkp_band, &
+                                              overlap_images)
+      TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
+      COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :, :)
+      REAL(KIND=dp), INTENT(IN)                          :: hf_fraction
+      COMPLEX(KIND=dp), INTENT(INOUT)                    :: K_k(:, :, :, :)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: xkp_band(:, :)
+      TYPE(dbcsr_p_type), INTENT(IN), OPTIONAL           :: overlap_images(:)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'add_exchange_of_steep_functions'
+
+      COMPLEX(KIND=dp), ALLOCATABLE :: eigenvectors(:, :, :, :), orbitals(:, :, :, :), &
+         overlap_all(:, :, :), P_all(:, :, :), P_pairs(:, :, :, :), second_moments(:, :, :), &
+         second_moments_pairs(:, :, :), sigma_x(:, :, :), sigma_x_pairs(:, :, :, :), &
+         zero_K_term(:, :)
+      INTEGER                                            :: handle, i, ik, ispin, n_ao, n_band, &
+                                                            n_own, n_pairs, nkp, nspins
+      INTEGER, ALLOCATABLE                               :: k_of_pair(:), pair_of_k(:)
+      REAL(KIND=dp)                                      :: energy_of_two_charges, zero_K_factor
+      REAL(KIND=dp), ALLOCATABLE                         :: eigenvalues(:, :, :), signs(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: xkp(:, :), xkp_pairs(:, :)
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(steep_exchange_type)                          :: steep_exchange
+
+      CALL timeset(routineN, handle)
+
+      n_ao = ri_rs_hfx%n_ao
+      nkp = ri_rs_hfx%kpoints%nkp
+      nspins = ri_rs_hfx%nspins
+      steep_exchange = ri_rs_hfx%steep_exchange
+      para_env => ri_rs_hfx%ri_rs%para_env
+      energy_of_two_charges = 0.0_dp
+      n_band = 0
+      IF (PRESENT(xkp_band)) THEN
+         energy_of_two_charges = -2.0_dp*ri_rs_hfx%overlap_coefficient
+         n_band = SIZE(xkp_band, 2)
+      END IF
+      ! all k: the mesh, then the band k points
+      ALLOCATE (xkp(3, nkp + n_band))
+      xkp(:, 1:nkp) = ri_rs_hfx%kpoints%xkp(:, 1:nkp)
+      IF (PRESENT(xkp_band)) xkp(:, nkp + 1:) = xkp_band
+      ! P(-k) = P(k)* and K(-k) = K(k)*: one k of every pair (k, -k) of the mesh, then the band k points
+      CALL inversion_pairs_of_kpoints(xkp(:, 1:nkp), k_of_pair, pair_of_k)
+      n_pairs = SIZE(k_of_pair)
+      ALLOCATE (xkp_pairs(3, n_pairs + n_band))
+      xkp_pairs(:, 1:n_pairs) = xkp(:, k_of_pair)
+      xkp_pairs(:, n_pairs + 1:) = xkp(:, nkp + 1:)
+      steep_exchange%xkp => xkp_pairs
+      steep_exchange%n_density_kpoints = n_pairs
+      steep_exchange%nkp = n_pairs + n_band
+      n_own = (n_pairs - para_env%mepos + para_env%num_pe - 1)/para_env%num_pe
+      ALLOCATE (P_pairs(n_ao, n_ao, n_own, nspins))
+      DO ispin = 1, nspins
+         CALL matrices_at_other_kpoints(para_env, P_k(:, :, :, ispin), k_of_pair, P_pairs(:, :, :, ispin))
+      END DO
+      CALL eigenvectors_of_all_spins(ri_rs_hfx, P_pairs, eigenvectors, eigenvalues)
+      CALL density_matrix_orbitals_of_own_kpoints(ri_rs_hfx, eigenvectors, eigenvalues, 0, orbitals, &
+                                                  signs)
+      ! density matrix 2 P(k) of a pair of two different k
+      DO ik = 1, n_own
+         IF (COUNT(ABS(pair_of_k) == para_env%mepos + 1 + (ik - 1)*para_env%num_pe) == 2) THEN
+            orbitals(:, :, ik, :) = SQRT(2.0_dp)*orbitals(:, :, ik, :)
+         END IF
+      END DO
+      ALLOCATE (second_moments(n_ao, n_ao, SIZE(K_k, 3)), SOURCE=z_zero)
+      IF (SIZE(orbitals, 2) > 0) THEN
+         n_own = (n_pairs + n_band - para_env%mepos + para_env%num_pe - 1)/para_env%num_pe
+         ALLOCATE (sigma_x_pairs(n_ao, n_ao, n_own, nspins), second_moments_pairs(n_ao, n_ao, n_own), &
+                   SOURCE=z_zero)
+         CALL add_sigma_x_of_steep_functions(steep_exchange, ri_rs_hfx%potential_of_compensation, &
+                                             ri_rs_hfx%first_own_point, sigma_x_matrices=sigma_x_pairs, &
+                                             density_matrix_orbitals=orbitals, &
+                                             second_moments=second_moments_pairs, &
+                                             energy_of_two_charges=energy_of_two_charges, &
+                                             grid_charges=ri_rs_hfx%charges_fitted_to_overlap, &
+                                             density_matrix_signs=signs)
+         ! K of all k of the mesh and of the band k points
+         pair_of_k = [pair_of_k, (n_pairs + i, i=1, n_band)]
+         ALLOCATE (sigma_x, MOLD=second_moments)
+         DO ispin = 1, nspins
+            CALL matrices_at_other_kpoints(para_env, sigma_x_pairs(:, :, :, ispin), pair_of_k, sigma_x)
+            K_k(:, :, :, ispin) = K_k(:, :, :, ispin) + hf_fraction*ri_rs_hfx%spin_factor*sigma_x
+         END DO
+         CALL matrices_at_other_kpoints(para_env, second_moments_pairs, pair_of_k, second_moments)
+      END IF
+      zero_K_factor = hf_fraction*ri_rs_hfx%spin_factor* &
+                      zero_K_factor_of_second_moment(steep_exchange)
+      IF (zero_K_factor /= 0.0_dp) THEN
+         ALLOCATE (zero_K_term(n_ao, n_ao))
+         IF (PRESENT(xkp_band)) THEN
+            ALLOCATE (overlap_all, P_all, MOLD=second_moments)
+            CALL transform_bloch_images(ri_rs_hfx, overlap_images, .FALSE., to_k=overlap_all, &
+                                        xkp=xkp)
+         END IF
+         DO ispin = 1, nspins
+            IF (PRESENT(xkp_band)) THEN
+               CALL transform_bloch_images(ri_rs_hfx, ri_rs_hfx%density_matrix_images(ispin, :), &
+                                           .TRUE., to_k=P_all, xkp=xkp)
+            END IF
+            DO ik = 1, SIZE(K_k, 3)
+               IF (PRESENT(xkp_band)) THEN
+                  zero_K_term(:, :) = MATMUL(overlap_all(:, :, ik), &
+                                             MATMUL(P_all(:, :, ik), second_moments(:, :, ik)))
+               ELSE
+                  zero_K_term(:, :) = MATMUL(ri_rs_hfx%overlap_k(:, :, ik), &
+                                             MATMUL(P_k(:, :, ik, ispin), second_moments(:, :, ik)))
+               END IF
+               K_k(:, :, ik, ispin) = K_k(:, :, ik, ispin) - &
+                                      zero_K_factor*(zero_K_term + CONJG(TRANSPOSE(zero_K_term)))
+            END DO
+         END DO
+      END IF
+
+      CALL timestop(handle)
+
+   END SUBROUTINE add_exchange_of_steep_functions
+
+! **************************************************************************************************
+!> \brief One k of every pair (k, -k) of a k mesh. A k with -k = k, up to a reciprocal lattice
+!>        vector, or without -k in the mesh is a pair of its own.
+!> \param xkp k in units of the reciprocal lattice vectors
+!> \param k_of_pair index of the first k of every pair
+!> \param pair_of_k pair p of every k; -p for the second k of the pair
+! **************************************************************************************************
+   SUBROUTINE inversion_pairs_of_kpoints(xkp, k_of_pair, pair_of_k)
+      REAL(KIND=dp), INTENT(IN)                          :: xkp(:, :)
+      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: k_of_pair(:), pair_of_k(:)
+
+      INTEGER                                            :: ik, jk, n_pairs
+      REAL(KIND=dp)                                      :: k_sum(3)
+
+      ALLOCATE (pair_of_k(SIZE(xkp, 2)), SOURCE=0)
+      n_pairs = 0
+      DO ik = 1, SIZE(xkp, 2)
+         IF (pair_of_k(ik) /= 0) CYCLE
+         n_pairs = n_pairs + 1
+         pair_of_k(ik) = n_pairs
+         DO jk = ik + 1, SIZE(xkp, 2)
+            k_sum(:) = xkp(:, ik) + xkp(:, jk)
+            IF (ANY(ABS(k_sum - NINT(k_sum)) > equal_kpoint_tolerance)) CYCLE
+            pair_of_k(jk) = -n_pairs
+            EXIT
+         END DO
+      END DO
+      k_of_pair = PACK([(ik, ik=1, SIZE(xkp, 2))], pair_of_k > 0)
+
+   END SUBROUTINE inversion_pairs_of_kpoints
+
+! **************************************************************************************************
+!> \brief Matrices A(k) of one list of k points from those of another list. In both lists, rank
+!>        MODULO(i - 1, number of ranks) owns the i-th k.
+!> \param para_env MPI ranks
+!> \param matrices A(k) of the k of this rank in the first list
+!> \param source index i of every k of the second list in the first list; -i: A(k) = A(k_i)*
+!> \param other_matrices A(k) of the k of this rank in the second list
+! **************************************************************************************************
+   SUBROUTINE matrices_at_other_kpoints(para_env, matrices, source, other_matrices)
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      COMPLEX(KIND=dp), INTENT(IN)                       :: matrices(:, :, :)
+      INTEGER, INTENT(IN)                                :: source(:)
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: other_matrices(:, :, :)
+
+      INTEGER                                            :: i, i_own, n_requests, owner, source_own, &
+                                                            source_owner
+      TYPE(mp_request_type), ALLOCATABLE                 :: requests(:)
+
+      ALLOCATE (requests(SIZE(source)))
+      n_requests = 0
+      DO i = 1, SIZE(source)
+         owner = MODULO(i - 1, para_env%num_pe)
+         i_own = (i - 1)/para_env%num_pe + 1
+         source_owner = MODULO(ABS(source(i)) - 1, para_env%num_pe)
+         source_own = (ABS(source(i)) - 1)/para_env%num_pe + 1
+         IF (owner == source_owner) THEN
+            IF (owner == para_env%mepos) other_matrices(:, :, i_own) = matrices(:, :, source_own)
+         ELSE IF (source_owner == para_env%mepos) THEN
+            n_requests = n_requests + 1
+            CALL para_env%isend(matrices(:, :, source_own), owner, requests(n_requests), tag=i)
+         ELSE IF (owner == para_env%mepos) THEN
+            n_requests = n_requests + 1
+            CALL para_env%irecv(other_matrices(:, :, i_own), source_owner, requests(n_requests), tag=i)
+         END IF
+      END DO
+      CALL mp_waitall(requests(1:n_requests))
+      DO i_own = 1, SIZE(other_matrices, 3)
+         i = para_env%mepos + 1 + (i_own - 1)*para_env%num_pe
+         IF (source(i) < 0) other_matrices(:, :, i_own) = CONJG(other_matrices(:, :, i_own))
+      END DO
+
+   END SUBROUTINE matrices_at_other_kpoints
+
+! **************************************************************************************************
+!> \brief Eigenvectors U_μn(k) and eigenvalues λ_n(k) of the density matrix P(k) = U λ U† of every
+!>        spin at the owned k points
+!> \param ri_rs_hfx RI-RS HFX data of the current geometry
+!> \param P_k P_μν(k) of the owned k points, indexed (μ, ν, local k, spin)
+!> \param eigenvectors U_μn(k), allocated here, indexed (μ, n, local k, spin)
+!> \param eigenvalues λ_n(k), allocated here, indexed (n, local k, spin)
+! **************************************************************************************************
+   SUBROUTINE eigenvectors_of_all_spins(ri_rs_hfx, P_k, eigenvectors, eigenvalues)
+      TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
+      COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: eigenvectors(:, :, :, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: eigenvalues(:, :, :)
+
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: vectors(:, :, :)
+      INTEGER                                            :: ispin
+      REAL(KIND=dp), ALLOCATABLE                         :: weights(:, :)
+
+      ALLOCATE (eigenvectors, MOLD=P_k)
+      ALLOCATE (eigenvalues(ri_rs_hfx%n_ao, SIZE(P_k, 3), ri_rs_hfx%nspins), SOURCE=0.0_dp)
+      DO ispin = 1, ri_rs_hfx%nspins
+         CALL density_matrix_eigenvectors(ri_rs_hfx, P_k(:, :, :, ispin), vectors, weights)
+         eigenvectors(:, :, :, ispin) = vectors
+         eigenvalues(1:SIZE(weights, 1), :, ispin) = weights
+      END DO
+
+   END SUBROUTINE eigenvectors_of_all_spins
+
+! **************************************************************************************************
+!> \brief D_μm(k) = U_μm(k) |λ_m(k)|^½ of the owned k points of the mesh, so that
+!>        Σ_m D_μm(k) D_νm(k)* is the part A(k) of the density matrix P(k) = A(k) - B(k) with
+!>        eigenvalues λ > 0, the part B(k) with λ < 0, or A(k) + B(k)
+!> \param ri_rs_hfx RI-RS HFX data of the current geometry
+!> \param eigenvectors U_μn(k) of the owned k points, indexed (μ, n, local k, spin)
+!> \param eigenvalues λ_n(k), indexed (n, local k, spin)
+!> \param sign_of_eigenvalues 1: A(k), -1: B(k), 0: A(k) + B(k)
+!> \param orbitals D_μm(k), allocated here, indexed (μ, m, local k, spin); no m if no λ has this sign
+!> \param signs signs of the eigenvalues of these orbitals, indexed (orbital, local k, spin)
+! **************************************************************************************************
+   SUBROUTINE density_matrix_orbitals_of_own_kpoints(ri_rs_hfx, eigenvectors, eigenvalues, &
+                                                     sign_of_eigenvalues, orbitals, signs)
+      TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
+      COMPLEX(KIND=dp), INTENT(IN)                       :: eigenvectors(:, :, :, :)
+      REAL(KIND=dp), INTENT(IN)                          :: eigenvalues(:, :, :)
+      INTEGER, INTENT(IN)                                :: sign_of_eigenvalues
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: orbitals(:, :, :, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT), OPTIONAL  :: signs(:, :, :)
+
+      INTEGER                                            :: i, ik, ispin, m, n_ao, n_orbitals, &
+                                                            nkp_local, nspins
+      LOGICAL, ALLOCATABLE                               :: is_included(:, :, :)
+
+      n_ao = ri_rs_hfx%n_ao
+      nkp_local = SIZE(eigenvalues, 2)
+      nspins = SIZE(eigenvalues, 3)
+      ALLOCATE (is_included(n_ao, nkp_local, nspins))
+      IF (sign_of_eigenvalues == 0) THEN
+         is_included(:, :, :) = eigenvalues /= 0.0_dp
+      ELSE
+         is_included(:, :, :) = sign_of_eigenvalues*eigenvalues > 0.0_dp
+      END IF
+      n_orbitals = MAX(0, MAXVAL(COUNT(is_included, DIM=1)))
+      CALL ri_rs_hfx%ri_rs%para_env%max(n_orbitals)
+      ALLOCATE (orbitals(n_ao, n_orbitals, nkp_local, nspins), SOURCE=z_zero)
+      IF (PRESENT(signs)) ALLOCATE (signs(n_orbitals, nkp_local, nspins), SOURCE=0.0_dp)
+      DO ispin = 1, nspins
+         DO ik = 1, nkp_local
+            m = 0
+            DO i = 1, n_ao
+               IF (.NOT. is_included(i, ik, ispin)) CYCLE
+               m = m + 1
+               orbitals(:, m, ik, ispin) = SQRT(ABS(eigenvalues(i, ik, ispin)))* &
+                                           eigenvectors(:, i, ik, ispin)
+               IF (PRESENT(signs)) signs(m, ik, ispin) = SIGN(1.0_dp, eigenvalues(i, ik, ispin))
+            END DO
+         END DO
+      END DO
+
+   END SUBROUTINE density_matrix_orbitals_of_own_kpoints
+
+! **************************************************************************************************
+!> \brief Derivatives, at fixed density matrix P_μν(k), of the exchange energy of all pair densities
+!>        with a steep part of an AO,
+!>
+!>          E_steep[P] = (α s/2N_k) Σ_σ Σ_k Σ_μν P_μν(k) Σˣ_νμ(k)[P]
+!>                       - (α s f/N_k) Σ_σ Σ_k Tr[P(k) S(k) P(k) M(k)],   f = 2π (a + b)/(3 Ω N_k),
+!>
+!>        with Σˣ of add_sigma_x_of_steep_functions and its second moments M_μν(k) (the K = q + G =
+!>        0 component of the one-centre terms, see add_exchange_of_steep_functions).
+!>        For forces, add_sigma_x_of_steep_functions takes density matrices Σ_m D_m(k) D_m(k)† without negative
+!>        eigenvalues. E_steep is quadratic in P: with P = A - B, A and B without negative
+!>        eigenvalues (B = 0 after an SCF, B ≠ 0 for the change of P in linear response),
+!>
+!>          E_steep[A - B] = 2 E_steep[A] + 2 E_steep[B] - E_steep[A + B].
+!>
+!> \param qs_env RI basis and atoms
+!> \param ri_rs_hfx RI-RS HFX data of the current geometry; compensation_potential_fit
+!> \param P_k P_μν(k) of the owned k points, indexed (μ, ν, local k, spin)
+!> \param alpha_s α s per spin including g² for ADMMP explicit derivatives
+!> \param xi Ξ_lμ(k) of hfx_energy_derivatives_on_grid, the derivative of E_steep is added
+!> \param dE_dZ R_lP(q) of hfx_energy_derivatives_on_grid, the derivative of E_steep is added
+!> \param gamma_M Γ^M_PQ(q) of hfx_energy_derivative_metric_and_coulomb, the derivative of E_steep
+!>        is added
+!> \param overlap_adjoint Y_μν(k) of the owned k points, allocated here: the change of E_steep with
+!>        the overlap is (1/N_k) Σ_k Σ_μν Y_μν(k) dS_νμ(k), Y = -α s f Σ_σ P(k) M(k) P(k)
+!> \param dE_dR dE_steep/dR_A at fixed Ξ, R, Γ^M and S, summed over all ranks
+!> \param virial -dE_steep/dε at fixed Ξ, R, Γ^M and S, summed over all ranks
+! **************************************************************************************************
+   SUBROUTINE derivatives_of_steep_exchange_energy(qs_env, ri_rs_hfx, P_k, alpha_s, xi, dE_dZ, &
+                                                   gamma_M, overlap_adjoint, dE_dR, virial)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(hfx_ri_rs_kp_type), POINTER                   :: ri_rs_hfx
+      COMPLEX(KIND=dp), INTENT(IN)                       :: P_k(:, :, :, :)
+      REAL(KIND=dp), INTENT(IN)                          :: alpha_s(:)
+      COMPLEX(KIND=dp), INTENT(INOUT)                    :: xi(:, :, :, :), dE_dZ(:, :, :), &
+                                                            gamma_M(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: overlap_adjoint(:, :, :)
+      REAL(KIND=dp), INTENT(OUT)                         :: dE_dR(:, :), virial(3, 3)
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'derivatives_of_steep_exchange_energy'
+      INTEGER, PARAMETER                                 :: factor_of_part(3) = [2, 2, -1], &
+                                                            sign_of_part(3) = [1, -1, 0]
+
+      COMPLEX(KIND=dp), ALLOCATABLE :: block_buffer(:), column_buffer(:), &
+         eigenvectors(:, :, :, :), orbital_overlap(:, :, :), orbitals(:, :, :, :), &
+         potential_adjoint(:, :, :), second_moments(:, :, :), xi_of_grid_block(:, :, :, :), &
+         xi_steep(:, :, :)
+      INTEGER                                            :: handle, i_part, ik, ikp, ispin, &
+                                                            last_part, n_ao, n_orbitals, nkp, &
+                                                            nkp_local
+      INTEGER, ALLOCATABLE                               :: owner_of_k(:)
+      REAL(KIND=dp)                                      :: weight, zero_K_factor
+      REAL(KIND=dp), ALLOCATABLE                         :: eigenvalues(:, :, :)
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(steep_exchange_type)                          :: steep_exchange
+
+      CALL timeset(routineN, handle)
+
+      para_env => ri_rs_hfx%ri_rs%para_env
+      n_ao = ri_rs_hfx%n_ao
+      nkp = ri_rs_hfx%kpoints%nkp
+      nkp_local = SIZE(P_k, 3)
+      steep_exchange = ri_rs_hfx%steep_exchange
+      steep_exchange%n_spin = 1
+      zero_K_factor = zero_K_factor_of_second_moment(steep_exchange)
+      ALLOCATE (overlap_adjoint(n_ao, n_ao, nkp_local), SOURCE=z_zero)
+      ALLOCATE (xi_of_grid_block(SIZE(ri_rs_hfx%potential_of_compensation, 1), SIZE(xi, 2), nkp, &
+                                 1), SOURCE=z_zero)
+      ALLOCATE (potential_adjoint, MOLD=ri_rs_hfx%potential_of_compensation)
+      potential_adjoint(:, :, :) = z_zero
+      dE_dR(:, :) = 0.0_dp
+      virial(:, :) = 0.0_dp
+
+      CALL eigenvectors_of_all_spins(ri_rs_hfx, P_k, eigenvectors, eigenvalues)
+      DO ispin = 1, ri_rs_hfx%nspins
+         ! without negative eigenvalues P = A
+         last_part = MERGE(3, 1, ANY(eigenvalues(:, :, ispin) < 0.0_dp))
+         CALL para_env%max(last_part)
+         ! E_steep of A (sign 1), of B (sign -1) and of A + B (sign 0) with the factors 2, 2, -1
+         DO i_part = 1, last_part
+            CALL density_matrix_orbitals_of_own_kpoints(ri_rs_hfx, &
+                                                        eigenvectors(:, :, :, ispin:ispin), &
+                                                        eigenvalues(:, :, ispin:ispin), &
+                                                        sign_of_part(i_part), orbitals)
+            n_orbitals = SIZE(orbitals, 2)
+            IF (n_orbitals == 0) CYCLE
+            weight = alpha_s(ispin)
+            IF (last_part > 1) weight = factor_of_part(i_part)*alpha_s(ispin)
+            ! D(k)† S(k) D(k) of the owned k points
+            ALLOCATE (orbital_overlap(n_orbitals, n_orbitals, nkp_local), &
+                      second_moments(n_orbitals, n_orbitals, nkp_local))
+            DO ik = 1, nkp_local
+               orbital_overlap(:, :, ik) = MATMUL(CONJG(TRANSPOSE(orbitals(:, :, ik, 1))), &
+                                                  MATMUL(ri_rs_hfx%overlap_k(:, :, ik), &
+                                                         orbitals(:, :, ik, 1)))
+            END DO
+            steep_exchange%exchange_prefactor = weight
+            CALL add_sigma_x_of_steep_functions(steep_exchange, &
+                                                ri_rs_hfx%potential_of_compensation, &
+                                                ri_rs_hfx%first_own_point, virial=virial, &
+                                                dE_dR=dE_dR, xi_own=xi_of_grid_block, &
+                                                potential_adjoint=potential_adjoint, &
+                                                density_matrix_orbitals=orbitals, &
+                                                second_moments=second_moments, &
+                                                orbital_overlap=orbital_overlap)
+            DO ik = 1, nkp_local
+               overlap_adjoint(:, :, ik) = overlap_adjoint(:, :, ik) - weight*zero_K_factor* &
+                                           MATMUL(orbitals(:, :, ik, 1), &
+                                                  MATMUL(second_moments(:, :, ik), &
+                                                         CONJG(TRANSPOSE(orbitals(:, :, ik, 1)))))
+            END DO
+            DEALLOCATE (orbital_overlap, second_moments)
+         END DO
+      END DO
+
+      ! Ξ of the grid points of this rank for all k to all grid points for the owned k
+      ALLOCATE (owner_of_k(nkp), xi_steep(SIZE(xi, 1), SIZE(xi, 2), nkp_local))
+      owner_of_k(:) = [(MODULO(ikp - 1, para_env%num_pe), ikp=1, nkp)]
+      CALL exchange_grid_blocks_and_columns(para_env, owner_of_k, xi_steep, &
+                                            xi_of_grid_block(:, :, :, 1), to_blocks=.FALSE., &
+                                            column_buffer=column_buffer, block_buffer=block_buffer)
+      xi(:, :, :, 1) = xi(:, :, :, 1) + xi_steep
+      CALL compensation_potential_adjoint(steep_exchange, qs_env, &
+                                          ri_rs_hfx%compensation_potential_fit, &
+                                          potential_adjoint, dE_dZ, gamma_M, dE_dR, virial)
+      CALL para_env%sum(dE_dR)
+      CALL para_env%sum(virial)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE derivatives_of_steep_exchange_energy
 
 END MODULE hfx_ri_rs_kp

@@ -92,6 +92,7 @@ MODULE rpa_ri_rs_kp_forces_stress
                                               compute_chi_z_adjoint,&
                                               compute_rpa_theta,&
                                               exchange_singular_weight_and_charge_derivative,&
+                                              forces_stress_from_valence_projection,&
                                               metric_coulomb_adjoint
    USE virial_types,                    ONLY: virial_type
 #include "../base/base_uses.f90"
@@ -180,7 +181,7 @@ CONTAINS
       ! The conversion releases K_q. Both exchange derivatives use the same fitted interaction.
       CALL coulomb_matrix_from_K_q(bs_env%ri_rs_kp, coulomb_q)
       CALL compute_rpa_theta(bs_env, gwkp_env, coulomb_q, fs%one_body_mo, fs%theta, fs%theta_energy, &
-                             fs%xi, fs%projection_overlap)
+                             fs%xi, fs%projection_gradient)
 
       ! 4. Forces and stress of E_c^RPA + E^EXX at fixed orbitals (Eq. 56) from the AO
       !    values ϕ_μ(r_l) on the grid; the strain derivative moves the grid points with their atoms
@@ -211,6 +212,14 @@ CONTAINS
             bs_env%hmat, bs_env%periodic, bs_env%kpoints_chi_eps_W%xkp(1:3, 1:PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)), &
             singular_weight, fs%virial)
       END IF
+
+      ! 7b. Core functions: E_c^RPA depends on the orbitals fitted by the diffuse parts v_μ of the
+      !     AO functions, C̃(k) = [Sᵛᵛ(k)]⁺ Sᵛᵠ(k) C(k); forces and stress from ∂Sᵛᵛ(k) and ∂Sᵛᵠ(k)
+      !
+      IF (ALLOCATED(bs_env%valence_aos)) THEN
+         CALL forces_stress_from_valence_projection(qs_env, bs_env, fs%projection_gradient, &
+                                                    fs%dE_dR, fs%virial)
+      END IF
       CALL add_forces_and_stress_to_qs_env(qs_env, bs_env, fs%dE_dR + dE_dR_steep, fs%virial + virial_steep)
 
       ! 8. Unrelaxed density matrices in the basis of the SCF orbitals ψ_pk of the k points of the
@@ -229,7 +238,7 @@ CONTAINS
       CALL unrelaxed_density_matrices(qs_env, bs_env, kpoints, fs%mo_coeff, &
                                       fs%theta, fs%theta_energy, unrelaxed, &
                                       unrelaxed_energy_weighted, unrelaxed_ao, &
-                                      unrelaxed_energy_weighted_ao, fs%projection_overlap)
+                                      unrelaxed_energy_weighted_ao)
       DEALLOCATE (fs)
       CALL orbital_basis_matrices_create(qs_env, kpoints, response)
       CALL orbital_basis_matrices_create(qs_env, kpoints, response_energy_weighted)
@@ -408,17 +417,13 @@ CONTAINS
 !> \param unrelaxed P⁰_pq(k), indexed (k point of the k-point group, spin), created here
 !> \param unrelaxed_energy_weighted W⁰_pq(k), same indices, created here
 !> \param unrelaxed_ao N_k [C(k) Θ(k) C(k)ᴴ]_μν, same indices, created here
-!> \param unrelaxed_energy_weighted_ao N_k [C(k) Θ̃(k) C(k)ᴴ - Ω(k) - Ω(k)ᴴ]_μν (Ω = 0 without core
-!>        functions), same indices, created here
-!> \param projection_overlap core functions: Ω(k) + Ω(k)ᴴ with dE_c = Σ_k Tr[dS (Ω + Ωᴴ)] (AO basis,
-!>        layout of theta), subtracted from C Θ̃ Cᴴ
+!> \param unrelaxed_energy_weighted_ao N_k [C(k) Θ̃(k) C(k)ᴴ]_μν, same indices, created here
 ! **************************************************************************************************
    SUBROUTINE unrelaxed_density_matrices(qs_env, bs_env, kpoints, coefficients, &
                                          theta, theta_energy, unrelaxed, &
                                          unrelaxed_energy_weighted, &
                                          unrelaxed_ao, &
-                                         unrelaxed_energy_weighted_ao, &
-                                         projection_overlap)
+                                         unrelaxed_energy_weighted_ao)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -429,7 +434,6 @@ CONTAINS
          INTENT(OUT)                                     :: unrelaxed, unrelaxed_energy_weighted, &
                                                             unrelaxed_ao, &
                                                             unrelaxed_energy_weighted_ao
-      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(INOUT)       :: projection_overlap(:, :, :, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'unrelaxed_density_matrices'
 
@@ -483,9 +487,6 @@ CONTAINS
                                          theta(:, :, ikp_local, ispin), ao_matrices(:, :, 1))
                CALL similarity_transform(coefficients(:, :, ikp_local, ispin), .FALSE., &
                                          theta_energy(:, :, ikp_local, ispin), ao_matrices(:, :, 2))
-               IF (ALLOCATED(projection_overlap)) THEN
-                  ao_matrices(:, :, 2) = ao_matrices(:, :, 2) - projection_overlap(:, :, ikp_local, ispin)
-               END IF
                ao_matrices(:, :, :) = scale*ao_matrices
             END IF
             CALL bs_env%para_env%bcast(ao_matrices, owner)
@@ -512,7 +513,6 @@ CONTAINS
          END DO
       END DO
       DEALLOCATE (ao_matrices, overlap, theta, theta_energy)
-      IF (ALLOCATED(projection_overlap)) DEALLOCATE (projection_overlap)
 
       CALL timestop(handle)
 

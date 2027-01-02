@@ -984,7 +984,6 @@ list(
   bandstructure/gw_ri_rs_gamma_static_cohsex.F
   bandstructure/gw_ri_rs_kp.F
   bandstructure/gw_ri_rs_kp_q0_corr.F
-  bandstructure/gw_ri_rs_kp_sigma_x_steep_terms.F
   bandstructure/gw_ri_rs_kp_types.F
   bandstructure/gw_ri_rs_kp_utils.F
   bandstructure/gw_ri_rs_non_periodic.F
@@ -1414,6 +1413,7 @@ list(
   CP2K_SRCS_F
   ri_rs/ri_rs_ao_on_grid.F
   ri_rs/ri_rs_api.F
+  ri_rs/ri_rs_diffuse_and_steep_basis_sets.F
   ri_rs/ri_rs_first_geometry_restart.F
   ri_rs/ri_rs_gamma_dbcsr_matrices.F
   ri_rs/ri_rs_gamma_exchange.F
@@ -1434,6 +1434,7 @@ list(
   ri_rs/ri_rs_kp_metric_and_coulomb_matrices.F
   ri_rs/ri_rs_kp_orbitals_on_grid.F
   ri_rs/ri_rs_kp_setup.F
+  ri_rs/ri_rs_kp_steep_exchange.F
   ri_rs/ri_rs_kp_types.F
   ri_rs/ri_rs_memory_budget.F
   ri_rs/ri_rs_regularized_metric_inverse.F

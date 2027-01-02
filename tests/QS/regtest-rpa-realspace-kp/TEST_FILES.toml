@@ -60,7 +60,7 @@
 ]
 # all-electron LiH with Li 1s frozen: E^EXX with the core functions off the RI-RS grid
 "11_RIRS_RPA_PBE_LiH_frozen_core.inp"                 = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.3712711116},
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-6, ref = -2.3712808412},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-6, ref = -0.0556768071}
 ]
 # RPA after an HSE06 SCF with HF%RI_RS and ADMM. The auxiliary basis is the orbital basis, so the energies are those

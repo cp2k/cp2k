@@ -155,8 +155,9 @@ MODULE gw_ri_rs_kp_types
       COMPLEX(dp), ALLOCATABLE                  :: one_body_mo(:, :, :, :), theta(:, :, :, :), &
                                                    theta_energy(:, :, :, :), xi(:, :, :, :), &
                                                    mo_coeff(:, :, :, :)
-      ! core functions: Ω + Ωᴴ of the projection onto the valence basis, dE_c = Re Tr[dS (Ω + Ωᴴ)]
-      COMPLEX(dp), ALLOCATABLE                  :: projection_overlap(:, :, :, :)
+      ! core functions: Y_μn(k)*, Y = [Sᵛᵛ]⁺ ∂E_c/∂C̃*, of the orbitals C̃ fitted by the diffuse
+      ! parts of the AO functions
+      COMPLEX(dp), ALLOCATABLE                  :: projection_gradient(:, :, :, :)
       ! dE_c/dZ_lP(q), dE/dM_PQ(q), dE/dV_PQ(q) for the q points of this rank
       COMPLEX(dp), ALLOCATABLE                  :: chi_z_adjoint(:, :, :), gamma_M(:, :, :), &
                                                    gamma_V(:, :, :)

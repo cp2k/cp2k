@@ -1,0 +1,4 @@
+@SET PROJECT 24_RIRS_MIX_CL_He2_all_electron_forces
+@SET RUN ENERGY_FORCE
+@SET EPS_SCF 1.0E-3
+@INCLUDE He2_all_electron.inc

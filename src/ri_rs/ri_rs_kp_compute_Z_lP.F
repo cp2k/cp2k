@@ -396,7 +396,6 @@ CONTAINS
          COMPLEX(KIND=dp)                                   :: phase
          INTEGER                                            :: info, l, lp
          LOGICAL, ALLOCATABLE                               :: active_grid_point(:)
-         REAL(KIND=dp)                                      :: cut_factor
          REAL(KIND=dp), ALLOCATABLE                         :: scale(:)
 
          ALLOCATE (SCALE(n_grid), active_grid_point(n_grid))
@@ -421,10 +420,8 @@ CONTAINS
          DO l = 1, n_grid
             SCALE(l) = SQRT(MAX(REAL(D_llp_q(l, l), KIND=dp), TINY(1.0_dp)))
          END DO
-         ! d_lP by quadrature is accurate to EPS_FILTER, the analytic d_lP to machine precision.
-         cut_factor = SQRT(EPSILON(1.0_dp))
-         IF (ri_rs_kp%ri_rs%d_lP_by_quadrature) cut_factor = SQRT(MAX(ri_rs_kp%eps_filter, EPSILON(1.0_dp)))
-         active_grid_point(:) = scale > cut_factor*MAXVAL(scale)
+         ! only grid points where all AOs vanish within machine precision are left out
+         active_grid_point(:) = scale > SQRT(EPSILON(1.0_dp))*MAXVAL(scale)
          IF (.NOT. ANY(active_grid_point)) THEN
             CPABORT("Periodic RI-RS D(q) has no active grid points")
          END IF

@@ -106,6 +106,8 @@ MODULE ri_rs_types
       INTEGER                                          :: unit_nr = -1, n_atom = 0
       TYPE(gto_basis_set_p_type), POINTER              :: basis_set_AO(:) => NULL()
       TYPE(gto_basis_set_p_type), POINTER              :: basis_set_RI(:) => NULL()
+      ! basis_set_AO holds the diffuse parts of all-electron basis functions
+      LOGICAL                                          :: basis_set_AO_is_diffuse_part = .FALSE.
       TYPE(coulomb_operator_type)                      :: ri_metric = coulomb_operator_type()
       INTEGER, ALLOCATABLE                             :: sizes_AO(:)
       ! Default RS_AO_RATIO by basis set name (rs_ao_ratio_of_kind), for RI-RS with k-points

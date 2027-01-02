@@ -2429,6 +2429,9 @@ CONTAINS
          ! position; the ranks at one position read the same part of send_buffer
          DO i_position = 0, n_ranks_per_rank_group - 1
             offset = 2*n_owned*position_offset(i_position)*n_rows
+            !$OMP PARALLEL DO COLLAPSE(2) DEFAULT(NONE) SCHEDULE(DYNAMIC) PRIVATE(first_P, last_P, B_ref, l, i_col, i_send) &
+            !$OMP        SHARED(n_owned, ri_rs_kp, project, B_lP_q, U_atom, functions, col_offset, position_offset, &
+            !$OMP               send_buffer, offset, i_position, first_l, last_l, n_rows)
             DO i_owned_q = 1, n_owned
                DO c = 1, ri_rs_kp%ri_rs%n_atom
                   first_P = ri_rs_kp%i_RI_start_from_atom(c)
@@ -2456,6 +2459,7 @@ CONTAINS
                   DEALLOCATE (B_ref)
                END DO
             END DO
+            !$OMP END PARALLEL DO
          END DO
          DO i_rank = 1, num_pe
             i_position = MODULO(i_rank - 1, n_ranks_per_rank_group)
@@ -2471,10 +2475,12 @@ CONTAINS
          CALL ri_rs_kp%ri_rs%para_env%alltoall(send_buffer, send_counts, send_displs, &
                                                recv_buffer, recv_counts, recv_displs)
          ! Re B_lp(q_m) into row 2m - 1 of buffer, Im B_lp(q_m) into row 2m
-         DO i_rank = 1, num_pe
-            DO i_owned_q = 1, n_owned_of_rank(i_rank)
-               im_row = 2*m_of_rank(m_displs(i_rank) + i_owned_q)
-               DO l = 1, n_rows
+         !$OMP PARALLEL DO DEFAULT(NONE) PRIVATE(l, i_rank, i_owned_q, im_row, i_col, i_recv) &
+         !$OMP        SHARED(n_rows, num_pe, n_owned_of_rank, m_of_rank, m_displs, n_cols, recv_displs, buffer, recv_buffer)
+         DO l = 1, n_rows
+            DO i_rank = 1, num_pe
+               DO i_owned_q = 1, n_owned_of_rank(i_rank)
+                  im_row = 2*m_of_rank(m_displs(i_rank) + i_owned_q)
                   DO i_col = 1, n_cols
                      i_recv = recv_displs(i_rank) + 2*i_owned_q - 1 + &
                               2*n_owned_of_rank(i_rank)*(i_col - 1) + &
@@ -2485,6 +2491,7 @@ CONTAINS
                END DO
             END DO
          END DO
+         !$OMP END PARALLEL DO
          ! Transform each thread's grid rows and RI columns together. Consecutive rows
          ! of an image segment then access the same class with a stride of n_cols.
          IF (n_cols == 0) CYCLE

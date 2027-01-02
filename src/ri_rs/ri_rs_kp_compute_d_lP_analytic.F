@@ -182,9 +182,9 @@ CONTAINS
       TYPE(d_lP_quadrature_plan_type), INTENT(OUT)       :: quadrature
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_d_lP_R_analytic'
-      REAL(dp), PARAMETER :: time_per_product_ri = 2.7E-12_dp, &
-         time_per_product_ri_derivative = 3.9E-11_dp, time_per_row_ri = 3.3E-10_dp, &
-         time_per_row_ri_derivative = 1.2E-10_dp
+      REAL(dp), PARAMETER :: eps_filter_of_times = 1.0E-10_dp, time_per_integral_ri = 8.5E-9_dp, &
+         time_per_product_ri = 8.0E-12_dp, time_per_product_ri_derivative = 3.9E-11_dp, &
+         time_per_row_ri = 3.3E-10_dp, time_per_row_ri_derivative = 1.2E-10_dp
 
       INTEGER :: accumulator_rows(2), block(9), cell_shift(3), handle, i_block, i_pair, i_slot, &
          i_thread, i_unique, iatom, iimage, il, it, max_ao, max_shells, mepos, my_rank_group, &
@@ -201,9 +201,9 @@ CONTAINS
          row_bounds(:), row_of(:, :)
       LOGICAL                                            :: auto_select, rpa_derivative
       LOGICAL, ALLOCATABLE                               :: block_of_derivative(:)
-      REAL(dp) :: accuracy, buffer_GB, image_GB, pair_GB, peak_GB, products_ri, rotation_GB, &
-         rows_ri, setup_GB, start_time, t_loop, threshold, time_analytic, time_quadrature, &
-         workspace_bytes(2)
+      REAL(dp) :: accuracy, buffer_GB, image_GB, integrals_ri, pair_GB, peak_GB, &
+         products_above_eps_filter, products_ri, rotation_GB, rows_ri, setup_GB, start_time, &
+         t_loop, threshold, time_analytic, time_quadrature, workspace_bytes(2)
       REAL(dp), ALLOCATABLE :: accumulator(:, :), ao_envelope(:, :), ao_max(:, :), ao_norm(:, :), &
          atom_position(:, :), charge(:), charge_thread(:), cutoffs(:), estimated_cost_of_row(:), &
          flops(:), max_ao_product_of_kept_block(:), max_column_sum_abs_U(:), norm_bytes(:), &
@@ -221,10 +221,11 @@ CONTAINS
       TYPE(three_centre_context_type)                    :: ctx
       TYPE(three_centre_workspace_type), ALLOCATABLE     :: ws(:)
 
-      ! time_per_*: core times of the analytic d_lP per grid row times RI function and per AO
-      ! product times grid row times RI function, and the same for ∂d_lP/∂R_A, fitted to the
-      ! measured times of 74 (d_lP) and 59 (∂d_lP/∂R_A) HSE06 runs of 2-atom cells with DZVP to
-      ! aug-TZVP-MOLOPT-GTH basis sets; estimated_d_lP_quadrature_time is fitted to the same runs
+      ! time_per_*: core times in seconds of the analytic d_lP per integral of two primitive AOs and an RI
+      ! function, per AO product times grid row times RI function and per grid row times RI function, and the
+      ! same for ∂d_lP/∂R_A, fitted to measured times. The times per product hold for EPS_FILTER =
+      ! eps_filter_of_times. With a larger EPS_FILTER fewer products are above it: their number is taken as
+      ! proportional to log(EPS_FILTER)^5, fitted to measured times with EPS_FILTER 1.0E-6, 1.0E-8 and 1.0E-10.
 
       auto_select = ri_rs_kp%ri_rs%d_lP_computation == ri_rs_d_lP_auto
       IF (auto_select) time_quadrature = estimated_d_lP_quadrature_time(ri_rs_kp, grid_points, cells_R_d_lP)
@@ -333,6 +334,7 @@ CONTAINS
       n_unique_of_rank = SIZE(codes)
       rows_ri = 0.0_dp
       products_ri = 0.0_dp
+      integrals_ri = 0.0_dp
       ALLOCATE (flops(n_unique_of_rank), block_of_derivative(n_unique_of_rank))
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
       !$OMP SHARED(ri_rs_kp, group, codes, flops, pairs, pair_code, n_unique_of_rank, cell_of_T, cell_shift, &
@@ -340,7 +342,7 @@ CONTAINS
       !$OMP rpa_derivative, block_of_derivative) &
       !$OMP PRIVATE(i_unique, block, n_kept, kept_block, kept_pair, max_ao_product_of_kept_block, &
       !$OMP n_rows_kept) &
-      !$OMP REDUCTION(+:rows_ri, products_ri)
+      !$OMP REDUCTION(+:rows_ri, products_ri, integrals_ri)
       DO i_unique = 1, n_unique_of_rank
          ! Blocks of the derivative of d_lP: unique blocks with a kept block at the lower threshold
          block_of_derivative(i_unique) = .FALSE.
@@ -363,6 +365,9 @@ CONTAINS
             products_ri = products_ri + &
                           REAL(nsgf_atom(ri_rs_kp, block(1))*nsgf_atom(ri_rs_kp, block(2)), dp)* &
                           REAL(n_rows_kept, dp)*REAL(nsgf_ri(ri_rs_kp, block(6)), dp)
+            integrals_ri = integrals_ri + REAL(nsgf_atom(ri_rs_kp, block(1))*nsgf_atom(ri_rs_kp, block(2)), dp)* &
+                           mean_primitives_per_ao(ri_rs_kp, block(1))*mean_primitives_per_ao(ri_rs_kp, block(2))* &
+                           REAL(nsgf_ri(ri_rs_kp, block(6)), dp)
          END IF
       END DO
       !$OMP END PARALLEL DO
@@ -409,13 +414,16 @@ CONTAINS
       peak_GB = setup_GB + MAX(peak_GB, pair_GB + (2*real_bytes + 3*integer_bytes)*REAL(n_unique, dp)/bytes_per_GB)
       DEALLOCATE (estimated_cost_of_row, norm_bytes)
 
-      ! Estimated time from the grid rows and AO products times RI functions of all blocks.
+      ! Estimated time from the integrals of the symmetry-unique blocks and the contractions of all blocks.
       CALL ri_rs_kp%ri_rs%para_env%sum(rows_ri)
       CALL ri_rs_kp%ri_rs%para_env%sum(products_ri)
-      time_analytic = time_per_row_ri*rows_ri + time_per_product_ri*products_ri
+      CALL ri_rs_kp%ri_rs%para_env%sum(integrals_ri)
+      products_above_eps_filter = products_ri*(LOG(accuracy)/LOG(eps_filter_of_times))**5
+      time_analytic = time_per_integral_ri*integrals_ri + time_per_row_ri*rows_ri + &
+                      time_per_product_ri*products_above_eps_filter
       IF (rpa_derivative) THEN
          time_analytic = time_analytic + time_per_row_ri_derivative*rows_ri + &
-                         time_per_product_ri_derivative*products_ri
+                         time_per_product_ri_derivative*products_above_eps_filter
       END IF
       time_analytic = time_analytic/REAL(num_pe*omp_get_max_threads(), dp)
       IF (ri_rs_kp%ri_rs%unit_nr > 0) THEN
@@ -423,6 +431,8 @@ CONTAINS
             'd_lP analytic grid rows times RI functions', rows_ri
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,ES9.1E2)') &
             'd_lP analytic AO products times rows times RI functions', products_ri
+         WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T72,ES9.1E2)') &
+            'd_lP analytic primitive AO products times RI functions', integrals_ri
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F10.1,A)') &
             'd_lP estimated time of the analytic integrals', time_analytic, ' s'
          WRITE (ri_rs_kp%ri_rs%unit_nr, '(T2,A,T69,F9.3,A)') 'd_lP estimated analytic peak per rank:', peak_GB, ' GB'
@@ -2352,20 +2362,30 @@ CONTAINS
       INTEGER(int_8), INTENT(IN)                         :: n_rows
       REAL(dp)                                           :: flops
 
-      INTEGER                                            :: atom, i
-      REAL(dp)                                           :: primitives(2)
-
-      DO i = 1, 2
-         atom = MERGE(a, b, i == 1)
-         ASSOCIATE (basis => ri_rs_kp%ri_rs%basis_set_AO(ri_rs_kp%ri_rs%particle_set(atom)% &
-                                                         atomic_kind%kind_number)%gto_basis_set)
-            primitives(i) = REAL(SUM(basis%npgf(1:basis%nset)*basis%nsgf_set(1:basis%nset)), dp)/REAL(basis%nsgf, dp)
-         END ASSOCIATE
-      END DO
       flops = REAL(nsgf_atom(ri_rs_kp, a)*nsgf_atom(ri_rs_kp, b), dp)* &
-              (integral_cost_per_primitive_pair*primitives(1)*primitives(2) + REAL(n_rows, dp))
+              (integral_cost_per_primitive_pair*mean_primitives_per_ao(ri_rs_kp, a)* &
+               mean_primitives_per_ao(ri_rs_kp, b) + REAL(n_rows, dp))
 
    END FUNCTION flops_of_integral_block
+
+! **************************************************************************************************
+!> \brief Mean number of primitive Gaussians per contracted AO function of an atom.
+!> \param ri_rs_kp AO basis sets
+!> \param iatom atom
+!> \return mean number of primitives
+! **************************************************************************************************
+   FUNCTION mean_primitives_per_ao(ri_rs_kp, iatom) RESULT(primitives)
+      TYPE(ri_rs_kp_type), POINTER                       :: ri_rs_kp
+      INTEGER, INTENT(IN)                                :: iatom
+      REAL(dp)                                           :: primitives
+
+      ASSOCIATE (basis => ri_rs_kp%ri_rs%basis_set_AO(ri_rs_kp%ri_rs%particle_set(iatom)% &
+                                                      atomic_kind%kind_number)%gto_basis_set)
+         primitives = REAL(SUM(basis%npgf(1:basis%nset)*basis%nsgf_set(1:basis%nset)), dp)/ &
+                      REAL(basis%nsgf, dp)
+      END ASSOCIATE
+
+   END FUNCTION mean_primitives_per_ao
 
 ! **************************************************************************************************
 !> \brief Number of whole grid rows per message, including at least one row even if it exceeds the target.

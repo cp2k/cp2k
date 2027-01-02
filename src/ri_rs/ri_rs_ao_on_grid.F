@@ -32,6 +32,9 @@ MODULE ri_rs_ao_on_grid
    PUBLIC :: evaluate_ao_basis_on_grid, min_screening_exponent, &
              compute_ao_and_ri_support_radii, lattice_images_in_range
 
+   ! vectors for which evaluate_ao_basis_on_grid computes the functions at the same time
+   INTEGER, PARAMETER, PRIVATE                          :: n_vectors_per_batch = 64
+
 CONTAINS
 
 ! **************************************************************************************************
@@ -62,14 +65,15 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cutoff_squared
       LOGICAL, INTENT(IN), OPTIONAL                      :: periodic_images, minimum_image
 
-      INTEGER                                            :: first_sgf, ialpha, ico, iend_co, ipgf, &
-                                                            ipoint, irow, iset, isgf, ishell, &
-                                                            istart_co, ix, iy, iz, l, last_sgf, &
-                                                            lx, ly, lz, n_cart_total
+      INTEGER                                            :: i_batch, ipoint, ix, iy, iz, n_batch, &
+                                                            n_points, n_vectors, nsgf
       INTEGER, DIMENSION(3)                              :: n_hi, n_lo
+      INTEGER, DIMENSION(n_vectors_per_batch)            :: point_of_vector
       LOGICAL                                            :: sum_images, use_minimum_image
-      REAL(KIND=dp) :: exponent, exponential, hmat(3, 3), polynomial, polynomial_derivative(3), &
-         radius2, relative(3), relative_raw(3), weight
+      REAL(KIND=dp)                                      :: hmat(3, 3), radius2_max, relative(3), &
+                                                            relative_raw(3)
+      REAL(KIND=dp), ALLOCATABLE                         :: dvalues(:, :, :), values(:, :)
+      REAL(KIND=dp), DIMENSION(n_vectors_per_batch, 3)   :: vectors
 
       CPASSERT(ASSOCIATED(basis))
       CPASSERT(SIZE(grid_points, 1) == 3)
@@ -84,6 +88,8 @@ CONTAINS
       IF (PRESENT(minimum_image)) use_minimum_image = minimum_image
       sum_images = .FALSE.
       IF (PRESENT(periodic_images)) sum_images = periodic_images
+      radius2_max = HUGE(0.0_dp)
+      IF (PRESENT(cutoff_squared)) radius2_max = cutoff_squared
       hmat = 0.0_dp
       IF (sum_images) THEN
          CPASSERT(PRESENT(cutoff_squared))
@@ -91,77 +97,166 @@ CONTAINS
       END IF
       n_lo = 0
       n_hi = 0
+      nsgf = basis%nsgf
+      n_points = SIZE(grid_points, 2)
+      n_batch = (n_points + n_vectors_per_batch - 1)/n_vectors_per_batch
 
-      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-      !$OMP SHARED(phi, dphi, grid_points, cell, basis, source_position, cutoff_squared, ncoset, indco) &
-      !$OMP SHARED(sum_images, hmat, use_minimum_image) &
-      !$OMP PRIVATE(ipoint, relative, radius2, iset, n_cart_total, ishell, l, istart_co, &
-      !$OMP         iend_co, first_sgf, last_sgf, ipgf, exponent, exponential, isgf, ico, &
-      !$OMP         irow, weight, lx, ly, lz, polynomial, polynomial_derivative, ialpha, &
-      !$OMP         relative_raw, ix, iy, iz) FIRSTPRIVATE(n_lo, n_hi)
-      DO ipoint = 1, SIZE(grid_points, 2)
-         relative_raw = grid_points(:, ipoint) - source_position
-         IF (.NOT. sum_images .AND. use_minimum_image) relative_raw = pbc(relative_raw, cell)
-         ! all images d − h n with |d − h n| ≤ r_AO
-         IF (sum_images) CALL lattice_images_in_range(cell, -relative_raw, SQRT(cutoff_squared), &
-                                                      n_lo, n_hi)
-         DO ix = n_lo(1), n_hi(1)
-         DO iy = n_lo(2), n_hi(2)
-         DO iz = n_lo(3), n_hi(3)
-            relative = relative_raw
-            IF (sum_images) relative = relative_raw - MATMUL(hmat, REAL([ix, iy, iz], dp))
-            radius2 = DOT_PRODUCT(relative, relative)
-            IF (PRESENT(cutoff_squared)) THEN
-               IF (radius2 > cutoff_squared) CYCLE
-            END IF
+      ! the vectors d inside the cutoff are collected, and the functions are evaluated for
+      ! n_vectors_per_batch of them at a time; a thread has the points of a batch for itself
+      !$OMP PARALLEL DEFAULT(NONE) &
+      !$OMP SHARED(basis, cell, dphi, grid_points, hmat, n_batch, n_points, nsgf, phi, radius2_max) &
+      !$OMP SHARED(source_position, sum_images, use_minimum_image) &
+      !$OMP PRIVATE(dvalues, i_batch, ipoint, ix, iy, iz, n_vectors, point_of_vector) &
+      !$OMP PRIVATE(relative, relative_raw, values, vectors) FIRSTPRIVATE(n_hi, n_lo)
+      ALLOCATE (values(n_vectors_per_batch, nsgf))
+      IF (PRESENT(dphi)) ALLOCATE (dvalues(n_vectors_per_batch, 3, nsgf))
+      !$OMP DO SCHEDULE(STATIC)
+      DO i_batch = 1, n_batch
+         n_vectors = 0
+         DO ipoint = (i_batch - 1)*n_vectors_per_batch + 1, MIN(i_batch*n_vectors_per_batch, n_points)
+            relative_raw = grid_points(:, ipoint) - source_position
+            IF (.NOT. sum_images .AND. use_minimum_image) relative_raw = pbc(relative_raw, cell)
+            ! all images d − h n with |d − h n| ≤ r_AO
+            IF (sum_images) CALL lattice_images_in_range(cell, -relative_raw, SQRT(radius2_max), &
+                                                         n_lo, n_hi)
+            DO ix = n_lo(1), n_hi(1)
+            DO iy = n_lo(2), n_hi(2)
+            DO iz = n_lo(3), n_hi(3)
+               relative = relative_raw
+               IF (sum_images) relative = relative_raw - MATMUL(hmat, REAL([ix, iy, iz], dp))
+               IF (DOT_PRODUCT(relative, relative) > radius2_max) CYCLE
+               n_vectors = n_vectors + 1
+               vectors(n_vectors, :) = relative
+               point_of_vector(n_vectors) = ipoint
+               IF (n_vectors == n_vectors_per_batch) THEN
+                  CALL add_functions_at_vectors(basis, n_vectors, vectors, point_of_vector, values, &
+                                                phi, dvalues, dphi)
+                  n_vectors = 0
+               END IF
+            END DO
+            END DO
+            END DO
+         END DO
+         IF (n_vectors > 0) THEN
+            CALL add_functions_at_vectors(basis, n_vectors, vectors, point_of_vector, values, &
+                                          phi, dvalues, dphi)
+         END IF
+      END DO
+      !$OMP END DO
+      !$OMP END PARALLEL
+   END SUBROUTINE evaluate_ao_basis_on_grid
 
-            DO iset = 1, basis%nset
-               n_cart_total = ncoset(basis%lmax(iset))
-               DO ishell = 1, basis%nshell(iset)
-                  l = basis%l(ishell, iset)
-                  istart_co = ncoset(l - 1) + 1
-                  iend_co = ncoset(l)
-                  first_sgf = basis%first_sgf(ishell, iset)
-                  last_sgf = basis%last_sgf(ishell, iset)
+! **************************************************************************************************
+!> \brief Add the values, and optionally the derivatives, of all functions of a basis for a batch of
+!>        vectors d (evaluate_ao_basis_on_grid) to the grid points of the vectors:
+!>
+!>          ϕ_μ(d) = Σ_c P_c(d) Σ_p S_(pc,μ) exp(−ζ_p |d|²).
+!>
+!>        Every step is a loop over the vectors of the batch.
+!> \param basis contracted Gaussian basis
+!> \param n_vectors number of vectors
+!> \param vectors d, indexed (vector, α)
+!> \param point_of_vector grid point of each vector
+!> \param values work array, indexed (vector, μ)
+!> \param phi ϕ_μ is added, indexed (point, μ)
+!> \param dvalues work array of the derivatives, indexed (vector, α, μ)
+!> \param dphi ∂ϕ_μ/∂d_α is added, indexed (α, point, μ)
+! **************************************************************************************************
+   SUBROUTINE add_functions_at_vectors(basis, n_vectors, vectors, point_of_vector, values, phi, &
+                                       dvalues, dphi)
+      TYPE(gto_basis_set_type), INTENT(IN)               :: basis
+      INTEGER, INTENT(IN)                                :: n_vectors
+      REAL(KIND=dp), INTENT(IN) :: vectors(n_vectors_per_batch, 3)
+      INTEGER, INTENT(IN) :: point_of_vector(n_vectors_per_batch)
+      REAL(KIND=dp), INTENT(INOUT)                       :: values(:, :), phi(:, :)
+      REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: dvalues(:, :, :), dphi(:, :, :)
+
+      INTEGER                                            :: i, ialpha, ico, ipgf, irow, iset, isgf, &
+                                                            ishell, l, lmax, lxyz(3), n_cart_total
+      LOGICAL                                            :: used
+      REAL(KIND=dp) :: monomial(n_vectors_per_batch), monomial_derivative(n_vectors_per_batch), &
+         radial(n_vectors_per_batch), radial_zeta(n_vectors_per_batch), &
+         radius2(n_vectors_per_batch), weight, zeta, &
+         powers(n_vectors_per_batch, 3, 0:MAXVAL(basis%lmax)), &
+         gaussians(n_vectors_per_batch, MAXVAL(basis%npgf))
+
+      radius2(1:n_vectors) = vectors(1:n_vectors, 1)**2 + vectors(1:n_vectors, 2)**2 + &
+                             vectors(1:n_vectors, 3)**2
+      lmax = MAXVAL(basis%lmax)
+      powers(:, :, 0) = 1.0_dp
+      DO l = 1, lmax
+         powers(1:n_vectors, :, l) = powers(1:n_vectors, :, l - 1)*vectors(1:n_vectors, :)
+      END DO
+      values(:, :) = 0.0_dp
+      IF (PRESENT(dphi)) dvalues(:, :, :) = 0.0_dp
+
+      DO iset = 1, basis%nset
+         n_cart_total = ncoset(basis%lmax(iset))
+         DO ipgf = 1, basis%npgf(iset)
+            zeta = basis%zet(ipgf, iset)
+            DO i = 1, n_vectors
+               gaussians(i, ipgf) = EXP(-zeta*radius2(i))
+            END DO
+         END DO
+         DO ishell = 1, basis%nshell(iset)
+            l = basis%l(ishell, iset)
+            DO isgf = basis%first_sgf(ishell, iset), basis%last_sgf(ishell, iset)
+               DO ico = ncoset(l - 1) + 1, ncoset(l)
+                  radial(1:n_vectors) = 0.0_dp
+                  radial_zeta(1:n_vectors) = 0.0_dp
+                  used = .FALSE.
                   DO ipgf = 1, basis%npgf(iset)
-                     exponent = basis%zet(ipgf, iset)
-                     exponential = EXP(-exponent*radius2)
-                     DO isgf = first_sgf, last_sgf
-                        DO ico = istart_co, iend_co
-                           irow = (ipgf - 1)*n_cart_total + ico
-                           weight = basis%sphi(irow, isgf)
-                           IF (weight == 0.0_dp) CYCLE
-                           lx = indco(1, ico)
-                           ly = indco(2, ico)
-                           lz = indco(3, ico)
-                           polynomial = relative(1)**lx*relative(2)**ly*relative(3)**lz
-                           phi(ipoint, isgf) = phi(ipoint, isgf) + weight*polynomial*exponential
-
-                           IF (PRESENT(dphi)) THEN
-                              polynomial_derivative = 0.0_dp
-                              IF (lx > 0) polynomial_derivative(1) = REAL(lx, dp)*relative(1)**(lx - 1)* &
-                                                                     relative(2)**ly*relative(3)**lz
-                              IF (ly > 0) polynomial_derivative(2) = REAL(ly, dp)*relative(1)**lx* &
-                                                                     relative(2)**(ly - 1)*relative(3)**lz
-                              IF (lz > 0) polynomial_derivative(3) = REAL(lz, dp)*relative(1)**lx* &
-                                                                     relative(2)**ly*relative(3)**(lz - 1)
-                              DO ialpha = 1, 3
-                                 dphi(ialpha, ipoint, isgf) = dphi(ialpha, ipoint, isgf) + weight*exponential* &
-                                                              (polynomial_derivative(ialpha) - &
-                                                               2.0_dp*exponent*relative(ialpha)*polynomial)
-                              END DO
-                           END IF
-                        END DO
-                     END DO
+                     irow = (ipgf - 1)*n_cart_total + ico
+                     weight = basis%sphi(irow, isgf)
+                     IF (weight == 0.0_dp) CYCLE
+                     used = .TRUE.
+                     radial(1:n_vectors) = radial(1:n_vectors) + weight*gaussians(1:n_vectors, ipgf)
+                     IF (PRESENT(dphi)) THEN
+                        radial_zeta(1:n_vectors) = radial_zeta(1:n_vectors) + &
+                                                   2.0_dp*basis%zet(ipgf, iset)*weight* &
+                                                   gaussians(1:n_vectors, ipgf)
+                     END IF
+                  END DO
+                  IF (.NOT. used) CYCLE
+                  lxyz(:) = indco(:, ico)
+                  monomial(1:n_vectors) = powers(1:n_vectors, 1, lxyz(1))* &
+                                          powers(1:n_vectors, 2, lxyz(2))* &
+                                          powers(1:n_vectors, 3, lxyz(3))
+                  values(1:n_vectors, isgf) = values(1:n_vectors, isgf) + &
+                                              monomial(1:n_vectors)*radial(1:n_vectors)
+                  IF (.NOT. PRESENT(dphi)) CYCLE
+                  ! ∂/∂d_α of P_c(d) exp(−ζ_p |d|²)
+                  DO ialpha = 1, 3
+                     dvalues(1:n_vectors, ialpha, isgf) = dvalues(1:n_vectors, ialpha, isgf) - &
+                                                          vectors(1:n_vectors, ialpha)* &
+                                                          monomial(1:n_vectors)*radial_zeta(1:n_vectors)
+                     lxyz(:) = indco(:, ico)
+                     IF (lxyz(ialpha) == 0) CYCLE
+                     lxyz(ialpha) = lxyz(ialpha) - 1
+                     monomial_derivative(1:n_vectors) = REAL(lxyz(ialpha) + 1, dp)* &
+                                                        powers(1:n_vectors, 1, lxyz(1))* &
+                                                        powers(1:n_vectors, 2, lxyz(2))* &
+                                                        powers(1:n_vectors, 3, lxyz(3))
+                     dvalues(1:n_vectors, ialpha, isgf) = dvalues(1:n_vectors, ialpha, isgf) + &
+                                                          monomial_derivative(1:n_vectors)* &
+                                                          radial(1:n_vectors)
                   END DO
                END DO
             END DO
          END DO
+      END DO
+
+      DO isgf = 1, basis%nsgf
+         DO i = 1, n_vectors
+            phi(point_of_vector(i), isgf) = phi(point_of_vector(i), isgf) + values(i, isgf)
          END DO
+         IF (.NOT. PRESENT(dphi)) CYCLE
+         DO i = 1, n_vectors
+            dphi(:, point_of_vector(i), isgf) = dphi(:, point_of_vector(i), isgf) + dvalues(i, :, isgf)
          END DO
       END DO
-      !$OMP END PARALLEL DO
-   END SUBROUTINE evaluate_ao_basis_on_grid
+
+   END SUBROUTINE add_functions_at_vectors
 
 ! **************************************************************************************************
 !> \brief Index range of the lattice images h n with |d + h n| ≤ r (a superset; n_i = 0 along non-periodic axes),

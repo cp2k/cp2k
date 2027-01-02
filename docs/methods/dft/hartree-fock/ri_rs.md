@@ -240,6 +240,14 @@ For PBE0, use `POTENTIAL_TYPE COULOMB` and the PBE functional with `SCALE_X 0.75
   [SCALE_COULOMB](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.INTERACTION_POTENTIAL.SCALE_COULOMB) and
   [SCALE_LONGRANGE](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.INTERACTION_POTENTIAL.SCALE_LONGRANGE)) are
   implemented. Other interactions stop with an error message.
+- **All-electron basis sets** (`POTENTIAL ALL` with `METHOD GAPW`, `PERIODIC XYZ`): every AO
+  $\phi_\mu = v_\mu + h_\mu$ is split into a diffuse part $v_\mu$ and a steep part $h_\mu$, which is
+  non-zero only close to its atom. RI-RS is used for the products of two diffuse parts. All products
+  with a steep part are computed on radial grids around the atom and with compensation Gaussians for
+  their multipole moments. No product is left out. The Gaussian exponent
+  [SEPARATE_CORE_VALENCE_BASIS](#CP2K_INPUT.FORCE_EVAL.DFT.XC.HF.RI_RS.SEPARATE_CORE_VALENCE_BASIS)
+  (default 3 bohr$^{-2}$) between the two parts changes the computation time, but hardly the energy,
+  the forces, the stress tensor and the band structure.
 - **Spin-orbit coupling**: hybrid functionals work with [DFT%SOC](#CP2K_INPUT.FORCE_EVAL.DFT.SOC)
   `METHOD PERTURBATIVE`. `METHOD SELF_CONSISTENT` would need the exchange of all four spin blocks of
   the spinor density matrix and is not implemented.
