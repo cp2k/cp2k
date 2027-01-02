@@ -9,7 +9,9 @@
 !> \brief Methods for preparing and committing k-point orbital states to the QS environment.
 ! **************************************************************************************************
 MODULE qs_kpoint_state
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_scale,&
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
+                                              cp_cfm_scale,&
+                                              cp_cfm_scale_and_add,&
                                               cp_cfm_trace,&
                                               cp_cfm_vectorsnorm
    USE cp_cfm_diag,                     ONLY: cp_cfm_geeig,&
@@ -69,9 +71,83 @@ MODULE qs_kpoint_state
 
    PUBLIC :: qs_kpoint_copy_spin_mos, qs_kpoint_mos_initialized, qs_kpoint_set_fixed_occupations, &
              qs_kpoint_state_canonicalize_fixed, qs_kpoint_state_commit, &
-             qs_kpoint_state_prepare_fixed_density, qs_kpoint_state_prepare_thermal_restart
+             qs_kpoint_state_prepare_fixed_density, qs_kpoint_state_prepare_thermal_restart, &
+             qs_kpoint_refresh_roks_virtuals
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Refresh the common ROKS complement without refilling either spin channel.
+!> \param kp Accepted MOs, occupations and physical operators at one k point.
+! **************************************************************************************************
+   SUBROUTINE qs_kpoint_refresh_roks_virtuals(kp)
+      TYPE(kpoint_env_type), INTENT(INOUT)               :: kp
+
+      COMPLEX(dp)                                        :: frobenius2
+      INTEGER                                            :: i, j, m, n, nv
+      LOGICAL, ALLOCATABLE                               :: empty(:)
+      REAL(dp)                                           :: shift
+      REAL(dp), ALLOCATABLE                              :: values(:)
+      TYPE(cp_cfm_type)                                  :: b, h, hc, overlap, reduced, trial, work
+
+      CPASSERT(SIZE(kp%mos) == 2)
+      m = kp%mos(1)%nmo
+      n = kp%mos(1)%nao
+      IF (m == 0 .OR. m == n) RETURN
+      CPASSERT(kp%mos(2)%nmo == m)
+      ALLOCATE (empty(m))
+      ! Bound the total discarded weight by one unit of roundoff per spin.
+      empty(:) = MAX(kp%mos(1)%occupation_numbers(:m), kp%mos(2)%occupation_numbers(:m)) <= EPSILON(1.0_dp)/m
+      nv = COUNT(empty)
+      IF (nv == 0) RETURN
+
+      ASSOCIATE (c => kp%mos(1)%cmo_coeff, s => kp%ot_smat%cfm)
+         CALL cp_cfm_create(h, s%matrix_struct)
+         CALL cp_cfm_create(b, c%matrix_struct)
+         CALL cp_cfm_create(hc, c%matrix_struct)
+         CALL cp_cfm_create(reduced, c%matrix_struct, nrow=m, ncol=m)
+         CALL cp_cfm_to_cfm(kp%ot_hmat(1)%cfm, h)
+         IF (SIZE(kp%ot_hmat) == 2) CALL cp_cfm_scale_and_add(0.5_dp*z_one, h, 0.5_dp*z_one, kp%ot_hmat(2)%cfm)
+
+         ! For U the retained columns and B=S U, form P^H H P with P=I-U B^H.
+         ! Lift the excluded space above all nv old virtual Ritz values. By
+         ! min-max the lowest nv eigenpairs then lie in the S-complement.
+         CALL parallel_gemm('N', 'N', n, m, n, z_one, s, c, z_zero, b)
+         CALL cp_cfm_column_scale(b, MERGE(z_zero, z_one, empty))
+         CALL parallel_gemm('N', 'N', n, m, n, z_one, h, c, z_zero, hc)
+         CALL parallel_gemm('C', 'N', m, m, n, z_one, c, hc, z_zero, reduced)
+         CALL cp_cfm_trace(reduced, reduced, frobenius2, conjugate_a=.TRUE.)
+         shift = SQRT(ABS(frobenius2)) + 1.0_dp
+         CALL parallel_gemm('N', 'C', n, n, m, -z_one, b, hc, z_one, h)
+         CALL parallel_gemm('N', 'N', n, m, m, -z_one, b, reduced, z_one, hc)
+         CALL cp_cfm_scale_and_add(z_one, hc, -shift*z_one, b)
+         CALL parallel_gemm('N', 'C', n, n, m, -z_one, hc, b, z_one, h)
+
+         CALL cp_cfm_release(reduced)
+         CALL cp_cfm_release(hc)
+         CALL cp_cfm_release(b)
+
+         CALL cp_cfm_create(overlap, s%matrix_struct)
+         CALL cp_cfm_create(work, s%matrix_struct)
+         CALL cp_cfm_create(trial, c%matrix_struct, ncol=nv)
+         ALLOCATE (values(nv))
+         CALL cp_cfm_to_cfm(s, overlap)
+         CALL cp_cfm_geeig(h, overlap, trial, values, work, lowest_subset=.TRUE.)
+         j = 0
+         DO i = 1, m
+            IF (.NOT. empty(i)) CYCLE
+            j = j + 1
+            CALL cp_cfm_to_cfm(trial, c, 1, source_start=j, target_start=i)
+         END DO
+         ! The two energy arrays are independent auxiliary variables.
+         CALL cp_cfm_to_cfm(c, kp%mos(2)%cmo_coeff, m)
+         DEALLOCATE (values)
+         CALL cp_cfm_release(trial)
+         CALL cp_cfm_release(work)
+         CALL cp_cfm_release(overlap)
+         CALL cp_cfm_release(h)
+      END ASSOCIATE
+   END SUBROUTINE qs_kpoint_refresh_roks_virtuals
 
 ! **************************************************************************************************
 !> \brief Reconstructs fixed-rank complex k-point orbitals from a density kernel.

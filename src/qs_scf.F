@@ -170,6 +170,7 @@ MODULE qs_scf
                                               kpoint_operator_store
    USE qs_kpoint_state,                 ONLY: qs_kpoint_copy_spin_mos,&
                                               qs_kpoint_mos_initialized,&
+                                              qs_kpoint_refresh_roks_virtuals,&
                                               qs_kpoint_set_fixed_occupations,&
                                               qs_kpoint_state_canonicalize_fixed,&
                                               qs_kpoint_state_commit,&
@@ -815,7 +816,7 @@ CONTAINS
             IF (ot_kp_subspace_refresh) THEN
                IF (output_unit > 0) THEN
                   WRITE (UNIT=output_unit, FMT="(T2,A)") &
-                     "K-point OT: rebuilding physical virtual subspace by full KS diagonalization."
+                     "K-point OT: rebuilding physical virtual subspace."
                END IF
                CALL qs_kpoint_state_commit(qs_env, update_occupations=.FALSE.)
                IF (ASSOCIATED(scf_env%qs_ot_env)) THEN
@@ -1394,12 +1395,12 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_scf_loop'
 
-      INTEGER                                            :: entry_reason, handle, ikind, ispin, &
+      INTEGER                                            :: entry_reason, handle, ikind, ikp, ispin, &
                                                             nkpoint, nmo, nocc, nspin_ot
       INTEGER, DIMENSION(2)                              :: kp_range
       LOGICAL :: added_mos_auto_grow, do_adiis, do_kpoints, do_rotation, do_smear, &
          fixed_density_prepared, full_all_rotation, has_unit_metric, kp_diis_step, &
-         kpoint_mos_initialized, native_restart
+         kpoint_mos_initialized, native_restart, refresh_roks
       REAL(KIND=dp)                                      :: u_ramping
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
@@ -1702,6 +1703,9 @@ CONTAINS
                END IF
                kpoint_mos_initialized = qs_kpoint_mos_initialized( &
                                         kpoints, require_full_space=do_smear)
+               refresh_roks = entry_reason == kp_ot_entry_refresh .AND. dft_control%restricted .AND. &
+                              dft_control%nspins == 2 .AND. do_smear .AND. .NOT. ALLOCATED(kpoints%hubbard_v)
+               IF (refresh_roks) refresh_roks = scf_control%smear%method == smear_fermi_dirac
                SELECT CASE (entry_reason)
                CASE (kp_ot_entry_initial)
                   IF (kpoint_mos_initialized) THEN
@@ -1752,10 +1756,10 @@ CONTAINS
                   CALL get_qs_env(qs_env, matrix_ks_kp=matrix_ks_kp)
                   CPASSERT(ASSOCIATED(matrix_ks_kp))
 
-                  ! Mermin initialization and deliberate REF refreshes require a full orbital
-                  ! space, so use the physical Hamiltonian replacement for those cases only.
+                  ! A full ROKS refill would replace both optimized energy arrays by the
+                  ! same spectrum. Refresh the common empty space below instead.
                   IF ((entry_reason == kp_ot_entry_initial .AND. .NOT. kpoint_mos_initialized) .OR. &
-                      entry_reason == kp_ot_entry_refresh) THEN
+                      (entry_reason == kp_ot_entry_refresh .AND. .NOT. refresh_roks)) THEN
                      kp_diis_step = .FALSE.
                      CALL do_general_diag_kp(matrix_ks_kp, matrix_s_kp, kpoints, scf_env, &
                                              scf_control, .FALSE., kp_diis_step)
@@ -1799,6 +1803,11 @@ CONTAINS
                ! Canonicalize that subspace with the matching physical Hamiltonian and populate
                ! the MO energy labels before constructing H-dependent OT preconditioners.
                IF (fixed_density_prepared) CALL qs_kpoint_state_canonicalize_fixed(kpoints)
+               IF (refresh_roks) THEN
+                  DO ikp = 1, SIZE(kpoints%kp_env)
+                     CALL qs_kpoint_refresh_roks_virtuals(kpoints%kp_env(ikp))
+                  END DO
+               END IF
 
                CALL allocate_qs_ot_kpoint_state(qs_env, scf_env, dft_control, kpoints, nspin_ot)
             END IF
