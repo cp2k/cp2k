@@ -31,8 +31,7 @@ MODULE ri_rs_kp_X_ll_fft
    USE kpoint_types,                    ONLY: kpoint_type
    USE local_gemm_api,                  ONLY: local_gemm_ctxt_type,&
                                               local_gemm_pool_type,&
-                                              local_zmatrix,&
-                                              prepare_matrices
+                                              local_zmatrix
    USE mathconstants,                   ONLY: twopi,&
                                               z_one,&
                                               z_zero
@@ -1461,10 +1460,12 @@ CONTAINS
       IF (projected) n_parts = MAX(1, MIN(n_vectors/ll_batch_cols, n_workers/MAX(1, n_jobs)))
       n_workers = MAX(1, MIN(n_workers, n_jobs*n_parts))
       IF (projected) THEN
-         CALL prepare_matrices(projection_pool, n_workers, para_env%num_pe, &
-                               [2_int_8*n_grid*n_vectors, 2_int_8*n_vectors*n_vectors, &
-                                2_int_8*n_grid*MIN(n_grid, ll_batch_cols), 2_int_8*ll_batch_cols*n_vectors], &
-                               [1, 1, 1, 1], n_parts)
+         CALL projection_pool%prepare_matrices(n_workers, para_env%num_pe, &
+                                               [2_int_8*n_grid*n_vectors, 2_int_8*n_vectors*n_vectors, &
+                                                2_int_8*n_grid*MIN(n_grid, ll_batch_cols), 2_int_8*ll_batch_cols*n_vectors], &
+                                               [1, 1, 1, 1], resident_workers=1)
+         ! A single set of device buffers covers all AO columns.
+         IF (projection_pool%is_resident()) n_parts = 1
          n_workers = SIZE(projection_pool%worker)
       ELSE
          CALL fft%gemm%prepare(n_workers)

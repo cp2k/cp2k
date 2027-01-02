@@ -16,8 +16,7 @@ MODULE ri_rs_kp_compute_Z_lP
                                               int_8
    USE kpoint_transform,                ONLY: cell_to_k_transform
    USE local_gemm_api,                  ONLY: local_dmatrix,&
-                                              local_gemm_pool_type,&
-                                              prepare_matrices
+                                              local_gemm_pool_type
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: pi,&
                                               z_one,&
@@ -698,10 +697,10 @@ CONTAINS
       END IF
       resident_width = INT(MAX(1_int_8, MIN(INT(resident_width, int_8), work_elements/(INT(height, int_8)*SIZE(slot)))))
       n_panels = MERGE(0, batch_size, local_grid)
-      CALL prepare_matrices(image_pool, worker_count, ri_rs_kp%ri_rs%para_env%num_pe, &
-                            [INT(n_rows, int_8)*ri_rs_kp%n_ao, INT(resident_width, int_8)*ri_rs_kp%n_ao, &
-                             INT(height, int_8)*resident_width], [n_active, n_panels, SIZE(slot)], &
-                            width=width, resident_width=resident_width)
+      CALL image_pool%prepare_matrices(worker_count, ri_rs_kp%ri_rs%para_env%num_pe, &
+                                       [INT(n_rows, int_8)*ri_rs_kp%n_ao, INT(resident_width, int_8)*ri_rs_kp%n_ao, &
+                                        INT(height, int_8)*resident_width], [n_active, n_panels, SIZE(slot)])
+      IF (image_pool%is_resident()) width = resident_width
       n_cols = (n_grid - 1)/width + 1
       n_tiles = (n_rows - 1)/height + 1
       n_total = INT(n_active, int_8)*(n_active + 1_int_8)/2*n_cols*n_tiles
