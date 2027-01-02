@@ -191,7 +191,7 @@ int main(int argc, char *argv[]) {
   errors += run_test(argv[1], "ortho_density_l3333.task");
   errors += run_test(argv[1], "ortho_density_l0505.task");
   errors += run_test(argv[1], "ortho_non_periodic.task");
-  // Cell vectors along -x, -y, -z and a Gaussian on a grid point.
+  // Cell vectors along -x, -y, -z; Gaussian on a grid point only in x and y.
   errors += run_test(argv[1], "ortho_negative.task");
   errors += run_test(argv[1], "ortho_tau.task");
   errors += run_test(argv[1], "general_density.task");
