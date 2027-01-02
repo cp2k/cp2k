@@ -27,7 +27,7 @@ MODULE offload_api
    PUBLIC :: offload_init
    PUBLIC :: offload_get_device_count
    PUBLIC :: offload_set_chosen_device, offload_get_chosen_device, offload_activate_chosen_device
-   PUBLIC :: offload_timeset, offload_timestop, offload_mem_info
+   PUBLIC :: offload_timeset, offload_timestop, offload_mem_info, offload_device_memory_budget
    PUBLIC :: offload_buffer_type, offload_create_buffer, offload_free_buffer, &
              offload_buffer_h2d, offload_buffer_d2h, &
              offload_get_buffer_device_pointer, offload_device_synchronize
@@ -240,6 +240,26 @@ CONTAINS
       total = my_total
 
    END SUBROUTINE offload_mem_info
+
+! **************************************************************************************************
+!> \brief Estimate the per-rank budget for persistent buffers on the selected device.
+!> \param ranks upper bound on the number of ranks sharing this device
+!> \return Available bytes per rank after reserving space for other allocations.
+! **************************************************************************************************
+   FUNCTION offload_device_memory_budget(ranks) RESULT(budget)
+      INTEGER, INTENT(IN)                                :: ranks
+      INTEGER(KIND=int_8)                                :: budget
+
+      INTEGER(KIND=int_8)                                :: available, capacity, reserve
+
+      CPASSERT(ranks > 0)
+      budget = 0_int_8
+      IF (offload_get_device_count() <= 0) RETURN
+      CALL offload_activate_chosen_device()
+      CALL offload_mem_info(available, capacity)
+      reserve = MAX(capacity/5, 512_int_8*1024*1024)
+      IF (available > reserve) budget = (available - reserve)/ranks
+   END FUNCTION offload_device_memory_budget
 
 ! **************************************************************************************************
 !> \brief Allocates a buffer of given length, ie. number of elements.

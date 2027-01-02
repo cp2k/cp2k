@@ -8,7 +8,7 @@
 MODULE local_gemm_api
    USE ISO_C_BINDING, ONLY: C_NULL_PTR, &
                             C_PTR
-   USE kinds, ONLY: dp, int_8
+   USE kinds, ONLY: dp, dp_size, int_8
    USE ISO_C_BINDING, ONLY: C_F_POINTER, C_LOC
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM)
    USE input_constants, ONLY: do_dgemm_spla
@@ -27,7 +27,7 @@ MODULE local_gemm_api
    USE cp_log_handling, ONLY: cp_to_string
    USE offload_api, ONLY: offload_activate_chosen_device, offload_buffer_type, offload_create_buffer, &
                           offload_free_buffer, offload_get_buffer_device_pointer, offload_buffer_h2d, &
-                          offload_buffer_d2h, offload_device_synchronize, offload_get_device_count, offload_mem_info
+                          offload_buffer_d2h, offload_device_synchronize, offload_get_device_count, offload_device_memory_budget
 
 #include "./base/base_uses.f90"
 
@@ -181,16 +181,11 @@ CONTAINS
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM) && !defined(__OFFLOAD_UNIFIED_MEMORY)
       device: BLOCK
          INTEGER :: i, nworkers
-         INTEGER(int_8) :: available, capacity, reserve, remaining
+         INTEGER(int_8) :: remaining
 
          IF (do_dgemm /= do_dgemm_spla) EXIT device
          IF (ANY(lengths <= 0 .OR. lengths > HUGE(0)) .OR. ANY(copies < 0)) EXIT device
-         IF (offload_get_device_count() <= 0) EXIT device
-         CALL offload_activate_chosen_device()
-         CALL offload_mem_info(available, capacity)
-         reserve = MAX(capacity/5, 512_int_8*1024*1024)
-         IF (available <= reserve) EXIT device
-         remaining = (available - reserve)/8/ranks
+         remaining = offload_device_memory_budget(ranks)/dp_size
          IF (remaining <= 0) EXIT device
          DO i = 1, SIZE(lengths)
             IF (copies(i) == 0) CYCLE
