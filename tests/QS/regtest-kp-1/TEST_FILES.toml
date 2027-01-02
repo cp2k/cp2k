@@ -13,6 +13,7 @@
 "c_gapw.inp"                    = [{matcher = "E_total", tol = 1e-12, ref = -302.0626064934104}]
 "c_gapwxc.inp"                  = [{matcher = "E_total", tol = 5e-12, ref = -45.66746890386413}]
 "cn_1.inp"                      = [{matcher = "E_total", tol = 5e-12, ref = -49.26750516826502}]
+"bn_layer_aug_dft_basis.inp"    = [{matcher = "E_total", tol = 1e-11, ref = -12.8843727904149}]
 "c_dos.inp"                     = [{matcher = "E_total", tol = 2e-14, ref = -45.65703653560829}]
 "h_sym_red.inp"                 = [{matcher = "E_total", tol = 1e-13, ref = -4.34916646889418}]
 "h_sym_red_restart.inp"         = [{matcher = "E_total", tol = 1e-8, ref = -4.34916647312477}]
