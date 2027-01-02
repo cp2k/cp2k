@@ -87,7 +87,30 @@ The output of the propagation is now done via time-dependent observables, namely
     [OCCUPATIONS_KP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.OCCUPATIONS_KP)
 - the time-dependent integrated (polarisation) current per unit cell
   [CURRENT_INT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT)
+- the current per unit cell of $\rho(\vec{k},t) - P^0(\vec{k}_t)$, defined below,
+  [CURRENT_INT_INDUCED](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT_INDUCED)
 
-Most of these observables include summation over the MPI ranks, so setting higher (non-default)
-value of [MD](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT.EACH.MD) can help
-reduce the communication time when smaller timestep resolution of observables is sufficient.
+On a finite $\vec{k}$-grid,
+[CURRENT_INT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT) also contains the
+current of the bands filled in the initial state, carried rigidly to $\vec{k}_t$. A filled band
+carries no current in the $\vec{k}$-continuum, but its current summed over a finite grid does not
+vanish.
+[CURRENT_INT_INDUCED](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT_INDUCED)
+prints the current of $\rho(\vec{k}, t) - P^0(\vec{k}_t)$ instead, where $P^0 = C f C^\dagger$ is
+built from the eigenvectors $C$ of $H^0(\vec{k}_t)$ and the occupations $f$ of the initial state.
+Both currents agree in the $\vec{k}$-continuum. CURRENT_INT_INDUCED has the smaller grid error when
+$\rho(\vec{k}, t)$ stays close to $P^0(\vec{k}_t)$, i.e. when the electrons remain in the filled
+bands of the shifted $\vec{k}$-point, as in a material whose gap is large compared with the photon
+energy. Near a band crossing at the Fermi level, as at a Dirac point, electrons whose momentum
+passes the crossing end up in the empty band and $\rho(\vec{k}, t)$ departs from $P^0(\vec{k}_t)$;
+once the grid resolves the region of $\vec{k}$ that the field drives across the crossing,
+subtracting $P^0(\vec{k}_t)$ adds a grid error and CURRENT_INT has the smaller grid error. The grid
+error from subtracting $P^0(\vec{k}_t)$ is largest when the crossing itself is a grid point, which
+should be avoided in general: at that point $P^0(\vec{k}_t)$ jumps each time $\vec{A}(t)$ changes
+sign. Specifically for graphene, this would happen on a Monkhorst-Pack grid of $N \times N \times 1$
+points with $N$ an odd multiple of 3.
+
+Most of the observables listed above include summation over the MPI ranks, so setting higher
+(non-default) value of
+[MD](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT.EACH.MD) can help reduce the
+communication time when smaller timestep resolution of observables is sufficient.
