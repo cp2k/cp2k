@@ -251,7 +251,8 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, epsilon_drho, sx, R
 
       INTEGER                                            :: ip
-      REAL(dp)                                           :: my_ndrho, my_rho
+      REAL(dp)                                           :: gradient_before, gradient_increment, &
+                                                            my_ndrho, my_rho, pullback
       REAL(KIND=dp)                                      :: ss, ss2, sscale, t1, t2, t3, t4, t6, t7, &
                                                             t8
 
@@ -275,6 +276,7 @@ CONTAINS
                ss2 = ss*ss
                sscale = (smax*ss2 - sconst)/(ss2*ss)
             END IF
+            gradient_before = e_ndrho(ip)
             IF (ss*sscale > gcutoff) THEN
                CALL xpbe_hole_t_c_lr_lda_calc_1(e_0(ip), e_rho(ip), e_ndrho(ip), &
                                                 my_rho, &
@@ -283,6 +285,14 @@ CONTAINS
                CALL xpbe_hole_t_c_lr_lda_calc_2(e_0(ip), e_rho(ip), e_ndrho(ip), &
                                                 my_rho, &
                                                 my_ndrho, sscale, sx, R, order)
+            END IF
+            IF (order >= 1 .AND. ss > scutoff) THEN
+               ! Pull back g_eff = g*f(s), s = g/(2*k_F*rho), through the large-s scaling.
+               ! The generated expressions differentiate at fixed f(s).
+               pullback = (-smax*ss2 + 3.0_dp*sconst)/(smax*ss2 - sconst)
+               gradient_increment = e_ndrho(ip) - gradient_before
+               e_rho(ip) = e_rho(ip) - gradient_increment*(4.0_dp*my_ndrho/(3.0_dp*my_rho))*pullback
+               e_ndrho(ip) = gradient_before + gradient_increment*(1.0_dp + pullback)
             END IF
          END IF
       END DO
@@ -415,7 +425,8 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, epsilon_drho, sx, R
 
       INTEGER                                            :: ip
-      REAL(dp)                                           :: my_ndrho, my_rho
+      REAL(dp)                                           :: gradient_before, gradient_increment, &
+                                                            my_ndrho, my_rho, pullback
       REAL(KIND=dp)                                      :: e_tmp, ss, ss2, sscale, t1, t2, t3, t4, &
                                                             t6, t7, t8
 
@@ -441,6 +452,7 @@ CONTAINS
                sscale = (smax*ss2 - sconst)/(ss2*ss)
             END IF
             e_tmp = 0.0_dp
+            gradient_before = e_ndrho(ip)
             IF (ss*sscale > gcutoff) THEN
                CALL xpbe_hole_t_c_lr_lda_calc_1(e_tmp, e_rho(ip), e_ndrho(ip), &
                                                 my_rho, &
@@ -449,6 +461,14 @@ CONTAINS
                CALL xpbe_hole_t_c_lr_lda_calc_2(e_tmp, e_rho(ip), e_ndrho(ip), &
                                                 my_rho, &
                                                 my_ndrho, sscale, sx, R, order)
+            END IF
+            IF (order >= 1 .AND. ss > scutoff) THEN
+               ! Pull back g_eff = g*f(s), s = g/(2*k_F*rho), through the large-s scaling.
+               ! The generated expressions differentiate at fixed f(s).
+               pullback = (-smax*ss2 + 3.0_dp*sconst)/(smax*ss2 - sconst)
+               gradient_increment = e_ndrho(ip) - gradient_before
+               e_rho(ip) = e_rho(ip) - gradient_increment*(4.0_dp*my_ndrho/(3.0_dp*my_rho))*pullback
+               e_ndrho(ip) = gradient_before + gradient_increment*(1.0_dp + pullback)
             END IF
             e_0(ip) = e_0(ip) + 0.5_dp*e_tmp
 

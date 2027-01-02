@@ -284,8 +284,8 @@ CONTAINS
       INTEGER                                            :: ip
       REAL(dp) :: dFermi_dlaplace_rho, dFermi_dndrho, dFermi_drho, dFermi_dtau, e_0_br, e_0_lda, &
          e_0_pbe, e_laplace_rho_br, e_ndrho_br, e_ndrho_pbe, e_rho_br, e_rho_lda, e_rho_pbe, &
-         e_tau_br, Fermi, Fx, my_laplace_rho, my_ndrho, my_rho, my_tau, ss, ss2, sscale, t1, t15, &
-         t16, t2, t3, t4, t5, t6, t7, t8, t9, yval
+         e_tau_br, Fermi, Fx, my_laplace_rho, my_ndrho, my_rho, my_tau, pullback, ss, ss2, sscale, &
+         t1, t15, t16, t2, t3, t4, t5, t6, t7, t8, t9, yval
 
 !$OMP     DO
 
@@ -374,6 +374,13 @@ CONTAINS
                CALL xpbe_hole_t_c_lr_lda_calc_2(e_0_pbe, e_rho_pbe, e_ndrho_pbe, &
                                                 my_rho, &
                                                 my_ndrho, sscale, sx, R, grad_deriv)
+            END IF
+            IF (grad_deriv >= 1 .AND. ss > scutoff) THEN
+               ! Pull back g_eff = g*f(s), s = g/(2*k_F*rho), through the large-s scaling.
+               ! The generated expressions differentiate at fixed f(s).
+               pullback = (-smax*ss2 + 3.0_dp*sconst)/(smax*ss2 - sconst)
+               e_rho_pbe = e_rho_pbe - e_ndrho_pbe*(4.0_dp*my_ndrho/(3.0_dp*my_rho))*pullback
+               e_ndrho_pbe = e_ndrho_pbe*(1.0_dp + pullback)
             END IF
 
             ! ** Finally we get the LDA part
@@ -562,8 +569,8 @@ CONTAINS
       INTEGER                                            :: ip
       REAL(dp) :: dFermi_dlaplace_rho, dFermi_dndrho, dFermi_drho, dFermi_dtau, e_0_br, e_0_lda, &
          e_0_pbe, e_laplace_rho_br, e_ndrho_br, e_ndrho_pbe, e_rho_br, e_rho_lda, e_rho_pbe, &
-         e_tau_br, Fermi, Fx, my_laplace_rho, my_ndrho, my_rho, my_tau, ss, ss2, sscale, t1, t15, &
-         t16, t2, t3, t4, t5, t6, t7, t8, t9, yval
+         e_tau_br, Fermi, Fx, my_laplace_rho, my_ndrho, my_rho, my_tau, pullback, ss, ss2, sscale, &
+         t1, t15, t16, t2, t3, t4, t5, t6, t7, t8, t9, yval
 
 !$OMP     DO
 
@@ -643,6 +650,13 @@ CONTAINS
                CALL xpbe_hole_t_c_lr_lda_calc_2(e_0_pbe, e_rho_pbe, e_ndrho_pbe, &
                                                 my_rho, &
                                                 my_ndrho, sscale, sx, R, grad_deriv)
+            END IF
+            IF (grad_deriv >= 1 .AND. ss > scutoff) THEN
+               ! Pull back g_eff = g*f(s), s = g/(2*k_F*rho), through the large-s scaling.
+               ! The generated expressions differentiate at fixed f(s).
+               pullback = (-smax*ss2 + 3.0_dp*sconst)/(smax*ss2 - sconst)
+               e_rho_pbe = e_rho_pbe - e_ndrho_pbe*(4.0_dp*my_ndrho/(3.0_dp*my_rho))*pullback
+               e_ndrho_pbe = e_ndrho_pbe*(1.0_dp + pullback)
             END IF
 
             e_0_pbe = 0.5_dp*e_0_pbe
