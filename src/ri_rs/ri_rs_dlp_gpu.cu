@@ -7,12 +7,12 @@
 
 #include "../offload/offload_blas.h"
 #include "../offload/offload_library.h"
-#include "ri_rs_dlp_common.h"
 #include <algorithm>
 #include <atomic>
 #include <climits>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <vector>
 
 #if defined(_OMP_H)
@@ -69,9 +69,16 @@ struct Workspace {
   template <typename T> bool allocate(T *&p, size_t n) {
     if (!n || n > left / sizeof(T))
       return false;
-    // Grow the ownership list before acquiring a device allocation.
-    if (buffers.size() == buffers.capacity())
-      buffers.reserve(std::max(size_t(16), 2 * buffers.size()));
+    // Recording ownership must not allocate after device memory is acquired.
+    if (buffers.size() == buffers.capacity()) {
+      if (buffers.size() > buffers.max_size() / 2)
+        return false;
+      try {
+        buffers.reserve(std::max(size_t(16), 2 * buffers.size()));
+      } catch (const std::bad_alloc &) {
+        return false;
+      }
+    }
     void *ptr = nullptr;
     auto status = offloadTryMallocOnStream(&ptr, n * sizeof(T), stream, false);
     if (status == offloadErrorMemoryAllocation) {
@@ -511,343 +518,355 @@ extern "C" void ri_rs_dlp_finish(Batch *s, double *output) {
   delete s;
 }
 
+// Stream-local storage. Initial uploads complete before the caller's tables
+// go out of scope. Subsequent transfers are ordered with BLAS on this stream.
+extern "C" Workspace *ri_rs_workspace(size_t bytes, bool blas) {
+  try {
+    return bytes ? new Workspace(bytes, blas) : nullptr;
+  } catch (const std::bad_alloc &) {
+    return nullptr;
+  }
+}
+
+extern "C" void ri_rs_release(Workspace *s) { delete s; }
+
+extern "C" void *ri_rs_buffer(Workspace *s, size_t bytes, const void *src,
+                              size_t *left) {
+  unsigned char *dst = nullptr;
+  if (!*left || !s->allocate(dst, bytes)) {
+    *left = 0;
+    return nullptr;
+  }
+  if (src) {
+    offloadMemcpyAsyncHtoD(dst, src, bytes, s->stream);
+    offloadStreamSynchronize(s->stream);
+  } else {
+    offloadMemsetAsync(dst, 0, bytes, s->stream);
+  }
+  *left = s->left;
+  return dst;
+}
+
+extern "C" void ri_rs_upload(Workspace *s, void *dst, const void *src,
+                             size_t n) {
+  offloadMemcpyAsyncHtoD(dst, src, n, s->stream);
+}
+
+extern "C" void ri_rs_read(Workspace *s, double *dst, const double *src,
+                           size_t n) {
+  OFFLOAD_CHECK(offloadGetLastError());
+  offloadMemcpyAsyncDtoH(dst, src, n * sizeof(double), s->stream);
+  offloadStreamSynchronize(s->stream);
+}
+
+extern "C" void ri_rs_gemm(Workspace *s, char ta, char tb, int m, int n, int k,
+                           const double *a, int lda, const double *b, int ldb,
+                           double beta, double *c, int count, int stride_b) {
+  const auto op_a = ta == 'N' ? OFFLOAD_BLAS_OP_N : OFFLOAD_BLAS_OP_T;
+  const auto op_b = tb == 'N' ? OFFLOAD_BLAS_OP_N : OFFLOAD_BLAS_OP_T;
+  if (count == 1)
+    offload_blasDgemm(s->blas, op_a, op_b, m, n, k, &one, a, lda, b, ldb, &beta,
+                      c, m);
+  else
+    offload_blasDgemmStridedBatched(s->blas, op_a, op_b, m, n, k, &one, a, lda,
+                                    size_t(lda) * (ta == 'N' ? k : m), b, ldb,
+                                    stride_b, &beta, c, m, size_t(m) * n,
+                                    count);
+}
+
 namespace {
+// Each column has a centre and an index into a static map. An optional
+// byte mask selects points followed by rows for each column.
+struct Panel {
+  int ng, nl, npoints, count, k, offset;
+  int index[16];
+  double center[16][3];
+  const double *points;
+  const int *rows;
+  const int8_t *mask;
 
-struct GpuCoefficients final : Workspace {
-  using Workspace::Workspace;
-  Image *images = nullptr;
-  Basis *basis = nullptr;
-  double *ao = nullptr, *grad = nullptr, *ri = nullptr;
-  std::vector<double *> transforms;
-
-  template <typename T> bool upload(T *&dst, const T *src, size_t n) {
-    if (!allocate(dst, n))
-      return false;
-    offloadMemcpyAsyncHtoD(dst, src, n * sizeof(T), stream);
-    return true;
+  dim3 blocks(size_t n) const {
+    return dim3((n + threads - 1) / threads, count);
+  }
+  __device__ int row(int j, size_t l) const {
+    return rows[size_t(index[j]) * nl + l];
+  }
+  __device__ bool active(int j, size_t i) const {
+    return !mask || mask[j * (size_t(ng) + nl) + i];
   }
 };
 
-__global__ void ao_values(View v) {
-  const int j = blockIdx.y, id = v.selected[j];
-  const auto &basis = v.basis[id];
-  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
-  if (i >= size_t(v.ng) * basis.nao)
-    return;
-  const int g = i % v.ng, mu = i / v.ng;
-  evaluate_ao(&v, &basis, j, mu, g, nullptr);
+__device__ size_t thread_index() {
+  return size_t(blockIdx.x) * blockDim.x + threadIdx.x;
 }
 
-// The host has already combined the spherical coefficients and selection
-// into the primitive-to-RI transformation. Screen before interpolation.
-__global__ void ri_values(View v) {
-  const int j = blockIdx.y, id = v.selected[j];
-  const auto &b = v.basis[id];
-  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
-  if (i >= size_t(v.ng) * b.nraw)
-    return;
-  const int g = i % v.ng;
-  double r[3], r2, value = 0;
-  if (ri_point(&v, &b, id, g, r, &r2)) {
-    const auto &t = b.ri[i / v.ng];
-    value = evaluate_ri(&t, r, radial(&b, &t, r2));
+struct Term {
+  int power[3] = {}, table = 0;
+  double alpha = 0, weight = 0;
+};
+
+struct Basis {
+  int nodes, stride, nraw;
+  double omega;
+  const int *first;
+  const Term *gto, *raw;
+  const double *nodes_x, *moments;
+};
+
+__device__ double relative_position(const double *point, const double *center,
+                                    double *r) {
+  double r2 = 0;
+  for (int d = 0; d < 3; ++d) {
+    r[d] = point[d] - center[d];
+    r2 += r[d] * r[d];
   }
-  v.products[size_t(j) * v.ng * b.nraw + i] = value;
+  return r2;
 }
 
-template <bool ao> __global__ void gather_rows(View v) {
-  const int j = blockIdx.y, id = v.selected[j];
-  const int k = ao ? v.basis[id].nao : v.basis[id].np;
-  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
-  if (i >= size_t(k) * v.nl)
+__device__ double power(double x, int n) {
+  double value = 1;
+  for (int i = 0; i < n; ++i)
+    value *= x;
+  return value;
+}
+
+__device__ double monomial(const Term &t, const double *r, int deriv = -1) {
+  double p = 1;
+  for (int d = 0; d < 3; ++d)
+    p *= power(r[d], t.power[d] - (d == deriv));
+  return p;
+}
+
+// Stack values and gradients in a single column with leading dimension 4*ng.
+__global__ void eval_gto_on_points(Panel p, Basis b, double cutoff2,
+                                   double *a) {
+  const int j = blockIdx.y;
+  const size_t i = thread_index();
+  if (i >= size_t(p.ng) * p.k)
     return;
-  gather_row(&v, j, k, i, ao);
+  const size_t g = i % p.ng, mu = i / p.ng;
+  double r[3], value = 0, grad[3] = {};
+  if (g < size_t(p.npoints)) {
+    const double r2 = relative_position(p.points + 3 * g, p.center[j], r);
+    if (r2 <= cutoff2) {
+      for (int k = b.first[mu]; k < b.first[mu + 1]; ++k) {
+        const Term &t = b.gto[k];
+        const double poly = monomial(t, r), e = exp(-t.alpha * r2);
+        value += t.weight * poly * e;
+        for (int d = 0; d < 3; ++d) {
+          const double dp = t.power[d] ? t.power[d] * monomial(t, r, d) : 0;
+          grad[d] += t.weight * e * (dp - 2 * t.alpha * r[d] * poly);
+        }
+      }
+    }
+  }
+  double *column = a + 4 * size_t(p.ng) * (size_t(j) * p.k + mu);
+  column[g] = value;
+  for (int d = 0; d < 3; ++d)
+    column[p.ng + 3 * g + d] = grad[d];
 }
 
-__device__ double block_max(double x) {
+// Same nearest-node, sixth-order moment expansion as
+// evaluate_short_radial_table. Beyond the table the upward recurrence is stable
+// (verified at setup).
+__device__ double radial(const Basis &b, const Term &t, double r2) {
+  const double x = t.alpha * r2;
+  const int l = t.power[0] + t.power[1] + t.power[2];
+  int lo = 0, hi = b.nodes - 1;
+  if (x <= b.nodes_x[hi]) {
+    while (hi - lo > 1) {
+      const int mid = lo + (hi - lo) / 2;
+      if (x < b.nodes_x[mid])
+        hi = mid;
+      else
+        lo = mid;
+    }
+    const int ix = b.nodes_x[hi] - x < x - b.nodes_x[lo] ? hi : lo;
+    const double dx = b.nodes_x[ix] - x;
+    const double *table = b.moments + t.table + size_t(b.stride) * ix + l;
+    double value = table[6];
+    for (int k = 5; k >= 0; --k)
+      value = table[k] + dx * value * (1.0 / (k + 1));
+    return value;
+  }
+  constexpr double pi = 3.14159265358979323846;
+  const double ratio = b.omega * b.omega / (t.alpha + b.omega * b.omega);
+  const double root = sqrt(x), scale = 2 * pi / t.alpha;
+  double p = sqrt(ratio);
+  double value = scale * sqrt(pi) / (2 * root) * (erfc(p * root) - erfc(root));
+  const double upper = exp(-x), lower = exp(-ratio * x);
+  for (int k = 1; k <= l; ++k) {
+    value = ((2 * k - 1) * value + scale * (p * lower - upper)) / (2 * x);
+    p *= ratio;
+  }
+  return value;
+}
+
+__global__ void eval_radial_on_points(Panel p, Basis b, double *a) {
+  const int j = blockIdx.y;
+  const size_t i = thread_index();
+  if (i >= size_t(p.ng) * b.nraw)
+    return;
+  const size_t g = i % p.ng;
+  double r[3], value = 0;
+  if (g < size_t(p.npoints) && p.active(j, g)) {
+    const double r2 = relative_position(p.points + 3 * g, p.center[j], r);
+    const Term &t = b.raw[i / p.ng];
+    value = radial(b, t, r2) * monomial(t, r);
+  }
+  a[size_t(j) * p.ng * b.nraw + i] = value;
+}
+
+__global__ void gather_rows(Panel p, const double *src, double *dest) {
+  const int j = blockIdx.y;
+  const size_t i = thread_index();
+  if (i >= size_t(p.k) * p.nl)
+    return;
+  const size_t l = i % p.nl;
+  const int offset = p.row(j, l);
+  dest[size_t(j) * p.k * p.nl + i] =
+      offset >= 0 && p.active(j, p.ng + l) ? src[size_t(offset) + i / p.nl] : 0;
+}
+
+template <bool maximum> __device__ double reduce_block(double x) {
   __shared__ double values[threads];
   values[threadIdx.x] = x;
   __syncthreads();
-  for (int n = threads / 2; n > 0; n /= 2) {
-    if (threadIdx.x < n)
-      values[threadIdx.x] = fmax(values[threadIdx.x], values[threadIdx.x + n]);
+  for (int n = threads / 2; n; n /= 2) {
+    if (threadIdx.x < n) {
+      double &a = values[threadIdx.x], b = values[threadIdx.x + n];
+      a = maximum ? fmax(a, b) : a + b;
+    }
     __syncthreads();
   }
   return values[0];
 }
 
-// Weight the gradient once, retaining the unweighted row maxima for screening.
-__global__ void gradient_max(View v) {
-  const int l = blockIdx.x;
+__global__ void weight_gradient(size_t ng, double factor, const double *a,
+                                double *f, double *grad, double *maxima) {
+  const size_t l = blockIdx.x;
+  const double *column = a + 4 * l * ng;
   double peak = 0;
-  for (int g = threadIdx.x; g < v.ng; g += threads)
-    peak = fmax(peak, weight_gradient(&v, l, g));
-  peak = block_max(peak);
-  if (!threadIdx.x)
-    v.row_max[l] = peak;
-}
-
-// One block per RI centre finds the largest field among its lattice rows.
-__global__ void screen_images(View v) {
-  const int id = v.first + blockIdx.x;
-  const auto &b = v.basis[id];
-  const auto &image = v.images[id];
-  double peak = 0;
-  for (size_t l = threadIdx.x; l < size_t(v.nl); l += threads)
-    if (image.rows[l] >= 0)
-      peak = fmax(peak, v.row_max[l]);
-  peak = block_max(peak);
-  if (!threadIdx.x)
-    v.peak[id] = screen_ri(&v, &b, id, peak);
-}
-
-// Sum U in lattice order. An image occurs at most once in a cube.
-__global__ void accumulate(View v) {
-  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
-  const size_t size = size_t(v.nl) * v.ng;
-  if (i < size) {
-    double x = v.u[i];
-    for (int j = 0; j < v.count; ++j)
-      x += v.products[size_t(j) * size + i];
-    v.u[i] = x;
+  for (size_t g = threadIdx.x; g < ng; g += threads) {
+    const size_t i = l * ng + g;
+    peak = fmax(peak, column[g] * column[g]);
+    f[i] = factor * column[g];
+    for (int d = 0; d < 3; ++d)
+      grad[3 * i + d] = f[i] * column[ng + 3 * g + d];
   }
-  if (i < 3 * size_t(v.count)) {
-    const int image = v.images[v.selected[i / 3]].force;
-    v.forces[3 * size_t(image) + i % 3] += v.terms[i];
+  peak = reduce_block<true>(peak);
+  if (!threadIdx.x)
+    maxima[l] = peak;
+}
+
+__global__ void multiply(size_t n, const double *x, double *y) {
+  const size_t i = thread_index();
+  if (i < n)
+    y[i] *= x[i];
+}
+
+// Sum columns and scatter the corresponding triples at distinct indices.
+__global__ void sum_columns(Panel p, const double *a, double *sum, bool add,
+                            const double *x, double *y) {
+  const size_t i = thread_index();
+  const size_t n = size_t(p.ng) * p.nl;
+  if (i < n) {
+    double value = add ? sum[i] : 0;
+    for (int j = 0; j < p.count; ++j)
+      value += a[size_t(j) * n + i];
+    sum[i] = value;
   }
+  if (i < 3 * size_t(p.count))
+    y[3 * (size_t(p.offset) + p.index[i / 3]) + i % 3] += x[i];
 }
 
-__global__ void weight_potential(View v) {
-  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
-  if (i < size_t(v.nl) * v.ng)
-    v.u[i] *= v.f[i];
-}
-
-// X(l,mu) is contracted with the gradients at the interpolation points.
-// Each grid row has a single writer, independent of the image batch width.
-__global__ void grid_forces(View v) {
-  const size_t l = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
-  if (l >= size_t(v.nl))
+// Row-wise dot products with packed 3-vectors. One writer per output row.
+__global__ void dot_rows(Panel p, const double *a, const double *x, double *tmp,
+                         double *sum) {
+  const size_t l = thread_index();
+  if (l >= size_t(p.nl))
     return;
-  for (int j = 0; j < v.count; ++j) {
-    grid_terms(&v, j, v.basis[v.selected[j]].nao, l, l);
+  for (int j = 0; j < p.count; ++j) {
+    const int offset = p.row(j, l);
+    double term[3] = {};
+    if (offset >= 0)
+      for (int k = 0; k < p.k; ++k)
+        for (int d = 0; d < 3; ++d)
+          term[d] += x[(size_t(j) * p.k + k) * p.nl + l] *
+                     a[3 * (size_t(offset) + k) + d];
+    for (int d = 0; d < 3; ++d) {
+      sum[3 * l + d] += term[d];
+      tmp[3 * (size_t(j) * p.nl + l) + d] = term[d];
+    }
   }
 }
 
-__global__ void centre_forces(View v) {
-  const int j = blockIdx.x, id = v.selected[j];
-  const size_t n = size_t(v.ng) * v.basis[id].nao;
-  const int d = blockIdx.y;
-  const double sum = centre_terms(&v, j, n, d, threadIdx.x, threads);
-  __shared__ double partial[threads];
-  partial[threadIdx.x] = sum;
-  __syncthreads();
-  for (int stride = threads / 2; stride; stride /= 2) {
-    if (threadIdx.x < stride)
-      partial[threadIdx.x] += partial[threadIdx.x + stride];
-    __syncthreads();
+// Reduce each column of triples together with a strided vector dot product.
+__global__ void dot_columns(Panel p, const double *a, const double *x,
+                            const double *tmp, double alpha, double *sum) {
+  const size_t j = blockIdx.x, d = blockIdx.y, n = size_t(p.ng) * p.k;
+  double value = 0;
+  for (size_t i = threadIdx.x; i < n; i += threads) {
+    const size_t g = i % p.ng;
+    const size_t q = j * n + i;
+    value += x[q] * a[4 * (q - g) + p.ng + 3 * g + d];
   }
+  for (size_t l = threadIdx.x; l < size_t(p.nl); l += threads)
+    value += tmp[3 * (j * p.nl + l) + d];
+  value = reduce_block<false>(value);
   if (!threadIdx.x)
-    v.forces[3 * size_t(v.images[id].force) + d] -= partial[0];
+    sum[3 * (size_t(p.offset) + p.index[j]) + d] += alpha * value;
 }
-
-void gpu_gemm(void *handle, char ta, char tb, int m, int n, int k,
-              const double *a, int lda, const double *b, int ldb, double *c,
-              int ldc, bool add) {
-  offload_blasDgemm(static_cast<offload_blasHandle>(handle),
-                    ta == 'N' ? OFFLOAD_BLAS_OP_N : OFFLOAD_BLAS_OP_T,
-                    tb == 'N' ? OFFLOAD_BLAS_OP_N : OFFLOAD_BLAS_OP_T, m, n, k,
-                    &one, a, lda, b, ldb, add ? &one : &zero, c, ldc);
-}
-
-struct GpuWorker final : Worker, Workspace {
-  GpuWorker(const Coefficients *s, const GpuCoefficients &gpu)
-      : Worker{}, Workspace(gpu.left / s->config.workers), gpu(gpu),
-        peaks(s->count) {
-    coeff = s;
-    peak = peaks.data();
-    v.nl = s->config.nl;
-    v.ng = s->config.ng;
-    contract = [](Worker *w, Stage stage, const Atom *atom, bool add) {
-      static_cast<GpuWorker *>(w)->panel(stage, *atom, add);
-    };
-    screen = [](Worker *w) { static_cast<GpuWorker *>(w)->screen_rows(); };
-    weight = [](Worker *w) { static_cast<GpuWorker *>(w)->weight_rows(); };
-    finish = [](Worker *w, double *terms) {
-      auto *s = static_cast<GpuWorker *>(w);
-      s->copy_forces(terms);
-      delete s;
-    };
-  }
-  const GpuCoefficients &gpu;
-  std::vector<double> peaks;
-  double *points = nullptr;
-  // The largest panel determines the width. Reuse the product buffer for
-  // the field, primitive RI values, screened products and adjoint Y.
-  bool layout(Layout &plan, size_t n) {
-    const auto &c = coeff->config;
-    const size_t size = size_t(v.nl) * v.ng;
-    const size_t a = v.ng * std::max(4 * size_t(coeff->nao), size_t(coeff->np));
-    const size_t b = size_t(v.nl) * std::max(coeff->nao, coeff->np);
-    const size_t raw = size_t(v.ng) * coeff->nraw;
-    if (std::max({a, b, raw, size}) > INT_MAX / n || size > INT_MAX / 4)
-      return false;
-    const size_t product = std::max({4 * size, n * size, n * raw, n * a / 4});
-    return plan.add(points, 3 * size_t(v.ng)) && plan.add(v.a, n * a) &&
-           plan.add(v.b, n * b) && plan.add(v.products, product) &&
-           plan.add(v.f, size) && plan.add(v.grad, 3 * size) &&
-           plan.add(v.u, size) && plan.add(v.row_max, v.nl) &&
-           plan.add(v.peak, peaks.size()) && plan.add(v.scale, peaks.size()) &&
-           plan.add(v.terms, 3 * n * v.nl) &&
-           plan.add(v.forces, 3 * (size_t(c.nimages) + v.nl));
-  }
-
-  void panel(Stage stage, const Atom &atom, bool add) {
-    const auto &basis = atom.basis;
-    const int nl = v.nl, ng = v.ng, size = nl * ng;
-    const int count = v.count;
-    const bool ri = stage == DLP_POTENTIAL;
-    const int k = ri ? basis.np : basis.nao;
-    const auto grid = [count](size_t n) {
-      return dim3((size_t(n) + threads - 1) / threads, count);
-    };
-    // Only a non-empty field needs coordinates. The screening barrier
-    // completes this transfer before the caller can reuse the cube.
-    if (stage == DLP_FIELD && !add) {
-      offloadMemcpyAsyncHtoD(points, v.cube.points,
-                             3 * size_t(v.cube.npoints) * sizeof(double),
-                             stream);
-      v.cube.points = nullptr;
-    }
-    if (ri) {
-      const int raw = basis.nraw;
-      ri_values<<<grid(size_t(ng) * raw), threads, 0, stream>>>(v);
-      // All images in a panel use the same atomic selection matrix.
-      offload_blasDgemmStridedBatched(
-          blas, OFFLOAD_BLAS_OP_N, OFFLOAD_BLAS_OP_N, ng, k, raw, &one,
-          v.products, ng, size_t(ng) * raw, gpu.transforms[v.selected[0]], raw,
-          0, &zero, v.a, ng, size_t(ng) * k, count);
-      gather_rows<false><<<grid(size_t(nl) * k), threads, 0, stream>>>(v);
-      offload_blasDgemmStridedBatched(
-          blas, OFFLOAD_BLAS_OP_N, OFFLOAD_BLAS_OP_T, ng, nl, k, &one, v.a, ng,
-          size_t(ng) * k, v.b, nl, size_t(nl) * k, &zero, v.products, ng, size,
-          count);
-      offload_blasDgemm(blas, OFFLOAD_BLAS_OP_N, OFFLOAD_BLAS_OP_N, 3, count,
-                        size, &one, v.grad, 3, v.products, size, &zero, v.terms,
-                        3);
-      const size_t n = std::max(size, 3 * count);
-      accumulate<<<(n + threads - 1) / threads, threads, 0, stream>>>(v);
-    } else {
-      ao_values<<<grid(size_t(ng) * k), threads, 0, stream>>>(v);
-      gather_rows<true><<<grid(size_t(nl) * k), threads, 0, stream>>>(v);
-
-      contract_ao(&v, stage, count * k, add, gpu_gemm, blas);
-      if (stage == DLP_ADJOINT) {
-        grid_forces<<<(size_t(nl) + threads - 1) / threads, threads, 0,
-                      stream>>>(v);
-        centre_forces<<<dim3(count, 3), threads, 0, stream>>>(v);
-      }
-    }
-    OFFLOAD_CHECK(offloadGetLastError());
-  }
-
-  void screen_rows() {
-    gradient_max<<<v.nl, threads, 0, stream>>>(v);
-    for (const Atom *atom = coeff->atoms; atom; atom = atom->next) {
-      v.first = atom->first_ri;
-      if (atom->end > v.first)
-        screen_images<<<atom->end - v.first, threads, 0, stream>>>(v);
-    }
-    OFFLOAD_CHECK(offloadGetLastError());
-    offloadMemcpyAsyncDtoH(peaks.data(), v.peak, peaks.size() * sizeof(double),
-                           stream);
-    offloadStreamSynchronize(stream);
-  }
-
-  void weight_rows() {
-    const size_t size = size_t(v.ng) * v.nl;
-    weight_potential<<<(size + threads - 1) / threads, threads, 0, stream>>>(v);
-  }
-
-  void copy_forces(double *terms) {
-    offloadMemcpyAsyncDtoH(
-        terms, v.forces,
-        3 * (size_t(coeff->config.nimages) + v.nl) * sizeof(double), stream);
-    offloadStreamSynchronize(stream);
-  }
-};
-
 } // namespace
 
-extern "C" Worker *ri_rs_dlp_gpu_worker(const Coefficients *coeff) try {
-  const auto &gpu = *static_cast<const GpuCoefficients *>(coeff->device);
-  const auto &c = coeff->config;
-  std::unique_ptr<GpuWorker> s(new GpuWorker(coeff, gpu));
-  auto &v = s->v;
-  v.ao = gpu.ao;
-  v.grad_ao = gpu.grad;
-  v.ri = gpu.ri;
-  v.images = gpu.images;
-  v.basis = gpu.basis;
-  for (s->width = DLP_BATCH; s->width; --s->width) {
-    Layout plan;
-    if (s->layout(plan, s->width) && plan.bytes <= s->left)
-      break;
-  }
-  Layout device{s.get()};
-  if (!s->width || !s->layout(device, s->width))
-    return nullptr;
-  v.points = s->points;
-  v.grid = v.forces + 3 * size_t(c.nimages);
-  offloadMemsetAsync(
-      v.forces, 0, 3 * (size_t(c.nimages) + c.nl) * sizeof(double), s->stream);
-  return s.release();
-} catch (const std::bad_alloc &) {
-  return nullptr;
+extern "C" void ri_rs_gto(Workspace *s, const Panel *p, const Basis *b,
+                          double cutoff2, double *a) {
+  eval_gto_on_points<<<p->blocks(size_t(p->ng) * p->k), threads, 0,
+                       s->stream>>>(*p, *b, cutoff2, a);
 }
 
-extern "C" void *ri_rs_dlp_upload(const Coefficients *coeff) try {
-  const auto &c = coeff->config;
-  const size_t available = c.budget / sizeof(double);
-  if (c.nb > available || c.na > (available - c.nb) / 4)
-    return nullptr;
-  // Keep both staging lists alive until the workspace has drained its
-  // stream, including a failed allocation halfway through the upload.
-  std::vector<Basis> basis(coeff->count);
-  std::vector<Image> images(coeff->images, coeff->images + coeff->count);
-  std::unique_ptr<GpuCoefficients> s(new GpuCoefficients(c.budget, false));
-  s->transforms.resize(coeff->count);
-  if (!s->upload(s->ao, c.ao, c.na) || !s->upload(s->grad, c.grad, 3 * c.na) ||
-      !s->upload(s->ri, c.ri, c.nb))
-    return nullptr;
-  for (const Atom *atom = coeff->atoms; atom; atom = atom->next) {
-    const Basis &host = atom->basis;
-    Basis b = host;
-    int *rows = nullptr;
-    const size_t n = atom->end - atom->first_ao;
-    if (!b.nodes || !s->upload(b.first, host.first, size_t(b.nao) + 1) ||
-        !s->upload(b.ao, host.ao, b.nterms) ||
-        !s->upload(b.ri, host.ri, b.nraw) ||
-        !s->upload(b.nodes_x, host.nodes_x, b.nodes) ||
-        !s->upload(b.moments, host.moments, b.nmoments) ||
-        !s->upload(b.transform, host.transform, size_t(b.nraw) * b.np) ||
-        !s->upload(rows, atom->rows, n * c.nl))
-      return nullptr;
-    for (int i = atom->first_ao; i < atom->end; ++i) {
-      images[i].rows = rows + size_t(i - atom->first_ao) * c.nl;
-      basis[i] = b;
-      s->transforms[i] = b.transform;
-    }
-  }
-  if (!s->upload(s->images, images.data(), images.size()) ||
-      !s->upload(s->basis, basis.data(), basis.size()))
-    return nullptr;
-  offloadStreamSynchronize(s->stream);
-  return s.release();
-} catch (const std::bad_alloc &) {
-  return nullptr;
+extern "C" void ri_rs_radial(Workspace *s, const Panel *p, const Basis *b,
+                             double *a) {
+  eval_radial_on_points<<<p->blocks(size_t(p->ng) * b->nraw), threads, 0,
+                          s->stream>>>(*p, *b, a);
 }
 
-extern "C" void ri_rs_dlp_release(void *device) {
-  delete static_cast<GpuCoefficients *>(device);
+extern "C" void ri_rs_gather(Workspace *s, const Panel *p, const double *a,
+                             double *x) {
+  gather_rows<<<p->blocks(size_t(p->nl) * p->k), threads, 0, s->stream>>>(*p, a,
+                                                                          x);
+}
+
+extern "C" void ri_rs_weight(Workspace *s, int ng, int nl, double factor,
+                             const double *a, double *f, double *grad,
+                             double *maxima) {
+  weight_gradient<<<nl, threads, 0, s->stream>>>(ng, factor, a, f, grad,
+                                                 maxima);
+}
+
+extern "C" void ri_rs_multiply(Workspace *s, int n, const double *x,
+                               double *y) {
+  multiply<<<(size_t(n) + threads - 1) / threads, threads, 0, s->stream>>>(n, x,
+                                                                           y);
+}
+
+extern "C" void ri_rs_sum(Workspace *s, const Panel *p, const double *a,
+                          double *sum, bool add, const double *x, double *y) {
+  const size_t n = std::max(size_t(p->ng) * p->nl, 3 * size_t(p->count));
+  sum_columns<<<(n + threads - 1) / threads, threads, 0, s->stream>>>(
+      *p, a, sum, add, x, y);
+}
+
+extern "C" void ri_rs_dot_rows(Workspace *s, const Panel *p, const double *a,
+                               const double *x, double *tmp, double *sum,
+                               int offset) {
+  dot_rows<<<(size_t(p->nl) + threads - 1) / threads, threads, 0, s->stream>>>(
+      *p, a, x, tmp, sum + 3 * size_t(offset));
+}
+
+extern "C" void ri_rs_dot_columns(Workspace *s, const Panel *p, const double *a,
+                                  const double *x, const double *tmp,
+                                  double alpha, double *sum) {
+  dot_columns<<<dim3(p->count, 3), threads, 0, s->stream>>>(*p, a, x, tmp,
+                                                            alpha, sum);
 }

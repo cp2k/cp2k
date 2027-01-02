@@ -6,18 +6,13 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Numerical RI-RS quadrature batches and shared CPU/GPU derivative workers.
+!> \brief GPU batches for numerical RI-RS quadrature. A disabled handle leaves the work to the host.
 ! **************************************************************************************************
 MODULE ri_rs_dlp_gpu
    USE basis_set_types,                 ONLY: gto_basis_set_type
-   USE iso_c_binding,                   ONLY: c_associated,&
-                                              c_bool,&
-                                              c_double,&
-                                              c_int,&
-                                              c_loc,&
-                                              c_null_ptr,&
-                                              c_ptr,&
-                                              c_size_t
+   USE iso_c_binding,                   ONLY: &
+        c_associated, c_bool, c_char, c_double, c_int, c_int8_t, c_loc, c_null_ptr, c_ptr, &
+        c_size_t, c_sizeof
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE local_gemm_api,                  ONLY: local_gemm_device_bytes
@@ -36,9 +31,61 @@ MODULE ri_rs_dlp_gpu
    PRIVATE
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_dlp_gpu'
 
+   INTEGER, PARAMETER :: max_panel = 16
+
+   TYPE, BIND(C) :: dlp_term
+      INTEGER(c_int) :: power(3) = 0, table = 0
+      REAL(c_double) :: alpha = 0, weight = 0
+   END TYPE dlp_term
+
+   TYPE, BIND(C) :: dlp_basis
+      INTEGER(c_int) :: nodes, stride, nraw
+      REAL(c_double) :: omega
+      TYPE(c_ptr) :: first, gto, raw, nodes_x, moments
+   END TYPE dlp_basis
+
+   TYPE, BIND(C) :: dlp_panel
+      INTEGER(c_int) :: ng, nl, npoints, count, k, offset
+      INTEGER(c_int) :: index(max_panel) = 0
+      REAL(c_double) :: center(3, max_panel) = 0.0_dp
+      TYPE(c_ptr) :: points, rows, mask = c_null_ptr
+   END TYPE dlp_panel
+
+   TYPE :: image_set
+      INTEGER :: offset, k
+      REAL(dp), ALLOCATABLE :: center(:, :)
+      INTEGER, ALLOCATABLE :: active(:)
+      TYPE(c_ptr) :: rows
+   END TYPE image_set
+
+   TYPE :: atom_data
+      TYPE(image_set) :: ao, ri
+      TYPE(dlp_basis) :: basis
+      TYPE(c_ptr) :: transform
+      REAL(dp) :: radius, bound, decay
+      LOGICAL, ALLOCATABLE :: present(:, :)
+   END TYPE atom_data
+
+   TYPE :: derivative_data
+      INTEGER :: workers, nl, ng, nimages
+      INTEGER(c_size_t) :: left
+      REAL(dp) :: factor, threshold
+      TYPE(c_ptr) :: ao, grad, ri
+      TYPE(atom_data), ALLOCATABLE :: atoms(:)
+   END TYPE derivative_data
+
+   TYPE :: derivative_buffers
+      INTEGER :: width
+      TYPE(c_ptr) :: points, a, b, products, f, grad, u, maxima, terms, output, mask
+      REAL(dp), ALLOCATABLE :: row_max(:)
+      INTEGER(c_int8_t), ALLOCATABLE :: selected(:, :)
+   END TYPE derivative_buffers
+
    TYPE, PUBLIC :: dlp_gpu_type
       PRIVATE
       TYPE(c_ptr) :: handle = c_null_ptr
+      TYPE(derivative_data), ALLOCATABLE :: data
+      TYPE(derivative_buffers), ALLOCATABLE :: work
    CONTAINS
       PROCEDURE :: active
    END TYPE dlp_gpu_type
@@ -132,80 +179,92 @@ MODULE ri_rs_dlp_gpu
       END SUBROUTINE ri_rs_dlp_finish
    END INTERFACE
 
-#endif
-
-   ! Shared coefficients and primitive tables are prepared before OpenMP starts.
-   TYPE, BIND(C) :: dlp_derivative_config
-      INTEGER(c_int) :: workers = 0, nl = 0, ng = 0, nimages = 0
-      INTEGER(c_size_t) :: budget = 0, na = 0, nb = 0
-      REAL(c_double) :: factor = 0, threshold = 0
-      TYPE(c_ptr) :: ao = c_null_ptr, grad = c_null_ptr, ri = c_null_ptr
-   END TYPE dlp_derivative_config
-
-   TYPE, BIND(C) :: dlp_term
-      INTEGER(c_int) :: power(3) = 0
-      INTEGER(c_size_t) :: table = 0
-      REAL(c_double) :: alpha = 0, weight = 0
-   END TYPE dlp_term
-
-   TYPE, BIND(C) :: dlp_basis
-      INTEGER(c_int) :: nao = 0, np = 0, nraw = 0, nterms = 0, nodes = 0, stride = 0
-      INTEGER(c_size_t) :: nmoments = 0
-      REAL(c_double) :: cutoff = 0, bound = 0, decay = 0, omega = 0
-      TYPE(c_ptr) :: first = c_null_ptr, ao = c_null_ptr, ri = c_null_ptr
-      TYPE(c_ptr) :: nodes_x = c_null_ptr, moments = c_null_ptr, transform = c_null_ptr
-   END TYPE dlp_basis
-
-   TYPE, BIND(C) :: dlp_images
-      INTEGER(c_int) :: count = 0, first = 0
-      TYPE(c_ptr) :: centers = c_null_ptr, offsets = c_null_ptr
-   END TYPE dlp_images
-
-   TYPE, BIND(C) :: dlp_cube
-      INTEGER(c_int) :: npoints = 0
-      REAL(c_double) :: center(3) = 0, radius = 0
-      TYPE(c_ptr) :: points = c_null_ptr
-   END TYPE dlp_cube
-
+   ! Device addresses are opaque. Only read synchronizes a sequence of kernels.
    INTERFACE
-      FUNCTION ri_rs_dlp_coefficients(config) RESULT(coeff) BIND(C)
-         IMPORT :: c_ptr, dlp_derivative_config
-         TYPE(dlp_derivative_config), INTENT(IN) :: config
-         TYPE(c_ptr) :: coeff
-      END FUNCTION ri_rs_dlp_coefficients
-      FUNCTION ri_rs_dlp_basis(coeff, basis, ao, ri) RESULT(ok) BIND(C)
-         IMPORT :: c_ptr, c_bool, dlp_basis, dlp_images
-         LOGICAL(c_bool) :: ok
-         TYPE(c_ptr), VALUE :: coeff
+      FUNCTION ri_rs_workspace(bytes, blas) RESULT(handle) BIND(C)
+         IMPORT :: c_size_t, c_bool, c_ptr
+         INTEGER(c_size_t), VALUE :: bytes
+         LOGICAL(c_bool), VALUE :: blas
+         TYPE(c_ptr) :: handle
+      END FUNCTION ri_rs_workspace
+      SUBROUTINE ri_rs_release(s) BIND(C)
+         IMPORT :: c_ptr
+         TYPE(c_ptr), VALUE :: s
+      END SUBROUTINE ri_rs_release
+      FUNCTION ri_rs_buffer(s, bytes, src, left) RESULT(dst) BIND(C)
+         IMPORT :: c_ptr, c_size_t
+         TYPE(c_ptr), VALUE :: s, src
+         INTEGER(c_size_t), VALUE :: bytes
+         INTEGER(c_size_t), INTENT(INOUT) :: left
+         TYPE(c_ptr) :: dst
+      END FUNCTION ri_rs_buffer
+      SUBROUTINE ri_rs_upload(s, dst, src, n) BIND(C)
+         IMPORT :: c_ptr, c_size_t
+         TYPE(c_ptr), VALUE :: s, dst, src
+         INTEGER(c_size_t), VALUE :: n
+      END SUBROUTINE ri_rs_upload
+      SUBROUTINE ri_rs_read(s, dst, src, n) BIND(C)
+         IMPORT :: c_ptr, c_double, c_size_t
+         TYPE(c_ptr), VALUE :: s, src
+         REAL(c_double), INTENT(OUT) :: dst(*)
+         INTEGER(c_size_t), VALUE :: n
+      END SUBROUTINE ri_rs_read
+      SUBROUTINE ri_rs_gemm(s, ta, tb, m, n, k, a, lda, b, ldb, beta, c, count, stride_b) BIND(C)
+         IMPORT :: c_ptr, c_char, c_int, c_double
+         TYPE(c_ptr), VALUE :: s, a, b, c
+         CHARACTER(KIND=c_char), VALUE :: ta, tb
+         INTEGER(c_int), VALUE :: m, n, k, lda, ldb, count, stride_b
+         REAL(c_double), VALUE :: beta
+      END SUBROUTINE ri_rs_gemm
+      SUBROUTINE ri_rs_gto(s, panel, basis, cutoff2, a) BIND(C)
+         IMPORT :: c_ptr, dlp_panel, dlp_basis, c_double
+         TYPE(c_ptr), VALUE :: s, a
+         TYPE(dlp_panel), INTENT(IN) :: panel
          TYPE(dlp_basis), INTENT(IN) :: basis
-         TYPE(dlp_images), INTENT(IN) :: ao, ri
-      END FUNCTION ri_rs_dlp_basis
-      SUBROUTINE ri_rs_dlp_ready(coeff) BIND(C)
-         IMPORT :: c_ptr
-         TYPE(c_ptr), VALUE :: coeff
-      END SUBROUTINE ri_rs_dlp_ready
-      SUBROUTINE ri_rs_dlp_free_coefficients(coeff) BIND(C)
-         IMPORT :: c_ptr
-         TYPE(c_ptr), VALUE :: coeff
-      END SUBROUTINE ri_rs_dlp_free_coefficients
-      FUNCTION ri_rs_dlp_derivative(coeff, gpu) RESULT(batch) BIND(C)
-         IMPORT :: c_ptr, c_bool
-         LOGICAL(c_bool), INTENT(OUT) :: gpu
-         TYPE(c_ptr), VALUE :: coeff
-         TYPE(c_ptr) :: batch
-      END FUNCTION ri_rs_dlp_derivative
-      FUNCTION ri_rs_dlp_cube(batch, cube) RESULT(used) BIND(C)
-         IMPORT :: c_ptr, dlp_cube, c_bool
-         TYPE(c_ptr), VALUE :: batch
-         TYPE(dlp_cube), INTENT(IN) :: cube
-         LOGICAL(c_bool) :: used
-      END FUNCTION ri_rs_dlp_cube
-      SUBROUTINE ri_rs_dlp_derivative_finish(batch, terms) BIND(C)
-         IMPORT :: c_ptr, c_double
-         TYPE(c_ptr), VALUE :: batch
-         REAL(c_double), INTENT(OUT) :: terms(*)
-      END SUBROUTINE ri_rs_dlp_derivative_finish
+         REAL(c_double), VALUE :: cutoff2
+      END SUBROUTINE ri_rs_gto
+      SUBROUTINE ri_rs_radial(s, panel, basis, a) BIND(C)
+         IMPORT :: c_ptr, dlp_panel, dlp_basis
+         TYPE(c_ptr), VALUE :: s, a
+         TYPE(dlp_panel), INTENT(IN) :: panel
+         TYPE(dlp_basis), INTENT(IN) :: basis
+      END SUBROUTINE ri_rs_radial
+      SUBROUTINE ri_rs_gather(s, panel, a, x) BIND(C)
+         IMPORT :: c_ptr, dlp_panel
+         TYPE(c_ptr), VALUE :: s, a, x
+         TYPE(dlp_panel), INTENT(IN) :: panel
+      END SUBROUTINE ri_rs_gather
+      SUBROUTINE ri_rs_weight(s, ng, nl, factor, a, f, grad, maxima) BIND(C)
+         IMPORT :: c_ptr, c_int, c_double
+         TYPE(c_ptr), VALUE :: s, a, f, grad, maxima
+         INTEGER(c_int), VALUE :: ng, nl
+         REAL(c_double), VALUE :: factor
+      END SUBROUTINE ri_rs_weight
+      SUBROUTINE ri_rs_multiply(s, n, x, y) BIND(C)
+         IMPORT :: c_ptr, c_int
+         TYPE(c_ptr), VALUE :: s, x, y
+         INTEGER(c_int), VALUE :: n
+      END SUBROUTINE ri_rs_multiply
+      SUBROUTINE ri_rs_sum(s, panel, a, total, add, x, y) BIND(C)
+         IMPORT :: c_ptr, dlp_panel, c_bool
+         TYPE(c_ptr), VALUE :: s, a, total, x, y
+         TYPE(dlp_panel), INTENT(IN) :: panel
+         LOGICAL(c_bool), VALUE :: add
+      END SUBROUTINE ri_rs_sum
+      SUBROUTINE ri_rs_dot_rows(s, panel, a, x, tmp, total, offset) BIND(C)
+         IMPORT :: c_ptr, dlp_panel, c_int
+         TYPE(c_ptr), VALUE :: s, a, x, tmp, total
+         TYPE(dlp_panel), INTENT(IN) :: panel
+         INTEGER(c_int), VALUE :: offset
+      END SUBROUTINE ri_rs_dot_rows
+      SUBROUTINE ri_rs_dot_columns(s, panel, a, x, tmp, alpha, total) BIND(C)
+         IMPORT :: c_ptr, dlp_panel, c_double
+         TYPE(c_ptr), VALUE :: s, a, x, tmp, total
+         TYPE(dlp_panel), INTENT(IN) :: panel
+         REAL(c_double), VALUE :: alpha
+      END SUBROUTINE ri_rs_dot_columns
    END INTERFACE
+#endif
 
 CONTAINS
 
@@ -466,7 +525,7 @@ CONTAINS
    END SUBROUTINE finish_fit
 
 ! **************************************************************************************************
-!> \brief Borrow read-only derivative coefficients until finish_derivatives.
+!> \brief Upload read-only derivative coefficients for one rank.
 !> \param coeff Shared coefficient handle.
 !> \param budget Total device budget in bytes.
 !> \param workers Maximum OpenMP team size.
@@ -486,19 +545,52 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: factor, threshold
       REAL(dp), INTENT(IN), TARGET                       :: ao_values(:), ao_gradients(:, :), &
                                                             B_lattice(:)
+#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      INTEGER(int_8)                                     :: na, nb
+      INTEGER                                            :: stat
 
-      IF (SIZE(ao_values, KIND=int_8) == 0 .OR. SIZE(B_lattice, KIND=int_8) == 0) RETURN
-      coeff%handle = ri_rs_dlp_coefficients(dlp_derivative_config( &
-                                            workers=workers, nl=nl, ng=ng, nimages=nimages, &
-                                            budget=INT(MAX(0_int_8, budget), c_size_t), &
-                                            na=SIZE(ao_values, KIND=c_size_t), nb=SIZE(B_lattice, KIND=c_size_t), &
-                            factor=factor, threshold=threshold, ao=C_LOC(ao_values), grad=C_LOC(ao_gradients), ri=C_LOC(B_lattice)))
-      IF (.NOT. coeff%active()) CPABORT("Cannot allocate RI-RS derivative coefficients")
+      na = SIZE(ao_values, KIND=int_8)
+      nb = SIZE(B_lattice, KIND=int_8)
+      IF (MIN(nl, ng, workers, nimages) <= 0 .OR. MIN(na, nb, budget) <= 0) RETURN
+      IF (MAX(na, nb) > HUGE(0) .OR. nl > HUGE(0) - nimages) RETURN
+      IF (4*na + nb > budget/8 .OR. INT(ng, int_8)*nl > SHIFTR(HUGE(0), 2)) RETURN
+      coeff%handle = ri_rs_workspace(budget, .FALSE._c_bool)
+      IF (.NOT. coeff%active()) RETURN
+      ALLOCATE (coeff%data, STAT=stat)
+      IF (stat /= 0) THEN
+         CALL finish_derivatives(coeff)
+         RETURN
+      END IF
+      ASSOCIATE (d => coeff%data)
+         d%nl = nl
+         d%ng = ng
+         d%workers = workers
+         d%nimages = nimages
+         d%factor = factor
+         d%threshold = threshold
+         d%left = budget
+         d%ao = ri_rs_buffer(coeff%handle, 8*na, C_LOC(ao_values), d%left)
+         d%grad = ri_rs_buffer(coeff%handle, 24*na, C_LOC(ao_gradients), d%left)
+         d%ri = ri_rs_buffer(coeff%handle, 8*nb, C_LOC(B_lattice), d%left)
+         IF (d%left == 0) CALL finish_derivatives(coeff)
+      END ASSOCIATE
+#else
+      MARK_USED(budget)
+      MARK_USED(workers)
+      MARK_USED(nl)
+      MARK_USED(ng)
+      MARK_USED(nimages)
+      MARK_USED(factor)
+      MARK_USED(threshold)
+      MARK_USED(ao_values)
+      MARK_USED(ao_gradients)
+      MARK_USED(B_lattice)
+#endif
    END SUBROUTINE prepare_derivatives
 
 ! **************************************************************************************************
 !> \brief Register one atom and its explicit lattice images before starting workers.
-!> \param coeff Shared coefficient handle.
+!> \param coeff Shared coefficient handle, disabled on allocation failure.
 !> \param ao Primary basis.
 !> \param ri Auxiliary basis.
 !> \param aux Radial tables and primitive selection matrix.
@@ -515,25 +607,38 @@ CONTAINS
    SUBROUTINE register_atom(coeff, ao, ri, aux, radius, bound, decay, atom, natoms, ao_centers, ao_rows, ri_centers, ri_rows)
       TYPE(dlp_gpu_type), INTENT(INOUT)                  :: coeff
       TYPE(gto_basis_set_type), INTENT(IN)               :: ao, ri
-      TYPE(radial_interpolation_type), INTENT(IN), &
-         TARGET                                          :: aux
+      TYPE(radial_interpolation_type), INTENT(IN), TARGET :: aux
       REAL(dp), INTENT(IN)                               :: radius, bound, decay
       INTEGER, INTENT(IN)                                :: atom, natoms
-      REAL(dp), INTENT(IN), TARGET                       :: ao_centers(:, :)
-      INTEGER, INTENT(IN), TARGET                        :: ao_rows(:, :)
-      REAL(dp), INTENT(IN), TARGET                       :: ri_centers(:, :)
-      INTEGER, INTENT(IN), TARGET                        :: ri_rows(:, :)
-
-      INTEGER                                            :: i, j, k, l, mu, n, n_ao, n_ri, p, row
-      INTEGER(c_size_t)                                  :: offset
+      REAL(dp), INTENT(IN), TARGET                       :: ao_centers(:, :), ri_centers(:, :)
+      INTEGER, INTENT(IN), TARGET                        :: ao_rows(:, :), ri_rows(:, :)
+#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      TYPE(dlp_term), ALLOCATABLE, TARGET                :: terms(:), raw(:)
       INTEGER, ALLOCATABLE, TARGET                       :: first(:)
-      TYPE(dlp_basis)                                    :: basis
-      TYPE(dlp_images)                                   :: auxiliary, primary
-      TYPE(dlp_term), ALLOCATABLE, TARGET                :: raw(:), terms(:)
+      INTEGER                                            :: i, j, k, l, mu, p, row, n, n_ao, n_ri, &
+                                                            offset, stat
+      TYPE(c_ptr)                                        :: s
 
       IF (.NOT. coeff%active()) RETURN
+      ! A truncated table must reach the stable upward-recurrence region.
+      IF (.NOT. ALLOCATED(aux%short_moments)) THEN
+         CALL finish_derivatives(coeff)
+         RETURN
+      END IF
+      IF (MAXVAL(aux%short_abscissae) < 2*MAXVAL(ri%lmax) + 8 .OR. &
+          SIZE(aux%short_moments, KIND=int_8) > HUGE(0)) THEN
+         CALL finish_derivatives(coeff)
+         RETURN
+      END IF
+      ALLOCATE (first(ao%nsgf + 1), STAT=stat)
+      IF (stat == 0) ALLOCATE (terms(SIZE(ao%sphi, KIND=int_8)), STAT=stat)
+      IF (stat == 0) ALLOCATE (raw(SIZE(aux%coefficients, 1)), STAT=stat)
+      IF (stat == 0 .AND. .NOT. ALLOCATED(coeff%data%atoms)) ALLOCATE (coeff%data%atoms(natoms), STAT=stat)
+      IF (stat /= 0) THEN
+         CALL finish_derivatives(coeff)
+         RETURN
+      END IF
       ! Preserve primitive and Cartesian order within each spherical function.
-      ALLOCATE (first(ao%nsgf + 1), terms(SIZE(ao%sphi)))
       n = 0
       DO i = 1, ao%nset
          DO j = 1, ao%nshell(i)
@@ -554,19 +659,11 @@ CONTAINS
       first(ao%nsgf + 1) = n
       ! The primitive rows follow prepare_contracted_potential. Its transformation
       ! already includes both the real spherical harmonics and the RI selection.
-      ALLOCATE (raw(SIZE(aux%coefficients, 1)))
-      IF (ALLOCATED(aux%short_moments)) THEN
-         basis%nodes = SIZE(aux%short_abscissae)
-         basis%stride = SIZE(aux%short_moments, 1)
-         basis%nmoments = SIZE(aux%short_moments, KIND=c_size_t)
-         basis%nodes_x = C_LOC(aux%short_abscissae)
-         basis%moments = C_LOC(aux%short_moments)
-      END IF
       row = 0
       DO i = 1, ri%nset
          DO p = 1, ri%npgf(i)
-            offset = INT(i - 1, c_size_t)*MAXVAL(ri%npgf) + p - 1
-            IF (basis%nodes > 0) offset = offset*basis%stride*basis%nodes
+            offset = (i - 1)*SIZE(aux%short_moments, 3) + p - 1
+            offset = offset*SIZE(aux%short_moments, 1)*SIZE(aux%short_moments, 2)
             DO l = 0, ri%lmax(i)
                IF (.NOT. ANY(ri%l(:ri%nshell(i), i) == l)) CYCLE
                DO k = ncoset(l - 1) + 1, ncoset(l)
@@ -576,79 +673,336 @@ CONTAINS
             END DO
          END DO
       END DO
-      basis%nao = ao%nsgf
-      basis%np = SIZE(aux%coefficients, 2)
-      basis%nraw = row
-      basis%nterms = n
-      basis%cutoff = radius**2
-      basis%bound = bound
-      basis%decay = decay
-      basis%omega = aux%attenuation
-      basis%first = C_LOC(first)
-      basis%ao = C_LOC(terms)
-      basis%ri = C_LOC(raw)
-      basis%transform = C_LOC(aux%coefficients)
+      s = coeff%handle
       n_ao = SIZE(ao_centers, 2)
       n_ri = SIZE(ri_centers, 2)
-      primary = dlp_images(count=n_ao, first=(atom - 1)*n_ao, centers=C_LOC(ao_centers), offsets=C_LOC(ao_rows))
-      auxiliary = dlp_images(count=n_ri, first=natoms*n_ao + (atom - 1)*n_ri, &
-                             centers=C_LOC(ri_centers), offsets=C_LOC(ri_rows))
-      IF (.NOT. ri_rs_dlp_basis(coeff%handle, basis, primary, auxiliary)) THEN
-         CALL finish_derivatives(coeff)
-         CPABORT("Cannot allocate RI-RS derivative basis and image rows")
-      END IF
-      IF (atom == natoms) CALL ri_rs_dlp_ready(coeff%handle)
+      ASSOCIATE (a => coeff%data%atoms(atom), left => coeff%data%left)
+         ALLOCATE (a%ao%center, SOURCE=ao_centers, STAT=stat)
+         IF (stat == 0) ALLOCATE (a%ri%center, SOURCE=ri_centers, STAT=stat)
+         IF (stat == 0) ALLOCATE (a%present(SIZE(ri_rows, 1), n_ri), STAT=stat)
+         IF (stat == 0) CALL active_images(ao_rows, a%ao%active, stat)
+         IF (stat == 0) CALL active_images(ri_rows, a%ri%active, stat)
+         IF (stat /= 0) THEN
+            CALL finish_derivatives(coeff)
+            RETURN
+         END IF
+         a%present(:, :) = ri_rows >= 0
+         a%radius = radius
+         a%bound = bound
+         a%decay = decay
+         a%basis%nodes = SIZE(aux%short_abscissae)
+         a%basis%stride = SIZE(aux%short_moments, 1)
+         a%basis%nraw = row
+         a%basis%omega = aux%attenuation
+         a%basis%first = ri_rs_buffer(s, C_SIZEOF(first), C_LOC(first), left)
+         a%basis%gto = ri_rs_buffer(s, n*C_SIZEOF(terms(1)), C_LOC(terms), left)
+         a%basis%raw = ri_rs_buffer(s, C_SIZEOF(raw), C_LOC(raw), left)
+         a%basis%nodes_x = ri_rs_buffer(s, C_SIZEOF(aux%short_abscissae), C_LOC(aux%short_abscissae), left)
+         a%basis%moments = ri_rs_buffer(s, C_SIZEOF(aux%short_moments), C_LOC(aux%short_moments), left)
+         a%transform = ri_rs_buffer(s, C_SIZEOF(aux%coefficients), C_LOC(aux%coefficients), left)
+         a%ao%rows = ri_rs_buffer(s, C_SIZEOF(ao_rows), C_LOC(ao_rows), left)
+         a%ri%rows = ri_rs_buffer(s, C_SIZEOF(ri_rows), C_LOC(ri_rows), left)
+         a%ao%offset = (atom - 1)*n_ao
+         a%ri%offset = natoms*n_ao + (atom - 1)*n_ri
+         a%ao%k = ao%nsgf
+         a%ri%k = SIZE(aux%coefficients, 2)
+         IF (left == 0 .OR. MIN(a%ao%k, a%ri%k, row) <= 0 .OR. a%basis%nodes < 2) CALL finish_derivatives(coeff)
+      END ASSOCIATE
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief Collect nonempty images without allocating temporary index and mask arrays.
+!> \param rows Coefficient offsets, negative for missing rows.
+!> \param active Image indices in lattice order.
+!> \param status Allocation status.
+! **************************************************************************************************
+      SUBROUTINE active_images(rows, active, status)
+         INTEGER, INTENT(IN)                                :: rows(:, :)
+         INTEGER, ALLOCATABLE, INTENT(OUT)                  :: active(:)
+         INTEGER, INTENT(OUT)                               :: status
+
+         INTEGER                                            :: count, image
+
+         count = 0
+         DO image = 1, SIZE(rows, 2)
+            IF (ANY(rows(:, image) >= 0)) count = count + 1
+         END DO
+         ALLOCATE (active(count), STAT=status)
+         IF (status /= 0) RETURN
+         count = 0
+         DO image = 1, SIZE(rows, 2)
+            IF (ALL(rows(:, image) < 0)) CYCLE
+            count = count + 1
+            active(count) = image
+         END DO
+      END SUBROUTINE active_images
+#else
+      MARK_USED(coeff)
+      MARK_USED(ao)
+      MARK_USED(ri)
+      MARK_USED(aux)
+      MARK_USED(radius)
+      MARK_USED(bound)
+      MARK_USED(decay)
+      MARK_USED(atom)
+      MARK_USED(natoms)
+      MARK_USED(ao_centers)
+      MARK_USED(ao_rows)
+      MARK_USED(ri_centers)
+      MARK_USED(ri_rows)
+#endif
    END SUBROUTINE register_atom
 
 ! **************************************************************************************************
-!> \brief Give a thread a host workspace if its device allocation does not fit.
-!> \param batch Thread-local handle.
+!> \brief Allocate one stream and its cube workspace for the calling thread.
+!> \param batch Thread-local handle, inactive if the workspace does not fit.
 !> \param coeff Read-only rank data.
-!> \param gpu Whether this worker uses the device.
 ! **************************************************************************************************
-   SUBROUTINE start_worker(batch, coeff, gpu)
+   SUBROUTINE start_worker(batch, coeff)
       TYPE(dlp_gpu_type), INTENT(OUT)                    :: batch
       TYPE(dlp_gpu_type), INTENT(IN)                     :: coeff
-      LOGICAL, INTENT(OUT)                               :: gpu
+#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      INTEGER(int_8)                                     :: left, ng, nl, n, na, nb, raw, m, prod, &
+                                                            width, bytes, nmask, nout, n_ri_active
+      INTEGER                                            :: i, stat
+      TYPE(c_ptr)                                        :: s
 
-      LOGICAL(c_bool)                                    :: offloaded
-
-      gpu = .FALSE.
       IF (.NOT. coeff%active()) RETURN
-      batch%handle = ri_rs_dlp_derivative(coeff%handle, offloaded)
-      IF (.NOT. batch%active()) CPABORT("Cannot allocate RI-RS derivative workspace")
-      gpu = offloaded
+      ASSOCIATE (d => coeff%data)
+         left = d%left/d%workers
+         ng = d%ng
+         nl = d%nl
+         n = ng*nl
+         na = ng*MAX(4_int_8*MAXVAL(d%atoms%ao%k), INT(MAXVAL(d%atoms%ri%k), int_8))
+         nb = nl*MAX(MAXVAL(d%atoms%ao%k), MAXVAL(d%atoms%ri%k))
+         raw = ng*MAXVAL(d%atoms%basis%nraw)
+         nout = 3*(d%nimages + nl)
+         ! Bound all BLAS dimensions, strides and kernel launch sizes before narrowing.
+         m = MAX(na, nb, raw, n)
+         DO width = MIN(INT(max_panel, int_8), HUGE(0)/m), 1, -1
+            prod = MAX(4*n, width*n, width*raw, width*na/4)
+            nmask = (ng + nl)*width
+            bytes = 8*(3*ng + width*(na + nb + 3*nl) + prod + 5*n + nl + nout) + nmask
+            IF (bytes <= left) EXIT
+         END DO
+         IF (width < 1) RETURN
+         s = ri_rs_workspace(left, .TRUE._c_bool)
+         IF (.NOT. C_ASSOCIATED(s)) RETURN
+         ALLOCATE (batch%work, STAT=stat)
+         IF (stat /= 0) THEN
+            CALL ri_rs_release(s)
+            RETURN
+         END IF
+         ASSOCIATE (w => batch%work)
+            w%width = INT(width)
+            w%points = ri_rs_buffer(s, 24*ng, c_null_ptr, left)
+            w%a = ri_rs_buffer(s, 8*width*na, c_null_ptr, left)
+            w%b = ri_rs_buffer(s, 8*width*nb, c_null_ptr, left)
+            w%products = ri_rs_buffer(s, 8*prod, c_null_ptr, left)
+            w%f = ri_rs_buffer(s, 8*n, c_null_ptr, left)
+            w%grad = ri_rs_buffer(s, 24*n, c_null_ptr, left)
+            w%u = ri_rs_buffer(s, 8*n, c_null_ptr, left)
+            w%maxima = ri_rs_buffer(s, 8*nl, c_null_ptr, left)
+            w%terms = ri_rs_buffer(s, 24*width*nl, c_null_ptr, left)
+            w%mask = ri_rs_buffer(s, nmask, c_null_ptr, left)
+            w%output = ri_rs_buffer(s, 8*nout, c_null_ptr, left)
+            ! Each nonempty RI image can contribute at most one mask per cube.
+            n_ri_active = 0
+            DO i = 1, SIZE(d%atoms)
+               n_ri_active = n_ri_active + SIZE(d%atoms(i)%ri%active, KIND=int_8)
+            END DO
+            ALLOCATE (w%row_max(nl), STAT=stat)
+            IF (stat == 0) ALLOCATE (w%selected(ng + nl, MAX(1_int_8, n_ri_active)), STAT=stat)
+            IF (.NOT. C_ASSOCIATED(w%output) .OR. stat /= 0) THEN
+               CALL ri_rs_release(s)
+               DEALLOCATE (batch%work)
+               RETURN
+            END IF
+            batch%handle = s
+         END ASSOCIATE
+      END ASSOCIATE
+#else
+      MARK_USED(coeff)
+#endif
    END SUBROUTINE start_worker
 
 ! **************************************************************************************************
-!> \brief Accumulate derivatives for a cube in the worker workspace.
+!> \brief Accumulate derivatives for a cube on the worker stream.
 !> \param batch Thread-local handle.
+!> \param coeff Shared tables and image maps.
 !> \param points Quadrature point coordinates.
 !> \param center Centre of the enclosing sphere.
 !> \param radius Radius of the enclosing sphere.
 !> \return True when the cube had active AO images.
 ! **************************************************************************************************
-   LOGICAL FUNCTION compute_cube(batch, points, center, radius)
-      TYPE(dlp_gpu_type), INTENT(IN)                     :: batch
-      REAL(dp), INTENT(IN), TARGET                       :: points(:, :)
+   LOGICAL FUNCTION compute_cube(batch, coeff, points, center, radius)
+      TYPE(dlp_gpu_type), INTENT(INOUT), TARGET          :: batch
+      TYPE(dlp_gpu_type), INTENT(IN)                     :: coeff
+      REAL(dp), TARGET, INTENT(IN)                       :: points(:, :)
       REAL(dp), INTENT(IN)                               :: center(3), radius
+#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      TYPE(dlp_panel)                                    :: p
+      TYPE(c_ptr)                                        :: s
+      INTEGER                                            :: i, k, n, ng, nl, nraw, first, pos
+      REAL(dp)                                           :: global_max
 
+      s = batch%handle
+      ng = coeff%data%ng
+      nl = coeff%data%nl
+      n = ng*nl
+      p%ng = ng
+      p%nl = nl
+      p%npoints = SIZE(points, 2)
+      p%points = batch%work%points
+      global_max = 0.0_dp
+      first = 1
       compute_cube = .FALSE.
-      IF (.NOT. batch%active()) RETURN
-      compute_cube = ri_rs_dlp_cube(batch%handle, dlp_cube(npoints=SIZE(points, 2), center=center, &
-                                                           radius=radius, points=C_LOC(points)))
+      CALL project_ao(.FALSE.)
+      IF (.NOT. compute_cube) RETURN
+      ASSOCIATE (w => batch%work, d => coeff%data)
+         CALL ri_rs_weight(s, ng, nl, d%factor, w%products, w%f, w%grad, w%maxima)
+         CALL ri_rs_read(s, w%row_max, w%maxima, INT(nl, c_size_t))
+         ! Keep the masks live until the next read on this stream.
+         global_max = MAXVAL(w%row_max)
+         p%mask = w%mask
+         DO i = 1, SIZE(d%atoms)
+            ASSOCIATE (a => d%atoms(i))
+               k = a%ri%k
+               nraw = a%basis%nraw
+               pos = 1
+               DO WHILE (next_panel(a, a%ri, pos))
+                  CALL ri_rs_upload(s, w%mask, C_LOC(w%selected(1, first)), INT(ng + nl, c_size_t)*p%count)
+                  CALL ri_rs_radial(s, p, a%basis, w%products)
+                  CALL ri_rs_gemm(s, 'N', 'N', ng, k, nraw, w%products, ng, a%transform, nraw, 0.0_dp, w%a, p%count, 0)
+                  CALL ri_rs_gather(s, p, d%ri, w%b)
+                  CALL ri_rs_gemm(s, 'N', 'T', ng, nl, k, w%a, ng, w%b, nl, 0.0_dp, w%products, p%count, nl*k)
+                  CALL ri_rs_gemm(s, 'N', 'N', 3, p%count, n, w%grad, 3, w%products, n, 0.0_dp, w%terms, 1, 0)
+                  CALL ri_rs_sum(s, p, w%products, w%u, LOGICAL(first > 1, c_bool), w%terms, w%output)
+                  first = first + p%count
+               END DO
+            END ASSOCIATE
+         END DO
+         IF (first == 1) RETURN
+         CALL ri_rs_multiply(s, n, w%f, w%u)
+      END ASSOCIATE
+      CALL project_ao(.TRUE.)
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief Select the next nonempty batch of images in lattice order.
+!> \param a Basis and envelope for this atom.
+!> \param images Nonempty AO or RI images.
+!> \param cursor Next image in the list.
+!> \return Whether any images survived.
+! **************************************************************************************************
+      LOGICAL FUNCTION next_panel(a, images, cursor)
+         TYPE(atom_data), INTENT(IN)                        :: a
+         TYPE(image_set), INTENT(IN)                        :: images
+         INTEGER, INTENT(INOUT)                             :: cursor
+
+         INTEGER                                            :: g, j
+         REAL(dp)                                           :: delta(3), distance, peak, scale
+
+         p%offset = images%offset
+         p%k = images%k
+         p%rows = images%rows
+         p%count = 0
+         ASSOCIATE (w => batch%work, threshold => coeff%data%threshold)
+            DO WHILE (cursor <= SIZE(images%active) .AND. p%count < w%width)
+               j = images%active(cursor)
+               cursor = cursor + 1
+               delta = images%center(:, j) - center
+               distance = SQRT(SUM(delta**2))
+               IF (C_ASSOCIATED(p%mask)) THEN
+                  scale = a%bound*EXP(-a%decay*MAX(0.0_dp, distance - radius)**2)
+                  IF (global_max*scale <= threshold) CYCLE
+                  peak = MAXVAL(w%row_max, MASK=a%present(:, j))
+                  IF (peak*scale <= threshold) CYCLE
+                  ASSOCIATE (mask => w%selected(:, first + p%count))
+                     DO g = 1, p%npoints
+                        delta = points(:, g) - images%center(:, j)
+                        mask(g) = MERGE(1_c_int8_t, 0_c_int8_t, peak*a%bound*EXP(-a%decay*SUM(delta**2)) > threshold)
+                     END DO
+                     IF (ALL(mask(:p%npoints) == 0)) CYCLE
+                     mask(ng + 1:) = MERGE(1_c_int8_t, 0_c_int8_t, w%row_max*scale > threshold)
+                  END ASSOCIATE
+               ELSE IF (distance > a%radius + radius) THEN
+                  CYCLE
+               END IF
+               p%count = p%count + 1
+               p%index(p%count) = j - 1
+               p%center(:, p%count) = images%center(:, j)
+            END DO
+         END ASSOCIATE
+         next_panel = p%count > 0
+      END FUNCTION next_panel
+
+! **************************************************************************************************
+!> \brief Project the same AO panels in both directions.
+!> \param adjoint Contract the weighted potential instead of forming the field.
+! **************************************************************************************************
+      SUBROUTINE project_ao(adjoint)
+         LOGICAL, INTENT(IN)                                :: adjoint
+
+         INTEGER                                            :: atom, cols, cursor
+         REAL(dp)                                           :: beta
+
+         beta = 0.0_dp
+         p%mask = c_null_ptr
+         ASSOCIATE (w => batch%work, d => coeff%data)
+            DO atom = 1, SIZE(d%atoms)
+               ASSOCIATE (a => d%atoms(atom))
+                  cursor = 1
+                  DO WHILE (next_panel(a, a%ao, cursor))
+                     IF (.NOT. compute_cube) CALL ri_rs_upload(s, w%points, C_LOC(points), 24*INT(p%npoints, c_size_t))
+                     compute_cube = .TRUE.
+                     cols = p%count*p%k
+                     CALL ri_rs_gto(s, p, a%basis, a%radius**2, w%a)
+                     CALL ri_rs_gather(s, p, d%ao, w%b)
+                     IF (adjoint) THEN
+                        ! Y = K phi(l), X = K^T phi(g). X replaces the gathered coefficients.
+                        CALL ri_rs_gemm(s, 'N', 'N', ng, cols, nl, w%u, ng, w%b, nl, 0.0_dp, w%products, 1, 0)
+                        CALL ri_rs_gemm(s, 'T', 'N', nl, cols, ng, w%u, ng, w%a, 4*ng, 0.0_dp, w%b, 1, 0)
+                        CALL ri_rs_dot_rows(s, p, d%grad, w%b, w%terms, w%output, d%nimages)
+                        CALL ri_rs_dot_columns(s, p, w%a, w%products, w%terms, -1.0_dp, w%output)
+                     ELSE
+                        CALL ri_rs_gemm(s, 'N', 'T', 4*ng, nl, cols, w%a, 4*ng, w%b, nl, beta, w%products, 1, 0)
+                        beta = 1.0_dp
+                     END IF
+                  END DO
+               END ASSOCIATE
+            END DO
+         END ASSOCIATE
+      END SUBROUTINE project_ao
+#else
+      compute_cube = .FALSE.
+      MARK_USED(batch)
+      MARK_USED(coeff)
+      MARK_USED(points)
+      MARK_USED(center)
+      MARK_USED(radius)
+#endif
    END FUNCTION compute_cube
 
 ! **************************************************************************************************
-!> \brief Retrieve one worker's accumulated force terms and release its workspace.
+!> \brief Retrieve one worker's accumulated force terms and release its stream.
 !> \param batch Thread-local handle.
 !> \param output Cartesian terms ordered by AO image, RI image and grid row.
 ! **************************************************************************************************
    SUBROUTINE finish_worker(batch, output)
       TYPE(dlp_gpu_type), INTENT(INOUT)                  :: batch
       REAL(dp), INTENT(INOUT)                            :: output(:, :)
-
-      IF (batch%active()) CALL ri_rs_dlp_derivative_finish(batch%handle, output)
+#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      IF (batch%active()) THEN
+         CALL ri_rs_read(batch%handle, output, batch%work%output, SIZE(output, KIND=c_size_t))
+         CALL ri_rs_release(batch%handle)
+         DEALLOCATE (batch%work)
+      END IF
+#else
+      MARK_USED(output)
+#endif
       batch%handle = c_null_ptr
    END SUBROUTINE finish_worker
 
@@ -659,7 +1013,10 @@ CONTAINS
    SUBROUTINE finish_derivatives(coeff)
       TYPE(dlp_gpu_type), INTENT(INOUT)                  :: coeff
 
-      CALL ri_rs_dlp_free_coefficients(coeff%handle)
+#if defined(__OFFLOAD_GEMM) && (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP))
+      CALL ri_rs_release(coeff%handle)
+      IF (ALLOCATED(coeff%data)) DEALLOCATE (coeff%data)
+#endif
       coeff%handle = c_null_ptr
    END SUBROUTINE finish_derivatives
 
