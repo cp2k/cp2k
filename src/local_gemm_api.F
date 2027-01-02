@@ -70,6 +70,7 @@ MODULE local_gemm_api
       LOGICAL, PRIVATE :: resident = .FALSE.
    CONTAINS
       PROCEDURE :: prepare => local_gemm_pool_prepare
+      PROCEDURE :: prepare_matrices
       PROCEDURE :: is_resident => local_gemm_pool_is_resident
       PROCEDURE :: release => local_gemm_pool_release
    END TYPE
@@ -86,7 +87,6 @@ MODULE local_gemm_api
          PROCEDURE :: free => free_${prefix}$matrix
       END TYPE
    #:endfor
-   PUBLIC :: prepare_matrices
 
    TYPE, PUBLIC :: local_zfactor
       PRIVATE
@@ -115,7 +115,7 @@ CONTAINS
       IF (.NOT. local_gemm_ewald_available()) RETURN
       IF (SIZE(a, KIND=int_8) == 0 .OR. .NOT. IS_CONTIGUOUS(a)) RETURN
       CPASSERT(ranks > 0)
-      CALL prepare_matrices(factor%pool, 1, ranks, [2*SIZE(a, KIND=int_8)], [1])
+      CALL factor%pool%prepare_matrices(1, ranks, [2*SIZE(a, KIND=int_8)], [1])
       IF (.NOT. factor%pool%is_resident()) RETURN
       CALL factor%matrix%create(factor%pool, a)
       CALL factor%matrix%upload(a)
@@ -168,53 +168,45 @@ CONTAINS
 !> \param ranks number of participating ranks
 !> \param lengths per-buffer sizes in double precision words
 !> \param copies number of buffers for each length, zero for unused buffers
-!> \param partitions optional CPU column partitions, combined for a single resident product
-!> \param width caller column block size, unchanged on host fallback
-!> \param resident_width column block size used to calculate device lengths
+!> \param resident_workers number of concurrent callers for device matrices (defaults to workers)
 ! **************************************************************************************************
-   SUBROUTINE prepare_matrices(pool, workers, ranks, lengths, copies, partitions, width, resident_width)
-      TYPE(local_gemm_pool_type), INTENT(INOUT)          :: pool
+   SUBROUTINE prepare_matrices(pool, workers, ranks, lengths, copies, resident_workers)
+      CLASS(local_gemm_pool_type), INTENT(INOUT)         :: pool
       INTEGER, INTENT(IN)                                :: workers, ranks, copies(:)
       INTEGER(int_8), INTENT(IN)                         :: lengths(:)
-      INTEGER, OPTIONAL, INTENT(INOUT)                   :: partitions
-      INTEGER, OPTIONAL, INTENT(INOUT)                   :: width
-      INTEGER, OPTIONAL, INTENT(IN)                      :: resident_width
+      INTEGER, OPTIONAL, INTENT(IN)                      :: resident_workers
 
+      CALL pool%release()
+      CPASSERT(ranks > 0 .AND. SIZE(lengths) == SIZE(copies))
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM) && !defined(__OFFLOAD_UNIFIED_MEMORY)
-      INTEGER                                            :: index_buffer
-      INTEGER(int_8)                                     :: available, capacity, reserve, remaining
+      device: BLOCK
+         INTEGER :: i, nworkers
+         INTEGER(int_8) :: available, capacity, reserve, remaining
 
-      CALL pool%release()
-      ALLOCATE (pool%worker(workers))
-      IF (do_dgemm /= do_dgemm_spla) RETURN
-      IF (ANY(lengths <= 0 .OR. lengths > HUGE(0))) RETURN
-      IF (offload_get_device_count() <= 0) RETURN
-      CALL offload_activate_chosen_device()
-      CALL offload_mem_info(available, capacity)
-      reserve = MAX(capacity/5, 512_int_8*1024*1024)
-      IF (available <= reserve) RETURN
-      remaining = (available - reserve)/8/ranks
-      DO index_buffer = 1, SIZE(lengths)
-         IF (copies(index_buffer) < 0) RETURN
-         IF (copies(index_buffer) == 0) CYCLE
-         IF (lengths(index_buffer) > remaining/copies(index_buffer)) RETURN
-         remaining = remaining - lengths(index_buffer)*copies(index_buffer)
-      END DO
-      DEALLOCATE (pool%worker)
-      IF (PRESENT(partitions)) partitions = 1
-      IF (PRESENT(width) .AND. PRESENT(resident_width)) width = resident_width
-      CALL pool%prepare(MERGE(1, workers, PRESENT(partitions)))
-      pool%resident = .TRUE.
+         IF (do_dgemm /= do_dgemm_spla) EXIT device
+         IF (ANY(lengths <= 0 .OR. lengths > HUGE(0)) .OR. ANY(copies < 0)) EXIT device
+         IF (offload_get_device_count() <= 0) EXIT device
+         CALL offload_activate_chosen_device()
+         CALL offload_mem_info(available, capacity)
+         reserve = MAX(capacity/5, 512_int_8*1024*1024)
+         IF (available <= reserve) EXIT device
+         remaining = (available - reserve)/8/ranks
+         IF (remaining <= 0) EXIT device
+         DO i = 1, SIZE(lengths)
+            IF (copies(i) == 0) CYCLE
+            IF (lengths(i) > remaining/copies(i)) EXIT device
+            remaining = remaining - lengths(i)*copies(i)
+         END DO
+         nworkers = workers
+         IF (PRESENT(resident_workers)) nworkers = resident_workers
+         CALL pool%prepare(nworkers)
+         pool%resident = .TRUE.
+         RETURN
+      END BLOCK device
 #else
-      CALL pool%release()
-      ALLOCATE (pool%worker(workers))
-      MARK_USED(ranks)
-      MARK_USED(lengths)
-      MARK_USED(copies)
-      MARK_USED(partitions)
-      MARK_USED(width)
-      MARK_USED(resident_width)
+      MARK_USED(resident_workers)
 #endif
+      ALLOCATE (pool%worker(workers))
    END SUBROUTINE prepare_matrices
 
    #:for scalar, prefix in [('REAL', 'd'), ('COMPLEX', 'z')]
