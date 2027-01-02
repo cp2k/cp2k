@@ -67,8 +67,10 @@ MODULE local_gemm_api
    TYPE local_gemm_pool_type
       TYPE(local_gemm_ctxt_type), ALLOCATABLE :: worker(:)
       INTEGER, PRIVATE :: backend = -1
+      LOGICAL, PRIVATE :: resident = .FALSE.
    CONTAINS
       PROCEDURE :: prepare => local_gemm_pool_prepare
+      PROCEDURE :: is_resident => local_gemm_pool_is_resident
       PROCEDURE :: release => local_gemm_pool_release
    END TYPE
 
@@ -114,7 +116,7 @@ CONTAINS
       IF (SIZE(a, KIND=int_8) == 0 .OR. .NOT. IS_CONTIGUOUS(a)) RETURN
       CPASSERT(ranks > 0)
       CALL prepare_matrices(factor%pool, 1, ranks, [2*SIZE(a, KIND=int_8)], [1])
-      IF (factor%pool%backend < 0) RETURN
+      IF (.NOT. factor%pool%is_resident()) RETURN
       CALL factor%matrix%create(factor%pool, a)
       CALL factor%matrix%upload(a)
    END SUBROUTINE upload_zfactor
@@ -171,7 +173,7 @@ CONTAINS
 !> \param resident_width column block size used to calculate device lengths
 ! **************************************************************************************************
    SUBROUTINE prepare_matrices(pool, workers, ranks, lengths, copies, partitions, width, resident_width)
-      TYPE(local_gemm_pool_type), INTENT(OUT)            :: pool
+      TYPE(local_gemm_pool_type), INTENT(INOUT)          :: pool
       INTEGER, INTENT(IN)                                :: workers, ranks, copies(:)
       INTEGER(int_8), INTENT(IN)                         :: lengths(:)
       INTEGER, OPTIONAL, INTENT(INOUT)                   :: partitions
@@ -182,6 +184,7 @@ CONTAINS
       INTEGER                                            :: index_buffer
       INTEGER(int_8)                                     :: available, capacity, reserve, remaining
 
+      CALL pool%release()
       ALLOCATE (pool%worker(workers))
       IF (do_dgemm /= do_dgemm_spla) RETURN
       IF (ANY(lengths <= 0 .OR. lengths > HUGE(0))) RETURN
@@ -201,7 +204,9 @@ CONTAINS
       IF (PRESENT(partitions)) partitions = 1
       IF (PRESENT(width) .AND. PRESENT(resident_width)) width = resident_width
       CALL pool%prepare(MERGE(1, workers, PRESENT(partitions)))
+      pool%resident = .TRUE.
 #else
+      CALL pool%release()
       ALLOCATE (pool%worker(workers))
       MARK_USED(ranks)
       MARK_USED(lengths)
@@ -227,7 +232,7 @@ CONTAINS
 
          TYPE(C_PTR) :: address
 
-         IF (pool%backend >= 0) THEN
+         IF (pool%is_resident()) THEN
             CALL offload_create_buffer(${words}$*SIZE(storage), matrix%buffer)
             CALL offload_get_buffer_device_pointer(matrix%buffer, address)
             CALL C_F_POINTER(address, matrix%values, SHAPE(storage))
@@ -322,6 +327,8 @@ CONTAINS
          IF (PRESENT(factor_col)) ja = factor_col
          IF (PRESENT(multiplier_row)) ib = multiplier_row
          IF (PRESENT(multiplier_col)) jb = multiplier_col
+         CPASSERT(ASSOCIATED(factor%staging) .EQV. ASSOCIATED(accumulator%staging))
+         CPASSERT(ASSOCIATED(multiplier%staging) .EQV. ASSOCIATED(accumulator%staging))
          CALL multiply(factor%values, multiplier%values, accumulator%values)
       CONTAINS
 ! **************************************************************************************************
@@ -357,6 +364,17 @@ CONTAINS
    END FUNCTION local_gemm_ewald_available
 
 ! **************************************************************************************************
+!> \brief Whether matrices created with this pool use device storage.
+!> \param pool execution contexts
+!> \return True after a successful device budget check.
+! **************************************************************************************************
+   PURE LOGICAL FUNCTION local_gemm_pool_is_resident(pool) RESULT(resident)
+      CLASS(local_gemm_pool_type), INTENT(IN) :: pool
+
+      resident = pool%resident
+   END FUNCTION local_gemm_pool_is_resident
+
+! **************************************************************************************************
 !> \brief Prepare GPU-capable contexts before entering an OpenMP region.
 !> \param pool caller-owned contexts
 !> \param nworkers maximum simultaneous users
@@ -367,6 +385,7 @@ CONTAINS
 
       INTEGER                                            :: j
 
+      pool%resident = .FALSE.
       IF (ALLOCATED(pool%worker)) THEN
          IF (pool%backend == do_dgemm .AND. SIZE(pool%worker) >= nworkers) RETURN
          CALL pool%release()
@@ -387,6 +406,8 @@ CONTAINS
 
       INTEGER                                            :: j
 
+      pool%backend = -1
+      pool%resident = .FALSE.
       IF (.NOT. ALLOCATED(pool%worker)) RETURN
       DO j = 1, SIZE(pool%worker)
          CALL pool%worker(j)%destroy()
