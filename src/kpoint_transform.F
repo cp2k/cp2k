@@ -46,7 +46,8 @@ MODULE kpoint_transform
                                               neighbor_list_iterator_p_type,&
                                               neighbor_list_iterator_release,&
                                               neighbor_list_set_p_type
-   USE util,                            ONLY: locate,&
+   USE util,                            ONLY: get_limit,&
+                                              locate,&
                                               sort
 
 !$ USE omp_lib, ONLY: omp_get_max_threads, omp_get_thread_num
@@ -128,7 +129,9 @@ MODULE kpoint_transform
       INTEGER, ALLOCATABLE :: row_size(:), col_size(:), first(:)
       INTEGER, ALLOCATABLE :: send_entry(:), send_first(:), scount(:, :), rcount(:, :), &
                               sdisp(:, :), rdisp(:, :), send_element(:)
-      ! Single-rank groups: the values of all ranks cut into nearly equally long pieces, one per rank
+      ! Several k-point groups: the values of a tile are cut into pieces of nearly equal length,
+      ! one per group
+      LOGICAL :: split_tiles = .FALSE.
       INTEGER, ALLOCATABLE :: piece_size(:), piece_first(:)
    END TYPE rskp_route_type
 
@@ -964,8 +967,8 @@ CONTAINS
    END SUBROUTINE rskp_gemm_contract
 
 ! **************************************************************************************************
-!> \brief Cache routing to the FM tiles of one representative group.
-!>        Equivalent ranks in the other groups receive only their tile's blocks.
+!> \brief Cache routing to the FM tiles of all k-point groups.
+!>        Equivalent ranks of the groups receive the blocks of the same tile.
 !>        Both backends receive the union of locally owned direct/mirrored AO elements.
 !>        Missing source blocks are packed as zero on a fixed geometry.
 !> \param source operator layout template
@@ -974,7 +977,7 @@ CONTAINS
 !> \param matrix_struct target group or world FM layout
 !> \param world communicator distributing the source DBCSR matrices
 !> \param group communicator of group-local FM targets
-!> \param inter communicator joining equivalent FM ranks across groups
+!> \param inter communicator joining equivalent FM ranks across groups, in the order of world
 !> \param backend GEMM or FFT
 !> \param route context-owned structural route
 !> \param ready false collectively if source or target layout is incompatible
@@ -1001,7 +1004,7 @@ CONTAINS
       INTEGER(KIND=int_8)                                :: nr(2), ns(2), storage
       INTEGER(KIND=int_8), ALLOCATABLE                   :: recv_size(:, :), send_size(:, :)
       INTEGER, ALLOCATABLE :: identities(:, :), owner(:), position(:, :), proc_col(:), &
-         proc_row(:), rank_first(:), send_metadata(:, :), value_count(:), value_start(:)
+         proc_row(:), send_metadata(:, :), value_count(:), value_start(:)
       INTEGER, POINTER                                   :: col_size(:), row_size(:)
       LOGICAL, ALLOCATABLE                               :: needed(:)
 
@@ -1087,8 +1090,8 @@ CONTAINS
          END DO
       END DO
       CALL world%alltoall(send_size, recv_size, 2)
-      ! Only inter-rank zero receives from the world. The other groups hold
-      ! equivalent FM tiles, as required by kpoint_env_initialize.
+      ! The counts are those for the first group. The other groups hold equivalent FM tiles,
+      ! as required by kpoint_env_initialize.
       ns = SUM(send_size, DIM=2)
       nr = SUM(recv_size, DIM=2)
       IF (.NOT. route%world_target) CALL inter%bcast(nr, 0)
@@ -1164,37 +1167,8 @@ CONTAINS
                              route%entry, 8*route%rcount(1, :), 8*route%rdisp(1, :))
          IF (.NOT. route%world_target) CALL inter%bcast(route%entry, 0)
       END IF
-      IF (world%num_pe > 1 .AND. .NOT. route%world_target .AND. SIZE(owner) == 1) THEN
-         ! Every rank needs the values of all ranks. A rank owns whole blocks of atom pairs, so
-         ! in a cell with few atoms a few ranks own all values. rskp_capture therefore first gives
-         ! every rank a nearly equally long piece of all values and then lets all ranks exchange
-         ! their pieces. The value counts and offsets of the route become the ones of the first step.
-         ALLOCATE (route%piece_size(0:world%num_pe - 1), route%piece_first(0:world%num_pe), &
-                   rank_first(0:world%num_pe))
-         ! These three arrays and the buffer for one piece in rskp_capture
-         route%storage = route%storage + 12_int_8*world%num_pe + 8_int_8 + &
-                         8_int_8*(nr(2)/world%num_pe + 1_int_8)
-         rank_first(:world%num_pe - 1) = route%rdisp(2, :)
-         rank_first(world%num_pe) = route%nvalue
-         DO rank = 0, world%num_pe
-            route%piece_first(rank) = INT(nr(2)*rank/world%num_pe)
-         END DO
-         route%piece_size(:) = route%piece_first(1:) - route%piece_first(:world%num_pe - 1)
-         DO rank = 0, world%num_pe - 1
-            ! scount: values of this rank that lie in the piece of rank
-            ! rcount: values of rank that lie in the piece of this rank
-            route%scount(2, rank) = MAX(0, MIN(rank_first(world%mepos + 1), &
-                                               route%piece_first(rank + 1)) - &
-                                        MAX(rank_first(world%mepos), route%piece_first(rank)))
-            route%rcount(2, rank) = MAX(0, MIN(rank_first(rank + 1), &
-                                               route%piece_first(world%mepos + 1)) - &
-                                        MAX(rank_first(rank), route%piece_first(world%mepos)))
-         END DO
-         DO rank = 1, world%num_pe - 1
-            route%sdisp(2, rank) = route%sdisp(2, rank - 1) + route%scount(2, rank - 1)
-            route%rdisp(2, rank) = route%rdisp(2, rank - 1) + route%rcount(2, rank - 1)
-         END DO
-      END IF
+      route%split_tiles = .NOT. route%world_target .AND. inter%num_pe > 1
+      IF (route%split_tiles) CALL rskp_split_tiles_into_pieces(route, identities(1, :), owner)
       route%matrix_struct => matrix_struct
       CALL cp_fm_struct_retain(route%matrix_struct)
       CALL rskp_tile_map(route)
@@ -1202,6 +1176,60 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE rskp_route_create
+
+! **************************************************************************************************
+!> \brief Change the value counts and offsets of a route from whole tiles to pieces of tiles.
+!>        The ranks with the same tile (one in each k-point group) need the same values.
+!>        rskp_capture first sends each of them one of nearly equally long pieces, then they
+!>        exchange their pieces. So the first group does not pass on all values to the other
+!>        groups, which is slow if all its ranks are on one node.
+!> \param route on entry with the counts and offsets for sending whole tiles to the first group
+!> \param rank_in_group rank within its k-point group, for every rank of world
+!> \param owner rank in world, for every rank of the first group
+! **************************************************************************************************
+   SUBROUTINE rskp_split_tiles_into_pieces(route, rank_in_group, owner)
+      TYPE(rskp_route_type), INTENT(INOUT)               :: route
+      INTEGER, INTENT(IN)                                :: rank_in_group(0:), owner(0:)
+
+      INTEGER                                            :: first, igroup, itile, limits(2), ngroup, &
+                                                            nvalue_before, rank, size_piece
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nvalue_rank, send_count, send_offset
+
+      ngroup = route%inter%num_pe
+      ALLOCATE (route%piece_size(0:ngroup - 1), route%piece_first(0:ngroup - 1))
+      ALLOCATE (nvalue_rank(0:route%world%num_pe - 1), send_count(0:route%world%num_pe - 1), &
+                send_offset(0:route%group%num_pe - 1))
+      DO igroup = 0, ngroup - 1
+         limits = get_limit(route%nvalue, ngroup, igroup)
+         route%piece_first(igroup) = limits(1) - 1
+         route%piece_size(igroup) = limits(2) - limits(1) + 1
+      END DO
+
+      ! A tile holds the values sent by rank 0, then those sent by rank 1, and so on. This rank
+      ! receives the values that lie in its piece.
+      nvalue_rank(:) = route%rcount(2, :)
+      CALL route%inter%bcast(nvalue_rank, 0)
+      first = route%piece_first(route%inter%mepos)
+      size_piece = route%piece_size(route%inter%mepos)
+      nvalue_before = 0
+      DO rank = 0, route%world%num_pe - 1
+         route%rdisp(2, rank) = MIN(MAX(nvalue_before - first, 0), size_piece)
+         nvalue_before = nvalue_before + nvalue_rank(rank)
+         route%rcount(2, rank) = MIN(MAX(nvalue_before - first, 0), size_piece) - &
+                                 route%rdisp(2, rank)
+      END DO
+      CALL route%world%alltoall(route%rcount(2, :), send_count, 1)
+
+      ! The values for one tile lie one after the other in the send buffer, and so do their pieces:
+      ! inter has the order of the ranks in world.
+      send_offset(:) = route%sdisp(2, owner)
+      DO rank = 0, route%world%num_pe - 1
+         itile = rank_in_group(rank)
+         route%scount(2, rank) = send_count(rank)
+         route%sdisp(2, rank) = send_offset(itile)
+         send_offset(itile) = send_offset(itile) + send_count(rank)
+      END DO
+   END SUBROUTINE rskp_split_tiles_into_pieces
 
 ! **************************************************************************************************
 !> \brief Map routed blocks to local FM ownership and stable atom-pair groups.
@@ -1516,18 +1544,16 @@ CONTAINS
             END DO
          END DO
 !$OMP END PARALLEL DO
-         IF (ALLOCATED(route%piece_size)) THEN
-            ! Every rank gets its piece of all values, then all ranks exchange their pieces
-            ! (see rskp_route_create).
-            ALLOCATE (piece(route%piece_size(world%mepos)))
+         IF (route%split_tiles) THEN
+            ! Every rank gets one piece of the values of its tile, then the ranks with the same tile
+            ! exchange their pieces (see rskp_split_tiles_into_pieces).
+            ALLOCATE (piece(route%piece_size(inter%mepos)))
             CALL world%alltoall(send_values, route%scount(2, :), route%sdisp(2, :), &
                                 piece, route%rcount(2, :), route%rdisp(2, :))
-            CALL world%allgatherv(piece, received, route%piece_size, &
-                                  route%piece_first(:world%num_pe - 1))
+            CALL inter%allgatherv(piece, received, route%piece_size, route%piece_first)
          ELSE
             CALL world%alltoall(send_values, route%scount(2, :), route%sdisp(2, :), &
                                 received, route%rcount(2, :), route%rdisp(2, :))
-            IF (.NOT. route%world_target) CALL inter%bcast(received, 0)
          END IF
          BLOCK
             DO iblock = 1, SIZE(route%entry, 2)
