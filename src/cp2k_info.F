@@ -112,6 +112,7 @@ CONTAINS
 #if defined(__FFTW3)
       flags = TRIM(flags)//" fftw3"
 #endif
+      flags = TRIM(flags)//" qvf"
 #if defined(__LIBXC)
       flags = TRIM(flags)//" libxc"
 #endif

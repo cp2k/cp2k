@@ -204,6 +204,7 @@ MODULE qs_scf_post_gpw
    USE qs_pdos,                         ONLY: calculate_projected_dos,&
                                               calculate_projected_dos_kp
    USE qs_quadratic_pseudospectrum,     ONLY: qs_scf_post_quadratic
+   USE qs_qvf,                          ONLY: write_qvf
    USE qs_resp,                         ONLY: resp_fit
    USE qs_rho0_types,                   ONLY: get_rho0_mpole,&
                                               mpole_rho_atom,&
@@ -2486,6 +2487,8 @@ CONTAINS
                CPWARN("Chargemol .wfx format output is not possible for k-point calculations.")
             END IF
          END IF
+
+         CALL write_qvf(qs_env)
 
          ! K-point MO wavefunction dump
          IF (BTEST(cp_print_key_should_output(logger%iter_info, dft_section, "PRINT%MO_KP"), &

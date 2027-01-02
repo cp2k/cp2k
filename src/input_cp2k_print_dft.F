@@ -580,6 +580,28 @@ CONTAINS
       CALL section_add_subsection(section, print_key)
       CALL section_release(print_key)
 
+      CALL cp_print_key_section_create(print_key, __LOCATION__, "QVF", &
+                                       description="Write Quickstep Gaussian orbitals to a QVF archive.", &
+                                       print_level=debug_print_level + 1, add_last=add_last_numeric, filename="")
+      CALL keyword_create(keyword, __LOCATION__, name="ORBITALS", &
+                          description="Select orbitals from those computed by the SCF calculation.", &
+                          enum_c_vals=s2a("ALL", "OCCUPIED"), enum_i_vals=[1, 2], default_i_val=1, &
+                          enum_desc=s2a("All computed orbitals", "Through the last nonzero occupation"))
+      CALL section_add_keyword(print_key, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="DENSITY_MATRIX", &
+                          description="Include unweighted scalar AO density matrices per spin and k point.", &
+                          default_l_val=.FALSE.)
+      CALL section_add_keyword(print_key, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="SPINORS", &
+                          description="Include the second-variational spinors from DFT%SOC for a periodic cell.", &
+                          default_l_val=.FALSE.)
+      CALL section_add_keyword(print_key, keyword)
+      CALL keyword_release(keyword)
+      CALL section_add_subsection(section, print_key)
+      CALL section_release(print_key)
+
       CALL cp_print_key_section_create(print_key, __LOCATION__, "MO_KP", &
                                        description="Write k-point MO information to `.mokp` file. "// &
                                        "The information of cell and k-points is given at first. Then, "// &

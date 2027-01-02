@@ -516,3 +516,51 @@ and therefore the output size. More advanced openPMD runtime options can be pass
   [&MO_OPENPMD](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.MO_OPENPMD) for real-space visualization of a small
   number of selected orbitals.
 - Use [&MO](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.MO) for compact textual inspection and debugging.
+
+## Native QVF output
+
+Quickstep writes [QVF](https://github.com/vibyverse/qvf) v1 archives directly in Fortran. The writer
+uses uncompressed ZIP64 entries and includes the SHA-256 digest of each member in the manifest. It
+requires no additional library or build option.
+
+Add the following print key inside `FORCE_EVAL / DFT / PRINT` for one calculation.
+
+```text
+&QVF ON
+  FILENAME =calculation.qvf
+  ORBITALS ALL
+  DENSITY_MATRIX T
+  SPINORS F
+&END QVF
+```
+
+`ORBITALS ALL` writes all computed orbitals. Use diagonalization and set `SCF / ADDED_MOS` to
+request unoccupied states. `ORBITALS OCCUPIED` retains states through the last nonzero occupation.
+For MD, use `FILENAME orbitals` without the equals sign and set `MD 1` in `QVF / EACH` to preserve
+an archive per step.
+
+The archive contains atomic positions and lattice vectors in angstrom, normalized spherical Gaussian
+contractions, molecular orbital coefficients, occupations and energies in hartree. Scalar
+calculations without `KPOINTS` use `wavefunction.gto`. For Bloch functions set `FULL_GRID T` in
+`KPOINTS`. Each band carries the complex amplitudes in the gauge of the exported atom positions. The
+k coordinates are fractional and the integration weights are stored separately.
+
+For fixed-occupation OT without added virtual states, the writer diagonalizes the Kohn–Sham matrix
+in a copy of the occupied subspace. At k points this requires complex wavefunctions. For ROKS,
+explicit-orbital SIC or spinors use an SCF method that already provides canonical orbitals. The
+writer does not rotate these states independently.
+
+Two optional extensions provide additional wavefunction data.
+
+- `DENSITY_MATRIX T` writes `x_vibyverse.density_matrix` for each spin and k point. The last two
+  dimensions of `x_ao_density` before the real/imaginary pair index are the row and column of the
+  Hermitian matrix. Apply the k weights once when integrating.
+- `SPINORS T` requires a periodic cell, `DFT / SOC` and `ORBITALS ALL`. The `x_cp2k.spinors` section
+  holds energies, occupations and complex AO amplitudes in Cartesian Pauli up/down order. Use these
+  amplitudes to compute spin-resolved fields. The scalar density matrix describes the underlying SCF
+  reference.
+
+The writer gathers the orbitals on the source rank. The coefficient memory scales with the product
+of the number of k points, spins, orbitals and basis functions. The optional density matrix scales
+quadratically in the basis size per spin and k point. CP2K writes a temporary file with a `.part`
+suffix in the output directory and moves it to the requested path after closing it.

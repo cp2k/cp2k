@@ -1,0 +1,21 @@
+# Occupied alpha and beta orbitals have different row counts.
+"OH.inp"     = [
+  {matcher = "M011", tol = 1e-8, ref = -16.525663852956889},
+  {matcher = "TextPresent", file = "oh.qvf", text = "wavefunction.gto"},
+  {matcher = "TextPresent", file = "oh.qvf", text = '"shape":[4,18]'},
+  {matcher = "TextPresent", file = "oh.qvf", text = '"shape":[3,18]'},
+  {matcher = "TextPresent", file = "oh.qvf", text = "x_ao_density"}
+]
+"HI-soc.inp" = [
+  {matcher = "M011", tol = 1e-8, ref = -11.984558338248242},
+  {matcher = "TextPresent", file = "hi.qvf", text = "wavefunction.bloch"},
+  {matcher = "TextPresent", file = "hi.qvf", text = "x_cp2k.spinors"},
+  {matcher = "TextPresent", file = "hi.qvf", text = '"shape":[2,18,2,9,2]'},
+  {matcher = "TextPresent", file = "hi.qvf", text = "x_spinor_energies"},
+  {matcher = "TextPresent", file = "hi.qvf", text = "x_spinor_occupations"}
+]
+# The QVF rotation must leave the OT orbitals used for forces unchanged.
+"H2O-ot.inp" = [
+  {matcher = "Atomic_force_2_x", tol = 1.0E-5, ref = -4.77029933E-03},
+  {matcher = "TextPresent", file = "water.qvf", text = "mo_coefficients"}
+]
