@@ -87,7 +87,7 @@
 /src/auto_ri_*               @JWilhelm
 
 # Post SCF
-/src/qs_scf_post_*           @marci73
+/src/qs_scf_post_*           @marci73 @DCM-Uni-Paderborn
 /src/tb/qs_scf_post_tb.F     @marci73 @DCM-Uni-Paderborn
 
 # Fedora
