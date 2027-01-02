@@ -24,7 +24,8 @@ PROGRAM qs_ot_complex_ref_unittest
                                               cp_logger_type,&
                                               cp_rm_default_logger
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
-   USE input_constants,                 ONLY: do_dgemm_blas
+   USE input_constants,                 ONLY: do_dgemm_blas,&
+                                              smear_fermi_dirac
    USE kinds,                           ONLY: dp
    USE local_gemm_api,                  ONLY: local_gemm_set_library
    USE machine,                         ONLY: default_output_unit
@@ -37,6 +38,9 @@ PROGRAM qs_ot_complex_ref_unittest
                                               mp_world_finalize,&
                                               mp_world_init
    USE qs_ot,                           ONLY: qs_ot_ref_update
+   USE qs_ot_ensemble,                  ONLY: ensemble_occupation_inverse,&
+                                              ensemble_response,&
+                                              ensemble_secant
    USE qs_ot_kp,                        ONLY: qs_ot_apply_complex_frechet_dbcsr,&
                                               qs_ot_complex_exp_frechet_kernel,&
                                               qs_ot_density_tangent,&
@@ -46,9 +50,11 @@ PROGRAM qs_ot_complex_ref_unittest
                                               qs_ot_get_orbitals_ref_complex,&
                                               qs_ot_get_p_complex
    USE qs_ot_minimizer,                 ONLY: ot_mini
-   USE qs_ot_types,                     ONLY: qs_ot_reset_history,&
+   USE qs_ot_types,                     ONLY: qs_ot_krylov_pair,&
+                                              qs_ot_reset_history,&
                                               qs_ot_type
    USE reference_manager,               ONLY: remove_all_references
+   USE smearing_utils,                  ONLY: Smearkp
 
    IMPLICIT NONE
 
@@ -77,6 +83,7 @@ PROGRAM qs_ot_complex_ref_unittest
    CALL cp_add_default_logger(logger)
    CALL add_all_references()
    CALL dbcsr_init_lib(mp_comm%get_handle(), io_unit)
+   CALL test_ensemble_response(nfail)
    ! Sparse matrix rotations and derivative pullbacks.
    CALL test_sparse_frechet_patterns(para_env, nfail)
 
@@ -107,6 +114,132 @@ PROGRAM qs_ot_complex_ref_unittest
    IF (nfail > 0) ERROR STOP "qs_ot_complex_ref_unittest failed"
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Differentiate the fixed-N spectral map, including a degenerate pair
+!>        and a perturbation shifting the shared chemical potential.
+!> \param nfail accumulated number of failures
+! **************************************************************************************************
+   SUBROUTINE test_ensemble_response(nfail)
+      INTEGER, INTENT(INOUT)                             :: nfail
+
+      REAL(KIND=dp), PARAMETER :: temp = 0.1_dp, weights(2) = [0.25_dp, 0.75_dp]
+      COMPLEX(KIND=dp)                                   :: a(2, 2), d(2, 2, 2), fd(2, 2, 2), &
+                                                            u(2, 2, 2), v(2, 2), z(2, 2, 2)
+      INTEGER                                            :: b, i, s
+      REAL(KIND=dp)                                      :: e(2, 2), f(2, 2, 2), mu, occ(2, 2, 1), &
+                                                            ts, values(2, 2, 1)
+      REAL(KIND=dp), PARAMETER                           :: dt = 1.e-6_dp
+
+      e = RESHAPE([0.0_dp, 0.0_dp, -0.13_dp, 0.21_dp], [2, 2])
+      d = 0.0_dp
+      d(1, 1, 1) = 0.7_dp
+      d(2, 2, 2) = -0.2_dp
+      d(1, 2, :) = CMPLX(0.3_dp, -0.1_dp, dp)
+      d(2, 1, :) = CONJG(d(1, 2, :))
+      values(:, :, 1) = e
+      CALL Smearkp(occ, mu, ts, values, 1.3_dp, weights, temp, 1.0_dp, smear_fermi_dirac)
+      f = 0.0_dp
+      DO i = 1, 2
+         f(i, i, :) = occ(i, :, 1)
+      END DO
+      CALL ensemble_response(e, f, temp, 1.0_dp, weights, [1, 1], d, z)
+      fd = 0.0_dp
+      DO s = -1, 1, 2
+         DO b = 1, 2
+            a = s*dt*d(:, :, b)
+            DO i = 1, 2
+               a(i, i) = a(i, i) + e(i, b)
+            END DO
+            CALL diag_complex(a, u(:, :, b), values(:, b, 1))
+         END DO
+         CALL Smearkp(occ, mu, ts, values, 1.3_dp, weights, temp, 1.0_dp, smear_fermi_dirac)
+         DO b = 1, 2
+            DO i = 1, 2
+               v(:, i) = u(:, i, b)*occ(i, b, 1)
+            END DO
+            fd(:, :, b) = fd(:, :, b) + s*MATMUL(v, CONJG(TRANSPOSE(u(:, :, b))))/(2.0_dp*dt)
+         END DO
+      END DO
+      IF (MAXVAL(ABS(z - fd)) > 1.e-8_dp) nfail = nfail + 1
+      IF (ABS(SUM(weights*(z(1, 1, :) + z(2, 2, :)))) > 1.e-13_dp) nfail = nfail + 1
+      CALL test_ensemble_secant(e, f, temp, weights, d, z, nfail)
+
+      ! A fixed-N density chord can have saturated eigenvalues. Recover
+      ! both channels with one chemical potential, including complex coherence.
+      fd = 0.0_dp
+      fd(1, 1, 1) = 1.0_dp
+      fd(1, 1, 2) = 0.6_dp
+      fd(2, 2, 2) = 0.8_dp
+      fd(1, 2, 2) = CMPLX(0.1_dp, 0.2_dp, dp)
+      fd(2, 1, 2) = CONJG(fd(1, 2, 2))
+      DO b = 1, 2
+         CALL ensemble_occupation_inverse(fd(:, :, b), temp, 1.0_dp, u(:, :, b), values(:, b, 1))
+      END DO
+      CALL Smearkp(occ, mu, ts, values, 1.3_dp, weights, temp, 1.0_dp, smear_fermi_dirac)
+      DO b = 1, 2
+         DO i = 1, 2
+            v(:, i) = u(:, i, b)*occ(i, b, 1)
+         END DO
+         a = MATMUL(v, CONJG(TRANSPOSE(u(:, :, b))))
+         IF (.NOT. (MAXVAL(ABS(a - fd(:, :, b))) < 1.e-12_dp)) nfail = nfail + 1
+      END DO
+   END SUBROUTINE test_ensemble_response
+
+! **************************************************************************************************
+!> \brief Check the mixed inverse on a known secant and two disjoint block loads.
+!> \param e auxiliary spectrum
+!> \param f Fermi occupations
+!> \param temp thermal energy
+!> \param weights unequal integration weights
+!> \param d Hermitian auxiliary perturbation
+!> \param z fixed-N response
+!> \param nfail accumulated number of failures
+! **************************************************************************************************
+   SUBROUTINE test_ensemble_secant(e, f, temp, weights, d, z, nfail)
+      REAL(KIND=dp), INTENT(IN)                          :: e(:, :), f(:, :, :), temp, weights(:)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: d(:, :, :), z(:, :, :)
+      INTEGER, INTENT(INOUT)                             :: nfail
+
+      COMPLEX(KIND=dp)                                   :: check(2, 2, 2), eta(2, 2, 2), &
+                                                            x(1, 2, 2), y(2, 2, 2)
+      INTEGER                                            :: b, j
+      REAL(KIND=dp)                                      :: coeff, gram(2, 2), shs
+      TYPE(qs_ot_krylov_pair)                            :: pair
+
+      ALLOCATE (pair%x(1, 2, 2), pair%hx(1, 2, 2), pair%eta(2, 2, 2), pair%he(2, 2, 2))
+      pair%x(:, :, :) = d(1:1, :, :)
+      pair%hx(:, :, :) = 2.0_dp*pair%x
+      pair%eta(:, :, :) = d
+      pair%he(:, :, :) = -3.0_dp*d
+      shs = 0.0_dp
+      DO b = 1, 2
+         shs = shs + weights(b)*REAL(SUM(CONJG(pair%x(:, :, b))*pair%hx(:, :, b)) + &
+                                     SUM(CONJG(z(:, :, b))*pair%he(:, :, b)), dp)
+      END DO
+      CALL para_env%sum(shs)
+      gram = 0.0_dp
+      DO j = 1, 3
+         x = pair%hx
+         y = pair%he
+         IF (j == 1) y = 0.0_dp
+         IF (j == 2) x = 0.0_dp
+         CALL ensemble_secant(pair, z, shs, weights, para_env, coeff, x, y)
+         eta = -y
+         CALL ensemble_response(e, f, temp, 1.0_dp, weights, [1, 1], eta, y, para_env)
+         CALL ensemble_secant(pair, z, shs, weights, para_env, coeff, x, y, eta)
+         CALL ensemble_response(e, f, temp, 1.0_dp, weights, [1, 1], eta, check, para_env)
+         IF (MAXVAL(ABS(check - y)) > 1.e-12_dp) nfail = nfail + 1
+         IF (j == 3) EXIT
+         DO b = 1, 2
+            gram(1, j) = gram(1, j) + weights(b)*REAL(SUM(CONJG(pair%hx(:, :, b))*x(:, :, b)), dp)
+            gram(2, j) = gram(2, j) + weights(b)*REAL(SUM(CONJG(pair%he(:, :, b))*y(:, :, b)), dp)
+         END DO
+      END DO
+      IF (MAXVAL(ABS(x - pair%x)) + MAXVAL(ABS(y - z)) > 1.e-12_dp) nfail = nfail + 1
+      IF (ABS(gram(1, 2)) < 1.e-8_dp .OR. ABS(gram(1, 2) - gram(2, 1)) > 1.e-12_dp) nfail = nfail + 1
+      IF (gram(1, 1) <= 0.0_dp .OR. gram(1, 1)*gram(2, 2) <= gram(1, 2)**2) nfail = nfail + 1
+   END SUBROUTINE test_ensemble_secant
 
 ! **************************************************************************************************
 !> \brief Check the coupled finite-chart density tangent against a central finite difference.

@@ -539,6 +539,7 @@ MODULE input_constants
                                                current_orb_center_atom = 3, &
                                                current_orb_center_box = 4
 
+   INTEGER, PARAMETER, PUBLIC               :: ot_mermin_default = 0, ot_mermin_trust = 1
    INTEGER, PARAMETER, PUBLIC               :: ot_mini_sd = 1, ot_mini_cg = 2, ot_mini_diis = 3, &
                                                ot_mini_broyden = 4, ot_mini_lbfgs = 5
    INTEGER, PARAMETER, PUBLIC               :: ot_algo_taylor_or_diag = 1, ot_algo_irac = 2

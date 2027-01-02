@@ -39,12 +39,12 @@ MODULE qs_ot_types
         cholesky_reduce, ls_2pnt, ls_3pnt, ls_adapt, ls_gold, ls_none, ot_algo_irac, &
         ot_algo_taylor_or_diag, ot_chol_irac, ot_lattice_fft_auto, ot_lattice_fft_off, &
         ot_lattice_fft_on, ot_low_rank_base_lattice_fft, ot_low_rank_base_overlap, ot_lwdn_irac, &
-        ot_mini_broyden, ot_mini_cg, ot_mini_diis, ot_mini_lbfgs, ot_mini_sd, ot_poly_irac, &
-        ot_precond_fermi_low_rank, ot_precond_full_all, ot_precond_full_all_covariant, &
-        ot_precond_full_kinetic, ot_precond_full_single, ot_precond_full_single_inverse, &
-        ot_precond_none, ot_precond_s_inverse, ot_precond_solver_chebyshev, &
-        ot_precond_solver_default, ot_precond_solver_direct, ot_precond_solver_inv_chol, &
-        ot_precond_solver_update
+        ot_mermin_default, ot_mermin_trust, ot_mini_broyden, ot_mini_cg, ot_mini_diis, &
+        ot_mini_lbfgs, ot_mini_sd, ot_poly_irac, ot_precond_fermi_low_rank, ot_precond_full_all, &
+        ot_precond_full_all_covariant, ot_precond_full_kinetic, ot_precond_full_single, &
+        ot_precond_full_single_inverse, ot_precond_none, ot_precond_s_inverse, &
+        ot_precond_solver_chebyshev, ot_precond_solver_default, ot_precond_solver_direct, &
+        ot_precond_solver_inv_chol, ot_precond_solver_update
    USE input_section_types,             ONLY: section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: dp
@@ -59,6 +59,7 @@ MODULE qs_ot_types
    PRIVATE
 
    PUBLIC  :: qs_ot_type
+   PUBLIC  :: qs_ot_krylov_pair
    PUBLIC  :: qs_ot_physical_secant_type
    PUBLIC  :: qs_ot_settings_type
    PUBLIC  :: qs_ot_destroy
@@ -94,6 +95,7 @@ MODULE qs_ot_types
       INTEGER           :: lattice_fft_local_cells = 0
       INTEGER           :: cholesky_type = -1
       INTEGER           :: ot_state = 0
+      INTEGER           :: mermin_solver = ot_mermin_default
       CHARACTER(LEN=20) :: precond_solver_name = ""
       INTEGER           :: precond_solver_type = -1
       INTEGER           :: chebyshev_degree = 8
@@ -134,7 +136,23 @@ MODULE qs_ot_types
    END TYPE qs_ot_physical_secant_type
 
 ! **************************************************************************************************
+   ! One product-space secant across the local k-point and spin channels.
+   TYPE qs_ot_krylov_pair
+      COMPLEX(KIND=dp), ALLOCATABLE :: x(:, :, :), eta(:, :, :), hx(:, :, :), he(:, :, :)
+   END TYPE qs_ot_krylov_pair
+
+   TYPE ensemble_history
+      TYPE(qs_ot_krylov_pair), ALLOCATABLE :: pair
+      LOGICAL :: density_step = .FALSE.
+      COMPLEX(KIND=dp), ALLOCATABLE :: c(:, :), dx(:, :), de(:, :), u(:, :)
+      REAL(KIND=dp), ALLOCATABLE :: e(:)
+      REAL(KIND=dp) :: value = 0.0_dp, slope(2) = 0.0_dp, curvature = 0.0_dp
+      REAL(KIND=dp) :: alpha = 0.0_dp, radius = 0.0_dp
+      INTEGER :: retries = 0
+   END TYPE ensemble_history
+
    TYPE qs_ot_type
+      TYPE(ensemble_history), ALLOCATABLE :: ensemble
       ! this sets the method to be used
       TYPE(qs_ot_settings_type) :: settings = qs_ot_settings_type()
       LOGICAL                   :: restricted = .FALSE.
@@ -337,6 +355,7 @@ CONTAINS
       settings%gold_target = 0.01_dp
       settings%do_rotation = .FALSE.
       settings%do_ener = .FALSE.
+      settings%mermin_solver = ot_mermin_default
       settings%irac_degree = 4
       settings%max_irac = 50
       settings%max_scf_diis = 0
@@ -584,6 +603,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE qs_ot_reset_history(qs_ot_env)
       TYPE(qs_ot_type)                                   :: qs_ot_env
+
+      IF (ALLOCATED(qs_ot_env%ensemble)) DEALLOCATE (qs_ot_env%ensemble)
 
       qs_ot_env%OT_energy(:) = 0.0_dp
       qs_ot_env%OT_pos(:) = 0.0_dp
@@ -1442,6 +1463,7 @@ CONTAINS
       END IF
       IF (ASSOCIATED(qs_ot_env%matrix_ref_inv_sqrt)) CALL dbcsr_release_p(qs_ot_env%matrix_ref_inv_sqrt)
       IF (ASSOCIATED(qs_ot_env%matrix_ref_inv_sqrt_im)) CALL dbcsr_release_p(qs_ot_env%matrix_ref_inv_sqrt_im)
+      IF (ALLOCATED(qs_ot_env%ensemble)) DEALLOCATE (qs_ot_env%ensemble)
       DO physical_spin = 1, SIZE(qs_ot_env%mermin_physical)
          ASSOCIATE (history => qs_ot_env%mermin_physical(physical_spin))
             CALL cp_cfm_release(history%c)
@@ -1838,6 +1860,15 @@ CONTAINS
       CALL section_vals_val_get(ot_section, "OCCUPATION_PRECONDITIONER", &
                                 l_val=settings%occupation_preconditioner)
       CALL section_vals_val_get(ot_section, "NONDIAG_ENERGY", l_val=settings%add_nondiag_energy)
+      CALL section_vals_val_get(ot_section, "MERMIN_SOLVER", i_val=settings%mermin_solver)
+      IF (settings%mermin_solver /= ot_mermin_default) THEN
+         IF (use_eigensolver .OR. .NOT. settings%do_ener .OR. .NOT. settings%do_rotation) THEN
+            CPABORT("MERMIN_SOLVER requires direct OT with ENERGIES and ROTATION")
+         END IF
+         IF (settings%ot_algorithm /= "TOD" .OR. settings%ot_method /= "CG" .OR. settings%add_nondiag_energy) THEN
+            CPABORT("MERMIN_SOLVER TRUST requires STRICT, CG and no NONDIAG_ENERGY")
+         END IF
+      END IF
       CALL section_vals_val_get(ot_section, "NONDIAG_ENERGY_STRENGTH", &
                                 r_val=settings%nondiag_energy_strength)
       IF (settings%ot_method == "LBFG") THEN
@@ -1875,7 +1906,11 @@ CONTAINS
          CASE ("SD")
             WRITE (output_unit, '(A)') "  Minimizer      : SD                  : steepest descent"
          CASE ("CG")
-            WRITE (output_unit, '(A)') "  Minimizer      : CG                  : conjugate gradient"
+            IF (settings%mermin_solver == ot_mermin_trust) THEN
+               WRITE (output_unit, '(A)') "  Minimizer      : ensemble trust region"
+            ELSE
+               WRITE (output_unit, '(A)') "  Minimizer      : CG                  : conjugate gradient"
+            END IF
          CASE ("DIIS")
             WRITE (output_unit, '(A)') "  Minimizer      : DIIS                : direct inversion"
             WRITE (output_unit, '(A)') "                                         in the iterative subspace"
@@ -1960,8 +1995,10 @@ CONTAINS
             WRITE (output_unit, '(A,I14)') "  Low-rank cap    :", settings%fermi_low_rank_max_rank
          END IF
 
-         IF (settings%OT_METHOD == "SD" .OR. settings%OT_METHOD == "CG" .OR. &
-             settings%OT_METHOD == "LBFG") THEN
+         IF (settings%mermin_solver == ot_mermin_trust) THEN
+            WRITE (output_unit, '(A)') "  Line search    : free-energy backtracking"
+         ELSE IF (settings%OT_METHOD == "SD" .OR. settings%OT_METHOD == "CG" .OR. &
+                  settings%OT_METHOD == "LBFG") THEN
             SELECT CASE (settings%line_search_method)
             CASE ("2PNT")
                WRITE (output_unit, '(A)') "  Line search    : 2PNT                : 2 energies, one gradient"
