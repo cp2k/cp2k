@@ -2373,7 +2373,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: local_weight(:), slice(:), values(:, :)
       REAL(KIND=dp), POINTER                             :: block(:, :)
       TYPE(kp_density_group_type), ALLOCATABLE           :: groups(:)
-      TYPE(kp_density_points_type)                       :: points
+      TYPE(kp_density_points_type), ALLOCATABLE          :: points
       TYPE(local_gemm_ctxt_type), ALLOCATABLE            :: gemm_ctx(:)
       TYPE(mp_para_env_type), POINTER                    :: world
 
@@ -2794,7 +2794,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: natom
       TYPE(kp_density_group_type), ALLOCATABLE, &
          INTENT(OUT)                                     :: groups(:)
-      TYPE(kp_density_points_type), INTENT(OUT)          :: points
+      TYPE(kp_density_points_type), ALLOCATABLE, &
+         INTENT(OUT)                                     :: points
       LOGICAL, INTENT(IN), OPTIONAL                      :: for_aux_fit, mixed_aux_orb
 
       INTEGER                                            :: first, i, ik, ikp, is, last, ncontrib, &
@@ -2805,7 +2806,7 @@ CONTAINS
 
       nrot = 0
       IF (ASSOCIATED(kpoint%ibrot)) nrot = SIZE(kpoint%ibrot)
-      ALLOCATE (groups(0:4*nrot), counts(0:4*nrot))
+      ALLOCATE (groups(0:4*nrot), counts(0:4*nrot), points)
       DO pass = 1, 2
          counts(:) = 0
          DO ik = 1, kpoint%nkp

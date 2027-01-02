@@ -146,7 +146,8 @@ MODULE qs_ot_types
       LOGICAL :: density_step = .FALSE.
       COMPLEX(KIND=dp), ALLOCATABLE :: c(:, :), dx(:, :), de(:, :), u(:, :)
       REAL(KIND=dp), ALLOCATABLE :: e(:)
-      REAL(KIND=dp) :: value, slope(2), curvature, alpha, radius
+      REAL(KIND=dp) :: value = 0.0_dp, slope(2) = 0.0_dp, curvature = 0.0_dp
+      REAL(KIND=dp) :: alpha = 0.0_dp, radius = 0.0_dp
       INTEGER :: retries = 0
    END TYPE ensemble_history
 
