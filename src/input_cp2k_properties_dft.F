@@ -16,7 +16,8 @@ MODULE input_cp2k_properties_dft
         Cerjan2023, Ditler2021, Ditler2022, Dixon2023, Doll2025, Fei2021, Futera2017, Graml2024, &
         Hanasaki2025, Hartwigsen1998, Hedin1965, Hernandez2025, Hybertsen1986, Iannuzzi2005, &
         Kondov2007, KuhneHeskeProdan2020, Loring2015, Luber2014, Putrino2000, Putrino2002, &
-        Sebastiani2001, Tyagi2024, Tyagi2026, VazdaCruz2021, Weber2009, Wilhelm2021, Wong2026
+        Sebastiani2001, Stratmann1998, Tyagi2024, Tyagi2026, VazdaCruz2021, Weber2009, &
+        Wilhelm2021, Wong2026
    USE cp_output_handling,              ONLY: add_last_numeric,&
                                               cp_print_key_section_create,&
                                               debug_print_level,&
@@ -34,10 +35,11 @@ MODULE input_cp2k_properties_dft
         oe_lb, oe_none, oe_saop, oe_shift, ot_precond_full_all, ot_precond_full_kinetic, &
         ot_precond_full_single, ot_precond_full_single_inverse, ot_precond_none, &
         ot_precond_s_inverse, scan_x, scan_xy, scan_xyz, scan_xz, scan_y, scan_yz, scan_z, &
+        tddfpt_abba, tddfpt_atda_eq19, tddfpt_atda_unit, tddfpt_atda_x, tddfpt_atda_x_plus_y, &
         tddfpt_dipole_berry, tddfpt_dipole_length, tddfpt_dipole_scf_moment, &
         tddfpt_dipole_velocity, tddfpt_dipole_velocity_old, tddfpt_kernel_full, &
-        tddfpt_kernel_none, tddfpt_kernel_stda, tddfpt_sf_col, tddfpt_sf_noncol, use_mom_ref_coac, &
-        use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero
+        tddfpt_kernel_none, tddfpt_kernel_stda, tddfpt_sf_col, tddfpt_sf_noncol, &
+        tddfpt_tamm_dancoff, use_mom_ref_coac, use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero
    USE input_cp2k_atprop,               ONLY: create_atprop_section
    USE input_cp2k_dft,                  ONLY: create_interp_section,&
                                               create_mgrid_section
@@ -1706,6 +1708,68 @@ CONTAINS
    END SUBROUTINE create_projection
 
 ! **************************************************************************************************
+!> \brief creates the input section for the a posteriori Tamm-Dancoff approximation
+!> \param section section to create
+! **************************************************************************************************
+   SUBROUTINE create_atda_section(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+
+      CPASSERT(.NOT. ASSOCIATED(section))
+      CALL section_create(section, __LOCATION__, name="ATDA", &
+                          description="A posteriori Tamm-Dancoff approximation (ATDA) to second-order TDDFT: "// &
+                          "transition dipoles between excited states, changes of the permanent dipole moment "// &
+                          "and doubly excited states. Needs TAMM_DANCOFF_OR_ABBA ABBA; the de-excitation "// &
+                          "amplitudes Y are removed after the linear response equations have been solved. "// &
+                          "With TAMM_DANCOFF, the regular CIS/TDA dipoles are obtained. The length form of "// &
+                          "the dipole operator is used (valid for non-periodic molecular systems only). See "// &
+                          "Phys. Rev. A 77, 012510 (2008) and J. Phys. Chem. C 117, 18170 (2013).", &
+                          n_keywords=4, n_subsections=0, repeats=.FALSE.)
+
+      NULLIFY (keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
+                          description="Activates ATDA.", &
+                          usage="&ATDA T", &
+                          default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="AMPLITUDES", &
+                          description="Amplitudes used for dipoles between excited states. |X|^2 and |Y|^2 are "// &
+                          "the squared norms of a state summed over the spins, with |X|^2-|Y|^2=1.", &
+                          usage="AMPLITUDES X", &
+                          enum_c_vals=s2a("EQ19", "X", "UNIT", "X_PLUS_Y"), &
+                          enum_i_vals=[tddfpt_atda_eq19, tddfpt_atda_x, tddfpt_atda_unit, tddfpt_atda_x_plus_y], &
+                          enum_desc=s2a("X*SQRT(|X|^2+|Y|^2), Eq 19 of J. Phys. Chem. C 117, 18170 (2013)", &
+                                        "X, Eq 14 of Phys. Rev. A 77, 012510 (2008)", &
+                                        "X/|X|, normalized to one", &
+                                        "X+Y, empirical choice for comparison with published values"), &
+                          default_i_val=tddfpt_atda_eq19)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="ONE_SPIN", &
+                          description="Use the average instead of the sum over both spins, which is half of the "// &
+                          "CIS formula. Only for comparison with published values. If not given, it is true for "// &
+                          "AMPLITUDES X_PLUS_Y and false otherwise.", &
+                          usage="ONE_SPIN T", &
+                          default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="DOUBLE_EXCITATIONS", &
+                          description="Print the doubly excited states that are products of two of the computed "// &
+                          "single excitations.", &
+                          usage="DOUBLE_EXCITATIONS T", &
+                          default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+   END SUBROUTINE create_atda_section
+
+! **************************************************************************************************
 !> \brief creates an input section for tddfpt calculation
 !> \param section section to create
 !> \par History
@@ -1722,7 +1786,7 @@ CONTAINS
       CALL section_create(section, __LOCATION__, name="TDDFPT", &
                           description="Controls time-dependent density functional perturbation theory "// &
                           "(TDDFPT) calculations for electronic excitations and related properties.", &
-                          n_keywords=14, n_subsections=4, repeats=.FALSE., &
+                          n_keywords=14, n_subsections=5, repeats=.FALSE., &
                           citations=[Iannuzzi2005, Hanasaki2025, Hernandez2025])
 
       NULLIFY (keyword, print_key, subsection)
@@ -1781,6 +1845,19 @@ CONTAINS
                           enum_c_vals=s2a("FULL", "sTDA", "NONE"), &
                           enum_i_vals=[tddfpt_kernel_full, tddfpt_kernel_stda, tddfpt_kernel_none], &
                           default_i_val=tddfpt_kernel_full)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="TAMM_DANCOFF_OR_ABBA", &
+                          description="Equation that gives the excitation energies. ABBA is available "// &
+                          "for excitation energies and oscillator strengths with KERNEL FULL.", &
+                          usage="TAMM_DANCOFF_OR_ABBA ABBA", &
+                          enum_c_vals=s2a("TAMM_DANCOFF", "ABBA"), &
+                          enum_i_vals=[tddfpt_tamm_dancoff, tddfpt_abba], &
+                          enum_desc=s2a("Tamm-Dancoff approximation: only excitations (matrix A)", &
+                                        "Full TDDFT: excitations and de-excitations (matrices A and B)"), &
+                          citations=[Stratmann1998], &
+                          default_i_val=tddfpt_tamm_dancoff)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -1996,6 +2073,11 @@ CONTAINS
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
 
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+      ! ATDA subsection
+      CALL create_atda_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 

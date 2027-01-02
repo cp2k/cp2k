@@ -67,8 +67,8 @@ MODULE cp_control_utils
         tblite_cli_solvation_gb, tblite_cli_solvation_gbe, tblite_cli_solvation_gbsa, &
         tblite_guess_ceh, tblite_mixer_memory_inherit, tblite_scc_mixer_auto, &
         tblite_scc_mixer_cp2k, tblite_scc_mixer_none, tblite_scc_mixer_tblite, tblite_solver_gvd, &
-        tblite_solver_gvr, tddfpt_dipole_length, tddfpt_kernel_stda, use_mom_ref_user, &
-        xtb_vdw_type_d3, xtb_vdw_type_d4, xtb_vdw_type_none
+        tblite_solver_gvr, tddfpt_atda_x_plus_y, tddfpt_dipole_length, tddfpt_kernel_stda, &
+        use_mom_ref_user, xtb_vdw_type_d3, xtb_vdw_type_d4, xtb_vdw_type_none
    USE input_cp2k_check,                ONLY: rtbse_kernel_defaults,&
                                               xc_functionals_expand
    USE input_cp2k_dft,                  ONLY: create_dft_section
@@ -2276,9 +2276,9 @@ CONTAINS
       LOGICAL                                            :: do_ewald, do_exchange, expl, explicit, &
                                                             multigrid_set
       REAL(KIND=dp)                                      :: filter, fval, hfx
-      TYPE(section_vals_type), POINTER                   :: dipole_section, mgrid_section, &
-                                                            soc_section, stda_section, xc_func, &
-                                                            xc_section
+      TYPE(section_vals_type), POINTER                   :: atda_section, dipole_section, &
+                                                            mgrid_section, soc_section, &
+                                                            stda_section, xc_func, xc_section
 
       CALL timeset(routineN, handle)
 
@@ -2301,6 +2301,7 @@ CONTAINS
 
       CALL section_vals_val_get(t_section, "RESTART", l_val=t_control%is_restart)
       CALL section_vals_val_get(t_section, "RKS_TRIPLETS", l_val=t_control%rks_triplets)
+      CALL section_vals_val_get(t_section, "TAMM_DANCOFF_OR_ABBA", i_val=t_control%tamm_dancoff_or_abba)
       CALL section_vals_val_get(t_section, "DO_LRIGPW", l_val=t_control%do_lrigpw)
       CALL section_vals_val_get(t_section, "DO_SMEARING", l_val=t_control%do_smearing)
       CALL section_vals_val_get(t_section, "DO_BSE", l_val=t_control%do_bse)
@@ -2368,6 +2369,13 @@ CONTAINS
       END IF
 
       ! DIPOLE_MOMENTS subsection
+      atda_section => section_vals_get_subs_vals(t_section, "ATDA")
+      CALL section_vals_val_get(atda_section, "_SECTION_PARAMETERS_", l_val=t_control%do_atda)
+      CALL section_vals_val_get(atda_section, "AMPLITUDES", i_val=t_control%atda_amplitudes)
+      CALL section_vals_val_get(atda_section, "ONE_SPIN", l_val=t_control%atda_one_spin, explicit=explicit)
+      IF (.NOT. explicit) t_control%atda_one_spin = (t_control%atda_amplitudes == tddfpt_atda_x_plus_y)
+      CALL section_vals_val_get(atda_section, "DOUBLE_EXCITATIONS", l_val=t_control%atda_double_excitations)
+
       dipole_section => section_vals_get_subs_vals(t_section, "DIPOLE_MOMENTS")
       CALL section_vals_val_get(dipole_section, "DIPOLE_FORM", explicit=explicit)
       IF (explicit) THEN
