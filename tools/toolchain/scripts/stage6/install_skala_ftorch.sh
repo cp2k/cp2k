@@ -6,10 +6,9 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-ftorch_ver="1.0.0"
-ftorch_sha256="c4b6741e582623b7ecaecd59d02f779e8a6f6017f8068c85da8a034f468df375"
+ftorch_ver="2.0.0"
+ftorch_sha256="825cf3772720a651ed82b314ddaf0147b3469b0220228363fda3c1b5dc276893"
 ftorch_pkg="FTorch-${ftorch_ver}.tar.gz"
-ftorch_urlpath="https://github.com/Cambridge-ICCS/FTorch/archive/refs/tags"
 
 source "${SCRIPT_DIR}"/common_vars.sh
 source "${SCRIPT_DIR}"/tool_kit.sh
@@ -22,25 +21,6 @@ source "${INSTALLDIR}"/toolchain.env
 ! [ -d "${BUILDDIR}" ] && mkdir -p "${BUILDDIR}"
 cd "${BUILDDIR}"
 
-retrieve_github_archive() {
-  local __sha256="$1" __filename="$2" __urlpath="$3" __outfile="$4" __attempt
-  if ! [ -f "${__outfile}" ] || ! checksum "${__sha256}" "${__outfile}"; then
-    if [ -f "${__outfile}" ]; then
-      echo "${__outfile} checksum wrong, deleting..."
-      rm -vf "${__outfile}"
-    fi
-    for __attempt in 1 2 3 4 5; do
-      if download_pkg_from_urlpath "${__sha256}" "${__filename}" "${__urlpath}" "${__outfile}"; then
-        return
-      fi
-      echo "Download attempt ${__attempt} for ${__filename} failed."
-      sleep $((__attempt * 5))
-    done
-    return 1
-  fi
-  echo "${__outfile} is found and checksum is right"
-}
-
 case "${with_skala_ftorch}" in
   __INSTALL__)
     echo "==================== Installing FTorch + skala bindings ===================="
@@ -51,16 +31,15 @@ case "${with_skala_ftorch}" in
     if verify_checksums "${install_lock_file}"; then
       echo "ftorch-${ftorch_ver} is already installed, skipping it."
     else
-      retrieve_github_archive "${ftorch_sha256}" "v${ftorch_ver}.tar.gz" \
-        "${ftorch_urlpath}" "${ftorch_pkg}"
+      retrieve_package "${ftorch_sha256}" "${ftorch_pkg}"
       # Skala model is now installed by shared install_skala.sh script
 
       echo "Installing from scratch into ${pkg_install_dir}"
       rm -rf "FTorch-${ftorch_ver}" "${pkg_install_dir}"
       tar -xzf "${ftorch_pkg}"
 
-      mkdir -p build_ftorch
-      cd build_ftorch
+      mkdir -p "build_ftorch-${ftorch_ver}"
+      cd "build_ftorch-${ftorch_ver}"
 
       # Set GPU device option if CUDA is enabled
       if [ "${ENABLE_CUDA}" = "__TRUE__" ]; then
