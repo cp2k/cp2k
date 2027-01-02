@@ -73,13 +73,15 @@ MODULE auto_ri_basis_optimization
 
    ! λ of Eq. (8) is positive; a negative λ of this size relative to the largest one is an error
    REAL(KIND=dp), PARAMETER :: tolerance_of_negative_lambda = SQRT(EPSILON(1.0_dp))
-   ! Eigenvalues λ that agree to this relative tolerance belong to one degenerate multiplet
-   ! (site symmetry of an atom, symmetry-equivalent atoms); a multiplet is kept as a whole.
-   REAL(KIND=dp), PARAMETER :: degenerate_eigenval_tolerance = 1.0E-6_dp
+   ! Neighbors in the sorted list of the λ that agree to this relative tolerance belong to one degenerate
+   ! multiplet (site symmetry of an atom, symmetry-equivalent atoms); a multiplet is kept as a whole.
+   ! The tolerance is larger than the differences of about 1E-6 between equivalent atoms, whose symmetry is broken
+   ! by the DFT grid, and smaller than the distances between the λ of many different atoms.
+   REAL(KIND=dp), PARAMETER :: degenerate_eigenval_tolerance = 1.0E-5_dp
    ! Weights w_ij of Eq. (7): α, E_0, T_0 in Hartree, β, γ, κ without unit
    REAL(KIND=dp), PARAMETER :: alpha_occupied_empty = 0.05_dp, beta_empty_empty = 0.00015_dp, &
-                               gamma_low_empty = 0.3_dp, kappa_low_empty = 0.01_dp, &
-                               E_0_of_weights = 1.0_dp, T_0_of_weights = 0.15_dp
+                               gamma_low_empty = 1.0_dp, kappa_low_empty = 0.01_dp, &
+                               E_0_of_weights = 1.0_dp, T_0_of_weights = 0.3_dp
    ! Eq. (4): factors f_ij of the products of the AOs of two atoms, for two occupied orbitals and with an empty orbital
    REAL(KIND=dp), PARAMETER :: two_atom_factor_occupied = 1.0_dp, two_atom_factor_empty = 0.5_dp
    ! Eqs. (13)-(17): c_max, number of steps, and relative shifts of the diagonal of N and of the eigenvalues of Q
@@ -184,6 +186,8 @@ CONTAINS
 !                                                                                                  !
 ! The parameters α, β, γ, κ, E_0 and T_0 are chosen once for all elements. The exponential         !
 ! functions increase the weights of the lowest empty orbitals, which determine the levels of GW.   !
+! γ = 1: the product of an occupied orbital and an empty orbital of small kinetic energy counts as !
+! much as the product of two occupied orbitals.                                                    !
 !                                                                                                  !
 ! The most important RI functions of the atom are the eigenvectors with the largest λ_p of         !
 !                                                                                                  !
@@ -1555,8 +1559,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Number of RI functions of every atom, at least one: the RI_AO_RATIO*N_AO functions with the
-!>        largest λ_p of all atoms, down to λ_cut. Functions with λ_p equal to λ_cut within
-!>        degenerate_eigenval_tolerance and the rounding noise are taken as well: a split multiplet would
+!>        largest λ_p of all atoms and all following ones, each with λ_p equal to the one before within
+!>        degenerate_eigenval_tolerance and the rounding noise: a split multiplet would
 !>        make the RI basis depend on the arbitrary eigenvectors inside the multiplet and break the
 !>        symmetry between equivalent atoms.
 !> \param auto_ri AUTO_RI settings; sizes_opt_RI on exit
@@ -1568,7 +1572,7 @@ CONTAINS
       TYPE(ri_rs_env), INTENT(IN)                        :: ri_rs
       REAL(KIND=dp), INTENT(IN)                          :: lambda(:, :)
 
-      INTEGER                                            :: iatom, n, n_requested
+      INTEGER                                            :: i_cut, iatom, n, n_requested
       INTEGER, ALLOCATABLE                               :: indices(:)
       REAL(KIND=dp)                                      :: lambda_cut, noise_floor, smallest_lambda
       REAL(KIND=dp), ALLOCATABLE                         :: sorted_lambda(:)
@@ -1579,11 +1583,17 @@ CONTAINS
       ALLOCATE (indices(n))
       CALL sort(sorted_lambda, n, indices)
       n_requested = MIN(NINT(auto_ri%ri_ao_ratio*REAL(SUM(ri_rs%sizes_AO), dp)), SUM(auto_ri%sizes_ref_RI))
-      lambda_cut = sorted_lambda(n + 1 - MAX(1, MIN(n_requested, COUNT(lambda > 0.0_dp))))
+      i_cut = n + 1 - MAX(1, MIN(n_requested, COUNT(lambda > 0.0_dp)))
+      ! λ_cut moves down to the next gap larger than degenerate_eigenval_tolerance between the λ_p of all atoms
+      DO WHILE (i_cut > 1)
+         IF (sorted_lambda(i_cut - 1) < (1.0_dp - degenerate_eigenval_tolerance)*sorted_lambda(i_cut)) EXIT
+         i_cut = i_cut - 1
+      END DO
+      lambda_cut = sorted_lambda(i_cut)
 
       DO iatom = 1, SIZE(lambda, 2)
          ! at least the multiplet with the largest λ_p of the atom
-         smallest_lambda = (1.0_dp - degenerate_eigenval_tolerance)*MIN(lambda_cut, lambda(1, iatom))
+         smallest_lambda = MIN(lambda_cut, (1.0_dp - degenerate_eigenval_tolerance)*lambda(1, iatom))
          ! degenerate functions stay together although their λ_p differ by rounding errors: smaller λ_p by up to
          ! noise_floor also count, except for those that order_functions_below_noise has set without rounding errors
          noise_floor = rounding_noise_of_lambda*lambda(1, iatom)
