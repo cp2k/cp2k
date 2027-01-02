@@ -109,7 +109,10 @@ CONTAINS
             pile_therm%c2(i) = SQRT(1.0_dp - ex)
          END DO
       END IF
+      ! massfact stays zero for coordinates held by FIXED_ATOMS: no random force
+      pile_therm%massfact(:, :) = 0.0_dp
       DO j = 1, pint_env%ndim
+         IF (pint_env%coordinate_is_fixed(j)) CYCLE
          DO i = 1, pint_env%p
             pile_therm%massfact(i, j) = SQRT(pint_env%kT/pint_env%mass_fict(i, j))
          END DO

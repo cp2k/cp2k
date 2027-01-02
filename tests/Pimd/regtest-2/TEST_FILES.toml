@@ -17,4 +17,13 @@
 "water-in-helium-worm.inp"         = [{matcher = "M009", tol = 1e-11, ref = -4.2435303435780906E-004}]
 "water-in-helium-striding.inp"     = [{matcher = "M009", tol = 1e-11, ref = 9.2149634888323367E-002}]
 "water_in_helium_nnp.inp"          = [{matcher = "M009", tol = 1e-11, ref = 0.188542848154504}]
+"h2o_pint_piglet_fixed_atom.inp"   = [
+  {matcher = "M009", tol = 1e-10, ref = 0.41196380082194367},
+  {file = "h2o_pint_piglet_fixed_atom-energy-1.dat", matcher = "PINT_virial_kinetic_energy", tol = 1e-06, ref = 0.007441035},
+]
+"h2o_pint_nose_fixed_z.inp"        = [
+  {matcher = "M009", tol = 1e-10, ref = 5.8611838684494141E-002},
+  {file = "h2o_pint_nose_fixed_z-energy-1.dat", matcher = "PINT_virial_kinetic_energy", tol = 1e-06, ref = 0.004217611},
+]
+"h2o_pint_zero_free_velocity.inp"  = [{matcher = "M009", tol = 1e-10, ref = 1.4884792050013384E-003}]
 #EOF
