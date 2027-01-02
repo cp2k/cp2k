@@ -13,14 +13,16 @@
     MULTIPLICITY 2
     POTENTIAL_FILE_NAME ../POTENTIAL
     UKS
-    &DENSITY_FITTING
-      GCUT 0.8
-      RADII 1.0
-    &END DENSITY_FITTING
     &MGRID
       COMMENSURATE
       CUTOFF 50
     &END MGRID
+    &QS
+      &DDAPC
+        GCUT 0.8
+        RADII 1.0
+      &END DDAPC
+    &END QS
     &SCF
       EPS_SCF 1.0E-6
       MAX_SCF 20

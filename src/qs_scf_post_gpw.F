@@ -1429,7 +1429,7 @@ CONTAINS
 
       INTEGER                                            :: handle, print_level, unit_nr
       LOGICAL                                            :: do_kpoints, print_it
-      TYPE(section_vals_type), POINTER                   :: density_fit_section, print_key
+      TYPE(section_vals_type), POINTER                   :: ddapc_section, print_key
 
       CALL timeset(routineN, handle)
 
@@ -1459,8 +1459,8 @@ CONTAINS
       IF (BTEST(cp_print_key_should_output(logger%iter_info, print_key), cp_p_file)) THEN
          unit_nr = cp_print_key_unit_nr(logger, input, "PROPERTIES%FIT_CHARGE", extension=".Fitcharge", &
                                         log_filename=.FALSE.)
-         density_fit_section => section_vals_get_subs_vals(input, "DFT%DENSITY_FITTING")
-         CALL get_ddapc(qs_env, .FALSE., density_fit_section, iwc=unit_nr)
+         ddapc_section => section_vals_get_subs_vals(input, "DFT%QS%DDAPC")
+         CALL get_ddapc(qs_env, .FALSE., ddapc_section, iwc=unit_nr)
          CALL cp_print_key_finished_output(unit_nr, logger, input, "PROPERTIES%FIT_CHARGE")
       END IF
 

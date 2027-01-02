@@ -192,6 +192,8 @@
 - Regenerate `BASIS_ADMM_UZH` from original ATOM inputs without retaining the old buggy sets; ADMM
   hybrid-functional results may change significantly
   ([#7216](https://github.com/cp2k/cp2k/pull/7216))
+- Move the section `DFT/DENSITY_FITTING` to `DFT/QS/DDAPC`; the old name is deprecated
+  ([#6996](https://github.com/cp2k/cp2k/pull/6996))
 
 ### Fixes
 
