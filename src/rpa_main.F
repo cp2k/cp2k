@@ -101,6 +101,7 @@ MODULE rpa_main
    USE rpa_gw_ic,                       ONLY: calculate_ic_correction
    USE rpa_gw_kpoints_util,             ONLY: get_bandstruc_and_k_dependent_MOs,&
                                               invert_eps_compute_W_and_Erpa_kp
+   USE rpa_gw_peak_weighted,            ONLY: compute_peak_weighted_gw
    USE rpa_gw_static_cohsex,            ONLY: get_static_cohsex_mo_coeff,&
                                               rotate_bse_slab,&
                                               static_cohsex_qp_energies
@@ -1116,8 +1117,9 @@ CONTAINS
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_size, prim_blk_sizes, &
                                                             RI_blk_sizes
       LOGICAL :: do_apply_ic_corr_to_gw, do_exact_rpa, do_gw_im_time, do_ic_model, &
-         do_kpoints_cubic_RPA, do_periodic, do_print, do_ri_Sigma_x, do_static_cohsex, exit_ev_gw, &
-         first_cycle, first_cycle_periodic_correction, my_open_shell, print_ic_values
+         do_kpoints_cubic_RPA, do_peak_weighted, do_periodic, do_print, do_ri_Sigma_x, &
+         do_static_cohsex, exit_ev_gw, first_cycle, first_cycle_periodic_correction, &
+         my_open_shell, print_ic_values
       LOGICAL, ALLOCATABLE, DIMENSION(:, :, :, :, :)     :: has_mat_P_blocks
       REAL(KIND=dp) :: alpha, dbcsr_time, e_exchange, e_exchange_corr, eps_filter, &
          eps_filter_im_time, ext_scaling, fermi_level_offset, fermi_level_offset_input, &
@@ -1173,6 +1175,7 @@ CONTAINS
       do_kpoints_cubic_RPA = mp2_env%ri_rpa_im_time%do_im_time_kpoints
       do_static_cohsex = my_do_gw .AND. mp2_env%ri_g0w0%do_static_cohsex
       do_exact_rpa = my_do_gw .AND. mp2_env%ri_g0w0%exact_rpa_diag%enabled
+      do_peak_weighted = my_do_gw .AND. mp2_env%ri_g0w0%peak_weighted%enabled
 
       ! For SOS-MP2 only gemm is implemented
       mm_style = wfc_mm_style_gemm
@@ -1187,7 +1190,8 @@ CONTAINS
          IF ((.NOT. do_im_time)) THEN
             IF (iter_sc_GW0 /= 1 .AND. iter_evGW /= 1) CPABORT("Mixed scGW0/evGW not implemented.")
             ! in case of scGW0 with the N^4 algorithm, we use the evGW code but use the DFT eigenvalues for W
-            IF (iter_sc_GW0 /= 1) iter_evGW = iter_sc_GW0
+            ! (peak-weighted evGW0 keeps the RPA modes of EXACT_RPA_DIAG as W0 and has its own cycles)
+            IF (iter_sc_GW0 /= 1 .AND. .NOT. do_peak_weighted) iter_evGW = iter_sc_GW0
          END IF
          IF (do_static_cohsex) THEN
             IF (do_im_time) CPABORT("COHSEX is only implemented in the O(N^4) GW code.")
@@ -1331,8 +1335,13 @@ CONTAINS
             CPABORT("EXACT_RPA_DIAG with BSE requires Clenshaw-Curtis quadrature for static screening")
          END IF
          IF (do_im_time .OR. do_periodic .OR. nspins /= 1 .OR. num_integ_group /= 1 .OR. &
-             iter_evGW /= 1 .OR. iter_sc_GW0 /= 1 .OR. do_static_cohsex) THEN
-            CPABORT("EXACT_RPA_DIAG requires closed-shell molecular one-shot conventional GW")
+             iter_evGW /= 1 .OR. (iter_sc_GW0 /= 1 .AND. .NOT. do_peak_weighted) .OR. do_static_cohsex) THEN
+            CALL cp_abort(__LOCATION__, "EXACT_RPA_DIAG requires closed-shell molecular conventional GW: "// &
+                          "one-shot, or evGW0 together with PEAK_WEIGHTED_GW")
+         END IF
+         ! the other input checks of PEAK_WEIGHTED_GW are made in check_peak_weighted_gw
+         IF (do_peak_weighted .AND. gw_corr_lev_occ(1) /= homo(1)) THEN
+            CPABORT("EXACT_RPA_DIAG requires all occupied CORR_MOS_OCC")
          END IF
       END IF
 
@@ -1713,32 +1722,38 @@ CONTAINS
          ! (static COHSEX energies are already computed and printed in static_cohsex_qp_energies)
          IF (my_do_gw .AND. .NOT. do_static_cohsex) THEN
 
-            ! Restore the bare RI factors after the energy quadrature. The exact path is one-shot.
+            ! Restore the bare RI factors after the single energy quadrature for exact RPA.
             IF (do_exact_rpa) THEN
                CALL remove_scaling_factor_rpa(fm_mat_S(1), virtual(1), &
                                               Eigenval_scf(:, 1, 1), homo(1), omega_old)
             END IF
-            CALL compute_QP_energies(vec_Sigma_c_gw, count_ev_sc_GW, gw_corr_lev_occ, &
-                                     gw_corr_lev_tot, gw_corr_lev_virt, homo, &
-                                     nmo, num_fit_points, &
-                                     unit_nr, do_apply_ic_corr_to_gw, do_im_time, &
-                                     do_periodic, do_ri_Sigma_x, first_cycle_periodic_correction, &
-                                     e_fermi, eps_filter, fermi_level_offset, &
-                                     delta_corr, Eigenval, &
-                                     Eigenval_last, Eigenval_scf, iter_sc_GW0, exit_ev_gw, &
-                                     time_frequency_grid, vec_omega_fit_gw, vec_Sigma_x_gw, &
-                                     mp2_env%ri_g0w0%ic_corr_list, &
-                                     mo_coeff, fm_mat_W, para_env, &
-                                     para_env_RPA, mat_dm, mat_MinvVMinv, &
-                                     t_3c_O, t_3c_M, t_3c_overl_int_ao_mo, t_3c_O_compressed, t_3c_O_mo_compressed, &
-                                     t_3c_O_ind, t_3c_O_mo_ind, &
-                                     t_3c_overl_int_gw_RI, t_3c_overl_int_gw_AO, &
-                                     matrix_berry_im_mo_mo, matrix_berry_re_mo_mo, mat_W, matrix_s, &
-                                     kpoints, mp2_env, qs_env, nkp_self_energy, do_kpoints_cubic_RPA, &
-                                     starts_array_mc, ends_array_mc, fm_mat_S, fm_mat_S_gw)
+            IF (do_peak_weighted) THEN
+               CALL compute_peak_weighted_gw(fm_mat_S(1), fm_mat_S_gw(1), Eigenval_scf(:, 1, 1), &
+                                             Eigenval(:, 1, 1), Eigenval_last(:, 1, 1), homo(1), &
+                                             gw_corr_lev_virt(1), mp2_env%ri_g0w0, para_env_RPA, unit_nr)
+            ELSE
+               CALL compute_QP_energies(vec_Sigma_c_gw, count_ev_sc_GW, gw_corr_lev_occ, &
+                                        gw_corr_lev_tot, gw_corr_lev_virt, homo, &
+                                        nmo, num_fit_points, &
+                                        unit_nr, do_apply_ic_corr_to_gw, do_im_time, &
+                                        do_periodic, do_ri_Sigma_x, first_cycle_periodic_correction, &
+                                        e_fermi, eps_filter, fermi_level_offset, &
+                                        delta_corr, Eigenval, &
+                                        Eigenval_last, Eigenval_scf, iter_sc_GW0, exit_ev_gw, &
+                                        time_frequency_grid, vec_omega_fit_gw, vec_Sigma_x_gw, &
+                                        mp2_env%ri_g0w0%ic_corr_list, &
+                                        mo_coeff, fm_mat_W, para_env, &
+                                        para_env_RPA, mat_dm, mat_MinvVMinv, &
+                                        t_3c_O, t_3c_M, t_3c_overl_int_ao_mo, t_3c_O_compressed, t_3c_O_mo_compressed, &
+                                        t_3c_O_ind, t_3c_O_mo_ind, &
+                                        t_3c_overl_int_gw_RI, t_3c_overl_int_gw_AO, &
+                                        matrix_berry_im_mo_mo, matrix_berry_re_mo_mo, mat_W, matrix_s, &
+                                        kpoints, mp2_env, qs_env, nkp_self_energy, do_kpoints_cubic_RPA, &
+                                        starts_array_mc, ends_array_mc, fm_mat_S, fm_mat_S_gw)
 
-            ! if HOMO-LUMO gap differs by less than mp2_env%ri_g0w0%eps_ev_sc_iter, exit ev sc GW loop
-            IF (exit_ev_gw) EXIT
+               ! if HOMO-LUMO gap differs by less than mp2_env%ri_g0w0%eps_ev_sc_iter, exit ev sc GW loop
+               IF (exit_ev_gw) EXIT
+            END IF
 
          END IF ! my_do_gw if
 
@@ -1834,6 +1849,22 @@ CONTAINS
                                              fm_mat_Q_static_bse_gemm, Eigenval, Eigenval_scf, &
                                              homo, virtual, dimen_RI, dimen_RI_red, mp2_env%ri_g0w0%corr_mos_occ, &
                                              bse_lev_virt, qs_env, unit_nr)
+         IF (do_peak_weighted) THEN
+            ! The BSE window is chosen on the SCF energies and has to lie within the GW-corrected MOs
+            ! (truncate_BSE_matrices stops otherwise). The peak-weighted energies enter by MO index.
+            IF (unit_nr > 0) THEN
+               IF (iter_sc_GW0 == 1) THEN
+                  WRITE (unit_nr, '(T2,A4,T7,A)') 'BSE|', &
+                     'Orbital energies: one-shot peak-weighted spectral means, by SCF MO index'
+               ELSE
+                  WRITE (unit_nr, '(T2,A4,T7,A)') 'BSE|', &
+                     'Orbital energies: peak-weighted evGW0 spectral means, by SCF MO index'
+               END IF
+               WRITE (unit_nr, '(T2,A4)') 'BSE|'
+            END IF
+            CALL cp_warn(__LOCATION__, &
+                         "BSE with peak-weighted orbital energies has not been validated.")
+         END IF
          CALL cp_fm_release(fm_mat_Q_static_bse_gemm)
          IF (ALLOCATED(mo_coeff_bse)) THEN
             CALL bse_solve(mp2_env%bse, mo_coeff_bse, unit_nr)
