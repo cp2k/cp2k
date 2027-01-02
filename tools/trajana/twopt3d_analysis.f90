@@ -15,6 +15,8 @@ MODULE trajana_twopt3d_analysis
                                               get_option,&
                                               get_real_option,&
                                               has_flag
+   USE trajana_constants,               ONLY: bohr_per_atomic_time_to_angstrom_per_ps,&
+                                              light_speed_cm_s
    USE trajana_cube_io,                 ONLY: write_cube
    USE trajana_fft,                     ONLY: fft_any_in_place
    USE trajana_frame_controls,          ONLY: frame_selected
@@ -44,9 +46,6 @@ MODULE trajana_twopt3d_analysis
 
    IMPLICIT NONE
    PRIVATE
-
-   REAL(dp), PARAMETER :: bohr_per_atomic_time_to_angstrom_per_ps = 21876.91263641118_dp
-   REAL(dp), PARAMETER :: light_speed_cm_s = 2.99792458E10_dp
 
    PUBLIC :: print_twopt3d_help, run_twopt3d
 

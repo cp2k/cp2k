@@ -1,10 +1,10 @@
 #vibrational analysis
 "wat_freq.inp"                = [
-  {matcher = "Vib_freq", tol = 1.0E-14, ref = 1736.7101734},
+  {matcher = "Vib_freq", tol = 1.0E-14, ref = 1736.710174},
   {matcher = "Vib_frc_const", tol = 1.0E-04, ref = 0.122443}
 ]
-"wat_freq_norot.inp"          = [{matcher = "Vib_freq", tol = 1.0E-14, ref = 1736.7101734}]
-"wat_freq_freeze.inp"         = [{matcher = "Vib_freq", tol = 1.0E-14, ref = -37.593283504}]
+"wat_freq_norot.inp"          = [{matcher = "Vib_freq", tol = 1.0E-14, ref = 1736.710174}]
+"wat_freq_freeze.inp"         = [{matcher = "Vib_freq", tol = 1.0E-14, ref = -37.593283517}]
 "wat_mode_sel.inp"            = []
 "wat_mode_sel_range.inp"      = []
 # MD initialization with velocities from vibrational analysis
@@ -16,12 +16,12 @@
 # The tracked frequency comes from the BFGS Hessian of the preceding GEO_OPT and scatters by up to 2e-6 between runs.
 "N3dye_vib_bfgs2.inp"         = [{matcher = "M018", tol = 1e-05, ref = 1721.448917}]
 "N3dye_vib_inv_atoms.inp"     = [{matcher = "M018", tol = 1.0E-14, ref = 1434.154489}]
-"N3dye_vib_restart_vec3.inp"  = [{matcher = "M018", tol = 1.0E-14, ref = 1720.504985}]
+"N3dye_vib_restart_vec3.inp"  = [{matcher = "M018", tol = 1.0E-14, ref = 1720.504986}]
 "N3dye_vib_restart_vec2.inp"  = [{matcher = "M018", tol = 1.0E-14, ref = 1434.156631}]
 "N3dye_vib_restart_vec.inp"   = [{matcher = "M018", tol = 1.0E-14, ref = 1720.504999}]
-"N3dye_vib_restart_vec4.inp"  = [{matcher = "M018", tol = 1.0E-14, ref = 1720.506967}]
+"N3dye_vib_restart_vec4.inp"  = [{matcher = "M018", tol = 1.0E-14, ref = 1720.506968}]
 # write vibrational normal modes to molden, then re-read as initial dimer vector
-"argon_vib_molden_write.inp"  = [{matcher = "Vib_freq", tol = 1.0E-14, ref = 33.245417079}]
+"argon_vib_molden_write.inp"  = [{matcher = "Vib_freq", tol = 1.0E-14, ref = 33.245417091}]
 "argon_dimer_molden_read.inp" = [{matcher = "M007", tol = 1.0E-7, ref = 0.0000033386}]
 
 # Inverse BFGS Hessian as mode-selective initial guess

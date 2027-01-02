@@ -859,13 +859,8 @@ CONTAINS
          CALL section_vals_val_get(electrons_section, "NEUTRAL_ELECTRONS", r_val=neutral_e)
          CALL section_vals_val_get(electrons_section, "Q_INIT", r_val=q_init)
          CALL section_vals_val_get(electrons_section, "TARGET_WORKFUNCTION", r_val=target_wf)
-         ! TARGET_WORKFUNCTION carries unit_str="eV", so the input machinery
-         ! returns it in atomic units (Hartree) whether the deck wrote a bare
-         ! number, [eV] or [hartree].  The potentiostat works in eV throughout --
-         ! qs_electrons_force forms (current_workfunction - target_workfunction)
-         ! in eV before dividing by HARTREE_TO_EV, and the .cpcont writes both
-         ! columns as eV -- so convert back here, exactly as
-         ! POTENTIAL_AVERAGE_REGION above is converted with `angstrom'.
+         ! The input parser returns TARGET_WORKFUNCTION in hartree. The potentiostat
+         ! and .cpcont output use eV, and qs_electrons_force converts back using evolt.
          target_wf = target_wf*evolt
          ! Fermi-level control is selected simply by setting TARGET_FERMI_LEVEL;
          ! its default is HUGE, the sentinel for "not given".

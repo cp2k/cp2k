@@ -20,10 +20,10 @@
 !>      e_charge    : Elementary charge [C]
 !>      e_mass      : Electron mass [kg]
 !>      e_gfactor   : Electron g factor [ ]
-!>      esu         : Conversion factors [a.u.] -> [esu]
+!>      esu_1       : Conversion factor [a.u.] -> [esu]
 !>      evolt       : Conversion factor [a.u.] -> [eV]
 !>      femtoseconds: Conversion factor [a.u.] -> [fs]
-!>      h_bar       : Planck constant [J*s]
+!>      h_bar       : Reduced Planck constant [J*s]
 !>      h_planck    : Planck constant [J*s]
 !>      hertz       : Conversion factor [a.u.] -> [Hz]
 !>      joule       : Conversion factor [a.u.] -> [J]
@@ -39,23 +39,17 @@
 !>      picoseconds : Conversion factor [a.u.] -> [ps]
 !>      rydberg     : Rydberg constant [1/m]
 !>      seconds     : Conversion factor [a.u.] -> [s]
-!>      vibfac      : Conversion factor [a.u./Bohr**2] -> [1/cm]
+!>      vibfac      : Conversion factor sqrt([hartree]/[u]/[Bohr**2]) -> [1/cm]
 !>      wavenumbers : Conversion factor [a.u.] -> [1/cm]
 !>      debye       : Conversion factor [a.u.] -> Debye
 !> \note
 !>      Fundamental physical constants (SI units)
-!>      Literature: - P. J. Mohr and B. N. Taylor,
+!>      Literature: P. J. Mohr, B. N. Taylor, and D. B. Newell,
 !>                    "CODATA recommended values of the fundamental physical
-!>                     constants: 1998 Rev. Mod. Phys. 72, 351-495 (2000)
-!>                  - P. J. Mohr and B. N. Taylor,
-!>                    "CODATA recommended values of the fundamental physical
-!>                     constants: 2002", Rev. Mod. Phys. 77, 1 (2005).
-!>                  - P. J. Mohr, B. N. Taylor, and D. B. Newell,
-!>                    "CODATA recommended values of the fundamental physical
-!>                     constants: 2006 Rev. Mod. Phys. 80, 633 (2008)
-!>                  - P. J. Mohr, B. N. Taylor, and D. B. Newell,
-!>                    "CODATA recommended values of the fundamental physical
-!>                     constants: 2010", Rev. Mod. Phys. 84, 1527-1605 (2012)
+!>                     constants: 2006", Rev. Mod. Phys. 80, 633 (2008),
+!>                    https://doi.org/10.1103/RevModPhys.80.633
+!>      Keep python/src/cp2k/_units.py and the standalone post-processing tools
+!>      synchronized with this module.
 !> \par History
 !>      - Adapted for use in CP2K (JGH)
 !>      - Updated to CODATA 1998 and cleaned (05.09.2003,MK)
@@ -75,32 +69,25 @@ MODULE physcon
    PRIVATE
 
    PUBLIC :: a_bohr, a_fine, a_mass, angstrom, angfs, atm, bar, bohr, boltzmann, &
-             c_light_au, debye, e_charge, e_gfactor, e_mass, evolt, femtoseconds, h_bar, &
+             c_light_au, debye, e_charge, e_gfactor, e_mass, evolt, femtoseconds, h_bar, h_planck, &
              hertz, joule, kcalmol, kelvin, kjmol, massunit, ms, mu_perm, n_avogadro, &
              newton, p_mass, pascal, picoseconds, seconds, vibfac, wavenumbers, c_light
 
-   PUBLIC :: write_physcon
+   PUBLIC :: codata_year, write_physcon
 
-   ! CP2K uses the CODATA from 2006
+   INTEGER, PARAMETER :: codata_year = 2006
 
-   ! Exact constants
+   ! Exact SI values at the time of the 2006 adjustment.
    ! Speed of light in vacuum [m/s]
    REAL(KIND=dp), PARAMETER :: c_light = 299792458.0_dp
-   ! Speed of light in vacuum, in atomic units (=1/a_fine)
-   REAL(KIND=dp), PARAMETER :: c_light_au = 137.035999679_dp
 
    ! Magnetic constant or permeability of vacuum [N/A**2]
    REAL(KIND=dp), PARAMETER :: mu_perm = 4.0_dp*pi*1.0E-7_dp
 
-   ! Electric constant or permittivity of vacuum [F/m]
-   REAL(KIND=dp), PARAMETER :: permittivity = 1.0_dp/(mu_perm*c_light**2)
-
-   ! Recommended fundamental constants of physics
-   ! and chemistry based on the 2006 adjustment
+   ! Recommended CODATA values, with the precision published in the tables.
 
    ! Planck constant [J*s]
    REAL(KIND=dp), PARAMETER :: h_planck = 6.62606896E-34_dp
-   REAL(KIND=dp), PARAMETER :: h_bar = h_planck/(2.0_dp*pi)
 
    ! Elementary charge [C]
    REAL(KIND=dp), PARAMETER :: e_charge = 1.602176487E-19_dp
@@ -115,11 +102,12 @@ MODULE physcon
    REAL(KIND=dp), PARAMETER :: e_gfactor = -2.0023193043622_dp
 
    ! Fine-structure constant
-!MK a_fine = 0.5_dp*mu_perm*c_light*e_charge**2/h_planck
    REAL(KIND=dp), PARAMETER :: a_fine = 7.2973525376E-3_dp
 
+   ! Speed of light in atomic units (tabulated inverse fine-structure constant)
+   REAL(KIND=dp), PARAMETER :: c_light_au = 137.035999679_dp
+
    ! Rydberg constant [1/m]
-!MK rydberg = 0.5_dp*e_mass*c_light*a_fine**2/h_planck
    REAL(KIND=dp), PARAMETER :: rydberg = 10973731.568527_dp
 
    ! Avogadro constant [1/mol]
@@ -132,10 +120,15 @@ MODULE physcon
    REAL(KIND=dp), PARAMETER :: a_mass = 1.660538782E-27_dp
 
    ! Bohr radius [m]
-!MK a_bohr = a_fine/(4.0_dp*pi*rydberg)
    REAL(KIND=dp), PARAMETER :: a_bohr = 0.52917720859E-10_dp
 
-   ! Conversion factors
+   ! Derived constants and unit conversions
+
+   ! Reduced Planck constant [J*s]
+   REAL(KIND=dp), PARAMETER :: h_bar = h_planck/(2.0_dp*pi)
+
+   ! Electric constant or permittivity of vacuum [F/m]
+   REAL(KIND=dp), PARAMETER :: permittivity = 1.0_dp/(mu_perm*c_light**2)
 
    ! [u] -> [a.u.]
    REAL(KIND=dp), PARAMETER :: massunit = a_mass/e_mass
@@ -191,17 +184,15 @@ MODULE physcon
    ! [a.u.] -> [Hz]
    REAL(KIND=dp), PARAMETER :: hertz = joule/h_planck
 
-   ! [a.u./Bohr**2] -> [1/cm] (wave numbers)
-   REAL(KIND=dp), PARAMETER :: vibfac = 5.0_dp*SQRT(kjmol)/(pi*a_bohr*c_light)
+   ! sqrt([hartree]/[u]/[Bohr**2]) -> [1/cm] (wave numbers)
+   ! Use the atomic mass unit directly to avoid assuming that N_A*m_u is exactly 1 g/mol.
+   REAL(KIND=dp), PARAMETER :: vibfac = SQRT(joule/a_mass)/(200.0_dp*pi*a_bohr*c_light)
 
    ! [a.u.] -> [1/cm] (wave numbers)
    REAL(KIND=dp), PARAMETER :: wavenumbers = 0.02_dp*rydberg
 
    ! [a.u.] -> [esu] (electrostatic units)
    REAL(KIND=dp), PARAMETER :: esu_1 = 1.0E+21_dp*a_bohr*c_light*e_charge
-   !REAL(KIND=dp), PARAMETER :: esu_2  = esu_1/bohr
-   !REAL(KIND=dp), PARAMETER :: esu_3  = esu_2/bohr
-   !REAL(KIND=dp), PARAMETER :: esu(3) = (/ esu_1, esu_2, esu_3 /)
 
    ! [a.u.] -> [debye] (electrostatic units)
    REAL(KIND=dp), PARAMETER :: debye = esu_1
@@ -223,12 +214,12 @@ CONTAINS
 
       INTEGER, INTENT(IN)                                :: output_unit
 
-      WRITE (UNIT=output_unit, FMT="(T2,/,T2,A,/,/,(T2,A))") &
+      WRITE (UNIT=output_unit, FMT="(/,T2,A,/,/,2(T2,A,/),T2,A,I4,/,T2,A)") &
          "*** Fundamental physical constants (SI units) ***", &
-         "*** Literature: B. J. Mohr and B. N. Taylor,", &
+         "*** Literature: P. J. Mohr, B. N. Taylor, and D. B. Newell,", &
          "***             CODATA recommended values of the fundamental physical", &
-         "***             constants: 2006, Web Version 5.1", &
-         "***             http://physics.nist.gov/constants"
+         "***             constants: ", codata_year, &
+         "***             https://doi.org/10.1103/RevModPhys.80.633"
 
       WRITE (UNIT=output_unit, FMT="(/,T2,A,T61,ES20.14)") &
          "Speed of light in vacuum (c) [m/s]", c_light
@@ -239,7 +230,7 @@ CONTAINS
       WRITE (UNIT=output_unit, FMT="(T2,A,T61,ES20.14)") &
          "Planck constant (h) [J*s]", h_planck
       WRITE (UNIT=output_unit, FMT="(T2,A,T61,ES20.14)") &
-         "Planck constant (h-bar) [J*s]", h_bar
+         "Reduced Planck constant (h-bar) [J*s]", h_bar
       WRITE (UNIT=output_unit, FMT="(T2,A,T61,ES20.14)") &
          "Elementary charge [C]", e_charge
       WRITE (UNIT=output_unit, FMT="(T2,A,T61,ES20.14)") &
@@ -286,7 +277,7 @@ CONTAINS
          "[a.u.] -> [eV]", evolt, &
          "[a.u.] -> [Hz]", hertz, &
          "[a.u.] -> [1/cm] (wave numbers)", wavenumbers, &
-         "[a.u./Bohr**2] -> [1/cm]", vibfac
+         "sqrt([hartree]/[u]/[Bohr**2]) -> [1/cm]", vibfac
       WRITE (UNIT=output_unit, FMT="(T2,A)") ""
 
    END SUBROUTINE write_physcon

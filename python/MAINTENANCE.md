@@ -30,6 +30,8 @@ implementation or assuming that they have accepted ownership.
   have narrow, explicit exceptions; CP2K definitions remain strictly checked. The optional
   OpenMM/LAMMPS/QM-MM adapters and server CLI are not yet part of this typing target.
 - Keep imports free of native-library and MPI initialization side effects.
+- Update `src/cp2k/_units.py` and `../src/common/physcon.F` together. Both files should use the same
+  CODATA adjustment, published values and conversion formulas.
 - Test missing/older optional C API symbols. Report unavailable capabilities explicitly; do not
   silently return zero stress or successful SCF convergence.
 - Run unit tests without a native library and native integration tests against the matching CP2K

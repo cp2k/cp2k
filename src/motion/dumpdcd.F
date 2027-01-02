@@ -35,6 +35,13 @@ PROGRAM dumpdcd
 ! variable declarations below
 ! USE ISO_FORTRAN_ENV, ONLY: error_unit,input_unit,output_unit
 
+   USE kinds,                           ONLY: dp,&
+                                              sp
+   USE mathconstants,                   ONLY: degree
+   USE physcon,                         ONLY: angstrom,&
+                                              kelvin,&
+                                              massunit
+
    IMPLICIT NONE
 
    ! Comment the following lines if the ISO_FORTRAN_ENV is used (see above)
@@ -50,17 +57,9 @@ PROGRAM dumpdcd
    CHARACTER(LEN=*), PARAMETER :: routineN = "dumpdcd", &
                                   version_info = routineN//" v3.2 (16.06.2022)"
 
-   INTEGER, PARAMETER :: dp = SELECTED_REAL_KIND(14, 200), &
-                         sp = SELECTED_REAL_KIND(6, 30)
    INTEGER, PARAMETER :: default_string_length = 240, &
                          cell_input_unit = 10, &
                          xyz_input_unit = 11
-
-   REAL(KIND=dp), PARAMETER :: pi = 3.14159265358979323846264338_dp
-   REAL(KIND=dp), PARAMETER :: angstrom = 0.52917720859_dp, &            ! [a.u.] -> [Angstrom]
-                               degree = 180.0_dp/pi, &                   ! [rad]  -> [degree]
-                               kelvin = 315774.647902944_dp, &           ! [a.u.] -> [K]
-                               massunit = 1822.88484264550_dp            ! [u]    -> [a.u.]
 
    ! Variables
    CHARACTER(LEN=4)                                   :: id_dcd

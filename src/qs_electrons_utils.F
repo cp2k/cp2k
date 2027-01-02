@@ -13,7 +13,8 @@
 MODULE qs_electrons_utils
    USE csvr_system_utils,               ONLY: rescaling_factor
    USE kinds,                           ONLY: dp
-   USE physcon,                         ONLY: femtoseconds,&
+   USE physcon,                         ONLY: evolt,&
+                                              femtoseconds,&
                                               kelvin
    USE qs_electrons_types,              ONLY: qs_electrons_type
 #include "./base/base_uses.f90"
@@ -27,7 +28,6 @@ MODULE qs_electrons_utils
              qs_electrons_thermostat_step
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_electrons_utils'
-   REAL(KIND=dp), PARAMETER, PRIVATE :: HARTREE_TO_EV = 27.211386245988_dp
 
 CONTAINS
 
@@ -48,9 +48,9 @@ CONTAINS
          ! force has to change sign with the controlled variable:
          !     current_workfunction - target_workfunction   (workfunction mode)
          !     target_ef - current_ef                       (fermi mode)
-         force = (electrons%target_fermi_level - electrons%current_fermi_level_eV)/HARTREE_TO_EV
+         force = (electrons%target_fermi_level - electrons%current_fermi_level_eV)/evolt
       ELSE
-         force = (electrons%current_workfunction - electrons%target_workfunction)/HARTREE_TO_EV
+         force = (electrons%current_workfunction - electrons%target_workfunction)/evolt
       END IF
 
    END FUNCTION qs_electrons_force
