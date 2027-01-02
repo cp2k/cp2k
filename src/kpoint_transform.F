@@ -202,7 +202,7 @@ CONTAINS
       END IF
       SELECT CASE (backend)
       CASE (rskp_backend_fft)
-         CALL cell_to_k_grid_fft(values_rs, cells, xkp, nkp_grid, values_k, require_fft=.TRUE., accumulate=add)
+         CALL cell_to_k_grid_fft(values_rs, cells, xkp, nkp_grid, values_k, accumulate=add)
       CASE (rskp_backend_gemm)
          nvalues = SIZE(values_rs, 1, KIND=int_8)*SIZE(values_rs, 2, KIND=int_8)
          matrix_rows = SIZE(values_rs, 1)
@@ -686,9 +686,6 @@ CONTAINS
       ELSE
          fft_tile_budget = fft_batch_bytes
          CALL cell_to_k_grid_prepare(fft_work, signed_cells, xkp, nkp_grid)
-         IF (.NOT. fft_work%regular) THEN
-            CPABORT("Forced lattice FFT needs a supported regular grid or subset")
-         END IF
       END IF
       ALLOCATE (packed(panel_bytes/8))
 
@@ -777,7 +774,7 @@ CONTAINS
                tile_size = MIN(tile_width, nelem - tile_first + 1)
                CALL cell_to_k_grid_fft(fft_input(tile_first:tile_first + tile_size - 1, :, :), &
                                        signed_cells(:, first:last), xkp, &
-                                       nkp_grid, fft_output(1:tile_size, :, :), require_fft=.TRUE., work=fft_work, &
+                                       nkp_grid, fft_output(1:tile_size, :, :), work=fft_work, &
                                        cell_first=first)
                DO ik = 1, nk
                   DO ispin = 1, nspin
@@ -1626,8 +1623,8 @@ CONTAINS
 
       CPASSERT(route%transform%backend == rskp_backend_fft)
       CPASSERT(PRESENT(cache) .NEQV. PRESENT(output))
-      CPASSERT(route%transform%fft_work%regular)
       ngrid = PRODUCT(INT(route%transform%fft_work%nfft, int_8))
+      CPASSERT(ngrid > 0)
       nk = SIZE(xkp, 2)
       IF (PRESENT(cache)) THEN
          CPASSERT(SIZE(cache, 1) == route%element_first(SIZE(route%element_first)) - 1)
@@ -1687,7 +1684,7 @@ CONTAINS
                CALL cell_to_k_grid_fft(values(start:start + ntile - 1, :, :), &
                                        route%entry(5:7, route%block_order(first:last)), &
                                        xkp, nkp_grid, transformed, &
-                                       require_fft=.TRUE., work=route%transform%fft_work, cell_first=first, &
+                                       work=route%transform%fft_work, cell_first=first, &
                                        max_workspace_bytes=workspace_bytes)
             END IF
             send(1:SIZE(transformed)) => transformed
@@ -1895,9 +1892,6 @@ CONTAINS
                                       32_int_8*route%matrix_struct%local_leading_dimension*MAX(1, route%ncol))
       CASE (rskp_backend_fft)
          CALL cell_to_k_grid_prepare(route%transform%fft_work, route%entry(5:7, route%block_order), xkp, nkp_grid)
-         IF (.NOT. route%transform%fft_work%regular) THEN
-            CPABORT("Forced lattice FFT needs a supported regular grid or subset")
-         END IF
       CASE DEFAULT
          CPABORT("Unknown R-to-K backend")
       END SELECT
@@ -2389,7 +2383,7 @@ CONTAINS
             IF (ALLOCATED(work)) DEALLOCATE (work)
 !$OMP END PARALLEL
             CALL k_grid_to_cell_execute(fft_work, values_k(:, :, 1:last - first + 1), &
-                                        values_real=values_rs, require_fft=.TRUE.)
+                                        values_real=values_rs)
             j = nimage
             DO image = 1, nimage
                i = (image - 1)*nelement

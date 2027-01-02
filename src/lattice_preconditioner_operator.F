@@ -87,18 +87,15 @@ CONTAINS
 !> \param lattice_dims number of replicated cells in every lattice direction
 !> \param inverse_k inverse Hermitian operator block at every reciprocal-grid point
 !> \param projection_error relative Frobenius error of the block-circulant projection
-!> \param used_fft reports whether construction used the FFT path
 !> \param info zero on success; otherwise the failing Cholesky factorization index
 ! **************************************************************************************************
-   SUBROUTINE build_lattice_inverse(operator_matrix, lattice_dims, inverse_k, projection_error, &
-                                    used_fft, info)
+   SUBROUTINE build_lattice_inverse(operator_matrix, lattice_dims, inverse_k, projection_error, info)
 
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: operator_matrix
       INTEGER, DIMENSION(3), INTENT(IN)                  :: lattice_dims
       COMPLEX(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :, :), INTENT(OUT)                 :: inverse_k
       REAL(KIND=dp), INTENT(OUT)                         :: projection_error
-      LOGICAL, INTENT(OUT)                               :: used_fft
       INTEGER, INTENT(OUT)                               :: info
 
       INTEGER                                            :: n, ncell
@@ -114,7 +111,7 @@ CONTAINS
          CPABORT("AO dimension does not match replicated cells")
       END IF
       CALL project_lattice_operator(operator_matrix, lattice_dims, blocks, projection_error)
-      CALL build_lattice_inverse_from_blocks(blocks, lattice_dims, inverse_k, used_fft, info)
+      CALL build_lattice_inverse_from_blocks(blocks, lattice_dims, inverse_k, info)
       DEALLOCATE (blocks)
 
    END SUBROUTINE build_lattice_inverse
@@ -124,16 +121,14 @@ CONTAINS
 !> \param blocks translation-averaged real-space blocks
 !> \param lattice_dims number of replicated cells in every lattice direction
 !> \param inverse_k inverse Hermitian operator block at every reciprocal-grid point
-!> \param used_fft reports whether construction used the FFT path
 !> \param info zero on success; otherwise the failing Cholesky factorization index
 ! **************************************************************************************************
-   SUBROUTINE build_lattice_inverse_from_blocks(blocks, lattice_dims, inverse_k, used_fft, info)
+   SUBROUTINE build_lattice_inverse_from_blocks(blocks, lattice_dims, inverse_k, info)
 
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: blocks
       INTEGER, DIMENSION(3), INTENT(IN)                  :: lattice_dims
       COMPLEX(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :, :), INTENT(OUT)                 :: inverse_k
-      LOGICAL, INTENT(OUT)                               :: used_fft
       INTEGER, INTENT(OUT)                               :: info
 
       INTEGER                                            :: block_size, ncell
@@ -150,7 +145,7 @@ CONTAINS
       ALLOCATE (index_to_cell(3, ncell), xkp(3, ncell))
       CALL lattice_grid(lattice_dims, index_to_cell, xkp)
       ALLOCATE (inverse_k(block_size, block_size, ncell))
-      CALL cell_to_k_grid_fft(blocks, index_to_cell, xkp, lattice_dims, inverse_k, used_fft)
+      CALL cell_to_k_grid_fft(blocks, index_to_cell, xkp, lattice_dims, inverse_k)
       CALL invert_hermitian_blocks(inverse_k, info)
       DEALLOCATE (index_to_cell, xkp)
 
@@ -467,23 +462,21 @@ CONTAINS
 !> \param operator_count number of distinct reciprocal operators stored
 !> \param num_pe number of message-passing ranks sharing the operator
 !> \param projection_error relative Frobenius projection error
-!> \param used_fft whether construction used the FFT path
 !> \param info zero when all projected Fourier blocks were positive definite
 !> \return true when AUTO may use the lattice inverse
 ! **************************************************************************************************
    PURE LOGICAL FUNCTION lattice_fft_auto_select(lattice_dims, block_size, rhs_count, operator_count, &
-                                                 num_pe, projection_error, used_fft, info) &
+                                                 num_pe, projection_error, info) &
       RESULT(selected)
 
       INTEGER, DIMENSION(3), INTENT(IN)                  :: lattice_dims
       INTEGER, INTENT(IN)                                :: block_size, rhs_count, operator_count, &
                                                             num_pe
       REAL(KIND=dp), INTENT(IN)                          :: projection_error
-      LOGICAL, INTENT(IN)                                :: used_fft
       INTEGER, INTENT(IN)                                :: info
 
       selected = PRODUCT(lattice_dims) >= lattice_fft_auto_min_cells .AND. &
-                 projection_error <= lattice_fft_auto_max_error .AND. used_fft .AND. info == 0
+                 projection_error <= lattice_fft_auto_max_error .AND. info == 0
       selected = selected .AND. &
                  lattice_fft_cost_ratio(lattice_dims, block_size, rhs_count, num_pe) <= &
                  lattice_fft_auto_max_cost_ratio .AND. &

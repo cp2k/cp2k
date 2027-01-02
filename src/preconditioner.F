@@ -160,7 +160,6 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: index_to_cell
       INTEGER, DIMENSION(3)                              :: delta
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      LOGICAL                                            :: used_fft
       REAL(KIND=dp)                                      :: denominator, difference, numerator, value
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dense_operator, xkp
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: blocks
@@ -308,7 +307,7 @@ CONTAINS
       preconditioner_env%lattice_projection_error = &
          SQRT(numerator/MAX(denominator, TINY(denominator)))
       CALL build_lattice_inverse_from_blocks( &
-         blocks, preconditioner_env%lattice_dims, preconditioner_env%lattice_inverse_k, used_fft, info)
+         blocks, preconditioner_env%lattice_dims, preconditioner_env%lattice_inverse_k, info)
       preconditioner_env%lattice_corrected_projection_error = &
          preconditioner_env%lattice_projection_error
       IF (ALLOCATED(dense_operator)) THEN
@@ -337,16 +336,13 @@ CONTAINS
          IF (info /= 0) THEN
             CPABORT("LATTICE_FFT found a non-positive Fourier block for "//TRIM(operator_name))
          END IF
-         IF (.NOT. used_fft) THEN
-            CPABORT("LATTICE_FFT could not initialize its FFT for "//TRIM(operator_name))
-         END IF
          preconditioner_env%lattice_fft_active = .TRUE.
       CASE (ot_lattice_fft_auto)
          preconditioner_env%lattice_fft_active = lattice_fft_auto_select( &
                                                  preconditioner_env%lattice_dims, &
                                                  preconditioner_env%lattice_block_size, rhs_count, 1, &
                                                  preconditioner_env%para_env%num_pe, &
-                                                 preconditioner_env%lattice_projection_error, used_fft, info)
+                                                 preconditioner_env%lattice_projection_error, info)
       CASE DEFAULT
          CPABORT("Unknown LATTICE_FFT mode")
       END SELECT
@@ -399,7 +395,7 @@ CONTAINS
                                                             nrow_local, nstate, output_unit
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: local_indices
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      LOGICAL                                            :: all_selected, selected, used_fft
+      LOGICAL                                            :: all_selected, selected
       REAL(KIND=dp)                                      :: corrected_projection_error, &
                                                             projection_error
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dense_operator, dense_sv, dense_vectors, &
@@ -545,7 +541,7 @@ CONTAINS
          END DO
          dense_operator(:, :) = MATMUL(scaled_sv, TRANSPOSE(dense_sv))
          CALL build_lattice_inverse(dense_operator, preconditioner_env%lattice_dims, inverse_k, &
-                                    projection_error, used_fft, info)
+                                    projection_error, info)
          preconditioner_env%lattice_projection_error = &
             MAX(preconditioner_env%lattice_projection_error, projection_error)
          corrected_projection_error = projection_error
@@ -566,13 +562,10 @@ CONTAINS
             MAX(preconditioner_env%lattice_corrected_projection_error, corrected_projection_error)
          selected = lattice_fft_auto_select(preconditioner_env%lattice_dims, &
                                             preconditioner_env%lattice_block_size, nstate, nstate, &
-                                            preconditioner_env%para_env%num_pe, projection_error, used_fft, info)
+                                            preconditioner_env%para_env%num_pe, projection_error, info)
          IF (preconditioner_env%lattice_fft_mode == ot_lattice_fft_on) THEN
             IF (info /= 0) THEN
                CPABORT("LATTICE_FFT found a non-positive Fourier block for "//TRIM(operator_name))
-            END IF
-            IF (.NOT. used_fft) THEN
-               CPABORT("LATTICE_FFT could not initialize its FFT for "//TRIM(operator_name))
             END IF
          ELSE
             all_selected = all_selected .AND. selected
@@ -581,7 +574,7 @@ CONTAINS
             ALLOCATE (preconditioner_env%lattice_state_inverse_k( &
                       SIZE(inverse_k, 1), SIZE(inverse_k, 2), SIZE(inverse_k, 3), nstate))
          END IF
-         IF (info == 0 .AND. used_fft) THEN
+         IF (info == 0) THEN
             preconditioner_env%lattice_state_inverse_k(:, :, :, istate) = inverse_k
          END IF
          DEALLOCATE (inverse_k)
