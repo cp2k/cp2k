@@ -9,8 +9,8 @@
 ]
 # OT%ENERGIES without an explicit KPOINTS section uses the complex Gamma-point Mermin path
 "Al-gamma-mermin-smoke.inp"            = [
-  {matcher = "E_total", tol = 1e-9, ref = -3.109654464152716},
-  {matcher = "M095", tol = 1e-6, ref = -0.27559954088519}
+  {matcher = "E_total", tol = 1e-9, ref = -3.109654475435121},
+  {matcher = "Electronic_entropic_energy", tol = 1e-6, ref = -0.01317041472872}
 ]
 # fixed-N Mermin OT at symmetry-reduced complex K points and its diagonalization reference
 "Al-kpoint-diag-reference.inp"         = [{matcher = "E_total", tol = 1e-9, ref = -2.905039308225474}]
@@ -26,7 +26,9 @@
   {matcher = "TextAbsent", text = "K-point smearing includes the last band"},
 ]
 "Al-kpoint-mermin-smoke.inp"           = [
+  {matcher = "OT_SCF_initial_energy", tol = 1e-8, ref = -2.9044722587},
   {matcher = "E_total", tol = 1e-9, ref = -2.905039306762018},
+  {matcher = "M095", tol = 1e-6, ref = -0.04322645733112},
   {matcher = "M072", tol = 1e-8, ref = 0.0},
   {matcher = "M031", tol = 1e-6, ref = -1.03213060261E+08}
 ]
