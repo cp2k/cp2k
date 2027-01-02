@@ -1,0 +1,62 @@
+# The position of the dipole correction plane is chosen automatically. Analytical and numerical forces
+# agree only if it is the same in the last SCF step and in the forces.
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT H2O_dipcor_auto_plane
+  RUN_TYPE DEBUG
+&END GLOBAL
+
+&DEBUG
+  CHECK_ATOM_FORCE 2 X
+  DEBUG_DIPOLE .FALSE.
+  DEBUG_FORCES .TRUE.
+  DEBUG_POLARIZABILITY .FALSE.
+  DEBUG_STRESS_TENSOR .TRUE.
+  DX 0.002
+&END DEBUG
+
+&FORCE_EVAL
+  METHOD Quickstep
+  STRESS_TENSOR DIAGONAL_ANALYTICAL
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_SET
+    POTENTIAL_FILE_NAME POTENTIAL
+    SURFACE_DIPOLE_CORRECTION
+    SURF_DIP_DIR X
+    &MGRID
+      CUTOFF 200
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-10
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-8
+      MAX_SCF 30
+      SCF_GUESS ATOMIC
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PADE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      A 12.0 0.0 0.0
+      B 0.0 5.0 0.0
+      C 0.0 0.0 5.0
+    &END CELL
+    &COORD
+      O 4.116 2.441 3.218
+      H 4.697 3.228 3.254
+      H 4.856 1.828 3.032
+    &END COORD
+    &KIND H
+      BASIS_SET DZVP-GTH-PADE
+      POTENTIAL GTH-PADE-q1
+    &END KIND
+    &KIND O
+      BASIS_SET DZVP-GTH-PADE
+      POTENTIAL GTH-PADE-q6
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
