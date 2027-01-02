@@ -8,6 +8,7 @@
 !> \brief Utility routines for qs_scf
 ! **************************************************************************************************
 MODULE qs_scf_loop_utils
+   USE admm_types,                      ONLY: admm_type
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
                                               cp_cfm_contract_AB_diag,&
                                               cp_cfm_scale_and_add,&
@@ -3232,13 +3233,15 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: mix_rho
 
       REAL(KIND=dp), CONTIGUOUS, POINTER                 :: auxiliary(:, :)
+      TYPE(admm_type), POINTER                           :: admm_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       NULLIFY (para_env, auxiliary)
-      CALL get_qs_env(qs_env, para_env=para_env, kpoints=kpoints)
+      CALL get_qs_env(qs_env, para_env=para_env, kpoints=kpoints, admm_env=admm_env)
       ! ** update qs_env%rho
       CALL qs_rho_update_rho(rho, qs_env=qs_env)
+      IF (ASSOCIATED(admm_env)) admm_env%P_aux_from_P = .FALSE.
       ! ** Density mixing through density matrix or on the reciprocal space grid (exclusive)
       IF (mix_rho .AND. .NOT. kpoint_density_state_active(kpoints)) THEN
          IF (ASSOCIATED(kpoints)) THEN
@@ -3249,7 +3252,8 @@ CONTAINS
          END IF
          CALL gspace_mixing(qs_env, scf_env%mixing_method, scf_env%mixing_store, rho, &
                             para_env, scf_env%iter_count, auxiliary=auxiliary)
-
+         ! The orbitals of the last SCF step do not belong to a mixed P: ADMM computes P_aux from P
+         IF (ASSOCIATED(admm_env)) admm_env%P_aux_from_P = scf_env%mixing_store%mix_density_matrix
       END IF
       CALL qs_ks_did_change(ks_env, rho_changed=.TRUE.)
 

@@ -4,12 +4,12 @@
   {matcher = "M072", tol = 1e-8, ref = 0.00362345128}
 ]
 "h2o-admm-ace-gpw-broyden.inp" = [
-  {matcher = "E_total", tol = 1e-10, ref = -17.09325823316444},
-  {matcher = "M072", tol = 1e-8, ref = 0.00361129597}
+  {matcher = "E_total", tol = 1e-10, ref = -17.06912775319017},
+  {matcher = "M072", tol = 1e-8, ref = 0.00363549029}
 ]
 "h2o-admm-ace-gpw-kerker.inp"  = [
-  {matcher = "E_total", tol = 1e-10, ref = -17.09497260563798},
-  {matcher = "M072", tol = 1e-8, ref = 0.00359945964}
+  {matcher = "E_total", tol = 1e-10, ref = -16.97925569744175},
+  {matcher = "M072", tol = 1e-8, ref = 0.00359759765}
 ]
 "h2o-exact-ace-gpaw.inp"       = [
   {matcher = "E_total", tol = 1e-10, ref = -76.29952974495100},

@@ -22,5 +22,5 @@
 ]
 "Li-gapw-uks.inp"     = [
   {matcher = "M011", tol = 1.0E-10, ref = -14.996649109305094},
-  {matcher = "M031", tol = 1.0E-06, ref = -7.61528492133E+04}
+  {matcher = "M031", tol = 1.0E-06, ref = -7.61520777575E+04}
 ]
